@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""
+DraftEdge Automated Compliance & Quality Gatekeeper.
+
+Enforces non-negotiable hackathon rules (COMP-01 through COMP-08) and verifies
+automated test suites. Exit code 0 = PASS, non-zero = FAIL.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+FORBIDDEN_EXTENSIONS = {
+    ".zst",
+    ".jsonl",
+    ".parquet",
+    ".sqlite",
+    ".sqlite3",
+    ".duckdb",
+}
+
+FORBIDDEN_GRID_FILENAMES = {
+    "games.csv",
+    "teams.csv",
+    "players.csv",
+    "characters.csv",
+    "rosters.csv",
+    "tournaments.csv",
+    "series.csv",
+}
+
+SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    ".next",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+}
+
+REQUIRED_FILES = [
+    "LICENSE",
+    "AGENTS.md",
+    "docs/REQUIREMENTS.md",
+    ".gitignore",
+]
+
+RIOT_DISCLAIMER_FRAGMENT = "not endorsed by riot games"
+GRID_DISCLAIMER_FRAGMENT = "grid"
+
+
+def iter_repo_files(root: Path):
+    for path in root.rglob("*"):
+        if any(part in SKIP_DIRS for part in path.parts):
+            continue
+        if path.is_file():
+            yield path
+
+
+def check_required_files(errors: list[str]) -> None:
+    for rel in REQUIRED_FILES:
+        if not (REPO_ROOT / rel).is_file():
+            errors.append(f"[COMP] Missing required file: {rel}")
+
+
+def check_forbidden_grid_data(errors: list[str]) -> None:
+    for path in iter_repo_files(REPO_ROOT):
+        rel = path.relative_to(REPO_ROOT)
+        suffix_lower = path.suffix.lower()
+        name_lower = path.name.lower()
+
+        if suffix_lower in FORBIDDEN_EXTENSIONS or name_lower.endswith(".jsonl.zst"):
+            errors.append(
+                f"[COMP-01] Forbidden raw GRID file extension found in repo: {rel}"
+            )
+        if name_lower in FORBIDDEN_GRID_FILENAMES and (
+            "meta" in [p.lower() for p in rel.parts]
+            or "lol" in [p.lower() for p in rel.parts]
+            or "val" in [p.lower() for p in rel.parts]
+        ):
+            errors.append(
+                f"[COMP-01] Forbidden GRID metadata CSV copy found in repo: {rel}"
+            )
+        if "stl-hackathon-2026-grid-starter" in [p.lower() for p in rel.parts]:
+            errors.append(
+                f"[COMP-01] GRID starter dataset MUST live outside this repo: {rel}"
+            )
+
+
+def check_git_tracked_forbidden(errors: list[str]) -> None:
+    if not (REPO_ROOT / ".git").exists():
+        return
+    res = subprocess.run(
+        ["git", "ls-files"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        errors.append("[GIT] Failed to run `git ls-files`")
+        return
+    for line in res.stdout.splitlines():
+        p = Path(line.strip())
+        if p.suffix.lower() in FORBIDDEN_EXTENSIONS or p.name.lower().endswith(".jsonl.zst"):
+            errors.append(f"[COMP-01] Forbidden file tracked by git: {line}")
+
+
+def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None:
+    data_dir = REPO_ROOT / "web" / "public" / "data"
+    if not data_dir.is_dir():
+        warnings.append("[DATA] web/public/data not created yet (expected before Phase 2).")
+        return
+    total_bytes = 0
+    for jf in data_dir.glob("*.json"):
+        size = jf.stat().st_size
+        total_bytes += size
+        try:
+            with jf.open("r", encoding="utf-8") as f:
+                head = f.read(4096)
+                if '"sequenceNumber"' in head and '"seriesState"' in head:
+                    errors.append(
+                        f"[COMP-01] Raw GRID event envelope detected inside {jf.name}!"
+                    )
+                f.seek(0)
+                json.load(f)
+        except Exception as exc:
+            errors.append(f"[DATA] Invalid JSON in {jf.name}: {exc}")
+    if total_bytes > 15 * 1024 * 1024:
+        warnings.append(
+            f"[NFR-02] Uncompressed web/public/data size is {total_bytes / (1024*1024):.1f} MB; verify gzipped bundle stays lean."
+        )
+
+
+def check_attributions(errors: list[str], warnings: list[str]) -> None:
+    readme = REPO_ROOT / "README.md"
+    if readme.is_file():
+        text = readme.read_text(encoding="utf-8", errors="ignore").lower()
+        if RIOT_DISCLAIMER_FRAGMENT not in text or GRID_DISCLAIMER_FRAGMENT not in text:
+            errors.append(
+                "[COMP-04] README.md is missing Riot Games / GRID attribution disclaimer."
+            )
+    else:
+        warnings.append("[COMP-04] README.md not created yet.")
+
+    if not (REPO_ROOT / ".idea").exists():
+        warnings.append("[COMP-07] .idea/ directory not present yet (open project in PyCharm/WebStorm before submission).")
+    if not (REPO_ROOT / "AI_SHOWCASE.md").exists():
+        warnings.append("[COMP-07] AI_SHOWCASE.md not created yet (needed for $1,000 bonus prize).")
+
+
+def check_tests(errors: list[str], warnings: list[str]) -> None:
+    etl_tests = REPO_ROOT / "etl" / "tests"
+    if etl_tests.is_dir() and any(etl_tests.glob("test_*.py")):
+        res = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q"],
+            cwd=REPO_ROOT / "etl",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            errors.append(f"[NFR-04] Python pytest failed:\n{res.stdout}\n{res.stderr}")
+    else:
+        warnings.append("[NFR-04] etl/tests not populated yet.")
+
+    web_pkg = REPO_ROOT / "web" / "package.json"
+    if web_pkg.is_file():
+        pkg = json.loads(web_pkg.read_text(encoding="utf-8"))
+        if "test" in pkg.get("scripts", {}):
+            res = subprocess.run(
+                ["npm", "test", "--", "--run"],
+                cwd=REPO_ROOT / "web",
+                capture_output=True,
+                text=True,
+                shell=(sys.platform == "win32"),
+                check=False,
+            )
+            if res.returncode != 0:
+                errors.append(f"[NFR-04] Web tests failed:\n{res.stdout}\n{res.stderr}")
+    else:
+        warnings.append("[NFR-04] web/ not scaffolded yet.")
+
+
+def main() -> int:
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    check_required_files(errors)
+    check_forbidden_grid_data(errors)
+    check_git_tracked_forbidden(errors)
+    check_aggregated_json_sanity(errors, warnings)
+    check_attributions(errors, warnings)
+    check_tests(errors, warnings)
+
+    print("=== DraftEdge Compliance & Quality Gate ===")
+    for w in warnings:
+        print(f"WARN: {w}")
+    if errors:
+        for e in errors:
+            print(f"FAIL: {e}")
+        print(f"\nRESULT: FAILED ({len(errors)} error(s))")
+        return 1
+
+    print(f"\nRESULT: PASS (0 errors, {len(warnings)} warning(s))")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

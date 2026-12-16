@@ -1,0 +1,64 @@
+# ==============================================================================
+# CRITICAL: NEVER COMMIT RAW GRID ESPORTS DATA (Hackathon License Compliance)
+# ==============================================================================
+*.zst
+*.jsonl
+*.jsonl.*
+*.parquet
+*.sqlite
+*.sqlite3
+*.duckdb
+data/raw/
+raw_data/
+stl-hackathon-2026-grid-starter/
+meta/games.csv
+meta/teams.csv
+meta/players.csv
+meta/characters.csv
+meta/rosters.csv
+meta/tournaments.csv
+lol/series.csv
+val/series.csv
+
+# ==============================================================================
+# Python / ETL
+# ==============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# ==============================================================================
+# Node / Next.js
+# ==============================================================================
+web/node_modules/
+node_modules/
+web/.next/
+web/out/
+.vercel/
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+
+# ==============================================================================
+# JetBrains IDE — Keep .idea/ structure for hackathon evidence, ignore user caches
+# ==============================================================================
+.idea/workspace.xml
+.idea/usage.statistics.xml
+.idea/shelf/
+.idea/tasks.xml
+.idea/httpRequests/
+.idea/dataSources.local.xml
+.idea/caches/
+
+# OS files
+.DS_Store
+Thumbs.db
