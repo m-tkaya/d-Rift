@@ -3,7 +3,7 @@
 **Pro League of Legends Macro Scouting, Bo5 Global Fearless Draft Simulator & Riot-Compliant Stage Binder Platform**  
 Built for the **Cloud9 x JetBrains: Sky's The Limit Hackathon 2026 (Category 2: League of Legends)**.
 
-> **Attribution & Legal Notice:** Match data derived from GRID esports feeds (`cloud9esports/stl-hackathon-2026-grid-starter`). This project is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties.
+> **Attribution & Legal Notice:** Match data is provided by GRID (`cloud9esports/stl-hackathon-2026-grid-starter`). DraftEdge is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
 
 ---
 

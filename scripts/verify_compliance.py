@@ -51,7 +51,7 @@ REQUIRED_FILES = [
     ".gitignore",
 ]
 
-RIOT_DISCLAIMER_FRAGMENT = "not endorsed by riot games"
+RIOT_DISCLAIMER_FRAGMENT = "does not reflect the views or opinions of riot games"
 GRID_DISCLAIMER_FRAGMENT = "grid"
 
 
@@ -158,8 +158,10 @@ def check_attributions(errors: list[str], warnings: list[str]) -> None:
 def check_tests(errors: list[str], warnings: list[str]) -> None:
     etl_tests = REPO_ROOT / "etl" / "tests"
     if etl_tests.is_dir() and any(etl_tests.glob("test_*.py")):
+        venv_py = REPO_ROOT / "etl" / ".venv" / "Scripts" / "python.exe"
+        py_cmd = str(venv_py) if venv_py.is_file() else sys.executable
         res = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q"],
+            [py_cmd, "-m", "pytest", "-q"],
             cwd=REPO_ROOT / "etl",
             capture_output=True,
             text=True,

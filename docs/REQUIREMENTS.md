@@ -1,68 +1,84 @@
-# DraftEdge — Requirements Specification (FR / NFR / Compliance)
+# DraftEdge — Requirements Specification (v3.1 Final Baseline)
 
-> **Status:** Active Baseline (v1.0)  
-> **Modification Policy:** Requirements in this document are protected by `AGENTS.md`. No agent may remove, weaken, or bypass any `FR-*`, `NFR-*`, or `COMP-*` item without explicit user approval.
+> **Status:** Locked Baseline v3.1 (Approved)  
+> **Modification Policy:** Protected by `AGENTS.md`. Zero relaxation, stubbing, or removal permitted without explicit user approval.
 
 ---
 
 ## 1. Hackathon Compliance Requirements (`COMP`)
 
-- **COMP-01 (No Raw GRID Data in Repo):** Repository MUST NOT contain `.zst`, `.jsonl`, `.parquet`, `.sqlite`, `.sqlite3`, `.duckdb`, raw match logs, or copies of `meta/*.csv` from `stl-hackathon-2026-grid-starter`.
-- **COMP-02 (Reproducible External Data Path):** ETL CLI MUST read raw GRID data from an external directory (`--data-dir` / `STL_DATA_DIR`, defaulting to `../stl-hackathon-2026-grid-starter`).
-- **COMP-03 (Open-Source License):** Repository root MUST contain a standard MIT `LICENSE` file detectable by GitHub/GitLab/Bitbucket.
-- **COMP-04 (Riot & GRID Legal Attribution):** Both `README.md` and the live web application footer MUST display: *"Match data derived from GRID esports feeds. Not endorsed by Riot Games."*
-- **COMP-05 (Riot Esports Integrity):** Application MUST NOT include LCU client hooks, memory readers, or live screen-OCR cheats. Stage usability is delivered via a Riot-legal **1-Page Printable Stage Binder**.
-- **COMP-06 (English Default Submission):** Default UI locale MUST be `en`; all docs, README, and demo scripts MUST be in English.
-- **COMP-07 (JetBrains Evidence & Bonus Story):** Repository MUST document JetBrains tool usage (PyCharm, WebStorm, Junie/Air), retain non-sensitive `.idea/` config, and include `AI_SHOWCASE.md` for the Best AI-Powered Workflow Story bonus prize.
-- **COMP-08 (Zero Paid Runtime):** Live deployed web app MUST remain free, publicly accessible, login-free, and zero-cost to operate through **February 3, 2027**.
+- **COMP-01 (Two-Tier License-Safe Data Boundary):** Repository MUST NOT contain `.zst`, `.jsonl`, `.parquet`, `.sqlite`, `.sqlite3`, `.duckdb`, per-game corpus mirrors, or copies of `meta/*.csv`. Public `web/public/data/*.json` holds **strictly statistical aggregates, model parameters, and 4–5 Cloud9 Kia showcase series draft excerpts**; optional local per-game drill-down writes exclusively to gitignored `web/.local-data/`.
+- **COMP-02 (Reproducible External Data Path):** ETL CLI MUST read raw GRID data from `--data-dir` / `STL_DATA_DIR` (defaulting to `../stl-hackathon-2026-grid-starter`).
+- **COMP-03 (Open-Source License):** Repository root MUST contain a standard MIT `LICENSE` file.
+- **COMP-04 (Full Riot Legal Jibber Jabber & GRID Attribution):** Both `README.md` and the web application footer MUST include: *"Match data is provided by GRID. DraftEdge is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc."*
+- **COMP-05 (Riot Esports Stage Integrity):** Zero LCU hooks or live OCR cheats; LAN stage usability is delivered via a **1-Page Printable A4/Letter Stage Sheet (`@media print`)**.
+- **COMP-06 (English Default + Verified Turkish i18n):** Default UI locale MUST be `en` (English) with complete, verified `tr` (Turkish) translation dictionary.
+- **COMP-07 (JetBrains Tooling & Bonus Story):** Repository MUST retain clean `.idea/` project configuration (PyCharm/WebStorm) and `AI_SHOWCASE.md` documenting real JetBrains IDE / Junie / Air workflows.
+- **COMP-08 (Zero Paid Runtime):** Public live web app MUST run with **$0 runtime cost**, zero required login, and zero mandatory external LLM keys through February 3, 2027.
 
 ---
 
 ## 2. Functional Requirements (`FR`)
 
-### A. Data Ingestion, Cleaning & Calibration (`etl/`)
-- **FR-01 (Valid Session Filtering):** ETL MUST ingest `meta/games.csv` and process only games where `session_valid` is true, explicitly handling dual-session series `2885343` (valid session 1 only).
-- **FR-02 (Rollback & Stable ID Integrity):** ETL MUST process GRID `.jsonl.zst` events in `sequenceNumber` order, accurately applying `!` rollback events (`team-!picked-character`, `team-!banned-character`, etc.), and join entities strictly via stable string IDs (`team_id`, `player_id`, `character_id`).
-- **FR-03 (Statistical Small-Sample Guard):** All champion, player, synergy, and counter win-rates MUST apply Empirical Bayes smoothing and expose sample counts (`n`) so 1–2 game outliers never report misleading 100%/0% certainty.
-- **FR-04 (Tournament Adaptive Calibration):** ETL & web engine MUST compute both **Historical Baseline (Prior)** and **Per-Tournament Metrics**, supporting an adaptive calibration mode (e.g., 3× recency weight on the selected active tournament) and surfacing **Tournament Drift** alerts where a team's objective priority or champion pool meaningfully shifted.
-- **FR-05 (Macro & `{x, y}` Telemetry Aggregation):** ETL MUST extract Blue/Red win-rates, average game duration, objective priorities (First Blood, Voidgrubs, First Dragon, Herald, Atakhan, Baron), and aggregated 24×24 Summoner's Rift early-game (`0–14 min`) pressure/kill density grids per team.
+### A. Data Hygiene, Role Inference, Coach Draft DNA & Telemetry (`etl/`)
+- **FR-01 (Session, Hygiene & Rollback Integrity):** Filter `meta/games.csv` to `title == "lol"`, `session_valid == True`, and `finished == True` (resolving dual-session `2885343` to valid session 1). Stream `.jsonl.zst` envelopes in `sequenceNumber` order, apply `!` rollback events (`series-!started-game`, `team-!picked-character`, `team-!banned-character`, `player-!purchased-item`), filter 6-player roster entries via active participation/stats to exact 5 active players, handle `<20`-action truncated drafts safely, and report exact hygiene counts.
+- **FR-02 (2026 First Selection Decoupling):** Determine `mapSide` (`blue` / `red`) and `pickOrder` (`first` / `second`, derived from `draftActions[0].drafter`) as **two independent variables** — never assuming Blue Map Side equals First Pick.
+- **FR-03 (Lane-Swap-Resistant Role Inference & Active Roster/Sub Tracking):** Infer Top/Jungle/Mid/Bot/Support per game from `1:30–8:00` normalized `{x, y}` spatial occupancy + `8:00` gold/item signatures across all 120 permutations with player career-role consensus fallback. Track each team's **Current Active 5-Player Starting Lineup** AND **Substitute Rotations** (e.g., `APA ↔ Loki`, `Tactical ↔ Zven`, `Dhokla ↔ Castle`, `Bwipo ↔ Gakgos`).
+- **FR-04 (Verified Coaching Staff Registry, Regime Split & 6-Dimension Coach Draft DNA):**
+  - Map verified split-by-split head/strategic coaching regimes (e.g., Cloud9 Kia 2026 Split 1–2 vs. Split 3 `IWillDominate / Veigarv2 / YamatoCannon`, LYON `Reignover / Rigby`, FlyQuest `Nukeduck`, Team Liquid `Brandini`, plus verified LEC/LCK staffs; unverified academy teams labeled transparently as `"Coaching Staff — [Split]"`).
+  - Compute per-regime **6-Dimension Coach Draft DNA**: (1) Phase-1 Target-Ban vs. Meta-Ban share, (2) Phase-2 Self-Protect vs. Open-Role Pinch share, (3) 2026 First Selection preference (Blue Map vs. FP1 vs. SP5), (4) Early Blind-Pick vs. SP5 Counter-Pick role allocation, (5) Player-Comfort vs. Patch-Meta lean, and (6) Preferred Comp Identity & Fearless Game 3–5 adaptation style (Archetype Pivot vs. Tier-2 Continuity).
+- **FR-05 (Statistical Rigor, Patch-Window Isolation & Hot-Streak Form):**
+  - Apply Empirical Bayes shrinkage and **90% Wilson confidence intervals** + evidence grades (`Strong`, `Moderate`, `Low Sample`) with explicit `k/n` counts on every scouting claim.
+  - Isolate **Patch Meta Strength** to the active patch window (latest 2–3 patches in scope) so stale early-season metas never pollute current meta priority.
+  - Compute **Player Hot-Streak / Recent Form** (performance & pick surge over the player's most recent 3 series / 8–10 games vs. baseline).
+- **FR-06 (Early-Game `{x, y}` Macro & Draft-Conditioned Plan Read):**
+  - Normalize `{x, y}` coordinates (`[0..15000, -300..14700]`) with anti-diagonal mirroring for Red-to-Blue team perspective.
+  - Extract **Jungle Start Quadrant (`1:30–2:15` Top vs. Bot)**, **First Gank Lane & Window (`2:30–7:00`)**, **First Scuttle (Top/Bot)**, **Early Lane-Swap Rate**, **`0–14m` Turret Plate Distribution (Top/Mid/Bot Strong-Side share)**, **First Blood / Voidgrubs / First Dragon / Herald / Baron rates & timings** (with Atakhan gated strictly to 2025 patches; zero fabricated ward metrics), and 24×24 spatial density grids.
+  - Compute hierarchical shrinkage (`League → Team → Jungler Archetype → Specific Jungler Champion`) so locking an opponent Jungler live in draft updates the expected early-game macro read.
 
-### B. Prep Mode — Opponent Macro Scouting (`web/`)
-- **FR-06 (Zero-Friction Team & Tournament Workspace):** On load, workspace defaults to a real flagship pro matchup (**Cloud9 Kia** vs. top LTA/LCS/LEC/LCK opponent) with full real data immediately visible; coaches can switch both teams, league/tournament scope, and patch context.
-- **FR-07 (Data-Backed "How to Win" Cards):** System MUST generate quantified coaching recommendations backed by conditional match evidence (e.g., opponent pick rate, win-rate drop when denied/banned, sample size `n`, and actionable takeaway).
-- **FR-08 (2D Summoner's Rift Tactical Map):** Interactive 2D Rift visualization displaying aggregated early-game (`0–14 min`) kill/pressure zones and objective tendencies for the selected matchup.
+### B. Predictive Models & Leak-Free 2026 Backtest (`etl/`)
+- **FR-07 (Synergy-, Counter-, Duo-Trap- & Coach-DNA-Aware Next-Action Predictor):**
+  - Predict `P(next pick or ban | draft state)` combining: active-lineup player comfort, **recent Hot-Streak form**, **Coach Draft DNA phase/ban habits**, **patch-isolated meta presence**, open-role constraint propagation, **intra-team 2v2 duo synergy (Mid–Jungle & Bot–Support)**, **double-pick turn (`SP1+SP2`, `FP2+FP3`, `FP4+FP5`) Duo-Lock affinity**, lane counter response, and AP/AD/Engage structural need.
+- **FR-08 (Elo-Deconfounded Live Draft Edge Model & First Selection Advisor):**
+  - Estimate chronological pre-game **Team Elo** separately from draft features so team strength never inflates champion win-rates.
+  - Output transparent **5-Component `Δ Draft Edge (± percentage points)`** decomposition (`Player Comfort & Form`, `2v2 Duo Synergy`, `Lane & Comp Counter`, `Comp Structure [AP/AD, Frontline/Engage, Lane Prio, Scaling]`, `Per-Role Fearless Pool Stress`) alongside baseline win probability and uncertainty band.
+  - Compute **First Selection Advisor** comparison (`Choose Blue Map Side` vs. `Choose 1st Pick [FP1]` vs. `Choose 2nd Pick [SP5 Counter]`) conditioned on current series Fearless lockouts.
+- **FR-09 (Strict Rolling-Origin 2026 Holdout Backtest):**
+  - Evaluate all 2026 valid 20-action games chronologically using **strictly prior games (`t_train < t_eval`)** — enforced by an automated unit test checking zero future leakage.
+  - Report Top-1, Top-3, Top-5 Hit Rate and Log-Loss (with seeded 1,000-iteration 95% bootstrap confidence intervals) comparing **DraftEdge Full** against **Patch-Meta-Only** and **Team-Habit-Only** baselines, overall and specifically on **Fearless Game 3–5**.
 
-### C. Bo5 Fearless Draft & Scenario Simulator (`web/`)
-- **FR-09 (Official Tournament Turn Sequence & Bo5 Fearless Lockout):** Full tournament pick/ban sequence (`B1-R1-R2-B2-B3-R3` bans/picks → Phase 2 bans `R4-B4-R5-B5` → Phase 2 picks `R4-B4-B5-R5`) across Games 1–5; every champion picked in Games `1..k-1` is permanently locked out for both teams in Game `k`.
-- **FR-10 (Ban Intent Classifier):** For every enemy ban, display an evidence-backed classification: **Target Ban** (high ally player comfort/WR vs. lower patch ban rate), **Meta / OP Denial** (high patch presence), and/or **Setup Tell** (banning a primary counter to an enemy comp archetype/champion), with suggested counter-action.
-- **FR-11 (Meta vs. Roster Flex & Constraint Propagation):** Distinguish **Meta Flex** from **Roster-Verified Flex** (detecting *Fake Flex* when a team plays a global flex in one role ≥90% of the time, and *Pocket Flex* when a specific player plays an off-meta secondary role). Unassigned picks display role probabilities and automatically narrow/lock as subsequent picks constrain open roles.
-- **FR-12 (Explainable Live Win-Rate & `Meta ↔ Comfort` Slider):** Update predicted Blue vs. Red win-rate live on every ban/pick with explicit additive factor decomposition (`Base/Side`, `Player Comfort`, `Synergy`, `Counter`, `Comp Balance`, `Fearless Fatigue`). Include an interactive **`Meta Priority ↔ Player Comfort`** coaching weight slider that re-ranks recommendations and win-rate live.
-- **FR-13 (Slot-Aware Recommendations, Role Pinching, Champion Burning & Enemy Response):**
-  - Early slots prioritize **Safe Blind Anchors** and **Flex Picks**, flagging **Volatile Blinds** with a warning.
-  - Ban Phase 2 automatically activates the **Role Pinching Radar**, highlighting remaining comfort champions in the opponent's 2 open roles.
-  - Surface **Champion Burn Value** when taking an enemy star pick permanently removes it from Games 2–5.
-  - Show **Top 3 Predicted Opponent Responses** for the next turn.
-- **FR-14 (Mid–Jungle Prio, Bot 2v2 & 6-Axis Composition Radar):** Live evaluation of Mid–Jungle tempo pairing, Top/Mid/Bot early lane priority (for 5:00 Voidgrubs / First Dragon), Bot 2v2 synergy identity, AP/AD damage balance, Frontline, Engage/CC, Range/Waveclear, and Early/Mid/Late scaling curve — plus a **Draft-to-Macro 3-Point Game Plan**.
-- **FR-15 (Fast Cockpit UX, Scenario Branching & Real Series Loader):**
-  - Keyboard-first auto-advance input (type partial name + `Enter` to lock active slot, 1-click lock from recommendation cards, `Ctrl+Z` undo, optional 30s mock-draft timer).
-  - **What-If / Plan B Branching:** Save and compare an alternative draft branch side-by-side from any turn.
-  - **Load Real Pro Series:** 1-click loader to hydrate the board with an actual GRID pro series (e.g., Cloud9 Kia Bo5) and simulate alternate branches.
-  - **3-Second Between-Game Calibration (`Blue/Red Won → Next Game`):** Locks the 10 played champions for Fearless, updates live tournament calibration state in-session, and recommends Blue vs. Red side selection for the next game.
-
-### D. Game 3–5 Chokepoint Simulator, Stage Binder & i18n (`web/`)
-- **FR-16 (Game 3–5 Fearless Chokepoint Simulator):** Quantifies per-role champion pool depth and lets coaches simulate targeting 1–2 opponent roles in Games 1–2 to inspect which player's comfort pool collapses first in Games 3–5.
-- **FR-17 (Riot-Compliant 1-Page Printable Stage Binder):** Clean `@media print` / PDF-ready single-page stage cheat sheet summarizing priority bans, IF–THEN decision tree / Plan B branches, Fearless lockouts & pinched roles, Mid–Jungle prio/side cues, and Top 3 "How to Win" bullets.
-- **FR-18 (Multi-Language i18n):** English (`en`) strict default with instant language switcher supporting Korean (`ko`), Chinese (`zh`), Spanish (`es`), and Turkish (`tr`) across all UI chrome and parameterized coaching templates.
+### C. Web Application — 3 Integrated Screens + Printable Stage Sheet (`web/`)
+- **FR-10 (Command Header, Active Lineup/Coach Selector, Guided Demo & URL State):**
+  - Opens directly into the tactical workspace (zero marketing fluff) defaulted to **Cloud9 Kia vs. LYON (2026 LCS Split 3 Playoffs)** with active 5-player lineups, substitute swap dropdowns, coaching regime selector, tournament/patch filter, **1-Click Guided Demo**, **Shareable Scenario URL (`Copy Link`)**, and `EN / TR` language toggle.
+- **FR-11 (Screen 1 — Matchup & Macro Dossier + C9 Self-Scout):**
+  - **Coach Draft DNA Card:** Visualizes the 6 measured coaching tendencies vs. league baseline.
+  - **Evidence-Graded "How to Win" & Draft Tells:** Ranked statistical tells (`z · log(1+n)`) and conditional drop-off insights with `k/n`, 90% Wilson CIs, and evidence grades.
+  - **Cloud9 Self-Scout ("Protect Our Picks"):** Shows which of our active players' comfort/hot-form picks opponents target-ban most and recommends FP1/early protection vs. backup pivots.
+  - **2D Summoner's Rift Early-Macro Schematic:** Architectural SVG map showing Jungle Start split, First Gank lane probabilities, Top/Mid/Bot `0–14m` Plate Strong-Side bars, Voidgrub/Dragon trade profile, and 24×24 early-kill pressure overlay.
+  - **Honest Per-Role Fearless Pool Matrix:** Active 5-player pools (with `🔥 Hot Form` badges, comfort game counts, and true per-role burnout projection across Bo3/Bo5 games).
+- **FR-12 (Screen 2 — 2026 First-Selection & Bo5 Fearless Draft Cockpit):**
+  - **Exact 20-Action 2026 Turn Engine:** Independent `Map Side (Blue/Red)` and `Pick Order (1st/2nd Pick)` controls; exact `FP/SP` turn order (`Ban1: FP-SP-FP-SP-FP-SP`, `Pick1: FP-SP-SP-FP-FP-SP`, `Ban2: SP-FP-SP-FP`, `Pick2: SP-FP-FP-SP`); cross-game Hard Fearless pick lockouts (bans do not carry over).
+  - **2-Second Zero-Friction Input:** Always-focused keyboard search + `Enter` auto-advance, 1-click lock from suggestion cards, `Ctrl+Z` undo, optional 30s clock, and **1-Click Real C9 Pro Series Replay** (step forward/backward through real C9 Bo5 drafts and branch into **"What-If / Plan B"** comparison!).
+  - **Live Tactical Intelligence Panels:**
+    1. *Ban Intent & Duo-Lock Trap Alert:* Classifies enemy bans (`Target Ban`, `Hot-Form Denial`, `Patch Meta Ban`, `Counter-Protection Setup Tell`) and warns before enemy double-pick turns (`SP1+SP2`, `FP2+FP3`, `FP4+FP5`) when high-synergy pairs remain open.
+    2. *Meta vs. Roster Flex & Constraint Propagation:* Flags *Fake Flex* vs. *Roster-Verified / Pocket Flex* and automatically narrows/locks lane assignments as subsequent picks constrain roles.
+    3. *Elo-Deconfounded Draft Edge Waterfall & `Meta ↔ Player Comfort` Slider:* Live `±Δ%` breakdown + coaching philosophy slider re-ranking recommendations in `< 50 ms`.
+    4. *Top-3 Recommendations, Predicted Enemy Responses, Phase-2 Open-Role Pinch Radar & Champion Burn Value:* Actionable coach-English explanations backed by `k/n` evidence.
+    5. *Mid–Jungle 2v2 Prio, Bot 2v2 Identity & Live Draft-Conditioned Macro Read:* Updates 5:00 Voidgrub/Dragon lane priority and expected enemy jungle start/first gank as soon as key champions lock.
+    6. *60-Second Between-Game Transition:* Marks game winner, locks 10 picks into the Fearless vault, runs the **First Selection Advisor** for Game `k+1`, and updates in-series tendencies.
+- **FR-13 (Riot-Compliant 1-Page Printable Stage Sheet):**
+  - Dedicated `@media print` A4/Letter single-page high-contrast tactical sheet containing matchup Coach DNA summary, priority bans & picks to protect, IF–THEN decision tree / Duo-Lock warnings, cumulative Fearless lockout grid + pinched roles, First Selection note, and 3-bullet early macro plan.
+- **FR-14 (Screen 3 — Model & Backtest Lab):**
+  - Displays transparent data hygiene pipeline (`745 series → 1,697 valid games → 1,669 full 20-action drafts`), 2026 First Selection empirical breakdown (`68% Red-Side FP in LCS 2026`), and full 2026 walk-forward backtest tables (Top-1/3/5 Hit Rate, Log-Loss, Game 3–5 Fearless subset, 95% bootstrap CIs).
 
 ---
 
 ## 3. Non-Functional Requirements (`NFR`)
 
-- **NFR-01 (Interactive Latency):** Every live draft action (ban, pick, undo, slider drag, branch switch) MUST recompute win-rate, flex constraints, and recommendations in **< 100 ms** client-side.
-- **NFR-02 (Initial Load & Bundle Budget):** Deployed web app MUST load cleanly with zero cold-start backend wait (static/edge Next.js hosting) and keep aggregated JSON payloads lean (< 5 MB total gzipped, lazy-loaded per module/team if needed).
-- **NFR-03 (ETL Performance & Determinism):** Full Python ETL over all valid GRID LoL games MUST complete cleanly on a standard laptop (< 120 s) and produce deterministic, reproducible JSON outputs.
-- **NFR-04 (Automated Test Coverage):**
-  - `etl/`: `pytest` suite covering rollback handling (`!`), `session_valid` filtering, `2885343` dual session, Empirical Bayes bounds, and output schema validity.
-  - `web/`: `vitest` suite covering exact 20-step turn sequence, Fearless lockout enforcement across Games 1–5, constraint-propagated flex resolution, win-rate bounds `[0, 100]` & factor sum consistency, and i18n key completeness across all 5 locales.
-- **NFR-05 (Visual & Responsive Quality):** Zero layout overflow or clipped controls at Desktop (`1440×900`), Laptop (`1280×800`), Mobile (`390×844`), and Print A4/Letter (`Stage Binder`).
-- **NFR-06 (Accessibility & Clarity):** Tabular numerals (`tabular-nums`) for all percentages/timings, WCAG AA text contrast on dark esports surfaces, keyboard-accessible draft input (`Enter` / `Escape` / `Ctrl+Z`).
+- **NFR-01 (Sub-50ms Client Reactivity):** Every draft action, undo, slider drag, and branch toggle MUST recompute in **< 50 ms** client-side.
+- **NFR-02 (Lean Zero-Cold-Start Bundle):** Static/edge deployable Next.js build; public aggregate JSON bundle `< 4 MB` uncompressed (`< 900 KB` gzipped).
+- **NFR-03 (Fast Deterministic ETL):** Full Python ETL + 2026 backtest over all 745 `.jsonl.zst` series MUST finish in **< 120 s** with fixed random seeds and reproducible outputs.
+- **NFR-04 (Automated Test Suites):**
+  - `etl/`: `pytest` verifying rollback `!`, `session_valid` & `2885343`, 2026 First Selection `mapSide != pickOrder`, role inference on C9 Kia & LYON, zero future leakage in backtest, and zero raw data leakage.
+  - `web/`: `vitest` verifying exact 20-step `FP/SP` sequence, decoupled Map Side vs. Pick Order, Hard Fearless cross-game lockouts, constraint-propagated flex locking, Duo-Lock trap trigger, Draft Edge decomposition consistency, URL state round-trip, and `en`/`tr` i18n completeness.
+- **NFR-05 (Anti-Slop Visual Precision & Responsive Integrity):** Architectural dark tactical UI (`Operate` standard), `tabular-nums` on every metric, WCAG AA contrast, zero horizontal overflow at `1440×900` and `390×844`, and clean 1-page `@media print` output.
