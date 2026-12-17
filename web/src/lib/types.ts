@@ -91,6 +91,13 @@ export interface ScenarioDuoRow {
   wr: number;
 }
 
+export interface TeamAvgGoldCurve {
+  mins: number[];
+  all: Array<number | null>;
+  wins: Array<number | null>;
+  losses: Array<number | null>;
+}
+
 export interface ScenarioSlice {
   summary: {
     games: number;
@@ -130,9 +137,11 @@ export interface ScenarioSlice {
     plate_shares: { top: number; mid: number; bot: number };
     plates_total_n: number;
     kill_cells: Array<[number, number, number]>;
+    avg_gold_curve?: TeamAvgGoldCurve | null;
   };
   draft_flow: {
     draft_20_n: number;
+    role_avg_pick_slot?: Partial<Record<Role, number | null>>;
     ban_phase_1: {
       bans_by: ScenarioBanItem[];
       bans_against: ScenarioBanItem[];
@@ -637,6 +646,10 @@ export interface ChampionModelEntry {
   patch_fp1_rate: number;
   elo_adj_edge: number;
   blind_safety: number;
+  avg_pick_slot?: number | null;
+  blind_rate?: number | null;
+  blind_wr?: number | null;
+  blind_games?: number;
 }
 
 export interface SynergyPair {

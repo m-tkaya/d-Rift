@@ -503,6 +503,20 @@ export function detectDuoLockThreats(
   return threats;
 }
 
+export interface TeamCompProfile {
+  adPct: number;
+  apPct: number;
+  tankCount: number;
+  earlyPower: number;
+  midPower: number;
+  latePower: number;
+  tankiness: number;
+  engage: number;
+  rangePoke: number;
+  offRoleChamps: Array<{ champion: string; role: Role; roleProb: number }>;
+  champPhases: Array<{ champion: string; role: Role; early: number; mid: number; late: number }>;
+}
+
 export interface DraftEdgeBreakdown {
   pregameBaseProb: number;
   projectedProb: number;
@@ -523,6 +537,7 @@ export interface DraftEdgeBreakdown {
     laneGd14: number;
     compStructure: number;
     fearlessPoolHealth: number;
+    structuralGuard: number;
   };
   compDiagnostics: {
     ourDamageSplit: { ad: number; ap: number; tank: number };
@@ -531,6 +546,8 @@ export interface DraftEdgeBreakdown {
     ourFrontline: number;
     ourPrio: number;
     ourScaling: number;
+    ourProfile: TeamCompProfile;
+    oppProfile: TeamCompProfile;
     midJungleSynergyLabel: string;
     warnings: string[];
   };
@@ -543,6 +560,8 @@ function evalCompScoreAndDiag(picks: string[], model: DraftModelBundle, locale: 
     tank = 0,
     eng = 0,
     front = 0,
+    peel = 0,
+    range = 0,
     prio = 0,
     scale = 0;
   for (const c of picks) {
@@ -554,6 +573,8 @@ function evalCompScoreAndDiag(picks: string[], model: DraftModelBundle, locale: 
     else tank++;
     eng += cm.engage;
     front += cm.frontline;
+    peel += cm.peel;
+    range += cm.range_poke;
     prio += cm.early_prio;
     scale += cm.scaling;
   }
@@ -610,14 +631,111 @@ function evalCompScoreAndDiag(picks: string[], model: DraftModelBundle, locale: 
   }
   return {
     score,
+    adRaw: ad,
+    apRaw: ap,
+    mixRaw: mix,
     ad: ad + mix * 0.5,
     ap: ap + mix * 0.5,
     tank,
     eng,
     front,
+    peel,
+    range,
     prio,
     scale,
     warnings,
+  };
+}
+
+function buildTeamCompProfileAndGuard(
+  resolved: ResolvedPickRole[],
+  lineup: Record<Role, PlayerProfile> | undefined,
+  comp: ReturnType<typeof evalCompScoreAndDiag>,
+  model: DraftModelBundle,
+  locale: Locale
+): { profile: TeamCompProfile; guardLogit: number; offRoleWarnings: string[] } {
+  const n = resolved.length;
+  const offRoleChamps: Array<{ champion: string; role: Role; roleProb: number }> = [];
+  const offRoleWarnings: string[] = [];
+  const champPhases: Array<{ champion: string; role: Role; early: number; mid: number; late: number }> = [];
+  let offRoleLogit = 0;
+
+  for (const rp of resolved) {
+    const cm = model.champions[rp.champion];
+    if (!cm) continue;
+    const roleProb = cm.role_probs[rp.primaryRole] ?? 0;
+    const pl = lineup?.[rp.primaryRole];
+    const playerGames = pl?.pool.find((p) => p.champion === rp.champion)?.games ?? 0;
+
+    // Normalize 0..3 traits to iTero-style 0..5.0 power bars
+    const early = Number(Math.min(5, Math.max(0.6, cm.early_prio * 1.45 + 0.55)).toFixed(1));
+    const late = Number(Math.min(5, Math.max(0.6, cm.scaling * 1.45 + 0.55)).toFixed(1));
+    const mid = Number(
+      Math.min(5, Math.max(0.8, (cm.early_prio * 0.45 + cm.scaling * 0.45 + cm.engage * 0.35) * 1.25 + 0.6)).toFixed(1)
+    );
+    champPhases.push({ champion: rp.champion, role: rp.primaryRole, early, mid, late });
+
+    // Only penalize unproven off-role assignments (players with 2+ real pro games get pocket-pick immunity!)
+    if (playerGames < 2 && roleProb < 0.05) {
+      offRoleChamps.push({ champion: rp.champion, role: rp.primaryRole, roleProb });
+      const isJungle = rp.primaryRole === "jungle";
+      const pen =
+        roleProb < 0.005
+          ? isJungle
+            ? -0.45
+            : -0.32
+          : roleProb < 0.015
+            ? isJungle
+              ? -0.34
+              : -0.22
+            : -0.1;
+      offRoleLogit += pen;
+      offRoleWarnings.push(
+        locale === "tr"
+          ? `Rol Dışı Uyarı: ${rp.champion} (${rp.primaryRole.toUpperCase()} rol uyumu %${(roleProb * 100).toFixed(1)})`
+          : `Off-Role Alert: ${rp.champion} in ${rp.primaryRole.toUpperCase()} (${(roleProb * 100).toFixed(1)}% pro role fit)`
+      );
+    }
+  }
+  offRoleLogit = Math.max(-1.25, offRoleLogit);
+
+  // Extreme structural breakdown guard (ZERO trigger on normal pro drafts; catches 5-AD / 0-Tank / 0-Engage troll comps!)
+  let extremeCompLogit = 0;
+  if (n >= 4) {
+    if (comp.ad >= 4.0 && comp.apRaw === 0) extremeCompLogit -= comp.adRaw + comp.mixRaw >= 5 ? 0.34 : 0.24;
+    if (comp.ap >= 4.0 && comp.adRaw === 0) extremeCompLogit -= comp.apRaw + comp.mixRaw >= 5 ? 0.34 : 0.24;
+    if (comp.front === 0) extremeCompLogit -= 0.28;
+    else if (comp.front === 1) extremeCompLogit -= 0.1;
+    if (comp.eng <= 1) extremeCompLogit -= 0.12;
+  }
+
+  const dmgTotal = comp.ad + comp.ap;
+  const adPct = dmgTotal > 0 ? Math.round((comp.ad / dmgTotal) * 100) : 50;
+  const apPct = dmgTotal > 0 ? 100 - adPct : 50;
+
+  const avgOf = (vals: number[]) =>
+    vals.length > 0 ? Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1)) : 0;
+
+  const tankiness = n > 0 ? Number(Math.min(5, ((comp.front + comp.peel * 0.28) / Math.max(1, n)) * 2.15).toFixed(1)) : 0;
+  const engage = n > 0 ? Number(Math.min(5, (comp.eng / Math.max(1, n)) * 2.35).toFixed(1)) : 0;
+  const rangePoke = n > 0 ? Number(Math.min(5, (comp.range / Math.max(1, n)) * 2.15).toFixed(1)) : 0;
+
+  return {
+    profile: {
+      adPct,
+      apPct,
+      tankCount: comp.tank,
+      earlyPower: avgOf(champPhases.map((p) => p.early)),
+      midPower: avgOf(champPhases.map((p) => p.mid)),
+      latePower: avgOf(champPhases.map((p) => p.late)),
+      tankiness,
+      engage,
+      rangePoke,
+      offRoleChamps,
+      champPhases,
+    },
+    guardLogit: offRoleLogit + extremeCompLogit,
+    offRoleWarnings,
   };
 }
 
@@ -754,6 +872,11 @@ export function computeEloDeconfoundedDraftEdge(params: {
 
   const ourComp = evalCompScoreAndDiag(ourPicks, model, locale);
   const oppComp = evalCompScoreAndDiag(oppPicks, model, locale);
+  const ourGuardInfo = buildTeamCompProfileAndGuard(ourResolved, ourLineup, ourComp, model, locale);
+  const oppGuardInfo = buildTeamCompProfileAndGuard(oppResolved, oppLineup, oppComp, model, locale);
+  if (ourGuardInfo.offRoleWarnings.length > 0) {
+    ourComp.warnings.unshift(...ourGuardInfo.offRoleWarnings);
+  }
 
   const lComfort = w.comfort_form * (ourCS.cScore - oppCS.cScore);
   const lSyn = w.duo_synergy * (ourSyn - oppSyn);
@@ -761,8 +884,9 @@ export function computeEloDeconfoundedDraftEdge(params: {
   const lGd14 = (w.lane_gd14 ?? 0) * laneGd14Diff;
   const lComp = w.comp_structure * (ourComp.score - oppComp.score);
   const lStress = w.fearless_pool_health * (ourCS.stress - oppCS.stress);
+  const lGuard = ourGuardInfo.guardLogit - oppGuardInfo.guardLogit;
 
-  const draftLogit = lComfort + lSyn + lCtr + lGd14 + lComp + lStress;
+  const draftLogit = lComfort + lSyn + lCtr + lGd14 + lComp + lStress + lGuard;
   const totalLogit = Math.max(-3.0, Math.min(3.0, baseLogit + draftLogit));
   const projectedProb = 1 / (1 + Math.exp(-totalLogit));
   const netDraftEdgePct = Number(((projectedProb - pregameBaseProb) * 100).toFixed(2));
@@ -773,7 +897,8 @@ export function computeEloDeconfoundedDraftEdge(params: {
     Math.abs(lCtr) +
     Math.abs(lGd14) +
     Math.abs(lComp) +
-    Math.abs(lStress);
+    Math.abs(lStress) +
+    Math.abs(lGuard);
   const deriv = pregameBaseProb * (1 - pregameBaseProb) * 100;
   const scaleFactor =
     sumAbsLogit > 1e-6 && Math.abs(draftLogit) > 1e-6
@@ -832,6 +957,7 @@ export function computeEloDeconfoundedDraftEdge(params: {
       laneGd14: toPct(lGd14),
       compStructure: toPct(lComp),
       fearlessPoolHealth: toPct(lStress),
+      structuralGuard: toPct(lGuard),
     },
     compDiagnostics: {
       ourDamageSplit: { ad: ourComp.ad, ap: ourComp.ap, tank: ourComp.tank },
@@ -840,6 +966,8 @@ export function computeEloDeconfoundedDraftEdge(params: {
       ourFrontline: ourComp.front,
       ourPrio: ourComp.prio,
       ourScaling: ourComp.scale,
+      ourProfile: ourGuardInfo.profile,
+      oppProfile: oppGuardInfo.profile,
       midJungleSynergyLabel: midJungleLabel,
       warnings: ourComp.warnings,
     },

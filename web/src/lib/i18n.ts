@@ -303,6 +303,11 @@ export const DICTIONARY = {
     patch_top_priority_heading: "Top Priority Champions on This Patch",
     patch_tournament_timeline: "Exact Patches Played in This Tournament",
     match_gold_curve_heading: "Match Gold Diff Trajectory & Major Objectives",
+    factor_structural_guard: "Off-Role / Comp Guard",
+    comp_profile_heading: "Side-by-Side Comp Profile",
+    role_pick_priority_heading: "Role Pick Priority (Avg Slot 1–5)",
+    team_gold_curve_heading: "Team Average Gold Trajectory (0–30m)",
+    patch_mode_draft_order: "Draft Order & Blind Picks",
     legal_footer:
       "Match data is provided by GRID. DraftEdge is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.",
   },
@@ -590,6 +595,11 @@ export const DICTIONARY = {
     patch_top_priority_heading: "Bu Yamadaki En Yüksek Öncelikli Şampiyonlar",
     patch_tournament_timeline: "Bu Turnuvada Oynanan Tam Yamalar",
     match_gold_curve_heading: "Maç İçi Altın Farkı Eğrisi & Büyük Objektifler",
+    factor_structural_guard: "Rol Dışı / Komp Koruması",
+    comp_profile_heading: "Yan Yana Komp Profili",
+    role_pick_priority_heading: "Rol Seçim Sırası (Ort. 1–5)",
+    team_gold_curve_heading: "Takım Ortalama Altın Eğrisi (0–30dk)",
+    patch_mode_draft_order: "Seçim Sırası & Kör Seçim",
     legal_footer:
       "Match data is provided by GRID. DraftEdge is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.",
   },

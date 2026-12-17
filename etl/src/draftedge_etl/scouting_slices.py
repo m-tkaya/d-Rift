@@ -157,6 +157,13 @@ def _build_single_scenario_slice(
 
     p1_roles: Counter[str] = Counter()
     p2_roles: Counter[str] = Counter()
+    role_pick_order_sum: Counter[str] = Counter()
+    role_pick_order_n: Counter[str] = Counter()
+
+    gc_marks = (0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30)
+    gc_all: dict[int, list[int]] = {mk: [] for mk in gc_marks}
+    gc_wins: dict[int, list[int]] = {mk: [] for mk in gc_marks}
+    gc_losses: dict[int, list[int]] = {mk: [] for mk in gc_marks}
 
     first_turn_stats: dict[str, list[Any]] = {}
     followup_turn_stats: dict[str, list[Any]] = {}
@@ -188,7 +195,7 @@ def _build_single_scenario_slice(
     champ_cap = 2 if compact else (7 if is_primary_all else 3)
     turn_cap = 2 if compact else (3 if is_primary_all else 2)
     duo_cap = 2 if compact else (3 if is_primary_all else 2)
-    kill_cap = 0 if compact else (22 if is_primary_all else 5)
+    kill_cap = 0 if compact else (20 if is_primary_all else 3)
 
     for g in sgames:
         gidx = game_idx_map[g["game_id"]]
@@ -223,6 +230,25 @@ def _build_single_scenario_slice(
                 comeback_k += 1
         if m.get("forward_pct") is not None and m["forward_pct"] > 0:
             fwd_vals.append(float(m["forward_pct"]))
+
+        if is_primary_all and not compact:
+            raw_gc = g.get("gold_curve") or ()
+            if raw_gc:
+                sign_t = 1 if g["team1_id"] == tid else -1
+                gc_by_min = {int(pt[0]): int(pt[1]) * sign_t for pt in raw_gc if len(pt) >= 2}
+                for mk in gc_marks:
+                    val_g = gc_by_min.get(mk)
+                    if val_g is None and mk > 0:
+                        if (mk - 1) in gc_by_min:
+                            val_g = gc_by_min[mk - 1]
+                        elif (mk + 1) in gc_by_min:
+                            val_g = gc_by_min[mk + 1]
+                    if val_g is not None:
+                        gc_all[mk].append(val_g)
+                        if won:
+                            gc_wins[mk].append(val_g)
+                        else:
+                            gc_losses[mk].append(val_g)
 
         for k in (
             "first_blood",
@@ -315,6 +341,16 @@ def _build_single_scenario_slice(
         if len(da) == 20:
             draft_20_n += 1
             is_fp = bool(m["is_first_pick"])
+
+            # GOL.gg Role Pick Priority: 1.0..5.0 average team-relative pick slot per role
+            team_pick_idx = 0
+            for s_all in da:
+                if s_all["team_id"] == tid and s_all["type"] == "pick" and s_all["character_name"]:
+                    team_pick_idx += 1
+                    rl_p = char_to_role.get(s_all["character_name"], get_champ_trait(s_all["character_name"]).prior_roles[0])
+                    if rl_p in ROLES and team_pick_idx <= 5:
+                        role_pick_order_sum[rl_p] += team_pick_idx
+                        role_pick_order_n[rl_p] += 1
 
             for s in da[:6]:
                 cn = s["character_name"]
@@ -513,74 +549,103 @@ def _build_single_scenario_slice(
         else []
     )
 
+    avg_gold_curve = None
+    if is_primary_all and not compact and len(gc_all[3]) >= 2:
+        def _avg_gc_row(bucket: dict[int, list[int]]) -> list[int | None]:
+            return [
+                int(round(sum(bucket[mk]) / len(bucket[mk]) / 10.0) * 10)
+                if len(bucket[mk]) >= 2 or (mk == 0 and len(bucket[mk]) >= 1)
+                else None
+                for mk in gc_marks
+            ]
+        avg_gold_curve = {
+            "mins": list(gc_marks),
+            "all": _avg_gc_row(gc_all),
+            "wins": _avg_gc_row(gc_wins),
+            "losses": _avg_gc_row(gc_losses),
+        }
+
+    role_avg_pick_slot = {
+        r: round(role_pick_order_sum[r] / role_pick_order_n[r], 2) if role_pick_order_n[r] >= 2 else None
+        for r in ROLES
+    }
+
+    summary_obj: dict[str, Any] = {
+        "games": ng,
+        "wins": wins,
+        "wr": round(wins / ng, 3),
+        "avg_duration_sec": int(sum(durations) / max(1, len(durations))),
+        "first_blood_rate": round(m_hits["first_blood"] / ng, 3),
+        "first_scuttle_rate": round(m_hits["first_scuttle"] / ng, 3),
+        "first_grubs_rate": round(m_hits["first_grubs"] / ng, 3),
+        "first_dragon_rate": round(m_hits["first_dragon"] / ng, 3),
+        "first_turret_rate": round(m_hits["first_turret"] / ng, 3),
+        "dragon_soul_rate": round(m_hits["dragon_soul"] / ng, 3),
+        "herald_rate": round(m_hits["herald"] / ng, 3),
+        "baron_rate": round(m_hits["baron"] / ng, 3),
+        "lane_swap_rate": round(m_hits["lane_swap"] / ng, 3),
+        "avg_gd14": int(round(sum(gd14_vals) / len(gd14_vals))) if gd14_vals else None,
+        "avg_gd10": int(round(sum(gd10_vals) / len(gd10_vals))) if gd10_vals else None,
+        "avg_vision_per_min": round(sum(vis_vals) / len(vis_vals), 2) if vis_vals else None,
+        "avg_control_wards": round(sum(cw_vals) / len(cw_vals), 1) if cw_vals else None,
+        "avg_wards_cleared_per_min": round(sum(wc_m_vals) / len(wc_m_vals), 2) if wc_m_vals else None,
+        "avg_oracle_lens_sec": int(round(sum(ol_vals) / len(ol_vals))) if ol_vals else None,
+        "avg_baron_power_play": int(round(sum(bpp_vals) / len(bpp_vals))) if bpp_vals else None,
+        "baron_power_plays_n": bpp_count,
+        "closeout_k": closeout_k,
+        "closeout_n": closeout_n,
+        "closeout_rate": round(closeout_k / closeout_n, 3) if closeout_n >= 3 else None,
+        "comeback_k": comeback_k,
+        "comeback_n": comeback_n,
+        "comeback_rate": round(comeback_k / comeback_n, 3) if comeback_n >= 3 else None,
+        "avg_forward_pct": round(sum(fwd_vals) / len(fwd_vals), 1) if fwd_vals else None,
+        "jungle_start_top_rate": round(m_hits["js_top"] / m_hits["js_n"], 3)
+        if m_hits["js_n"] > 0
+        else None,
+        "jungle_start_n": m_hits["js_n"],
+        "jungle_path_top": _avg_path_buckets(jpath_top_samples),
+        "jungle_path_bot": _avg_path_buckets(jpath_bot_samples),
+        "first_gank_shares": {
+            ln: round(m_hits[f"fg_{ln}"] / fg_sum, 3) if fg_n > 0 else 0.0
+            for ln in ("top", "mid", "bot")
+        },
+        "first_gank_n": fg_n,
+        "plate_shares": {
+            ln: round(plate_tot[ln] / pl_sum, 3) if pl_tot_n > 0 else 0.0
+            for ln in ("top", "mid", "bot")
+        },
+        "plates_total_n": pl_tot_n,
+        "kill_cells": sparse_kill_cells,
+    }
+    if avg_gold_curve is not None:
+        summary_obj["avg_gold_curve"] = avg_gold_curve
+
+    draft_flow_obj: dict[str, Any] = {
+        "draft_20_n": draft_20_n,
+        "ban_phase_1": {
+            "bans_by": _fmt_bans_by(b1_by, b1_by_rec, ban_cap),
+            "bans_against": _fmt_bans_against(b1_against, b1_ag_rec, ban_cap),
+        },
+        "pick_phase_1": {
+            "opening_role_shares": {r: round(p1_roles[r] / p1_tot, 3) for r in ROLES},
+            "first_turn_picks": _fmt_turn_picks(first_turn_stats, False),
+            "followup_turn_picks": _fmt_turn_picks(followup_turn_stats, False),
+        },
+        "ban_phase_2": {
+            "bans_by": _fmt_bans_by(b2_by, b2_by_rec, min(4, ban_cap)),
+            "bans_against": _fmt_bans_against(b2_against, b2_ag_rec, min(4, ban_cap)),
+        },
+        "pick_phase_2": {
+            "closing_role_shares": {r: round(p2_roles[r] / p2_tot, 3) for r in ROLES},
+            "closing_picks": _fmt_turn_picks(closing_turn_stats, True),
+        },
+    }
+    if not compact and any(v is not None for v in role_avg_pick_slot.values()):
+        draft_flow_obj["role_avg_pick_slot"] = role_avg_pick_slot
+
     return {
-        "summary": {
-            "games": ng,
-            "wins": wins,
-            "wr": round(wins / ng, 3),
-            "avg_duration_sec": int(sum(durations) / max(1, len(durations))),
-            "first_blood_rate": round(m_hits["first_blood"] / ng, 3),
-            "first_scuttle_rate": round(m_hits["first_scuttle"] / ng, 3),
-            "first_grubs_rate": round(m_hits["first_grubs"] / ng, 3),
-            "first_dragon_rate": round(m_hits["first_dragon"] / ng, 3),
-            "first_turret_rate": round(m_hits["first_turret"] / ng, 3),
-            "dragon_soul_rate": round(m_hits["dragon_soul"] / ng, 3),
-            "herald_rate": round(m_hits["herald"] / ng, 3),
-            "baron_rate": round(m_hits["baron"] / ng, 3),
-            "lane_swap_rate": round(m_hits["lane_swap"] / ng, 3),
-            "avg_gd14": int(round(sum(gd14_vals) / len(gd14_vals))) if gd14_vals else None,
-            "avg_gd10": int(round(sum(gd10_vals) / len(gd10_vals))) if gd10_vals else None,
-            "avg_vision_per_min": round(sum(vis_vals) / len(vis_vals), 2) if vis_vals else None,
-            "avg_control_wards": round(sum(cw_vals) / len(cw_vals), 1) if cw_vals else None,
-            "avg_wards_cleared_per_min": round(sum(wc_m_vals) / len(wc_m_vals), 2) if wc_m_vals else None,
-            "avg_oracle_lens_sec": int(round(sum(ol_vals) / len(ol_vals))) if ol_vals else None,
-            "avg_baron_power_play": int(round(sum(bpp_vals) / len(bpp_vals))) if bpp_vals else None,
-            "baron_power_plays_n": bpp_count,
-            "closeout_k": closeout_k,
-            "closeout_n": closeout_n,
-            "closeout_rate": round(closeout_k / closeout_n, 3) if closeout_n >= 3 else None,
-            "comeback_k": comeback_k,
-            "comeback_n": comeback_n,
-            "comeback_rate": round(comeback_k / comeback_n, 3) if comeback_n >= 3 else None,
-            "avg_forward_pct": round(sum(fwd_vals) / len(fwd_vals), 1) if fwd_vals else None,
-            "jungle_start_top_rate": round(m_hits["js_top"] / m_hits["js_n"], 3)
-            if m_hits["js_n"] > 0
-            else None,
-            "jungle_start_n": m_hits["js_n"],
-            "jungle_path_top": _avg_path_buckets(jpath_top_samples),
-            "jungle_path_bot": _avg_path_buckets(jpath_bot_samples),
-            "first_gank_shares": {
-                ln: round(m_hits[f"fg_{ln}"] / fg_sum, 3) if fg_n > 0 else 0.0
-                for ln in ("top", "mid", "bot")
-            },
-            "first_gank_n": fg_n,
-            "plate_shares": {
-                ln: round(plate_tot[ln] / pl_sum, 3) if pl_tot_n > 0 else 0.0
-                for ln in ("top", "mid", "bot")
-            },
-            "plates_total_n": pl_tot_n,
-            "kill_cells": sparse_kill_cells,
-        },
-        "draft_flow": {
-            "draft_20_n": draft_20_n,
-            "ban_phase_1": {
-                "bans_by": _fmt_bans_by(b1_by, b1_by_rec, ban_cap),
-                "bans_against": _fmt_bans_against(b1_against, b1_ag_rec, ban_cap),
-            },
-            "pick_phase_1": {
-                "opening_role_shares": {r: round(p1_roles[r] / p1_tot, 3) for r in ROLES},
-                "first_turn_picks": _fmt_turn_picks(first_turn_stats, False),
-                "followup_turn_picks": _fmt_turn_picks(followup_turn_stats, False),
-            },
-            "ban_phase_2": {
-                "bans_by": _fmt_bans_by(b2_by, b2_by_rec, min(4, ban_cap)),
-                "bans_against": _fmt_bans_against(b2_against, b2_ag_rec, min(4, ban_cap)),
-            },
-            "pick_phase_2": {
-                "closing_role_shares": {r: round(p2_roles[r] / p2_tot, 3) for r in ROLES},
-                "closing_picks": _fmt_turn_picks(closing_turn_stats, True),
-            },
-        },
+        "summary": summary_obj,
+        "draft_flow": draft_flow_obj,
         "champion_picks": champ_rows,
         "compositions": {
             "archetypes": arch_rows,

@@ -167,6 +167,11 @@ class OnlineDraftHistory:
         self.champ_total_bans: Counter[str] = Counter()
         self.champ_p1_picks: Counter[str] = Counter()
         self.champ_p1_resid_sum: dict[str, float] = collections.defaultdict(float)
+        # Pro pick-slot (1..10) & true same-role blind-pick telemetry (Drafter.lol + Prolytics standard)
+        self.champ_pick_slot_sum: dict[str, float] = collections.defaultdict(float)
+        self.champ_pick_slot_n: Counter[str] = Counter()
+        self.champ_blind_games: Counter[str] = Counter()
+        self.champ_blind_wins: Counter[str] = Counter()
         self.counter_pick_after: Counter[tuple[str, str]] = Counter()
 
         # Patch-major stratified setup ban -> pick (prevents 2025 era co-occurrence artifacts!)
@@ -666,6 +671,34 @@ class OnlineDraftHistory:
             res = resid1 if rtid == t1 else resid2
             self.champ_resid_sum[cn] += res
 
+        # Record exact 1..10 pick slot & true same-role blind-pick telemetry on clean 20-action drafts
+        if len(da) == 20:
+            pick_slot_by_team_champ: dict[tuple[str, str], int] = {}
+            for step in da:
+                if step["type"] == "pick" and step["character_name"] and step["team_id"] in (t1, t2):
+                    sq = int(step["seq"])
+                    slot_1_10 = (sq - 6) if sq <= 12 else (sq - 10)
+                    if 1 <= slot_1_10 <= 10:
+                        pick_slot_by_team_champ[(step["team_id"], step["character_name"])] = slot_1_10
+            for (rtid_s, cn_s), slot_v in pick_slot_by_team_champ.items():
+                self.champ_pick_slot_sum[cn_s] += slot_v
+                self.champ_pick_slot_n[cn_s] += 1
+            for rl in ROLES:
+                c1_r = by_team_roles[t1].get(rl)
+                c2_r = by_team_roles[t2].get(rl)
+                if c1_r and c2_r:
+                    s1 = pick_slot_by_team_champ.get((t1, c1_r))
+                    s2 = pick_slot_by_team_champ.get((t2, c2_r))
+                    if s1 is not None and s2 is not None and s1 != s2:
+                        if s1 < s2:
+                            self.champ_blind_games[c1_r] += 1
+                            if winner == t1:
+                                self.champ_blind_wins[c1_r] += 1
+                        else:
+                            self.champ_blind_games[c2_r] += 1
+                            if winner == t2:
+                                self.champ_blind_wins[c2_r] += 1
+
         for rtid, clist in by_team_champs.items():
             res = resid1 if rtid == t1 else resid2
             cl_sorted = sorted(set(clist))
@@ -945,7 +978,10 @@ def run_models_and_walkforward_backtest(
                         pk = (cl[i], cl[j])
                         dn = hist.duo_games[pk]
                         if dn >= 2:
-                            syn_sum += hist.duo_resid_sum[pk] / (dn + 8.0)
+                            base_i = hist.champ_resid_sum[cl[i]] / (hist.champ_total_picks[cl[i]] + 12.0)
+                            base_j = hist.champ_resid_sum[cl[j]] / (hist.champ_total_picks[cl[j]] + 12.0)
+                            # Pure Delta2 synergy: removes independent champion strength inflation
+                            syn_sum += (hist.duo_resid_sum[pk] / (dn + 8.0)) - 0.5 * (base_i + base_j)
 
                 ctr_sum = 0.0
                 gd14_sum = 0.0
@@ -955,7 +991,10 @@ def run_models_and_walkforward_backtest(
                     if ca and cb:
                         mn = hist.lane_matchup_games[(rl, ca, cb)]
                         if mn >= 2:
-                            ctr_sum += hist.lane_matchup_resid[(rl, ca, cb)] / (mn + 6.0)
+                            base_a = hist.champ_resid_sum[ca] / (hist.champ_total_picks[ca] + 12.0)
+                            base_b = hist.champ_resid_sum[cb] / (hist.champ_total_picks[cb] + 12.0)
+                            # Pure LoLalytics Delta2 counter: strictly antisymmetric delta2(A,B) == -delta2(B,A)
+                            ctr_sum += (hist.lane_matchup_resid[(rl, ca, cb)] / (mn + 6.0)) - (base_a - base_b)
                         gn = hist.lane_matchup_gd14_n[(rl, ca, cb)]
                         if gn >= 2:
                             gd14_sum += (hist.lane_matchup_gd14_sum[(rl, ca, cb)] / (gn + 6.0)) / 1000.0
@@ -1183,6 +1222,12 @@ def run_models_and_walkforward_backtest(
             3,
         )
 
+        slot_n = hist.champ_pick_slot_n[cn]
+        avg_pick_slot = round(hist.champ_pick_slot_sum[cn] / slot_n, 2) if slot_n >= 3 else None
+        blind_g = hist.champ_blind_games[cn]
+        blind_rate = round(blind_g / slot_n, 3) if slot_n >= 3 else None
+        blind_wr = round(hist.champ_blind_wins[cn] / blind_g, 3) if blind_g >= 3 else None
+
         champ_metrics[cn] = {
             "name": cn,
             "dd_key": tr.dd_key,
@@ -1203,6 +1248,10 @@ def run_models_and_walkforward_backtest(
             "patch_fp1_rate": round(final_meta_fp1.get(cn, 0.0), 4),
             "elo_adj_edge": round(eb_resid, 4),
             "blind_safety": blind_safety,
+            "avg_pick_slot": avg_pick_slot,
+            "blind_rate": blind_rate,
+            "blind_wr": blind_wr,
+            "blind_games": blind_g,
         }
 
     # 2. Export FULL non-trivial recency-weighted Team Habits (zero aggressive clipping!)
@@ -1247,7 +1296,10 @@ def run_models_and_walkforward_backtest(
         if dn >= 5:
             exp_co = (hist.champ_total_picks[c1] * hist.champ_total_picks[c2]) / (2.0 * tot_g)
             lift = round((dn + 1.0) / (exp_co + 2.0), 3)
-            edge = round(hist.duo_resid_sum[(c1, c2)] / (dn + 8.0), 4)
+            base_c1 = hist.champ_resid_sum[c1] / (hist.champ_total_picks[c1] + 12.0)
+            base_c2 = hist.champ_resid_sum[c2] / (hist.champ_total_picks[c2] + 12.0)
+            # Pure Delta2 synergy edge (removes Elo AND both champions' independent base strength)
+            edge = round((hist.duo_resid_sum[(c1, c2)] / (dn + 8.0)) - 0.5 * (base_c1 + base_c2), 4)
             if lift >= 1.35 or abs(edge) >= 0.03:
                 synergy_pairs.append(
                     {
@@ -1301,7 +1353,7 @@ def run_models_and_walkforward_backtest(
         for b_c, items in emp_setup_tells.items()
     }
 
-    # 6. Empirical Same-Role Lane Matchup Counters WITH synchronized `avg_gd14`!
+    # 6. Empirical Same-Role Lane Matchup Counters WITH LoLalytics Delta2 Normalization + synchronized `avg_gd14`!
     lane_counters: list[dict[str, Any]] = []
     seen_matchups: set[tuple[str, str, str]] = set()
     for (rl, c1, c2), mn in hist.lane_matchup_games.items():
@@ -1311,7 +1363,9 @@ def run_models_and_walkforward_backtest(
         if canon in seen_matchups:
             continue
         seen_matchups.add(canon)
-        edge_c1 = round(hist.lane_matchup_resid[(rl, c1, c2)] / (mn + 6.0), 4)
+        base_c1 = hist.champ_resid_sum[c1] / (hist.champ_total_picks[c1] + 12.0)
+        base_c2 = hist.champ_resid_sum[c2] / (hist.champ_total_picks[c2] + 12.0)
+        edge_c1 = round((hist.lane_matchup_resid[(rl, c1, c2)] / (mn + 6.0)) - (base_c1 - base_c2), 4)
         gn = hist.lane_matchup_gd14_n[(rl, c1, c2)]
         gd14_c1 = int(round(hist.lane_matchup_gd14_sum[(rl, c1, c2)] / gn)) if gn >= 3 else None
         if abs(edge_c1) >= 0.02 or mn >= 7 or (gd14_c1 is not None and abs(gd14_c1) >= 300):

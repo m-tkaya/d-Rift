@@ -25,6 +25,9 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Line,
+  LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -1126,7 +1129,112 @@ export function ScoutingWorkspace({
 
       {/* ================= SUB-TAB 2: DRAFT FLOW & BANS ================= */}
       {subTab === "flow" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="space-y-6">
+          {/* GOL.gg-Grade Role Pick Priority (Avg Team Pick Slot 1 -> 5) */}
+          {flow.role_avg_pick_slot && Object.values(flow.role_avg_pick_slot).some((v) => v != null) && (
+            <div className="studio-surface rounded-2xl p-5 space-y-4">
+              <SectionHeading
+                title={t(locale, "role_pick_priority_heading")}
+                subtitle={
+                  locale === "tr"
+                    ? `1.0 = ilk turda kör açılan rol · 5.0 = son sıraya (R5 counter) saklanan rol · ${scenarioLabel(scenario, locale)} (n=${flow.draft_20_n})`
+                    : `1.0 = blind-picked earliest in draft · 5.0 = saved for last-pick counter · ${scenarioLabel(scenario, locale)} (n=${flow.draft_20_n})`
+                }
+                right={
+                  compareMode && ourScenSlice?.draft_flow.role_avg_pick_slot ? (
+                    <span className="font-mono text-[10.5px] text-[#60A5FA]">
+                      ● {ourTeam.team_name} vs ● {focusedTeam.team_name}
+                    </span>
+                  ) : undefined
+                }
+              />
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+                {[...ROLES]
+                  .sort(
+                    (a, b) =>
+                      (flow.role_avg_pick_slot?.[a] ?? 99) - (flow.role_avg_pick_slot?.[b] ?? 99)
+                  )
+                  .map((r) => {
+                    const avgSlot = flow.role_avg_pick_slot?.[r] ?? null;
+                    const ourSlot = compareMode
+                      ? (ourScenSlice?.draft_flow.role_avg_pick_slot?.[r] ?? null)
+                      : null;
+                    const pct = avgSlot !== null ? Math.max(0, Math.min(100, ((avgSlot - 1) / 4) * 100)) : 50;
+                    const ourPct =
+                      ourSlot !== null ? Math.max(0, Math.min(100, ((ourSlot - 1) / 4) * 100)) : null;
+                    const tag =
+                      avgSlot === null
+                        ? "—"
+                        : avgSlot <= 2.55
+                          ? locale === "tr"
+                            ? "Erken Kör"
+                            : "Early Blind"
+                          : avgSlot >= 3.45
+                            ? locale === "tr"
+                              ? "Counter'a Saklı"
+                              : "Saved Counter"
+                            : locale === "tr"
+                              ? "Orta Tur"
+                              : "Mid Rotation";
+                    return (
+                      <div key={r} className="rounded-xl bg-white/[0.03] p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-[11px] font-bold text-white">
+                            {roleLabel(r, locale)}
+                          </span>
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                              avgSlot !== null && avgSlot <= 2.55
+                                ? "bg-[#3B82F6]/18 text-[#93C5FD]"
+                                : avgSlot !== null && avgSlot >= 3.45
+                                  ? "bg-[#10B981]/16 text-[#34D399]"
+                                  : "bg-white/[0.06] text-[#A1A1AA]"
+                            }`}
+                          >
+                            {tag}
+                          </span>
+                        </div>
+                        <div className="flex items-baseline justify-between font-mono tabular-nums">
+                          <span className="text-[20px] font-bold text-white">
+                            {avgSlot !== null ? avgSlot.toFixed(2) : "—"}
+                          </span>
+                          {ourSlot !== null && (
+                            <span className="text-[11px] text-[#60A5FA]">
+                              {ourShort} {ourSlot.toFixed(2)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          <div className="relative h-2 rounded-full bg-white/[0.08]">
+                            {ourPct !== null && (
+                              <div
+                                className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#3B82F6] ring-2 ring-[#09090B]"
+                                style={{ left: `${ourPct}%` }}
+                                title={`${ourTeam.team_name}: ${ourSlot?.toFixed(2)}`}
+                              />
+                            )}
+                            {avgSlot !== null && (
+                              <div
+                                className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white ring-2 ring-[#09090B]"
+                                style={{ left: `${pct}%` }}
+                                title={`${focusedTeam.team_name}: ${avgSlot.toFixed(2)}`}
+                              />
+                            )}
+                          </div>
+                          <div className="flex justify-between font-mono text-[9px] text-[#71717A]">
+                            <span>P1</span>
+                            <span>P3</span>
+                            <span>P5</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Phase 1 Bans */}
           <div className="luxury-panel rounded-xl p-5 space-y-4">
             <SectionHeading
@@ -1414,6 +1522,7 @@ export function ScoutingWorkspace({
                 </div>
               ))}
             </div>
+          </div>
           </div>
         </div>
       )}
@@ -1859,8 +1968,133 @@ export function ScoutingWorkspace({
 
       {/* ================= SUB-TAB 5: RIFT MACRO (0-14M) ================= */}
       {subTab === "macro" && (
-        <div className="space-y-4">
+        <div className="space-y-5">
           <Season16TimerStrip locale={locale} />
+
+          {/* GOL.gg-Grade Team Average Gold Diff Trajectory (0m -> 30m: All / Wins / Losses) */}
+          {(() => {
+            const gc = summ.avg_gold_curve ?? activeExplorer.scenarios.all.summary.avg_gold_curve;
+            if (!gc || gc.mins.length < 3) return null;
+            const chartData = gc.mins.map((m, idx) => ({
+              min: `${m}m`,
+              all: gc.all[idx],
+              wins: gc.wins[idx],
+              losses: gc.losses[idx],
+            }));
+            const fmtGold = (v: number | null | undefined) =>
+              v == null ? "—" : `${v >= 0 ? "+" : ""}${v}g`;
+            return (
+              <div className="studio-surface rounded-2xl p-5 space-y-3.5">
+                <SectionHeading
+                  title={t(locale, "team_gold_curve_heading")}
+                  subtitle={
+                    locale === "tr"
+                      ? `${focusedTeam.team_name} · Tüm Maçlar (Beyaz), Galibiyetler (Yeşil) ve Mağlubiyetler (Kırmızı kesikli) ortalama altın eğrisi`
+                      : `${focusedTeam.team_name} · Average gold trajectory across All Games (white), Wins (emerald), and Losses (dashed ruby)`
+                  }
+                  right={
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+                      {[
+                        ["@6m", gc.all[2]],
+                        ["@12m", gc.all[4]],
+                        ["@15m", gc.all[5]],
+                        ["@24m", gc.all[8]],
+                      ].map(([lbl, val]) => (
+                        <span
+                          key={String(lbl)}
+                          className="rounded-md bg-white/[0.04] px-2 py-0.5 text-[#D4D4D8]"
+                        >
+                          <span className="text-[#71717A] mr-1">{lbl}</span>
+                          <span
+                            className={
+                              typeof val === "number" && val >= 0
+                                ? "text-[#34D399] font-semibold"
+                                : typeof val === "number"
+                                  ? "text-[#F87171] font-semibold"
+                                  : "text-[#71717A]"
+                            }
+                          >
+                            {fmtGold(val as number | null)}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  }
+                />
+                <div className="h-[220px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={chartData} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
+                      <CartesianGrid stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" vertical={false} />
+                      <XAxis
+                        dataKey="min"
+                        stroke="#71717A"
+                        tick={{ fill: "#8E8E99", fontSize: 11 }}
+                        axisLine={{ stroke: "rgba(255,255,255,0.08)" }}
+                      />
+                      <YAxis
+                        stroke="#71717A"
+                        tick={{ fill: "#8E8E99", fontSize: 11 }}
+                        tickFormatter={(v) => `${v > 0 ? "+" : ""}${Math.round(Number(v) / 100) / 10}k`}
+                        axisLine={false}
+                        width={46}
+                      />
+                      <ReferenceLine y={0} stroke="rgba(255,255,255,0.22)" strokeWidth={1.2} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#111115",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          borderRadius: 12,
+                          fontSize: 12,
+                        }}
+                        formatter={(val: unknown, name: unknown) => {
+                          const nVal = typeof val === "number" ? `${val >= 0 ? "+" : ""}${val}g` : "—";
+                          const lbl =
+                            name === "wins"
+                              ? locale === "tr"
+                                ? "Galibiyet Ort."
+                                : "Wins Avg"
+                              : name === "losses"
+                                ? locale === "tr"
+                                  ? "Mağlubiyet Ort."
+                                  : "Losses Avg"
+                                : locale === "tr"
+                                  ? "Tüm Maçlar"
+                                  : "All Games";
+                          return [nVal, lbl];
+                        }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="wins"
+                        stroke="#34D399"
+                        strokeWidth={2}
+                        dot={{ r: 2.5, fill: "#34D399" }}
+                        connectNulls
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="all"
+                        stroke="#F4F4F5"
+                        strokeWidth={2.5}
+                        dot={{ r: 3, fill: "#F4F4F5" }}
+                        connectNulls
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="losses"
+                        stroke="#F87171"
+                        strokeWidth={2}
+                        strokeDasharray="4 4"
+                        dot={{ r: 2.5, fill: "#F87171" }}
+                        connectNulls
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Synchronized RiftMacroMap */}
             <div className="lg:col-span-5 luxury-panel rounded-xl p-5">

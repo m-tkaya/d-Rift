@@ -8,23 +8,25 @@ import {
   Clock,
   Film,
   Layers,
+  ListOrdered,
   Sparkles,
-  TrendingUp,
   Trophy,
   X,
 } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
-import { t } from "@/lib/i18n";
+import { ROLES } from "@/lib/draft-engine";
+import { roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
   FilmRoomQuery,
   Locale,
   PatchIntelBundle,
+  Role,
 } from "@/lib/types";
 
 interface PatchIntelDrawerProps {
   open: boolean;
-  initialMode?: "patch" | "tournament";
+  initialMode?: "patch" | "tournament" | "draft_order";
   initialPatch?: string;
   initialTournament?: string;
   patchIntel: PatchIntelBundle;
@@ -57,7 +59,8 @@ export function PatchIntelDrawer({
   onClose,
   onOpenFilmRoom,
 }: PatchIntelDrawerProps) {
-  const [mode, setMode] = useState<"patch" | "tournament">(initialMode);
+  const [mode, setMode] = useState<"patch" | "tournament" | "draft_order">(initialMode);
+  const [orderRoleFilter, setOrderRoleFilter] = useState<Role | "all">("all");
   const [selectedPatch, setSelectedPatch] = useState<string>(
     initialPatch || patchIntel.latest_patch || patchIntel.patches[0]?.patch || "16.17"
   );
@@ -94,6 +97,26 @@ export function PatchIntelDrawer({
     () => patchIntel.tournaments.find((ev) => ev.event === selectedEvent) ?? patchIntel.tournaments[0],
     [patchIntel.tournaments, selectedEvent]
   );
+
+  // Drafter.lol (Priority vs Saved-for-Last 1..10) + Prolytics (True Blind Picks % & WR)
+  const draftOrderStats = useMemo(() => {
+    const eligible = Object.values(model.champions).filter((c) => {
+      if (c.avg_pick_slot == null || c.pro_picks < 12) return false;
+      if (orderRoleFilter !== "all" && (c.role_probs[orderRoleFilter] ?? 0) < 0.28) return false;
+      return true;
+    });
+    const priorityPicks = [...eligible]
+      .sort((a, b) => (a.avg_pick_slot ?? 10) - (b.avg_pick_slot ?? 10))
+      .slice(0, 10);
+    const savedForLast = [...eligible]
+      .sort((a, b) => (b.avg_pick_slot ?? 0) - (a.avg_pick_slot ?? 0))
+      .slice(0, 10);
+    const blindMasters = [...eligible]
+      .filter((c) => (c.blind_games ?? 0) >= 8 && c.blind_rate != null && c.blind_wr != null)
+      .sort((a, b) => (b.blind_rate ?? 0) * (b.blind_wr ?? 0) - (a.blind_rate ?? 0) * (a.blind_wr ?? 0))
+      .slice(0, 12);
+    return { priorityPicks, savedForLast, blindMasters };
+  }, [model.champions, orderRoleFilter]);
 
   if (!open) return null;
 
@@ -159,6 +182,18 @@ export function PatchIntelDrawer({
               <Trophy className="h-3.5 w-3.5" />
               {t(locale, "patch_mode_by_tournament")} ({patchIntel.tournaments.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setMode("draft_order")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium cursor-pointer ${
+                mode === "draft_order"
+                  ? "bg-white text-[#09090B] font-semibold"
+                  : "text-[#A1A1AA] hover:text-white"
+              }`}
+            >
+              <ListOrdered className="h-3.5 w-3.5" />
+              {t(locale, "patch_mode_draft_order")}
+            </button>
           </div>
 
           {mode === "patch" && activePatchRec && (
@@ -181,7 +216,7 @@ export function PatchIntelDrawer({
               aria-label="Select Tournament"
               value={activeTournamentRec.event}
               onChange={(e) => setSelectedEvent(e.target.value)}
-              className="rounded-lg border border-[#D9B36C]/45 bg-[#121218] px-3 py-1.5 font-mono text-[12px] font-semibold text-[#F0D59B] focus:outline-none"
+              className="rounded-lg border border-white/12 bg-[#09090B] px-3 py-1.5 font-mono text-[12px] font-semibold text-white focus:border-[#3B82F6] focus:outline-none"
             >
               {patchIntel.tournaments.map((ev) => (
                 <option key={ev.event} value={ev.event}>
@@ -599,7 +634,156 @@ export function PatchIntelDrawer({
                   </div>
                 </div>
               </div>
+              {/* ================= MODE 3: DRAFT ORDER (1->10) & PROLYTICS BLIND PICKS ================= */}
             </>
+          )}
+
+          {mode === "draft_order" && (
+            <div className="space-y-5">
+              {/* Role Filter Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#121215] p-1">
+                  {(["all", ...ROLES] as const).map((rf) => (
+                    <button
+                      key={rf}
+                      type="button"
+                      onClick={() => setOrderRoleFilter(rf)}
+                      className={`rounded-md px-3 py-1 text-[11.5px] font-medium cursor-pointer ${
+                        orderRoleFilter === rf
+                          ? "bg-white text-[#09090B] font-semibold"
+                          : "text-[#8E8E99] hover:text-white"
+                      }`}
+                    >
+                      {rf === "all" ? (isTr ? "Tüm Roller" : "All Roles") : roleLabel(rf, locale)}
+                    </button>
+                  ))}
+                </div>
+                <span className="font-mono text-[10.5px] text-[#8E8E99]">
+                  {isTr
+                    ? "1.684 resmi GRID 20-turluk pro maç · ≥12 seçim"
+                    : "1,684 official GRID 20-turn pro games · ≥12 picks"}
+                </span>
+              </div>
+
+              {/* Drafter.lol Signature Dual-Column Dot-on-1..10-Track: Priority Picks vs Saved for Last */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {[
+                  {
+                    title: isTr ? "Öncelikli Seçimler (En Erken)" : "Priority Picks (Picked Earliest)",
+                    sub: isTr ? "1. Turda hemen kilitlenen çekirdek şampiyonlar" : "Locked earliest in Phase 1 (Avg Slot 1 → 10)",
+                    rows: draftOrderStats.priorityPicks,
+                    dotColor: "bg-[#3B82F6]",
+                    textColor: "text-[#60A5FA]",
+                  },
+                  {
+                    title: isTr ? "Sona Saklananlar (Counter / Cepler)" : "Saved for Last (Counters & Pockets)",
+                    sub: isTr ? "2. Faz & R5 counter sırasına saklananlar" : "Held back for Phase 2 & R5 counter slots",
+                    rows: draftOrderStats.savedForLast,
+                    dotColor: "bg-[#10B981]",
+                    textColor: "text-[#34D399]",
+                  },
+                ].map((col) => (
+                  <div key={col.title} className="studio-surface rounded-2xl p-4 space-y-3">
+                    <div>
+                      <div className="text-[13.5px] font-semibold text-white">{col.title}</div>
+                      <div className="text-[11px] text-[#8E8E99]">{col.sub}</div>
+                    </div>
+                    <div className="space-y-2">
+                      {col.rows.map((cm) => {
+                        const slot = cm.avg_pick_slot ?? 5.5;
+                        const pct = Math.max(0, Math.min(100, ((slot - 1) / 9) * 100));
+                        return (
+                          <button
+                            key={cm.name}
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenFilmRoom({ champion: cm.name });
+                            }}
+                            className="tactical-btn flex w-full items-center gap-3 rounded-xl bg-white/[0.03] px-3 py-2 text-left hover:bg-white/[0.07] cursor-pointer"
+                          >
+                            <ChampAvatar name={cm.name} ddKey={cm.dd_key} size="xs" />
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate text-[12.5px] font-semibold text-white">
+                                  {cm.name}
+                                </span>
+                                <span className={`font-mono text-[11px] font-bold tabular-nums ${col.textColor}`}>
+                                  #{slot.toFixed(1)}
+                                  <span className="ml-1 font-normal text-[#71717A]">({cm.pro_picks}g)</span>
+                                </span>
+                              </div>
+                              <div className="relative h-1.5 rounded-full bg-white/[0.08]">
+                                <div
+                                  className={`absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${col.dotColor} ring-2 ring-[#121215]`}
+                                  style={{ left: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Prolytics-Grade True Same-Role Blind Picks (Blind % & Blind WR) */}
+              <div className="studio-surface rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[13.5px] font-semibold text-white">
+                      {isTr
+                        ? "Gerçek Kör Seçim Güvenilirliği (Prolytics Standardı)"
+                        : "True Same-Role Blind Pick Reliability (Prolytics Standard)"}
+                    </div>
+                    <div className="text-[11px] text-[#8E8E99]">
+                      {isTr
+                        ? "Rakip aynı koridoru seçmeden ÖNCE kilitlenen maçlardaki Kör Seçim % ve Kör Kazanma Oranı (≥8 kör maç)"
+                        : "Measured strictly when locked BEFORE the opponent reveals the same lane (≥8 blind games)"}
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {draftOrderStats.blindMasters.map((cm) => {
+                    const br = Math.round((cm.blind_rate ?? 0) * 100);
+                    const bwr = Math.round((cm.blind_wr ?? 0.5) * 100);
+                    return (
+                      <button
+                        key={cm.name}
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenFilmRoom({ champion: cm.name });
+                        }}
+                        className="tactical-btn flex items-center justify-between gap-2 rounded-xl bg-white/[0.03] px-3 py-2 text-left hover:bg-white/[0.07] cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ChampAvatar name={cm.name} ddKey={cm.dd_key} size="xs" />
+                          <div className="min-w-0">
+                            <div className="truncate text-[12.5px] font-semibold text-white">{cm.name}</div>
+                            <div className="font-mono text-[10px] text-[#8E8E99]">
+                              {isTr ? "Kör" : "Blind"} {br}% · {cm.blind_games}g
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                            bwr >= 53
+                              ? "bg-[#10B981]/18 text-[#34D399]"
+                              : bwr <= 45
+                                ? "bg-[#EF4444]/16 text-[#F87171]"
+                                : "bg-white/[0.06] text-[#E4E4E7]"
+                          }`}
+                        >
+                          {bwr}% WR
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
           )}
         </div>
       </div>

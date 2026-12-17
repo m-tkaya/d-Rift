@@ -398,4 +398,69 @@ describe("DraftEdge V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", 
     });
     expect(pickRecs[0].factors && pickRecs[0].factors.length).toBeGreaterThan(0);
   });
+
+  it("penalizes off-role & 5-AD troll comps symmetrically while leaving legal pro comps undistorted", () => {
+    const equalTeamA = { ...c9, elo: 1600 };
+    const equalTeamB = { ...lyon, elo: 1600 };
+    const proMetaA = ["K'Sante", "Vi", "Orianna", "Kai'Sa", "Nautilus"];
+    const proMetaB = ["Gnar", "Xin Zhao", "Syndra", "Varus", "Rell"];
+    const troll5Ad = ["Caitlyn", "Jinx", "Lucian", "Ezreal", "Varus"];
+
+    // Legal pro meta comps incur ZERO structuralGuard distortion
+    const cleanEdge = computeEloDeconfoundedDraftEdge({
+      ourTeam: equalTeamA,
+      oppTeam: equalTeamB,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: proMetaA,
+      oppPicks: proMetaB,
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model,
+    });
+    expect(cleanEdge.factorsPct.structuralGuard).toBe(0);
+    expect(cleanEdge.compDiagnostics.ourProfile.earlyPower).toBeGreaterThan(0);
+    expect(cleanEdge.compDiagnostics.oppProfile.tankiness).toBeGreaterThan(0);
+
+    // 5-AD off-role troll comp drops severely (< 32%) and remains strictly symmetric under side swap!
+    const trollFwd = computeEloDeconfoundedDraftEdge({
+      ourTeam: equalTeamA,
+      oppTeam: equalTeamB,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: troll5Ad,
+      oppPicks: proMetaA,
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model,
+    });
+    const trollRev = computeEloDeconfoundedDraftEdge({
+      ourTeam: equalTeamB,
+      oppTeam: equalTeamA,
+      ourLineup: lyon.active_lineup,
+      oppLineup: c9.active_lineup,
+      ourMapSide: "red",
+      ourIsFirstPick: false,
+      ourPicks: proMetaA,
+      oppPicks: troll5Ad,
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model,
+    });
+    expect(trollFwd.projectedProb).toBeLessThan(0.32);
+    expect(trollFwd.factorsPct.structuralGuard).toBeLessThan(-15);
+    expect(trollFwd.compDiagnostics.ourProfile.offRoleChamps.length).toBeGreaterThanOrEqual(2);
+    expect(Math.abs(trollFwd.projectedProb + trollRev.projectedProb - 1.0)).toBeLessThan(0.001);
+    expect(Math.abs(trollFwd.factorsPct.structuralGuard + trollRev.factorsPct.structuralGuard)).toBeLessThan(0.1);
+
+    // V4.2 Pro Draft Order (1..10), Blind Pick WR, Role Pick Priority (1..5), and Team Avg Gold Curve
+    expect(model.champions["Orianna"]?.avg_pick_slot).toBeGreaterThan(1);
+    expect(model.champions["Orianna"]?.blind_rate).toBeGreaterThan(0.3);
+    expect(c9.explorer.scenarios.all.draft_flow.role_avg_pick_slot?.top).toBeGreaterThan(1);
+    expect(c9.explorer.scenarios.all.summary.avg_gold_curve?.mins.length).toBe(11);
+  });
 });

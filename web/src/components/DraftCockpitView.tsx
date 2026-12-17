@@ -786,6 +786,18 @@ export function DraftCockpitView({
                       <span>{t(locale, "factor_gd14")}</span>
                       <span className="font-mono">{fmtSignedPp(draftEdge.factorsPct.laneGd14)}</span>
                     </div>
+                    {Math.abs(draftEdge.factorsPct.structuralGuard) >= 0.05 && (
+                      <div className="flex items-center justify-between border-t border-white/[0.06] pt-1.5 font-medium">
+                        <span className="text-[#FCA5A5]">{t(locale, "factor_structural_guard")}</span>
+                        <span
+                          className={`font-mono font-semibold ${
+                            draftEdge.factorsPct.structuralGuard > 0 ? "text-[#34D399]" : "text-[#F87171]"
+                          }`}
+                        >
+                          {fmtSignedPp(draftEdge.factorsPct.structuralGuard)}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Honest Statistical Limitation Note */}
@@ -793,24 +805,26 @@ export function DraftCockpitView({
                     {isTr ? (
                       <>
                         <strong>Şeffaf Model Notu:</strong> 1.240 GRID maçında eğitilip 444 adet 2026 maçında
-                        test edildi (<span className="font-mono">LogLoss 0.6484</span>, güven aralığı{" "}
+                        test edildi (<span className="font-mono">LogLoss 0.6481</span>, saf{" "}
+                        <span className="font-mono">Δ₂</span> matchup normalizasyonu, güven aralığı{" "}
                         <span className="font-mono">
                           {Math.round(draftEdge.probBand[0] * 100)}–{Math.round(draftEdge.probBand[1] * 100)}%
                         </span>
-                        ). Maç öncesi gücü çoğunlukla <strong>Elo + Taraf</strong> belirler; Kompozisyon Dengesi
-                        ve 2v2 Sinerji regresyonda <span className="font-mono">0.00</span> ağırlık aldığı için
-                        aşağıda ayrı taktik uyarı olarak izlenir.
+                        ). Standart pro draftlarda saf GRID regresyonu çalışır; yalnızca oynanmamış{" "}
+                        <strong>rol dışı (off-role)</strong> veya aşırı yapısal kırılmalarda (5 AD / 0 Tank)
+                        simetrik <strong>Rol Dışı / Komp Koruması</strong> devreye girer.
                       </>
                     ) : (
                       <>
                         <strong>Honest Model Note:</strong> Fitted on 1,240 GRID matches &amp; tested on 444
-                        held-out 2026 games (<span className="font-mono">LogLoss 0.6484</span>, uncertainty band{" "}
+                        held-out 2026 games (<span className="font-mono">LogLoss 0.6481</span>, pure{" "}
+                        <span className="font-mono">Δ₂</span> matchup normalization, uncertainty band{" "}
                         <span className="font-mono">
                           {Math.round(draftEdge.probBand[0] * 100)}–{Math.round(draftEdge.probBand[1] * 100)}%
                         </span>
-                        ). Pregame odds are driven mostly by <strong>Elo + Side</strong>; Comp Balance &amp; 2v2
-                        Synergy received <span className="font-mono">0.00</span> L2 weight and are tracked below
-                        as structural warnings rather than fabricated win%.
+                        ). Standard pro drafts run pure fitted GRID weights; our symmetric{" "}
+                        <strong>Off-Role / Comp Guard</strong> activates strictly on unplayed off-roles or
+                        extreme 5-AD / 0-Frontline breakdowns.
                       </>
                     )}
                   </div>
@@ -1612,8 +1626,8 @@ export function DraftCockpitView({
             title={t(locale, "draft_edge_heading")}
             subtitle={
               isTr
-                ? `Güven aralığı ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6484`
-                : `Uncertainty band ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6484`
+                ? `Güven aralığı ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6481`
+                : `Uncertainty band ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6481`
             }
             right={
               <span className="rounded-md bg-[#10B981]/14 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#34D399]">
@@ -1648,9 +1662,12 @@ export function DraftCockpitView({
           <div className="space-y-1.5 pt-2.5 border-t border-white/[0.06] text-[12px] tabular-nums">
             {(
               [
-                [t(locale, "factor_comfort"), draftEdge.factorsPct.comfortForm, true],
-                [t(locale, "factor_counter"), draftEdge.factorsPct.laneCounter, true],
-                [t(locale, "factor_gd14"), draftEdge.factorsPct.laneGd14, true],
+                [t(locale, "factor_comfort"), draftEdge.factorsPct.comfortForm],
+                [t(locale, "factor_counter"), draftEdge.factorsPct.laneCounter],
+                [t(locale, "factor_gd14"), draftEdge.factorsPct.laneGd14],
+                ...(Math.abs(draftEdge.factorsPct.structuralGuard) >= 0.05
+                  ? ([[t(locale, "factor_structural_guard"), draftEdge.factorsPct.structuralGuard]] as const)
+                  : []),
               ] as const
             ).map(([lbl, val]) => (
               <div key={lbl} className="flex items-center justify-between">
@@ -1666,8 +1683,8 @@ export function DraftCockpitView({
             ))}
             <div className="pt-1.5 text-[11px] text-[#71717A] leading-relaxed">
               {isTr
-                ? "Not: 2v2 Sinerji, Komp Dengesi ve Fearless Havuz Baskısı 2025–2026 L2 regresyonunda 0.00 katsayı aldığı için sahte yüzde yerine sağdaki taktik panelde yapısal uyarı olarak gösterilir."
-                : "Note: 2v2 Synergy, Comp Balance & Pool Stress fitted to 0.00 L2 weight on holdout data and are surfaced as structural warnings in Panel C rather than synthetic win%."}
+                ? "Not: Koridor counter & sinerji skorları saf LoLalytics Δ₂ ile normalize edilir; Rol Dışı / Komp Koruması yalnızca oynanmamış off-role veya 5 AD / 0 Tank kırılmalarında simetrik olarak devreye girer."
+                : "Note: Lane counters & synergies are pure LoLalytics Δ₂ normalized; the Off-Role / Comp Guard triggers symmetrically only on unplayed off-roles or extreme 5-AD / 0-Frontline breakdowns."}
             </div>
           </div>
 
@@ -1761,30 +1778,105 @@ export function DraftCockpitView({
           </div>
         </div>
 
-        {/* Panel C: Season 16 Live Macro Plan & Comp Structure Diagnostics */}
+        {/* Panel C: iTero-Grade Side-by-Side Comp Profile & Season 16 Live Macro Plan */}
         <div className="studio-surface rounded-2xl p-5 space-y-3.5">
-          <SectionHeading title={t(locale, "live_macro_read_heading")} />
-          <Season16TimerStrip locale={locale} />
+          <SectionHeading
+            title={t(locale, "comp_profile_heading")}
+            subtitle={t(locale, "live_macro_read_heading")}
+          />
 
-          <div className="rounded-xl bg-white/[0.03] p-3.5 space-y-2 text-[12px]">
-            <div className="flex items-center justify-between font-mono text-[11px]">
-              <span className="text-[#A1A1AA]">
-                AD {draftEdge.compDiagnostics.ourDamageSplit.ad} · AP{" "}
-                {draftEdge.compDiagnostics.ourDamageSplit.ap} · Tank{" "}
-                {draftEdge.compDiagnostics.ourDamageSplit.tank}
-              </span>
-              <span className="text-white font-semibold">
-                Engage {draftEdge.compDiagnostics.ourEngage} · Front {draftEdge.compDiagnostics.ourFrontline}
-              </span>
-            </div>
-            <div className="text-[#E4E4E7]">{draftEdge.compDiagnostics.midJungleSynergyLabel}</div>
-            {draftEdge.compDiagnostics.warnings.map((w, i) => (
-              <div key={i} className="flex items-start gap-1.5 text-[#FCA5A5]">
-                <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                <span>{w}</span>
+          {/* Side-by-Side Team Comp Comparison (Our Team vs Opponent: Early/Mid/Late, AD/AP%, Tankiness, Engage) */}
+          {(() => {
+            const ourP = draftEdge.compDiagnostics.ourProfile;
+            const oppP = draftEdge.compDiagnostics.oppProfile;
+            const ourBarBg = ourMapSide === "blue" ? "bg-[#3B82F6]" : "bg-[#EF4444]";
+            const oppBarBg = ourMapSide === "blue" ? "bg-[#EF4444]" : "bg-[#3B82F6]";
+            const rows: Array<{ label: string; ourVal: number; oppVal: number }> = [
+              { label: isTr ? "Erken Oyun" : "Early Power", ourVal: ourP.earlyPower, oppVal: oppP.earlyPower },
+              { label: isTr ? "Orta Oyun" : "Mid Power", ourVal: ourP.midPower, oppVal: oppP.midPower },
+              { label: isTr ? "Geç Oyun" : "Late Scaling", ourVal: ourP.latePower, oppVal: oppP.latePower },
+              { label: isTr ? "Ön Cephe / Tank" : "Tankiness", ourVal: ourP.tankiness, oppVal: oppP.tankiness },
+              { label: isTr ? "Savaş Başlatma" : "Engage", ourVal: ourP.engage, oppVal: oppP.engage },
+            ];
+            return (
+              <div className="rounded-xl bg-white/[0.03] p-3.5 space-y-2.5 text-[11.5px]">
+                <div className="flex items-center justify-between font-semibold">
+                  <span className={`truncate max-w-[44%] ${ourSideColor}`}>{ourTeam.team_name}</span>
+                  <span className="font-mono text-[10px] text-[#71717A]">0–5.0</span>
+                  <span className={`truncate max-w-[44%] text-right ${oppSideColor}`}>{oppTeam.team_name}</span>
+                </div>
+
+                {/* AD vs AP Damage Split Bars */}
+                <div className="grid grid-cols-2 gap-2.5 pb-1 border-b border-white/[0.06]">
+                  {[
+                    { p: ourP, name: ourTeam.team_name },
+                    { p: oppP, name: oppTeam.team_name },
+                  ].map((side, sIdx) => (
+                    <div key={sIdx} className="space-y-1">
+                      <div className="flex items-center justify-between font-mono text-[10px]">
+                        <span className="text-[#FBBF24]">AD {side.p.adPct}%</span>
+                        <span className="text-[#A5B4FC]">AP {side.p.apPct}%</span>
+                      </div>
+                      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                        <div className="bg-[#F59E0B] transition-all" style={{ width: `${side.p.adPct}%` }} />
+                        <div className="bg-[#818CF8] transition-all" style={{ width: `${side.p.apPct}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Early / Mid / Late / Tankiness / Engage Symmetric Center-Out Bars */}
+                <div className="space-y-1.5 tabular-nums">
+                  {rows.map((r) => (
+                    <div key={r.label} className="grid grid-cols-[36px_1fr_84px_1fr_36px] items-center gap-1.5">
+                      <span
+                        className={`font-mono text-[11px] font-semibold ${
+                          r.ourVal > r.oppVal + 0.15 ? ourSideColor : "text-[#D4D4D8]"
+                        }`}
+                      >
+                        {r.ourVal > 0 ? r.ourVal.toFixed(1) : "—"}
+                      </span>
+                      <div className="flex h-1.5 justify-end overflow-hidden rounded-full bg-white/[0.06]">
+                        <div
+                          className={`rounded-full transition-all ${ourBarBg}`}
+                          style={{ width: `${Math.min(100, (r.ourVal / 5) * 100)}%` }}
+                        />
+                      </div>
+                      <span className="text-center text-[10.5px] font-medium text-[#8E8E99] truncate">
+                        {r.label}
+                      </span>
+                      <div className="flex h-1.5 justify-start overflow-hidden rounded-full bg-white/[0.06]">
+                        <div
+                          className={`rounded-full transition-all ${oppBarBg}`}
+                          style={{ width: `${Math.min(100, (r.oppVal / 5) * 100)}%` }}
+                        />
+                      </div>
+                      <span
+                        className={`text-right font-mono text-[11px] font-semibold ${
+                          r.oppVal > r.ourVal + 0.15 ? oppSideColor : "text-[#D4D4D8]"
+                        }`}
+                      >
+                        {r.oppVal > 0 ? r.oppVal.toFixed(1) : "—"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="border-t border-white/[0.06] pt-2 text-[11.5px] text-[#E4E4E7]">
+                  {draftEdge.compDiagnostics.midJungleSynergyLabel}
+                </div>
+
+                {draftEdge.compDiagnostics.warnings.map((w, i) => (
+                  <div key={i} className="flex items-start gap-1.5 text-[11.5px] text-[#FCA5A5]">
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                    <span>{w}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            );
+          })()}
+
+          <Season16TimerStrip locale={locale} />
 
           <ul className="space-y-1.5 text-[12px] text-[#D4D4D8]">
             {liveMacro.bullets.map((b, i) => (
