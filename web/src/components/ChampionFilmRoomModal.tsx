@@ -471,10 +471,10 @@ export function ChampionFilmRoomModal({
                     <Area
                       type="monotone"
                       dataKey="diff"
-                      stroke="#D9B36C"
-                      strokeWidth={2}
-                      fill="#D9B36C"
-                      fillOpacity={0.18}
+                      stroke="#3B82F6"
+                      strokeWidth={2.2}
+                      fill="#3B82F6"
+                      fillOpacity={0.2}
                       isAnimationActive={false}
                     />
                   </AreaChart>
@@ -744,13 +744,15 @@ export function ChampionFilmRoomModal({
                 </div>
               )}
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em]">
-                  <span className="text-[#D9B36C]">{t(locale, "film_room_eyebrow")}</span>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="truncate font-display text-[22px] sm:text-[26px] font-bold tracking-[-0.025em] text-white leading-tight">
+                    {scopeTitle || (isTr ? "Pro Maç Arşivi" : "Pro Match Archive")}
+                  </h2>
                   <span
-                    className={`rounded border px-1.5 py-0.5 text-[9px] ${
+                    className={`rounded-md px-2 py-0.5 text-[10.5px] font-medium ${
                       filmMode === "full_corpus"
-                        ? "border-[#10B981]/35 bg-[#10B981]/12 text-[#6EE7B7]"
-                        : "border-amber-400/35 bg-amber-500/12 text-amber-200"
+                        ? "bg-[#10B981]/14 text-[#34D399]"
+                        : "bg-white/[0.08] text-[#D4D4D8]"
                     }`}
                   >
                     {filmMode === "loading"
@@ -762,9 +764,6 @@ export function ChampionFilmRoomModal({
                         : t(locale, "film_showcase_mode_badge")}
                   </span>
                 </div>
-                <h2 className="mt-1 truncate font-display text-[26px] sm:text-[30px] font-semibold uppercase tracking-wide text-[#F6F5F1] leading-none">
-                  {scopeTitle || (isTr ? "Pro Maç Arşivi" : "Pro Match Archive")}
-                </h2>
 
                 {/* Scope Escalation Pills (Player -> Team -> All Pro Matches!) */}
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">

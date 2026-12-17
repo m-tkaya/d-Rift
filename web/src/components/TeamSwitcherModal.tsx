@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
+import { TeamCrest } from "./TacticalPrimitives";
 import { t } from "@/lib/i18n";
 import type { Locale, TeamIndexCard } from "@/lib/types";
 
@@ -18,8 +19,7 @@ interface TeamSwitcherModalProps {
 }
 
 /**
- * Clean, calm searchable modal for picking any of the 44 pro teams without
- * cluttering the top of the workspace with a permanent 3-row pill wall.
+ * Searchable global team picker for all 44 pro teams — replaces ugly native `<select>` dropdowns everywhere.
  */
 export function TeamSwitcherModal({
   open,
@@ -60,40 +60,40 @@ export function TeamSwitcherModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/72 px-4 pt-16 pb-8 backdrop-blur-[4px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 px-4 pt-14 pb-8 backdrop-blur-sm"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
-        className="flex max-h-[78vh] w-full max-w-[720px] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0B0B10] shadow-2xl"
+        className="flex max-h-[80vh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#121215] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-3.5">
-          <h3 className="font-display text-[20px] font-semibold uppercase tracking-wide text-[#F6F5F1]">
+        <div className="flex items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-4">
+          <h3 className="font-display text-[18px] font-semibold tracking-tight text-[#FAFAFA]">
             {title}
           </h3>
           <button
             type="button"
             onClick={onClose}
             aria-label={t(locale, "close_drawer")}
-            className="rounded-lg border border-white/10 bg-white/[0.04] p-1.5 text-[#A1A1AA] hover:text-white cursor-pointer"
+            className="rounded-lg bg-white/[0.05] p-1.5 text-[#A1A1AA] hover:bg-white/10 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="space-y-3 border-b border-white/[0.06] px-5 py-3.5">
+        <div className="space-y-3 border-b border-white/[0.07] px-5 py-3.5">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#71717A]" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#71717A]" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t(locale, "search_teams")}
               autoFocus
-              className="w-full rounded-xl border border-white/12 bg-[#07070A] pl-9 pr-3 py-2 text-[13px] text-[#F6F5F1] placeholder:text-[#71717A] focus:border-[#D9B36C] focus:outline-none"
+              className="w-full rounded-xl border border-white/10 bg-[#09090B] pl-10 pr-3.5 py-2.5 text-[13.5px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#3B82F6] focus:outline-none"
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -102,10 +102,10 @@ export function TeamSwitcherModal({
                 key={reg}
                 type="button"
                 onClick={() => setRegion(reg)}
-                className={`rounded-lg border px-2.5 py-1 font-mono text-[10.5px] cursor-pointer ${
+                className={`rounded-lg px-3 py-1 text-[12px] font-medium cursor-pointer transition-colors ${
                   region === reg
-                    ? "border-[#D9B36C]/50 bg-[#D9B36C]/15 text-[#F0D59B]"
-                    : "border-white/[0.07] bg-white/[0.02] text-[#8E8E99] hover:text-white"
+                    ? "bg-white text-[#09090B] font-semibold"
+                    : "bg-white/[0.04] text-[#A1A1AA] hover:bg-white/[0.08] hover:text-white"
                 }`}
               >
                 {reg === "ALL"
@@ -118,7 +118,7 @@ export function TeamSwitcherModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 overflow-y-auto p-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 overflow-y-auto p-4">
           {filtered.map((tm) => {
             const isSel = tm.team_id === selectedTeamId;
             return (
@@ -129,37 +129,35 @@ export function TeamSwitcherModal({
                   onSelect(tm.team_id);
                   onClose();
                 }}
-                className={`tactical-btn flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left cursor-pointer ${
+                className={`tactical-btn flex items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-left cursor-pointer ${
                   isSel
-                    ? "border-[#D9B36C]/65 bg-[#D9B36C]/14"
-                    : "border-white/[0.07] bg-[#121218] hover:border-white/20"
+                    ? "bg-[#3B82F6]/16 ring-1 ring-inset ring-[#3B82F6]/50"
+                    : "bg-white/[0.028] hover:bg-white/[0.06]"
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-[13.5px] font-semibold text-[#F6F5F1]">
-                      {tm.team_name}
-                    </span>
-                    {tm.tier === "tier2" && (
-                      <span className="rounded bg-white/10 px-1 py-[1px] font-mono text-[8.5px] font-semibold text-[#A1A1AA]">
-                        T2
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <TeamCrest name={tm.team_name} region={tm.region} size="sm" />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-[13.5px] font-semibold text-[#FAFAFA]">
+                        {tm.team_name}
                       </span>
-                    )}
-                    {tm.has_2026 && (
-                      <span className="rounded bg-[#10B981]/15 px-1 py-[1px] font-mono text-[8.5px] font-semibold text-[#6EE7B7]">
-                        2026
-                      </span>
-                    )}
-                  </div>
-                  <div className="truncate font-mono text-[10px] text-[#8E8E99]">
-                    {tm.region} · {tm.head_coach}
+                      {tm.tier === "tier2" && (
+                        <span className="rounded bg-white/10 px-1 py-[1px] text-[9.5px] font-medium text-[#A1A1AA]">
+                          T2
+                        </span>
+                      )}
+                    </div>
+                    <div className="truncate text-[11.5px] text-[#71717A]">
+                      {tm.region} · {tm.head_coach}
+                    </div>
                   </div>
                 </div>
-                <div className="shrink-0 text-right font-mono tabular-nums">
-                  <div className="text-[12.5px] font-semibold text-[#F0D59B]">
+                <div className="shrink-0 text-right tabular-nums">
+                  <div className="text-[13px] font-semibold text-[#FAFAFA]">
                     {Math.round(tm.active_wr * 100)}%
                   </div>
-                  <div className="text-[9.5px] text-[#71717A]">Elo {Math.round(tm.elo)}</div>
+                  <div className="text-[11px] text-[#71717A]">Elo {Math.round(tm.elo)}</div>
                 </div>
               </button>
             );

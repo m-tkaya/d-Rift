@@ -22,7 +22,7 @@ import {
   Tooltip,
 } from "recharts";
 import { ChampAvatar } from "./ChampAvatar";
-import { SectionHeading } from "./TacticalPrimitives";
+import { SectionHeading, TeamCrest } from "./TacticalPrimitives";
 import { ROLES } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import type {
@@ -471,106 +471,85 @@ export function PlayerIntelligenceView({
 
   return (
     <div className="space-y-6">
-      {/* Header + Mode Switcher */}
-      <div className="luxury-panel rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-2xl">
-            <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#7DD3FC]">
-              <UserCheck className="h-3.5 w-3.5" />
-              <span>
-                {locale === "tr"
-                  ? "13 Pro İstatistik & Koridor Metriği · Role Göre Normalize Taban"
-                  : "13 Pro Box & Laning Metrics · Role-Normalized Baselines"}
-              </span>
-            </div>
-            <h1 className="mt-1 font-display text-[28px] font-semibold uppercase tracking-wide text-[#F6F5F1] leading-none">
-              {t(locale, "player_lab_title")}
-            </h1>
-            <p className="mt-1.5 text-[13px] text-[#9A9AA6]">{t(locale, "player_lab_subtitle")}</p>
-          </div>
-
-          <div className="inline-flex rounded-xl border border-white/10 bg-[#0A0A0E] p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setMode("h2h");
-                setInspectedGlobal(null);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
-                mode === "h2h"
-                  ? "bg-[#F6F5F1] text-[#09090D] font-semibold"
-                  : "text-[#A1A1AA] hover:text-white"
-              }`}
-            >
-              <Swords className="h-3.5 w-3.5" />
-              {t(locale, "player_mode_h2h")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("directory")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
-                mode === "directory"
-                  ? "bg-[#F6F5F1] text-[#09090D] font-semibold"
-                  : "text-[#A1A1AA] hover:text-white"
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              {t(locale, "player_mode_directory")} ({teamsIndex.players_directory?.length ?? 0})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("matrix");
-                setInspectedGlobal(null);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
-                mode === "matrix"
-                  ? "bg-[#F6F5F1] text-[#09090D] font-semibold"
-                  : "text-[#A1A1AA] hover:text-white"
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {t(locale, "player_mode_matrix")}
-            </button>
-          </div>
+      {/* Header + Mode Switcher (Zero Eyebrow, Zero Native <select> Clutter!) */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-2xl">
+          <h1 className="font-display text-[26px] sm:text-[30px] font-bold tracking-[-0.03em] text-[#FAFAFA] leading-tight">
+            {t(locale, "player_lab_title")}
+          </h1>
+          <p className="mt-1 text-[13px] text-[#8E8E99]">
+            {locale === "tr"
+              ? `13 koridor & ekonomi metriği · ${teamsIndex.players_directory?.length ?? 0} profesyonel oyuncu · Şampiyon Counter & 2v2 matrisi`
+              : `13 role-normalized laning & economy metrics · ${teamsIndex.players_directory?.length ?? 0} pro starters · Counter & 2v2 matrix`}
+          </p>
         </div>
 
-        {/* Team Selectors in H2H Mode */}
-        {mode === "h2h" && (
-          <div className="flex flex-wrap items-center gap-2.5 border-t border-white/[0.06] pt-3.5">
-            <select
-              value={ourTeam.team_id}
-              onChange={(e) => onSelectOurTeam(e.target.value)}
-              className="rounded-lg border border-[#D9B36C]/40 bg-[#121218] px-3 py-1.5 text-[12.5px] font-semibold text-[#F6F5F1]"
-            >
-              {teamsIndex.teams.map((tm) => (
-                <option key={tm.team_id} value={tm.team_id}>
-                  {tm.team_name} ({tm.region})
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={onSwapTeams}
-              title={t(locale, "swap_teams")}
-              className="tactical-btn rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-[#A1A1AA] hover:text-[#F0D59B] cursor-pointer"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-            </button>
-            <select
-              value={oppTeam.team_id}
-              onChange={(e) => onSelectOppTeam(e.target.value)}
-              className="rounded-lg border border-[#38BDF8]/35 bg-[#121218] px-3 py-1.5 text-[12.5px] font-semibold text-[#F6F5F1]"
-            >
-              {teamsIndex.teams.map((tm) => (
-                <option key={tm.team_id} value={tm.team_id}>
-                  {tm.team_name} ({tm.region})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <div className="inline-flex rounded-xl bg-[#121215] border border-white/[0.07] p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMode("h2h");
+              setInspectedGlobal(null);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
+              mode === "h2h"
+                ? "bg-white text-[#09090B] font-semibold"
+                : "text-[#A1A1AA] hover:text-white"
+            }`}
+          >
+            <Swords className="h-3.5 w-3.5" />
+            {t(locale, "player_mode_h2h")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("directory")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
+              mode === "directory"
+                ? "bg-white text-[#09090B] font-semibold"
+                : "text-[#A1A1AA] hover:text-white"
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            {t(locale, "player_mode_directory")} ({teamsIndex.players_directory?.length ?? 0})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("matrix");
+              setInspectedGlobal(null);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
+              mode === "matrix"
+                ? "bg-white text-[#09090B] font-semibold"
+                : "text-[#A1A1AA] hover:text-white"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {t(locale, "player_mode_matrix")}
+          </button>
+        </div>
       </div>
+
+      {mode === "h2h" && (
+        <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
+          <span className="inline-flex items-center gap-2 rounded-xl bg-[#121215] border border-white/[0.07] px-3 py-1.5">
+            <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
+            <span className="font-semibold text-[#60A5FA]">{ourTeam.team_name}</span>
+          </span>
+          <button
+            type="button"
+            onClick={onSwapTeams}
+            title={t(locale, "swap_teams")}
+            className="tactical-btn rounded-lg bg-white/[0.05] p-1.5 text-[#A1A1AA] hover:bg-white/10 hover:text-white cursor-pointer"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+          </button>
+          <span className="inline-flex items-center gap-2 rounded-xl bg-[#121215] border border-white/[0.07] px-3 py-1.5">
+            <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
+            <span className="font-semibold text-[#F87171]">{oppTeam.team_name}</span>
+          </span>
+        </div>
+      )}
 
       {/* ================= MODE 1: 5-LANE HEAD-TO-HEAD ================= */}
       {mode === "h2h" && (
@@ -587,25 +566,25 @@ export function PlayerIntelligenceView({
                   key={r}
                   type="button"
                   onClick={() => setSelectedRole(r)}
-                  className={`tactical-btn rounded-xl border p-3.5 text-left cursor-pointer ${
+                  className={`tactical-btn rounded-xl p-3.5 text-left cursor-pointer ${
                     isAct
-                      ? "border-[#D9B36C]/65 bg-[#D9B36C]/12"
-                      : "border-white/[0.07] bg-[#111117] hover:border-white/20"
+                      ? "bg-[#3B82F6]/14 ring-1 ring-inset ring-[#3B82F6]/45"
+                      : "bg-[#121215] border border-white/[0.06] hover:bg-[#19191E]"
                   }`}
                 >
-                  <div className="flex items-center justify-between font-mono text-[10px]">
-                    <span className="uppercase tracking-wider text-[#D9B36C]">{roleLabel(r, locale)}</span>
-                    <span className={gdDiff >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
+                  <div className="flex items-center justify-between text-[11px] font-medium">
+                    <span className="text-[#A1A1AA]">{roleLabel(r, locale)}</span>
+                    <span className={`font-mono ${gdDiff >= 0 ? "text-[#34D399]" : "text-[#F87171]"}`}>
                       Δ14 {gdDiff >= 0 ? "+" : ""}
                       {gdDiff}g
                     </span>
                   </div>
                   <div className="mt-1.5 flex items-baseline justify-between gap-1">
-                    <span className="truncate font-display text-[17px] font-semibold text-[#F0D59B]">
+                    <span className="truncate font-display text-[15px] font-semibold text-[#60A5FA]">
                       {pA.player_name}
                     </span>
-                    <span className="font-mono text-[10px] text-[#71717A]">vs</span>
-                    <span className="truncate font-display text-[17px] font-semibold text-[#7DD3FC]">
+                    <span className="text-[10.5px] text-[#52525B]">vs</span>
+                    <span className="truncate font-display text-[15px] font-semibold text-[#F87171]">
                       {pB.player_name}
                     </span>
                   </div>
@@ -673,33 +652,33 @@ export function PlayerIntelligenceView({
                     <Radar
                       name={`${ourPl.player_name} (${ourTeam.team_name})`}
                       dataKey="our"
-                      stroke="#D9B36C"
-                      fill="#D9B36C"
-                      fillOpacity={0.28}
+                      stroke="#3B82F6"
+                      fill="#3B82F6"
+                      fillOpacity={0.26}
                       strokeWidth={2.2}
-                      dot={{ r: 3.5, fill: "#F0D59B", strokeWidth: 0 }}
+                      dot={{ r: 3.5, fill: "#60A5FA", strokeWidth: 0 }}
                       isAnimationActive={false}
                     />
                     <Radar
                       name={`${oppPl.player_name} (${oppTeam.team_name})`}
                       dataKey="opp"
-                      stroke="#38BDF8"
-                      fill="#38BDF8"
+                      stroke="#EF4444"
+                      fill="#EF4444"
                       fillOpacity={0.22}
                       strokeWidth={2.2}
-                      dot={{ r: 3.5, fill: "#7DD3FC", strokeWidth: 0 }}
+                      dot={{ r: 3.5, fill: "#F87171", strokeWidth: 0 }}
                       isAnimationActive={false}
                     />
                   </RadarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-4 pt-2 font-mono text-[11px]">
-                <span className="inline-flex items-center gap-1.5 text-[#F0D59B]">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#D9B36C]" />
+              <div className="flex flex-wrap items-center justify-center gap-4 pt-2 text-[12px]">
+                <span className="inline-flex items-center gap-1.5 font-medium text-[#60A5FA]">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#3B82F6]" />
                   {ourPl.player_name} ({ourTeam.team_name})
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-[#7DD3FC]">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#38BDF8]" />
+                <span className="inline-flex items-center gap-1.5 font-medium text-[#F87171]">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#EF4444]" />
                   {oppPl.player_name} ({oppTeam.team_name})
                 </span>
               </div>
@@ -741,18 +720,18 @@ export function PlayerIntelligenceView({
 
                   return (
                     <div key={row.label} className="grid grid-cols-3 items-center gap-2 py-2">
-                      <div className={`text-left ${ourLeads ? "font-bold text-[#F0D59B]" : "text-[#D4D4D8]"}`}>
+                      <div className={`text-left ${ourLeads ? "font-bold text-[#60A5FA]" : "text-[#D4D4D8]"}`}>
                         {row.fmt(row.ourVal)}
                       </div>
-                      <div className="text-center font-sans text-[11.5px] text-[#8E8E99]">
+                      <div className="text-center font-sans text-[12px] text-[#8E8E99]">
                         {row.label}
                         {row.baseVal !== undefined && !isDualBlindRow && row.baseVal !== 0 && (
-                          <span className="ml-1 font-mono text-[9.5px] text-[#52525B]">
+                          <span className="ml-1 font-mono text-[10px] text-[#52525B]">
                             ({row.fmt(row.baseVal)})
                           </span>
                         )}
                       </div>
-                      <div className={`text-right ${oppLeads ? "font-bold text-[#7DD3FC]" : "text-[#D4D4D8]"}`}>
+                      <div className={`text-right ${oppLeads ? "font-bold text-[#F87171]" : "text-[#D4D4D8]"}`}>
                         {oppDisplay}
                       </div>
                     </div>

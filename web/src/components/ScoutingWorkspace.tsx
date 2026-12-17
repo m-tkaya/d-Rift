@@ -43,6 +43,7 @@ import {
   Season16TimerStrip,
   SectionHeading,
   SideBadge,
+  TeamCrest,
 } from "./TacticalPrimitives";
 import { ROLES } from "@/lib/draft-engine";
 import { archetypeLabel, localizeTellLabel, roleLabel, t } from "@/lib/i18n";
@@ -250,139 +251,6 @@ export function ScoutingWorkspace({
 
   return (
     <div className="space-y-6">
-      {/* 1. Ultra-Clean Single-Row Matchup Bar (Replaces bulky 3-row 44-team pill wall!) */}
-      <div className="luxury-panel rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-white/10 bg-[#0A0A0E] p-0.5">
-            <button
-              type="button"
-              onClick={() => setCompareMode(true)}
-              className={`rounded-md px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
-                compareMode
-                  ? "bg-[#D9B36C]/18 text-[#F0D59B] border border-[#D9B36C]/35"
-                  : "text-[#8E8E99] hover:text-white border border-transparent"
-              }`}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Swords className="h-3.5 w-3.5" />
-                {t(locale, "mode_head_to_head")}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setCompareMode(false)}
-              className={`rounded-md px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
-                !compareMode
-                  ? "bg-[#D9B36C]/18 text-[#F0D59B] border border-[#D9B36C]/35"
-                  : "text-[#8E8E99] hover:text-white border border-transparent"
-              }`}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5" />
-                {t(locale, "mode_single_team")}
-              </span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setSwitcherSide("our")}
-            className="tactical-btn inline-flex items-center gap-2 rounded-lg border border-[#D9B36C]/40 bg-[#121218] px-3 py-1.5 text-[12.5px] font-semibold text-[#F6F5F1] hover:border-[#D9B36C] cursor-pointer"
-          >
-            <span className="font-mono text-[9.5px] uppercase text-[#D9B36C]">{t(locale, "our_team")}</span>
-            <span>{ourTeam.team_name}</span>
-            <Search className="h-3 w-3 text-[#8E8E99]" />
-          </button>
-
-          {compareMode && (
-            <>
-              <button
-                type="button"
-                onClick={onSwapTeams}
-                title={t(locale, "swap_teams")}
-                className="tactical-btn rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-[#A1A1AA] hover:border-[#D9B36C]/45 hover:text-[#F0D59B] cursor-pointer"
-              >
-                <ArrowLeftRight className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setSwitcherSide("opp")}
-                className="tactical-btn inline-flex items-center gap-2 rounded-lg border border-[#38BDF8]/40 bg-[#121218] px-3 py-1.5 text-[12.5px] font-semibold text-[#F6F5F1] hover:border-[#38BDF8] cursor-pointer"
-              >
-                <span className="font-mono text-[9.5px] uppercase text-[#7DD3FC]">{t(locale, "opponent")}</span>
-                <span>{oppTeam.team_name}</span>
-                <Search className="h-3 w-3 text-[#8E8E99]" />
-              </button>
-            </>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {focusedTeam.has_dual_era && (
-            <div className="inline-flex rounded-lg border border-white/10 bg-[#0A0A0E] p-0.5 font-mono text-[10.5px]">
-              <button
-                type="button"
-                onClick={() => setEraScope("active")}
-                className={`rounded-md px-2.5 py-1 cursor-pointer ${
-                  eraScope === "active"
-                    ? "bg-white/[0.10] font-semibold text-[#F6F5F1]"
-                    : "text-[#8E8E99] hover:text-white"
-                }`}
-              >
-                {t(locale, "era_2026_active")} ({focusedTeam.games_2026}g)
-              </button>
-              <button
-                type="button"
-                onClick={() => setEraScope("all_time")}
-                className={`rounded-md px-2.5 py-1 cursor-pointer ${
-                  eraScope === "all_time"
-                    ? "bg-white/[0.10] font-semibold text-[#F6F5F1]"
-                    : "text-[#8E8E99] hover:text-white"
-                }`}
-              >
-                {t(locale, "era_all_time")} ({focusedTeam.macro.all_time_games}g)
-              </button>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={handleCopyExecBrief}
-            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:border-[#D9B36C]/50 cursor-pointer"
-          >
-            <ClipboardCopy className="h-3.5 w-3.5 text-[#D9B36C]" />
-            {t(locale, "exec_coach_brief_btn")}
-          </button>
-
-          <button
-            type="button"
-            onClick={onNavigatePlayers}
-            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:border-[#7DD3FC]/50 cursor-pointer"
-          >
-            <UserCheck className="h-3.5 w-3.5 text-[#7DD3FC]" />
-            {t(locale, "nav_players")}
-          </button>
-
-          <button
-            type="button"
-            onClick={onNavigatePlanner}
-            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:border-white/25 cursor-pointer"
-          >
-            <Layers className="h-3.5 w-3.5 text-[#D9B36C]" />
-            {t(locale, "open_bo5_planner")}
-          </button>
-
-          <button
-            type="button"
-            onClick={onNavigateCockpit}
-            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D9B36C]/45 bg-[#D9B36C]/15 px-3 py-1.5 text-[12px] font-semibold text-[#F0D59B] hover:bg-[#D9B36C]/25 cursor-pointer"
-          >
-            <Play className="h-3.5 w-3.5" />
-            {t(locale, "simulate_in_cockpit")}
-          </button>
-        </div>
-      </div>
-
       {/* Sleek Searchable 44-Team Switcher Modal */}
       <TeamSwitcherModal
         open={switcherSide !== null}
@@ -400,68 +268,160 @@ export function ScoutingWorkspace({
 
       {/* Loading Indicator for Lazy Team Fetch */}
       {loadingTeamId && (
-        <div className="rounded-lg border border-[#D9B36C]/30 bg-[#D9B36C]/[0.06] px-4 py-2 font-mono text-[11.5px] text-[#F0D59B]">
+        <div className="rounded-xl bg-[#3B82F6]/12 px-4 py-2 text-[12px] font-medium text-[#93C5FD]">
           {t(locale, "loading_team")}
         </div>
       )}
 
-      {/* 2. Quiet-Luxury Editorial Team Hero + Scenario-Synchronized KPI Strip */}
-      <div className="luxury-panel rounded-xl p-5 space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em]">
-              <span className="text-[#D9B36C]">{activeExplorer.region}</span>
-              <span className="text-white/20">·</span>
-              <span className="text-[#A1A1AA]">
-                {eraScope === "active"
-                  ? `${focusedTeam.active_era_label} ${locale === "tr" ? "Aktif Sezon" : "Active Season"}`
-                  : t(locale, "era_all_time")}
-              </span>
-              <span className="text-white/20">·</span>
-              <span className="text-[#8E8E99]">
-                {locale === "tr" ? "Baş Koç" : "Head Coach"}:{" "}
-                <strong className="text-[#E4E4E7]">{focusedTeam.coach_dna.active_regime.head_coach}</strong>
-              </span>
-            </div>
-            <div className="mt-1 flex flex-wrap items-baseline gap-3">
-              <h1 className="font-display text-[34px] font-semibold uppercase tracking-wide text-[#F6F5F1] leading-none">
-                {focusedTeam.team_name}
-              </h1>
-              {compareMode && (
-                <span className="rounded-md border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2 py-0.5 font-mono text-[11px] text-[#7DD3FC]">
-                  {locale === "tr" ? `Bizim Takım: ${ourTeam.team_name}` : `Scouting vs ${ourTeam.team_name}`}
+      {/* 1. Unified Compact Team Hero + Scenario-Synchronized KPI Strip (Half the old chrome!) */}
+      <div className="studio-surface rounded-2xl p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <TeamCrest name={focusedTeam.team_name} region={activeExplorer.region} size="lg" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="font-display text-[26px] sm:text-[30px] font-bold tracking-[-0.03em] text-[#FAFAFA] leading-none">
+                  {focusedTeam.team_name}
+                </h1>
+                <span className="rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11.5px] font-semibold text-[#D4D4D8] tabular-nums">
+                  Elo {Math.round(focusedTeam.elo)}
                 </span>
-              )}
-              <span className="font-mono text-[12px] text-[#D9B36C]">Elo {Math.round(focusedTeam.elo)}</span>
+                {compareMode && (
+                  <button
+                    type="button"
+                    onClick={() => setSwitcherSide("our")}
+                    className="inline-flex items-center gap-1 rounded-md bg-[#3B82F6]/14 px-2 py-0.5 text-[11.5px] font-medium text-[#60A5FA] hover:bg-[#3B82F6]/22 cursor-pointer"
+                  >
+                    <span>
+                      {locale === "tr" ? `vs ${ourTeam.team_name}` : `vs ${ourTeam.team_name}`}
+                    </span>
+                  </button>
+                )}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-[#8E8E99]">
+                <span>{activeExplorer.region}</span>
+                <span>·</span>
+                <span>
+                  {locale === "tr" ? "Baş Koç" : "Head Coach"}:{" "}
+                  <strong className="font-medium text-[#E4E4E7]">
+                    {focusedTeam.coach_dna.active_regime.head_coach}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span>
+                  {eraScope === "active"
+                    ? `${focusedTeam.active_era_label} ${locale === "tr" ? "Aktif Sezon" : "Active Season"}`
+                    : t(locale, "era_all_time")}
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* 7-Scenario Filter Pills (Bound to ALL KPIs, Tables & RiftMacroMap!) */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {SCENARIO_KEYS.map((sk) => {
-              const cnt = activeExplorer.scenarios[sk]?.summary.games ?? 0;
-              const isAct = scenario === sk;
-              return (
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Compare vs Single Mode */}
+            <div className="inline-flex rounded-lg bg-[#09090B] p-0.5">
+              <button
+                type="button"
+                onClick={() => setCompareMode(true)}
+                className={`rounded-md px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
+                  compareMode ? "bg-white/12 text-white font-semibold" : "text-[#8E8E99] hover:text-white"
+                }`}
+              >
+                {t(locale, "mode_head_to_head")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCompareMode(false)}
+                className={`rounded-md px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
+                  !compareMode ? "bg-white/12 text-white font-semibold" : "text-[#8E8E99] hover:text-white"
+                }`}
+              >
+                {t(locale, "mode_single_team")}
+              </button>
+            </div>
+
+            {focusedTeam.has_dual_era && (
+              <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11.5px]">
                 <button
-                  key={sk}
                   type="button"
-                  disabled={cnt === 0 && sk !== "all"}
-                  onClick={() => setScenario(sk)}
-                  className={`tactical-btn rounded-lg border px-2.5 py-1.5 font-mono text-[10.5px] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                    isAct
-                      ? "border-[#D9B36C]/55 bg-[#D9B36C]/15 font-semibold text-[#F0D59B]"
-                      : "border-white/[0.08] bg-[#111117] text-[#A1A1AA] hover:border-white/20 hover:text-white"
+                  onClick={() => setEraScope("active")}
+                  className={`rounded-md px-2.5 py-1 cursor-pointer ${
+                    eraScope === "active"
+                      ? "bg-white/12 font-semibold text-white"
+                      : "text-[#8E8E99] hover:text-white"
                   }`}
                 >
-                  {scenarioLabel(sk, locale)} <span className="opacity-65">({cnt})</span>
+                  2026 ({focusedTeam.games_2026}g)
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => setEraScope("all_time")}
+                  className={`rounded-md px-2.5 py-1 cursor-pointer ${
+                    eraScope === "all_time"
+                      ? "bg-white/12 font-semibold text-white"
+                      : "text-[#8E8E99] hover:text-white"
+                  }`}
+                >
+                  {locale === "tr" ? "Tümü" : "All"} ({focusedTeam.macro.all_time_games}g)
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSwitcherSide(compareMode ? "opp" : "our")}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:bg-white/[0.1] cursor-pointer"
+            >
+              <Search className="h-3.5 w-3.5 text-[#A1A1AA]" />
+              <span>{locale === "tr" ? "Takım Değiştir" : "Switch Team"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyExecBrief}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:bg-white/[0.1] cursor-pointer"
+            >
+              <ClipboardCopy className="h-3.5 w-3.5 text-[#A1A1AA]" />
+              <span>{t(locale, "exec_coach_brief_btn")}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onNavigateCockpit}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>{t(locale, "simulate_in_cockpit")}</span>
+            </button>
           </div>
         </div>
 
+        {/* 7-Scenario Filter Pills (Bound to ALL KPIs, Tables & RiftMacroMap) */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {SCENARIO_KEYS.map((sk) => {
+            const cnt = activeExplorer.scenarios[sk]?.summary.games ?? 0;
+            const isAct = scenario === sk;
+            return (
+              <button
+                key={sk}
+                type="button"
+                disabled={cnt === 0 && sk !== "all"}
+                onClick={() => setScenario(sk)}
+                className={`tactical-btn rounded-lg px-3 py-1.5 text-[12px] font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                  isAct
+                    ? "bg-[#3B82F6]/18 text-[#93C5FD] ring-1 ring-inset ring-[#3B82F6]/40 font-semibold"
+                    : "bg-white/[0.035] text-[#A1A1AA] hover:bg-white/[0.07] hover:text-white"
+                }`}
+              >
+                {scenarioLabel(sk, locale)}{" "}
+                <span className="font-mono text-[11px] opacity-65">({cnt})</span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* 6 Synchronized Telemetry KPIs */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           <KpiMetricTile
             label={t(locale, "win_rate")}
             value={`${Math.round(summ.wr * 100)}%`}
@@ -470,7 +430,7 @@ export function ScoutingWorkspace({
                 ? `${summ.wins}W–${summ.games - summ.wins}L · ${ourShort} ${Math.round(ourScenSumm.wr * 100)}%`
                 : `${summ.wins}W–${summ.games - summ.wins}L · ${fmtMinSec(summ.avg_duration_sec)}`
             }
-            tone={summ.wr >= 0.55 ? "emerald" : summ.wr < 0.45 ? "ruby" : "gold"}
+            tone={summ.wr >= 0.55 ? "emerald" : summ.wr < 0.45 ? "ruby" : "neutral"}
           />
           <KpiMetricTile
             label={t(locale, "avg_gd14")}
@@ -516,7 +476,7 @@ export function ScoutingWorkspace({
                 ? `${ourShort}: ${Math.round(ourScenSumm.first_turret_rate * 100)}% · FB ${Math.round(summ.first_blood_rate * 100)}%`
                 : `${t(locale, "first_blood")}: ${Math.round(summ.first_blood_rate * 100)}%`
             }
-            tone={summ.first_turret_rate >= 0.55 ? "gold" : "neutral"}
+            tone="neutral"
           />
           <KpiMetricTile
             label={t(locale, "first_grubs")}
@@ -541,29 +501,48 @@ export function ScoutingWorkspace({
         </div>
 
         {/* 5 Clean Sub-Tab Navigation */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-3.5">
-          {(
-            [
-              ["overview", t(locale, "tab_overview")],
-              ["flow", t(locale, "tab_draft_flow")],
-              ["roster", t(locale, "tab_picks_roster")],
-              ["comps", t(locale, "tab_comps_duos")],
-              ["macro", t(locale, "tab_rift_macro")],
-            ] as const
-          ).map(([id, lbl]) => (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3.5">
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                ["overview", t(locale, "tab_overview")],
+                ["flow", t(locale, "tab_draft_flow")],
+                ["roster", t(locale, "tab_picks_roster")],
+                ["comps", t(locale, "tab_comps_duos")],
+                ["macro", t(locale, "tab_rift_macro")],
+              ] as const
+            ).map(([id, lbl]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSubTab(id)}
+                className={`tactical-btn rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
+                  subTab === id
+                    ? "bg-white text-[#09090B] font-semibold"
+                    : "text-[#A1A1AA] hover:bg-white/[0.05] hover:text-white"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          <div className="hidden sm:flex items-center gap-1.5">
             <button
-              key={id}
               type="button"
-              onClick={() => setSubTab(id)}
-              className={`tactical-btn rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
-                subTab === id
-                  ? "bg-[#F6F5F1] text-[#09090D] font-semibold"
-                  : "text-[#A1A1AA] hover:bg-white/[0.05] hover:text-white"
-              }`}
+              onClick={onNavigatePlayers}
+              className="rounded-lg px-2.5 py-1 text-[12px] text-[#A1A1AA] hover:bg-white/[0.05] hover:text-white cursor-pointer"
             >
-              {lbl}
+              {t(locale, "nav_players")} →
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={onNavigatePlanner}
+              className="rounded-lg px-2.5 py-1 text-[12px] text-[#A1A1AA] hover:bg-white/[0.05] hover:text-white cursor-pointer"
+            >
+              {t(locale, "nav_planner")} →
+            </button>
+          </div>
         </div>
       </div>
 

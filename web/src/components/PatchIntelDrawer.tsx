@@ -108,43 +108,39 @@ export function PatchIntelDrawer({
       aria-label={t(locale, "patch_intel_title")}
     >
       <div
-        className="flex h-full w-full max-w-[820px] flex-col border-l border-white/10 bg-[#0A0A0F] shadow-2xl"
+        className="flex h-full w-full max-w-[820px] flex-col border-l border-white/[0.08] bg-[#0D0D10] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-white/[0.07] px-6 py-4">
           <div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#D9B36C]">
-              <TrendingUp className="h-3.5 w-3.5" />
-              <span>
-                {patchIntel.patches.length} {isTr ? "Yama" : "Patches"} · {patchIntel.tournaments.length}{" "}
-                {isTr ? "Resmi Turnuva" : "Official Tournaments"}
-              </span>
-            </div>
-            <h2 className="mt-1 font-display text-[23px] font-semibold uppercase tracking-wide text-[#F6F5F1] leading-none">
+            <h2 className="font-display text-[21px] font-bold tracking-[-0.025em] text-white leading-tight">
               {t(locale, "patch_intel_title")}
             </h2>
-            <p className="mt-1 text-[12px] text-[#9A9AA6]">{t(locale, "patch_intel_subtitle")}</p>
+            <p className="mt-1 text-[12.5px] text-[#8E8E99]">
+              {patchIntel.patches.length} {isTr ? "yama" : "patches"} · {patchIntel.tournaments.length}{" "}
+              {isTr ? "resmi turnuva" : "official tournaments"} · {t(locale, "patch_intel_subtitle")}
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={t(locale, "close_drawer")}
-            className="tactical-btn rounded-lg border border-white/10 bg-white/[0.04] p-2 text-[#A1A1AA] hover:border-white/25 hover:text-white cursor-pointer"
+            className="tactical-btn rounded-lg bg-white/[0.05] p-2 text-[#A1A1AA] hover:bg-white/10 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Mode Switcher Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-[#0D0D13] px-6 py-3">
-          <div className="inline-flex rounded-lg border border-white/10 bg-[#09090D] p-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-[#121215] px-6 py-3">
+          <div className="inline-flex rounded-lg bg-[#09090B] p-0.5">
             <button
               type="button"
               onClick={() => setMode("patch")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[12px] font-medium cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium cursor-pointer ${
                 mode === "patch"
-                  ? "bg-[#F6F5F1] text-[#09090D] font-semibold"
+                  ? "bg-white text-[#09090B] font-semibold"
                   : "text-[#A1A1AA] hover:text-white"
               }`}
             >
@@ -154,9 +150,9 @@ export function PatchIntelDrawer({
             <button
               type="button"
               onClick={() => setMode("tournament")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[12px] font-medium cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium cursor-pointer ${
                 mode === "tournament"
-                  ? "bg-[#F6F5F1] text-[#09090D] font-semibold"
+                  ? "bg-white text-[#09090B] font-semibold"
                   : "text-[#A1A1AA] hover:text-white"
               }`}
             >
@@ -170,7 +166,7 @@ export function PatchIntelDrawer({
               aria-label="Select Patch"
               value={activePatchRec.patch}
               onChange={(e) => setSelectedPatch(e.target.value)}
-              className="rounded-lg border border-[#D9B36C]/45 bg-[#121218] px-3 py-1.5 font-mono text-[12px] font-semibold text-[#F0D59B] focus:outline-none"
+              className="rounded-lg border border-white/12 bg-[#09090B] px-3 py-1.5 font-mono text-[12px] font-semibold text-white focus:border-[#3B82F6] focus:outline-none"
             >
               {patchIntel.patches.map((p) => (
                 <option key={p.patch} value={p.patch}>

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
-import { SectionHeading } from "./TacticalPrimitives";
+import { SectionHeading, TeamCrest } from "./TacticalPrimitives";
 import { autoFillBo5Series, lintBo5Series, ROLES } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import type {
@@ -229,69 +229,32 @@ export function Bo5SeriesPlanner({
 
   return (
     <div className="space-y-6">
-      {/* Editorial Header + Controls */}
-      <div className="luxury-panel rounded-xl p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-2xl">
-            <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#D9B36C]">
-              <Layers className="h-3.5 w-3.5" />
-              <span>
-                {locale === "tr"
-                  ? "Hard Fearless · 50 Şampiyonluk Seri Bütçesi"
-                  : "Hard Fearless · 50-Champion Series Budget"}
-              </span>
-            </div>
-            <h1 className="mt-1 font-display text-[28px] font-semibold uppercase tracking-wide text-[#F6F5F1] leading-none">
-              {t(locale, "planner_title")}
-            </h1>
-            <p className="mt-1.5 text-[13px] text-[#9A9AA6]">{t(locale, "planner_subtitle")}</p>
-          </div>
-
-          {/* Matchup Selectors */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[9.5px] uppercase tracking-wider text-[#8E8E99]">
-                {t(locale, "our_team")}
-              </span>
-              <select
-                value={ourTeam.team_id}
-                onChange={(e) => onSelectOurTeam(e.target.value)}
-                className="rounded-lg border border-[#D9B36C]/35 bg-[#121218] px-3 py-1.5 text-[12.5px] font-medium text-[#F6F5F1] focus:border-[#D9B36C] focus:outline-none"
-              >
-                {teamsList.map((tm) => (
-                  <option key={tm.team_id} value={tm.team_id}>
-                    {tm.team_name} ({tm.region})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span className="mt-4 font-mono text-[11px] text-[#71717A]">vs</span>
-            <label className="flex flex-col gap-1">
-              <span className="font-mono text-[9.5px] uppercase tracking-wider text-[#8E8E99]">
-                {t(locale, "opponent")}
-              </span>
-              <select
-                value={oppTeam.team_id}
-                onChange={(e) => onSelectOppTeam(e.target.value)}
-                className="rounded-lg border border-white/12 bg-[#121218] px-3 py-1.5 text-[12.5px] font-medium text-[#F6F5F1] focus:border-[#D9B36C] focus:outline-none"
-              >
-                {teamsList.map((tm) => (
-                  <option key={tm.team_id} value={tm.team_id}>
-                    {tm.team_name} ({tm.region})
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+      {/* Clean Studio Header + Action Controls (Zero Eyebrow, Zero Native <select>!) */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-2xl">
+          <h1 className="font-display text-[26px] sm:text-[30px] font-bold tracking-[-0.03em] text-[#FAFAFA] leading-tight">
+            {t(locale, "planner_title")}
+          </h1>
+          <p className="mt-1 text-[13px] text-[#8E8E99]">{t(locale, "planner_subtitle")}</p>
         </div>
 
+        <div className="flex items-center gap-2 rounded-xl bg-[#121215] border border-white/[0.07] px-3 py-1.5 text-[13px]">
+          <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
+          <span className="font-semibold text-[#60A5FA]">{ourTeam.team_name}</span>
+          <span className="text-[#52525B]">vs</span>
+          <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
+          <span className="font-semibold text-[#F87171]">{oppTeam.team_name}</span>
+        </div>
+      </div>
+
+      <div className="studio-surface rounded-2xl p-4">
         {/* Action Bar */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => handleAutoFill("comfort_first")}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D9B36C]/40 bg-[#D9B36C]/12 px-3 py-1.5 text-[12px] font-medium text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-[12.5px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5" />
               {t(locale, "autofill_comfort_first")}
@@ -299,15 +262,15 @@ export function Bo5SeriesPlanner({
             <button
               type="button"
               onClick={() => handleAutoFill("save_comfort_g45")}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:border-white/25 hover:bg-white/[0.08] cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-3.5 py-2 text-[12.5px] font-medium text-[#FAFAFA] hover:bg-white/[0.11] cursor-pointer"
             >
-              <RefreshCw className="h-3.5 w-3.5 text-[#7DD3FC]" />
+              <RefreshCw className="h-3.5 w-3.5 text-[#60A5FA]" />
               {t(locale, "autofill_save_g45")}
             </button>
             <button
               type="button"
               onClick={handleClear}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-transparent px-3 py-1.5 text-[12px] text-[#8E8E99] hover:border-white/20 hover:text-white cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.03] px-3 py-2 text-[12.5px] text-[#A1A1AA] hover:bg-white/[0.07] hover:text-white cursor-pointer"
             >
               <Eraser className="h-3.5 w-3.5" />
               {t(locale, "clear_series_plan")}

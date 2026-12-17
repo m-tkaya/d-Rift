@@ -2,21 +2,20 @@
 
 :root {
   color-scheme: dark;
-  --bg-canvas: #070709;
-  --bg-panel: #0d0d11;
-  --bg-elevated: #121218;
-  --bg-hover: #191922;
-  --border-subtle: rgba(255, 250, 240, 0.075);
-  --border-strong: rgba(217, 179, 108, 0.34);
-  --ink-primary: #f6f5f1;
+  --bg-canvas: #09090b;
+  --bg-surface: #121215;
+  --bg-raised: #19191e;
+  --bg-hover: #212128;
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --ink-primary: #fafafa;
   --ink-secondary: #a1a1aa;
   --ink-muted: #71717a;
-  --accent-gold: #d9b36c;
-  --accent-gold-bright: #f0d59b;
+  --accent-blue: #3b82f6;
+  --accent-red: #ef4444;
   --accent-emerald: #10b981;
-  --accent-ruby: #e5485e;
-  --accent-blue: #38bdf8;
-  --ease-out-tactical: cubic-bezier(0.23, 1, 0.32, 1);
+  --accent-amber: #e2b978;
+  --ease-out-studio: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 * {
@@ -28,10 +27,6 @@ body {
   margin: 0;
   padding: 0;
   background-color: var(--bg-canvas);
-  background-image:
-    radial-gradient(1100px 380px at 50% -140px, rgba(217, 179, 108, 0.065), transparent 72%),
-    radial-gradient(720px 280px at 88% -40px, rgba(56, 189, 248, 0.03), transparent 70%);
-  background-repeat: no-repeat;
   color: var(--ink-primary);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -40,7 +35,7 @@ body {
 
 .font-display {
   font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
-  letter-spacing: 0.02em;
+  letter-spacing: -0.025em;
 }
 
 .font-mono {
@@ -52,23 +47,37 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Quiet-Luxury Architectural Surfaces */
+/* Modern LoL Esports Studio Surfaces — Clean Tonal Elevation, Zero Box-in-Box Clutter */
+.studio-surface,
 .luxury-panel {
-  background: linear-gradient(180deg, rgba(17, 17, 22, 0.94) 0%, rgba(12, 12, 16, 0.98) 100%);
+  background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 250, 240, 0.045),
-    0 10px 28px -16px rgba(0, 0, 0, 0.72);
+  box-shadow: 0 12px 32px -18px rgba(0, 0, 0, 0.72);
 }
 
+/* Flat tonal lift for inner items (NO nested hard border soup!) */
+.studio-tile,
 .luxury-card {
-  background-color: #121218;
-  border: 1px solid rgba(255, 250, 240, 0.065);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.028);
+  background-color: rgba(255, 255, 255, 0.032);
+  border: 1px solid transparent;
+  transition: background-color 140ms var(--ease-out-studio), border-color 140ms var(--ease-out-studio);
+}
+
+.studio-tile:hover,
+button.luxury-card:hover {
+  background-color: rgba(255, 255, 255, 0.058);
+}
+
+/* Frosted glass KPI chips layered exclusively over full-bleed Champion Splash Art */
+.studio-glass {
+  background: rgba(14, 14, 18, 0.68);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
 }
 
 .luxury-glass {
-  background: rgba(9, 9, 13, 0.86);
+  background: rgba(9, 9, 11, 0.88);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
@@ -76,56 +85,43 @@ body {
 /* Tactile button physics */
 .tactical-btn {
   transition:
-    transform 140ms var(--ease-out-tactical),
-    background-color 140ms var(--ease-out-tactical),
-    border-color 140ms var(--ease-out-tactical),
-    color 140ms var(--ease-out-tactical);
+    transform 130ms var(--ease-out-studio),
+    background-color 130ms var(--ease-out-studio),
+    border-color 130ms var(--ease-out-studio),
+    color 130ms var(--ease-out-studio);
 }
 
 .tactical-btn:active:not(:disabled) {
   transform: scale(0.98);
 }
 
-@keyframes pulse-slot-gold {
-  0%,
-  100% {
-    box-shadow: inset 0 0 0 1px rgba(217, 179, 108, 0.55), 0 0 16px -4px rgba(217, 179, 108, 0.24);
-  }
-  50% {
-    box-shadow: inset 0 0 0 1px rgba(240, 213, 155, 0.92), 0 0 22px -2px rgba(217, 179, 108, 0.42);
-  }
-}
-
-@keyframes pulse-slot-ruby {
-  0%,
-  100% {
-    box-shadow: inset 0 0 0 1px rgba(229, 72, 94, 0.55), 0 0 16px -4px rgba(229, 72, 94, 0.25);
-  }
-  50% {
-    box-shadow: inset 0 0 0 1px rgba(251, 113, 133, 0.92), 0 0 22px -2px rgba(229, 72, 94, 0.44);
-  }
-}
-
 @keyframes pulse-slot-blue {
   0%,
   100% {
-    box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.48), 0 0 16px -4px rgba(56, 189, 248, 0.22);
+    box-shadow: inset 0 0 0 1.5px rgba(59, 130, 246, 0.65), 0 8px 24px -8px rgba(59, 130, 246, 0.32);
   }
   50% {
-    box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.9), 0 0 22px -2px rgba(56, 189, 248, 0.4);
+    box-shadow: inset 0 0 0 1.5px rgba(96, 165, 250, 0.95), 0 8px 28px -6px rgba(59, 130, 246, 0.5);
   }
 }
 
-.active-slot-gold {
-  animation: pulse-slot-gold 2.2s ease-in-out infinite;
+@keyframes pulse-slot-red {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 1.5px rgba(239, 68, 68, 0.65), 0 8px 24px -8px rgba(239, 68, 68, 0.32);
+  }
+  50% {
+    box-shadow: inset 0 0 0 1.5px rgba(248, 113, 113, 0.95), 0 8px 28px -6px rgba(239, 68, 68, 0.5);
+  }
+}
+
+.active-slot-gold,
+.active-slot-blue {
+  animation: pulse-slot-blue 2.1s ease-in-out infinite;
 }
 
 .active-slot-ruby {
-  animation: pulse-slot-ruby 2.2s ease-in-out infinite;
-}
-
-.active-slot-blue {
-  animation: pulse-slot-blue 2.2s ease-in-out infinite;
+  animation: pulse-slot-red 2.1s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -139,12 +135,12 @@ body {
 }
 
 ::selection {
-  background-color: rgba(217, 179, 108, 0.28);
+  background-color: rgba(59, 130, 246, 0.32);
   color: #ffffff;
 }
 
 :focus-visible {
-  outline: 2px solid #d9b36c;
+  outline: 2px solid #3b82f6;
   outline-offset: 2px;
 }
 
@@ -154,16 +150,16 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #09090d;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #24242f;
-  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a3a4a;
+  background: rgba(255, 255, 255, 0.26);
 }
 
 @media print {
@@ -175,7 +171,6 @@ body {
   html,
   body {
     background: #ffffff !important;
-    background-image: none !important;
     color: #000000 !important;
   }
 }
