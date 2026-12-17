@@ -43,6 +43,7 @@ import type { ActionSuggestion, DraftEdgeBreakdown } from "@/lib/draft-engine";
 import {
   advise2026FirstSelection,
   auditProDraftReplay,
+  chooseContextualAiMove,
   computeEloDeconfoundedDraftEdge,
   computeLiveMacroPlanRead,
   detectDuoLockThreats,
@@ -186,8 +187,8 @@ export function DraftCockpitView({
     seq: number;
     label: string;
     champion: string;
-    coachName: string;
     teamName: string;
+    categoryLabel: string;
     reason: string;
   } | null>(null);
   const replayMenuRef = useRef<HTMLDivElement>(null);
@@ -543,39 +544,80 @@ export function DraftCockpitView({
     replayGameObj && replayTurnCount < replayGameObj.draft_actions.length
       ? replayGameObj.draft_actions[replayTurnCount]
       : null;
-  // AI Auto-Opponent Sparring Engine: when enabled and it's opponent's turn in live sparring,
-  // opponent coach deterministically locks its #1 Coach-DNA + Roster-Comfort recommendation after 460ms!
+  // Context-Driven 2-Ply AI Opponent Engine:
+  // Plays strictly FOR `oppTeam` using its active 5-player roster, your active 5 players,
+  // your live bans (setup reads), your live picks (combo-breaking / lane counters / comp defense),
+  // and 2-ply minimax Draft Edge lookahead — ZERO blind historical ban repetition!
   const aiThinking =
     autoOpponent &&
     !activeReplayGame &&
     !isDraftComplete &&
     !isOurTurn &&
     selectedSlotIdx === null &&
-    slotSuggestions.length > 0;
+    Boolean(activeSlot);
 
   useEffect(() => {
     if (!aiThinking || !activeSlot) return;
-    const topMove = slotSuggestions[0];
-    if (!topMove || unavailable.has(topMove.champion)) return;
+    const aiMove = chooseContextualAiMove({
+      slot: activeSlot,
+      aiTeam: oppTeam,
+      userTeam: ourTeam,
+      aiLineup: oppLineup,
+      userLineup: ourLineup,
+      aiMapSide: ourMapSide === "blue" ? "red" : "blue",
+      aiIsFirstPick: !ourIsFirstPick,
+      gameNumber,
+      aiPicks: oppPicks,
+      userPicks: ourPicks,
+      aiBans: oppBans,
+      userBans: ourBans,
+      burnedFearless: burnedSet,
+      unavailable,
+      comfortSlider,
+      model,
+      locale,
+    });
+    if (!aiMove || unavailable.has(aiMove.champion)) return;
     const timer = window.setTimeout(() => {
       setActions((prev) => {
         if (prev[activeIdx]) return prev;
         const next = prev.slice();
         while (next.length < 20) next.push("");
-        next[activeIdx] = topMove.champion;
+        next[activeIdx] = aiMove.champion;
         return next;
       });
       setLastAiMove({
         seq: activeSlot.seq,
         label: activeSlot.label,
-        champion: topMove.champion,
-        coachName: oppTeam.coach_dna.active_regime.head_coach,
+        champion: aiMove.champion,
         teamName: oppTeam.team_name,
-        reason: topMove.reason || topMove.tags[0] || "",
+        categoryLabel: aiMove.categoryLabel,
+        reason: aiMove.reason,
       });
     }, 460);
     return () => window.clearTimeout(timer);
-  }, [aiThinking, activeSlot, activeIdx, slotSuggestions, unavailable, setActions, oppTeam]);
+  }, [
+    aiThinking,
+    activeSlot,
+    activeIdx,
+    oppTeam,
+    ourTeam,
+    oppLineup,
+    ourLineup,
+    ourMapSide,
+    ourIsFirstPick,
+    gameNumber,
+    oppPicks,
+    ourPicks,
+    oppBans,
+    ourBans,
+    burnedSet,
+    unavailable,
+    comfortSlider,
+    model,
+    locale,
+    setActions,
+  ]);
 
   // Pinned Coach Prep Notes relevant to the active teams, starters, or drafted champions
   const relevantCoachNotes = useMemo(() => {
@@ -1070,8 +1112,8 @@ export function DraftCockpitView({
               disabled={Boolean(activeReplayGame)}
               title={
                 isTr
-                  ? "Yapay Zeka Rakip Koç: Rakip sırası gelince kendi Koç DNA + kadro havuzuyla otomatik ban/pick atar"
-                  : "AI Auto-Opponent: Opponent coach automatically drafts using its Coach DNA & roster comfort"
+                  ? `Yapay Zeka Rakip (${oppTeam.team_name}): Kendi 5 oyuncusu, senin kadron ve tahtadaki canlı ban/pick bağlamına göre 2 hamle ileri bakarak oynar`
+                  : `AI Opponent (${oppTeam.team_name}): Drafts purely from live board context, both teams' rosters, and 2-ply counter lookahead`
               }
               className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                 autoOpponent && !activeReplayGame
@@ -1208,7 +1250,7 @@ export function DraftCockpitView({
         </div>
       </div>
 
-      {/* Inline AI Opponent Status Banner (Only When Sparring Mode Active!) */}
+      {/* Inline Context-Aware AI Opponent Status Banner */}
       {autoOpponent && !activeReplayGame && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#10B981]/30 bg-[#10B981]/[0.07] px-3.5 py-2 text-[12px]">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -1216,35 +1258,48 @@ export function DraftCockpitView({
               <Bot className="h-3 w-3" />
               {aiThinking
                 ? isTr
-                  ? `${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name}) düşünüyor...`
-                  : `${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name}) drafting...`
+                  ? `AI · ${oppTeam.team_name} tahtayı okuyor...`
+                  : `AI · ${oppTeam.team_name} reading board...`
                 : isTr
-                  ? `AI Sparring Aktif · ${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name})`
-                  : `AI Sparring Active · ${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name})`}
+                  ? `AI · ${oppTeam.team_name} (Canlı Bağlam)`
+                  : `AI · ${oppTeam.team_name} (Live Context)`}
             </span>
             {lastAiMove ? (
-              <span className="text-[#D4D4D8] truncate">
-                {isTr ? "Son hamle:" : "Last call:"}{" "}
+              <span className="inline-flex flex-wrap items-center gap-1.5 text-[#D4D4D8] min-w-0">
                 <strong className="text-white">
                   {lastAiMove.label} {lastAiMove.champion}
-                </strong>{" "}
-                <span className="text-[#A1A1AA]">— {lastAiMove.reason}</span>
+                </strong>
+                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#6EE7B7]">
+                  {lastAiMove.categoryLabel}
+                </span>
+                <span className="text-[#A1A1AA] truncate">— {lastAiMove.reason}</span>
               </span>
             ) : (
               <span className="text-[#A1A1AA]">
                 {isTr
-                  ? "Sıran gelince hamleni yap; rakip koç kendi GRID DNA ve oyuncu havuzuyla otomatik karşılık verecek."
-                  : "Lock your turn; the opposing coach will automatically counter using real GRID Coach DNA & roster comfort."}
+                  ? `Sen ${ourTeam.team_name}, AI ${oppTeam.team_name} — ezber ban atmaz; iki kadroya, açık rollere ve canlı ban/pick bağlamına göre karşılık verir.`
+                  : `You play ${ourTeam.team_name}, AI plays ${oppTeam.team_name} — zero blind habits; reacts to open roles, both rosters, and live bans/picks.`}
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => onToggleAutoOpponent?.(false)}
-            className="text-[11px] font-medium text-[#A1A1AA] hover:text-white cursor-pointer"
-          >
-            {isTr ? "Durdur" : "Pause AI"}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenTeamPicker && (
+              <button
+                type="button"
+                onClick={() => onOpenTeamPicker("opp")}
+                className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-[#E4E4E7] hover:bg-white/12 cursor-pointer"
+              >
+                {isTr ? "AI Takımını Değiştir" : "Switch AI Team"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onToggleAutoOpponent?.(false)}
+              className="text-[11px] font-medium text-[#A1A1AA] hover:text-white cursor-pointer"
+            >
+              {isTr ? "Durdur" : "Pause AI"}
+            </button>
+          </div>
         </div>
       )}
 

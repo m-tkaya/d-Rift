@@ -2233,3 +2233,651 @@ export function auditProDraftReplay(params: {
     turningPoints,
   };
 }
+
+export type ContextualAiCategory =
+  | "combo_breaker"
+  | "protect_pick"
+  | "comp_defense"
+  | "setup_read"
+  | "role_pinch"
+  | "target_denial"
+  | "lane_counter"
+  | "duo_synergy"
+  | "comp_balance"
+  | "safe_blind"
+  | "meta_contest";
+
+export interface ContextualAiMove {
+  champion: string;
+  role: Role;
+  category: ContextualAiCategory;
+  categoryLabel: string;
+  reason: string;
+  twoPlyEdgePct?: number;
+}
+
+/**
+ * Context-Driven 2-Ply AI Opponent Engine (ZERO blind historical ban repetition!).
+ * Thinks purely for `aiTeam` & its active 5-player roster in reaction to the live draft board:
+ *  - Strictly gates Phase-2 bans by `userOpen` roles (never wastes bans on already-locked lanes!)
+ *  - Reads `userBans` (setup-ban telegraphs & cleared lane counters!)
+ *  - Breaks live 2v2 synergy combos forming in `userPicks` (e.g., Orianna -> Vi/J4/Noc, Lucian -> Nami/Milio)
+ *  - Protects AI's own already-locked laners (`aiPicks`) from hard Δ₂ lane counters & comp-archetype nemeses
+ *  - Detects Fearless role pinch opportunities when user's open role has scarce remaining comfort/meta options
+ *  - Uses 2-ply minimax lookahead via `computeEloDeconfoundedDraftEdge` on picks so AI anticipates user's strongest reply!
+ */
+export function chooseContextualAiMove(params: {
+  slot: DraftTurnSlot;
+  aiTeam: TeamDossier;
+  userTeam: TeamDossier;
+  aiLineup: Record<Role, PlayerProfile>;
+  userLineup: Record<Role, PlayerProfile>;
+  aiMapSide: MapSide;
+  aiIsFirstPick: boolean;
+  gameNumber: number;
+  aiPicks: string[];
+  userPicks: string[];
+  aiBans: string[];
+  userBans: string[];
+  burnedFearless: Set<string>;
+  unavailable: Set<string>;
+  comfortSlider: number;
+  model: DraftModelBundle;
+  locale: Locale;
+}): ContextualAiMove | null {
+  const {
+    slot,
+    aiTeam,
+    userTeam,
+    aiLineup,
+    userLineup,
+    aiMapSide,
+    aiIsFirstPick,
+    gameNumber,
+    aiPicks,
+    userPicks,
+    userBans,
+    burnedFearless,
+    unavailable,
+    comfortSlider,
+    model,
+    locale,
+  } = params;
+
+  const isTr = locale === "tr";
+  const aiOpen = inferOpenRolesPure(aiPicks, model);
+  const userOpen = inferOpenRolesPure(userPicks, model);
+  const aiResolved = resolveTeamRolesAndFlex(aiPicks, model, aiTeam, aiLineup, locale).resolvedPicks;
+  const userResolved = resolveTeamRolesAndFlex(userPicks, model, userTeam, userLineup, locale).resolvedPicks;
+  const aiMaps = buildLineupAffinityMaps(aiLineup);
+  const userMaps = buildLineupAffinityMaps(userLineup);
+
+  const synLookup = new Map<string, SynergyPair>();
+  for (const sp of model.synergy_pairs) {
+    synLookup.set(`${sp.a}|${sp.b}`, sp);
+    synLookup.set(`${sp.b}|${sp.a}`, sp);
+  }
+  const ctrLookup = new Map<string, LaneCounter>();
+  for (const lc of model.lane_counters) {
+    ctrLookup.set(`${lc.role}|${lc.champ}|${lc.vs}`, lc);
+  }
+  const setupLifts = model.setup_lifts ?? {};
+
+  // Live composition profiles for both teams
+  const aiComp = evalCompScoreAndDiag(aiPicks, model, locale);
+  const aiArchCounts: Record<string, number> = {};
+  for (const c of aiPicks) {
+    const a = model.champions[c]?.archetype;
+    if (a) aiArchCounts[a] = (aiArchCounts[a] ?? 0) + 1;
+  }
+
+  // Per-role Fearless pinch urgency on user's open roles (how few playable comfort/meta champs remain!)
+  const userPinchUrgency: Record<Role, number> = { top: 0, jungle: 0, mid: 0, bot: 0, support: 0 };
+  for (const r of ROLES) {
+    if (userOpen[r] < 0.45) continue;
+    const pl = userLineup[r];
+    const openComfort = (pl?.pool ?? []).filter((p) => p.games >= 2 && !unavailable.has(p.champion)).length;
+    const openMeta = Object.values(model.champions).filter(
+      (c) => !unavailable.has(c.name) && (c.role_probs[r] ?? 0) >= 0.35 && c.patch_presence >= 0.16
+    ).length;
+    if (openComfort <= 2 && openMeta <= 6) userPinchUrgency[r] = 1.0;
+    else if (openComfort <= 3 || openMeta <= 5) userPinchUrgency[r] = 0.55;
+  }
+
+  // Helper: detect what champion `cand` is telegraphed by `userBans` (either empirical setup lift OR user banned `cand`'s counter!)
+  const getSetupSignal = (cand: string, targetRole: Role): { score: number; byBan: string | null } => {
+    let best = 0;
+    let byBan: string | null = null;
+    for (const ub of userBans) {
+      let s = 0;
+      const lift = setupLifts[`${ub}|${cand}`] ?? 0;
+      if (lift > 0.15) s += lift * 1.15;
+      // If user banned `ub` and `ub` historically counters `cand` in `targetRole`, user may be clearing the lane for `cand`!
+      const lc = ctrLookup.get(`${targetRole}|${ub}|${cand}`);
+      if (lc && (lc.elo_edge >= 0.025 || (lc.avg_gd14 ?? 0) >= 220)) {
+        s += 0.95 + Math.max(0, lc.elo_edge * 8);
+      }
+      if (s > best) {
+        best = s;
+        byBan = ub;
+      }
+    }
+    return { score: best, byBan };
+  };
+
+  const catLabel = (cat: ContextualAiCategory): string => {
+    const labels: Record<ContextualAiCategory, [string, string]> = {
+      combo_breaker: ["Combo Breaker", "Kombo Bozucu"],
+      protect_pick: ["Protect Pick", "Seçim Koruması"],
+      comp_defense: ["Comp Defense", "Komp Savunması"],
+      setup_read: ["Ban Read", "Ban Okuma"],
+      role_pinch: ["Role Pinch", "Rol Sıkıştırma"],
+      target_denial: ["Roster Denial", "Kadro Hedefi"],
+      lane_counter: ["Lane Counter", "Koridor Counter"],
+      duo_synergy: ["2v2 Synergy", "2v2 Sinerji"],
+      comp_balance: ["Comp Fit", "Komp Dengesi"],
+      safe_blind: ["Safe Blind", "Güvenli Kör"],
+      meta_contest: ["Meta Priority", "Meta Önceliği"],
+    };
+    return isTr ? labels[cat][1] : labels[cat][0];
+  };
+
+  // ==================== 1. CONTEXT-DRIVEN AI BAN TURN ====================
+  if (slot.type === "ban") {
+    const aiActsNextPick = slot.seq === 5 || slot.seq === 6 || slot.seq === 15 || slot.seq === 16;
+    const baseEdgeNow = computeEloDeconfoundedDraftEdge({
+      ourTeam: aiTeam,
+      oppTeam: userTeam,
+      ourLineup: aiLineup,
+      oppLineup: userLineup,
+      ourMapSide: aiMapSide,
+      ourIsFirstPick: aiIsFirstPick,
+      gameNumber,
+      ourPicks: aiPicks,
+      oppPicks: userPicks,
+      burnedFearless,
+      comfortSlider,
+      model,
+      locale,
+    }).netDraftEdgePct;
+
+    type BanCand = {
+      champion: string;
+      role: Role;
+      score: number;
+      category: ContextualAiCategory;
+      reason: string;
+    };
+
+    const prelim: BanCand[] = [];
+    for (const cn of Object.keys(model.champions)) {
+      if (unavailable.has(cn)) continue;
+      const cm = model.champions[cn];
+
+      const userRoleFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * userOpen[r], 0);
+      // HARD OPEN-ROLE GATE: Never waste a Phase-2 ban on a lane the user already locked!
+      if (slot.phase === 2 && userRoleFit < 0.24) continue;
+      if (userRoleFit < 0.08) continue;
+
+      const targetRole = [...ROLES].sort(
+        (a, b) => (cm.role_probs[b] ?? 0) * userOpen[b] - (cm.role_probs[a] ?? 0) * userOpen[a]
+      )[0];
+
+      // A. Live 2v2 Combo Breaker (cuts missing half of a duo User ALREADY started!)
+      let comboScore = 0;
+      let comboPartner = "";
+      let comboLift = 0;
+      for (const up of userPicks) {
+        const sp = synLookup.get(`${cn}|${up}`);
+        if (sp && sp.games >= 4 && (sp.lift >= 1.45 || sp.elo_edge >= 0.03)) {
+          const val = (sp.lift - 1.0) * 2.1 + Math.max(0, sp.elo_edge * 18);
+          if (val > comboScore) {
+            comboScore = val;
+            comboPartner = up;
+            comboLift = sp.lift;
+          }
+        }
+      }
+
+      // B. Protect AI's Own Locked Picks (cuts hard Δ₂ lane counters in User's STILL-OPEN lanes!)
+      let protectScore = 0;
+      let protectedAlly = "";
+      let protectEdge = 0;
+      let protectGd14: number | null = null;
+      for (const aRes of aiResolved) {
+        if (userOpen[aRes.primaryRole] < 0.42) continue;
+        if ((cm.role_probs[aRes.primaryRole] ?? 0) < 0.2) continue;
+        const lc = ctrLookup.get(`${aRes.primaryRole}|${cn}|${aRes.champion}`);
+        if (lc && lc.games >= 4 && (lc.elo_edge >= 0.015 || (lc.avg_gd14 ?? 0) >= 180)) {
+          const val = Math.max(0, lc.elo_edge * 34) + Math.max(0, (lc.avg_gd14 ?? 0) / 220);
+          if (val > protectScore) {
+            protectScore = val;
+            protectedAlly = aRes.champion;
+            protectEdge = lc.elo_edge;
+            protectGd14 = lc.avg_gd14;
+          }
+        }
+      }
+
+      // C. Comp-Archetype Defense (Phase 2: protect AI's live win condition!)
+      let compDefScore = 0;
+      let compDefNote = "";
+      if (slot.phase === 2 && aiPicks.length >= 3) {
+        if ((aiArchCounts.poke_siege ?? 0) >= 1 && aiComp.front <= 2 && cm.engage >= 2) {
+          compDefScore = 1.15 * cm.engage * 0.5;
+          compDefNote = isTr
+            ? "kompumuzu bozan sert engage tehdidini keser"
+            : "cuts hard-engage threat against our poke/backline";
+        } else if (((aiArchCounts.dive ?? 0) >= 2 || aiComp.eng >= 5) && cm.peel >= 2) {
+          compDefScore = 1.15 * cm.peel * 0.5;
+          compDefNote = isTr
+            ? "dive planımızı bozan anti-dive korumasını siler"
+            : "removes anti-dive peel threatening our engage plan";
+        } else if (aiComp.front >= 4 && (cm.scaling >= 2 || cm.damage === "MIX") && cm.patch_presence >= 0.15) {
+          compDefScore = 0.85;
+          compDefNote = isTr
+            ? "ön cephemizi eriten geç oyun tehdidini kapatır"
+            : "denies late-game front-to-back shredder";
+        }
+      }
+
+      // D. React to User's Live Bans (Setup-Ban Read!)
+      const setupSig = getSetupSignal(cn, targetRole);
+      const setupScore = Math.min(2.4, setupSig.score * 0.95) * (0.4 + 0.6 * userRoleFit);
+
+      // E. User's Active Roster Comfort + Hot Streak + Fearless Role Pinch
+      const uAff = userMaps.aff.get(cn) ?? 0;
+      const uHot = userMaps.hot.get(cn) ?? 0;
+      const uOwner = userMaps.owner.get(cn);
+      const pinchMult = 1.0 + userPinchUrgency[targetRole] * 0.65;
+      const rosterThreat =
+        (uAff * 2.15 + uHot * 1.15 + (uOwner && uOwner.games >= 4 && uOwner.wr >= 0.58 ? 0.55 : 0)) *
+        pinchMult *
+        (0.35 + 0.65 * userRoleFit);
+
+      // F. Live Patch Meta Pressure (scaled by open-role relevance!)
+      const metaThreat =
+        (cm.patch_presence * 2.0 + cm.patch_ban_rate * 1.1 + Math.max(0, cm.elo_adj_edge) * 3.0) *
+        (0.3 + 0.7 * userRoleFit);
+
+      // G. Self-Ban Protection: don't ban a champ AI's own open roster wants right now when AI picks immediately!
+      const aiRoleFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * aiOpen[r], 0);
+      const aiAff = aiMaps.aff.get(cn) ?? 0;
+      let selfProtectPenalty = 0;
+      if (aiRoleFit >= 0.45 && aiAff > uAff * 1.05) {
+        selfProtectPenalty = aiActsNextPick ? 1.85 : 0.75;
+      }
+      if (aiIsFirstPick && slot.phase === 1 && aiRoleFit >= 0.5 && cm.patch_presence >= 0.55 && aiAff >= 0.2) {
+        selfProtectPenalty += 1.4;
+      }
+
+      const rawScore =
+        comboScore +
+        protectScore +
+        compDefScore +
+        setupScore +
+        rosterThreat +
+        metaThreat -
+        selfProtectPenalty;
+
+      // Determine the single clearest live-context explanation
+      let category: ContextualAiCategory = "meta_contest";
+      let reason = isTr
+        ? `${roleLabel(targetRole, locale)} açık — yüksek yama önceliği (%${Math.round(cm.patch_presence * 100)} varlık)`
+        : `${targetRole.toUpperCase()} open — high patch priority (${Math.round(cm.patch_presence * 100)}% presence)`;
+
+      const drivers: Array<[number, ContextualAiCategory, string]> = [
+        [
+          comboScore,
+          "combo_breaker",
+          isTr
+            ? `Canlı ${comboPartner} + ${cn} ikili kombosunu keser (${comboLift.toFixed(1)}× sinerji, ${roleLabel(targetRole, locale)} açık)`
+            : `Breaks your live ${comboPartner} + ${cn} combo (${comboLift.toFixed(1)}× synergy, ${targetRole.toUpperCase()} open)`,
+        ],
+        [
+          protectScore,
+          "protect_pick",
+          isTr
+            ? `${aiTeam.team_name}'in ${protectedAlly} seçimini korur (+${(protectEdge * 100).toFixed(1)}% Δ₂${protectGd14 && protectGd14 >= 150 ? `, +${protectGd14} GD@14` : ""})`
+            : `Protects ${aiTeam.team_name}'s locked ${protectedAlly} (+${(protectEdge * 100).toFixed(1)}% Δ₂${protectGd14 && protectGd14 >= 150 ? `, +${protectGd14} GD@14` : ""})`,
+        ],
+        [
+          compDefScore,
+          "comp_defense",
+          isTr
+            ? `${roleLabel(targetRole, locale)} açık — ${compDefNote}`
+            : `${targetRole.toUpperCase()} open — ${compDefNote}`,
+        ],
+        [
+          setupScore,
+          "setup_read",
+          isTr
+            ? `${setupSig.byBan} banından okunan kurulumu bozar (${roleLabel(targetRole, locale)} açık)`
+            : `Reacts to your ${setupSig.byBan} ban setup (${targetRole.toUpperCase()} open)`,
+        ],
+        [
+          userPinchUrgency[targetRole] >= 0.55 ? rosterThreat * 1.05 : 0,
+          "role_pinch",
+          isTr
+            ? `${roleLabel(targetRole, locale)} havuzunu sıkıştırır${uOwner ? ` (${uOwner.player} ${uOwner.games}m)` : ""}`
+            : `Pinches your open ${targetRole.toUpperCase()} pool${uOwner ? ` (${uOwner.player} ${uOwner.games}g)` : ""}`,
+        ],
+        [
+          rosterThreat,
+          "target_denial",
+          uOwner
+            ? isTr
+              ? `${uOwner.player} (${roleLabel(targetRole, locale)}) tehdidini kapatır (${uOwner.games}m, %${Math.round(uOwner.wr * 100)} WR)`
+              : `Denies ${uOwner.player}'s open ${targetRole.toUpperCase()} threat (${uOwner.games}g, ${Math.round(uOwner.wr * 100)}% WR)`
+            : reason,
+        ],
+      ];
+
+      drivers.sort((a, b) => b[0] - a[0]);
+      if (drivers[0][0] >= 0.9) {
+        category = drivers[0][1];
+        reason = drivers[0][2];
+      }
+
+      prelim.push({ champion: cn, role: targetRole, score: rawScore, category, reason });
+    }
+
+    if (prelim.length === 0) return null;
+    prelim.sort((a, b) => b.score - a.score);
+
+    // Counterfactual refinement on Top-10 ban candidates: measure how much User's Draft Edge would jump if User picked it!
+    const topK = prelim.slice(0, 10);
+    let bestBan = topK[0];
+    let bestFinal = -Infinity;
+    for (const c of topK) {
+      let edgeDropIfAllowed = 0;
+      if (userPicks.length < 5) {
+        const edgeIfUserGets = computeEloDeconfoundedDraftEdge({
+          ourTeam: aiTeam,
+          oppTeam: userTeam,
+          ourLineup: aiLineup,
+          oppLineup: userLineup,
+          ourMapSide: aiMapSide,
+          ourIsFirstPick: aiIsFirstPick,
+          gameNumber,
+          ourPicks: aiPicks,
+          oppPicks: [...userPicks, c.champion],
+          burnedFearless,
+          comfortSlider,
+          model,
+          locale,
+        }).netDraftEdgePct;
+        // Positive threat = AI loses edge when User gets this champion!
+        edgeDropIfAllowed = Math.max(0, baseEdgeNow - edgeIfUserGets);
+      }
+      const total = c.score + edgeDropIfAllowed * 0.45;
+      if (total > bestFinal) {
+        bestFinal = total;
+        bestBan = c;
+      }
+    }
+
+    return {
+      champion: bestBan.champion,
+      role: bestBan.role,
+      category: bestBan.category,
+      categoryLabel: catLabel(bestBan.category),
+      reason: bestBan.reason,
+    };
+  }
+
+  // ==================== 2. CONTEXT-DRIVEN 2-PLY MINIMAX AI PICK TURN ====================
+  type PickCand = {
+    champion: string;
+    role: Role;
+    baseScore: number;
+    category: ContextualAiCategory;
+    reason: string;
+  };
+
+  const pickCands: PickCand[] = [];
+  for (const cn of Object.keys(model.champions)) {
+    if (unavailable.has(cn)) continue;
+    const cm = model.champions[cn];
+    const aiRoleFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * aiOpen[r], 0);
+    // Strict open-role filter: AI never drafts off-role!
+    if (aiRoleFit < 0.3) continue;
+
+    const targetRole = [...ROLES].sort(
+      (a, b) => (cm.role_probs[b] ?? 0) * aiOpen[b] - (cm.role_probs[a] ?? 0) * aiOpen[a]
+    )[0];
+
+    // A. AI's Active Roster Comfort & Hot Form (makes AI draft FOR THIS SPECIFIC TEAM!)
+    const aiAff = aiMaps.aff.get(cn) ?? 0;
+    const aiHot = aiMaps.hot.get(cn) ?? 0;
+    const aiOwner = aiMaps.owner.get(cn);
+    const comfortWeight = 0.75 + (comfortSlider / 100) * 0.5;
+    const rosterScore =
+      comfortWeight *
+      (aiAff * 2.6 + aiHot * 1.1 + (aiOwner && aiOwner.games >= 3 && aiOwner.wr >= 0.55 ? 0.55 : 0));
+
+    // B. Live 2v2 Synergy with AI's ALREADY-PICKED Champions
+    let synScore = 0;
+    let bestAlly = "";
+    let bestLift = 0;
+    for (const ally of aiPicks) {
+      const sp = synLookup.get(`${cn}|${ally}`);
+      if (sp && sp.games >= 4 && (sp.lift >= 1.35 || sp.elo_edge >= 0.02)) {
+        const val = (sp.lift - 1.0) * 1.7 + Math.max(0, sp.elo_edge * 16);
+        if (val > synScore) {
+          synScore = val;
+          bestAlly = ally;
+          bestLift = sp.lift;
+        }
+      }
+    }
+
+    // C. Live Lane Counter vs User's Shown Same-Role Laner (or Blind Safety when hidden!)
+    const userSameRole = userResolved.find(
+      (x) => x.primaryRole === targetRole && x.confidence >= 0.68
+    );
+    let counterScore = 0;
+    let counterTarget = "";
+    let counterEdge = 0;
+    let counterGd14: number | null = null;
+    let blindScore = 0;
+
+    if (userSameRole) {
+      const lc = ctrLookup.get(`${targetRole}|${cn}|${userSameRole.champion}`);
+      if (lc && lc.games >= 4) {
+        counterScore = lc.elo_edge * 32 + (lc.avg_gd14 ?? 0) / 260;
+        if (lc.elo_edge >= 0.015 || (lc.avg_gd14 ?? 0) >= 180) {
+          counterTarget = userSameRole.champion;
+          counterEdge = lc.elo_edge;
+          counterGd14 = lc.avg_gd14;
+        }
+      }
+    } else if (slot.phase === 1) {
+      // Blind pick in Phase 1: reward safe blinds & penalize fragile counter-bait!
+      if (cm.blind_safety >= 0.7) blindScore = 0.75;
+      else if (cm.blind_safety < 0.48) blindScore = -0.85;
+    }
+
+    // D. Live Comp Balance & Structure Repair (AD/AP, Frontline/Engage, Archetype cohesion)
+    let compScore = 0;
+    let compNote = "";
+    if (aiPicks.length >= 2) {
+      if (aiComp.ad >= 3 && cm.damage === "AP") {
+        compScore += 1.65;
+        compNote = isTr ? "AP hasar açığını kapatır" : "fixes AP damage balance";
+      } else if (aiComp.ad >= 3 && cm.damage === "AD") {
+        compScore -= 1.5;
+      } else if (aiComp.ap >= 3 && cm.damage === "AD") {
+        compScore += 1.5;
+        compNote = isTr ? "AD hasar dengesini tamamlar" : "fixes AD damage balance";
+      } else if (aiComp.ap >= 3 && cm.damage === "AP") {
+        compScore -= 1.1;
+      }
+      if (aiComp.front <= 1 && cm.frontline >= 2) {
+        compScore += 1.2;
+        compNote = compNote
+          ? `${compNote} + ${isTr ? "ön cephe ekler" : "adds frontline"}`
+          : isTr
+            ? "eksik ön cephe & başlatma ekler"
+            : "adds needed frontline & engage";
+      }
+    }
+
+    // E. Deny/Steal Value against User's Open Roles or Live Combo
+    const userRoleFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * userOpen[r], 0);
+    const stealBonus =
+      userRoleFit >= 0.45
+        ? (userMaps.aff.get(cn) ?? 0) * 0.8 + userPinchUrgency[targetRole] * 0.75
+        : 0;
+
+    // F. Patch Meta Strength
+    const metaScore =
+      (1.25 - (comfortSlider / 100) * 0.5) *
+      (cm.patch_pick_rate * 2.1 + cm.patch_presence * 1.4 + Math.max(0, cm.elo_adj_edge) * 3.0);
+
+    const baseScore =
+      Math.log(Math.max(0.1, aiRoleFit)) * 1.4 +
+      rosterScore +
+      synScore +
+      counterScore +
+      blindScore +
+      compScore +
+      stealBonus +
+      metaScore;
+
+    // Choose clearest contextual explanation
+    let category: ContextualAiCategory = "meta_contest";
+    let reason = aiOwner && aiOwner.games >= 2
+      ? isTr
+        ? `${aiOwner.player} (${roleLabel(targetRole, locale)}) havuzu (${aiOwner.games}m, %${Math.round(aiOwner.wr * 100)} WR)`
+        : `${aiOwner.player}'s ${targetRole.toUpperCase()} pool (${aiOwner.games}g, ${Math.round(aiOwner.wr * 100)}% WR)`
+      : isTr
+        ? `${roleLabel(targetRole, locale)} için güçlü yama seçimi (%${Math.round(cm.patch_presence * 100)} varlık)`
+        : `Strong patch pick for ${targetRole.toUpperCase()} (${Math.round(cm.patch_presence * 100)}% presence)`;
+
+    if (counterTarget && counterScore >= 0.9) {
+      category = "lane_counter";
+      reason = isTr
+        ? `${counterTarget} karşısına koridor counter'ı (+${(counterEdge * 100).toFixed(1)}% Δ₂${counterGd14 && counterGd14 >= 150 ? `, +${counterGd14} GD@14` : ""})${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player}` : ""}`
+        : `Counters your ${counterTarget} (+${(counterEdge * 100).toFixed(1)}% Δ₂${counterGd14 && counterGd14 >= 150 ? `, +${counterGd14} GD@14` : ""})${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player}` : ""}`;
+    } else if (bestAlly && synScore >= 0.95) {
+      category = "duo_synergy";
+      reason = isTr
+        ? `Canlı ${bestAlly} + ${cn} ikilisini tamamlar (${bestLift.toFixed(1)}× sinerji)${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player}` : ""}`
+        : `Completes live ${bestAlly} + ${cn} 2v2 (${bestLift.toFixed(1)}× lift)${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player}` : ""}`;
+    } else if (compNote && compScore >= 1.1) {
+      category = "comp_balance";
+      reason = isTr
+        ? `${roleLabel(targetRole, locale)} — ${compNote}${aiOwner && aiOwner.games >= 2 ? ` (${aiOwner.player})` : ""}`
+        : `${targetRole.toUpperCase()} — ${compNote}${aiOwner && aiOwner.games >= 2 ? ` (${aiOwner.player})` : ""}`;
+    } else if (blindScore >= 0.7 && !userSameRole) {
+      category = "safe_blind";
+      reason = isTr
+        ? `Güvenli 1. Faz kör seçim (%${Math.round(cm.blind_safety * 100)})${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player} (${aiOwner.games}m)` : ""}`
+        : `Safe Phase-1 blind (${Math.round(cm.blind_safety * 100)}% safety)${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player} (${aiOwner.games}g)` : ""}`;
+    }
+
+    pickCands.push({ champion: cn, role: targetRole, baseScore, category, reason });
+  }
+
+  if (pickCands.length === 0) return null;
+  pickCands.sort((a, b) => b.baseScore - a.baseScore);
+
+  // Stage 2: 2-Ply Minimax Lookahead across AI's Top-10 candidates vs User's Top-4 strongest legal replies!
+  const topAiPicks = pickCands.slice(0, 10);
+  const userReplyPool: string[] =
+    userPicks.length < 5
+      ? Object.values(model.champions)
+          .filter((cm) => {
+            if (unavailable.has(cm.name)) return false;
+            const uFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * userOpen[r], 0);
+            return uFit >= 0.32;
+          })
+          .map((cm) => ({
+            name: cm.name,
+            sc: (userMaps.aff.get(cm.name) ?? 0) * 2.2 + cm.patch_presence * 1.6,
+          }))
+          .sort((a, b) => b.sc - a.sc)
+          .slice(0, 6)
+          .map((x) => x.name)
+      : [];
+
+  let bestPick = topAiPicks[0];
+  let bestTwoPlyScore = -Infinity;
+  let bestTwoPlyEdge = 0;
+
+  for (const cand of topAiPicks) {
+    const aiPicksAfter = [...aiPicks, cand.champion];
+    let worstCaseEdge = computeEloDeconfoundedDraftEdge({
+      ourTeam: aiTeam,
+      oppTeam: userTeam,
+      ourLineup: aiLineup,
+      oppLineup: userLineup,
+      ourMapSide: aiMapSide,
+      ourIsFirstPick: aiIsFirstPick,
+      gameNumber,
+      ourPicks: aiPicksAfter,
+      oppPicks: userPicks,
+      burnedFearless,
+      comfortSlider,
+      model,
+      locale,
+    }).netDraftEdgePct;
+
+    // Simulate User's strongest reply (including direct lane counter to `cand.champion` if User's lane is still open!)
+    if (userPicks.length < 5) {
+      const replies = new Set<string>(userReplyPool.filter((r) => r !== cand.champion).slice(0, 4));
+      if (userOpen[cand.role] >= 0.45) {
+        // Also inject the strongest available lane counter to `cand.champion` in `cand.role`!
+        const hardCounter = model.lane_counters
+          .filter(
+            (lc) =>
+              lc.role === cand.role &&
+              lc.vs === cand.champion &&
+              lc.games >= 4 &&
+              !unavailable.has(lc.champ) &&
+              lc.champ !== cand.champion
+          )
+          .sort((a, b) => b.elo_edge - a.elo_edge)[0];
+        if (hardCounter) replies.add(hardCounter.champ);
+      }
+
+      for (const reply of replies) {
+        const edgeAfterReply = computeEloDeconfoundedDraftEdge({
+          ourTeam: aiTeam,
+          oppTeam: userTeam,
+          ourLineup: aiLineup,
+          oppLineup: userLineup,
+          ourMapSide: aiMapSide,
+          ourIsFirstPick: aiIsFirstPick,
+          gameNumber,
+          ourPicks: aiPicksAfter,
+          oppPicks: [...userPicks, reply],
+          burnedFearless,
+          comfortSlider,
+          model,
+          locale,
+        }).netDraftEdgePct;
+        if (edgeAfterReply < worstCaseEdge) {
+          worstCaseEdge = edgeAfterReply;
+        }
+      }
+    }
+
+    const total = cand.baseScore + worstCaseEdge * 0.42;
+    if (total > bestTwoPlyScore) {
+      bestTwoPlyScore = total;
+      bestPick = cand;
+      bestTwoPlyEdge = Number(worstCaseEdge.toFixed(1));
+    }
+  }
+
+  return {
+    champion: bestPick.champion,
+    role: bestPick.role,
+    category: bestPick.category,
+    categoryLabel: catLabel(bestPick.category),
+    reason: bestPick.reason,
+    twoPlyEdgePct: bestTwoPlyEdge,
+  };
+}

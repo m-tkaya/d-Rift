@@ -6,6 +6,7 @@ import {
   auditProDraftReplay,
   autoFillBo5Series,
   build20TurnSchedule,
+  chooseContextualAiMove,
   computeEloDeconfoundedDraftEdge,
   decodeScenarioFromQuery,
   detectDuoLockThreats,
@@ -679,5 +680,125 @@ describe("DraftEdge V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", 
     });
     expect(rel).toHaveLength(3);
     expect(rel.some((n) => n.target === "T1")).toBe(false);
+  });
+
+  it("Contextual 2-Ply AI never wastes Phase-2 bans on closed roles, reacts to live picks/bans, and adapts to its assigned team roster", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+
+    // 1. Hard Open-Role Gate: User ALREADY locked Top (Sion), Jgl (Jarvan IV), Mid (Orianna) -> only Bot & Support remain open!
+    // AI's Phase-2 ban (SP B4 = sched[12]) MUST target Bot or Support — NEVER a Mid-only champ like Zoe/Azir/Syndra!
+    const b4Slot = sched[12];
+    expect(b4Slot.type).toBe("ban");
+    expect(b4Slot.phase).toBe(2);
+    const p2Ban = chooseContextualAiMove({
+      slot: b4Slot,
+      aiTeam: lyon,
+      userTeam: c9,
+      aiLineup: lyon.active_lineup,
+      userLineup: c9.active_lineup,
+      aiMapSide: "red",
+      aiIsFirstPick: false,
+      gameNumber: 1,
+      aiPicks: ["K'Sante", "Vi", "Taliyah"],
+      userPicks: ["Sion", "Jarvan IV", "Orianna"],
+      aiBans: ["Varus", "Cassiopeia", "Nocturne"],
+      userBans: ["Rumble", "Azir", "Gwen"],
+      burnedFearless: new Set(),
+      unavailable: new Set([
+        "K'Sante",
+        "Vi",
+        "Taliyah",
+        "Sion",
+        "Jarvan IV",
+        "Orianna",
+        "Varus",
+        "Cassiopeia",
+        "Nocturne",
+        "Rumble",
+        "Azir",
+        "Gwen",
+      ]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+    expect(p2Ban).not.toBeNull();
+    expect(["bot", "support"]).toContain(p2Ban!.role);
+    const banCm = model.champions[p2Ban!.champion];
+    expect((banCm.role_probs.bot ?? 0) + (banCm.role_probs.support ?? 0)).toBeGreaterThanOrEqual(0.24);
+
+    // 2. Context-Driven 2-Ply Pick: AI needs Bot + Support (Top/Jgl/Mid already locked) -> MUST pick Bot or Support!
+    const p4Slot = sched[16];
+    expect(p4Slot.type).toBe("pick");
+    const p4Pick = chooseContextualAiMove({
+      slot: p4Slot,
+      aiTeam: lyon,
+      userTeam: c9,
+      aiLineup: lyon.active_lineup,
+      userLineup: c9.active_lineup,
+      aiMapSide: "red",
+      aiIsFirstPick: false,
+      gameNumber: 1,
+      aiPicks: ["K'Sante", "Vi", "Taliyah"],
+      userPicks: ["Sion", "Jarvan IV", "Orianna"],
+      aiBans: ["Varus", "Cassiopeia", "Nocturne", p2Ban!.champion, "Nautilus"],
+      userBans: ["Rumble", "Azir", "Gwen", "Ezreal", "Lulu"],
+      burnedFearless: new Set(),
+      unavailable: new Set([
+        "K'Sante",
+        "Vi",
+        "Taliyah",
+        "Sion",
+        "Jarvan IV",
+        "Orianna",
+        "Varus",
+        "Cassiopeia",
+        "Nocturne",
+        p2Ban!.champion,
+        "Nautilus",
+        "Rumble",
+        "Azir",
+        "Gwen",
+        "Ezreal",
+        "Lulu",
+      ]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+    expect(p4Pick).not.toBeNull();
+    expect(["bot", "support"]).toContain(p4Pick!.role);
+    expect(p4Pick!.reason.length).toBeGreaterThan(8);
+    expect(typeof p4Pick!.twoPlyEdgePct).toBe("number");
+
+    // 3. Assigned-Team Identity: T1 vs LYON on the exact same open P1 board both return valid, legal contextual picks
+    const t1Card = teamsIndex.teams.find((t) => t.team_name === "T1");
+    expect(t1Card).toBeDefined();
+    const t1Dossier: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${t1Card!.team_id}.json`), "utf-8")
+    );
+    const sp1Slot = build20TurnSchedule(c9.team_id, t1Dossier.team_id)[7];
+    const t1Pick = chooseContextualAiMove({
+      slot: sp1Slot,
+      aiTeam: t1Dossier,
+      userTeam: c9,
+      aiLineup: t1Dossier.active_lineup,
+      userLineup: c9.active_lineup,
+      aiMapSide: "red",
+      aiIsFirstPick: false,
+      gameNumber: 1,
+      aiPicks: [],
+      userPicks: ["Orianna"],
+      aiBans: ["Varus", "Rumble", "Nocturne"],
+      userBans: ["Azir", "Vi", "Jarvan IV"],
+      burnedFearless: new Set(),
+      unavailable: new Set(["Orianna", "Varus", "Rumble", "Nocturne", "Azir", "Vi", "Jarvan IV"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+    expect(t1Pick).not.toBeNull();
+    expect(t1Pick!.champion).not.toBe("Orianna");
+    expect(t1Pick!.categoryLabel.length).toBeGreaterThan(2);
   });
 });

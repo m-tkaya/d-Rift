@@ -457,17 +457,17 @@ export function HomeCommandCenter({
           <div className="min-w-0">
             <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#34D399]">
               <Bot className="h-3.5 w-3.5" />
-              <span>{isTr ? "1-Tık AI Sparring" : "1-Click AI Sparring"}</span>
+              <span>{isTr ? "AI'ya Karşı Canlı Draft" : "Live Draft vs AI"}</span>
             </div>
             <div className="mt-1 text-[13.5px] font-bold text-white truncate">
               {isTr
-                ? `AI ${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name}) ile Draft At`
-                : `Spar vs AI ${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name})`}
+                ? `${ourTeam.team_name} vs AI (${oppTeam.team_name})`
+                : `${ourTeam.team_name} vs AI (${oppTeam.team_name})`}
             </div>
             <div className="mt-0.5 text-[11.5px] text-[#8E8E99] truncate">
               {isTr
-                ? "Rakip koç kendi GRID DNA ve kadro havuzuyla anlık karşılık verir"
-                : "Opponent coach auto-drafts using real GRID Coach DNA & roster comfort"}
+                ? "AI kendi kadrosu, senin oyuncuların ve canlı ban/pick bağlamına göre oynar"
+                : "AI drafts for that team using both rosters & live board context (2-ply)"}
             </div>
           </div>
           <ArrowRight className="h-4 w-4 shrink-0 text-[#71717A] group-hover:text-white group-hover:translate-x-0.5 transition-all" />
