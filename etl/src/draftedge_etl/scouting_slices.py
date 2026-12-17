@@ -69,6 +69,7 @@ def _build_single_scenario_slice(
                 "wr": 0.0,
                 "avg_duration_sec": 0,
                 "first_blood_rate": 0.0,
+                "first_scuttle_rate": 0.0,
                 "first_grubs_rate": 0.0,
                 "first_dragon_rate": 0.0,
                 "first_turret_rate": 0.0,
@@ -184,10 +185,10 @@ def _build_single_scenario_slice(
 
     rec_cap = 0 if compact else (3 if is_primary_all else 1)
     ban_cap = 2 if compact else (4 if is_primary_all else 3)
-    champ_cap = 3 if compact else (8 if is_primary_all else 4)
+    champ_cap = 2 if compact else (7 if is_primary_all else 3)
     turn_cap = 2 if compact else (3 if is_primary_all else 2)
     duo_cap = 2 if compact else (3 if is_primary_all else 2)
-    kill_cap = 0 if compact else (40 if is_primary_all else 14)
+    kill_cap = 0 if compact else (22 if is_primary_all else 5)
 
     for g in sgames:
         gidx = game_idx_map[g["game_id"]]
@@ -235,6 +236,8 @@ def _build_single_scenario_slice(
         ):
             if m.get(k):
                 m_hits[k] += 1
+        if m.get("first_scuttle") in ("top", "bot"):
+            m_hits["first_scuttle"] += 1
         if m["jungle_start"] in ("top", "bot"):
             m_hits["js_n"] += 1
             if m["jungle_start"] == "top":
@@ -517,6 +520,7 @@ def _build_single_scenario_slice(
             "wr": round(wins / ng, 3),
             "avg_duration_sec": int(sum(durations) / max(1, len(durations))),
             "first_blood_rate": round(m_hits["first_blood"] / ng, 3),
+            "first_scuttle_rate": round(m_hits["first_scuttle"] / ng, 3),
             "first_grubs_rate": round(m_hits["first_grubs"] / ng, 3),
             "first_dragon_rate": round(m_hits["first_dragon"] / ng, 3),
             "first_turret_rate": round(m_hits["first_turret"] / ng, 3),

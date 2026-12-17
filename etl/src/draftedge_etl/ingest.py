@@ -151,6 +151,8 @@ def _parse_single_series_file(
     )
     solo_kills: dict[tuple[int, str], Counter[str]] = defaultdict(Counter)
     solo_deaths: dict[tuple[int, str], Counter[str]] = defaultdict(Counter)
+    early_deaths_14m: dict[tuple[int, str], Counter[str]] = defaultdict(Counter)
+    team_gold_buckets: dict[tuple[int, str], dict[int, dict[str, int]]] = defaultdict(dict)
 
     early_kills: dict[tuple[int, str], list[dict[str, Any]]] = defaultdict(list)
     prev_assists_given: dict[tuple[int, str], dict[str, int]] = defaultdict(dict)
@@ -209,6 +211,18 @@ def _parse_single_series_file(
 
                         # Synchronized closest-frame snapshot capture across >=8 players
                         if len(frame_nw) >= 8:
+                            # Record 3-minute Team Gold Diff curve checkpoints (0..End)
+                            if cur_clock >= 60:
+                                min_b = (cur_clock // 180) * 3
+                                if min_b not in team_gold_buckets[key_s]:
+                                    t_sums: dict[str, int] = defaultdict(int)
+                                    for p_k, nw_v in frame_nw.items():
+                                        p_tid = player_team_hint[key_s].get(p_k, "")
+                                        if p_tid:
+                                            t_sums[p_tid] += nw_v
+                                    if len(t_sums) == 2:
+                                        team_gold_buckets[key_s][min_b] = dict(t_sums)
+
                             d8 = abs(cur_clock - 480)
                             if d8 <= 45 and d8 < best_delta_8m[key_s]:
                                 best_delta_8m[key_s] = d8
@@ -396,6 +410,8 @@ def _parse_single_series_file(
                         if not assisters and pid and vid:
                             solo_kills[key][pid] += 1
                             solo_deaths[key][vid] += 1
+                        if cur_clock <= 840 and vid:
+                            early_deaths_14m[key][vid] += 1
 
                         if cur_clock <= 840 or is_fb:
                             early_kills[key].append(
@@ -465,6 +481,8 @@ def _parse_single_series_file(
                     "forward_pct": round(float(tm.get("forwardPercentage") or 0.0), 2),
                     "baron_power_plays_n": len(bpp_list),
                     "baron_power_play_avg": int(round(sum(bpp_list) / len(bpp_list))) if bpp_list else None,
+                    "baron_power_plays_raw": [int(round(v)) for v in bpp_list],
+                    "money_diff_end": int(tm.get("moneyDifference") or 0),
                     "major_money_lead": round(float(tm.get("majorMoneyLead") or 0.0), 1),
                     "major_money_deficit": round(float(tm.get("majorMoneyDeficit") or 0.0), 1),
                 }
@@ -508,6 +526,7 @@ def _parse_single_series_file(
                         "assists": int(pl.get("killAssistsGiven") or 0),
                         "solo_kills": int(solo_kills.get(key, {}).get(pid_s, 0)),
                         "solo_deaths": int(solo_deaths.get(key, {}).get(pid_s, 0)),
+                        "early_deaths_14m": int(early_deaths_14m.get(key, {}).get(pid_s, 0)),
                         "first_kill": bool(pl.get("firstKill")),
                         "cs": cs_count,
                         "wards_cleared": wards_cleared,
@@ -577,6 +596,23 @@ def _parse_single_series_file(
             for k_p, v_cnt in early_item_counts.get(key, {}).items()
         }
 
+        # Build clean Team1-perspective Gold Diff Curve (`[[min, gold_diff], ...]`)
+        t1_id_s = str(mrow["team1_id"]).strip()
+        t2_id_s = str(mrow["team2_id"]).strip()
+        gold_curve: list[list[int]] = [[0, 0]]
+        for min_b, t_sums in sorted(team_gold_buckets.get(key, {}).items()):
+            if min_b == 0:
+                continue
+            if t1_id_s in t_sums and t2_id_s in t_sums:
+                gold_curve.append([int(min_b), int(t_sums[t1_id_s] - t_sums[t2_id_s])])
+        end_min = max(1, int(round(duration_sec / 60.0))) if duration_sec > 60 else 0
+        if end_min > 0 and t1_id_s in team_box:
+            final_diff = int(team_box[t1_id_s].get("money_diff_end") or 0)
+            if gold_curve[-1][0] < end_min:
+                gold_curve.append([end_min, final_diff])
+            else:
+                gold_curve[-1] = [end_min, final_diff]
+
         results.append(
             {
                 "series_id": series_id,
@@ -585,19 +621,20 @@ def _parse_single_series_file(
                 "patch": str(mrow["patch"]).strip(),
                 "started_at": str(mrow["started_at"]).strip(),
                 "winner_team_id": str(mrow["winner_team_id"]).strip(),
-                "team1_id": str(mrow["team1_id"]).strip(),
+                "team1_id": t1_id_s,
                 "team1_name": str(mrow["team1_name"]).strip(),
                 "team1_side": teams_side_map.get(
-                    str(mrow["team1_id"]).strip(), str(mrow["team1_side"]).lower()
+                    t1_id_s, str(mrow["team1_side"]).lower()
                 ),
-                "team2_id": str(mrow["team2_id"]).strip(),
+                "team2_id": t2_id_s,
                 "team2_name": str(mrow["team2_name"]).strip(),
                 "team2_side": teams_side_map.get(
-                    str(mrow["team2_id"]).strip(), str(mrow["team2_side"]).lower()
+                    t2_id_s, str(mrow["team2_side"]).lower()
                 ),
                 "first_pick_team_id": first_pick_tid,
                 "duration_sec": duration_sec,
                 "snap_clock_14m": snap_clock_14m.get(key),
+                "gold_curve": gold_curve,
                 "draft_actions": draft_actions,
                 "player_box": player_box,
                 "team_box": team_box,

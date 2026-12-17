@@ -106,6 +106,7 @@ export function hydrateMatchFilmBundle(bundle: MatchFilmBundle): HydratedFilmMat
   const teams = bundle.teams;
   const players = bundle.players;
   const coaches = bundle.coaches;
+  const itemsDict = bundle.items ?? [];
 
   return bundle.matches.map((m) => {
     const [t1Id, t1Name] = teams[m.t1] ?? ["", "Team 1"];
@@ -147,10 +148,14 @@ export function hydrateMatchFilmBundle(bundle: MatchFilmBundle): HydratedFilmMat
             visionScore: 0,
             soloKills: 0,
             pickSeq: 0,
+            items: [],
           };
         }
-        const [pIdx, cIdx, kills, deaths, assists, cs, gd14, cw, vis, sk, pseq] = row;
+        const [pIdx, cIdx, kills, deaths, assists, cs, gd14, cw, vis, sk, pseq, itemIdxs] = row;
         const [pid, pname] = players[pIdx] ?? ["", "Unknown"];
+        const resolvedItems = Array.isArray(itemIdxs)
+          ? itemIdxs.map((ii) => itemsDict[ii]).filter((s): s is string => Boolean(s))
+          : [];
         return {
           playerId: pid,
           playerName: pname,
@@ -165,6 +170,7 @@ export function hydrateMatchFilmBundle(bundle: MatchFilmBundle): HydratedFilmMat
           visionScore: vis,
           soloKills: sk,
           pickSeq: pseq,
+          items: resolvedItems,
         };
       });
 
@@ -187,6 +193,8 @@ export function hydrateMatchFilmBundle(bundle: MatchFilmBundle): HydratedFilmMat
       firstPickTeamId: fpTeamId,
       winnerTeamId: m.w === 0 ? t1Id : t2Id,
       team1Gd14: m.gd14,
+      goldCurve: m.gc ?? [],
+      objTimeline: m.obj ?? [],
       draftActions,
       team1Roster: unpackRoster(m.r1),
       team2Roster: unpackRoster(m.r2),
@@ -237,6 +245,7 @@ export function hydrateShowcaseSeriesToFilm(seriesList: ShowcaseSeries[]): Hydra
             visionScore: hit?.vision_score ?? 0,
             soloKills: hit?.solo_kills ?? 0,
             pickSeq: hit?.pick_seq ?? 0,
+            items: hit?.items ?? [],
           };
         });
       };
@@ -260,6 +269,8 @@ export function hydrateShowcaseSeriesToFilm(seriesList: ShowcaseSeries[]): Hydra
         firstPickTeamId: fpTid,
         winnerTeamId: gm.winner_team_id,
         team1Gd14: gm.team1_gd14 ?? null,
+        goldCurve: gm.gold_curve ?? [],
+        objTimeline: gm.obj_timeline ?? [],
         draftActions,
         team1Roster: packSide(sr.team1_id),
         team2Roster: packSide(sr.team2_id),

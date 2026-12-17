@@ -25,6 +25,7 @@ import { DICTIONARY } from "./i18n";
 import type {
   DraftModelBundle,
   MatchFilmBundle,
+  PatchIntelBundle,
   ShowcaseSeries,
   TeamDossier,
   TeamsIndexBundle,
@@ -351,6 +352,50 @@ describe("DraftEdge V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", 
       expect(summ.laneMatchups.length).toBeGreaterThan(0);
       expect(c9Ori[0].match.draftActions.length).toBe(20);
       expect(c9Ori[0].focalPlayer?.pickSeq).toBeGreaterThan(0);
+      expect(c9Ori[0].match.goldCurve?.length ?? 0).toBeGreaterThanOrEqual(4);
+      expect(c9Ori[0].focalPlayer?.items?.length ?? 0).toBeGreaterThan(0);
     }
+  });
+
+  it("exports valid Patch & Tournament Meta Shift intelligence and explainable AI factor chips", () => {
+    const patchIntel: PatchIntelBundle = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "patch_intel.json"), "utf-8")
+    );
+    expect(patchIntel.patches.length).toBeGreaterThanOrEqual(20);
+    expect(patchIntel.tournaments.length).toBeGreaterThanOrEqual(15);
+    expect(patchIntel.latest_patch).toBe("16.17");
+    expect(patchIntel.patches[0].top_meta.length).toBeGreaterThanOrEqual(4);
+
+    // Explainable AI factors populate cleanly without affecting backtest-parity logits
+    const sched = build20TurnSchedule("47351", "54198");
+    const banRecs = recommendSlotActions({
+      slot: sched[0],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: new Set(),
+      comfortSlider: 50,
+      model,
+      limit: 3,
+    });
+    expect(banRecs[0].factors && banRecs[0].factors.length).toBeGreaterThan(0);
+
+    const pickRecs = recommendSlotActions({
+      slot: sched[6],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: new Set(),
+      comfortSlider: 50,
+      model,
+      limit: 3,
+    });
+    expect(pickRecs[0].factors && pickRecs[0].factors.length).toBeGreaterThan(0);
   });
 });

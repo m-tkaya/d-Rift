@@ -98,6 +98,7 @@ export interface ScenarioSlice {
     wr: number;
     avg_duration_sec: number;
     first_blood_rate: number;
+    first_scuttle_rate?: number;
     first_grubs_rate: number;
     first_dragon_rate: number;
     first_turret_rate: number;
@@ -234,6 +235,7 @@ export interface PlayerProfile {
   avg_wards_cleared_per_min?: number | null;
   avg_solo_kills?: number | null;
   avg_solo_deaths?: number | null;
+  avg_early_deaths_14m?: number | null;
   avg_vision_per_min: number | null;
   avg_kp: number | null;
   avg_kda?: number | null;
@@ -586,6 +588,7 @@ export interface PlayerDirectoryEntry {
   avg_control_wards: number | null;
   avg_wards_cleared_per_min: number | null;
   avg_solo_kills: number | null;
+  avg_early_deaths_14m?: number | null;
   avg_kp: number | null;
   avg_kda: number | null;
   avg_vision_per_min: number | null;
@@ -722,6 +725,7 @@ export interface ShowcaseLineupEntry {
   control_wards?: number;
   vision_score?: number;
   solo_kills?: number;
+  items?: string[];
   pick_seq?: number;
 }
 
@@ -735,6 +739,8 @@ export interface ShowcaseGame {
   team1_side: MapSide;
   team2_side: MapSide;
   team1_gd14?: number | null;
+  gold_curve?: Array<[number, number]>;
+  obj_timeline?: Array<[number, 0 | 1, string]>;
   draft_actions: { seq: number; type: "ban" | "pick"; team_id: string; champion: string }[];
   lineups: ShowcaseLineupEntry[];
 }
@@ -767,6 +773,7 @@ export type CompactFilmPlayerTuple = [
   number,
   number,
   number,
+  number[]?,
 ];
 
 export interface CompactFilmMatch {
@@ -785,6 +792,8 @@ export interface CompactFilmMatch {
   fpt: 0 | 1;
   w: 0 | 1;
   gd14: number | null;
+  gc?: Array<[number, number]>;
+  obj?: Array<[number, 0 | 1, string]>;
   da: number[];
   r1: CompactFilmPlayerTuple[];
   r2: CompactFilmPlayerTuple[];
@@ -798,6 +807,7 @@ export interface MatchFilmBundle {
   teams?: Array<[string, string]>;
   players?: Array<[string, string]>;
   coaches?: string[];
+  items?: string[];
   matches?: CompactFilmMatch[];
 }
 
@@ -815,6 +825,7 @@ export interface HydratedFilmPlayer {
   visionScore: number;
   soloKills: number;
   pickSeq: number;
+  items: string[];
 }
 
 export interface HydratedFilmDraftAction {
@@ -847,9 +858,73 @@ export interface HydratedFilmMatch {
   firstPickTeamId: string;
   winnerTeamId: string;
   team1Gd14: number | null;
+  goldCurve: Array<[number, number]>;
+  objTimeline: Array<[number, 0 | 1, string]>;
   draftActions: HydratedFilmDraftAction[];
   team1Roster: HydratedFilmPlayer[];
   team2Roster: HydratedFilmPlayer[];
+}
+
+export interface PatchShiftEntry {
+  champion: string;
+  prev: number;
+  curr: number;
+  delta: number;
+}
+
+export interface PatchTopChampEntry {
+  champion: string;
+  presence: number;
+  pick_rate: number;
+  ban_rate: number;
+  wr: number | null;
+  picks_n: number;
+}
+
+export interface PatchIntelRecord {
+  patch: string;
+  season: number;
+  games: number;
+  date_min: string;
+  date_max: string;
+  tournaments: string[];
+  blue_wr: number;
+  fp_wr: number;
+  red_fp_share: number;
+  avg_dur_sec: number;
+  prev_baseline_patches: string[];
+  top_meta: PatchTopChampEntry[];
+  rising: PatchShiftEntry[];
+  falling: PatchShiftEntry[];
+}
+
+export interface TournamentPatchSlice {
+  patch: string;
+  games: number;
+  blue_wr: number;
+  red_fp_share: number;
+}
+
+export interface TournamentIntelRecord {
+  event: string;
+  region: string;
+  season: number;
+  games: number;
+  teams_n: number;
+  date_min: string;
+  date_max: string;
+  blue_wr: number;
+  red_fp_share: number;
+  avg_dur_sec: number;
+  patches: TournamentPatchSlice[];
+  top_picks: Array<{ champion: string; rate: number; count: number }>;
+  top_bans: Array<{ champion: string; rate: number; count: number }>;
+}
+
+export interface PatchIntelBundle {
+  latest_patch: string;
+  patches: PatchIntelRecord[];
+  tournaments: TournamentIntelRecord[];
 }
 
 export interface FilmRoomQuery {
@@ -862,6 +937,7 @@ export interface FilmRoomQuery {
   role?: Role | "all";
   vsChampion?: string;
   initialEvent?: string;
+  initialPatch?: string;
   initialMatchId?: string;
   initialMatchHint?: {
     date: string;

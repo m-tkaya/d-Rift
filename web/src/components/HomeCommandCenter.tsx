@@ -36,6 +36,7 @@ interface HomeCommandCenterProps {
   onSwapTeams: () => void;
   onNavigate: (ws: ActiveWorkspace) => void;
   onOpenMethodology: () => void;
+  onOpenPatchIntel: (opts: { mode: "patch" | "tournament"; patch?: string; tournament?: string }) => void;
   onOpenFilmRoom: (q: FilmRoomQuery) => void;
   model: DraftModelBundle;
   validationReport: ValidationReportBundle;
@@ -56,6 +57,7 @@ export function HomeCommandCenter({
   onSwapTeams,
   onNavigate,
   onOpenMethodology,
+  onOpenPatchIntel,
   onOpenFilmRoom,
   model,
   validationReport,
@@ -400,6 +402,15 @@ export function HomeCommandCenter({
           <SectionHeading
             title={t(locale, "home_patch_meta")}
             subtitle={`${patchWindowLabel} · n=${teamsIndex.patch_window_games ?? 140} Tier-1g`}
+            right={
+              <button
+                type="button"
+                onClick={() => onOpenPatchIntel({ mode: "patch" })}
+                className="font-mono text-[10.5px] text-[#D9B36C] hover:text-[#F0D59B] cursor-pointer"
+              >
+                {locale === "tr" ? "Yama & Turnuva →" : "Patch Shifts →"}
+              </button>
+            }
           />
           <div className="space-y-2">
             {topPatchChamps.map((cm) => (

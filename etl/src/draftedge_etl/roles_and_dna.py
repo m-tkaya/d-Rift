@@ -1193,6 +1193,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                             "assists": 0,
                             "solo_kills": 0,
                             "solo_deaths": 0,
+                            "early_deaths_14m": 0,
                             "fb_parts": 0,
                             "p1_blind_g": 0,
                             "p2_counter_g": 0,
@@ -1255,6 +1256,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                         ph["assists"] += int(pb.get("assists") or 0)
                         ph["solo_kills"] += int(pb.get("solo_kills") or 0)
                         ph["solo_deaths"] += int(pb.get("solo_deaths") or 0)
+                        ph["early_deaths_14m"] += int(pb.get("early_deaths_14m") or 0)
                         ph["champ_kills"][cn] += int(pb.get("kills") or 0)
                         ph["champ_deaths"][cn] += int(pb.get("deaths") or 0)
                         ph["champ_assists"][cn] += int(pb.get("assists") or 0)
@@ -1363,6 +1365,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 else None,
                 "avg_solo_kills": round(cand["solo_kills"] / gn, 2),
                 "avg_solo_deaths": round(cand["solo_deaths"] / gn, 2),
+                "avg_early_deaths_14m": round(cand["early_deaths_14m"] / gn, 2),
                 "avg_vision_per_min": round(sum(cand["vis_list"]) / len(cand["vis_list"]), 2)
                 if cand["vis_list"]
                 else None,
@@ -2135,7 +2138,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             h2h_games_by_opp[oid].append(g)
 
         h2h_by_opp: dict[str, dict[str, Any]] = {}
-        sorted_opps = sorted(h2h_games_by_opp.items(), key=lambda kv: len(kv[1]), reverse=True)[:6]
+        sorted_opps = sorted(h2h_games_by_opp.items(), key=lambda kv: len(kv[1]), reverse=True)[:5]
         for oid, ogames in sorted_opps:
             if len(ogames) < 2:
                 continue
@@ -2267,6 +2270,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         "avg_control_wards",
         "avg_wards_cleared_per_min",
         "avg_solo_kills",
+        "avg_early_deaths_14m",
         "avg_kp",
         "avg_kda",
         "avg_vision_per_min",

@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +22,8 @@ from .coaching_registry import resolve_coaching_regime
 from .ingest import ingest_grid_corpus
 from .models_and_backtest import run_models_and_walkforward_backtest
 from .ontology import ROLES
+from .scouting_slices import classify_team_region
+from .stats_utils import parse_patch_tuple
 from .roles_and_dna import (
     build_team_dossiers_and_dna,
     extract_per_game_macro_facts,
@@ -35,6 +37,295 @@ SHOWCASE_SERIES_IDS = (
     "2953533",  # LCS Split 2 2026: Cloud9 Kia vs FlyQuest (3-2 full 5-game Silver Scrapes Fearless!)
     "3000374",  # LCS Split 3 2026 Playoffs: Cloud9 Kia vs Team Liquid Alienware (1-3 Bo5)
 )
+
+
+def _extract_obj_timeline(g: dict[str, Any]) -> list[list[Any]]:
+    """Compact chronological major objective timeline `[[sec, team_0_or_1, tag], ...]`."""
+    t1_id = g["team1_id"]
+    pid_to_tid = {r["player_id"]: r["team_id"] for r in g.get("roster") or ()}
+    out: list[list[Any]] = []
+    seen_grub_sec = -999
+    for obj in sorted(g.get("objectives") or (), key=lambda o: o["clock"]):
+        oname = obj["objective"]
+        if "RiftScuttler" in oname:
+            continue
+        otid = pid_to_tid.get(obj["player_id"], "")
+        if otid not in (t1_id, g["team2_id"]):
+            continue
+        tside = 0 if otid == t1_id else 1
+        sec = int(obj["clock"])
+        if "VoidGrub" in oname:
+            # Collapse 3 Voidgrubs killed within 25s into 1 crisp Voidgrubs objective badge
+            if sec - seen_grub_sec < 25:
+                continue
+            seen_grub_sec = sec
+            tag = "Voidgrubs"
+        elif "Elder" in oname:
+            tag = "Elder"
+        elif "Baron" in oname:
+            tag = "Baron"
+        elif "RiftHerald" in oname:
+            tag = "Herald"
+        elif "Drake" in oname:
+            tag = oname.replace("Drake", " Drake")
+        elif "Dragon" in oname:
+            tag = "Dragon"
+        else:
+            continue
+        out.append([sec, tside, tag])
+    # Suppress generic `Dragon` duplicate emitted at the same second as `Elder` or an elemental `Drake`
+    cleaned: list[list[Any]] = []
+    for item in out:
+        sec, tside, tag = item
+        if tag == "Dragon" and any(
+            o[1] == tside and abs(o[0] - sec) <= 2 and (o[2] == "Elder" or str(o[2]).endswith("Drake"))
+            for o in out
+        ):
+            continue
+        cleaned.append(item)
+    return cleaned
+
+
+def _build_patch_and_tournament_intel(games: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    Build empirical Patch-to-Patch Meta Shift & Tournament Patch Progression bundle (`patch_intel.json`, ~24 KB).
+    100% derived from real GRID matches — zero invented patch notes!
+    """
+    by_patch: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    by_event: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for g in games:
+        if g.get("patch"):
+            by_patch[g["patch"]].append(g)
+        ev = (g.get("event") or "").strip()
+        if ev:
+            by_event[ev].append(g)
+
+    patches_sorted = sorted(by_patch.keys(), key=parse_patch_tuple)
+
+    # Precompute per-patch champion presence, pick, ban, win counts
+    patch_pres_rates: dict[str, dict[str, float]] = {}
+    patch_pick_rates: dict[str, dict[str, float]] = {}
+    patch_ban_rates: dict[str, dict[str, float]] = {}
+    patch_champ_wr: dict[str, dict[str, tuple[int, int]]] = {}
+
+    for pch in patches_sorted:
+        pgames = by_patch[pch]
+        n = max(1, len(pgames))
+        pres_c: Counter[str] = Counter()
+        pick_c: Counter[str] = Counter()
+        ban_c: Counter[str] = Counter()
+        win_c: Counter[str] = Counter()
+        for g in pgames:
+            sp: set[str] = set()
+            sb: set[str] = set()
+            for r in g.get("roster") or ():
+                cn = r["character_name"]
+                if cn:
+                    sp.add(cn)
+                    if r["team_id"] == g["winner_team_id"]:
+                        win_c[cn] += 1
+            for da in g.get("draft_actions") or ():
+                if da["type"] == "ban" and da["character_name"]:
+                    sb.add(da["character_name"])
+            for cn in sp:
+                pick_c[cn] += 1
+            for cn in sb:
+                ban_c[cn] += 1
+            for cn in sp | sb:
+                pres_c[cn] += 1
+        patch_pres_rates[pch] = {cn: round(c / n, 3) for cn, c in pres_c.items()}
+        patch_pick_rates[pch] = {cn: round(c / n, 3) for cn, c in pick_c.items()}
+        patch_ban_rates[pch] = {cn: round(c / n, 3) for cn, c in ban_c.items()}
+        patch_champ_wr[pch] = {cn: (win_c[cn], c) for cn, c in pick_c.items()}
+
+    patches_out: list[dict[str, Any]] = []
+    for idx_p, pch in enumerate(patches_sorted):
+        pgames = by_patch[pch]
+        n = len(pgames)
+        major = parse_patch_tuple(pch)[0] or 16
+        blue_w = fp_w = red_fp_n = grub_fb_n = drake_n = 0
+        durs: list[int] = []
+        evs_c: Counter[str] = Counter()
+        for g in pgames:
+            evs_c[(g.get("event") or "").strip()] += 1
+            if g["duration_sec"] > 300:
+                durs.append(g["duration_sec"])
+            t1 = g["team1_id"]
+            m1 = (g.get("macro") or {}).get(t1) or {}
+            b_tid = t1 if g["team1_side"] == "blue" else g["team2_id"]
+            if g["winner_team_id"] == b_tid:
+                blue_w += 1
+            if g["winner_team_id"] == g["first_pick_team_id"]:
+                fp_w += 1
+            if (g["first_pick_team_id"] == t1 and g["team1_side"] == "red") or (
+                g["first_pick_team_id"] == g["team2_id"] and g["team2_side"] == "red"
+            ):
+                red_fp_n += 1
+            if m1.get("first_grubs") or ((g.get("macro") or {}).get(g["team2_id"]) or {}).get("first_grubs"):
+                grub_fb_n += 1
+            if m1.get("first_dragon") or ((g.get("macro") or {}).get(g["team2_id"]) or {}).get("first_dragon"):
+                drake_n += 1
+
+        # Prior baseline: up to 3 immediately preceding patches in the same season with >= 6 games
+        prev_patches = [
+            p_prev
+            for p_prev in patches_sorted[max(0, idx_p - 4) : idx_p]
+            if (parse_patch_tuple(p_prev)[0] or 16) == major and len(by_patch[p_prev]) >= 4
+        ][-3:]
+        if not prev_patches and idx_p > 0:
+            prev_patches = patches_sorted[max(0, idx_p - 2) : idx_p]
+
+        prev_pres_avg: dict[str, float] = {}
+        if prev_patches:
+            tot_prev_g = sum(len(by_patch[pp]) for pp in prev_patches)
+            all_prev_c = set()
+            for pp in prev_patches:
+                all_prev_c.update(patch_pres_rates[pp].keys())
+            for cn in all_prev_c:
+                w_sum = sum(patch_pres_rates[pp].get(cn, 0.0) * len(by_patch[pp]) for pp in prev_patches)
+                prev_pres_avg[cn] = w_sum / max(1, tot_prev_g)
+
+        cur_pres = patch_pres_rates[pch]
+        deltas: list[tuple[float, str, float, float]] = []
+        if prev_patches and n >= 4:
+            for cn in set(cur_pres.keys()) | set(prev_pres_avg.keys()):
+                c_r = cur_pres.get(cn, 0.0)
+                p_r = prev_pres_avg.get(cn, 0.0)
+                d = round(c_r - p_r, 3)
+                if abs(d) >= 0.08:
+                    deltas.append((d, cn, p_r, c_r))
+        risers = [
+            {"champion": cn, "prev": round(pr, 3), "curr": round(cr, 3), "delta": d}
+            for d, cn, pr, cr in sorted(deltas, key=lambda x: x[0], reverse=True)
+            if d > 0
+        ][:4]
+        fallers = [
+            {"champion": cn, "prev": round(pr, 3), "curr": round(cr, 3), "delta": d}
+            for d, cn, pr, cr in sorted(deltas, key=lambda x: x[0])
+            if d < 0
+        ][:4]
+
+        top_meta = []
+        for cn, pres_r in sorted(cur_pres.items(), key=lambda kv: kv[1], reverse=True)[:5]:
+            wk, wn = patch_champ_wr[pch].get(cn, (0, 0))
+            top_meta.append(
+                {
+                    "champion": cn,
+                    "presence": pres_r,
+                    "pick_rate": patch_pick_rates[pch].get(cn, 0.0),
+                    "ban_rate": patch_ban_rates[pch].get(cn, 0.0),
+                    "wr": round(wk / wn, 3) if wn >= 2 else None,
+                    "picks_n": wn,
+                }
+            )
+
+        dates = sorted(g["started_at"][:10] for g in pgames)
+        patches_out.append(
+            {
+                "patch": pch,
+                "season": major,
+                "games": n,
+                "date_min": dates[0],
+                "date_max": dates[-1],
+                "tournaments": [ev for ev, _ in evs_c.most_common(4) if ev],
+                "blue_wr": round(blue_w / n, 3),
+                "fp_wr": round(fp_w / n, 3),
+                "red_fp_share": round(red_fp_n / n, 3),
+                "avg_dur_sec": int(sum(durs) / max(1, len(durs))),
+                "prev_baseline_patches": prev_patches,
+                "top_meta": top_meta,
+                "rising": risers,
+                "falling": fallers,
+            }
+        )
+
+    patches_out.reverse()  # Newest patch first (`16.17` -> `15.1`)
+
+    tournaments_out: list[dict[str, Any]] = []
+    for ev_name, egames in sorted(
+        by_event.items(), key=lambda kv: (kv[1][-1]["started_at"], len(kv[1])), reverse=True
+    ):
+        n = len(egames)
+        dates = sorted(g["started_at"][:10] for g in egames)
+        reg = classify_team_region([ev_name], egames[0]["team1_name"])
+        t_set = {g["team1_id"] for g in egames} | {g["team2_id"] for g in egames}
+        blue_w = red_fp_n = 0
+        durs: list[int] = []
+        p_sub: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        pick_c: Counter[str] = Counter()
+        ban_c: Counter[str] = Counter()
+        for g in egames:
+            if g.get("patch"):
+                p_sub[g["patch"]].append(g)
+            if g["duration_sec"] > 300:
+                durs.append(g["duration_sec"])
+            b_tid = g["team1_id"] if g["team1_side"] == "blue" else g["team2_id"]
+            if g["winner_team_id"] == b_tid:
+                blue_w += 1
+            if (g["first_pick_team_id"] == g["team1_id"] and g["team1_side"] == "red") or (
+                g["first_pick_team_id"] == g["team2_id"] and g["team2_side"] == "red"
+            ):
+                red_fp_n += 1
+            for r in g.get("roster") or ():
+                if r["character_name"]:
+                    pick_c[r["character_name"]] += 1
+            for da in g.get("draft_actions") or ():
+                if da["type"] == "ban" and da["character_name"]:
+                    ban_c[da["character_name"]] += 1
+
+        patch_timeline = []
+        for pch in sorted(p_sub.keys(), key=parse_patch_tuple):
+            sub_g = p_sub[pch]
+            sn = len(sub_g)
+            sbw = sum(
+                1
+                for g in sub_g
+                if g["winner_team_id"] == (g["team1_id"] if g["team1_side"] == "blue" else g["team2_id"])
+            )
+            srfp = sum(
+                1
+                for g in sub_g
+                if (g["first_pick_team_id"] == g["team1_id"] and g["team1_side"] == "red")
+                or (g["first_pick_team_id"] == g["team2_id"] and g["team2_side"] == "red")
+            )
+            patch_timeline.append(
+                {
+                    "patch": pch,
+                    "games": sn,
+                    "blue_wr": round(sbw / sn, 3),
+                    "red_fp_share": round(srfp / sn, 3),
+                }
+            )
+
+        tournaments_out.append(
+            {
+                "event": ev_name,
+                "region": reg,
+                "season": parse_patch_tuple(patch_timeline[-1]["patch"])[0] if patch_timeline else 16,
+                "games": n,
+                "teams_n": len(t_set),
+                "date_min": dates[0],
+                "date_max": dates[-1],
+                "blue_wr": round(blue_w / n, 3),
+                "red_fp_share": round(red_fp_n / n, 3),
+                "avg_dur_sec": int(sum(durs) / max(1, len(durs))),
+                "patches": patch_timeline,
+                "top_picks": [
+                    {"champion": cn, "rate": round(c / n, 3), "count": c}
+                    for cn, c in pick_c.most_common(5)
+                ],
+                "top_bans": [
+                    {"champion": cn, "rate": round(c / n, 3), "count": c}
+                    for cn, c in ban_c.most_common(5)
+                ],
+            }
+        )
+
+    return {
+        "latest_patch": patches_sorted[-1] if patches_sorted else "16.17",
+        "patches": patches_out,
+        "tournaments": tournaments_out,
+    }
 
 
 def _extract_showcase_series_excerpts(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -79,6 +370,8 @@ def _extract_showcase_series_excerpts(games: list[dict[str, Any]]) -> list[dict[
                         "team1_side": g["team1_side"],
                         "team2_side": g["team2_side"],
                         "team1_gd14": (g.get("macro", {}).get(t1_id) or {}).get("gd14"),
+                        "gold_curve": g.get("gold_curve") or [],
+                        "obj_timeline": _extract_obj_timeline(g),
                         "draft_actions": [
                             {
                                 "seq": da["seq"],
@@ -115,6 +408,9 @@ def _extract_showcase_series_excerpts(games: list[dict[str, Any]]) -> list[dict[
                                 "solo_kills": int(
                                     ((g.get("player_box") or {}).get(r["player_id"]) or {}).get("solo_kills") or 0
                                 ),
+                                "items": (
+                                    ((g.get("player_box") or {}).get(r["player_id"]) or {}).get("items") or []
+                                )[:6],
                                 "pick_seq": next(
                                     (
                                         int(da["seq"])
@@ -151,6 +447,17 @@ def _build_local_match_film_cache(games: list[dict[str, Any]]) -> dict[str, Any]
     players_list: list[list[str]] = []
     coaches_idx: dict[str, int] = {}
     coaches_list: list[str] = []
+    items_idx: dict[str, int] = {}
+    items_list: list[str] = []
+
+    def _get_item(name: str) -> int:
+        clean = (name or "").strip()
+        idx = items_idx.get(clean)
+        if idx is None:
+            idx = len(items_list)
+            items_idx[clean] = idx
+            items_list.append(clean)
+        return idx
 
     def _get_champ(name: str) -> int:
         if not name:
@@ -254,6 +561,7 @@ def _build_local_match_film_cache(games: list[dict[str, Any]]) -> dict[str, Any]
                         round(float(pb.get("vision_score") or 0.0), 1),
                         int(pb.get("solo_kills") or 0),
                         pick_seq_map.get((tid_s, cn), 0),
+                        [_get_item(it) for it in (pb.get("items") or [])[:6] if it],
                     ]
                 )
             return packed
@@ -275,6 +583,8 @@ def _build_local_match_film_cache(games: list[dict[str, Any]]) -> dict[str, Any]
                 "fpt": 0 if g["first_pick_team_id"] == t1_id else 1,
                 "w": 0 if g["winner_team_id"] == t1_id else 1,
                 "gd14": int(round(float(m1["gd14"]))) if m1.get("gd14") is not None else None,
+                "gc": g.get("gold_curve") or [],
+                "obj": _extract_obj_timeline(g),
                 "da": da_compact,
                 "r1": _pack_side(t1_id, gd1_by_r),
                 "r2": _pack_side(t2_id, gd2_by_r),
@@ -289,6 +599,7 @@ def _build_local_match_film_cache(games: list[dict[str, Any]]) -> dict[str, Any]
         "teams": teams_list,
         "players": players_list,
         "coaches": coaches_list,
+        "items": items_list,
         "matches": matches_out,
     }
 
@@ -418,6 +729,7 @@ def build_all_bundles(
                     "avg_control_wards": pl.get("avg_control_wards"),
                     "avg_wards_cleared_per_min": pl.get("avg_wards_cleared_per_min"),
                     "avg_solo_kills": pl.get("avg_solo_kills"),
+                    "avg_early_deaths_14m": pl.get("avg_early_deaths_14m"),
                     "avg_kp": pl.get("avg_kp"),
                     "avg_kda": pl.get("avg_kda"),
                     "avg_vision_per_min": pl.get("avg_vision_per_min"),
@@ -443,6 +755,7 @@ def build_all_bundles(
     )
 
     showcase_excerpts = _extract_showcase_series_excerpts(corpus.games)
+    patch_intel_payload = _build_patch_and_tournament_intel(corpus.games)
     elapsed = round(time.perf_counter() - t0, 2)
 
     teams_index_payload = {
@@ -479,6 +792,7 @@ def build_all_bundles(
             "empirical_setup_ban_tells": model_bundle["empirical_setup_ban_tells"],
         },
         "showcase_series.json": {"series": showcase_excerpts},
+        "patch_intel.json": patch_intel_payload,
         "validation_report.json": {
             "build_seconds": elapsed,
             "hygiene": corpus.hygiene,

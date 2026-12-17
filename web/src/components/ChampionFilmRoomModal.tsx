@@ -12,10 +12,21 @@ import {
   Shield,
   Sparkles,
   Swords,
+  TrendingUp,
   Trophy,
   UserCheck,
   X,
 } from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { OrderBadge, SideBadge } from "./TacticalPrimitives";
 import { ROLES } from "@/lib/draft-engine";
@@ -42,6 +53,8 @@ interface ChampionFilmRoomModalProps {
   onClose: () => void;
   onUpdateQuery: (next: FilmRoomQuery) => void;
   onSimulateMatchInCockpit: (match: HydratedFilmMatch, focusTeamId?: string) => void;
+  onOpenPatchIntel?: (opts: { mode: "patch" | "tournament"; patch?: string; tournament?: string }) => void;
+  fallbackTeamDossier?: { teamName: string; pool?: Array<{ champion: string; games: number; wins: number; raw_wr: number; avg_gd14: number | null; avg_kda?: number | null }> } | null;
 }
 
 function fmtDur(sec: number): string {
@@ -60,6 +73,8 @@ export function ChampionFilmRoomModal({
   onClose,
   onUpdateQuery,
   onSimulateMatchInCockpit,
+  onOpenPatchIntel,
+  fallbackTeamDossier,
 }: ChampionFilmRoomModalProps) {
   const [selectedEvent, setSelectedEvent] = useState<string>("ALL");
   const [selectedPatch, setSelectedPatch] = useState<string>("ALL");
@@ -74,7 +89,7 @@ export function ChampionFilmRoomModal({
   useEffect(() => {
     if (!query) return;
     setSelectedEvent(query.initialEvent || "ALL");
-    setSelectedPatch("ALL");
+    setSelectedPatch(query.initialPatch || "ALL");
     setSelectedSide("all");
     setSelectedOrder("all");
     setSelectedOutcome("all");
@@ -315,11 +330,24 @@ export function ChampionFilmRoomModal({
         <div className="luxury-panel rounded-xl p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.06] font-mono text-[10.5px] text-[#8E8E99]">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-[#D9B36C]/15 px-2 py-0.5 font-semibold text-[#F0D59B]">
+              <button
+                type="button"
+                onClick={() => onOpenPatchIntel?.({ mode: "tournament", tournament: m.event })}
+                className="rounded bg-[#D9B36C]/15 px-2 py-0.5 font-semibold text-[#F0D59B] hover:bg-[#D9B36C]/28 cursor-pointer"
+                title={t(locale, "patch_intel_title")}
+              >
                 {m.event}
-              </span>
+              </button>
               <span>{m.date}</span>
-              <span>v{m.patch}</span>
+              <button
+                type="button"
+                onClick={() => onOpenPatchIntel?.({ mode: "patch", patch: m.patch })}
+                className="inline-flex items-center gap-1 rounded border border-[#D9B36C]/35 bg-[#D9B36C]/10 px-1.5 py-0.5 font-semibold text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+                title={t(locale, "patch_intel_title")}
+              >
+                <TrendingUp className="h-3 w-3" />
+                v{m.patch}
+              </button>
               <span>{isTr ? `Maç ${m.gameNumber}` : `Game ${m.gameNumber}`}</span>
               <span className="inline-flex items-center gap-1">
                 <Clock className="h-3 w-3" />
@@ -399,6 +427,98 @@ export function ChampionFilmRoomModal({
             </div>
           </div>
         </div>
+
+        {/* Match Gold Diff Trajectory & Major Objective Timeline */}
+        {(m.goldCurve.length >= 2 || m.objTimeline.length > 0) && (
+          <div className="luxury-panel rounded-xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-[17px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
+                {t(locale, "match_gold_curve_heading")}
+              </h3>
+              <span className="font-mono text-[10px] text-[#8E8E99]">
+                + {m.team1Name} ({m.team1Side.toUpperCase()}) · − {m.team2Name} ({m.team2Side.toUpperCase()})
+              </span>
+            </div>
+
+            {m.goldCurve.length >= 2 && (
+              <div className="h-[155px] w-full">
+                <ResponsiveContainer width="100%" height={155}>
+                  <AreaChart
+                    data={m.goldCurve.map(([min, diff]) => ({ min: `${min}m`, diff }))}
+                    margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                    <XAxis dataKey="min" tick={{ fill: "#8E8E99", fontSize: 10 }} />
+                    <YAxis
+                      tick={{ fill: "#8E8E99", fontSize: 10 }}
+                      tickFormatter={(v) => `${v >= 0 ? "+" : ""}${(v / 1000).toFixed(1)}k`}
+                      width={48}
+                    />
+                    <ReferenceLine y={0} stroke="rgba(255,255,255,0.28)" strokeDasharray="4 4" />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "#101016",
+                        border: "1px solid rgba(255,255,255,0.12)",
+                        borderRadius: "8px",
+                        fontSize: "11.5px",
+                      }}
+                      formatter={(val) => {
+                        const n = Number(val);
+                        const leader = n >= 0 ? m.team1Name : m.team2Name;
+                        return [`${n >= 0 ? "+" : ""}${n.toLocaleString()}g (${leader})`, "Gold Diff"];
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="diff"
+                      stroke="#D9B36C"
+                      strokeWidth={2}
+                      fill="#D9B36C"
+                      fillOpacity={0.18}
+                      isAnimationActive={false}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+
+            {m.objTimeline.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.06] font-mono text-[10px]">
+                {m.objTimeline
+                  .filter(([sec, tside, tag], _, arr) => {
+                    if (tag !== "Dragon") return true;
+                    return !arr.some(
+                      ([s2, t2, tag2]) =>
+                        t2 === tside &&
+                        Math.abs(s2 - sec) <= 2 &&
+                        (tag2 === "Elder" || tag2.endsWith("Drake"))
+                    );
+                  })
+                  .map(([sec, tside, tag], idx) => {
+                  const tName = tside === 0 ? m.team1Name : m.team2Name;
+                  const isBlue = (tside === 0 ? m.team1Side : m.team2Side) === "blue";
+                  const isBaron = tag === "Baron" || tag === "Elder";
+                  return (
+                    <span
+                      key={`${sec}-${tag}-${idx}`}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 ${
+                        isBaron
+                          ? "border-[#C4B5FD]/45 bg-[#C4B5FD]/14 text-[#DDD6FE]"
+                          : isBlue
+                            ? "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#BAE6FD]"
+                            : "border-[#E5485E]/30 bg-[#E5485E]/10 text-[#FECDD3]"
+                      }`}
+                    >
+                      <span className="opacity-75">{fmtDur(sec)}</span>
+                      <strong>{tag}</strong>
+                      <span className="opacity-70">({tName.split(" ")[0]})</span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Complete 20-Turn Draft Order Timeline */}
         <div className="space-y-2.5">
@@ -481,6 +601,18 @@ export function ChampionFilmRoomModal({
                           <div className="font-mono text-[10px] text-[#8E8E99]">
                             {p1.champion} · CS {p1.cs} ({(p1.cs / durMin).toFixed(1)}/m)
                           </div>
+                          {p1.items && p1.items.length > 0 && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {p1.items.slice(0, 5).map((it, iIdx) => (
+                                <span
+                                  key={`${it}-${iIdx}`}
+                                  className="rounded border border-white/[0.07] bg-white/[0.03] px-1 py-[0.5px] font-mono text-[8.5px] text-[#A1A1AA]"
+                                >
+                                  {it}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="shrink-0 text-right font-mono tabular-nums">
@@ -558,6 +690,18 @@ export function ChampionFilmRoomModal({
                           <div className="font-mono text-[10px] text-[#8E8E99]">
                             {p2.champion} · CS {p2.cs} ({(p2.cs / durMin).toFixed(1)}/m)
                           </div>
+                          {p2.items && p2.items.length > 0 && (
+                            <div className="mt-1 flex flex-wrap justify-end gap-1">
+                              {p2.items.slice(0, 5).map((it, iIdx) => (
+                                <span
+                                  key={`${it}-${iIdx}`}
+                                  className="rounded border border-white/[0.07] bg-white/[0.03] px-1 py-[0.5px] font-mono text-[8.5px] text-[#A1A1AA]"
+                                >
+                                  {it}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <ChampAvatar name={p2.champion} ddKey={model.champions[p2.champion]?.dd_key} size="sm" />
                       </div>
@@ -1123,10 +1267,33 @@ export function ChampionFilmRoomModal({
               </div>
 
               {filteredRows.length === 0 ? (
-                <div className="luxury-card rounded-xl p-6 text-center text-[13px] text-[#8E8E99]">
-                  {isTr
-                    ? "Bu filtre kombinasyonunda kayıtlı maç bulunamadı. Üstten kapsamı genişletebilir veya turnuva filtresini sıfırlayabilirsiniz."
-                    : "No recorded matches for this filter slice. Expand scope above or reset tournament/matchup filters."}
+                <div className="luxury-card rounded-xl p-6 text-center space-y-2.5 text-[13px] text-[#8E8E99]">
+                  <div>
+                    {isTr
+                      ? "Bu filtre kombinasyonunda bireysel maç kaydı bulunamadı."
+                      : "No individual match replays found for this filter slice."}
+                  </div>
+                  {filmMode === "showcase_only" && fallbackTeamDossier?.pool && query.champion && (
+                    (() => {
+                      const agg = fallbackTeamDossier.pool.find((x) => x.champion === query.champion);
+                      if (!agg) return null;
+                      return (
+                        <div className="mx-auto max-w-md rounded-lg border border-[#D9B36C]/30 bg-[#D9B36C]/[0.07] px-4 py-3 font-mono text-[11.5px] text-[#F0D59B]">
+                          <div>
+                            {fallbackTeamDossier.teamName} · {agg.champion}: {agg.wins}W–{agg.games - agg.wins}L (
+                            {Math.round(agg.raw_wr * 100)}% WR)
+                            {agg.avg_gd14 !== null ? ` · GD@14 ${agg.avg_gd14 >= 0 ? "+" : ""}${agg.avg_gd14}g` : ""}
+                            {agg.avg_kda ? ` · KDA ${agg.avg_kda.toFixed(2)}` : ""}
+                          </div>
+                          <div className="mt-1 text-[10px] text-[#A1A1AA]">
+                            {isTr
+                              ? "GRID lisansı gereği genel vitrinde yalnızca 18 Cloud9 Bo5 kaydı açıktır; yerel veri setiyle 1.697 maçın tamamı açılır."
+                              : "Per GRID licensing, public demo embeds 18 Cloud9 Bo5 showcase games; full 1,697-game replays unlock automatically locally."}
+                          </div>
+                        </div>
+                      );
+                    })()
+                  )}
                 </div>
               ) : (
                 <div className="space-y-2">

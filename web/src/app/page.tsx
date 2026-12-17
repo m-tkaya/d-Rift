@@ -3,6 +3,7 @@ import path from "node:path";
 import { DraftEdgeApp } from "@/components/DraftEdgeApp";
 import type {
   DraftModelBundle,
+  PatchIntelBundle,
   ShowcaseSeries,
   TeamDossier,
   TeamsIndexBundle,
@@ -26,6 +27,9 @@ export default function HomePage() {
   const validationReport: ValidationReportBundle = JSON.parse(
     fs.readFileSync(path.join(dataDir, "validation_report.json"), "utf-8")
   );
+  const patchIntel: PatchIntelBundle = JSON.parse(
+    fs.readFileSync(path.join(dataDir, "patch_intel.json"), "utf-8")
+  );
 
   // Lean SSR: preload ONLY the 2 initial teams (~250 KB instead of 4.11 MB!)
   // Remaining 42 pro teams are lazily fetched from `/data/teams/<id>.json` on demand.
@@ -46,6 +50,7 @@ export default function HomePage() {
       model={model}
       showcaseSeries={showcaseRaw.series}
       validationReport={validationReport}
+      patchIntel={patchIntel}
     />
   );
 }

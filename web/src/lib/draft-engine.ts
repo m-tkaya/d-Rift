@@ -833,6 +833,7 @@ export interface ActionSuggestion {
   probability: number;
   tags: string[];
   reason: string;
+  factors?: Array<{ label: string; value: number }>;
   safeToBan?: boolean;
   volatileBlindWarning?: string;
 }
@@ -967,6 +968,7 @@ export function recommendSlotActions(params: {
     rawLogit: number;
     tags: string[];
     reason: string;
+    factors: Array<{ label: string; value: number }>;
     safeToBan?: boolean;
     volatileBlindWarning?: string;
   }> = [];
@@ -1120,12 +1122,28 @@ export function recommendSlotActions(params: {
       const totalLogit =
         roleTerm + metaTerm + comfortTerm + habitTerm + synTerm + ctrTerm + setupTerm + burnTerm + compTerm;
 
+      const pickFactors = [
+        { label: locale === "tr" ? "Meta" : "Meta", value: metaTerm },
+        { label: locale === "tr" ? "Konfor" : "Comfort", value: comfortTerm },
+        { label: locale === "tr" ? "Takım Alışk." : "Team Habit", value: habitTerm },
+        { label: locale === "tr" ? "2v2 Sinerji" : "2v2 Synergy", value: synTerm },
+        { label: locale === "tr" ? "Counter" : "Counter", value: ctrTerm },
+        { label: locale === "tr" ? "Setup Ban" : "Setup Tell", value: setupTerm },
+        { label: locale === "tr" ? "Fearless Yak" : "Burn Opp", value: burnTerm },
+        { label: locale === "tr" ? "Komp Denge" : "Comp Fix", value: compTerm },
+      ]
+        .filter((f) => Math.abs(f.value) >= 0.08)
+        .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
+        .slice(0, 4)
+        .map((f) => ({ label: f.label, value: Number(f.value.toFixed(2)) }));
+
       rawItems.push({
         champion: cn,
         role: targetRole,
         rawLogit: totalLogit,
         tags: tags.slice(0, 3),
         reason: reasons.slice(0, 2).join(" · "),
+        factors: pickFactors,
         volatileBlindWarning: volatileWarning,
       });
     } else {
@@ -1154,6 +1172,7 @@ export function recommendSlotActions(params: {
       }
 
       let totalLogit = 0;
+      let banFactors: Array<{ label: string; value: number }> = [];
       if (slot.phase === 1) {
         const roleTerm = pw.ban1_role_log_w * Math.log(Math.max(0.15, oppFit));
         const metaTerm =
@@ -1171,14 +1190,29 @@ export function recommendSlotActions(params: {
           selfPen = -pw.ban1_fp_self_protect_w * ourA;
         }
 
+        const coachTerm = pw.ban1_coach_hab_w * coachHab;
+        const respTerm = pw.ban1_respect_opp_w * respOpp;
         totalLogit =
           roleTerm +
           metaTerm +
           targetTerm +
-          pw.ban1_coach_hab_w * coachHab +
-          pw.ban1_respect_opp_w * respOpp +
+          coachTerm +
+          respTerm +
           selfPen +
           repeatBonus;
+
+        banFactors = [
+          { label: locale === "tr" ? "Meta OP" : "Meta OP", value: metaTerm },
+          { label: locale === "tr" ? "Hedef Havuz" : "Target Pool", value: targetTerm },
+          { label: locale === "tr" ? "Koç Alışk." : "Coach Habit", value: coachTerm },
+          { label: locale === "tr" ? "Rakip Saygı" : "Respect Opp", value: respTerm },
+          { label: locale === "tr" ? "FP1 Koruma" : "FP1 Protect", value: selfPen },
+          { label: locale === "tr" ? "Seri Tekrar" : "Series Repeat", value: repeatBonus },
+        ]
+          .filter((f) => Math.abs(f.value) >= 0.08)
+          .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
+          .slice(0, 4)
+          .map((f) => ({ label: f.label, value: Number(f.value.toFixed(2)) }));
 
         if (!actingIsFpBan && (cm.patch_fp1_rate ?? 0) >= 0.08) {
           tags.push(locale === "tr" ? "FP1 OP Engeli" : "Denies FP1 OP");
@@ -1209,13 +1243,26 @@ export function recommendSlotActions(params: {
           }
         }
 
+        const coachP2Term = pw.ban2_coach_hab_w * coachP2Hab;
         totalLogit =
           roleTerm +
           metaTerm +
           targetTerm +
-          pw.ban2_coach_hab_w * coachP2Hab +
+          coachP2Term +
           duoBlock +
           repeatBonus;
+
+        banFactors = [
+          { label: locale === "tr" ? "Meta OP" : "Meta OP", value: metaTerm },
+          { label: locale === "tr" ? "P2 Sıkıştır" : "P2 Target", value: targetTerm },
+          { label: locale === "tr" ? "İkili Engel" : "Duo Block", value: duoBlock },
+          { label: locale === "tr" ? "Koç P2" : "Coach P2", value: coachP2Term },
+          { label: locale === "tr" ? "Seri Tekrar" : "Series Repeat", value: repeatBonus },
+        ]
+          .filter((f) => Math.abs(f.value) >= 0.08)
+          .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
+          .slice(0, 4)
+          .map((f) => ({ label: f.label, value: Number(f.value.toFixed(2)) }));
 
         const oppPl = (oppLineup ?? oppTeam?.active_lineup)?.[targetOppRole];
         if (oppPl && oppOpen[targetOppRole] >= 0.55) {
@@ -1256,6 +1303,7 @@ export function recommendSlotActions(params: {
         rawLogit: totalLogit,
         tags: tags.slice(0, 3),
         reason: reasons.slice(0, 2).join(" · "),
+        factors: banFactors,
         safeToBan,
       });
     }
@@ -1273,6 +1321,7 @@ export function recommendSlotActions(params: {
     probability: Number((exps[i] / sumExp).toFixed(5)),
     tags: item.tags,
     reason: item.reason,
+    factors: item.factors,
     safeToBan: item.safeToBan,
     volatileBlindWarning: item.volatileBlindWarning,
   }));

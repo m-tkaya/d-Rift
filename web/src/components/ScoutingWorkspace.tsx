@@ -164,6 +164,17 @@ export function ScoutingWorkspace({
   const scenSlice = activeExplorer.scenarios[scenario] ?? activeExplorer.scenarios.all;
   const summ = scenSlice.summary;
   const flow = scenSlice.draft_flow;
+  const ourExplorer =
+    eraScope === "all_time" && ourTeam.explorer_all_time
+      ? ourTeam.explorer_all_time
+      : ourTeam.explorer;
+  const ourScenSlice = ourExplorer.scenarios[scenario];
+  const ourScenSumm = compareMode
+    ? ourScenSlice && ourScenSlice.summary.games > 0
+      ? ourScenSlice.summary
+      : ourExplorer.scenarios.all.summary
+    : null;
+  const ourShort = ourTeam.team_name.split(" ")[0];
   const h2hRecord = compareMode ? ourTeam.h2h_by_opp?.[oppTeam.team_id] : undefined;
   const fShift = focusedTeam.fearless_shift;
 
@@ -454,7 +465,11 @@ export function ScoutingWorkspace({
           <KpiMetricTile
             label={t(locale, "win_rate")}
             value={`${Math.round(summ.wr * 100)}%`}
-            sub={`${summ.wins}W–${summ.games - summ.wins}L · ${fmtMinSec(summ.avg_duration_sec)}`}
+            sub={
+              ourScenSumm
+                ? `${summ.wins}W–${summ.games - summ.wins}L · ${ourShort} ${Math.round(ourScenSumm.wr * 100)}%`
+                : `${summ.wins}W–${summ.games - summ.wins}L · ${fmtMinSec(summ.avg_duration_sec)}`
+            }
             tone={summ.wr >= 0.55 ? "emerald" : summ.wr < 0.45 ? "ruby" : "gold"}
           />
           <KpiMetricTile
@@ -465,9 +480,11 @@ export function ScoutingWorkspace({
                 : "—"
             }
             sub={
-              summ.avg_gd10 !== null
-                ? `GD@10: ${summ.avg_gd10 >= 0 ? "+" : ""}${summ.avg_gd10}g`
-                : "14m Gold Diff"
+              ourScenSumm && ourScenSumm.avg_gd14 !== null
+                ? `${ourShort}: ${ourScenSumm.avg_gd14 >= 0 ? "+" : ""}${ourScenSumm.avg_gd14}g`
+                : summ.avg_gd10 !== null
+                  ? `GD@10: ${summ.avg_gd10 >= 0 ? "+" : ""}${summ.avg_gd10}g`
+                  : "14m Gold Diff"
             }
             tone={
               summ.avg_gd14 === null
@@ -483,28 +500,42 @@ export function ScoutingWorkspace({
             label={t(locale, "vision_per_min")}
             value={summ.avg_vision_per_min !== null ? summ.avg_vision_per_min.toFixed(2) : "—"}
             sub={
-              summ.avg_forward_pct !== null
-                ? `${t(locale, "forward_pct")}: ${summ.avg_forward_pct.toFixed(1)}%`
-                : `${t(locale, "vs_league")} ${baselines.vision_per_min ?? 9.6}`
+              ourScenSumm && ourScenSumm.avg_vision_per_min !== null
+                ? `${ourShort}: ${ourScenSumm.avg_vision_per_min.toFixed(2)}`
+                : summ.avg_forward_pct !== null
+                  ? `${t(locale, "forward_pct")}: ${summ.avg_forward_pct.toFixed(1)}%`
+                  : `${t(locale, "vs_league")} ${baselines.vision_per_min ?? 9.6}`
             }
             tone="blue"
           />
           <KpiMetricTile
             label={t(locale, "first_turret")}
             value={`${Math.round(summ.first_turret_rate * 100)}%`}
-            sub={`${t(locale, "first_blood")}: ${Math.round(summ.first_blood_rate * 100)}%`}
+            sub={
+              ourScenSumm
+                ? `${ourShort}: ${Math.round(ourScenSumm.first_turret_rate * 100)}% · FB ${Math.round(summ.first_blood_rate * 100)}%`
+                : `${t(locale, "first_blood")}: ${Math.round(summ.first_blood_rate * 100)}%`
+            }
             tone={summ.first_turret_rate >= 0.55 ? "gold" : "neutral"}
           />
           <KpiMetricTile
             label={t(locale, "first_grubs")}
             value={`${Math.round(summ.first_grubs_rate * 100)}%`}
-            sub={`Herald: ${Math.round(summ.herald_rate * 100)}%`}
+            sub={
+              ourScenSumm
+                ? `${ourShort}: ${Math.round(ourScenSumm.first_grubs_rate * 100)}% · Hrl ${Math.round(summ.herald_rate * 100)}%`
+                : `Herald: ${Math.round(summ.herald_rate * 100)}%`
+            }
             tone="neutral"
           />
           <KpiMetricTile
             label={t(locale, "first_dragon")}
             value={`${Math.round(summ.first_dragon_rate * 100)}%`}
-            sub={`${t(locale, "dragon_soul")}: ${Math.round(summ.dragon_soul_rate * 100)}%`}
+            sub={
+              ourScenSumm
+                ? `${ourShort}: ${Math.round(ourScenSumm.first_dragon_rate * 100)}% · Soul ${Math.round(summ.dragon_soul_rate * 100)}%`
+                : `${t(locale, "dragon_soul")}: ${Math.round(summ.dragon_soul_rate * 100)}%`
+            }
             tone={summ.dragon_soul_rate >= 0.3 ? "emerald" : "neutral"}
           />
         </div>
@@ -1907,6 +1938,11 @@ export function ScoutingWorkspace({
                       <div className="mt-0.5 text-[16px] font-semibold text-[#34D399]">
                         {summ.avg_vision_per_min !== null ? summ.avg_vision_per_min.toFixed(2) : "—"}
                       </div>
+                      {summ.first_scuttle_rate !== undefined && (
+                        <div className="text-[9px] text-[#7DD3FC]">
+                          {t(locale, "metric_first_scuttle")}: {Math.round(summ.first_scuttle_rate * 100)}%
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

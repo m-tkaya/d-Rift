@@ -1136,6 +1136,26 @@ export function DraftCockpitView({
                           </span>
                         ))}
                       </div>
+                      {topRec.factors && topRec.factors.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1 font-mono text-[9.5px] tabular-nums">
+                          <span className="text-[#8E8E99] uppercase tracking-wider mr-0.5">
+                            {locale === "tr" ? "Model:" : "Drivers:"}
+                          </span>
+                          {topRec.factors.map((f) => (
+                            <span
+                              key={f.label}
+                              className={`rounded px-1.5 py-[1px] border ${
+                                f.value >= 0
+                                  ? "border-[#10B981]/25 bg-[#10B981]/10 text-[#6EE7B7]"
+                                  : "border-[#E5485E]/25 bg-[#E5485E]/10 text-[#FDA4AF]"
+                              }`}
+                            >
+                              {f.label} {f.value >= 0 ? "+" : ""}
+                              {f.value.toFixed(2)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 

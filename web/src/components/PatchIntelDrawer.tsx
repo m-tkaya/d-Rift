@@ -1,0 +1,612 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Calendar,
+  Clock,
+  Film,
+  Layers,
+  Sparkles,
+  TrendingUp,
+  Trophy,
+  X,
+} from "lucide-react";
+import { ChampAvatar } from "./ChampAvatar";
+import { t } from "@/lib/i18n";
+import type {
+  DraftModelBundle,
+  FilmRoomQuery,
+  Locale,
+  PatchIntelBundle,
+} from "@/lib/types";
+
+interface PatchIntelDrawerProps {
+  open: boolean;
+  initialMode?: "patch" | "tournament";
+  initialPatch?: string;
+  initialTournament?: string;
+  patchIntel: PatchIntelBundle;
+  model: DraftModelBundle;
+  locale: Locale;
+  onClose: () => void;
+  onOpenFilmRoom: (q: FilmRoomQuery) => void;
+}
+
+function fmtDur(sec: number): string {
+  if (!sec || sec <= 0) return "—";
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${s < 10 ? "0" : ""}${s}`;
+}
+
+/**
+ * Empirical Patch-to-Patch Meta Shift & Tournament Patch Progression Drawer (V3.2).
+ * Built to rescue coaches from spreadsheet overload: pick any Patch or Tournament and see
+ * exact patches played, surging (+pp) vs falling (-pp) champions, and Season 16 rule shifts in 5 seconds.
+ */
+export function PatchIntelDrawer({
+  open,
+  initialMode = "patch",
+  initialPatch,
+  initialTournament,
+  patchIntel,
+  model,
+  locale,
+  onClose,
+  onOpenFilmRoom,
+}: PatchIntelDrawerProps) {
+  const [mode, setMode] = useState<"patch" | "tournament">(initialMode);
+  const [selectedPatch, setSelectedPatch] = useState<string>(
+    initialPatch || patchIntel.latest_patch || patchIntel.patches[0]?.patch || "16.17"
+  );
+  const [selectedEvent, setSelectedEvent] = useState<string>(
+    initialTournament || patchIntel.tournaments[0]?.event || ""
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setMode(initialMode);
+    if (initialPatch && patchIntel.patches.some((p) => p.patch === initialPatch)) {
+      setSelectedPatch(initialPatch);
+    }
+    if (initialTournament && patchIntel.tournaments.some((ev) => ev.event === initialTournament)) {
+      setSelectedEvent(initialTournament);
+    }
+  }, [open, initialMode, initialPatch, initialTournament, patchIntel]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  const activePatchRec = useMemo(
+    () => patchIntel.patches.find((p) => p.patch === selectedPatch) ?? patchIntel.patches[0],
+    [patchIntel.patches, selectedPatch]
+  );
+
+  const activeTournamentRec = useMemo(
+    () => patchIntel.tournaments.find((ev) => ev.event === selectedEvent) ?? patchIntel.tournaments[0],
+    [patchIntel.tournaments, selectedEvent]
+  );
+
+  if (!open) return null;
+
+  const isTr = locale === "tr";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/72 backdrop-blur-[3px]"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t(locale, "patch_intel_title")}
+    >
+      <div
+        className="flex h-full w-full max-w-[820px] flex-col border-l border-white/10 bg-[#0A0A0F] shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] px-6 py-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#D9B36C]">
+              <TrendingUp className="h-3.5 w-3.5" />
+              <span>
+                {patchIntel.patches.length} {isTr ? "Yama" : "Patches"} · {patchIntel.tournaments.length}{" "}
+                {isTr ? "Resmi Turnuva" : "Official Tournaments"}
+              </span>
+            </div>
+            <h2 className="mt-1 font-display text-[23px] font-semibold uppercase tracking-wide text-[#F6F5F1] leading-none">
+              {t(locale, "patch_intel_title")}
+            </h2>
+            <p className="mt-1 text-[12px] text-[#9A9AA6]">{t(locale, "patch_intel_subtitle")}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t(locale, "close_drawer")}
+            className="tactical-btn rounded-lg border border-white/10 bg-white/[0.04] p-2 text-[#A1A1AA] hover:border-white/25 hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Mode Switcher Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-[#0D0D13] px-6 py-3">
+          <div className="inline-flex rounded-lg border border-white/10 bg-[#09090D] p-0.5">
+            <button
+              type="button"
+              onClick={() => setMode("patch")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[12px] font-medium cursor-pointer ${
+                mode === "patch"
+                  ? "bg-[#F6F5F1] text-[#09090D] font-semibold"
+                  : "text-[#A1A1AA] hover:text-white"
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              {t(locale, "patch_mode_by_patch")} ({patchIntel.patches.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("tournament")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[12px] font-medium cursor-pointer ${
+                mode === "tournament"
+                  ? "bg-[#F6F5F1] text-[#09090D] font-semibold"
+                  : "text-[#A1A1AA] hover:text-white"
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              {t(locale, "patch_mode_by_tournament")} ({patchIntel.tournaments.length})
+            </button>
+          </div>
+
+          {mode === "patch" && activePatchRec && (
+            <select
+              aria-label="Select Patch"
+              value={activePatchRec.patch}
+              onChange={(e) => setSelectedPatch(e.target.value)}
+              className="rounded-lg border border-[#D9B36C]/45 bg-[#121218] px-3 py-1.5 font-mono text-[12px] font-semibold text-[#F0D59B] focus:outline-none"
+            >
+              {patchIntel.patches.map((p) => (
+                <option key={p.patch} value={p.patch}>
+                  v{p.patch} (S{p.season} · {p.games}g · {p.date_min})
+                </option>
+              ))}
+            </select>
+          )}
+
+          {mode === "tournament" && activeTournamentRec && (
+            <select
+              aria-label="Select Tournament"
+              value={activeTournamentRec.event}
+              onChange={(e) => setSelectedEvent(e.target.value)}
+              className="rounded-lg border border-[#D9B36C]/45 bg-[#121218] px-3 py-1.5 font-mono text-[12px] font-semibold text-[#F0D59B] focus:outline-none"
+            >
+              {patchIntel.tournaments.map((ev) => (
+                <option key={ev.event} value={ev.event}>
+                  {ev.event} ({ev.games}g · {ev.patches.length}p)
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          {/* ================= MODE 1: BY PATCH ================= */}
+          {mode === "patch" && activePatchRec && (
+            <>
+              {/* Quick Recent Patch Pills */}
+              <div className="flex flex-wrap gap-1.5">
+                {patchIntel.patches.slice(0, 12).map((p) => (
+                  <button
+                    key={p.patch}
+                    type="button"
+                    onClick={() => setSelectedPatch(p.patch)}
+                    className={`rounded-md border px-2 py-1 font-mono text-[10.5px] cursor-pointer ${
+                      activePatchRec.patch === p.patch
+                        ? "border-[#D9B36C]/60 bg-[#D9B36C]/15 font-semibold text-[#F0D59B]"
+                        : "border-white/[0.07] bg-white/[0.02] text-[#A1A1AA] hover:text-white"
+                    }`}
+                  >
+                    v{p.patch} <span className="opacity-60">({p.games})</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Season Rules Strip (Verified GRID Season 16 vs Season 15 Rule Context!) */}
+              <div className="rounded-xl border border-[#D9B36C]/30 bg-[#D9B36C]/[0.06] px-4 py-3 text-[12px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-mono text-[11px] font-semibold text-[#F0D59B]">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>
+                      v{activePatchRec.patch} ·{" "}
+                      {activePatchRec.season >= 16
+                        ? isTr
+                          ? "Sezon 16 (2026) Kuralları: First Selection + 0:55 Kamp + 2:55 Yengeç + 8:00 Voidgrubs + Rol Görevleri"
+                          : "Season 16 (2026) Ruleset: First Selection Decoupled · 0:55 Camps · 2:55 Scuttle · 8:00 Voidgrubs · Role Quests"
+                        : isTr
+                          ? "Sezon 15 (2025) Kuralları: Klasik Mavi=FP1 · 1:30 Kamp · 6:00 Voidgrubs · Hard Fearless"
+                          : "Season 15 (2025) Ruleset: Classic Blue=FP1 · 1:30 Camps · 6:00 Voidgrubs · Hard Fearless"}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-[#A1A1AA]">
+                    {activePatchRec.date_min} → {activePatchRec.date_max}
+                  </span>
+                </div>
+                {activePatchRec.tournaments.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    <span className="text-[#8E8E99]">
+                      {isTr ? "Oynanan Turnuvalar:" : "Tournaments on v" + activePatchRec.patch + ":"}
+                    </span>
+                    {activePatchRec.tournaments.map((evName) => (
+                      <button
+                        key={evName}
+                        type="button"
+                        onClick={() => {
+                          setSelectedEvent(evName);
+                          setMode("tournament");
+                        }}
+                        className="rounded border border-white/12 bg-black/35 px-2 py-0.5 text-[#E4E4E7] hover:border-[#D9B36C]/50 hover:text-[#F0D59B] cursor-pointer"
+                      >
+                        {evName}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 4 Patch Tempo KPIs */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono tabular-nums">
+                <div className="luxury-card rounded-xl p-3">
+                  <div className="text-[9.5px] uppercase text-[#8E8E99]">
+                    {isTr ? "Yama Maç Sayısı" : "Pro Games"}
+                  </div>
+                  <div className="mt-0.5 text-[19px] font-bold text-[#F6F5F1]">{activePatchRec.games}</div>
+                  <div className="text-[9.5px] text-[#71717A]">
+                    <Clock className="inline h-3 w-3 mr-0.5" />
+                    {fmtDur(activePatchRec.avg_dur_sec)}
+                  </div>
+                </div>
+                <div className="luxury-card rounded-xl p-3">
+                  <div className="text-[9.5px] uppercase text-[#8E8E99]">
+                    {isTr ? "Mavi Taraf WR" : "Blue Side WR"}
+                  </div>
+                  <div className="mt-0.5 text-[19px] font-bold text-[#7DD3FC]">
+                    {Math.round(activePatchRec.blue_wr * 100)}%
+                  </div>
+                  <div className="text-[9.5px] text-[#71717A]">
+                    Red {Math.round((1 - activePatchRec.blue_wr) * 100)}%
+                  </div>
+                </div>
+                <div className="luxury-card rounded-xl p-3">
+                  <div className="text-[9.5px] uppercase text-[#8E8E99]">
+                    {isTr ? "1. Seçim (FP) WR" : "1st Pick (FP) WR"}
+                  </div>
+                  <div className="mt-0.5 text-[19px] font-bold text-[#F0D59B]">
+                    {Math.round(activePatchRec.fp_wr * 100)}%
+                  </div>
+                  <div className="text-[9.5px] text-[#71717A]">
+                    SP {Math.round((1 - activePatchRec.fp_wr) * 100)}%
+                  </div>
+                </div>
+                <div className="luxury-card rounded-xl p-3">
+                  <div className="text-[9.5px] uppercase text-[#8E8E99]">Red + FP %</div>
+                  <div className="mt-0.5 text-[19px] font-bold text-[#34D399]">
+                    {Math.round(activePatchRec.red_fp_share * 100)}%
+                  </div>
+                  <div className="text-[9.5px] text-[#71717A]">
+                    {activePatchRec.season >= 16 ? "First Selection" : "Pre-2026"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Empirical Meta Risers vs Fallers (vs Prior 3 Patches!) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="luxury-panel rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#34D399]">
+                      <ArrowUpRight className="h-4 w-4" />
+                      {t(locale, "patch_risers_heading")}
+                    </span>
+                  </div>
+                  {activePatchRec.prev_baseline_patches.length > 0 && (
+                    <div className="font-mono text-[9.5px] text-[#71717A]">
+                      {isTr ? "Kıyas tabanı:" : "Compared vs:"}{" "}
+                      {activePatchRec.prev_baseline_patches.map((p) => `v${p}`).join(", ")}
+                    </div>
+                  )}
+                  {activePatchRec.rising.length === 0 ? (
+                    <p className="text-[12px] text-[#71717A]">
+                      {isTr ? "Bu yamada ≥+8pp yükseliş veya yeterli örneklem yok." : "No ≥+8pp surge or too few games on this patch."}
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {activePatchRec.rising.map((r) => (
+                        <button
+                          key={r.champion}
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenFilmRoom({ champion: r.champion, initialPatch: activePatchRec.patch });
+                          }}
+                          className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#10B981]/50 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ChampAvatar
+                              name={r.champion}
+                              ddKey={model.champions[r.champion]?.dd_key}
+                              size="xs"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-[12.5px] font-semibold text-[#F6F5F1]">
+                                {r.champion}
+                              </div>
+                              <div className="font-mono text-[9.5px] text-[#8E8E99]">
+                                {Math.round(r.prev * 100)}% → {Math.round(r.curr * 100)}%
+                              </div>
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded bg-[#10B981]/18 px-2 py-0.5 font-mono text-[11px] font-bold text-[#34D399]">
+                            +{Math.round(r.delta * 100)}pp
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="luxury-panel rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#FB7185]">
+                      <ArrowDownRight className="h-4 w-4" />
+                      {t(locale, "patch_fallers_heading")}
+                    </span>
+                  </div>
+                  {activePatchRec.prev_baseline_patches.length > 0 && (
+                    <div className="font-mono text-[9.5px] text-[#71717A]">
+                      {isTr ? "Kıyas tabanı:" : "Compared vs:"}{" "}
+                      {activePatchRec.prev_baseline_patches.map((p) => `v${p}`).join(", ")}
+                    </div>
+                  )}
+                  {activePatchRec.falling.length === 0 ? (
+                    <p className="text-[12px] text-[#71717A]">
+                      {isTr ? "Bu yamada ≥-8pp düşüş veya yeterli örneklem yok." : "No ≥-8pp drop or too few games on this patch."}
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {activePatchRec.falling.map((f) => (
+                        <button
+                          key={f.champion}
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenFilmRoom({ champion: f.champion, initialPatch: activePatchRec.patch });
+                          }}
+                          className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#E5485E]/50 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ChampAvatar
+                              name={f.champion}
+                              ddKey={model.champions[f.champion]?.dd_key}
+                              size="xs"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-[12.5px] font-semibold text-[#F6F5F1]">
+                                {f.champion}
+                              </div>
+                              <div className="font-mono text-[9.5px] text-[#8E8E99]">
+                                {Math.round(f.prev * 100)}% → {Math.round(f.curr * 100)}%
+                              </div>
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded bg-[#E5485E]/15 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FB7185]">
+                            {Math.round(f.delta * 100)}pp
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Top Priority Champions on This Patch */}
+              <div className="luxury-panel rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#F0D59B]">
+                    {t(locale, "patch_top_priority_heading")} (v{activePatchRec.patch})
+                  </span>
+                  <span className="font-mono text-[9.5px] text-[#8E8E99]">
+                    {isTr ? "Maçlarını görmek için şampiyona tıkla" : "Click champion to inspect patch matches"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {activePatchRec.top_meta.map((cm) => (
+                    <button
+                      key={cm.champion}
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenFilmRoom({ champion: cm.champion, initialPatch: activePatchRec.patch });
+                      }}
+                      className="tactical-btn luxury-card flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#D9B36C]/50 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ChampAvatar
+                          name={cm.champion}
+                          ddKey={model.champions[cm.champion]?.dd_key}
+                          size="xs"
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate text-[12.5px] font-semibold text-[#F6F5F1]">
+                            {cm.champion}
+                          </div>
+                          <div className="font-mono text-[9.5px] text-[#8E8E99]">
+                            P {Math.round(cm.pick_rate * 100)}% · B {Math.round(cm.ban_rate * 100)}%
+                            {cm.wr !== null ? ` · WR ${Math.round(cm.wr * 100)}%` : ""}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-mono text-[11px] font-bold text-[#F0D59B]">
+                        {Math.round(cm.presence * 100)}%
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* ================= MODE 2: BY TOURNAMENT ================= */}
+          {mode === "tournament" && activeTournamentRec && (
+            <>
+              <div className="luxury-panel rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#D9B36C]">
+                      {activeTournamentRec.region} · S{activeTournamentRec.season}
+                    </div>
+                    <h3 className="mt-0.5 font-display text-[26px] font-semibold uppercase text-[#F6F5F1] leading-none">
+                      {activeTournamentRec.event}
+                    </h3>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-[#8E8E99]">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="h-3 w-3" />
+                        {activeTournamentRec.date_min} → {activeTournamentRec.date_max}
+                      </span>
+                      <span>· {activeTournamentRec.games}g</span>
+                      <span>· {activeTournamentRec.teams_n} {isTr ? "takım" : "teams"}</span>
+                      <span>· {fmtDur(activeTournamentRec.avg_dur_sec)}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenFilmRoom({ initialEvent: activeTournamentRec.event });
+                    }}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#D9B36C] px-3.5 py-2 text-[12px] font-semibold text-[#09090D] hover:bg-[#F0D59B] cursor-pointer"
+                  >
+                    <Film className="h-3.5 w-3.5" />
+                    {isTr ? "Turnuva Maçlarını Aç" : "Open Tournament Film"}
+                  </button>
+                </div>
+
+                {/* Exact Patches Played Timeline Inside This Tournament! */}
+                <div className="space-y-2 border-t border-white/[0.06] pt-3.5">
+                  <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#F0D59B]">
+                    {t(locale, "patch_tournament_timeline")} ({activeTournamentRec.patches.length})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {activeTournamentRec.patches.map((ps) => (
+                      <button
+                        key={ps.patch}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPatch(ps.patch);
+                          setMode("patch");
+                        }}
+                        className="tactical-btn luxury-card rounded-xl p-3 text-left hover:border-[#D9B36C]/55 cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between font-mono">
+                          <span className="text-[15px] font-bold text-[#F0D59B]">v{ps.patch}</span>
+                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#E4E4E7]">
+                            {ps.games}g
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[#8E8E99]">
+                          <span>Blue {Math.round(ps.blue_wr * 100)}%</span>
+                          <span>Red+FP {Math.round(ps.red_fp_share * 100)}%</span>
+                        </div>
+                        <div className="mt-1 font-mono text-[9.5px] text-[#D9B36C]">
+                          {isTr ? "Yama değişimini gör →" : "Inspect patch shift →"}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Tournament Top Picks & Top Bans */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="luxury-panel rounded-xl p-4 space-y-2.5">
+                  <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#F0D59B]">
+                    {isTr ? "Turnuvada En Çok Seçilenler" : "Most Picked in Tournament"}
+                  </div>
+                  <div className="space-y-1.5">
+                    {activeTournamentRec.top_picks.map((tp) => (
+                      <button
+                        key={tp.champion}
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenFilmRoom({
+                            champion: tp.champion,
+                            initialEvent: activeTournamentRec.event,
+                          });
+                        }}
+                        className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#D9B36C]/45 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <ChampAvatar
+                            name={tp.champion}
+                            ddKey={model.champions[tp.champion]?.dd_key}
+                            size="xs"
+                          />
+                          <span className="text-[12.5px] font-medium text-[#F6F5F1]">{tp.champion}</span>
+                        </div>
+                        <span className="font-mono text-[11px] text-[#F0D59B]">
+                          {Math.round(tp.rate * 100)}% ({tp.count}g)
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="luxury-panel rounded-xl p-4 space-y-2.5">
+                  <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#FB7185]">
+                    {isTr ? "Turnuvada En Çok Banlananlar" : "Most Banned in Tournament"}
+                  </div>
+                  <div className="space-y-1.5">
+                    {activeTournamentRec.top_bans.map((tb) => (
+                      <button
+                        key={tb.champion}
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenFilmRoom({
+                            champion: tb.champion,
+                            initialEvent: activeTournamentRec.event,
+                          });
+                        }}
+                        className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#E5485E]/45 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <ChampAvatar
+                            name={tb.champion}
+                            ddKey={model.champions[tb.champion]?.dd_key}
+                            size="xs"
+                            banned
+                          />
+                          <span className="text-[12.5px] font-medium text-[#F6F5F1]">{tb.champion}</span>
+                        </div>
+                        <span className="font-mono text-[11px] text-[#FB7185]">
+                          {Math.round(tb.rate * 100)}% ({tb.count}g)
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

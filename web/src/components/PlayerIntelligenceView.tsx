@@ -273,6 +273,7 @@ export function PlayerIntelligenceView({
     ourVal: number | null | undefined;
     oppVal: number | null | undefined;
     baseVal?: number;
+    lowerIsBetter?: boolean;
     fmt: (v: number | null | undefined) => string;
   }> = [
     {
@@ -330,6 +331,14 @@ export function PlayerIntelligenceView({
       oppVal: oppPl.avg_solo_kills,
       baseVal: roleBase.avg_solo_kills,
       fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(2)}` : "—"),
+    },
+    {
+      label: t(locale, "metric_early_deaths"),
+      ourVal: ourPl.avg_early_deaths_14m,
+      oppVal: oppPl.avg_early_deaths_14m,
+      baseVal: roleBase.avg_early_deaths_14m,
+      lowerIsBetter: true,
+      fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(2)}/g` : "—"),
     },
     {
       label: t(locale, "metric_kp"),
@@ -470,8 +479,8 @@ export function PlayerIntelligenceView({
               <UserCheck className="h-3.5 w-3.5" />
               <span>
                 {locale === "tr"
-                  ? "12 Pro İstatistik & Koridor Metriği · Role Göre Normalize Taban"
-                  : "12 Pro Box & Laning Metrics · Role-Normalized Baselines"}
+                  ? "13 Pro İstatistik & Koridor Metriği · Role Göre Normalize Taban"
+                  : "13 Pro Box & Laning Metrics · Role-Normalized Baselines"}
               </span>
             </div>
             <h1 className="mt-1 font-display text-[28px] font-semibold uppercase tracking-wide text-[#F6F5F1] leading-none">
@@ -715,14 +724,14 @@ export function PlayerIntelligenceView({
                     row.ourVal !== undefined &&
                     row.oppVal !== null &&
                     row.oppVal !== undefined &&
-                    row.ourVal > row.oppVal;
+                    (row.lowerIsBetter ? row.ourVal < row.oppVal : row.ourVal > row.oppVal);
                   const oppLeads =
                     !isDualBlindRow &&
                     row.ourVal !== null &&
                     row.ourVal !== undefined &&
                     row.oppVal !== null &&
                     row.oppVal !== undefined &&
-                    row.oppVal > row.ourVal;
+                    (row.lowerIsBetter ? row.oppVal < row.ourVal : row.oppVal > row.ourVal);
 
                   const oppDisplay = isDualBlindRow
                     ? oppPl.p1_blind_rate !== null && oppPl.p1_blind_rate !== undefined

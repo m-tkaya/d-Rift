@@ -10,6 +10,7 @@ import {
   Share2,
   ShieldCheck,
   Swords,
+  TrendingUp,
   UserCheck,
 } from "lucide-react";
 import { Toaster, toast } from "sonner";
@@ -19,6 +20,7 @@ import { DraftCockpitView } from "./DraftCockpitView";
 import { EvidenceDrawer } from "./EvidenceDrawer";
 import { HomeCommandCenter } from "./HomeCommandCenter";
 import { MethodologyDrawer } from "./MethodologyDrawer";
+import { PatchIntelDrawer } from "./PatchIntelDrawer";
 import { PlayerIntelligenceView } from "./PlayerIntelligenceView";
 import { PrintableStageSheet } from "./PrintableStageSheet";
 import { ScoutingWorkspace } from "./ScoutingWorkspace";
@@ -50,6 +52,7 @@ import type {
   Locale,
   MapSide,
   MatchFilmBundle,
+  PatchIntelBundle,
   PlayerProfile,
   Role,
   ShowcaseSeries,
@@ -66,6 +69,7 @@ interface DraftEdgeAppProps {
   model: DraftModelBundle;
   showcaseSeries: ShowcaseSeries[];
   validationReport: ValidationReportBundle;
+  patchIntel: PatchIntelBundle;
 }
 
 export function DraftEdgeApp({
@@ -76,10 +80,17 @@ export function DraftEdgeApp({
   model,
   showcaseSeries,
   validationReport,
+  patchIntel,
 }: DraftEdgeAppProps) {
   const [workspace, setWorkspace] = useState<ActiveWorkspace>("home");
   const [locale, setLocale] = useState<Locale>("en");
   const [methodologyOpen, setMethodologyOpen] = useState(false);
+  const [patchDrawer, setPatchDrawer] = useState<{
+    open: boolean;
+    mode: "patch" | "tournament";
+    patch?: string;
+    tournament?: string;
+  }>({ open: false, mode: "patch" });
   const [evidenceSelection, setEvidenceSelection] = useState<EvidenceSelection | null>(null);
 
   // Lazy-loaded Full-Corpus Champion Film Room state (`GET /api/film` -> local 1,697 games or public showcase fallback)
@@ -114,10 +125,21 @@ export function DraftEdgeApp({
   const handleOpenFilmRoom = useCallback(
     (q: FilmRoomQuery) => {
       setEvidenceSelection(null);
+      setPatchDrawer((prev) => (prev.open ? { ...prev, open: false } : prev));
       setFilmRoomQuery(q);
       void ensureFilmLoaded();
     },
     [ensureFilmLoaded]
+  );
+
+  const handleOpenPatchIntel = useCallback(
+    (opts: { mode: "patch" | "tournament"; patch?: string; tournament?: string }) => {
+      setFilmRoomQuery(null);
+      setMethodologyOpen(false);
+      setEvidenceSelection(null);
+      setPatchDrawer({ open: true, ...opts });
+    },
+    []
   );
 
   // Lazy-loaded team dossier cache (keeps initial SSR payload ~8x smaller!)
@@ -358,19 +380,50 @@ export function DraftEdgeApp({
   };
 
   // Load ANY official match from the Champion Film Room directly into Live Draft Cockpit + 20-Turn Scrubber!
+  // Automatically locks ALL prior-game Hard Fearless picks & series repeat bans when branching Game k >= 2.
   const handleSimulateFilmMatch = async (match: HydratedFilmMatch, focusTeamId?: string) => {
     await Promise.all([fetchTeamIfNeeded(match.team1Id), fetchTeamIfNeeded(match.team2Id)]);
-    const ourId = focusTeamId && (focusTeamId === match.team1Id || focusTeamId === match.team2Id)
-      ? focusTeamId
-      : match.team1Id;
+    const ourId =
+      focusTeamId && (focusTeamId === match.team1Id || focusTeamId === match.team2Id)
+        ? focusTeamId
+        : match.team1Id;
     const oppId = ourId === match.team1Id ? match.team2Id : match.team1Id;
     setOurTeamId(ourId);
     setOppTeamId(oppId);
     setGameNumber(match.gameNumber);
     setOurMapSide(ourId === match.team1Id ? match.team1Side : match.team2Side);
     setOurIsFirstPick(match.firstPickTeamId === ourId);
-    setBurnedFearless([]);
-    setPriorSeriesBans({});
+
+    const seriesGamesUpToCurrent = filmMatches
+      .filter((m) => m.seriesId === match.seriesId && m.gameNumber <= match.gameNumber)
+      .sort((a, b) => a.gameNumber - b.gameNumber);
+    const orderedGames =
+      seriesGamesUpToCurrent.length > 0 &&
+      seriesGamesUpToCurrent.some((g) => g.gameId === match.gameId)
+        ? seriesGamesUpToCurrent
+        : [match];
+
+    const priorBurns: FearlessBurnRecord[] = [];
+    const priorBans: Record<string, string[]> = { [ourId]: [], [oppId]: [] };
+    for (const prevM of orderedGames) {
+      if (prevM.gameNumber >= match.gameNumber) continue;
+      for (const da of prevM.draftActions) {
+        if (da.type === "pick") {
+          priorBurns.push({
+            champion: da.champion,
+            gameNumber: prevM.gameNumber,
+            teamId: da.teamId,
+          });
+        } else if (da.type === "ban") {
+          priorBans[da.teamId] = Array.from(
+            new Set([...(priorBans[da.teamId] ?? []), da.champion])
+          );
+        }
+      }
+    }
+
+    setBurnedFearless(priorBurns);
+    setPriorSeriesBans(priorBans);
     setActiveBlueprint(null);
 
     const syntheticSeries: ShowcaseSeries = {
@@ -386,44 +439,46 @@ export function DraftEdgeApp({
       team2_name: match.team2Name,
       team2_coach: match.team2Coach,
       score_summary: `${match.team1Name} vs ${match.team2Name}`,
-      games: [
-        {
-          game_id: match.gameId,
-          game_number: match.gameNumber,
-          patch: match.patch,
-          duration_sec: match.durationSec,
-          winner_team_id: match.winnerTeamId,
-          first_pick_team_id: match.firstPickTeamId,
-          team1_side: match.team1Side,
-          team2_side: match.team2Side,
-          team1_gd14: match.team1Gd14,
-          draft_actions: match.draftActions.map((d) => ({
-            seq: d.seq,
-            type: d.type,
-            team_id: d.teamId,
-            champion: d.champion,
+      games: orderedGames.map((gm) => ({
+        game_id: gm.gameId,
+        game_number: gm.gameNumber,
+        patch: gm.patch,
+        duration_sec: gm.durationSec,
+        winner_team_id: gm.winnerTeamId,
+        first_pick_team_id: gm.firstPickTeamId,
+        team1_side: gm.team1Side,
+        team2_side: gm.team2Side,
+        team1_gd14: gm.team1Gd14,
+        draft_actions: gm.draftActions.map((d) => ({
+          seq: d.seq,
+          type: d.type,
+          team_id: d.teamId,
+          champion: d.champion,
+        })),
+        lineups: [
+          ...gm.team1Roster.map((p) => ({
+            team_id: gm.team1Id,
+            player_id: p.playerId,
+            player_name: p.playerName,
+            role: p.role,
+            champion: p.champion,
           })),
-          lineups: [
-            ...match.team1Roster.map((p) => ({
-              team_id: match.team1Id,
-              player_id: p.playerId,
-              player_name: p.playerName,
-              role: p.role,
-              champion: p.champion,
-            })),
-            ...match.team2Roster.map((p) => ({
-              team_id: match.team2Id,
-              player_id: p.playerId,
-              player_name: p.playerName,
-              role: p.role,
-              champion: p.champion,
-            })),
-          ],
-        },
-      ],
+          ...gm.team2Roster.map((p) => ({
+            team_id: gm.team2Id,
+            player_id: p.playerId,
+            player_name: p.playerName,
+            role: p.role,
+            champion: p.champion,
+          })),
+        ],
+      })),
     };
 
-    setActiveReplayGame({ series: syntheticSeries, gameIdx: 0 });
+    const targetGameIdx = Math.max(
+      0,
+      orderedGames.findIndex((g) => g.gameId === match.gameId)
+    );
+    setActiveReplayGame({ series: syntheticSeries, gameIdx: targetGameIdx });
     const padded = Array(20).fill("");
     match.draftActions.slice(0, 12).forEach((da, idx) => {
       padded[idx] = da.champion;
@@ -432,8 +487,8 @@ export function DraftEdgeApp({
     setWorkspace("cockpit");
     toast.success(
       locale === "tr"
-        ? `${match.team1Name} vs ${match.team2Name} (G${match.gameNumber}) Canlı Drafta yüklendi.`
-        : `Loaded ${match.team1Name} vs ${match.team2Name} (G${match.gameNumber}) in Live Draft Scrubber.`
+        ? `${match.team1Name} vs ${match.team2Name} (G${match.gameNumber}) Canlı Drafta yüklendi${priorBurns.length > 0 ? ` (${priorBurns.length} Fearless kilitli)` : ""}.`
+        : `Loaded ${match.team1Name} vs ${match.team2Name} (G${match.gameNumber}) in Live Draft${priorBurns.length > 0 ? ` (${priorBurns.length} Hard Fearless locked)` : ""}.`
     );
   };
 
@@ -603,31 +658,45 @@ export function DraftEdgeApp({
         {/* Serene Quiet-Luxury Sticky Glass Header (3 Workspaces + Proof Drawer + EN/TR) */}
         <header className="sticky top-0 z-40 border-b border-white/[0.07] luxury-glass">
           <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
-            {/* Brand Mark (Click returns to Home Command Center) */}
-            <button
-              type="button"
-              onClick={() => setWorkspace("home")}
-              className="flex items-center gap-2.5 shrink-0 text-left cursor-pointer group"
-            >
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D9B36C]/45 bg-gradient-to-br from-[#272013] to-[#101016] shadow-[inset_0_1px_0_rgba(240,213,155,0.28)] group-hover:border-[#F0D59B]">
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
-                  <path
-                    d="M12 2.5L21 12L12 21.5L3 12L12 2.5Z"
-                    stroke="#D9B36C"
-                    strokeWidth="1.6"
-                  />
-                  <path d="M12 7L17 12L12 17L7 12L12 7Z" fill="#F0D59B" fillOpacity="0.9" />
-                </svg>
-              </div>
-              <div className="leading-none">
-                <span className="font-display text-[20px] font-semibold uppercase tracking-[0.08em] text-[#F6F5F1]">
+            {/* Brand Mark + Clickable Patch Meta Shift Pill (No Extra Top-Nav Bloat!) */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setWorkspace("home")}
+                className="flex items-center gap-2.5 text-left cursor-pointer group"
+              >
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D9B36C]/45 bg-gradient-to-br from-[#272013] to-[#101016] shadow-[inset_0_1px_0_rgba(240,213,155,0.28)] group-hover:border-[#F0D59B]">
+                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
+                    <path
+                      d="M12 2.5L21 12L12 21.5L3 12L12 2.5Z"
+                      stroke="#D9B36C"
+                      strokeWidth="1.6"
+                    />
+                    <path d="M12 7L17 12L12 17L7 12L12 7Z" fill="#F0D59B" fillOpacity="0.9" />
+                  </svg>
+                </div>
+                <span className="font-display text-[20px] font-semibold uppercase tracking-[0.08em] text-[#F6F5F1] leading-none">
                   {t(locale, "app_title")}
                 </span>
-                <span className="hidden lg:inline-block ml-2 rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#D9B36C]">
-                  S16 · 2026
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleOpenPatchIntel({
+                    mode: "patch",
+                    patch: patchIntel.latest_patch,
+                  })
+                }
+                title={t(locale, "patch_intel_subtitle")}
+                className="tactical-btn hidden sm:inline-flex items-center gap-1 rounded-lg border border-[#D9B36C]/30 bg-[#D9B36C]/[0.08] px-2 py-1 font-mono text-[9.5px] uppercase tracking-wider text-[#F0D59B] hover:border-[#D9B36C]/65 hover:bg-[#D9B36C]/18 cursor-pointer"
+              >
+                <TrendingUp className="h-3 w-3 text-[#D9B36C]" />
+                <span>v{patchIntel.latest_patch}</span>
+                <span className="hidden xl:inline text-[#D9B36C]/85">
+                  · {t(locale, "patch_intel_btn")}
                 </span>
-              </div>
-            </button>
+              </button>
+            </div>
 
             {/* Primary Navigation Bar (Concise & Calm) */}
             <nav
@@ -755,6 +824,7 @@ export function DraftEdgeApp({
               onSwapTeams={handleSwapTeams}
               onNavigate={setWorkspace}
               onOpenMethodology={() => setMethodologyOpen(true)}
+              onOpenPatchIntel={handleOpenPatchIntel}
               onOpenFilmRoom={handleOpenFilmRoom}
               model={model}
               validationReport={validationReport}
@@ -889,6 +959,35 @@ export function DraftEdgeApp({
         onClose={() => setFilmRoomQuery(null)}
         onUpdateQuery={setFilmRoomQuery}
         onSimulateMatchInCockpit={handleSimulateFilmMatch}
+        onOpenPatchIntel={handleOpenPatchIntel}
+        fallbackTeamDossier={(() => {
+          const tid = filmRoomQuery?.teamId;
+          const td = tid ? teamCache[tid] : undefined;
+          if (!td) return null;
+          const poolEntries = Object.values(td.active_lineup).flatMap((pl) =>
+            pl.pool.map((p) => ({
+              champion: p.champion,
+              games: p.games,
+              wins: p.wins,
+              raw_wr: p.raw_wr,
+              avg_gd14: p.avg_gd14,
+              avg_kda: p.avg_kda,
+            }))
+          );
+          return { teamName: td.team_name, pool: poolEntries };
+        })()}
+      />
+
+      <PatchIntelDrawer
+        open={patchDrawer.open}
+        initialMode={patchDrawer.mode}
+        initialPatch={patchDrawer.patch}
+        initialTournament={patchDrawer.tournament}
+        patchIntel={patchIntel}
+        model={model}
+        locale={locale}
+        onClose={() => setPatchDrawer((prev) => ({ ...prev, open: false }))}
+        onOpenFilmRoom={handleOpenFilmRoom}
       />
 
       <MethodologyDrawer
