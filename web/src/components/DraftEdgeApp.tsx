@@ -44,10 +44,19 @@ import {
   resolveTeamRolesAndFlex,
 } from "@/lib/draft-engine";
 import {
+  createCoachNote,
+  getRelevantCoachNotes,
+  loadCoachNotes,
+  saveCoachNotes,
+  type CoachNote,
+  type CoachNoteScope,
+} from "@/lib/coach-notes";
+import {
   hydrateMatchFilmBundle,
   hydrateShowcaseSeriesToFilm,
 } from "@/lib/film-room";
 import { t } from "@/lib/i18n";
+import type { ScoutingSubTab } from "@/lib/search-engine";
 import type {
   ActiveWorkspace,
   Bo5GamePlan,
@@ -62,6 +71,7 @@ import type {
   PatchIntelBundle,
   PlayerProfile,
   Role,
+  ScenarioKey,
   ShowcaseSeries,
   TeamDossier,
   TeamsIndexBundle,
@@ -95,6 +105,37 @@ export function DraftEdgeApp({
   const [globalSwitcherSide, setGlobalSwitcherSide] = useState<"our" | "opp" | null>(null);
   const [cmdSearchOpen, setCmdSearchOpen] = useState(false);
   const [playerLabFocus, setPlayerLabFocus] = useState<PlayerLabExternalFocus | null>(null);
+  const [scoutingSliceFocus, setScoutingSliceFocus] = useState<{
+    subTab?: ScoutingSubTab;
+    scenario?: ScenarioKey;
+    nonce: number;
+  } | null>(null);
+  const [autoOpponent, setAutoOpponent] = useState(false);
+  const [replayAuditOpen, setReplayAuditOpen] = useState(false);
+  const [coachNotes, setCoachNotes] = useState<CoachNote[]>([]);
+
+  useEffect(() => {
+    setCoachNotes(loadCoachNotes());
+  }, []);
+
+  const handleAddCoachNote = useCallback(
+    (scope: CoachNoteScope, target: string, text: string) => {
+      setCoachNotes((prev) => {
+        const next = [createCoachNote(scope, target, text), ...prev].slice(0, 60);
+        saveCoachNotes(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDeleteCoachNote = useCallback((id: string) => {
+    setCoachNotes((prev) => {
+      const next = prev.filter((n) => n.id !== id);
+      saveCoachNotes(next);
+      return next;
+    });
+  }, []);
   const [patchDrawer, setPatchDrawer] = useState<{
     open: boolean;
     mode: "patch" | "tournament";
@@ -118,7 +159,10 @@ export function DraftEdgeApp({
     filmFetchedRef.current = true;
     setFilmMode("loading");
     try {
-      const res = await fetch("/api/film");
+      const forcePublic =
+        typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("public") === "1";
+      const res = await fetch(forcePublic ? "/api/film?mode=showcase" : "/api/film");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const payload: MatchFilmBundle = await res.json();
       if (payload.mode === "full_corpus" && payload.matches && payload.matches.length > 0) {
@@ -152,16 +196,6 @@ export function DraftEdgeApp({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [ensureFilmLoaded]);
-
-  const handleOpenFilmRoom = useCallback(
-    (q: FilmRoomQuery) => {
-      setEvidenceSelection(null);
-      setPatchDrawer((prev) => (prev.open ? { ...prev, open: false } : prev));
-      setFilmRoomQuery(q);
-      void ensureFilmLoaded();
-    },
-    [ensureFilmLoaded]
-  );
 
   const handleOpenPatchIntel = useCallback(
     (opts: { mode: "patch" | "tournament"; patch?: string; tournament?: string }) => {
@@ -205,6 +239,17 @@ export function DraftEdgeApp({
       setLoadingTeamId((cur) => (cur === tid ? null : cur));
     }
   }, []);
+
+  const handleOpenFilmRoom = useCallback(
+    (q: FilmRoomQuery) => {
+      setEvidenceSelection(null);
+      setPatchDrawer((prev) => (prev.open ? { ...prev, open: false } : prev));
+      setFilmRoomQuery(q);
+      if (q.teamId) void fetchTeamIfNeeded(q.teamId);
+      void ensureFilmLoaded();
+    },
+    [ensureFilmLoaded, fetchTeamIfNeeded]
+  );
 
   const handleSelectOurTeam = useCallback(
     async (tid: string) => {
@@ -370,7 +415,11 @@ export function DraftEdgeApp({
     setActiveReplayGame(null);
   };
 
-  const handleLoadShowcaseGame = async (series: ShowcaseSeries, gameIdx: number) => {
+  const handleLoadShowcaseGame = async (
+    series: ShowcaseSeries,
+    gameIdx: number,
+    openAudit = false
+  ) => {
     const gm = series.games[gameIdx];
     if (!gm) return;
     await Promise.all([fetchTeamIfNeeded(series.team1_id), fetchTeamIfNeeded(series.team2_id)]);
@@ -398,15 +447,21 @@ export function DraftEdgeApp({
     setBurnedFearless(priorBurns);
     setPriorSeriesBans(priorBans);
     setActiveBlueprint(null);
+    setAutoOpponent(false);
+    setReplayAuditOpen(openAudit);
     setActiveReplayGame({ series, gameIdx });
 
     const padded = Array(20).fill("");
-    gm.draft_actions.slice(0, 12).forEach((da, idx) => {
+    gm.draft_actions.slice(0, openAudit ? 20 : 12).forEach((da, idx) => {
       padded[idx] = da.champion;
     });
     setActions(padded);
     setWorkspace("cockpit");
-    toast.success(`${series.score_summary} · G${gm.game_number} loaded (20-Turn Replay Scrubber active)`);
+    toast.success(
+      openAudit
+        ? `${series.score_summary} · G${gm.game_number} loaded with 20-Turn AI Audit`
+        : `${series.score_summary} · G${gm.game_number} loaded (20-Turn Replay Scrubber active)`
+    );
   };
 
   const handleSimulateFilmMatch = async (match: HydratedFilmMatch, focusTeamId?: string) => {
@@ -1078,6 +1133,17 @@ export function DraftEdgeApp({
                 onOpenPatchIntel={handleOpenPatchIntel}
                 onOpenFilmRoom={handleOpenFilmRoom}
                 onLoadShowcaseGame={handleLoadShowcaseGame}
+                onStartAiSparring={() => {
+                  setActiveReplayGame(null);
+                  setReplayAuditOpen(false);
+                  setActions(Array(20).fill(""));
+                  setAutoOpponent(true);
+                  setWorkspace("cockpit");
+                }}
+                onLaunchRedFpScout={() => {
+                  setScoutingSliceFocus({ subTab: "flow", scenario: "red_fp", nonce: Date.now() });
+                  setWorkspace("scouting");
+                }}
                 showcaseSeries={showcaseSeries}
                 patchIntel={patchIntel}
                 model={model}
@@ -1105,6 +1171,10 @@ export function DraftEdgeApp({
                 onNavigateCockpit={() => setWorkspace("cockpit")}
                 onNavigatePlanner={() => setWorkspace("planner")}
                 loadingTeamId={loadingTeamId}
+                externalSlice={scoutingSliceFocus}
+                coachNotes={coachNotes}
+                onAddCoachNote={handleAddCoachNote}
+                onDeleteCoachNote={handleDeleteCoachNote}
               />
             )}
 
@@ -1123,6 +1193,7 @@ export function DraftEdgeApp({
                 locale={locale}
                 onInspectEvidence={(sel) => setEvidenceSelection(sel)}
                 onOpenFilmRoom={handleOpenFilmRoom}
+                onOpenPatchIntel={handleOpenPatchIntel}
                 filmMatches={filmMatches}
                 filmMode={filmMode}
                 onEnsureFilmLoaded={ensureFilmLoaded}
@@ -1170,7 +1241,16 @@ export function DraftEdgeApp({
                 onResetGame={handleResetGame}
                 onLoadShowcaseGame={handleLoadShowcaseGame}
                 activeReplayGame={activeReplayGame}
-                onCloseReplay={() => setActiveReplayGame(null)}
+                onCloseReplay={() => {
+                  setActiveReplayGame(null);
+                  setReplayAuditOpen(false);
+                }}
+                initialAuditOpen={replayAuditOpen}
+                autoOpponent={autoOpponent}
+                onToggleAutoOpponent={setAutoOpponent}
+                coachNotes={coachNotes}
+                onAddCoachNote={handleAddCoachNote}
+                onDeleteCoachNote={handleDeleteCoachNote}
                 activeBlueprint={activeBlueprint}
                 onClearBlueprint={() => setActiveBlueprint(null)}
                 showcaseSeries={showcaseSeries}
@@ -1214,6 +1294,17 @@ export function DraftEdgeApp({
         onSelectTeamScouting={(tid) => {
           void handleSelectOppTeam(tid);
           setWorkspace("scouting");
+        }}
+        onLaunchTeamAction={(tid, opts) => {
+          void (async () => {
+            await handleSelectOppTeam(tid);
+            setScoutingSliceFocus({
+              subTab: opts.subTab,
+              scenario: opts.scenario,
+              nonce: Date.now(),
+            });
+            setWorkspace("scouting");
+          })();
         }}
         onLaunchMatchup={(teamAId, teamBId, target) => {
           void (async () => {
@@ -1265,6 +1356,7 @@ export function DraftEdgeApp({
         matches={filmMatches}
         filmMode={filmMode}
         model={model}
+        patchIntel={patchIntel}
         locale={locale}
         onClose={() => setFilmRoomQuery(null)}
         onUpdateQuery={setFilmRoomQuery}
@@ -1274,17 +1366,30 @@ export function DraftEdgeApp({
           const tid = filmRoomQuery?.teamId;
           const td = tid ? teamCache[tid] : undefined;
           if (!td) return null;
-          const poolEntries = Object.values(td.active_lineup).flatMap((pl) =>
-            pl.pool.map((p) => ({
-              champion: p.champion,
-              games: p.games,
-              wins: p.wins,
-              raw_wr: p.raw_wr,
-              avg_gd14: p.avg_gd14,
-              avg_kda: p.avg_kda,
-            }))
+          const allPlayers = [
+            ...Object.values(td.active_lineup),
+            ...(td.substitutes ?? []),
+            ...(td.former_players ?? []),
+          ];
+          const targetPlayers = filmRoomQuery?.playerId
+            ? allPlayers.filter((pl) => pl.player_id === filmRoomQuery.playerId)
+            : Object.values(td.active_lineup);
+          const poolEntries = (targetPlayers.length > 0 ? targetPlayers : Object.values(td.active_lineup)).flatMap(
+            (pl) =>
+              pl.pool.map((p) => ({
+                champion: p.champion,
+                games: p.games,
+                wins: p.wins,
+                raw_wr: p.raw_wr,
+                avg_gd14: p.avg_gd14,
+                avg_kda: p.avg_kda,
+              }))
           );
-          return { teamName: td.team_name, pool: poolEntries };
+          return {
+            teamName: td.team_name,
+            playerName: filmRoomQuery?.playerName,
+            pool: poolEntries,
+          };
         })()}
       />
 
@@ -1330,6 +1435,20 @@ export function DraftEdgeApp({
         fsAdvice={stageSheetData.fsAdvice}
         macroBullets={stageSheetData.macroBullets}
         draftEdge={stageSheetData.draftEdge}
+        coachNotes={getRelevantCoachNotes(coachNotes, {
+          ourTeamName: ourTeam.team_name,
+          oppTeamName: oppTeam.team_name,
+          playerNames: [
+            ...Object.values(ourLineup).map((p) => p.player_name),
+            ...Object.values(oppLineup).map((p) => p.player_name),
+          ],
+          champions: [
+            ...stageSheetData.ourP,
+            ...stageSheetData.oppP,
+            ...stageSheetData.ourB,
+            ...stageSheetData.oppB,
+          ],
+        })}
         locale={locale}
       />
 

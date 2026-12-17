@@ -64,6 +64,7 @@ interface PlayerIntelligenceViewProps {
   locale: Locale;
   onInspectEvidence: (sel: EvidenceSelection) => void;
   onOpenFilmRoom: (q: FilmRoomQuery) => void;
+  onOpenPatchIntel?: (opts: { mode: "patch" | "tournament"; patch?: string; tournament?: string }) => void;
   filmMatches?: HydratedFilmMatch[];
   filmMode?: "full_corpus" | "showcase_only" | "loading";
   onEnsureFilmLoaded?: () => void;
@@ -113,6 +114,7 @@ export function PlayerIntelligenceView({
   locale,
   onInspectEvidence,
   onOpenFilmRoom,
+  onOpenPatchIntel,
   filmMatches = [],
   filmMode = "showcase_only",
   onEnsureFilmLoaded,
@@ -1268,6 +1270,37 @@ export function PlayerIntelligenceView({
                   {locale === "tr"
                     ? "Turnuva & maç bazlı şampiyon geçmişi yükleniyor..."
                     : "Loading tournament & match-level champion splits..."}
+                </div>
+              )}
+
+              {/* Public Showcase Mode Tournament Context (clickable into PatchIntelDrawer so Vercel never feels empty!) */}
+              {filmMode === "showcase_only" && !inspectedPlayerFilm && inspectedGlobal.team.events.length > 0 && (
+                <div className="rounded-xl bg-white/[0.03] p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#93C5FD]">
+                      <Trophy className="h-3.5 w-3.5" />
+                      {locale === "tr"
+                        ? "Oynadığı Resmi Turnuvalar (2025–2026 GRID)"
+                        : "Official Tournaments Played (2025–2026 GRID)"}
+                    </span>
+                    <span className="text-[11px] text-[#8E8E99]">
+                      {locale === "tr"
+                        ? "Vitrin modu: yama & meta özeti için turnuvaya tıkla"
+                        : "Public showcase: click any tournament for meta shift"}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {inspectedGlobal.team.events.map((evName) => (
+                      <button
+                        key={evName}
+                        type="button"
+                        onClick={() => onOpenPatchIntel?.({ mode: "tournament", tournament: evName })}
+                        className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11.5px] font-medium text-[#E4E4E7] hover:bg-white/12 hover:text-white cursor-pointer"
+                      >
+                        {evName} →
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 

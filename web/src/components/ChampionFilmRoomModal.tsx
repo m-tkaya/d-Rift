@@ -42,6 +42,7 @@ import type {
   FilmRoomQuery,
   HydratedFilmMatch,
   Locale,
+  PatchIntelBundle,
   Role,
 } from "@/lib/types";
 
@@ -50,12 +51,24 @@ interface ChampionFilmRoomModalProps {
   matches: HydratedFilmMatch[];
   filmMode: "full_corpus" | "showcase_only" | "loading";
   model: DraftModelBundle;
+  patchIntel?: PatchIntelBundle;
   locale: Locale;
   onClose: () => void;
   onUpdateQuery: (next: FilmRoomQuery) => void;
   onSimulateMatchInCockpit: (match: HydratedFilmMatch, focusTeamId?: string) => void;
   onOpenPatchIntel?: (opts: { mode: "patch" | "tournament"; patch?: string; tournament?: string }) => void;
-  fallbackTeamDossier?: { teamName: string; pool?: Array<{ champion: string; games: number; wins: number; raw_wr: number; avg_gd14: number | null; avg_kda?: number | null }> } | null;
+  fallbackTeamDossier?: {
+    teamName: string;
+    pool?: Array<{
+      champion: string;
+      playerName?: string;
+      games: number;
+      wins: number;
+      raw_wr: number;
+      avg_gd14: number | null;
+      avg_kda?: number | null;
+    }>;
+  } | null;
 }
 
 function fmtDur(sec: number): string {
@@ -70,6 +83,7 @@ export function ChampionFilmRoomModal({
   matches,
   filmMode,
   model,
+  patchIntel,
   locale,
   onClose,
   onUpdateQuery,
@@ -798,7 +812,9 @@ export function ChampionFilmRoomModal({
                         : "Loading..."
                       : filmMode === "full_corpus"
                         ? `${t(locale, "film_full_corpus_badge")} (${matches.length})`
-                        : t(locale, "film_showcase_mode_badge")}
+                        : isTr
+                          ? `Genel Vitrin Modu (${matches.length} Bo5 Maçı)`
+                          : `Public Showcase Mode (${matches.length} Bo5 Games)`}
                   </span>
                 </div>
 
@@ -1402,33 +1418,103 @@ export function ChampionFilmRoomModal({
               </div>
 
               {filteredRows.length === 0 ? (
-                <div className="luxury-card rounded-xl p-6 text-center space-y-2.5 text-[13px] text-[#8E8E99]">
-                  <div>
-                    {isTr
-                      ? "Bu filtre kombinasyonunda bireysel maç kaydı bulunamadı."
-                      : "No individual match replays found for this filter slice."}
-                  </div>
+                <div className="studio-surface rounded-2xl p-6 text-center space-y-3 text-[13px] text-[#A1A1AA]">
+                  {/* Rich Public-Mode Tournament Aggregate Fallback (so Vercel never feels empty!) */}
+                  {selectedEvent !== "ALL" &&
+                    patchIntel?.tournaments.find((ev) => ev.event === selectedEvent) &&
+                    (() => {
+                      const evRec = patchIntel.tournaments.find((ev) => ev.event === selectedEvent)!;
+                      return (
+                        <div className="mx-auto max-w-xl rounded-xl bg-white/[0.04] p-4 text-left space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-[14.5px] font-bold text-white">{evRec.event}</div>
+                              <div className="text-[11.5px] text-[#8E8E99] tabular-nums">
+                                {evRec.region} · {evRec.games}g · {evRec.teams_n} {isTr ? "takım" : "teams"} ·{" "}
+                                Blue {Math.round(evRec.blue_wr * 100)}% · Red+FP {Math.round(evRec.red_fp_share * 100)}%
+                              </div>
+                            </div>
+                            {onOpenPatchIntel && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPatchIntel({ mode: "tournament", tournament: evRec.event })}
+                                className="tactical-btn rounded-lg bg-white px-3 py-1.5 text-[11.5px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
+                              >
+                                {isTr ? "Tam Turnuva Yama Özeti →" : "Full Tournament Meta Shift →"}
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#D4D4D8]">
+                            <span className="text-[#8E8E99]">{isTr ? "En Çok Seçilenler:" : "Top Picks:"}</span>
+                            {evRec.top_picks.slice(0, 5).map((tp) => (
+                              <span key={tp.champion} className="rounded-md bg-white/[0.06] px-2 py-0.5 tabular-nums">
+                                {tp.champion} {Math.round(tp.rate * 100)}%
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                  {/* Rich Public-Mode Player/Team Champion Aggregate Fallback */}
                   {filmMode === "showcase_only" && fallbackTeamDossier?.pool && query.champion && (
                     (() => {
-                      const agg = fallbackTeamDossier.pool.find((x) => x.champion === query.champion);
+                      const agg = fallbackTeamDossier.pool.find(
+                        (x) =>
+                          x.champion === query.champion &&
+                          (!query.playerName ||
+                            !x.playerName ||
+                            x.playerName.toLowerCase() === query.playerName.toLowerCase())
+                      );
                       if (!agg) return null;
                       return (
-                        <div className="mx-auto max-w-md rounded-lg border border-[#D9B36C]/30 bg-[#D9B36C]/[0.07] px-4 py-3 font-mono text-[11.5px] text-[#F0D59B]">
-                          <div>
-                            {fallbackTeamDossier.teamName} · {agg.champion}: {agg.wins}W–{agg.games - agg.wins}L (
-                            {Math.round(agg.raw_wr * 100)}% WR)
-                            {agg.avg_gd14 !== null ? ` · GD@14 ${agg.avg_gd14 >= 0 ? "+" : ""}${agg.avg_gd14}g` : ""}
-                            {agg.avg_kda ? ` · KDA ${agg.avg_kda.toFixed(2)}` : ""}
+                        <div className="mx-auto max-w-lg rounded-xl bg-[#3B82F6]/10 border border-[#3B82F6]/25 px-4 py-3.5 text-left space-y-1.5">
+                          <div className="text-[13px] font-semibold text-white tabular-nums">
+                            {fallbackTeamDossier.teamName}
+                            {agg.playerName ? ` · ${agg.playerName}` : ""} · {agg.champion}
                           </div>
-                          <div className="mt-1 text-[10px] text-[#A1A1AA]">
-                            {isTr
-                              ? "GRID lisansı gereği genel vitrinde yalnızca 18 Cloud9 Bo5 kaydı açıktır; yerel veri setiyle 1.697 maçın tamamı açılır."
-                              : "Per GRID licensing, public demo embeds 18 Cloud9 Bo5 showcase games; full 1,697-game replays unlock automatically locally."}
+                          <div className="flex flex-wrap items-center gap-3 font-mono text-[12px] text-[#BFDBFE] tabular-nums">
+                            <span>
+                              {agg.wins}W–{agg.games - agg.wins}L ({Math.round(agg.raw_wr * 100)}% WR)
+                            </span>
+                            {agg.avg_gd14 !== null && (
+                              <span>
+                                GD@14 {agg.avg_gd14 >= 0 ? "+" : ""}
+                                {agg.avg_gd14}g
+                              </span>
+                            )}
+                            {agg.avg_kda ? <span>KDA {agg.avg_kda.toFixed(2)}</span> : null}
                           </div>
                         </div>
                       );
                     })()
                   )}
+
+                  {/* Global Champion Pro Meta Summary Fallback */}
+                  {filmMode === "showcase_only" && query.champion && model.champions[query.champion] && (
+                    (() => {
+                      const cm = model.champions[query.champion];
+                      return (
+                        <div className="mx-auto max-w-lg rounded-xl bg-white/[0.03] px-4 py-3 text-[12px] text-[#D4D4D8] tabular-nums">
+                          <strong>{cm.name}</strong> (1.697 GRID): {cm.pro_picks}{" "}
+                          {isTr ? "pro seçim" : "pro picks"} · {Math.round(cm.patch_presence * 100)}%{" "}
+                          {isTr ? "yama varlığı" : "patch presence"}
+                          {cm.avg_pick_slot != null ? ` · Avg Slot #${cm.avg_pick_slot.toFixed(1)}` : ""}
+                          {cm.blind_wr != null ? ` · Blind WR ${Math.round(cm.blind_wr * 100)}%` : ""}
+                        </div>
+                      );
+                    })()
+                  )}
+
+                  <div className="text-[12px] text-[#8E8E99] max-w-lg mx-auto leading-relaxed">
+                    {filmMode === "showcase_only"
+                      ? isTr
+                        ? `GRID hackathon lisansı gereği genel web vitrininde ${matches.length} Cloud9 Kia 2026 Bo5 maç tekrarı gömülüdür; yukarıdaki istatistikler 1.697 resmi maçın tamamından hesaplanmıştır.`
+                        : `Per GRID licensing, the public web showcase embeds ${matches.length} Cloud9 Kia 2026 Bo5 match replays while all aggregate stats above cover the full 1,697-game corpus.`
+                      : isTr
+                        ? "Bu filtre kombinasyonunda bireysel maç kaydı bulunamadı."
+                        : "No individual match replays found for this filter slice."}
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-2">

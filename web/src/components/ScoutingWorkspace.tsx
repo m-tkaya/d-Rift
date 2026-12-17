@@ -11,10 +11,13 @@ import {
   Flame,
   Layers,
   Play,
+  Plus,
   Search,
   ShieldAlert,
   Sparkles,
+  StickyNote,
   Swords,
+  Trash2,
   Trophy,
   UserCheck,
   Users,
@@ -50,6 +53,7 @@ import {
 } from "./TacticalPrimitives";
 import { ROLES } from "@/lib/draft-engine";
 import { archetypeLabel, localizeTellLabel, roleLabel, t } from "@/lib/i18n";
+import type { CoachNote, CoachNoteScope } from "@/lib/coach-notes";
 import type {
   DraftModelBundle,
   EraScope,
@@ -84,6 +88,10 @@ interface ScoutingWorkspaceProps {
   onNavigateCockpit: () => void;
   onNavigatePlanner: () => void;
   loadingTeamId: string | null;
+  externalSlice?: { subTab?: SubTab; scenario?: ScenarioKey; nonce: number } | null;
+  coachNotes?: CoachNote[];
+  onAddCoachNote?: (scope: CoachNoteScope, target: string, text: string) => void;
+  onDeleteCoachNote?: (id: string) => void;
 }
 
 const SCENARIO_KEYS: ScenarioKey[] = [
@@ -134,6 +142,10 @@ export function ScoutingWorkspace({
   onNavigateCockpit,
   onNavigatePlanner,
   loadingTeamId,
+  externalSlice,
+  coachNotes = [],
+  onAddCoachNote,
+  onDeleteCoachNote,
 }: ScoutingWorkspaceProps) {
   const [switcherSide, setSwitcherSide] = useState<"our" | "opp" | null>(null);
   const [compareMode, setCompareMode] = useState<boolean>(true);
@@ -142,10 +154,42 @@ export function ScoutingWorkspace({
   const [subTab, setSubTab] = useState<SubTab>("overview");
   const [selectedRegimeId, setSelectedRegimeId] = useState<string>("");
   const [showFormerRoster, setShowFormerRoster] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [teamNoteText, setTeamNoteText] = useState("");
+
+  useEffect(() => {
+    if (!externalSlice) return;
+    setCompareMode(true);
+    setEraScope("active");
+    if (externalSlice.subTab) setSubTab(externalSlice.subTab);
+    if (externalSlice.scenario) setScenario(externalSlice.scenario);
+  }, [externalSlice]);
 
   const focusedTeam = compareMode ? oppTeam : ourTeam;
   const focusedLineup = compareMode ? oppLineup : ourLineup;
   const focusedSide: "our" | "opp" = compareMode ? "opp" : "our";
+
+  const focusedTeamNotes = useMemo(
+    () =>
+      coachNotes.filter(
+        (n) =>
+          n.scope === "team" &&
+          n.target.toLowerCase() === focusedTeam.team_name.toLowerCase()
+      ),
+    [coachNotes, focusedTeam.team_name]
+  );
+
+  const handleAddFocusedTeamNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddCoachNote || !teamNoteText.trim()) return;
+    onAddCoachNote("team", focusedTeam.team_name, teamNoteText.trim());
+    setTeamNoteText("");
+    toast.success(
+      locale === "tr"
+        ? `${focusedTeam.team_name} notu sabitlendi (Canlı Draftta otomatik gösterilir).`
+        : `Pinned note for ${focusedTeam.team_name} (auto-surfaces in Live Draft & Stage Sheet).`
+    );
+  };
 
   useEffect(() => {
     setSelectedRegimeId(focusedTeam.coach_dna.active_regime.regime_id);
@@ -395,6 +439,22 @@ export function ScoutingWorkspace({
 
             <button
               type="button"
+              onClick={() => setNotesOpen((v) => !v)}
+              className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium cursor-pointer ${
+                notesOpen || focusedTeamNotes.length > 0
+                  ? "bg-[#FBBF24]/15 text-[#FDE68A]"
+                  : "bg-white/[0.05] text-[#E4E4E7] hover:bg-white/[0.1]"
+              }`}
+            >
+              <StickyNote className="h-3.5 w-3.5" />
+              <span>
+                {locale === "tr" ? "Notlar" : "Notes"}
+                {focusedTeamNotes.length > 0 ? ` (${focusedTeamNotes.length})` : ""}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleCopyExecBrief}
               className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:bg-white/[0.1] cursor-pointer"
             >
@@ -412,6 +472,78 @@ export function ScoutingWorkspace({
             </button>
           </div>
         </div>
+
+        {/* Optional Pinned Team Coach Notes Drawer */}
+        {(notesOpen || focusedTeamNotes.length > 0) && (
+          <div className="rounded-xl border border-[#FBBF24]/25 bg-[#0B0B0F] px-3.5 py-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#FDE68A]">
+                <StickyNote className="h-3.5 w-3.5" />
+                {locale === "tr"
+                  ? `${focusedTeam.team_name} Koç Notları`
+                  : `${focusedTeam.team_name} Coach Prep Notes`}{" "}
+                ({focusedTeamNotes.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setNotesOpen((v) => !v)}
+                className="text-[#A1A1AA] hover:text-white cursor-pointer"
+              >
+                {notesOpen
+                  ? locale === "tr"
+                    ? "Daralt"
+                    : "Collapse"
+                  : locale === "tr"
+                    ? "Not Ekle"
+                    : "Add Note"}
+              </button>
+            </div>
+            {focusedTeamNotes.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {focusedTeamNotes.map((n) => (
+                  <div
+                    key={n.id}
+                    className="inline-flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-1 text-[11.5px] text-[#E4E4E7]"
+                  >
+                    <span>{n.text}</span>
+                    {onDeleteCoachNote && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteCoachNote(n.id)}
+                        aria-label="Delete note"
+                        className="text-[#71717A] hover:text-[#FCA5A5] cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {notesOpen && onAddCoachNote && (
+              <form onSubmit={handleAddFocusedTeamNote} className="flex flex-wrap items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={teamNoteText}
+                  onChange={(e) => setTeamNoteText(e.target.value)}
+                  placeholder={
+                    locale === "tr"
+                      ? `${focusedTeam.team_name} için sahne notu yaz (Canlı Draft + PDF'de görünür)...`
+                      : `Pin a coaching cue for ${focusedTeam.team_name} (surfaces in Live Draft & Stage Sheet)...`
+                  }
+                  className="min-w-[220px] flex-1 rounded-lg border border-white/10 bg-[#121215] px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-[#71717A] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="tactical-btn inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-[11.5px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{locale === "tr" ? "Sabitle" : "Pin"}</span>
+                </button>
+              </form>
+            )}
+          </div>
+        )}
 
         {/* 7-Scenario Filter Pills (Bound to ALL KPIs, Tables & RiftMacroMap) */}
         <div className="flex flex-wrap items-center gap-1.5">

@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Bookmark,
+  Bot,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -16,10 +17,14 @@ import {
   Info,
   Layers,
   Lock,
+  Plus,
   RotateCcw,
   Search,
   Shield,
   ShieldAlert,
+  Sparkles,
+  StickyNote,
+  Trash2,
   Trophy,
   Undo2,
   X,
@@ -37,6 +42,7 @@ import {
 import type { ActionSuggestion, DraftEdgeBreakdown } from "@/lib/draft-engine";
 import {
   advise2026FirstSelection,
+  auditProDraftReplay,
   computeEloDeconfoundedDraftEdge,
   computeLiveMacroPlanRead,
   detectDuoLockThreats,
@@ -45,6 +51,11 @@ import {
   resolveTeamRolesAndFlex,
   ROLES,
 } from "@/lib/draft-engine";
+import {
+  getRelevantCoachNotes,
+  type CoachNote,
+  type CoachNoteScope,
+} from "@/lib/coach-notes";
 import { roleLabel, t } from "@/lib/i18n";
 import { getChampionAliases, scoreEntityMatch } from "@/lib/search-engine";
 import type {
@@ -97,6 +108,12 @@ interface DraftCockpitViewProps {
   onLoadShowcaseGame: (series: ShowcaseSeries, gameIdx: number) => void;
   activeReplayGame?: { series: ShowcaseSeries; gameIdx: number } | null;
   onCloseReplay?: () => void;
+  initialAuditOpen?: boolean;
+  autoOpponent?: boolean;
+  onToggleAutoOpponent?: (next: boolean) => void;
+  coachNotes?: CoachNote[];
+  onAddCoachNote?: (scope: CoachNoteScope, target: string, text: string) => void;
+  onDeleteCoachNote?: (id: string) => void;
   activeBlueprint?: Partial<Record<Role, string>> | null;
   onClearBlueprint?: () => void;
   showcaseSeries: ShowcaseSeries[];
@@ -134,6 +151,12 @@ export function DraftCockpitView({
   onLoadShowcaseGame,
   activeReplayGame,
   onCloseReplay,
+  initialAuditOpen = false,
+  autoOpponent = false,
+  onToggleAutoOpponent,
+  coachNotes = [],
+  onAddCoachNote,
+  onDeleteCoachNote,
   activeBlueprint,
   onClearBlueprint,
   showcaseSeries,
@@ -154,7 +177,32 @@ export function DraftCockpitView({
   const [replayMenuOpen, setReplayMenuOpen] = useState(false);
   const [winPopoverOpen, setWinPopoverOpen] = useState(false);
   const [winPopoverPinned, setWinPopoverPinned] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(initialAuditOpen);
+  const [notesPanelOpen, setNotesPanelOpen] = useState(false);
+  const [noteScope, setNoteScope] = useState<CoachNoteScope>("team");
+  const [noteTarget, setNoteTarget] = useState<string>("");
+  const [noteDraftText, setNoteDraftText] = useState<string>("");
+  const [lastAiMove, setLastAiMove] = useState<{
+    seq: number;
+    label: string;
+    champion: string;
+    coachName: string;
+    teamName: string;
+    reason: string;
+  } | null>(null);
   const replayMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (initialAuditOpen) setAuditOpen(true);
+  }, [initialAuditOpen, activeReplayGame]);
+
+  useEffect(() => {
+    setLastAiMove(null);
+  }, [ourTeam.team_id, oppTeam.team_id, gameNumber, activeReplayGame]);
+
+  useEffect(() => {
+    if (!actions.some(Boolean)) setLastAiMove(null);
+  }, [actions]);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -189,7 +237,7 @@ export function DraftCockpitView({
     if (timerOn) setSecondsLeft(30);
   }, [activeIdx, timerOn]);
 
-  // Global Ctrl+Z / Cmd+Z Undo
+  // Global Ctrl+Z / Cmd+Z Undo (smart 2-step undo when AI Auto-Opponent is active so AI never loops!)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
@@ -198,10 +246,20 @@ export function DraftCockpitView({
         e.preventDefault();
         setActions((prev) => {
           const next = prev.slice();
+          let lastIdx = -1;
           for (let i = next.length - 1; i >= 0; i--) {
             if (next[i]) {
-              next[i] = "";
+              lastIdx = i;
               break;
+            }
+          }
+          if (lastIdx === -1) return next;
+          next[lastIdx] = "";
+          if (autoOpponent && !activeReplayGame && schedule[lastIdx]?.teamId !== ourTeam.team_id) {
+            for (let j = lastIdx - 1; j >= 0; j--) {
+              if (!next[j]) continue;
+              next[j] = "";
+              if (schedule[j]?.teamId === ourTeam.team_id) break;
             }
           }
           return next;
@@ -211,7 +269,7 @@ export function DraftCockpitView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [setActions]);
+  }, [setActions, autoOpponent, activeReplayGame, schedule, ourTeam.team_id]);
 
   // Partition current game bans & picks cleanly by team
   const { ourBans, oppBans, ourPicks, oppPicks, usedThisGame } = useMemo(() => {
@@ -485,23 +543,129 @@ export function DraftCockpitView({
     replayGameObj && replayTurnCount < replayGameObj.draft_actions.length
       ? replayGameObj.draft_actions[replayTurnCount]
       : null;
+  // AI Auto-Opponent Sparring Engine: when enabled and it's opponent's turn in live sparring,
+  // opponent coach deterministically locks its #1 Coach-DNA + Roster-Comfort recommendation after 460ms!
+  const aiThinking =
+    autoOpponent &&
+    !activeReplayGame &&
+    !isDraftComplete &&
+    !isOurTurn &&
+    selectedSlotIdx === null &&
+    slotSuggestions.length > 0;
+
+  useEffect(() => {
+    if (!aiThinking || !activeSlot) return;
+    const topMove = slotSuggestions[0];
+    if (!topMove || unavailable.has(topMove.champion)) return;
+    const timer = window.setTimeout(() => {
+      setActions((prev) => {
+        if (prev[activeIdx]) return prev;
+        const next = prev.slice();
+        while (next.length < 20) next.push("");
+        next[activeIdx] = topMove.champion;
+        return next;
+      });
+      setLastAiMove({
+        seq: activeSlot.seq,
+        label: activeSlot.label,
+        champion: topMove.champion,
+        coachName: oppTeam.coach_dna.active_regime.head_coach,
+        teamName: oppTeam.team_name,
+        reason: topMove.reason || topMove.tags[0] || "",
+      });
+    }, 460);
+    return () => window.clearTimeout(timer);
+  }, [aiThinking, activeSlot, activeIdx, slotSuggestions, unavailable, setActions, oppTeam]);
+
+  // Pinned Coach Prep Notes relevant to the active teams, starters, or drafted champions
+  const relevantCoachNotes = useMemo(() => {
+    const players = [
+      ...Object.values(ourLineup).map((p) => p.player_name),
+      ...Object.values(oppLineup).map((p) => p.player_name),
+    ];
+    const champs = [...ourPicks, ...oppPicks, ...ourBans, ...oppBans];
+    return getRelevantCoachNotes(coachNotes, {
+      ourTeamName: ourTeam.team_name,
+      oppTeamName: oppTeam.team_name,
+      playerNames: players,
+      champions: champs,
+    });
+  }, [coachNotes, ourTeam.team_name, oppTeam.team_name, ourLineup, oppLineup, ourPicks, oppPicks, ourBans, oppBans]);
+
   const replayTop5Rank = useMemo(() => {
     if (!replayActualNext) return -1;
     return slotSuggestions.slice(0, 5).findIndex((s) => s.champion === replayActualNext.champion);
   }, [replayActualNext, slotSuggestions]);
 
+  // Causal 20-Turn Pro Draft Audit (works in both Public showcase & Local full-corpus replays!)
+  const proAudit = useMemo(() => {
+    if (!replayGameObj || !auditOpen) return null;
+    return auditProDraftReplay({
+      game: replayGameObj,
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      ourMapSide,
+      ourIsFirstPick,
+      burnedFearless: burnedSet,
+      priorSeriesBans,
+      comfortSlider,
+      model,
+      locale,
+    });
+  }, [
+    replayGameObj,
+    auditOpen,
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    ourMapSide,
+    ourIsFirstPick,
+    burnedSet,
+    priorSeriesBans,
+    comfortSlider,
+    model,
+    locale,
+  ]);
+
   const handleUndo = () => {
     setActions((prev) => {
       const next = prev.slice();
+      let lastIdx = -1;
       for (let i = next.length - 1; i >= 0; i--) {
         if (next[i]) {
-          next[i] = "";
+          lastIdx = i;
           break;
+        }
+      }
+      if (lastIdx === -1) return next;
+      next[lastIdx] = "";
+      if (autoOpponent && !activeReplayGame && schedule[lastIdx]?.teamId !== ourTeam.team_id) {
+        for (let j = lastIdx - 1; j >= 0; j--) {
+          if (!next[j]) continue;
+          next[j] = "";
+          if (schedule[j]?.teamId === ourTeam.team_id) break;
         }
       }
       return next;
     });
     setSelectedSlotIdx(null);
+  };
+
+  const handleSubmitCoachNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddCoachNote || !noteDraftText.trim()) return;
+    const defaultTarget =
+      noteScope === "team"
+        ? oppTeam.team_name
+        : noteScope === "player"
+          ? oppLineup.mid?.player_name ?? ourLineup.mid?.player_name ?? oppTeam.team_name
+          : slotSuggestions[0]?.champion ?? ourPicks[0] ?? oppPicks[0] ?? "Orianna";
+    onAddCoachNote(noteScope, noteTarget.trim() || defaultTarget, noteDraftText.trim());
+    setNoteDraftText("");
+    toast.success(isTr ? "Koç notu sabitlendi (Stage Sheet'e de eklenir)." : "Coach note pinned (also included on Printable Stage Sheet).");
   };
 
   const handleSavePlanA = () => {
@@ -902,6 +1066,42 @@ export function DraftCockpitView({
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
+              onClick={() => onToggleAutoOpponent?.(!autoOpponent)}
+              disabled={Boolean(activeReplayGame)}
+              title={
+                isTr
+                  ? "Yapay Zeka Rakip Koç: Rakip sırası gelince kendi Koç DNA + kadro havuzuyla otomatik ban/pick atar"
+                  : "AI Auto-Opponent: Opponent coach automatically drafts using its Coach DNA & roster comfort"
+              }
+              className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                autoOpponent && !activeReplayGame
+                  ? "bg-[#10B981]/20 text-[#34D399] ring-1 ring-inset ring-[#10B981]/45"
+                  : "bg-white/[0.04] text-[#A1A1AA] hover:bg-white/[0.1] hover:text-white"
+              }`}
+            >
+              <Bot className="h-3.5 w-3.5" />
+              <span>{isTr ? "AI Rakip" : "AI Opponent"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNotesPanelOpen((v) => !v);
+                if (!noteTarget) setNoteTarget(oppTeam.team_name);
+              }}
+              title={isTr ? "Koç Hazırlık Notları" : "Coach Prep Notes"}
+              className={`tactical-btn inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                notesPanelOpen || relevantCoachNotes.length > 0
+                  ? "bg-[#FBBF24]/15 text-[#FDE68A]"
+                  : "bg-white/[0.04] text-[#A1A1AA] hover:bg-white/[0.1] hover:text-white"
+              }`}
+            >
+              <StickyNote className="h-3.5 w-3.5" />
+              {relevantCoachNotes.length > 0 && (
+                <span className="font-mono text-[10px] font-bold">{relevantCoachNotes.length}</span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={onSwapTeams}
               title={t(locale, "swap_teams")}
               className="tactical-btn rounded-lg bg-white/[0.04] p-1.5 text-[#A1A1AA] hover:bg-white/[0.1] hover:text-white cursor-pointer"
@@ -1008,75 +1208,426 @@ export function DraftCockpitView({
         </div>
       </div>
 
-      {/* Ultra-Slim Single-Line Replay Bar (Only When Replay Active — 38px total!) */}
-      {replayGameObj && activeReplayGame && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#121215] border border-white/[0.07] px-3.5 py-1.5 text-[12px]">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="rounded bg-[#3B82F6]/16 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#93C5FD]">
-              REPLAY
+      {/* Inline AI Opponent Status Banner (Only When Sparring Mode Active!) */}
+      {autoOpponent && !activeReplayGame && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#10B981]/30 bg-[#10B981]/[0.07] px-3.5 py-2 text-[12px]">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#10B981]/20 px-2 py-0.5 text-[10.5px] font-bold text-[#34D399]">
+              <Bot className="h-3 w-3" />
+              {aiThinking
+                ? isTr
+                  ? `${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name}) düşünüyor...`
+                  : `${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name}) drafting...`
+                : isTr
+                  ? `AI Sparring Aktif · ${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name})`
+                  : `AI Sparring Active · ${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name})`}
             </span>
-            <span className="font-semibold text-white">
-              {activeReplayGame.series.score_summary} · G{replayGameObj.game_number}
-            </span>
-            <span className="font-mono text-[11px] text-[#8E8E99]">Turn {replayTurnCount}/20</span>
-            {replayActualNext && (
-              <span className="inline-flex items-center gap-1.5 text-[#D4D4D8]">
-                <span className="text-[#71717A]">{isTr ? "Gerçek:" : "Actual:"}</span>
-                <ChampAvatar
-                  name={replayActualNext.champion}
-                  ddKey={model.champions[replayActualNext.champion]?.dd_key}
-                  size="xs"
-                  banned={replayActualNext.type === "ban"}
-                  className="!w-5 !h-5"
-                />
+            {lastAiMove ? (
+              <span className="text-[#D4D4D8] truncate">
+                {isTr ? "Son hamle:" : "Last call:"}{" "}
                 <strong className="text-white">
-                  {replayActualNext.type.toUpperCase()} {replayActualNext.champion}
-                </strong>
-                {replayTop5Rank >= 0 && (
-                  <span className="rounded bg-[#10B981]/16 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#34D399]">
-                    Top-5 HIT (#{replayTop5Rank + 1})
-                  </span>
-                )}
+                  {lastAiMove.label} {lastAiMove.champion}
+                </strong>{" "}
+                <span className="text-[#A1A1AA]">— {lastAiMove.reason}</span>
+              </span>
+            ) : (
+              <span className="text-[#A1A1AA]">
+                {isTr
+                  ? "Sıran gelince hamleni yap; rakip koç kendi GRID DNA ve oyuncu havuzuyla otomatik karşılık verecek."
+                  : "Lock your turn; the opposing coach will automatically counter using real GRID Coach DNA & roster comfort."}
               </span>
             )}
           </div>
+          <button
+            type="button"
+            onClick={() => onToggleAutoOpponent?.(false)}
+            className="text-[11px] font-medium text-[#A1A1AA] hover:text-white cursor-pointer"
+          >
+            {isTr ? "Durdur" : "Pause AI"}
+          </button>
+        </div>
+      )}
 
-          <div className="flex items-center gap-1.5">
+      {/* Pinned Coach Prep Notes Strip & Inline Drawer */}
+      {(relevantCoachNotes.length > 0 || notesPanelOpen) && (
+        <div className="rounded-xl border border-[#FBBF24]/25 bg-[#121215] px-3.5 py-2.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#FDE68A]">
+                <StickyNote className="h-3.5 w-3.5" />
+                {isTr ? "Koç Hazırlık Notları" : "Pinned Coach Notes"} ({relevantCoachNotes.length})
+              </span>
+              {!notesPanelOpen &&
+                relevantCoachNotes.slice(0, 3).map((n) => (
+                  <span
+                    key={n.id}
+                    className="inline-flex items-center gap-1 rounded-md bg-white/[0.05] px-2 py-0.5 text-[11.5px] text-[#E4E4E7]"
+                  >
+                    <strong className="text-[#FDE68A]">{n.target}:</strong>
+                    <span className="truncate max-w-[260px]">{n.text}</span>
+                  </span>
+                ))}
+            </div>
             <button
               type="button"
-              disabled={replayTurnCount <= 0}
-              onClick={() => applyReplayTurn(replayTurnCount - 1)}
-              className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] text-white disabled:opacity-35 cursor-pointer"
+              onClick={() => setNotesPanelOpen((v) => !v)}
+              className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-[#D4D4D8] hover:bg-white/12 cursor-pointer"
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
+              {notesPanelOpen ? (isTr ? "Daralt" : "Collapse") : isTr ? "Not Ekle / Yönet" : "Add / Manage"}
             </button>
-            <input
-              type="range"
-              min={0}
-              max={replayGameObj.draft_actions.length}
-              value={replayTurnCount}
-              onChange={(e) => applyReplayTurn(Number(e.target.value))}
-              aria-label={t(locale, "replay_scrubber_title")}
-              className="w-28 sm:w-36 accent-[#3B82F6]"
-            />
-            <button
-              type="button"
-              disabled={replayTurnCount >= replayGameObj.draft_actions.length}
-              onClick={() => applyReplayTurn(replayTurnCount + 1)}
-              className="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-[#09090B] disabled:opacity-35 cursor-pointer"
-            >
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-            {onCloseReplay && (
+          </div>
+
+          {notesPanelOpen && (
+            <div className="space-y-2.5 border-t border-white/[0.06] pt-2.5">
+              {relevantCoachNotes.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {relevantCoachNotes.map((n) => (
+                    <div
+                      key={n.id}
+                      className="flex items-start justify-between gap-2 rounded-lg bg-white/[0.035] px-2.5 py-1.5 text-[11.5px]"
+                    >
+                      <div className="min-w-0">
+                        <span className="mr-1.5 rounded bg-[#FBBF24]/15 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase text-[#FDE68A]">
+                          {n.scope}
+                        </span>
+                        <strong className="text-white">{n.target}:</strong>{" "}
+                        <span className="text-[#D4D4D8]">{n.text}</span>
+                      </div>
+                      {onDeleteCoachNote && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteCoachNote(n.id)}
+                          aria-label="Delete note"
+                          className="shrink-0 rounded p-1 text-[#71717A] hover:text-[#FCA5A5] cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {onAddCoachNote && (
+                <form onSubmit={handleSubmitCoachNote} className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px]">
+                    {(
+                      [
+                        ["team", isTr ? "Takım" : "Team"],
+                        ["player", isTr ? "Oyuncu" : "Player"],
+                        ["champion", isTr ? "Şampiyon" : "Champion"],
+                      ] as const
+                    ).map(([sc, lbl]) => (
+                      <button
+                        key={sc}
+                        type="button"
+                        onClick={() => {
+                          setNoteScope(sc);
+                          if (sc === "team") setNoteTarget(oppTeam.team_name);
+                          else if (sc === "player") setNoteTarget(oppLineup.mid?.player_name ?? "");
+                          else setNoteTarget(slotSuggestions[0]?.champion ?? ourPicks[0] ?? "");
+                        }}
+                        className={`rounded-md px-2 py-1 font-medium cursor-pointer ${
+                          noteScope === sc
+                            ? "bg-white/14 text-white font-semibold"
+                            : "text-[#8E8E99] hover:text-white"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={noteTarget}
+                    onChange={(e) => setNoteTarget(e.target.value)}
+                    placeholder={
+                      noteScope === "team"
+                        ? oppTeam.team_name
+                        : noteScope === "player"
+                          ? oppLineup.mid?.player_name ?? "Player"
+                          : topRec?.champion ?? "Champion"
+                    }
+                    className="w-36 rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-[#71717A] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={noteDraftText}
+                    onChange={(e) => setNoteDraftText(e.target.value)}
+                    placeholder={
+                      isTr
+                        ? "Örn: Red FP'de Orianna bırakma, R4/R5 Skarner tuzağına dikkat..."
+                        : "e.g., Deny Orianna on Red FP, watch R4/R5 jungler pinch..."
+                    }
+                    className="min-w-[200px] flex-1 rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-[#71717A] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="tactical-btn inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-[11.5px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{isTr ? "Sabitle" : "Pin Note"}</span>
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Ultra-Slim Single-Line Replay Bar + 20-Turn AI Audit Toggle */}
+      {replayGameObj && activeReplayGame && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#121215] border border-white/[0.07] px-3.5 py-1.5 text-[12px]">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="rounded bg-[#3B82F6]/16 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#93C5FD]">
+                REPLAY
+              </span>
+              <span className="font-semibold text-white">
+                {activeReplayGame.series.score_summary} · G{replayGameObj.game_number}
+              </span>
+              <span className="font-mono text-[11px] text-[#8E8E99]">Turn {replayTurnCount}/20</span>
+              {replayActualNext && (
+                <span className="inline-flex items-center gap-1.5 text-[#D4D4D8]">
+                  <span className="text-[#71717A]">{isTr ? "Gerçek:" : "Actual:"}</span>
+                  <ChampAvatar
+                    name={replayActualNext.champion}
+                    ddKey={model.champions[replayActualNext.champion]?.dd_key}
+                    size="xs"
+                    banned={replayActualNext.type === "ban"}
+                    className="!w-5 !h-5"
+                  />
+                  <strong className="text-white">
+                    {replayActualNext.type.toUpperCase()} {replayActualNext.champion}
+                  </strong>
+                  {replayTop5Rank >= 0 && (
+                    <span className="rounded bg-[#10B981]/16 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#34D399]">
+                      Top-5 HIT (#{replayTop5Rank + 1})
+                    </span>
+                  )}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={onCloseReplay}
-                className="rounded p-1 text-[#71717A] hover:text-white cursor-pointer"
+                onClick={() => setAuditOpen((v) => !v)}
+                className={`tactical-btn inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  auditOpen
+                    ? "bg-[#3B82F6] text-white"
+                    : "bg-[#3B82F6]/16 text-[#93C5FD] hover:bg-[#3B82F6]/28"
+                }`}
               >
-                <X className="h-3.5 w-3.5" />
+                <Sparkles className="h-3 w-3" />
+                <span>{isTr ? "20-Tur AI Denetimi" : "20-Turn AI Audit"}</span>
               </button>
-            )}
+              <button
+                type="button"
+                disabled={replayTurnCount <= 0}
+                onClick={() => applyReplayTurn(replayTurnCount - 1)}
+                className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] text-white disabled:opacity-35 cursor-pointer"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={replayGameObj.draft_actions.length}
+                value={replayTurnCount}
+                onChange={(e) => applyReplayTurn(Number(e.target.value))}
+                aria-label={t(locale, "replay_scrubber_title")}
+                className="w-28 sm:w-36 accent-[#3B82F6]"
+              />
+              <button
+                type="button"
+                disabled={replayTurnCount >= replayGameObj.draft_actions.length}
+                onClick={() => applyReplayTurn(replayTurnCount + 1)}
+                className="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-[#09090B] disabled:opacity-35 cursor-pointer"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+              {onCloseReplay && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuditOpen(false);
+                    onCloseReplay();
+                  }}
+                  className="rounded p-1 text-[#71717A] hover:text-white cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
+
+          {/* 20-Turn Causal AI vs Pro Reality Audit Drawer */}
+          {auditOpen && proAudit && (
+            <div className="studio-surface rounded-2xl border border-[#3B82F6]/30 p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-[#60A5FA]" />
+                    <h3 className="font-display text-[15px] font-bold text-white">
+                      {isTr
+                        ? "20-Tur Draft Denetimi — DraftEdge AI vs Gerçek Pro Kararları"
+                        : "20-Turn Draft Audit — DraftEdge AI vs. Pro Stage Reality"}
+                    </h3>
+                  </div>
+                  <p className="text-[11.5px] text-[#8E8E99]">
+                    {isTr
+                      ? "Her tur yalnızca o ana kadarki açık bilgilerle nedensel olarak hesaplanır. Herhangi bir tura tıklayarak tahtaya zıpla."
+                      : "Every turn is scored causally with zero future leakage. Click any turn or turning point to jump the board directly."}
+                  </p>
+                </div>
+
+                {/* Compact KPI Pills */}
+                <div className="flex flex-wrap items-center gap-2 text-[11.5px] tabular-nums">
+                  <div className="rounded-lg bg-[#10B981]/14 px-2.5 py-1 text-[#34D399] font-semibold">
+                    Top-5: {proAudit.top5Hits}/{proAudit.totalTurns} ({proAudit.hitRateTop5Pct}%)
+                  </div>
+                  <div className="rounded-lg bg-white/[0.06] px-2.5 py-1 text-white">
+                    #1 {isTr ? "Tam" : "Exact"}: <strong>{proAudit.top1Hits}</strong> · Top-3:{" "}
+                    <strong>{proAudit.top3Hits}</strong>
+                  </div>
+                  <div className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[#D4D4D8]">
+                    {isTr ? "Ban" : "Bans"} {proAudit.banTop5Hits}/{proAudit.banTurns} ·{" "}
+                    {isTr ? "Seçim" : "Picks"} {proAudit.pickTop5Hits}/{proAudit.pickTurns}
+                  </div>
+                  <div
+                    className={`rounded-lg px-2.5 py-1 font-semibold ${
+                      proAudit.finalDraftEdgePct >= 0
+                        ? "bg-[#3B82F6]/16 text-[#93C5FD]"
+                        : "bg-[#EF4444]/16 text-[#FCA5A5]"
+                    }`}
+                  >
+                    {isTr ? "Final Draft:" : "Final Edge:"} {fmtSignedPp(proAudit.finalDraftEdgePct)}
+                  </div>
+                </div>
+              </div>
+
+              {/* 3 Highest-Impact Turning Points */}
+              {proAudit.turningPoints.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold text-[#8E8E99]">
+                    {isTr ? "Kırılma Anları:" : "Key Turning Points:"}
+                  </span>
+                  {proAudit.turningPoints.map((tp) => (
+                    <button
+                      key={tp.seq}
+                      type="button"
+                      onClick={() => applyReplayTurn(tp.seq)}
+                      className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] cursor-pointer ${
+                        replayTurnCount === tp.seq
+                          ? "border-[#3B82F6] bg-[#3B82F6]/18 text-white"
+                          : "border-white/[0.08] bg-white/[0.03] text-[#E4E4E7] hover:bg-white/[0.08]"
+                      }`}
+                    >
+                      <span className="font-mono text-[10px] text-[#8E8E99]">
+                        T{tp.seq} · {tp.label}
+                      </span>
+                      <ChampAvatar
+                        name={tp.actualChampion}
+                        ddKey={model.champions[tp.actualChampion]?.dd_key}
+                        size="xs"
+                        className="!w-4 !h-4"
+                      />
+                      <strong className="text-white">{tp.actualChampion}</strong>
+                      <span
+                        className={`font-mono text-[10.5px] font-semibold ${
+                          tp.edgeDeltaPct > 0
+                            ? "text-[#34D399]"
+                            : tp.edgeDeltaPct < 0
+                              ? "text-[#F87171]"
+                              : "text-[#A1A1AA]"
+                        }`}
+                      >
+                        {fmtSignedPp(tp.edgeDeltaPct)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Compact 20-Turn Clickable Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5 max-h-[260px] overflow-y-auto pr-1">
+                {proAudit.turns.map((tr) => {
+                  const isCurrent = replayTurnCount === tr.seq;
+                  const badgeStyle =
+                    tr.verdict === "exact"
+                      ? "bg-[#10B981]/20 text-[#34D399]"
+                      : tr.verdict === "top3"
+                        ? "bg-[#3B82F6]/20 text-[#93C5FD]"
+                        : tr.verdict === "top5"
+                          ? "bg-white/12 text-[#E4E4E7]"
+                          : "bg-amber-500/15 text-amber-300";
+                  const badgeText =
+                    tr.verdict === "exact"
+                      ? "AI #1"
+                      : tr.aiRank !== null && tr.aiRank <= 5
+                        ? `Top-5 (#${tr.aiRank})`
+                        : tr.aiRank !== null
+                          ? `#${tr.aiRank}`
+                          : isTr
+                            ? "Sürpriz"
+                            : "Pivot";
+                  return (
+                    <button
+                      key={tr.seq}
+                      type="button"
+                      onClick={() => applyReplayTurn(tr.seq)}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                        isCurrent
+                          ? "border-[#3B82F6] bg-[#3B82F6]/14"
+                          : "border-white/[0.06] bg-white/[0.025] hover:bg-white/[0.06]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ChampAvatar
+                          name={tr.actualChampion}
+                          ddKey={model.champions[tr.actualChampion]?.dd_key}
+                          size="xs"
+                          banned={tr.type === "ban"}
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1 text-[11px]">
+                            <span className="font-mono text-[#71717A]">
+                              {tr.seq}. {tr.label}
+                            </span>
+                            <span className="truncate font-semibold text-white">
+                              {tr.actualChampion}
+                            </span>
+                          </div>
+                          <div className="truncate text-[10px] text-[#8E8E99]">
+                            {isTr ? "AI #1:" : "AI #1:"} {tr.aiTop1}
+                            {tr.type === "pick" && (
+                              <span
+                                className={`ml-1.5 font-mono ${
+                                  tr.edgeDeltaPct > 0
+                                    ? "text-[#34D399]"
+                                    : tr.edgeDeltaPct < 0
+                                      ? "text-[#F87171]"
+                                      : "text-[#71717A]"
+                                }`}
+                              >
+                                {fmtSignedPp(tr.edgeDeltaPct)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold ${badgeStyle}`}
+                      >
+                        {badgeText}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

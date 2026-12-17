@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import type { CoachNote } from "@/lib/coach-notes";
 import type {
   ActionSuggestion,
   DraftEdgeBreakdown,
@@ -38,6 +39,7 @@ interface PrintableStageSheetProps {
   fsAdvice: FirstSelectionRecommendation;
   macroBullets: string[];
   draftEdge: DraftEdgeBreakdown;
+  coachNotes?: CoachNote[];
   locale: Locale;
 }
 
@@ -63,6 +65,7 @@ export function PrintableStageSheet({
   fsAdvice,
   macroBullets,
   draftEdge,
+  coachNotes = [],
   locale,
 }: PrintableStageSheetProps) {
   const burnedSet = new Set(burnedFearless.map((b) => b.champion));
@@ -242,6 +245,21 @@ export function PrintableStageSheet({
           </div>
         </div>
       </div>
+
+      {coachNotes.length > 0 && (
+        <div className="border border-black p-2 mb-2">
+          <h2 className="font-bold uppercase text-[11px] border-b border-black pb-1 mb-1">
+            {isTr ? "6. Sabitlenmiş Koç Hazırlık Notları" : "6. Pinned Coach Prep Notes"}
+          </h2>
+          <ul className="list-disc pl-4 space-y-0.5 text-[10.5px]">
+            {coachNotes.slice(0, 5).map((n) => (
+              <li key={n.id}>
+                <strong>[{n.target}]</strong> {n.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="text-[9px] text-gray-600 border-t border-gray-400 pt-1">
         Match data is provided by GRID. DraftEdge is not endorsed by Riot Games and does not reflect

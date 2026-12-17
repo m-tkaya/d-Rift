@@ -6,10 +6,12 @@ import {
   ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
+  Bot,
   ChevronDown,
   ClipboardCopy,
   Compass,
   Play,
+  Sparkles,
   Swords,
   TrendingUp,
 } from "lucide-react";
@@ -41,7 +43,9 @@ interface HomeCommandCenterProps {
   onOpenMethodology: () => void;
   onOpenPatchIntel: (opts: { mode: "patch" | "tournament"; patch?: string; tournament?: string }) => void;
   onOpenFilmRoom: (q: FilmRoomQuery) => void;
-  onLoadShowcaseGame: (series: ShowcaseSeries, gameIdx: number) => void;
+  onLoadShowcaseGame: (series: ShowcaseSeries, gameIdx: number, openAudit?: boolean) => void;
+  onStartAiSparring?: () => void;
+  onLaunchRedFpScout?: () => void;
   showcaseSeries: ShowcaseSeries[];
   patchIntel: PatchIntelBundle;
   model: DraftModelBundle;
@@ -67,6 +71,8 @@ export function HomeCommandCenter({
   onOpenPatchIntel,
   onOpenFilmRoom,
   onLoadShowcaseGame,
+  onStartAiSparring,
+  onLaunchRedFpScout,
   showcaseSeries,
   patchIntel,
   model,
@@ -439,6 +445,81 @@ export function HomeCommandCenter({
             </button>
           </div>
         </div>
+      </section>
+
+      {/* ================= 2b. 1-CLICK GUIDED COACH WORKFLOWS (FR-10) ================= */}
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => (onStartAiSparring ? onStartAiSparring() : onNavigate("cockpit"))}
+          className="tactical-btn group flex items-center justify-between gap-3 rounded-2xl border border-[#10B981]/25 bg-[#111315] px-4 py-3.5 text-left hover:border-[#10B981]/50 hover:bg-[#141819] cursor-pointer"
+        >
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#34D399]">
+              <Bot className="h-3.5 w-3.5" />
+              <span>{isTr ? "1-Tık AI Sparring" : "1-Click AI Sparring"}</span>
+            </div>
+            <div className="mt-1 text-[13.5px] font-bold text-white truncate">
+              {isTr
+                ? `AI ${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name}) ile Draft At`
+                : `Spar vs AI ${oppTeam.coach_dna.active_regime.head_coach} (${oppTeam.team_name})`}
+            </div>
+            <div className="mt-0.5 text-[11.5px] text-[#8E8E99] truncate">
+              {isTr
+                ? "Rakip koç kendi GRID DNA ve kadro havuzuyla anlık karşılık verir"
+                : "Opponent coach auto-drafts using real GRID Coach DNA & roster comfort"}
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-[#71717A] group-hover:text-white group-hover:translate-x-0.5 transition-all" />
+        </button>
+
+        {showcaseSeries[0] && (
+          <button
+            type="button"
+            onClick={() => onLoadShowcaseGame(showcaseSeries[0], 0, true)}
+            className="tactical-btn group flex items-center justify-between gap-3 rounded-2xl border border-[#3B82F6]/25 bg-[#111218] px-4 py-3.5 text-left hover:border-[#3B82F6]/50 hover:bg-[#141621] cursor-pointer"
+          >
+            <div className="min-w-0">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#93C5FD]">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{isTr ? "20-Tur AI Denetimi" : "20-Turn AI Audit"}</span>
+              </div>
+              <div className="mt-1 text-[13.5px] font-bold text-white truncate">
+                {showcaseSeries[0].score_summary} · G1
+              </div>
+              <div className="mt-0.5 text-[11.5px] text-[#8E8E99] truncate">
+                {isTr
+                  ? "Gerçek 2026 Bo5 kararlarını DraftEdge Top-5 ve kırılma anlarıyla kıyasla"
+                  : "Audit real 2026 Bo5 turns vs DraftEdge AI Top-5 & turning points"}
+              </div>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-[#71717A] group-hover:text-white group-hover:translate-x-0.5 transition-all" />
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => (onLaunchRedFpScout ? onLaunchRedFpScout() : onNavigate("scouting"))}
+          className="tactical-btn group flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#121215] px-4 py-3.5 text-left hover:border-white/25 hover:bg-[#17171C] cursor-pointer"
+        >
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#FCA5A5]">
+              <Compass className="h-3.5 w-3.5" />
+              <span>{isTr ? "2026 First Selection Analizi" : "2026 First Selection Slice"}</span>
+            </div>
+            <div className="mt-1 text-[13.5px] font-bold text-white truncate">
+              {isTr
+                ? `${oppTeam.team_name} Red + FP & Faz-1 Ban DNA`
+                : `Scout ${oppTeam.team_name} Red + FP & P1 Ban DNA`}
+            </div>
+            <div className="mt-0.5 text-[11.5px] text-[#8E8E99] truncate">
+              {isTr
+                ? "Taraf/sıra ayrışmalı ban önceliği ve 1–5 seçim sırası dağılımı"
+                : "Decoupled side/order ban priority & role pick order profile"}
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-[#71717A] group-hover:text-white group-hover:translate-x-0.5 transition-all" />
+        </button>
       </section>
 
       {/* ================= 3. CHAMPION SPLASH PODIUM + LIVE PATCH SHIFTS ================= */}

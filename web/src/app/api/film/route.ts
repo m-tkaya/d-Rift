@@ -10,8 +10,18 @@ export const dynamic = "force-dynamic";
  * On public deployments (where `.local-data/` is absent), gracefully returns `{ mode: "showcase_only" }`
  * so the Film Room smoothly falls back to the permitted showcase series excerpts without errors.
  */
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const url = new URL(request.url);
+    if (url.searchParams.get("mode") === "showcase") {
+      return NextResponse.json(
+        { mode: "showcase_only" },
+        {
+          status: 200,
+          headers: { "Cache-Control": "no-store" },
+        }
+      );
+    }
     const filmPath = path.join(process.cwd(), ".local-data", "match_film.json");
     if (!fs.existsSync(filmPath)) {
       return NextResponse.json(

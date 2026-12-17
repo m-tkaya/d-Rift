@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Calendar,
@@ -27,6 +27,7 @@ import {
   matchFilmGameQuery,
   scoreEntityMatch,
   type MatchQuality,
+  type ScoutingSubTab,
 } from "@/lib/search-engine";
 import type {
   ActiveWorkspace,
@@ -36,6 +37,7 @@ import type {
   Locale,
   PatchIntelBundle,
   PlayerDirectoryEntry,
+  ScenarioKey,
   TeamIndexCard,
   TeamsIndexBundle,
 } from "@/lib/types";
@@ -43,7 +45,7 @@ import type {
 type SearchCategory = "all" | "teams" | "players" | "champions" | "tournaments" | "matches";
 
 const RECENT_STORAGE_KEY = "draftedge_recent_searches_v1";
-const EXAMPLE_QUERIES = ["c9 vs lyon", "g2 t1", "faker ryze", "j4", "t1 geng", "fakre"];
+const EXAMPLE_QUERIES = ["c9 vs lyon", "c9 ban", "lyon red", "g2 t1", "faker ryze", "j4", "t1 g3"];
 
 interface CommandSearchModalProps {
   open: boolean;
@@ -55,6 +57,10 @@ interface CommandSearchModalProps {
   filmMode: "full_corpus" | "showcase_only" | "loading";
   locale: Locale;
   onSelectTeamScouting: (teamId: string) => void;
+  onLaunchTeamAction?: (
+    teamId: string,
+    opts: { subTab?: ScoutingSubTab; scenario?: ScenarioKey }
+  ) => void;
   onLaunchMatchup: (teamAId: string, teamBId: string, target: ActiveWorkspace) => void;
   onSelectPlayerProfile: (player: PlayerDirectoryEntry) => void;
   onSelectChampionMatrix: (champion: string) => void;
@@ -73,6 +79,7 @@ export function CommandSearchModal({
   filmMode,
   locale,
   onSelectTeamScouting,
+  onLaunchTeamAction,
   onLaunchMatchup,
   onSelectPlayerProfile,
   onSelectChampionMatrix,
@@ -119,8 +126,22 @@ export function CommandSearchModal({
     return () => window.clearTimeout(tId);
   }, [open]);
 
-  const trimmed = query.trim();
+  const deferredQuery = useDeferredValue(query);
+  const trimmed = deferredQuery.trim();
   const allChampsList = useMemo(() => Object.values(model.champions), [model.champions]);
+
+  // Helper: in Public showcase_only mode, route tournaments without showcase replays straight into PatchIntelDrawer!
+  const openTournamentSmart = useCallback(
+    (eventName: string, extra?: Omit<FilmRoomQuery, "initialEvent">) => {
+      const hasFilmGames = filmMatches.some((m) => m.event === eventName);
+      if (filmMode === "showcase_only" && !hasFilmGames) {
+        onOpenPatchIntel({ mode: "tournament", tournament: eventName });
+        return;
+      }
+      onOpenFilmRoom({ ...(extra ?? {}), initialEvent: eventName });
+    },
+    [filmMatches, filmMode, onOpenPatchIntel, onOpenFilmRoom]
+  );
 
   // Smart Multi-Entity Intent Detector (`g2 t1`, `g2 vs lyon`, `c9 fly`, `faker ryze`, `blaber noc`, `c9 split 3`)
   const smartIntent = useMemo(() => {
@@ -270,6 +291,22 @@ export function CommandSearchModal({
             onClose();
           },
         });
+      } else if (smartIntent.kind === "team_action") {
+        acts.push({
+          id: "intent-team-action",
+          run: () => {
+            saveRecent(trimmed);
+            if (onLaunchTeamAction) {
+              onLaunchTeamAction(smartIntent.team.team_id, {
+                subTab: smartIntent.subTab,
+                scenario: smartIntent.scenario,
+              });
+            } else {
+              onSelectTeamScouting(smartIntent.team.team_id);
+            }
+            onClose();
+          },
+        });
       } else if (smartIntent.kind === "player_champion") {
         acts.push({
           id: "intent-player-champ",
@@ -304,12 +341,11 @@ export function CommandSearchModal({
           id: "intent-entity-tour",
           run: () => {
             saveRecent(trimmed);
-            onOpenFilmRoom({
+            openTournamentSmart(smartIntent.tournament.event, {
               playerId: smartIntent.player?.player_id,
               playerName: smartIntent.player?.player_name,
               teamId: smartIntent.team?.team_id ?? smartIntent.player?.team_id,
               teamName: smartIntent.team?.team_name ?? smartIntent.player?.team_name,
-              initialEvent: smartIntent.tournament.event,
             });
             onClose();
           },
@@ -346,7 +382,7 @@ export function CommandSearchModal({
           id: `tour-${h.item.event}`,
           run: () => {
             saveRecent(trimmed || h.item.event);
-            onOpenFilmRoom({ initialEvent: h.item.event });
+            openTournamentSmart(h.item.event);
             onClose();
           },
         });
@@ -387,7 +423,9 @@ export function CommandSearchModal({
     matchHits,
     trimmed,
     onLaunchMatchup,
+    onLaunchTeamAction,
     onOpenFilmRoom,
+    openTournamentSmart,
     onSelectTeamScouting,
     onSelectPlayerProfile,
     onClose,
@@ -674,6 +712,56 @@ export function CommandSearchModal({
             </div>
           )}
 
+          {smartIntent?.kind === "team_action" && (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 ${
+                activeId === "intent-team-action"
+                  ? "border-[#3B82F6]/65 bg-[#3B82F6]/12"
+                  : "border-[#3B82F6]/35 bg-[#3B82F6]/[0.07]"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <TeamCrest
+                  name={smartIntent.team.team_name}
+                  region={smartIntent.team.region}
+                  size="sm"
+                />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[13.5px] font-bold text-white">
+                    <span>{smartIntent.team.team_name}</span>
+                    <span className="rounded bg-[#3B82F6]/20 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#93C5FD]">
+                      {isTr ? smartIntent.actionLabelTr : smartIntent.actionLabelEn}
+                    </span>
+                  </div>
+                  <div className="text-[11.5px] text-[#A1A1AA]">
+                    {isTr
+                      ? `Baş Koç ${smartIntent.team.head_coach} · Doğrudan bu scouting dilimine zıpla`
+                      : `Head Coach ${smartIntent.team.head_coach} · Jump directly into this scouting slice`}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  saveRecent(trimmed);
+                  if (onLaunchTeamAction) {
+                    onLaunchTeamAction(smartIntent.team.team_id, {
+                      subTab: smartIntent.subTab,
+                      scenario: smartIntent.scenario,
+                    });
+                  } else {
+                    onSelectTeamScouting(smartIntent.team.team_id);
+                  }
+                  onClose();
+                }}
+                className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
+              >
+                <Compass className="h-3.5 w-3.5" />
+                <span>{isTr ? "Dilimi Aç" : "Open Slice"}</span>
+              </button>
+            </div>
+          )}
+
           {smartIntent?.kind === "player_champion" && (
             <div
               className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 ${
@@ -789,12 +877,11 @@ export function CommandSearchModal({
                 type="button"
                 onClick={() => {
                   saveRecent(trimmed);
-                  onOpenFilmRoom({
+                  openTournamentSmart(smartIntent.tournament.event, {
                     playerId: smartIntent.player?.player_id,
                     playerName: smartIntent.player?.player_name,
                     teamId: smartIntent.team?.team_id ?? smartIntent.player?.team_id,
                     teamName: smartIntent.team?.team_name ?? smartIntent.player?.team_name,
-                    initialEvent: smartIntent.tournament.event,
                   });
                   onClose();
                 }}
@@ -983,7 +1070,7 @@ export function CommandSearchModal({
                         type="button"
                         onClick={() => {
                           saveRecent(trimmed || ev.event);
-                          onOpenFilmRoom({ initialEvent: ev.event });
+                          openTournamentSmart(ev.event);
                           onClose();
                         }}
                         className="min-w-0 flex-1 text-left cursor-pointer"

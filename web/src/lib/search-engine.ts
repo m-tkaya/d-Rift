@@ -2,6 +2,7 @@ import type {
   ChampionModelEntry,
   HydratedFilmMatch,
   PlayerDirectoryEntry,
+  ScenarioKey,
   TeamIndexCard,
   TournamentIntelRecord,
 } from "./types";
@@ -369,6 +370,17 @@ export interface SmartTeamChampIntent {
   champion: ChampionModelEntry;
 }
 
+export type ScoutingSubTab = "overview" | "flow" | "roster" | "comps" | "macro";
+
+export interface SmartTeamActionIntent {
+  kind: "team_action";
+  team: TeamIndexCard;
+  subTab?: ScoutingSubTab;
+  scenario?: ScenarioKey;
+  actionLabelEn: string;
+  actionLabelTr: string;
+}
+
 export interface SmartEntityTournamentIntent {
   kind: "entity_tournament";
   team?: TeamIndexCard;
@@ -378,6 +390,7 @@ export interface SmartEntityTournamentIntent {
 
 export type SmartSearchIntent =
   | SmartTeamVsTeamIntent
+  | SmartTeamActionIntent
   | SmartPlayerChampIntent
   | SmartTeamChampIntent
   | SmartEntityTournamentIntent;
@@ -482,7 +495,78 @@ export function detectSmartSearchIntent(params: {
     return null;
   }
 
-  // Priority 1: Team vs Team (`g2 vs t1`, `g2 t1`, `c9 lyon`, `t1 geng`)
+  // Explicit `vs` separator (`lyon vs red`, `g2 vs t1`) should always prefer Team vs Team over action keywords!
+  const hasExplicitVs = /\bvs\.?\b|\bv\.?\b|@|\//.test(query);
+
+  // Team + Coaching Action / Scenario Shortcut (`c9 ban`, `lyon red`, `t1 g3`, `c9 macro`, `lyon fp`)
+  const parseTeamActionKeyword = (
+    rawPart: string
+  ): { subTab?: ScoutingSubTab; scenario?: ScenarioKey; en: string; tr: string } | null => {
+    const k = compactSearch(rawPart);
+    if (!k) return null;
+    if (["ban", "bans", "draft", "flow", "banlar", "pick", "picks", "priority", "p1"].includes(k)) {
+      return { subTab: "flow", en: "Draft Flow & Phase-1/2 Bans", tr: "Draft Akışı & Faz-1/2 Banları" };
+    }
+    if (["macro", "map", "vision", "obj", "objectives", "baron", "grubs", "dragon", "makro"].includes(k)) {
+      return { subTab: "macro", en: "Macro Map, Vision & Objectives", tr: "Makro Harita, Görüş & Objektifler" };
+    }
+    if (["comp", "comps", "duo", "duos", "synergy", "archetype", "komp"].includes(k)) {
+      return { subTab: "comps", en: "Comp Archetypes & 2v2 Duos", tr: "Komp Arketipleri & 2v2 İkililer" };
+    }
+    if (["roster", "pool", "pools", "players", "kadro", "havuz"].includes(k)) {
+      return { subTab: "roster", en: "Active Roster & Fearless Pool", tr: "Aktif Kadro & Fearless Havuzu" };
+    }
+    if (["redfp", "redfirst", "redfirstpick"].includes(k)) {
+      return { subTab: "flow", scenario: "red_fp", en: "Red Side + First Pick DNA", tr: "Kırmızı Taraf + İlk Seçim DNA" };
+    }
+    if (["red", "redside", "kirmizi"].includes(k)) {
+      return { subTab: "flow", scenario: "red", en: "Red Side Draft & Macro Split", tr: "Kırmızı Taraf Draft & Makro Kırılımı" };
+    }
+    if (["blue", "blueside", "mavi"].includes(k)) {
+      return { subTab: "flow", scenario: "blue", en: "Blue Side Draft & Macro Split", tr: "Mavi Taraf Draft & Makro Kırılımı" };
+    }
+    if (["fp", "firstpick", "first", "fp1"].includes(k)) {
+      return { subTab: "flow", scenario: "first_pick", en: "First Pick (FP1) Priority Split", tr: "İlk Seçim (FP1) Öncelik Kırılımı" };
+    }
+    if (["sp", "secondpick", "second", "counter"].includes(k)) {
+      return { subTab: "flow", scenario: "second_pick", en: "Second Pick (SP) Counter Split", tr: "İkinci Seçim (SP) Karşı Seçim Kırılımı" };
+    }
+    if (["g3", "g4", "g5", "g35", "fearless", "deep"].includes(k)) {
+      return { subTab: "flow", scenario: "fearless_g3_plus", en: "Fearless Game 3–5 Deep Pool", tr: "Fearless Maç 3–5 Derin Havuz" };
+    }
+    return null;
+  };
+
+  if (!hasExplicitVs) {
+    for (const [left, right] of splits) {
+      const tL = bestTeamFor(left);
+      const actR = parseTeamActionKeyword(right);
+      if (tL && actR) {
+        return {
+          kind: "team_action",
+          team: tL.item,
+          subTab: actR.subTab,
+          scenario: actR.scenario,
+          actionLabelEn: actR.en,
+          actionLabelTr: actR.tr,
+        };
+      }
+      const actL = parseTeamActionKeyword(left);
+      const tR = bestTeamFor(right);
+      if (actL && tR) {
+        return {
+          kind: "team_action",
+          team: tR.item,
+          subTab: actL.subTab,
+          scenario: actL.scenario,
+          actionLabelEn: actL.en,
+          actionLabelTr: actL.tr,
+        };
+      }
+    }
+  }
+
+  // Priority 1: Team vs Team (`g2 vs t1`, `g2 t1`, `c9 lyon`, `t1 geng`, `lyon vs red`)
   let bestVs: { a: TeamIndexCard; b: TeamIndexCard; score: number } | null = null;
   for (const [left, right] of splits) {
     const tA = bestTeamFor(left);

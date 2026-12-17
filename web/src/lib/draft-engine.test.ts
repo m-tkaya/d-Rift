@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   advise2026FirstSelection,
+  auditProDraftReplay,
   autoFillBo5Series,
   build20TurnSchedule,
   computeEloDeconfoundedDraftEdge,
@@ -14,6 +15,7 @@ import {
   recommendSlotActions,
   resolveTeamRolesAndFlex,
 } from "./draft-engine";
+import { createCoachNote, getRelevantCoachNotes } from "./coach-notes";
 import {
   filterFilmPerspectiveRows,
   hydrateMatchFilmBundle,
@@ -560,5 +562,122 @@ describe("DraftEdge V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", 
       expect(fakreOri.player.player_name).toBe("Faker");
       expect(fakreOri.champion.name).toBe("Orianna");
     }
+  });
+
+  it("runs causal 20-turn Pro Draft Audit, resolves smart action shortcuts (c9 ban, lyon red, t1 g3), and filters Coach Prep Notes", () => {
+    const patchIntel: PatchIntelBundle = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "patch_intel.json"), "utf-8")
+    );
+    const showcaseRaw: { series: ShowcaseSeries[] } = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "showcase_series.json"), "utf-8")
+    );
+    const showcaseFilm = hydrateShowcaseSeriesToFilm(showcaseRaw.series);
+    const allChamps = Object.values(model.champions);
+
+    // 1. Causal 20-Turn Pro Draft Audit on official C9 vs LYON G1 showcase game
+    const c9LyonSeries =
+      showcaseRaw.series.find((s) => s.team1_id === "47351" || s.team2_id === "47351") ??
+      showcaseRaw.series[0];
+    const g1 = c9LyonSeries.games[0];
+    const oppId = c9LyonSeries.team1_id === "47351" ? c9LyonSeries.team2_id : c9LyonSeries.team1_id;
+    const oppDossier: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${oppId}.json`), "utf-8")
+    );
+    const ourSide = c9LyonSeries.team1_id === "47351" ? g1.team1_side : g1.team2_side;
+    const audit = auditProDraftReplay({
+      game: g1,
+      ourTeam: c9,
+      oppTeam: oppDossier,
+      ourLineup: c9.active_lineup,
+      oppLineup: oppDossier.active_lineup,
+      ourMapSide: ourSide,
+      ourIsFirstPick: g1.first_pick_team_id === "47351",
+      burnedFearless: new Set(),
+      priorSeriesBans: {},
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+    expect(audit.totalTurns).toBe(20);
+    expect(audit.turns).toHaveLength(20);
+    expect(audit.banTurns).toBe(10);
+    expect(audit.pickTurns).toBe(10);
+    expect(audit.top5Hits).toBeGreaterThanOrEqual(4);
+    expect(audit.turningPoints).toHaveLength(3);
+    // Turning points must be strictly ordered chronologically
+    expect(audit.turningPoints[0].seq).toBeLessThan(audit.turningPoints[1].seq);
+    expect(audit.turningPoints[1].seq).toBeLessThan(audit.turningPoints[2].seq);
+
+    // 2. Smart Action Search Shortcuts (`c9 ban`, `lyon red`, `t1 g3`, `c9 macro`)
+    const c9Ban = detectSmartSearchIntent({
+      query: "c9 ban",
+      teams: teamsIndex.teams,
+      players: teamsIndex.players_directory,
+      champions: allChamps,
+      tournaments: patchIntel.tournaments,
+      filmMatches: showcaseFilm,
+    });
+    expect(c9Ban?.kind).toBe("team_action");
+    if (c9Ban?.kind === "team_action") {
+      expect(c9Ban.team.team_name).toBe("Cloud9 Kia");
+      expect(c9Ban.subTab).toBe("flow");
+    }
+
+    const lyonRed = detectSmartSearchIntent({
+      query: "lyon red",
+      teams: teamsIndex.teams,
+      players: teamsIndex.players_directory,
+      champions: allChamps,
+      tournaments: patchIntel.tournaments,
+      filmMatches: showcaseFilm,
+    });
+    expect(lyonRed?.kind).toBe("team_action");
+    if (lyonRed?.kind === "team_action") {
+      expect(lyonRed.team.team_name).toBe("LYON");
+      expect(lyonRed.scenario).toBe("red");
+    }
+
+    const t1G3 = detectSmartSearchIntent({
+      query: "t1 g3",
+      teams: teamsIndex.teams,
+      players: teamsIndex.players_directory,
+      champions: allChamps,
+      tournaments: patchIntel.tournaments,
+      filmMatches: showcaseFilm,
+    });
+    expect(t1G3?.kind).toBe("team_action");
+    if (t1G3?.kind === "team_action") {
+      expect(t1G3.team.team_name).toBe("T1");
+      expect(t1G3.scenario).toBe("fearless_g3_plus");
+    }
+
+    const c9Macro = detectSmartSearchIntent({
+      query: "c9 macro",
+      teams: teamsIndex.teams,
+      players: teamsIndex.players_directory,
+      champions: allChamps,
+      tournaments: patchIntel.tournaments,
+      filmMatches: showcaseFilm,
+    });
+    expect(c9Macro?.kind).toBe("team_action");
+    if (c9Macro?.kind === "team_action") {
+      expect(c9Macro.subTab).toBe("macro");
+    }
+
+    // 3. Coach Prep Notes scoping & filtering
+    const notes = [
+      createCoachNote("team", "LYON", "Deny Orianna on Red FP"),
+      createCoachNote("player", "Blaber", "Play around 8:00 Grubs spawn"),
+      createCoachNote("champion", "Azir", "High R4/R5 counter risk"),
+      createCoachNote("team", "T1", "Unrelated team note"),
+    ];
+    const rel = getRelevantCoachNotes(notes, {
+      ourTeamName: "Cloud9 Kia",
+      oppTeamName: "LYON",
+      playerNames: ["Blaber", "APA"],
+      champions: ["Azir", "Vi"],
+    });
+    expect(rel).toHaveLength(3);
+    expect(rel.some((n) => n.target === "T1")).toBe(false);
   });
 });

@@ -9,6 +9,7 @@ import type {
   MapSide,
   PlayerProfile,
   Role,
+  ShowcaseGame,
   SynergyPair,
   TeamDossier,
 } from "./types";
@@ -1986,4 +1987,249 @@ export function getChampionSplashUrl(champName: string, ddKey?: string): string 
 
 export function getSummonersRiftMapUrl(): string {
   return `https://ddragon.leagueoflegends.com/cdn/${DDRAGON_VERSION}/img/map/map11.png`;
+}
+
+export interface DraftAuditTurn {
+  seq: number;
+  label: string;
+  type: "ban" | "pick";
+  actingTeamId: string;
+  actingTeamName: string;
+  isOurTurn: boolean;
+  actualChampion: string;
+  aiTop1: string;
+  aiTop3: string[];
+  aiRank: number | null;
+  verdict: "exact" | "top3" | "top5" | "pivot";
+  ourDraftEdgeAfterPct: number;
+  ourWinProbAfterPct: number;
+  edgeDeltaPct: number;
+}
+
+export interface ProDraftAuditResult {
+  totalTurns: number;
+  top1Hits: number;
+  top3Hits: number;
+  top5Hits: number;
+  banTop5Hits: number;
+  banTurns: number;
+  pickTop5Hits: number;
+  pickTurns: number;
+  hitRateTop5Pct: number;
+  finalDraftEdgePct: number;
+  finalWinProbPct: number;
+  turns: DraftAuditTurn[];
+  turningPoints: DraftAuditTurn[];
+}
+
+/**
+ * Pure causal 20-turn audit of an official pro game against DraftEdge's live recommender & win model.
+ * Evaluates every real ban & pick strictly using information available prior to that turn (zero future leakage),
+ * tracking Top-1 / Top-3 / Top-5 agreement and pick-by-pick Elo-deconfounded Draft Edge shifts.
+ */
+export function auditProDraftReplay(params: {
+  game: ShowcaseGame;
+  ourTeam: TeamDossier;
+  oppTeam: TeamDossier;
+  ourLineup: Record<Role, PlayerProfile>;
+  oppLineup: Record<Role, PlayerProfile>;
+  ourMapSide: MapSide;
+  ourIsFirstPick: boolean;
+  burnedFearless: Set<string>;
+  priorSeriesBans: Record<string, string[]>;
+  comfortSlider: number;
+  model: DraftModelBundle;
+  locale: Locale;
+}): ProDraftAuditResult {
+  const {
+    game,
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    ourMapSide,
+    ourIsFirstPick,
+    burnedFearless,
+    priorSeriesBans,
+    comfortSlider,
+    model,
+    locale,
+  } = params;
+
+  const fpTeamId = ourIsFirstPick ? ourTeam.team_id : oppTeam.team_id;
+  const spTeamId = ourIsFirstPick ? oppTeam.team_id : ourTeam.team_id;
+  const schedule = build20TurnSchedule(fpTeamId, spTeamId);
+
+  const ourPicks: string[] = [];
+  const oppPicks: string[] = [];
+  const ourBans: string[] = [];
+  const oppBans: string[] = [];
+  const unavailable = new Set<string>(burnedFearless);
+
+  const baselineEdge = computeEloDeconfoundedDraftEdge({
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    ourMapSide,
+    ourIsFirstPick,
+    ourPicks: [],
+    oppPicks: [],
+    burnedFearless,
+    comfortSlider,
+    model,
+    locale,
+    gameNumber: game.game_number,
+  });
+
+  let prevEdgePct = baselineEdge.netDraftEdgePct;
+  let prevWinProbPct = Number((baselineEdge.projectedProb * 100).toFixed(1));
+
+  const turns: DraftAuditTurn[] = [];
+  let top1Hits = 0;
+  let top3Hits = 0;
+  let top5Hits = 0;
+  let banTop5Hits = 0;
+  let banTurns = 0;
+  let pickTop5Hits = 0;
+  let pickTurns = 0;
+
+  const totalActions = Math.min(20, game.draft_actions.length);
+  for (let i = 0; i < totalActions; i++) {
+    const da = game.draft_actions[i];
+    const schedSlot = schedule[i];
+    const isOurTurn = da.team_id === ourTeam.team_id;
+    const slot: DraftTurnSlot = {
+      ...schedSlot,
+      type: da.type,
+      teamId: da.team_id,
+    };
+
+    const actingTeam = isOurTurn ? ourTeam : oppTeam;
+    const waitingTeam = isOurTurn ? oppTeam : ourTeam;
+    const actingLineup = isOurTurn ? ourLineup : oppLineup;
+    const waitingLineup = isOurTurn ? oppLineup : ourLineup;
+    const actingPicks = isOurTurn ? ourPicks : oppPicks;
+    const waitingPicks = isOurTurn ? oppPicks : ourPicks;
+    const actingBans = isOurTurn ? ourBans : oppBans;
+    const priorBansSet = new Set<string>(priorSeriesBans[actingTeam.team_id] ?? []);
+
+    const recs = recommendSlotActions({
+      slot,
+      actingTeam,
+      oppTeam: waitingTeam,
+      actingLineup,
+      oppLineup: waitingLineup,
+      actingPicks,
+      oppPicks: waitingPicks,
+      actingBans,
+      priorSeriesBansByActing: priorBansSet,
+      unavailable,
+      comfortSlider,
+      model,
+      limit: 10,
+      locale,
+    });
+
+    const matchIdx = recs.findIndex((r) => r.champion === da.champion);
+    const aiRank = matchIdx >= 0 ? matchIdx + 1 : null;
+    const verdict: DraftAuditTurn["verdict"] =
+      aiRank === 1
+        ? "exact"
+        : aiRank !== null && aiRank <= 3
+          ? "top3"
+          : aiRank !== null && aiRank <= 5
+            ? "top5"
+            : "pivot";
+
+    if (aiRank === 1) top1Hits++;
+    if (aiRank !== null && aiRank <= 3) top3Hits++;
+    if (aiRank !== null && aiRank <= 5) top5Hits++;
+
+    if (da.type === "ban") {
+      banTurns++;
+      if (aiRank !== null && aiRank <= 5) banTop5Hits++;
+      if (isOurTurn) ourBans.push(da.champion);
+      else oppBans.push(da.champion);
+    } else {
+      pickTurns++;
+      if (aiRank !== null && aiRank <= 5) pickTop5Hits++;
+      if (isOurTurn) ourPicks.push(da.champion);
+      else oppPicks.push(da.champion);
+    }
+    unavailable.add(da.champion);
+
+    let nextEdgePct = prevEdgePct;
+    let nextWinProbPct = prevWinProbPct;
+    let edgeDeltaPct = 0;
+
+    if (da.type === "pick") {
+      const edgeAfter = computeEloDeconfoundedDraftEdge({
+        ourTeam,
+        oppTeam,
+        ourLineup,
+        oppLineup,
+        ourMapSide,
+        ourIsFirstPick,
+        ourPicks,
+        oppPicks,
+        burnedFearless,
+        comfortSlider,
+        model,
+        locale,
+        gameNumber: game.game_number,
+      });
+      nextEdgePct = edgeAfter.netDraftEdgePct;
+      nextWinProbPct = Number((edgeAfter.projectedProb * 100).toFixed(1));
+      edgeDeltaPct = Number((nextEdgePct - prevEdgePct).toFixed(2));
+      prevEdgePct = nextEdgePct;
+      prevWinProbPct = nextWinProbPct;
+    }
+
+    turns.push({
+      seq: i + 1,
+      label: slot.label,
+      type: da.type,
+      actingTeamId: da.team_id,
+      actingTeamName: actingTeam.team_name,
+      isOurTurn,
+      actualChampion: da.champion,
+      aiTop1: recs[0]?.champion ?? "—",
+      aiTop3: recs.slice(0, 3).map((r) => r.champion),
+      aiRank,
+      verdict,
+      ourDraftEdgeAfterPct: nextEdgePct,
+      ourWinProbAfterPct: nextWinProbPct,
+      edgeDeltaPct,
+    });
+  }
+
+  // Pick top 3 highest-impact pick turns (ordered chronologically so the draft story reads cleanly)
+  const turningPoints = [...turns]
+    .filter((tr) => tr.type === "pick")
+    .sort((a, b) => {
+      const diff = Math.abs(b.edgeDeltaPct) - Math.abs(a.edgeDeltaPct);
+      if (Math.abs(diff) > 0.05) return diff;
+      const aPivot = a.verdict === "pivot" ? 1 : 0;
+      const bPivot = b.verdict === "pivot" ? 1 : 0;
+      return bPivot - aPivot || a.seq - b.seq;
+    })
+    .slice(0, 3)
+    .sort((a, b) => a.seq - b.seq);
+
+  return {
+    totalTurns: turns.length,
+    top1Hits,
+    top3Hits,
+    top5Hits,
+    banTop5Hits,
+    banTurns,
+    pickTop5Hits,
+    pickTurns,
+    hitRateTop5Pct: turns.length > 0 ? Number(((top5Hits / turns.length) * 100).toFixed(1)) : 0,
+    finalDraftEdgePct: prevEdgePct,
+    finalWinProbPct: prevWinProbPct,
+    turns,
+    turningPoints,
+  };
 }
