@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { CheckCircle2, Database, GitCompare, ShieldCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2, Database, GitCompare, ShieldCheck } from "lucide-react";
 import type { Locale, ValidationReportBundle } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
@@ -21,105 +21,196 @@ export function ValidationLabView({
 
   const rows = [
     {
-      name:
+      title: "DraftEdge Full Ensemble",
+      subtitle:
         locale === "tr"
-          ? "DraftEdge Full (Koç DNA + 2v2 Sinerji + Counter + Açık Rol Sıkıştırma + Sıcak Form)"
-          : "DraftEdge Full (Coach DNA + 2v2 Synergy + Counter + Open-Role Pinch + Hot Form)",
+          ? "Koç DNA + 2v2 Sinerji + Counter + Açık Rol Sıkıştırma + Sıcak Form"
+          : "Coach DNA + 2v2 Synergy + Counter + Open-Role Pinch + Hot Form",
       m: na.draftedge_full,
       highlight: true,
+      barColor: "bg-[#00AEEF]",
     },
     {
-      name:
+      title: locale === "tr" ? "Takım & Oyuncu Konfor Baz Modeli" : "Team-Habit & Comfort Baseline",
+      subtitle:
         locale === "tr"
-          ? "Takım Alışkanlığı & Oyuncu Konforu Baz Modeli (Açık Rol Filtreli)"
-          : "Team-Habit & Player-Comfort Baseline (Open-Role Filtered)",
+          ? "Açık rol kısıt çözücülü oyuncu havuzu"
+          : "Open-role constraint-filtered roster habits",
       m: na.team_habit_only,
       highlight: false,
+      barColor: "bg-[#64748B]",
     },
     {
-      name:
+      title: locale === "tr" ? "Aktif Yama Metası Baz Modeli" : "Active Patch-Meta Baseline",
+      subtitle:
         locale === "tr"
-          ? "Aktif Yama Metası Baz Modeli (Son 90 Maçlık Pencere)"
-          : "Active Patch-Meta Presence Baseline (Trailing 90-Game Window)",
+          ? "Son 90 maçlık yama varlık oranı"
+          : "Trailing 90-game active patch presence",
       m: na.patch_meta_only,
       highlight: false,
+      barColor: "bg-[#3B4961]",
     },
   ];
 
+  const liftOverMetaPts = ((na.draftedge_full.top5 - na.patch_meta_only.top5) * 100).toFixed(1);
+
   return (
-    <div className="flex flex-col gap-4">
-      {/* Header Banner */}
-      <section className="rounded-[6px] border border-[#222B3B] bg-[#111620] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-[16px] font-semibold tracking-tight text-[#EEF2F8]">
-            <ShieldCheck className="h-4 w-4 text-[#10B981]" />
-            <span>{t(locale, "validation_heading")}</span>
-          </h2>
-          <span className="rounded-[3px] border border-[#10B981]/40 bg-[#10B981]/10 px-2 py-0.5 font-mono text-[11px] text-[#6EE7B7] tabular-nums">
-            Zero Future Leakage Verified (pytest) · Built in {report.build_seconds}s
-          </span>
+    <div className="flex flex-col gap-5">
+      {/* 1. Hero Quantitative Proof KPIs */}
+      <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="tactical-panel rounded-[9px] p-4">
+          <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#7CE7FF]">
+            2026 Holdout Top-5 Accuracy
+          </div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="font-display text-[34px] font-bold leading-none text-white tabular-nums">
+              {(na.draftedge_full.top5 * 100).toFixed(1)}%
+            </span>
+            <span className="font-mono text-[12px] font-semibold text-[#34D399] tabular-nums">
+              +{liftOverMetaPts} pts vs Meta
+            </span>
+          </div>
+          <div className="mt-1.5 font-mono text-[11px] text-[#8898B3] tabular-nums">
+            95% CI [{(na.draftedge_full.top5_ci95[0] * 100).toFixed(1)}–
+            {(na.draftedge_full.top5_ci95[1] * 100).toFixed(1)}%] · {numFmt(na.draftedge_full.actions_n)} actions
+          </div>
         </div>
-        <p className="mt-1.5 max-w-[74ch] text-[13px] text-[#9BA8BE]">
-          {t(locale, "zero_leakage_note")}
-        </p>
+
+        <div className="tactical-panel rounded-[9px] p-4">
+          <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#FCD34D]">
+            Hard Fearless Game 3–5 Top-5
+          </div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="font-display text-[34px] font-bold leading-none text-white tabular-nums">
+              {(na.draftedge_full.fearless_g3_plus_top5 * 100).toFixed(1)}%
+            </span>
+            <span className="font-mono text-[11.5px] text-[#FCD34D] tabular-nums">
+              n={numFmt(na.draftedge_full.fearless_g3_plus_actions_n)}
+            </span>
+          </div>
+          <div className="mt-1.5 font-mono text-[11px] text-[#8898B3]">
+            20–40 champions burned per game
+          </div>
+        </div>
+
+        <div className="tactical-panel rounded-[9px] p-4">
+          <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#FF9296]">
+            2026 Red-Side 1st Pick Rate
+          </div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="font-display text-[34px] font-bold leading-none text-white tabular-nums">
+              {(h.red_side_first_pick_rate_2026 * 100).toFixed(1)}%
+            </span>
+            <span className="font-mono text-[11.5px] text-[#9AA8BF] tabular-nums">
+              {h.red_side_first_pick_games_2026}/{h.games_2026}g
+            </span>
+          </div>
+          <div className="mt-1.5 font-mono text-[11px] text-[#8898B3]">
+            2026 First Selection decoupled rule
+          </div>
+        </div>
+
+        <div className="tactical-panel rounded-[9px] p-4">
+          <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#34D399]">
+            Walk-Forward Integrity
+          </div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="font-display text-[34px] font-bold leading-none text-white tabular-nums">
+              {numFmt(h.valid_finished_games)}
+            </span>
+            <span className="font-mono text-[11.5px] text-[#34D399]">0 Leakage</span>
+          </div>
+          <div className="mt-1.5 font-mono text-[11px] text-[#8898B3] tabular-nums">
+            pytest verified · built in {report.build_seconds}s
+          </div>
+        </div>
       </section>
 
-      {/* Next-Action Holdout Benchmark Table */}
-      <section className="rounded-[6px] border border-[#222B3B] bg-[#111620]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E2736] px-4 py-3">
-          <h3 className="flex items-center gap-2 text-[14.5px] font-semibold text-[#EEF2F8]">
-            <GitCompare className="h-4 w-4 text-[#00AEEF]" />
-            <span>
-              {locale === "tr"
-                ? `2026 Holdout Sıradaki Pick / Ban Tahmini (${numFmt(na.draftedge_full.actions_n)} Hamle)`
-                : `2026 Holdout Next-Pick / Next-Ban Prediction (${numFmt(na.draftedge_full.actions_n)} Actions)`}
-            </span>
-          </h3>
-          <span className="font-mono text-[11px] text-[#8D9DB5] tabular-nums">
-            {locale === "tr"
-              ? "1.000 Tekrarlı %95 Bootstrap Güven Aralığı"
-              : "1,000-Resample Seeded 95% Bootstrap Confidence Intervals"}
+      {/* 2. Visual Benchmark Chart + Responsive Holdout Table */}
+      <section className="tactical-panel overflow-hidden rounded-[10px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1C2739] px-4 py-3.5">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-[20px] font-bold uppercase tracking-wide text-[#F8FAFC]">
+              <GitCompare className="h-4 w-4 text-[#00AEEF]" />
+              <span>{t(locale, "validation_heading")}</span>
+            </h2>
+            <p className="mt-0.5 text-[12.5px] text-[#8FA0BA]">{t(locale, "zero_leakage_note")}</p>
+          </div>
+          <span className="rounded-[5px] border border-[#10B981]/40 bg-[#10B981]/12 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#6EE7B7]">
+            <ShieldCheck className="mr-1 inline h-3.5 w-3.5" />
+            1,000-Resample 95% Bootstrap CIs
           </span>
         </div>
 
+        {/* Visual Top-5 Bar Comparison */}
+        <div className="grid grid-cols-1 gap-3 border-b border-[#192334] bg-[#0A0F17] p-4 md:grid-cols-3">
+          {rows.map((r) => (
+            <div
+              key={r.title}
+              className={`rounded-[7px] border p-3 ${
+                r.highlight
+                  ? "border-[#00AEEF]/45 bg-[#101B2B]"
+                  : "border-[#1D293B] bg-[#0D131E]"
+              }`}
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[13px] font-semibold text-[#F1F5FB]">{r.title}</span>
+                <span className="font-mono text-[16px] font-bold text-[#7CE7FF] tabular-nums">
+                  {(r.m.top5 * 100).toFixed(1)}%
+                </span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#182233]">
+                <div
+                  className={`h-full rounded-full ${r.barColor}`}
+                  style={{ width: `${Math.min(100, r.m.top5 * 160)}%` }}
+                />
+              </div>
+              <div className="mt-1.5 flex justify-between font-mono text-[10.5px] text-[#8898B3] tabular-nums">
+                <span>Picks {(r.m.picks_top5 * 100).toFixed(1)}%</span>
+                <span>Bans {(r.m.bans_top5 * 100).toFixed(1)}%</span>
+                <span>LogLoss {r.m.logloss.toFixed(2)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Clean Responsive Table */}
         <div className="overflow-x-auto">
-          <table className="min-w-[780px] w-full border-collapse text-left text-[12.5px]">
+          <table className="min-w-[680px] w-full border-collapse text-left text-[12.5px]">
             <thead>
-              <tr className="border-b border-[#1E2736] bg-[#0E131C] font-mono text-[11px] uppercase text-[#8D9DB5]">
-                <th className="px-4 py-2.5 font-medium">Policy / Model</th>
-                <th className="px-4 py-2.5 font-medium">Top-1</th>
-                <th className="px-4 py-2.5 font-medium">Top-3</th>
-                <th className="px-4 py-2.5 font-medium">Top-5 (95% CI)</th>
-                <th className="px-4 py-2.5 font-medium">Picks Top-5</th>
-                <th className="px-4 py-2.5 font-medium">Bans Top-5</th>
-                <th className="px-4 py-2.5 font-medium">Fearless G3–5 Top-5</th>
-                <th className="px-4 py-2.5 font-medium">Mean Log-Loss</th>
+              <tr className="border-b border-[#1C2739] bg-[#090D15] font-mono text-[10.5px] uppercase tracking-wider text-[#8898B3]">
+                <th className="px-4 py-2.5 font-semibold">Policy / Model</th>
+                <th className="px-3 py-2.5 font-semibold">Top-1</th>
+                <th className="px-3 py-2.5 font-semibold">Top-3</th>
+                <th className="px-3 py-2.5 font-semibold">Top-5 (95% CI)</th>
+                <th className="px-3 py-2.5 font-semibold">Fearless G3–5</th>
+                <th className="px-4 py-2.5 font-semibold text-right">Log-Loss</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1A2230] font-mono tabular-nums">
+            <tbody className="divide-y divide-[#172131] font-mono tabular-nums">
               {rows.map((r) => (
                 <tr
-                  key={r.name}
-                  className={r.highlight ? "bg-[#00AEEF]/8 text-[#EEF2F8]" : "text-[#B8C4D9]"}
+                  key={r.title}
+                  className={r.highlight ? "bg-[#00AEEF]/8 text-[#F8FAFC]" : "text-[#B8C6DC]"}
                 >
-                  <td className="px-4 py-3 font-sans font-medium">{r.name}</td>
-                  <td className="px-4 py-3">{(r.m.top1 * 100).toFixed(1)}%</td>
-                  <td className="px-4 py-3">{(r.m.top3 * 100).toFixed(1)}%</td>
-                  <td className="px-4 py-3 font-semibold text-[#5CE1FF]">
+                  <td className="px-4 py-3 font-sans">
+                    <div className="font-semibold text-[#F1F5FB]">{r.title}</div>
+                    <div className="text-[11px] text-[#8898B3]">{r.subtitle}</div>
+                  </td>
+                  <td className="px-3 py-3 whitespace-nowrap">{(r.m.top1 * 100).toFixed(1)}%</td>
+                  <td className="px-3 py-3 whitespace-nowrap">{(r.m.top3 * 100).toFixed(1)}%</td>
+                  <td className="px-3 py-3 whitespace-nowrap font-bold text-[#7CE7FF]">
                     {(r.m.top5 * 100).toFixed(1)}%{" "}
-                    <span className="font-normal text-[#7D8CA3]">
+                    <span className="font-normal text-[11px] text-[#7D8EA8]">
                       [{(r.m.top5_ci95[0] * 100).toFixed(1)}–{(r.m.top5_ci95[1] * 100).toFixed(1)}%]
                     </span>
                   </td>
-                  <td className="px-4 py-3">{(r.m.picks_top5 * 100).toFixed(1)}%</td>
-                  <td className="px-4 py-3">{(r.m.bans_top5 * 100).toFixed(1)}%</td>
-                  <td className="px-4 py-3 text-[#FCD34D]">
-                    {(r.m.fearless_g3_plus_top5 * 100).toFixed(1)}%{" "}
-                    <span className="text-[11px] text-[#7D8CA3]">
-                      (n={r.m.fearless_g3_plus_actions_n})
-                    </span>
+                  <td className="px-3 py-3 whitespace-nowrap text-[#FCD34D]">
+                    {(r.m.fearless_g3_plus_top5 * 100).toFixed(1)}%
                   </td>
-                  <td className="px-4 py-3">{r.m.logloss.toFixed(3)}</td>
+                  <td className="px-4 py-3 whitespace-nowrap text-right">
+                    {r.m.logloss.toFixed(3)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -127,98 +218,99 @@ export function ValidationLabView({
         </div>
       </section>
 
-      {/* Bottom Split: Elo-Deconfounded Outcome Calibration + Official GRID Data Hygiene Audit */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <section className="rounded-[6px] border border-[#222B3B] bg-[#111620] p-4">
-          <h3 className="flex items-center gap-2 text-[14.5px] font-semibold text-[#EEF2F8]">
+      {/* 3. Data Hygiene Funnel & Elo-Deconfounded Outcome Calibration */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <section className="tactical-panel rounded-[10px] p-4">
+          <h3 className="flex items-center gap-2 font-display text-[18px] font-bold uppercase tracking-wide text-[#F8FAFC]">
             <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
-            <span>Elo-Deconfounded Draft Edge Calibration (2026 Holdout, n={oc.holdout_games_2026})</span>
+            <span>
+              Elo-Deconfounded Draft Edge Calibration (n={oc.holdout_games_2026} Holdout Games)
+            </span>
           </h3>
-          <p className="mt-1 text-[12.5px] text-[#9BA8BE]">
-            {locale === "tr" ? (
-              <>
-                2026 öncesi {numFmt(oc.train_games_pre2026)} pro maç üzerinde eğitildi (
-                <code className="rounded bg-[#182234] px-1 py-0.5 font-mono text-[11px] text-[#7CE7FF]">
-                  K=24
-                </code>{" "}
-                kronolojik Takım Elo puanı 5 Draft Edge bileşeninden ayrıştırıldı) ve 2026&apos;daki{" "}
-                {numFmt(oc.holdout_games_2026)} maçta örneklem dışı test edildi.
-              </>
-            ) : (
-              <>
-                Trained strictly on {numFmt(oc.train_games_pre2026)} pre-2026 pro matches (
-                <code className="rounded bg-[#182234] px-1 py-0.5 font-mono text-[11px] text-[#7CE7FF]">
-                  K=24
-                </code>{" "}
-                chronological Team Elo separated from the 5 additive Draft Edge features) and
-                evaluated out-of-sample on {numFmt(oc.holdout_games_2026)} games from 2026.
-              </>
-            )}
+          <p className="mt-1 text-[12.5px] text-[#9AA8BF]">
+            Trained strictly on {numFmt(oc.train_games_pre2026)} pre-2026 pro matches (
+            <code className="rounded bg-[#162234] px-1.5 py-0.5 font-mono text-[11px] text-[#7CE7FF]">
+              K=24
+            </code>{" "}
+            chronological Team Elo separated from the 5 additive Draft Edge components) and
+            evaluated out-of-sample on {numFmt(oc.holdout_games_2026)} matches from 2026.
           </p>
 
-          <div className="mt-3 divide-y divide-[#1A2230] border-t border-[#1E2736] font-mono text-[12px] tabular-nums">
-            <div className="flex justify-between py-2">
-              <span className="font-sans text-[#9BA8BE]">Map-Side Only Reference</span>
+          <div className="mt-3.5 space-y-2 font-mono text-[12px] tabular-nums">
+            <div className="flex items-center justify-between rounded-[6px] border border-[#1D293B] bg-[#0B1018] px-3 py-2">
+              <span className="font-sans text-[#9AA8BF]">Map-Side Only Reference</span>
               <span>
-                Log-Loss {oc.side_baseline_logloss.toFixed(4)} · Brier {oc.side_baseline_brier.toFixed(4)}
+                LogLoss {oc.side_baseline_logloss.toFixed(4)} · Brier{" "}
+                {oc.side_baseline_brier.toFixed(4)}
               </span>
             </div>
-            <div className="flex justify-between py-2">
-              <span className="font-sans text-[#B8C4D9]">Pre-Game Team Elo + 2026 First Selection</span>
+            <div className="flex items-center justify-between rounded-[6px] border border-[#1D293B] bg-[#0B1018] px-3 py-2">
+              <span className="font-sans text-[#C5D2E6]">Pre-Game Elo + 2026 First Selection</span>
               <span>
-                Log-Loss {oc.elo_plus_first_selection_logloss.toFixed(4)} · Brier{" "}
+                LogLoss {oc.elo_plus_first_selection_logloss.toFixed(4)} · Brier{" "}
                 {oc.elo_plus_first_selection_brier.toFixed(4)}
               </span>
             </div>
-            <div className="flex justify-between py-2 font-semibold text-[#6EE7B7]">
-              <span className="font-sans">DraftEdge Full (Elo + 5 Draft Edge Components)</span>
+            <div className="flex items-center justify-between rounded-[6px] border border-[#10B981]/45 bg-[#0C1D19] px-3 py-2 font-semibold text-[#6EE7B7]">
+              <span className="font-sans">DraftEdge Full (Elo + 5 Draft Edge Factors)</span>
               <span>
-                Log-Loss {oc.draftedge_full_logloss.toFixed(4)} · Brier{" "}
-                {oc.draftedge_full_brier.toFixed(4)} ({(oc.draftedge_holdout_accuracy * 100).toFixed(1)}% Acc)
+                LogLoss {oc.draftedge_full_logloss.toFixed(4)} ·{" "}
+                {(oc.draftedge_holdout_accuracy * 100).toFixed(1)}% Acc
               </span>
             </div>
           </div>
         </section>
 
-        <section className="rounded-[6px] border border-[#222B3B] bg-[#111620] p-4">
-          <h3 className="flex items-center gap-2 text-[14.5px] font-semibold text-[#EEF2F8]">
+        <section className="tactical-panel rounded-[10px] p-4">
+          <h3 className="flex items-center gap-2 font-display text-[18px] font-bold uppercase tracking-wide text-[#F8FAFC]">
             <Database className="h-4 w-4 text-[#00AEEF]" />
-            <span>GRID Corpus Hygiene &amp; 2026 First Selection Empirical Audit</span>
+            <span>GRID Telemetry Hygiene &amp; Rollback Pipeline</span>
           </h3>
-          <div className="mt-3 divide-y divide-[#1A2230] border-t border-[#1E2736] font-mono text-[12px] tabular-nums">
-            <div className="flex justify-between py-2">
-              <span className="font-sans text-[#9BA8BE]">Official GRID LoL Series Streams</span>
-              <span className="text-[#EEF2F8]">
-                {h.total_series_files} files → {h.valid_series_ingested} valid series
+
+          {/* Visual 4-Step Funnel */}
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 font-mono tabular-nums">
+            {[
+              ["Series Streams", h.total_series_files],
+              ["Raw Game Rows", h.total_lol_game_rows],
+              ["Valid Finished", h.valid_finished_games],
+              ["20-Act Drafts", h.clean_20_action_draft_games],
+            ].map(([lbl, count], idx) => (
+              <div
+                key={String(lbl)}
+                className="relative rounded-[6px] border border-[#1F2C40] bg-[#0B1018] p-2.5"
+              >
+                <div className="font-sans text-[10.5px] text-[#8898B3]">{String(lbl)}</div>
+                <div className="mt-0.5 flex items-center justify-between text-[16px] font-bold text-[#F8FAFC]">
+                  <span>{numFmt(Number(count))}</span>
+                  {idx < 3 && <ArrowRight className="h-3.5 w-3.5 text-[#4A5D7A]" />}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-3 divide-y divide-[#172131] font-mono text-[11.5px] tabular-nums">
+            <div className="flex justify-between py-1.5">
+              <span className="font-sans text-[#9AA8BF]">
+                Invalid / Unfinished / Dual-Session Deduped
+              </span>
+              <span className="text-[#E2EBF8]">
+                {h.excluded_invalid_session_rows +
+                  h.excluded_unfinished_rows +
+                  h.deduped_dual_session_rows}{" "}
+                excluded
               </span>
             </div>
-            <div className="flex justify-between py-2">
-              <span className="font-sans text-[#9BA8BE]">
-                Valid Finished Games (
-                <code className="rounded bg-[#182234] px-1 py-0.5 font-mono text-[11px] text-[#7CE7FF]">
-                  session_valid = True
-                </code>
-                )
-              </span>
-              <span className="text-[#EEF2F8]">
-                {numFmt(h.valid_finished_games)} ({h.excluded_invalid_session_rows} invalid rows excluded)
-              </span>
+            <div className="flex justify-between py-1.5">
+              <span className="font-sans text-[#9AA8BF]">6-Player Roster Envelopes Filtered</span>
+              <span className="text-[#E2EBF8]">{h.six_player_roster_filtered_sides} sides</span>
             </div>
-            <div className="flex justify-between py-2">
-              <span className="font-sans text-[#9BA8BE]">Complete 20-Action Pro Drafts</span>
-              <span className="text-[#EEF2F8]">
-                {numFmt(h.clean_20_action_draft_games)} ({h.partial_draft_action_games} partial penalty drafts flagged)
+            <div className="flex justify-between py-1.5">
+              <span className="font-sans text-[#9AA8BF]">
+                2-Pass Spatial + Gold/Item Role Inference
               </span>
-            </div>
-            <div className="flex justify-between py-2">
-              <span className="font-sans text-[#9BA8BE]">2026 Red-Side First Pick Frequency (First Selection Rule)</span>
-              <span className="font-semibold text-[#FCD34D]">
-                {(h.red_side_first_pick_rate_2026 * 100).toFixed(1)}% ({h.red_side_first_pick_games_2026}/{h.games_2026} games)
+              <span className="text-[#7CE7FF]">
+                {report.role_inference.players_inferred} pro players
               </span>
-            </div>
-            <div className="flex justify-between py-2">
-              <span className="font-sans text-[#9BA8BE]">Players Mapped via 2-Pass Lane-Swap-Safe Role Inference</span>
-              <span className="text-[#EEF2F8]">{report.role_inference.players_inferred} pro players</span>
             </div>
           </div>
         </section>

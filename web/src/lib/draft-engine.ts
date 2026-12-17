@@ -1123,7 +1123,18 @@ export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null 
   }
 }
 
+export const DDRAGON_VERSION = "16.24.1";
+
 export function getChampionPortraitUrl(champName: string, ddKey?: string): string | null {
   if (!ddKey) return null;
-  return `https://ddragon.leagueoflegends.com/cdn/15.24.1/img/champion/${ddKey}.png`;
+  return `https://ddragon.leagueoflegends.com/cdn/${DDRAGON_VERSION}/img/champion/${ddKey}.png`;
+}
+
+export function getChampionSplashUrl(champName: string, ddKey?: string): string | null {
+  if (!ddKey) return null;
+  return `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${ddKey}_0.jpg`;
+}
+
+export function getSummonersRiftMapUrl(): string {
+  return `https://ddragon.leagueoflegends.com/cdn/${DDRAGON_VERSION}/img/map/map11.png`;
 }

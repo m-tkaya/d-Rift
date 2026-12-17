@@ -4,8 +4,120 @@ import React from "react";
 import type { Locale, Role } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
+/**
+ * Custom geometric tactical prism mark for DraftEdge (zero generic rounded box initials).
+ */
+export function DraftEdgeMark({ className = "w-7 h-7" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M14 2L25 8.2V19.8L14 26L3 19.8V8.2L14 2Z"
+        fill="#0D1624"
+        stroke="#00AEEF"
+        strokeOpacity="0.65"
+        strokeWidth="1.4"
+      />
+      <path
+        d="M14 5.5L21.5 9.8V18.2L14 22.5"
+        stroke="#5CE1FF"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      <path
+        d="M14 8.5L8.2 14L14 19.5L17.2 16.4"
+        stroke="#F1F5FB"
+        strokeWidth="1.8"
+        strokeLinecap="square"
+      />
+      <circle cx="14" cy="14" r="1.8" fill="#00AEEF" />
+    </svg>
+  );
+}
+
+/**
+ * Bespoke esports crest generator with iconic faction palettes for top pro orgs.
+ */
+export function TeamCrest({
+  teamName,
+  accentHint,
+  size = "md",
+}: {
+  teamName: string;
+  accentHint?: "blue" | "red" | "neutral";
+  size?: "sm" | "md" | "lg";
+}) {
+  const clean = teamName.replace(/\b(Kia|Esports|Gaming|Team|Club)\b/gi, "").trim() || teamName;
+  const parts = clean.split(/\s+/).filter(Boolean);
+  const code =
+    teamName.toLowerCase().includes("cloud9")
+      ? "C9"
+      : teamName.toLowerCase().includes("flyquest")
+      ? "FLY"
+      : teamName.toLowerCase().includes("liquid")
+      ? "TL"
+      : teamName.toLowerCase().includes("gen.g")
+      ? "GEN"
+      : teamName.toLowerCase().includes("g2")
+      ? "G2"
+      : teamName.toLowerCase() === "t1"
+      ? "T1"
+      : teamName.toLowerCase().includes("lyon")
+      ? "LYO"
+      : parts.length >= 2
+      ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+      : clean.slice(0, 3).toUpperCase();
+
+  const lower = teamName.toLowerCase();
+  let stroke = "#4B5E7A";
+  let glow = "rgba(148,169,201,0.12)";
+  let text = "#E2EBF8";
+
+  if (lower.includes("cloud9")) {
+    stroke = "#00AEEF";
+    glow = "rgba(0,174,239,0.20)";
+    text = "#7CE7FF";
+  } else if (lower.includes("lyon")) {
+    stroke = "#F59E0B";
+    glow = "rgba(245,158,11,0.18)";
+    text = "#FDE68A";
+  } else if (lower.includes("flyquest")) {
+    stroke = "#10B981";
+    glow = "rgba(16,185,129,0.18)";
+    text = "#6EE7B7";
+  } else if (lower === "t1" || lower.includes("g2") || accentHint === "red") {
+    stroke = "#E5484D";
+    glow = "rgba(229,72,77,0.18)";
+    text = "#FDA4AF";
+  } else if (accentHint === "blue") {
+    stroke = "#00AEEF";
+    glow = "rgba(0,174,239,0.16)";
+    text = "#7CE7FF";
+  }
+
+  const dims =
+    size === "sm"
+      ? "w-6 h-6 text-[9.5px]"
+      : size === "lg"
+      ? "w-11 h-11 text-[14px]"
+      : "w-8 h-8 text-[11px]";
+
+  return (
+    <div
+      className={`relative shrink-0 inline-flex items-center justify-center select-none font-display font-bold tracking-wider ${dims}`}
+      style={{
+        clipPath: "polygon(50% 0%, 95% 22%, 95% 78%, 50% 100%, 5% 78%, 5% 22%)",
+        background: `radial-gradient(circle at 50% 30%, ${glow}, #0E1420 78%)`,
+        boxShadow: `inset 0 0 0 1.5px ${stroke}`,
+        color: text,
+      }}
+      aria-hidden="true"
+    >
+      {code}
+    </div>
+  );
+}
+
 export function RoleGlyph({ role, className = "w-3.5 h-3.5" }: { role: Role; className?: string }) {
-  // Bespoke 1.5px geometric lane icons (Top, Jungle, Mid, Bot, Support)
   switch (role) {
     case "top":
       return (
@@ -17,14 +129,24 @@ export function RoleGlyph({ role, className = "w-3.5 h-3.5" }: { role: Role; cla
     case "jungle":
       return (
         <svg viewBox="0 0 16 16" fill="none" className={className} aria-label="Jungle">
-          <path d="M8 2.5L12.5 9.5H9.5L11 13.5H5L6.5 9.5H3.5L8 2.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+          <path
+            d="M8 2.2L12.6 9.3H9.5L11 13.6H5L6.5 9.3H3.4L8 2.2Z"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
         </svg>
       );
     case "mid":
       return (
         <svg viewBox="0 0 16 16" fill="none" className={className} aria-label="Mid">
           <path d="M2.5 13.5L13.5 2.5" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
-          <path d="M2.5 8V2.5H8M13.5 8V13.5H8" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.25" />
+          <path
+            d="M2.5 8V2.5H8M13.5 8V13.5H8"
+            stroke="currentColor"
+            strokeOpacity="0.3"
+            strokeWidth="1.25"
+          />
         </svg>
       );
     case "bot":
@@ -37,7 +159,11 @@ export function RoleGlyph({ role, className = "w-3.5 h-3.5" }: { role: Role; cla
     case "support":
       return (
         <svg viewBox="0 0 16 16" fill="none" className={className} aria-label="Support">
-          <path d="M8 2.5L13 5V8.5C13 11.2 10.8 13.1 8 13.8C5.2 13.1 3 11.2 3 8.5V5L8 2.5Z" stroke="currentColor" strokeWidth="1.5" />
+          <path
+            d="M8 2.3L13 4.9V8.5C13 11.2 10.8 13.1 8 13.8C5.2 13.1 3 11.2 3 8.5V4.9L8 2.3Z"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          />
           <path d="M8 5.5V10.5M5.5 8H10.5" stroke="currentColor" strokeWidth="1.4" />
         </svg>
       );
@@ -49,12 +175,14 @@ export function EvidenceMeter({
   k,
   n,
   wilson,
+  showInterval = false,
   locale = "en",
 }: {
   grade: "strong" | "moderate" | "low_sample";
   k?: number;
   n?: number;
   wilson?: [number, number];
+  showInterval?: boolean;
   locale?: Locale;
 }) {
   const activeBars = grade === "strong" ? 3 : grade === "moderate" ? 2 : 1;
@@ -73,10 +201,12 @@ export function EvidenceMeter({
 
   return (
     <span
-      className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#9BA8BE] tabular-nums"
+      className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#232F42] bg-[#0B1018]/90 px-2 py-0.5 font-mono text-[11px] text-[#9BA8BE] tabular-nums"
       title={
         wilson
-          ? `${gradeLabel} · 90% Wilson CI [${Math.round(wilson[0] * 100)}%–${Math.round(wilson[1] * 100)}%]`
+          ? `${gradeLabel} · 90% Wilson CI [${Math.round(wilson[0] * 100)}%–${Math.round(
+              wilson[1] * 100
+            )}%]`
           : gradeLabel
       }
     >
@@ -85,19 +215,19 @@ export function EvidenceMeter({
           <span
             key={idx}
             className={`h-2.5 w-[3px] rounded-[1px] ${
-              idx <= activeBars ? barColor : "bg-[#263042]"
+              idx <= activeBars ? barColor : "bg-[#263246]"
             }`}
           />
         ))}
       </span>
       {k !== undefined && n !== undefined && (
-        <span className="text-[#C7D2E4]">
-          {k}/{n}
+        <span className="font-medium text-[#D8E2F2]">
+          {k}/{n}g
         </span>
       )}
-      {wilson && (
-        <span className="text-[#6E7D96]">
-          [{Math.round(wilson[0] * 100)}–{Math.round(wilson[1] * 100)}%]
+      {showInterval && wilson && (
+        <span className="text-[#7888A3]">
+          90% CI {Math.round(wilson[0] * 100)}–{Math.round(wilson[1] * 100)}%
         </span>
       )}
     </span>
@@ -108,10 +238,10 @@ export function MapSideBadge({ side, locale = "en" }: { side: "blue" | "red"; lo
   const isBlue = side === "blue";
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium uppercase tracking-tight ${
+      className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-tight ${
         isBlue
-          ? "border-[#00AEEF]/45 bg-[#00AEEF]/12 text-[#5CE1FF]"
-          : "border-[#E5484D]/45 bg-[#E5484D]/12 text-[#FF8589]"
+          ? "border-[#00AEEF]/45 bg-[#00AEEF]/14 text-[#6BE5FF]"
+          : "border-[#E5484D]/45 bg-[#E5484D]/14 text-[#FF9296]"
       }`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${isBlue ? "bg-[#00AEEF]" : "bg-[#E5484D]"}`} />
@@ -129,10 +259,10 @@ export function PickOrderBadge({
 }) {
   return (
     <span
-      className={`inline-flex items-center rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium uppercase tracking-tight ${
+      className={`inline-flex items-center rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-tight ${
         isFirstPick
-          ? "border-[#F5A524]/45 bg-[#F5A524]/12 text-[#FCD34D]"
-          : "border-[#34425A] bg-[#182030] text-[#B8C4D9]"
+          ? "border-[#D8A648]/50 bg-[#D8A648]/14 text-[#FCD34D]"
+          : "border-[#324159] bg-[#161F2E] text-[#C4D0E3]"
       }`}
     >
       {isFirstPick ? t(locale, "first_pick") : t(locale, "second_pick")}

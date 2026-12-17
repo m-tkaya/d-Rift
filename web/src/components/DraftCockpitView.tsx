@@ -2,9 +2,13 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Compass,
   Crosshair,
   Flame,
   GitBranch,
@@ -39,8 +43,9 @@ import type {
   ShowcaseSeries,
   TeamDossier,
 } from "@/lib/types";
-import { ChampAvatar } from "./ChampAvatar";
-import { MapSideBadge, PickOrderBadge, RoleGlyph } from "./TacticalPrimitives";
+import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
+import { RiftMacroMap } from "./RiftMacroMap";
+import { MapSideBadge, PickOrderBadge, RoleGlyph, TeamCrest } from "./TacticalPrimitives";
 
 interface PlanSnapshot {
   label: string;
@@ -61,7 +66,7 @@ interface DraftCockpitViewProps {
   setOurMapSide: (s: MapSide) => void;
   ourIsFirstPick: boolean;
   setOurIsFirstPick: (fp: boolean) => void;
-  actions: string[]; // length <= 20
+  actions: string[];
   setActions: React.Dispatch<React.SetStateAction<string[]>>;
   burnedFearless: FearlessBurnRecord[];
   setBurnedFearless: React.Dispatch<React.SetStateAction<FearlessBurnRecord[]>>;
@@ -102,7 +107,24 @@ export function DraftCockpitView({
   const [selectedReplayId, setSelectedReplayId] = useState<string>(
     showcaseSeries[0]?.series_id ?? ""
   );
+  const [replayMenuOpen, setReplayMenuOpen] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [edgeDrawerOpen, setEdgeDrawerOpen] = useState(false);
+  const [intelTab, setIntelTab] = useState<"bans" | "macro" | "selection">("bans");
+
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const replayMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!replayMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (replayMenuRef.current && !replayMenuRef.current.contains(e.target as Node)) {
+        setReplayMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [replayMenuOpen]);
 
   const oppMapSide: MapSide = ourMapSide === "blue" ? "red" : "blue";
   const fpTeamId = ourIsFirstPick ? ourTeam.team_id : oppTeam.team_id;
@@ -117,7 +139,7 @@ export function DraftCockpitView({
   const activeSlot = currentStepIdx < 20 ? schedule[currentStepIdx] : null;
   const isOurTurn = activeSlot?.teamId === ourTeam.team_id;
 
-  // Optional 30s Mock-Draft Countdown
+  // Optional 30s Countdown
   useEffect(() => {
     setSecondsLeft(30);
   }, [currentStepIdx, gameNumber]);
@@ -154,7 +176,6 @@ export function DraftCockpitView({
   const usedInCurrentGame = useMemo(() => new Set(actions.filter(Boolean)), [actions]);
   const unavailableSet = useMemo(() => {
     const s = new Set<string>(usedInCurrentGame);
-    // Hard Fearless: burned champions cannot be picked (and nobody wastes a ban on an unpickable champ)
     for (const b of burnedSet) s.add(b);
     return s;
   }, [usedInCurrentGame, burnedSet]);
@@ -256,7 +277,7 @@ export function DraftCockpitView({
     model,
   ]);
 
-  // Predicted Opponent Next Responses (lookahead to next opponent turn!)
+  // Predicted Opponent Next Responses
   const predictedOppResponses = useMemo(() => {
     const nextOppSlot = schedule
       .slice(currentStepIdx)
@@ -308,7 +329,15 @@ export function DraftCockpitView({
         unavailableSet,
         model
       ),
-    [schedule, currentStepIdx, oppTeam.team_id, oppLineup, oppRoleState.openRoleProbs, unavailableSet, model]
+    [
+      schedule,
+      currentStepIdx,
+      oppTeam.team_id,
+      oppLineup,
+      oppRoleState.openRoleProbs,
+      unavailableSet,
+      model,
+    ]
   );
 
   // Phase-2 Open-Role Pinch Radar
@@ -401,7 +430,6 @@ export function DraftCockpitView({
     const nextG = Math.min(5, gameNumber + 1);
     setGameNumber(nextG);
     setActions([]);
-    // Apply 2026 First Selection logic: losing team gets First Selection!
     if (!weWon) {
       if (fsAdvice.recommendedChoice === "blue_map") {
         setOurMapSide("blue");
@@ -413,15 +441,30 @@ export function DraftCockpitView({
     }
   };
 
-  const activeReplaySeries = showcaseSeries.find((s) => s.series_id === selectedReplayId);
+  const activeReplaySeries =
+    showcaseSeries.find((s) => s.series_id === selectedReplayId) ?? showcaseSeries[0];
+
+  const primaryRec = topRecommendations[0];
+  const secondaryRecs = topRecommendations.slice(1, 5);
+
+  // Group burned Fearless champions by game number (G1..G4)
+  const burnsByGame = useMemo(() => {
+    const map = new Map<number, string[]>();
+    for (const [ch, gn] of burnedMap.entries()) {
+      const list = map.get(gn) ?? [];
+      list.push(ch);
+      map.set(gn, list);
+    }
+    return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
+  }, [burnedMap]);
 
   return (
-    <div className="flex flex-col gap-3.5">
-      {/* Top Series, 2026 First Selection & Official Replay Bar */}
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#222B3B] bg-[#111620] px-3.5 py-2.5">
-        {/* Game 1..5 Selector */}
+    <div className="flex flex-col gap-4">
+      {/* 1. Compact Top Series, 2026 First Selection, Pro Replay & Fearless Vault Toolbar */}
+      <section className="tactical-panel flex flex-wrap items-center justify-between gap-2.5 rounded-[9px] px-3.5 py-2.5">
+        {/* Left: Game G1..G5 + Independent 2026 First Selection Toggles */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-[4px] border border-[#253044] bg-[#0D121B] p-0.5">
+          <div className="inline-flex rounded-[6px] border border-[#243247] bg-[#080C13] p-0.5">
             {[1, 2, 3, 4, 5].map((gn) => (
               <button
                 key={gn}
@@ -430,10 +473,10 @@ export function DraftCockpitView({
                   setGameNumber(gn);
                   setActions([]);
                 }}
-                className={`rounded-[3px] px-2.5 py-1 font-mono text-[12px] font-semibold transition-colors cursor-pointer ${
+                className={`tactical-btn rounded-[4px] px-2.5 py-1 font-mono text-[12px] font-bold cursor-pointer ${
                   gameNumber === gn
-                    ? "bg-[#00AEEF] text-[#071019]"
-                    : "text-[#9BA8BE] hover:text-[#EEF2F8]"
+                    ? "bg-[#00AEEF] text-[#061019]"
+                    : "text-[#8FA0BA] hover:text-[#F1F5FB]"
                 }`}
               >
                 G{gn}
@@ -441,60 +484,131 @@ export function DraftCockpitView({
             ))}
           </div>
 
-          {/* Independent 2026 First Selection Controls: Map Side !== Pick Order */}
-          <div className="flex items-center gap-1.5 rounded-[4px] border border-[#253044] bg-[#0D121B] px-2 py-1 text-[11.5px]">
-            <span className="text-[#8D9DB5]">{t(locale, "map_side_label")}:</span>
+          {/* Decoupled 2026 First Selection Pills */}
+          <div className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#243247] bg-[#090E16] px-2 py-1 text-[11.5px]">
+            <span className="font-mono text-[10.5px] uppercase text-[#7888A3]">
+              {t(locale, "map_side_label")}:
+            </span>
             <button
               type="button"
               onClick={() => setOurMapSide(ourMapSide === "blue" ? "red" : "blue")}
-              className="cursor-pointer"
+              className="tactical-btn cursor-pointer"
+              title="Toggle 2026 Map Side independently from Draft Pick Order"
             >
               <MapSideBadge side={ourMapSide} locale={locale} />
             </button>
-            <span className="mx-0.5 text-[#334155]">|</span>
-            <span className="text-[#8D9DB5]">{t(locale, "pick_order_label")}:</span>
+            <span className="mx-0.5 text-[#27354A]">|</span>
+            <span className="font-mono text-[10.5px] uppercase text-[#7888A3]">
+              {t(locale, "pick_order_label")}:
+            </span>
             <button
               type="button"
               onClick={() => setOurIsFirstPick(!ourIsFirstPick)}
-              className="cursor-pointer"
+              className="tactical-btn cursor-pointer"
+              title="Toggle 1st Pick (FP) vs 2nd Pick (SP) independently from Map Side"
             >
               <PickOrderBadge isFirstPick={ourIsFirstPick} locale={locale} />
             </button>
           </div>
+
+          {/* Fearless Vault Pill */}
+          <button
+            type="button"
+            onClick={() => setVaultOpen((v) => !v)}
+            className={`tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1.5 font-mono text-[11.5px] font-semibold cursor-pointer tabular-nums ${
+              burnedMap.size > 0
+                ? "border-[#D97706]/55 bg-[#1B1307] text-[#FCD34D]"
+                : "border-[#243247] bg-[#0A0F18] text-[#8898B3]"
+            }`}
+          >
+            <Lock className="h-3.5 w-3.5" />
+            <span>
+              {t(locale, "fearless_vault")} ({burnedMap.size})
+            </span>
+            {burnedMap.size > 0 &&
+              (vaultOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ))}
+          </button>
         </div>
 
-        {/* Official Pro Series Replay Loader + Plan A Branch + Undo/Reset */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Right: Custom Pro Series Replay Menu + Plan A Branch + Undo/Reset + Clock */}
+        <div className="flex flex-wrap items-center gap-1.5">
           {showcaseSeries.length > 0 && (
-            <div className="flex items-center gap-1.5 rounded-[4px] border border-[#253044] bg-[#0D121B] px-2 py-1">
-              <Play className="h-3.5 w-3.5 text-[#00AEEF]" />
-              <select
-                aria-label={t(locale, "load_real_series")}
-                value={selectedReplayId}
-                onChange={(e) => setSelectedReplayId(e.target.value)}
-                className="max-w-[190px] sm:max-w-none truncate bg-transparent text-[12px] text-[#D5DFEE] focus:outline-none"
+            <div ref={replayMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setReplayMenuOpen((v) => !v)}
+                className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#283952] bg-[#101826] px-2.5 py-1.5 text-[12px] font-semibold text-[#D6E1F2] hover:border-[#00AEEF]/60 cursor-pointer"
               >
-                {showcaseSeries.map((s) => (
-                  <option key={s.series_id} value={s.series_id} className="bg-[#111620]">
-                    {s.score_summary} ({s.event})
-                  </option>
-                ))}
-              </select>
-              {activeReplaySeries && (
-                <div className="flex flex-wrap items-center gap-1 border-l border-[#232F42] pl-1.5">
-                  {activeReplaySeries.games.map((sg) => (
-                    <button
-                      key={sg.game_number}
-                      type="button"
-                      onClick={() =>
-                        onLoadShowcaseSeriesGame(activeReplaySeries, sg.game_number)
-                      }
-                      className="rounded-[3px] border border-[#2B3950] bg-[#162032] px-1.5 py-0.5 font-mono text-[10.5px] text-[#7CE7FF] hover:bg-[#00AEEF]/20 cursor-pointer"
-                      title={`Load ${activeReplaySeries.score_summary} Game ${sg.game_number}`}
-                    >
-                      {t(locale, "load_game_short")}{sg.game_number}
-                    </button>
-                  ))}
+                <Play className="h-3.5 w-3.5 text-[#00AEEF]" />
+                <span>{t(locale, "load_real_series")}</span>
+                <ChevronDown className="h-3.5 w-3.5 text-[#7A8BA6]" />
+              </button>
+
+              {replayMenuOpen && (
+                <div className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+6px)] z-50 w-[330px] rounded-[8px] border border-[#2C3E59] bg-[#0C121D] p-2.5 shadow-[0_22px_50px_rgba(0,0,0,0.88)]">
+                  <div className="mb-2 font-mono text-[10.5px] uppercase tracking-wider text-[#8898B3]">
+                    Official Cloud9 GRID Series Replays
+                  </div>
+                  <div className="space-y-2">
+                    {showcaseSeries.map((s) => {
+                      const isSel = s.series_id === activeReplaySeries?.series_id;
+                      return (
+                        <div
+                          key={s.series_id}
+                          className={`rounded-[6px] border p-2 ${
+                            isSel
+                              ? "border-[#00AEEF]/45 bg-[#121E30]"
+                              : "border-[#1D293B] bg-[#0F1622]"
+                          }`}
+                        >
+                          <div className="text-[12.5px] font-semibold text-[#F1F5FB]">
+                            {s.score_summary}
+                          </div>
+                          <div className="font-mono text-[10.5px] text-[#8898B3]">
+                            {s.event} · Patch {s.patch}
+                          </div>
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            {s.games.map((sg) => (
+                              <button
+                                key={sg.game_number}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedReplayId(s.series_id);
+                                  onLoadShowcaseSeriesGame(s, sg.game_number, 12);
+                                  setReplayMenuOpen(false);
+                                }}
+                                className="tactical-btn rounded-[4px] border border-[#2B3D57] bg-[#162336] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#7CE7FF] hover:bg-[#00AEEF]/25 cursor-pointer"
+                              >
+                                {t(locale, "load_game_short")}
+                                {sg.game_number} (Pivot)
+                              </button>
+                            ))}
+                            {s.games[0] && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedReplayId(s.series_id);
+                                  onLoadShowcaseSeriesGame(
+                                    s,
+                                    s.games[s.games.length - 1].game_number,
+                                    20
+                                  );
+                                  setReplayMenuOpen(false);
+                                }}
+                                className="tactical-btn rounded-[4px] border border-[#253348] bg-[#101724] px-2 py-0.5 font-mono text-[10.5px] text-[#B8C6DC] hover:text-white cursor-pointer"
+                              >
+                                Full G{s.games[s.games.length - 1].game_number}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -504,13 +618,13 @@ export function DraftCockpitView({
             type="button"
             onClick={() =>
               setPlanA({
-                label: `G${gameNumber} Step ${actions.length}`,
+                label: `G${gameNumber} T${actions.length}`,
                 actions: [...actions],
                 netEdgePct: draftEdge.netDraftEdgePct,
                 projectedProb: draftEdge.projectedProb,
               })
             }
-            className="inline-flex items-center gap-1 rounded-[4px] border border-[#2B374D] bg-[#151D2B] px-2.5 py-1 text-[12px] text-[#C7D2E4] hover:border-[#00AEEF]/60 cursor-pointer"
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#26354B] bg-[#101826] px-2.5 py-1.5 text-[12px] font-medium text-[#CBD6E8] hover:border-[#00AEEF]/55 cursor-pointer"
           >
             <GitBranch className="h-3.5 w-3.5 text-[#00AEEF]" />
             <span>{t(locale, "branch_save_btn")}</span>
@@ -520,12 +634,12 @@ export function DraftCockpitView({
             <button
               type="button"
               onClick={() => setActions([...planA.actions])}
-              className="inline-flex items-center gap-1 rounded-[4px] border border-[#F5A524]/45 bg-[#F5A524]/12 px-2.5 py-1 font-mono text-[11.5px] text-[#FCD34D] cursor-pointer tabular-nums"
+              className="tactical-btn inline-flex items-center gap-1 rounded-[6px] border border-[#D8A648]/55 bg-[#1B1407] px-2.5 py-1.5 font-mono text-[11.5px] font-semibold text-[#FCD34D] cursor-pointer tabular-nums"
             >
               <span>
-                vs Plan A:{" "}
+                vs {planA.label}:{" "}
                 {draftEdge.netDraftEdgePct - planA.netEdgePct >= 0 ? "+" : ""}
-                {(draftEdge.netDraftEdgePct - planA.netEdgePct).toFixed(2)}% (Restore)
+                {(draftEdge.netDraftEdgePct - planA.netEdgePct).toFixed(2)}%
               </span>
             </button>
           )}
@@ -534,7 +648,8 @@ export function DraftCockpitView({
             type="button"
             disabled={actions.length === 0}
             onClick={() => setActions((prev) => prev.slice(0, -1))}
-            className="inline-flex items-center gap-1 rounded-[4px] border border-[#2B374D] bg-[#151D2B] px-2.5 py-1 text-[12px] text-[#C7D2E4] hover:text-white disabled:opacity-40 cursor-pointer"
+            className="tactical-btn inline-flex items-center gap-1 rounded-[6px] border border-[#26354B] bg-[#101826] px-2.5 py-1.5 text-[12px] font-medium text-[#CBD6E8] hover:text-white disabled:opacity-40 cursor-pointer"
+            title="Undo (Ctrl+Z)"
           >
             <Undo2 className="h-3.5 w-3.5" />
             <span>{t(locale, "undo_btn")}</span>
@@ -543,99 +658,132 @@ export function DraftCockpitView({
           <button
             type="button"
             onClick={() => setActions([])}
-            className="inline-flex items-center gap-1 rounded-[4px] border border-[#2B374D] bg-[#151D2B] px-2 py-1 text-[12px] text-[#9BA8BE] hover:text-white cursor-pointer"
+            className="tactical-btn inline-flex items-center justify-center rounded-[6px] border border-[#26354B] bg-[#101826] p-1.5 text-[#9AA8BF] hover:text-white cursor-pointer"
             title={t(locale, "reset_game_btn")}
+            aria-label={t(locale, "reset_game_btn")}
           >
             <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setClockEnabled((v) => !v)}
+            className={`tactical-btn inline-flex items-center gap-1 rounded-[6px] border px-2.5 py-1.5 font-mono text-[11.5px] font-semibold cursor-pointer tabular-nums ${
+              clockEnabled
+                ? "border-[#F59E0B]/55 bg-[#1C1407] text-[#FCD34D]"
+                : "border-[#26354B] bg-[#101826] text-[#8FA0BA]"
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            <span>{clockEnabled ? `${secondsLeft}s` : t(locale, "timer_off")}</span>
           </button>
         </div>
       </section>
 
-      {/* Hard Fearless Burned Vault Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#222B3B] bg-[#0E131C] px-3.5 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] font-semibold text-[#F59E0B] tabular-nums">
-            <Lock className="h-3.5 w-3.5" />
-            {t(locale, "fearless_vault")} ({burnedMap.size}):
-          </span>
-          {burnedMap.size === 0 ? (
-            <span className="text-[12px] text-[#7D8CA3]">{t(locale, "no_burned_yet")}</span>
-          ) : (
-            <div className="flex flex-wrap items-center gap-1">
-              {Array.from(burnedMap.entries()).map(([ch, gn]) => (
-                <span
-                  key={ch}
-                  className="inline-flex items-center gap-1 rounded-[3px] border border-[#D97706]/35 bg-[#1B150C] px-1.5 py-0.5 font-mono text-[11px] text-[#FCD34D]"
-                >
-                  {ch} <span className="text-[#B45309]">G{gn}</span>
+      {/* Expandable Hard Fearless Portrait Shelf */}
+      {vaultOpen && burnedMap.size > 0 && (
+        <section className="rounded-[8px] border border-[#D97706]/40 bg-[#120E08] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-4">
+            {burnsByGame.map(([gn, champs]) => (
+              <div key={gn} className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded-[4px] border border-[#D97706]/50 bg-[#1F1609] px-2 py-0.5 font-mono text-[11px] font-bold text-[#FBBF24]">
+                  Game {gn}
                 </span>
-              ))}
-            </div>
-          )}
-        </div>
+                {champs.map((ch) => (
+                  <div
+                    key={ch}
+                    className="inline-flex items-center gap-1.5 rounded-[5px] border border-[#2C2315] bg-[#17120B] px-1.5 py-1"
+                  >
+                    <ChampAvatar
+                      name={ch}
+                      ddKey={model.champions[ch]?.dd_key}
+                      size="xs"
+                      burnedGame={gn}
+                    />
+                    <span className="text-[11.5px] font-medium text-[#E6D5B8]">{ch}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
-        {(ourPicks.length === 5 && oppPicks.length === 5 && gameNumber < 5) && (
-          <div className="flex items-center gap-1.5">
+      {/* Between-Game Completion Banner when 10 Picks Locked */}
+      {ourPicks.length === 5 && oppPicks.length === 5 && gameNumber < 5 && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[#10B981]/45 bg-[#0A1915] px-4 py-2.5">
+          <div className="text-[13px] font-medium text-[#D1FAE5]">
+            <strong>Game {gameNumber} Draft Complete (20/20)</strong> — Lock all 10 picked
+            champions into the Hard Fearless Vault and advance to Game {gameNumber + 1}:
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => completeGameAndAdvance(true)}
-              className="inline-flex items-center gap-1 rounded-[4px] border border-[#10B981]/50 bg-[#10B981]/15 px-2.5 py-1 text-[11.5px] font-semibold text-[#6EE7B7] hover:bg-[#10B981]/25 cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#10B981]/60 bg-[#10B981]/20 px-3 py-1.5 text-[12px] font-semibold text-[#6EE7B7] hover:bg-[#10B981]/30 cursor-pointer"
             >
               <StepForward className="h-3.5 w-3.5" />
-              {t(locale, "next_game_our_win")}
+              <span>{t(locale, "next_game_our_win")}</span>
             </button>
             <button
               type="button"
               onClick={() => completeGameAndAdvance(false)}
-              className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5484D]/50 bg-[#E5484D]/15 px-2.5 py-1 text-[11.5px] font-semibold text-[#FCA5A5] hover:bg-[#E5484D]/25 cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#E5484D]/60 bg-[#E5484D]/20 px-3 py-1.5 text-[12px] font-semibold text-[#FDA4AF] hover:bg-[#E5484D]/30 cursor-pointer"
             >
               <StepForward className="h-3.5 w-3.5" />
-              {t(locale, "next_game_opp_win")}
+              <span>{t(locale, "next_game_opp_win")}</span>
             </button>
           </div>
-        )}
-      </div>
+        </section>
+      )}
 
-      {/* Main 3-Column Broadcast Draft Workbench */}
-      <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-12">
-        {/* LEFT COLUMN (3 cols): OUR TEAM DRAFT STACK */}
-        <section
-          className={`flex flex-col rounded-[6px] border bg-[#111620] xl:col-span-3 ${
-            ourMapSide === "blue" ? "border-[#00AEEF]/45" : "border-[#E5484D]/45"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-[#1E2736] px-3.5 py-2.5">
-            <div>
-              <div className="text-[14px] font-semibold text-[#EEF2F8]">{ourTeam.team_name}</div>
-              <div className="mt-1 flex items-center gap-1.5">
-                <MapSideBadge side={ourMapSide} locale={locale} />
-                <PickOrderBadge isFirstPick={ourIsFirstPick} locale={locale} />
+      {/* 2. Broadcast Scoreboard, Bans & Live Win-Edge Tug-of-War Ribbon */}
+      <section className="tactical-panel overflow-hidden rounded-[10px]">
+        <div className="grid grid-cols-1 gap-3 p-3.5 xl:grid-cols-12 xl:items-center">
+          {/* Left: Our Team Crest + 5 Ban Slots */}
+          <div className="flex flex-wrap items-center justify-between gap-3 xl:col-span-4">
+            <div className="flex items-center gap-2.5">
+              <TeamCrest teamName={ourTeam.team_name} accentHint={ourMapSide} size="md" />
+              <div>
+                <div className="font-display text-[21px] font-bold uppercase leading-none tracking-wide text-[#F8FAFC]">
+                  {ourTeam.team_name}
+                </div>
+                <div className="mt-1 flex items-center gap-1.5 font-mono text-[10.5px] text-[#8FA0BA]">
+                  <span className={ourMapSide === "blue" ? "text-[#5CE1FF]" : "text-[#FF8D91]"}>
+                    {ourMapSide.toUpperCase()} MAP
+                  </span>
+                  <span>·</span>
+                  <span className="text-[#FCD34D]">{ourIsFirstPick ? "1ST PICK" : "2ND PICK"}</span>
+                </div>
               </div>
             </div>
-            <div className="text-right font-mono text-[11px] text-[#8D9DB5] tabular-nums">
-              <div>Elo {Math.round(ourTeam.elo)}</div>
-              <div>{ourTeam.coach_dna.active_regime.head_coach}</div>
-            </div>
-          </div>
 
-          {/* Bans Row (3 Phase-1 + 2 Phase-2) */}
-          <div className="flex items-center justify-between gap-1.5 border-b border-[#1E2736] bg-[#0D121B] px-3 py-2">
-            <span className="font-mono text-[10.5px] uppercase text-[#7D8CA3]">{t(locale, "bans_label")}</span>
-            <div className="flex items-center gap-1">
+            {/* Our 5 Bans (3 Phase-1 | 2 Phase-2) */}
+            <div className="flex items-center gap-1" aria-label={`${ourTeam.team_name} Bans`}>
               {[0, 1, 2, 3, 4].map((bIdx) => {
                 const bChamp = ourBans[bIdx];
+                const isNextOurBan =
+                  activeSlot?.type === "ban" && isOurTurn && ourBans.length === bIdx;
                 return (
                   <React.Fragment key={bIdx}>
-                    {bIdx === 3 && <span className="mx-0.5 h-5 w-[1px] bg-[#263246]" />}
+                    {bIdx === 3 && <span className="mx-1 h-6 w-[1px] bg-[#263449]" />}
                     {bChamp ? (
                       <ChampAvatar
                         name={bChamp}
                         ddKey={model.champions[bChamp]?.dd_key}
-                        size="xs"
+                        size="sm"
                         banned
                       />
                     ) : (
-                      <div className="h-6 w-6 rounded-[3px] border border-dashed border-[#273246] bg-[#131926]" />
+                      <div
+                        className={`flex h-8 w-8 items-center justify-center rounded-[5px] border font-mono text-[9.5px] ${
+                          isNextOurBan
+                            ? "border-[#E5484D] bg-[#281217] font-bold text-[#FF9296] active-slot-red"
+                            : "border-dashed border-[#27354A] bg-[#0B1018] text-[#5D6E88]"
+                        }`}
+                      >
+                        B{bIdx + 1}
+                      </div>
                     )}
                   </React.Fragment>
                 );
@@ -643,146 +791,148 @@ export function DraftCockpitView({
             </div>
           </div>
 
-          {/* 5 Pick Slots */}
-          <div className="divide-y divide-[#1A2230]">
-            {[0, 1, 2, 3, 4].map((pIdx) => {
-              const pChamp = ourPicks[pIdx];
-              const resolved = ourRoleState.resolvedPicks[pIdx];
-              const assignedPlayer = resolved ? ourLineup[resolved.primaryRole] : undefined;
-              const isNextOurPickSlot =
-                activeSlot?.type === "pick" && isOurTurn && ourPicks.length === pIdx;
+          {/* Center: Turn Banner + Elo-Deconfounded Win-Edge Tug-of-War */}
+          <div className="flex flex-col gap-1.5 border-y border-[#1B2638] py-2.5 xl:col-span-4 xl:border-y-0 xl:border-x xl:px-4 xl:py-0">
+            <div className="flex items-center justify-between gap-2">
+              {activeSlot ? (
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-bold uppercase ${
+                      activeSlot.type === "ban"
+                        ? "border-[#E5484D]/55 bg-[#E5484D]/18 text-[#FF9296]"
+                        : "border-[#00AEEF]/55 bg-[#00AEEF]/18 text-[#7CE7FF]"
+                    }`}
+                  >
+                    Turn {activeSlot.seq}/20 · {activeSlot.label}
+                  </span>
+                  <span className="truncate font-display text-[17px] font-bold uppercase tracking-wide text-[#F8FAFC]">
+                    {isOurTurn ? ourTeam.team_name : oppTeam.team_name}
+                  </span>
+                </div>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 font-display text-[17px] font-bold uppercase text-[#34D399]">
+                  <Check className="h-4 w-4" />
+                  Draft Locked (20/20)
+                </span>
+              )}
 
-              return (
-                <div
-                  key={pIdx}
-                  className={`flex items-center justify-between gap-2.5 px-3.5 py-3 ${
-                    isNextOurPickSlot ? "bg-[#00AEEF]/10" : ""
-                  }`}
+              <button
+                type="button"
+                onClick={() => setEdgeDrawerOpen((v) => !v)}
+                className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#8AE8FF] hover:underline cursor-pointer tabular-nums"
+              >
+                <span
+                  className={
+                    draftEdge.netDraftEdgePct >= 0 ? "text-[#34D399]" : "text-[#FF8D91]"
+                  }
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {pChamp ? (
+                  {draftEdge.netDraftEdgePct >= 0 ? "+" : ""}
+                  {draftEdge.netDraftEdgePct.toFixed(2)}% Edge
+                </span>
+                {edgeDrawerOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
+
+            {/* Tug-of-War Gauge with Pre-Draft Elo Tick */}
+            <div className="relative flex h-2.5 w-full overflow-hidden rounded-full bg-[#172131]">
+              <div
+                className={`h-full transition-all duration-300 ${
+                  ourMapSide === "blue" ? "bg-[#00AEEF]" : "bg-[#E5484D]"
+                }`}
+                style={{ width: `${Math.round(draftEdge.projectedProb * 100)}%` }}
+              />
+              <div
+                className={`h-full transition-all duration-300 ${
+                  oppMapSide === "blue" ? "bg-[#00AEEF]/45" : "bg-[#E5484D]/45"
+                }`}
+                style={{ width: `${100 - Math.round(draftEdge.projectedProb * 100)}%` }}
+              />
+              {/* Pre-Draft Elo Baseline Tick */}
+              <div
+                className="pointer-events-none absolute top-0 h-full w-[2px] bg-white shadow-[0_0_4px_#000]"
+                style={{ left: `${Math.round(draftEdge.pregameBaseProb * 100)}%` }}
+                title={`Pre-Draft Elo & Side Baseline: ${(draftEdge.pregameBaseProb * 100).toFixed(
+                  1
+                )}%`}
+              />
+            </div>
+
+            <div className="flex items-center justify-between font-mono text-[10.5px] text-[#8FA0BA] tabular-nums">
+              <span className="font-bold text-[#F1F5FB]">
+                {Math.round(draftEdge.projectedProb * 100)}%
+              </span>
+              <span>
+                Base {(draftEdge.pregameBaseProb * 100).toFixed(1)}% · Band{" "}
+                {Math.round(draftEdge.probBand[0] * 100)}–
+                {Math.round(draftEdge.probBand[1] * 100)}%
+              </span>
+              <span className="font-bold text-[#F1F5FB]">
+                {100 - Math.round(draftEdge.projectedProb * 100)}%
+              </span>
+            </div>
+          </div>
+
+          {/* Right: Opponent 5 Ban Slots + Opponent Crest */}
+          <div className="flex flex-wrap items-center justify-between gap-3 xl:col-span-4">
+            <div className="flex items-center gap-1" aria-label={`${oppTeam.team_name} Bans`}>
+              {[0, 1, 2, 3, 4].map((bIdx) => {
+                const bChamp = oppBans[bIdx];
+                const isNextOppBan =
+                  activeSlot?.type === "ban" && !isOurTurn && oppBans.length === bIdx;
+                return (
+                  <React.Fragment key={bIdx}>
+                    {bIdx === 3 && <span className="mx-1 h-6 w-[1px] bg-[#263449]" />}
+                    {bChamp ? (
                       <ChampAvatar
-                        name={pChamp}
-                        ddKey={model.champions[pChamp]?.dd_key}
-                        size="md"
+                        name={bChamp}
+                        ddKey={model.champions[bChamp]?.dd_key}
+                        size="sm"
+                        banned
                       />
                     ) : (
                       <div
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] border font-mono text-[11px] ${
-                          isNextOurPickSlot
-                            ? "border-[#00AEEF] bg-[#00AEEF]/15 text-[#7CE7FF]"
-                            : "border-dashed border-[#2A364B] bg-[#0E131C] text-[#6E7D96]"
+                        className={`flex h-8 w-8 items-center justify-center rounded-[5px] border font-mono text-[9.5px] ${
+                          isNextOppBan
+                            ? "border-[#E5484D] bg-[#281217] font-bold text-[#FF9296] active-slot-red"
+                            : "border-dashed border-[#27354A] bg-[#0B1018] text-[#5D6E88]"
                         }`}
                       >
-                        P{pIdx + 1}
+                        B{bIdx + 1}
                       </div>
                     )}
-                    <div className="min-w-0">
-                      <div className="truncate text-[13.5px] font-semibold text-[#EEF2F8]">
-                        {pChamp || (isNextOurPickSlot ? "Active Pick Slot" : `Pick ${pIdx + 1}`)}
-                      </div>
-                      {resolved ? (
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#9BA8BE]">
-                          <RoleGlyph role={resolved.primaryRole} className="h-3 w-3 text-[#00AEEF]" />
-                          <span>{assignedPlayer?.player_name}</span>
-                          <span
-                            className={`rounded-[2px] px-1 py-[0.5px] text-[10px] ${
-                              resolved.flexBadge === "locked"
-                                ? "bg-[#1A2334] text-[#9BA8BE]"
-                                : "bg-[#00AEEF]/15 text-[#7CE7FF]"
-                            }`}
-                          >
-                            {resolved.flexNote}
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="font-mono text-[11px] text-[#6E7D96]">
-                          {ourIsFirstPick ? ["FP P1", "FP P2", "FP P3", "FP P4", "FP P5"][pIdx] : ["SP P1", "SP P2", "SP P3", "SP P4", "SP P5"][pIdx]}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Open-Role Probability Footer */}
-          <div className="mt-auto border-t border-[#1E2736] bg-[#0D121B] px-3.5 py-2.5">
-            <div className="mb-1.5 font-mono text-[10.5px] uppercase text-[#7D8CA3]">
-              {t(locale, "unfilled_roles")}
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {ROLES.map((r) => {
-                const p = ourRoleState.openRoleProbs[r];
-                return (
-                  <span
-                    key={r}
-                    className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums ${
-                      p >= 0.45
-                        ? "border-[#2B3950] bg-[#162032] text-[#D5DFEE]"
-                        : "border-[#1A2230] bg-[#0F141E] text-[#56637A]"
-                    }`}
-                  >
-                    {r.slice(0, 3).toUpperCase()} {Math.round(p * 100)}%
-                  </span>
+                  </React.Fragment>
                 );
               })}
             </div>
+
+            <div className="flex items-center gap-2.5 text-right">
+              <div>
+                <div className="font-display text-[21px] font-bold uppercase leading-none tracking-wide text-[#F8FAFC]">
+                  {oppTeam.team_name}
+                </div>
+                <div className="mt-1 flex items-center justify-end gap-1.5 font-mono text-[10.5px] text-[#8FA0BA]">
+                  <span className="text-[#FCD34D]">
+                    {!ourIsFirstPick ? "1ST PICK" : "2ND PICK"}
+                  </span>
+                  <span>·</span>
+                  <span className={oppMapSide === "blue" ? "text-[#5CE1FF]" : "text-[#FF8D91]"}>
+                    {oppMapSide.toUpperCase()} MAP
+                  </span>
+                </div>
+              </div>
+              <TeamCrest teamName={oppTeam.team_name} accentHint={oppMapSide} size="md" />
+            </div>
           </div>
-        </section>
+        </div>
 
-        {/* CENTER COLUMN (6 cols): LIVE TURN ENGINE, DRAFT EDGE WATERFALL, RECOMMENDATIONS & PICKER */}
-        <section className="flex flex-col gap-3.5 xl:col-span-6">
-          {/* 1. Elo-Deconfounded Draft Edge Decomposition + Meta <-> Comfort Slider */}
-          <div className="rounded-[6px] border border-[#222B3B] bg-[#111620] p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[14px] font-semibold text-[#EEF2F8]">
-                {t(locale, "draft_edge_heading")}
-              </h2>
-              <div className="flex items-center gap-2 font-mono text-[11.5px] tabular-nums">
-                <span className="text-[#8D9DB5]">
-                  {t(locale, "pregame_elo_prior")}:{" "}
-                  <strong className="text-[#C7D2E4]">
-                    {(draftEdge.pregameBaseProb * 100).toFixed(1)}%
-                  </strong>
-                </span>
-                <span className="text-[#334155]">|</span>
-                <span className="text-[#8D9DB5]">
-                  {t(locale, "net_draft_edge")}:{" "}
-                  <strong
-                    className={
-                      draftEdge.netDraftEdgePct >= 0 ? "text-[#10B981]" : "text-[#FF8589]"
-                    }
-                  >
-                    {draftEdge.netDraftEdgePct >= 0 ? "+" : ""}
-                    {draftEdge.netDraftEdgePct.toFixed(2)}%
-                  </strong>
-                </span>
-                <span className="text-[#334155]">|</span>
-                <span className="rounded-[3px] border border-[#2B374D] bg-[#161E2C] px-1.5 py-0.5 text-[#EEF2F8]">
-                  {Math.round(draftEdge.probBand[0] * 100)}–
-                  {Math.round(draftEdge.probBand[1] * 100)}%
-                </span>
-              </div>
-            </div>
-
-            {/* Dual Tug-of-War Win Projection Bar */}
-            <div className="mt-2.5">
-              <div className="flex h-2.5 w-full overflow-hidden rounded-[3px] border border-[#263246] bg-[#1A2232]">
-                <div
-                  className={ourMapSide === "blue" ? "bg-[#00AEEF]" : "bg-[#E5484D]"}
-                  style={{ width: `${Math.round(draftEdge.projectedProb * 100)}%` }}
-                />
-                <div
-                  className={oppMapSide === "blue" ? "bg-[#00AEEF]/45" : "bg-[#E5484D]/45"}
-                  style={{ width: `${100 - Math.round(draftEdge.projectedProb * 100)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* 5 Additive Component Chips */}
-            <div className="mt-2.5 grid grid-cols-2 gap-1.5 sm:grid-cols-5 font-mono text-[11px] tabular-nums">
+        {/* Expandable 5-Component Elo-Deconfounded Waterfall & Meta <-> Comfort Philosophy Slider */}
+        {edgeDrawerOpen && (
+          <div className="border-t border-[#1C2739] bg-[#090E16] px-4 py-3">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 font-mono text-[11px] tabular-nums">
               {[
                 [t(locale, "factor_comfort"), draftEdge.factorsPct.comfortForm],
                 [t(locale, "factor_synergy"), draftEdge.factorsPct.duoSynergy],
@@ -794,18 +944,16 @@ export function DraftCockpitView({
                 return (
                   <div
                     key={String(lbl)}
-                    className="rounded-[4px] border border-[#1E2736] bg-[#0D121B] px-2 py-1.5"
+                    className="rounded-[6px] border border-[#1E2B3E] bg-[#0E1522] px-2.5 py-1.5"
                   >
-                    <div className="truncate font-sans text-[10.5px] text-[#8D9DB5]">
-                      {String(lbl)}
-                    </div>
+                    <div className="font-sans text-[10.5px] text-[#8898B3]">{String(lbl)}</div>
                     <div
-                      className={`mt-0.5 font-semibold ${
+                      className={`mt-0.5 text-[13px] font-bold ${
                         num > 0.05
-                          ? "text-[#10B981]"
+                          ? "text-[#34D399]"
                           : num < -0.05
-                          ? "text-[#FF8589]"
-                          : "text-[#C7D2E4]"
+                          ? "text-[#FF8D91]"
+                          : "text-[#D6E1F2]"
                       }`}
                     >
                       {num >= 0 ? "+" : ""}
@@ -816,17 +964,18 @@ export function DraftCockpitView({
               })}
             </div>
 
-            {/* Coaching Philosophy Slider: Meta Priority <-> Player Comfort */}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#1E2736] pt-2.5 text-[12px]">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#172233] pt-2.5 text-[12px]">
               <label
                 htmlFor="comfort-slider"
-                className="inline-flex items-center gap-1.5 font-medium text-[#B8C4D9]"
+                className="inline-flex items-center gap-1.5 font-medium text-[#C5D2E6]"
               >
                 <Sliders className="h-3.5 w-3.5 text-[#00AEEF]" />
                 <span>{t(locale, "meta_comfort_slider")}</span>
               </label>
-              <div className="flex items-center gap-2.5">
-                <span className="font-mono text-[11px] text-[#7D8CA3]">Meta {100 - comfortSlider}%</span>
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-[11px] text-[#8898B3] tabular-nums">
+                  Meta {100 - comfortSlider}%
+                </span>
                 <input
                   id="comfort-slider"
                   type="range"
@@ -835,76 +984,229 @@ export function DraftCockpitView({
                   step={5}
                   value={comfortSlider}
                   onChange={(e) => setComfortSlider(Number(e.target.value))}
-                  className="h-1.5 w-32 accent-[#00AEEF] cursor-pointer"
+                  className="h-1.5 w-36 accent-[#00AEEF] cursor-pointer"
                 />
-                <span className="font-mono text-[11px] text-[#5CE1FF] tabular-nums">
+                <span className="font-mono text-[11px] font-semibold text-[#7CE7FF] tabular-nums">
                   Comfort {comfortSlider}%
                 </span>
               </div>
             </div>
           </div>
+        )}
+      </section>
 
-          {/* 2. Active Turn Status + Top-5 Recommendations + Opponent Next Responses */}
-          <div className="rounded-[6px] border border-[#222B3B] bg-[#111620] p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E2736] pb-2.5">
-              {activeSlot ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`rounded-[3px] px-2 py-0.5 font-mono text-[11.5px] font-bold uppercase ${
-                      activeSlot.type === "ban"
-                        ? "bg-[#E5484D]/20 text-[#FF8589] border border-[#E5484D]/45"
-                        : "bg-[#00AEEF]/20 text-[#7CE7FF] border border-[#00AEEF]/45"
-                    }`}
-                  >
-                    Turn {activeSlot.seq}/20 · {activeSlot.label} ({activeSlot.type.toUpperCase()})
-                  </span>
-                  <span className="text-[13.5px] font-semibold text-[#EEF2F8]">
-                    {isOurTurn ? ourTeam.team_name : oppTeam.team_name} Acting
-                  </span>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[#10B981]">
-                  <Check className="h-4 w-4" />
-                  <span>Draft Complete (20/20 Actions Locked)</span>
-                </div>
-              )}
+      {/* 3. Symmetric 3-Column Broadcast Champion Select Arena */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        {/* LEFT COLUMN (3 cols): OUR TEAM 5 CINEMATIC SPLASH-ART PICK SLOTS */}
+        <section className="flex flex-col gap-2 xl:col-span-3">
+          {[0, 1, 2, 3, 4].map((pIdx) => {
+            const pChamp = ourPicks[pIdx];
+            const resolved = ourRoleState.resolvedPicks[pIdx];
+            const assignedPlayer = resolved ? ourLineup[resolved.primaryRole] : undefined;
+            const isNextOurPickSlot =
+              activeSlot?.type === "pick" && isOurTurn && ourPicks.length === pIdx;
+            const slotCode = ourIsFirstPick
+              ? ["FP P1", "FP P2", "FP P3", "FP P4", "FP P5"][pIdx]
+              : ["SP P1", "SP P2", "SP P3", "SP P4", "SP P5"][pIdx];
 
-              <button
-                type="button"
-                onClick={() => setClockEnabled((v) => !v)}
-                className={`inline-flex items-center gap-1 rounded-[4px] border px-2 py-0.5 font-mono text-[11.5px] cursor-pointer tabular-nums ${
-                  clockEnabled
-                    ? "border-[#F5A524]/50 bg-[#F5A524]/15 text-[#FCD34D]"
-                    : "border-[#2A364B] bg-[#151D2B] text-[#8D9DB5]"
+            return (
+              <div
+                key={`our-pick-${pIdx}`}
+                className={`relative flex h-[76px] items-center justify-between overflow-hidden rounded-[8px] border px-3.5 transition-all ${
+                  pChamp
+                    ? ourMapSide === "blue"
+                      ? "border-[#00AEEF]/45 bg-[#0D1522]"
+                      : "border-[#E5484D]/45 bg-[#191016]"
+                    : isNextOurPickSlot
+                    ? ourMapSide === "blue"
+                      ? "border-[#00AEEF] bg-[#0E1D30] active-slot-blue"
+                      : "border-[#E5484D] bg-[#241117] active-slot-red"
+                    : "border-[#1D293B] bg-[#0B1018]"
                 }`}
               >
-                <Clock className="h-3 w-3" />
-                <span>{clockEnabled ? `${secondsLeft}s` : t(locale, "timer_off")}</span>
-              </button>
-            </div>
+                {pChamp && (
+                  <ChampSplashBackdrop
+                    name={pChamp}
+                    ddKey={model.champions[pChamp]?.dd_key}
+                    align="left"
+                  />
+                )}
 
-            {activeSlot && (
-              <div className="mt-3">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[12.5px] font-semibold text-[#D5DFEE]">
-                    {t(locale, "top_recommendations")} (1-Click Lock)
+                {/* Faction Edge Indicator Bar */}
+                <span
+                  className={`pointer-events-none absolute inset-y-0 left-0 w-[3px] ${
+                    pChamp || isNextOurPickSlot
+                      ? ourMapSide === "blue"
+                        ? "bg-[#00AEEF]"
+                        : "bg-[#E5484D]"
+                      : "bg-[#1F2C40]"
+                  }`}
+                />
+
+                <div className="relative z-10 flex w-full items-center justify-between gap-2 pl-1">
+                  <div className="min-w-0">
+                    {pChamp && resolved ? (
+                      <>
+                        <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase text-[#9ADCF8]">
+                          <RoleGlyph role={resolved.primaryRole} className="h-3 w-3" />
+                          <span>{assignedPlayer?.player_name}</span>
+                          <span className="rounded-[3px] border border-white/15 bg-black/45 px-1 py-[0.5px] text-[9.5px] text-[#E2E8F0]">
+                            {resolved.flexNote}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 truncate font-display text-[23px] font-bold uppercase leading-none tracking-wide text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+                          {pChamp}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#7888A3]">
+                          {slotCode}
+                        </div>
+                        <div
+                          className={`mt-0.5 font-display text-[18px] font-bold uppercase ${
+                            isNextOurPickSlot ? "text-[#7CE7FF]" : "text-[#4D5E78]"
+                          }`}
+                        >
+                          {isNextOurPickSlot ? "Selecting Now..." : `Pick Slot ${pIdx + 1}`}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Compact Open-Role Solver Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[7px] border border-[#1C2739] bg-[#0B1018] px-3 py-2">
+            <span className="font-mono text-[10px] uppercase text-[#7888A3]">
+              {t(locale, "unfilled_roles")}:
+            </span>
+            <div className="flex flex-wrap gap-1">
+              {ROLES.map((r) => {
+                const p = ourRoleState.openRoleProbs[r];
+                return (
+                  <span
+                    key={r}
+                    className={`rounded-[3px] px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                      p >= 0.45
+                        ? "bg-[#152236] font-semibold text-[#7CE7FF]"
+                        : "bg-[#0E141E] text-[#4A5A73]"
+                    }`}
+                  >
+                    {r.slice(0, 3).toUpperCase()} {Math.round(p * 100)}%
                   </span>
-                  <span className="font-mono text-[11px] text-[#7D8CA3]">
-                    {isOurTurn ? ourTeam.team_name : oppTeam.team_name} perspective
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* CENTER COLUMN (6 cols): AI COACH ADVISOR + FAST 155-CHAMPION GRID */}
+        <section className="flex flex-col gap-3 xl:col-span-6">
+          {/* Contextual Duo-Lock Trap Warning Banner (only shown when active threat exists) */}
+          {duoThreats.length > 0 && (
+            <div className="flex items-start gap-2.5 rounded-[8px] border border-[#F59E0B]/50 bg-[#1B1307] px-3.5 py-2.5 text-[12px]">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#FBBF24]" />
+              <div>
+                <span className="font-semibold text-[#FDE68A]">
+                  Duo-Lock Double-Pick Trap ({duoThreats[0].turnWindow}):{" "}
+                  {duoThreats[0].champA} + {duoThreats[0].champB}
+                </span>
+                <span className="ml-1.5 text-[#E5D3B3]">{duoThreats[0].note}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Tactical Slot Recommendations Card */}
+          {activeSlot && primaryRec && (
+            <div className="tactical-panel rounded-[9px] p-3.5">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="font-display text-[17px] font-bold uppercase tracking-wide text-[#F8FAFC]">
+                  {t(locale, "top_recommendations")} —{" "}
+                  <span className="text-[#7CE7FF]">
+                    {isOurTurn ? ourTeam.team_name : oppTeam.team_name}
                   </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEdgeDrawerOpen((v) => !v)}
+                  className="font-mono text-[10.5px] text-[#8FA0BA] hover:text-white cursor-pointer"
+                >
+                  Comfort Weight: {comfortSlider}% ▾
+                </button>
+              </div>
+
+              {/* Featured #1 Call */}
+              <button
+                type="button"
+                onClick={() => lockChampion(primaryRec.champion)}
+                className="tactical-btn relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-[8px] border border-[#00AEEF]/55 bg-[#101B2B] p-3 text-left hover:border-[#7CE7FF] cursor-pointer"
+              >
+                <ChampSplashBackdrop
+                  name={primaryRec.champion}
+                  ddKey={model.champions[primaryRec.champion]?.dd_key}
+                  align="left"
+                />
+                <div className="relative z-10 flex items-center gap-3 min-w-0">
+                  <ChampAvatar
+                    name={primaryRec.champion}
+                    ddKey={model.champions[primaryRec.champion]?.dd_key}
+                    size="lg"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-[3px] bg-[#00AEEF] px-1.5 py-[1px] font-mono text-[10px] font-bold text-[#05101A]">
+                        #1 CALL
+                      </span>
+                      <span className="font-display text-[22px] font-bold uppercase leading-none text-white">
+                        {primaryRec.champion}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono text-[10.5px] uppercase text-[#9ADCF8]">
+                        <RoleGlyph role={primaryRec.role} className="h-3 w-3" />
+                        {primaryRec.role}
+                      </span>
+                      {primaryRec.tags.slice(0, 2).map((tg) => (
+                        <span
+                          key={tg}
+                          className="rounded-[3px] border border-white/15 bg-black/50 px-1.5 py-[1px] font-mono text-[10px] text-[#E2E8F0]"
+                        >
+                          {tg}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="mt-1 truncate text-[12px] text-[#D0DCF0]">{primaryRec.reason}</p>
+                    {primaryRec.volatileBlindWarning && (
+                      <div className="mt-1 flex items-center gap-1 text-[11px] text-[#FCD34D]">
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{primaryRec.volatileBlindWarning}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div className="divide-y divide-[#1A2230] rounded-[4px] border border-[#1E2736] bg-[#0D121B]">
-                  {topRecommendations.map((rec, idx) => (
+                <div className="relative z-10 shrink-0 text-right">
+                  <div className="font-mono text-[18px] font-bold text-[#7CE7FF] tabular-nums">
+                    {Math.round(primaryRec.probability * 100)}%
+                  </div>
+                  <div className="font-mono text-[10px] uppercase text-[#A3B8D6]">Click Lock</div>
+                </div>
+              </button>
+
+              {/* Compact 2x2 Grid for #2..#5 Calls */}
+              {secondaryRecs.length > 0 && (
+                <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {secondaryRecs.map((rec, idx) => (
                     <button
                       key={rec.champion}
                       type="button"
                       onClick={() => lockChampion(rec.champion)}
-                      className="flex w-full items-center justify-between gap-2.5 px-3 py-2 text-left hover:bg-[#162032] transition-colors cursor-pointer"
+                      className="tactical-btn flex items-center justify-between gap-2 rounded-[6px] border border-[#223047] bg-[#0C121D] px-2.5 py-2 text-left hover:border-[#00AEEF]/55 hover:bg-[#131E30] cursor-pointer"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-4 font-mono text-[11px] font-bold text-[#6E7D96]">
-                          #{idx + 1}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono text-[10.5px] font-bold text-[#6E7F99]">
+                          #{idx + 2}
                         </span>
                         <ChampAvatar
                           name={rec.champion}
@@ -912,72 +1214,57 @@ export function DraftCockpitView({
                           size="sm"
                         />
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[13px] font-semibold text-[#EEF2F8]">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-[13px] font-semibold text-[#F1F5FB]">
                               {rec.champion}
                             </span>
-                            <span className="inline-flex items-center gap-0.5 font-mono text-[10.5px] uppercase text-[#8D9DB5]">
-                              <RoleGlyph role={rec.role} className="h-3 w-3" />
-                              {rec.role}
-                            </span>
-                            {rec.tags.map((tg) => (
-                              <span
-                                key={tg}
-                                className="rounded-[2px] border border-[#28354A] bg-[#161F2E] px-1.5 py-[0.5px] font-mono text-[10px] text-[#7CE7FF]"
-                              >
-                                {tg}
-                              </span>
-                            ))}
+                            <RoleGlyph role={rec.role} className="h-3 w-3 shrink-0 text-[#7A8BA6]" />
                           </div>
-                          <div className="truncate text-[11.5px] text-[#9BA8BE]">{rec.reason}</div>
-                          {rec.volatileBlindWarning && (
-                            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[#F59E0B]">
-                              <AlertTriangle className="h-3 w-3 shrink-0" />
-                              <span>{rec.volatileBlindWarning}</span>
-                            </div>
-                          )}
+                          <div className="truncate text-[11px] text-[#8898B3]">
+                            {rec.tags[0] ?? rec.reason}
+                          </div>
                         </div>
                       </div>
-                      <span className="shrink-0 font-mono text-[12px] font-semibold text-[#5CE1FF] tabular-nums">
+                      <span className="shrink-0 font-mono text-[12px] font-semibold text-[#7CE7FF] tabular-nums">
                         {Math.round(rec.probability * 100)}%
                       </span>
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* Predicted Opponent Next Responses */}
-            {predictedOppResponses.length > 0 && isOurTurn && (
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#1E2736] bg-[#0E131C] px-3 py-2 text-[11.5px]">
-                <span className="font-medium text-[#9BA8BE]">
-                  {t(locale, "predicted_opp_responses")} ({oppTeam.team_name}):
-                </span>
-                <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums">
-                  {predictedOppResponses.map((pr) => (
-                    <span
-                      key={pr.champion}
-                      className="inline-flex items-center gap-1 text-[#EEF2F8]"
-                    >
-                      <ChampAvatar
-                        name={pr.champion}
-                        ddKey={model.champions[pr.champion]?.dd_key}
-                        size="xs"
-                      />
-                      <span>{pr.champion}</span>
-                      <span className="text-[#8D9DB5]">({Math.round(pr.probability * 100)}%)</span>
-                    </span>
-                  ))}
+              {/* Expected Opponent Next Response Lookahead */}
+              {predictedOppResponses.length > 0 && isOurTurn && (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#1B2638] pt-2 text-[11.5px]">
+                  <span className="font-mono text-[10.5px] uppercase text-[#8898B3]">
+                    {t(locale, "predicted_opp_responses")} ({oppTeam.team_name}):
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2.5 font-mono tabular-nums">
+                    {predictedOppResponses.map((pr) => (
+                      <span
+                        key={pr.champion}
+                        className="inline-flex items-center gap-1 text-[#DCE6F5]"
+                      >
+                        <ChampAvatar
+                          name={pr.champion}
+                          ddKey={model.champions[pr.champion]?.dd_key}
+                          size="xs"
+                        />
+                        <span>{pr.champion}</span>
+                        <span className="text-[#7D8EA8]">{Math.round(pr.probability * 100)}%</span>
+                      </span>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
-          {/* 3. Zero-Friction Keyboard Search & 155-Champion Selector Grid */}
-          <div className="rounded-[6px] border border-[#222B3B] bg-[#111620] p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-              <div className="relative flex-1 min-w-[210px]">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7D8CA3]" />
+          {/* Fast 155-Champion Tactical Grid */}
+          <div className="tactical-panel flex flex-1 flex-col rounded-[9px] p-3.5">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7888A3]" />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -985,29 +1272,29 @@ export function DraftCockpitView({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
                   placeholder={t(locale, "search_placeholder")}
-                  className="w-full rounded-[4px] border border-[#2B374D] bg-[#0D121B] py-1.5 pl-8 pr-3 text-[12.5px] text-[#EEF2F8] placeholder-[#6E7D96] focus:border-[#00AEEF] focus:outline-none"
+                  className="w-full rounded-[6px] border border-[#26354B] bg-[#080C13] py-1.5 pl-8 pr-3 text-[12.5px] text-[#F1F5FB] placeholder-[#687790] focus:border-[#00AEEF] focus:outline-none"
                 />
               </div>
 
-              <div className="inline-flex rounded-[4px] border border-[#253044] bg-[#0D121B] p-0.5">
+              <div className="inline-flex rounded-[6px] border border-[#243247] bg-[#080C13] p-0.5">
                 {(["all", ...ROLES] as const).map((rf) => (
                   <button
                     key={rf}
                     type="button"
                     onClick={() => setRoleFilter(rf)}
-                    className={`rounded-[3px] px-2 py-1 font-mono text-[11px] uppercase cursor-pointer ${
+                    className={`tactical-btn inline-flex items-center gap-1 rounded-[4px] px-2 py-1 font-mono text-[10.5px] font-semibold uppercase cursor-pointer ${
                       roleFilter === rf
-                        ? "bg-[#1E2A3F] text-[#7CE7FF]"
-                        : "text-[#8D9DB5] hover:text-[#EEF2F8]"
+                        ? "bg-[#19283D] text-[#7CE7FF]"
+                        : "text-[#8898B3] hover:text-[#F1F5FB]"
                     }`}
                   >
-                    {rf === "all" ? "ALL" : rf.slice(0, 3)}
+                    {rf === "all" ? "ALL" : <RoleGlyph role={rf} className="h-3.5 w-3.5" />}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="grid max-h-[256px] grid-cols-5 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-8">
+            <div className="grid max-h-[248px] grid-cols-5 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-7 md:grid-cols-8">
               {filteredChampions.map((c) => {
                 const bGame = burnedMap.get(c.name);
                 const isUsed = usedInCurrentGame.has(c.name);
@@ -1019,20 +1306,20 @@ export function DraftCockpitView({
                     type="button"
                     disabled={disabled}
                     onClick={() => lockChampion(c.name)}
-                    className={`flex flex-col items-center gap-1 rounded-[4px] border p-1.5 text-center transition-colors ${
+                    className={`tactical-btn flex flex-col items-center gap-1 rounded-[6px] border p-1.5 text-center ${
                       disabled
-                        ? "border-[#1A2230] bg-[#0C1018] opacity-45 cursor-not-allowed"
-                        : "border-[#222D40] bg-[#141B27] hover:border-[#00AEEF] cursor-pointer"
+                        ? "border-[#161F2E] bg-[#090D14] opacity-40 cursor-not-allowed"
+                        : "border-[#212E42] bg-[#101724] hover:border-[#00AEEF] hover:bg-[#162133] cursor-pointer"
                     }`}
                   >
                     <ChampAvatar
                       name={c.name}
                       ddKey={c.dd_key}
-                      size="sm"
+                      size="md"
                       burnedGame={bGame}
                       banned={isUsed && !ourPicks.includes(c.name) && !oppPicks.includes(c.name)}
                     />
-                    <span className="w-full truncate text-[10.5px] font-medium text-[#D5DFEE]">
+                    <span className="w-full truncate text-[10.5px] font-medium text-[#D8E3F4]">
                       {c.name}
                     </span>
                   </button>
@@ -1042,221 +1329,342 @@ export function DraftCockpitView({
           </div>
         </section>
 
-        {/* RIGHT COLUMN (3 cols): OPPONENT STACK + BAN INTENT / DUO-LOCK / MACRO / FIRST SELECTION */}
-        <section className="flex flex-col gap-3.5 xl:col-span-3">
-          {/* Opponent Draft Stack */}
-          <div
-            className={`flex flex-col rounded-[6px] border bg-[#111620] ${
-              oppMapSide === "blue" ? "border-[#00AEEF]/45" : "border-[#E5484D]/45"
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-[#1E2736] px-3.5 py-2.5">
-              <div>
-                <div className="text-[14px] font-semibold text-[#EEF2F8]">{oppTeam.team_name}</div>
-                <div className="mt-1 flex items-center gap-1.5">
-                  <MapSideBadge side={oppMapSide} locale={locale} />
-                  <PickOrderBadge isFirstPick={!ourIsFirstPick} locale={locale} />
-                </div>
-              </div>
-              <div className="text-right font-mono text-[11px] text-[#8D9DB5] tabular-nums">
-                <div>Elo {Math.round(oppTeam.elo)}</div>
-                <div>{oppTeam.coach_dna.active_regime.head_coach}</div>
-              </div>
-            </div>
+        {/* RIGHT COLUMN (3 cols): OPPONENT TEAM 5 CINEMATIC SPLASH-ART PICK SLOTS (SYMMETRIC MIRROR) */}
+        <section className="flex flex-col gap-2 xl:col-span-3">
+          {[0, 1, 2, 3, 4].map((pIdx) => {
+            const pChamp = oppPicks[pIdx];
+            const resolved = oppRoleState.resolvedPicks[pIdx];
+            const assignedPlayer = resolved ? oppLineup[resolved.primaryRole] : undefined;
+            const isNextOppPick =
+              activeSlot?.type === "pick" && !isOurTurn && oppPicks.length === pIdx;
+            const slotCode = !ourIsFirstPick
+              ? ["FP P1", "FP P2", "FP P3", "FP P4", "FP P5"][pIdx]
+              : ["SP P1", "SP P2", "SP P3", "SP P4", "SP P5"][pIdx];
 
-            {/* Opponent Bans */}
-            <div className="flex items-center justify-between gap-1.5 border-b border-[#1E2736] bg-[#0D121B] px-3 py-2">
-              <span className="font-mono text-[10.5px] uppercase text-[#7D8CA3]">{t(locale, "bans_label")}</span>
-              <div className="flex items-center gap-1">
-                {[0, 1, 2, 3, 4].map((bIdx) => {
-                  const bChamp = oppBans[bIdx];
-                  return (
-                    <React.Fragment key={bIdx}>
-                      {bIdx === 3 && <span className="mx-0.5 h-5 w-[1px] bg-[#263246]" />}
-                      {bChamp ? (
-                        <ChampAvatar
-                          name={bChamp}
-                          ddKey={model.champions[bChamp]?.dd_key}
-                          size="xs"
-                          banned
-                        />
-                      ) : (
-                        <div className="h-6 w-6 rounded-[3px] border border-dashed border-[#273246] bg-[#131926]" />
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-            </div>
+            return (
+              <div
+                key={`opp-pick-${pIdx}`}
+                className={`relative flex h-[76px] items-center justify-end overflow-hidden rounded-[8px] border px-3.5 text-right transition-all ${
+                  pChamp
+                    ? oppMapSide === "blue"
+                      ? "border-[#00AEEF]/45 bg-[#0D1522]"
+                      : "border-[#E5484D]/45 bg-[#191016]"
+                    : isNextOppPick
+                    ? oppMapSide === "blue"
+                      ? "border-[#00AEEF] bg-[#0E1D30] active-slot-blue"
+                      : "border-[#E5484D] bg-[#241117] active-slot-red"
+                    : "border-[#1D293B] bg-[#0B1018]"
+                }`}
+              >
+                {pChamp && (
+                  <ChampSplashBackdrop
+                    name={pChamp}
+                    ddKey={model.champions[pChamp]?.dd_key}
+                    align="right"
+                  />
+                )}
 
-            {/* Opponent 5 Picks */}
-            <div className="divide-y divide-[#1A2230]">
-              {[0, 1, 2, 3, 4].map((pIdx) => {
-                const pChamp = oppPicks[pIdx];
-                const resolved = oppRoleState.resolvedPicks[pIdx];
-                const assignedPlayer = resolved ? oppLineup[resolved.primaryRole] : undefined;
-                const isNextOppPick =
-                  activeSlot?.type === "pick" && !isOurTurn && oppPicks.length === pIdx;
+                {/* Right Faction Edge Indicator Bar */}
+                <span
+                  className={`pointer-events-none absolute inset-y-0 right-0 w-[3px] ${
+                    pChamp || isNextOppPick
+                      ? oppMapSide === "blue"
+                        ? "bg-[#00AEEF]"
+                        : "bg-[#E5484D]"
+                      : "bg-[#1F2C40]"
+                  }`}
+                />
 
-                return (
-                  <div
-                    key={pIdx}
-                    className={`flex items-center justify-between gap-2.5 px-3.5 py-2.5 ${
-                      isNextOppPick ? "bg-[#E5484D]/10" : ""
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {pChamp ? (
-                        <ChampAvatar
-                          name={pChamp}
-                          ddKey={model.champions[pChamp]?.dd_key}
-                          size="sm"
-                        />
-                      ) : (
+                <div className="relative z-10 flex w-full items-center justify-end gap-2 pr-1">
+                  <div className="min-w-0">
+                    {pChamp && resolved ? (
+                      <>
+                        <div className="flex items-center justify-end gap-1.5 font-mono text-[10.5px] font-semibold uppercase text-[#FDA4AF]">
+                          <span className="rounded-[3px] border border-white/15 bg-black/45 px-1 py-[0.5px] text-[9.5px] text-[#E2E8F0]">
+                            {resolved.flexNote}
+                          </span>
+                          <span>{assignedPlayer?.player_name}</span>
+                          <RoleGlyph role={resolved.primaryRole} className="h-3 w-3" />
+                        </div>
+                        <div className="mt-0.5 truncate font-display text-[23px] font-bold uppercase leading-none tracking-wide text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+                          {pChamp}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#7888A3]">
+                          {slotCode}
+                        </div>
                         <div
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border font-mono text-[10.5px] ${
-                            isNextOppPick
-                              ? "border-[#E5484D] bg-[#E5484D]/15 text-[#FF9CA0]"
-                              : "border-dashed border-[#2A364B] bg-[#0E131C] text-[#6E7D96]"
+                          className={`mt-0.5 font-display text-[18px] font-bold uppercase ${
+                            isNextOppPick ? "text-[#FF9296]" : "text-[#4D5E78]"
                           }`}
                         >
-                          P{pIdx + 1}
+                          {isNextOppPick ? "Opponent Selecting..." : `Opp Pick ${pIdx + 1}`}
                         </div>
-                      )}
-                      <div className="min-w-0">
-                        <div className="truncate text-[13px] font-semibold text-[#EEF2F8]">
-                          {pChamp || `Opp Pick ${pIdx + 1}`}
-                        </div>
-                        {resolved && (
-                          <div className="flex flex-wrap items-center gap-1 font-mono text-[10.5px] text-[#9BA8BE]">
-                            <span>{assignedPlayer?.player_name}</span>
-                            <span className="text-[#7CE7FF]">· {resolved.flexNote}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                      </>
+                    )}
                   </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Compact Opponent Open-Role Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[7px] border border-[#1C2739] bg-[#0B1018] px-3 py-2">
+            <span className="font-mono text-[10px] uppercase text-[#7888A3]">
+              {oppTeam.team_name}:
+            </span>
+            <div className="flex flex-wrap gap-1">
+              {ROLES.map((r) => {
+                const p = oppRoleState.openRoleProbs[r];
+                return (
+                  <span
+                    key={r}
+                    className={`rounded-[3px] px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                      p >= 0.45
+                        ? "bg-[#26141A] font-semibold text-[#FDA4AF]"
+                        : "bg-[#0E141E] text-[#4A5A73]"
+                    }`}
+                  >
+                    {r.slice(0, 3).toUpperCase()} {Math.round(p * 100)}%
+                  </span>
                 );
               })}
             </div>
           </div>
+        </section>
+      </div>
 
-          {/* Ban Intent Reader + SP1+SP2 Duo-Lock Trap Radar */}
-          <div className="rounded-[6px] border border-[#222B3B] bg-[#111620] p-3.5">
-            <h3 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-[#EEF2F8]">
-              <ShieldAlert className="h-4 w-4 text-[#F5A524]" />
-              <span>{t(locale, "ban_intent_heading")}</span>
-            </h3>
+      {/* 4. Clean 3-Tab Tactical Intelligence Dock (Zero Clutter) */}
+      <section className="tactical-panel overflow-hidden rounded-[10px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1C2739] bg-[#0A0F17] px-4 py-2.5">
+          <div className="inline-flex flex-wrap rounded-[6px] border border-[#243247] bg-[#070B11] p-0.5">
+            {(
+              [
+                [
+                  "bans",
+                  ShieldAlert,
+                  `${t(locale, "ban_intent_heading")} (${banDiagnoses.length})`,
+                ],
+                ["macro", Activity, t(locale, "live_macro_read_heading")],
+                ["selection", Compass, t(locale, "first_selection_advisor_heading")],
+              ] as const
+            ).map(([id, Icon, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setIntelTab(id)}
+                className={`tactical-btn inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1.5 text-[12px] font-semibold cursor-pointer ${
+                  intelTab === id
+                    ? "bg-[#18263B] text-[#7CE7FF]"
+                    : "text-[#8C9CB5] hover:text-[#F1F5FB]"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
 
-            {duoThreats.length > 0 && (
-              <div className="mt-2 space-y-1.5">
-                {duoThreats.map((dt) => (
-                  <div
-                    key={`${dt.champA}-${dt.champB}`}
-                    className="rounded-[4px] border border-[#F59E0B]/45 bg-[#F59E0B]/10 p-2 text-[11.5px]"
-                  >
-                    <div className="font-semibold text-[#FCD34D]">
-                      Duo-Lock Threat ({dt.turnWindow}): {dt.champA} + {dt.champB}
-                    </div>
-                    <div className="mt-0.5 text-[#D5DFEE]">{dt.note}</div>
-                  </div>
-                ))}
+          <span className="font-mono text-[11px] text-[#8898B3]">
+            {draftEdge.compDiagnostics.midJungleSynergyLabel}
+          </span>
+        </div>
+
+        {/* Dock Tab 1: Ban Intent Reader + Duo-Lock + Phase-2 Open-Role Pinch */}
+        {intelTab === "bans" && (
+          <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <div className="mb-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#8FA0BA]">
+                Opponent Ban Intent Classification
               </div>
-            )}
-
-            <div className="mt-2 divide-y divide-[#1A2230]">
               {banDiagnoses.length === 0 ? (
-                <p className="py-2 text-[12px] text-[#7D8CA3]">
-                  Lock opponent bans to classify Target Bans, Hot-Form Denials, and Counter-Protection Setup Tells.
-                </p>
+                <div className="rounded-[7px] border border-[#1D293B] bg-[#0B1018] p-3.5 text-[12.5px] text-[#8898B3]">
+                  Lock opponent bans (or click <strong>Playoff G2 Pivot</strong> above) to classify
+                  Target Bans, Hot-Form Denials, and Counter-Protection Setup Tells in real time.
+                </div>
               ) : (
-                banDiagnoses.slice(-3).map((bd, i) => (
-                  <div key={`${bd.champion}-${i}`} className="py-2 text-[11.5px]">
-                    <div className="flex items-center gap-1.5 font-semibold text-[#EEF2F8]">
-                      {bd.category === "target_hot" && (
-                        <Flame className="h-3.5 w-3.5 text-[#F59E0B]" />
-                      )}
-                      <span>
-                        {bd.champion}: {bd.headline}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-[#9BA8BE]">{bd.detail}</div>
-                    {bd.counterAction && (
-                      <div className="mt-0.5 font-mono text-[10.5px] text-[#5CE1FF]">
-                        {bd.counterAction}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {banDiagnoses.map((bd, i) => (
+                    <div
+                      key={`${bd.champion}-${i}`}
+                      className="flex items-start gap-2.5 rounded-[7px] border border-[#202E43] bg-[#0C121C] p-3 text-[12px]"
+                    >
+                      <ChampAvatar
+                        name={bd.champion}
+                        ddKey={model.champions[bd.champion]?.dd_key}
+                        size="sm"
+                        banned
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 font-semibold text-[#F1F5FB]">
+                          {bd.category === "target_hot" && (
+                            <Flame className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
+                          )}
+                          <span className="truncate">
+                            {bd.champion}: {bd.headline}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11.5px] text-[#9AA8BF]">{bd.detail}</p>
+                        {bd.counterAction && (
+                          <div className="mt-1 font-mono text-[10.5px] text-[#7CE7FF]">
+                            {bd.counterAction}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                ))
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
 
-            {/* Phase-2 Open-Role Pinch Summary */}
-            {openOppPinchRoles.length > 0 && openOppPinchRoles.length <= 3 && (
-              <div className="mt-2 border-t border-[#1E2736] pt-2">
-                <div className="mb-1 flex items-center gap-1 font-mono text-[10.5px] uppercase text-[#FCD34D]">
-                  <Crosshair className="h-3 w-3" />
-                  <span>{t(locale, "role_pinch_heading")}</span>
-                </div>
+            <div className="lg:col-span-5">
+              <div className="mb-2 flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#FCD34D]">
+                <Crosshair className="h-3.5 w-3.5" />
+                <span>
+                  {t(locale, "role_pinch_heading")} ({oppTeam.team_name})
+                </span>
+              </div>
+              <div className="space-y-2">
                 {openOppPinchRoles.map((pr) => (
-                  <div key={pr.role} className="text-[11.5px] text-[#C7D2E4] py-0.5">
-                    <strong>
-                      {pr.player} ({pr.role.toUpperCase()})
-                    </strong>
-                    :{" "}
-                    {pr.remainingComfort.length > 0
-                      ? pr.remainingComfort
-                          .slice(0, 3)
-                          .map((c) => `${c.champion}(${c.games}g)`)
-                          .join(", ")
-                      : "0 comfort picks left!"}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Draft-Conditioned Early Macro Read + Comp Warnings + First Selection Advisor */}
-          <div className="rounded-[6px] border border-[#222B3B] bg-[#111620] p-3.5 text-[12px]">
-            <h3 className="text-[13.5px] font-semibold text-[#EEF2F8]">
-              {t(locale, "live_macro_read_heading")}
-            </h3>
-            <div className="mt-1 font-mono text-[11px] text-[#5CE1FF]">
-              {draftEdge.compDiagnostics.midJungleSynergyLabel}
-            </div>
-
-            {draftEdge.compDiagnostics.warnings.length > 0 && (
-              <div className="mt-2 space-y-1">
-                {draftEdge.compDiagnostics.warnings.map((w) => (
                   <div
-                    key={w}
-                    className="flex items-start gap-1.5 rounded-[3px] border border-[#E5484D]/40 bg-[#E5484D]/10 px-2 py-1 text-[11px] text-[#FCA5A5]"
+                    key={pr.role}
+                    className="rounded-[7px] border border-[#202E43] bg-[#0C121C] px-3 py-2 text-[12px]"
                   >
-                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                    <span>{w}</span>
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-[#F1F5FB]">
+                        {pr.player} ({pr.role.toUpperCase()})
+                      </span>
+                      <span className="font-mono text-[10.5px] text-[#FCD34D] tabular-nums">
+                        {pr.remainingComfort.length} comfort open
+                      </span>
+                    </div>
+                    <div className="mt-1 font-mono text-[11px] text-[#9AA8BF]">
+                      {pr.remainingComfort.length > 0
+                        ? pr.remainingComfort
+                            .slice(0, 4)
+                            .map((c) => `${c.champion} (${c.games}g)`)
+                            .join(" · ")
+                        : "All 3+g comfort picks exhausted!"}
+                    </div>
                   </div>
                 ))}
               </div>
-            )}
-
-            <ul className="mt-2 space-y-1.5 border-t border-[#1E2736] pt-2 text-[11.5px] text-[#B8C4D9]">
-              {macroRead.bullets.map((b, idx) => (
-                <li key={idx} className="leading-snug">
-                  • {b}
-                </li>
-              ))}
-            </ul>
-
-            <div className="mt-2.5 border-t border-[#1E2736] pt-2">
-              <div className="font-mono text-[10.5px] uppercase text-[#8D9DB5]">
-                {t(locale, "first_selection_advisor_heading")}
-              </div>
-              <div className="mt-0.5 font-semibold text-[#FCD34D]">{fsAdvice.headline}</div>
-              <div className="text-[11px] text-[#9BA8BE]">{fsAdvice.rationale}</div>
             </div>
           </div>
-        </section>
-      </div>
+        )}
+
+        {/* Dock Tab 2: Live Draft-Conditioned Rift Macro & Comp Diagnostics */}
+        {intelTab === "macro" && (
+          <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-12 lg:items-center">
+            <div className="lg:col-span-5">
+              <RiftMacroMap
+                teamName={oppTeam.team_name}
+                macro={oppTeam.macro}
+                conditionedJungler={macroRead.conditionedOnJungler}
+                overrideStartTopProb={macroRead.startTopProb}
+                overridePrimaryGank={macroRead.primaryGankLane}
+                compact
+              />
+            </div>
+
+            <div className="flex flex-col gap-3 lg:col-span-7">
+              {draftEdge.compDiagnostics.warnings.length > 0 && (
+                <div className="space-y-1.5">
+                  {draftEdge.compDiagnostics.warnings.map((w) => (
+                    <div
+                      key={w}
+                      className="flex items-center gap-2 rounded-[6px] border border-[#E5484D]/45 bg-[#241116] px-3 py-2 text-[12px] text-[#FDA4AF]"
+                    >
+                      <AlertTriangle className="h-4 w-4 shrink-0" />
+                      <span>{w}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {macroRead.bullets.map((b, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-[7px] border border-[#202E43] bg-[#0C121C] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[#D5E0F2]"
+                  >
+                    {b}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Dock Tab 3: 2026 First Selection Advisor & Next-Game Transition */}
+        {intelTab === "selection" && (
+          <div className="p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[#D8A648]/40 bg-[#151109] p-3.5">
+              <div>
+                <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#FBBF24]">
+                  Game {Math.min(5, gameNumber + 1)} Recommended First Selection Call
+                </div>
+                <div className="mt-0.5 font-display text-[22px] font-bold uppercase text-white">
+                  {fsAdvice.headline}
+                </div>
+                <p className="mt-0.5 text-[12.5px] text-[#D8CBB3]">{fsAdvice.rationale}</p>
+              </div>
+
+              {gameNumber < 5 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => completeGameAndAdvance(true)}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#10B981]/55 bg-[#10B981]/16 px-3 py-1.5 text-[12px] font-semibold text-[#6EE7B7] cursor-pointer"
+                  >
+                    <StepForward className="h-3.5 w-3.5" />
+                    <span>{t(locale, "next_game_our_win")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => completeGameAndAdvance(false)}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#E5484D]/55 bg-[#E5484D]/16 px-3 py-1.5 text-[12px] font-semibold text-[#FDA4AF] cursor-pointer"
+                  >
+                    <StepForward className="h-3.5 w-3.5" />
+                    <span>{t(locale, "next_game_opp_win")}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {fsAdvice.options && (
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {fsAdvice.options.map((opt) => {
+                  const isRec = opt.id === fsAdvice.recommendedChoice;
+                  return (
+                    <div
+                      key={opt.id}
+                      className={`rounded-[7px] border p-3 ${
+                        isRec
+                          ? "border-[#00AEEF]/55 bg-[#101C2E]"
+                          : "border-[#1F2C40] bg-[#0C121C]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-display text-[17px] font-bold uppercase text-[#F8FAFC]">
+                          {opt.label}
+                        </span>
+                        <span className="font-mono text-[13px] font-bold text-[#7CE7FF] tabular-nums">
+                          {opt.expectedEdgePct >= 0 ? "+" : ""}
+                          {opt.expectedEdgePct.toFixed(2)}%
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11.5px] text-[#9AA8BF]">{opt.note}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
