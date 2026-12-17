@@ -1215,6 +1215,12 @@ export function DraftEdgeApp({
           void handleSelectOppTeam(tid);
           setWorkspace("scouting");
         }}
+        onLaunchMatchup={(teamAId, teamBId, target) => {
+          void (async () => {
+            await Promise.all([handleSelectOurTeam(teamAId), handleSelectOppTeam(teamBId)]);
+            setWorkspace(target);
+          })();
+        }}
         onSelectPlayerProfile={(pl) => {
           setPlayerLabFocus({ type: "player", player: pl, nonce: Date.now() });
           setWorkspace("players");

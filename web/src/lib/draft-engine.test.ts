@@ -22,6 +22,13 @@ import {
   summarizeFilmRows,
 } from "./film-room";
 import { DICTIONARY } from "./i18n";
+import {
+  detectSmartSearchIntent,
+  getChampionAliases,
+  getPlayerAliases,
+  getTeamAliases,
+  scoreEntityMatch,
+} from "./search-engine";
 import type {
   DraftModelBundle,
   MatchFilmBundle,
@@ -472,5 +479,86 @@ describe("DraftEdge V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", 
     expect(model.champions["Orianna"]?.blind_rate).toBeGreaterThan(0.3);
     expect(c9.explorer.scenarios.all.draft_flow.role_avg_pick_slot?.top).toBeGreaterThan(1);
     expect(c9.explorer.scenarios.all.summary.avg_gold_curve?.mins.length).toBe(11);
+  });
+
+  it("resolves esports abbreviations (c9, g2, t1, j4, ksante), typos (fakre, oriana), and multi-team matchups (g2 t1, g2 vs lyon)", () => {
+    const patchIntel: PatchIntelBundle = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "patch_intel.json"), "utf-8")
+    );
+    const showcaseRaw: { series: ShowcaseSeries[] } = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "showcase_series.json"), "utf-8")
+    );
+    const showcaseFilm = hydrateShowcaseSeriesToFilm(showcaseRaw.series);
+    const allChamps = Object.values(model.champions);
+
+    // 1. Org tag aliases (`c9`, `tl`, `g2`, `geng`) without false fuzzy cross-matches (`g2` != `t1`)
+    expect(scoreEntityMatch("c9", "Cloud9 Kia", getTeamAliases("Cloud9 Kia")).score).toBeGreaterThanOrEqual(90);
+    expect(scoreEntityMatch("tl", "Team Liquid Alienware", getTeamAliases("Team Liquid Alienware")).score).toBeGreaterThanOrEqual(90);
+    expect(scoreEntityMatch("geng", "Gen.G Esports", getTeamAliases("Gen.G Esports")).score).toBeGreaterThanOrEqual(90);
+    expect(scoreEntityMatch("g2", "T1", getTeamAliases("T1")).score).toBe(0);
+
+    // 2. Champion slang (`j4`, `tf`, `ksante`) + typo tolerance (`fakre`, `oriana`, `clou9`)
+    expect(scoreEntityMatch("j4", "Jarvan IV", getChampionAliases("Jarvan IV")).score).toBeGreaterThanOrEqual(90);
+    expect(scoreEntityMatch("ksante", "K'Sante", getChampionAliases("K'Sante")).score).toBeGreaterThanOrEqual(90);
+    expect(scoreEntityMatch("fakre", "Faker", getPlayerAliases("Faker")).score).toBeGreaterThanOrEqual(60);
+    expect(scoreEntityMatch("oriana", "Orianna", getChampionAliases("Orianna")).score).toBeGreaterThanOrEqual(60);
+    expect(scoreEntityMatch("clou9", "Cloud9 Kia", getTeamAliases("Cloud9 Kia")).score).toBeGreaterThanOrEqual(60);
+
+    // 3. Space-separated & `vs` multi-team matchups (`g2 t1`, `g2 vs lyon`, `c9 lyon`)
+    const g2t1 = detectSmartSearchIntent({
+      query: "g2 t1",
+      teams: teamsIndex.teams,
+      players: teamsIndex.players_directory,
+      champions: allChamps,
+      tournaments: patchIntel.tournaments,
+      filmMatches: showcaseFilm,
+    });
+    expect(g2t1?.kind).toBe("team_vs_team");
+    if (g2t1?.kind === "team_vs_team") {
+      expect(g2t1.teamA.team_name).toBe("G2 Esports");
+      expect(g2t1.teamB.team_name).toBe("T1");
+    }
+
+    const g2Lyon = detectSmartSearchIntent({
+      query: "g2 vs lyon",
+      teams: teamsIndex.teams,
+      players: teamsIndex.players_directory,
+      champions: allChamps,
+      tournaments: patchIntel.tournaments,
+      filmMatches: showcaseFilm,
+    });
+    expect(g2Lyon?.kind).toBe("team_vs_team");
+    if (g2Lyon?.kind === "team_vs_team") {
+      expect(g2Lyon.teamA.team_name).toBe("G2 Esports");
+      expect(g2Lyon.teamB.team_name).toBe("LYON");
+    }
+
+    const c9Lyon = detectSmartSearchIntent({
+      query: "c9 lyon",
+      teams: teamsIndex.teams,
+      players: teamsIndex.players_directory,
+      champions: allChamps,
+      tournaments: patchIntel.tournaments,
+      filmMatches: showcaseFilm,
+    });
+    expect(c9Lyon?.kind).toBe("team_vs_team");
+    if (c9Lyon?.kind === "team_vs_team") {
+      expect(c9Lyon.h2hMatches.length).toBeGreaterThanOrEqual(4);
+    }
+
+    // 4. Typo-tolerant Player + Champion shortcut (`fakre oriana` -> Faker + Orianna!)
+    const fakreOri = detectSmartSearchIntent({
+      query: "fakre oriana",
+      teams: teamsIndex.teams,
+      players: teamsIndex.players_directory,
+      champions: allChamps,
+      tournaments: patchIntel.tournaments,
+      filmMatches: showcaseFilm,
+    });
+    expect(fakreOri?.kind).toBe("player_champion");
+    if (fakreOri?.kind === "player_champion") {
+      expect(fakreOri.player.player_name).toBe("Faker");
+      expect(fakreOri.champion.name).toBe("Orianna");
+    }
   });
 });

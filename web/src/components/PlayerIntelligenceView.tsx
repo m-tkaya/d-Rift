@@ -27,6 +27,12 @@ import { SectionHeading, TeamCrest } from "./TacticalPrimitives";
 import { ROLES } from "@/lib/draft-engine";
 import { filterFilmPerspectiveRows } from "@/lib/film-room";
 import { roleLabel, t } from "@/lib/i18n";
+import {
+  getChampionAliases,
+  getPlayerAliases,
+  getTeamAliases,
+  scoreEntityMatch,
+} from "@/lib/search-engine";
 import type {
   DraftModelBundle,
   EvidenceSelection,
@@ -371,11 +377,15 @@ export function PlayerIntelligenceView({
 
   // Matrix lookup: best counters into `matrixChamp`, hardest matchups for `matrixChamp`, and top 2v2 synergies
   const matrixChampCandidates = useMemo(() => {
-    const q = matrixQuery.trim().toLowerCase();
-    return Object.values(model.champions)
-      .filter((c) => !q || c.name.toLowerCase().includes(q))
-      .sort((a, b) => b.patch_presence - a.patch_presence)
-      .slice(0, 28);
+    const q = matrixQuery.trim();
+    const all = Object.values(model.champions);
+    if (!q) return all.sort((a, b) => b.patch_presence - a.patch_presence).slice(0, 28);
+    return all
+      .map((c) => ({ c, score: scoreEntityMatch(q, c.name, getChampionAliases(c.name)).score }))
+      .filter((x) => x.score >= 54)
+      .sort((a, b) => b.score - a.score || b.c.patch_presence - a.c.patch_presence)
+      .slice(0, 28)
+      .map((x) => x.c);
   }, [model.champions, matrixQuery]);
 
   const matrixDetails = useMemo(() => {
@@ -424,26 +434,39 @@ export function PlayerIntelligenceView({
       .sort((a, b) => b.ourEntry.games + b.oppEntry.games - (a.ourEntry.games + a.oppEntry.games));
   }, [ourPl, oppPl]);
 
-  // Filtered & sorted global 220+ pro player directory
+  // Filtered & sorted global 220+ pro player directory (alias + typo tolerant!)
   const filteredDirectory = useMemo(() => {
-    const q = dirQuery.trim().toLowerCase();
-    return (teamsIndex.players_directory ?? [])
-      .filter((p) => {
-        if (dirTier1Only && p.tier === "tier2") return false;
-        if (dirRole !== "all" && p.role !== dirRole) return false;
-        if (dirRegion !== "ALL" && p.region !== dirRegion) return false;
-        if (!q) return true;
-        return (
-          p.player_name.toLowerCase().includes(q) ||
-          p.team_name.toLowerCase().includes(q) ||
-          p.top_champs.some((c) => c.toLowerCase().includes(q))
-        );
-      })
-      .sort((a, b) => {
+    const q = dirQuery.trim();
+    const base = (teamsIndex.players_directory ?? []).filter((p) => {
+      if (dirTier1Only && p.tier === "tier2") return false;
+      if (dirRole !== "all" && p.role !== dirRole) return false;
+      if (dirRegion !== "ALL" && p.region !== dirRegion) return false;
+      return true;
+    });
+    if (!q) {
+      return base.sort((a, b) => {
         const va = (a[dirSort] as number | null | undefined) ?? -9999;
         const vb = (b[dirSort] as number | null | undefined) ?? -9999;
         return vb - va;
       });
+    }
+    return base
+      .map((p) => ({
+        p,
+        score: scoreEntityMatch(q, p.player_name, getPlayerAliases(p.player_name), [
+          p.team_name,
+          ...getTeamAliases(p.team_name),
+          ...p.top_champs,
+        ]).score,
+      }))
+      .filter((x) => x.score >= 48)
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        const va = (a.p[dirSort] as number | null | undefined) ?? -9999;
+        const vb = (b.p[dirSort] as number | null | undefined) ?? -9999;
+        return vb - va;
+      })
+      .map((x) => x.p);
   }, [teamsIndex.players_directory, dirTier1Only, dirRole, dirRegion, dirQuery, dirSort]);
 
   const handleOpenGlobalPlayer = async (entry: PlayerDirectoryEntry) => {

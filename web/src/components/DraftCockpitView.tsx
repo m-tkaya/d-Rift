@@ -46,6 +46,7 @@ import {
   ROLES,
 } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
+import { getChampionAliases, scoreEntityMatch } from "@/lib/search-engine";
 import type {
   DraftModelBundle,
   DraftTurnSlot,
@@ -530,19 +531,32 @@ export function DraftCockpitView({
   };
 
   const filteredChampions = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    return Object.values(model.champions)
-      .filter((c) => {
-        if (q && !c.name.toLowerCase().includes(q)) return false;
-        if (roleFilter !== "all" && (c.role_probs[roleFilter] ?? 0) < 0.16) return false;
-        return true;
-      })
-      .sort((a, b) => {
+    const q = searchText.trim();
+    const roleFiltered = Object.values(model.champions).filter(
+      (c) => roleFilter === "all" || (c.role_probs[roleFilter] ?? 0) >= 0.16
+    );
+    if (!q) {
+      return roleFiltered.sort((a, b) => {
         const aUn = unavailable.has(a.name) ? 1 : 0;
         const bUn = unavailable.has(b.name) ? 1 : 0;
         if (aUn !== bUn) return aUn - bUn;
         return b.patch_presence - a.patch_presence;
       });
+    }
+    return roleFiltered
+      .map((c) => ({
+        c,
+        score: scoreEntityMatch(q, c.name, getChampionAliases(c.name)).score,
+      }))
+      .filter((x) => x.score >= 54)
+      .sort((a, b) => {
+        const aUn = unavailable.has(a.c.name) ? 1 : 0;
+        const bUn = unavailable.has(b.c.name) ? 1 : 0;
+        if (aUn !== bUn) return aUn - bUn;
+        if (b.score !== a.score) return b.score - a.score;
+        return b.c.patch_presence - a.c.patch_presence;
+      })
+      .map((x) => x.c);
   }, [model.champions, searchText, roleFilter, unavailable]);
 
   const ourSlotsBans = schedule

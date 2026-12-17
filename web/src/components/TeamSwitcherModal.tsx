@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { TeamCrest } from "./TacticalPrimitives";
 import { t } from "@/lib/i18n";
+import { getTeamAliases, scoreEntityMatch } from "@/lib/search-engine";
 import type { Locale, TeamIndexCard } from "@/lib/types";
 
 const REGIONS = ["ALL", "LCS / Americas", "LEC / EMEA", "LCK"] as const;
@@ -43,17 +44,21 @@ export function TeamSwitcherModal({
   }, [open, onClose]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return teams.filter((tm) => {
-      if (region !== "ALL" && tm.region !== region) return false;
-      if (!q) return true;
-      return (
-        tm.team_name.toLowerCase().includes(q) ||
-        tm.head_coach.toLowerCase().includes(q) ||
-        tm.region.toLowerCase().includes(q) ||
-        Object.values(tm.starters).some((s) => s?.toLowerCase().includes(q))
-      );
-    });
+    const q = query.trim();
+    const regionFiltered = teams.filter((tm) => region === "ALL" || tm.region === region);
+    if (!q) return regionFiltered;
+    return regionFiltered
+      .map((tm) => ({
+        tm,
+        score: scoreEntityMatch(q, tm.team_name, getTeamAliases(tm.team_name), [
+          tm.head_coach,
+          tm.region,
+          ...Object.values(tm.starters).filter((s): s is string => Boolean(s)),
+        ]).score,
+      }))
+      .filter((x) => x.score >= 44)
+      .sort((a, b) => b.score - a.score || b.tm.elo - a.tm.elo)
+      .map((x) => x.tm);
   }, [teams, region, query]);
 
   if (!open) return null;
