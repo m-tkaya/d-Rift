@@ -1,24 +1,25 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
-import { Toaster, toast } from "sonner";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeftRight,
   BarChart3,
-  Check,
-  ChevronDown,
-  Compass,
   Layers,
-  Play,
   Printer,
-  Search,
   Share2,
+  ShieldCheck,
   Swords,
+  Compass,
 } from "lucide-react";
+import { Toaster, toast } from "sonner";
+import { Bo5SeriesPlanner } from "./Bo5SeriesPlanner";
+import { DraftCockpitView } from "./DraftCockpitView";
+import { EvidenceDrawer } from "./EvidenceDrawer";
+import { MethodologyDrawer } from "./MethodologyDrawer";
+import { PrintableStageSheet } from "./PrintableStageSheet";
+import { ScoutingWorkspace } from "./ScoutingWorkspace";
 import {
-  ROLES,
   advise2026FirstSelection,
+  autoFillBo5Series,
   build20TurnSchedule,
   computeEloDeconfoundedDraftEdge,
   computeLiveMacroPlanRead,
@@ -30,9 +31,10 @@ import {
 } from "@/lib/draft-engine";
 import { t } from "@/lib/i18n";
 import type {
-  ActiveScreen,
-  DossiersBundle,
+  ActiveWorkspace,
+  Bo5GamePlan,
   DraftModelBundle,
+  EvidenceSelection,
   FearlessBurnRecord,
   Locale,
   MapSide,
@@ -40,326 +42,256 @@ import type {
   Role,
   ShowcaseSeries,
   TeamDossier,
+  TeamsIndexBundle,
   ValidationReportBundle,
 } from "@/lib/types";
-import { DraftCockpitView } from "./DraftCockpitView";
-import { PrintableStageSheet } from "./PrintableStageSheet";
-import { ScoutingDossierView } from "./ScoutingDossierView";
-import { DraftEdgeMark, TeamCrest } from "./TacticalPrimitives";
-import { TeamExplorerView } from "./TeamExplorerView";
-import { ValidationLabView } from "./ValidationLabView";
 
 interface DraftEdgeAppProps {
-  dossiers: DossiersBundle;
+  teamsIndex: TeamsIndexBundle;
+  initialTeams: Record<string, TeamDossier>;
+  defaultOurTeamId: string;
+  defaultOppTeamId: string;
   model: DraftModelBundle;
   showcaseSeries: ShowcaseSeries[];
   validationReport: ValidationReportBundle;
 }
 
-const DEFAULT_OUR_ID = "47351"; // Cloud9 Kia
-
-function TeamSelectorMenu({
-  label,
-  selectedTeam,
-  teams,
-  accent,
-  searchPlaceholder,
-  onSelect,
-}: {
-  label: string;
-  selectedTeam: TeamDossier;
-  teams: TeamDossier[];
-  accent: "gold" | "red";
-  searchPlaceholder: string;
-  onSelect: (teamId: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const containerRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (ev: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(ev.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    window.setTimeout(() => inputRef.current?.focus(), 10);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return teams;
-    return teams.filter(
-      (tm) =>
-        tm.team_name.toLowerCase().includes(q) ||
-        tm.coach_dna.active_regime.head_coach.toLowerCase().includes(q) ||
-        (tm.explorer?.region ?? "").toLowerCase().includes(q)
-    );
-  }, [teams, query]);
-
-  return (
-    <div ref={containerRef} className="relative">
-      <button
-        type="button"
-        onClick={() => {
-          setOpen((v) => !v);
-          setQuery("");
-        }}
-        aria-expanded={open}
-        aria-label={`${label}: ${selectedTeam.team_name}`}
-        className={`tactical-btn inline-flex items-center gap-2 rounded-[7px] border px-2.5 py-1.5 text-left cursor-pointer ${
-          open
-            ? accent === "gold"
-              ? "border-[#D4A853]/80 bg-[#1E1A12]"
-              : "border-[#F43F5E]/80 bg-[#231217]"
-            : "border-white/10 bg-[#141419] hover:border-[#D4A853]/45 hover:bg-[#1A1A22]"
-        }`}
-      >
-        <TeamCrest teamName={selectedTeam.team_name} accentHint={accent} size="sm" />
-        <div className="min-w-0 leading-none">
-          <div
-            className={`font-mono text-[9.5px] uppercase tracking-wider ${
-              accent === "gold" ? "text-[#F3D58D]" : "text-[#FDA4AF]"
-            }`}
-          >
-            {label}
-          </div>
-          <div className="mt-0.5 flex items-center gap-1">
-            <span className="max-w-[116px] sm:max-w-[136px] truncate font-display text-[15px] font-bold tracking-wide text-[#F5F4F0]">
-              {selectedTeam.team_name}
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8E8E99]" />
-          </div>
-        </div>
-      </button>
-
-      {open && (
-        <div className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+6px)] z-50 w-[300px] rounded-[9px] border border-[#D4A853]/35 bg-[#121217] p-2 shadow-[0_22px_50px_rgba(0,0,0,0.9)]">
-          <div className="relative mb-2">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
-            <input
-              ref={inputRef}
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={searchPlaceholder}
-              className="w-full rounded-[6px] border border-white/12 bg-[#09090C] py-1.5 pl-8 pr-2.5 text-[12px] text-[#F5F4F0] placeholder-[#71717A] focus:border-[#D4A853] focus:outline-none"
-            />
-          </div>
-
-          <div className="max-h-[290px] overflow-y-auto divide-y divide-white/6">
-            {filtered.map((tm) => {
-              const isSelected = tm.team_id === selectedTeam.team_id;
-              return (
-                <button
-                  key={tm.team_id}
-                  type="button"
-                  onClick={() => {
-                    onSelect(tm.team_id);
-                    setOpen(false);
-                  }}
-                  className={`flex w-full items-center justify-between gap-2 rounded-[5px] px-2 py-2 text-left transition-colors cursor-pointer ${
-                    isSelected
-                      ? "bg-[#221D13] text-[#F3D58D]"
-                      : "hover:bg-white/[0.04] text-[#E4E4E7]"
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <TeamCrest teamName={tm.team_name} size="sm" />
-                    <div className="min-w-0">
-                      <div className="truncate text-[12.5px] font-semibold">{tm.team_name}</div>
-                      <div className="truncate font-mono text-[10.5px] text-[#8E8E99]">
-                        {tm.explorer?.region ?? "Pro"} · {tm.coach_dna.active_regime.head_coach}
-                      </div>
-                    </div>
-                  </div>
-                  <span className="shrink-0 font-mono text-[11px] text-[#A1A1AA] tabular-nums">
-                    {Math.round(tm.elo)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function DraftEdgeApp({
-  dossiers,
+  teamsIndex,
+  initialTeams,
+  defaultOurTeamId,
+  defaultOppTeamId,
   model,
   showcaseSeries,
   validationReport,
 }: DraftEdgeAppProps) {
-  const sortedTeams = useMemo(
-    () =>
-      Object.values(dossiers.teams).sort((a, b) => {
-        if (a.team_id === DEFAULT_OUR_ID) return -1;
-        if (b.team_id === DEFAULT_OUR_ID) return 1;
-        return b.elo - a.elo;
-      }),
-    [dossiers.teams]
-  );
-
-  // Pick FlyQuest (or highest-Elo non-C9 LCS/major rival) as clean default Matchup Rival so LYON is never forced front-and-center
-  const defaultRivalId = useMemo(() => {
-    const fly = sortedTeams.find((tm) => tm.team_name.toLowerCase().includes("flyquest"));
-    if (fly) return fly.team_id;
-    const tl = sortedTeams.find((tm) => tm.team_name.toLowerCase().includes("liquid"));
-    if (tl) return tl.team_id;
-    return sortedTeams[1]?.team_id ?? sortedTeams[0]?.team_id ?? "";
-  }, [sortedTeams]);
-
+  const [workspace, setWorkspace] = useState<ActiveWorkspace>("scouting");
   const [locale, setLocale] = useState<Locale>("en");
-  // Default landing screen: Single-Team Scouting & Analytics Explorer!
-  const [screen, setScreen] = useState<ActiveScreen>("explorer");
-  const [ourTeamId, setOurTeamId] = useState<string>(
-    dossiers.teams[DEFAULT_OUR_ID] ? DEFAULT_OUR_ID : sortedTeams[0]?.team_id ?? ""
+  const [methodologyOpen, setMethodologyOpen] = useState(false);
+  const [evidenceSelection, setEvidenceSelection] = useState<EvidenceSelection | null>(null);
+
+  // Lazy-loaded team dossier cache (keeps initial SSR payload ~8x smaller!)
+  const [teamCache, setTeamCache] = useState<Record<string, TeamDossier>>(initialTeams);
+  const cacheRef = useRef(teamCache);
+  cacheRef.current = teamCache;
+  const [loadingTeamId, setLoadingTeamId] = useState<string | null>(null);
+
+  const [ourTeamId, setOurTeamId] = useState<string>(defaultOurTeamId);
+  const [oppTeamId, setOppTeamId] = useState<string>(defaultOppTeamId);
+
+  const fetchTeamIfNeeded = useCallback(async (tid: string): Promise<TeamDossier | null> => {
+    if (cacheRef.current[tid]) return cacheRef.current[tid];
+    setLoadingTeamId(tid);
+    try {
+      const res = await fetch(`/data/teams/${encodeURIComponent(tid)}.json`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const dossier: TeamDossier = await res.json();
+      setTeamCache((prev) => ({ ...prev, [tid]: dossier }));
+      return dossier;
+    } catch {
+      toast.error("Failed to load team dossier.");
+      return null;
+    } finally {
+      setLoadingTeamId((cur) => (cur === tid ? null : cur));
+    }
+  }, []);
+
+  const handleSelectOurTeam = useCallback(
+    async (tid: string) => {
+      await fetchTeamIfNeeded(tid);
+      setOurTeamId(tid);
+    },
+    [fetchTeamIfNeeded]
   );
-  const [oppTeamId, setOppTeamId] = useState<string>(defaultRivalId);
 
-  const [ourSubOverrides, setOurSubOverrides] = useState<Partial<Record<Role, string>>>({});
-  const [oppSubOverrides, setOppSubOverrides] = useState<Partial<Record<Role, string>>>({});
+  const handleSelectOppTeam = useCallback(
+    async (tid: string) => {
+      await fetchTeamIfNeeded(tid);
+      setOppTeamId(tid);
+    },
+    [fetchTeamIfNeeded]
+  );
 
-  // Draft Simulator state
+  const ourTeam = teamCache[ourTeamId] ?? Object.values(teamCache)[0];
+  const oppTeam = teamCache[oppTeamId] ?? Object.values(teamCache)[1] ?? ourTeam;
+
+  // Active sub overrides (strictly active split subs!)
+  const [ourLineupOverrides, setOurLineupOverrides] = useState<Partial<Record<Role, PlayerProfile>>>({});
+  const [oppLineupOverrides, setOppLineupOverrides] = useState<Partial<Record<Role, PlayerProfile>>>({});
+
+  useEffect(() => {
+    setOurLineupOverrides({});
+  }, [ourTeamId]);
+  useEffect(() => {
+    setOppLineupOverrides({});
+  }, [oppTeamId]);
+
+  const ourLineup: Record<Role, PlayerProfile> = useMemo(
+    () => ({ ...ourTeam.active_lineup, ...ourLineupOverrides }),
+    [ourTeam, ourLineupOverrides]
+  );
+  const oppLineup: Record<Role, PlayerProfile> = useMemo(
+    () => ({ ...oppTeam.active_lineup, ...oppLineupOverrides }),
+    [oppTeam, oppLineupOverrides]
+  );
+
+  const handleSwapSub = (side: "our" | "opp", role: Role, player: PlayerProfile) => {
+    if (side === "our") {
+      setOurLineupOverrides((prev) => ({ ...prev, [role]: player }));
+    } else {
+      setOppLineupOverrides((prev) => ({ ...prev, [role]: player }));
+    }
+  };
+
+  // Bo5 Series Planner State
+  const [bo5Plans, setBo5Plans] = useState<Bo5GamePlan[]>(() =>
+    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model)
+  );
+
+  useEffect(() => {
+    setBo5Plans(autoFillBo5Series("comfort_first", ourTeam, oppTeam, model));
+  }, [ourTeam.team_id, oppTeam.team_id, model]);
+
+  // Live Fearless Draft Cockpit State
   const [gameNumber, setGameNumber] = useState<number>(1);
   const [ourMapSide, setOurMapSide] = useState<MapSide>("blue");
   const [ourIsFirstPick, setOurIsFirstPick] = useState<boolean>(true);
-  const [actions, setActions] = useState<string[]>([]);
+  const [actions, setActions] = useState<string[]>(() => Array(20).fill(""));
   const [burnedFearless, setBurnedFearless] = useState<FearlessBurnRecord[]>([]);
-  const [comfortSlider, setComfortSlider] = useState<number>(55);
-  const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [priorSeriesBans, setPriorSeriesBans] = useState<Record<string, string[]>>({});
+  const [comfortSlider, setComfortSlider] = useState<number>(50);
 
-  // Hydrate shared scenario from URL `?s=...` if present
+  // Restore shareable URL scenario on mount if `?s=...` is present
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const raw = params.get("s");
     if (!raw) return;
     const decoded = decodeScenarioFromQuery(raw);
-    if (decoded && dossiers.teams[decoded.our] && dossiers.teams[decoded.opp]) {
+    if (!decoded) return;
+    (async () => {
+      await Promise.all([fetchTeamIfNeeded(decoded.our), fetchTeamIfNeeded(decoded.opp)]);
       setOurTeamId(decoded.our);
       setOppTeamId(decoded.opp);
-      setGameNumber(Math.max(1, Math.min(5, decoded.g)));
-      setOurMapSide(decoded.side);
+      setGameNumber(decoded.g || 1);
+      setOurMapSide(decoded.side || "blue");
       setOurIsFirstPick(decoded.fp === 1);
-      setActions(decoded.acts.slice(0, 20));
-      setBurnedFearless(decoded.burn ?? []);
-      setComfortSlider(decoded.cw ?? 55);
-      setScreen("cockpit");
-    }
-  }, [dossiers.teams]);
+      const padded = Array(20).fill("");
+      decoded.acts.slice(0, 20).forEach((c, i) => {
+        padded[i] = c;
+      });
+      setActions(padded);
+      setBurnedFearless(decoded.burn || []);
+      setComfortSlider(decoded.cw ?? 50);
+      setWorkspace("cockpit");
+    })();
+  }, [fetchTeamIfNeeded]);
 
-  const ourTeam = dossiers.teams[ourTeamId] ?? sortedTeams[0];
-  const oppTeam = dossiers.teams[oppTeamId] ?? sortedTeams[1] ?? sortedTeams[0];
+  const schedule = useMemo(() => {
+    const fpTeam = ourIsFirstPick ? ourTeam.team_id : oppTeam.team_id;
+    const spTeam = ourIsFirstPick ? oppTeam.team_id : ourTeam.team_id;
+    return build20TurnSchedule(fpTeam, spTeam);
+  }, [ourIsFirstPick, ourTeam.team_id, oppTeam.team_id]);
 
-  const resolveLineup = (
-    team: typeof ourTeam,
-    overrides: Partial<Record<Role, string>>
-  ): Record<Role, PlayerProfile> => {
-    const out = { ...team.active_lineup };
-    for (const r of ROLES) {
-      const pid = overrides[r];
-      if (!pid) continue;
-      const cand = [team.active_lineup[r], ...team.substitutes].find(
-        (p) => p && p.role === r && p.player_id === pid
-      );
-      if (cand) out[r] = cand;
-    }
-    return out;
-  };
-
-  const ourLineup = useMemo(
-    () => resolveLineup(ourTeam, ourSubOverrides),
-    [ourTeam, ourSubOverrides]
-  );
-  const oppLineup = useMemo(
-    () => resolveLineup(oppTeam, oppSubOverrides),
-    [oppTeam, oppSubOverrides]
-  );
-
-  const handleSwapSub = (side: "our" | "opp", role: Role, playerId: string) => {
-    if (side === "our") {
-      setOurSubOverrides((prev) => ({ ...prev, [role]: playerId }));
-    } else {
-      setOppSubOverrides((prev) => ({ ...prev, [role]: playerId }));
-    }
-  };
-
-  const handleSwapMatchupTeams = () => {
-    const prevOur = ourTeam.team_id;
-    const prevOpp = oppTeam.team_id;
-    const prevOurSubs = ourSubOverrides;
-    setOurTeamId(prevOpp);
+  const handleSwapTeams = () => {
+    const prevOur = ourTeamId;
+    setOurTeamId(oppTeamId);
     setOppTeamId(prevOur);
-    setOurSubOverrides(oppSubOverrides);
-    setOppSubOverrides(prevOurSubs);
   };
 
-  const loadShowcaseGame = (series: ShowcaseSeries, targetGameNum: number, stepLimit = 14) => {
-    const c9IsT1 = series.team1_id === DEFAULT_OUR_ID;
-    const newOurId = dossiers.teams[DEFAULT_OUR_ID]
-      ? c9IsT1
-        ? series.team1_id
-        : series.team2_id
-      : series.team1_id;
-    const newOppId = newOurId === series.team1_id ? series.team2_id : series.team1_id;
+  const handleCompleteGame = (ourWon: boolean) => {
+    const newBurns: FearlessBurnRecord[] = [];
+    const nextPriorBans: Record<string, string[]> = {
+      [ourTeam.team_id]: [...(priorSeriesBans[ourTeam.team_id] ?? [])],
+      [oppTeam.team_id]: [...(priorSeriesBans[oppTeam.team_id] ?? [])],
+    };
 
-    if (dossiers.teams[newOurId]) setOurTeamId(newOurId);
-    if (dossiers.teams[newOppId]) setOppTeamId(newOppId);
+    schedule.forEach((slot, idx) => {
+      const ch = actions[idx];
+      if (!ch) return;
+      if (slot.type === "pick") {
+        newBurns.push({ champion: ch, gameNumber, teamId: slot.teamId });
+      } else if (slot.type === "ban") {
+        const arr = nextPriorBans[slot.teamId] ?? [];
+        if (!arr.includes(ch)) arr.push(ch);
+        nextPriorBans[slot.teamId] = arr;
+      }
+    });
+
+    setBurnedFearless((prev) => [...prev, ...newBurns]);
+    setPriorSeriesBans(nextPriorBans);
+    setGameNumber((g) => Math.min(5, g + 1));
+    setActions(Array(20).fill(""));
+    // Under 2026 First Selection, loser holds First Selection (often flips side/order)
+    if (!ourWon) {
+      setOurMapSide("blue");
+    }
+    toast.success(
+      locale === "tr"
+        ? `Maç ${gameNumber} kilitlendi (${newBurns.length} şampiyon Fearless kasasına eklendi).`
+        : `Game ${gameNumber} locked (${newBurns.length} champions added to Hard Fearless Vault).`
+    );
+  };
+
+  const handleResetGame = () => {
+    setActions(Array(20).fill(""));
+  };
+
+  const handleLoadShowcaseGame = async (series: ShowcaseSeries, gameIdx: number) => {
+    const gm = series.games[gameIdx];
+    if (!gm) return;
+    await Promise.all([fetchTeamIfNeeded(series.team1_id), fetchTeamIfNeeded(series.team2_id)]);
+    const c9IsT1 = series.team1_id === "47351";
+    const ourId = c9IsT1 ? series.team1_id : series.team2_id;
+    const oppId = c9IsT1 ? series.team2_id : series.team1_id;
+    setOurTeamId(ourId);
+    setOppTeamId(oppId);
+    setGameNumber(gm.game_number);
+    setOurMapSide(ourId === series.team1_id ? gm.team1_side : gm.team2_side);
+    setOurIsFirstPick(gm.first_pick_team_id === ourId);
 
     const priorBurns: FearlessBurnRecord[] = [];
-    for (const g of series.games) {
-      if (g.game_number < targetGameNum) {
-        for (const da of g.draft_actions) {
-          if (da.type === "pick" && da.champion) {
-            priorBurns.push({
-              champion: da.champion,
-              gameNumber: g.game_number,
-              teamId: da.team_id,
-            });
-          }
+    const priorBans: Record<string, string[]> = { [ourId]: [], [oppId]: [] };
+    for (let gi = 0; gi < gameIdx; gi++) {
+      const prevG = series.games[gi];
+      for (const da of prevG.draft_actions) {
+        if (da.type === "pick") {
+          priorBurns.push({ champion: da.champion, gameNumber: prevG.game_number, teamId: da.team_id });
+        } else if (da.type === "ban") {
+          priorBans[da.team_id] = Array.from(new Set([...(priorBans[da.team_id] ?? []), da.champion]));
         }
       }
     }
-
-    const targetGame =
-      series.games.find((g) => g.game_number === targetGameNum) ?? series.games[0];
-    if (!targetGame) return;
-
-    const ourSide: MapSide =
-      newOurId === series.team1_id ? targetGame.team1_side : targetGame.team2_side;
-    const ourFp = targetGame.first_pick_team_id === newOurId;
-
     setBurnedFearless(priorBurns);
-    setGameNumber(targetGame.game_number);
-    setOurMapSide(ourSide);
-    setOurIsFirstPick(ourFp);
-    setActions(
-      targetGame.draft_actions
-        .slice(0, stepLimit)
-        .map((d) => d.champion)
-        .filter(Boolean)
-    );
-    setScreen("cockpit");
-    toast.success(`Loaded ${series.score_summary} — Game ${targetGame.game_number}`);
+    setPriorSeriesBans(priorBans);
+
+    // Pre-fill up to Phase-1 complete (12 actions) so coaches immediately see live Phase-2 decisioning!
+    const padded = Array(20).fill("");
+    gm.draft_actions.slice(0, 12).forEach((da, idx) => {
+      padded[idx] = da.champion;
+    });
+    setActions(padded);
+    toast.success(`${series.score_summary} · G${gm.game_number} loaded (Phase 1 locked)`);
   };
 
-  const handleCopyScenarioLink = () => {
-    if (typeof window === "undefined") return;
-    const token = encodeScenarioToQuery({
+  const handleLaunchFromPlanner = (
+    targetGameNum: number,
+    priorBurns: Array<{ champion: string; gameNumber: number; teamId: string }>
+  ) => {
+    setGameNumber(targetGameNum);
+    setBurnedFearless(priorBurns);
+    setPriorSeriesBans({});
+    setActions(Array(20).fill(""));
+    setWorkspace("cockpit");
+    toast.success(
+      locale === "tr"
+        ? `Maç ${targetGameNum} Canlı Drafta aktarıldı (${priorBurns.length} şampiyon Fearless kilitli).`
+        : `Launched Game ${targetGameNum} in Live Draft (${priorBurns.length} prior champions burned).`
+    );
+  };
+
+  const handleShareLink = () => {
+    const encoded = encodeScenarioToQuery({
       our: ourTeam.team_id,
       opp: oppTeam.team_id,
       g: gameNumber,
@@ -369,411 +301,373 @@ export function DraftEdgeApp({
       burn: burnedFearless,
       cw: comfortSlider,
     });
-    const url = `${window.location.origin}${window.location.pathname}?s=${token}`;
-    window.history.replaceState(null, "", `?s=${token}`);
+    const url = `${window.location.origin}${window.location.pathname}?s=${encoded}`;
     navigator.clipboard?.writeText(url);
-    setCopiedLink(true);
-    toast.success("Shareable scenario URL copied to clipboard");
-    window.setTimeout(() => setCopiedLink(false), 1800);
+    toast.success(t(locale, "copied"));
   };
 
-  // Precompute Stage Sheet props
-  const fpTeamId = ourIsFirstPick ? ourTeam.team_id : oppTeam.team_id;
-  const spTeamId = ourIsFirstPick ? oppTeam.team_id : ourTeam.team_id;
-  const schedule = useMemo(() => build20TurnSchedule(fpTeamId, spTeamId), [fpTeamId, spTeamId]);
-  const burnedPriorSet = useMemo(
-    () => new Set(burnedFearless.filter((b) => b.gameNumber < gameNumber).map((b) => b.champion)),
-    [burnedFearless, gameNumber]
-  );
-
-  const partitioned = useMemo(() => {
-    const ourBans: string[] = [];
-    const oppBans: string[] = [];
-    const ourPicks: string[] = [];
-    const oppPicks: string[] = [];
-    actions.forEach((c, idx) => {
-      const sl = schedule[idx];
-      if (!sl || !c) return;
-      const ours = sl.teamId === ourTeam.team_id;
-      if (sl.type === "ban") (ours ? ourBans : oppBans).push(c);
-      else (ours ? ourPicks : oppPicks).push(c);
+  // Compute Print Stage Sheet Props cleanly (fixing previous V1 actingTeam bug!)
+  const stageSheetData = useMemo(() => {
+    const ourP: string[] = [];
+    const oppP: string[] = [];
+    const ourB: string[] = [];
+    const oppB: string[] = [];
+    const used = new Set<string>(burnedFearless.map((b) => b.champion));
+    schedule.forEach((slot, idx) => {
+      const ch = actions[idx];
+      if (!ch) return;
+      used.add(ch);
+      if (slot.teamId === ourTeam.team_id) {
+        if (slot.type === "pick") ourP.push(ch);
+        else ourB.push(ch);
+      } else {
+        if (slot.type === "pick") oppP.push(ch);
+        else oppB.push(ch);
+      }
     });
-    return { ourBans, oppBans, ourPicks, oppPicks };
-  }, [actions, schedule, ourTeam.team_id]);
+    const nextIdx = actions.findIndex((a) => !a);
+    const activeSlot = schedule[nextIdx === -1 ? 19 : nextIdx];
+    const isOurAct = activeSlot.teamId === ourTeam.team_id;
+    const burnedSet = new Set(burnedFearless.map((b) => b.champion));
 
-  const unavailForSheet = useMemo(
-    () => new Set([...burnedPriorSet, ...actions.filter(Boolean)]),
-    [burnedPriorSet, actions]
-  );
+    const suggestions = recommendSlotActions({
+      slot: activeSlot,
+      actingTeam: isOurAct ? ourTeam : oppTeam,
+      oppTeam: isOurAct ? oppTeam : ourTeam,
+      actingLineup: isOurAct ? ourLineup : oppLineup,
+      oppLineup: isOurAct ? oppLineup : ourLineup,
+      actingPicks: isOurAct ? ourP : oppP,
+      oppPicks: isOurAct ? oppP : ourP,
+      actingBans: isOurAct ? ourB : oppB,
+      unavailable: used,
+      comfortSlider,
+      model,
+      limit: 3,
+      locale,
+    });
 
-  const stageEdge = useMemo(
-    () =>
-      computeEloDeconfoundedDraftEdge({
-        ourTeam,
-        oppTeam,
-        ourLineup,
-        oppLineup,
-        ourMapSide,
-        ourIsFirstPick,
-        ourPicks: partitioned.ourPicks,
-        oppPicks: partitioned.oppPicks,
-        burnedFearless: burnedPriorSet,
-        comfortSlider,
-        model,
-      }),
-    [
+    const oppOpen = resolveTeamRolesAndFlex(oppP, model, oppTeam, oppLineup, locale).openRoleProbs;
+    const duoThreats = detectDuoLockThreats(
+      schedule,
+      nextIdx === -1 ? 19 : nextIdx,
+      oppTeam.team_id,
+      oppLineup,
+      oppOpen,
+      used,
+      model,
+      locale
+    );
+    const fsAdvice = advise2026FirstSelection({
+      gameNumber,
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      burnedFearless: burnedSet,
+      model,
+      empirical2026: teamsIndex.empirical_2026_first_selection,
+      locale,
+    });
+    const macroRead = computeLiveMacroPlanRead({
+      ourTeam,
+      oppTeam,
+      ourPicks: ourP,
+      oppPicks: oppP,
+      model,
+      locale,
+    });
+    const draftEdge = computeEloDeconfoundedDraftEdge({
       ourTeam,
       oppTeam,
       ourLineup,
       oppLineup,
       ourMapSide,
       ourIsFirstPick,
-      partitioned,
-      burnedPriorSet,
+      ourPicks: ourP,
+      oppPicks: oppP,
+      burnedFearless: burnedSet,
       comfortSlider,
       model,
-    ]
-  );
-
-  const stageSuggestions = useMemo(() => {
-    const slot = schedule[actions.length] ?? schedule[6];
-    return recommendSlotActions({
-      slot,
-      actingTeam: ourTeam,
-      oppTeam,
-      actingLineup: ourLineup,
-      oppLineup,
-      actingPicks: partitioned.ourPicks,
-      oppPicks: partitioned.oppPicks,
-      unavailable: unavailForSheet,
-      comfortSlider,
-      model,
-      limit: 3,
+      locale,
     });
+
+    return {
+      ourP,
+      oppP,
+      ourB,
+      oppB,
+      activeSlot,
+      suggestions,
+      duoThreats,
+      fsAdvice,
+      macroBullets: macroRead.bullets,
+      draftEdge,
+    };
   }, [
     schedule,
-    actions.length,
+    actions,
+    burnedFearless,
     ourTeam,
     oppTeam,
     ourLineup,
     oppLineup,
-    partitioned,
-    unavailForSheet,
     comfortSlider,
     model,
+    locale,
+    gameNumber,
+    ourMapSide,
+    ourIsFirstPick,
+    teamsIndex.empirical_2026_first_selection,
   ]);
 
-  const stageOppRoles = useMemo(
-    () => resolveTeamRolesAndFlex(partitioned.oppPicks, model, oppTeam, oppLineup),
-    [partitioned.oppPicks, model, oppTeam, oppLineup]
-  );
-
-  const stageDuoThreats = useMemo(
-    () =>
-      detectDuoLockThreats(
-        schedule,
-        actions.length,
-        oppTeam.team_id,
-        oppLineup,
-        stageOppRoles.openRoleProbs,
-        unavailForSheet,
-        model
-      ),
-    [
-      schedule,
-      actions.length,
-      oppTeam.team_id,
-      oppLineup,
-      stageOppRoles.openRoleProbs,
-      unavailForSheet,
-      model,
-    ]
-  );
-
-  const stageFsAdvice = useMemo(
-    () =>
-      advise2026FirstSelection({
-        gameNumber: Math.min(5, gameNumber + 1),
-        ourTeam,
-        oppTeam,
-        ourLineup,
-        oppLineup,
-        burnedFearless: unavailForSheet,
-        model,
-      }),
-    [gameNumber, ourTeam, oppTeam, ourLineup, oppLineup, unavailForSheet, model]
-  );
-
-  const stageMacro = useMemo(
-    () =>
-      computeLiveMacroPlanRead({
-        ourTeam,
-        oppTeam,
-        ourPicks: partitioned.ourPicks,
-        oppPicks: partitioned.oppPicks,
-        model,
-      }),
-    [ourTeam, oppTeam, partitioned, model]
-  );
-
-  // Pick the 5-game Silver Scrapes C9 vs FlyQuest Bo5 if available, else first showcase series
-  const featuredReplay =
-    showcaseSeries.find((s) => s.series_id === "2953533") ?? showcaseSeries[0];
-
-  const isMatchupMode = screen === "dossier" || screen === "cockpit";
+  const top5Pct = (
+    validationReport.backtest_2026.next_action_prediction.draftedge_full.top5 * 100
+  ).toFixed(1);
 
   return (
     <>
-      <Toaster
-        theme="dark"
-        position="bottom-right"
-        toastOptions={{
-          style: {
-            background: "#16161D",
-            border: "1px solid rgba(212,168,83,0.4)",
-            color: "#F5F4F0",
-          },
-        }}
-      />
-
-      <div className="min-h-screen w-full overflow-x-clip flex flex-col text-[#F5F4F0] print:hidden">
-        {/* Prestige Gold & Warm Carbon Top Navigation Shell */}
-        <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0B0B0E]/95 backdrop-blur-md">
-          <div className="mx-auto flex max-w-[1540px] flex-col gap-2 px-3 sm:px-5 py-2 xl:flex-row xl:flex-nowrap xl:items-center xl:justify-between">
-            {/* Left Cluster: Brand + 4 Clear Workspaces */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 xl:flex-nowrap">
-              <div className="flex items-center gap-2 shrink-0">
-                <DraftEdgeMark className="h-7 w-7 shrink-0" />
-                <span className="font-display text-[22px] font-bold uppercase tracking-wider text-white">
+      <div className="min-h-screen flex flex-col print:hidden">
+        {/* Serene Quiet-Luxury Sticky Glass Header (3 Workspaces + Proof Drawer + EN/TR) */}
+        <header className="sticky top-0 z-40 border-b border-white/[0.07] luxury-glass">
+          <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
+            {/* Brand Mark */}
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D9B36C]/45 bg-gradient-to-br from-[#272013] to-[#101016] shadow-[inset_0_1px_0_rgba(240,213,155,0.28)]">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
+                  <path
+                    d="M12 2.5L21 12L12 21.5L3 12L12 2.5Z"
+                    stroke="#D9B36C"
+                    strokeWidth="1.6"
+                  />
+                  <path d="M12 7L17 12L12 17L7 12L12 7Z" fill="#F0D59B" fillOpacity="0.9" />
+                </svg>
+              </div>
+              <div className="leading-none">
+                <span className="font-display text-[20px] font-semibold uppercase tracking-[0.08em] text-[#F6F5F1]">
                   {t(locale, "app_title")}
                 </span>
+                <span className="hidden md:inline-block ml-2 rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#D9B36C]">
+                  S16 · 2026
+                </span>
               </div>
-
-              {/* 4-Tab Workspace Navigation with Spring Pill */}
-              <nav
-                aria-label="Primary Workspaces"
-                className="grid w-full grid-cols-2 sm:flex sm:w-auto items-center gap-0.5 rounded-[8px] border border-white/10 bg-[#131318] p-1 shrink-0"
-              >
-                {(
-                  [
-                    ["explorer", Compass, t(locale, "nav_explorer")],
-                    ["dossier", Swords, t(locale, "nav_dossier")],
-                    ["cockpit", Layers, t(locale, "nav_cockpit")],
-                    ["validation", BarChart3, t(locale, "nav_validation")],
-                  ] as const
-                ).map(([id, Icon, label]) => {
-                  const active = screen === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setScreen(id)}
-                      className={`relative inline-flex items-center justify-center gap-1.5 rounded-[6px] px-2.5 sm:px-3 py-1.5 text-[12px] sm:text-[12.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                        active ? "text-[#110E08]" : "text-[#A1A1AA] hover:text-[#F5F4F0]"
-                      }`}
-                    >
-                      {active && (
-                        <motion.div
-                          layoutId="primary-nav-pill"
-                          transition={{ type: "spring", duration: 0.35, bounce: 0.15 }}
-                          className="absolute inset-0 rounded-[6px] bg-gradient-to-b from-[#EAC370] to-[#C89B3C]"
-                        />
-                      )}
-                      <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
-                      <span className="relative z-10 truncate">{label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
             </div>
 
-            {/* Right Cluster: Contextual Team Selector(s) + Replay + Utilities */}
-            <div className="flex flex-wrap items-center justify-between gap-2 xl:flex-nowrap xl:justify-end">
-              <div className="flex items-center gap-1.5 shrink-0">
-                <TeamSelectorMenu
-                  label={t(locale, "our_team")}
-                  selectedTeam={ourTeam}
-                  teams={sortedTeams}
-                  accent="gold"
-                  searchPlaceholder={t(locale, "search_teams")}
-                  onSelect={(id) => {
-                    setOurTeamId(id);
-                    setOurSubOverrides({});
-                  }}
-                />
-
-                {isMatchupMode && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleSwapMatchupTeams}
-                      title={t(locale, "swap_teams")}
-                      aria-label={t(locale, "swap_teams")}
-                      className="tactical-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-white/10 bg-[#141419] text-[#A1A1AA] hover:border-[#D4A853]/60 hover:text-[#F3D58D] cursor-pointer"
-                    >
-                      <ArrowLeftRight className="h-3.5 w-3.5" />
-                    </button>
-
-                    <TeamSelectorMenu
-                      label={t(locale, "opponent")}
-                      selectedTeam={oppTeam}
-                      teams={sortedTeams}
-                      accent="red"
-                      searchPlaceholder={t(locale, "search_teams")}
-                      onSelect={(id) => {
-                        setOppTeamId(id);
-                        setOppSubOverrides({});
-                      }}
-                    />
-                  </>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 xl:flex-nowrap shrink-0">
-                {featuredReplay && (
+            {/* 3 Primary Workspaces (Clean Segmented Bar) */}
+            <nav
+              aria-label="Primary workspaces"
+              className="hidden md:flex items-center gap-1 rounded-xl border border-white/[0.08] bg-[#0B0B10]/90 p-1"
+            >
+              {(
+                [
+                  ["scouting", "01", t(locale, "nav_scouting"), Compass],
+                  ["planner", "02", t(locale, "nav_planner"), Layers],
+                  ["cockpit", "03", t(locale, "nav_cockpit"), Swords],
+                ] as const
+              ).map(([id, num, label, Icon]) => {
+                const active = workspace === id;
+                return (
                   <button
+                    key={id}
                     type="button"
-                    onClick={() => loadShowcaseGame(featuredReplay, 3, 12)}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#D4A853]/55 bg-[#D4A853]/15 px-2.5 py-1.5 text-[12px] font-semibold whitespace-nowrap text-[#F3D58D] hover:bg-[#D4A853]/25 cursor-pointer"
-                    title="Load Official Pro Fearless Bo5 Game 3 Pivot (20 prior champions locked)"
+                    onClick={() => setWorkspace(id)}
+                    className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
+                      active
+                        ? "bg-[#F6F5F1] text-[#09090D] font-semibold shadow-sm"
+                        : "text-[#A1A1AA] hover:text-[#F6F5F1]"
+                    }`}
                   >
-                    <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
-                    <span>{t(locale, "guided_demo")}</span>
+                    <Icon className={`h-3.5 w-3.5 ${active ? "text-[#09090D]" : "text-[#D9B36C]"}`} />
+                    <span className="font-mono text-[10px] opacity-60">{num}</span>
+                    <span>{label}</span>
                   </button>
-                )}
+                );
+              })}
+            </nav>
 
+            {/* Utility Cluster: Methodology Drawer + EN/TR + Print + Share */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMethodologyOpen(true)}
+                className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D9B36C]/35 bg-[#D9B36C]/[0.08] px-2.5 py-1.5 font-mono text-[10.5px] text-[#F0D59B] hover:bg-[#D9B36C]/18 cursor-pointer"
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t(locale, "nav_methodology")}</span>
+                <span className="rounded bg-black/40 px-1 py-[0.5px] text-[9.5px] text-[#6EE7B7]">
+                  {top5Pct}%
+                </span>
+              </button>
+
+              <div className="inline-flex rounded-lg border border-white/10 bg-[#0B0B10] p-0.5 font-mono text-[10.5px]">
                 <button
                   type="button"
-                  onClick={handleCopyScenarioLink}
-                  className="tactical-btn inline-flex min-w-[82px] items-center justify-center gap-1.5 rounded-[6px] border border-white/10 bg-[#15151C] px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-[#E4E4E7] hover:border-[#D4A853]/50 cursor-pointer"
+                  onClick={() => setLocale("en")}
+                  className={`rounded px-2 py-0.5 cursor-pointer ${
+                    locale === "en" ? "bg-white/14 font-semibold text-white" : "text-[#8E8E99]"
+                  }`}
                 >
-                  {copiedLink ? (
-                    <Check className="h-3.5 w-3.5 shrink-0 text-[#10B981]" />
-                  ) : (
-                    <Share2 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" />
-                  )}
-                  <span>{copiedLink ? t(locale, "copied") : t(locale, "copy_scenario_link")}</span>
+                  EN
                 </button>
-
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  title={t(locale, "print_stage_sheet")}
-                  className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-white/10 bg-[#15151C] px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-[#E4E4E7] hover:border-[#D4A853]/50 cursor-pointer"
+                  onClick={() => setLocale("tr")}
+                  className={`rounded px-2 py-0.5 cursor-pointer ${
+                    locale === "tr" ? "bg-white/14 font-semibold text-white" : "text-[#8E8E99]"
+                  }`}
                 >
-                  <Printer className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" />
-                  <span className="hidden 2xl:inline">{t(locale, "print_stage_sheet")}</span>
+                  TR
                 </button>
-
-                <div
-                  role="group"
-                  aria-label="Language"
-                  className="inline-flex rounded-[6px] border border-white/10 bg-[#0E0E12] p-0.5 font-mono text-[11px]"
-                >
-                  {(["en", "tr"] as const).map((lc) => (
-                    <button
-                      key={lc}
-                      type="button"
-                      onClick={() => setLocale(lc)}
-                      className={`tactical-btn rounded-[4px] px-2 py-1 uppercase cursor-pointer ${
-                        locale === lc
-                          ? "bg-[#241F15] font-bold text-[#F3D58D]"
-                          : "text-[#71717A] hover:text-[#F5F4F0]"
-                      }`}
-                    >
-                      {lc}
-                    </button>
-                  ))}
-                </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => window.print()}
+                title={t(locale, "print_stage_sheet")}
+                className="tactical-btn hidden sm:inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11.5px] text-[#D4D4D8] hover:border-white/25 cursor-pointer"
+              >
+                <Printer className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShareLink}
+                title={t(locale, "copy_scenario_link")}
+                className="tactical-btn hidden sm:inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11.5px] text-[#D4D4D8] hover:border-white/25 cursor-pointer"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+              </button>
             </div>
+          </div>
+
+          {/* Mobile 3-Workspace Bar */}
+          <div className="flex md:hidden items-center justify-around border-t border-white/[0.06] bg-[#09090D] px-2 py-1.5">
+            {(
+              [
+                ["scouting", t(locale, "nav_scouting"), Compass],
+                ["planner", t(locale, "nav_planner"), Layers],
+                ["cockpit", t(locale, "nav_cockpit"), Swords],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setWorkspace(id)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-medium cursor-pointer ${
+                  workspace === id ? "bg-[#F6F5F1] text-[#09090D] font-semibold" : "text-[#A1A1AA]"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            ))}
           </div>
         </header>
 
-        {/* Main Workspace Container */}
-        <main className="mx-auto w-full max-w-[1540px] flex-1 px-3 sm:px-5 py-5">
-          {screen === "explorer" && (
-            <TeamExplorerView
-              locale={locale}
-              selectedTeam={ourTeam}
-              allTeams={sortedTeams}
-              onSelectTeam={(id) => {
-                setOurTeamId(id);
-                setOurSubOverrides({});
-              }}
-              lineup={ourLineup}
-              onSwapSub={(role, pid) => handleSwapSub("our", role, pid)}
-              leagueBaselines={dossiers.league_baselines}
-              burnedFearless={burnedFearless}
-              model={model}
-              onGoMatchupPrep={() => setScreen("dossier")}
-              onGoDraftSimulator={() => setScreen("cockpit")}
-            />
-          )}
-
-          {screen === "dossier" && (
-            <ScoutingDossierView
-              locale={locale}
+        {/* Main Workspace Canvas */}
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 sm:px-6 py-6">
+          {workspace === "scouting" && (
+            <ScoutingWorkspace
+              teamsIndex={teamsIndex}
               ourTeam={ourTeam}
               oppTeam={oppTeam}
               ourLineup={ourLineup}
               oppLineup={oppLineup}
+              onSelectOurTeam={handleSelectOurTeam}
+              onSelectOppTeam={handleSelectOppTeam}
+              onSwapTeams={handleSwapTeams}
               onSwapSub={handleSwapSub}
-              leagueBaselines={dossiers.league_baselines}
-              burnedFearless={burnedFearless}
               model={model}
-              onJumpToCockpit={() => setScreen("cockpit")}
+              locale={locale}
+              onInspectEvidence={(sel) => setEvidenceSelection(sel)}
+              onNavigateCockpit={() => setWorkspace("cockpit")}
+              onNavigatePlanner={() => setWorkspace("planner")}
+              loadingTeamId={loadingTeamId}
             />
           )}
 
-          {screen === "cockpit" && (
-            <DraftCockpitView
+          {workspace === "planner" && (
+            <Bo5SeriesPlanner
+              teamsList={teamsIndex.teams}
+              ourTeam={ourTeam}
+              oppTeam={oppTeam}
+              onSelectOurTeam={handleSelectOurTeam}
+              onSelectOppTeam={handleSelectOppTeam}
+              plans={bo5Plans}
+              onChangePlans={setBo5Plans}
+              model={model}
               locale={locale}
+              onLaunchGameInCockpit={handleLaunchFromPlanner}
+            />
+          )}
+
+          {workspace === "cockpit" && (
+            <DraftCockpitView
+              teamsList={teamsIndex.teams}
               ourTeam={ourTeam}
               oppTeam={oppTeam}
               ourLineup={ourLineup}
               oppLineup={oppLineup}
+              onSelectOurTeam={handleSelectOurTeam}
+              onSelectOppTeam={handleSelectOppTeam}
+              onSwapTeams={handleSwapTeams}
               gameNumber={gameNumber}
-              setGameNumber={setGameNumber}
               ourMapSide={ourMapSide}
               setOurMapSide={setOurMapSide}
               ourIsFirstPick={ourIsFirstPick}
               setOurIsFirstPick={setOurIsFirstPick}
+              schedule={schedule}
               actions={actions}
               setActions={setActions}
               burnedFearless={burnedFearless}
-              setBurnedFearless={setBurnedFearless}
+              priorSeriesBans={priorSeriesBans}
+              onCompleteGame={handleCompleteGame}
+              onResetGame={handleResetGame}
+              onLoadShowcaseGame={handleLoadShowcaseGame}
+              showcaseSeries={showcaseSeries}
               comfortSlider={comfortSlider}
               setComfortSlider={setComfortSlider}
-              showcaseSeries={showcaseSeries}
-              onLoadShowcaseSeriesGame={loadShowcaseGame}
               model={model}
+              empirical2026={teamsIndex.empirical_2026_first_selection}
+              locale={locale}
             />
-          )}
-
-          {screen === "validation" && (
-            <ValidationLabView locale={locale} report={validationReport} />
           )}
         </main>
 
-        {/* Riot Legal Jibber Jabber & Official GRID Attribution Footer (COMP-04) */}
-        <footer className="border-t border-white/8 bg-[#09090B] px-4 py-3.5">
-          <div className="mx-auto flex max-w-[1540px] flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#71717A]">
-            <p className="max-w-[96ch] leading-relaxed">{t(locale, "legal_footer")}</p>
-            <span className="font-mono text-[11px] text-[#A1A1AA] tabular-nums">
-              1,697 Valid GRID Pro Games · 2026 Holdout Top-5:{" "}
-              <strong className="text-[#F3D58D]">
-                {(
-                  validationReport.backtest_2026.next_action_prediction.draftedge_full.top5 * 100
-                ).toFixed(1)}
-                %
-              </strong>
-            </span>
+        {/* Quiet-Luxury Compliance Footer */}
+        <footer className="border-t border-white/[0.06] bg-[#060608] py-5">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 sm:px-6 text-[11px] text-[#71717A]">
+            <p className="max-w-4xl leading-relaxed">{t(locale, "legal_footer")}</p>
+            <button
+              type="button"
+              onClick={() => setMethodologyOpen(true)}
+              className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[#D9B36C] hover:text-[#F0D59B] cursor-pointer"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {t(locale, "nav_methodology")} · {validationReport.hygiene.valid_finished_games}{" "}
+              {locale === "tr" ? "GRID maçı" : "GRID games"}
+            </button>
           </div>
         </footer>
       </div>
 
-      {/* Riot-Compliant 1-Page Printable A4 Stage Sheet */}
+      {/* Slide-Over Drawers */}
+      <EvidenceDrawer
+        selection={evidenceSelection}
+        model={model}
+        locale={locale}
+        onClose={() => setEvidenceSelection(null)}
+      />
+
+      <MethodologyDrawer
+        open={methodologyOpen}
+        onClose={() => setMethodologyOpen(false)}
+        validationReport={validationReport}
+        empirical2026={teamsIndex.empirical_2026_first_selection}
+        model={model}
+        locale={locale}
+      />
+
+      {/* Riot-Compliant 1-Page Printable Stage Reference Sheet */}
       <PrintableStageSheet
         ourTeam={ourTeam}
         oppTeam={oppTeam}
@@ -782,17 +676,22 @@ export function DraftEdgeApp({
         gameNumber={gameNumber}
         ourMapSide={ourMapSide}
         ourIsFirstPick={ourIsFirstPick}
-        burnedFearless={burnedFearless.filter((b) => b.gameNumber < gameNumber)}
-        ourPicks={partitioned.ourPicks}
-        oppPicks={partitioned.oppPicks}
-        ourBans={partitioned.ourBans}
-        oppBans={partitioned.oppBans}
-        topSuggestions={stageSuggestions}
-        duoThreats={stageDuoThreats}
-        fsAdvice={stageFsAdvice}
-        macroBullets={stageMacro.bullets}
-        draftEdge={stageEdge}
+        activeSlotType={stageSheetData.activeSlot.type}
+        activeSlotLabel={stageSheetData.activeSlot.label}
+        burnedFearless={burnedFearless}
+        ourPicks={stageSheetData.ourP}
+        oppPicks={stageSheetData.oppP}
+        ourBans={stageSheetData.ourB}
+        oppBans={stageSheetData.oppB}
+        topSuggestions={stageSheetData.suggestions}
+        duoThreats={stageSheetData.duoThreats}
+        fsAdvice={stageSheetData.fsAdvice}
+        macroBullets={stageSheetData.macroBullets}
+        draftEdge={stageSheetData.draftEdge}
+        locale={locale}
       />
+
+      <Toaster theme="dark" position="bottom-right" richColors />
     </>
   );
 }

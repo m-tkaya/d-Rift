@@ -1,6 +1,7 @@
 """
-Automated verification tests for DraftEdge ETL, 2026 First Selection,
-Lane-Swap-Resistant Role Inference, Coach Draft DNA, and Zero-Leakage Backtest.
+Automated verification tests for DraftEdge V2 ETL, 2026 First Selection,
+2026 Role-Quest & Lane-Swap-Resistant Role Inference, Coach Draft DNA,
+Symmetric Draft Win-Impact Model, Zero-Leakage Backtest, and Generated Artifact Truth.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import json
 from compression import zstd
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from draftedge_etl.coaching_registry import resolve_coaching_regime
@@ -19,10 +21,11 @@ from draftedge_etl.ingest import (
     resolve_data_dir,
 )
 from draftedge_etl.models_and_backtest import (
+    _fit_symmetric_l2_logistic,
     infer_open_roles_distribution,
     predict_single_game_for_leakage_test,
 )
-from draftedge_etl.ontology import CHAMP_TRAITS, ROLES
+from draftedge_etl.ontology import CHAMP_TRAITS, ROLES, get_champ_trait
 from draftedge_etl.roles_and_dna import _assign_team_roles_pass1
 from draftedge_etl.stats_utils import (
     eb_shrink,
@@ -30,12 +33,13 @@ from draftedge_etl.stats_utils import (
     wilson_interval_90,
 )
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
 
 def test_wilson_and_eb_bounds() -> None:
     lo, hi = wilson_interval_90(8, 10)
     assert 0.45 < lo < 0.80 < hi <= 1.0
     assert wilson_interval_90(0, 0) == (0.0, 1.0)
-    # 1/1 raw 100% must shrink strongly toward 50% prior
     shrunk = eb_shrink(1, 1, 0.50, kappa=6.0)
     assert 0.50 < shrunk < 0.65
 
@@ -47,30 +51,67 @@ def test_patch_tuple_numeric_ordering() -> None:
 
 
 def test_antidiagonal_mirror_preserves_top_and_bot_lanes() -> None:
-    # Top-left corner of Summoner's Rift (x=1200, y=13500) is Top lane for BOTH Blue and Red!
     u_blue, v_blue = normalize_xy(1200.0, 13500.0, "blue")
     u_red, v_red = normalize_xy(1200.0, 13500.0, "red")
-    assert v_blue > u_blue  # Top lane has v > u
-    assert v_red > u_red  # Mirrored Red side ALSO keeps Top lane at v > u!
-
-    # Red fountain (14300, 14300) maps near (0, 0) own-base in Red perspective
+    assert v_blue > u_blue
+    assert v_red > u_red
     ur_base, vr_base = normalize_xy(14300.0, 14300.0, "red")
     assert ur_base < 0.10 and vr_base < 0.10
 
 
-def test_all_155_ontology_champions_valid() -> None:
+def test_all_155_ontology_champions_and_locke_valid() -> None:
     assert len(CHAMP_TRAITS) >= 155
     for name, tr in CHAMP_TRAITS.items():
         assert tr.damage in ("AD", "AP", "MIX", "TANK"), name
         assert all(r in ROLES for r in tr.prior_roles), name
+    locke = get_champ_trait("Locke")
+    assert locke.damage == "AP"
+    assert locke.prior_roles == ("mid",)
 
 
-def test_coaching_regime_splits_cloud9_mid_2026() -> None:
+def test_coaching_regime_splits_cloud9_and_flyquest_distinct_ids() -> None:
     r_spring = resolve_coaching_regime("Cloud9 Kia", "2026-04-10T20:00:00Z", "LCS - Split 2 2026")
     r_summer = resolve_coaching_regime("Cloud9 Kia", "2026-09-19T20:00:00Z", "LCS - Split 3 2026")
     assert r_spring.regime_id != r_summer.regime_id
     assert r_summer.head_coach == "IWillDominate"
     assert r_summer.verified is True
+
+    fq_2025 = resolve_coaching_regime("FlyQuest", "2025-07-10T20:00:00Z", "LTA North 2025")
+    fq_2026 = resolve_coaching_regime("FlyQuest", "2026-06-10T20:00:00Z", "LCS 2026")
+    assert fq_2025.regime_id != fq_2026.regime_id
+
+
+def test_2026_role_quest_items_force_exact_roles() -> None:
+    # Even with ambiguous/off-meta flex picks and zero positional data, 2026 Role Quest rewards nail 5/5!
+    roster = [
+        {"player_id": "p1", "character_name": "Corki"},
+        {"player_id": "p2", "character_name": "Zed"},
+        {"player_id": "p3", "character_name": "Neeko"},
+        {"player_id": "p4", "character_name": "Aurora"},
+        {"player_id": "p5", "character_name": "Poppy"},
+    ]
+    fake_game = {
+        "patch": "16.17",
+        "player_positions": {},
+        "camp_kills": {},
+        "gold_at_8m": {},
+        "early_items": {},
+        "player_box": {
+            "p1": {"items": ["Bot Lane Quest Reward"], "net_worth": 10000},
+            "p2": {"items": ["Jungle Quest Reward"], "net_worth": 9500},
+            "p3": {"items": ["Solstice Sleigh"], "net_worth": 6000},
+            "p4": {"items": ["Top Lane Quest Reward"], "net_worth": 10500},
+            "p5": {"items": ["Mid Lane Quest Reward"], "net_worth": 10200},
+        },
+    }
+    assigned = _assign_team_roles_pass1(roster, fake_game, "blue")
+    assert assigned == {
+        "p1": "bot",
+        "p2": "jungle",
+        "p3": "support",
+        "p4": "top",
+        "p5": "mid",
+    }
 
 
 def test_constraint_propagated_flex_role_resolution() -> None:
@@ -78,16 +119,27 @@ def test_constraint_propagated_flex_role_resolution() -> None:
         "Aurora": {"top": 0.45, "jungle": 0.01, "mid": 0.52, "bot": 0.01, "support": 0.01},
         "Orianna": {"top": 0.01, "jungle": 0.01, "mid": 0.96, "bot": 0.01, "support": 0.01},
     }
-    # With only Aurora picked, both Top and Mid remain substantially open (~0.54 and ~0.47)
     open_after_aurora = infer_open_roles_distribution(["Aurora"], role_probs)
     assert 0.35 < open_after_aurora["top"] < 0.70
     assert 0.30 < open_after_aurora["mid"] < 0.65
 
-    # Once Orianna (96% Mid) is ALSO picked, Aurora is forced Top -> BOTH Top and Mid close (< 0.06)!
     open_after_both = infer_open_roles_distribution(["Aurora", "Orianna"], role_probs)
     assert open_after_both["mid"] < 0.05
     assert open_after_both["top"] < 0.08
     assert open_after_both["jungle"] > 0.94
+
+
+def test_symmetric_logistic_guarantees_exact_unit_sum() -> None:
+    rng = np.random.default_rng(7)
+    X = rng.normal(size=(120, 5))
+    # Intentionally skewed y labels (75% Team 1 wins — simulating seed order bias!)
+    y = (rng.random(120) < 0.75).astype(np.float64)
+    w = _fit_symmetric_l2_logistic(X, y, l2_reg=25.0)
+    z_fwd = X @ w
+    z_rev = (-X) @ w
+    p_fwd = 1.0 / (1.0 + np.exp(-z_fwd))
+    p_rev = 1.0 / (1.0 + np.exp(-z_rev))
+    assert float(np.max(np.abs((p_fwd + p_rev) - 1.0))) < 1e-12
 
 
 def test_explicit_bang_rollback_undoes_draft_and_abandoned_game(tmp_path: Path) -> None:
@@ -176,7 +228,7 @@ def test_explicit_bang_rollback_undoes_draft_and_abandoned_game(tmp_path: Path) 
     assert parsed[0]["first_pick_team_id"] == "10"
 
 
-def test_real_c9_vs_lyon_3000378_first_selection_and_roles() -> None:
+def test_real_c9_vs_lyon_3000378_first_selection_roles_and_gd14() -> None:
     try:
         root = resolve_data_dir()
     except FileNotFoundError:
@@ -196,12 +248,14 @@ def test_real_c9_vs_lyon_3000378_first_selection_and_roles() -> None:
     assert len(games) == 4
 
     g1 = games[0]
-    # Verify 2026 First Selection: Cloud9 Kia (47351) was on RED map side AND had FIRST PICK!
     c9_side = g1["team1_side"] if g1["team1_id"] == "47351" else g1["team2_side"]
     assert c9_side == "red"
     assert g1["first_pick_team_id"] == "47351"
+    # Verify V2 rich telemetry extracted on 2026 series!
+    assert len(g1["gold_at_14m"]) == 10
+    assert g1["first_turret"] is not None
+    assert g1["team_box"]["47351"]["vision_per_min"] > 3.0
 
-    # Load Game 1 roster & verify role inference for C9 Kia and LYON
     roster_g1 = []
     with (root / "meta" / "rosters.csv").open(encoding="utf-8") as f:
         for r in csv.DictReader(f):
@@ -270,7 +324,6 @@ def test_zero_future_leakage_in_online_predictor() -> None:
 
     baseline_preds = predict_single_game_for_leakage_test(synthetic_games, champs, target_index=3)
 
-    # Corrupt EVERY future game after index 3
     mutated_games = copy.deepcopy(synthetic_games)
     for fg in mutated_games[4:]:
         fg["winner_team_id"] = "T2"
@@ -281,3 +334,50 @@ def test_zero_future_leakage_in_online_predictor() -> None:
     after_mutation_preds = predict_single_game_for_leakage_test(mutated_games, champs, target_index=3)
     for ch in champs:
         assert abs(baseline_preds[ch] - after_mutation_preds[ch]) < 1e-12
+
+
+def test_generated_v2_data_invariants() -> None:
+    data_dir = REPO_ROOT / "web" / "public" / "data"
+    idx_file = data_dir / "teams_index.json"
+    mdl_file = data_dir / "draft_model.json"
+    val_file = data_dir / "validation_report.json"
+    if not idx_file.is_file():
+        pytest.skip("V2 public data bundles not generated yet")
+
+    idx = json.loads(idx_file.read_text(encoding="utf-8"))
+    mdl = json.loads(mdl_file.read_text(encoding="utf-8"))
+    val = json.loads(val_file.read_text(encoding="utf-8"))
+
+    # 1. Symmetric zero-intercept Draft Win-Impact model & Backtest=Live parity tables
+    assert mdl["logistic_weights"]["intercept"] == 0.0
+    assert val["backtest_2026"]["outcome_draft_edge_model"]["max_symmetry_error"] == 0.0
+    assert val["hygiene"]["six_player_roster_filtered_sides"] > 0
+    assert "policy_weights" in mdl and "team_habits" in mdl and "counter_responses" in mdl
+    assert mdl["champions"]["Locke"]["damage"] == "AP"
+    if "Warwick" in mdl["champions"]:
+        assert mdl["champions"]["Warwick"]["blind_safety"] < 0.65
+
+    # 2. Real empirical Coach DNA league baselines
+    lb = idx["league_baselines"]
+    assert "phase1_target_ban_rate" in lb and "phase2_role_pinch_rate" in lb
+
+    # 3. Audit EVERY split team JSON for statistical truth invariants!
+    teams_dir = data_dir / "teams"
+    team_files = list(teams_dir.glob("*.json"))
+    assert len(team_files) == len(idx["teams"])
+    for tf in team_files:
+        td = json.loads(tf.read_text(encoding="utf-8"))
+        # Zero negative-z "First-Rotation Priority" tells!
+        for tell in td["tells"]:
+            if tell["family"] == "draft":
+                assert tell["z_score"] > 1.0, (td["team_name"], tell)
+        # 100% Wilson CI parity on every how_to_win priority_denial card!
+        for htw in td["how_to_win"]:
+            if htw["type"] == "priority_denial":
+                rate = htw["with_k"] / htw["with_n"]
+                lo, hi = htw["wilson_90"]
+                assert lo - 0.005 <= rate <= hi + 0.005, (td["team_name"], htw)
+        # No fake "TOP" jungler gank default when gank_counts sum < 2!
+        for jc, jinfo in td["macro"]["jungler_plan_reads"].items():
+            if sum(jinfo["gank_counts"].values()) < 2:
+                assert jinfo["primary_gank_lane"] is None, (td["team_name"], jc, jinfo)

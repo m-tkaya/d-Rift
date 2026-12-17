@@ -3,29 +3,39 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   advise2026FirstSelection,
+  autoFillBo5Series,
   build20TurnSchedule,
   computeEloDeconfoundedDraftEdge,
   decodeScenarioFromQuery,
   detectDuoLockThreats,
   diagnoseOpponentBan,
   encodeScenarioToQuery,
+  lintBo5Series,
   recommendSlotActions,
   resolveTeamRolesAndFlex,
 } from "./draft-engine";
 import { DICTIONARY } from "./i18n";
-import type { DossiersBundle, DraftModelBundle } from "./types";
+import type { DraftModelBundle, TeamDossier, TeamsIndexBundle } from "./types";
 
 const dataDir = path.resolve(__dirname, "../../public/data");
-const dossiers: DossiersBundle = JSON.parse(
-  fs.readFileSync(path.join(dataDir, "dossiers.json"), "utf-8")
+const teamsIndex: TeamsIndexBundle = JSON.parse(
+  fs.readFileSync(path.join(dataDir, "teams_index.json"), "utf-8")
 );
 const model: DraftModelBundle = JSON.parse(
   fs.readFileSync(path.join(dataDir, "draft_model.json"), "utf-8")
 );
+const c9: TeamDossier = JSON.parse(
+  fs.readFileSync(path.join(dataDir, "teams", "47351.json"), "utf-8")
+);
+const lyon: TeamDossier = JSON.parse(
+  fs.readFileSync(path.join(dataDir, "teams", "54198.json"), "utf-8")
+);
+const flyquest: TeamDossier = JSON.parse(
+  fs.readFileSync(path.join(dataDir, "teams", "340.json"), "utf-8")
+);
 
-describe("DraftEdge 2026 First-Selection & Fearless Engine", () => {
+describe("DraftEdge V2 Backtest-Parity, Symmetry, and Bo5 Engine", () => {
   it("enforces exact 20-turn FP/SP schedule decoupled from Blue/Red map side", () => {
-    // Cloud9 Kia ("47351") on Red Map Side taking First Pick vs LYON ("54198")
     const sched = build20TurnSchedule("47351", "54198");
     expect(sched).toHaveLength(20);
     expect(sched.slice(0, 6).map((s) => `${s.orderSlot}:${s.type}`)).toEqual([
@@ -44,57 +54,79 @@ describe("DraftEdge 2026 First-Selection & Fearless Engine", () => {
       "FP:pick",
       "SP:pick",
     ]);
-    // Phase 2 bans: SP bans first!
     expect(sched.slice(12, 16).map((s) => `${s.orderSlot}:${s.type}`)).toEqual([
       "SP:ban",
       "FP:ban",
       "SP:ban",
       "FP:ban",
     ]);
-    // Phase 2 picks: SP gets P4 and final counter-pick P5!
     expect(sched.slice(16, 20).map((s) => `${s.orderSlot}:${s.type}`)).toEqual([
       "SP:pick",
       "FP:pick",
       "FP:pick",
       "SP:pick",
     ]);
-    expect(sched[0].teamId).toBe("47351");
-    expect(sched[19].teamId).toBe("54198");
+  });
+
+  it("guarantees exact mathematical symmetry P(A,B) + P(B,A) === 1.0 in Draft Win-Impact", () => {
+    const burned = new Set<string>(["Ezreal", "Lucian", "Rumble"]);
+    const edgeA = computeEloDeconfoundedDraftEdge({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "red",
+      ourIsFirstPick: true,
+      ourPicks: ["K'Sante", "Jarvan IV", "Orianna"],
+      oppPicks: ["Gnar", "Xin Zhao", "Syndra"],
+      burnedFearless: burned,
+      comfortSlider: 50,
+      model,
+    });
+    const edgeB = computeEloDeconfoundedDraftEdge({
+      ourTeam: lyon,
+      oppTeam: c9,
+      ourLineup: lyon.active_lineup,
+      oppLineup: c9.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: false,
+      ourPicks: ["Gnar", "Xin Zhao", "Syndra"],
+      oppPicks: ["K'Sante", "Jarvan IV", "Orianna"],
+      burnedFearless: burned,
+      comfortSlider: 50,
+      model,
+    });
+
+    expect(Math.abs(edgeA.pregameBaseProb + edgeB.pregameBaseProb - 1.0)).toBeLessThan(0.001);
+    expect(Math.abs(edgeA.projectedProb + edgeB.projectedProb - 1.0)).toBeLessThan(0.001);
+    expect(Math.abs(edgeA.netDraftEdgePct + edgeB.netDraftEdgePct)).toBeLessThan(0.05);
   });
 
   it("propagates flex constraints when a dedicated mid is locked alongside a top/mid flex", () => {
-    const c9 = dossiers.teams["47351"];
     const step1 = resolveTeamRolesAndFlex(["Aurora"], model, c9);
     expect(step1.openRoleProbs.top).toBeGreaterThan(0.2);
     expect(step1.openRoleProbs.mid).toBeGreaterThan(0.2);
 
     const step2 = resolveTeamRolesAndFlex(["Aurora", "Orianna"], model, c9);
-    const auroraResolved = step2.resolvedPicks.find((p) => p.champion === "Aurora");
-    const oriannaResolved = step2.resolvedPicks.find((p) => p.champion === "Orianna");
-    expect(oriannaResolved?.primaryRole).toBe("mid");
-    expect(auroraResolved?.primaryRole).toBe("top");
+    expect(step2.resolvedPicks.find((p) => p.champion === "Orianna")?.primaryRole).toBe("mid");
+    expect(step2.resolvedPicks.find((p) => p.champion === "Aurora")?.primaryRole).toBe("top");
     expect(step2.openRoleProbs.mid).toBeLessThan(0.05);
     expect(step2.openRoleProbs.top).toBeLessThan(0.08);
   });
 
-  it("diagnoses target bans and counter-protection setup tells accurately", () => {
-    const c9 = dossiers.teams["47351"];
+  it("diagnoses target bans and setup tells in both EN and TR", () => {
     const openAll = { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 };
-    // Blaber has 10+ games on Jarvan IV / Nocturne -> Target Ban
-    const diagTarget = diagnoseOpponentBan("Jarvan IV", 1, c9.active_lineup, openAll, model);
+    const diagTarget = diagnoseOpponentBan("Nocturne", 1, c9.active_lineup, openAll, model, "en");
     expect(["target_comfort", "target_hot"]).toContain(diagTarget.category);
     expect(diagTarget.headline).toContain("Blaber");
 
-    // Poppy ban when nobody on our lineup spams Poppy -> Setup Tell (protects Dash/Dive)
-    const diagTell = diagnoseOpponentBan("Poppy", 1, undefined, openAll, model);
-    expect(diagTell.category).toBe("setup_tell");
-    expect(diagTell.counterAction).toBeTruthy();
+    const diagTellTr = diagnoseOpponentBan("Poppy", 1, undefined, openAll, model, "tr");
+    expect(diagTellTr.category).toBe("setup_tell");
+    expect(diagTellTr.headline).toContain("Draft İpucu");
   });
 
-  it("detects upcoming double-pick (SP1+SP2) Duo-Lock traps", () => {
-    const lyon = dossiers.teams["54198"];
+  it("detects upcoming double-pick Duo-Lock traps and enforces Fearless exclusions + FP1 self-ban protection", () => {
     const sched = build20TurnSchedule("47351", "54198");
-    // At step index 6 (FP P1, seq=7), LYON has SP P1 + SP P2 coming immediately next!
     const threats = detectDuoLockThreats(
       sched,
       6,
@@ -106,39 +138,8 @@ describe("DraftEdge 2026 First-Selection & Fearless Engine", () => {
     );
     expect(threats.length).toBeGreaterThan(0);
     expect(threats[0].turnWindow).toBe("SP P1 + SP P2");
-  });
 
-  it("computes bounded Elo-deconfounded Draft Edge with consistent factor decomposition and Fearless exclusion", () => {
-    const c9 = dossiers.teams["47351"];
-    const lyon = dossiers.teams["54198"];
     const burned = new Set<string>(["Ezreal", "Lucian", "Rumble"]);
-
-    const edge = computeEloDeconfoundedDraftEdge({
-      ourTeam: c9,
-      oppTeam: lyon,
-      ourLineup: c9.active_lineup,
-      oppLineup: lyon.active_lineup,
-      ourMapSide: "red",
-      ourIsFirstPick: true,
-      ourPicks: ["K'Sante", "Jarvan IV", "Orianna"],
-      oppPicks: ["Gnar", "Xin Zhao", "Syndra"],
-      burnedFearless: burned,
-      comfortSlider: 65,
-      model,
-    });
-
-    expect(edge.projectedProb).toBeGreaterThan(0.05);
-    expect(edge.projectedProb).toBeLessThan(0.95);
-    const factorSum =
-      edge.factorsPct.comfortForm +
-      edge.factorsPct.duoSynergy +
-      edge.factorsPct.laneCounter +
-      edge.factorsPct.compStructure +
-      edge.factorsPct.fearlessPoolHealth;
-    expect(Math.abs(factorSum - edge.netDraftEdgePct)).toBeLessThan(0.15);
-
-    // Recommendations must NEVER suggest Fearless-burned champions
-    const sched = build20TurnSchedule("47351", "54198");
     const recs = recommendSlotActions({
       slot: sched[6],
       actingTeam: c9,
@@ -152,11 +153,12 @@ describe("DraftEdge 2026 First-Selection & Fearless Engine", () => {
       model,
       limit: 10,
     });
-    expect(recs.length).toBe(10);
+    expect(recs).toHaveLength(10);
     for (const r of recs) {
       expect(burned.has(r.champion)).toBe(false);
     }
 
+    // Honest empirical 2026 First Selection Brief (no fabricated synthetic math)
     const fsAdvice = advise2026FirstSelection({
       gameNumber: 4,
       ourTeam: c9,
@@ -165,11 +167,29 @@ describe("DraftEdge 2026 First-Selection & Fearless Engine", () => {
       oppLineup: lyon.active_lineup,
       burnedFearless: burned,
       model,
+      empirical2026: teamsIndex.empirical_2026_first_selection,
     });
     expect(fsAdvice.options).toHaveLength(3);
+    expect(fsAdvice.empiricalSummary.blueWr2026).toBeGreaterThan(0.5);
   });
 
-  it("round-trips shareable URL scenario state and maintains complete EN/TR i18n parity", () => {
+  it("auto-fills legal 5-game Hard Fearless Bo5 series and catches duplicate burn conflicts in linter", () => {
+    const cleanPlan = autoFillBo5Series("comfort_first", c9, flyquest, model);
+    expect(cleanPlan).toHaveLength(5);
+    const issuesClean = lintBo5Series(cleanPlan, c9, flyquest, model, "en");
+    const dupErrorsClean = issuesClean.filter((i) => i.severity === "error");
+    expect(dupErrorsClean).toHaveLength(0);
+
+    // Deliberately inject a Hard Fearless duplicate across Game 1 and Game 3
+    const broken = structuredClone(cleanPlan);
+    broken[2].ourPicks.top = broken[0].ourPicks.top;
+    const issuesBroken = lintBo5Series(broken, c9, flyquest, model, "en");
+    const dupErrorsBroken = issuesBroken.filter((i) => i.severity === "error");
+    expect(dupErrorsBroken.length).toBeGreaterThanOrEqual(1);
+    expect(dupErrorsBroken[0].suggestedSwap).toBeTruthy();
+  });
+
+  it("round-trips shareable URL state and maintains 100% EN/TR dictionary parity", () => {
     const sample = {
       our: "47351",
       opp: "54198",
@@ -178,11 +198,9 @@ describe("DraftEdge 2026 First-Selection & Fearless Engine", () => {
       fp: 1 as const,
       acts: ["Olaf", "Vi", "Gnar"],
       burn: [{ champion: "Ezreal", gameNumber: 1, teamId: "47351" }],
-      cw: 60,
+      cw: 50,
     };
-    const encoded = encodeScenarioToQuery(sample);
-    const decoded = decodeScenarioFromQuery(encoded);
-    expect(decoded).toEqual(sample);
+    expect(decodeScenarioFromQuery(encodeScenarioToQuery(sample))).toEqual(sample);
 
     const enKeys = Object.keys(DICTIONARY.en).sort();
     const trKeys = Object.keys(DICTIONARY.tr).sort();

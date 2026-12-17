@@ -118,7 +118,7 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
         warnings.append("[DATA] web/public/data not created yet (expected before Phase 2).")
         return
     total_bytes = 0
-    for jf in data_dir.glob("*.json"):
+    for jf in data_dir.rglob("*.json"):
         size = jf.stat().st_size
         total_bytes += size
         try:
@@ -126,12 +126,12 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
                 head = f.read(4096)
                 if '"sequenceNumber"' in head and '"seriesState"' in head:
                     errors.append(
-                        f"[COMP-01] Raw GRID event envelope detected inside {jf.name}!"
+                        f"[COMP-01] Raw GRID event envelope detected inside {jf.relative_to(data_dir)}!"
                     )
                 f.seek(0)
                 json.load(f)
         except Exception as exc:
-            errors.append(f"[DATA] Invalid JSON in {jf.name}: {exc}")
+            errors.append(f"[DATA] Invalid JSON in {jf.relative_to(data_dir)}: {exc}")
     if total_bytes > 15 * 1024 * 1024:
         warnings.append(
             f"[NFR-02] Uncompressed web/public/data size is {total_bytes / (1024*1024):.1f} MB; verify gzipped bundle stays lean."

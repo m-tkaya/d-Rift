@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { getChampionPortraitUrl, getChampionSplashUrl } from "@/lib/draft-engine";
 
 interface ChampAvatarProps {
@@ -37,12 +37,18 @@ export function ChampAvatar({
   className = "",
 }: ChampAvatarProps) {
   const [imgError, setImgError] = useState(false);
+
+  // V2 Fix: Reset error state whenever champion prop changes!
+  useEffect(() => {
+    setImgError(false);
+  }, [name, ddKey]);
+
   const url = !imgError ? getChampionPortraitUrl(name, ddKey) : null;
   const initials = getChampMonogram(name);
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden rounded-[5px] border border-white/12 bg-[#16161D] select-none shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ${SIZE_MAP[size]} ${className}`}
+      className={`relative shrink-0 overflow-hidden rounded-[6px] border border-white/12 bg-[#14141B] select-none shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ${SIZE_MAP[size]} ${className}`}
       title={burnedGame ? `${name} — Fearless Locked (Game ${burnedGame})` : name}
     >
       {url ? (
@@ -53,15 +59,15 @@ export function ChampAvatar({
           onError={() => setImgError(true)}
           className={`h-full w-full object-cover scale-[1.08] ${
             burnedGame
-              ? "grayscale contrast-75 opacity-38"
+              ? "grayscale contrast-75 opacity-35"
               : banned
-              ? "grayscale-[55%] brightness-90 opacity-85"
-              : ""
+                ? "grayscale-[60%] brightness-85 opacity-80"
+                : ""
           }`}
         />
       ) : (
         <div
-          className={`relative flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_35%_25%,#263752_0%,#0F1623_80%)] font-display font-bold tracking-wider text-[#D8A648] ${
+          className={`relative flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_35%_25%,#262033_0%,#0E0F16_80%)] font-display font-bold tracking-wider text-[#D9B36C] ${
             burnedGame || banned ? "opacity-35" : ""
           }`}
         >
@@ -70,7 +76,7 @@ export function ChampAvatar({
             className="pointer-events-none absolute inset-0 h-full w-full opacity-35"
             fill="none"
           >
-            <path d="M16 3L28 16L16 29L4 16L16 3Z" stroke="#D8A648" strokeWidth="1.4" />
+            <path d="M16 3L28 16L16 29L4 16L16 3Z" stroke="#D9B36C" strokeWidth="1.4" />
           </svg>
           <span className="relative z-10">{initials}</span>
         </div>
@@ -85,8 +91,8 @@ export function ChampAvatar({
       )}
 
       {banned && !burnedGame && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#070A0F]/20 ring-1 ring-inset ring-[#E5484D]/55">
-          <div className="h-[2px] w-[135%] -rotate-45 bg-[#E5484D] shadow-[0_0_6px_rgba(229,72,77,0.95)]" />
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#09070B]/25 ring-1 ring-inset ring-[#E5485E]/65">
+          <div className="h-[2px] w-[135%] -rotate-45 bg-[#E5485E] shadow-[0_0_6px_rgba(229,72,94,0.9)]" />
         </div>
       )}
     </div>
@@ -94,21 +100,35 @@ export function ChampAvatar({
 }
 
 /**
- * Full-bleed horizontal Riot Splash-Art backdrop for Broadcast Draft Pick Slots & Hero Counter Cards.
+ * Full-bleed horizontal Riot Splash-Art backdrop for Broadcast Draft Pick Slots & Hero Calls.
  */
 export function ChampSplashBackdrop({
   name,
   ddKey,
   align = "left",
   dimmed = false,
+  tone = "neutral",
 }: {
   name: string;
   ddKey?: string;
   align?: "left" | "right";
   dimmed?: boolean;
+  tone?: "neutral" | "ruby" | "gold";
 }) {
   const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [name, ddKey]);
+
   const splashUrl = !imgError ? getChampionSplashUrl(name, ddKey) : null;
+
+  const scrimGradient =
+    tone === "ruby"
+      ? "linear-gradient(90deg, rgba(20,9,13,0.97) 0%, rgba(22,10,14,0.88) 52%, rgba(22,10,14,0.34) 100%)"
+      : align === "left"
+        ? "linear-gradient(90deg, rgba(10,10,14,0.97) 0%, rgba(14,14,19,0.86) 50%, rgba(14,14,19,0.22) 100%)"
+        : "linear-gradient(270deg, rgba(10,10,14,0.97) 0%, rgba(14,14,19,0.86) 50%, rgba(14,14,19,0.22) 100%)";
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden select-none" aria-hidden="true">
@@ -118,32 +138,23 @@ export function ChampSplashBackdrop({
           alt=""
           loading="lazy"
           onError={() => setImgError(true)}
-          className={`h-full w-full object-cover transition-transform duration-300 ${
-            align === "left" ? "object-[75%_18%]" : "object-[25%_18%] scale-x-[-1]"
-          } ${dimmed ? "grayscale opacity-30" : "opacity-68"}`}
+          className={`h-full w-full object-cover transition-transform duration-500 ${
+            align === "left" ? "object-[76%_18%]" : "object-[24%_18%] scale-x-[-1]"
+          } ${dimmed ? "grayscale opacity-28" : tone === "ruby" ? "grayscale-[35%] opacity-52" : "opacity-65"}`}
         />
       ) : (
         <div
           className="h-full w-full"
           style={{
             background:
-              align === "left"
-                ? "radial-gradient(ellipse at 82% 35%, rgba(216,166,72,0.28), rgba(14,20,31,0.96) 70%)"
-                : "radial-gradient(ellipse at 18% 35%, rgba(216,166,72,0.28), rgba(14,20,31,0.96) 70%)",
+              tone === "ruby"
+                ? "radial-gradient(ellipse at 82% 35%, rgba(229,72,94,0.24), rgba(16,10,13,0.98) 72%)"
+                : "radial-gradient(ellipse at 82% 35%, rgba(217,179,108,0.22), rgba(12,12,16,0.98) 72%)",
           }}
         />
       )}
 
-      {/* Directional Broadcast Scrim guaranteeing >= 8:1 WCAG AA text contrast */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            align === "left"
-              ? "linear-gradient(90deg, rgba(11,11,14,0.96) 0%, rgba(15,15,19,0.85) 48%, rgba(15,15,19,0.22) 100%)"
-              : "linear-gradient(270deg, rgba(11,11,14,0.96) 0%, rgba(15,15,19,0.85) 48%, rgba(15,15,19,0.22) 100%)",
-        }}
-      />
+      <div className="absolute inset-0" style={{ background: scrimGradient }} />
     </div>
   );
 }

@@ -1,10 +1,12 @@
 """
-End-to-End DraftEdge ETL Orchestrator (`python -m draftedge_etl.build_all`).
+End-to-End DraftEdge V2 ETL Orchestrator (`python -m draftedge_etl.build_all`).
 
-Reads external `STL_DATA_DIR`, builds all aggregate coaching dossiers, Coach
-Draft DNA profiles, Elo-deconfounded Draft Edge models, 2026 walk-forward
-backtest metrics, and 4 small Cloud9 Kia showcase series draft excerpts, and
-writes lean, license-compliant JSON bundles to `web/public/data/`.
+Reads external `STL_DATA_DIR`, builds split-JSON lean aggregate bundles:
+  - `web/public/data/teams_index.json` (~120 KB global metadata + 44 team summary cards)
+  - `web/public/data/teams/<team_id>.json` (lazy-loaded per-team aggregate dossiers)
+  - `web/public/data/draft_model.json` (backtest=live parity scoring tables & symmetric weights)
+  - `web/public/data/showcase_series.json` (4 pro Bo5 series excerpts)
+  - `web/public/data/validation_report.json` (hygiene + 2026 walk-forward backtest + symmetry proof)
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from typing import Any
 
 from .ingest import ingest_grid_corpus
 from .models_and_backtest import run_models_and_walkforward_backtest
+from .ontology import ROLES
 from .roles_and_dna import (
     build_team_dossiers_and_dna,
     extract_per_game_macro_facts,
@@ -34,10 +37,6 @@ SHOWCASE_SERIES_IDS = (
 
 
 def _extract_showcase_series_excerpts(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """
-    Build small judge-demo excerpts (4 flagship Cloud9 Kia Bo5 series, draft
-    actions + inferred roles + map side / first-pick order only — zero raw feeds).
-    """
     by_sid: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for g in games:
         if g["series_id"] in SHOWCASE_SERIES_IDS:
@@ -107,44 +106,108 @@ def build_all_bundles(
     t0 = time.perf_counter()
     repo_root = Path(__file__).resolve().parents[3]
     public_data_dir = Path(out_dir).resolve() if out_dir else (repo_root / "web" / "public" / "data")
-    public_data_dir.mkdir(parents=True, exist_ok=True)
+    teams_dir = public_data_dir / "teams"
+    teams_dir.mkdir(parents=True, exist_ok=True)
 
-    print("[1/4] Streaming 745 GRID LoL series feeds & applying hygiene/rollback filters...")
+    # Remove legacy monolithic dossiers.json if present (V2 uses lean split-JSON!)
+    legacy_dossiers = public_data_dir / "dossiers.json"
+    if legacy_dossiers.is_file():
+        legacy_dossiers.unlink()
+
+    print("[1/4] Streaming 745 GRID LoL series feeds & extracting 2025/2026 rich telemetry...")
     corpus = ingest_grid_corpus(data_dir=data_dir, max_workers=max_workers)
     print(
         f"      Valid finished games: {corpus.hygiene['valid_finished_games']} "
         f"(20-action clean: {corpus.hygiene['clean_20_action_draft_games']}, "
+        f"6-player sides filtered: {corpus.hygiene['six_player_roster_filtered_sides']}, "
         f"2026 Red-Side FP rate: {corpus.hygiene['red_side_first_pick_rate_2026']*100:.1f}%)"
     )
 
-    print("[2/4] Running 2-pass lane-swap-resistant role inference & early-game {x, y} macro extraction...")
+    print("[2/4] Running Role-Quest & lane-swap-resistant role inference + era-aware macro extraction...")
     role_summary = infer_roles_across_corpus(corpus)
     extract_per_game_macro_facts(corpus)
 
-    print("[3/4] Computing Coach Draft DNA, active lineups/subs, Wilson CIs & scouting dossiers...")
+    print("[3/4] Computing Dual-Era scouting dossiers, per-regime Coach DNA & evidence receipts...")
     dossiers_bundle = build_team_dossiers_and_dna(corpus)
 
-    print("[4/4] Running chronological Elo-deconfounded Draft Edge model & leak-free 2026 holdout backtest...")
+    print("[4/4] Running Backtest=Live parity model, symmetric Draft Edge & 2026 holdout evaluation...")
     all_champs = sorted(corpus.characters.keys())
     model_bundle = run_models_and_walkforward_backtest(corpus.games, all_champs)
 
-    # Attach final Team Elos into team dossiers
+    # Attach final Team Elos into team dossiers and construct lean teams_index.json
+    team_index_cards: list[dict[str, Any]] = []
+    written_sizes: dict[str, int] = {}
+
     for tid, td in dossiers_bundle["teams"].items():
-        td["elo"] = model_bundle["team_elos"].get(tid, 1500.0)
+        elo_val = model_bundle["team_elos"].get(tid, 1500.0)
+        td["elo"] = elo_val
+        arch_list = td["coach_dna"].get("preferred_archetypes") or []
+        top_arch = arch_list[0]["archetype"] if arch_list else "skirmish"
+        team_index_cards.append(
+            {
+                "team_id": tid,
+                "team_name": td["team_name"],
+                "region": td["explorer"]["region"],
+                "events": td["events"],
+                "last_seen": td["last_seen"],
+                "elo": elo_val,
+                "has_2026": td["has_2026"],
+                "games_2026": td["games_2026"],
+                "active_era_label": td["active_era_label"],
+                "active_games": td["macro"]["games"],
+                "active_wins": td["macro"]["wins"],
+                "active_wr": td["base_win_rate"],
+                "all_games": td["macro"]["all_time_games"],
+                "all_wins": td["macro"]["all_time_wins"],
+                "all_wr": td["all_time_win_rate"],
+                "avg_gd14": td["macro"]["avg_gd14"],
+                "head_coach": td["coach_dna"]["active_regime"]["head_coach"],
+                "top_archetype": top_arch,
+                "starters": {
+                    rl: td["active_lineup"][rl]["player_name"]
+                    for rl in ROLES
+                    if rl in td["active_lineup"]
+                },
+            }
+        )
+
+        # Write individual lazy-loaded team file: web/public/data/teams/<team_id>.json
+        t_path = teams_dir / f"{tid}.json"
+        t_text = json.dumps(td, ensure_ascii=False, separators=(",", ":"))
+        t_path.write_text(t_text, encoding="utf-8")
+        written_sizes[f"teams/{tid}.json"] = t_path.stat().st_size
+
+    team_index_cards.sort(key=lambda x: (x["has_2026"], x["elo"], x["active_games"]), reverse=True)
 
     showcase_excerpts = _extract_showcase_series_excerpts(corpus.games)
-
     elapsed = round(time.perf_counter() - t0, 2)
 
-    # Write clean, modular, strictly aggregate JSON files to web/public/data/
-    files_to_write = {
-        "dossiers.json": dossiers_bundle,
+    teams_index_payload = {
+        "ref_date": dossiers_bundle["ref_date"],
+        "active_patch_window": dossiers_bundle["active_patch_window"],
+        "all_patches": dossiers_bundle["all_patches"],
+        "global_role_probs": dossiers_bundle["global_role_probs"],
+        "global_flex_champions": dossiers_bundle["global_flex_champions"],
+        "patch_presence": dossiers_bundle["patch_presence"],
+        "league_baselines": dossiers_bundle["league_baselines"],
+        "league_baselines_by_era": dossiers_bundle["league_baselines_by_era"],
+        "empirical_2026_first_selection": dossiers_bundle["empirical_2026_first_selection"],
+        "teams": team_index_cards,
+    }
+
+    root_files = {
+        "teams_index.json": teams_index_payload,
         "draft_model.json": {
+            "model_version": model_bundle["model_version"],
+            "policy_weights": model_bundle["policy_weights"],
             "logistic_weights": model_bundle["logistic_weights"],
             "champions": model_bundle["champions"],
+            "team_habits": model_bundle["team_habits"],
             "synergy_pairs": model_bundle["synergy_pairs"],
+            "counter_responses": model_bundle["counter_responses"],
             "lane_counters": model_bundle["lane_counters"],
             "setup_ban_tells": model_bundle["setup_ban_tells"],
+            "empirical_setup_ban_tells": model_bundle["empirical_setup_ban_tells"],
         },
         "showcase_series.json": {"series": showcase_excerpts},
         "validation_report.json": {
@@ -157,20 +220,32 @@ def build_all_bundles(
         },
     }
 
-    written_sizes: dict[str, int] = {}
-    for fname, payload in files_to_write.items():
+    for fname, payload in root_files.items():
         fpath = public_data_dir / fname
         text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         fpath.write_text(text, encoding="utf-8")
         written_sizes[fname] = fpath.stat().st_size
 
     tot_kb = sum(written_sizes.values()) / 1024.0
+    idx_kb = written_sizes["teams_index.json"] / 1024.0
+    mdl_kb = written_sizes["draft_model.json"] / 1024.0
     bt_full = model_bundle["backtest_2026"]["next_action_prediction"].get("draftedge_full", {})
     bt_meta = model_bundle["backtest_2026"]["next_action_prediction"].get("patch_meta_only", {})
-    print(f"\n=== ETL COMPLETE in {elapsed}s | Total public aggregate bundle: {tot_kb:.1f} KB ===")
+    out_ev = model_bundle["backtest_2026"]["outcome_draft_edge_model"]
     print(
-        f"2026 Holdout Top-5 Next-Action Hit Rate: DraftEdge Full = {bt_full.get('top5', 0)*100:.1f}% "
-        f"(95% CI {bt_full.get('top5_ci95')}) vs Patch-Meta Baseline = {bt_meta.get('top5', 0)*100:.1f}%"
+        f"\n=== ETL V2 COMPLETE in {elapsed}s | Total: {tot_kb:.1f} KB "
+        f"(index={idx_kb:.1f} KB, model={mdl_kb:.1f} KB, {len(team_index_cards)} split team JSONs) ==="
+    )
+    print(
+        f"2026 Holdout Top-5 Next-Action Hit Rate: DraftEdge Full = {bt_full.get('top5', 0)*100:.2f}% "
+        f"(Top-1={bt_full.get('top1', 0)*100:.2f}%, Top-3={bt_full.get('top3', 0)*100:.2f}%, "
+        f"95% CI {bt_full.get('top5_ci95')}) vs Patch-Meta Baseline = {bt_meta.get('top5', 0)*100:.2f}%"
+    )
+    print(
+        f"Symmetric Draft Win-Impact (2026 Holdout n={out_ev.get('holdout_games_2026')}): "
+        f"LogLoss={out_ev.get('draftedge_full_logloss')} (MapSideOnly={out_ev.get('map_side_only_logloss')}, "
+        f"Elo+Side={out_ev.get('elo_plus_first_selection_logloss')}), "
+        f"MaxSymErr={out_ev.get('max_symmetry_error')}"
     )
     return {
         "elapsed_sec": elapsed,
@@ -181,7 +256,7 @@ def build_all_bundles(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build DraftEdge aggregate bundles from official GRID dataset.")
+    parser = argparse.ArgumentParser(description="Build DraftEdge V2 aggregate bundles from official GRID dataset.")
     parser.add_argument("--data-dir", default=None, help="Path to stl-hackathon-2026-grid-starter")
     parser.add_argument("--out-dir", default=None, help="Output directory for aggregate JSON bundles")
     parser.add_argument("--workers", type=int, default=None, help="Max worker processes")

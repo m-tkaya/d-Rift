@@ -2,7 +2,8 @@ export type Role = "top" | "jungle" | "mid" | "bot" | "support";
 export type MapSide = "blue" | "red";
 export type PickOrder = "first" | "second";
 export type Locale = "en" | "tr";
-export type ActiveScreen = "explorer" | "dossier" | "cockpit" | "validation";
+export type ActiveWorkspace = "scouting" | "planner" | "cockpit";
+export type EraScope = "active" | "all_time";
 export type ScenarioKey =
   | "all"
   | "blue"
@@ -12,12 +13,34 @@ export type ScenarioKey =
   | "red_fp"
   | "fearless_g3_plus";
 
+/** Compact deduplicated match log tuple stored once per team JSON for clickable Evidence Receipts */
+export type GameLogTuple = [
+  date: string,
+  patch: string,
+  opponent: string,
+  side: "B" | "R",
+  fp: 0 | 1,
+  won: 0 | 1,
+  gameNumber: number,
+  gd14: number | null,
+];
+
+export interface EvidenceSelection {
+  title: string;
+  subtitle: string;
+  teamName: string;
+  champion?: string;
+  receiptIds: number[];
+  gameLog: GameLogTuple[];
+}
+
 export interface ScenarioBanItem {
   champion: string;
   count: number;
   rate: number;
   role: Role;
   target_player?: string;
+  receipt_ids?: number[];
 }
 
 export interface ScenarioTurnPickItem {
@@ -29,6 +52,7 @@ export interface ScenarioTurnPickItem {
   player: string;
   slot_label?: string;
   sp5_count?: number;
+  receipt_ids?: number[];
 }
 
 export interface ScenarioChampRow {
@@ -38,12 +62,14 @@ export interface ScenarioChampRow {
   picks: number;
   wins: number;
   wr: number;
+  avg_gd14: number | null;
   bans_by: number;
   bans_against: number;
   blind_p1: number;
   counter_p2: number;
   archetype: string;
   damage: string;
+  receipt_ids?: number[];
 }
 
 export interface ScenarioArchetypeRow {
@@ -74,14 +100,25 @@ export interface ScenarioSlice {
     first_blood_rate: number;
     first_grubs_rate: number;
     first_dragon_rate: number;
+    first_turret_rate: number;
+    dragon_soul_rate: number;
     herald_rate: number;
     baron_rate: number;
     lane_swap_rate: number;
-    jungle_start_top_rate: number;
+    avg_gd14: number | null;
+    avg_gd10: number | null;
+    avg_vision_per_min: number | null;
+    avg_forward_pct: number | null;
+    jungle_start_top_rate: number | null;
+    jungle_start_n: number;
     first_gank_shares: { top: number; mid: number; bot: number };
+    first_gank_n: number;
     plate_shares: { top: number; mid: number; bot: number };
+    plates_total_n: number;
+    kill_cells: Array<[number, number, number]>;
   };
   draft_flow: {
+    draft_20_n: number;
     ban_phase_1: {
       bans_by: ScenarioBanItem[];
       bans_against: ScenarioBanItem[];
@@ -129,6 +166,7 @@ export interface TeamExplorerSlices {
     won: boolean;
     game_number: number;
     opponent: string;
+    gd14: number | null;
     archetype: string;
     lineup: Record<Role, string>;
   }>;
@@ -151,6 +189,7 @@ export interface PoolEntry {
   raw_wr: number;
   eb_wr: number;
   wilson_90: [number, number];
+  avg_gd14: number | null;
   recent_games: number;
   recent_wins: number;
   hot_streak: boolean;
@@ -167,6 +206,10 @@ export interface PlayerProfile {
   games: number;
   wins: number;
   win_rate: number;
+  avg_gd14: number | null;
+  avg_vision_per_min: number | null;
+  avg_kp: number | null;
+  avg_dpm: number | null;
   first_seen: string;
   last_seen: string;
   comfort_count_ge3: number;
@@ -187,33 +230,37 @@ export interface CoachingRegimeInfo {
   last_date: string;
 }
 
-export interface CoachDna {
-  active_regime: CoachingRegimeInfo;
-  all_regimes: CoachingRegimeInfo[];
+export interface CoachDnaSlice {
   sample_games: number;
-  phase1_target_ban_rate: number;
-  phase1_meta_ban_rate: number;
+  phase1_target_ban_rate: number | null;
+  phase1_meta_ban_rate: number | null;
   phase1_bans_n: number;
-  phase2_role_pinch_rate: number;
-  phase2_self_protect_rate: number;
+  phase2_role_pinch_rate: number | null;
+  phase2_self_protect_rate: number | null;
   phase2_bans_n: number;
   first_selection_2026: {
     post_loss_opportunities: number;
-    chose_blue_side_rate: number;
-    retained_first_pick_rate: number;
-    red_side_first_pick_rate: number;
+    chose_blue_side_rate: number | null;
+    retained_first_pick_rate: number | null;
+    red_side_first_pick_rate: number | null;
     red_side_2026_n: number;
   };
   early_blind_role_shares: Record<Role, number>;
   counter_pick_role_shares: Record<Role, number>;
-  player_comfort_pick_rate: number;
-  patch_meta_pick_rate: number;
+  player_comfort_pick_rate: number | null;
+  patch_meta_pick_rate: number | null;
   preferred_archetypes: { archetype: string; share: number; games: number }[];
   fearless_g3_plus: {
     games: number;
-    archetype_pivot_rate: number;
-    comfort_retention_rate: number;
+    archetype_pivot_rate: number | null;
+    comfort_retention_rate: number | null;
   };
+}
+
+export interface CoachDna extends CoachDnaSlice {
+  active_regime: CoachingRegimeInfo;
+  all_regimes: CoachingRegimeInfo[];
+  regimes_dna: Record<string, CoachDnaSlice>;
 }
 
 export interface FlexMatrixItem {
@@ -238,14 +285,20 @@ export interface JunglerPlanRead {
   start_top_prob: number;
   first_grubs_prob: number;
   first_dragon_prob: number;
-  primary_gank_lane: "top" | "mid" | "bot";
+  primary_gank_lane: "top" | "mid" | "bot" | null;
   gank_counts: { top: number; mid: number; bot: number };
 }
 
 export interface TeamMacroProfile {
+  era_label: string;
   games: number;
   wins: number;
+  all_time_games: number;
+  all_time_wins: number;
   avg_duration_sec: number;
+  avg_gd14: number | null;
+  avg_vision_per_min: number | null;
+  avg_forward_pct: number | null;
   blue_side: { games: number; wins: number; wr: number };
   red_side: { games: number; wins: number; wr: number };
   first_pick_order: { games: number; wins: number; wr: number };
@@ -253,16 +306,17 @@ export interface TeamMacroProfile {
   first_blood: RateStat;
   first_grubs: RateStat;
   first_dragon: RateStat;
+  first_turret: RateStat;
+  dragon_soul: RateStat;
   herald: RateStat;
   baron: RateStat;
-  atakhan_2025_only: { k: number; n: number; rate: number } | null;
   jungle_start_top: RateStat;
   first_gank_shares: { top: number; mid: number; bot: number };
   first_gank_n: number;
   lane_swap_rate: number;
   plate_shares_0_14m: { top: number; mid: number; bot: number };
   plates_total_n: number;
-  early_kill_grid_24: number[][];
+  kill_cells: Array<[number, number, number]>;
   jungler_plan_reads: Record<string, JunglerPlanRead>;
   tournament_calibration: {
     active_event: string;
@@ -289,6 +343,14 @@ export interface StatisticalTell {
   rank_score: number;
   wilson_90: [number, number];
   grade: "strong" | "moderate" | "low_sample";
+  receipt_ids?: number[];
+}
+
+export interface FallbackPick {
+  champion: string;
+  games: number;
+  wins: number;
+  wr: number;
 }
 
 export interface HowToWinCard {
@@ -299,10 +361,14 @@ export interface HowToWinCard {
   with_k?: number;
   with_n?: number;
   with_wr?: number;
+  without_k?: number;
+  without_n?: number;
   without_wr?: number;
   wr_drop_when_denied?: number;
   hot_streak?: boolean;
   wilson_90?: [number, number];
+  when_burned_fallbacks?: FallbackPick[];
+  receipt_ids?: number[];
   comfort_count_ge3?: number;
   played_distinct?: number;
   key_champions?: string[];
@@ -315,11 +381,14 @@ export interface ProtectPickItem {
   banned_against_k: number;
   games_n: number;
   ban_against_rate: number;
+  global_ban_rate: number;
+  excess_ban_rate: number;
   wilson_90: [number, number];
   player_name: string;
   role: Role;
   player_games: number;
   player_wr: number;
+  receipt_ids?: number[];
 }
 
 export interface TeamDossier {
@@ -328,8 +397,14 @@ export interface TeamDossier {
   elo: number;
   events: string[];
   last_seen: string;
+  has_2026: boolean;
+  games_2026: number;
+  active_era_label: string;
+  has_dual_era: boolean;
+  game_log: GameLogTuple[];
   active_lineup: Record<Role, PlayerProfile>;
   substitutes: PlayerProfile[];
+  former_players: PlayerProfile[];
   coach_dna: CoachDna;
   flex_matrix: FlexMatrixItem[];
   macro: TeamMacroProfile;
@@ -339,10 +414,54 @@ export interface TeamDossier {
   frequent_bans_phase1: { champion: string; k: number; n: number; rate: number }[];
   first_pick_favorites: { champion: string; k: number; n: number; rate: number }[];
   base_win_rate: number;
-  explorer?: TeamExplorerSlices;
+  all_time_win_rate: number;
+  explorer: TeamExplorerSlices;
+  explorer_all_time: TeamExplorerSlices | null;
 }
 
-export interface DossiersBundle {
+export interface TeamIndexCard {
+  team_id: string;
+  team_name: string;
+  region: string;
+  events: string[];
+  last_seen: string;
+  elo: number;
+  has_2026: boolean;
+  games_2026: number;
+  active_era_label: string;
+  active_games: number;
+  active_wins: number;
+  active_wr: number;
+  all_games: number;
+  all_wins: number;
+  all_wr: number;
+  avg_gd14: number | null;
+  head_coach: string;
+  top_archetype: string;
+  starters: Partial<Record<Role, string>>;
+}
+
+export interface EmpiricalFsCell {
+  wins: number;
+  games: number;
+  wr: number;
+  wilson_90: [number, number];
+}
+
+export interface Empirical2026FirstSelection {
+  total_2026_games: number;
+  blue: EmpiricalFsCell;
+  red: EmpiricalFsCell;
+  fp: EmpiricalFsCell;
+  sp: EmpiricalFsCell;
+  blue_fp: EmpiricalFsCell;
+  blue_sp: EmpiricalFsCell;
+  red_fp: EmpiricalFsCell;
+  red_sp: EmpiricalFsCell;
+  red_fp_share: number;
+}
+
+export interface TeamsIndexBundle {
   ref_date: string;
   active_patch_window: string[];
   all_patches: string[];
@@ -350,7 +469,12 @@ export interface DossiersBundle {
   global_flex_champions: string[];
   patch_presence: Record<string, number>;
   league_baselines: Record<string, number>;
-  teams: Record<string, TeamDossier>;
+  league_baselines_by_era: {
+    "2026": Record<string, number>;
+    all: Record<string, number>;
+  };
+  empirical_2026_first_selection: Empirical2026FirstSelection;
+  teams: TeamIndexCard[];
 }
 
 export interface ChampionModelEntry {
@@ -366,9 +490,11 @@ export interface ChampionModelEntry {
   archetype: "dive" | "front_to_back" | "poke_siege" | "split_131" | "pick_catch" | "skirmish";
   role_probs: Record<Role, number>;
   pro_picks: number;
+  pro_p1_picks: number;
   patch_pick_rate: number;
   patch_ban_rate: number;
   patch_presence: number;
+  patch_fp1_rate: number;
   elo_adj_edge: number;
   blind_safety: number;
 }
@@ -382,12 +508,20 @@ export interface SynergyPair {
   duo_lock_threat: boolean;
 }
 
+export interface CounterResponsePair {
+  enemy: string;
+  response: string;
+  games: number;
+  lift: number;
+}
+
 export interface LaneCounter {
   role: Role;
   champ: string;
   vs: string;
   games: number;
   elo_edge: number;
+  avg_gd14: number | null;
 }
 
 export interface SetupBanTell {
@@ -396,7 +530,23 @@ export interface SetupBanTell {
   counter_response: string[];
 }
 
+export interface EmpiricalSetupBanTell {
+  pick: string;
+  games: number;
+  lift: number;
+}
+
+export interface TeamHabitsEntry {
+  p1_bans: Record<string, number>;
+  p2_bans: Record<string, number>;
+  p1_picks: Record<string, number>;
+  all_picks: Record<string, number>;
+  bans_against: Record<string, number>;
+}
+
 export interface DraftModelBundle {
+  model_version: string;
+  policy_weights: Record<string, number>;
   logistic_weights: {
     intercept: number;
     elo_diff_400: number;
@@ -405,13 +555,17 @@ export interface DraftModelBundle {
     comfort_form: number;
     duo_synergy: number;
     lane_counter: number;
+    lane_gd14: number;
     comp_structure: number;
     fearless_pool_health: number;
   };
   champions: Record<string, ChampionModelEntry>;
+  team_habits: Record<string, TeamHabitsEntry>;
   synergy_pairs: SynergyPair[];
+  counter_responses: CounterResponsePair[];
   lane_counters: LaneCounter[];
   setup_ban_tells: Record<string, SetupBanTell>;
+  empirical_setup_ban_tells: Record<string, EmpiricalSetupBanTell[]>;
 }
 
 export interface ShowcaseGame {
@@ -482,23 +636,28 @@ export interface ValidationReportBundle {
     outcome_draft_edge_model: {
       train_games_pre2026: number;
       holdout_games_2026: number;
-      side_baseline_logloss: number;
+      coinflip_50_logloss: number;
+      coinflip_50_brier: number;
+      map_side_only_logloss: number;
+      map_side_only_brier: number;
       elo_plus_first_selection_logloss: number;
-      draftedge_full_logloss: number;
-      side_baseline_brier: number;
       elo_plus_first_selection_brier: number;
+      draftedge_full_logloss: number;
       draftedge_full_brier: number;
       draftedge_holdout_accuracy: number;
+      max_symmetry_error: number;
+      symmetric_zero_intercept: boolean;
+      note_collinearity: string;
     };
   };
 }
 
 export interface DraftTurnSlot {
-  seq: number; // 1..20
+  seq: number;
   phase: 1 | 2;
   type: "ban" | "pick";
   orderSlot: "FP" | "SP";
-  label: string; // e.g. "FP B1", "SP P1"
+  label: string;
   teamId: string;
 }
 
@@ -507,4 +666,11 @@ export interface FearlessBurnRecord {
   gameNumber: number;
   teamId: string;
   role?: Role;
+}
+
+export interface Bo5GamePlan {
+  gameNumber: 1 | 2 | 3 | 4 | 5;
+  ourPicks: Partial<Record<Role, string>>;
+  oppExpected: Partial<Record<Role, string>>;
+  notes: string;
 }

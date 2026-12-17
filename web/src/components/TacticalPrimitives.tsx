@@ -1,282 +1,227 @@
 "use client";
 
 import React from "react";
-import type { Locale, Role } from "@/lib/types";
-import { t } from "@/lib/i18n";
+import { Clock, FileSearch } from "lucide-react";
+import { archetypeLabel, t } from "@/lib/i18n";
+import type { Locale, MapSide } from "@/lib/types";
 
-/**
- * Prestige Brushed-Gold & Warm Obsidian Geometric Emblem for DraftEdge.
- */
-export function DraftEdgeMark({ className = "w-7 h-7" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
-      <path
-        d="M14 2L25 8.2V19.8L14 26L3 19.8V8.2L14 2Z"
-        fill="#15130E"
-        stroke="#D4A853"
-        strokeOpacity="0.8"
-        strokeWidth="1.4"
-      />
-      <path
-        d="M14 5.5L21.5 9.8V18.2L14 22.5"
-        stroke="#F0CB78"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-      <path
-        d="M14 8.5L8.2 14L14 19.5L17.2 16.4"
-        stroke="#F5F4F0"
-        strokeWidth="1.8"
-        strokeLinecap="square"
-      />
-      <circle cx="14" cy="14" r="1.9" fill="#D4A853" />
-    </svg>
-  );
-}
-
-/**
- * Bespoke esports crest generator with warm prestige palettes (no forced blue bias).
- */
-export function TeamCrest({
-  teamName,
-  accentHint,
-  size = "md",
+export function SectionHeading({
+  title,
+  subtitle,
+  right,
 }: {
-  teamName: string;
-  accentHint?: "blue" | "red" | "gold" | "neutral";
-  size?: "sm" | "md" | "lg" | "xl";
+  title: string;
+  subtitle?: string;
+  right?: React.ReactNode;
 }) {
-  const clean = teamName.replace(/\b(Kia|Esports|Gaming|Team|Club|Alienware)\b/gi, "").trim() || teamName;
-  const parts = clean.split(/\s+/).filter(Boolean);
-  const lower = teamName.toLowerCase();
-
-  const code =
-    lower.includes("cloud9")
-      ? "C9"
-      : lower.includes("flyquest")
-      ? "FLY"
-      : lower.includes("liquid")
-      ? "TL"
-      : lower.includes("gen.g")
-      ? "GEN"
-      : lower.includes("g2")
-      ? "G2"
-      : lower === "t1"
-      ? "T1"
-      : lower.includes("hanwha")
-      ? "HLE"
-      : lower.includes("fnatic")
-      ? "FNC"
-      : lower.includes("karmine")
-      ? "KC"
-      : lower.includes("ratones")
-      ? "LR"
-      : lower.includes("lyon")
-      ? "LYO"
-      : parts.length >= 2
-      ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-      : clean.slice(0, 3).toUpperCase();
-
-  let stroke = "#D4A853";
-  let glow = "rgba(212,168,83,0.18)";
-  let text = "#F3D999";
-
-  if (accentHint === "red" || lower === "t1" || lower.includes("g2") || lower.includes("kt ")) {
-    stroke = "#F43F5E";
-    glow = "rgba(244,63,94,0.20)";
-    text = "#FDA4AF";
-  } else if (accentHint === "blue") {
-    stroke = "#38BDF8";
-    glow = "rgba(56,189,248,0.20)";
-    text = "#BAE6FD";
-  } else if (lower.includes("flyquest")) {
-    stroke = "#10B981";
-    glow = "rgba(16,185,129,0.20)";
-    text = "#6EE7B7";
-  } else if (lower.includes("hanwha") || lower.includes("fnatic")) {
-    stroke = "#F59E0B";
-    glow = "rgba(245,158,11,0.22)";
-    text = "#FDE68A";
-  } else if (lower.includes("cloud9") || lower.includes("liquid") || lower.includes("karmine")) {
-    stroke = "#E2C178";
-    glow = "rgba(212,168,83,0.18)";
-    text = "#F7E7BE";
-  }
-
-  const dims =
-    size === "sm"
-      ? "w-6 h-6 text-[9.5px]"
-      : size === "lg"
-      ? "w-11 h-11 text-[14px]"
-      : size === "xl"
-      ? "w-14 h-14 text-[17px]"
-      : "w-8 h-8 text-[11px]";
-
   return (
-    <div
-      className={`relative shrink-0 inline-flex items-center justify-center select-none font-display font-bold tracking-wider ${dims}`}
-      style={{
-        clipPath: "polygon(50% 0%, 95% 22%, 95% 78%, 50% 100%, 5% 78%, 5% 22%)",
-        background: `radial-gradient(circle at 50% 28%, ${glow}, #131318 78%)`,
-        boxShadow: `inset 0 0 0 1.5px ${stroke}`,
-        color: text,
-      }}
-      aria-hidden="true"
-    >
-      {code}
+    <div className="mb-3.5 flex flex-wrap items-end justify-between gap-2 border-b border-white/[0.06] pb-2.5">
+      <div>
+        <h3 className="font-display text-[17px] font-semibold uppercase tracking-[0.06em] text-[#F6F5F1]">
+          {title}
+        </h3>
+        {subtitle && <p className="mt-0.5 text-[12px] text-[#8E8E99]">{subtitle}</p>}
+      </div>
+      {right}
     </div>
   );
 }
 
-export function RoleGlyph({ role, className = "w-3.5 h-3.5" }: { role: Role; className?: string }) {
-  switch (role) {
-    case "top":
-      return (
-        <svg viewBox="0 0 16 16" fill="none" className={className} aria-label="Top">
-          <path d="M2.5 13.5V2.5H13.5" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
-          <path d="M6 13.5H13.5V6" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.25" />
-        </svg>
-      );
-    case "jungle":
-      return (
-        <svg viewBox="0 0 16 16" fill="none" className={className} aria-label="Jungle">
-          <path
-            d="M8 2.2L12.6 9.3H9.5L11 13.6H5L6.5 9.3H3.4L8 2.2Z"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-          />
-        </svg>
-      );
-    case "mid":
-      return (
-        <svg viewBox="0 0 16 16" fill="none" className={className} aria-label="Mid">
-          <path d="M2.5 13.5L13.5 2.5" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
-          <path
-            d="M2.5 8V2.5H8M13.5 8V13.5H8"
-            stroke="currentColor"
-            strokeOpacity="0.3"
-            strokeWidth="1.25"
-          />
-        </svg>
-      );
-    case "bot":
-      return (
-        <svg viewBox="0 0 16 16" fill="none" className={className} aria-label="Bot">
-          <path d="M2.5 13.5H13.5V2.5" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
-          <path d="M2.5 10V2.5H10" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.25" />
-        </svg>
-      );
-    case "support":
-      return (
-        <svg viewBox="0 0 16 16" fill="none" className={className} aria-label="Support">
-          <path
-            d="M8 2.3L13 4.9V8.5C13 11.2 10.8 13.1 8 13.8C5.2 13.1 3 11.2 3 8.5V4.9L8 2.3Z"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          />
-          <path d="M8 5.5V10.5M5.5 8H10.5" stroke="currentColor" strokeWidth="1.4" />
-        </svg>
-      );
-  }
+export function KpiMetricTile({
+  label,
+  value,
+  sub,
+  tone = "neutral",
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  tone?: "neutral" | "gold" | "emerald" | "ruby" | "blue";
+}) {
+  const colorMap = {
+    neutral: "text-[#F6F5F1]",
+    gold: "text-[#F0D59B]",
+    emerald: "text-[#34D399]",
+    ruby: "text-[#FB7185]",
+    blue: "text-[#7DD3FC]",
+  };
+  return (
+    <div className="luxury-card rounded-lg px-3.5 py-2.5">
+      <div className="font-mono text-[10px] uppercase tracking-[0.11em] text-[#8E8E99]">{label}</div>
+      <div className={`mt-1 font-mono text-[20px] font-semibold leading-none tabular-nums ${colorMap[tone]}`}>
+        {value}
+      </div>
+      {sub && <div className="mt-1 font-mono text-[10.5px] text-[#71717A] tabular-nums">{sub}</div>}
+    </div>
+  );
 }
 
-export function EvidenceMeter({
+export function EvidenceReceiptPill({
+  label,
+  count,
+  onClick,
+  locale,
+}: {
+  label: string;
+  count: number;
+  onClick?: () => void;
+  locale: Locale;
+}) {
+  if (!onClick || count <= 0) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 font-mono text-[10.5px] text-[#A1A1AA] tabular-nums">
+        {label}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      title={t(locale, "click_for_receipts")}
+      className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#D9B36C]/30 bg-[#D9B36C]/[0.08] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[#F0D59B] hover:border-[#D9B36C]/65 hover:bg-[#D9B36C]/18 cursor-pointer tabular-nums"
+    >
+      <FileSearch className="h-3 w-3 opacity-80" />
+      {label}
+    </button>
+  );
+}
+
+export function EvidenceGradeBadge({
   grade,
-  k,
-  n,
-  wilson,
-  showInterval = false,
-  locale = "en",
+  locale,
 }: {
   grade: "strong" | "moderate" | "low_sample";
-  k?: number;
-  n?: number;
-  wilson?: [number, number];
-  showInterval?: boolean;
-  locale?: Locale;
+  locale: Locale;
 }) {
-  const activeBars = grade === "strong" ? 3 : grade === "moderate" ? 2 : 1;
-  const barColor =
-    grade === "strong"
-      ? "bg-[#10B981]"
-      : grade === "moderate"
-      ? "bg-[#D4A853]"
-      : "bg-[#F59E0B]";
-  const gradeLabel =
-    grade === "strong"
-      ? t(locale, "grade_strong")
-      : grade === "moderate"
-      ? t(locale, "grade_moderate")
-      : t(locale, "grade_low_sample");
-
+  const styles = {
+    strong: "border-[#10B981]/35 bg-[#10B981]/10 text-[#6EE7B7]",
+    moderate: "border-[#D9B36C]/35 bg-[#D9B36C]/10 text-[#F0D59B]",
+    low_sample: "border-white/12 bg-white/[0.04] text-[#9A9AA6]",
+  };
+  const key =
+    grade === "strong" ? "grade_strong" : grade === "moderate" ? "grade_moderate" : "grade_low_sample";
   return (
-    <span
-      className="inline-flex items-center gap-1.5 rounded-[4px] border border-white/10 bg-[#0D0D11]/90 px-2 py-0.5 font-mono text-[11px] text-[#A1A1AA] tabular-nums"
-      title={
-        wilson
-          ? `${gradeLabel} · 90% Wilson CI [${Math.round(wilson[0] * 100)}%–${Math.round(
-              wilson[1] * 100
-            )}%]`
-          : gradeLabel
-      }
-    >
-      <span className="inline-flex items-center gap-[2px]" aria-label={gradeLabel}>
-        {[1, 2, 3].map((idx) => (
-          <span
-            key={idx}
-            className={`h-2.5 w-[3px] rounded-[1px] ${
-              idx <= activeBars ? barColor : "bg-[#272730]"
-            }`}
-          />
-        ))}
-      </span>
-      {k !== undefined && n !== undefined && (
-        <span className="font-medium text-[#E4E4E7]">
-          {k}/{n}g
-        </span>
-      )}
-      {showInterval && wilson && (
-        <span className="text-[#8E8E99]">
-          90% CI {Math.round(wilson[0] * 100)}–{Math.round(wilson[1] * 100)}%
-        </span>
-      )}
+    <span className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[9.5px] uppercase tracking-wider ${styles[grade]}`}>
+      {t(locale, key)}
     </span>
   );
 }
 
-export function MapSideBadge({ side, locale = "en" }: { side: "blue" | "red"; locale?: Locale }) {
+export function SideBadge({ side, locale }: { side: MapSide; locale: Locale }) {
   const isBlue = side === "blue";
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-tight ${
+      className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
         isBlue
-          ? "border-[#38BDF8]/40 bg-[#38BDF8]/12 text-[#7DD3FC]"
-          : "border-[#F43F5E]/40 bg-[#F43F5E]/12 text-[#FDA4AF]"
+          ? "border-[#38BDF8]/35 bg-[#38BDF8]/10 text-[#7DD3FC]"
+          : "border-[#E5485E]/35 bg-[#E5485E]/10 text-[#FDA4AF]"
       }`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${isBlue ? "bg-[#38BDF8]" : "bg-[#F43F5E]"}`} />
-      {isBlue ? t(locale, "blue_side") : t(locale, "red_side")}
+      {isBlue ? (locale === "tr" ? "MAVİ" : "BLUE") : locale === "tr" ? "KIRMIZI" : "RED"}
     </span>
   );
 }
 
-export function PickOrderBadge({
-  isFirstPick,
-  locale = "en",
-}: {
-  isFirstPick: boolean;
-  locale?: Locale;
-}) {
+export function OrderBadge({ isFp }: { isFp: boolean }) {
   return (
     <span
-      className={`inline-flex items-center rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-tight ${
-        isFirstPick
-          ? "border-[#D4A853]/50 bg-[#D4A853]/15 text-[#F3D58D]"
-          : "border-white/15 bg-[#1C1C24] text-[#D4D4D8]"
+      className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+        isFp
+          ? "border-[#D9B36C]/40 bg-[#D9B36C]/12 text-[#F0D59B]"
+          : "border-white/15 bg-white/[0.04] text-[#D4D4D8]"
       }`}
     >
-      {isFirstPick ? t(locale, "first_pick") : t(locale, "second_pick")}
+      {isFp ? "FP" : "SP"}
     </span>
+  );
+}
+
+export function ArchetypeBadge({ arch, locale }: { arch: string; locale: Locale }) {
+  return (
+    <span className="inline-flex items-center rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-[#E4E4E7]">
+      {archetypeLabel(arch, locale)}
+    </span>
+  );
+}
+
+export function CoachDnaBar({
+  label,
+  value,
+  baseline,
+  compareValue,
+  compareLabel,
+  emptyLabel,
+  locale,
+}: {
+  label: string;
+  value: number | null | undefined;
+  baseline?: number;
+  compareValue?: number | null;
+  compareLabel?: string;
+  emptyLabel?: string;
+  locale: Locale;
+}) {
+  const pct = value !== null && value !== undefined ? Math.round(value * 100) : null;
+  const basePct = baseline !== undefined ? Math.round(baseline * 100) : null;
+  const cmpPct = compareValue !== null && compareValue !== undefined ? Math.round(compareValue * 100) : null;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2 text-[12px]">
+        <span className="text-[#D4D4D8]">{label}</span>
+        <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+          {pct !== null ? (
+            <span className="font-semibold text-[#F0D59B]">{pct}%</span>
+          ) : (
+            <span className="text-[#71717A]">{emptyLabel ?? "—"}</span>
+          )}
+          {cmpPct !== null && (
+            <span className="text-[#7DD3FC]">
+              {compareLabel ? `${compareLabel}: ` : "vs "}
+              {cmpPct}%
+            </span>
+          )}
+          {basePct !== null && (
+            <span className="text-[#71717A]">
+              {t(locale, "vs_league")} {basePct}%
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="relative h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
+        {pct !== null && (
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-[#B89049] to-[#E8C884] transition-all duration-300"
+            style={{ width: `${Math.max(2, Math.min(100, pct))}%` }}
+          />
+        )}
+        {cmpPct !== null && (
+          <div
+            className="absolute top-0 bottom-0 w-1 rounded-full bg-[#38BDF8] shadow-[0_0_8px_rgba(56,189,248,0.9)]"
+            style={{ left: `calc(${Math.max(1, Math.min(99, cmpPct))}% - 2px)` }}
+          />
+        )}
+        {basePct !== null && (
+          <div
+            className="absolute top-0 bottom-0 w-[1.5px] bg-white/55"
+            style={{ left: `${Math.max(1, Math.min(99, basePct))}%` }}
+            title={`${t(locale, "vs_league")}: ${basePct}%`}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Season16TimerStrip({ locale }: { locale: Locale }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#D9B36C]/20 bg-[#D9B36C]/[0.05] px-3 py-1.5 font-mono text-[10.5px] text-[#E9D19B]">
+      <Clock className="h-3.5 w-3.5 shrink-0 text-[#D9B36C]" />
+      <span>{t(locale, "season16_timer_strip")}</span>
+    </div>
   );
 }

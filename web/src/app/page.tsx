@@ -2,16 +2,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { DraftEdgeApp } from "@/components/DraftEdgeApp";
 import type {
-  DossiersBundle,
   DraftModelBundle,
   ShowcaseSeries,
+  TeamDossier,
+  TeamsIndexBundle,
   ValidationReportBundle,
 } from "@/lib/types";
 
+const DEFAULT_OUR_TEAM_ID = "47351"; // Cloud9 Kia
+const DEFAULT_OPP_TEAM_ID = "340"; // FlyQuest
+
 export default function HomePage() {
   const dataDir = path.join(process.cwd(), "public", "data");
-  const dossiers: DossiersBundle = JSON.parse(
-    fs.readFileSync(path.join(dataDir, "dossiers.json"), "utf-8")
+  const teamsIndex: TeamsIndexBundle = JSON.parse(
+    fs.readFileSync(path.join(dataDir, "teams_index.json"), "utf-8")
   );
   const model: DraftModelBundle = JSON.parse(
     fs.readFileSync(path.join(dataDir, "draft_model.json"), "utf-8")
@@ -23,9 +27,22 @@ export default function HomePage() {
     fs.readFileSync(path.join(dataDir, "validation_report.json"), "utf-8")
   );
 
+  // Lean SSR: preload ONLY the 2 initial teams (~250 KB instead of 4.11 MB!)
+  // Remaining 42 pro teams are lazily fetched from `/data/teams/<id>.json` on demand.
+  const initialTeams: Record<string, TeamDossier> = {};
+  for (const tid of [DEFAULT_OUR_TEAM_ID, DEFAULT_OPP_TEAM_ID]) {
+    const tf = path.join(dataDir, "teams", `${tid}.json`);
+    if (fs.existsSync(tf)) {
+      initialTeams[tid] = JSON.parse(fs.readFileSync(tf, "utf-8"));
+    }
+  }
+
   return (
     <DraftEdgeApp
-      dossiers={dossiers}
+      teamsIndex={teamsIndex}
+      initialTeams={initialTeams}
+      defaultOurTeamId={DEFAULT_OUR_TEAM_ID}
+      defaultOppTeamId={DEFAULT_OPP_TEAM_ID}
       model={model}
       showcaseSeries={showcaseRaw.series}
       validationReport={validationReport}

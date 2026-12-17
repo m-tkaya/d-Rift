@@ -2,76 +2,94 @@
 
 import React, { useState } from "react";
 import { getSummonersRiftMapUrl } from "@/lib/draft-engine";
-import type { TeamMacroProfile } from "@/lib/types";
+import { roleLabel, t } from "@/lib/i18n";
+import type { Locale, ScenarioSlice, TeamMacroProfile } from "@/lib/types";
 
 type InspectZone = "overview" | "grubs" | "dragon" | "top" | "mid" | "bot";
 
 interface RiftMacroMapProps {
   teamName: string;
   macro: TeamMacroProfile;
+  scenarioSummary?: ScenarioSlice["summary"];
+  scenarioLabel?: string;
   conditionedJungler?: string | null;
   overrideStartTopProb?: number;
-  overridePrimaryGank?: "top" | "mid" | "bot";
+  overridePrimaryGank?: "top" | "mid" | "bot" | null;
   compact?: boolean;
+  locale: Locale;
 }
 
 /**
- * Broadcast Analyst Desk Summoner's Rift Telestrator.
- * Layers official Summoner's Rift terrain artwork (with architectural SVG contour fallback),
- * smooth Gaussian early-kill pressure clouds (0-14m), curved Bezier jungle clear-to-gank trajectory,
- * Voidgrubs/Dragon objective control progress rings, and interactive zone telemetry inspection.
+ * Quiet-Luxury Broadcast Analyst Desk Summoner's Rift Telestrator (V2).
+ * 100% synchronized with the active scenario slice (`kill_cells`, `first_grubs_rate`,
+ * `first_dragon_rate`, `plate_shares`, `first_gank_shares`, `jungle_start_top_rate`)
+ * and calibrated to 2026 Season 16 timers (`0:55 camps / 2:55 Scuttle / 8:00 Voidgrubs`).
  */
 export function RiftMacroMap({
   teamName,
   macro,
+  scenarioSummary,
+  scenarioLabel,
   conditionedJungler,
   overrideStartTopProb,
   overridePrimaryGank,
   compact = false,
+  locale,
 }: RiftMacroMapProps) {
   const [mapImgFailed, setMapImgFailed] = useState(false);
   const [activeZone, setActiveZone] = useState<InspectZone>("overview");
+  const [showHeatmap, setShowHeatmap] = useState(true);
+  const [showGanks, setShowGanks] = useState(true);
+  const [showPlates, setShowPlates] = useState(true);
+  const [showObjectives, setShowObjectives] = useState(true);
 
-  const grid = macro.early_kill_grid_24;
-  let maxCell = 1;
-  for (const row of grid) {
-    for (const v of row) {
-      if (v > maxCell) maxCell = v;
-    }
-  }
+  // Pull from scenarioSummary when active so EVERY layer matches the selected scenario 100%!
+  const killCells = scenarioSummary ? scenarioSummary.kill_cells : macro.kill_cells;
+  const maxCell = Math.max(1, ...killCells.map((c) => c[2]));
 
-  const startTop = overrideStartTopProb ?? macro.jungle_start_top.rate;
+  const startTop =
+    overrideStartTopProb ??
+    (scenarioSummary ? scenarioSummary.jungle_start_top_rate : macro.jungle_start_top.rate) ??
+    0.5;
   const startBot = Math.max(0, 1 - startTop);
-  const gankShares = macro.first_gank_shares;
-  const primaryGank =
-    overridePrimaryGank ??
-    ([...(["top", "mid", "bot"] as const)]).sort((a, b) => gankShares[b] - gankShares[a])[0];
 
-  const plates = macro.plate_shares_0_14m;
+  const gankShares = scenarioSummary ? scenarioSummary.first_gank_shares : macro.first_gank_shares;
+  const gankN = scenarioSummary ? scenarioSummary.first_gank_n : macro.first_gank_n;
+  const computedPrimaryGank: "top" | "mid" | "bot" | null =
+    overridePrimaryGank !== undefined
+      ? overridePrimaryGank
+      : gankN >= 2
+        ? ([...(["top", "mid", "bot"] as const)]).sort((a, b) => gankShares[b] - gankShares[a])[0]
+        : null;
+
+  const plates = scenarioSummary ? scenarioSummary.plate_shares : macro.plate_shares_0_14m;
+  const platesN = scenarioSummary ? scenarioSummary.plates_total_n : macro.plates_total_n;
+  const grubRate = scenarioSummary ? scenarioSummary.first_grubs_rate : macro.first_grubs.rate;
+  const drakeRate = scenarioSummary ? scenarioSummary.first_dragon_rate : macro.first_dragon.rate;
+  const fbRate = scenarioSummary ? scenarioSummary.first_blood_rate : macro.first_blood.rate;
+  const gamesN = scenarioSummary ? scenarioSummary.games : macro.games;
+
   const mapUrl = getSummonersRiftMapUrl();
-
-  // Map inner coordinate frame: [12..288] -> 276x276 inside 300x300 viewBox
   const innerOffset = 12;
   const innerSize = 276;
   const cellSize = innerSize / 24;
 
   const jungleStartXY: [number, number] = startTop >= 0.5 ? [82, 134] : [164, 214];
-  const riverPivotXY: [number, number] =
-    primaryGank === "top"
-      ? [88, 92]
-      : primaryGank === "mid"
-      ? [136, 152]
-      : [198, 198];
   const gankTargetXY: Record<"top" | "mid" | "bot", [number, number]> = {
     top: [44, 52],
     mid: [150, 150],
     bot: [246, 248],
   };
-  const target = gankTargetXY[primaryGank];
-  const bezierPath = `M ${jungleStartXY[0]} ${jungleStartXY[1]} Q ${riverPivotXY[0]} ${riverPivotXY[1]} ${target[0]} ${target[1]}`;
+  const riverPivotXY: [number, number] =
+    computedPrimaryGank === "top"
+      ? [88, 92]
+      : computedPrimaryGank === "mid"
+        ? [136, 152]
+        : [198, 198];
+  const bezierPath = computedPrimaryGank
+    ? `M ${jungleStartXY[0]} ${jungleStartXY[1]} Q ${riverPivotXY[0]} ${riverPivotXY[1]} ${gankTargetXY[computedPrimaryGank][0]} ${gankTargetXY[computedPrimaryGank][1]}`
+    : null;
 
-  const grubRate = macro.first_grubs.rate;
-  const drakeRate = macro.first_dragon.rate;
   const ringCircumference = 2 * Math.PI * 16;
 
   const renderZoneDetail = () => {
@@ -79,50 +97,41 @@ export function RiftMacroMap({
       case "grubs":
         return (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-[#E2E8F0]">
-              First Voidgrubs Pit (5:00–8:00):{" "}
-              <strong className="font-mono text-[#C4B5FD]">
-                {Math.round(grubRate * 100)}%
-              </strong>
+            <span className="font-medium text-[#E4E4E7]">
+              {locale === "tr" ? "İlk Voidgrubs (8:00 tek çıkış):" : "First Voidgrubs (8:00 spawn):"}{" "}
+              <strong className="font-mono text-[#C4B5FD]">{Math.round(grubRate * 100)}%</strong>
             </span>
-            <span className="font-mono text-[11px] text-[#9AA8BF] tabular-nums">
-              {macro.first_grubs.k}/{macro.first_grubs.n}g · 90% CI [
-              {Math.round(macro.first_grubs.wilson_90[0] * 100)}–
-              {Math.round(macro.first_grubs.wilson_90[1] * 100)}%]
+            <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
+              {scenarioLabel ? `${scenarioLabel} · n=${gamesN}` : `${macro.first_grubs.k}/${macro.first_grubs.n}g`}
             </span>
           </div>
         );
       case "dragon":
         return (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-[#E2E8F0]">
-              First Dragon Pit:{" "}
-              <strong className="font-mono text-[#6EE7B7]">
-                {Math.round(drakeRate * 100)}%
-              </strong>
+            <span className="font-medium text-[#E4E4E7]">
+              {locale === "tr" ? "İlk Ejder Çukuru:" : "First Dragon Pit:"}{" "}
+              <strong className="font-mono text-[#34D399]">{Math.round(drakeRate * 100)}%</strong>
             </span>
-            <span className="font-mono text-[11px] text-[#9AA8BF] tabular-nums">
-              {macro.first_dragon.k}/{macro.first_dragon.n}g · 90% CI [
-              {Math.round(macro.first_dragon.wilson_90[0] * 100)}–
-              {Math.round(macro.first_dragon.wilson_90[1] * 100)}%]
+            <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
+              {scenarioLabel ? `${scenarioLabel} · n=${gamesN}` : `${macro.first_dragon.k}/${macro.first_dragon.n}g`}
             </span>
           </div>
         );
       case "top":
       case "mid":
       case "bot": {
-        const laneLabel = activeZone.toUpperCase();
+        const laneLbl = roleLabel(activeZone, locale);
         return (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-[#E2E8F0]">
-              {laneLabel} Corridor:{" "}
-              <strong className="font-mono text-[#7CE7FF]">
-                {Math.round(plates[activeZone] * 100)}%
-              </strong>{" "}
-              of 0–14m Plates
+            <span className="font-medium text-[#E4E4E7]">
+              {laneLbl}:{" "}
+              <strong className="font-mono text-[#F0D59B]">{Math.round(plates[activeZone] * 100)}%</strong>{" "}
+              {locale === "tr" ? `dış plaka (n=${platesN})` : `outer plates (n=${platesN})`}
             </span>
-            <span className="font-mono text-[11px] text-[#9AA8BF] tabular-nums">
-              1st Gank Target: {Math.round(gankShares[activeZone] * 100)}% (n={macro.first_gank_n})
+            <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
+              {locale === "tr" ? "İlk Gank:" : "1st Gank:"}{" "}
+              {gankN >= 2 ? `${Math.round(gankShares[activeZone] * 100)}% (n=${gankN})` : t(locale, "insufficient_gank_data")}
             </span>
           </div>
         );
@@ -130,20 +139,22 @@ export function RiftMacroMap({
       default:
         return (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[#C8D4E8]">
+            <span className="text-[#C4C4CC]">
               {conditionedJungler ? (
                 <>
-                  Conditioned on <strong className="text-[#7CE7FF]">{conditionedJungler}</strong>
+                  {locale === "tr" ? "Ormancı kilidi:" : "Conditioned on"}{" "}
+                  <strong className="text-[#F0D59B]">{conditionedJungler}</strong>
                 </>
               ) : (
                 <>
-                  <strong className="text-[#F1F5FB]">{teamName}</strong> mirrored early map (click pit/lane)
+                  <strong className="text-[#F6F5F1]">{teamName}</strong>{" "}
+                  {scenarioLabel ? `(${scenarioLabel})` : ""} ·{" "}
+                  {locale === "tr" ? "bölgelere tıklayın" : "inspect pit or lane"}
                 </>
               )}
             </span>
-            <span className="font-mono text-[11px] text-[#9AA8BF] tabular-nums">
-              1st Blood {Math.round(macro.first_blood.rate * 100)}% ({macro.first_blood.k}/
-              {macro.first_blood.n}g)
+            <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
+              {t(locale, "first_blood")} {Math.round(fbRate * 100)}% (n={gamesN})
             </span>
           </div>
         );
@@ -151,29 +162,59 @@ export function RiftMacroMap({
   };
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-3">
+      {/* Layer Toggle Pills */}
+      {!compact && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              [showHeatmap, () => setShowHeatmap((v) => !v), t(locale, "layer_heatmap"), "#E5485E"],
+              [showGanks, () => setShowGanks((v) => !v), t(locale, "layer_ganks"), "#D9B36C"],
+              [showPlates, () => setShowPlates((v) => !v), t(locale, "layer_plates"), "#F0D59B"],
+              [showObjectives, () => setShowObjectives((v) => !v), t(locale, "layer_objectives"), "#10B981"],
+            ] as const
+          ).map(([active, toggle, label, dot]) => (
+            <button
+              key={label}
+              type="button"
+              onClick={toggle}
+              className={`tactical-btn inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                active
+                  ? "border-white/15 bg-white/[0.06] text-[#F6F5F1]"
+                  : "border-white/[0.05] bg-transparent text-[#71717A] hover:text-[#A1A1AA]"
+              }`}
+            >
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: active ? dot : "#52525B" }}
+              />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Map Viewport */}
       <div
         className={`relative mx-auto w-full ${
-          compact ? "max-w-[272px]" : "max-w-[360px]"
-        } aspect-square overflow-hidden rounded-[8px] border border-[#253247] bg-[#080D15] shadow-[inset_0_0_24px_rgba(0,0,0,0.75)]`}
+          compact ? "max-w-[276px]" : "max-w-[368px]"
+        } aspect-square overflow-hidden rounded-xl border border-white/[0.09] bg-[#080B10] shadow-[inset_0_0_28px_rgba(0,0,0,0.8)]`}
       >
-        {/* Authentic High-Res Riot Summoner's Rift Artwork Layer */}
         {!mapImgFailed && (
           <img
             src={mapUrl}
             alt=""
             loading="lazy"
             onError={() => setMapImgFailed(true)}
-            className="pointer-events-none absolute inset-[12px] h-[calc(100%-24px)] w-[calc(100%-24px)] rounded-[4px] object-cover brightness-[0.62] contrast-[1.16] saturate-[0.76] select-none"
+            className="pointer-events-none absolute inset-[12px] h-[calc(100%-24px)] w-[calc(100%-24px)] rounded-md object-cover brightness-[0.58] contrast-[1.16] saturate-[0.72] select-none"
           />
         )}
 
-        {/* Dark Tactical Vignette Framing */}
         <div
-          className="pointer-events-none absolute inset-[12px] rounded-[4px]"
+          className="pointer-events-none absolute inset-[12px] rounded-md"
           style={{
             background:
-              "radial-gradient(circle at 50% 50%, rgba(8,13,21,0.08) 45%, rgba(8,13,21,0.62) 100%)",
+              "radial-gradient(circle at 50% 50%, rgba(8,11,16,0.06) 44%, rgba(8,11,16,0.68) 100%)",
           }}
         />
 
@@ -181,51 +222,35 @@ export function RiftMacroMap({
           viewBox="0 0 300 300"
           className="relative z-10 h-full w-full"
           role="img"
-          aria-label={`${teamName} Summoner's Rift Early Macro Telestrator`}
+          aria-label={`${teamName} Summoner's Rift Telestrator`}
         >
           <defs>
-            <filter id="heat-blur" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="5.2" />
+            <filter id="heat-blur-v2" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="5.0" />
             </filter>
             <marker
-              id="telestrator-arrow"
+              id="telestrator-arrow-v2"
               markerWidth="7"
               markerHeight="7"
               refX="5.5"
               refY="3.5"
               orient="auto"
             >
-              <path d="M0,0.6 L6.2,3.5 L0,6.4 Z" fill="#FBBF24" />
+              <path d="M0,0.6 L6.2,3.5 L0,6.4 Z" fill="#F0D59B" />
             </marker>
           </defs>
 
-          {/* Architectural Fallback Contour (if offline / image fails) */}
           {mapImgFailed && (
             <g>
-              <rect
-                x="12"
-                y="12"
-                width="276"
-                height="276"
-                rx="4"
-                fill="#0D1522"
-                stroke="#243247"
-              />
+              <rect x="12" y="12" width="276" height="276" rx="4" fill="#0D121B" stroke="#243042" />
               <path
                 d="M 44 12 L 88 12 L 288 212 L 288 256 L 256 288 L 212 288 L 12 88 L 12 44 Z"
-                fill="#10253A"
+                fill="#102235"
                 fillOpacity="0.6"
-              />
-              <path
-                d="M 28 272 L 28 28 L 272 28 M 28 272 L 272 272 L 272 28 M 30 270 L 270 30"
-                stroke="#1E2C42"
-                strokeWidth="12"
-                fill="none"
               />
             </g>
           )}
 
-          {/* Outer Precision Coordinate Border */}
           <rect
             x="12"
             y="12"
@@ -233,282 +258,244 @@ export function RiftMacroMap({
             height="276"
             rx="4"
             fill="none"
-            stroke="rgba(148,169,201,0.24)"
+            stroke="rgba(255,250,240,0.16)"
             strokeWidth="1"
           />
 
-          {/* Smooth Gaussian Early-Kill / Skirmish Heatmap Clouds (0-14m) */}
-          <g filter="url(#heat-blur)" className="pointer-events-none">
-            {grid.map((row, gy) =>
-              row.map((val, gx) => {
-                if (val <= 0) return null;
+          {/* 1. Scenario-Synchronized Early-Kill Heatmap */}
+          {showHeatmap && (
+            <g filter="url(#heat-blur-v2)" className="pointer-events-none">
+              {killCells.map(([gx, gy, val]) => {
                 const intensity = Math.min(1, val / maxCell);
                 const cx = innerOffset + (gx + 0.5) * cellSize;
                 const cy = innerOffset + innerSize - (gy + 0.5) * cellSize;
-                const isPeak = intensity >= 0.68;
+                const isPeak = intensity >= 0.65;
                 return (
                   <circle
                     key={`${gx}-${gy}`}
                     cx={cx}
                     cy={cy}
-                    r={cellSize * (0.65 + intensity * 0.65)}
-                    fill={isPeak ? "#F43F5E" : "#D4A853"}
-                    fillOpacity={0.18 + intensity * 0.48}
+                    r={cellSize * (0.62 + intensity * 0.68)}
+                    fill={isPeak ? "#E5485E" : "#D9B36C"}
+                    fillOpacity={0.18 + intensity * 0.5}
                   />
                 );
-              })
-            )}
-          </g>
+              })}
+            </g>
+          )}
 
-          {/* Subtle Lane Guide Hairlines */}
-          <path
-            d="M 28 268 L 28 28 L 268 28"
-            fill="none"
-            stroke="rgba(226,232,240,0.16)"
-            strokeWidth="1"
-            strokeDasharray="3 4"
-          />
-          <path
-            d="M 32 272 L 272 272 L 272 32"
-            fill="none"
-            stroke="rgba(226,232,240,0.16)"
-            strokeWidth="1"
-            strokeDasharray="3 4"
-          />
-          <line
-            x1="34"
-            y1="266"
-            x2="266"
-            y2="34"
-            stroke="rgba(226,232,240,0.16)"
-            strokeWidth="1"
-            strokeDasharray="3 4"
-          />
+          {/* Subtle Lane Guides */}
+          <path d="M 28 268 L 28 28 L 268 28" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="1" strokeDasharray="3 4" />
+          <path d="M 32 272 L 272 272 L 272 32" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="1" strokeDasharray="3 4" />
+          <line x1="34" y1="266" x2="266" y2="34" stroke="rgba(255,255,255,0.14)" strokeWidth="1" strokeDasharray="3 4" />
 
-          {/* Curved Bezier Jungle Pathing & First-Gank Telestrator Arc */}
-          <path
-            d={bezierPath}
-            fill="none"
-            stroke="rgba(251, 191, 36, 0.28)"
-            strokeWidth="5.5"
-            strokeLinecap="round"
-          />
-          <path
-            d={bezierPath}
-            fill="none"
-            stroke="#FBBF24"
-            strokeWidth="2.1"
-            strokeDasharray="5 3"
-            strokeLinecap="round"
-            markerEnd="url(#telestrator-arrow)"
-          />
+          {/* 2. Curved Jungle Pathing & First-Gank Vector */}
+          {showGanks && bezierPath && (
+            <g>
+              <path
+                d={bezierPath}
+                fill="none"
+                stroke="rgba(240, 213, 155, 0.24)"
+                strokeWidth="5.2"
+                strokeLinecap="round"
+              />
+              <path
+                d={bezierPath}
+                fill="none"
+                stroke="#F0D59B"
+                strokeWidth="2.0"
+                strokeDasharray="5 3"
+                strokeLinecap="round"
+                markerEnd="url(#telestrator-arrow-v2)"
+              />
+            </g>
+          )}
 
-          {/* Mirrored Fountain Anchors */}
+          {/* Mirrored Base Anchors */}
           <g transform="translate(27, 273)">
-            <circle r="10" fill="#081320" stroke="#00AEEF" strokeWidth="1.5" />
-            <circle r="3.5" fill="#00AEEF" />
+            <circle r="9.5" fill="#09131F" stroke="#38BDF8" strokeWidth="1.5" />
+            <circle r="3.2" fill="#38BDF8" />
           </g>
           <g transform="translate(273, 27)">
-            <circle r="10" fill="#1C0B0E" stroke="#E5484D" strokeWidth="1.5" />
-            <circle r="3.5" fill="#E5484D" />
+            <circle r="9.5" fill="#1C0A0F" stroke="#E5485E" strokeWidth="1.5" />
+            <circle r="3.2" fill="#E5485E" />
           </g>
 
-          {/* 1:30 Top Quadrant Jungle Start Callout */}
-          <g transform="translate(82, 134)">
-            <rect
-              x="-26"
-              y="-10"
-              width="52"
-              height="20"
-              rx="4"
-              fill={startTop >= 0.5 ? "#0C1C2E" : "#0D131D"}
-              fillOpacity="0.92"
-              stroke={startTop >= 0.5 ? "#38BDF8" : "#334155"}
-              strokeWidth="1.2"
-            />
-            <text
-              y="3"
-              textAnchor="middle"
-              fill={startTop >= 0.5 ? "#7CE7FF" : "#94A3B8"}
-              fontSize="8.5"
-              fontFamily="var(--font-mono), monospace"
-              fontWeight="700"
-            >
-              TOP {Math.round(startTop * 100)}%
-            </text>
-          </g>
-
-          {/* 1:30 Bot Quadrant Jungle Start Callout */}
-          <g transform="translate(164, 214)">
-            <rect
-              x="-26"
-              y="-10"
-              width="52"
-              height="20"
-              rx="4"
-              fill={startBot > 0.5 ? "#0C1C2E" : "#0D131D"}
-              fillOpacity="0.92"
-              stroke={startBot > 0.5 ? "#38BDF8" : "#334155"}
-              strokeWidth="1.2"
-            />
-            <text
-              y="3"
-              textAnchor="middle"
-              fill={startBot > 0.5 ? "#7CE7FF" : "#94A3B8"}
-              fontSize="8.5"
-              fontFamily="var(--font-mono), monospace"
-              fontWeight="700"
-            >
-              BOT {Math.round(startBot * 100)}%
-            </text>
-          </g>
-
-          {/* Voidgrubs / Baron River Pit Progress Ring */}
-          <g
-            transform="translate(105, 102)"
-            onClick={() => setActiveZone(activeZone === "grubs" ? "overview" : "grubs")}
-            onMouseEnter={() => setActiveZone("grubs")}
-            className="cursor-pointer"
-          >
-            <circle r="18" fill="#0B101B" fillOpacity="0.9" stroke="#263349" strokeWidth="2.5" />
-            <circle
-              r="16"
-              fill="none"
-              stroke="#A78BFA"
-              strokeWidth="2.5"
-              strokeDasharray={`${grubRate * ringCircumference} ${ringCircumference}`}
-              transform="rotate(-90)"
-              strokeLinecap="round"
-            />
-            <text
-              y="-1.5"
-              textAnchor="middle"
-              fill="#C4B5FD"
-              fontSize="6.5"
-              fontFamily="var(--font-mono), monospace"
-              fontWeight="700"
-            >
-              GRUBS
-            </text>
-            <text
-              y="7.5"
-              textAnchor="middle"
-              fill="#F8FAFC"
-              fontSize="8.5"
-              fontFamily="var(--font-mono), monospace"
-              fontWeight="700"
-            >
-              {Math.round(grubRate * 100)}%
-            </text>
-          </g>
-
-          {/* Dragon River Pit Progress Ring */}
-          <g
-            transform="translate(196, 198)"
-            onClick={() => setActiveZone(activeZone === "dragon" ? "overview" : "dragon")}
-            onMouseEnter={() => setActiveZone("dragon")}
-            className="cursor-pointer"
-          >
-            <circle r="18" fill="#0B101B" fillOpacity="0.9" stroke="#263349" strokeWidth="2.5" />
-            <circle
-              r="16"
-              fill="none"
-              stroke="#10B981"
-              strokeWidth="2.5"
-              strokeDasharray={`${drakeRate * ringCircumference} ${ringCircumference}`}
-              transform="rotate(-90)"
-              strokeLinecap="round"
-            />
-            <text
-              y="-1.5"
-              textAnchor="middle"
-              fill="#6EE7B7"
-              fontSize="6.5"
-              fontFamily="var(--font-mono), monospace"
-              fontWeight="700"
-            >
-              DRAKE
-            </text>
-            <text
-              y="7.5"
-              textAnchor="middle"
-              fill="#F8FAFC"
-              fontSize="8.5"
-              fontFamily="var(--font-mono), monospace"
-              fontWeight="700"
-            >
-              {Math.round(drakeRate * 100)}%
-            </text>
-          </g>
-
-          {/* Interactive 0-14m Strong-Side Plate Pills (Top / Mid / Bot) */}
-          {(
-            [
-              ["top", 46, 32],
-              ["mid", 150, 126],
-              ["bot", 248, 268],
-            ] as const
-          ).map(([lane, lx, ly]) => {
-            const isStrongest =
-              plates[lane] >= plates.top &&
-              plates[lane] >= plates.mid &&
-              plates[lane] >= plates.bot;
-            return (
-              <g
-                key={lane}
-                transform={`translate(${lx}, ${ly})`}
-                onClick={() => setActiveZone(activeZone === lane ? "overview" : lane)}
-                onMouseEnter={() => setActiveZone(lane)}
-                className="cursor-pointer"
-              >
+          {/* 0:55 Jungle Quadrant Starts */}
+          {showGanks && (
+            <>
+              <g transform="translate(82, 134)">
                 <rect
-                  x="-25"
-                  y="-8.5"
-                  width="50"
-                  height="17"
-                  rx="3.5"
-                  fill="#090E17"
-                  fillOpacity="0.92"
-                  stroke={isStrongest ? "#FBBF24" : "#384963"}
-                  strokeWidth="1.1"
+                  x="-26"
+                  y="-10"
+                  width="52"
+                  height="20"
+                  rx="4"
+                  fill={startTop >= 0.5 ? "#131720" : "#0C0D12"}
+                  fillOpacity="0.93"
+                  stroke={startTop >= 0.5 ? "#38BDF8" : "#334155"}
+                  strokeWidth="1.15"
                 />
                 <text
                   y="3"
                   textAnchor="middle"
-                  fill={isStrongest ? "#FDE68A" : "#DCE5F2"}
-                  fontSize="7.5"
+                  fill={startTop >= 0.5 ? "#7DD3FC" : "#94A3B8"}
+                  fontSize="8.2"
                   fontFamily="var(--font-mono), monospace"
                   fontWeight="700"
                 >
-                  {lane.toUpperCase()} {Math.round(plates[lane] * 100)}%
+                  TOP {Math.round(startTop * 100)}%
                 </text>
               </g>
-            );
-          })}
+              <g transform="translate(164, 214)">
+                <rect
+                  x="-26"
+                  y="-10"
+                  width="52"
+                  height="20"
+                  rx="4"
+                  fill={startBot > 0.5 ? "#131720" : "#0C0D12"}
+                  fillOpacity="0.93"
+                  stroke={startBot > 0.5 ? "#38BDF8" : "#334155"}
+                  strokeWidth="1.15"
+                />
+                <text
+                  y="3"
+                  textAnchor="middle"
+                  fill={startBot > 0.5 ? "#7DD3FC" : "#94A3B8"}
+                  fontSize="8.2"
+                  fontFamily="var(--font-mono), monospace"
+                  fontWeight="700"
+                >
+                  BOT {Math.round(startBot * 100)}%
+                </text>
+              </g>
+            </>
+          )}
+
+          {/* 3. Objective Rings (8:00 Voidgrubs + Dragon) */}
+          {showObjectives && (
+            <>
+              <g
+                transform="translate(105, 102)"
+                onClick={() => setActiveZone(activeZone === "grubs" ? "overview" : "grubs")}
+                onMouseEnter={() => setActiveZone("grubs")}
+                className="cursor-pointer"
+              >
+                <circle r="18" fill="#0B0D14" fillOpacity="0.92" stroke="#272A3A" strokeWidth="2.4" />
+                <circle
+                  r="16"
+                  fill="none"
+                  stroke="#A78BFA"
+                  strokeWidth="2.4"
+                  strokeDasharray={`${grubRate * ringCircumference} ${ringCircumference}`}
+                  transform="rotate(-90)"
+                  strokeLinecap="round"
+                />
+                <text y="-1.5" textAnchor="middle" fill="#C4B5FD" fontSize="6.3" fontFamily="var(--font-mono), monospace" fontWeight="700">
+                  GRUBS
+                </text>
+                <text y="7.5" textAnchor="middle" fill="#F6F5F1" fontSize="8.3" fontFamily="var(--font-mono), monospace" fontWeight="700">
+                  {Math.round(grubRate * 100)}%
+                </text>
+              </g>
+
+              <g
+                transform="translate(196, 198)"
+                onClick={() => setActiveZone(activeZone === "dragon" ? "overview" : "dragon")}
+                onMouseEnter={() => setActiveZone("dragon")}
+                className="cursor-pointer"
+              >
+                <circle r="18" fill="#0B0D14" fillOpacity="0.92" stroke="#272A3A" strokeWidth="2.4" />
+                <circle
+                  r="16"
+                  fill="none"
+                  stroke="#10B981"
+                  strokeWidth="2.4"
+                  strokeDasharray={`${drakeRate * ringCircumference} ${ringCircumference}`}
+                  transform="rotate(-90)"
+                  strokeLinecap="round"
+                />
+                <text y="-1.5" textAnchor="middle" fill="#6EE7B7" fontSize="6.3" fontFamily="var(--font-mono), monospace" fontWeight="700">
+                  DRAKE
+                </text>
+                <text y="7.5" textAnchor="middle" fill="#F6F5F1" fontSize="8.3" fontFamily="var(--font-mono), monospace" fontWeight="700">
+                  {Math.round(drakeRate * 100)}%
+                </text>
+              </g>
+            </>
+          )}
+
+          {/* 4. 0-14m Outer Plate Pills */}
+          {showPlates &&
+            (
+              [
+                ["top", 46, 32],
+                ["mid", 150, 126],
+                ["bot", 248, 268],
+              ] as const
+            ).map(([lane, lx, ly]) => {
+              const isStrongest =
+                platesN > 0 &&
+                plates[lane] >= plates.top &&
+                plates[lane] >= plates.mid &&
+                plates[lane] >= plates.bot;
+              return (
+                <g
+                  key={lane}
+                  transform={`translate(${lx}, ${ly})`}
+                  onClick={() => setActiveZone(activeZone === lane ? "overview" : lane)}
+                  onMouseEnter={() => setActiveZone(lane)}
+                  className="cursor-pointer"
+                >
+                  <rect
+                    x="-26"
+                    y="-8.5"
+                    width="52"
+                    height="17"
+                    rx="3.5"
+                    fill="#0A0B10"
+                    fillOpacity="0.93"
+                    stroke={isStrongest ? "#D9B36C" : "#343746"}
+                    strokeWidth="1.1"
+                  />
+                  <text
+                    y="3"
+                    textAnchor="middle"
+                    fill={isStrongest ? "#F0D59B" : "#D4D4D8"}
+                    fontSize="7.4"
+                    fontFamily="var(--font-mono), monospace"
+                    fontWeight="700"
+                  >
+                    {roleLabel(lane, locale)} {Math.round(plates[lane] * 100)}%
+                  </text>
+                </g>
+              );
+            })}
         </svg>
       </div>
 
-      {/* Interactive Zone Selector Pills + Telemetry Readout (Progressive Disclosure) */}
-      <div className="rounded-[6px] border border-white/10 bg-[#121217] px-3 py-2 text-[12px]">
-        <div className="mb-1.5 flex flex-wrap items-center gap-1 border-b border-white/8 pb-1.5 font-mono text-[10px]">
+      {/* Zone Telemetry Readout */}
+      <div className="luxury-card rounded-lg px-3.5 py-2.5 text-[12px]">
+        <div className="mb-2 flex flex-wrap items-center gap-1 border-b border-white/[0.06] pb-1.5 font-mono text-[10px]">
           {(
             [
-              ["overview", "All Map"],
-              ["grubs", "Grubs Pit"],
-              ["dragon", "Dragon Pit"],
-              ["top", "Top"],
-              ["mid", "Mid"],
-              ["bot", "Bot"],
+              ["overview", locale === "tr" ? "Tümü" : "All Map"],
+              ["grubs", "8:00 Grubs"],
+              ["dragon", locale === "tr" ? "Ejder" : "Dragon"],
+              ["top", roleLabel("top", locale)],
+              ["mid", roleLabel("mid", locale)],
+              ["bot", roleLabel("bot", locale)],
             ] as const
           ).map(([zId, zLabel]) => (
             <button
               key={zId}
               type="button"
               onClick={() => setActiveZone(zId)}
-              className={`rounded-[3px] px-1.5 py-0.5 uppercase transition-colors cursor-pointer ${
+              className={`rounded px-1.5 py-0.5 uppercase transition-colors cursor-pointer ${
                 activeZone === zId
-                  ? "bg-[#262013] font-bold text-[#F3D58D]"
-                  : "text-[#8E8E99] hover:text-[#F5F4F0]"
+                  ? "bg-[#D9B36C]/18 font-semibold text-[#F0D59B]"
+                  : "text-[#8E8E99] hover:text-[#F6F5F1]"
               }`}
             >
               {zLabel}
@@ -518,16 +505,18 @@ export function RiftMacroMap({
         {renderZoneDetail()}
       </div>
 
-      {/* Legend Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[10.5px] text-[#8E8E99] tabular-nums">
+      {/* Season 16 Legend */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[10px] text-[#8E8E99] tabular-nums">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-[#D4A853]" />
-          <span className="h-2 w-2 -ml-1 rounded-full bg-[#F43F5E]" />
-          0–14m Skirmish Density
+          <span className="h-2 w-2 rounded-full bg-[#D9B36C]" />
+          <span className="h-2 w-2 -ml-1 rounded-full bg-[#E5485E]" />
+          {locale === "tr" ? "0–14dk Erken Skor Yoğunluğu" : "0–14m Skirmish Density"}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-[2px] w-3.5 bg-[#FBBF24]" />
-          1:30 → 1st Gank ({primaryGank.toUpperCase()} {Math.round(gankShares[primaryGank] * 100)}%)
+          <span className="h-[2px] w-3.5 bg-[#F0D59B]" />
+          {computedPrimaryGank
+            ? `0:55 → 1st Gank (${roleLabel(computedPrimaryGank, locale)} ${Math.round(gankShares[computedPrimaryGank] * 100)}%)`
+            : t(locale, "insufficient_gank_data")}
         </span>
       </div>
     </div>

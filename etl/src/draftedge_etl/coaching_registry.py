@@ -188,7 +188,8 @@ def resolve_coaching_regime(team_name: str, iso_date: str, event_name: str) -> C
     rules = VERIFIED_REGIMES.get(team_name, [])
     for d_min, d_max, head, assts, label, notes in rules:
         if d_min <= day <= d_max:
-            slug = f"{team_name.lower().replace(' ', '_')}__{head.lower().replace(' ', '_')}"
+            era_slug = label.lower().replace(" ", "_").replace("–", "-")
+            slug = f"{team_name.lower().replace(' ', '_')}__{head.lower().replace(' ', '_')}__{era_slug}"
             return CoachingRegime(
                 regime_id=slug,
                 head_coach=head,

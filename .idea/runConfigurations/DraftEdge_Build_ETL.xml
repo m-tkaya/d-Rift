@@ -1,0 +1,15 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="DraftEdge: Build V2 ETL Bundles" type="PythonConfigurationType" factoryName="Python">
+    <module name="draftedge" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/etl" />
+    <option name="ENV_FILES" value="" />
+    <option name="INTERPRETER_OPTIONS" value="" />
+    <option name="PARENT_ENVS" value="true" />
+    <envs>
+      <env name="PYTHONPATH" value="src" />
+    </envs>
+    <option name="SCRIPT_NAME" value="draftedge_etl.build_all" />
+    <option name="MODULE_MODE" value="true" />
+    <method v="2" />
+  </configuration>
+</component>
