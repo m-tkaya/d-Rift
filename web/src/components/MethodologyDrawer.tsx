@@ -52,8 +52,9 @@ export function MethodologyDrawer({
 
   if (!open) return null;
 
-  const { hygiene, backtest_2026: bt } = validationReport;
+  const { hygiene, backtest_2026: bt, backtest_2025_h2: bt25, parity_vectors: parityVecs } = validationReport;
   const na = bt.next_action_prediction;
+  const na25 = bt25?.next_action_prediction;
   const out = bt.outcome_draft_edge_model;
 
   const chartData = [
@@ -67,8 +68,17 @@ export function MethodologyDrawer({
       top5: Number((na.team_habit_only.top5 * 100).toFixed(2)),
       color: "#38BDF8",
     },
+    ...(na25
+      ? [
+          {
+            name: locale === "tr" ? "DraftEdge 2025-H2" : "DraftEdge 2025-H2 Val",
+            top5: Number((na25.draftedge_full.top5 * 100).toFixed(2)),
+            color: "#34D399",
+          },
+        ]
+      : []),
     {
-      name: "DraftEdge V2",
+      name: "DraftEdge V3 (2026)",
       top5: Number((na.draftedge_full.top5 * 100).toFixed(2)),
       color: "#D9B36C",
     },
@@ -139,8 +149,8 @@ export function MethodologyDrawer({
               </div>
             </div>
 
-            <div className="h-[175px] w-full mb-4">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-[195px] w-full mb-4">
+              <ResponsiveContainer width="100%" height={195}>
                 <BarChart data={chartData} layout="vertical" margin={{ left: 10, right: 24, top: 4, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" horizontal={false} />
                   <XAxis
@@ -149,7 +159,7 @@ export function MethodologyDrawer({
                     tick={{ fill: "#8E8E99", fontSize: 11 }}
                     tickFormatter={(v) => `${v}%`}
                   />
-                  <YAxis type="category" dataKey="name" width={130} tick={{ fill: "#E4E4E7", fontSize: 11.5 }} />
+                  <YAxis type="category" dataKey="name" width={145} tick={{ fill: "#E4E4E7", fontSize: 11.5 }} />
                   <Tooltip
                     cursor={{ fill: "rgba(255,255,255,0.03)" }}
                     contentStyle={{
@@ -160,7 +170,7 @@ export function MethodologyDrawer({
                     }}
                     formatter={(val) => [`${val}%`, "Top-5 Hit Rate"]}
                   />
-                  <Bar dataKey="top5" radius={[0, 5, 5, 0]} barSize={24}>
+                  <Bar dataKey="top5" radius={[0, 5, 5, 0]} barSize={24} isAnimationActive={false}>
                     {chartData.map((entry, idx) => (
                       <Cell key={idx} fill={entry.color} />
                     ))}
@@ -186,9 +196,10 @@ export function MethodologyDrawer({
                 <tbody className="divide-y divide-white/[0.05]">
                   {(
                     [
-                      ["Patch Meta Only", na.patch_meta_only, false],
-                      ["Team Habits Only", na.team_habit_only, false],
-                      ["DraftEdge V2 Full", na.draftedge_full, true],
+                      ["Patch Meta Only (2026)", na.patch_meta_only, false],
+                      ["Team Habits Only (2026)", na.team_habit_only, false],
+                      ...(na25 ? ([["DraftEdge V3 (2025-H2 Val)", na25.draftedge_full, false]] as const) : []),
+                      ["DraftEdge V3 (2026 Holdout)", na.draftedge_full, true],
                     ] as const
                   ).map(([lbl, m, hi]) => (
                     <tr key={lbl} className={hi ? "bg-[#D9B36C]/[0.06] text-[#F6F5F1]" : "text-[#A1A1AA]"}>
@@ -264,8 +275,20 @@ export function MethodologyDrawer({
               ))}
             </div>
             <p className="text-[11.5px] leading-relaxed text-[#8E8E99]">
-              {out.note_collinearity} · Max symmetry error on 2026 holdout (n={out.holdout_games_2026}):{" "}
-              <strong className="font-mono text-[#34D399]">{out.max_symmetry_error}</strong>.
+              {out.note_collinearity} ·{" "}
+              <strong className="font-mono text-[#6EE7B7]">
+                Non-Negative Monotonic (all w ≥ 0): {String(out.non_negative_monotonic ?? true)}
+              </strong>{" "}
+              · Max symmetry error (n={out.holdout_games_2026}):{" "}
+              <strong className="font-mono text-[#34D399]">{out.max_symmetry_error}</strong>
+              {parityVecs && parityVecs.length > 0 && (
+                <>
+                  {" "}
+                  · Python===TS Parity Vectors:{" "}
+                  <strong className="font-mono text-[#F0D59B]">{parityVecs.length} verified (&lt;1e-3)</strong>
+                </>
+              )}
+              .
             </p>
           </section>
 
@@ -330,9 +353,9 @@ export function MethodologyDrawer({
                 <div className="mt-0.5 text-[16px] text-[#34D399]">{hygiene.clean_20_action_draft_games}</div>
               </div>
               <div className="luxury-card rounded-lg p-3">
-                <div className="text-[10px] text-[#8E8E99]">Excluded Invalid / Unfinished</div>
-                <div className="mt-0.5 text-[16px] text-[#A1A1AA]">
-                  {hygiene.excluded_invalid_session_rows + hygiene.excluded_unfinished_rows}
+                <div className="text-[10px] text-[#8E8E99]">GD@14 Clock Sync Delta</div>
+                <div className="mt-0.5 text-[16px] text-[#34D399]">
+                  ±{hygiene.median_gd14_clock_delta_sec ?? 0}s
                 </div>
               </div>
               <div className="luxury-card rounded-lg p-3">

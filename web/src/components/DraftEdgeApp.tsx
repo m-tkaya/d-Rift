@@ -82,6 +82,13 @@ export function DraftEdgeApp({
 
   const [ourTeamId, setOurTeamId] = useState<string>(defaultOurTeamId);
   const [oppTeamId, setOppTeamId] = useState<string>(defaultOppTeamId);
+  const ourReqRef = useRef(0);
+  const oppReqRef = useRef(0);
+  const [activeReplayGame, setActiveReplayGame] = useState<{
+    series: ShowcaseSeries;
+    gameIdx: number;
+  } | null>(null);
+  const [activeBlueprint, setActiveBlueprint] = useState<Partial<Record<Role, string>> | null>(null);
 
   const fetchTeamIfNeeded = useCallback(async (tid: string): Promise<TeamDossier | null> => {
     if (cacheRef.current[tid]) return cacheRef.current[tid];
@@ -102,16 +109,32 @@ export function DraftEdgeApp({
 
   const handleSelectOurTeam = useCallback(
     async (tid: string) => {
-      await fetchTeamIfNeeded(tid);
+      const reqId = ++ourReqRef.current;
+      const loaded = await fetchTeamIfNeeded(tid);
+      if (reqId !== ourReqRef.current || !loaded) return;
       setOurTeamId(tid);
+      setActions(Array(20).fill(""));
+      setBurnedFearless([]);
+      setPriorSeriesBans({});
+      setGameNumber(1);
+      setActiveReplayGame(null);
+      setActiveBlueprint(null);
     },
     [fetchTeamIfNeeded]
   );
 
   const handleSelectOppTeam = useCallback(
     async (tid: string) => {
-      await fetchTeamIfNeeded(tid);
+      const reqId = ++oppReqRef.current;
+      const loaded = await fetchTeamIfNeeded(tid);
+      if (reqId !== oppReqRef.current || !loaded) return;
       setOppTeamId(tid);
+      setActions(Array(20).fill(""));
+      setBurnedFearless([]);
+      setPriorSeriesBans({});
+      setGameNumber(1);
+      setActiveReplayGame(null);
+      setActiveBlueprint(null);
     },
     [fetchTeamIfNeeded]
   );
@@ -201,9 +224,15 @@ export function DraftEdgeApp({
     const prevOur = ourTeamId;
     setOurTeamId(oppTeamId);
     setOppTeamId(prevOur);
+    setActiveReplayGame(null);
+    setActiveBlueprint(null);
   };
 
   const handleCompleteGame = (ourWon: boolean) => {
+    if (gameNumber >= 5) {
+      toast.info(t(locale, "series_complete_badge"));
+      return;
+    }
     const newBurns: FearlessBurnRecord[] = [];
     const nextPriorBans: Record<string, string[]> = {
       [ourTeam.team_id]: [...(priorSeriesBans[ourTeam.team_id] ?? [])],
@@ -226,6 +255,7 @@ export function DraftEdgeApp({
     setPriorSeriesBans(nextPriorBans);
     setGameNumber((g) => Math.min(5, g + 1));
     setActions(Array(20).fill(""));
+    setActiveReplayGame(null);
     // Under 2026 First Selection, loser holds First Selection (often flips side/order)
     if (!ourWon) {
       setOurMapSide("blue");
@@ -239,6 +269,7 @@ export function DraftEdgeApp({
 
   const handleResetGame = () => {
     setActions(Array(20).fill(""));
+    setActiveReplayGame(null);
   };
 
   const handleLoadShowcaseGame = async (series: ShowcaseSeries, gameIdx: number) => {
@@ -268,24 +299,29 @@ export function DraftEdgeApp({
     }
     setBurnedFearless(priorBurns);
     setPriorSeriesBans(priorBans);
+    setActiveBlueprint(null);
+    setActiveReplayGame({ series, gameIdx });
 
-    // Pre-fill up to Phase-1 complete (12 actions) so coaches immediately see live Phase-2 decisioning!
+    // Pre-fill up to Phase-1 complete (12 actions) with full 0..20 Scrubber ready!
     const padded = Array(20).fill("");
     gm.draft_actions.slice(0, 12).forEach((da, idx) => {
       padded[idx] = da.champion;
     });
     setActions(padded);
-    toast.success(`${series.score_summary} · G${gm.game_number} loaded (Phase 1 locked)`);
+    toast.success(`${series.score_summary} · G${gm.game_number} loaded (20-Turn Replay Scrubber active)`);
   };
 
   const handleLaunchFromPlanner = (
     targetGameNum: number,
-    priorBurns: Array<{ champion: string; gameNumber: number; teamId: string }>
+    priorBurns: Array<{ champion: string; gameNumber: number; teamId: string }>,
+    plannedOurPicks?: Partial<Record<Role, string>>
   ) => {
     setGameNumber(targetGameNum);
     setBurnedFearless(priorBurns);
     setPriorSeriesBans({});
     setActions(Array(20).fill(""));
+    setActiveReplayGame(null);
+    setActiveBlueprint(plannedOurPicks ?? null);
     setWorkspace("cockpit");
     toast.success(
       locale === "tr"
@@ -306,8 +342,14 @@ export function DraftEdgeApp({
       cw: comfortSlider,
     });
     const url = `${window.location.origin}${window.location.pathname}?s=${encoded}`;
-    navigator.clipboard?.writeText(url);
-    toast.success(t(locale, "copied"));
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(url)
+        .then(() => toast.success(t(locale, "copied")))
+        .catch(() => toast.error("Clipboard access blocked."));
+    } else {
+      toast.info(url);
+    }
   };
 
   // Compute Print Stage Sheet Props cleanly (fixing previous V1 actingTeam bug!)
@@ -393,6 +435,7 @@ export function DraftEdgeApp({
       comfortSlider,
       model,
       locale,
+      gameNumber,
     });
 
     return {
@@ -668,6 +711,10 @@ export function DraftEdgeApp({
               onCompleteGame={handleCompleteGame}
               onResetGame={handleResetGame}
               onLoadShowcaseGame={handleLoadShowcaseGame}
+              activeReplayGame={activeReplayGame}
+              onCloseReplay={() => setActiveReplayGame(null)}
+              activeBlueprint={activeBlueprint}
+              onClearBlueprint={() => setActiveBlueprint(null)}
               showcaseSeries={showcaseSeries}
               comfortSlider={comfortSlider}
               setComfortSlider={setComfortSlider}

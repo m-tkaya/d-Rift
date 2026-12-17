@@ -1,20 +1,23 @@
 """
-GRID LoL Feed Ingestion, Rollback Processing & 2025/2026 Rich Telemetry Extraction.
+GRID LoL Feed Ingestion, Rollback Processing & 2025/2026 Rich Telemetry Extraction (V3).
 
 Enforces:
 - COMP-01 / COMP-02: Reads strictly from external STL_DATA_DIR.
 - FR-01: Filters `session_valid == True` and `finished == True`, deduplicates
-  dual-session series (e.g. `2885343` session 1), undoes `!` rollback events,
-  counts raw >5-player sides accurately before filtering to active 5 players,
-  and tracks `<20`-action truncated drafts in hygiene stats.
-- FR-02: Decouples `map_side` (`blue`/`red`) from `first_pick_team_id`
-  (`2026 First Selection` rule).
-- FR-03/06 (V2 Upgrade): Extracts 2026 Role Quest rewards & starter items for
-  deterministic role ground-truth, `GD@10`/`GD@14`/`XPD@14` lane snapshots,
-  assist-attributed early kills (`0-14m`), team-level outer turret plates
-  (`<= 840s`), First Turret, deduplicated elemental Dragons + Dragon Soul,
-  real `visionScorePerMinute`, `damagePerMinute`, `forwardPercentage`,
-  `killParticipation`, `baronPowerPlays`, and `killAssistsReceivedFromPlayer`.
+  dual-session series (e.g. `2885343` session 1), undoes `!` rollback events
+  (including `player-!purchased-item`), normalizes tournament-realm test aliases
+  (`LECTest1` -> `BrokenBlade`) & whitespace/case (`Loki `, `Ignar`), counts raw
+  >5-player sides accurately before filtering, and tracks `<20`-action drafts.
+- FR-02: Decouples `map_side` (`blue`/`red`) from `first_pick_team_id` (`2026 First Selection`).
+- FR-03/06 (V3 Goldmine Upgrade):
+  * Synchronized closest-frame `@8m` (480s), `@10m` (600s), `@14m` (840s) snapshots
+    across all 10 players simultaneously (zero asynchronous clock-window skew!).
+  * Warding & Vision telemetry: Control Wards bought (rollback-safe), Wards cleared
+    (`unitKills.ward`), Oracle Lens swap timing, and `visionScorePerMinute`.
+  * Solo Kills & Solo Deaths (`len(assisters) == 0` across full game).
+  * Baron Power Play gold delta (`baronPowerPlays`), Closeout/Comeback (`majorMoneyLead`,
+    `majorMoneyDeficit`), and `killAssistsReceivedFromPlayer` duo synergy counts.
+  * Drops mislabeled PvE total damage (`damagePerMinute` / `damagePercentage`).
 """
 
 from __future__ import annotations
@@ -41,6 +44,28 @@ ELEMENTAL_DRAKE_TAGS = {
     "HextechDrake",
     "ChemtechDrake",
 }
+
+# Verified tournament-realm alias normalization:
+# G2 Esports Top Laner BrokenBlade (id 22523) played 1 LEC 2026 series on test account `LECTest1` (id 123346).
+PLAYER_ID_ALIASES: dict[str, tuple[str, str]] = {
+    "123346": ("22523", "BrokenBlade"),
+}
+
+PLAYER_NAME_CANON: dict[str, str] = {
+    "ignar": "IgNar",
+}
+
+
+def canon_player(pid: str, pname: str) -> tuple[str, str]:
+    """Normalize tournament-realm test aliases, trailing spaces, and name casing."""
+    pid_s = str(pid or "").strip()
+    if pid_s in PLAYER_ID_ALIASES:
+        return PLAYER_ID_ALIASES[pid_s]
+    nm = str(pname or "").strip()
+    nm_low = nm.lower()
+    if nm_low in PLAYER_NAME_CANON:
+        nm = PLAYER_NAME_CANON[nm_low]
+    return pid_s, nm
 
 
 def normalize_xy(x: float, y: float, map_side: str) -> tuple[float, float]:
@@ -86,7 +111,7 @@ def _parse_single_series_file(
 ) -> list[dict[str, Any]]:
     """
     Worker function: stream one `lol/events_<series_id>_grid.jsonl.zst` file
-    and extract rich, clean per-game dictionaries for all valid games.
+    and extract synchronized, rollback-safe per-game telemetry for all valid games.
     """
     series_id, zst_path_str, valid_game_ids, meta_games_for_series = args
     zst_path = Path(zst_path_str)
@@ -105,12 +130,28 @@ def _parse_single_series_file(
     player_positions: dict[tuple[int, str], dict[str, list[tuple[int, float, float]]]] = defaultdict(
         lambda: defaultdict(list)
     )
+
+    # Synchronized closest-frame snapshots (all 10 players from the EXACT same game clock!)
     gold_at_8m: dict[tuple[int, str], dict[str, int]] = defaultdict(dict)
     gold_at_10m: dict[tuple[int, str], dict[str, int]] = defaultdict(dict)
     gold_at_14m: dict[tuple[int, str], dict[str, int]] = defaultdict(dict)
     xp_at_14m: dict[tuple[int, str], dict[str, int]] = defaultdict(dict)
+    best_delta_8m: dict[tuple[int, str], int] = defaultdict(lambda: 999)
+    best_delta_10m: dict[tuple[int, str], int] = defaultdict(lambda: 999)
+    best_delta_14m: dict[tuple[int, str], int] = defaultdict(lambda: 999)
+    snap_clock_14m: dict[tuple[int, str], int] = {}
+
     camp_kills: dict[tuple[int, str], Counter[str]] = defaultdict(Counter)
-    early_items: dict[tuple[int, str], dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    early_item_counts: dict[tuple[int, str], dict[str, Counter[str]]] = defaultdict(
+        lambda: defaultdict(Counter)
+    )
+    control_wards: dict[tuple[int, str], Counter[str]] = defaultdict(Counter)
+    oracle_lens_clocks: dict[tuple[int, str], dict[str, list[int]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
+    solo_kills: dict[tuple[int, str], Counter[str]] = defaultdict(Counter)
+    solo_deaths: dict[tuple[int, str], Counter[str]] = defaultdict(Counter)
+
     early_kills: dict[tuple[int, str], list[dict[str, Any]]] = defaultdict(list)
     prev_assists_given: dict[tuple[int, str], dict[str, int]] = defaultdict(dict)
     objectives: dict[tuple[int, str], list[dict[str, Any]]] = defaultdict(list)
@@ -145,12 +186,15 @@ def _parse_single_series_file(
                         cur_clock = int(clk)
                     if cur_game_id:
                         key_s = (session_idx, cur_game_id)
+                        frame_nw: dict[str, int] = {}
+                        frame_xp: dict[str, int] = {}
                         for tm in g_last.get("teams") or ():
                             tid_s = str(tm.get("id", ""))
                             for pl in tm.get("players") or ():
-                                pid_s = str(pl.get("id", ""))
-                                if not pid_s:
+                                raw_pid = str(pl.get("id", ""))
+                                if not raw_pid:
                                     continue
+                                pid_s, _ = canon_player(raw_pid, str(pl.get("name", "")))
                                 if tid_s:
                                     player_team_hint[key_s][pid_s] = tid_s
                                 kag = pl.get("killAssistsGiven")
@@ -159,14 +203,27 @@ def _parse_single_series_file(
                                 nw = pl.get("netWorth") or pl.get("totalMoneyEarned") or pl.get("money")
                                 xp = pl.get("experiencePoints")
                                 if isinstance(nw, (int, float)) and nw > 0:
-                                    if 420 <= cur_clock <= 540:
-                                        gold_at_8m[key_s][pid_s] = int(nw)
-                                    elif 550 <= cur_clock <= 650:
-                                        gold_at_10m[key_s][pid_s] = int(nw)
-                                    elif 790 <= cur_clock <= 890:
-                                        gold_at_14m[key_s][pid_s] = int(nw)
-                                if isinstance(xp, (int, float)) and xp > 0 and 790 <= cur_clock <= 890:
-                                    xp_at_14m[key_s][pid_s] = int(xp)
+                                    frame_nw[pid_s] = int(nw)
+                                if isinstance(xp, (int, float)) and xp > 0:
+                                    frame_xp[pid_s] = int(xp)
+
+                        # Synchronized closest-frame snapshot capture across >=8 players
+                        if len(frame_nw) >= 8:
+                            d8 = abs(cur_clock - 480)
+                            if d8 <= 45 and d8 < best_delta_8m[key_s]:
+                                best_delta_8m[key_s] = d8
+                                gold_at_8m[key_s] = dict(frame_nw)
+                            d10 = abs(cur_clock - 600)
+                            if d10 <= 45 and d10 < best_delta_10m[key_s]:
+                                best_delta_10m[key_s] = d10
+                                gold_at_10m[key_s] = dict(frame_nw)
+                            d14 = abs(cur_clock - 840)
+                            if d14 <= 45 and d14 < best_delta_14m[key_s]:
+                                best_delta_14m[key_s] = d14
+                                gold_at_14m[key_s] = dict(frame_nw)
+                                snap_clock_14m[key_s] = cur_clock
+                                if len(frame_xp) >= 8:
+                                    xp_at_14m[key_s] = dict(frame_xp)
 
                 if etype == "series-started-game":
                     delta_games = ((ev.get("actor") or {}).get("stateDelta") or {}).get("games") or ()
@@ -202,7 +259,7 @@ def _parse_single_series_file(
                         or (ev.get("target") or {}).get("stateDelta")
                         or {}
                     )
-                    cname = str(ch_state.get("name", ""))
+                    cname = str(ch_state.get("name", "")).strip()
                     cid = str((ev.get("target") or {}).get("id", ""))
                     if tid and cname:
                         stream_draft[key].append(
@@ -230,14 +287,13 @@ def _parse_single_series_file(
                 # Team-level outer turret plates (0..14m = <=840s; zero multi-player overcount!)
                 if etype.startswith("team-completed-destroyTurretPlate") and cur_clock <= 840:
                     plate_tag = etype.replace("team-completed-destroyTurretPlate", "")
-                    # Include 2025 unsuffixed (`Top`/`Mid`/`Bot`) and 2026 Tier-1 outer (`Top1`/`Mid1`/`Bot1`) only
                     if plate_tag in ("Top", "Mid", "Bot", "Top1", "Mid1", "Bot1"):
                         tid = str((ev.get("actor") or {}).get("id", ""))
                         lane = "top" if "Top" in plate_tag else ("mid" if "Mid" in plate_tag else "bot")
                         if tid:
                             plates[key].append({"clock": cur_clock, "team_id": tid, "lane": lane})
 
-                # First Turret (either team- or player-destroyed tower — 100% coverage across 2025/2026!)
+                # First Turret (both team- and player-destroyed tower events)
                 if (
                     etype
                     in (
@@ -254,16 +310,18 @@ def _parse_single_series_file(
                     if act_type_t == "team" and act_id_t:
                         first_turret[key] = {"clock": cur_clock, "team_id": act_id_t, "player_id": ""}
                     elif act_type_t == "player" and act_id_t:
+                        c_pid, _ = canon_player(act_id_t, "")
                         first_turret[key] = {
                             "clock": cur_clock,
-                            "team_id": player_team_hint[key].get(act_id_t, ""),
-                            "player_id": act_id_t,
+                            "team_id": player_team_hint[key].get(c_pid, ""),
+                            "player_id": c_pid,
                         }
 
                 # Player events
                 actor = ev.get("actor") or {}
                 if actor.get("type") == "player":
-                    pid = str(actor.get("id", ""))
+                    raw_pid = str(actor.get("id", ""))
+                    pid, _ = canon_player(raw_pid, str((actor.get("state") or {}).get("name", "")))
                     ag = ((actor.get("state") or {}).get("game")) or {}
                     pos = ag.get("position")
                     if (
@@ -281,39 +339,42 @@ def _parse_single_series_file(
                                 (cur_clock, float(pos["x"]), float(pos["y"]))
                             )
 
-                    # Early starter items (0..90s) for Jungle Pet / Support World Atlas role ground truth
-                    if etype == "player-purchased-item" and pid and cur_clock <= 90:
+                    # Item purchases & explicit `!` rollbacks (`FR-01` complete!)
+                    if etype == "player-purchased-item" and pid:
                         iname = str(
                             ((ev.get("target") or {}).get("state") or {}).get("name") or ""
-                        )
+                        ).strip()
                         if iname:
-                            early_items[key][pid].add(iname)
-
-                    # Gold & XP snapshots from actor state when seriesState not embedded
-                    if pid:
-                        nw = ag.get("netWorth") or ag.get("totalMoneyEarned") or ag.get("money")
-                        xp = ag.get("experiencePoints")
-                        if isinstance(nw, (int, float)) and nw > 0:
-                            if 410 <= cur_clock <= 540:
-                                gold_at_8m[key][pid] = int(nw)
-                            elif 550 <= cur_clock <= 650:
-                                gold_at_10m[key][pid] = int(nw)
-                            elif 790 <= cur_clock <= 890:
-                                gold_at_14m[key][pid] = int(nw)
-                        if isinstance(xp, (int, float)) and xp > 0 and 790 <= cur_clock <= 890:
-                            xp_at_14m[key][pid] = int(xp)
+                            if cur_clock <= 90:
+                                early_item_counts[key][pid][iname] += 1
+                            if iname == "Control Ward":
+                                control_wards[key][pid] += 1
+                            elif iname == "Oracle Lens" and cur_clock >= 60:
+                                oracle_lens_clocks[key][pid].append(cur_clock)
+                    elif etype == "player-!purchased-item" and pid:
+                        iname = str(
+                            ((ev.get("target") or {}).get("state") or {}).get("name") or ""
+                        ).strip()
+                        if iname:
+                            if early_item_counts[key][pid][iname] > 0:
+                                early_item_counts[key][pid][iname] -= 1
+                            if iname == "Control Ward" and control_wards[key][pid] > 0:
+                                control_wards[key][pid] -= 1
+                            elif iname == "Oracle Lens" and oracle_lens_clocks[key][pid]:
+                                oracle_lens_clocks[key][pid].pop()
 
                     # Jungle camp kills
                     if etype in ("player-killed-BTierNPC", "player-killed-ATierNPC") and cur_clock <= 600:
                         camp_kills[key][pid] += 1
 
-                    # Kills (0..14m + First Blood) WITH exact assist participants via assist-delta diff!
+                    # Kills (full-game Solo Kills/Deaths + 0..14m Early Kills with exact assist participants)
                     if etype == "player-killed-player":
                         tg = (((ev.get("target") or {}).get("state") or {}).get("game")) or {}
                         tpos = tg.get("position") or pos
                         is_fb = bool(ag.get("firstKill")) or len(early_kills[key]) == 0
+                        raw_vid = str((ev.get("target") or {}).get("id", ""))
+                        vid, _ = canon_player(raw_vid, "")
 
-                        # Identify assisting teammates from killAssistsGiven increase on this event
                         assisters: list[str] = []
                         prev_a = prev_assists_given[key]
                         if cur_assists_snapshot:
@@ -321,14 +382,20 @@ def _parse_single_series_file(
                                 if apid != pid and aval > prev_a.get(apid, 0):
                                     assisters.append(apid)
                         else:
-                            # Fallback: inspect stateDelta teams for assist increment
                             sd_games = ((ev.get("seriesStateDelta") or {}).get("games") or ())
                             for sdg in sd_games:
                                 for tm in sdg.get("teams") or ():
                                     for pl in tm.get("players") or ():
-                                        apid = str(pl.get("id", ""))
-                                        if apid and apid != pid and pl.get("killAssistsGiven"):
-                                            assisters.append(apid)
+                                        apid_raw = str(pl.get("id", ""))
+                                        if apid_raw:
+                                            apid, _ = canon_player(apid_raw, "")
+                                            if apid != pid and pl.get("killAssistsGiven"):
+                                                assisters.append(apid)
+
+                        # Full-game solo kill / solo death tracking (len(assisters) == 0)
+                        if not assisters and pid and vid:
+                            solo_kills[key][pid] += 1
+                            solo_deaths[key][vid] += 1
 
                         if cur_clock <= 840 or is_fb:
                             early_kills[key].append(
@@ -336,7 +403,7 @@ def _parse_single_series_file(
                                     "clock": cur_clock,
                                     "killer_id": pid,
                                     "assisters": assisters,
-                                    "victim_id": str((ev.get("target") or {}).get("id", "")),
+                                    "victim_id": vid,
                                     "first_blood": is_fb,
                                     "x": float(tpos["x"])
                                     if isinstance(tpos, dict) and tpos.get("x") is not None
@@ -347,7 +414,7 @@ def _parse_single_series_file(
                                 }
                             )
 
-                    # Major Objectives (deduplicated Elemental Drakes vs generic slayDragon!)
+                    # Major Objectives
                     if etype.startswith("player-completed-slay"):
                         obj_tag = etype.replace("player-completed-slay", "")
                         objectives[key].append(
@@ -387,26 +454,36 @@ def _parse_single_series_file(
                 tid_s = str(tm.get("id", ""))
                 if tm.get("side"):
                     teams_side_map[tid_s] = str(tm["side"]).lower()
+                bpp_list = [
+                    float(bp.get("value"))
+                    for bp in (tm.get("baronPowerPlays") or ())
+                    if isinstance(bp, dict) and isinstance(bp.get("value"), (int, float))
+                ]
                 team_box[tid_s] = {
                     "vision_per_min": round(float(tm.get("visionScorePerMinute") or 0.0), 3),
                     "vision_score": round(float(tm.get("visionScore") or 0.0), 1),
-                    "dpm": round(float(tm.get("damagePerMinute") or 0.0), 1),
                     "forward_pct": round(float(tm.get("forwardPercentage") or 0.0), 2),
-                    "baron_power_plays": len(tm.get("baronPowerPlays") or ()),
+                    "baron_power_plays_n": len(bpp_list),
+                    "baron_power_play_avg": int(round(sum(bpp_list) / len(bpp_list))) if bpp_list else None,
+                    "major_money_lead": round(float(tm.get("majorMoneyLead") or 0.0), 1),
+                    "major_money_deficit": round(float(tm.get("majorMoneyDeficit") or 0.0), 1),
                 }
                 for pl in tm.get("players") or ():
-                    pid_s = str(pl.get("id", ""))
+                    raw_pid = str(pl.get("id", ""))
+                    pid_s, pname_s = canon_player(raw_pid, str(pl.get("name", "")))
                     ch = pl.get("character") or {}
                     inv_items = [
                         str(it.get("name", ""))
                         for it in ((pl.get("inventory") or {}).get("items") or ())
                         if isinstance(it, dict) and it.get("name")
                     ]
-                    assists_from = {
-                        str(af.get("playerId", "")): int(af.get("killAssistsReceived") or 0)
-                        for af in (pl.get("killAssistsReceivedFromPlayer") or ())
-                        if isinstance(af, dict) and af.get("playerId")
-                    }
+                    assists_from: dict[str, int] = {}
+                    for af in pl.get("killAssistsReceivedFromPlayer") or ():
+                        if isinstance(af, dict) and af.get("playerId"):
+                            af_pid, _ = canon_player(str(af["playerId"]), "")
+                            assists_from[af_pid] = assists_from.get(af_pid, 0) + int(
+                                af.get("killAssistsReceived") or 0
+                            )
                     unit_kills = pl.get("unitKills") or ()
                     cs_count = sum(
                         int(uk.get("count") or 0)
@@ -414,24 +491,33 @@ def _parse_single_series_file(
                         if isinstance(uk, dict)
                         and str(uk.get("unitName", "")).lower() in ("minion", "neutralminion", "monster")
                     )
+                    wards_cleared = sum(
+                        int(uk.get("count") or 0)
+                        for uk in unit_kills
+                        if isinstance(uk, dict) and str(uk.get("unitName", "")).lower() == "ward"
+                    )
+                    ol_clks = oracle_lens_clocks.get(key, {}).get(pid_s, [])
                     player_box[pid_s] = {
                         "player_id": pid_s,
-                        "player_name": str(pl.get("name", "")).strip(),
+                        "player_name": pname_s,
                         "team_id": tid_s,
                         "character_id": str(ch.get("id", "")),
                         "character_name": str(ch.get("name", "")).strip(),
                         "kills": int(pl.get("kills") or 0),
                         "deaths": int(pl.get("deaths") or 0),
                         "assists": int(pl.get("killAssistsGiven") or 0),
+                        "solo_kills": int(solo_kills.get(key, {}).get(pid_s, 0)),
+                        "solo_deaths": int(solo_deaths.get(key, {}).get(pid_s, 0)),
                         "first_kill": bool(pl.get("firstKill")),
                         "cs": cs_count,
+                        "wards_cleared": wards_cleared,
+                        "control_wards": int(control_wards.get(key, {}).get(pid_s, 0)),
+                        "oracle_lens_sec": min(ol_clks) if ol_clks else None,
                         "net_worth": int(pl.get("netWorth") or pl.get("totalMoneyEarned") or 0),
                         "gpm": round(float(pl.get("moneyPerMinute") or 0.0), 1),
                         "gold_pct": round(float(pl.get("moneyPercentage") or 0.0), 2),
                         "vision_score": round(float(pl.get("visionScore") or 0.0), 1),
                         "vision_per_min": round(float(pl.get("visionScorePerMinute") or 0.0), 3),
-                        "dpm": round(float(pl.get("damagePerMinute") or 0.0), 1),
-                        "damage_pct": round(float(pl.get("damagePercentage") or 0.0), 2),
                         "kp": round(float(pl.get("killParticipation") or 0.0), 2),
                         "kda": round(float(pl.get("kdaRatio") or 0.0), 2),
                         "forward_pct": round(float(pl.get("forwardPercentage") or 0.0), 2),
@@ -468,7 +554,7 @@ def _parse_single_series_file(
                     }
                 )
 
-        # Deduplicate generic `Dragon` event when elemental `*Drake` fired within +/- 2s
+        # Deduplicate generic `Dragon` event when elemental `*Drake` fired within +/- 3s
         raw_objs = objectives.get(key, [])
         elem_clocks = [o["clock"] for o in raw_objs if o["objective"] in ELEMENTAL_DRAKE_TAGS]
         clean_objs = []
@@ -485,6 +571,11 @@ def _parse_single_series_file(
                 break
         if not first_pick_tid and draft_actions:
             first_pick_tid = draft_actions[0]["team_id"]
+
+        clean_early_items = {
+            k_p: sorted(iname for iname, cnt in v_cnt.items() if cnt > 0)
+            for k_p, v_cnt in early_item_counts.get(key, {}).items()
+        }
 
         results.append(
             {
@@ -506,11 +597,12 @@ def _parse_single_series_file(
                 ),
                 "first_pick_team_id": first_pick_tid,
                 "duration_sec": duration_sec,
+                "snap_clock_14m": snap_clock_14m.get(key),
                 "draft_actions": draft_actions,
                 "player_box": player_box,
                 "team_box": team_box,
                 "player_positions": dict(player_positions.get(key, {})),
-                "early_items": {k_p: sorted(v_s) for k_p, v_s in early_items.get(key, {}).items()},
+                "early_items": clean_early_items,
                 "gold_at_8m": dict(gold_at_8m.get(key, {})),
                 "gold_at_10m": dict(gold_at_10m.get(key, {})),
                 "gold_at_14m": dict(gold_at_14m.get(key, {})),
@@ -556,8 +648,10 @@ def ingest_grid_corpus(
         for r in csv.DictReader(f):
             if r["title"] == "lol":
                 r_copy = dict(r)
-                r_copy["name"] = r_copy["name"].strip()
-                players[r["player_id"]] = r_copy
+                cpid, cname = canon_player(r_copy["player_id"], r_copy["name"])
+                r_copy["player_id"] = cpid
+                r_copy["name"] = cname
+                players[cpid] = r_copy
 
     characters: dict[str, dict[str, Any]] = {}
     with (root / "meta" / "characters.csv").open("r", encoding="utf-8", newline="") as f:
@@ -598,7 +692,7 @@ def ingest_grid_corpus(
             valid_game_sessions[gid] = r["session"]
             valid_meta_by_series[r["series_id"]][gid] = dict(r)
 
-    # Load rosters for valid games, accurately counting raw >5-player sides BEFORE filtering bench subs
+    # Load rosters for valid games with canonical player ID/name normalization
     rosters_by_game: dict[str, list[dict[str, Any]]] = defaultdict(list)
     inactive_subs_by_team: dict[str, set[str]] = defaultdict(set)
     raw_all_roster_counts: Counter[tuple[str, str]] = Counter()
@@ -614,11 +708,13 @@ def ingest_grid_corpus(
             if r["session"] != valid_game_sessions[gid]:
                 continue
             rc = dict(r)
-            rc["player_name"] = rc["player_name"].strip()
+            cpid, cname = canon_player(rc["player_id"], rc["player_name"])
+            rc["player_id"] = cpid
+            rc["player_name"] = cname
             rc["character_name"] = rc["character_name"].strip()
             raw_all_roster_counts[(gid, rc["team_id"])] += 1
             if rc["participation_status"] != "active" or not rc["character_name"]:
-                inactive_subs_by_team[rc["team_id"]].add(rc["player_id"])
+                inactive_subs_by_team[rc["team_id"]].add(cpid)
                 continue
             raw_active_by_game_team[(gid, rc["team_id"])].append(rc)
 
@@ -659,6 +755,7 @@ def ingest_grid_corpus(
     partial_draft_games = 0
     red_first_pick_2026 = 0
     total_2026_games = 0
+    snap_14_deltas: list[int] = []
 
     for g in extracted_games:
         smeta = series_meta.get(g["series_id"], {})
@@ -680,6 +777,10 @@ def ingest_grid_corpus(
                 if pb["character_name"]
             ]
 
+        sc14 = g.get("snap_clock_14m")
+        if isinstance(sc14, int):
+            snap_14_deltas.append(abs(sc14 - 840))
+
         da_len = len(g["draft_actions"])
         if da_len == 20:
             full_20_action_games += 1
@@ -694,6 +795,8 @@ def ingest_grid_corpus(
                 red_first_pick_2026 += 1
 
     extracted_games.sort(key=lambda x: (x["started_at"], x["series_id"], x["game_number"]))
+    snap_14_deltas.sort()
+    median_14_delta = snap_14_deltas[len(snap_14_deltas) // 2] if snap_14_deltas else 0
 
     hygiene = {
         "total_series_files": len(list((root / "lol").glob("events_*_grid.jsonl.zst"))),
@@ -711,6 +814,8 @@ def ingest_grid_corpus(
         "red_side_first_pick_rate_2026": round(
             red_first_pick_2026 / max(1, total_2026_games), 4
         ),
+        "median_gd14_clock_delta_sec": median_14_delta,
+        "aliases_merged": len(PLAYER_ID_ALIASES),
     }
 
     return IngestedCorpus(

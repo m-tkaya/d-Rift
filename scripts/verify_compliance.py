@@ -132,10 +132,20 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
                 json.load(f)
         except Exception as exc:
             errors.append(f"[DATA] Invalid JSON in {jf.relative_to(data_dir)}: {exc}")
-    if total_bytes > 15 * 1024 * 1024:
-        warnings.append(
-            f"[NFR-02] Uncompressed web/public/data size is {total_bytes / (1024*1024):.1f} MB; verify gzipped bundle stays lean."
+    if total_bytes >= 4 * 1024 * 1024:
+        errors.append(
+            f"[NFR-02] Uncompressed web/public/data size is {total_bytes / (1024*1024):.2f} MB >= 4.00 MB limit."
         )
+
+    model_file = data_dir / "draft_model.json"
+    if model_file.is_file():
+        mdl = json.loads(model_file.read_text(encoding="utf-8"))
+        lw = mdl.get("logistic_weights", {})
+        neg = {k: v for k, v in lw.items() if float(v) < 0}
+        if neg:
+            errors.append(f"[ML] Negative inverted logistic weights detected: {neg}")
+        if float(lw.get("intercept", 1.0)) != 0.0:
+            errors.append(f"[ML] Symmetric zero-intercept violated: intercept={lw.get('intercept')}")
 
 
 def check_attributions(errors: list[str], warnings: list[str]) -> None:
@@ -149,8 +159,10 @@ def check_attributions(errors: list[str], warnings: list[str]) -> None:
     else:
         warnings.append("[COMP-04] README.md not created yet.")
 
-    if not (REPO_ROOT / ".idea").exists():
-        warnings.append("[COMP-07] .idea/ directory not present yet (open project in PyCharm/WebStorm before submission).")
+    if not (REPO_ROOT / ".idea" / "modules.xml").is_file():
+        warnings.append("[COMP-07] .idea/modules.xml not present yet.")
+    if not (REPO_ROOT / ".junie" / "guidelines.md").is_file():
+        warnings.append("[COMP-07] .junie/guidelines.md not present yet.")
     if not (REPO_ROOT / "AI_SHOWCASE.md").exists():
         warnings.append("[COMP-07] AI_SHOWCASE.md not created yet (needed for $1,000 bonus prize).")
 

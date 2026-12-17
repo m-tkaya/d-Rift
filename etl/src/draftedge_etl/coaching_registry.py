@@ -1,11 +1,12 @@
 """
-Verified Coaching Staff & Coaching Regime Registry (2025-2026 Tier-1 Seasons).
+Verified Coaching Staff, Coaching Regime & Competition Tier Registry (2025-2026 Seasons).
 
 GRID feeds do not include a `coach_id` column. To avoid fabricating names while
 accurately separating distinct coaching eras (e.g. Cloud9 Kia's mid-2026
-coaching transition), we map verified split-level coaching staffs by team name
-and tournament/date window, and fall back transparently to
-`Coaching Staff (<Event/Split>)` whenever an academy or unverified split occurs.
+coaching transition, FlyQuest 2025 Nukeduck -> 2026 Thinkcard, Team Heretics
+2026 Hidon -> Nukeduck), we map verified split-level coaching staffs by team name
+and date window, and tag Promotion / Academy teams (`tier2`) separately from
+Tier-1 franchise rosters (`tier1`).
 """
 
 from __future__ import annotations
@@ -23,16 +24,40 @@ class CoachingRegime:
     notes: str = ""
 
 
+# Tier-2 / Promotion / Academy teams excluded from Tier-1 global meta & Elo 1500 init
+TIER2_TEAM_NAMES = {
+    "Maryville University",
+    "Cupid Esports",
+    "Fuego",
+    "Zeu5 Esports",
+    "Karmine Corp Blue",
+}
+
+
+def classify_team_tier(events: list[str], team_name: str) -> str:
+    """Classify franchise Tier-1 teams vs collegiate/promotion/academy Tier-2 teams."""
+    if team_name in TIER2_TEAM_NAMES:
+        return "tier2"
+    if events and all("PROMOTION" in e.upper() for e in events):
+        return "tier2"
+    return "tier1"
+
+
+def is_promotion_event(event_name: str) -> bool:
+    return "PROMOTION" in (event_name or "").upper()
+
+
 # Ordered rules per team: (min_date_inclusive, max_date_inclusive, head_coach, assistants, era_label, notes)
 VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]]] = {
+    # === LCS / Americas 2026 ===
     "Cloud9 Kia": [
         (
             "2026-07-01",
             "2026-12-31",
             "IWillDominate",
-            ("Veigar v2", "YamatoCannon"),
+            ("Veigar v2",),
             "2026 Split 3 Regime",
-            "Mid-2026 coaching staff transition ahead of LCS Split 3",
+            "Mid-2026 promotion of IWillDominate to Head Coach for LCS Split 3",
         ),
         (
             "2025-01-01",
@@ -40,7 +65,7 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
             "Inero",
             ("Veigar v2",),
             "2025–2026 Spring Regime",
-            "2025 LTA North & early 2026 LCS splits",
+            "2025 LTA North & 2026 LCS Splits 1–2 coaching staff",
         ),
     ],
     "LYON": [
@@ -57,10 +82,10 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
         (
             "2026-01-01",
             "2026-12-31",
-            "Nukeduck",
-            ("Mithy",),
+            "Thinkcard",
+            ("Apollo",),
             "2026 LCS Regime",
-            "2026 LCS coaching staff",
+            "2026 LCS rebuild coaching staff",
         ),
         (
             "2025-01-01",
@@ -73,22 +98,55 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
     ],
     "Team Liquid Alienware": [
         (
-            "2026-07-01",
-            "2026-12-31",
-            "Brandini",
-            ("Spawn",),
-            "2026 Split 3 Regime",
-            "2026 LCS Split 3 coaching setup",
-        ),
-        (
             "2025-01-01",
-            "2026-06-30",
+            "2026-12-31",
             "Spawn",
-            ("Reignover",),
-            "2025–2026 Early Regime",
-            "Team Liquid 2025–early 2026 staff",
+            ("Swiffer",),
+            "2025–2026 LCS Regime",
+            "Team Liquid LCS coaching staff",
         ),
     ],
+    "Shopify Rebellion": [
+        (
+            "2025-01-01",
+            "2026-12-31",
+            "Reven",
+            (),
+            "2025–2026 LCS Regime",
+            "Shopify Rebellion LCS coaching staff",
+        ),
+    ],
+    "Dignitas": [
+        (
+            "2026-01-01",
+            "2026-12-31",
+            "Swiffer",
+            (),
+            "2026 LCS Regime",
+            "Dignitas 2026 LCS coaching staff",
+        ),
+    ],
+    "Sentinels": [
+        (
+            "2026-01-01",
+            "2026-12-31",
+            "Goldenglue",
+            (),
+            "2026 LCS Regime",
+            "Sentinels 2026 LCS coaching staff",
+        ),
+    ],
+    "Disguised": [
+        (
+            "2026-01-01",
+            "2026-12-31",
+            "Ido",
+            (),
+            "2026 LCS Regime",
+            "Disguised 2026 LCS coaching staff",
+        ),
+    ],
+    # === LEC / EMEA 2026 ===
     "G2 Esports": [
         (
             "2025-01-01",
@@ -129,6 +187,85 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
             "Movistar KOI LEC coaching staff",
         ),
     ],
+    "Team Vitality": [
+        (
+            "2026-01-01",
+            "2026-12-31",
+            "Pad",
+            (),
+            "2026 LEC Regime",
+            "Team Vitality 2026 LEC coaching staff",
+        ),
+    ],
+    "GIANTX": [
+        (
+            "2025-01-01",
+            "2026-12-31",
+            "Guilhoto",
+            (),
+            "2025–2026 LEC Regime",
+            "GIANTX LEC coaching staff",
+        ),
+    ],
+    "Team Heretics": [
+        (
+            "2026-06-15",
+            "2026-12-31",
+            "Nukeduck",
+            (),
+            "2026 Summer Regime",
+            "Team Heretics mid-2026 coaching change",
+        ),
+        (
+            "2026-01-01",
+            "2026-06-14",
+            "Hidon",
+            (),
+            "2026 Spring Regime",
+            "Team Heretics 2026 Spring LEC staff",
+        ),
+    ],
+    "SK Gaming": [
+        (
+            "2026-01-01",
+            "2026-12-31",
+            "OWN3R",
+            (),
+            "2026 LEC Regime",
+            "SK Gaming 2026 LEC coaching staff",
+        ),
+    ],
+    "Natus Vincere": [
+        (
+            "2026-01-01",
+            "2026-12-31",
+            "TheRock7",
+            (),
+            "2026 LEC Regime",
+            "Natus Vincere 2026 LEC coaching staff",
+        ),
+    ],
+    "Shifters": [
+        (
+            "2026-01-01",
+            "2026-12-31",
+            "Striker",
+            (),
+            "2026 LEC Regime",
+            "Shifters 2026 LEC coaching staff",
+        ),
+    ],
+    "Los Ratones": [
+        (
+            "2026-01-01",
+            "2026-12-31",
+            "Caedrel",
+            ("Molecule",),
+            "2026 LEC Versus Regime",
+            "Los Ratones coaching & analytical desk",
+        ),
+    ],
+    # === LCK 2025 ===
     "Gen.G Esports": [
         (
             "2025-01-01",
@@ -153,7 +290,7 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
         (
             "2025-01-01",
             "2025-12-31",
-            "Dandy",
+            "DanDy",
             ("Mowgli",),
             "2025 LCK Regime",
             "HLE 2025 LCK Cup & Splits staff",
@@ -169,14 +306,64 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
             "Dplus KIA 2025 LCK staff",
         ),
     ],
-    "Los Ratones": [
+    "KT Rolster": [
         (
-            "2026-01-01",
-            "2026-12-31",
-            "Caedrel",
-            ("Molecule",),
-            "2026 LEC Versus Regime",
-            "Los Ratones coaching & analytical desk",
+            "2025-01-01",
+            "2025-12-31",
+            "Score",
+            ("Museong", "Sonstar"),
+            "2025 LCK Regime",
+            "KT Rolster 2025 LCK staff",
+        ),
+    ],
+    "BNK FearX": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Edo",
+            ("LirA",),
+            "2025 LCK Regime",
+            "BNK FearX 2025 LCK staff",
+        ),
+    ],
+    "DRX": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "SSONG",
+            (),
+            "2025 LCK Regime",
+            "DRX 2025 LCK staff",
+        ),
+    ],
+    "OKSavingsBank BRION": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Edgar",
+            ("Duke",),
+            "2025 LCK Regime",
+            "BRION 2025 LCK staff",
+        ),
+    ],
+    "NONGSHIM RED FORCE": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Chelly",
+            ("Bono",),
+            "2025 LCK Regime",
+            "Nongshim RedForce 2025 LCK staff",
+        ),
+    ],
+    "DN FREECS": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "RapidStar",
+            ("oDin",),
+            "2025 LCK Regime",
+            "DN Freecs 2025 LCK staff",
         ),
     ],
 }

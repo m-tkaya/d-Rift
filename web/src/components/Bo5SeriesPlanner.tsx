@@ -37,7 +37,11 @@ interface Bo5SeriesPlannerProps {
   onChangePlans: (next: Bo5GamePlan[]) => void;
   model: DraftModelBundle;
   locale: Locale;
-  onLaunchGameInCockpit: (gameNumber: number, priorBurnedChamps: Array<{ champion: string; gameNumber: number; teamId: string }>) => void;
+  onLaunchGameInCockpit: (
+    gameNumber: number,
+    priorBurnedChamps: Array<{ champion: string; gameNumber: number; teamId: string }>,
+    plannedOurPicks?: Partial<Record<Role, string>>
+  ) => void;
 }
 
 /**
@@ -111,6 +115,27 @@ export function Bo5SeriesPlanner({
     });
   }, [oppTeam, plans]);
 
+  // Role-by-Role Remaining Tier-1 Meta Champions Cliff (`kkOma` Fearless rule: Games 1 -> 5)
+  const metaRoleCliff = useMemo(() => {
+    return ROLES.map((r) => {
+      const tier1RoleChamps = Object.values(model.champions)
+        .filter((c) => c.patch_presence >= 0.14 && (c.role_probs[r] ?? 0) >= 0.25)
+        .map((c) => c.name);
+      const totalMeta = tier1RoleChamps.length;
+      const byGameRemaining = plans.map((_, idx) => {
+        const burnedBefore = new Set<string>();
+        for (let prev = 0; prev < idx; prev++) {
+          for (const rr of ROLES) {
+            if (plans[prev].ourPicks[rr]) burnedBefore.add(plans[prev].ourPicks[rr]!);
+            if (plans[prev].oppExpected[rr]) burnedBefore.add(plans[prev].oppExpected[rr]!);
+          }
+        }
+        return tier1RoleChamps.filter((cn) => !burnedBefore.has(cn)).length;
+      });
+      return { role: r, totalMeta, byGameRemaining };
+    });
+  }, [model.champions, plans]);
+
   const handleAutoFill = (strategy: "comfort_first" | "save_comfort_g45") => {
     const generated = autoFillBo5Series(strategy, ourTeam, oppTeam, model);
     onChangePlans(generated);
@@ -172,7 +197,8 @@ export function Bo5SeriesPlanner({
         }
       }
     }
-    onLaunchGameInCockpit(gameNumber, priorBurns);
+    const targetPlan = plans.find((gp) => gp.gameNumber === gameNumber);
+    onLaunchGameInCockpit(gameNumber, priorBurns, targetPlan?.ourPicks);
   };
 
   const pickerCandidates = useMemo(() => {
@@ -619,6 +645,48 @@ export function Bo5SeriesPlanner({
                           </div>
                         );
                       })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Role-by-Role Remaining Tier-1 Meta Champions Cliff (kkOma Fearless Rule) */}
+          <div className="luxury-panel rounded-xl p-5">
+            <SectionHeading
+              title={t(locale, "meta_role_cliff_heading")}
+              subtitle={
+                locale === "tr"
+                  ? "Aktif yamada ≥%14 varlığa sahip Tier-1 meta şampiyonlarının 1 → 5. maçta kalan sayısı."
+                  : "Unburned active-patch Tier-1 meta champions (≥14% presence) remaining per lane from Game 1 to Game 5."
+              }
+            />
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 font-mono text-[10.5px] tabular-nums">
+              {metaRoleCliff.map((mc) => {
+                const g5Left = mc.byGameRemaining[4] ?? 0;
+                const low = g5Left <= 3;
+                return (
+                  <div
+                    key={mc.role}
+                    className={`rounded-lg border p-3 ${
+                      low
+                        ? "border-amber-400/40 bg-amber-500/[0.07]"
+                        : "border-white/[0.07] bg-[#121218]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="uppercase text-[#D9B36C]">{roleLabel(mc.role, locale)}</span>
+                      <span className={low ? "text-amber-300 font-semibold" : "text-[#8E8E99]"}>
+                        {g5Left}/{mc.totalMeta}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between text-[10px] text-[#A1A1AA]">
+                      {mc.byGameRemaining.map((v, i) => (
+                        <span key={i} className={v <= 3 ? "text-amber-300 font-semibold" : ""}>
+                          G{i + 1}:{v}
+                        </span>
+                      ))}
                     </div>
                   </div>
                 );

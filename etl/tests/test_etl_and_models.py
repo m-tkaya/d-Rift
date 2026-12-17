@@ -1,7 +1,8 @@
 """
-Automated verification tests for DraftEdge V2 ETL, 2026 First Selection,
+Automated verification tests for DraftEdge V3 ETL, 2026 First Selection,
 2026 Role-Quest & Lane-Swap-Resistant Role Inference, Coach Draft DNA,
-Symmetric Draft Win-Impact Model, Zero-Leakage Backtest, and Generated Artifact Truth.
+Non-Negative Symmetric Draft Win-Impact Model, Zero-Leakage Backtest,
+NFR-02 (< 4 MB) Budget, and Generated Artifact Truth.
 """
 
 from __future__ import annotations
@@ -14,14 +15,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from draftedge_etl.coaching_registry import resolve_coaching_regime
+from draftedge_etl.coaching_registry import classify_team_tier, resolve_coaching_regime
 from draftedge_etl.ingest import (
     _parse_single_series_file,
+    canon_player,
     normalize_xy,
     resolve_data_dir,
 )
 from draftedge_etl.models_and_backtest import (
-    _fit_symmetric_l2_logistic,
+    _fit_nonneg_symmetric_l2_logistic,
     infer_open_roles_distribution,
     predict_single_game_for_leakage_test,
 )
@@ -59,6 +61,14 @@ def test_antidiagonal_mirror_preserves_top_and_bot_lanes() -> None:
     assert ur_base < 0.10 and vr_base < 0.10
 
 
+def test_player_alias_and_tier_classification() -> None:
+    assert canon_player("123346", "LECTest1") == ("22523", "BrokenBlade")
+    assert canon_player("21565", "Loki ") == ("21565", "Loki")
+    assert canon_player("25365", "Ignar") == ("25365", "IgNar")
+    assert classify_team_tier(["LCS - Promotion 2026"], "Maryville University") == "tier2"
+    assert classify_team_tier(["LCS - Split 3 2026"], "Cloud9 Kia") == "tier1"
+
+
 def test_all_155_ontology_champions_and_locke_valid() -> None:
     assert len(CHAMP_TRAITS) >= 155
     for name, tr in CHAMP_TRAITS.items():
@@ -79,10 +89,11 @@ def test_coaching_regime_splits_cloud9_and_flyquest_distinct_ids() -> None:
     fq_2025 = resolve_coaching_regime("FlyQuest", "2025-07-10T20:00:00Z", "LTA North 2025")
     fq_2026 = resolve_coaching_regime("FlyQuest", "2026-06-10T20:00:00Z", "LCS 2026")
     assert fq_2025.regime_id != fq_2026.regime_id
+    assert fq_2025.head_coach == "Nukeduck"
+    assert fq_2026.head_coach == "Thinkcard"
 
 
 def test_2026_role_quest_items_force_exact_roles() -> None:
-    # Even with ambiguous/off-meta flex picks and zero positional data, 2026 Role Quest rewards nail 5/5!
     roster = [
         {"player_id": "p1", "character_name": "Corki"},
         {"player_id": "p2", "character_name": "Zed"},
@@ -129,12 +140,13 @@ def test_constraint_propagated_flex_role_resolution() -> None:
     assert open_after_both["jungle"] > 0.94
 
 
-def test_symmetric_logistic_guarantees_exact_unit_sum() -> None:
+def test_nonneg_symmetric_logistic_guarantees_unit_sum_and_zero_inversions() -> None:
     rng = np.random.default_rng(7)
-    X = rng.normal(size=(120, 5))
-    # Intentionally skewed y labels (75% Team 1 wins — simulating seed order bias!)
-    y = (rng.random(120) < 0.75).astype(np.float64)
-    w = _fit_symmetric_l2_logistic(X, y, l2_reg=25.0)
+    X = rng.normal(size=(160, 5))
+    # Mix noisy/negative-correlated features & skewed label order
+    y = ((X[:, 0] - 0.5 * X[:, 1] + rng.normal(scale=1.2, size=160)) > -0.4).astype(np.float64)
+    w = _fit_nonneg_symmetric_l2_logistic(X, y, l2_reg=20.0)
+    assert np.all(w >= 0.0), f"Negative weight found: {w}"
     z_fwd = X @ w
     z_rev = (-X) @ w
     p_fwd = 1.0 / (1.0 + np.exp(-z_fwd))
@@ -142,7 +154,7 @@ def test_symmetric_logistic_guarantees_exact_unit_sum() -> None:
     assert float(np.max(np.abs((p_fwd + p_rev) - 1.0))) < 1e-12
 
 
-def test_explicit_bang_rollback_undoes_draft_and_abandoned_game(tmp_path: Path) -> None:
+def test_explicit_bang_rollback_undoes_draft_items_and_abandoned_game(tmp_path: Path) -> None:
     zst_file = tmp_path / "events_999999_grid.jsonl.zst"
     envelopes = [
         {
@@ -186,6 +198,21 @@ def test_explicit_bang_rollback_undoes_draft_and_abandoned_game(tmp_path: Path) 
                     "actor": {"id": "10"},
                     "target": {"id": "c-right", "state": {"name": "Ezreal"}},
                 },
+                {
+                    "type": "player-purchased-item",
+                    "actor": {"type": "player", "id": "p1"},
+                    "target": {"state": {"name": "World Atlas"}},
+                },
+                {
+                    "type": "player-!purchased-item",
+                    "actor": {"type": "player", "id": "p1"},
+                    "target": {"state": {"name": "World Atlas"}},
+                },
+                {
+                    "type": "player-purchased-item",
+                    "actor": {"type": "player", "id": "p1"},
+                    "target": {"state": {"name": "Doran's Blade"}},
+                },
             ],
         },
     ]
@@ -226,9 +253,10 @@ def test_explicit_bang_rollback_undoes_draft_and_abandoned_game(tmp_path: Path) 
     assert parsed[0]["game_id"] == "g-real"
     assert [d["character_name"] for d in parsed[0]["draft_actions"]] == ["Ezreal"]
     assert parsed[0]["first_pick_team_id"] == "10"
+    assert parsed[0]["early_items"]["p1"] == ["Doran's Blade"]
 
 
-def test_real_c9_vs_lyon_3000378_first_selection_roles_and_gd14() -> None:
+def test_real_c9_vs_lyon_3000378_first_selection_roles_and_sync_gd14() -> None:
     try:
         root = resolve_data_dir()
     except FileNotFoundError:
@@ -251,10 +279,15 @@ def test_real_c9_vs_lyon_3000378_first_selection_roles_and_gd14() -> None:
     c9_side = g1["team1_side"] if g1["team1_id"] == "47351" else g1["team2_side"]
     assert c9_side == "red"
     assert g1["first_pick_team_id"] == "47351"
-    # Verify V2 rich telemetry extracted on 2026 series!
     assert len(g1["gold_at_14m"]) == 10
+    assert abs((g1["snap_clock_14m"] or 0) - 840) <= 15
     assert g1["first_turret"] is not None
     assert g1["team_box"]["47351"]["vision_per_min"] > 3.0
+    # Verify honest V3 telemetry (zero PvE damage_pct!)
+    for pb in g1["player_box"].values():
+        assert "damage_pct" not in pb
+        assert "control_wards" in pb
+        assert "wards_cleared" in pb
 
     roster_g1 = []
     with (root / "meta" / "rosters.csv").open(encoding="utf-8") as f:
@@ -336,52 +369,71 @@ def test_zero_future_leakage_in_online_predictor() -> None:
         assert abs(baseline_preds[ch] - after_mutation_preds[ch]) < 1e-12
 
 
-def test_generated_v2_data_invariants() -> None:
+def test_generated_v3_data_invariants() -> None:
     data_dir = REPO_ROOT / "web" / "public" / "data"
     idx_file = data_dir / "teams_index.json"
     mdl_file = data_dir / "draft_model.json"
     val_file = data_dir / "validation_report.json"
     if not idx_file.is_file():
-        pytest.skip("V2 public data bundles not generated yet")
+        pytest.skip("V3 public data bundles not generated yet")
 
     idx = json.loads(idx_file.read_text(encoding="utf-8"))
     mdl = json.loads(mdl_file.read_text(encoding="utf-8"))
     val = json.loads(val_file.read_text(encoding="utf-8"))
 
-    # 1. Symmetric zero-intercept Draft Win-Impact model & Backtest=Live parity tables
-    assert mdl["logistic_weights"]["intercept"] == 0.0
-    assert val["backtest_2026"]["outcome_draft_edge_model"]["max_symmetry_error"] == 0.0
-    assert val["hygiene"]["six_player_roster_filtered_sides"] > 0
-    assert "policy_weights" in mdl and "team_habits" in mdl and "counter_responses" in mdl
-    assert mdl["champions"]["Locke"]["damage"] == "AP"
-    if "Warwick" in mdl["champions"]:
-        assert mdl["champions"]["Warwick"]["blind_safety"] < 0.65
+    # 1. NFR-02 strict < 4.0 MB budget across all generated aggregate JSONs!
+    total_bytes = sum(p.stat().st_size for p in data_dir.rglob("*.json"))
+    assert total_bytes < 4.0 * 1024 * 1024, f"NFR-02 violated: {total_bytes / (1024*1024):.2f} MB >= 4.0 MB"
 
-    # 2. Real empirical Coach DNA league baselines, Role Baselines, and Global Player Directory
-    lb = idx["league_baselines"]
-    assert "phase1_target_ban_rate" in lb and "phase2_role_pinch_rate" in lb
-    assert len(idx["role_baselines"]) == 5
+    # 2. Non-Negative Symmetric Zero-Intercept Draft Win-Impact + Exact Parity Tables
+    lw = mdl["logistic_weights"]
+    assert lw["intercept"] == 0.0
+    assert all(v >= 0.0 for v in lw.values()), f"Inverted negative weight found: {lw}"
+    assert lw["map_side_blue"] > lw["first_pick_order"], "2026 decoupled Blue map edge must exceed FP!"
+    assert val["backtest_2026"]["outcome_draft_edge_model"]["max_symmetry_error"] == 0.0
+    assert val["hygiene"]["median_gd14_clock_delta_sec"] <= 15
+    assert "synergy_lifts" in mdl and "counter_lifts" in mdl and "setup_lifts" in mdl
+    assert len(val.get("parity_vectors", [])) >= 3
+
+    # 3. Tier-1 vs Tier-2 Hygiene, Real Role Baselines (zero PvE DMG%), G2 BrokenBlade, C9 starter-scoped bans
+    assert all(p.get("avg_damage_pct") is None for p in idx["players_directory"])
+    assert "avg_damage_pct" not in idx["role_baselines"]["jungle"]
     assert idx["role_baselines"]["bot"]["avg_gpm"] > idx["role_baselines"]["support"]["avg_gpm"]
     assert idx["role_baselines"]["support"]["avg_vision_per_min"] > idx["role_baselines"]["bot"]["avg_vision_per_min"]
     assert len(idx["players_directory"]) >= 200
 
-    # 3. Audit EVERY split team JSON for statistical truth invariants!
+    maryville = next((t for t in idx["teams"] if t["team_name"] == "Maryville University"), None)
+    fnatic = next((t for t in idx["teams"] if t["team_name"] == "Fnatic"), None)
+    if maryville and fnatic:
+        assert maryville["tier"] == "tier2"
+        assert maryville["elo"] < fnatic["elo"]
+
+    # 4. Audit EVERY split team JSON for V3 statistical & roster truth invariants!
     teams_dir = data_dir / "teams"
     team_files = list(teams_dir.glob("*.json"))
     assert len(team_files) == len(idx["teams"])
     for tf in team_files:
         td = json.loads(tf.read_text(encoding="utf-8"))
-        # Zero negative-z "First-Rotation Priority" tells!
+        # Zero LECTest1 ghost starters!
+        for pl in td["active_lineup"].values():
+            assert "LECTest" not in pl["player_name"]
+            assert "avg_damage_pct" not in pl
+        if td["team_name"] == "G2 Esports":
+            assert td["active_lineup"]["top"]["player_name"] == "BrokenBlade"
+        if td["team_name"] == "Cloud9 Kia":
+            # Tactical must NOT be attributed APA/Zven's 31/78 Ziggs bans!
+            ziggs_p = [x for x in td["protect_our_picks"] if x["champion"] == "Ziggs"]
+            assert not any(x["player_name"] == "Tactical" for x in ziggs_p)
+            assert any(fp["player_name"] == "APA" for fp in td["former_players"])
         for tell in td["tells"]:
             if tell["family"] == "draft":
                 assert tell["z_score"] > 1.0, (td["team_name"], tell)
-        # 100% Wilson CI parity on every how_to_win priority_denial card!
         for htw in td["how_to_win"]:
             if htw["type"] == "priority_denial":
+                assert htw["wr_drop_when_denied"] >= 0.05, (td["team_name"], htw)
                 rate = htw["with_k"] / htw["with_n"]
                 lo, hi = htw["wilson_90"]
                 assert lo - 0.005 <= rate <= hi + 0.005, (td["team_name"], htw)
-        # No fake "TOP" jungler gank default when gank_counts sum < 2!
         for jc, jinfo in td["macro"]["jungler_plan_reads"].items():
             if sum(jinfo["gank_counts"].values()) < 2:
                 assert jinfo["primary_gank_lane"] is None, (td["team_name"], jc, jinfo)

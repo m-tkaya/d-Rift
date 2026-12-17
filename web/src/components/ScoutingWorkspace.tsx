@@ -5,6 +5,8 @@ import {
   ArrowLeftRight,
   ChevronDown,
   ChevronUp,
+  ClipboardCopy,
+  Eye,
   Flame,
   Layers,
   Play,
@@ -12,9 +14,11 @@ import {
   ShieldAlert,
   Sparkles,
   Swords,
+  Trophy,
   UserCheck,
   Users,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   Bar,
   BarChart,
@@ -142,6 +146,12 @@ export function ScoutingWorkspace({
     }
   }, [focusedTeam.team_id, focusedTeam.coach_dna.active_regime.regime_id, focusedTeam.has_dual_era]);
 
+  useEffect(() => {
+    if (eraScope === "all_time") {
+      setScenario("all");
+    }
+  }, [eraScope]);
+
   const activeExplorer =
     eraScope === "all_time" && focusedTeam.explorer_all_time
       ? focusedTeam.explorer_all_time
@@ -150,6 +160,45 @@ export function ScoutingWorkspace({
   const scenSlice = activeExplorer.scenarios[scenario] ?? activeExplorer.scenarios.all;
   const summ = scenSlice.summary;
   const flow = scenSlice.draft_flow;
+  const h2hRecord = compareMode ? ourTeam.h2h_by_opp?.[oppTeam.team_id] : undefined;
+  const fShift = focusedTeam.fearless_shift;
+
+  const handleCopyExecBrief = () => {
+    const denials = oppTeam.how_to_win
+      .filter((c) => c.type === "priority_denial" && c.champion)
+      .slice(0, 3)
+      .map(
+        (c) =>
+          `- Deny ${c.champion} (${c.player_name} ${c.role.toUpperCase()}): ${Math.round((c.with_wr ?? 0) * 100)}% WR (${c.with_k}/${c.with_n}g), -${Math.round((c.wr_drop_when_denied ?? 0) * 100)}pp when denied`
+      );
+    const protects = ourTeam.protect_our_picks
+      .slice(0, 3)
+      .map(
+        (p) =>
+          `- Protect ${p.champion} (${p.player_name}): ${Math.round(p.ban_against_rate * 100)}% banned (${p.banned_against_k}/${p.games_n}g, +${Math.round(p.excess_ban_rate * 100)}pp vs meta)`
+      );
+    const md = [
+      `# DraftEdge Executive Scouting Brief: ${ourTeam.team_name} vs ${oppTeam.team_name}`,
+      `Opponent Coach: ${oppTeam.coach_dna.active_regime.head_coach} | Scenario: ${scenarioLabel(scenario, locale)} (n=${summ.games})`,
+      h2hRecord
+        ? `Head-to-Head: ${h2hRecord.series_wins}–${h2hRecord.series_losses} series (${h2hRecord.wins}W–${h2hRecord.games - h2hRecord.wins}L)`
+        : `Head-to-Head: No prior 2025–2026 series`,
+      "",
+      "## Priority Denials",
+      ...(denials.length > 0 ? denials : ["- Focus on Fearless role pinch and open-role Phase-2 bans."]),
+      "",
+      "## Protect Our Picks",
+      ...(protects.length > 0 ? protects : ["- No extreme outlier target bans."]),
+      "",
+      "## Macro & Vision Discipline",
+      `- GD@14: ${summ.avg_gd14 !== null ? `${summ.avg_gd14 >= 0 ? "+" : ""}${summ.avg_gd14}g` : "n/a"} | First Grubs (8:00): ${Math.round(summ.first_grubs_rate * 100)}% | First Dragon: ${Math.round(summ.first_dragon_rate * 100)}%`,
+      `- Control Wards/g: ${summ.avg_control_wards ?? "n/a"} | Wards Cleared/m: ${summ.avg_wards_cleared_per_min ?? "n/a"} | Baron Power Play: ${summ.avg_baron_power_play !== null && summ.avg_baron_power_play !== undefined ? `${summ.avg_baron_power_play >= 0 ? "+" : ""}${summ.avg_baron_power_play}g` : "n/a"}`,
+    ].join("\n");
+    navigator.clipboard
+      ?.writeText(md)
+      .then(() => toast.success(t(locale, "coach_brief_copied")))
+      .catch(() => toast.error("Clipboard unavailable."));
+  };
 
   // Real per-regime Coach DNA slice (updates genuinely when clicking historical coaching regimes!)
   const activeRegimeInfo =
@@ -280,6 +329,15 @@ export function ScoutingWorkspace({
               </button>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={handleCopyExecBrief}
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:border-[#D9B36C]/50 cursor-pointer"
+          >
+            <ClipboardCopy className="h-3.5 w-3.5 text-[#D9B36C]" />
+            {t(locale, "exec_coach_brief_btn")}
+          </button>
 
           <button
             type="button"
@@ -483,6 +541,11 @@ export function ScoutingWorkspace({
             <div className="luxury-panel rounded-xl p-5">
               <SectionHeading
                 title={`${t(locale, "how_to_win_heading")} · ${focusedTeam.team_name}`}
+                right={
+                  <span className="rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[9.5px] text-[#8E8E99]">
+                    {t(locale, "scope_all_games")}
+                  </span>
+                }
                 subtitle={
                   locale === "tr"
                     ? "Aktif ilk 5 oyuncu bazlı koşullu kazanma farkı (%90 Wilson GA) + kapatıldığında yedek seçimleri."
@@ -614,6 +677,119 @@ export function ScoutingWorkspace({
                 ))}
               </div>
             </div>
+
+            {/* Direct Head-to-Head Matchup History (when comparing two teams with shared games) */}
+            {h2hRecord && (
+              <div className="luxury-panel rounded-xl p-5 space-y-3.5">
+                <SectionHeading
+                  title={`${t(locale, "h2h_history_heading")}: ${ourTeam.team_name} vs ${oppTeam.team_name}`}
+                  right={
+                    <span className="rounded-md border border-[#D9B36C]/40 bg-[#D9B36C]/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#F0D59B] tabular-nums">
+                      {h2hRecord.series_wins}–{h2hRecord.series_losses} {locale === "tr" ? "Seri" : "Series"} ({h2hRecord.wins}W–{h2hRecord.games - h2hRecord.wins}L)
+                    </span>
+                  }
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 font-mono text-[11px]">
+                  <div className="luxury-card rounded-lg p-3">
+                    <div className="text-[9.5px] uppercase text-[#D9B36C] mb-1">
+                      {ourTeam.team_name} {locale === "tr" ? "En Çok Banladığı" : "Top Bans vs Opp"}
+                    </div>
+                    <div className="text-[#F6F5F1]">{h2hRecord.bans_by_us.join(" · ") || "—"}</div>
+                  </div>
+                  <div className="luxury-card rounded-lg p-3">
+                    <div className="text-[9.5px] uppercase text-[#7DD3FC] mb-1">
+                      {oppTeam.team_name} {locale === "tr" ? "En Çok Banladığı" : "Top Bans vs Us"}
+                    </div>
+                    <div className="text-[#F6F5F1]">{h2hRecord.bans_by_opp.join(" · ") || "—"}</div>
+                  </div>
+                </div>
+                {h2hRecord.recent.length > 0 && (
+                  <div className="space-y-1.5">
+                    {h2hRecord.recent.map((rg, idx) => (
+                      <div key={idx} className="luxury-card rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                        <div className="flex items-center gap-2 font-mono text-[10.5px]">
+                          <span className={`rounded px-1.5 py-0.5 font-bold ${rg.won ? "bg-[#10B981]/18 text-[#34D399]" : "bg-[#E5485E]/15 text-[#FB7185]"}`}>
+                            {rg.won ? "W" : "L"}
+                          </span>
+                          <span className="text-[#8E8E99]">{rg.date} · G{rg.gnum} · {rg.side === "B" ? "Blue" : "Red"}/{rg.fp ? "FP" : "SP"}</span>
+                          {rg.gd14 !== null && (
+                            <span className={rg.gd14 >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
+                              GD@14 {rg.gd14 >= 0 ? "+" : ""}{rg.gd14}g
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {rg.our_picks.slice(0, 5).map((ch) => (
+                            <ChampAvatar key={ch} name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" className="!w-5 !h-5" />
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Fearless Draft Game 1-2 vs Game 3-5 Adaptation Card */}
+            {fShift && (fShift.g12_games > 0 || fShift.g35_games > 0) && (
+              <div className="luxury-panel rounded-xl p-5 space-y-3.5">
+                <SectionHeading
+                  title={`${t(locale, "fearless_shift_heading")} · ${focusedTeam.team_name}`}
+                  right={
+                    fShift.wr_delta !== null ? (
+                      <span
+                        className={`rounded border px-2 py-0.5 font-mono text-[10.5px] font-semibold ${
+                          fShift.wr_delta >= 0
+                            ? "border-[#10B981]/35 bg-[#10B981]/12 text-[#34D399]"
+                            : "border-[#E5485E]/35 bg-[#E5485E]/12 text-[#FB7185]"
+                        }`}
+                      >
+                        G3–5 Δ {fShift.wr_delta >= 0 ? "+" : ""}
+                        {Math.round(fShift.wr_delta * 100)}pp WR
+                      </span>
+                    ) : null
+                  }
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[11px] tabular-nums">
+                  <div className="luxury-card rounded-lg p-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-[#8E8E99]">
+                      <span>{locale === "tr" ? "Maç 1–2 (Standart Meta)" : "Games 1–2 (Core Meta)"}</span>
+                      <span>n={fShift.g12_games}g</span>
+                    </div>
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-[17px] font-semibold text-[#F6F5F1]">
+                        {fShift.g12_wr !== null ? `${Math.round(fShift.g12_wr * 100)}% WR` : "—"}
+                      </span>
+                      <span className={(fShift.g12_avg_gd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
+                        GD@14 {fShift.g12_avg_gd14 !== null ? `${fShift.g12_avg_gd14 >= 0 ? "+" : ""}${fShift.g12_avg_gd14}g` : "—"}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-[#A1A1AA]">
+                      {fShift.distinct_g12} {locale === "tr" ? "şampiyon · " : "champs · "}
+                      {fShift.g12_top_champs.slice(0, 4).map((c) => c.champion).join(", ")}
+                    </div>
+                  </div>
+                  <div className="luxury-card rounded-lg border-[#D9B36C]/25 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-[#D9B36C]">
+                      <span>{locale === "tr" ? "Maç 3–5 (Derin Fearless)" : "Games 3–5 (Deep Fearless)"}</span>
+                      <span>n={fShift.g35_games}g</span>
+                    </div>
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-[17px] font-semibold text-[#F0D59B]">
+                        {fShift.g35_wr !== null ? `${Math.round(fShift.g35_wr * 100)}% WR` : "—"}
+                      </span>
+                      <span className={(fShift.g35_avg_gd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
+                        GD@14 {fShift.g35_avg_gd14 !== null ? `${fShift.g35_avg_gd14 >= 0 ? "+" : ""}${fShift.g35_avg_gd14}g` : "—"}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-[#A1A1AA]">
+                      {fShift.distinct_g35} {locale === "tr" ? "şampiyon · " : "champs · "}
+                      {fShift.g35_top_champs.slice(0, 4).map((c) => c.champion).join(", ") || "—"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Evidence-Graded Draft & Macro Tells (Positive-Z Verified + Clickable Receipts!) */}
             <div className="luxury-panel rounded-xl p-5">
@@ -1222,9 +1398,25 @@ export function ScoutingWorkspace({
                         </span>
                       </div>
                       <div>
+                        <span className="text-[#71717A]">CW/g </span>
+                        <span className="text-[#F0D59B]">
+                          {pl.avg_control_wards !== null && pl.avg_control_wards !== undefined
+                            ? pl.avg_control_wards.toFixed(1)
+                            : "—"}
+                        </span>
+                      </div>
+                      <div>
                         <span className="text-[#71717A]">V/m </span>
                         <span className="text-[#7DD3FC]">
                           {pl.avg_vision_per_min !== null ? pl.avg_vision_per_min.toFixed(2) : "—"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[#71717A]">SoloK </span>
+                        <span className="text-[#E4E4E7]">
+                          {pl.avg_solo_kills !== null && pl.avg_solo_kills !== undefined
+                            ? pl.avg_solo_kills.toFixed(2)
+                            : "—"}
                         </span>
                       </div>
                     </div>
@@ -1437,7 +1629,7 @@ export function ScoutingWorkspace({
             <div className="lg:col-span-5 luxury-panel rounded-xl p-5">
               <SectionHeading title={t(locale, "archetype_dist_heading")} />
               <div className="h-[220px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
+                <ResponsiveContainer width="100%" height={220}>
                   <BarChart data={archetypeChartData} layout="vertical" margin={{ left: 8, right: 20, top: 4, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" horizontal={false} />
                     <XAxis type="number" domain={[0, 100]} tick={{ fill: "#8E8E99", fontSize: 10.5 }} tickFormatter={(v) => `${v}%`} />
@@ -1451,7 +1643,7 @@ export function ScoutingWorkspace({
                       }}
                       formatter={(val, _nm, props) => [`${val}% (${props?.payload?.games ?? 0}g)`, "WR"]}
                     />
-                    <Bar dataKey="wr" radius={[0, 5, 5, 0]} barSize={20}>
+                    <Bar dataKey="wr" radius={[0, 5, 5, 0]} barSize={20} isAnimationActive={false}>
                       {archetypeChartData.map((entry, idx) => (
                         <Cell key={idx} fill={entry.wr >= 55 ? "#D9B36C" : entry.wr < 45 ? "#E5485E" : "#38BDF8"} />
                       ))}
@@ -1571,45 +1763,144 @@ export function ScoutingWorkspace({
               />
             </div>
 
-            {/* Right 7 Cols: Plate Shares, First Gank, Tournament Drift & Jungler Plan Reads */}
+            {/* Right 7 Cols: Warding Discipline, Baron Power Play/Closeout, 2-Player Kill-Assist Synergy & Jungler Reads */}
             <div className="lg:col-span-7 space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Warding & Vision Control (GRID Telemetry Goldmine!) */}
                 <div className="luxury-panel rounded-xl p-5 space-y-3">
                   <SectionHeading
-                    title={t(locale, "plate_distribution")}
-                    subtitle={`n=${summ.plates_total_n} outer plates (<=14m)`}
+                    title={t(locale, "warding_discipline_heading")}
+                    right={<Eye className="h-4 w-4 text-[#7DD3FC]" />}
+                    subtitle={`${scenarioLabel(scenario, locale)} · n=${summ.games}g`}
                   />
-                  {(["top", "mid", "bot"] as const).map((ln) => (
-                    <CoachDnaBar
-                      key={ln}
-                      label={roleLabel(ln, locale)}
-                      value={summ.plate_shares[ln]}
-                      locale={locale}
-                    />
-                  ))}
+                  <div className="grid grid-cols-2 gap-2.5 font-mono tabular-nums">
+                    <div className="luxury-card rounded-lg p-2.5">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">{t(locale, "metric_ctrl_wards")}</div>
+                      <div className="mt-0.5 text-[17px] font-semibold text-[#F0D59B]">
+                        {summ.avg_control_wards !== null && summ.avg_control_wards !== undefined
+                          ? summ.avg_control_wards.toFixed(1)
+                          : "—"}
+                      </div>
+                    </div>
+                    <div className="luxury-card rounded-lg p-2.5">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">{t(locale, "metric_wards_cleared")}</div>
+                      <div className="mt-0.5 text-[17px] font-semibold text-[#7DD3FC]">
+                        {summ.avg_wards_cleared_per_min !== null && summ.avg_wards_cleared_per_min !== undefined
+                          ? `${summ.avg_wards_cleared_per_min.toFixed(2)}/m`
+                          : "—"}
+                      </div>
+                    </div>
+                    <div className="luxury-card rounded-lg p-2.5">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">
+                        {locale === "tr" ? "Oracle Lens Geçiş" : "Oracle Lens Swap"}
+                      </div>
+                      <div className="mt-0.5 text-[16px] font-semibold text-[#E4E4E7]">
+                        {summ.avg_oracle_lens_sec ? fmtMinSec(summ.avg_oracle_lens_sec) : "—"}
+                      </div>
+                    </div>
+                    <div className="luxury-card rounded-lg p-2.5">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">{t(locale, "vision_per_min")}</div>
+                      <div className="mt-0.5 text-[16px] font-semibold text-[#34D399]">
+                        {summ.avg_vision_per_min !== null ? summ.avg_vision_per_min.toFixed(2) : "—"}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
+                {/* Baron Power Play & Lead Conversion (Closeout% / Comeback%) */}
                 <div className="luxury-panel rounded-xl p-5 space-y-3">
                   <SectionHeading
-                    title={t(locale, "first_gank_distribution")}
-                    subtitle={
-                      summ.first_gank_n >= 2
-                        ? `n=${summ.first_gank_n} assist/spatial ganks`
-                        : t(locale, "insufficient_gank_data")
-                    }
+                    title={t(locale, "baron_closeout_heading")}
+                    right={<Trophy className="h-4 w-4 text-[#D9B36C]" />}
+                    subtitle={`${scenarioLabel(scenario, locale)} · n=${summ.games}g`}
                   />
-                  {(["top", "mid", "bot"] as const).map((ln) => (
-                    <CoachDnaBar
-                      key={ln}
-                      label={roleLabel(ln, locale)}
-                      value={summ.first_gank_n >= 2 ? summ.first_gank_shares[ln] : null}
-                      baseline={baselines[`gank_${ln}`]}
-                      emptyLabel="—"
-                      locale={locale}
-                    />
-                  ))}
+                  <div className="grid grid-cols-2 gap-2.5 font-mono tabular-nums">
+                    <div className="luxury-card rounded-lg p-2.5">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">Baron Power Play</div>
+                      <div
+                        className={`mt-0.5 text-[17px] font-semibold ${
+                          (summ.avg_baron_power_play ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"
+                        }`}
+                      >
+                        {summ.avg_baron_power_play !== null && summ.avg_baron_power_play !== undefined
+                          ? `${summ.avg_baron_power_play >= 0 ? "+" : ""}${summ.avg_baron_power_play}g`
+                          : "—"}
+                      </div>
+                      <div className="text-[9px] text-[#71717A]">n={summ.baron_power_plays_n ?? 0} Barons</div>
+                    </div>
+                    <div className="luxury-card rounded-lg p-2.5">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">
+                        {locale === "tr" ? "Baron Alma %" : "Baron Control %"}
+                      </div>
+                      <div className="mt-0.5 text-[17px] font-semibold text-[#C4B5FD]">
+                        {Math.round(summ.baron_rate * 100)}%
+                      </div>
+                      <div className="text-[9px] text-[#71717A]">Herald {Math.round(summ.herald_rate * 100)}%</div>
+                    </div>
+                    <div className="luxury-card rounded-lg p-2.5">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">
+                        {locale === "tr" ? "Liderlik Kapanışı" : "Major Lead Closeout"}
+                      </div>
+                      <div className="mt-0.5 text-[16px] font-semibold text-[#34D399]">
+                        {summ.closeout_rate !== null && summ.closeout_rate !== undefined
+                          ? `${Math.round(summ.closeout_rate * 100)}%`
+                          : "—"}
+                      </div>
+                      <div className="text-[9px] text-[#71717A]">
+                        {summ.closeout_k ?? 0}/{summ.closeout_n ?? 0}g
+                      </div>
+                    </div>
+                    <div className="luxury-card rounded-lg p-2.5">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">
+                        {locale === "tr" ? "Geri Dönüş %" : "Deficit Comeback"}
+                      </div>
+                      <div className="mt-0.5 text-[16px] font-semibold text-[#F0D59B]">
+                        {summ.comeback_rate !== null && summ.comeback_rate !== undefined
+                          ? `${Math.round(summ.comeback_rate * 100)}%`
+                          : "—"}
+                      </div>
+                      <div className="text-[9px] text-[#71717A]">
+                        {summ.comeback_k ?? 0}/{summ.comeback_n ?? 0}g
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              {/* 2-Player Kill-Assist Synergy Network */}
+              {focusedTeam.macro.duo_synergy_network && focusedTeam.macro.duo_synergy_network.length > 0 && (
+                <div className="luxury-panel rounded-xl p-5 space-y-3">
+                  <SectionHeading
+                    title={t(locale, "duo_synergy_network_heading")}
+                    subtitle={
+                      locale === "tr"
+                        ? "GRID killAssistsReceivedFromPlayer verisiyle en sık birlikte skor üreten asil ikililer."
+                        : "Measured directly from GRID killAssistsReceivedFromPlayer — strongest active-starter skirmish links."
+                    }
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {focusedTeam.macro.duo_synergy_network.slice(0, 6).map((lnk, idx) => (
+                      <div
+                        key={`${lnk.player_a}-${lnk.player_b}`}
+                        className="luxury-card flex items-center justify-between gap-2 rounded-lg px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-[12.5px] font-semibold text-[#F6F5F1]">
+                            {idx + 1}. {lnk.player_a} + {lnk.player_b}
+                          </div>
+                          <div className="font-mono text-[9.5px] text-[#8E8E99]">
+                            {roleLabel(lnk.role_a, locale)} + {roleLabel(lnk.role_b, locale)} · {lnk.games}g
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right font-mono tabular-nums">
+                          <div className="text-[13px] font-bold text-[#F0D59B]">{lnk.assists_per_game}/g</div>
+                          <div className="text-[9px] text-[#71717A]">{lnk.total_assists} ast</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Jungler-Conditioned Plan Reads */}
               <div className="luxury-panel rounded-xl p-5">

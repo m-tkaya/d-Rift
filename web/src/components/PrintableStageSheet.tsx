@@ -169,12 +169,13 @@ export function PrintableStageSheet({
           <tbody>
             {ROLES.map((r) => {
               const pl = oppLineup[r];
-              const avail = pl.pool.filter((p) => !burnedSet.has(p.champion)).slice(0, 6);
-              const burned = pl.pool.filter((p) => burnedSet.has(p.champion));
+              const poolList = pl?.pool ?? [];
+              const avail = poolList.filter((p) => !burnedSet.has(p.champion)).slice(0, 6);
+              const burned = poolList.filter((p) => burnedSet.has(p.champion));
               return (
                 <tr key={r} className="border-b border-gray-300 last:border-b-0">
                   <td className="py-1 font-bold uppercase w-28">
-                    {roleLabel(r, locale)} · {pl.player_name}
+                    {roleLabel(r, locale)} · {pl?.player_name ?? "—"}
                   </td>
                   <td className="py-1">
                     <strong>{isTr ? "AÇIK:" : "OPEN:"}</strong>{" "}

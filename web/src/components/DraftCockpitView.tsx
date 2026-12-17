@@ -6,8 +6,12 @@ import {
   ArrowLeftRight,
   Bookmark,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
+  Eraser,
   GitCompare,
+  Layers,
   Lock,
   RotateCcw,
   Search,
@@ -81,6 +85,10 @@ interface DraftCockpitViewProps {
   onCompleteGame: (ourWon: boolean) => void;
   onResetGame: () => void;
   onLoadShowcaseGame: (series: ShowcaseSeries, gameIdx: number) => void;
+  activeReplayGame?: { series: ShowcaseSeries; gameIdx: number } | null;
+  onCloseReplay?: () => void;
+  activeBlueprint?: Partial<Record<Role, string>> | null;
+  onClearBlueprint?: () => void;
   showcaseSeries: ShowcaseSeries[];
   comfortSlider: number;
   setComfortSlider: (v: number) => void;
@@ -111,6 +119,10 @@ export function DraftCockpitView({
   onCompleteGame,
   onResetGame,
   onLoadShowcaseGame,
+  activeReplayGame,
+  onCloseReplay,
+  activeBlueprint,
+  onClearBlueprint,
   showcaseSeries,
   comfortSlider,
   setComfortSlider,
@@ -137,17 +149,42 @@ export function DraftCockpitView({
   const activeSlot = schedule[activeIdx];
   const isDraftComplete = actions.filter(Boolean).length >= 20;
 
+  // Real 30s shot-clock: stops cleanly at 0s (never silently loops!)
   useEffect(() => {
-    if (!timerOn || isDraftComplete) return;
+    if (!timerOn || isDraftComplete || secondsLeft <= 0) return;
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev <= 1 ? 30 : prev - 1));
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerOn, isDraftComplete]);
+  }, [timerOn, isDraftComplete, secondsLeft]);
 
   useEffect(() => {
     if (timerOn) setSecondsLeft(30);
   }, [activeIdx, timerOn]);
+
+  // Global Ctrl+Z / Cmd+Z Undo keyboard shortcut (ignores text inputs)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        e.preventDefault();
+        setActions((prev) => {
+          const next = prev.slice();
+          for (let i = next.length - 1; i >= 0; i--) {
+            if (next[i]) {
+              next[i] = "";
+              break;
+            }
+          }
+          return next;
+        });
+        setSelectedSlotIdx(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setActions]);
 
   // Partition current game bans & picks cleanly by team
   const { ourBans, oppBans, ourPicks, oppPicks, usedThisGame } = useMemo(() => {
@@ -247,6 +284,11 @@ export function DraftCockpitView({
   const oppNextPreview = useMemo(() => {
     if (!nextOppSlot || isDraftComplete) return [];
     const priorOppBans = new Set(priorSeriesBans[oppTeam.team_id] ?? []);
+    // Exclude our #1 recommendation when it's our turn so opponent preview doesn't echo our own pick/ban
+    const nextUnavail = new Set(unavailable);
+    if (isOurTurn && slotSuggestions[0]) {
+      nextUnavail.add(slotSuggestions[0].champion);
+    }
     return recommendSlotActions({
       slot: nextOppSlot,
       actingTeam: oppTeam,
@@ -257,7 +299,7 @@ export function DraftCockpitView({
       oppPicks: ourPicks,
       actingBans: oppBans,
       priorSeriesBansByActing: priorOppBans,
-      unavailable,
+      unavailable: nextUnavail,
       comfortSlider,
       model,
       limit: 3,
@@ -266,6 +308,8 @@ export function DraftCockpitView({
   }, [
     nextOppSlot,
     isDraftComplete,
+    isOurTurn,
+    slotSuggestions,
     oppTeam,
     ourTeam,
     oppLineup,
@@ -280,7 +324,7 @@ export function DraftCockpitView({
     locale,
   ]);
 
-  // Strictly Symmetric Draft Win-Impact
+  // Strictly Symmetric Non-Negative Draft Win-Impact (with G3-5 FP1 decay!)
   const draftEdge: DraftEdgeBreakdown = useMemo(
     () =>
       computeEloDeconfoundedDraftEdge({
@@ -296,6 +340,7 @@ export function DraftCockpitView({
         comfortSlider,
         model,
         locale,
+        gameNumber,
       }),
     [
       ourTeam,
@@ -310,6 +355,7 @@ export function DraftCockpitView({
       comfortSlider,
       model,
       locale,
+      gameNumber,
     ]
   );
 
@@ -379,6 +425,49 @@ export function DraftCockpitView({
     setSelectedSlotIdx(null);
     setSearchText("");
   };
+
+  const handleClearSelectedSlot = () => {
+    if (selectedSlotIdx === null || !actions[selectedSlotIdx]) return;
+    setActions((prev) => {
+      const next = prev.slice();
+      next[selectedSlotIdx] = "";
+      return next;
+    });
+  };
+
+  // Active 20-Turn Pro Replay Scrubber helper
+  const replayGameObj = activeReplayGame
+    ? activeReplayGame.series.games[activeReplayGame.gameIdx]
+    : null;
+  const replayTurnCount = useMemo(() => {
+    if (!replayGameObj) return 0;
+    let cnt = 0;
+    for (let i = 0; i < 20; i++) {
+      if (actions[i]) cnt++;
+      else break;
+    }
+    return cnt;
+  }, [replayGameObj, actions]);
+
+  const applyReplayTurn = (turnIdx: number) => {
+    if (!replayGameObj) return;
+    const clamped = Math.max(0, Math.min(replayGameObj.draft_actions.length, turnIdx));
+    const padded = Array(20).fill("");
+    replayGameObj.draft_actions.slice(0, clamped).forEach((da, i) => {
+      padded[i] = da.champion;
+    });
+    setActions(padded);
+    setSelectedSlotIdx(null);
+  };
+
+  const replayActualNext =
+    replayGameObj && replayTurnCount < replayGameObj.draft_actions.length
+      ? replayGameObj.draft_actions[replayTurnCount]
+      : null;
+  const replayTop5Rank = useMemo(() => {
+    if (!replayActualNext) return -1;
+    return slotSuggestions.slice(0, 5).findIndex((s) => s.champion === replayActualNext.champion);
+  }, [replayActualNext, slotSuggestions]);
 
   const handleUndo = () => {
     setActions((prev) => {
@@ -525,20 +614,37 @@ export function DraftCockpitView({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setTimerOn((v) => !v)}
+              onClick={() => {
+                if (!timerOn) setSecondsLeft(30);
+                setTimerOn((v) => !v);
+              }}
               className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-mono text-[10.5px] cursor-pointer ${
-                timerOn
-                  ? "border-[#D9B36C]/50 bg-[#D9B36C]/15 text-[#F0D59B]"
-                  : "border-white/10 bg-white/[0.03] text-[#8E8E99] hover:text-white"
+                timerOn && secondsLeft === 0
+                  ? "border-[#E5485E] bg-[#E5485E]/20 text-[#FDA4AF] font-semibold"
+                  : timerOn
+                    ? "border-[#D9B36C]/50 bg-[#D9B36C]/15 text-[#F0D59B]"
+                    : "border-white/10 bg-white/[0.03] text-[#8E8E99] hover:text-white"
               }`}
             >
               <Clock className="h-3.5 w-3.5" />
-              {timerOn ? `${secondsLeft}s` : t(locale, "timer_off")}
+              {timerOn ? (secondsLeft === 0 ? "0s!" : `${secondsLeft}s`) : t(locale, "timer_off")}
             </button>
+
+            {selectedSlotIdx !== null && actions[selectedSlotIdx] && (
+              <button
+                type="button"
+                onClick={handleClearSelectedSlot}
+                className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#E5485E]/40 bg-[#E5485E]/12 px-2.5 py-1.5 text-[11.5px] text-[#FDA4AF] hover:bg-[#E5485E]/22 cursor-pointer"
+              >
+                <Eraser className="h-3.5 w-3.5" />
+                {t(locale, "clear_slot_btn")} ({actions[selectedSlotIdx]})
+              </button>
+            )}
 
             <button
               type="button"
               onClick={handleUndo}
+              title="Ctrl+Z"
               className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11.5px] text-[#D4D4D8] hover:border-white/25 cursor-pointer"
             >
               <Undo2 className="h-3.5 w-3.5" />
@@ -651,6 +757,142 @@ export function DraftCockpitView({
           )}
         </div>
       </div>
+
+      {/* 20-Turn Pro Bo5 Draft Replay Scrubber (Live Policy vs Actual Pro Coach Proof!) */}
+      {replayGameObj && activeReplayGame && (
+        <div className="luxury-panel rounded-xl border-[#D9B36C]/35 p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+              <span className="rounded bg-[#D9B36C]/18 px-2 py-0.5 font-semibold uppercase text-[#F0D59B]">
+                {t(locale, "replay_scrubber_title")}
+              </span>
+              <span className="text-[#F6F5F1] font-semibold">
+                {activeReplayGame.series.score_summary} · G{replayGameObj.game_number} (v{replayGameObj.patch})
+              </span>
+              <span className="text-[#8E8E99]">
+                Turn {replayTurnCount}/20
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={replayTurnCount <= 0}
+                onClick={() => applyReplayTurn(replayTurnCount - 1)}
+                className="tactical-btn inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.04] px-2 py-1 font-mono text-[10.5px] text-[#E4E4E7] disabled:opacity-35 cursor-pointer"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Prev
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={replayGameObj.draft_actions.length}
+                value={replayTurnCount}
+                onChange={(e) => applyReplayTurn(Number(e.target.value))}
+                aria-label={t(locale, "replay_scrubber_title")}
+                className="w-32 sm:w-44 accent-[#D9B36C]"
+              />
+              <button
+                type="button"
+                disabled={replayTurnCount >= replayGameObj.draft_actions.length}
+                onClick={() => applyReplayTurn(replayTurnCount + 1)}
+                className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#D9B36C]/45 bg-[#D9B36C]/14 px-2 py-1 font-mono text-[10.5px] font-semibold text-[#F0D59B] disabled:opacity-35 cursor-pointer"
+              >
+                Next
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+              {onCloseReplay && (
+                <button
+                  type="button"
+                  onClick={onCloseReplay}
+                  className="rounded p-1 text-[#8E8E99] hover:text-white cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {replayActualNext && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.025] px-3 py-1.5 font-mono text-[11px]">
+              <div className="flex items-center gap-2">
+                <span className="text-[#8E8E99]">
+                  {locale === "tr" ? "Gerçek Pro Koç Hamlesi:" : "Actual Pro Coach Move:"}
+                </span>
+                <ChampAvatar
+                  name={replayActualNext.champion}
+                  ddKey={model.champions[replayActualNext.champion]?.dd_key}
+                  size="xs"
+                  banned={replayActualNext.type === "ban"}
+                />
+                <strong className="text-[#F6F5F1]">
+                  {replayActualNext.type.toUpperCase()} {replayActualNext.champion}
+                </strong>
+              </div>
+              {replayTop5Rank >= 0 ? (
+                <span className="inline-flex items-center gap-1 rounded border border-[#10B981]/45 bg-[#10B981]/15 px-2 py-0.5 text-[10.5px] font-semibold text-[#6EE7B7]">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  DraftEdge Top-5 HIT (#{replayTop5Rank + 1})
+                </span>
+              ) : (
+                <span className="text-[10.5px] text-[#8E8E99]">
+                  {locale === "tr" ? "DraftEdge Top-5 dışı (cebe özel)" : "Outside DraftEdge Top-5 (pocket call)"}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Bo5 Blueprint Live Checklist (when launched from Bo5 Series Planner!) */}
+      {activeBlueprint && Object.keys(activeBlueprint).length > 0 && (
+        <div className="luxury-panel rounded-xl border-[#10B981]/30 p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-[#6EE7B7]">
+              <Layers className="h-3.5 w-3.5" />
+              {t(locale, "blueprint_checklist_title")} (G{gameNumber}):
+            </span>
+            {ROLES.map((r) => {
+              const planned = activeBlueprint[r];
+              if (!planned) return null;
+              const isLockedByUs = ourPicks.includes(planned);
+              const isBlocked = !isLockedByUs && unavailable.has(planned);
+              const canClickLock = !isLockedByUs && !isBlocked && isOurTurn && !isBanTurn && !isDraftComplete;
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  disabled={!canClickLock}
+                  onClick={() => canClickLock && lockChampion(planned)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10.5px] ${
+                    isLockedByUs
+                      ? "border-[#10B981]/50 bg-[#10B981]/15 text-[#6EE7B7]"
+                      : isBlocked
+                        ? "border-[#E5485E]/40 bg-[#E5485E]/10 text-[#FDA4AF] line-through"
+                        : canClickLock
+                          ? "border-[#D9B36C]/50 bg-[#D9B36C]/12 text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+                          : "border-white/10 bg-white/[0.03] text-[#D4D4D8]"
+                  }`}
+                >
+                  <span className="text-[9px] opacity-75">{roleLabel(r, locale)}</span>
+                  <span>{planned}</span>
+                  {isLockedByUs ? "✓" : isBlocked ? "✗" : ""}
+                </button>
+              );
+            })}
+          </div>
+          {onClearBlueprint && (
+            <button
+              type="button"
+              onClick={onClearBlueprint}
+              className="rounded p-1 text-[#8E8E99] hover:text-white cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Optional Plan A vs Plan B Side-by-Side Diff Card */}
       {planA && showPlanDiff && (
@@ -878,6 +1120,12 @@ export function DraftCockpitView({
                         </span>
                       </div>
                       <p className="mt-1 text-[12.5px] text-[#D4D4D8]">{topRec.reason}</p>
+                      {topRec.volatileBlindWarning && (
+                        <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-amber-400/45 bg-amber-500/12 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+                          <AlertTriangle className="h-3 w-3 shrink-0 text-amber-300" />
+                          <span>{topRec.volatileBlindWarning}</span>
+                        </div>
+                      )}
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {topRec.tags.map((tg) => (
                           <span
@@ -942,22 +1190,29 @@ export function DraftCockpitView({
                 <Trophy className="h-5 w-5" />
                 {locale === "tr" ? `Maç ${gameNumber} Draftı Tamamlandı` : `Game ${gameNumber} Draft Complete`}
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => onCompleteGame(true)}
-                  className="tactical-btn rounded-lg border border-[#10B981]/50 bg-[#10B981]/18 px-4 py-2 text-[12.5px] font-semibold text-[#6EE7B7] hover:bg-[#10B981]/28 cursor-pointer"
-                >
-                  {t(locale, "next_game_our_win")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onCompleteGame(false)}
-                  className="tactical-btn rounded-lg border border-[#E5485E]/50 bg-[#E5485E]/15 px-4 py-2 text-[12.5px] font-semibold text-[#FDA4AF] hover:bg-[#E5485E]/25 cursor-pointer"
-                >
-                  {t(locale, "next_game_opp_win")}
-                </button>
-              </div>
+              {gameNumber >= 5 ? (
+                <div className="inline-flex items-center gap-2 rounded-lg border border-[#D9B36C]/40 bg-[#D9B36C]/12 px-4 py-2 font-mono text-[12px] text-[#F0D59B]">
+                  <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
+                  {t(locale, "series_complete_badge")}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onCompleteGame(true)}
+                    className="tactical-btn rounded-lg border border-[#10B981]/50 bg-[#10B981]/18 px-4 py-2 text-[12.5px] font-semibold text-[#6EE7B7] hover:bg-[#10B981]/28 cursor-pointer"
+                  >
+                    {t(locale, "next_game_our_win")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onCompleteGame(false)}
+                    className="tactical-btn rounded-lg border border-[#E5485E]/50 bg-[#E5485E]/15 px-4 py-2 text-[12.5px] font-semibold text-[#FDA4AF] hover:bg-[#E5485E]/25 cursor-pointer"
+                  >
+                    {t(locale, "next_game_opp_win")}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

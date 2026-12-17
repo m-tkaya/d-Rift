@@ -74,6 +74,26 @@ export function RiftMacroMap({
   const innerSize = 276;
   const cellSize = innerSize / 24;
 
+  // Real data-driven 5-waypoint 2D jungle pathing polylines (0:55 -> 3:30)
+  const rawPathTop = scenarioSummary?.jungle_path_top ?? macro.jungle_path_top ?? [];
+  const rawPathBot = scenarioSummary?.jungle_path_bot ?? macro.jungle_path_bot ?? [];
+  const uvToSvg = ([u, v]: [number, number]): [number, number] => [
+    innerOffset + u * innerSize,
+    innerOffset + innerSize - v * innerSize,
+  ];
+  const topPolylinePts = rawPathTop.map(uvToSvg);
+  const botPolylinePts = rawPathBot.map(uvToSvg);
+  const hasRealPath = topPolylinePts.length >= 2 || botPolylinePts.length >= 2;
+  const primaryPts = startTop >= 0.5 ? topPolylinePts : botPolylinePts;
+  const secondaryPts = startTop >= 0.5 ? botPolylinePts : topPolylinePts;
+  const buildSmoothPath = (pts: Array<[number, number]>) =>
+    pts.length < 2
+      ? null
+      : pts.map((p, idx) => `${idx === 0 ? "M" : "L"} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
+
+  const primaryPathD = buildSmoothPath(primaryPts);
+  const secondaryPathD = buildSmoothPath(secondaryPts);
+
   const jungleStartXY: [number, number] = startTop >= 0.5 ? [82, 134] : [164, 214];
   const gankTargetXY: Record<"top" | "mid" | "bot", [number, number]> = {
     top: [44, 52],
@@ -86,9 +106,10 @@ export function RiftMacroMap({
       : computedPrimaryGank === "mid"
         ? [136, 152]
         : [198, 198];
-  const bezierPath = computedPrimaryGank
-    ? `M ${jungleStartXY[0]} ${jungleStartXY[1]} Q ${riverPivotXY[0]} ${riverPivotXY[1]} ${gankTargetXY[computedPrimaryGank][0]} ${gankTargetXY[computedPrimaryGank][1]}`
-    : null;
+  const fallbackBezierPath =
+    !hasRealPath && computedPrimaryGank
+      ? `M ${jungleStartXY[0]} ${jungleStartXY[1]} Q ${riverPivotXY[0]} ${riverPivotXY[1]} ${gankTargetXY[computedPrimaryGank][0]} ${gankTargetXY[computedPrimaryGank][1]}`
+      : null;
 
   const ringCircumference = 2 * Math.PI * 16;
 
@@ -289,18 +310,65 @@ export function RiftMacroMap({
           <path d="M 32 272 L 272 272 L 272 32" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="1" strokeDasharray="3 4" />
           <line x1="34" y1="266" x2="266" y2="34" stroke="rgba(255,255,255,0.14)" strokeWidth="1" strokeDasharray="3 4" />
 
-          {/* 2. Curved Jungle Pathing & First-Gank Vector */}
-          {showGanks && bezierPath && (
+          {/* 2. Real 5-Waypoint 2D Jungle Pathing (0:55-3:30) or Fallback Vector */}
+          {showGanks && hasRealPath && (
+            <g>
+              {secondaryPathD && (
+                <path
+                  d={secondaryPathD}
+                  fill="none"
+                  stroke="rgba(125, 211, 252, 0.45)"
+                  strokeWidth="1.6"
+                  strokeDasharray="3 4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+              {primaryPathD && (
+                <>
+                  <path
+                    d={primaryPathD}
+                    fill="none"
+                    stroke="rgba(240, 213, 155, 0.25)"
+                    strokeWidth="5.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d={primaryPathD}
+                    fill="none"
+                    stroke="#F0D59B"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    markerEnd="url(#telestrator-arrow-v2)"
+                  />
+                  {primaryPts.slice(0, -1).map(([px, py], i) => (
+                    <circle
+                      key={i}
+                      cx={px}
+                      cy={py}
+                      r={i === 0 ? 3.5 : 2.3}
+                      fill={i === 0 ? "#38BDF8" : "#F0D59B"}
+                      stroke="#09090D"
+                      strokeWidth="0.9"
+                    />
+                  ))}
+                </>
+              )}
+            </g>
+          )}
+          {showGanks && fallbackBezierPath && (
             <g>
               <path
-                d={bezierPath}
+                d={fallbackBezierPath}
                 fill="none"
                 stroke="rgba(240, 213, 155, 0.24)"
                 strokeWidth="5.2"
                 strokeLinecap="round"
               />
               <path
-                d={bezierPath}
+                d={fallbackBezierPath}
                 fill="none"
                 stroke="#F0D59B"
                 strokeWidth="2.0"
@@ -514,9 +582,13 @@ export function RiftMacroMap({
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-[2px] w-3.5 bg-[#F0D59B]" />
-          {computedPrimaryGank
-            ? `0:55 → 1st Gank (${roleLabel(computedPrimaryGank, locale)} ${Math.round(gankShares[computedPrimaryGank] * 100)}%)`
-            : t(locale, "insufficient_gank_data")}
+          {hasRealPath
+            ? locale === "tr"
+              ? `Gerçek 2B Orman Rotası (0:55→3:30) · ${computedPrimaryGank ? `1. Gank ${roleLabel(computedPrimaryGank, locale)}` : ""}`
+              : `Real 2D Jungle Path (0:55→3:30)${computedPrimaryGank ? ` · 1st Gank ${roleLabel(computedPrimaryGank, locale)}` : ""}`
+            : computedPrimaryGank
+              ? `0:55 → 1st Gank (${roleLabel(computedPrimaryGank, locale)} ${Math.round(gankShares[computedPrimaryGank] * 100)}%)`
+              : t(locale, "insufficient_gank_data")}
         </span>
       </div>
     </div>

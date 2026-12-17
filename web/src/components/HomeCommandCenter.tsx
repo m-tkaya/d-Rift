@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   BarChart3,
+  ClipboardCopy,
   Compass,
   Layers,
   ShieldCheck,
@@ -12,6 +13,7 @@ import {
   Swords,
   UserCheck,
 } from "lucide-react";
+import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
 import { SectionHeading } from "./TacticalPrimitives";
 import { t } from "@/lib/i18n";
@@ -71,7 +73,7 @@ export function HomeCommandCenter({
 
   const topTeams2026 = useMemo(() => {
     return teamsIndex.teams
-      .filter((tm) => tm.has_2026)
+      .filter((tm) => tm.has_2026 && tm.tier !== "tier2")
       .sort((a, b) => b.elo - a.elo)
       .slice(0, 6);
   }, [teamsIndex.teams]);
@@ -82,9 +84,56 @@ export function HomeCommandCenter({
       .slice(0, 6);
   }, [model.champions]);
 
+  const h2h = ourTeam.h2h_by_opp?.[oppTeam.team_id];
   const fs26 = teamsIndex.empirical_2026_first_selection;
   const btFull = validationReport.backtest_2026.next_action_prediction.draftedge_full;
+  const btMeta = validationReport.backtest_2026.next_action_prediction.patch_meta_only;
+  const bt25 = validationReport.backtest_2025_h2?.next_action_prediction?.draftedge_full;
   const outEval = validationReport.backtest_2026.outcome_draft_edge_model;
+
+  const patchWindowLabel = useMemo(() => {
+    const pw = teamsIndex.active_patch_window;
+    if (!pw || pw.length === 0) return "S16";
+    if (pw.length === 1) return `v${pw[0]}`;
+    return `v${pw[0]}–${pw[pw.length - 1]}`;
+  }, [teamsIndex.active_patch_window]);
+
+  const handleCopyCoachBrief = () => {
+    const topDenials = oppTeam.how_to_win
+      .filter((c) => c.type === "priority_denial" && c.champion)
+      .slice(0, 3)
+      .map(
+        (c) =>
+          `- Deny ${c.champion} (${c.player_name} ${c.role.toUpperCase()}): ${Math.round((c.with_wr ?? 0) * 100)}% WR (${c.with_k}/${c.with_n}g), -${Math.round((c.wr_drop_when_denied ?? 0) * 100)}pp when denied`
+      );
+    const protectLines = ourTeam.protect_our_picks
+      .slice(0, 3)
+      .map(
+        (p) =>
+          `- Protect ${p.champion} (${p.player_name}): banned ${Math.round(p.ban_against_rate * 100)}% (${p.banned_against_k}/${p.games_n}g, +${Math.round(p.excess_ban_rate * 100)}pp vs meta)`
+      );
+    const md = [
+      `# DraftEdge Pre-Match Coach Brief: ${ourTeam.team_name} vs ${oppTeam.team_name}`,
+      `Opponent Coach: ${oppTeam.coach_dna.active_regime.head_coach} | Elo: ${Math.round(ourTeam.elo)} vs ${Math.round(oppTeam.elo)}`,
+      h2h
+        ? `Direct H2H: ${h2h.series_wins}–${h2h.series_losses} series (${h2h.wins}–${h2h.games - h2h.wins} games) | Mutual Bans: ${h2h.bans_by_us.slice(0, 3).join(", ")} / ${h2h.bans_by_opp.slice(0, 3).join(", ")}`
+        : `Direct H2H: First recorded meeting in 2025–2026 GRID corpus`,
+      "",
+      `## Priority Denials vs ${oppTeam.team_name}`,
+      ...(topDenials.length > 0 ? topDenials : ["- No single-champ denial exceeds +5pp threshold; prioritize Fearless pool pinch."]),
+      "",
+      `## Target-Ban Protection (${ourTeam.team_name})`,
+      ...(protectLines.length > 0 ? protectLines : ["- Balanced target-ban distribution across starters."]),
+      "",
+      `## Season 16 Early Macro (${oppTeam.team_name})`,
+      `- GD@14: ${oppTeam.macro.avg_gd14 !== null ? `${oppTeam.macro.avg_gd14 >= 0 ? "+" : ""}${oppTeam.macro.avg_gd14}g` : "n/a"} | First Voidgrubs (8:00): ${Math.round(oppTeam.macro.first_grubs.rate * 100)}% | First Dragon: ${Math.round(oppTeam.macro.first_dragon.rate * 100)}%`,
+      `- Control Wards/g: ${oppTeam.macro.avg_control_wards ?? "n/a"} | Baron Power Play: ${oppTeam.macro.avg_baron_power_play !== null && oppTeam.macro.avg_baron_power_play !== undefined ? `${oppTeam.macro.avg_baron_power_play >= 0 ? "+" : ""}${oppTeam.macro.avg_baron_power_play}g` : "n/a"}`,
+    ].join("\n");
+    navigator.clipboard
+      ?.writeText(md)
+      .then(() => toast.success(t(locale, "coach_brief_copied")))
+      .catch(() => toast.error("Clipboard access blocked."));
+  };
 
   return (
     <div className="space-y-8">
@@ -165,26 +214,65 @@ export function HomeCommandCenter({
             </button>
           </div>
 
-          {/* 1-Click Popular Pro Matchups */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] mr-1">
-              {t(locale, "home_featured_matchups")}:
-            </span>
-            {featuredMatchups.map((m) => (
-              <button
-                key={m.label}
-                type="button"
-                onClick={async () => {
-                  onSelectOurTeam(m.a);
-                  onSelectOppTeam(m.b);
-                }}
-                className="tactical-btn inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-[12px] text-[#E4E4E7] hover:border-[#D9B36C]/45 hover:bg-[#D9B36C]/[0.08] cursor-pointer"
-              >
-                <span>{m.label}</span>
-                <span className="font-mono text-[9.5px] text-[#D9B36C]">{m.tag}</span>
-              </button>
-            ))}
+          {/* 1-Click Popular Pro Matchups + Direct H2H Snapshot */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] mr-1">
+                {t(locale, "home_featured_matchups")}:
+              </span>
+              {featuredMatchups.map((m) => (
+                <button
+                  key={m.label}
+                  type="button"
+                  onClick={async () => {
+                    onSelectOurTeam(m.a);
+                    onSelectOppTeam(m.b);
+                  }}
+                  className="tactical-btn inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-[12px] text-[#E4E4E7] hover:border-[#D9B36C]/45 hover:bg-[#D9B36C]/[0.08] cursor-pointer"
+                >
+                  <span>{m.label}</span>
+                  <span className="font-mono text-[9.5px] text-[#D9B36C]">{m.tag}</span>
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCopyCoachBrief}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D9B36C]/35 bg-[#D9B36C]/10 px-3 py-1.5 font-mono text-[11px] font-medium text-[#F0D59B] hover:bg-[#D9B36C]/20 cursor-pointer"
+            >
+              <ClipboardCopy className="h-3.5 w-3.5" />
+              {t(locale, "copy_coach_brief")}
+            </button>
           </div>
+
+          {h2h && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-4 py-2.5 font-mono text-[11px]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="uppercase tracking-wider text-[#D9B36C]">{t(locale, "home_h2h_snapshot")}</span>
+                <span className="text-[#F6F5F1] font-semibold">
+                  {ourTeam.team_name} {h2h.series_wins}–{h2h.series_losses} {oppTeam.team_name}
+                </span>
+                <span className="text-[#8E8E99]">
+                  ({h2h.wins}W–{h2h.games - h2h.wins}L {locale === "tr" ? "maç" : "games"})
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-[#A1A1AA]">
+                {h2h.bans_by_us.length > 0 && (
+                  <span>
+                    {locale === "tr" ? "Bizim Banlar:" : "Our Bans:"}{" "}
+                    <strong className="text-[#F0D59B]">{h2h.bans_by_us.slice(0, 3).join(", ")}</strong>
+                  </span>
+                )}
+                {h2h.bans_by_opp.length > 0 && (
+                  <span>
+                    {locale === "tr" ? "Rakip Banlar:" : "Opp Bans:"}{" "}
+                    <strong className="text-[#7DD3FC]">{h2h.bans_by_opp.slice(0, 3).join(", ")}</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -271,7 +359,7 @@ export function HomeCommandCenter({
                 onClick={() => onNavigate("scouting")}
                 className="font-mono text-[10.5px] text-[#D9B36C] hover:text-[#F0D59B] cursor-pointer"
               >
-                {locale === "tr" ? "Tümü →" : "All 44 →"}
+                {locale === "tr" ? `Tümü (${teamsIndex.teams.length}) →` : `All ${teamsIndex.teams.length} →`}
               </button>
             }
           />
@@ -308,7 +396,7 @@ export function HomeCommandCenter({
         <div className="luxury-panel rounded-xl p-5">
           <SectionHeading
             title={t(locale, "home_patch_meta")}
-            subtitle={`v${teamsIndex.active_patch_window[teamsIndex.active_patch_window.length - 1] ?? "16.17"}`}
+            subtitle={`${patchWindowLabel} · n=${teamsIndex.patch_window_games ?? 140} Tier-1g`}
           />
           <div className="space-y-2">
             {topPatchChamps.map((cm) => (
@@ -378,7 +466,9 @@ export function HomeCommandCenter({
                   {(btFull.top5 * 100).toFixed(2)}%
                 </div>
                 <div className="text-[9.5px] text-[#71717A]">
-                  {locale === "tr" ? "vs %38.9 meta tabanı" : "vs 38.9% meta base"}
+                  {locale === "tr"
+                    ? `vs %${(btMeta.top5 * 100).toFixed(1)} meta${bt25 ? ` · 25H2 %${(bt25.top5 * 100).toFixed(1)}` : ""}`
+                    : `vs ${(btMeta.top5 * 100).toFixed(1)}% meta${bt25 ? ` · 25H2 ${(bt25.top5 * 100).toFixed(1)}%` : ""}`}
                 </div>
               </div>
               <div className="luxury-card rounded-lg p-3">

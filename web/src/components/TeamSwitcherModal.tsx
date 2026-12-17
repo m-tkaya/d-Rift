@@ -5,7 +5,7 @@ import { Search, X } from "lucide-react";
 import { t } from "@/lib/i18n";
 import type { Locale, TeamIndexCard } from "@/lib/types";
 
-const REGIONS = ["ALL", "LCS / Americas", "LEC / EMEA", "LCK", "LPL", "International"] as const;
+const REGIONS = ["ALL", "LCS / Americas", "LEC / EMEA", "LCK"] as const;
 
 interface TeamSwitcherModalProps {
   open: boolean;
@@ -140,6 +140,11 @@ export function TeamSwitcherModal({
                     <span className="truncate text-[13.5px] font-semibold text-[#F6F5F1]">
                       {tm.team_name}
                     </span>
+                    {tm.tier === "tier2" && (
+                      <span className="rounded bg-white/10 px-1 py-[1px] font-mono text-[8.5px] font-semibold text-[#A1A1AA]">
+                        T2
+                      </span>
+                    )}
                     {tm.has_2026 && (
                       <span className="rounded bg-[#10B981]/15 px-1 py-[1px] font-mono text-[8.5px] font-semibold text-[#6EE7B7]">
                         2026

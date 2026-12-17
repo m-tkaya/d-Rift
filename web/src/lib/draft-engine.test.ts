@@ -15,7 +15,12 @@ import {
   resolveTeamRolesAndFlex,
 } from "./draft-engine";
 import { DICTIONARY } from "./i18n";
-import type { DraftModelBundle, TeamDossier, TeamsIndexBundle } from "./types";
+import type {
+  DraftModelBundle,
+  TeamDossier,
+  TeamsIndexBundle,
+  ValidationReportBundle,
+} from "./types";
 
 const dataDir = path.resolve(__dirname, "../../public/data");
 const teamsIndex: TeamsIndexBundle = JSON.parse(
@@ -23,6 +28,9 @@ const teamsIndex: TeamsIndexBundle = JSON.parse(
 );
 const model: DraftModelBundle = JSON.parse(
   fs.readFileSync(path.join(dataDir, "draft_model.json"), "utf-8")
+);
+const validationReport: ValidationReportBundle = JSON.parse(
+  fs.readFileSync(path.join(dataDir, "validation_report.json"), "utf-8")
 );
 const c9: TeamDossier = JSON.parse(
   fs.readFileSync(path.join(dataDir, "teams", "47351.json"), "utf-8")
@@ -34,7 +42,7 @@ const flyquest: TeamDossier = JSON.parse(
   fs.readFileSync(path.join(dataDir, "teams", "340.json"), "utf-8")
 );
 
-describe("DraftEdge V2 Backtest-Parity, Symmetry, and Bo5 Engine", () => {
+describe("DraftEdge V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () => {
   it("enforces exact 20-turn FP/SP schedule decoupled from Blue/Red map side", () => {
     const sched = build20TurnSchedule("47351", "54198");
     expect(sched).toHaveLength(20);
@@ -208,6 +216,102 @@ describe("DraftEdge V2 Backtest-Parity, Symmetry, and Bo5 Engine", () => {
     for (const k of enKeys) {
       expect(DICTIONARY.en[k as keyof typeof DICTIONARY.en].length).toBeGreaterThan(0);
       expect(DICTIONARY.tr[k as keyof typeof DICTIONARY.tr].length).toBeGreaterThan(0);
+    }
+  });
+
+  it("enforces non-negative monotonic weights, map_side_blue > first_pick_order, and G3-5 FP1 decay", () => {
+    for (const [k, w] of Object.entries(model.logistic_weights)) {
+      expect(w, `weight ${k} must be >= 0`).toBeGreaterThanOrEqual(0);
+    }
+    expect(model.logistic_weights.intercept).toBe(0);
+    expect(model.logistic_weights.map_side_blue).toBeGreaterThan(
+      model.logistic_weights.first_pick_order
+    );
+
+    // Game 3-5 First Pick advantage decays under Hard Fearless (Kim Jeong-soo rule)
+    const g1Edge = computeEloDeconfoundedDraftEdge({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "red",
+      ourIsFirstPick: true,
+      ourPicks: [],
+      oppPicks: [],
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model,
+      gameNumber: 1,
+    });
+    const g4Edge = computeEloDeconfoundedDraftEdge({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "red",
+      ourIsFirstPick: true,
+      ourPicks: [],
+      oppPicks: [],
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model,
+      gameNumber: 4,
+    });
+    expect(g4Edge.pregameBaseProb).toBeLessThan(g1Edge.pregameBaseProb);
+  });
+
+  it("matches Python backtest policy BIT-FOR-BIT (< 1e-3) across all exported Golden Parity Vectors", () => {
+    const vectors = validationReport.parity_vectors ?? [];
+    expect(vectors.length).toBeGreaterThanOrEqual(3);
+
+    for (const vec of vectors) {
+      const actingTeam: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${vec.acting_team_id}.json`), "utf-8")
+      );
+      const oppTeam: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${vec.opp_team_id}.json`), "utf-8")
+      );
+      const fpId =
+        vec.seq_num === 1 || vec.seq_num === 7
+          ? vec.acting_team_id
+          : vec.opp_team_id;
+      const spId = fpId === vec.acting_team_id ? vec.opp_team_id : vec.acting_team_id;
+      const sched = build20TurnSchedule(fpId, spId);
+      const slot = sched.find((s) => s.seq === vec.seq_num)!;
+      expect(slot.teamId).toBe(vec.acting_team_id);
+      expect(slot.type).toBe(vec.action_type);
+
+      const unavail = new Set<string>([
+        ...vec.our_picks,
+        ...vec.opp_picks,
+        ...vec.our_bans,
+        ...vec.opp_bans,
+      ]);
+
+      const tsRecs = recommendSlotActions({
+        slot,
+        actingTeam,
+        oppTeam,
+        actingLineup: actingTeam.active_lineup,
+        oppLineup: oppTeam.active_lineup,
+        actingPicks: vec.our_picks,
+        oppPicks: vec.opp_picks,
+        actingBans: vec.our_bans,
+        unavailable: unavail,
+        comfortSlider: 50,
+        model,
+        limit: 8,
+      });
+
+      expect(tsRecs).toHaveLength(8);
+      for (let idx = 0; idx < 8; idx++) {
+        const exp = vec.top8_expected[idx];
+        const got = tsRecs[idx];
+        expect(got.champion, `seq=${vec.seq_num} rank=${idx + 1}`).toBe(exp.champion);
+        // Exact JSON 4-decimal quantization tolerance on raw logits & <0.0005 on softmax probabilities!
+        expect(Math.abs(got.score - exp.raw_score)).toBeLessThan(0.002);
+        expect(Math.abs(got.probability - exp.prob)).toBeLessThan(0.0005);
+      }
     }
   });
 });

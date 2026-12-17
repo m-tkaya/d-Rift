@@ -54,7 +54,8 @@ type SortKey =
   | "avg_gd14"
   | "avg_gpm"
   | "avg_cs_per_min"
-  | "avg_damage_pct"
+  | "avg_control_wards"
+  | "avg_solo_kills"
   | "avg_kp"
   | "avg_kda"
   | "avg_vision_per_min"
@@ -64,12 +65,12 @@ type SortKey =
 function normRadarScore(val: number | null | undefined, base: number | undefined, isDiff = false): number {
   if (val === null || val === undefined) return 50;
   if (isDiff) {
-    // Map GD@14 (-600..+600) cleanly to [10..95] centered at 50
+    // Map GD@14 (-600..+600) cleanly to [10..95] centered uniformly at 50
     return Math.round(Math.max(10, Math.min(98, 50 + (val / 600) * 42)));
   }
   const b = base && base > 0 ? base : 1;
-  // Ratio vs role average -> 1.0x = 58, 1.35x = 92, 0.65x = 24
-  return Math.round(Math.max(12, Math.min(98, 58 + ((val - b) / b) * 95)));
+  // Ratio vs Tier-1 role baseline -> 1.0x = 50 (uniform hexagon!), 1.4x = 90, 0.6x = 10
+  return Math.round(Math.max(10, Math.min(98, 50 + ((val - b) / b) * 100)));
 }
 
 function fmtVal(v: number | null | undefined, suffix = "", signed = false): string {
@@ -92,12 +93,13 @@ export function PlayerIntelligenceView({
   locale,
   onInspectEvidence,
 }: PlayerIntelligenceViewProps) {
-  const [mode, setMode] = useState<"h2h" | "directory">("h2h");
+  const [mode, setMode] = useState<"h2h" | "directory" | "matrix">("h2h");
   const [selectedRole, setSelectedRole] = useState<Role>("mid");
 
   // Global Player Directory state
   const [dirRole, setDirRole] = useState<Role | "all">("all");
   const [dirRegion, setDirRegion] = useState<string>("ALL");
+  const [dirTier1Only, setDirTier1Only] = useState<boolean>(true);
   const [dirQuery, setDirQuery] = useState("");
   const [dirSort, setDirSort] = useState<SortKey>("avg_gd14");
   const [inspectedGlobal, setInspectedGlobal] = useState<{
@@ -106,11 +108,15 @@ export function PlayerIntelligenceView({
   } | null>(null);
   const [loadingGlobal, setLoadingGlobal] = useState(false);
 
+  // Champion Counter & 2v2 Matrix state
+  const [matrixQuery, setMatrixQuery] = useState("");
+  const [matrixChamp, setMatrixChamp] = useState<string>("Orianna");
+
   const ourPl = ourLineup[selectedRole];
   const oppPl = oppLineup[selectedRole];
   const roleBase = teamsIndex.role_baselines?.[selectedRole] ?? {};
 
-  // Build 6-axis role-normalized radar data for Head-to-Head lane comparison
+  // Build uniform-baseline (50) 6-axis radar with REAL units for tooltip inspection
   const h2hRadarData = useMemo(() => {
     return [
       {
@@ -118,39 +124,99 @@ export function PlayerIntelligenceView({
         our: normRadarScore(ourPl.avg_gd14, 0, true),
         opp: normRadarScore(oppPl.avg_gd14, 0, true),
         avg: 50,
+        ourRaw: fmtVal(ourPl.avg_gd14, "g", true),
+        oppRaw: fmtVal(oppPl.avg_gd14, "g", true),
+        avgRaw: "0g",
       },
       {
         axis: t(locale, "metric_gpm"),
         our: normRadarScore(ourPl.avg_gpm, roleBase.avg_gpm),
         opp: normRadarScore(oppPl.avg_gpm, roleBase.avg_gpm),
-        avg: 58,
+        avg: 50,
+        ourRaw: fmtVal(ourPl.avg_gpm, " g/m"),
+        oppRaw: fmtVal(oppPl.avg_gpm, " g/m"),
+        avgRaw: fmtVal(roleBase.avg_gpm, " g/m"),
       },
       {
-        axis: t(locale, "metric_dmg_pct"),
-        our: normRadarScore(ourPl.avg_damage_pct, roleBase.avg_damage_pct),
-        opp: normRadarScore(oppPl.avg_damage_pct, roleBase.avg_damage_pct),
-        avg: 58,
+        axis: t(locale, "metric_ctrl_wards"),
+        our: normRadarScore(ourPl.avg_control_wards, roleBase.avg_control_wards),
+        opp: normRadarScore(oppPl.avg_control_wards, roleBase.avg_control_wards),
+        avg: 50,
+        ourRaw: ourPl.avg_control_wards !== null && ourPl.avg_control_wards !== undefined ? `${ourPl.avg_control_wards.toFixed(1)}/g` : "—",
+        oppRaw: oppPl.avg_control_wards !== null && oppPl.avg_control_wards !== undefined ? `${oppPl.avg_control_wards.toFixed(1)}/g` : "—",
+        avgRaw: roleBase.avg_control_wards ? `${roleBase.avg_control_wards.toFixed(1)}/g` : "—",
       },
       {
         axis: t(locale, "metric_kp"),
         our: normRadarScore(ourPl.avg_kp, roleBase.avg_kp),
         opp: normRadarScore(oppPl.avg_kp, roleBase.avg_kp),
-        avg: 58,
+        avg: 50,
+        ourRaw: fmtVal(ourPl.avg_kp, "%"),
+        oppRaw: fmtVal(oppPl.avg_kp, "%"),
+        avgRaw: fmtVal(roleBase.avg_kp, "%"),
       },
       {
         axis: t(locale, "metric_kda"),
         our: normRadarScore(ourPl.avg_kda, roleBase.avg_kda),
         opp: normRadarScore(oppPl.avg_kda, roleBase.avg_kda),
-        avg: 58,
+        avg: 50,
+        ourRaw: ourPl.avg_kda !== null && ourPl.avg_kda !== undefined ? ourPl.avg_kda.toFixed(2) : "—",
+        oppRaw: oppPl.avg_kda !== null && oppPl.avg_kda !== undefined ? oppPl.avg_kda.toFixed(2) : "—",
+        avgRaw: roleBase.avg_kda ? roleBase.avg_kda.toFixed(2) : "—",
       },
       {
         axis: t(locale, "metric_vis_m"),
         our: normRadarScore(ourPl.avg_vision_per_min, roleBase.avg_vision_per_min),
         opp: normRadarScore(oppPl.avg_vision_per_min, roleBase.avg_vision_per_min),
-        avg: 58,
+        avg: 50,
+        ourRaw: ourPl.avg_vision_per_min !== null && ourPl.avg_vision_per_min !== undefined ? `${ourPl.avg_vision_per_min.toFixed(2)}/m` : "—",
+        oppRaw: oppPl.avg_vision_per_min !== null && oppPl.avg_vision_per_min !== undefined ? `${oppPl.avg_vision_per_min.toFixed(2)}/m` : "—",
+        avgRaw: roleBase.avg_vision_per_min ? `${roleBase.avg_vision_per_min.toFixed(2)}/m` : "—",
       },
     ];
   }, [ourPl, oppPl, roleBase, locale]);
+
+  // Matrix lookup: best counters into `matrixChamp`, hardest matchups for `matrixChamp`, and top 2v2 synergies
+  const matrixChampCandidates = useMemo(() => {
+    const q = matrixQuery.trim().toLowerCase();
+    return Object.values(model.champions)
+      .filter((c) => !q || c.name.toLowerCase().includes(q))
+      .sort((a, b) => b.patch_presence - a.patch_presence)
+      .slice(0, 28);
+  }, [model.champions, matrixQuery]);
+
+  const matrixDetails = useMemo(() => {
+    const target = matrixChamp;
+    const countersAgainstTarget = (model.lane_counters ?? [])
+      .filter((lc) => lc.vs === target && lc.games >= 3)
+      .sort(
+        (a, b) =>
+          b.elo_edge * 100 +
+          (b.avg_gd14 ?? 0) / 60 -
+          (a.elo_edge * 100 + (a.avg_gd14 ?? 0) / 60)
+      )
+      .slice(0, 8);
+    const targetGoodInto = (model.lane_counters ?? [])
+      .filter((lc) => lc.champ === target && lc.games >= 3)
+      .sort(
+        (a, b) =>
+          b.elo_edge * 100 +
+          (b.avg_gd14 ?? 0) / 60 -
+          (a.elo_edge * 100 + (a.avg_gd14 ?? 0) / 60)
+      )
+      .slice(0, 8);
+    const topDuos = (model.synergy_pairs ?? [])
+      .filter((sp) => (sp.a === target || sp.b === target) && sp.games >= 3)
+      .map((sp) => ({
+        partner: sp.a === target ? sp.b : sp.a,
+        games: sp.games,
+        lift: sp.lift,
+        elo_edge: sp.elo_edge,
+      }))
+      .sort((a, b) => b.lift - a.lift)
+      .slice(0, 8);
+    return { countersAgainstTarget, targetGoodInto, topDuos };
+  }, [matrixChamp, model.lane_counters, model.synergy_pairs]);
 
   // Find shared 2+ game contested champions in the selected lane
   const contestedChamps = useMemo(() => {
@@ -170,6 +236,7 @@ export function PlayerIntelligenceView({
     const q = dirQuery.trim().toLowerCase();
     return (teamsIndex.players_directory ?? [])
       .filter((p) => {
+        if (dirTier1Only && p.tier === "tier2") return false;
         if (dirRole !== "all" && p.role !== dirRole) return false;
         if (dirRegion !== "ALL" && p.region !== dirRegion) return false;
         if (!q) return true;
@@ -180,11 +247,11 @@ export function PlayerIntelligenceView({
         );
       })
       .sort((a, b) => {
-        const va = (a[dirSort] as number | null) ?? -9999;
-        const vb = (b[dirSort] as number | null) ?? -9999;
+        const va = (a[dirSort] as number | null | undefined) ?? -9999;
+        const vb = (b[dirSort] as number | null | undefined) ?? -9999;
         return vb - va;
       });
-  }, [teamsIndex.players_directory, dirRole, dirRegion, dirQuery, dirSort]);
+  }, [teamsIndex.players_directory, dirTier1Only, dirRole, dirRegion, dirQuery, dirSort]);
 
   const handleOpenGlobalPlayer = async (entry: PlayerDirectoryEntry) => {
     setLoadingGlobal(true);
@@ -240,11 +307,25 @@ export function PlayerIntelligenceView({
       fmt: (v) => (v !== null && v !== undefined ? v.toFixed(1) : "—"),
     },
     {
-      label: t(locale, "metric_dmg_pct"),
-      ourVal: ourPl.avg_damage_pct,
-      oppVal: oppPl.avg_damage_pct,
-      baseVal: roleBase.avg_damage_pct,
-      fmt: (v) => fmtVal(v, "%"),
+      label: t(locale, "metric_ctrl_wards"),
+      ourVal: ourPl.avg_control_wards,
+      oppVal: oppPl.avg_control_wards,
+      baseVal: roleBase.avg_control_wards,
+      fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(1)}/g` : "—"),
+    },
+    {
+      label: t(locale, "metric_wards_cleared"),
+      ourVal: ourPl.avg_wards_cleared_per_min,
+      oppVal: oppPl.avg_wards_cleared_per_min,
+      baseVal: roleBase.avg_wards_cleared_per_min,
+      fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(2)}/m` : "—"),
+    },
+    {
+      label: t(locale, "metric_solo_kills"),
+      ourVal: ourPl.avg_solo_kills,
+      oppVal: oppPl.avg_solo_kills,
+      baseVal: roleBase.avg_solo_kills,
+      fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(2)}` : "—"),
     },
     {
       label: t(locale, "metric_kp"),
@@ -405,6 +486,21 @@ export function PlayerIntelligenceView({
               <Users className="h-3.5 w-3.5" />
               {t(locale, "player_mode_directory")} ({teamsIndex.players_directory?.length ?? 0})
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("matrix");
+                setInspectedGlobal(null);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
+                mode === "matrix"
+                  ? "bg-[#F6F5F1] text-[#09090D] font-semibold"
+                  : "text-[#A1A1AA] hover:text-white"
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {t(locale, "player_mode_matrix")}
+            </button>
           </div>
         </div>
 
@@ -510,11 +606,29 @@ export function PlayerIntelligenceView({
                     <PolarAngleAxis dataKey="axis" tick={{ fill: "#D4D4D8", fontSize: 11 }} />
                     <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
                     <Tooltip
-                      contentStyle={{
-                        backgroundColor: "#121218",
-                        border: "1px solid rgba(255,255,255,0.12)",
-                        borderRadius: "8px",
-                        fontSize: "12px",
+                      content={({ active, payload }) => {
+                        if (!active || !payload || payload.length === 0) return null;
+                        const row = payload[0]?.payload as {
+                          axis: string;
+                          ourRaw: string;
+                          oppRaw: string;
+                          avgRaw: string;
+                        };
+                        if (!row) return null;
+                        return (
+                          <div className="rounded-lg border border-white/15 bg-[#0D0D14]/95 px-3 py-2 font-mono text-[11px] shadow-xl space-y-1">
+                            <div className="font-semibold text-[#F6F5F1]">{row.axis}</div>
+                            <div className="text-[#F0D59B]">
+                              {ourPl.player_name}: <strong>{row.ourRaw}</strong>
+                            </div>
+                            <div className="text-[#7DD3FC]">
+                              {oppPl.player_name}: <strong>{row.oppRaw}</strong>
+                            </div>
+                            <div className="text-[#8E8E99]">
+                              {t(locale, "vs_league")}: {row.avgRaw}
+                            </div>
+                          </div>
+                        );
                       }}
                     />
                     <Radar
@@ -709,8 +823,18 @@ export function PlayerIntelligenceView({
                 <option value="LCS / Americas">LCS / Americas</option>
                 <option value="LEC / EMEA">LEC / EMEA</option>
                 <option value="LCK">LCK</option>
-                <option value="LPL">LPL</option>
               </select>
+              <button
+                type="button"
+                onClick={() => setDirTier1Only((v) => !v)}
+                className={`rounded-lg border px-2.5 py-1 font-mono text-[10.5px] cursor-pointer ${
+                  dirTier1Only
+                    ? "border-[#10B981]/45 bg-[#10B981]/12 text-[#6EE7B7]"
+                    : "border-white/10 bg-white/[0.03] text-[#8E8E99]"
+                }`}
+              >
+                {t(locale, "tier1_only_label")}
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -733,7 +857,8 @@ export function PlayerIntelligenceView({
                 <option value="avg_gd14">{t(locale, "sort_by_label")}: GD@14</option>
                 <option value="avg_gpm">{t(locale, "sort_by_label")}: GPM</option>
                 <option value="avg_cs_per_min">{t(locale, "sort_by_label")}: CS/Min</option>
-                <option value="avg_damage_pct">{t(locale, "sort_by_label")}: DMG%</option>
+                <option value="avg_control_wards">{t(locale, "sort_by_label")}: Ctrl Wards/g</option>
+                <option value="avg_solo_kills">{t(locale, "sort_by_label")}: Solo Kills/g</option>
                 <option value="avg_kp">{t(locale, "sort_by_label")}: KP%</option>
                 <option value="avg_kda">{t(locale, "sort_by_label")}: KDA</option>
                 <option value="avg_vision_per_min">{t(locale, "sort_by_label")}: Vision/m</option>
@@ -759,7 +884,7 @@ export function PlayerIntelligenceView({
                   <th className="py-2 px-2">GD@14</th>
                   <th className="py-2 px-2">GPM</th>
                   <th className="py-2 px-2">CS/m</th>
-                  <th className="py-2 px-2">DMG%</th>
+                  <th className="py-2 px-2">CW/g</th>
                   <th className="py-2 px-2">KP%</th>
                   <th className="py-2 px-2">KDA</th>
                   <th className="py-2 px-2">V/m</th>
@@ -805,7 +930,11 @@ export function PlayerIntelligenceView({
                     </td>
                     <td className="py-2 px-2 text-[#D4D4D8]">{p.avg_gpm ?? "—"}</td>
                     <td className="py-2 px-2 text-[#A1A1AA]">{p.avg_cs_per_min?.toFixed(1) ?? "—"}</td>
-                    <td className="py-2 px-2 text-[#D4D4D8]">{p.avg_damage_pct !== null ? `${p.avg_damage_pct}%` : "—"}</td>
+                    <td className="py-2 px-2 text-[#D4D4D8]">
+                      {p.avg_control_wards !== null && p.avg_control_wards !== undefined
+                        ? p.avg_control_wards.toFixed(1)
+                        : "—"}
+                    </td>
                     <td className="py-2 px-2 text-[#D4D4D8]">{p.avg_kp !== null ? `${p.avg_kp}%` : "—"}</td>
                     <td className="py-2 px-2 text-[#F0D59B]">{p.avg_kda?.toFixed(2) ?? "—"}</td>
                     <td className="py-2 px-2 text-[#7DD3FC]">{p.avg_vision_per_min?.toFixed(2) ?? "—"}</td>
@@ -876,10 +1005,18 @@ export function PlayerIntelligenceView({
                 [
                   [t(locale, "metric_xpd14"), fmtVal(inspectedGlobal.player.avg_xpd14, " xp", true)],
                   [t(locale, "metric_gold_pct"), fmtVal(inspectedGlobal.player.avg_gold_pct, "%")],
-                  [t(locale, "metric_dmg_pct"), fmtVal(inspectedGlobal.player.avg_damage_pct, "%")],
+                  [
+                    t(locale, "metric_ctrl_wards"),
+                    inspectedGlobal.player.avg_control_wards !== null && inspectedGlobal.player.avg_control_wards !== undefined
+                      ? `${inspectedGlobal.player.avg_control_wards.toFixed(1)}/g`
+                      : "—",
+                  ],
+                  [
+                    t(locale, "metric_solo_kills"),
+                    `${inspectedGlobal.player.avg_solo_kills?.toFixed(2) ?? "—"} / ${inspectedGlobal.player.avg_solo_deaths?.toFixed(2) ?? "—"}`,
+                  ],
                   [t(locale, "metric_kp"), fmtVal(inspectedGlobal.player.avg_kp, "%")],
                   [t(locale, "metric_vis_m"), inspectedGlobal.player.avg_vision_per_min?.toFixed(2) ?? "—"],
-                  [t(locale, "metric_fwd_pct"), fmtVal(inspectedGlobal.player.avg_forward_pct, "%")],
                 ] as const
               ).map(([lbl, val]) => (
                 <div key={lbl} className="luxury-card rounded-lg p-3">
@@ -899,6 +1036,189 @@ export function PlayerIntelligenceView({
                 }
               />
               {renderPoolTable(inspectedGlobal.team, inspectedGlobal.player)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODE 3: CHAMPION COUNTER & 2V2 SYNERGY MATRIX ================= */}
+      {mode === "matrix" && (
+        <div className="space-y-5">
+          <div className="luxury-panel rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <ChampAvatar name={matrixChamp} ddKey={model.champions[matrixChamp]?.dd_key} size="md" />
+                <div>
+                  <h2 className="font-display text-[24px] font-semibold uppercase text-[#F6F5F1] leading-none">
+                    {matrixChamp}
+                  </h2>
+                  <div className="mt-1 font-mono text-[10.5px] text-[#8E8E99]">
+                    {locale === "tr" ? "2026 Tier-1 Varlık" : "2026 Tier-1 Presence"}:{" "}
+                    <strong className="text-[#F0D59B]">
+                      {Math.round((model.champions[matrixChamp]?.patch_presence ?? 0) * 100)}%
+                    </strong>{" "}
+                    · {model.champions[matrixChamp]?.damage ?? "MIX"} ·{" "}
+                    {model.champions[matrixChamp]?.archetype}
+                  </div>
+                </div>
+              </div>
+              <div className="relative w-full sm:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717A]" />
+                <input
+                  type="text"
+                  value={matrixQuery}
+                  onChange={(e) => setMatrixQuery(e.target.value)}
+                  placeholder={t(locale, "matrix_search_placeholder")}
+                  className="w-full rounded-lg border border-white/12 bg-[#0A0A0E] pl-9 pr-3 py-1.5 text-[12.5px] text-[#F6F5F1] focus:border-[#D9B36C] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {matrixChampCandidates.map((cm) => (
+                <button
+                  key={cm.name}
+                  type="button"
+                  onClick={() => setMatrixChamp(cm.name)}
+                  className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] cursor-pointer ${
+                    matrixChamp === cm.name
+                      ? "border-[#D9B36C]/60 bg-[#D9B36C]/15 font-semibold text-[#F0D59B]"
+                      : "border-white/[0.07] bg-[#121218] text-[#D4D4D8] hover:border-white/20"
+                  }`}
+                >
+                  <ChampAvatar name={cm.name} ddKey={cm.dd_key} size="xs" className="!w-4 !h-4" />
+                  <span>{cm.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            {/* Column 1: Best Lane Counters AGAINST matrixChamp */}
+            <div className="luxury-panel rounded-xl p-5 space-y-3">
+              <SectionHeading
+                title={`${t(locale, "matrix_best_counters")} ${matrixChamp}`}
+                subtitle={locale === "tr" ? "Elo-arındırılmış galibiyet & GD@14 (n≥3)" : "Elo-deconfounded win edge & lane GD@14 (n≥3)"}
+              />
+              {matrixDetails.countersAgainstTarget.length === 0 ? (
+                <p className="text-[12px] text-[#71717A]">
+                  {locale === "tr" ? "3+ maçlık koridor counter kaydı yok." : "No 3+ game pro lane counter sample recorded."}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {matrixDetails.countersAgainstTarget.map((lc) => (
+                    <button
+                      key={`${lc.champ}-${lc.role}`}
+                      type="button"
+                      onClick={() => setMatrixChamp(lc.champ)}
+                      className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#D9B36C]/45 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ChampAvatar name={lc.champ} ddKey={model.champions[lc.champ]?.dd_key} size="sm" />
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-medium text-[#F6F5F1]">{lc.champ}</div>
+                          <div className="font-mono text-[10px] text-[#8E8E99]">
+                            {roleLabel(lc.role, locale)} · n={lc.games}g
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right font-mono text-[11px] tabular-nums">
+                        <div className={(lc.avg_gd14 ?? 0) >= 0 ? "text-[#34D399] font-semibold" : "text-[#FB7185]"}>
+                          {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14` : "—"}
+                        </div>
+                        <div className="text-[9.5px] text-[#D9B36C]">
+                          Elo {lc.elo_edge >= 0 ? "+" : ""}
+                          {Math.round(lc.elo_edge * 100)}pp
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Column 2: Matchups matrixChamp Beats */}
+            <div className="luxury-panel rounded-xl p-5 space-y-3">
+              <SectionHeading
+                title={`${matrixChamp} ${locale === "tr" ? "Üstün Eşleşmeleri" : "Favorable Lane Matchups"}`}
+                subtitle={locale === "tr" ? "Koridorda avantaj sağladığı rakipler" : "Lane matchups where this champion excels"}
+              />
+              {matrixDetails.targetGoodInto.length === 0 ? (
+                <p className="text-[12px] text-[#71717A]">
+                  {locale === "tr" ? "3+ maçlık koridor eşleşme verisi yok." : "No 3+ game pro matchup sample recorded."}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {matrixDetails.targetGoodInto.map((lc) => (
+                    <button
+                      key={`${lc.vs}-${lc.role}`}
+                      type="button"
+                      onClick={() => setMatrixChamp(lc.vs)}
+                      className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#38BDF8]/45 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ChampAvatar name={lc.vs} ddKey={model.champions[lc.vs]?.dd_key} size="sm" />
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-medium text-[#F6F5F1]">vs {lc.vs}</div>
+                          <div className="font-mono text-[10px] text-[#8E8E99]">
+                            {roleLabel(lc.role, locale)} · n={lc.games}g
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right font-mono text-[11px] tabular-nums">
+                        <div className={(lc.avg_gd14 ?? 0) >= 0 ? "text-[#34D399] font-semibold" : "text-[#FB7185]"}>
+                          {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14` : "—"}
+                        </div>
+                        <div className="text-[9.5px] text-[#7DD3FC]">
+                          Elo {lc.elo_edge >= 0 ? "+" : ""}
+                          {Math.round(lc.elo_edge * 100)}pp
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Column 3: Top 2v2 Co-Pick Synergies */}
+            <div className="luxury-panel rounded-xl p-5 space-y-3">
+              <SectionHeading
+                title={`${t(locale, "matrix_best_duos")} · ${matrixChamp}`}
+                subtitle={locale === "tr" ? "Pro draft birlikte seçim katsayısı (lift)" : "Pro co-pick synergy lift & Elo-adjusted WR"}
+              />
+              {matrixDetails.topDuos.length === 0 ? (
+                <p className="text-[12px] text-[#71717A]">
+                  {locale === "tr" ? "3+ maçlık 2v2 sinerji kaydı yok." : "No 3+ game pro co-pick pairs recorded."}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {matrixDetails.topDuos.map((d) => (
+                    <button
+                      key={d.partner}
+                      type="button"
+                      onClick={() => setMatrixChamp(d.partner)}
+                      className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#D9B36C]/45 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ChampAvatar name={d.partner} ddKey={model.champions[d.partner]?.dd_key} size="sm" />
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-medium text-[#F6F5F1]">+ {d.partner}</div>
+                          <div className="font-mono text-[10px] text-[#8E8E99]">
+                            {d.games} {locale === "tr" ? "pro maç" : "pro games"}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right font-mono text-[11px] tabular-nums">
+                        <div className="font-semibold text-[#F0D59B]">{d.lift.toFixed(2)}× lift</div>
+                        <div className={d.elo_edge >= 0 ? "text-[9.5px] text-[#34D399]" : "text-[9.5px] text-[#FB7185]"}>
+                          Elo {d.elo_edge >= 0 ? "+" : ""}
+                          {Math.round(d.elo_edge * 100)}pp
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
