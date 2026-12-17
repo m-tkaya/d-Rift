@@ -42,7 +42,7 @@ export function ChampAvatar({
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden rounded-[5px] border border-[#283549] bg-[#131B28] select-none shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ${SIZE_MAP[size]} ${className}`}
+      className={`relative shrink-0 overflow-hidden rounded-[5px] border border-white/12 bg-[#16161D] select-none shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ${SIZE_MAP[size]} ${className}`}
       title={burnedGame ? `${name} — Fearless Locked (Game ${burnedGame})` : name}
     >
       {url ? (
@@ -140,8 +140,8 @@ export function ChampSplashBackdrop({
         style={{
           background:
             align === "left"
-              ? "linear-gradient(90deg, rgba(9,13,20,0.96) 0%, rgba(11,16,25,0.84) 48%, rgba(11,16,25,0.22) 100%)"
-              : "linear-gradient(270deg, rgba(9,13,20,0.96) 0%, rgba(11,16,25,0.84) 48%, rgba(11,16,25,0.22) 100%)",
+              ? "linear-gradient(90deg, rgba(11,11,14,0.96) 0%, rgba(15,15,19,0.85) 48%, rgba(15,15,19,0.22) 100%)"
+              : "linear-gradient(270deg, rgba(11,11,14,0.96) 0%, rgba(15,15,19,0.85) 48%, rgba(15,15,19,0.22) 100%)",
         }}
       />
     </div>

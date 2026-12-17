@@ -2,7 +2,147 @@ export type Role = "top" | "jungle" | "mid" | "bot" | "support";
 export type MapSide = "blue" | "red";
 export type PickOrder = "first" | "second";
 export type Locale = "en" | "tr";
-export type ActiveScreen = "dossier" | "cockpit" | "validation";
+export type ActiveScreen = "explorer" | "dossier" | "cockpit" | "validation";
+export type ScenarioKey =
+  | "all"
+  | "blue"
+  | "red"
+  | "first_pick"
+  | "second_pick"
+  | "red_fp"
+  | "fearless_g3_plus";
+
+export interface ScenarioBanItem {
+  champion: string;
+  count: number;
+  rate: number;
+  role: Role;
+  target_player?: string;
+}
+
+export interface ScenarioTurnPickItem {
+  champion: string;
+  games: number;
+  wins: number;
+  wr: number;
+  role: Role;
+  player: string;
+  slot_label?: string;
+  sp5_count?: number;
+}
+
+export interface ScenarioChampRow {
+  champion: string;
+  role: Role;
+  player: string;
+  picks: number;
+  wins: number;
+  wr: number;
+  bans_by: number;
+  bans_against: number;
+  blind_p1: number;
+  counter_p2: number;
+  archetype: string;
+  damage: string;
+}
+
+export interface ScenarioArchetypeRow {
+  archetype: string;
+  games: number;
+  wins: number;
+  share: number;
+  wr: number;
+  top_champs: string[];
+}
+
+export interface ScenarioDuoRow {
+  champ_a: string;
+  champ_b: string;
+  player_a: string;
+  player_b: string;
+  games: number;
+  wins: number;
+  wr: number;
+}
+
+export interface ScenarioSlice {
+  summary: {
+    games: number;
+    wins: number;
+    wr: number;
+    avg_duration_sec: number;
+    first_blood_rate: number;
+    first_grubs_rate: number;
+    first_dragon_rate: number;
+    herald_rate: number;
+    baron_rate: number;
+    lane_swap_rate: number;
+    jungle_start_top_rate: number;
+    first_gank_shares: { top: number; mid: number; bot: number };
+    plate_shares: { top: number; mid: number; bot: number };
+  };
+  draft_flow: {
+    ban_phase_1: {
+      bans_by: ScenarioBanItem[];
+      bans_against: ScenarioBanItem[];
+    };
+    pick_phase_1: {
+      opening_role_shares: Record<Role, number>;
+      first_turn_picks: ScenarioTurnPickItem[];
+      followup_turn_picks: ScenarioTurnPickItem[];
+    };
+    ban_phase_2: {
+      bans_by: ScenarioBanItem[];
+      bans_against: ScenarioBanItem[];
+    };
+    pick_phase_2: {
+      closing_role_shares: Record<Role, number>;
+      closing_picks: ScenarioTurnPickItem[];
+    };
+  };
+  champion_picks: ScenarioChampRow[];
+  compositions: {
+    archetypes: ScenarioArchetypeRow[];
+    duos_mid_jungle: ScenarioDuoRow[];
+    duos_bot_support: ScenarioDuoRow[];
+  };
+}
+
+export interface TeamExplorerSlices {
+  region: string;
+  side_order_matrix: Record<
+    "blue_fp" | "blue_sp" | "red_fp" | "red_sp",
+    { games: number; wins: number; wr: number }
+  >;
+  game_number_splits: Array<{
+    label: string;
+    games: number;
+    wins: number;
+    wr: number;
+    top_archetype: string;
+  }>;
+  signature_comps: Array<{
+    patch: string;
+    date: string;
+    side: MapSide;
+    is_fp: boolean;
+    won: boolean;
+    game_number: number;
+    opponent: string;
+    archetype: string;
+    lineup: Record<Role, string>;
+  }>;
+  recent_series: Array<{
+    date: string;
+    event: string;
+    patch: string;
+    opponent: string;
+    our_wins: number;
+    opp_wins: number;
+    won_series: boolean;
+  }>;
+  scenarios: Record<ScenarioKey, ScenarioSlice>;
+}
 
 export interface PoolEntry {
   champion: string;
@@ -199,6 +339,7 @@ export interface TeamDossier {
   frequent_bans_phase1: { champion: string; k: number; n: number; rate: number }[];
   first_pick_favorites: { champion: string; k: number; n: number; rate: number }[];
   base_win_rate: number;
+  explorer?: TeamExplorerSlices;
 }
 
 export interface DossiersBundle {

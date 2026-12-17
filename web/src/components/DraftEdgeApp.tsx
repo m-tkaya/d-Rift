@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
+import { Toaster, toast } from "sonner";
 import {
   ArrowLeftRight,
   BarChart3,
@@ -12,6 +14,7 @@ import {
   Printer,
   Search,
   Share2,
+  Swords,
 } from "lucide-react";
 import {
   ROLES,
@@ -43,6 +46,7 @@ import { DraftCockpitView } from "./DraftCockpitView";
 import { PrintableStageSheet } from "./PrintableStageSheet";
 import { ScoutingDossierView } from "./ScoutingDossierView";
 import { DraftEdgeMark, TeamCrest } from "./TacticalPrimitives";
+import { TeamExplorerView } from "./TeamExplorerView";
 import { ValidationLabView } from "./ValidationLabView";
 
 interface DraftEdgeAppProps {
@@ -53,7 +57,6 @@ interface DraftEdgeAppProps {
 }
 
 const DEFAULT_OUR_ID = "47351"; // Cloud9 Kia
-const DEFAULT_OPP_ID = "54198"; // LYON (2026 LCS Split 3 Playoff rival)
 
 function TeamSelectorMenu({
   label,
@@ -66,7 +69,7 @@ function TeamSelectorMenu({
   label: string;
   selectedTeam: TeamDossier;
   teams: TeamDossier[];
-  accent: "blue" | "red";
+  accent: "gold" | "red";
   searchPlaceholder: string;
   onSelect: (teamId: string) => void;
 }) {
@@ -100,7 +103,8 @@ function TeamSelectorMenu({
     return teams.filter(
       (tm) =>
         tm.team_name.toLowerCase().includes(q) ||
-        tm.coach_dna.active_regime.head_coach.toLowerCase().includes(q)
+        tm.coach_dna.active_regime.head_coach.toLowerCase().includes(q) ||
+        (tm.explorer?.region ?? "").toLowerCase().includes(q)
     );
   }, [teams, query]);
 
@@ -114,47 +118,47 @@ function TeamSelectorMenu({
         }}
         aria-expanded={open}
         aria-label={`${label}: ${selectedTeam.team_name}`}
-        className={`tactical-btn inline-flex items-center gap-2 rounded-[6px] border px-2.5 py-1.5 text-left cursor-pointer ${
+        className={`tactical-btn inline-flex items-center gap-2 rounded-[7px] border px-2.5 py-1.5 text-left cursor-pointer ${
           open
-            ? accent === "blue"
-              ? "border-[#00AEEF]/70 bg-[#132033]"
-              : "border-[#E5484D]/70 bg-[#261419]"
-            : "border-[#233044] bg-[#0D131D] hover:border-[#374B6B] hover:bg-[#131C2B]"
+            ? accent === "gold"
+              ? "border-[#D4A853]/80 bg-[#1E1A12]"
+              : "border-[#F43F5E]/80 bg-[#231217]"
+            : "border-white/10 bg-[#141419] hover:border-[#D4A853]/45 hover:bg-[#1A1A22]"
         }`}
       >
         <TeamCrest teamName={selectedTeam.team_name} accentHint={accent} size="sm" />
         <div className="min-w-0 leading-none">
           <div
             className={`font-mono text-[9.5px] uppercase tracking-wider ${
-              accent === "blue" ? "text-[#5CE1FF]" : "text-[#FF8D91]"
+              accent === "gold" ? "text-[#F3D58D]" : "text-[#FDA4AF]"
             }`}
           >
             {label}
           </div>
           <div className="mt-0.5 flex items-center gap-1">
-            <span className="max-w-[116px] sm:max-w-[140px] truncate font-display text-[15px] font-bold tracking-wide text-[#F1F5FB]">
+            <span className="max-w-[116px] sm:max-w-[136px] truncate font-display text-[15px] font-bold tracking-wide text-[#F5F4F0]">
               {selectedTeam.team_name}
             </span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#7B8CA6]" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8E8E99]" />
           </div>
         </div>
       </button>
 
       {open && (
-        <div className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+6px)] z-50 w-[290px] rounded-[8px] border border-[#2B3B54] bg-[#0D131E] p-2 shadow-[0_20px_48px_rgba(0,0,0,0.85)]">
+        <div className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+6px)] z-50 w-[300px] rounded-[9px] border border-[#D4A853]/35 bg-[#121217] p-2 shadow-[0_22px_50px_rgba(0,0,0,0.9)]">
           <div className="relative mb-2">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#73849E]" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
             <input
               ref={inputRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={searchPlaceholder}
-              className="w-full rounded-[5px] border border-[#253349] bg-[#080C13] py-1.5 pl-8 pr-2.5 text-[12px] text-[#F1F5FB] placeholder-[#687790] focus:border-[#00AEEF] focus:outline-none"
+              className="w-full rounded-[6px] border border-white/12 bg-[#09090C] py-1.5 pl-8 pr-2.5 text-[12px] text-[#F5F4F0] placeholder-[#71717A] focus:border-[#D4A853] focus:outline-none"
             />
           </div>
 
-          <div className="max-h-[280px] overflow-y-auto divide-y divide-[#172030]">
+          <div className="max-h-[290px] overflow-y-auto divide-y divide-white/6">
             {filtered.map((tm) => {
               const isSelected = tm.team_id === selectedTeam.team_id;
               return (
@@ -165,20 +169,22 @@ function TeamSelectorMenu({
                     onSelect(tm.team_id);
                     setOpen(false);
                   }}
-                  className={`flex w-full items-center justify-between gap-2 rounded-[4px] px-2 py-2 text-left transition-colors cursor-pointer ${
-                    isSelected ? "bg-[#172438] text-[#7CE7FF]" : "hover:bg-[#141D2C] text-[#E2EBF8]"
+                  className={`flex w-full items-center justify-between gap-2 rounded-[5px] px-2 py-2 text-left transition-colors cursor-pointer ${
+                    isSelected
+                      ? "bg-[#221D13] text-[#F3D58D]"
+                      : "hover:bg-white/[0.04] text-[#E4E4E7]"
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <TeamCrest teamName={tm.team_name} size="sm" />
                     <div className="min-w-0">
                       <div className="truncate text-[12.5px] font-semibold">{tm.team_name}</div>
-                      <div className="truncate font-mono text-[10.5px] text-[#7D8EA8]">
-                        {tm.coach_dna.active_regime.head_coach}
+                      <div className="truncate font-mono text-[10.5px] text-[#8E8E99]">
+                        {tm.explorer?.region ?? "Pro"} · {tm.coach_dna.active_regime.head_coach}
                       </div>
                     </div>
                   </div>
-                  <span className="shrink-0 font-mono text-[11px] text-[#9AA8BF] tabular-nums">
+                  <span className="shrink-0 font-mono text-[11px] text-[#A1A1AA] tabular-nums">
                     {Math.round(tm.elo)}
                   </span>
                 </button>
@@ -207,21 +213,29 @@ export function DraftEdgeApp({
     [dossiers.teams]
   );
 
+  // Pick FlyQuest (or highest-Elo non-C9 LCS/major rival) as clean default Matchup Rival so LYON is never forced front-and-center
+  const defaultRivalId = useMemo(() => {
+    const fly = sortedTeams.find((tm) => tm.team_name.toLowerCase().includes("flyquest"));
+    if (fly) return fly.team_id;
+    const tl = sortedTeams.find((tm) => tm.team_name.toLowerCase().includes("liquid"));
+    if (tl) return tl.team_id;
+    return sortedTeams[1]?.team_id ?? sortedTeams[0]?.team_id ?? "";
+  }, [sortedTeams]);
+
   const [locale, setLocale] = useState<Locale>("en");
-  const [screen, setScreen] = useState<ActiveScreen>("dossier");
+  // Default landing screen: Single-Team Scouting & Analytics Explorer!
+  const [screen, setScreen] = useState<ActiveScreen>("explorer");
   const [ourTeamId, setOurTeamId] = useState<string>(
     dossiers.teams[DEFAULT_OUR_ID] ? DEFAULT_OUR_ID : sortedTeams[0]?.team_id ?? ""
   );
-  const [oppTeamId, setOppTeamId] = useState<string>(
-    dossiers.teams[DEFAULT_OPP_ID] ? DEFAULT_OPP_ID : sortedTeams[1]?.team_id ?? ""
-  );
+  const [oppTeamId, setOppTeamId] = useState<string>(defaultRivalId);
 
   const [ourSubOverrides, setOurSubOverrides] = useState<Partial<Record<Role, string>>>({});
   const [oppSubOverrides, setOppSubOverrides] = useState<Partial<Record<Role, string>>>({});
 
-  // Draft Cockpit state (defaults to 2026 LCS Split 3 Playoff G1 setup: C9 Red Map + 1st Pick!)
+  // Draft Simulator state
   const [gameNumber, setGameNumber] = useState<number>(1);
-  const [ourMapSide, setOurMapSide] = useState<MapSide>("red");
+  const [ourMapSide, setOurMapSide] = useState<MapSide>("blue");
   const [ourIsFirstPick, setOurIsFirstPick] = useState<boolean>(true);
   const [actions, setActions] = useState<string[]>([]);
   const [burnedFearless, setBurnedFearless] = useState<FearlessBurnRecord[]>([]);
@@ -340,6 +354,7 @@ export function DraftEdgeApp({
         .filter(Boolean)
     );
     setScreen("cockpit");
+    toast.success(`Loaded ${series.score_summary} — Game ${targetGame.game_number}`);
   };
 
   const handleCopyScenarioLink = () => {
@@ -358,10 +373,11 @@ export function DraftEdgeApp({
     window.history.replaceState(null, "", `?s=${token}`);
     navigator.clipboard?.writeText(url);
     setCopiedLink(true);
+    toast.success("Shareable scenario URL copied to clipboard");
     window.setTimeout(() => setCopiedLink(false), 1800);
   };
 
-  // Precompute Stage Sheet props so "Print Stage Sheet" works from ANY screen
+  // Precompute Stage Sheet props
   const fpTeamId = ourIsFirstPick ? ourTeam.team_id : oppTeam.team_id;
   const spTeamId = ourIsFirstPick ? oppTeam.team_id : ourTeam.team_id;
   const schedule = useMemo(() => build20TurnSchedule(fpTeamId, spTeamId), [fpTeamId, spTeamId]);
@@ -500,71 +516,85 @@ export function DraftEdgeApp({
     [ourTeam, oppTeam, partitioned, model]
   );
 
+  // Pick the 5-game Silver Scrapes C9 vs FlyQuest Bo5 if available, else first showcase series
+  const featuredReplay =
+    showcaseSeries.find((s) => s.series_id === "2953533") ?? showcaseSeries[0];
+
+  const isMatchupMode = screen === "dossier" || screen === "cockpit";
+
   return (
     <>
-      <div className="min-h-screen w-full overflow-x-clip flex flex-col text-[#F1F5FB] print:hidden">
-        {/* Broadcast Command Header */}
-        <header className="sticky top-0 z-40 border-b border-[#1D283A] bg-[#0A0F17]/95 backdrop-blur-md">
-          <div className="mx-auto flex max-w-[1520px] flex-col gap-2 px-3 sm:px-5 py-2 xl:flex-row xl:flex-nowrap xl:items-center xl:justify-between">
-            {/* Left Cluster: Brand Identity + Primary 3-Mode Navigation */}
+      <Toaster
+        theme="dark"
+        position="bottom-right"
+        toastOptions={{
+          style: {
+            background: "#16161D",
+            border: "1px solid rgba(212,168,83,0.4)",
+            color: "#F5F4F0",
+          },
+        }}
+      />
+
+      <div className="min-h-screen w-full overflow-x-clip flex flex-col text-[#F5F4F0] print:hidden">
+        {/* Prestige Gold & Warm Carbon Top Navigation Shell */}
+        <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0B0B0E]/95 backdrop-blur-md">
+          <div className="mx-auto flex max-w-[1540px] flex-col gap-2 px-3 sm:px-5 py-2 xl:flex-row xl:flex-nowrap xl:items-center xl:justify-between">
+            {/* Left Cluster: Brand + 4 Clear Workspaces */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 xl:flex-nowrap">
               <div className="flex items-center gap-2 shrink-0">
                 <DraftEdgeMark className="h-7 w-7 shrink-0" />
-                <div className="flex items-baseline gap-2">
-                  <span className="font-display text-[21px] font-bold uppercase tracking-wider text-[#F8FAFC]">
-                    {t(locale, "app_title")}
-                  </span>
-                  <span className="hidden rounded-[4px] border border-[#223047] bg-[#101724] px-1.5 py-0.5 font-mono text-[10px] text-[#8DA0BD] 2xl:inline-block">
-                    {dossiers.active_patch_window[0]}–
-                    {dossiers.active_patch_window[dossiers.active_patch_window.length - 1]}
-                  </span>
-                </div>
+                <span className="font-display text-[22px] font-bold uppercase tracking-wider text-white">
+                  {t(locale, "app_title")}
+                </span>
               </div>
 
-              {/* 3-Tab Segmented Workspace Switcher */}
+              {/* 4-Tab Workspace Navigation with Spring Pill */}
               <nav
-                aria-label="Primary Views"
-                className="grid w-full grid-cols-3 items-center rounded-[7px] border border-[#223047] bg-[#070B11] p-1 sm:flex sm:w-auto shrink-0"
+                aria-label="Primary Workspaces"
+                className="grid w-full grid-cols-2 sm:flex sm:w-auto items-center gap-0.5 rounded-[8px] border border-white/10 bg-[#131318] p-1 shrink-0"
               >
                 {(
                   [
-                    ["dossier", Compass, "01", t(locale, "nav_dossier")],
-                    ["cockpit", Layers, "02", t(locale, "nav_cockpit")],
-                    ["validation", BarChart3, "03", t(locale, "nav_validation")],
+                    ["explorer", Compass, t(locale, "nav_explorer")],
+                    ["dossier", Swords, t(locale, "nav_dossier")],
+                    ["cockpit", Layers, t(locale, "nav_cockpit")],
+                    ["validation", BarChart3, t(locale, "nav_validation")],
                   ] as const
-                ).map(([id, Icon, num, label]) => {
+                ).map(([id, Icon, label]) => {
                   const active = screen === id;
                   return (
                     <button
                       key={id}
                       type="button"
                       onClick={() => setScreen(id)}
-                      className={`tactical-btn inline-flex items-center justify-center gap-1.5 rounded-[5px] px-1.5 sm:px-3 py-1.5 text-[11.5px] sm:text-[12.5px] font-semibold whitespace-nowrap cursor-pointer ${
-                        active
-                          ? "bg-[#162336] text-[#7CE7FF] shadow-[inset_0_1px_0_rgba(124,231,255,0.22)]"
-                          : "text-[#8D9DB6] hover:text-[#F1F5FB]"
+                      className={`relative inline-flex items-center justify-center gap-1.5 rounded-[6px] px-2.5 sm:px-3 py-1.5 text-[12px] sm:text-[12.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                        active ? "text-[#110E08]" : "text-[#A1A1AA] hover:text-[#F5F4F0]"
                       }`}
                     >
-                      <span className="hidden font-mono text-[10px] opacity-60 lg:inline">
-                        {num}
-                      </span>
-                      <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:inline" />
-                      <span className="truncate">{label}</span>
+                      {active && (
+                        <motion.div
+                          layoutId="primary-nav-pill"
+                          transition={{ type: "spring", duration: 0.35, bounce: 0.15 }}
+                          className="absolute inset-0 rounded-[6px] bg-gradient-to-b from-[#EAC370] to-[#C89B3C]"
+                        />
+                      )}
+                      <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
+                      <span className="relative z-10 truncate">{label}</span>
                     </button>
                   );
                 })}
               </nav>
             </div>
 
-            {/* Right Cluster: Custom Matchup Popovers + Playoff Replay + Utilities */}
+            {/* Right Cluster: Contextual Team Selector(s) + Replay + Utilities */}
             <div className="flex flex-wrap items-center justify-between gap-2 xl:flex-nowrap xl:justify-end">
-              {/* Custom Matchup Arena Selector */}
               <div className="flex items-center gap-1.5 shrink-0">
                 <TeamSelectorMenu
                   label={t(locale, "our_team")}
                   selectedTeam={ourTeam}
                   teams={sortedTeams}
-                  accent="blue"
+                  accent="gold"
                   searchPlaceholder={t(locale, "search_teams")}
                   onSelect={(id) => {
                     setOurTeamId(id);
@@ -572,37 +602,40 @@ export function DraftEdgeApp({
                   }}
                 />
 
-                <button
-                  type="button"
-                  onClick={handleSwapMatchupTeams}
-                  title={t(locale, "swap_teams")}
-                  aria-label={t(locale, "swap_teams")}
-                  className="tactical-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#233044] bg-[#0D131D] text-[#8FA0BA] hover:border-[#00AEEF]/60 hover:text-[#7CE7FF] cursor-pointer"
-                >
-                  <ArrowLeftRight className="h-3.5 w-3.5" />
-                </button>
+                {isMatchupMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleSwapMatchupTeams}
+                      title={t(locale, "swap_teams")}
+                      aria-label={t(locale, "swap_teams")}
+                      className="tactical-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-white/10 bg-[#141419] text-[#A1A1AA] hover:border-[#D4A853]/60 hover:text-[#F3D58D] cursor-pointer"
+                    >
+                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                    </button>
 
-                <TeamSelectorMenu
-                  label={t(locale, "opponent")}
-                  selectedTeam={oppTeam}
-                  teams={sortedTeams}
-                  accent="red"
-                  searchPlaceholder={t(locale, "search_teams")}
-                  onSelect={(id) => {
-                    setOppTeamId(id);
-                    setOppSubOverrides({});
-                  }}
-                />
+                    <TeamSelectorMenu
+                      label={t(locale, "opponent")}
+                      selectedTeam={oppTeam}
+                      teams={sortedTeams}
+                      accent="red"
+                      searchPlaceholder={t(locale, "search_teams")}
+                      onSelect={(id) => {
+                        setOppTeamId(id);
+                        setOppSubOverrides({});
+                      }}
+                    />
+                  </>
+                )}
               </div>
 
-              {/* Action Utilities */}
               <div className="flex flex-wrap items-center gap-1.5 xl:flex-nowrap shrink-0">
-                {showcaseSeries[0] && (
+                {featuredReplay && (
                   <button
                     type="button"
-                    onClick={() => loadShowcaseGame(showcaseSeries[0], 2, 12)}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#00AEEF]/55 bg-[#00AEEF]/16 px-2.5 py-1.5 text-[12px] font-semibold whitespace-nowrap text-[#7CE7FF] hover:bg-[#00AEEF]/26 cursor-pointer"
-                    title="Load Cloud9 Kia vs LYON 2026 Playoffs Game 2 at Phase-2 Ban Pivot (10 G1 Fearless champs locked)"
+                    onClick={() => loadShowcaseGame(featuredReplay, 3, 12)}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#D4A853]/55 bg-[#D4A853]/15 px-2.5 py-1.5 text-[12px] font-semibold whitespace-nowrap text-[#F3D58D] hover:bg-[#D4A853]/25 cursor-pointer"
+                    title="Load Official Pro Fearless Bo5 Game 3 Pivot (20 prior champions locked)"
                   >
                     <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
                     <span>{t(locale, "guided_demo")}</span>
@@ -612,12 +645,12 @@ export function DraftEdgeApp({
                 <button
                   type="button"
                   onClick={handleCopyScenarioLink}
-                  className="tactical-btn inline-flex min-w-[84px] items-center justify-center gap-1.5 rounded-[6px] border border-[#263449] bg-[#111826] px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-[#CBD6E8] hover:border-[#00AEEF]/55 hover:text-white cursor-pointer"
+                  className="tactical-btn inline-flex min-w-[82px] items-center justify-center gap-1.5 rounded-[6px] border border-white/10 bg-[#15151C] px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-[#E4E4E7] hover:border-[#D4A853]/50 cursor-pointer"
                 >
                   {copiedLink ? (
                     <Check className="h-3.5 w-3.5 shrink-0 text-[#10B981]" />
                   ) : (
-                    <Share2 className="h-3.5 w-3.5 shrink-0 text-[#8FA0BA]" />
+                    <Share2 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" />
                   )}
                   <span>{copiedLink ? t(locale, "copied") : t(locale, "copy_scenario_link")}</span>
                 </button>
@@ -626,16 +659,16 @@ export function DraftEdgeApp({
                   type="button"
                   onClick={() => window.print()}
                   title={t(locale, "print_stage_sheet")}
-                  className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#263449] bg-[#111826] px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-[#CBD6E8] hover:border-[#00AEEF]/55 hover:text-white cursor-pointer"
+                  className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-white/10 bg-[#15151C] px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-[#E4E4E7] hover:border-[#D4A853]/50 cursor-pointer"
                 >
-                  <Printer className="h-3.5 w-3.5 shrink-0 text-[#8FA0BA]" />
-                  <span className="hidden md:inline">{t(locale, "print_stage_sheet")}</span>
+                  <Printer className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" />
+                  <span className="hidden 2xl:inline">{t(locale, "print_stage_sheet")}</span>
                 </button>
 
                 <div
                   role="group"
                   aria-label="Language"
-                  className="inline-flex rounded-[6px] border border-[#233044] bg-[#080C12] p-0.5 font-mono text-[11px]"
+                  className="inline-flex rounded-[6px] border border-white/10 bg-[#0E0E12] p-0.5 font-mono text-[11px]"
                 >
                   {(["en", "tr"] as const).map((lc) => (
                     <button
@@ -644,8 +677,8 @@ export function DraftEdgeApp({
                       onClick={() => setLocale(lc)}
                       className={`tactical-btn rounded-[4px] px-2 py-1 uppercase cursor-pointer ${
                         locale === lc
-                          ? "bg-[#19263A] font-bold text-[#7CE7FF]"
-                          : "text-[#7D8CA3] hover:text-[#F1F5FB]"
+                          ? "bg-[#241F15] font-bold text-[#F3D58D]"
+                          : "text-[#71717A] hover:text-[#F5F4F0]"
                       }`}
                     >
                       {lc}
@@ -658,7 +691,26 @@ export function DraftEdgeApp({
         </header>
 
         {/* Main Workspace Container */}
-        <main className="mx-auto w-full max-w-[1520px] flex-1 px-3 sm:px-5 py-5">
+        <main className="mx-auto w-full max-w-[1540px] flex-1 px-3 sm:px-5 py-5">
+          {screen === "explorer" && (
+            <TeamExplorerView
+              locale={locale}
+              selectedTeam={ourTeam}
+              allTeams={sortedTeams}
+              onSelectTeam={(id) => {
+                setOurTeamId(id);
+                setOurSubOverrides({});
+              }}
+              lineup={ourLineup}
+              onSwapSub={(role, pid) => handleSwapSub("our", role, pid)}
+              leagueBaselines={dossiers.league_baselines}
+              burnedFearless={burnedFearless}
+              model={model}
+              onGoMatchupPrep={() => setScreen("dossier")}
+              onGoDraftSimulator={() => setScreen("cockpit")}
+            />
+          )}
+
           {screen === "dossier" && (
             <ScoutingDossierView
               locale={locale}
@@ -705,12 +757,12 @@ export function DraftEdgeApp({
         </main>
 
         {/* Riot Legal Jibber Jabber & Official GRID Attribution Footer (COMP-04) */}
-        <footer className="border-t border-[#182231] bg-[#070A0F] px-4 py-3.5">
-          <div className="mx-auto flex max-w-[1520px] flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#7888A3]">
+        <footer className="border-t border-white/8 bg-[#09090B] px-4 py-3.5">
+          <div className="mx-auto flex max-w-[1540px] flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#71717A]">
             <p className="max-w-[96ch] leading-relaxed">{t(locale, "legal_footer")}</p>
-            <span className="font-mono text-[11px] text-[#96A6C0] tabular-nums">
+            <span className="font-mono text-[11px] text-[#A1A1AA] tabular-nums">
               1,697 Valid GRID Pro Games · 2026 Holdout Top-5:{" "}
-              <strong className="text-[#7CE7FF]">
+              <strong className="text-[#F3D58D]">
                 {(
                   validationReport.backtest_2026.next_action_prediction.draftedge_full.top5 * 100
                 ).toFixed(1)}

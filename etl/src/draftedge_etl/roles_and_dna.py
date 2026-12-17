@@ -14,6 +14,7 @@ from typing import Any
 from .coaching_registry import CoachingRegime, resolve_coaching_regime
 from .ingest import IngestedCorpus, normalize_xy, raw_uv
 from .ontology import ROLES, get_champ_trait
+from .scouting_slices import build_team_scouting_explorer
 from .stats_utils import (
     eb_shrink,
     evidence_grade,
@@ -1277,10 +1278,19 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         )
         how_to_win_cards.sort(key=lambda x: x["impact_score"], reverse=True)
 
+        team_events_list = [e.strip() for e in (tmeta.get("events") or "").split(";") if e.strip()]
+        explorer_slices = build_team_scouting_explorer(
+            tid=tid,
+            team_name=tname,
+            events=team_events_list,
+            tgames=tgames,
+            active_champ_owner=active_champ_owner,
+        )
+
         team_dossiers[tid] = {
             "team_id": tid,
             "team_name": tname,
-            "events": [e.strip() for e in (tmeta.get("events") or "").split(";") if e.strip()],
+            "events": team_events_list,
             "last_seen": tgames[-1]["started_at"][:10],
             "active_lineup": active_lineup,
             "substitutes": substitutes[:6],
@@ -1300,6 +1310,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 if fp_g > 0
             ],
             "base_win_rate": round(base_team_wr, 3),
+            "explorer": explorer_slices,
         }
 
     return {

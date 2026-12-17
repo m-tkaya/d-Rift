@@ -464,7 +464,7 @@ export function DraftCockpitView({
       <section className="tactical-panel flex flex-wrap items-center justify-between gap-2.5 rounded-[9px] px-3.5 py-2.5">
         {/* Left: Game G1..G5 + Independent 2026 First Selection Toggles */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-[6px] border border-[#243247] bg-[#080C13] p-0.5">
+          <div className="inline-flex rounded-[6px] border border-[#2A2A36] bg-[#0D0D11] p-0.5">
             {[1, 2, 3, 4, 5].map((gn) => (
               <button
                 key={gn}
@@ -475,7 +475,7 @@ export function DraftCockpitView({
                 }}
                 className={`tactical-btn rounded-[4px] px-2.5 py-1 font-mono text-[12px] font-bold cursor-pointer ${
                   gameNumber === gn
-                    ? "bg-[#00AEEF] text-[#061019]"
+                    ? "bg-[#D4A853] text-[#110E08]"
                     : "text-[#8FA0BA] hover:text-[#F1F5FB]"
                 }`}
               >
@@ -485,7 +485,7 @@ export function DraftCockpitView({
           </div>
 
           {/* Decoupled 2026 First Selection Pills */}
-          <div className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#243247] bg-[#090E16] px-2 py-1 text-[11.5px]">
+          <div className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#2A2A36] bg-[#101015] px-2 py-1 text-[11.5px]">
             <span className="font-mono text-[10.5px] uppercase text-[#7888A3]">
               {t(locale, "map_side_label")}:
             </span>
@@ -497,7 +497,7 @@ export function DraftCockpitView({
             >
               <MapSideBadge side={ourMapSide} locale={locale} />
             </button>
-            <span className="mx-0.5 text-[#27354A]">|</span>
+            <span className="mx-0.5 text-[#2D2D3A]">|</span>
             <span className="font-mono text-[10.5px] uppercase text-[#7888A3]">
               {t(locale, "pick_order_label")}:
             </span>
@@ -518,7 +518,7 @@ export function DraftCockpitView({
             className={`tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1.5 font-mono text-[11.5px] font-semibold cursor-pointer tabular-nums ${
               burnedMap.size > 0
                 ? "border-[#D97706]/55 bg-[#1B1307] text-[#FCD34D]"
-                : "border-[#243247] bg-[#0A0F18] text-[#8898B3]"
+                : "border-[#2A2A36] bg-[#111116] text-[#8898B3]"
             }`}
           >
             <Lock className="h-3.5 w-3.5" />
@@ -541,15 +541,15 @@ export function DraftCockpitView({
               <button
                 type="button"
                 onClick={() => setReplayMenuOpen((v) => !v)}
-                className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#283952] bg-[#101826] px-2.5 py-1.5 text-[12px] font-semibold text-[#D6E1F2] hover:border-[#00AEEF]/60 cursor-pointer"
+                className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#2E2E3B] bg-[#16161D] px-2.5 py-1.5 text-[12px] font-semibold text-[#D6E1F2] hover:border-[#D4A853]/60 cursor-pointer"
               >
-                <Play className="h-3.5 w-3.5 text-[#00AEEF]" />
+                <Play className="h-3.5 w-3.5 text-[#D4A853]" />
                 <span>{t(locale, "load_real_series")}</span>
                 <ChevronDown className="h-3.5 w-3.5 text-[#7A8BA6]" />
               </button>
 
               {replayMenuOpen && (
-                <div className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+6px)] z-50 w-[330px] rounded-[8px] border border-[#2C3E59] bg-[#0C121D] p-2.5 shadow-[0_22px_50px_rgba(0,0,0,0.88)]">
+                <div className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+6px)] z-50 w-[330px] rounded-[8px] border border-[#2C3E59] bg-[#131319] p-2.5 shadow-[0_22px_50px_rgba(0,0,0,0.88)]">
                   <div className="mb-2 font-mono text-[10.5px] uppercase tracking-wider text-[#8898B3]">
                     Official Cloud9 GRID Series Replays
                   </div>
@@ -561,8 +561,8 @@ export function DraftCockpitView({
                           key={s.series_id}
                           className={`rounded-[6px] border p-2 ${
                             isSel
-                              ? "border-[#00AEEF]/45 bg-[#121E30]"
-                              : "border-[#1D293B] bg-[#0F1622]"
+                              ? "border-[#D4A853]/45 bg-[#1C1811]"
+                              : "border-[#252530] bg-[#0F1622]"
                           }`}
                         >
                           <div className="text-[12.5px] font-semibold text-[#F1F5FB]">
@@ -581,7 +581,7 @@ export function DraftCockpitView({
                                   onLoadShowcaseSeriesGame(s, sg.game_number, 12);
                                   setReplayMenuOpen(false);
                                 }}
-                                className="tactical-btn rounded-[4px] border border-[#2B3D57] bg-[#162336] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#7CE7FF] hover:bg-[#00AEEF]/25 cursor-pointer"
+                                className="tactical-btn rounded-[4px] border border-[#2B3D57] bg-[#231D13] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#F3D58D] hover:bg-[#D4A853]/25 cursor-pointer"
                               >
                                 {t(locale, "load_game_short")}
                                 {sg.game_number} (Pivot)
@@ -599,7 +599,7 @@ export function DraftCockpitView({
                                   );
                                   setReplayMenuOpen(false);
                                 }}
-                                className="tactical-btn rounded-[4px] border border-[#253348] bg-[#101724] px-2 py-0.5 font-mono text-[10.5px] text-[#B8C6DC] hover:text-white cursor-pointer"
+                                className="tactical-btn rounded-[4px] border border-[#253348] bg-[#16161D] px-2 py-0.5 font-mono text-[10.5px] text-[#B8C6DC] hover:text-white cursor-pointer"
                               >
                                 Full G{s.games[s.games.length - 1].game_number}
                               </button>
@@ -624,9 +624,9 @@ export function DraftCockpitView({
                 projectedProb: draftEdge.projectedProb,
               })
             }
-            className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#26354B] bg-[#101826] px-2.5 py-1.5 text-[12px] font-medium text-[#CBD6E8] hover:border-[#00AEEF]/55 cursor-pointer"
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-[6px] border border-[#2C2C38] bg-[#16161D] px-2.5 py-1.5 text-[12px] font-medium text-[#CBD6E8] hover:border-[#D4A853]/55 cursor-pointer"
           >
-            <GitBranch className="h-3.5 w-3.5 text-[#00AEEF]" />
+            <GitBranch className="h-3.5 w-3.5 text-[#D4A853]" />
             <span>{t(locale, "branch_save_btn")}</span>
           </button>
 
@@ -648,7 +648,7 @@ export function DraftCockpitView({
             type="button"
             disabled={actions.length === 0}
             onClick={() => setActions((prev) => prev.slice(0, -1))}
-            className="tactical-btn inline-flex items-center gap-1 rounded-[6px] border border-[#26354B] bg-[#101826] px-2.5 py-1.5 text-[12px] font-medium text-[#CBD6E8] hover:text-white disabled:opacity-40 cursor-pointer"
+            className="tactical-btn inline-flex items-center gap-1 rounded-[6px] border border-[#2C2C38] bg-[#16161D] px-2.5 py-1.5 text-[12px] font-medium text-[#CBD6E8] hover:text-white disabled:opacity-40 cursor-pointer"
             title="Undo (Ctrl+Z)"
           >
             <Undo2 className="h-3.5 w-3.5" />
@@ -658,7 +658,7 @@ export function DraftCockpitView({
           <button
             type="button"
             onClick={() => setActions([])}
-            className="tactical-btn inline-flex items-center justify-center rounded-[6px] border border-[#26354B] bg-[#101826] p-1.5 text-[#9AA8BF] hover:text-white cursor-pointer"
+            className="tactical-btn inline-flex items-center justify-center rounded-[6px] border border-[#2C2C38] bg-[#16161D] p-1.5 text-[#9AA8BF] hover:text-white cursor-pointer"
             title={t(locale, "reset_game_btn")}
             aria-label={t(locale, "reset_game_btn")}
           >
@@ -671,7 +671,7 @@ export function DraftCockpitView({
             className={`tactical-btn inline-flex items-center gap-1 rounded-[6px] border px-2.5 py-1.5 font-mono text-[11.5px] font-semibold cursor-pointer tabular-nums ${
               clockEnabled
                 ? "border-[#F59E0B]/55 bg-[#1C1407] text-[#FCD34D]"
-                : "border-[#26354B] bg-[#101826] text-[#8FA0BA]"
+                : "border-[#2C2C38] bg-[#16161D] text-[#8FA0BA]"
             }`}
           >
             <Clock className="h-3.5 w-3.5" />
@@ -749,7 +749,7 @@ export function DraftCockpitView({
                   {ourTeam.team_name}
                 </div>
                 <div className="mt-1 flex items-center gap-1.5 font-mono text-[10.5px] text-[#8FA0BA]">
-                  <span className={ourMapSide === "blue" ? "text-[#5CE1FF]" : "text-[#FF8D91]"}>
+                  <span className={ourMapSide === "blue" ? "text-[#7DD3FC]" : "text-[#FF8D91]"}>
                     {ourMapSide.toUpperCase()} MAP
                   </span>
                   <span>·</span>
@@ -779,7 +779,7 @@ export function DraftCockpitView({
                         className={`flex h-8 w-8 items-center justify-center rounded-[5px] border font-mono text-[9.5px] ${
                           isNextOurBan
                             ? "border-[#E5484D] bg-[#281217] font-bold text-[#FF9296] active-slot-red"
-                            : "border-dashed border-[#27354A] bg-[#0B1018] text-[#5D6E88]"
+                            : "border-dashed border-[#2D2D3A] bg-[#121217] text-[#5D6E88]"
                         }`}
                       >
                         B{bIdx + 1}
@@ -792,7 +792,7 @@ export function DraftCockpitView({
           </div>
 
           {/* Center: Turn Banner + Elo-Deconfounded Win-Edge Tug-of-War */}
-          <div className="flex flex-col gap-1.5 border-y border-[#1B2638] py-2.5 xl:col-span-4 xl:border-y-0 xl:border-x xl:px-4 xl:py-0">
+          <div className="flex flex-col gap-1.5 border-y border-[#23232D] py-2.5 xl:col-span-4 xl:border-y-0 xl:border-x xl:px-4 xl:py-0">
             <div className="flex items-center justify-between gap-2">
               {activeSlot ? (
                 <div className="flex items-center gap-2">
@@ -800,7 +800,7 @@ export function DraftCockpitView({
                     className={`rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-bold uppercase ${
                       activeSlot.type === "ban"
                         ? "border-[#E5484D]/55 bg-[#E5484D]/18 text-[#FF9296]"
-                        : "border-[#00AEEF]/55 bg-[#00AEEF]/18 text-[#7CE7FF]"
+                        : "border-[#D4A853]/55 bg-[#D4A853]/18 text-[#F3D58D]"
                     }`}
                   >
                     Turn {activeSlot.seq}/20 · {activeSlot.label}
@@ -819,7 +819,7 @@ export function DraftCockpitView({
               <button
                 type="button"
                 onClick={() => setEdgeDrawerOpen((v) => !v)}
-                className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#8AE8FF] hover:underline cursor-pointer tabular-nums"
+                className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#F3D58D] hover:underline cursor-pointer tabular-nums"
               >
                 <span
                   className={
@@ -838,16 +838,16 @@ export function DraftCockpitView({
             </div>
 
             {/* Tug-of-War Gauge with Pre-Draft Elo Tick */}
-            <div className="relative flex h-2.5 w-full overflow-hidden rounded-full bg-[#172131]">
+            <div className="relative flex h-2.5 w-full overflow-hidden rounded-full bg-[#23232D]">
               <div
                 className={`h-full transition-all duration-300 ${
-                  ourMapSide === "blue" ? "bg-[#00AEEF]" : "bg-[#E5484D]"
+                  ourMapSide === "blue" ? "bg-[#38BDF8]" : "bg-[#E5484D]"
                 }`}
                 style={{ width: `${Math.round(draftEdge.projectedProb * 100)}%` }}
               />
               <div
                 className={`h-full transition-all duration-300 ${
-                  oppMapSide === "blue" ? "bg-[#00AEEF]/45" : "bg-[#E5484D]/45"
+                  oppMapSide === "blue" ? "bg-[#38BDF8]/45" : "bg-[#E5484D]/45"
                 }`}
                 style={{ width: `${100 - Math.round(draftEdge.projectedProb * 100)}%` }}
               />
@@ -898,7 +898,7 @@ export function DraftCockpitView({
                         className={`flex h-8 w-8 items-center justify-center rounded-[5px] border font-mono text-[9.5px] ${
                           isNextOppBan
                             ? "border-[#E5484D] bg-[#281217] font-bold text-[#FF9296] active-slot-red"
-                            : "border-dashed border-[#27354A] bg-[#0B1018] text-[#5D6E88]"
+                            : "border-dashed border-[#2D2D3A] bg-[#121217] text-[#5D6E88]"
                         }`}
                       >
                         B{bIdx + 1}
@@ -919,7 +919,7 @@ export function DraftCockpitView({
                     {!ourIsFirstPick ? "1ST PICK" : "2ND PICK"}
                   </span>
                   <span>·</span>
-                  <span className={oppMapSide === "blue" ? "text-[#5CE1FF]" : "text-[#FF8D91]"}>
+                  <span className={oppMapSide === "blue" ? "text-[#7DD3FC]" : "text-[#FF8D91]"}>
                     {oppMapSide.toUpperCase()} MAP
                   </span>
                 </div>
@@ -931,7 +931,7 @@ export function DraftCockpitView({
 
         {/* Expandable 5-Component Elo-Deconfounded Waterfall & Meta <-> Comfort Philosophy Slider */}
         {edgeDrawerOpen && (
-          <div className="border-t border-[#1C2739] bg-[#090E16] px-4 py-3">
+          <div className="border-t border-[#23232D] bg-[#101015] px-4 py-3">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 font-mono text-[11px] tabular-nums">
               {[
                 [t(locale, "factor_comfort"), draftEdge.factorsPct.comfortForm],
@@ -969,7 +969,7 @@ export function DraftCockpitView({
                 htmlFor="comfort-slider"
                 className="inline-flex items-center gap-1.5 font-medium text-[#C5D2E6]"
               >
-                <Sliders className="h-3.5 w-3.5 text-[#00AEEF]" />
+                <Sliders className="h-3.5 w-3.5 text-[#D4A853]" />
                 <span>{t(locale, "meta_comfort_slider")}</span>
               </label>
               <div className="flex items-center gap-3">
@@ -984,9 +984,9 @@ export function DraftCockpitView({
                   step={5}
                   value={comfortSlider}
                   onChange={(e) => setComfortSlider(Number(e.target.value))}
-                  className="h-1.5 w-36 accent-[#00AEEF] cursor-pointer"
+                  className="h-1.5 w-36 accent-[#D4A853] cursor-pointer"
                 />
-                <span className="font-mono text-[11px] font-semibold text-[#7CE7FF] tabular-nums">
+                <span className="font-mono text-[11px] font-semibold text-[#F3D58D] tabular-nums">
                   Comfort {comfortSlider}%
                 </span>
               </div>
@@ -1015,13 +1015,13 @@ export function DraftCockpitView({
                 className={`relative flex h-[76px] items-center justify-between overflow-hidden rounded-[8px] border px-3.5 transition-all ${
                   pChamp
                     ? ourMapSide === "blue"
-                      ? "border-[#00AEEF]/45 bg-[#0D1522]"
+                      ? "border-[#38BDF8]/45 bg-[#121720]"
                       : "border-[#E5484D]/45 bg-[#191016]"
                     : isNextOurPickSlot
                     ? ourMapSide === "blue"
-                      ? "border-[#00AEEF] bg-[#0E1D30] active-slot-blue"
+                      ? "border-[#38BDF8] bg-[#121D2B] active-slot-blue"
                       : "border-[#E5484D] bg-[#241117] active-slot-red"
-                    : "border-[#1D293B] bg-[#0B1018]"
+                    : "border-[#252530] bg-[#121217]"
                 }`}
               >
                 {pChamp && (
@@ -1037,8 +1037,8 @@ export function DraftCockpitView({
                   className={`pointer-events-none absolute inset-y-0 left-0 w-[3px] ${
                     pChamp || isNextOurPickSlot
                       ? ourMapSide === "blue"
-                        ? "bg-[#00AEEF]"
-                        : "bg-[#E5484D]"
+                        ? "bg-[#38BDF8]"
+                        : "bg-[#F43F5E]"
                       : "bg-[#1F2C40]"
                   }`}
                 />
@@ -1065,7 +1065,7 @@ export function DraftCockpitView({
                         </div>
                         <div
                           className={`mt-0.5 font-display text-[18px] font-bold uppercase ${
-                            isNextOurPickSlot ? "text-[#7CE7FF]" : "text-[#4D5E78]"
+                            isNextOurPickSlot ? "text-[#F3D58D]" : "text-[#4D5E78]"
                           }`}
                         >
                           {isNextOurPickSlot ? "Selecting Now..." : `Pick Slot ${pIdx + 1}`}
@@ -1079,7 +1079,7 @@ export function DraftCockpitView({
           })}
 
           {/* Compact Open-Role Solver Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[7px] border border-[#1C2739] bg-[#0B1018] px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[7px] border border-[#23232D] bg-[#121217] px-3 py-2">
             <span className="font-mono text-[10px] uppercase text-[#7888A3]">
               {t(locale, "unfilled_roles")}:
             </span>
@@ -1091,7 +1091,7 @@ export function DraftCockpitView({
                     key={r}
                     className={`rounded-[3px] px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
                       p >= 0.45
-                        ? "bg-[#152236] font-semibold text-[#7CE7FF]"
+                        ? "bg-[#211C13] font-semibold text-[#F3D58D]"
                         : "bg-[#0E141E] text-[#4A5A73]"
                     }`}
                   >
@@ -1125,7 +1125,7 @@ export function DraftCockpitView({
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <span className="font-display text-[17px] font-bold uppercase tracking-wide text-[#F8FAFC]">
                   {t(locale, "top_recommendations")} —{" "}
-                  <span className="text-[#7CE7FF]">
+                  <span className="text-[#F3D58D]">
                     {isOurTurn ? ourTeam.team_name : oppTeam.team_name}
                   </span>
                 </span>
@@ -1142,7 +1142,7 @@ export function DraftCockpitView({
               <button
                 type="button"
                 onClick={() => lockChampion(primaryRec.champion)}
-                className="tactical-btn relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-[8px] border border-[#00AEEF]/55 bg-[#101B2B] p-3 text-left hover:border-[#7CE7FF] cursor-pointer"
+                className="tactical-btn relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-[8px] border border-[#D4A853]/55 bg-[#1A1711] p-3 text-left hover:border-[#F3D58D] cursor-pointer"
               >
                 <ChampSplashBackdrop
                   name={primaryRec.champion}
@@ -1157,7 +1157,7 @@ export function DraftCockpitView({
                   />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-[3px] bg-[#00AEEF] px-1.5 py-[1px] font-mono text-[10px] font-bold text-[#05101A]">
+                      <span className="rounded-[3px] bg-[#D4A853] px-1.5 py-[1px] font-mono text-[10px] font-bold text-[#110E08]">
                         #1 CALL
                       </span>
                       <span className="font-display text-[22px] font-bold uppercase leading-none text-white">
@@ -1187,7 +1187,7 @@ export function DraftCockpitView({
                 </div>
 
                 <div className="relative z-10 shrink-0 text-right">
-                  <div className="font-mono text-[18px] font-bold text-[#7CE7FF] tabular-nums">
+                  <div className="font-mono text-[18px] font-bold text-[#F3D58D] tabular-nums">
                     {Math.round(primaryRec.probability * 100)}%
                   </div>
                   <div className="font-mono text-[10px] uppercase text-[#A3B8D6]">Click Lock</div>
@@ -1202,7 +1202,7 @@ export function DraftCockpitView({
                       key={rec.champion}
                       type="button"
                       onClick={() => lockChampion(rec.champion)}
-                      className="tactical-btn flex items-center justify-between gap-2 rounded-[6px] border border-[#223047] bg-[#0C121D] px-2.5 py-2 text-left hover:border-[#00AEEF]/55 hover:bg-[#131E30] cursor-pointer"
+                      className="tactical-btn flex items-center justify-between gap-2 rounded-[6px] border border-[#282834] bg-[#131319] px-2.5 py-2 text-left hover:border-[#D4A853]/55 hover:bg-[#1B1914] cursor-pointer"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="font-mono text-[10.5px] font-bold text-[#6E7F99]">
@@ -1225,7 +1225,7 @@ export function DraftCockpitView({
                           </div>
                         </div>
                       </div>
-                      <span className="shrink-0 font-mono text-[12px] font-semibold text-[#7CE7FF] tabular-nums">
+                      <span className="shrink-0 font-mono text-[12px] font-semibold text-[#F3D58D] tabular-nums">
                         {Math.round(rec.probability * 100)}%
                       </span>
                     </button>
@@ -1235,7 +1235,7 @@ export function DraftCockpitView({
 
               {/* Expected Opponent Next Response Lookahead */}
               {predictedOppResponses.length > 0 && isOurTurn && (
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#1B2638] pt-2 text-[11.5px]">
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#23232D] pt-2 text-[11.5px]">
                   <span className="font-mono text-[10.5px] uppercase text-[#8898B3]">
                     {t(locale, "predicted_opp_responses")} ({oppTeam.team_name}):
                   </span>
@@ -1272,11 +1272,11 @@ export function DraftCockpitView({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
                   placeholder={t(locale, "search_placeholder")}
-                  className="w-full rounded-[6px] border border-[#26354B] bg-[#080C13] py-1.5 pl-8 pr-3 text-[12.5px] text-[#F1F5FB] placeholder-[#687790] focus:border-[#00AEEF] focus:outline-none"
+                  className="w-full rounded-[6px] border border-[#2C2C38] bg-[#0D0D11] py-1.5 pl-8 pr-3 text-[12.5px] text-[#F1F5FB] placeholder-[#687790] focus:border-[#D4A853] focus:outline-none"
                 />
               </div>
 
-              <div className="inline-flex rounded-[6px] border border-[#243247] bg-[#080C13] p-0.5">
+              <div className="inline-flex rounded-[6px] border border-[#2A2A36] bg-[#0D0D11] p-0.5">
                 {(["all", ...ROLES] as const).map((rf) => (
                   <button
                     key={rf}
@@ -1284,7 +1284,7 @@ export function DraftCockpitView({
                     onClick={() => setRoleFilter(rf)}
                     className={`tactical-btn inline-flex items-center gap-1 rounded-[4px] px-2 py-1 font-mono text-[10.5px] font-semibold uppercase cursor-pointer ${
                       roleFilter === rf
-                        ? "bg-[#19283D] text-[#7CE7FF]"
+                        ? "bg-[#231D13] text-[#F3D58D]"
                         : "text-[#8898B3] hover:text-[#F1F5FB]"
                     }`}
                   >
@@ -1309,7 +1309,7 @@ export function DraftCockpitView({
                     className={`tactical-btn flex flex-col items-center gap-1 rounded-[6px] border p-1.5 text-center ${
                       disabled
                         ? "border-[#161F2E] bg-[#090D14] opacity-40 cursor-not-allowed"
-                        : "border-[#212E42] bg-[#101724] hover:border-[#00AEEF] hover:bg-[#162133] cursor-pointer"
+                        : "border-[#272733] bg-[#16161D] hover:border-[#D4A853] hover:bg-[#1D1A14] cursor-pointer"
                     }`}
                   >
                     <ChampAvatar
@@ -1347,13 +1347,13 @@ export function DraftCockpitView({
                 className={`relative flex h-[76px] items-center justify-end overflow-hidden rounded-[8px] border px-3.5 text-right transition-all ${
                   pChamp
                     ? oppMapSide === "blue"
-                      ? "border-[#00AEEF]/45 bg-[#0D1522]"
+                      ? "border-[#38BDF8]/45 bg-[#121720]"
                       : "border-[#E5484D]/45 bg-[#191016]"
                     : isNextOppPick
                     ? oppMapSide === "blue"
-                      ? "border-[#00AEEF] bg-[#0E1D30] active-slot-blue"
+                      ? "border-[#38BDF8] bg-[#121D2B] active-slot-blue"
                       : "border-[#E5484D] bg-[#241117] active-slot-red"
-                    : "border-[#1D293B] bg-[#0B1018]"
+                    : "border-[#252530] bg-[#121217]"
                 }`}
               >
                 {pChamp && (
@@ -1369,8 +1369,8 @@ export function DraftCockpitView({
                   className={`pointer-events-none absolute inset-y-0 right-0 w-[3px] ${
                     pChamp || isNextOppPick
                       ? oppMapSide === "blue"
-                        ? "bg-[#00AEEF]"
-                        : "bg-[#E5484D]"
+                        ? "bg-[#38BDF8]"
+                        : "bg-[#F43F5E]"
                       : "bg-[#1F2C40]"
                   }`}
                 />
@@ -1411,7 +1411,7 @@ export function DraftCockpitView({
           })}
 
           {/* Compact Opponent Open-Role Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[7px] border border-[#1C2739] bg-[#0B1018] px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[7px] border border-[#23232D] bg-[#121217] px-3 py-2">
             <span className="font-mono text-[10px] uppercase text-[#7888A3]">
               {oppTeam.team_name}:
             </span>
@@ -1438,8 +1438,8 @@ export function DraftCockpitView({
 
       {/* 4. Clean 3-Tab Tactical Intelligence Dock (Zero Clutter) */}
       <section className="tactical-panel overflow-hidden rounded-[10px]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1C2739] bg-[#0A0F17] px-4 py-2.5">
-          <div className="inline-flex flex-wrap rounded-[6px] border border-[#243247] bg-[#070B11] p-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#23232D] bg-[#101015] px-4 py-2.5">
+          <div className="inline-flex flex-wrap rounded-[6px] border border-[#2A2A36] bg-[#0C0C10] p-0.5">
             {(
               [
                 [
@@ -1457,7 +1457,7 @@ export function DraftCockpitView({
                 onClick={() => setIntelTab(id)}
                 className={`tactical-btn inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1.5 text-[12px] font-semibold cursor-pointer ${
                   intelTab === id
-                    ? "bg-[#18263B] text-[#7CE7FF]"
+                    ? "bg-[#231D13] text-[#F3D58D]"
                     : "text-[#8C9CB5] hover:text-[#F1F5FB]"
                 }`}
               >
@@ -1480,7 +1480,7 @@ export function DraftCockpitView({
                 Opponent Ban Intent Classification
               </div>
               {banDiagnoses.length === 0 ? (
-                <div className="rounded-[7px] border border-[#1D293B] bg-[#0B1018] p-3.5 text-[12.5px] text-[#8898B3]">
+                <div className="rounded-[7px] border border-[#252530] bg-[#121217] p-3.5 text-[12.5px] text-[#8898B3]">
                   Lock opponent bans (or click <strong>Playoff G2 Pivot</strong> above) to classify
                   Target Bans, Hot-Form Denials, and Counter-Protection Setup Tells in real time.
                 </div>
@@ -1489,7 +1489,7 @@ export function DraftCockpitView({
                   {banDiagnoses.map((bd, i) => (
                     <div
                       key={`${bd.champion}-${i}`}
-                      className="flex items-start gap-2.5 rounded-[7px] border border-[#202E43] bg-[#0C121C] p-3 text-[12px]"
+                      className="flex items-start gap-2.5 rounded-[7px] border border-[#272733] bg-[#14141A] p-3 text-[12px]"
                     >
                       <ChampAvatar
                         name={bd.champion}
@@ -1508,7 +1508,7 @@ export function DraftCockpitView({
                         </div>
                         <p className="mt-0.5 text-[11.5px] text-[#9AA8BF]">{bd.detail}</p>
                         {bd.counterAction && (
-                          <div className="mt-1 font-mono text-[10.5px] text-[#7CE7FF]">
+                          <div className="mt-1 font-mono text-[10.5px] text-[#F3D58D]">
                             {bd.counterAction}
                           </div>
                         )}
@@ -1530,7 +1530,7 @@ export function DraftCockpitView({
                 {openOppPinchRoles.map((pr) => (
                   <div
                     key={pr.role}
-                    className="rounded-[7px] border border-[#202E43] bg-[#0C121C] px-3 py-2 text-[12px]"
+                    className="rounded-[7px] border border-[#272733] bg-[#14141A] px-3 py-2 text-[12px]"
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-[#F1F5FB]">
@@ -1588,7 +1588,7 @@ export function DraftCockpitView({
                 {macroRead.bullets.map((b, idx) => (
                   <div
                     key={idx}
-                    className="rounded-[7px] border border-[#202E43] bg-[#0C121C] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[#D5E0F2]"
+                    className="rounded-[7px] border border-[#272733] bg-[#14141A] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[#D5E0F2]"
                   >
                     {b}
                   </div>
@@ -1643,15 +1643,15 @@ export function DraftCockpitView({
                       key={opt.id}
                       className={`rounded-[7px] border p-3 ${
                         isRec
-                          ? "border-[#00AEEF]/55 bg-[#101C2E]"
-                          : "border-[#1F2C40] bg-[#0C121C]"
+                          ? "border-[#D4A853]/55 bg-[#1C1811]"
+                          : "border-[#1F2C40] bg-[#14141A]"
                       }`}
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-display text-[17px] font-bold uppercase text-[#F8FAFC]">
                           {opt.label}
                         </span>
-                        <span className="font-mono text-[13px] font-bold text-[#7CE7FF] tabular-nums">
+                        <span className="font-mono text-[13px] font-bold text-[#F3D58D] tabular-nums">
                           {opt.expectedEdgePct >= 0 ? "+" : ""}
                           {opt.expectedEdgePct.toFixed(2)}%
                         </span>

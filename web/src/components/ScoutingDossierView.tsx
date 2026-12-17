@@ -150,12 +150,12 @@ export function ScoutingDossierView({
           return (
             <div
               key={`${side}-${role}`}
-              className="grid grid-cols-1 gap-3 px-4 py-3.5 transition-colors hover:bg-[#131C2B]/65 lg:grid-cols-12 lg:items-center"
+              className="grid grid-cols-1 gap-3 px-4 py-3.5 transition-colors hover:bg-[#1A1A22]/65 lg:grid-cols-12 lg:items-center"
             >
               {/* Lane & Active/Sub Segmented Switcher */}
               <div className="flex flex-wrap items-center justify-between gap-2 lg:col-span-4">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#243247] bg-[#0D1420] text-[#5CE1FF]">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#2A2A36] bg-[#15151B] text-[#F3D58D]">
                     <RoleGlyph role={role} className="h-4 w-4" />
                   </div>
                   <div>
@@ -182,7 +182,7 @@ export function ScoutingDossierView({
                               onClick={() => onSwapSub(side, role, cand.player_id)}
                               className={`tactical-btn rounded-[4px] px-2 py-0.5 text-[12px] font-semibold cursor-pointer ${
                                 isCurrent
-                                  ? "bg-[#19283D] text-[#7CE7FF]"
+                                  ? "bg-[#241E14] text-[#F3D58D]"
                                   : "text-[#8C9CB5] hover:text-[#F1F5FB]"
                               }`}
                             >
@@ -204,7 +204,7 @@ export function ScoutingDossierView({
                     className={`rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
                       unburnedComfort <= 2
                         ? "border-[#F59E0B]/45 bg-[#F59E0B]/14 text-[#FCD34D]"
-                        : "border-[#253349] bg-[#101826] text-[#D2DDF0]"
+                        : "border-[#2A2A36] bg-[#16161D] text-[#D2DDF0]"
                     }`}
                   >
                     {unburnedComfort}/{activePlayer.comfort_count_ge3} Comfort Open
@@ -214,7 +214,7 @@ export function ScoutingDossierView({
                       <span
                         key={dotIdx}
                         className={`h-1.5 w-3 rounded-[1px] ${
-                          dotIdx < unburnedComfort ? "bg-[#00AEEF]" : "bg-[#D97706]/50"
+                          dotIdx < unburnedComfort ? "bg-[#D4A853]" : "bg-[#D97706]/50"
                         }`}
                       />
                     ))}
@@ -239,7 +239,7 @@ export function ScoutingDossierView({
                         bGame
                           ? "border-[#D97706]/40 bg-[#17120A] opacity-60"
                           : pe.games >= 3
-                          ? "border-[#26354B] bg-[#121A28] hover:border-[#395073]"
+                          ? "border-[#2C2C38] bg-[#17171F] hover:border-[#395073]"
                           : "border-[#1B2536] bg-[#0D131E] opacity-85"
                       }`}
                     >
@@ -260,7 +260,7 @@ export function ScoutingDossierView({
                           )}
                           {pe.pocket_flex && (
                             <Layers
-                              className="h-3 w-3 text-[#5CE1FF]"
+                              className="h-3 w-3 text-[#F3D58D]"
                               aria-label={t(locale, "pocket_flex")}
                             />
                           )}
@@ -297,7 +297,7 @@ export function ScoutingDossierView({
           className="pointer-events-none absolute inset-0"
           style={{
             background:
-              "linear-gradient(90deg, rgba(0,174,239,0.09) 0%, rgba(13,18,26,0) 42%, rgba(229,72,77,0.09) 100%)",
+              "linear-gradient(90deg, rgba(212,168,83,0.11) 0%, rgba(13,18,26,0) 42%, rgba(229,72,77,0.09) 100%)",
           }}
         />
         <div className="relative z-10 grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-center">
@@ -309,7 +309,7 @@ export function ScoutingDossierView({
                 <span className="font-display text-[24px] font-bold uppercase leading-none tracking-wide text-[#F8FAFC]">
                   {ourTeam.team_name}
                 </span>
-                <span className="rounded-[4px] border border-[#00AEEF]/40 bg-[#00AEEF]/12 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#7CE7FF] tabular-nums">
+                <span className="rounded-[4px] border border-[#D4A853]/40 bg-[#D4A853]/12 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#F3D58D] tabular-nums">
                   Elo {Math.round(ourTeam.elo)}
                 </span>
               </div>
@@ -334,9 +334,9 @@ export function ScoutingDossierView({
           </div>
 
           {/* Center Pre-Draft Tug-of-War & Launch CTA */}
-          <div className="flex flex-col items-center justify-center gap-2 border-y border-[#1E2A3D] py-3 lg:col-span-4 lg:border-y-0 lg:border-x lg:px-5 lg:py-0">
+          <div className="flex flex-col items-center justify-center gap-2 border-y border-[#24242F] py-3 lg:col-span-4 lg:border-y-0 lg:border-x lg:px-5 lg:py-0">
             <div className="flex w-full items-baseline justify-between font-mono text-[12px] tabular-nums">
-              <span className="font-bold text-[#7CE7FF]">{Math.round(eloProb * 100)}%</span>
+              <span className="font-bold text-[#F3D58D]">{Math.round(eloProb * 100)}%</span>
               <span className="text-[11px] uppercase tracking-wider text-[#8898B3]">
                 {t(locale, "pregame_elo_prior")}
               </span>
@@ -344,9 +344,9 @@ export function ScoutingDossierView({
                 {100 - Math.round(eloProb * 100)}%
               </span>
             </div>
-            <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#172131]">
+            <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#23232D]">
               <div
-                className="bg-[#00AEEF] transition-all duration-300"
+                className="bg-[#D4A853] transition-all duration-300"
                 style={{ width: `${Math.round(eloProb * 100)}%` }}
               />
               <div
@@ -357,7 +357,7 @@ export function ScoutingDossierView({
             <button
               type="button"
               onClick={onJumpToCockpit}
-              className="tactical-btn mt-1 inline-flex items-center gap-1.5 rounded-[6px] border border-[#00AEEF]/60 bg-[#00AEEF]/18 px-3.5 py-1.5 text-[12.5px] font-semibold text-[#8AE8FF] hover:bg-[#00AEEF]/28 cursor-pointer"
+              className="tactical-btn mt-1 inline-flex items-center gap-1.5 rounded-[6px] border border-[#D4A853]/60 bg-[#D4A853]/18 px-3.5 py-1.5 text-[12.5px] font-semibold text-[#F3D58D] hover:bg-[#D4A853]/28 cursor-pointer"
             >
               <span>{t(locale, "simulate_in_cockpit")}</span>
               <ArrowUpRight className="h-4 w-4" />
@@ -423,7 +423,7 @@ export function ScoutingDossierView({
               return (
                 <article
                   key={`${card.champion}-${idx}`}
-                  className="relative flex flex-col justify-between overflow-hidden rounded-[9px] border border-[#253348] bg-[#0E1420] p-4 shadow-[0_12px_28px_-12px_rgba(0,0,0,0.75)]"
+                  className="relative flex flex-col justify-between overflow-hidden rounded-[9px] border border-[#2A2A36] bg-[#0E1420] p-4 shadow-[0_12px_28px_-12px_rgba(0,0,0,0.75)]"
                 >
                   <ChampSplashBackdrop
                     name={card.champion}
@@ -436,7 +436,7 @@ export function ScoutingDossierView({
                     {/* Top Metadata Pill Row */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase text-[#9EB0CA]">
-                        <RoleGlyph role={card.role} className="h-3.5 w-3.5 text-[#5CE1FF]" />
+                        <RoleGlyph role={card.role} className="h-3.5 w-3.5 text-[#F3D58D]" />
                         {card.player_name} · {card.role}
                       </span>
                       {card.hot_streak ? (
@@ -481,7 +481,7 @@ export function ScoutingDossierView({
                       <button
                         type="button"
                         onClick={() => setExpandedProofIdx(isProofOpen ? null : idx)}
-                        className="inline-flex items-center gap-1 font-mono text-[11px] text-[#8AE8FF] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 font-mono text-[11px] text-[#F3D58D] hover:underline cursor-pointer"
                       >
                         <span>{isProofOpen ? t(locale, "hide_proof") : t(locale, "show_proof")}</span>
                         {isProofOpen ? (
@@ -553,7 +553,7 @@ export function ScoutingDossierView({
 
         {/* Optional Compact 4th Counter/Pinch Callout Strip */}
         {fourthCard && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[#223047] bg-[#0D1420] px-4 py-2.5 text-[12.5px]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[#282834] bg-[#15151B] px-4 py-2.5 text-[12.5px]">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="rounded-[4px] border border-[#D8A648]/45 bg-[#D8A648]/14 px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase text-[#FCD34D]">
                 {fourthCard.type === "priority_denial" ? "Secondary Denial" : "Bo5 Fearless Squeeze"}
@@ -592,9 +592,9 @@ export function ScoutingDossierView({
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Left 6 Cols: Coach Draft DNA Fingerprint */}
         <section className="tactical-panel flex flex-col rounded-[10px] xl:col-span-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1C2739] px-4 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#22222B] px-4 py-3.5">
             <h2 className="flex items-center gap-2 font-display text-[19px] font-bold uppercase tracking-wide text-[#F8FAFC]">
-              <Compass className="h-4 w-4 text-[#00AEEF]" />
+              <Compass className="h-4 w-4 text-[#D4A853]" />
               <span>
                 {oppTeam.team_name} — {t(locale, "coach_dna_heading")}
               </span>
@@ -605,8 +605,8 @@ export function ScoutingDossierView({
               onClick={() => setCompareCoaches((v) => !v)}
               className={`tactical-btn rounded-[5px] border px-2.5 py-1 font-mono text-[11px] cursor-pointer ${
                 compareCoaches
-                  ? "border-[#00AEEF]/50 bg-[#00AEEF]/14 text-[#7CE7FF]"
-                  : "border-[#253349] bg-[#101826] text-[#8FA0BA]"
+                  ? "border-[#D4A853]/50 bg-[#D4A853]/14 text-[#F3D58D]"
+                  : "border-[#2A2A36] bg-[#16161D] text-[#8FA0BA]"
               }`}
             >
               {t(locale, "compare_coaches")}
@@ -614,7 +614,7 @@ export function ScoutingDossierView({
           </div>
 
           {/* Active Coaching Staff & Regime Switcher */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#192334] bg-[#0B1019] px-4 py-2.5 text-[12px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#202029] bg-[#121217] px-4 py-2.5 text-[12px]">
             <div>
               <span className="font-semibold text-[#F1F5FB]">{activeRegime.head_coach}</span>
               {activeRegime.assistants.length > 0 && (
@@ -627,7 +627,7 @@ export function ScoutingDossierView({
 
             <div className="flex items-center gap-1.5">
               {dna.all_regimes.length > 1 ? (
-                <div className="inline-flex rounded-[4px] border border-[#243247] bg-[#080C13] p-0.5 font-mono text-[10px]">
+                <div className="inline-flex rounded-[4px] border border-[#2A2A36] bg-[#080C13] p-0.5 font-mono text-[10px]">
                   {dna.all_regimes.slice(0, 2).map((rg) => {
                     const active = rg.regime_id === activeRegime.regime_id;
                     return (
@@ -636,7 +636,7 @@ export function ScoutingDossierView({
                         type="button"
                         onClick={() => setSelectedRegimeId(rg.regime_id)}
                         className={`rounded-[3px] px-1.5 py-0.5 cursor-pointer ${
-                          active ? "bg-[#19273C] text-[#7CE7FF]" : "text-[#7A8BA6]"
+                          active ? "bg-[#241E14] text-[#F3D58D]" : "text-[#7A8BA6]"
                         }`}
                       >
                         {rg.head_coach}
@@ -687,7 +687,7 @@ export function ScoutingDossierView({
                   </div>
 
                   {/* Comparison Track */}
-                  <div className="relative h-2 w-full rounded-full bg-[#182233]">
+                  <div className="relative h-2 w-full rounded-full bg-[#23232D]">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-[#D97706] to-[#FBBF24] transition-[width] duration-200"
                       style={{ width: `${pct}%` }}
@@ -701,7 +701,7 @@ export function ScoutingDossierView({
                     {/* Cyan Our-Coach Diamond Marker */}
                     {compareCoaches && (
                       <div
-                        className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-[#070A0F] bg-[#00AEEF] shadow-[0_0_6px_rgba(0,174,239,0.85)]"
+                        className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-[#070A0F] bg-[#D4A853] shadow-[0_0_6px_rgba(0,174,239,0.85)]"
                         style={{ left: `${ourPct}%` }}
                         title={`${ourTeam.team_name} (${ourTeam.coach_dna.active_regime.head_coach}): ${ourPct}%`}
                       />
@@ -713,7 +713,7 @@ export function ScoutingDossierView({
           </div>
 
           {/* Track Legend + Blind/Counter Role Allocation Footer */}
-          <div className="mt-auto border-t border-[#1C2739] bg-[#0A0F17] px-4 py-3 text-[11.5px]">
+          <div className="mt-auto border-t border-[#22222B] bg-[#101015] px-4 py-3 text-[11.5px]">
             <div className="mb-2.5 flex flex-wrap items-center gap-4 font-mono text-[10.5px] text-[#8898B3]">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-3 rounded-[2px] bg-[#FBBF24]" />
@@ -725,7 +725,7 @@ export function ScoutingDossierView({
               </span>
               {compareCoaches && (
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rotate-45 bg-[#00AEEF]" />
+                  <span className="h-2 w-2 rotate-45 bg-[#D4A853]" />
                   {ourTeam.team_name}
                 </span>
               )}
@@ -766,9 +766,9 @@ export function ScoutingDossierView({
 
         {/* Right 7 Cols: Summoner's Rift Telestrator + Ranked Tells & Tournament Drift */}
         <section className="tactical-panel flex flex-col rounded-[10px] xl:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1C2739] px-4 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#22222B] px-4 py-3.5">
             <h2 className="flex items-center gap-2 font-display text-[19px] font-bold uppercase tracking-wide text-[#F8FAFC]">
-              <Activity className="h-4 w-4 text-[#00AEEF]" />
+              <Activity className="h-4 w-4 text-[#D4A853]" />
               <span>{t(locale, "rift_macro_heading")}</span>
             </h2>
             <div className="flex items-center gap-3">
@@ -779,7 +779,7 @@ export function ScoutingDossierView({
               <button
                 type="button"
                 onClick={() => setShowTellProofs((v) => !v)}
-                className="tactical-btn inline-flex items-center gap-1 rounded-[5px] border border-[#253349] bg-[#101826] px-2 py-1 font-mono text-[10.5px] text-[#9EB0CA] hover:text-white cursor-pointer"
+                className="tactical-btn inline-flex items-center gap-1 rounded-[5px] border border-[#2A2A36] bg-[#16161D] px-2 py-1 font-mono text-[10.5px] text-[#9EB0CA] hover:text-white cursor-pointer"
               >
                 <Eye className="h-3 w-3" />
                 <span>{showTellProofs ? "Hide CI / z" : "90% CI / z"}</span>
@@ -811,7 +811,7 @@ export function ScoutingDossierView({
                     return (
                       <div
                         key={`${tell.label}-${i}`}
-                        className="rounded-[6px] border border-[#1E2A3D] bg-[#0B1019] px-3 py-2"
+                        className="rounded-[6px] border border-[#24242F] bg-[#121217] px-3 py-2"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-[12.5px] font-semibold text-[#F1F5FB]">
@@ -819,7 +819,7 @@ export function ScoutingDossierView({
                           </span>
                           <span
                             className={`shrink-0 font-mono text-[11.5px] font-bold tabular-nums ${
-                              diffPts >= 0 ? "text-[#5CE1FF]" : "text-[#FF8D91]"
+                              diffPts >= 0 ? "text-[#F3D58D]" : "text-[#FF8D91]"
                             }`}
                           >
                             {obsPct}%{" "}
@@ -830,10 +830,10 @@ export function ScoutingDossierView({
                         </div>
 
                         {/* Visual Rate Bar + League Baseline Tick */}
-                        <div className="relative mt-1.5 h-1.5 w-full rounded-full bg-[#182233]">
+                        <div className="relative mt-1.5 h-1.5 w-full rounded-full bg-[#23232D]">
                           <div
                             className={`h-full rounded-full ${
-                              diffPts >= 0 ? "bg-[#00AEEF]" : "bg-[#E5484D]"
+                              diffPts >= 0 ? "bg-[#D4A853]" : "bg-[#E5484D]"
                             }`}
                             style={{ width: `${Math.min(100, obsPct)}%` }}
                           />
@@ -863,11 +863,11 @@ export function ScoutingDossierView({
               </div>
 
               {/* Compact Active Tournament Drift Strip */}
-              <div className="rounded-[7px] border border-[#1F2C40] bg-[#0A0F17] p-3">
+              <div className="rounded-[7px] border border-[#1F2C40] bg-[#101015] p-3">
                 <div className="flex items-center justify-between gap-2 text-[11.5px]">
                   <span className="font-semibold text-[#D8E3F4]">
                     {t(locale, "tournament_calib_heading")}:{" "}
-                    <span className="text-[#7CE7FF]">{tc.active_event || "Current Split"}</span>
+                    <span className="text-[#F3D58D]">{tc.active_event || "Current Split"}</span>
                   </span>
                   <span className="font-mono text-[10.5px] text-[#8FA0BA] tabular-nums">
                     {tc.event_games}g · {Math.round(tc.event_win_rate * 100)}% WR
@@ -909,16 +909,16 @@ export function ScoutingDossierView({
 
       {/* 4. Unified 5-Lane Lineup, Sub Swapper, Self-Scout & Flex Audit Dock */}
       <section className="tactical-panel overflow-hidden rounded-[10px]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1C2739] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#22222B] px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Users className="h-4 w-4 text-[#00AEEF]" />
+            <Users className="h-4 w-4 text-[#D4A853]" />
             <h2 className="font-display text-[19px] font-bold uppercase tracking-wide text-[#F8FAFC]">
               {t(locale, "active_roster_heading")}
             </h2>
           </div>
 
           {/* 3-Tab Switcher: Opponent Pool | Our Pool & Self-Scout | Flex Audit */}
-          <div className="inline-flex flex-wrap rounded-[6px] border border-[#243247] bg-[#080C13] p-0.5">
+          <div className="inline-flex flex-wrap rounded-[6px] border border-[#2A2A36] bg-[#080C13] p-0.5">
             {(
               [
                 ["opp", `${t(locale, "roster_tab_opp")} (${oppTeam.team_name})`],
@@ -932,7 +932,7 @@ export function ScoutingDossierView({
                 onClick={() => setRosterTab(tabId)}
                 className={`tactical-btn rounded-[5px] px-3 py-1 text-[12px] font-semibold cursor-pointer ${
                   rosterTab === tabId
-                    ? "bg-[#18263B] text-[#7CE7FF]"
+                    ? "bg-[#241E14] text-[#F3D58D]"
                     : "text-[#8C9CB5] hover:text-[#F1F5FB]"
                 }`}
               >
@@ -947,9 +947,9 @@ export function ScoutingDossierView({
           <>
             {renderRosterTable("opp")}
             {oppTeam.flex_matrix.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 border-t border-[#192334] bg-[#0A0F17] px-4 py-2.5 text-[11.5px]">
+              <div className="flex flex-wrap items-center gap-2 border-t border-[#202029] bg-[#101015] px-4 py-2.5 text-[11.5px]">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#9EB0CA]">
-                  <AlertCircle className="h-3.5 w-3.5 text-[#00AEEF]" />
+                  <AlertCircle className="h-3.5 w-3.5 text-[#D4A853]" />
                   Roster Flex Quick-Audit:
                 </span>
                 {oppTeam.flex_matrix.slice(0, 5).map((fm) => (
@@ -958,7 +958,7 @@ export function ScoutingDossierView({
                     className={`rounded-[4px] border px-2 py-0.5 font-mono text-[11px] tabular-nums ${
                       fm.flex_type === "fake_flex"
                         ? "border-[#2A384E] bg-[#121A27] text-[#B6C4DA]"
-                        : "border-[#00AEEF]/40 bg-[#00AEEF]/12 text-[#7CE7FF]"
+                        : "border-[#D4A853]/40 bg-[#D4A853]/12 text-[#F3D58D]"
                     }`}
                   >
                     {fm.champion}:{" "}
@@ -977,10 +977,10 @@ export function ScoutingDossierView({
         {/* Tab 2: Our Team Self-Scout (Target-Ban Exposure) + Our Active/Sub Swapper */}
         {rosterTab === "our" && (
           <div>
-            <div className="border-b border-[#192334] bg-[#0A0F17] p-4">
+            <div className="border-b border-[#202029] bg-[#101015] p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-2 text-[13.5px] font-semibold text-[#F1F5FB]">
-                  <Shield className="h-4 w-4 text-[#00AEEF]" />
+                  <Shield className="h-4 w-4 text-[#D4A853]" />
                   <span>
                     {ourTeam.team_name} — {t(locale, "self_scout_heading")}
                   </span>
@@ -1001,7 +1001,7 @@ export function ScoutingDossierView({
                       <ChampSplashBackdrop name={pp.champion} ddKey={cm?.dd_key} align="left" />
                       <div className="relative z-10 flex items-center justify-between gap-2">
                         <div>
-                          <div className="font-mono text-[10.5px] uppercase text-[#8AE8FF]">
+                          <div className="font-mono text-[10.5px] uppercase text-[#F3D58D]">
                             {pp.player_name} · {pp.role}
                           </div>
                           <div className="font-display text-[20px] font-bold uppercase text-white">
@@ -1009,7 +1009,7 @@ export function ScoutingDossierView({
                           </div>
                           <div className="mt-1 font-mono text-[11.5px] text-[#CBD6E8] tabular-nums">
                             {t(locale, "banned_against_rate")}:{" "}
-                            <strong className="text-[#7CE7FF]">
+                            <strong className="text-[#F3D58D]">
                               {Math.round(pp.ban_against_rate * 100)}%
                             </strong>{" "}
                             ({pp.banned_against_k}/{pp.games_n}g)
@@ -1035,7 +1035,7 @@ export function ScoutingDossierView({
               return (
                 <div
                   key={fm.champion}
-                  className="flex items-center justify-between gap-3 rounded-[7px] border border-[#223047] bg-[#0D1420] p-3"
+                  className="flex items-center justify-between gap-3 rounded-[7px] border border-[#282834] bg-[#15151B] p-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <ChampAvatar name={fm.champion} ddKey={cm?.dd_key} size="md" />
@@ -1048,7 +1048,7 @@ export function ScoutingDossierView({
                           className={`rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                             isFake
                               ? "border-[#384861] bg-[#162030] text-[#B6C4DA]"
-                              : "border-[#00AEEF]/45 bg-[#00AEEF]/14 text-[#7CE7FF]"
+                              : "border-[#D4A853]/45 bg-[#D4A853]/14 text-[#F3D58D]"
                           }`}
                         >
                           {isFake ? "Fake Flex" : "Verified Roster Flex"}

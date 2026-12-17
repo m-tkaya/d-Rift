@@ -252,7 +252,7 @@ export function RiftMacroMap({
                     cx={cx}
                     cy={cy}
                     r={cellSize * (0.65 + intensity * 0.65)}
-                    fill={isPeak ? "#F59E0B" : "#00AEEF"}
+                    fill={isPeak ? "#F43F5E" : "#D4A853"}
                     fillOpacity={0.18 + intensity * 0.48}
                   />
                 );
@@ -489,8 +489,8 @@ export function RiftMacroMap({
       </div>
 
       {/* Interactive Zone Selector Pills + Telemetry Readout (Progressive Disclosure) */}
-      <div className="rounded-[6px] border border-[#1E2A3C] bg-[#0B1018] px-3 py-2 text-[12px]">
-        <div className="mb-1.5 flex flex-wrap items-center gap-1 border-b border-[#172233] pb-1.5 font-mono text-[10px]">
+      <div className="rounded-[6px] border border-white/10 bg-[#121217] px-3 py-2 text-[12px]">
+        <div className="mb-1.5 flex flex-wrap items-center gap-1 border-b border-white/8 pb-1.5 font-mono text-[10px]">
           {(
             [
               ["overview", "All Map"],
@@ -507,8 +507,8 @@ export function RiftMacroMap({
               onClick={() => setActiveZone(zId)}
               className={`rounded-[3px] px-1.5 py-0.5 uppercase transition-colors cursor-pointer ${
                 activeZone === zId
-                  ? "bg-[#19283D] font-bold text-[#7CE7FF]"
-                  : "text-[#7D8EA8] hover:text-[#F1F5FB]"
+                  ? "bg-[#262013] font-bold text-[#F3D58D]"
+                  : "text-[#8E8E99] hover:text-[#F5F4F0]"
               }`}
             >
               {zLabel}
@@ -519,10 +519,10 @@ export function RiftMacroMap({
       </div>
 
       {/* Legend Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[10.5px] text-[#8898B3] tabular-nums">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[10.5px] text-[#8E8E99] tabular-nums">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-[#00AEEF]" />
-          <span className="h-2 w-2 -ml-1 rounded-full bg-[#F59E0B]" />
+          <span className="h-2 w-2 rounded-full bg-[#D4A853]" />
+          <span className="h-2 w-2 -ml-1 rounded-full bg-[#F43F5E]" />
           0–14m Skirmish Density
         </span>
         <span className="inline-flex items-center gap-1.5">

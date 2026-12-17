@@ -2,18 +2,20 @@
 
 :root {
   color-scheme: dark;
-  --bg-canvas: #070a0f;
-  --bg-panel: #0d121a;
-  --bg-elevated: #121924;
-  --bg-hover: #17202f;
-  --border-subtle: rgba(148, 169, 201, 0.13);
-  --border-strong: rgba(148, 169, 201, 0.24);
-  --ink-primary: #f1f5fb;
-  --ink-secondary: #9aa8bf;
-  --ink-muted: #687790;
-  --accent-c9: #00aeef;
-  --accent-red: #e5484d;
-  --accent-gold: #d8a648;
+  --bg-canvas: #09090b;
+  --bg-panel: #111115;
+  --bg-elevated: #17171d;
+  --bg-hover: #1f1f27;
+  --border-subtle: rgba(255, 248, 235, 0.085);
+  --border-strong: rgba(212, 168, 83, 0.32);
+  --ink-primary: #f5f4f0;
+  --ink-secondary: #a1a1aa;
+  --ink-muted: #71717a;
+  --accent-gold: #d4a853;
+  --accent-gold-bright: #f0cb78;
+  --accent-emerald: #10b981;
+  --accent-red: #f43f5e;
+  --accent-blue-map: #38bdf8;
   --ease-out-tactical: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
@@ -26,11 +28,9 @@ body {
   margin: 0;
   padding: 0;
   background-color: var(--bg-canvas);
-  background-image: radial-gradient(
-    1100px 380px at 50% -120px,
-    rgba(0, 174, 239, 0.075),
-    transparent 72%
-  );
+  background-image:
+    radial-gradient(1200px 420px at 50% -130px, rgba(212, 168, 83, 0.095), transparent 72%),
+    radial-gradient(900px 360px at 90% 0%, rgba(244, 63, 94, 0.04), transparent 70%);
   background-repeat: no-repeat;
   color: var(--ink-primary);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
@@ -52,22 +52,22 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Broadcast hardware panel surface */
+/* Warm Graphite & Brushed-Gold Broadcast Surface */
 .tactical-panel {
-  background: linear-gradient(180deg, rgba(19, 26, 38, 0.92) 0%, rgba(12, 17, 25, 0.96) 100%);
+  background: linear-gradient(180deg, rgba(22, 22, 28, 0.94) 0%, rgba(15, 15, 19, 0.98) 100%);
   border: 1px solid var(--border-subtle);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 10px 28px -12px rgba(0, 0, 0, 0.65);
+    inset 0 1px 0 rgba(255, 248, 230, 0.045),
+    0 12px 32px -14px rgba(0, 0, 0, 0.75);
 }
 
 .tactical-card {
-  background-color: #101722;
-  border: 1px solid rgba(148, 169, 201, 0.12);
+  background-color: #15151b;
+  border: 1px solid rgba(255, 248, 235, 0.08);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
-/* Tactile button press physics (Emil Kowalski craft) */
+/* Tactile button physics (Emil Kowalski craft) */
 .tactical-btn {
   transition:
     transform 140ms var(--ease-out-tactical),
@@ -80,28 +80,42 @@ body {
   transform: scale(0.98);
 }
 
-@keyframes pulse-slot {
+@keyframes pulse-slot-gold {
   0%,
   100% {
-    box-shadow: inset 0 0 0 1px rgba(0, 174, 239, 0.45), 0 0 16px -4px rgba(0, 174, 239, 0.25);
+    box-shadow: inset 0 0 0 1px rgba(212, 168, 83, 0.5), 0 0 16px -4px rgba(212, 168, 83, 0.28);
   }
   50% {
-    box-shadow: inset 0 0 0 1px rgba(92, 225, 255, 0.85), 0 0 22px -2px rgba(0, 174, 239, 0.42);
+    box-shadow: inset 0 0 0 1px rgba(240, 203, 120, 0.95), 0 0 24px -2px rgba(212, 168, 83, 0.48);
+  }
+}
+
+@keyframes pulse-slot-blue {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45), 0 0 16px -4px rgba(56, 189, 248, 0.25);
+  }
+  50% {
+    box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.9), 0 0 22px -2px rgba(56, 189, 248, 0.42);
   }
 }
 
 @keyframes pulse-slot-red {
   0%,
   100% {
-    box-shadow: inset 0 0 0 1px rgba(229, 72, 77, 0.45), 0 0 16px -4px rgba(229, 72, 77, 0.25);
+    box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.45), 0 0 16px -4px rgba(244, 63, 94, 0.25);
   }
   50% {
-    box-shadow: inset 0 0 0 1px rgba(255, 133, 137, 0.85), 0 0 22px -2px rgba(229, 72, 77, 0.42);
+    box-shadow: inset 0 0 0 1px rgba(251, 113, 133, 0.9), 0 0 22px -2px rgba(244, 63, 94, 0.42);
   }
 }
 
+.active-slot-gold {
+  animation: pulse-slot-gold 2.2s ease-in-out infinite;
+}
+
 .active-slot-blue {
-  animation: pulse-slot 2.2s ease-in-out infinite;
+  animation: pulse-slot-blue 2.2s ease-in-out infinite;
 }
 
 .active-slot-red {
@@ -110,6 +124,7 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .tactical-btn,
+  .active-slot-gold,
   .active-slot-blue,
   .active-slot-red {
     animation: none !important;
@@ -118,32 +133,32 @@ body {
 }
 
 ::selection {
-  background-color: rgba(0, 174, 239, 0.28);
+  background-color: rgba(212, 168, 83, 0.3);
   color: #ffffff;
 }
 
 :focus-visible {
-  outline: 2px solid #00aeef;
+  outline: 2px solid #d4a853;
   outline-offset: 2px;
 }
 
-/* Theme native dark scrollbars cleanly */
+/* Warm dark scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #090d14;
+  background: #0c0c0f;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #232f42;
+  background: #272730;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #354662;
+  background: #3f3f4e;
 }
 
 @media print {

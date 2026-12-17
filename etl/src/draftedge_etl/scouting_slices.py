@@ -1,0 +1,566 @@
+"""
+Multi-Scenario Team Scouting Explorer Slices (`All`, `Blue`, `Red`, `1st Pick`,
+`2nd Pick`, `2026 Red + 1st Pick`, `Fearless G3-5`).
+
+Computes strictly aggregate, license-safe scouting breakdowns per team:
+  - Region / League classification
+  - 2x2 Side x Pick-Order matrix (2026 First Selection)
+  - Game 1 vs Game 2 vs Game 3-5 series progression & recent series scoreboard
+  - Step-by-step 4-Phase Draft Flow (Phase-1 Bans, Early Pick Turns, Phase-2
+    Pinch Bans, Closing & SP5 Counter Picks)
+  - Champion Pick & Presence tables (Phase-1 Blind vs Phase-2 Counter)
+  - Team Composition Archetype breakdown, Mid+Jungle / Bot+Support 2v2 Duos,
+    and 6 signature 5-champion stage comp examples
+"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from typing import Any
+
+from .ontology import ROLES, get_champ_trait
+
+
+def classify_team_region(events: list[str], team_name: str) -> str:
+    joined = " ".join(events).upper() + " " + team_name.upper()
+    if any(k in joined for k in ("LCK", "KESPA")):
+        return "LCK"
+    if any(k in joined for k in ("LEC", "EMEA", "LFL", "NLC", "PRM", "LVP")):
+        return "LEC / EMEA"
+    if any(k in joined for k in ("LCS", "LTA", "NACL", "CBLOL")):
+        return "LCS / Americas"
+    if "LPL" in joined:
+        return "LPL"
+    return "International"
+
+
+def _build_single_scenario_slice(
+    tid: str,
+    sgames: list[dict[str, Any]],
+    active_champ_owner: dict[str, tuple[str, str, int, float]],
+) -> dict[str, Any]:
+    ng = len(sgames)
+    if ng == 0:
+        return {
+            "summary": {
+                "games": 0,
+                "wins": 0,
+                "wr": 0.0,
+                "avg_duration_sec": 0,
+                "first_blood_rate": 0.0,
+                "first_grubs_rate": 0.0,
+                "first_dragon_rate": 0.0,
+                "herald_rate": 0.0,
+                "baron_rate": 0.0,
+                "lane_swap_rate": 0.0,
+                "jungle_start_top_rate": 0.5,
+                "first_gank_shares": {"top": 0.33, "mid": 0.33, "bot": 0.34},
+                "plate_shares": {"top": 0.33, "mid": 0.33, "bot": 0.34},
+            },
+            "draft_flow": {
+                "ban_phase_1": {"bans_by": [], "bans_against": []},
+                "pick_phase_1": {
+                    "opening_role_shares": {r: 0.2 for r in ROLES},
+                    "first_turn_picks": [],
+                    "followup_turn_picks": [],
+                },
+                "ban_phase_2": {"bans_by": [], "bans_against": []},
+                "pick_phase_2": {
+                    "closing_role_shares": {r: 0.2 for r in ROLES},
+                    "closing_picks": [],
+                },
+            },
+            "champion_picks": [],
+            "compositions": {
+                "archetypes": [],
+                "duos_mid_jungle": [],
+                "duos_bot_support": [],
+            },
+        }
+
+    wins = 0
+    durations: list[int] = []
+    m_hits: Counter[str] = Counter()
+    plate_tot: Counter[str] = Counter()
+
+    # Draft rotation counters
+    b1_by: Counter[str] = Counter()
+    b1_against: Counter[str] = Counter()
+    b2_by: Counter[str] = Counter()
+    b2_against: Counter[str] = Counter()
+    draft_20_n = 0
+
+    p1_roles: Counter[str] = Counter()
+    p2_roles: Counter[str] = Counter()
+
+    # Turn-specific pick trackers: champ -> [games, wins, role, player, slot_label]
+    first_turn_stats: dict[str, list[Any]] = {}
+    followup_turn_stats: dict[str, list[Any]] = {}
+    closing_turn_stats: dict[str, list[Any]] = {}
+
+    # Overall champion table in this scenario
+    c_picks: Counter[str] = Counter()
+    c_wins: Counter[str] = Counter()
+    c_p1_blind: Counter[str] = Counter()
+    c_p2_counter: Counter[str] = Counter()
+    c_role_votes: dict[str, Counter[str]] = defaultdict(Counter)
+    c_player_votes: dict[str, Counter[str]] = defaultdict(Counter)
+
+    # Archetypes & 2v2 Duos
+    arch_games: Counter[str] = Counter()
+    arch_wins: Counter[str] = Counter()
+    arch_champs: dict[str, Counter[str]] = defaultdict(Counter)
+
+    mj_games: Counter[tuple[str, str]] = Counter()
+    mj_wins: Counter[tuple[str, str]] = Counter()
+    mj_players: dict[tuple[str, str], tuple[str, str]] = {}
+
+    bs_games: Counter[tuple[str, str]] = Counter()
+    bs_wins: Counter[tuple[str, str]] = Counter()
+    bs_players: dict[tuple[str, str], tuple[str, str]] = {}
+
+    for g in sgames:
+        m = g["macro"][tid]
+        won = bool(m["won"])
+        if won:
+            wins += 1
+        if g["duration_sec"] > 300:
+            durations.append(g["duration_sec"])
+
+        for k in ("first_blood", "first_grubs", "first_dragon", "herald", "baron", "lane_swap"):
+            if m[k]:
+                m_hits[k] += 1
+        if m["jungle_start"] in ("top", "bot"):
+            m_hits["js_n"] += 1
+            if m["jungle_start"] == "top":
+                m_hits["js_top"] += 1
+        if m["first_gank_lane"] != "none":
+            m_hits["fg_n"] += 1
+            m_hits[f"fg_{m['first_gank_lane']}"] += 1
+        for ln in ("top", "mid", "bot"):
+            plate_tot[ln] += m["plates"][ln]
+
+        # Roster role & player mapping for this game
+        char_to_role: dict[str, str] = {}
+        char_to_player: dict[str, str] = {}
+        role_to_entry: dict[str, tuple[str, str]] = {}
+        archs_in_game: Counter[str] = Counter()
+
+        for r in g["roster"]:
+            if r["team_id"] != tid:
+                continue
+            cn = r["character_name"]
+            rl = r.get("role", "") or get_champ_trait(cn).prior_roles[0]
+            pname = r["player_name"]
+            char_to_role[cn] = rl
+            char_to_player[cn] = pname
+            role_to_entry[rl] = (cn, pname)
+
+            c_picks[cn] += 1
+            if won:
+                c_wins[cn] += 1
+            c_role_votes[cn][rl] += 1
+            c_player_votes[cn][pname] += 1
+
+            tr = get_champ_trait(cn)
+            archs_in_game[tr.archetype] += 1
+
+        if archs_in_game:
+            dom_a = archs_in_game.most_common(1)[0][0]
+            arch_games[dom_a] += 1
+            if won:
+                arch_wins[dom_a] += 1
+            for cn_used in char_to_role:
+                arch_champs[dom_a][cn_used] += 1
+
+        # 2v2 Duos
+        if "mid" in role_to_entry and "jungle" in role_to_entry:
+            mc, mp = role_to_entry["mid"]
+            jc, jp = role_to_entry["jungle"]
+            mj_games[(mc, jc)] += 1
+            if won:
+                mj_wins[(mc, jc)] += 1
+            mj_players[(mc, jc)] = (mp, jp)
+
+        if "bot" in role_to_entry and "support" in role_to_entry:
+            bc, bp = role_to_entry["bot"]
+            sc, sp = role_to_entry["support"]
+            bs_games[(bc, sc)] += 1
+            if won:
+                bs_wins[(bc, sc)] += 1
+            bs_players[(bc, sc)] = (bp, sp)
+
+        # 20-Action Draft Rotation Breakdown
+        da = g["draft_actions"]
+        if len(da) == 20:
+            draft_20_n += 1
+            is_fp = bool(m["is_first_pick"])
+
+            # Phase-1 Bans (0..6)
+            for s in da[:6]:
+                cn = s["character_name"]
+                if not cn:
+                    continue
+                if s["team_id"] == tid:
+                    b1_by[cn] += 1
+                else:
+                    b1_against[cn] += 1
+
+            # Phase-1 Picks (6..12)
+            # Seq indices in da: 6=FP1, 7=SP1, 8=SP2, 9=FP2, 10=FP3, 11=SP3
+            for idx_s in range(6, 12):
+                s = da[idx_s]
+                if s["team_id"] != tid or s["type"] != "pick":
+                    continue
+                cn = s["character_name"]
+                rl = char_to_role.get(cn, get_champ_trait(cn).prior_roles[0])
+                pl = char_to_player.get(cn, "")
+                p1_roles[rl] += 1
+                c_p1_blind[cn] += 1
+
+                is_opening_turn = (is_fp and idx_s == 6) or ((not is_fp) and idx_s in (7, 8))
+                slot_lbl = "FP1" if idx_s == 6 else ("SP1–2" if idx_s in (7, 8) else ("FP2–3" if idx_s in (9, 10) else "SP3"))
+                bucket = first_turn_stats if is_opening_turn else followup_turn_stats
+                rec = bucket.setdefault(cn, [0, 0, rl, pl, slot_lbl])
+                rec[0] += 1
+                if won:
+                    rec[1] += 1
+
+            # Phase-2 Bans (12..16)
+            for s in da[12:16]:
+                cn = s["character_name"]
+                if not cn:
+                    continue
+                if s["team_id"] == tid:
+                    b2_by[cn] += 1
+                else:
+                    b2_against[cn] += 1
+
+            # Phase-2 Picks (16..20) -> 16=SP4, 17=FP4, 18=FP5, 19=SP5
+            for idx_s in range(16, 20):
+                s = da[idx_s]
+                if s["team_id"] != tid or s["type"] != "pick":
+                    continue
+                cn = s["character_name"]
+                rl = char_to_role.get(cn, get_champ_trait(cn).prior_roles[0])
+                pl = char_to_player.get(cn, "")
+                p2_roles[rl] += 1
+                c_p2_counter[cn] += 1
+
+                rec = closing_turn_stats.setdefault(cn, [0, 0, rl, pl, 0])
+                rec[0] += 1
+                if won:
+                    rec[1] += 1
+                if idx_s == 19:
+                    rec[4] += 1  # SP5 final counter count
+
+    d_denom = max(1, draft_20_n)
+    p1_tot = max(1, sum(p1_roles.values()))
+    p2_tot = max(1, sum(p2_roles.values()))
+    pl_sum = max(1, sum(plate_tot.values()))
+    fg_sum = max(1, m_hits["fg_n"])
+
+    def _fmt_bans_by(cnt: Counter[str], limit: int = 6) -> list[dict[str, Any]]:
+        return [
+            {
+                "champion": cn,
+                "count": c,
+                "rate": round(c / d_denom, 3),
+                "role": get_champ_trait(cn).prior_roles[0],
+            }
+            for cn, c in cnt.most_common(limit)
+        ]
+
+    def _fmt_bans_against(cnt: Counter[str], limit: int = 6) -> list[dict[str, Any]]:
+        out = []
+        for cn, c in cnt.most_common(limit):
+            owner = active_champ_owner.get(cn)
+            out.append(
+                {
+                    "champion": cn,
+                    "count": c,
+                    "rate": round(c / d_denom, 3),
+                    "target_player": owner[0] if owner else "",
+                    "role": owner[1] if owner else get_champ_trait(cn).prior_roles[0],
+                }
+            )
+        return out
+
+    def _fmt_turn_picks(bucket: dict[str, list[Any]], is_closing: bool = False) -> list[dict[str, Any]]:
+        items = sorted(bucket.items(), key=lambda kv: (kv[1][0], kv[1][1]), reverse=True)[:5]
+        out = []
+        for cn, vals in items:
+            g_c, w_c, rl, pl, extra = vals
+            item = {
+                "champion": cn,
+                "games": g_c,
+                "wins": w_c,
+                "wr": round(w_c / max(1, g_c), 3),
+                "role": rl,
+                "player": pl,
+            }
+            if is_closing:
+                item["sp5_count"] = extra
+            else:
+                item["slot_label"] = extra
+            out.append(item)
+        return out
+
+    champ_rows = []
+    for cn, pk in c_picks.most_common(14):
+        w_c = c_wins[cn]
+        tr = get_champ_trait(cn)
+        champ_rows.append(
+            {
+                "champion": cn,
+                "role": c_role_votes[cn].most_common(1)[0][0],
+                "player": c_player_votes[cn].most_common(1)[0][0],
+                "picks": pk,
+                "wins": w_c,
+                "wr": round(w_c / pk, 3),
+                "bans_by": b1_by[cn] + b2_by[cn],
+                "bans_against": b1_against[cn] + b2_against[cn],
+                "blind_p1": c_p1_blind[cn],
+                "counter_p2": c_p2_counter[cn],
+                "archetype": tr.archetype,
+                "damage": tr.damage,
+            }
+        )
+
+    arch_tot = max(1, sum(arch_games.values()))
+    arch_rows = []
+    for a_key in ("dive", "front_to_back", "skirmish", "poke_siege", "pick_catch", "split_131"):
+        ag = arch_games[a_key]
+        if ag == 0:
+            continue
+        aw = arch_wins[a_key]
+        arch_rows.append(
+            {
+                "archetype": a_key,
+                "games": ag,
+                "wins": aw,
+                "share": round(ag / arch_tot, 3),
+                "wr": round(aw / ag, 3),
+                "top_champs": [c for c, _ in arch_champs[a_key].most_common(4)],
+            }
+        )
+    arch_rows.sort(key=lambda x: x["games"], reverse=True)
+
+    duos_mj = [
+        {
+            "champ_a": mc,
+            "champ_b": jc,
+            "player_a": mj_players[(mc, jc)][0],
+            "player_b": mj_players[(mc, jc)][1],
+            "games": cnt,
+            "wins": mj_wins[(mc, jc)],
+            "wr": round(mj_wins[(mc, jc)] / cnt, 3),
+        }
+        for (mc, jc), cnt in mj_games.most_common(5)
+        if cnt >= 2
+    ]
+
+    duos_bs = [
+        {
+            "champ_a": bc,
+            "champ_b": sc,
+            "player_a": bs_players[(bc, sc)][0],
+            "player_b": bs_players[(bc, sc)][1],
+            "games": cnt,
+            "wins": bs_wins[(bc, sc)],
+            "wr": round(bs_wins[(bc, sc)] / cnt, 3),
+        }
+        for (bc, sc), cnt in bs_games.most_common(5)
+        if cnt >= 2
+    ]
+
+    return {
+        "summary": {
+            "games": ng,
+            "wins": wins,
+            "wr": round(wins / ng, 3),
+            "avg_duration_sec": int(sum(durations) / max(1, len(durations))),
+            "first_blood_rate": round(m_hits["first_blood"] / ng, 3),
+            "first_grubs_rate": round(m_hits["first_grubs"] / ng, 3),
+            "first_dragon_rate": round(m_hits["first_dragon"] / ng, 3),
+            "herald_rate": round(m_hits["herald"] / ng, 3),
+            "baron_rate": round(m_hits["baron"] / ng, 3),
+            "lane_swap_rate": round(m_hits["lane_swap"] / ng, 3),
+            "jungle_start_top_rate": round(m_hits["js_top"] / max(1, m_hits["js_n"]), 3)
+            if m_hits["js_n"] > 0
+            else 0.5,
+            "first_gank_shares": {
+                ln: round(m_hits[f"fg_{ln}"] / fg_sum, 3) for ln in ("top", "mid", "bot")
+            },
+            "plate_shares": {
+                ln: round(plate_tot[ln] / pl_sum, 3) for ln in ("top", "mid", "bot")
+            },
+        },
+        "draft_flow": {
+            "ban_phase_1": {
+                "bans_by": _fmt_bans_by(b1_by, 7),
+                "bans_against": _fmt_bans_against(b1_against, 7),
+            },
+            "pick_phase_1": {
+                "opening_role_shares": {r: round(p1_roles[r] / p1_tot, 3) for r in ROLES},
+                "first_turn_picks": _fmt_turn_picks(first_turn_stats, False),
+                "followup_turn_picks": _fmt_turn_picks(followup_turn_stats, False),
+            },
+            "ban_phase_2": {
+                "bans_by": _fmt_bans_by(b2_by, 6),
+                "bans_against": _fmt_bans_against(b2_against, 6),
+            },
+            "pick_phase_2": {
+                "closing_role_shares": {r: round(p2_roles[r] / p2_tot, 3) for r in ROLES},
+                "closing_picks": _fmt_turn_picks(closing_turn_stats, True),
+            },
+        },
+        "champion_picks": champ_rows,
+        "compositions": {
+            "archetypes": arch_rows,
+            "duos_mid_jungle": duos_mj,
+            "duos_bot_support": duos_bs,
+        },
+    }
+
+
+def build_team_scouting_explorer(
+    tid: str,
+    team_name: str,
+    events: list[str],
+    tgames: list[dict[str, Any]],
+    active_champ_owner: dict[str, tuple[str, str, int, float]],
+) -> dict[str, Any]:
+    region = classify_team_region(events, team_name)
+
+    scenario_Buckets: dict[str, list[dict[str, Any]]] = {
+        "all": tgames,
+        "blue": [g for g in tgames if g["macro"][tid]["map_side"] == "blue"],
+        "red": [g for g in tgames if g["macro"][tid]["map_side"] == "red"],
+        "first_pick": [g for g in tgames if g["macro"][tid]["is_first_pick"]],
+        "second_pick": [g for g in tgames if not g["macro"][tid]["is_first_pick"]],
+        "red_fp": [
+            g
+            for g in tgames
+            if g["macro"][tid]["map_side"] == "red" and g["macro"][tid]["is_first_pick"]
+        ],
+        "fearless_g3_plus": [g for g in tgames if g["game_number"] >= 3],
+    }
+
+    scenarios = {
+        key: _build_single_scenario_slice(tid, glist, active_champ_owner)
+        for key, glist in scenario_Buckets.items()
+    }
+
+    # 2x2 Side x Pick Order Matrix
+    matrix_2x2: dict[str, dict[str, Any]] = {}
+    for s_side in ("blue", "red"):
+        for s_fp, fp_lbl in ((True, "fp"), (False, "sp")):
+            sub = [
+                g
+                for g in tgames
+                if g["macro"][tid]["map_side"] == s_side
+                and bool(g["macro"][tid]["is_first_pick"]) == s_fp
+            ]
+            sw = sum(1 for g in sub if g["macro"][tid]["won"])
+            matrix_2x2[f"{s_side}_{fp_lbl}"] = {
+                "games": len(sub),
+                "wins": sw,
+                "wr": round(sw / max(1, len(sub)), 3),
+            }
+
+    # Series Game Number Progression (Game 1 vs Game 2 vs Game 3-5)
+    game_num_splits = []
+    for lbl, pred in (
+        ("Game 1", lambda gn: gn == 1),
+        ("Game 2", lambda gn: gn == 2),
+        ("Fearless G3–5", lambda gn: gn >= 3),
+    ):
+        sub = [g for g in tgames if pred(g["game_number"])]
+        if not sub:
+            continue
+        sw = sum(1 for g in sub if g["macro"][tid]["won"])
+        archs = Counter()
+        for g in sub:
+            ac = Counter(
+                get_champ_trait(r["character_name"]).archetype
+                for r in g["roster"]
+                if r["team_id"] == tid
+            )
+            if ac:
+                archs[ac.most_common(1)[0][0]] += 1
+        game_num_splits.append(
+            {
+                "label": lbl,
+                "games": len(sub),
+                "wins": sw,
+                "wr": round(sw / len(sub), 3),
+                "top_archetype": archs.most_common(1)[0][0] if archs else "skirmish",
+            }
+        )
+
+    # 6 Recent Signature 5-Champion Lineup Examples (aggregate summary metadata only)
+    signature_comps = []
+    for g in reversed(tgames[-12:]):
+        m = g["macro"][tid]
+        role_map: dict[str, str] = {}
+        ac = Counter()
+        for r in g["roster"]:
+            if r["team_id"] == tid:
+                rl = r.get("role", "") or get_champ_trait(r["character_name"]).prior_roles[0]
+                role_map[rl] = r["character_name"]
+                ac[get_champ_trait(r["character_name"]).archetype] += 1
+        if len(role_map) == 5:
+            opp_name = g["team2_name"] if g["team1_id"] == tid else g["team1_name"]
+            signature_comps.append(
+                {
+                    "patch": g["patch"],
+                    "date": g["started_at"][:10],
+                    "side": m["map_side"],
+                    "is_fp": bool(m["is_first_pick"]),
+                    "won": bool(m["won"]),
+                    "game_number": g["game_number"],
+                    "opponent": opp_name,
+                    "archetype": ac.most_common(1)[0][0] if ac else "skirmish",
+                    "lineup": {r: role_map.get(r, "") for r in ROLES},
+                }
+            )
+        if len(signature_comps) >= 6:
+            break
+
+    # Recent 6 Series Scoreboard Summary
+    by_sid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    sid_order: list[str] = []
+    for g in tgames:
+        sid = g["series_id"]
+        if sid not in by_sid:
+            sid_order.append(sid)
+        by_sid[sid].append(g)
+
+    recent_series = []
+    for sid in reversed(sid_order[-6:]):
+        sg = sorted(by_sid[sid], key=lambda x: x["game_number"])
+        g0 = sg[0]
+        opp_name = g0["team2_name"] if g0["team1_id"] == tid else g0["team1_name"]
+        ow = sum(1 for x in sg if x["winner_team_id"] == tid)
+        ew = len(sg) - ow
+        recent_series.append(
+            {
+                "date": g0["started_at"][:10],
+                "event": g0.get("event", ""),
+                "patch": g0["patch"],
+                "opponent": opp_name,
+                "our_wins": ow,
+                "opp_wins": ew,
+                "won_series": ow > ew,
+            }
+        )
+
+    return {
+        "region": region,
+        "side_order_matrix": matrix_2x2,
+        "game_number_splits": game_num_splits,
+        "signature_comps": signature_comps,
+        "recent_series": recent_series,
+        "scenarios": scenarios,
+    }
