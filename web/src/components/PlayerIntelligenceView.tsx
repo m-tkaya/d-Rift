@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -9,6 +9,7 @@ import {
   Search,
   Sparkles,
   Swords,
+  Trophy,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -24,11 +25,13 @@ import {
 import { ChampAvatar } from "./ChampAvatar";
 import { SectionHeading, TeamCrest } from "./TacticalPrimitives";
 import { ROLES } from "@/lib/draft-engine";
+import { filterFilmPerspectiveRows } from "@/lib/film-room";
 import { roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
   EvidenceSelection,
   FilmRoomQuery,
+  HydratedFilmMatch,
   Locale,
   PlayerDirectoryEntry,
   PlayerProfile,
@@ -36,6 +39,10 @@ import type {
   TeamDossier,
   TeamsIndexBundle,
 } from "@/lib/types";
+
+export type PlayerLabExternalFocus =
+  | { type: "player"; player: PlayerDirectoryEntry; nonce: number }
+  | { type: "matrix"; champion: string; nonce: number };
 
 interface PlayerIntelligenceViewProps {
   teamsIndex: TeamsIndexBundle;
@@ -51,6 +58,10 @@ interface PlayerIntelligenceViewProps {
   locale: Locale;
   onInspectEvidence: (sel: EvidenceSelection) => void;
   onOpenFilmRoom: (q: FilmRoomQuery) => void;
+  filmMatches?: HydratedFilmMatch[];
+  filmMode?: "full_corpus" | "showcase_only" | "loading";
+  onEnsureFilmLoaded?: () => void;
+  externalFocus?: PlayerLabExternalFocus | null;
 }
 
 type SortKey =
@@ -96,6 +107,10 @@ export function PlayerIntelligenceView({
   locale,
   onInspectEvidence,
   onOpenFilmRoom,
+  filmMatches = [],
+  filmMode = "showcase_only",
+  onEnsureFilmLoaded,
+  externalFocus,
 }: PlayerIntelligenceViewProps) {
   const [mode, setMode] = useState<"h2h" | "directory" | "matrix">("h2h");
   const [selectedRole, setSelectedRole] = useState<Role>("mid");
@@ -112,9 +127,183 @@ export function PlayerIntelligenceView({
   } | null>(null);
   const [loadingGlobal, setLoadingGlobal] = useState(false);
 
+  // Per-Player Inline Season & Tournament Split Filter (powered by 1,697-game GRID corpus!)
+  const [playerSeasonFilter, setPlayerSeasonFilter] = useState<"all" | "2026" | "2025">("all");
+  const [playerEventFilter, setPlayerEventFilter] = useState<string>("ALL");
+
   // Champion Counter & 2v2 Matrix state
   const [matrixQuery, setMatrixQuery] = useState("");
   const [matrixChamp, setMatrixChamp] = useState<string>("Orianna");
+
+  // React to Global Omni-Search jumps (directly open a player dossier or champion matrix!)
+  useEffect(() => {
+    if (!externalFocus) return;
+    if (externalFocus.type === "matrix") {
+      setMode("matrix");
+      setInspectedGlobal(null);
+      setMatrixChamp(externalFocus.champion);
+      return;
+    }
+    if (externalFocus.type === "player") {
+      setMode("directory");
+      setPlayerSeasonFilter("all");
+      setPlayerEventFilter("ALL");
+      onEnsureFilmLoaded?.();
+      let cancelled = false;
+      (async () => {
+        setLoadingGlobal(true);
+        const td = await onFetchTeam(externalFocus.player.team_id);
+        if (cancelled) return;
+        setLoadingGlobal(false);
+        if (!td) return;
+        const pl =
+          td.active_lineup[externalFocus.player.role] ??
+          Object.values(td.active_lineup).find(
+            (x) =>
+              x.player_id === externalFocus.player.player_id ||
+              x.player_name.toLowerCase() === externalFocus.player.player_name.toLowerCase()
+          );
+        if (pl) setInspectedGlobal({ team: td, player: pl });
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [externalFocus, onFetchTeam, onEnsureFilmLoaded]);
+
+  // Ensure full 1,697-game match corpus loads whenever inspecting a single player dossier
+  useEffect(() => {
+    if (inspectedGlobal) {
+      onEnsureFilmLoaded?.();
+    }
+  }, [inspectedGlobal, onEnsureFilmLoaded]);
+
+  // Compute live tournament splits & tournament-filtered champion pool for `inspectedGlobal`
+  const inspectedPlayerFilm = useMemo(() => {
+    if (!inspectedGlobal || filmMatches.length === 0) return null;
+    const allRows = filterFilmPerspectiveRows(filmMatches, {
+      playerId: inspectedGlobal.player.player_id,
+    });
+    const rows =
+      allRows.length > 0
+        ? allRows
+        : filterFilmPerspectiveRows(filmMatches, {
+            playerName: inspectedGlobal.player.player_name,
+          });
+    if (rows.length === 0) return null;
+
+    let n2026 = 0;
+    let n2025 = 0;
+    const evMap = new Map<string, { games: number; wins: number; latestDate: string }>();
+    for (const r of rows) {
+      if (r.match.date.startsWith("2026")) n2026++;
+      else if (r.match.date.startsWith("2025")) n2025++;
+      if (playerSeasonFilter !== "all" && !r.match.date.startsWith(playerSeasonFilter)) continue;
+      const cur = evMap.get(r.match.event) ?? { games: 0, wins: 0, latestDate: "" };
+      cur.games++;
+      if (r.won) cur.wins++;
+      if (r.match.date > cur.latestDate) cur.latestDate = r.match.date;
+      evMap.set(r.match.event, cur);
+    }
+    const tournaments = Array.from(evMap.entries())
+      .map(([event, v]) => ({
+        event,
+        games: v.games,
+        wins: v.wins,
+        wr: v.games > 0 ? v.wins / v.games : 0,
+        latestDate: v.latestDate,
+      }))
+      .sort((a, b) => b.latestDate.localeCompare(a.latestDate) || b.games - a.games);
+
+    const scopedRows = rows.filter((r) => {
+      if (playerSeasonFilter !== "all" && !r.match.date.startsWith(playerSeasonFilter)) return false;
+      if (playerEventFilter !== "ALL" && r.match.event !== playerEventFilter) return false;
+      return true;
+    });
+
+    const champMap = new Map<
+      string,
+      {
+        games: number;
+        wins: number;
+        k: number;
+        d: number;
+        a: number;
+        gds: number[];
+        csmSum: number;
+        blind: number;
+        counter: number;
+      }
+    >();
+    let totW = 0;
+    let totK = 0;
+    let totD = 0;
+    let totA = 0;
+    const allGds: number[] = [];
+
+    for (const r of scopedRows) {
+      const fp = r.focalPlayer;
+      if (!fp || !fp.champion) continue;
+      if (r.won) totW++;
+      totK += fp.kills;
+      totD += fp.deaths;
+      totA += fp.assists;
+      if (fp.gd14 !== null) allGds.push(fp.gd14);
+
+      const durMin = Math.max(10, r.match.durationSec / 60);
+      const cur = champMap.get(fp.champion) ?? {
+        games: 0,
+        wins: 0,
+        k: 0,
+        d: 0,
+        a: 0,
+        gds: [],
+        csmSum: 0,
+        blind: 0,
+        counter: 0,
+      };
+      cur.games++;
+      if (r.won) cur.wins++;
+      cur.k += fp.kills;
+      cur.d += fp.deaths;
+      cur.a += fp.assists;
+      cur.csmSum += fp.cs / durMin;
+      if (fp.gd14 !== null) cur.gds.push(fp.gd14);
+      if (fp.pickSeq > 0 && r.laneOpponent && r.laneOpponent.pickSeq > 0) {
+        if (fp.pickSeq < r.laneOpponent.pickSeq) cur.blind++;
+        else if (fp.pickSeq > r.laneOpponent.pickSeq) cur.counter++;
+      }
+      champMap.set(fp.champion, cur);
+    }
+
+    const poolRows = Array.from(champMap.entries())
+      .map(([champion, v]) => ({
+        champion,
+        games: v.games,
+        wins: v.wins,
+        wr: v.games > 0 ? v.wins / v.games : 0,
+        avgGd14: v.gds.length > 0 ? Math.round(v.gds.reduce((s, x) => s + x, 0) / v.gds.length) : null,
+        kda: Number(((v.k + v.a) / Math.max(1, v.d)).toFixed(2)),
+        avgCsm: Number((v.csmSum / Math.max(1, v.games)).toFixed(1)),
+        blind: v.blind,
+        counter: v.counter,
+      }))
+      .sort((a, b) => b.games - a.games || b.wr - a.wr);
+
+    return {
+      totalGamesAll: rows.length,
+      n2026,
+      n2025,
+      tournaments,
+      scopedGames: scopedRows.length,
+      scopedWins: totW,
+      scopedWr: scopedRows.length > 0 ? totW / scopedRows.length : 0,
+      scopedKda: Number(((totK + totA) / Math.max(1, totD)).toFixed(2)),
+      scopedGd14:
+        allGds.length > 0 ? Math.round(allGds.reduce((s, x) => s + x, 0) / allGds.length) : null,
+      poolRows,
+    };
+  }, [inspectedGlobal, filmMatches, playerSeasonFilter, playerEventFilter]);
 
   const ourPl = ourLineup[selectedRole];
   const oppPl = oppLineup[selectedRole];
@@ -258,6 +447,9 @@ export function PlayerIntelligenceView({
   }, [teamsIndex.players_directory, dirTier1Only, dirRole, dirRegion, dirQuery, dirSort]);
 
   const handleOpenGlobalPlayer = async (entry: PlayerDirectoryEntry) => {
+    setPlayerSeasonFilter("all");
+    setPlayerEventFilter("ALL");
+    onEnsureFilmLoaded?.();
     setLoadingGlobal(true);
     const td = await onFetchTeam(entry.team_id);
     setLoadingGlobal(false);
@@ -1047,16 +1239,256 @@ export function PlayerIntelligenceView({
               ))}
             </div>
 
-            <div>
-              <SectionHeading
-                title={locale === "tr" ? "Tam Şampiyon Havuzu & Maç Kanıtları" : "Complete Champion Pool & Match Receipts"}
-                subtitle={
-                  locale === "tr"
-                    ? `${inspectedGlobal.player.comfort_count_ge3} konfor (3+m) · ${inspectedGlobal.player.played_distinct} farklı şampiyon`
-                    : `${inspectedGlobal.player.comfort_count_ge3} comfort (3+g) · ${inspectedGlobal.player.played_distinct} distinct champions`
-                }
-              />
-              {renderPoolTable(inspectedGlobal.team, inspectedGlobal.player)}
+            <div className="space-y-4">
+              {filmMode === "loading" && !inspectedPlayerFilm && (
+                <div className="rounded-xl bg-white/[0.03] px-4 py-2.5 text-[12px] text-[#93C5FD]">
+                  {locale === "tr"
+                    ? "Turnuva & maç bazlı şampiyon geçmişi yükleniyor..."
+                    : "Loading tournament & match-level champion splits..."}
+                </div>
+              )}
+
+              {/* Inline Season & Tournament Selector directly on the Player Profile! */}
+              {inspectedPlayerFilm && (
+                <div className="rounded-xl bg-white/[0.03] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#93C5FD]">
+                        <Trophy className="h-3.5 w-3.5" />
+                        {locale === "tr"
+                          ? "Turnuva & Sezon Bazlı Şampiyon Havuzu"
+                          : "Tournament & Season Champion Splits"}
+                      </span>
+                      <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px] tabular-nums">
+                        {(
+                          [
+                            ["all", locale === "tr" ? "Tümü" : "All", inspectedPlayerFilm.totalGamesAll],
+                            ["2026", "2026", inspectedPlayerFilm.n2026],
+                            ["2025", "2025", inspectedPlayerFilm.n2025],
+                          ] as const
+                        ).map(([sv, lbl, cnt]) => (
+                          <button
+                            key={sv}
+                            type="button"
+                            disabled={cnt === 0 && sv !== "all"}
+                            onClick={() => {
+                              setPlayerSeasonFilter(sv);
+                              setPlayerEventFilter("ALL");
+                            }}
+                            className={`rounded-md px-2.5 py-0.5 font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                              playerSeasonFilter === sv
+                                ? "bg-white text-[#09090B] font-semibold"
+                                : "text-[#8E8E99] hover:text-white"
+                            }`}
+                          >
+                            {lbl} ({cnt})
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenFilmRoom({
+                          playerId: inspectedGlobal.player.player_id,
+                          playerName: inspectedGlobal.player.player_name,
+                          teamId: inspectedGlobal.team.team_id,
+                          teamName: inspectedGlobal.team.team_name,
+                          role: inspectedGlobal.player.role,
+                          initialEvent: playerEventFilter !== "ALL" ? playerEventFilter : undefined,
+                        })
+                      }
+                      className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-white/12 cursor-pointer"
+                    >
+                      <Film className="h-3.5 w-3.5 text-[#60A5FA]" />
+                      <span>
+                        {locale === "tr" ? "Tüm Maçları Film Odasında Aç" : "Open All Matches in Film Room"}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Clickable Tournament Chips with Exact Games & WR */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPlayerEventFilter("ALL")}
+                      className={`rounded-lg px-2.5 py-1 text-[11.5px] font-medium tabular-nums cursor-pointer ${
+                        playerEventFilter === "ALL"
+                          ? "bg-[#3B82F6]/20 text-[#93C5FD] ring-1 ring-inset ring-[#3B82F6]/45 font-semibold"
+                          : "bg-white/[0.04] text-[#A1A1AA] hover:bg-white/[0.08] hover:text-white"
+                      }`}
+                    >
+                      {locale === "tr" ? "Tüm Turnuvalar" : "All Tournaments"} (
+                      {playerSeasonFilter === "all"
+                        ? inspectedPlayerFilm.totalGamesAll
+                        : playerSeasonFilter === "2026"
+                          ? inspectedPlayerFilm.n2026
+                          : inspectedPlayerFilm.n2025}
+                      )
+                    </button>
+                    {inspectedPlayerFilm.tournaments.map((ev) => {
+                      const active = playerEventFilter === ev.event;
+                      return (
+                        <button
+                          key={ev.event}
+                          type="button"
+                          onClick={() => setPlayerEventFilter(active ? "ALL" : ev.event)}
+                          className={`rounded-lg px-2.5 py-1 text-[11.5px] font-medium tabular-nums cursor-pointer ${
+                            active
+                              ? "bg-[#3B82F6]/20 text-[#93C5FD] ring-1 ring-inset ring-[#3B82F6]/45 font-semibold"
+                              : "bg-white/[0.04] text-[#D4D4D8] hover:bg-white/[0.08] hover:text-white"
+                          }`}
+                        >
+                          {ev.event}{" "}
+                          <span className="text-[10.5px] text-[#8E8E99]">
+                            {ev.games}g · {Math.round(ev.wr * 100)}%
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Live Tournament-Scoped KPI Banner when a Season or Tournament is active */}
+                  {(playerEventFilter !== "ALL" || playerSeasonFilter !== "all") && (
+                    <div className="flex flex-wrap items-center gap-4 border-t border-white/[0.06] pt-2.5 text-[12px] tabular-nums">
+                      <span className="font-semibold text-white">
+                        {playerEventFilter !== "ALL"
+                          ? playerEventFilter
+                          : `${playerSeasonFilter} ${locale === "tr" ? "Sezonu" : "Season"}`}
+                      </span>
+                      <span className="text-[#A1A1AA]">
+                        {inspectedPlayerFilm.scopedWins}W–
+                        {inspectedPlayerFilm.scopedGames - inspectedPlayerFilm.scopedWins}L (
+                        <strong className="text-[#34D399]">
+                          {Math.round(inspectedPlayerFilm.scopedWr * 100)}%
+                        </strong>
+                        )
+                      </span>
+                      <span className="text-[#A1A1AA]">
+                        KDA <strong className="text-white">{inspectedPlayerFilm.scopedKda.toFixed(2)}</strong>
+                      </span>
+                      {inspectedPlayerFilm.scopedGd14 !== null && (
+                        <span className="text-[#A1A1AA]">
+                          GD@14{" "}
+                          <strong
+                            className={
+                              inspectedPlayerFilm.scopedGd14 >= 0 ? "text-[#34D399]" : "text-[#F87171]"
+                            }
+                          >
+                            {inspectedPlayerFilm.scopedGd14 >= 0 ? "+" : ""}
+                            {inspectedPlayerFilm.scopedGd14}g
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <SectionHeading
+                  title={
+                    playerEventFilter !== "ALL"
+                      ? `${playerEventFilter} — ${locale === "tr" ? "Şampiyon Havuzu" : "Champion Pool"}`
+                      : locale === "tr"
+                        ? "Tam Şampiyon Havuzu & Maç Kanıtları"
+                        : "Complete Champion Pool & Match Receipts"
+                  }
+                  subtitle={
+                    locale === "tr"
+                      ? `${inspectedGlobal.player.comfort_count_ge3} konfor (3+m) · ${inspectedGlobal.player.played_distinct} farklı şampiyon · Herhangi bir şampiyona tıklayıp maç & turnuva detayını aç`
+                      : `${inspectedGlobal.player.comfort_count_ge3} comfort (3+g) · ${inspectedGlobal.player.played_distinct} distinct champions · Click any champion for full matches & draft order`
+                  }
+                />
+
+                {inspectedPlayerFilm &&
+                (playerEventFilter !== "ALL" || playerSeasonFilter !== "all") ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left font-mono text-[11.5px] tabular-nums">
+                      <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
+                        <tr>
+                          <th className="py-2 pr-2">{locale === "tr" ? "Şampiyon" : "Champion"}</th>
+                          <th className="py-2 px-1.5">W–L</th>
+                          <th className="py-2 px-1.5">GD@14</th>
+                          <th className="py-2 px-1.5">KDA</th>
+                          <th className="py-2 px-1.5">CS/m</th>
+                          <th className="py-2 px-1.5">{locale === "tr" ? "Kör/Ctr" : "Blind/Ctr"}</th>
+                          <th className="py-2 pl-1.5 text-right">{locale === "tr" ? "Maçlar" : "Film"}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.05]">
+                        {inspectedPlayerFilm.poolRows.map((row) => (
+                          <tr
+                            key={row.champion}
+                            onClick={() =>
+                              onOpenFilmRoom({
+                                champion: row.champion,
+                                playerId: inspectedGlobal.player.player_id,
+                                playerName: inspectedGlobal.player.player_name,
+                                teamId: inspectedGlobal.team.team_id,
+                                teamName: inspectedGlobal.team.team_name,
+                                role: inspectedGlobal.player.role,
+                                initialEvent: playerEventFilter !== "ALL" ? playerEventFilter : undefined,
+                              })
+                            }
+                            className="hover:bg-white/[0.05] cursor-pointer transition-colors"
+                          >
+                            <td className="py-2 pr-2">
+                              <div className="flex items-center gap-2">
+                                <ChampAvatar
+                                  name={row.champion}
+                                  ddKey={model.champions[row.champion]?.dd_key}
+                                  size="xs"
+                                />
+                                <span className="font-sans text-[12.5px] font-medium text-white">
+                                  {row.champion}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="py-2 px-1.5">
+                              <span
+                                className={
+                                  row.wr >= 0.55
+                                    ? "text-[#34D399]"
+                                    : row.wr < 0.45
+                                      ? "text-[#F87171]"
+                                      : "text-[#E4E4E7]"
+                                }
+                              >
+                                {row.wins}–{row.games - row.wins} ({Math.round(row.wr * 100)}%)
+                              </span>
+                            </td>
+                            <td className="py-2 px-1.5">
+                              {row.avgGd14 !== null ? (
+                                <span className={row.avgGd14 >= 0 ? "text-[#34D399]" : "text-[#F87171]"}>
+                                  {row.avgGd14 >= 0 ? "+" : ""}
+                                  {row.avgGd14}g
+                                </span>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                            <td className="py-2 px-1.5 text-[#E4E4E7]">{row.kda.toFixed(2)}</td>
+                            <td className="py-2 px-1.5 text-[#A1A1AA]">{row.avgCsm.toFixed(1)}</td>
+                            <td className="py-2 px-1.5 text-[#8E8E99]">
+                              {row.blind}/{row.counter}
+                            </td>
+                            <td className="py-2 pl-1.5 text-right">
+                              <span className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] text-white">
+                                <Film className="h-3 w-3 text-[#60A5FA]" />
+                                {row.games}g
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  renderPoolTable(inspectedGlobal.team, inspectedGlobal.player)
+                )}
+              </div>
             </div>
           </div>
         </div>

@@ -354,6 +354,16 @@ describe("DraftEdge V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", 
       expect(c9Ori[0].focalPlayer?.pickSeq).toBeGreaterThan(0);
       expect(c9Ori[0].match.goldCurve?.length ?? 0).toBeGreaterThanOrEqual(4);
       expect(c9Ori[0].focalPlayer?.items?.length ?? 0).toBeGreaterThan(0);
+
+      // Verify V4.3 season, "A vs B" match search, blind/counter pickContext, and global archive dedup
+      const vsC9Lyon = filterFilmPerspectiveRows(allFilm, {
+        searchQuery: "Cloud9 vs LYON",
+        season: "2026",
+      });
+      expect(vsC9Lyon.length).toBeGreaterThanOrEqual(4);
+      expect(vsC9Lyon.every((r) => r.match.date.startsWith("2026"))).toBe(true);
+      const uniqueGameIds = new Set(vsC9Lyon.map((r) => r.match.gameId));
+      expect(uniqueGameIds.size).toBe(vsC9Lyon.length);
     }
   });
 

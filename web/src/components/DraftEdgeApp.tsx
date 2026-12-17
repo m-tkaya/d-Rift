@@ -10,6 +10,7 @@ import {
   Layers,
   PanelLeft,
   Printer,
+  Search,
   Share2,
   ShieldCheck,
   Swords,
@@ -19,12 +20,13 @@ import {
 import { Toaster, toast } from "sonner";
 import { Bo5SeriesPlanner } from "./Bo5SeriesPlanner";
 import { ChampionFilmRoomModal } from "./ChampionFilmRoomModal";
+import { CommandSearchModal } from "./CommandSearchModal";
 import { DraftCockpitView } from "./DraftCockpitView";
 import { EvidenceDrawer } from "./EvidenceDrawer";
 import { HomeCommandCenter } from "./HomeCommandCenter";
 import { MethodologyDrawer } from "./MethodologyDrawer";
 import { PatchIntelDrawer } from "./PatchIntelDrawer";
-import { PlayerIntelligenceView } from "./PlayerIntelligenceView";
+import { PlayerIntelligenceView, type PlayerLabExternalFocus } from "./PlayerIntelligenceView";
 import { PrintableStageSheet } from "./PrintableStageSheet";
 import { ScoutingWorkspace } from "./ScoutingWorkspace";
 import { TeamCrest } from "./TacticalPrimitives";
@@ -91,6 +93,8 @@ export function DraftEdgeApp({
   const [locale, setLocale] = useState<Locale>("en");
   const [methodologyOpen, setMethodologyOpen] = useState(false);
   const [globalSwitcherSide, setGlobalSwitcherSide] = useState<"our" | "opp" | null>(null);
+  const [cmdSearchOpen, setCmdSearchOpen] = useState(false);
+  const [playerLabFocus, setPlayerLabFocus] = useState<PlayerLabExternalFocus | null>(null);
   const [patchDrawer, setPatchDrawer] = useState<{
     open: boolean;
     mode: "patch" | "tournament";
@@ -127,6 +131,27 @@ export function DraftEdgeApp({
       setFilmMode("showcase_only");
     }
   }, []);
+
+  const handleOpenCommandSearch = useCallback(() => {
+    setCmdSearchOpen(true);
+    void ensureFilmLoaded();
+  }, [ensureFilmLoaded]);
+
+  // Global Cmd+K / Ctrl+K shortcut for instant Omni-Search (Teams, Players, Champions, Tournaments, Matches)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdSearchOpen((prev) => {
+          const next = !prev;
+          if (next) void ensureFilmLoaded();
+          return next;
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [ensureFilmLoaded]);
 
   const handleOpenFilmRoom = useCallback(
     (q: FilmRoomQuery) => {
@@ -699,6 +724,23 @@ export function DraftEdgeApp({
                 </button>
               </div>
 
+              {/* Global Omni-Search Trigger (Teams, Players, Champions, Tournaments, Matches — Ctrl+K) */}
+              <button
+                type="button"
+                onClick={handleOpenCommandSearch}
+                className="tactical-btn flex w-full items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#141418] px-3 py-2 text-left text-[12px] text-[#8E8E99] hover:border-white/20 hover:bg-[#19191F] hover:text-white cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                  <Search className="h-3.5 w-3.5 shrink-0 text-[#60A5FA]" />
+                  <span className="truncate">
+                    {locale === "tr" ? "Takım, oyuncu, maç ara..." : "Search teams, players..."}
+                  </span>
+                </span>
+                <kbd className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[#A1A1AA]">
+                  Ctrl K
+                </kbd>
+              </button>
+
               {/* Global Matchup Context Selector (Single Source of Truth — Zero Native <select>!) */}
               <div className="rounded-xl bg-[#141418] p-2.5 space-y-1.5 border border-white/[0.05]">
                 <div className="flex items-center justify-between px-1 text-[11px] font-medium text-[#71717A]">
@@ -926,6 +968,17 @@ export function DraftEdgeApp({
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
+                  onClick={handleOpenCommandSearch}
+                  title={locale === "tr" ? "Genel Arama (Ctrl+K)" : "Global Search (Ctrl+K)"}
+                  className="tactical-btn inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2.5 py-1 text-[11.5px] text-[#D4D4D8] hover:bg-white/12 hover:text-white cursor-pointer"
+                >
+                  <Search className="h-3.5 w-3.5 text-[#60A5FA]" />
+                  <span className="hidden sm:inline">
+                    {locale === "tr" ? "Ara" : "Search"}
+                  </span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setMethodologyOpen(true)}
                   className="tactical-btn inline-flex items-center gap-1 rounded-md bg-white/[0.05] px-2 py-1 text-[11px] text-[#D4D4D8] hover:bg-white/10 cursor-pointer"
                 >
@@ -1070,6 +1123,10 @@ export function DraftEdgeApp({
                 locale={locale}
                 onInspectEvidence={(sel) => setEvidenceSelection(sel)}
                 onOpenFilmRoom={handleOpenFilmRoom}
+                filmMatches={filmMatches}
+                filmMode={filmMode}
+                onEnsureFilmLoaded={ensureFilmLoaded}
+                externalFocus={playerLabFocus}
               />
             )}
 
@@ -1143,6 +1200,33 @@ export function DraftEdgeApp({
           </footer>
         </div>
       </div>
+
+      {/* Global Omni-Search Command Palette (Teams, Players, Champions, Tournaments & 1,697 Matches — Ctrl+K) */}
+      <CommandSearchModal
+        open={cmdSearchOpen}
+        onClose={() => setCmdSearchOpen(false)}
+        teamsIndex={teamsIndex}
+        patchIntel={patchIntel}
+        model={model}
+        filmMatches={filmMatches}
+        filmMode={filmMode}
+        locale={locale}
+        onSelectTeamScouting={(tid) => {
+          void handleSelectOppTeam(tid);
+          setWorkspace("scouting");
+        }}
+        onSelectPlayerProfile={(pl) => {
+          setPlayerLabFocus({ type: "player", player: pl, nonce: Date.now() });
+          setWorkspace("players");
+        }}
+        onSelectChampionMatrix={(ch) => {
+          setPlayerLabFocus({ type: "matrix", champion: ch, nonce: Date.now() });
+          setWorkspace("players");
+        }}
+        onOpenFilmRoom={handleOpenFilmRoom}
+        onOpenPatchIntel={handleOpenPatchIntel}
+        onSimulateMatch={(m) => void handleSimulateFilmMatch(m)}
+      />
 
       {/* Global Searchable 44-Team Picker Modal (Replaces Native <select> Everywhere) */}
       <TeamSwitcherModal

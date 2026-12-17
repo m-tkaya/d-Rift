@@ -381,6 +381,20 @@ export function ScoutingWorkspace({
 
             <button
               type="button"
+              onClick={() =>
+                onOpenFilmRoom({
+                  teamId: focusedTeam.team_id,
+                  teamName: focusedTeam.team_name,
+                })
+              }
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:bg-white/[0.1] cursor-pointer"
+            >
+              <Film className="h-3.5 w-3.5 text-[#60A5FA]" />
+              <span>{locale === "tr" ? "Maçlar & Turnuvalar" : "Matches & Tournaments"}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleCopyExecBrief}
               className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:bg-white/[0.1] cursor-pointer"
             >

@@ -9,6 +9,7 @@ import {
   Film,
   Filter,
   Play,
+  Search,
   Shield,
   Sparkles,
   Swords,
@@ -76,25 +77,31 @@ export function ChampionFilmRoomModal({
   onOpenPatchIntel,
   fallbackTeamDossier,
 }: ChampionFilmRoomModalProps) {
+  const [selectedSeason, setSelectedSeason] = useState<"all" | "2026" | "2025">("all");
   const [selectedEvent, setSelectedEvent] = useState<string>("ALL");
   const [selectedPatch, setSelectedPatch] = useState<string>("ALL");
   const [selectedSide, setSelectedSide] = useState<"all" | "blue" | "red">("all");
   const [selectedOrder, setSelectedOrder] = useState<"all" | "fp" | "sp">("all");
+  const [selectedPickContext, setSelectedPickContext] = useState<"all" | "blind" | "counter">("all");
   const [selectedOutcome, setSelectedOutcome] = useState<"all" | "win" | "loss">("all");
   const [selectedRole, setSelectedRole] = useState<Role | "all">("all");
   const [vsChampFilter, setVsChampFilter] = useState<string>("ALL");
+  const [matchSearch, setMatchSearch] = useState<string>("");
   const [selectedMatch, setSelectedMatch] = useState<HydratedFilmMatch | null>(null);
 
   // Sync local filter state when a new FilmRoomQuery arrives
   useEffect(() => {
     if (!query) return;
+    setSelectedSeason("all");
     setSelectedEvent(query.initialEvent || "ALL");
     setSelectedPatch(query.initialPatch || "ALL");
     setSelectedSide("all");
     setSelectedOrder("all");
+    setSelectedPickContext("all");
     setSelectedOutcome("all");
     setSelectedRole(query.role || "all");
     setVsChampFilter(query.vsChampion || "ALL");
+    setMatchSearch("");
 
     if (query.initialMatchId) {
       const exact = matches.find((m) => m.gameId === query.initialMatchId);
@@ -128,7 +135,7 @@ export function ChampionFilmRoomModal({
   }, [query, selectedMatch, onClose]);
 
   // Base scope rows (before Tournament / Patch / Side / Order / Outcome / VsChamp sub-filters)
-  // so dropdowns & quick tournament pills always list all relevant tournaments for the current scope!
+  // so Season & Tournament pills always list all relevant tournaments with exact W-L for the current scope!
   const scopeBaseRows = useMemo(() => {
     if (!query) return [];
     return filterFilmPerspectiveRows(matches, {
@@ -141,21 +148,45 @@ export function ChampionFilmRoomModal({
     });
   }, [matches, query, selectedRole]);
 
-  const availableEvents = useMemo(() => {
-    const counts = new Map<string, number>();
+  const seasonCounts = useMemo(() => {
+    let n2026 = 0;
+    let n2025 = 0;
     for (const r of scopeBaseRows) {
-      counts.set(r.match.event, (counts.get(r.match.event) ?? 0) + 1);
+      if (r.match.date.startsWith("2026")) n2026++;
+      else if (r.match.date.startsWith("2025")) n2025++;
     }
-    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+    return { all: scopeBaseRows.length, "2026": n2026, "2025": n2025 };
   }, [scopeBaseRows]);
+
+  const availableEvents = useMemo(() => {
+    const map = new Map<string, { games: number; wins: number; latestDate: string }>();
+    for (const r of scopeBaseRows) {
+      if (selectedSeason !== "all" && !r.match.date.startsWith(selectedSeason)) continue;
+      const cur = map.get(r.match.event) ?? { games: 0, wins: 0, latestDate: "" };
+      cur.games++;
+      if (r.won) cur.wins++;
+      if (r.match.date > cur.latestDate) cur.latestDate = r.match.date;
+      map.set(r.match.event, cur);
+    }
+    return Array.from(map.entries())
+      .map(([event, v]) => ({
+        event,
+        games: v.games,
+        wins: v.wins,
+        wr: v.games > 0 ? v.wins / v.games : 0,
+        latestDate: v.latestDate,
+      }))
+      .sort((a, b) => b.latestDate.localeCompare(a.latestDate) || b.games - a.games);
+  }, [scopeBaseRows, selectedSeason]);
 
   const availablePatches = useMemo(() => {
     const set = new Set<string>();
     for (const r of scopeBaseRows) {
+      if (selectedSeason !== "all" && !r.match.date.startsWith(selectedSeason)) continue;
       if (r.match.patch) set.add(r.match.patch);
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
-  }, [scopeBaseRows]);
+  }, [scopeBaseRows, selectedSeason]);
 
   // Top played champions in this Player/Team/Coach scope (for quick 1-click champion switching!)
   const quickChampsInScope = useMemo(() => {
@@ -194,23 +225,29 @@ export function ChampionFilmRoomModal({
       playerName: query.playerId ? undefined : query.playerName,
       coachName: query.coachName,
       role: selectedRole,
+      season: selectedSeason,
       event: selectedEvent,
       patch: selectedPatch,
       side: selectedSide,
       order: selectedOrder,
+      pickContext: selectedPickContext,
       outcome: selectedOutcome,
       vsChampion: vsChampFilter,
+      searchQuery: matchSearch,
     });
   }, [
     matches,
     query,
     selectedRole,
+    selectedSeason,
     selectedEvent,
     selectedPatch,
     selectedSide,
     selectedOrder,
+    selectedPickContext,
     selectedOutcome,
     vsChampFilter,
+    matchSearch,
   ]);
 
   const summary = useMemo(() => summarizeFilmRows(filteredRows), [filteredRows]);
@@ -889,48 +926,148 @@ export function ChampionFilmRoomModal({
               </div>
             )}
 
-            {/* Multi-Dimensional Filter Ribbon (Tournament, Patch, Side, Order, Outcome, Role, VsChamp) */}
-            <div className="luxury-panel rounded-xl p-3.5 space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[#D9B36C]">
-                  <Filter className="h-3.5 w-3.5" />
-                  {isTr ? "Turnuva & Filtre" : "Tournament & Slice"}
+            {/* Multi-Dimensional Filter Ribbon (Season, Clickable Tournament Chips, Patch, Search, Side, Order, Blind/Counter, Outcome, Role) */}
+            <div className="studio-surface rounded-2xl p-4 space-y-3">
+              {/* Row 1: Season Switcher + Inline Match/Opponent Search + Patch Select */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#93C5FD]">
+                    <Trophy className="h-3.5 w-3.5" />
+                    {isTr ? "Sezon & Turnuva" : "Season & Tournament"}
+                  </span>
+
+                  {/* Season Quick Pills */}
+                  <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px] tabular-nums">
+                    {(
+                      [
+                        ["all", isTr ? "Tümü" : "All", seasonCounts.all],
+                        ["2026", "2026", seasonCounts["2026"]],
+                        ["2025", "2025", seasonCounts["2025"]],
+                      ] as const
+                    ).map(([sv, lbl, cnt]) => (
+                      <button
+                        key={sv}
+                        type="button"
+                        disabled={cnt === 0 && sv !== "all"}
+                        onClick={() => {
+                          setSelectedSeason(sv);
+                          setSelectedEvent("ALL");
+                        }}
+                        className={`rounded-md px-2.5 py-1 font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                          selectedSeason === sv
+                            ? "bg-white text-[#09090B] font-semibold"
+                            : "text-[#8E8E99] hover:text-white"
+                        }`}
+                      >
+                        {lbl} ({cnt})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Inline Opponent / Team / Player / Match Search */}
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717A]" />
+                    <input
+                      type="text"
+                      value={matchSearch}
+                      onChange={(e) => setMatchSearch(e.target.value)}
+                      placeholder={
+                        isTr
+                          ? "Rakip, oyuncu veya maç ara (C9 vs LYON)..."
+                          : "Filter opponent, player or match..."
+                      }
+                      className="w-56 sm:w-64 rounded-lg border border-white/10 bg-[#09090B] pl-8 pr-2.5 py-1 text-[12px] text-white placeholder:text-[#71717A] focus:border-[#3B82F6] focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Patch Dropdown */}
+                  <select
+                    aria-label={t(locale, "film_filter_patch")}
+                    value={selectedPatch}
+                    onChange={(e) => setSelectedPatch(e.target.value)}
+                    className="rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1 text-[11.5px] text-[#E4E4E7] tabular-nums focus:border-[#3B82F6] focus:outline-none"
+                  >
+                    <option value="ALL">{t(locale, "film_filter_patch")}</option>
+                    {availablePatches.map((pch) => (
+                      <option key={pch} value={pch}>
+                        v{pch}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Row 2: Prominent Clickable Tournament Chips (with game counts & exact WR!) */}
+              {availableEvents.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.06]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEvent("ALL")}
+                    className={`rounded-lg px-2.5 py-1 text-[11.5px] font-medium tabular-nums cursor-pointer transition-colors ${
+                      selectedEvent === "ALL"
+                        ? "bg-[#3B82F6]/20 text-[#93C5FD] ring-1 ring-inset ring-[#3B82F6]/45 font-semibold"
+                        : "bg-white/[0.04] text-[#A1A1AA] hover:bg-white/[0.08] hover:text-white"
+                    }`}
+                  >
+                    {t(locale, "film_filter_tournament")} (
+                    {selectedSeason === "all"
+                      ? seasonCounts.all
+                      : selectedSeason === "2026"
+                        ? seasonCounts["2026"]
+                        : seasonCounts["2025"]}
+                    )
+                  </button>
+                  {availableEvents.slice(0, 12).map((ev) => {
+                    const active = selectedEvent === ev.event;
+                    const showWr = Boolean(query.teamId || query.playerId || query.playerName || query.champion || query.coachName);
+                    return (
+                      <button
+                        key={ev.event}
+                        type="button"
+                        onClick={() => setSelectedEvent(active ? "ALL" : ev.event)}
+                        className={`rounded-lg px-2.5 py-1 text-[11.5px] font-medium tabular-nums cursor-pointer transition-colors ${
+                          active
+                            ? "bg-[#3B82F6]/20 text-[#93C5FD] ring-1 ring-inset ring-[#3B82F6]/45 font-semibold"
+                            : "bg-white/[0.035] text-[#D4D4D8] hover:bg-white/[0.08] hover:text-white"
+                        }`}
+                      >
+                        <span>{ev.event}</span>
+                        <span className="ml-1.5 text-[10.5px] text-[#8E8E99]">
+                          {ev.games}g
+                          {showWr && ev.games >= 2 ? ` · ${Math.round(ev.wr * 100)}%` : ""}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {availableEvents.length > 12 && (
+                    <select
+                      aria-label={t(locale, "film_filter_tournament")}
+                      value={selectedEvent}
+                      onChange={(e) => setSelectedEvent(e.target.value)}
+                      className="rounded-lg border border-white/10 bg-[#09090B] px-2 py-1 text-[11px] text-[#D4D4D8] focus:border-[#3B82F6] focus:outline-none"
+                    >
+                      <option value="ALL">+{availableEvents.length - 12} {isTr ? "daha..." : "more..."}</option>
+                      {availableEvents.map((ev) => (
+                        <option key={ev.event} value={ev.event}>
+                          {ev.event} ({ev.games}g)
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
+              {/* Row 3: Compact Tactical Slice Controls (Side, Order, Blind/Counter, Outcome, Role) */}
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/[0.06]">
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#71717A]">
+                  <Filter className="h-3 w-3" />
+                  {isTr ? "Dilim:" : "Slice:"}
                 </span>
 
-                {/* Tournament Dropdown */}
-                <select
-                  aria-label={t(locale, "film_filter_tournament")}
-                  value={selectedEvent}
-                  onChange={(e) => setSelectedEvent(e.target.value)}
-                  className="rounded-lg border border-white/12 bg-[#121218] px-2.5 py-1 font-mono text-[11px] text-[#F6F5F1] focus:border-[#D9B36C] focus:outline-none"
-                >
-                  <option value="ALL">
-                    {t(locale, "film_filter_tournament")} ({scopeBaseRows.length})
-                  </option>
-                  {availableEvents.map(([evName, cnt]) => (
-                    <option key={evName} value={evName}>
-                      {evName} ({cnt}g)
-                    </option>
-                  ))}
-                </select>
-
-                {/* Patch Dropdown */}
-                <select
-                  aria-label={t(locale, "film_filter_patch")}
-                  value={selectedPatch}
-                  onChange={(e) => setSelectedPatch(e.target.value)}
-                  className="rounded-lg border border-white/12 bg-[#121218] px-2.5 py-1 font-mono text-[11px] text-[#E4E4E7] focus:border-[#D9B36C] focus:outline-none"
-                >
-                  <option value="ALL">{t(locale, "film_filter_patch")}</option>
-                  {availablePatches.map((pch) => (
-                    <option key={pch} value={pch}>
-                      v{pch}
-                    </option>
-                  ))}
-                </select>
-
                 {/* Side Filter */}
-                <div className="inline-flex rounded-lg border border-white/10 bg-[#0D0D12] p-0.5 font-mono text-[10px]">
+                <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px]">
                   {(
                     [
                       ["all", isTr ? "Tümü" : "All"],
@@ -942,9 +1079,13 @@ export function ChampionFilmRoomModal({
                       key={val}
                       type="button"
                       onClick={() => setSelectedSide(val)}
-                      className={`rounded px-2 py-0.5 cursor-pointer ${
+                      className={`rounded-md px-2 py-0.5 cursor-pointer ${
                         selectedSide === val
-                          ? "bg-white/12 font-semibold text-white"
+                          ? val === "blue"
+                            ? "bg-[#3B82F6]/22 font-semibold text-[#93C5FD]"
+                            : val === "red"
+                              ? "bg-[#EF4444]/22 font-semibold text-[#FCA5A5]"
+                              : "bg-white/12 font-semibold text-white"
                           : "text-[#8E8E99] hover:text-white"
                       }`}
                     >
@@ -954,7 +1095,7 @@ export function ChampionFilmRoomModal({
                 </div>
 
                 {/* Pick Order Filter */}
-                <div className="inline-flex rounded-lg border border-white/10 bg-[#0D0D12] p-0.5 font-mono text-[10px]">
+                <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px]">
                   {(
                     [
                       ["all", isTr ? "Sıra" : "Order"],
@@ -966,9 +1107,9 @@ export function ChampionFilmRoomModal({
                       key={val}
                       type="button"
                       onClick={() => setSelectedOrder(val)}
-                      className={`rounded px-2 py-0.5 cursor-pointer ${
+                      className={`rounded-md px-2 py-0.5 cursor-pointer ${
                         selectedOrder === val
-                          ? "bg-[#D9B36C]/20 font-semibold text-[#F0D59B]"
+                          ? "bg-white/14 font-semibold text-white"
                           : "text-[#8E8E99] hover:text-white"
                       }`}
                     >
@@ -977,8 +1118,34 @@ export function ChampionFilmRoomModal({
                   ))}
                 </div>
 
+                {/* Blind vs Counter Pick Context Filter */}
+                {(query.champion || query.playerId || query.playerName) && (
+                  <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px]">
+                    {(
+                      [
+                        ["all", isTr ? "Kör/Counter" : "Blind/Ctr"],
+                        ["blind", isTr ? "Kör Seçim" : "Blind"],
+                        ["counter", "Counter"],
+                      ] as const
+                    ).map(([val, lbl]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => setSelectedPickContext(val)}
+                        className={`rounded-md px-2 py-0.5 cursor-pointer ${
+                          selectedPickContext === val
+                            ? "bg-[#3B82F6]/22 font-semibold text-[#93C5FD]"
+                            : "text-[#8E8E99] hover:text-white"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 {/* Outcome Filter */}
-                <div className="inline-flex rounded-lg border border-white/10 bg-[#0D0D12] p-0.5 font-mono text-[10px]">
+                <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px]">
                   {(
                     [
                       ["all", "W/L"],
@@ -990,12 +1157,12 @@ export function ChampionFilmRoomModal({
                       key={val}
                       type="button"
                       onClick={() => setSelectedOutcome(val)}
-                      className={`rounded px-2 py-0.5 cursor-pointer ${
+                      className={`rounded-md px-2 py-0.5 cursor-pointer ${
                         selectedOutcome === val
                           ? val === "win"
                             ? "bg-[#10B981]/20 font-semibold text-[#34D399]"
                             : val === "loss"
-                              ? "bg-[#E5485E]/20 font-semibold text-[#FB7185]"
+                              ? "bg-[#EF4444]/20 font-semibold text-[#F87171]"
                               : "bg-white/12 font-semibold text-white"
                           : "text-[#8E8E99] hover:text-white"
                       }`}
@@ -1006,15 +1173,15 @@ export function ChampionFilmRoomModal({
                 </div>
 
                 {/* Role Filter (Flex Picks!) */}
-                <div className="inline-flex rounded-lg border border-white/10 bg-[#0D0D12] p-0.5 font-mono text-[10px]">
+                <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px]">
                   {(["all", ...ROLES] as const).map((rl) => (
                     <button
                       key={rl}
                       type="button"
                       onClick={() => setSelectedRole(rl)}
-                      className={`rounded px-1.5 py-0.5 uppercase cursor-pointer ${
+                      className={`rounded-md px-1.5 py-0.5 cursor-pointer ${
                         selectedRole === rl
-                          ? "bg-[#D9B36C]/20 font-semibold text-[#F0D59B]"
+                          ? "bg-white/14 font-semibold text-white"
                           : "text-[#8E8E99] hover:text-white"
                       }`}
                     >
@@ -1027,43 +1194,12 @@ export function ChampionFilmRoomModal({
                   <button
                     type="button"
                     onClick={() => setVsChampFilter("ALL")}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#38BDF8]/45 bg-[#38BDF8]/15 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#7DD3FC] cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#3B82F6]/18 px-2.5 py-1 text-[11px] font-semibold text-[#93C5FD] cursor-pointer"
                   >
                     vs {vsChampFilter} ×
                   </button>
                 )}
               </div>
-
-              {/* Top Tournament Quick Pills */}
-              {availableEvents.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.05]">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedEvent("ALL")}
-                    className={`rounded-md border px-2 py-0.5 font-mono text-[10px] cursor-pointer ${
-                      selectedEvent === "ALL"
-                        ? "border-[#D9B36C]/50 bg-[#D9B36C]/15 text-[#F0D59B]"
-                        : "border-white/[0.07] bg-white/[0.02] text-[#8E8E99] hover:text-white"
-                    }`}
-                  >
-                    {isTr ? "Tümü" : "All"} ({scopeBaseRows.length})
-                  </button>
-                  {availableEvents.slice(0, 6).map(([evName, cnt]) => (
-                    <button
-                      key={evName}
-                      type="button"
-                      onClick={() => setSelectedEvent(evName)}
-                      className={`rounded-md border px-2 py-0.5 font-mono text-[10px] cursor-pointer ${
-                        selectedEvent === evName
-                          ? "border-[#D9B36C]/50 bg-[#D9B36C]/15 text-[#F0D59B]"
-                          : "border-white/[0.07] bg-white/[0.02] text-[#A1A1AA] hover:text-white"
-                      }`}
-                    >
-                      {evName} ({cnt})
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
 
             {/* Live Recomputed Filtered KPI Strip */}

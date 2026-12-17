@@ -287,12 +287,15 @@ export interface FilmFilterParams {
   playerName?: string;
   coachName?: string;
   role?: Role | "all";
+  season?: "all" | "2026" | "2025";
   event?: string;
   patch?: string;
   side?: "all" | "blue" | "red";
   order?: "all" | "fp" | "sp";
   outcome?: "all" | "win" | "loss";
+  pickContext?: "all" | "blind" | "counter";
   vsChampion?: string;
+  searchQuery?: string;
 }
 
 /**
@@ -303,10 +306,24 @@ export function filterFilmPerspectiveRows(
   params: FilmFilterParams
 ): FilmPerspectiveRow[] {
   const out: FilmPerspectiveRow[] = [];
+  const qNorm = (params.searchQuery ?? "").trim().toLowerCase();
+  const vsParts = qNorm.includes(" vs ")
+    ? qNorm.split(" vs ").map((s) => s.trim()).filter(Boolean)
+    : null;
 
   for (const m of matches) {
+    if (params.season && params.season !== "all" && !m.date.startsWith(params.season)) continue;
     if (params.event && params.event !== "ALL" && m.event !== params.event) continue;
     if (params.patch && params.patch !== "ALL" && m.patch !== params.patch) continue;
+
+    if (vsParts && vsParts.length === 2) {
+      const [a, b] = vsParts;
+      const t1 = m.team1Name.toLowerCase();
+      const t2 = m.team2Name.toLowerCase();
+      const pairHit =
+        (t1.includes(a) && t2.includes(b)) || (t1.includes(b) && t2.includes(a));
+      if (!pairHit) continue;
+    }
 
     for (const sideIdx of [1, 2] as const) {
       const ourTeamId = sideIdx === 1 ? m.team1Id : m.team2Id;
@@ -356,6 +373,48 @@ export function filterFilmPerspectiveRows(
       const laneOpp = focal ? oppRoster.find((p) => p.role === focal!.role) : undefined;
       if (params.vsChampion && params.vsChampion !== "ALL") {
         if (!laneOpp || laneOpp.champion !== params.vsChampion) continue;
+      }
+
+      if (params.pickContext && params.pickContext !== "all") {
+        if (!focal || !laneOpp || focal.pickSeq <= 0 || laneOpp.pickSeq <= 0) continue;
+        if (params.pickContext === "blind" && !(focal.pickSeq < laneOpp.pickSeq)) continue;
+        if (params.pickContext === "counter" && !(focal.pickSeq > laneOpp.pickSeq)) continue;
+      }
+
+      if (qNorm && !vsParts) {
+        const hit =
+          ourTeamName.toLowerCase().includes(qNorm) ||
+          oppTeamName.toLowerCase().includes(qNorm) ||
+          m.event.toLowerCase().includes(qNorm) ||
+          m.patch.toLowerCase().includes(qNorm) ||
+          ourCoach.toLowerCase().includes(qNorm) ||
+          oppCoach.toLowerCase().includes(qNorm) ||
+          ourRoster.some(
+            (p) =>
+              p.playerName.toLowerCase().includes(qNorm) ||
+              p.champion.toLowerCase().includes(qNorm)
+          ) ||
+          oppRoster.some(
+            (p) =>
+              p.playerName.toLowerCase().includes(qNorm) ||
+              p.champion.toLowerCase().includes(qNorm)
+          );
+        if (!hit) continue;
+      }
+
+      // Avoid emitting both sides of the same game when browsing global archive with no team/player/champ scope
+      if (
+        sideIdx === 2 &&
+        !params.teamId &&
+        !params.playerId &&
+        !params.playerName &&
+        !params.champion &&
+        !params.coachName &&
+        (!params.side || params.side === "all") &&
+        (!params.order || params.order === "all") &&
+        (!params.outcome || params.outcome === "all")
+      ) {
+        continue;
       }
 
       const ourBans = m.draftActions

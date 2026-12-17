@@ -2,6 +2,7 @@
 
 :root {
   color-scheme: dark;
+  --font-mono: var(--font-sans);
   --bg-canvas: #09090b;
   --bg-surface: #121215;
   --bg-raised: #19191e;
@@ -29,22 +30,28 @@ body {
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  font-feature-settings: "zero" 0;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
 .font-display {
   font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
+  font-feature-settings: "zero" 0;
   letter-spacing: -0.025em;
 }
 
+/* Clean tabular numbers using Inter (plain open 0 — zero dots or slashes inside 0!) */
 .font-mono {
-  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif !important;
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 0;
+  letter-spacing: -0.008em;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 0;
 }
 
 /* Modern LoL Esports Studio Surfaces — Clean Tonal Elevation, Zero Box-in-Box Clutter */
