@@ -7,6 +7,7 @@ import {
   ChevronUp,
   ClipboardCopy,
   Eye,
+  Film,
   Flame,
   Layers,
   Play,
@@ -49,6 +50,7 @@ import type {
   DraftModelBundle,
   EraScope,
   EvidenceSelection,
+  FilmRoomQuery,
   Locale,
   PlayerProfile,
   Role,
@@ -73,6 +75,7 @@ interface ScoutingWorkspaceProps {
   model: DraftModelBundle;
   locale: Locale;
   onInspectEvidence: (sel: EvidenceSelection) => void;
+  onOpenFilmRoom: (q: FilmRoomQuery) => void;
   onNavigatePlayers: () => void;
   onNavigateCockpit: () => void;
   onNavigatePlanner: () => void;
@@ -122,6 +125,7 @@ export function ScoutingWorkspace({
   model,
   locale,
   onInspectEvidence,
+  onOpenFilmRoom,
   onNavigatePlayers,
   onNavigateCockpit,
   onNavigatePlanner,
@@ -558,7 +562,20 @@ export function ScoutingWorkspace({
                     {card.type === "priority_denial" && card.champion ? (
                       <>
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenFilmRoom({
+                                champion: card.champion,
+                                playerName: card.player_name,
+                                teamId: focusedTeam.team_id,
+                                teamName: focusedTeam.team_name,
+                                role: card.role,
+                              })
+                            }
+                            title={t(locale, "film_inspect_champ_hint")}
+                            className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
+                          >
                             <ChampAvatar
                               name={card.champion}
                               ddKey={model.champions[card.champion]?.dd_key}
@@ -566,7 +583,7 @@ export function ScoutingWorkspace({
                             />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className="truncate font-display text-[17px] font-semibold uppercase text-[#F6F5F1]">
+                                <span className="truncate font-display text-[17px] font-semibold uppercase text-[#F6F5F1] group-hover:text-[#F0D59B] transition-colors">
                                   {card.champion}
                                 </span>
                                 {card.hot_streak && (
@@ -580,7 +597,7 @@ export function ScoutingWorkspace({
                                 {card.player_name} · {roleLabel(card.role, locale)}
                               </div>
                             </div>
-                          </div>
+                          </button>
                           <EvidenceReceiptPill
                             label={`${card.with_k}/${card.with_n}`}
                             count={card.receipt_ids?.length ?? 0}
@@ -706,7 +723,22 @@ export function ScoutingWorkspace({
                 {h2hRecord.recent.length > 0 && (
                   <div className="space-y-1.5">
                     {h2hRecord.recent.map((rg, idx) => (
-                      <div key={idx} className="luxury-card rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() =>
+                          onOpenFilmRoom({
+                            teamId: ourTeam.team_id,
+                            teamName: ourTeam.team_name,
+                            initialMatchHint: {
+                              date: rg.date,
+                              oppName: oppTeam.team_name,
+                              gameNumber: rg.gnum,
+                            },
+                          })
+                        }
+                        className="tactical-btn luxury-card w-full rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-left text-[11.5px] hover:border-[#D9B36C]/45 cursor-pointer"
+                      >
                         <div className="flex items-center gap-2 font-mono text-[10.5px]">
                           <span className={`rounded px-1.5 py-0.5 font-bold ${rg.won ? "bg-[#10B981]/18 text-[#34D399]" : "bg-[#E5485E]/15 text-[#FB7185]"}`}>
                             {rg.won ? "W" : "L"}
@@ -723,7 +755,7 @@ export function ScoutingWorkspace({
                             <ChampAvatar key={ch} name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" className="!w-5 !h-5" />
                           ))}
                         </div>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -879,18 +911,34 @@ export function ScoutingWorkspace({
                 </div>
               )}
 
-              <div className="luxury-card rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div className="luxury-card rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-[13.5px] font-semibold text-[#F6F5F1]">{activeRegimeInfo.head_coach}</div>
                   <div className="font-mono text-[10.5px] text-[#8E8E99]">
                     {activeRegimeInfo.era_label} · {activeRegimeInfo.wins}W–{activeRegimeInfo.games - activeRegimeInfo.wins}L ({Math.round((activeRegimeInfo.wins / Math.max(1, activeRegimeInfo.games)) * 100)}%)
                   </div>
                 </div>
-                {compareMode && (
-                  <span className="font-mono text-[10px] text-[#7DD3FC]">
-                    {locale === "tr" ? `Mavi çizgi = ${ourTeam.team_name}` : `Blue marker = ${ourTeam.team_name}`}
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenFilmRoom({
+                        teamId: focusedTeam.team_id,
+                        teamName: focusedTeam.team_name,
+                        coachName: activeRegimeInfo.head_coach,
+                      })
+                    }
+                    className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#D9B36C]/40 bg-[#D9B36C]/12 px-2 py-1 font-mono text-[10px] font-semibold text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+                  >
+                    <Film className="h-3 w-3" />
+                    {t(locale, "film_inspect_coach_btn")}
+                  </button>
+                  {compareMode && (
+                    <span className="font-mono text-[10px] text-[#7DD3FC]">
+                      {locale === "tr" ? `Mavi = ${ourTeam.team_name}` : `Blue = ${ourTeam.team_name}`}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -955,14 +1003,28 @@ export function ScoutingWorkspace({
                     key={p.champion}
                     className="luxury-card flex items-center justify-between gap-2 rounded-lg px-3 py-2"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetTm = compareMode ? ourTeam : focusedTeam;
+                        onOpenFilmRoom({
+                          champion: p.champion,
+                          playerName: p.player_name,
+                          teamId: targetTm.team_id,
+                          teamName: targetTm.team_name,
+                          role: p.role,
+                        });
+                      }}
+                      title={t(locale, "film_inspect_champ_hint")}
+                      className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
+                    >
                       <ChampAvatar
                         name={p.champion}
                         ddKey={model.champions[p.champion]?.dd_key}
                         size="sm"
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-[13px] font-medium text-[#F6F5F1]">
+                        <div className="truncate text-[13px] font-medium text-[#F6F5F1] group-hover:text-[#F0D59B] transition-colors">
                           {p.champion}{" "}
                           <span className="font-mono text-[10.5px] text-[#8E8E99]">
                             · {p.player_name} ({roleLabel(p.role, locale)})
@@ -973,7 +1035,7 @@ export function ScoutingWorkspace({
                           {Math.round(p.player_wr * 100)}% WR ({p.player_games}g)
                         </div>
                       </div>
-                    </div>
+                    </button>
                     <EvidenceReceiptPill
                       label={`${p.banned_against_k}/${p.games_n}`}
                       count={p.receipt_ids?.length ?? 0}
@@ -1441,12 +1503,24 @@ export function ScoutingWorkspace({
                       </div>
                     )}
 
-                    {/* Top Comfort Pool */}
+                    {/* Top Comfort Pool (Click any champion -> Player + Champion Film Room!) */}
                     <div className="space-y-1.5">
                       {pl.pool.slice(0, 6).map((pe) => (
-                        <div
+                        <button
                           key={pe.champion}
-                          className="flex items-center justify-between gap-1.5 rounded-md bg-white/[0.02] px-2 py-1"
+                          type="button"
+                          onClick={() =>
+                            onOpenFilmRoom({
+                              champion: pe.champion,
+                              playerId: pl.player_id,
+                              playerName: pl.player_name,
+                              teamId: focusedTeam.team_id,
+                              teamName: focusedTeam.team_name,
+                              role: r,
+                            })
+                          }
+                          title={t(locale, "film_inspect_champ_hint")}
+                          className="tactical-btn flex w-full items-center justify-between gap-1.5 rounded-md border border-transparent bg-white/[0.02] px-2 py-1 text-left hover:border-[#D9B36C]/45 hover:bg-[#D9B36C]/[0.08] cursor-pointer"
                         >
                           <div className="flex items-center gap-1.5 min-w-0">
                             <ChampAvatar
@@ -1463,7 +1537,7 @@ export function ScoutingWorkspace({
                               {Math.round(pe.raw_wr * 100)}%
                             </strong>
                           </span>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -1569,11 +1643,26 @@ export function ScoutingWorkspace({
                 </thead>
                 <tbody className="divide-y divide-white/[0.05]">
                   {scenSlice.champion_picks.map((row) => (
-                    <tr key={row.champion} className="hover:bg-white/[0.02]">
+                    <tr
+                      key={row.champion}
+                      onClick={() =>
+                        onOpenFilmRoom({
+                          champion: row.champion,
+                          playerName: row.player,
+                          teamId: focusedTeam.team_id,
+                          teamName: focusedTeam.team_name,
+                          role: row.role,
+                        })
+                      }
+                      title={t(locale, "film_inspect_champ_hint")}
+                      className="hover:bg-[#D9B36C]/[0.07] cursor-pointer transition-colors"
+                    >
                       <td className="py-2 pr-2">
                         <div className="flex items-center gap-2">
                           <ChampAvatar name={row.champion} ddKey={model.champions[row.champion]?.dd_key} size="xs" />
-                          <span className="font-sans text-[12.5px] font-medium text-[#F6F5F1]">{row.champion}</span>
+                          <span className="font-sans text-[12.5px] font-medium text-[#F6F5F1] underline decoration-white/20 underline-offset-2">
+                            {row.champion}
+                          </span>
                         </div>
                       </td>
                       <td className="py-2 px-2 text-[#A1A1AA]">
@@ -1702,7 +1791,22 @@ export function ScoutingWorkspace({
             <SectionHeading title={t(locale, "signature_comps_heading")} />
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
               {activeExplorer.signature_comps.map((sc, idx) => (
-                <div key={idx} className="luxury-card rounded-xl p-3.5 space-y-2.5">
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() =>
+                    onOpenFilmRoom({
+                      teamId: focusedTeam.team_id,
+                      teamName: focusedTeam.team_name,
+                      initialMatchHint: {
+                        date: sc.date,
+                        oppName: sc.opponent,
+                        gameNumber: sc.game_number,
+                      },
+                    })
+                  }
+                  className="tactical-btn luxury-card rounded-xl p-3.5 space-y-2.5 text-left hover:border-[#D9B36C]/50 cursor-pointer"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       <span
@@ -1736,7 +1840,7 @@ export function ScoutingWorkspace({
                       {sc.gd14 !== null ? `GD@14 ${sc.gd14 >= 0 ? "+" : ""}${sc.gd14}g · ` : ""}v{sc.patch}
                     </span>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </div>

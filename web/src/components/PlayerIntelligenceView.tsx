@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
+  Film,
   Flame,
   Search,
   Sparkles,
@@ -21,12 +22,13 @@ import {
   Tooltip,
 } from "recharts";
 import { ChampAvatar } from "./ChampAvatar";
-import { EvidenceReceiptPill, SectionHeading } from "./TacticalPrimitives";
+import { SectionHeading } from "./TacticalPrimitives";
 import { ROLES } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
   EvidenceSelection,
+  FilmRoomQuery,
   Locale,
   PlayerDirectoryEntry,
   PlayerProfile,
@@ -48,6 +50,7 @@ interface PlayerIntelligenceViewProps {
   model: DraftModelBundle;
   locale: Locale;
   onInspectEvidence: (sel: EvidenceSelection) => void;
+  onOpenFilmRoom: (q: FilmRoomQuery) => void;
 }
 
 type SortKey =
@@ -92,6 +95,7 @@ export function PlayerIntelligenceView({
   model,
   locale,
   onInspectEvidence,
+  onOpenFilmRoom,
 }: PlayerIntelligenceViewProps) {
   const [mode, setMode] = useState<"h2h" | "directory" | "matrix">("h2h");
   const [selectedRole, setSelectedRole] = useState<Role>("mid");
@@ -382,11 +386,27 @@ export function PlayerIntelligenceView({
         </thead>
         <tbody className="divide-y divide-white/[0.05]">
           {pl.pool.slice(0, 12).map((pe) => (
-            <tr key={pe.champion} className="hover:bg-white/[0.02]">
+            <tr
+              key={pe.champion}
+              onClick={() =>
+                onOpenFilmRoom({
+                  champion: pe.champion,
+                  playerId: pl.player_id,
+                  playerName: pl.player_name,
+                  teamId: team.team_id,
+                  teamName: team.team_name,
+                  role: pl.role,
+                })
+              }
+              title={t(locale, "film_inspect_champ_hint")}
+              className="hover:bg-[#D9B36C]/[0.07] cursor-pointer transition-colors"
+            >
               <td className="py-1.5 pr-2">
                 <div className="flex items-center gap-2">
                   <ChampAvatar name={pe.champion} ddKey={model.champions[pe.champion]?.dd_key} size="xs" />
-                  <span className="font-sans text-[12px] font-medium text-[#F6F5F1]">{pe.champion}</span>
+                  <span className="font-sans text-[12px] font-medium text-[#F6F5F1] underline decoration-white/20 underline-offset-2">
+                    {pe.champion}
+                  </span>
                   {pe.hot_streak && <Flame className="h-3 w-3 text-amber-300" />}
                 </div>
               </td>
@@ -414,22 +434,24 @@ export function PlayerIntelligenceView({
               <td className="py-1.5 px-1.5 text-[#8E8E99]">
                 {pe.blind_p1 ?? 0}/{pe.counter_p2 ?? 0}
               </td>
-              <td className="py-1.5 pl-1.5 text-right">
-                <EvidenceReceiptPill
-                  label={`${pe.games}g`}
-                  count={pe.receipt_ids?.length ?? 0}
-                  locale={locale}
+              <td className="py-1.5 pl-1.5 text-right" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
                   onClick={() =>
-                    onInspectEvidence({
-                      title: `${pl.player_name} — ${pe.champion}`,
-                      subtitle: `${team.team_name} · ${pe.wins}W–${pe.games - pe.wins}L (${Math.round(pe.raw_wr * 100)}%)`,
-                      teamName: team.team_name,
+                    onOpenFilmRoom({
                       champion: pe.champion,
-                      receiptIds: pe.receipt_ids ?? [],
-                      gameLog: team.game_log,
+                      playerId: pl.player_id,
+                      playerName: pl.player_name,
+                      teamId: team.team_id,
+                      teamName: team.team_name,
+                      role: pl.role,
                     })
                   }
-                />
+                  className="tactical-btn inline-flex items-center gap-1 rounded border border-[#D9B36C]/35 bg-[#D9B36C]/10 px-2 py-0.5 font-mono text-[10px] text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+                >
+                  <Film className="h-3 w-3" />
+                  {pe.games}g
+                </button>
               </td>
             </tr>
           ))}
@@ -739,7 +761,18 @@ export function PlayerIntelligenceView({
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {contestedChamps.map(({ champion, ourEntry, oppEntry }) => (
-                  <div key={champion} className="luxury-card rounded-xl p-3 space-y-2">
+                  <button
+                    key={champion}
+                    type="button"
+                    onClick={() =>
+                      onOpenFilmRoom({
+                        champion,
+                        role: selectedRole,
+                      })
+                    }
+                    title={t(locale, "film_inspect_champ_hint")}
+                    className="tactical-btn luxury-card rounded-xl p-3 space-y-2 text-left hover:border-[#D9B36C]/50 cursor-pointer"
+                  >
                     <div className="flex items-center gap-2.5">
                       <ChampAvatar name={champion} ddKey={model.champions[champion]?.dd_key} size="sm" />
                       <div>
@@ -761,7 +794,7 @@ export function PlayerIntelligenceView({
                         {Math.round(oppEntry.raw_wr * 100)}%)
                       </span>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
@@ -1049,9 +1082,19 @@ export function PlayerIntelligenceView({
               <div className="flex items-center gap-3">
                 <ChampAvatar name={matrixChamp} ddKey={model.champions[matrixChamp]?.dd_key} size="md" />
                 <div>
-                  <h2 className="font-display text-[24px] font-semibold uppercase text-[#F6F5F1] leading-none">
-                    {matrixChamp}
-                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-display text-[24px] font-semibold uppercase text-[#F6F5F1] leading-none">
+                      {matrixChamp}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => onOpenFilmRoom({ champion: matrixChamp })}
+                      className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#D9B36C]/45 bg-[#D9B36C]/12 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+                    >
+                      <Film className="h-3 w-3" />
+                      {locale === "tr" ? "Pro Maçlarını Aç (Film Odası)" : "Inspect Pro Matches (Film Room)"}
+                    </button>
+                  </div>
                   <div className="mt-1 font-mono text-[10.5px] text-[#8E8E99]">
                     {locale === "tr" ? "2026 Tier-1 Varlık" : "2026 Tier-1 Presence"}:{" "}
                     <strong className="text-[#F0D59B]">
@@ -1107,13 +1150,15 @@ export function PlayerIntelligenceView({
               ) : (
                 <div className="space-y-2">
                   {matrixDetails.countersAgainstTarget.map((lc) => (
-                    <button
+                    <div
                       key={`${lc.champ}-${lc.role}`}
-                      type="button"
-                      onClick={() => setMatrixChamp(lc.champ)}
-                      className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#D9B36C]/45 cursor-pointer"
+                      className="luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setMatrixChamp(lc.champ)}
+                        className="flex items-center gap-2 min-w-0 text-left hover:text-[#F0D59B] cursor-pointer"
+                      >
                         <ChampAvatar name={lc.champ} ddKey={model.champions[lc.champ]?.dd_key} size="sm" />
                         <div className="min-w-0">
                           <div className="truncate text-[13px] font-medium text-[#F6F5F1]">{lc.champ}</div>
@@ -1121,17 +1166,33 @@ export function PlayerIntelligenceView({
                             {roleLabel(lc.role, locale)} · n={lc.games}g
                           </div>
                         </div>
-                      </div>
-                      <div className="text-right font-mono text-[11px] tabular-nums">
-                        <div className={(lc.avg_gd14 ?? 0) >= 0 ? "text-[#34D399] font-semibold" : "text-[#FB7185]"}>
-                          {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14` : "—"}
+                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right font-mono text-[11px] tabular-nums">
+                          <div className={(lc.avg_gd14 ?? 0) >= 0 ? "text-[#34D399] font-semibold" : "text-[#FB7185]"}>
+                            {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14` : "—"}
+                          </div>
+                          <div className="text-[9.5px] text-[#D9B36C]">
+                            Elo {lc.elo_edge >= 0 ? "+" : ""}
+                            {Math.round(lc.elo_edge * 100)}pp
+                          </div>
                         </div>
-                        <div className="text-[9.5px] text-[#D9B36C]">
-                          Elo {lc.elo_edge >= 0 ? "+" : ""}
-                          {Math.round(lc.elo_edge * 100)}pp
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenFilmRoom({
+                              champion: lc.champ,
+                              vsChampion: matrixChamp,
+                              role: lc.role,
+                            })
+                          }
+                          title={`${lc.champ} vs ${matrixChamp} Film Room`}
+                          className="tactical-btn rounded-md border border-[#D9B36C]/35 bg-[#D9B36C]/10 p-1.5 text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+                        >
+                          <Film className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                    </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -1150,13 +1211,15 @@ export function PlayerIntelligenceView({
               ) : (
                 <div className="space-y-2">
                   {matrixDetails.targetGoodInto.map((lc) => (
-                    <button
+                    <div
                       key={`${lc.vs}-${lc.role}`}
-                      type="button"
-                      onClick={() => setMatrixChamp(lc.vs)}
-                      className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#38BDF8]/45 cursor-pointer"
+                      className="luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setMatrixChamp(lc.vs)}
+                        className="flex items-center gap-2 min-w-0 text-left hover:text-[#7DD3FC] cursor-pointer"
+                      >
                         <ChampAvatar name={lc.vs} ddKey={model.champions[lc.vs]?.dd_key} size="sm" />
                         <div className="min-w-0">
                           <div className="truncate text-[13px] font-medium text-[#F6F5F1]">vs {lc.vs}</div>
@@ -1164,17 +1227,33 @@ export function PlayerIntelligenceView({
                             {roleLabel(lc.role, locale)} · n={lc.games}g
                           </div>
                         </div>
-                      </div>
-                      <div className="text-right font-mono text-[11px] tabular-nums">
-                        <div className={(lc.avg_gd14 ?? 0) >= 0 ? "text-[#34D399] font-semibold" : "text-[#FB7185]"}>
-                          {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14` : "—"}
+                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right font-mono text-[11px] tabular-nums">
+                          <div className={(lc.avg_gd14 ?? 0) >= 0 ? "text-[#34D399] font-semibold" : "text-[#FB7185]"}>
+                            {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14` : "—"}
+                          </div>
+                          <div className="text-[9.5px] text-[#7DD3FC]">
+                            Elo {lc.elo_edge >= 0 ? "+" : ""}
+                            {Math.round(lc.elo_edge * 100)}pp
+                          </div>
                         </div>
-                        <div className="text-[9.5px] text-[#7DD3FC]">
-                          Elo {lc.elo_edge >= 0 ? "+" : ""}
-                          {Math.round(lc.elo_edge * 100)}pp
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenFilmRoom({
+                              champion: matrixChamp,
+                              vsChampion: lc.vs,
+                              role: lc.role,
+                            })
+                          }
+                          title={`${matrixChamp} vs ${lc.vs} Film Room`}
+                          className="tactical-btn rounded-md border border-[#38BDF8]/35 bg-[#38BDF8]/10 p-1.5 text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
+                        >
+                          <Film className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                    </button>
+                    </div>
                   ))}
                 </div>
               )}

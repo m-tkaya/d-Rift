@@ -14,9 +14,18 @@ import {
   recommendSlotActions,
   resolveTeamRolesAndFlex,
 } from "./draft-engine";
+import {
+  filterFilmPerspectiveRows,
+  hydrateMatchFilmBundle,
+  hydrateShowcaseSeriesToFilm,
+  pickSeqToBadge,
+  summarizeFilmRows,
+} from "./film-room";
 import { DICTIONARY } from "./i18n";
 import type {
   DraftModelBundle,
+  MatchFilmBundle,
+  ShowcaseSeries,
   TeamDossier,
   TeamsIndexBundle,
   ValidationReportBundle,
@@ -312,6 +321,36 @@ describe("DraftEdge V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", 
         expect(Math.abs(got.score - exp.raw_score)).toBeLessThan(0.002);
         expect(Math.abs(got.probability - exp.prob)).toBeLessThan(0.0005);
       }
+    }
+  });
+
+  it("hydrates Film Room matches, filters by tournament & lane matchup, and preserves 20-turn pick order", () => {
+    const showcaseRaw: { series: ShowcaseSeries[] } = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "showcase_series.json"), "utf-8")
+    );
+    const showcaseMatches = hydrateShowcaseSeriesToFilm(showcaseRaw.series);
+    expect(showcaseMatches.length).toBeGreaterThanOrEqual(10);
+    expect(showcaseMatches[0].draftActions).toHaveLength(20);
+    expect(pickSeqToBadge(7)).toBe("FP P1");
+    expect(pickSeqToBadge(20)).toBe("SP P5");
+
+    const localFilmPath = path.resolve(__dirname, "../../.local-data/match_film.json");
+    if (fs.existsSync(localFilmPath)) {
+      const filmBundle: MatchFilmBundle = JSON.parse(fs.readFileSync(localFilmPath, "utf-8"));
+      const allFilm = hydrateMatchFilmBundle(filmBundle);
+      expect(allFilm.length).toBeGreaterThanOrEqual(1600);
+
+      // Filter Cloud9 Kia Orianna matches and verify summary & lane matchups populate
+      const c9Ori = filterFilmPerspectiveRows(allFilm, {
+        teamId: "47351",
+        champion: "Orianna",
+      });
+      expect(c9Ori.length).toBeGreaterThanOrEqual(3);
+      const summ = summarizeFilmRows(c9Ori);
+      expect(summ.games).toBe(c9Ori.length);
+      expect(summ.laneMatchups.length).toBeGreaterThan(0);
+      expect(c9Ori[0].match.draftActions.length).toBe(20);
+      expect(c9Ori[0].focalPlayer?.pickSeq).toBeGreaterThan(0);
     }
   });
 });

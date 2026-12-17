@@ -1,24 +1,31 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { X, Calendar, ShieldCheck } from "lucide-react";
+import { X, Calendar, Film, ShieldCheck } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
 import { OrderBadge, SideBadge } from "./TacticalPrimitives";
 import { t } from "@/lib/i18n";
-import type { DraftModelBundle, EvidenceSelection, Locale } from "@/lib/types";
+import type { DraftModelBundle, EvidenceSelection, FilmRoomQuery, Locale } from "@/lib/types";
 
 interface EvidenceDrawerProps {
   selection: EvidenceSelection | null;
   model: DraftModelBundle;
   locale: Locale;
   onClose: () => void;
+  onOpenFilmRoom?: (q: FilmRoomQuery) => void;
 }
 
 /**
  * Slide-Over Match Evidence Receipts Drawer.
- * Opens whenever a coach clicks any `k/n` evidence pill, revealing the exact official GRID matches behind the stat.
+ * Opens whenever a coach clicks any `k/n` evidence pill, and connects straight into the Full Match & Draft Screen.
  */
-export function EvidenceDrawer({ selection, model, locale, onClose }: EvidenceDrawerProps) {
+export function EvidenceDrawer({
+  selection,
+  model,
+  locale,
+  onClose,
+  onOpenFilmRoom,
+}: EvidenceDrawerProps) {
   useEffect(() => {
     if (!selection) return;
     const onKey = (e: KeyboardEvent) => {
@@ -102,9 +109,17 @@ export function EvidenceDrawer({ selection, model, locale, onClose }: EvidenceDr
               const [date, patch, opp, sideChar, fpBit, wonBit, gnum, gd14] = row;
               const won = wonBit === 1;
               return (
-                <div
+                <button
                   key={`${date}-${opp}-${gnum}-${idx}`}
-                  className="luxury-card flex items-center justify-between gap-3 rounded-lg px-3.5 py-2.5"
+                  type="button"
+                  onClick={() =>
+                    onOpenFilmRoom?.({
+                      champion: selection.champion,
+                      teamName: selection.teamName,
+                      initialMatchHint: { date, oppName: opp, gameNumber: gnum },
+                    })
+                  }
+                  className="tactical-btn luxury-card flex w-full items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 text-left hover:border-[#D9B36C]/50 cursor-pointer"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2">
@@ -136,13 +151,19 @@ export function EvidenceDrawer({ selection, model, locale, onClose }: EvidenceDr
                           {gd14}g
                         </span>
                       )}
+                      {onOpenFilmRoom && (
+                        <span className="inline-flex items-center gap-0.5 text-[#D9B36C]">
+                          <Film className="h-3 w-3" />
+                          {t(locale, "film_open_match_screen")} →
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <SideBadge side={sideChar === "B" ? "blue" : "red"} locale={locale} />
                     <OrderBadge isFp={fpBit === 1} />
                   </div>
-                </div>
+                </button>
               );
             })
           )}

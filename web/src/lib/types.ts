@@ -708,7 +708,25 @@ export interface DraftModelBundle {
   empirical_setup_ban_tells: Record<string, EmpiricalSetupBanTell[]>;
 }
 
+export interface ShowcaseLineupEntry {
+  team_id: string;
+  player_id?: string;
+  player_name: string;
+  role: Role | string;
+  champion: string;
+  kills?: number;
+  deaths?: number;
+  assists?: number;
+  cs?: number;
+  gd14?: number | null;
+  control_wards?: number;
+  vision_score?: number;
+  solo_kills?: number;
+  pick_seq?: number;
+}
+
 export interface ShowcaseGame {
+  game_id?: string;
   game_number: number;
   patch: string;
   duration_sec: number;
@@ -716,8 +734,9 @@ export interface ShowcaseGame {
   first_pick_team_id: string;
   team1_side: MapSide;
   team2_side: MapSide;
+  team1_gd14?: number | null;
   draft_actions: { seq: number; type: "ban" | "pick"; team_id: string; champion: string }[];
-  lineups: { team_id: string; player_name: string; role: Role; champion: string }[];
+  lineups: ShowcaseLineupEntry[];
 }
 
 export interface ShowcaseSeries {
@@ -728,10 +747,127 @@ export interface ShowcaseSeries {
   patch: string;
   team1_id: string;
   team1_name: string;
+  team1_coach?: string;
   team2_id: string;
   team2_name: string;
+  team2_coach?: string;
   score_summary: string;
   games: ShowcaseGame[];
+}
+
+export type CompactFilmPlayerTuple = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number | null,
+  number,
+  number,
+  number,
+  number,
+];
+
+export interface CompactFilmMatch {
+  id: string;
+  sid: string;
+  d: string;
+  p: string;
+  ev: number;
+  gn: number;
+  dur: number;
+  t1: number;
+  t2: number;
+  c1: number;
+  c2: number;
+  t1s: 0 | 1;
+  fpt: 0 | 1;
+  w: 0 | 1;
+  gd14: number | null;
+  da: number[];
+  r1: CompactFilmPlayerTuple[];
+  r2: CompactFilmPlayerTuple[];
+}
+
+export interface MatchFilmBundle {
+  mode: "full_corpus" | "showcase_only";
+  games_count?: number;
+  champions?: string[];
+  events?: string[];
+  teams?: Array<[string, string]>;
+  players?: Array<[string, string]>;
+  coaches?: string[];
+  matches?: CompactFilmMatch[];
+}
+
+export interface HydratedFilmPlayer {
+  playerId: string;
+  playerName: string;
+  role: Role;
+  champion: string;
+  kills: number;
+  deaths: number;
+  assists: number;
+  cs: number;
+  gd14: number | null;
+  controlWards: number;
+  visionScore: number;
+  soloKills: number;
+  pickSeq: number;
+}
+
+export interface HydratedFilmDraftAction {
+  seq: number;
+  phase: 1 | 2;
+  type: "ban" | "pick";
+  orderSlot: "FP" | "SP";
+  label: string;
+  teamId: string;
+  teamName: string;
+  champion: string;
+}
+
+export interface HydratedFilmMatch {
+  gameId: string;
+  seriesId: string;
+  date: string;
+  patch: string;
+  event: string;
+  gameNumber: number;
+  durationSec: number;
+  team1Id: string;
+  team1Name: string;
+  team1Coach: string;
+  team1Side: MapSide;
+  team2Id: string;
+  team2Name: string;
+  team2Coach: string;
+  team2Side: MapSide;
+  firstPickTeamId: string;
+  winnerTeamId: string;
+  team1Gd14: number | null;
+  draftActions: HydratedFilmDraftAction[];
+  team1Roster: HydratedFilmPlayer[];
+  team2Roster: HydratedFilmPlayer[];
+}
+
+export interface FilmRoomQuery {
+  champion?: string;
+  teamId?: string;
+  teamName?: string;
+  playerId?: string;
+  playerName?: string;
+  coachName?: string;
+  role?: Role | "all";
+  vsChampion?: string;
+  initialEvent?: string;
+  initialMatchId?: string;
+  initialMatchHint?: {
+    date: string;
+    oppName: string;
+    gameNumber: number;
+  };
 }
 
 export interface PolicyMetrics {

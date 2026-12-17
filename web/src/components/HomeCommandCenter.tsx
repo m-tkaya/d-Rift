@@ -20,6 +20,7 @@ import { t } from "@/lib/i18n";
 import type {
   ActiveWorkspace,
   DraftModelBundle,
+  FilmRoomQuery,
   Locale,
   TeamDossier,
   TeamsIndexBundle,
@@ -35,6 +36,7 @@ interface HomeCommandCenterProps {
   onSwapTeams: () => void;
   onNavigate: (ws: ActiveWorkspace) => void;
   onOpenMethodology: () => void;
+  onOpenFilmRoom: (q: FilmRoomQuery) => void;
   model: DraftModelBundle;
   validationReport: ValidationReportBundle;
   locale: Locale;
@@ -54,6 +56,7 @@ export function HomeCommandCenter({
   onSwapTeams,
   onNavigate,
   onOpenMethodology,
+  onOpenFilmRoom,
   model,
   validationReport,
   locale,
@@ -400,9 +403,12 @@ export function HomeCommandCenter({
           />
           <div className="space-y-2">
             {topPatchChamps.map((cm) => (
-              <div
+              <button
                 key={cm.name}
-                className="luxury-card flex items-center justify-between gap-2 rounded-lg px-3 py-2"
+                type="button"
+                onClick={() => onOpenFilmRoom({ champion: cm.name })}
+                title={t(locale, "film_inspect_champ_hint")}
+                className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#D9B36C]/45 cursor-pointer"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <ChampAvatar name={cm.name} ddKey={cm.dd_key} size="sm" />
@@ -416,7 +422,7 @@ export function HomeCommandCenter({
                 <span className="shrink-0 rounded-md border border-[#D9B36C]/30 bg-[#D9B36C]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#F0D59B] tabular-nums">
                   {Math.round(cm.patch_presence * 100)}%
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         </div>

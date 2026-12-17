@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { Bo5SeriesPlanner } from "./Bo5SeriesPlanner";
+import { ChampionFilmRoomModal } from "./ChampionFilmRoomModal";
 import { DraftCockpitView } from "./DraftCockpitView";
 import { EvidenceDrawer } from "./EvidenceDrawer";
 import { HomeCommandCenter } from "./HomeCommandCenter";
@@ -33,6 +34,10 @@ import {
   recommendSlotActions,
   resolveTeamRolesAndFlex,
 } from "@/lib/draft-engine";
+import {
+  hydrateMatchFilmBundle,
+  hydrateShowcaseSeriesToFilm,
+} from "@/lib/film-room";
 import { t } from "@/lib/i18n";
 import type {
   ActiveWorkspace,
@@ -40,8 +45,11 @@ import type {
   DraftModelBundle,
   EvidenceSelection,
   FearlessBurnRecord,
+  FilmRoomQuery,
+  HydratedFilmMatch,
   Locale,
   MapSide,
+  MatchFilmBundle,
   PlayerProfile,
   Role,
   ShowcaseSeries,
@@ -73,6 +81,44 @@ export function DraftEdgeApp({
   const [locale, setLocale] = useState<Locale>("en");
   const [methodologyOpen, setMethodologyOpen] = useState(false);
   const [evidenceSelection, setEvidenceSelection] = useState<EvidenceSelection | null>(null);
+
+  // Lazy-loaded Full-Corpus Champion Film Room state (`GET /api/film` -> local 1,697 games or public showcase fallback)
+  const [filmRoomQuery, setFilmRoomQuery] = useState<FilmRoomQuery | null>(null);
+  const [filmMatches, setFilmMatches] = useState<HydratedFilmMatch[]>(() =>
+    hydrateShowcaseSeriesToFilm(showcaseSeries)
+  );
+  const [filmMode, setFilmMode] = useState<"full_corpus" | "showcase_only" | "loading">(
+    "showcase_only"
+  );
+  const filmFetchedRef = useRef(false);
+
+  const ensureFilmLoaded = useCallback(async () => {
+    if (filmFetchedRef.current) return;
+    filmFetchedRef.current = true;
+    setFilmMode("loading");
+    try {
+      const res = await fetch("/api/film");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload: MatchFilmBundle = await res.json();
+      if (payload.mode === "full_corpus" && payload.matches && payload.matches.length > 0) {
+        setFilmMatches(hydrateMatchFilmBundle(payload));
+        setFilmMode("full_corpus");
+      } else {
+        setFilmMode("showcase_only");
+      }
+    } catch {
+      setFilmMode("showcase_only");
+    }
+  }, []);
+
+  const handleOpenFilmRoom = useCallback(
+    (q: FilmRoomQuery) => {
+      setEvidenceSelection(null);
+      setFilmRoomQuery(q);
+      void ensureFilmLoaded();
+    },
+    [ensureFilmLoaded]
+  );
 
   // Lazy-loaded team dossier cache (keeps initial SSR payload ~8x smaller!)
   const [teamCache, setTeamCache] = useState<Record<string, TeamDossier>>(initialTeams);
@@ -309,6 +355,86 @@ export function DraftEdgeApp({
     });
     setActions(padded);
     toast.success(`${series.score_summary} · G${gm.game_number} loaded (20-Turn Replay Scrubber active)`);
+  };
+
+  // Load ANY official match from the Champion Film Room directly into Live Draft Cockpit + 20-Turn Scrubber!
+  const handleSimulateFilmMatch = async (match: HydratedFilmMatch, focusTeamId?: string) => {
+    await Promise.all([fetchTeamIfNeeded(match.team1Id), fetchTeamIfNeeded(match.team2Id)]);
+    const ourId = focusTeamId && (focusTeamId === match.team1Id || focusTeamId === match.team2Id)
+      ? focusTeamId
+      : match.team1Id;
+    const oppId = ourId === match.team1Id ? match.team2Id : match.team1Id;
+    setOurTeamId(ourId);
+    setOppTeamId(oppId);
+    setGameNumber(match.gameNumber);
+    setOurMapSide(ourId === match.team1Id ? match.team1Side : match.team2Side);
+    setOurIsFirstPick(match.firstPickTeamId === ourId);
+    setBurnedFearless([]);
+    setPriorSeriesBans({});
+    setActiveBlueprint(null);
+
+    const syntheticSeries: ShowcaseSeries = {
+      series_id: match.seriesId,
+      event: match.event,
+      stage: "",
+      date: match.date,
+      patch: match.patch,
+      team1_id: match.team1Id,
+      team1_name: match.team1Name,
+      team1_coach: match.team1Coach,
+      team2_id: match.team2Id,
+      team2_name: match.team2Name,
+      team2_coach: match.team2Coach,
+      score_summary: `${match.team1Name} vs ${match.team2Name}`,
+      games: [
+        {
+          game_id: match.gameId,
+          game_number: match.gameNumber,
+          patch: match.patch,
+          duration_sec: match.durationSec,
+          winner_team_id: match.winnerTeamId,
+          first_pick_team_id: match.firstPickTeamId,
+          team1_side: match.team1Side,
+          team2_side: match.team2Side,
+          team1_gd14: match.team1Gd14,
+          draft_actions: match.draftActions.map((d) => ({
+            seq: d.seq,
+            type: d.type,
+            team_id: d.teamId,
+            champion: d.champion,
+          })),
+          lineups: [
+            ...match.team1Roster.map((p) => ({
+              team_id: match.team1Id,
+              player_id: p.playerId,
+              player_name: p.playerName,
+              role: p.role,
+              champion: p.champion,
+            })),
+            ...match.team2Roster.map((p) => ({
+              team_id: match.team2Id,
+              player_id: p.playerId,
+              player_name: p.playerName,
+              role: p.role,
+              champion: p.champion,
+            })),
+          ],
+        },
+      ],
+    };
+
+    setActiveReplayGame({ series: syntheticSeries, gameIdx: 0 });
+    const padded = Array(20).fill("");
+    match.draftActions.slice(0, 12).forEach((da, idx) => {
+      padded[idx] = da.champion;
+    });
+    setActions(padded);
+    setWorkspace("cockpit");
+    toast.success(
+      locale === "tr"
+        ? `${match.team1Name} vs ${match.team2Name} (G${match.gameNumber}) Canlı Drafta yüklendi.`
+        : `Loaded ${match.team1Name} vs ${match.team2Name} (G${match.gameNumber}) in Live Draft Scrubber.`
+    );
   };
 
   const handleLaunchFromPlanner = (
@@ -629,6 +755,7 @@ export function DraftEdgeApp({
               onSwapTeams={handleSwapTeams}
               onNavigate={setWorkspace}
               onOpenMethodology={() => setMethodologyOpen(true)}
+              onOpenFilmRoom={handleOpenFilmRoom}
               model={model}
               validationReport={validationReport}
               locale={locale}
@@ -649,6 +776,7 @@ export function DraftEdgeApp({
               model={model}
               locale={locale}
               onInspectEvidence={(sel) => setEvidenceSelection(sel)}
+              onOpenFilmRoom={handleOpenFilmRoom}
               onNavigatePlayers={() => setWorkspace("players")}
               onNavigateCockpit={() => setWorkspace("cockpit")}
               onNavigatePlanner={() => setWorkspace("planner")}
@@ -670,6 +798,7 @@ export function DraftEdgeApp({
               model={model}
               locale={locale}
               onInspectEvidence={(sel) => setEvidenceSelection(sel)}
+              onOpenFilmRoom={handleOpenFilmRoom}
             />
           )}
 
@@ -742,12 +871,24 @@ export function DraftEdgeApp({
         </footer>
       </div>
 
-      {/* Slide-Over Drawers */}
+      {/* Slide-Over Drawers & Champion Film Room Studio */}
       <EvidenceDrawer
         selection={evidenceSelection}
         model={model}
         locale={locale}
         onClose={() => setEvidenceSelection(null)}
+        onOpenFilmRoom={handleOpenFilmRoom}
+      />
+
+      <ChampionFilmRoomModal
+        query={filmRoomQuery}
+        matches={filmMatches}
+        filmMode={filmMode}
+        model={model}
+        locale={locale}
+        onClose={() => setFilmRoomQuery(null)}
+        onUpdateQuery={setFilmRoomQuery}
+        onSimulateMatchInCockpit={handleSimulateFilmMatch}
       />
 
       <MethodologyDrawer

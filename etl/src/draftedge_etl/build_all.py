@@ -18,6 +18,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from .coaching_registry import resolve_coaching_regime
 from .ingest import ingest_grid_corpus
 from .models_and_backtest import run_models_and_walkforward_backtest
 from .ontology import ROLES
@@ -51,6 +52,8 @@ def _extract_showcase_series_excerpts(games: list[dict[str, Any]]) -> list[dict[
         t1_id, t2_id = g0["team1_id"], g0["team2_id"]
         t1_w = sum(1 for g in sgames if g["winner_team_id"] == t1_id)
         t2_w = len(sgames) - t1_w
+        c1_reg = resolve_coaching_regime(g0["team1_name"], g0["started_at"], g0.get("event", ""))
+        c2_reg = resolve_coaching_regime(g0["team2_name"], g0["started_at"], g0.get("event", ""))
         out.append(
             {
                 "series_id": sid,
@@ -60,11 +63,14 @@ def _extract_showcase_series_excerpts(games: list[dict[str, Any]]) -> list[dict[
                 "patch": g0["patch"],
                 "team1_id": t1_id,
                 "team1_name": g0["team1_name"],
+                "team1_coach": c1_reg.head_coach,
                 "team2_id": t2_id,
                 "team2_name": g0["team2_name"],
+                "team2_coach": c2_reg.head_coach,
                 "score_summary": f"{g0['team1_name']} {t1_w}–{t2_w} {g0['team2_name']}",
                 "games": [
                     {
+                        "game_id": g["game_id"],
                         "game_number": g["game_number"],
                         "patch": g["patch"],
                         "duration_sec": g["duration_sec"],
@@ -72,6 +78,7 @@ def _extract_showcase_series_excerpts(games: list[dict[str, Any]]) -> list[dict[
                         "first_pick_team_id": g["first_pick_team_id"],
                         "team1_side": g["team1_side"],
                         "team2_side": g["team2_side"],
+                        "team1_gd14": (g.get("macro", {}).get(t1_id) or {}).get("gd14"),
                         "draft_actions": [
                             {
                                 "seq": da["seq"],
@@ -84,9 +91,40 @@ def _extract_showcase_series_excerpts(games: list[dict[str, Any]]) -> list[dict[
                         "lineups": [
                             {
                                 "team_id": r["team_id"],
+                                "player_id": r["player_id"],
                                 "player_name": r["player_name"],
                                 "role": r.get("role", ""),
                                 "champion": r["character_name"],
+                                "kills": int(((g.get("player_box") or {}).get(r["player_id"]) or {}).get("kills") or 0),
+                                "deaths": int(((g.get("player_box") or {}).get(r["player_id"]) or {}).get("deaths") or 0),
+                                "assists": int(((g.get("player_box") or {}).get(r["player_id"]) or {}).get("assists") or 0),
+                                "cs": int(((g.get("player_box") or {}).get(r["player_id"]) or {}).get("cs") or 0),
+                                "gd14": ((g.get("macro", {}).get(r["team_id"]) or {}).get("gd14_by_role") or {}).get(
+                                    r.get("role", "")
+                                ),
+                                "control_wards": int(
+                                    ((g.get("player_box") or {}).get(r["player_id"]) or {}).get("control_wards") or 0
+                                ),
+                                "vision_score": round(
+                                    float(
+                                        ((g.get("player_box") or {}).get(r["player_id"]) or {}).get("vision_score")
+                                        or 0.0
+                                    ),
+                                    1,
+                                ),
+                                "solo_kills": int(
+                                    ((g.get("player_box") or {}).get(r["player_id"]) or {}).get("solo_kills") or 0
+                                ),
+                                "pick_seq": next(
+                                    (
+                                        int(da["seq"])
+                                        for da in g["draft_actions"]
+                                        if da["type"] == "pick"
+                                        and da["team_id"] == r["team_id"]
+                                        and da["character_name"] == r["character_name"]
+                                    ),
+                                    0,
+                                ),
                             }
                             for r in g["roster"]
                         ],
@@ -96,6 +134,163 @@ def _extract_showcase_series_excerpts(games: list[dict[str, Any]]) -> list[dict[
             }
         )
     return out
+
+
+def _build_local_match_film_cache(games: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    Build integer-indexed full-corpus Match Film Room cache for gitignored `web/.local-data/match_film.json`.
+    NEVER written to `web/public/data/` (`COMP-01` compliant per AGENTS.md line 10!).
+    """
+    champs_idx: dict[str, int] = {}
+    champs_list: list[str] = []
+    events_idx: dict[str, int] = {}
+    events_list: list[str] = []
+    teams_idx: dict[str, int] = {}
+    teams_list: list[list[str]] = []
+    players_idx: dict[str, int] = {}
+    players_list: list[list[str]] = []
+    coaches_idx: dict[str, int] = {}
+    coaches_list: list[str] = []
+
+    def _get_champ(name: str) -> int:
+        if not name:
+            return -1
+        idx = champs_idx.get(name)
+        if idx is None:
+            idx = len(champs_list)
+            champs_idx[name] = idx
+            champs_list.append(name)
+        return idx
+
+    def _get_event(name: str) -> int:
+        clean = (name or "Official Match").strip()
+        idx = events_idx.get(clean)
+        if idx is None:
+            idx = len(events_list)
+            events_idx[clean] = idx
+            events_list.append(clean)
+        return idx
+
+    def _get_team(tid: str, tname: str) -> int:
+        idx = teams_idx.get(tid)
+        if idx is None:
+            idx = len(teams_list)
+            teams_idx[tid] = idx
+            teams_list.append([tid, tname])
+        return idx
+
+    def _get_player(pid: str, pname: str) -> int:
+        idx = players_idx.get(pid)
+        if idx is None:
+            idx = len(players_list)
+            players_idx[pid] = idx
+            players_list.append([pid, pname])
+        return idx
+
+    def _get_coach(cname: str) -> int:
+        clean = (cname or "Coaching Staff").strip()
+        idx = coaches_idx.get(clean)
+        if idx is None:
+            idx = len(coaches_list)
+            coaches_idx[clean] = idx
+            coaches_list.append(clean)
+        return idx
+
+    matches_out: list[dict[str, Any]] = []
+    for g in games:
+        t1_id, t2_id = g["team1_id"], g["team2_id"]
+        t1_i = _get_team(t1_id, g["team1_name"])
+        t2_i = _get_team(t2_id, g["team2_name"])
+        ev_str = g.get("event", "")
+        date_str = g["started_at"][:10]
+        ev_i = _get_event(ev_str)
+        c1_i = _get_coach(resolve_coaching_regime(g["team1_name"], g["started_at"], ev_str).head_coach)
+        c2_i = _get_coach(resolve_coaching_regime(g["team2_name"], g["started_at"], ev_str).head_coach)
+
+        pick_seq_map: dict[tuple[str, str], int] = {}
+        da_compact: list[int] = []
+        for da in g.get("draft_actions") or ():
+            da_compact.append(_get_champ(da.get("character_name", "")))
+            if da.get("type") == "pick" and da.get("character_name"):
+                pick_seq_map[(da["team_id"], da["character_name"])] = int(da["seq"])
+
+        pbox = g.get("player_box") or {}
+        m1 = (g.get("macro") or {}).get(t1_id) or {}
+        m2 = (g.get("macro") or {}).get(t2_id) or {}
+        gd1_by_r = m1.get("gd14_by_role") or {}
+        gd2_by_r = m2.get("gd14_by_role") or {}
+
+        def _pack_side(tid_s: str, gd_map: dict[str, Any]) -> list[list[Any]]:
+            by_role: dict[str, dict[str, Any]] = {}
+            extras: list[dict[str, Any]] = []
+            for r in g.get("roster") or ():
+                if r["team_id"] != tid_s:
+                    continue
+                rl = r.get("role", "")
+                if rl in ROLES and rl not in by_role:
+                    by_role[rl] = r
+                else:
+                    extras.append(r)
+            packed: list[list[Any]] = []
+            for rl in ROLES:
+                r = by_role.get(rl) or (extras.pop(0) if extras else None)
+                if not r:
+                    packed.append([-1, -1, 0, 0, 0, 0, None, 0, 0.0, 0, 0])
+                    continue
+                pid = r["player_id"]
+                pb = pbox.get(pid) or {}
+                cn = r["character_name"]
+                gd_v = gd_map.get(rl)
+                packed.append(
+                    [
+                        _get_player(pid, r["player_name"]),
+                        _get_champ(cn),
+                        int(pb.get("kills") or 0),
+                        int(pb.get("deaths") or 0),
+                        int(pb.get("assists") or 0),
+                        int(pb.get("cs") or 0),
+                        int(round(float(gd_v))) if gd_v is not None else None,
+                        int(pb.get("control_wards") or 0),
+                        round(float(pb.get("vision_score") or 0.0), 1),
+                        int(pb.get("solo_kills") or 0),
+                        pick_seq_map.get((tid_s, cn), 0),
+                    ]
+                )
+            return packed
+
+        matches_out.append(
+            {
+                "id": g["game_id"],
+                "sid": g["series_id"],
+                "d": date_str,
+                "p": g["patch"],
+                "ev": ev_i,
+                "gn": int(g["game_number"]),
+                "dur": int(g["duration_sec"]),
+                "t1": t1_i,
+                "t2": t2_i,
+                "c1": c1_i,
+                "c2": c2_i,
+                "t1s": 1 if g["team1_side"] == "blue" else 0,
+                "fpt": 0 if g["first_pick_team_id"] == t1_id else 1,
+                "w": 0 if g["winner_team_id"] == t1_id else 1,
+                "gd14": int(round(float(m1["gd14"]))) if m1.get("gd14") is not None else None,
+                "da": da_compact,
+                "r1": _pack_side(t1_id, gd1_by_r),
+                "r2": _pack_side(t2_id, gd2_by_r),
+            }
+        )
+
+    return {
+        "mode": "full_corpus",
+        "games_count": len(matches_out),
+        "champions": champs_list,
+        "events": events_list,
+        "teams": teams_list,
+        "players": players_list,
+        "coaches": coaches_list,
+        "matches": matches_out,
+    }
 
 
 def build_all_bundles(
@@ -301,6 +496,15 @@ def build_all_bundles(
         text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         fpath.write_text(text, encoding="utf-8")
         written_sizes[fname] = fpath.stat().st_size
+
+    # Write gitignored local full-corpus Match Film Room cache (`web/.local-data/match_film.json`, COMP-01 safe!)
+    local_data_dir = repo_root / "web" / ".local-data"
+    local_data_dir.mkdir(parents=True, exist_ok=True)
+    film_payload = _build_local_match_film_cache(corpus.games)
+    film_path = local_data_dir / "match_film.json"
+    film_path.write_text(json.dumps(film_payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    film_kb = film_path.stat().st_size / 1024.0
+    print(f"      Local gitignored Film Room cache: web/.local-data/match_film.json ({film_kb:.1f} KB, {len(corpus.games)} games)")
 
     tot_mb = sum(written_sizes.values()) / (1024.0 * 1024.0)
     idx_kb = written_sizes["teams_index.json"] / 1024.0

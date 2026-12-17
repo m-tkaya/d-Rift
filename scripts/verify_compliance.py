@@ -38,6 +38,7 @@ SKIP_DIRS = {
     ".git",
     "node_modules",
     ".next",
+    ".local-data",
     ".venv",
     "venv",
     "__pycache__",
@@ -108,6 +109,8 @@ def check_git_tracked_forbidden(errors: list[str]) -> None:
         return
     for line in res.stdout.splitlines():
         p = Path(line.strip())
+        if ".local-data" in p.parts:
+            errors.append(f"[COMP-01] Gitignored local film cache MUST NOT be tracked by git: {line}")
         if p.suffix.lower() in FORBIDDEN_EXTENSIONS or p.name.lower().endswith(".jsonl.zst"):
             errors.append(f"[COMP-01] Forbidden file tracked by git: {line}")
 
