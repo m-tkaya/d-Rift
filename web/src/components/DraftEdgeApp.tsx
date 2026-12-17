@@ -3,18 +3,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
+  Compass,
+  Home,
   Layers,
   Printer,
   Share2,
   ShieldCheck,
   Swords,
-  Compass,
+  UserCheck,
 } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { Bo5SeriesPlanner } from "./Bo5SeriesPlanner";
 import { DraftCockpitView } from "./DraftCockpitView";
 import { EvidenceDrawer } from "./EvidenceDrawer";
+import { HomeCommandCenter } from "./HomeCommandCenter";
 import { MethodologyDrawer } from "./MethodologyDrawer";
+import { PlayerIntelligenceView } from "./PlayerIntelligenceView";
 import { PrintableStageSheet } from "./PrintableStageSheet";
 import { ScoutingWorkspace } from "./ScoutingWorkspace";
 import {
@@ -65,7 +69,7 @@ export function DraftEdgeApp({
   showcaseSeries,
   validationReport,
 }: DraftEdgeAppProps) {
-  const [workspace, setWorkspace] = useState<ActiveWorkspace>("scouting");
+  const [workspace, setWorkspace] = useState<ActiveWorkspace>("home");
   const [locale, setLocale] = useState<Locale>("en");
   const [methodologyOpen, setMethodologyOpen] = useState(false);
   const [evidenceSelection, setEvidenceSelection] = useState<EvidenceSelection | null>(null);
@@ -430,9 +434,13 @@ export function DraftEdgeApp({
         {/* Serene Quiet-Luxury Sticky Glass Header (3 Workspaces + Proof Drawer + EN/TR) */}
         <header className="sticky top-0 z-40 border-b border-white/[0.07] luxury-glass">
           <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
-            {/* Brand Mark */}
-            <div className="flex items-center gap-2.5 shrink-0">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D9B36C]/45 bg-gradient-to-br from-[#272013] to-[#101016] shadow-[inset_0_1px_0_rgba(240,213,155,0.28)]">
+            {/* Brand Mark (Click returns to Home Command Center) */}
+            <button
+              type="button"
+              onClick={() => setWorkspace("home")}
+              className="flex items-center gap-2.5 shrink-0 text-left cursor-pointer group"
+            >
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D9B36C]/45 bg-gradient-to-br from-[#272013] to-[#101016] shadow-[inset_0_1px_0_rgba(240,213,155,0.28)] group-hover:border-[#F0D59B]">
                 <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
                   <path
                     d="M12 2.5L21 12L12 21.5L3 12L12 2.5Z"
@@ -446,38 +454,39 @@ export function DraftEdgeApp({
                 <span className="font-display text-[20px] font-semibold uppercase tracking-[0.08em] text-[#F6F5F1]">
                   {t(locale, "app_title")}
                 </span>
-                <span className="hidden md:inline-block ml-2 rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#D9B36C]">
+                <span className="hidden lg:inline-block ml-2 rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#D9B36C]">
                   S16 · 2026
                 </span>
               </div>
-            </div>
+            </button>
 
-            {/* 3 Primary Workspaces (Clean Segmented Bar) */}
+            {/* Primary Navigation Bar (Concise & Calm) */}
             <nav
               aria-label="Primary workspaces"
-              className="hidden md:flex items-center gap-1 rounded-xl border border-white/[0.08] bg-[#0B0B10]/90 p-1"
+              className="hidden md:flex items-center gap-0.5 rounded-xl border border-white/[0.08] bg-[#0B0B10]/90 p-1"
             >
               {(
                 [
-                  ["scouting", "01", t(locale, "nav_scouting"), Compass],
-                  ["planner", "02", t(locale, "nav_planner"), Layers],
-                  ["cockpit", "03", t(locale, "nav_cockpit"), Swords],
+                  ["home", t(locale, "nav_home"), Home],
+                  ["scouting", t(locale, "nav_scouting"), Compass],
+                  ["players", t(locale, "nav_players"), UserCheck],
+                  ["planner", t(locale, "nav_planner"), Layers],
+                  ["cockpit", t(locale, "nav_cockpit"), Swords],
                 ] as const
-              ).map(([id, num, label, Icon]) => {
+              ).map(([id, label, Icon]) => {
                 const active = workspace === id;
                 return (
                   <button
                     key={id}
                     type="button"
                     onClick={() => setWorkspace(id)}
-                    className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium cursor-pointer ${
                       active
                         ? "bg-[#F6F5F1] text-[#09090D] font-semibold shadow-sm"
                         : "text-[#A1A1AA] hover:text-[#F6F5F1]"
                     }`}
                   >
                     <Icon className={`h-3.5 w-3.5 ${active ? "text-[#09090D]" : "text-[#D9B36C]"}`} />
-                    <span className="font-mono text-[10px] opacity-60">{num}</span>
                     <span>{label}</span>
                   </button>
                 );
@@ -539,11 +548,13 @@ export function DraftEdgeApp({
             </div>
           </div>
 
-          {/* Mobile 3-Workspace Bar */}
-          <div className="flex md:hidden items-center justify-around border-t border-white/[0.06] bg-[#09090D] px-2 py-1.5">
+          {/* Mobile Navigation Bar */}
+          <div className="flex md:hidden items-center justify-between overflow-x-auto gap-1 border-t border-white/[0.06] bg-[#09090D] px-2 py-1.5">
             {(
               [
+                ["home", t(locale, "nav_home"), Home],
                 ["scouting", t(locale, "nav_scouting"), Compass],
+                ["players", t(locale, "nav_players"), UserCheck],
                 ["planner", t(locale, "nav_planner"), Layers],
                 ["cockpit", t(locale, "nav_cockpit"), Swords],
               ] as const
@@ -552,11 +563,11 @@ export function DraftEdgeApp({
                 key={id}
                 type="button"
                 onClick={() => setWorkspace(id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-medium cursor-pointer ${
+                className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium cursor-pointer ${
                   workspace === id ? "bg-[#F6F5F1] text-[#09090D] font-semibold" : "text-[#A1A1AA]"
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-3 w-3" />
                 <span>{label}</span>
               </button>
             ))}
@@ -565,6 +576,22 @@ export function DraftEdgeApp({
 
         {/* Main Workspace Canvas */}
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 sm:px-6 py-6">
+          {workspace === "home" && (
+            <HomeCommandCenter
+              teamsIndex={teamsIndex}
+              ourTeam={ourTeam}
+              oppTeam={oppTeam}
+              onSelectOurTeam={handleSelectOurTeam}
+              onSelectOppTeam={handleSelectOppTeam}
+              onSwapTeams={handleSwapTeams}
+              onNavigate={setWorkspace}
+              onOpenMethodology={() => setMethodologyOpen(true)}
+              model={model}
+              validationReport={validationReport}
+              locale={locale}
+            />
+          )}
+
           {workspace === "scouting" && (
             <ScoutingWorkspace
               teamsIndex={teamsIndex}
@@ -579,9 +606,27 @@ export function DraftEdgeApp({
               model={model}
               locale={locale}
               onInspectEvidence={(sel) => setEvidenceSelection(sel)}
+              onNavigatePlayers={() => setWorkspace("players")}
               onNavigateCockpit={() => setWorkspace("cockpit")}
               onNavigatePlanner={() => setWorkspace("planner")}
               loadingTeamId={loadingTeamId}
+            />
+          )}
+
+          {workspace === "players" && (
+            <PlayerIntelligenceView
+              teamsIndex={teamsIndex}
+              ourTeam={ourTeam}
+              oppTeam={oppTeam}
+              ourLineup={ourLineup}
+              oppLineup={oppLineup}
+              onSelectOurTeam={handleSelectOurTeam}
+              onSelectOppTeam={handleSelectOppTeam}
+              onSwapTeams={handleSwapTeams}
+              onFetchTeam={fetchTeamIfNeeded}
+              model={model}
+              locale={locale}
+              onInspectEvidence={(sel) => setEvidenceSelection(sel)}
             />
           )}
 

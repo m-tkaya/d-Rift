@@ -2,7 +2,7 @@ export type Role = "top" | "jungle" | "mid" | "bot" | "support";
 export type MapSide = "blue" | "red";
 export type PickOrder = "first" | "second";
 export type Locale = "en" | "tr";
-export type ActiveWorkspace = "scouting" | "planner" | "cockpit";
+export type ActiveWorkspace = "home" | "scouting" | "players" | "planner" | "cockpit";
 export type EraScope = "active" | "all_time";
 export type ScenarioKey =
   | "all"
@@ -190,12 +190,18 @@ export interface PoolEntry {
   eb_wr: number;
   wilson_90: [number, number];
   avg_gd14: number | null;
+  avg_kda?: number | null;
+  avg_kp?: number | null;
+  avg_damage_pct?: number | null;
+  blind_p1?: number;
+  counter_p2?: number;
   recent_games: number;
   recent_wins: number;
   hot_streak: boolean;
   pocket_flex: boolean;
   patch_meta_presence: number;
   tier: "comfort" | "familiar" | "pocket";
+  receipt_ids?: number[];
 }
 
 export interface PlayerProfile {
@@ -207,9 +213,21 @@ export interface PlayerProfile {
   wins: number;
   win_rate: number;
   avg_gd14: number | null;
+  avg_xpd14?: number | null;
+  avg_gpm?: number | null;
+  avg_gold_pct?: number | null;
+  avg_cs_per_min?: number | null;
+  avg_damage_pct?: number | null;
   avg_vision_per_min: number | null;
   avg_kp: number | null;
-  avg_dpm: number | null;
+  avg_kda?: number | null;
+  avg_kills?: number | null;
+  avg_deaths?: number | null;
+  avg_assists?: number | null;
+  avg_forward_pct?: number | null;
+  fb_part_rate?: number;
+  p1_blind_rate?: number | null;
+  p2_counter_rate?: number | null;
   first_seen: string;
   last_seen: string;
   comfort_count_ge3: number;
@@ -461,6 +479,32 @@ export interface Empirical2026FirstSelection {
   red_fp_share: number;
 }
 
+export interface PlayerDirectoryEntry {
+  player_id: string;
+  player_name: string;
+  role: Role;
+  team_id: string;
+  team_name: string;
+  region: string;
+  era_label: string;
+  games: number;
+  wins: number;
+  win_rate: number;
+  avg_gd14: number | null;
+  avg_xpd14: number | null;
+  avg_gpm: number | null;
+  avg_gold_pct: number | null;
+  avg_cs_per_min: number | null;
+  avg_damage_pct: number | null;
+  avg_kp: number | null;
+  avg_kda: number | null;
+  avg_vision_per_min: number | null;
+  avg_forward_pct: number | null;
+  comfort_count_ge3: number;
+  played_distinct: number;
+  top_champs: string[];
+}
+
 export interface TeamsIndexBundle {
   ref_date: string;
   active_patch_window: string[];
@@ -473,8 +517,10 @@ export interface TeamsIndexBundle {
     "2026": Record<string, number>;
     all: Record<string, number>;
   };
+  role_baselines: Record<Role, Record<string, number>>;
   empirical_2026_first_selection: Empirical2026FirstSelection;
   teams: TeamIndexCard[];
+  players_directory: PlayerDirectoryEntry[];
 }
 
 export interface ChampionModelEntry {

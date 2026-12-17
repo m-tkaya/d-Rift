@@ -9,10 +9,10 @@ import {
   Layers,
   Play,
   Search,
-  Shield,
   ShieldAlert,
   Sparkles,
   Swords,
+  UserCheck,
   Users,
 } from "lucide-react";
 import {
@@ -27,6 +27,7 @@ import {
 } from "recharts";
 import { ChampAvatar } from "./ChampAvatar";
 import { RiftMacroMap } from "./RiftMacroMap";
+import { TeamSwitcherModal } from "./TeamSwitcherModal";
 import {
   ArchetypeBadge,
   CoachDnaBar,
@@ -68,12 +69,11 @@ interface ScoutingWorkspaceProps {
   model: DraftModelBundle;
   locale: Locale;
   onInspectEvidence: (sel: EvidenceSelection) => void;
+  onNavigatePlayers: () => void;
   onNavigateCockpit: () => void;
   onNavigatePlanner: () => void;
   loadingTeamId: string | null;
 }
-
-const REGIONS = ["ALL", "LCS / Americas", "LEC / EMEA", "LCK", "LPL", "International"] as const;
 
 const SCENARIO_KEYS: ScenarioKey[] = [
   "all",
@@ -118,12 +118,12 @@ export function ScoutingWorkspace({
   model,
   locale,
   onInspectEvidence,
+  onNavigatePlayers,
   onNavigateCockpit,
   onNavigatePlanner,
   loadingTeamId,
 }: ScoutingWorkspaceProps) {
-  const [regionFilter, setRegionFilter] = useState<string>("ALL");
-  const [teamQuery, setTeamQuery] = useState("");
+  const [switcherSide, setSwitcherSide] = useState<"our" | "opp" | null>(null);
   const [compareMode, setCompareMode] = useState<boolean>(true);
   const [eraScope, setEraScope] = useState<EraScope>("active");
   const [scenario, setScenario] = useState<ScenarioKey>("all");
@@ -131,8 +131,6 @@ export function ScoutingWorkspace({
   const [selectedRegimeId, setSelectedRegimeId] = useState<string>("");
   const [showFormerRoster, setShowFormerRoster] = useState(false);
 
-  // Viewed team is `oppTeam` in Head-to-Head Matchup mode (so you're scouting your upcoming Rival while comparing against Our Team!)
-  // or `ourTeam` when Single Team mode is chosen.
   const focusedTeam = compareMode ? oppTeam : ourTeam;
   const focusedLineup = compareMode ? oppLineup : ourLineup;
   const focusedSide: "our" | "opp" = compareMode ? "opp" : "our";
@@ -143,20 +141,6 @@ export function ScoutingWorkspace({
       setEraScope("active");
     }
   }, [focusedTeam.team_id, focusedTeam.coach_dna.active_regime.regime_id, focusedTeam.has_dual_era]);
-
-  const filteredTeams: TeamIndexCard[] = useMemo(() => {
-    const q = teamQuery.trim().toLowerCase();
-    return teamsIndex.teams.filter((tm) => {
-      if (regionFilter !== "ALL" && tm.region !== regionFilter) return false;
-      if (!q) return true;
-      return (
-        tm.team_name.toLowerCase().includes(q) ||
-        tm.head_coach.toLowerCase().includes(q) ||
-        tm.region.toLowerCase().includes(q) ||
-        Object.values(tm.starters).some((st) => st?.toLowerCase().includes(q))
-      );
-    });
-  }, [teamsIndex.teams, regionFilter, teamQuery]);
 
   const activeExplorer =
     eraScope === "all_time" && focusedTeam.explorer_all_time
@@ -202,197 +186,144 @@ export function ScoutingWorkspace({
 
   return (
     <div className="space-y-6">
-      {/* 1. Sleek League & Team Command Ribbon */}
-      <div className="luxury-panel rounded-xl p-4 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Mode Switcher: vs Opponent vs Single Team */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg border border-white/10 bg-[#0A0A0E] p-0.5">
-              <button
-                type="button"
-                onClick={() => setCompareMode(true)}
-                className={`tactical-btn rounded-md px-3 py-1 text-[12px] font-medium cursor-pointer ${
-                  compareMode
-                    ? "bg-[#D9B36C]/18 text-[#F0D59B] border border-[#D9B36C]/35"
-                    : "text-[#8E8E99] hover:text-white border border-transparent"
-                }`}
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Swords className="h-3.5 w-3.5" />
-                  {t(locale, "mode_head_to_head")}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCompareMode(false)}
-                className={`tactical-btn rounded-md px-3 py-1 text-[12px] font-medium cursor-pointer ${
-                  !compareMode
-                    ? "bg-[#D9B36C]/18 text-[#F0D59B] border border-[#D9B36C]/35"
-                    : "text-[#8E8E99] hover:text-white border border-transparent"
-                }`}
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Users className="h-3.5 w-3.5" />
-                  {t(locale, "mode_single_team")}
-                </span>
-              </button>
-            </div>
-
-            {/* Active Matchup Selectors */}
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label={t(locale, "our_team")}
-                value={ourTeam.team_id}
-                onChange={(e) => onSelectOurTeam(e.target.value)}
-                className="rounded-lg border border-[#D9B36C]/35 bg-[#121218] px-3 py-1.5 text-[12.5px] font-medium text-[#F6F5F1] focus:border-[#D9B36C] focus:outline-none"
-              >
-                {teamsIndex.teams.map((tm) => (
-                  <option key={tm.team_id} value={tm.team_id}>
-                    {t(locale, "our_team")}: {tm.team_name} ({tm.active_era_label})
-                  </option>
-                ))}
-              </select>
-
-              {compareMode && (
-                <>
-                  <button
-                    type="button"
-                    onClick={onSwapTeams}
-                    title={t(locale, "swap_teams")}
-                    className="tactical-btn rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-[#A1A1AA] hover:border-[#D9B36C]/45 hover:text-[#F0D59B] cursor-pointer"
-                  >
-                    <ArrowLeftRight className="h-3.5 w-3.5" />
-                  </button>
-                  <select
-                    aria-label={t(locale, "opponent")}
-                    value={oppTeam.team_id}
-                    onChange={(e) => onSelectOppTeam(e.target.value)}
-                    className="rounded-lg border border-[#38BDF8]/35 bg-[#121218] px-3 py-1.5 text-[12.5px] font-medium text-[#F6F5F1] focus:border-[#38BDF8] focus:outline-none"
-                  >
-                    {teamsIndex.teams.map((tm) => (
-                      <option key={tm.team_id} value={tm.team_id}>
-                        {t(locale, "opponent")}: {tm.team_name} ({tm.active_era_label})
-                      </option>
-                    ))}
-                  </select>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Quick Workspace Jumps */}
-          <div className="flex flex-wrap items-center gap-2">
-            {focusedTeam.has_dual_era && (
-              <div className="inline-flex rounded-lg border border-white/10 bg-[#0A0A0E] p-0.5 font-mono text-[10.5px]">
-                <button
-                  type="button"
-                  onClick={() => setEraScope("active")}
-                  className={`rounded-md px-2.5 py-1 cursor-pointer ${
-                    eraScope === "active"
-                      ? "bg-white/[0.10] font-semibold text-[#F6F5F1]"
-                      : "text-[#8E8E99] hover:text-white"
-                  }`}
-                >
-                  {t(locale, "era_2026_active")} ({focusedTeam.games_2026}g)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEraScope("all_time")}
-                  className={`rounded-md px-2.5 py-1 cursor-pointer ${
-                    eraScope === "all_time"
-                      ? "bg-white/[0.10] font-semibold text-[#F6F5F1]"
-                      : "text-[#8E8E99] hover:text-white"
-                  }`}
-                >
-                  {t(locale, "era_all_time")} ({focusedTeam.macro.all_time_games}g)
-                </button>
-              </div>
-            )}
-
+      {/* 1. Ultra-Clean Single-Row Matchup Bar (Replaces bulky 3-row 44-team pill wall!) */}
+      <div className="luxury-panel rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-white/10 bg-[#0A0A0E] p-0.5">
             <button
               type="button"
-              onClick={onNavigatePlanner}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:border-white/25 hover:bg-white/[0.08] cursor-pointer"
+              onClick={() => setCompareMode(true)}
+              className={`rounded-md px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
+                compareMode
+                  ? "bg-[#D9B36C]/18 text-[#F0D59B] border border-[#D9B36C]/35"
+                  : "text-[#8E8E99] hover:text-white border border-transparent"
+              }`}
             >
-              <Layers className="h-3.5 w-3.5 text-[#D9B36C]" />
-              {t(locale, "open_bo5_planner")}
+              <span className="inline-flex items-center gap-1.5">
+                <Swords className="h-3.5 w-3.5" />
+                {t(locale, "mode_head_to_head")}
+              </span>
             </button>
             <button
               type="button"
-              onClick={onNavigateCockpit}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D9B36C]/45 bg-[#D9B36C]/15 px-3 py-1.5 text-[12px] font-semibold text-[#F0D59B] hover:bg-[#D9B36C]/25 cursor-pointer"
+              onClick={() => setCompareMode(false)}
+              className={`rounded-md px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
+                !compareMode
+                  ? "bg-[#D9B36C]/18 text-[#F0D59B] border border-[#D9B36C]/35"
+                  : "text-[#8E8E99] hover:text-white border border-transparent"
+              }`}
             >
-              <Play className="h-3.5 w-3.5" />
-              {t(locale, "simulate_in_cockpit")}
+              <span className="inline-flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5" />
+                {t(locale, "mode_single_team")}
+              </span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setSwitcherSide("our")}
+            className="tactical-btn inline-flex items-center gap-2 rounded-lg border border-[#D9B36C]/40 bg-[#121218] px-3 py-1.5 text-[12.5px] font-semibold text-[#F6F5F1] hover:border-[#D9B36C] cursor-pointer"
+          >
+            <span className="font-mono text-[9.5px] uppercase text-[#D9B36C]">{t(locale, "our_team")}</span>
+            <span>{ourTeam.team_name}</span>
+            <Search className="h-3 w-3 text-[#8E8E99]" />
+          </button>
+
+          {compareMode && (
+            <>
+              <button
+                type="button"
+                onClick={onSwapTeams}
+                title={t(locale, "swap_teams")}
+                className="tactical-btn rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-[#A1A1AA] hover:border-[#D9B36C]/45 hover:text-[#F0D59B] cursor-pointer"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSwitcherSide("opp")}
+                className="tactical-btn inline-flex items-center gap-2 rounded-lg border border-[#38BDF8]/40 bg-[#121218] px-3 py-1.5 text-[12.5px] font-semibold text-[#F6F5F1] hover:border-[#38BDF8] cursor-pointer"
+              >
+                <span className="font-mono text-[9.5px] uppercase text-[#7DD3FC]">{t(locale, "opponent")}</span>
+                <span>{oppTeam.team_name}</span>
+                <Search className="h-3 w-3 text-[#8E8E99]" />
+              </button>
+            </>
+          )}
         </div>
 
-        {/* Sleek Regional Directory Filter Strip (Compact, Zero Wall-of-Cards Clutter) */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.06] pt-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {REGIONS.map((reg) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {focusedTeam.has_dual_era && (
+            <div className="inline-flex rounded-lg border border-white/10 bg-[#0A0A0E] p-0.5 font-mono text-[10.5px]">
               <button
-                key={reg}
                 type="button"
-                onClick={() => setRegionFilter(reg)}
-                className={`tactical-btn rounded-md px-2.5 py-1 font-mono text-[10.5px] cursor-pointer ${
-                  regionFilter === reg
-                    ? "border border-[#D9B36C]/40 bg-[#D9B36C]/14 text-[#F0D59B]"
-                    : "border border-white/[0.06] bg-white/[0.02] text-[#8E8E99] hover:text-white"
+                onClick={() => setEraScope("active")}
+                className={`rounded-md px-2.5 py-1 cursor-pointer ${
+                  eraScope === "active"
+                    ? "bg-white/[0.10] font-semibold text-[#F6F5F1]"
+                    : "text-[#8E8E99] hover:text-white"
                 }`}
               >
-                {reg === "ALL" ? (locale === "tr" ? `Tümü (${teamsIndex.teams.length})` : `All (${teamsIndex.teams.length})`) : reg}
+                {t(locale, "era_2026_active")} ({focusedTeam.games_2026}g)
               </button>
-            ))}
-          </div>
-
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717A]" />
-            <input
-              type="text"
-              value={teamQuery}
-              onChange={(e) => setTeamQuery(e.target.value)}
-              placeholder={t(locale, "search_teams")}
-              className="w-full rounded-lg border border-white/10 bg-[#0A0A0E] pl-8 pr-3 py-1 text-[12px] text-[#F6F5F1] placeholder:text-[#71717A] focus:border-[#D9B36C] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Horizontal Scrollable Pro Team Pills (1-click instant lazy-load!) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {filteredTeams.map((tm) => {
-            const isSelected = tm.team_id === focusedTeam.team_id;
-            const isOtherSide = compareMode && tm.team_id === ourTeam.team_id;
-            return (
               <button
-                key={tm.team_id}
                 type="button"
-                onClick={() =>
-                  compareMode ? onSelectOppTeam(tm.team_id) : onSelectOurTeam(tm.team_id)
-                }
-                className={`tactical-btn shrink-0 inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left cursor-pointer ${
-                  isSelected
-                    ? "border-[#D9B36C]/60 bg-[#D9B36C]/14 text-[#F6F5F1]"
-                    : isOtherSide
-                      ? "border-[#38BDF8]/35 bg-[#38BDF8]/[0.06] text-[#BAE6FD]"
-                      : "border-white/[0.06] bg-[#111117] text-[#A1A1AA] hover:border-white/20 hover:text-white"
+                onClick={() => setEraScope("all_time")}
+                className={`rounded-md px-2.5 py-1 cursor-pointer ${
+                  eraScope === "all_time"
+                    ? "bg-white/[0.10] font-semibold text-[#F6F5F1]"
+                    : "text-[#8E8E99] hover:text-white"
                 }`}
               >
-                <span className="text-[12px] font-medium">{tm.team_name}</span>
-                <span className="font-mono text-[10px] text-[#8E8E99] tabular-nums">
-                  {Math.round(tm.active_wr * 100)}%
-                </span>
-                {tm.has_2026 && (
-                  <span className="rounded bg-[#10B981]/15 px-1 py-[1px] font-mono text-[8.5px] font-semibold text-[#6EE7B7]">
-                    26
-                  </span>
-                )}
+                {t(locale, "era_all_time")} ({focusedTeam.macro.all_time_games}g)
               </button>
-            );
-          })}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={onNavigatePlayers}
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:border-[#7DD3FC]/50 cursor-pointer"
+          >
+            <UserCheck className="h-3.5 w-3.5 text-[#7DD3FC]" />
+            {t(locale, "nav_players")}
+          </button>
+
+          <button
+            type="button"
+            onClick={onNavigatePlanner}
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:border-white/25 cursor-pointer"
+          >
+            <Layers className="h-3.5 w-3.5 text-[#D9B36C]" />
+            {t(locale, "open_bo5_planner")}
+          </button>
+
+          <button
+            type="button"
+            onClick={onNavigateCockpit}
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D9B36C]/45 bg-[#D9B36C]/15 px-3 py-1.5 text-[12px] font-semibold text-[#F0D59B] hover:bg-[#D9B36C]/25 cursor-pointer"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {t(locale, "simulate_in_cockpit")}
+          </button>
         </div>
       </div>
+
+      {/* Sleek Searchable 44-Team Switcher Modal */}
+      <TeamSwitcherModal
+        open={switcherSide !== null}
+        title={
+          switcherSide === "our"
+            ? `${t(locale, "team_switcher_title")} — ${t(locale, "our_team")}`
+            : `${t(locale, "team_switcher_title")} — ${t(locale, "opponent")}`
+        }
+        teams={teamsIndex.teams}
+        selectedTeamId={switcherSide === "our" ? ourTeam.team_id : oppTeam.team_id}
+        onSelect={(tid) => (switcherSide === "our" ? onSelectOurTeam(tid) : onSelectOppTeam(tid))}
+        onClose={() => setSwitcherSide(null)}
+        locale={locale}
+      />
 
       {/* Loading Indicator for Lazy Team Fetch */}
       {loadingTeamId && (

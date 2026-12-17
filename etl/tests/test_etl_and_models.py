@@ -357,9 +357,13 @@ def test_generated_v2_data_invariants() -> None:
     if "Warwick" in mdl["champions"]:
         assert mdl["champions"]["Warwick"]["blind_safety"] < 0.65
 
-    # 2. Real empirical Coach DNA league baselines
+    # 2. Real empirical Coach DNA league baselines, Role Baselines, and Global Player Directory
     lb = idx["league_baselines"]
     assert "phase1_target_ban_rate" in lb and "phase2_role_pinch_rate" in lb
+    assert len(idx["role_baselines"]) == 5
+    assert idx["role_baselines"]["bot"]["avg_gpm"] > idx["role_baselines"]["support"]["avg_gpm"]
+    assert idx["role_baselines"]["support"]["avg_vision_per_min"] > idx["role_baselines"]["bot"]["avg_vision_per_min"]
+    assert len(idx["players_directory"]) >= 200
 
     # 3. Audit EVERY split team JSON for statistical truth invariants!
     teams_dir = data_dir / "teams"

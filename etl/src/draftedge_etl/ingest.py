@@ -407,6 +407,13 @@ def _parse_single_series_file(
                         for af in (pl.get("killAssistsReceivedFromPlayer") or ())
                         if isinstance(af, dict) and af.get("playerId")
                     }
+                    unit_kills = pl.get("unitKills") or ()
+                    cs_count = sum(
+                        int(uk.get("count") or 0)
+                        for uk in unit_kills
+                        if isinstance(uk, dict)
+                        and str(uk.get("unitName", "")).lower() in ("minion", "neutralminion", "monster")
+                    )
                     player_box[pid_s] = {
                         "player_id": pid_s,
                         "player_name": str(pl.get("name", "")).strip(),
@@ -416,7 +423,11 @@ def _parse_single_series_file(
                         "kills": int(pl.get("kills") or 0),
                         "deaths": int(pl.get("deaths") or 0),
                         "assists": int(pl.get("killAssistsGiven") or 0),
+                        "first_kill": bool(pl.get("firstKill")),
+                        "cs": cs_count,
                         "net_worth": int(pl.get("netWorth") or pl.get("totalMoneyEarned") or 0),
+                        "gpm": round(float(pl.get("moneyPerMinute") or 0.0), 1),
+                        "gold_pct": round(float(pl.get("moneyPercentage") or 0.0), 2),
                         "vision_score": round(float(pl.get("visionScore") or 0.0), 1),
                         "vision_per_min": round(float(pl.get("visionScorePerMinute") or 0.0), 3),
                         "dpm": round(float(pl.get("damagePerMinute") or 0.0), 1),

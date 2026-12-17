@@ -134,8 +134,9 @@ def build_all_bundles(
     all_champs = sorted(corpus.characters.keys())
     model_bundle = run_models_and_walkforward_backtest(corpus.games, all_champs)
 
-    # Attach final Team Elos into team dossiers and construct lean teams_index.json
+    # Attach final Team Elos into team dossiers and construct lean teams_index.json + global players_directory
     team_index_cards: list[dict[str, Any]] = []
+    players_directory: list[dict[str, Any]] = []
     written_sizes: dict[str, int] = {}
 
     for tid, td in dossiers_bundle["teams"].items():
@@ -171,6 +172,38 @@ def build_all_bundles(
             }
         )
 
+        for rl in ROLES:
+            pl = td["active_lineup"].get(rl)
+            if not pl:
+                continue
+            players_directory.append(
+                {
+                    "player_id": pl["player_id"],
+                    "player_name": pl["player_name"],
+                    "role": rl,
+                    "team_id": tid,
+                    "team_name": td["team_name"],
+                    "region": td["explorer"]["region"],
+                    "era_label": td["active_era_label"],
+                    "games": pl["games"],
+                    "wins": pl["wins"],
+                    "win_rate": pl["win_rate"],
+                    "avg_gd14": pl.get("avg_gd14"),
+                    "avg_xpd14": pl.get("avg_xpd14"),
+                    "avg_gpm": pl.get("avg_gpm"),
+                    "avg_gold_pct": pl.get("avg_gold_pct"),
+                    "avg_cs_per_min": pl.get("avg_cs_per_min"),
+                    "avg_damage_pct": pl.get("avg_damage_pct"),
+                    "avg_kp": pl.get("avg_kp"),
+                    "avg_kda": pl.get("avg_kda"),
+                    "avg_vision_per_min": pl.get("avg_vision_per_min"),
+                    "avg_forward_pct": pl.get("avg_forward_pct"),
+                    "comfort_count_ge3": pl["comfort_count_ge3"],
+                    "played_distinct": pl["played_distinct"],
+                    "top_champs": [p["champion"] for p in pl["pool"][:4]],
+                }
+            )
+
         # Write individual lazy-loaded team file: web/public/data/teams/<team_id>.json
         t_path = teams_dir / f"{tid}.json"
         t_text = json.dumps(td, ensure_ascii=False, separators=(",", ":"))
@@ -178,6 +211,7 @@ def build_all_bundles(
         written_sizes[f"teams/{tid}.json"] = t_path.stat().st_size
 
     team_index_cards.sort(key=lambda x: (x["has_2026"], x["elo"], x["active_games"]), reverse=True)
+    players_directory.sort(key=lambda x: (x["era_label"] == "2026", x["games"], x["win_rate"]), reverse=True)
 
     showcase_excerpts = _extract_showcase_series_excerpts(corpus.games)
     elapsed = round(time.perf_counter() - t0, 2)
@@ -191,8 +225,10 @@ def build_all_bundles(
         "patch_presence": dossiers_bundle["patch_presence"],
         "league_baselines": dossiers_bundle["league_baselines"],
         "league_baselines_by_era": dossiers_bundle["league_baselines_by_era"],
+        "role_baselines": dossiers_bundle["role_baselines"],
         "empirical_2026_first_selection": dossiers_bundle["empirical_2026_first_selection"],
         "teams": team_index_cards,
+        "players_directory": players_directory,
     }
 
     root_files = {
