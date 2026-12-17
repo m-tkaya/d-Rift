@@ -508,6 +508,14 @@ export interface DraftEdgeBreakdown {
   projectedProb: number;
   probBand: [number, number];
   netDraftEdgePct: number;
+  pregameBreakdown: {
+    ourElo: number;
+    oppElo: number;
+    eloDeltaPct: number;
+    sideDeltaPct: number;
+    orderDeltaPct: number;
+    fpDecayApplied: boolean;
+  };
   factorsPct: {
     comfortForm: number;
     duoSynergy: number;
@@ -652,14 +660,25 @@ export function computeEloDeconfoundedDraftEdge(params: {
   const ourElo = ourTeam?.elo ?? 1500;
   const oppElo = oppTeam?.elo ?? 1500;
   const eloDiff400 = (ourElo - oppElo) / 400.0;
+  const eloLogit = w.elo_diff_400 * eloDiff400;
   const sideTerm = (ourMapSide === "blue" ? 1 : -1) * w.map_side_blue;
   // Kim Jeong-soo (LCK) Fearless Game 3-5 attenuation: FP1 loses edge as S-tier OPs burn
   const fpGameFactor = gameNumber >= 3 ? 0.65 : 1.0;
   const fpTerm = (ourIsFirstPick ? 1 : -1) * w.first_pick_order * fpGameFactor;
 
   // Strictly zero-intercept base logit => baseLogit(A,B) === -baseLogit(B,A)
-  const baseLogit = w.elo_diff_400 * eloDiff400 + sideTerm + fpTerm;
+  const baseLogit = eloLogit + sideTerm + fpTerm;
   const pregameBaseProb = 1 / (1 + Math.exp(-baseLogit));
+  const pregameDeltaPct = (pregameBaseProb - 0.5) * 100;
+  const baseScale = Math.abs(baseLogit) > 1e-6 ? pregameDeltaPct / baseLogit : 0;
+  const pregameBreakdown = {
+    ourElo: Math.round(ourElo),
+    oppElo: Math.round(oppElo),
+    eloDeltaPct: Number((eloLogit * baseScale).toFixed(2)),
+    sideDeltaPct: Number((sideTerm * baseScale).toFixed(2)),
+    orderDeltaPct: Number((fpTerm * baseScale).toFixed(2)),
+    fpDecayApplied: gameNumber >= 3,
+  };
 
   // At slider=50 (default), comfortMul === 1.0 (EXACT Python training formula!)
   const comfortMul = 0.65 + (comfortSlider / 100) * 0.7;
@@ -805,6 +824,7 @@ export function computeEloDeconfoundedDraftEdge(params: {
       Number(Math.min(0.95, projectedProb + bandHalf).toFixed(3)),
     ],
     netDraftEdgePct,
+    pregameBreakdown,
     factorsPct: {
       comfortForm: toPct(lComfort),
       duoSynergy: toPct(lSyn),
