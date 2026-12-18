@@ -999,12 +999,18 @@ export function DraftCockpitView({
                       <span className="font-mono">{fmtSignedPp(draftEdge.factorsPct.comfortForm)}</span>
                     </div>
                     <div className="flex items-center justify-between text-[#A1A1AA]">
-                      <span>{t(locale, "factor_counter")}</span>
-                      <span className="font-mono">{fmtSignedPp(draftEdge.factorsPct.laneCounter)}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-[#A1A1AA]">
                       <span>{t(locale, "factor_gd14")}</span>
                       <span className="font-mono">{fmtSignedPp(draftEdge.factorsPct.laneGd14)}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[10.5px] text-[#71717A]">
+                      <span>
+                        {isTr
+                          ? "2v2 Sinerji · Counter · Komp · Fearless"
+                          : "2v2 Synergy · Counter · Comp · Fearless"}
+                      </span>
+                      <span className="font-mono">
+                        {isTr ? "0.0pp (L2 tarafından sıfırlandı)" : "0.0pp (shrunk by L2)"}
+                      </span>
                     </div>
                     {Math.abs(draftEdge.factorsPct.structuralGuard) >= 0.05 && (
                       <div className="flex items-center justify-between border-t border-white/[0.06] pt-1.5 font-medium">
@@ -1024,27 +1030,28 @@ export function DraftCockpitView({
                   <div className="rounded-lg bg-[#3B82F6]/10 px-2.5 py-2 text-[11px] leading-relaxed text-[#BFDBFE]">
                     {isTr ? (
                       <>
-                        <strong>Şeffaf Model Notu:</strong> 1.240 GRID maçında eğitilip 444 adet 2026 maçında
-                        test edildi (<span className="font-mono">LogLoss 0.6481</span>, saf{" "}
-                        <span className="font-mono">Δ₂</span> matchup normalizasyonu, güven aralığı{" "}
+                        <strong>Şeffaf Model Notu:</strong> 1.213 maçta eğitilip 444 adet 2026 maçında
+                        test edildi (<span className="font-mono">LogLoss 0.6481</span> vs Elo+Taraf{" "}
+                        <span className="font-mono">0.6502</span>, güven aralığı{" "}
                         <span className="font-mono">
                           {Math.round(draftEdge.probBand[0] * 100)}–{Math.round(draftEdge.probBand[1] * 100)}%
                         </span>
-                        ). Standart pro draftlarda saf GRID regresyonu çalışır; yalnızca oynanmamış{" "}
-                        <strong>rol dışı (off-role)</strong> veya aşırı yapısal kırılmalarda (5 AD / 0 Tank)
-                        simetrik <strong>Rol Dışı / Komp Koruması</strong> devreye girer.
+                        ). Pro maçlarda sonucu ağırlıkla Elo + Taraf + Oyuncu Konforu + GD@14 belirlediği
+                        için L2 NNLS diğer 4 terimi dürüstçe <span className="font-mono">0.0</span>'a
+                        çekti; saf <span className="font-mono">Δ₂</span> Counter ve 2v2 Sinerji ise
+                        %52,0 Top-5 önericisinde ve sezgisel 2-Ply AI rakipte aktiftir.
                       </>
                     ) : (
                       <>
-                        <strong>Honest Model Note:</strong> Fitted on 1,240 GRID matches &amp; tested on 444
-                        held-out 2026 games (<span className="font-mono">LogLoss 0.6481</span>, pure{" "}
-                        <span className="font-mono">Δ₂</span> matchup normalization, uncertainty band{" "}
+                        <strong>Honest Model Note:</strong> Fitted on 1,213 matches &amp; tested on 444
+                        held-out 2026 games (<span className="font-mono">LogLoss 0.6481</span> vs Elo+Side{" "}
+                        <span className="font-mono">0.6502</span>, uncertainty band{" "}
                         <span className="font-mono">
                           {Math.round(draftEdge.probBand[0] * 100)}–{Math.round(draftEdge.probBand[1] * 100)}%
                         </span>
-                        ). Standard pro drafts run pure fitted GRID weights; our symmetric{" "}
-                        <strong>Off-Role / Comp Guard</strong> activates strictly on unplayed off-roles or
-                        extreme 5-AD / 0-Frontline breakdowns.
+                        ). Non-negative L2 regularization shrunk zero-signal outcome terms honestly to{" "}
+                        <span className="font-mono">0.0</span>; pure <span className="font-mono">Δ₂</span>{" "}
+                        Counters &amp; 2v2 Synergies drive our 52.0% Top-5 recommender and heuristic 2-Ply AI.
                       </>
                     )}
                   </div>
@@ -1261,8 +1268,8 @@ export function DraftCockpitView({
                   ? `AI · ${oppTeam.team_name} tahtayı okuyor...`
                   : `AI · ${oppTeam.team_name} reading board...`
                 : isTr
-                  ? `AI · ${oppTeam.team_name} (Canlı Bağlam)`
-                  : `AI · ${oppTeam.team_name} (Live Context)`}
+                  ? `AI · ${oppTeam.team_name} (2-Ply Sezgisel)`
+                  : `AI · ${oppTeam.team_name} (2-Ply Heuristic)`}
             </span>
             {lastAiMove ? (
               <span className="inline-flex flex-wrap items-center gap-1.5 text-[#D4D4D8] min-w-0">
@@ -2297,27 +2304,41 @@ export function DraftCockpitView({
             </div>
           </div>
 
-          {/* Compact Next Opponent Preview */}
-          {oppNextPreview.length > 0 && nextOppSlot && (
-            <div className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-              <span className="text-[#8E8E99] shrink-0">{nextOppSlot.label}:</span>
-              <div className="flex items-center gap-2 min-w-0 truncate">
-                {oppNextPreview.slice(0, 2).map((r) => (
-                  <span key={r.champion} className="inline-flex items-center gap-1 text-[#E4E4E7] truncate">
-                    <ChampAvatar
-                      name={r.champion}
-                      ddKey={model.champions[r.champion]?.dd_key}
-                      size="xs"
-                      className="!w-4 !h-4"
-                    />
-                    <span className="truncate">{r.champion}</span>
-                    <span className="font-mono text-[10px] text-[#71717A]">
-                      {Math.round(r.probability * 100)}%
-                    </span>
-                  </span>
-                ))}
-              </div>
+          {/* Compact Next Opponent Preview (hidden while 2-Ply AI controls opponent so signals never contradict!) */}
+          {autoOpponent && !activeReplayGame ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#10B981]/10 border border-[#10B981]/20 px-2.5 py-1.5 text-[11px] text-[#6EE7B7]">
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <Bot className="h-3 w-3 shrink-0" />
+                <span className="truncate">
+                  {isTr
+                    ? `2-Ply Sezgisel AI (${oppTeam.team_name}) aktif`
+                    : `2-Ply Heuristic AI controls ${oppTeam.team_name}`}
+                </span>
+              </span>
             </div>
+          ) : (
+            oppNextPreview.length > 0 &&
+            nextOppSlot && (
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
+                <span className="text-[#8E8E99] shrink-0">{nextOppSlot.label}:</span>
+                <div className="flex items-center gap-2 min-w-0 truncate">
+                  {oppNextPreview.slice(0, 2).map((r) => (
+                    <span key={r.champion} className="inline-flex items-center gap-1 text-[#E4E4E7] truncate">
+                      <ChampAvatar
+                        name={r.champion}
+                        ddKey={model.champions[r.champion]?.dd_key}
+                        size="xs"
+                        className="!w-4 !h-4"
+                      />
+                      <span className="truncate">{r.champion}</span>
+                      <span className="font-mono text-[10px] text-[#71717A]">
+                        {Math.round(r.probability * 100)}%
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )
           )}
         </div>
       </div>
@@ -2362,12 +2383,11 @@ export function DraftCockpitView({
             </div>
           </div>
 
-          {/* Active Fitted Model Factors vs Structural Diagnostics */}
+          {/* Active Fitted Model Factors vs L2-Shrunk Terms & Structural Guard */}
           <div className="space-y-1.5 pt-2.5 border-t border-white/[0.06] text-[12px] tabular-nums">
             {(
               [
                 [t(locale, "factor_comfort"), draftEdge.factorsPct.comfortForm],
-                [t(locale, "factor_counter"), draftEdge.factorsPct.laneCounter],
                 [t(locale, "factor_gd14"), draftEdge.factorsPct.laneGd14],
                 ...(Math.abs(draftEdge.factorsPct.structuralGuard) >= 0.05
                   ? ([[t(locale, "factor_structural_guard"), draftEdge.factorsPct.structuralGuard]] as const)
@@ -2387,8 +2407,8 @@ export function DraftCockpitView({
             ))}
             <div className="pt-1.5 text-[11px] text-[#71717A] leading-relaxed">
               {isTr
-                ? "Not: Koridor counter & sinerji skorları saf LoLalytics Δ₂ ile normalize edilir; Rol Dışı / Komp Koruması yalnızca oynanmamış off-role veya 5 AD / 0 Tank kırılmalarında simetrik olarak devreye girer."
-                : "Note: Lane counters & synergies are pure LoLalytics Δ₂ normalized; the Off-Role / Comp Guard triggers symmetrically only on unplayed off-roles or extreme 5-AD / 0-Frontline breakdowns."}
+                ? "Şeffaflık: L2 NNLS regresyonu zayıf sinyalli 4 terimi (2v2, Counter, Komp, Fearless) Win% üzerinde 0.0'a indirdi; saf Δ₂ Counter & 2v2 Sinerji önericide (%52,0 Top-5) ve 2-Ply sezgisel AI'da aktiftir. Rol Dışı / Komp Koruması sezgisel güvenlik katmanıdır (yasal pro kompta 0.0pp)."
+                : "Transparency: Non-negative L2 shrunk 4 low-signal outcome terms (2v2, Counter, Comp, Fearless) to 0.0 on Win%; pure Δ₂ Counters & 2v2 Synergies actively power the 52.0% Top-5 recommender and heuristic 2-Ply AI. Off-Role / Comp Guard is a symmetric heuristic safeguard (0.0pp on legal pro comps)."}
             </div>
           </div>
 

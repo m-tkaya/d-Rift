@@ -78,9 +78,9 @@ export function MethodologyDrawer({
         ]
       : []),
     {
-      name: "DraftEdge V3 (2026)",
+      name: "DraftEdge Full (2026)",
       top5: Number((na.draftedge_full.top5 * 100).toFixed(2)),
-      color: "#D9B36C",
+      color: "#3B82F6",
     },
   ];
 
@@ -198,8 +198,8 @@ export function MethodologyDrawer({
                     [
                       ["Patch Meta Only (2026)", na.patch_meta_only, false],
                       ["Team Habits Only (2026)", na.team_habit_only, false],
-                      ...(na25 ? ([["DraftEdge V3 (2025-H2 Val)", na25.draftedge_full, false]] as const) : []),
-                      ["DraftEdge V3 (2026 Holdout)", na.draftedge_full, true],
+                      ...(na25 ? ([["DraftEdge Full (2025-H2 Val)", na25.draftedge_full, false]] as const) : []),
+                      ["DraftEdge Full (2026 Holdout)", na.draftedge_full, true],
                     ] as const
                   ).map(([lbl, m, hi]) => (
                     <tr key={lbl} className={hi ? "bg-[#D9B36C]/[0.06] text-[#F6F5F1]" : "text-[#A1A1AA]"}>
@@ -268,11 +268,24 @@ export function MethodologyDrawer({
               <span className="rounded border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[#A1A1AA]">
                 intercept = 0.0000
               </span>
-              {weightEntries.map(([k, v]) => (
-                <span key={k} className="rounded border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[#D4D4D8]">
-                  {k}: <strong className="text-[#F0D59B]">{v >= 0 ? `+${v}` : v}</strong>
-                </span>
-              ))}
+              {weightEntries.map(([k, v]) => {
+                const isZero = Math.abs(v) < 1e-6;
+                return (
+                  <span
+                    key={k}
+                    className={`rounded border px-2 py-0.5 ${
+                      isZero
+                        ? "border-white/[0.05] bg-white/[0.015] text-[#71717A]"
+                        : "border-white/10 bg-white/[0.04] text-[#E4E4E7]"
+                    }`}
+                  >
+                    {k}:{" "}
+                    <strong className={isZero ? "text-[#71717A]" : "text-[#34D399]"}>
+                      {isZero ? "0.0 (L2)" : `+${v}`}
+                    </strong>
+                  </span>
+                );
+              })}
             </div>
             <p className="text-[11.5px] leading-relaxed text-[#8E8E99]">
               {out.note_collinearity} ·{" "}
@@ -369,6 +382,63 @@ export function MethodologyDrawer({
                 </div>
               </div>
             </div>
+          </section>
+
+          {/* 5. Scientific Honesty: Backtest-Fitted Models vs Heuristic Layers & Corpus Scope */}
+          <section className="luxury-panel rounded-xl p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-[#60A5FA]" />
+              <h3 className="font-display text-[16px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
+                {locale === "tr"
+                  ? "5. Bilimsel Şeffaflık — Fit Edilmiş Model vs Sezgisel Katmanlar"
+                  : "5. Scientific Honesty — Fitted ML vs. Heuristic Layers & Scope"}
+              </h3>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px] leading-relaxed">
+              <div className="rounded-lg border border-[#10B981]/25 bg-[#10B981]/[0.05] p-3.5 space-y-1.5">
+                <div className="font-semibold text-[#34D399]">
+                  {locale === "tr"
+                    ? "Backtest ile Doğrulanmış (Fit Edilmiş)"
+                    : "Walk-Forward Fitted & Verified"}
+                </div>
+                <ul className="list-disc pl-4 space-y-1 text-[#D4D4D8]">
+                  <li>
+                    {locale === "tr"
+                      ? "Varsayılan %50 Sürgüdeki 20-Tur Öneri Motoru (2026 Top-5: %51,98, Python===TS 24/24 birebir)"
+                      : "Default 50% 20-Turn Recommender (2026 Top-5: 51.98%, exact Python===TS 24/24 parity)"}
+                  </li>
+                  <li>
+                    {locale === "tr"
+                      ? "Simetrik Kazanma Olasılığı (LogLoss 0.6481): aktif fit edilen terimler Elo, Taraf, Sıra, Konfor (+0.3023) ve GD@14 (+0.0322); diğer 4 terim L2 tarafından dürüstçe 0.0'a indirilmiştir."
+                      : "Symmetric Win Projection (LogLoss 0.6481): active fitted terms are Elo, Side, Order, Comfort (+0.3023), and GD@14 (+0.0322); 4 zero-signal terms were shrunk honestly to 0.0 by L2 NNLS."}
+                  </li>
+                </ul>
+              </div>
+              <div className="rounded-lg border border-[#3B82F6]/25 bg-[#3B82F6]/[0.05] p-3.5 space-y-1.5">
+                <div className="font-semibold text-[#93C5FD]">
+                  {locale === "tr"
+                    ? "Sezgisel Taktik Katmanlar (Ayrı Etiketli)"
+                    : "Heuristic Tactical Layers (Clearly Separated)"}
+                </div>
+                <ul className="list-disc pl-4 space-y-1 text-[#D4D4D8]">
+                  <li>
+                    {locale === "tr"
+                      ? "2-Ply Bağlam Odaklı AI Rakip (açık rol kapısı, ban okuma, canlı 2v2 bozma, minimax)"
+                      : "2-Ply Context-Aware AI Opponent (open-role gate, setup-ban read, live 2v2 breaker, minimax)"}
+                  </li>
+                  <li>
+                    {locale === "tr"
+                      ? "Özel Meta ↔ Konfor Sürgüsü (%50 dışı: WR kalitesi & eski yama freni) ve Simetrik Rol Dışı / Komp Koruması (yasal pro kompta 0.0pp)."
+                      : "Custom Meta ↔ Comfort overrides (≠50%: WR quality & stale-patch damping) and Symmetric Off-Role / Comp Guard (0.0pp on legal pro comps)."}
+                  </li>
+                </ul>
+              </div>
+            </div>
+            <p className="text-[11.5px] text-[#8E8E99] leading-relaxed">
+              {locale === "tr"
+                ? "Veri Kapsamı: Resmi GRID hackathon başlangıç setindeki 1.697 LoL maçı LCS / Americas (2025–2026), LEC / EMEA (2025–2026) ve LCK (2025) turnuvalarını kapsar; LPL ve uluslararası turnuva (MSI/Worlds) maçları bu resmi başlangıç setinde yer almaz."
+                : "Dataset Scope: The official GRID hackathon starter corpus (1,697 valid LoL games) covers LCS / Americas (2025–2026), LEC / EMEA (2025–2026), and LCK (2025); LPL and international events (MSI/Worlds) are not part of the starter corpus."}
+            </p>
           </section>
         </div>
       </div>
