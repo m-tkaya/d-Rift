@@ -1925,6 +1925,20 @@ export function DraftCockpitView({
                           FP1 Protect
                         </span>
                       )}
+                      {topRec.rosterFit && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            topRec.rosterFit.status === "proven_comfort"
+                              ? "bg-[#10B981]/16 text-[#34D399]"
+                              : topRec.rosterFit.status === "low_wr_comfort" ||
+                                  topRec.rosterFit.status === "off_meta_comfort"
+                                ? "bg-amber-500/18 text-amber-300"
+                                : "bg-[#6366F1]/18 text-[#C7D2FE]"
+                          }`}
+                        >
+                          {topRec.rosterFit.label}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-[#D4D4D8]">
                       <span className="truncate">{topRec.reason}</span>
@@ -1993,8 +2007,37 @@ export function DraftCockpitView({
                       <div className="truncate text-[11.5px] font-semibold text-white">
                         #{idx + 2} {rec.champion}
                       </div>
-                      <div className="font-mono text-[9.5px] text-[#A1A1AA]">
-                        {roleLabel(rec.role, locale)} · {Math.round(rec.probability * 100)}%
+                      <div className="flex items-center gap-1 font-mono text-[9.5px] text-[#A1A1AA] truncate">
+                        <span>
+                          {roleLabel(rec.role, locale)} · {Math.round(rec.probability * 100)}%
+                        </span>
+                        {rec.rosterFit && (
+                          <span
+                            className={`truncate ${
+                              rec.rosterFit.status === "proven_comfort"
+                                ? "text-[#34D399]"
+                                : rec.rosterFit.status === "low_wr_comfort" ||
+                                    rec.rosterFit.status === "off_meta_comfort"
+                                  ? "text-amber-300"
+                                  : "text-[#A5B4FC]"
+                            }`}
+                          >
+                            ·{" "}
+                            {rec.rosterFit.status === "meta_reach"
+                              ? "0g"
+                              : rec.rosterFit.status === "low_wr_comfort"
+                                ? isTr
+                                  ? "Düşük WR"
+                                  : "Low WR"
+                                : rec.rosterFit.status === "off_meta_comfort"
+                                  ? isTr
+                                    ? "Eski Yama"
+                                    : "Off-Meta"
+                                  : isTr
+                                    ? "Konfor"
+                                    : "Comfort"}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </button>
@@ -2070,8 +2113,23 @@ export function DraftCockpitView({
                 />
               </div>
 
-              <div className="hidden sm:flex items-center gap-1.5 text-[10.5px] text-[#8E8E99]">
-                <span>Meta</span>
+              <div
+                className="flex items-center gap-1.5 text-[10.5px] text-[#8E8E99]"
+                title={
+                  isTr
+                    ? "0 = Saf Yama Metası (1.85× Meta), 50 = Dengeli (%52,0 Backtest Paritesi), 100 = Kanıtlı Oyuncu Konforu (1.85× Konfor). Hem önerileri hem AI Rakibi canlı günceller."
+                    : "0 = Pure Patch Meta (1.85× Meta), 50 = Balanced (exact 52.0% Backtest Parity), 100 = Proven Player Comfort (1.85× Comfort). Updates both recommendations and AI Opponent live."
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => setComfortSlider(10)}
+                  className={`cursor-pointer transition-colors ${
+                    comfortSlider < 35 ? "text-[#93C5FD] font-semibold" : "hover:text-white"
+                  }`}
+                >
+                  Meta
+                </button>
                 <input
                   type="range"
                   min={0}
@@ -2079,9 +2137,35 @@ export function DraftCockpitView({
                   value={comfortSlider}
                   onChange={(e) => setComfortSlider(Number(e.target.value))}
                   aria-label={t(locale, "meta_comfort_slider")}
-                  className="w-16 accent-[#3B82F6]"
+                  className="w-16 sm:w-20 accent-[#3B82F6]"
                 />
-                <span>{isTr ? "Konfor" : "Comfort"}</span>
+                <button
+                  type="button"
+                  onClick={() => setComfortSlider(90)}
+                  className={`cursor-pointer transition-colors ${
+                    comfortSlider > 65 ? "text-[#34D399] font-semibold" : "hover:text-white"
+                  }`}
+                >
+                  {isTr ? "Konfor" : "Comfort"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setComfortSlider(50)}
+                  title={isTr ? "Varsayılan dengeli moda (50%) sıfırla" : "Reset to exact 50% backtest parity"}
+                  className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] tabular-nums cursor-pointer ${
+                    comfortSlider === 50
+                      ? "bg-white/[0.06] text-[#D4D4D8]"
+                      : comfortSlider < 50
+                        ? "bg-[#3B82F6]/18 text-[#93C5FD] font-semibold"
+                        : "bg-[#10B981]/18 text-[#34D399] font-semibold"
+                  }`}
+                >
+                  {comfortSlider === 50
+                    ? "50%"
+                    : comfortSlider < 50
+                      ? `M ${100 - comfortSlider}%`
+                      : `C ${comfortSlider}%`}
+                </button>
               </div>
             </div>
 

@@ -12,6 +12,7 @@ import {
   detectDuoLockThreats,
   diagnoseOpponentBan,
   encodeScenarioToQuery,
+  evalRoleScopedRosterFit,
   lintBo5Series,
   recommendSlotActions,
   resolveTeamRolesAndFlex,
@@ -800,5 +801,176 @@ describe("DraftEdge V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", 
     expect(t1Pick).not.toBeNull();
     expect(t1Pick!.champion).not.toBe("Orianna");
     expect(t1Pick!.categoryLabel.length).toBeGreaterThan(2);
+  });
+
+  it("eliminates cross-role flex comfort leakage, separates winning vs low-WR comfort, dampens dead-patch comfort, and widens Meta/Comfort slider", () => {
+    const fakeLineup: Record<"top" | "jungle" | "mid" | "bot" | "support", typeof c9.active_lineup.top> = {
+      top: {
+        ...c9.active_lineup.top,
+        player_name: "TopStarter",
+        pool: [
+          {
+            champion: "Gnar",
+            tier: "comfort",
+            games: 8,
+            wins: 6,
+            raw_wr: 0.75,
+            eb_wr: 0.61,
+            wilson_90: [0.45, 0.92],
+            avg_gd14: 320,
+            avg_kda: 4.1,
+            hot_streak: false,
+            recent_games: 2,
+            recent_wins: 2,
+            pocket_flex: false,
+          },
+          {
+            champion: "Sion",
+            tier: "comfort",
+            games: 8,
+            wins: 2,
+            raw_wr: 0.25,
+            eb_wr: 0.4,
+            wilson_90: [0.08, 0.55],
+            avg_gd14: -280,
+            avg_kda: 1.9,
+            hot_streak: false,
+            recent_games: 1,
+            recent_wins: 0,
+            pocket_flex: false,
+          },
+          {
+            champion: "Maokai",
+            tier: "comfort",
+            games: 6,
+            wins: 4,
+            raw_wr: 0.67,
+            eb_wr: 0.56,
+            wilson_90: [0.3, 0.9],
+            avg_gd14: 100,
+            avg_kda: 3.5,
+            hot_streak: false,
+            recent_games: 0,
+            recent_wins: 0,
+            pocket_flex: false,
+          },
+        ],
+        affinity_live: { Gnar: 0.35, Sion: 0.35, Maokai: 0.3 },
+        hot_live: {},
+      },
+      jungle: c9.active_lineup.jungle,
+      mid: {
+        ...c9.active_lineup.mid,
+        player_name: "MidStarter",
+        pool: [
+          {
+            champion: "Aurora",
+            tier: "comfort",
+            games: 10,
+            wins: 8,
+            raw_wr: 0.8,
+            eb_wr: 0.64,
+            wilson_90: [0.55, 0.94],
+            avg_gd14: 400,
+            avg_kda: 5.2,
+            hot_streak: true,
+            recent_games: 3,
+            recent_wins: 3,
+            pocket_flex: false,
+          },
+        ],
+        affinity_live: { Aurora: 0.45 },
+        hot_live: { Aurora: 0.7 },
+      },
+      bot: c9.active_lineup.bot,
+      support: c9.active_lineup.support,
+    };
+
+    // 1. Cross-role flex leak test: Mid is CLOSED (0), Top is OPEN (1) -> MidStarter's 10g Aurora MUST NOT leak into TopStarter!
+    const auroraTop = evalRoleScopedRosterFit({
+      champion: "Aurora",
+      targetRole: "top",
+      roleProbs: { top: 0.36, jungle: 0, mid: 0.64, bot: 0, support: 0 },
+      openRoleProbs: { top: 1, jungle: 0, mid: 0, bot: 0, support: 0 },
+      lineup: fakeLineup,
+      patchPresence: 0.19,
+      comfortSlider: 50,
+      locale: "en",
+    });
+    expect(auroraTop.qualityComfort).toBe(0);
+    expect(auroraTop.isMetaReach).toBe(true);
+    expect(auroraTop.badge?.status).toBe("meta_reach");
+    expect(auroraTop.badge?.label).toContain("TopStarter");
+
+    // 2. Winning comfort (Gnar 8g 75% WR) MUST strictly beat losing volume trap (Sion 8g 25% WR)
+    const gnarWin = evalRoleScopedRosterFit({
+      champion: "Gnar",
+      targetRole: "top",
+      roleProbs: { top: 1, jungle: 0, mid: 0, bot: 0, support: 0 },
+      openRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      lineup: fakeLineup,
+      patchPresence: 0.35,
+      comfortSlider: 50,
+      locale: "en",
+    });
+    const sionTrap = evalRoleScopedRosterFit({
+      champion: "Sion",
+      targetRole: "top",
+      roleProbs: { top: 1, jungle: 0, mid: 0, bot: 0, support: 0 },
+      openRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      lineup: fakeLineup,
+      patchPresence: 0.25,
+      comfortSlider: 50,
+      locale: "en",
+    });
+    expect(gnarWin.badge?.status).toBe("proven_comfort");
+    expect(sionTrap.badge?.status).toBe("low_wr_comfort");
+    expect(gnarWin.qualityComfort).toBeGreaterThan(0.8);
+    expect(sionTrap.qualityComfort).toBeLessThan(0);
+
+    // 3. Stale-patch (<5% presence) comfort gets dampened at balanced slider=50 and tagged off_meta_comfort
+    const deadPatch = evalRoleScopedRosterFit({
+      champion: "Maokai",
+      targetRole: "top",
+      roleProbs: { top: 1, jungle: 0, mid: 0, bot: 0, support: 0 },
+      openRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      lineup: fakeLineup,
+      patchPresence: 0.01,
+      comfortSlider: 50,
+      locale: "en",
+    });
+    expect(deadPatch.stalePatchPenalty).toBeLessThan(0);
+    expect(deadPatch.badge?.status).toBe("off_meta_comfort");
+
+    // 4. Meta (0) vs Comfort (100) slider materially changes recommendations while slider=50 keeps exact backtest parity
+    const fp1Slot = build20TurnSchedule(c9.team_id, lyon.team_id)[6];
+    const metaRecs = recommendSlotActions({
+      slot: fp1Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: new Set(["Orianna", "Varus", "Jarvan IV", "Nocturne"]),
+      comfortSlider: 0,
+      model,
+      limit: 5,
+    });
+    const comfortRecs = recommendSlotActions({
+      slot: fp1Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: new Set(["Orianna", "Varus", "Jarvan IV", "Nocturne"]),
+      comfortSlider: 100,
+      model,
+      limit: 5,
+    });
+    expect(metaRecs[0].rosterFit).toBeDefined();
+    expect(comfortRecs[0].score).not.toBe(metaRecs[0].score);
   });
 });

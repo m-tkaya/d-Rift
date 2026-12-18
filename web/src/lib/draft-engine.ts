@@ -799,8 +799,9 @@ export function computeEloDeconfoundedDraftEdge(params: {
     fpDecayApplied: gameNumber >= 3,
   };
 
-  // At slider=50 (default), comfortMul === 1.0 (EXACT Python training formula!)
-  const comfortMul = 0.65 + (comfortSlider / 100) * 0.7;
+  // At slider=50 (default), comfortMul === 1.0 (EXACT Python training formula!).
+  // Away from 50, spans 0.25x .. 1.75x so Meta/Comfort slider shifts carry real weight!
+  const comfortMul = 0.25 + (comfortSlider / 100) * 1.5;
 
   const ourResolved = resolveTeamRolesAndFlex(ourPicks, model, ourTeam, ourLineup, locale).resolvedPicks;
   const oppResolved = resolveTeamRolesAndFlex(oppPicks, model, oppTeam, oppLineup, locale).resolvedPicks;
@@ -975,6 +976,12 @@ export function computeEloDeconfoundedDraftEdge(params: {
   };
 }
 
+export type RosterFitStatus =
+  | "proven_comfort"
+  | "low_wr_comfort"
+  | "off_meta_comfort"
+  | "meta_reach";
+
 export interface ActionSuggestion {
   champion: string;
   role: Role;
@@ -985,6 +992,174 @@ export interface ActionSuggestion {
   factors?: Array<{ label: string; value: number }>;
   safeToBan?: boolean;
   volatileBlindWarning?: string;
+  rosterFit?: {
+    status: RosterFitStatus;
+    label: string;
+  };
+}
+
+export interface RoleScopedRosterEval {
+  player: string | null;
+  games: number;
+  rawWr: number;
+  ebWr: number;
+  gd14: number | null;
+  hot: boolean;
+  rawAff: number;
+  /** WR- & GD@14-calibrated open-role comfort score (penalizes losing volume traps & dead-patch stale comfort!) */
+  qualityComfort: number;
+  /** Extra drag if champion is effectively dead in current patch (<5% presence) unless coach maxed Comfort */
+  stalePatchPenalty: number;
+  isMetaReach: boolean;
+  badge?: {
+    status: RosterFitStatus;
+    label: string;
+  };
+}
+
+/**
+ * Strictly Role-Scoped, WR-Calibrated, Stale-Patch-Aware Roster Fit Evaluator.
+ * Eliminates cross-role flex comfort leakage (e.g. locked Mid's Jayce games NEVER leak into open Top!),
+ * distinguishes Proven Winning Comfort (>=50% WR / +GD@14) from Low-WR Comfort Traps (<45% WR),
+ * dampens dead-patch 2025 comfort (<5% v16.17 presence), and flags 0-game Meta Reaches transparently!
+ */
+export function evalRoleScopedRosterFit(params: {
+  champion: string;
+  targetRole: Role;
+  roleProbs: Record<Role, number>;
+  openRoleProbs: Record<Role, number>;
+  lineup: Record<Role, PlayerProfile> | undefined;
+  patchPresence: number;
+  comfortSlider: number;
+  locale: Locale;
+  isBanContext?: boolean;
+}): RoleScopedRosterEval {
+  const {
+    champion,
+    targetRole,
+    roleProbs,
+    openRoleProbs,
+    lineup,
+    patchPresence,
+    comfortSlider,
+    locale,
+    isBanContext = false,
+  } = params;
+
+  const isTr = locale === "tr";
+  const targetPl = lineup?.[targetRole];
+  const targetPe = targetPl?.pool.find((p) => p.champion === champion);
+
+  // Weighted comfort strictly across OPEN roles so locked players NEVER bleed comfort into open lanes!
+  let openFitSum = 0;
+  let weightedQuality = 0;
+  let weightedRawAff = 0;
+  let anyOpenHot = false;
+
+  for (const r of ROLES) {
+    const rp = roleProbs[r] ?? 0;
+    const op = openRoleProbs[r] ?? 0;
+    const w = rp * op;
+    if (w < 0.04) continue;
+    openFitSum += w;
+    const pl = lineup?.[r];
+    if (!pl) continue;
+    const pe = pl.pool.find((p) => p.champion === champion);
+    const games = pe?.games ?? 0;
+    const rawWr = pe?.raw_wr ?? 0.5;
+    const ebWr = pe?.eb_wr ?? 0.5;
+    const gd14 = pe?.avg_gd14 ?? null;
+    const liveAff =
+      pl.affinity_live?.[champion] ?? (games > 0 ? Math.min(0.42, games / 18) : 0);
+    const hotVal = pl.hot_live?.[champion] ?? (pe?.hot_streak ? 0.55 : 0);
+    if (pe?.hot_streak || hotVal >= 0.35) anyOpenHot = true;
+
+    let qScore = 0;
+    if (games > 0) {
+      if (games >= 4 && rawWr < 0.36) {
+        // Negative-WR comfort trap: penalize instead of rewarding volume!
+        qScore = -0.3;
+      } else if (games >= 3 && rawWr < 0.45) {
+        // Low-WR volume comfort (e.g., 9g 44% WR): steep discount!
+        qScore = liveAff * 0.35;
+      } else {
+        const wrMult = ebWr >= 0.54 ? 1.35 : ebWr >= 0.5 ? 1.08 : 0.85;
+        const gdAdj =
+          gd14 !== null && gd14 >= 200
+            ? 0.22
+            : gd14 !== null && gd14 <= -250
+              ? -0.16
+              : 0;
+        const provenBonus = games >= 3 && rawWr >= 0.55 ? 0.38 : 0;
+        qScore = liveAff * wrMult + gdAdj + provenBonus + hotVal * 0.45;
+      }
+    }
+
+    weightedRawAff += w * liveAff;
+    weightedQuality += w * qScore;
+  }
+
+  const normAff = openFitSum > 0.01 ? weightedRawAff / openFitSum : 0;
+  let qualityComfort = openFitSum > 0.01 ? weightedQuality / openFitSum : 0;
+
+  // Stale-patch dampening (protects 2025 LCK teams from drafting dead 0% v16.17 meta picks unless coach maxed Comfort >=80)
+  let stalePatchPenalty = 0;
+  if (patchPresence < 0.05 && comfortSlider < 80) {
+    if (qualityComfort > 0) qualityComfort *= 0.45;
+    stalePatchPenalty = -0.55;
+  }
+
+  const games = targetPe?.games ?? 0;
+  const rawWr = targetPe?.raw_wr ?? 0.5;
+  const ebWr = targetPe?.eb_wr ?? 0.5;
+  const gd14 = targetPe?.avg_gd14 ?? null;
+  const player = targetPl?.player_name ?? null;
+  const isMetaReach = games === 0;
+
+  let badge: RoleScopedRosterEval["badge"];
+  if (player) {
+    if (games >= 3 && rawWr < 0.45) {
+      badge = {
+        status: "low_wr_comfort",
+        label: isTr
+          ? `${player} ${games}m · %${Math.round(rawWr * 100)} WR (Düşük WR)`
+          : `${player} ${games}g · ${Math.round(rawWr * 100)}% WR (Low WR)`,
+      };
+    } else if (games >= 3 && patchPresence < 0.06) {
+      badge = {
+        status: "off_meta_comfort",
+        label: isTr
+          ? `${player} ${games}m · Eski Yama (<%6)`
+          : `${player} ${games}g · Off-Meta (<6%)`,
+      };
+    } else if (games >= 3 && rawWr >= 0.5) {
+      badge = {
+        status: "proven_comfort",
+        label: isTr
+          ? `${player} ${games}m · %${Math.round(rawWr * 100)} WR`
+          : `${player} ${games}g · ${Math.round(rawWr * 100)}% WR`,
+      };
+    } else if (games === 0 && !isBanContext) {
+      badge = {
+        status: "meta_reach",
+        label: isTr ? `${player} 0m · Meta Riski` : `0g ${player} · Meta Reach`,
+      };
+    }
+  }
+
+  return {
+    player,
+    games,
+    rawWr,
+    ebWr,
+    gd14,
+    hot: anyOpenHot || Boolean(targetPe?.hot_streak),
+    rawAff: normAff,
+    qualityComfort,
+    stalePatchPenalty,
+    isMetaReach,
+    badge,
+  };
 }
 
 function buildLineupAffinityMaps(
@@ -1082,9 +1257,11 @@ export function recommendSlotActions(params: {
   const oppOpen = inferOpenRolesPure(oppPicks, model);
   const oppResolved = resolveTeamRolesAndFlex(oppPicks, model, oppTeam, oppLineup, locale).resolvedPicks;
 
-  // At slider=50 (default), comfortScale=1.0 and metaScale=1.0 (EXACT backtest parity!)
-  const comfortScale = 0.65 + (comfortSlider / 100) * 0.7;
-  const metaScale = 1.35 - (comfortSlider / 100) * 0.7;
+  // At slider=50 (default), comfortScale === 1.0 and metaScale === 1.0 (EXACT Python backtest parity!).
+  // Away from 50, spans 0.15x .. 1.85x so sliding to Meta (0) or Comfort (100) produces a sharp, decisive shift!
+  const comfortScale = 0.15 + (comfortSlider / 100) * 1.7;
+  const metaScale = 1.85 - (comfortSlider / 100) * 1.7;
+  const isCustomSlider = Math.abs(comfortSlider - 50) >= 1;
 
   const ourMaps = buildLineupAffinityMaps(actingLineup ?? actingTeam?.active_lineup);
   const oppMaps = buildLineupAffinityMaps(oppLineup ?? oppTeam?.active_lineup);
@@ -1120,6 +1297,7 @@ export function recommendSlotActions(params: {
     factors: Array<{ label: string; value: number }>;
     safeToBan?: boolean;
     volatileBlindWarning?: string;
+    rosterFit?: ActionSuggestion["rosterFit"];
   }> = [];
 
   for (const cn of Object.keys(model.champions)) {
@@ -1147,16 +1325,38 @@ export function recommendSlotActions(params: {
       const allHab = actHabits?.all_picks?.[cn] ?? 0;
       const habitTerm = pw.pick_team_p1_habit_w * p1Hab + pw.pick_team_all_habit_w * allHab;
 
-      const ourOwner = ourMaps.owner.get(cn);
-      if (ourOwner && ourOwner.games >= 3) {
-        tags.push(`${ourOwner.player} ${ourOwner.games}g (${Math.round(ourOwner.wr * 100)}%)`);
-        reasons.push(
-          locale === "tr"
-            ? `${ourOwner.player} konforu (${ourOwner.games}m, %${Math.round(ourOwner.wr * 100)} WR)`
-            : `${ourOwner.player} comfort (${ourOwner.games}g, ${Math.round(ourOwner.wr * 100)}% WR)`
-        );
+      // Strictly role-scoped player evaluation (never leaks locked Mid's games into open Top!)
+      const roleEval = evalRoleScopedRosterFit({
+        champion: cn,
+        targetRole,
+        roleProbs: cm.role_probs,
+        openRoleProbs: ourOpen,
+        lineup: actingLineup ?? actingTeam?.active_lineup,
+        patchPresence: cm.patch_presence,
+        comfortSlider,
+        locale,
+        isBanContext: false,
+      });
+      if (roleEval.player && roleEval.games >= 3) {
+        const wrPct = Math.round(roleEval.rawWr * 100);
+        tags.push(`${roleEval.player} ${roleEval.games}g (${wrPct}%)`);
+        if (roleEval.rawWr < 0.45) {
+          reasons.push(
+            locale === "tr"
+              ? `${roleEval.player} sık oynadı ama düşük WR (${roleEval.games}m, %${wrPct} WR)`
+              : `${roleEval.player} volume pick, low WR (${roleEval.games}g, ${wrPct}% WR)`
+          );
+        } else {
+          reasons.push(
+            locale === "tr"
+              ? `${roleEval.player} kanıtlı konfor (${roleEval.games}m, %${wrPct} WR)`
+              : `${roleEval.player} proven comfort (${roleEval.games}g, ${wrPct}% WR)`
+          );
+        }
+      } else if (roleEval.player && roleEval.games === 0) {
+        tags.push(locale === "tr" ? `${roleEval.player} 0m · Meta` : `0g ${roleEval.player} · Meta`);
       }
-      if (ourOwner?.hot) {
+      if (roleEval.hot) {
         tags.push(locale === "tr" ? "Sıcak Form" : "Hot Form");
       }
 
@@ -1268,12 +1468,36 @@ export function recommendSlotActions(params: {
         );
       }
 
+      // When coach actively moves Meta<->Comfort slider away from 50, also modulate by WR-quality & role-scoped fit
+      // (while keeping slider=50 100% bit-for-bit identical to Python walk-forward backtest!).
+      let sliderQualityAdj = 0;
+      if (isCustomSlider) {
+        const tilt = (comfortSlider - 50) / 50; // -1 (Pure Meta) .. +1 (Pure Comfort)
+        if (tilt > 0) {
+          // Leaning Comfort: boost winning role-scoped comfort, penalize 0g Meta Reach & losing comfort traps!
+          sliderQualityAdj =
+            tilt * (roleEval.qualityComfort * 1.45 + (roleEval.isMetaReach ? -0.65 : 0));
+        } else {
+          // Leaning Meta: dampen dead-patch off-meta comfort (<5% presence)
+          sliderQualityAdj = Math.abs(tilt) * roleEval.stalePatchPenalty;
+        }
+      }
+
       const totalLogit =
-        roleTerm + metaTerm + comfortTerm + habitTerm + synTerm + ctrTerm + setupTerm + burnTerm + compTerm;
+        roleTerm +
+        metaTerm +
+        comfortTerm +
+        habitTerm +
+        synTerm +
+        ctrTerm +
+        setupTerm +
+        burnTerm +
+        compTerm +
+        sliderQualityAdj;
 
       const pickFactors = [
         { label: locale === "tr" ? "Meta" : "Meta", value: metaTerm },
-        { label: locale === "tr" ? "Konfor" : "Comfort", value: comfortTerm },
+        { label: locale === "tr" ? "Konfor" : "Comfort", value: comfortTerm + sliderQualityAdj },
         { label: locale === "tr" ? "Takım Alışk." : "Team Habit", value: habitTerm },
         { label: locale === "tr" ? "2v2 Sinerji" : "2v2 Synergy", value: synTerm },
         { label: locale === "tr" ? "Counter" : "Counter", value: ctrTerm },
@@ -1294,6 +1518,7 @@ export function recommendSlotActions(params: {
         reason: reasons.slice(0, 2).join(" · "),
         factors: pickFactors,
         volatileBlindWarning: volatileWarning,
+        rosterFit: roleEval.badge,
       });
     } else {
       // === BAN SCORING (EXACT Bit-for-Bit Backtest Parity + FP1 Self-Ban Protection!) ===
@@ -1426,15 +1651,28 @@ export function recommendSlotActions(params: {
         }
       }
 
-      if (oppOwner && oppOwner.games >= 3) {
-        tags.push(`${oppOwner.player} ${oppOwner.games}g (${Math.round(oppOwner.wr * 100)}%)`);
+      const oppRoleEval = evalRoleScopedRosterFit({
+        champion: cn,
+        targetRole: targetOppRole,
+        roleProbs: cm.role_probs,
+        openRoleProbs: oppOpen,
+        lineup: oppLineup ?? oppTeam?.active_lineup,
+        patchPresence: cm.patch_presence,
+        comfortSlider,
+        locale,
+        isBanContext: true,
+      });
+
+      if (oppRoleEval.player && oppRoleEval.games >= 3) {
+        const wrPct = Math.round(oppRoleEval.rawWr * 100);
+        tags.push(`${oppRoleEval.player} ${oppRoleEval.games}g (${wrPct}%)`);
         reasons.push(
           locale === "tr"
-            ? `${oppOwner.player} konforunu kapatır (${oppOwner.games}m, %${Math.round(oppOwner.wr * 100)} WR)`
-            : `denies ${oppOwner.player} (${oppOwner.games}g, ${Math.round(oppOwner.wr * 100)}% WR)`
+            ? `${oppRoleEval.player} (${roleLabel(targetOppRole, locale)}) havuzunu kapatır (${oppRoleEval.games}m, %${wrPct} WR)`
+            : `denies ${oppRoleEval.player}'s ${targetOppRole.toUpperCase()} (${oppRoleEval.games}g, ${wrPct}% WR)`
         );
       }
-      if (oppOwner?.hot) {
+      if (oppRoleEval.hot) {
         tags.push(locale === "tr" ? "Sıcak Form Engeli" : "Hot-Form Deny");
       }
       if (reasons.length === 0) {
@@ -1454,6 +1692,7 @@ export function recommendSlotActions(params: {
         reason: reasons.slice(0, 2).join(" · "),
         factors: banFactors,
         safeToBan,
+        rosterFit: oppRoleEval.badge,
       });
     }
   }
@@ -1473,6 +1712,7 @@ export function recommendSlotActions(params: {
     factors: item.factors,
     safeToBan: item.safeToBan,
     volatileBlindWarning: item.volatileBlindWarning,
+    rosterFit: item.rosterFit,
   }));
 }
 
@@ -2309,8 +2549,10 @@ export function chooseContextualAiMove(params: {
   const userOpen = inferOpenRolesPure(userPicks, model);
   const aiResolved = resolveTeamRolesAndFlex(aiPicks, model, aiTeam, aiLineup, locale).resolvedPicks;
   const userResolved = resolveTeamRolesAndFlex(userPicks, model, userTeam, userLineup, locale).resolvedPicks;
-  const aiMaps = buildLineupAffinityMaps(aiLineup);
-  const userMaps = buildLineupAffinityMaps(userLineup);
+
+  // Full 0.15x .. 1.85x Meta <-> Comfort scaling (exact 1.0 at slider=50) applied to BOTH AI Bans & AI Picks!
+  const aiComfortMul = 0.15 + (comfortSlider / 100) * 1.7;
+  const aiMetaMul = 1.85 - (comfortSlider / 100) * 1.7;
 
   const synLookup = new Map<string, SynergyPair>();
   for (const sp of model.synergy_pairs) {
@@ -2485,29 +2727,52 @@ export function chooseContextualAiMove(params: {
       const setupSig = getSetupSignal(cn, targetRole);
       const setupScore = Math.min(2.4, setupSig.score * 0.95) * (0.4 + 0.6 * userRoleFit);
 
-      // E. User's Active Roster Comfort + Hot Streak + Fearless Role Pinch
-      const uAff = userMaps.aff.get(cn) ?? 0;
-      const uHot = userMaps.hot.get(cn) ?? 0;
-      const uOwner = userMaps.owner.get(cn);
+      // E. Strictly Role-Scoped, WR-Calibrated User Roster Threat + Fearless Role Pinch
+      const userEval = evalRoleScopedRosterFit({
+        champion: cn,
+        targetRole,
+        roleProbs: cm.role_probs,
+        openRoleProbs: userOpen,
+        lineup: userLineup,
+        patchPresence: cm.patch_presence,
+        comfortSlider,
+        locale,
+        isBanContext: true,
+      });
       const pinchMult = 1.0 + userPinchUrgency[targetRole] * 0.65;
       const rosterThreat =
-        (uAff * 2.15 + uHot * 1.15 + (uOwner && uOwner.games >= 4 && uOwner.wr >= 0.58 ? 0.55 : 0)) *
+        aiComfortMul *
+        Math.max(0, userEval.qualityComfort * 2.35 + (userEval.hot ? 0.65 : 0)) *
         pinchMult *
         (0.35 + 0.65 * userRoleFit);
 
-      // F. Live Patch Meta Pressure (scaled by open-role relevance!)
+      // F. Live Patch Meta Pressure (scaled by open-role relevance & Meta<->Comfort slider!)
       const metaThreat =
+        aiMetaMul *
         (cm.patch_presence * 2.0 + cm.patch_ban_rate * 1.1 + Math.max(0, cm.elo_adj_edge) * 3.0) *
         (0.3 + 0.7 * userRoleFit);
 
-      // G. Self-Ban Protection: don't ban a champ AI's own open roster wants right now when AI picks immediately!
+      // G. Self-Ban Protection: don't ban a champ AI's own open roster wins on right now when AI picks immediately!
       const aiRoleFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * aiOpen[r], 0);
-      const aiAff = aiMaps.aff.get(cn) ?? 0;
+      const aiBestRole = [...ROLES].sort(
+        (a, b) => (cm.role_probs[b] ?? 0) * aiOpen[b] - (cm.role_probs[a] ?? 0) * aiOpen[a]
+      )[0];
+      const aiSelfEval = evalRoleScopedRosterFit({
+        champion: cn,
+        targetRole: aiBestRole,
+        roleProbs: cm.role_probs,
+        openRoleProbs: aiOpen,
+        lineup: aiLineup,
+        patchPresence: cm.patch_presence,
+        comfortSlider,
+        locale,
+        isBanContext: false,
+      });
       let selfProtectPenalty = 0;
-      if (aiRoleFit >= 0.45 && aiAff > uAff * 1.05) {
+      if (aiRoleFit >= 0.45 && aiSelfEval.qualityComfort > userEval.qualityComfort * 1.05 && aiSelfEval.qualityComfort > 0.15) {
         selfProtectPenalty = aiActsNextPick ? 1.85 : 0.75;
       }
-      if (aiIsFirstPick && slot.phase === 1 && aiRoleFit >= 0.5 && cm.patch_presence >= 0.55 && aiAff >= 0.2) {
+      if (aiIsFirstPick && slot.phase === 1 && aiRoleFit >= 0.5 && cm.patch_presence >= 0.55 && aiSelfEval.qualityComfort >= 0.25) {
         selfProtectPenalty += 1.4;
       }
 
@@ -2517,7 +2782,8 @@ export function chooseContextualAiMove(params: {
         compDefScore +
         setupScore +
         rosterThreat +
-        metaThreat -
+        metaThreat +
+        userEval.stalePatchPenalty * 0.5 -
         selfProtectPenalty;
 
       // Determine the single clearest live-context explanation
@@ -2559,16 +2825,16 @@ export function chooseContextualAiMove(params: {
           userPinchUrgency[targetRole] >= 0.55 ? rosterThreat * 1.05 : 0,
           "role_pinch",
           isTr
-            ? `${roleLabel(targetRole, locale)} havuzunu sıkıştırır${uOwner ? ` (${uOwner.player} ${uOwner.games}m)` : ""}`
-            : `Pinches your open ${targetRole.toUpperCase()} pool${uOwner ? ` (${uOwner.player} ${uOwner.games}g)` : ""}`,
+            ? `${roleLabel(targetRole, locale)} havuzunu sıkıştırır${userEval.player && userEval.games > 0 ? ` (${userEval.player} ${userEval.games}m)` : ""}`
+            : `Pinches your open ${targetRole.toUpperCase()} pool${userEval.player && userEval.games > 0 ? ` (${userEval.player} ${userEval.games}g)` : ""}`,
         ],
         [
           rosterThreat,
           "target_denial",
-          uOwner
+          userEval.player && userEval.games > 0
             ? isTr
-              ? `${uOwner.player} (${roleLabel(targetRole, locale)}) tehdidini kapatır (${uOwner.games}m, %${Math.round(uOwner.wr * 100)} WR)`
-              : `Denies ${uOwner.player}'s open ${targetRole.toUpperCase()} threat (${uOwner.games}g, ${Math.round(uOwner.wr * 100)}% WR)`
+              ? `${userEval.player} (${roleLabel(targetRole, locale)}) tehdidini kapatır (${userEval.games}m, %${Math.round(userEval.rawWr * 100)} WR)`
+              : `Denies ${userEval.player}'s open ${targetRole.toUpperCase()} threat (${userEval.games}g, ${Math.round(userEval.rawWr * 100)}% WR)`
             : reason,
         ],
       ];
@@ -2647,14 +2913,25 @@ export function chooseContextualAiMove(params: {
       (a, b) => (cm.role_probs[b] ?? 0) * aiOpen[b] - (cm.role_probs[a] ?? 0) * aiOpen[a]
     )[0];
 
-    // A. AI's Active Roster Comfort & Hot Form (makes AI draft FOR THIS SPECIFIC TEAM!)
-    const aiAff = aiMaps.aff.get(cn) ?? 0;
-    const aiHot = aiMaps.hot.get(cn) ?? 0;
-    const aiOwner = aiMaps.owner.get(cn);
-    const comfortWeight = 0.75 + (comfortSlider / 100) * 0.5;
+    // A. Strictly Role-Scoped, WR-Calibrated, Stale-Patch-Gated AI Roster Comfort!
+    // Never leaks a locked role's flex games into an open role, discounts Low-WR comfort (<45% WR),
+    // dampens dead-patch 2025 picks (<5% v16.17 presence), and gently penalizes 0-game Meta Reaches!
+    const aiEval = evalRoleScopedRosterFit({
+      champion: cn,
+      targetRole,
+      roleProbs: cm.role_probs,
+      openRoleProbs: aiOpen,
+      lineup: aiLineup,
+      patchPresence: cm.patch_presence,
+      comfortSlider,
+      locale,
+      isBanContext: false,
+    });
+    const reachPenalty = aiEval.isMetaReach ? -0.45 * aiComfortMul : 0;
     const rosterScore =
-      comfortWeight *
-      (aiAff * 2.6 + aiHot * 1.1 + (aiOwner && aiOwner.games >= 3 && aiOwner.wr >= 0.55 ? 0.55 : 0));
+      aiComfortMul * (aiEval.qualityComfort * 2.45 + (aiEval.hot ? 0.55 : 0)) +
+      aiEval.stalePatchPenalty +
+      reachPenalty;
 
     // B. Live 2v2 Synergy with AI's ALREADY-PICKED Champions
     let synScore = 0;
@@ -2723,16 +3000,30 @@ export function chooseContextualAiMove(params: {
       }
     }
 
-    // E. Deny/Steal Value against User's Open Roles or Live Combo
+    // E. Deny/Steal Value against User's Open Roles (strictly role-scoped!)
     const userRoleFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * userOpen[r], 0);
+    const userStealEval =
+      userRoleFit >= 0.45
+        ? evalRoleScopedRosterFit({
+            champion: cn,
+            targetRole,
+            roleProbs: cm.role_probs,
+            openRoleProbs: userOpen,
+            lineup: userLineup,
+            patchPresence: cm.patch_presence,
+            comfortSlider,
+            locale,
+            isBanContext: true,
+          })
+        : null;
     const stealBonus =
       userRoleFit >= 0.45
-        ? (userMaps.aff.get(cn) ?? 0) * 0.8 + userPinchUrgency[targetRole] * 0.75
+        ? Math.max(0, userStealEval?.qualityComfort ?? 0) * 0.85 + userPinchUrgency[targetRole] * 0.75
         : 0;
 
-    // F. Patch Meta Strength
+    // F. Patch Meta Strength (full 0.15x .. 1.85x slider responsiveness!)
     const metaScore =
-      (1.25 - (comfortSlider / 100) * 0.5) *
+      aiMetaMul *
       (cm.patch_pick_rate * 2.1 + cm.patch_presence * 1.4 + Math.max(0, cm.elo_adj_edge) * 3.0);
 
     const baseScore =
@@ -2745,36 +3036,45 @@ export function chooseContextualAiMove(params: {
       stealBonus +
       metaScore;
 
-    // Choose clearest contextual explanation
+    // Choose clearest contextual explanation (strictly attributed to the actual starter in `targetRole`!)
+    const playerTag =
+      aiEval.player && aiEval.games >= 2
+        ? `${aiEval.player} (${aiEval.games}g, ${Math.round(aiEval.rawWr * 100)}% WR)`
+        : aiEval.player && aiEval.games === 0
+          ? isTr
+            ? `${aiEval.player} 0m · Meta Riski`
+            : `0g ${aiEval.player} · Meta Reach`
+          : "";
     let category: ContextualAiCategory = "meta_contest";
-    let reason = aiOwner && aiOwner.games >= 2
-      ? isTr
-        ? `${aiOwner.player} (${roleLabel(targetRole, locale)}) havuzu (${aiOwner.games}m, %${Math.round(aiOwner.wr * 100)} WR)`
-        : `${aiOwner.player}'s ${targetRole.toUpperCase()} pool (${aiOwner.games}g, ${Math.round(aiOwner.wr * 100)}% WR)`
-      : isTr
-        ? `${roleLabel(targetRole, locale)} için güçlü yama seçimi (%${Math.round(cm.patch_presence * 100)} varlık)`
-        : `Strong patch pick for ${targetRole.toUpperCase()} (${Math.round(cm.patch_presence * 100)}% presence)`;
+    let reason =
+      aiEval.player && aiEval.games >= 2
+        ? isTr
+          ? `${aiEval.player} (${roleLabel(targetRole, locale)}) havuzu (${aiEval.games}m, %${Math.round(aiEval.rawWr * 100)} WR)`
+          : `${aiEval.player}'s ${targetRole.toUpperCase()} pool (${aiEval.games}g, ${Math.round(aiEval.rawWr * 100)}% WR)`
+        : isTr
+          ? `${roleLabel(targetRole, locale)} güçlü yama seçimi (%${Math.round(cm.patch_presence * 100)} varlık)${playerTag ? ` · ${playerTag}` : ""}`
+          : `Strong patch pick for ${targetRole.toUpperCase()} (${Math.round(cm.patch_presence * 100)}% presence)${playerTag ? ` · ${playerTag}` : ""}`;
 
     if (counterTarget && counterScore >= 0.9) {
       category = "lane_counter";
       reason = isTr
-        ? `${counterTarget} karşısına koridor counter'ı (+${(counterEdge * 100).toFixed(1)}% Δ₂${counterGd14 && counterGd14 >= 150 ? `, +${counterGd14} GD@14` : ""})${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player}` : ""}`
-        : `Counters your ${counterTarget} (+${(counterEdge * 100).toFixed(1)}% Δ₂${counterGd14 && counterGd14 >= 150 ? `, +${counterGd14} GD@14` : ""})${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player}` : ""}`;
+        ? `${counterTarget} karşısına koridor counter'ı (+${(counterEdge * 100).toFixed(1)}% Δ₂${counterGd14 && counterGd14 >= 150 ? `, +${counterGd14} GD@14` : ""})${playerTag ? ` · ${playerTag}` : ""}`
+        : `Counters your ${counterTarget} (+${(counterEdge * 100).toFixed(1)}% Δ₂${counterGd14 && counterGd14 >= 150 ? `, +${counterGd14} GD@14` : ""})${playerTag ? ` · ${playerTag}` : ""}`;
     } else if (bestAlly && synScore >= 0.95) {
       category = "duo_synergy";
       reason = isTr
-        ? `Canlı ${bestAlly} + ${cn} ikilisini tamamlar (${bestLift.toFixed(1)}× sinerji)${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player}` : ""}`
-        : `Completes live ${bestAlly} + ${cn} 2v2 (${bestLift.toFixed(1)}× lift)${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player}` : ""}`;
+        ? `Canlı ${bestAlly} + ${cn} ikilisini tamamlar (${bestLift.toFixed(1)}× sinerji)${playerTag ? ` · ${playerTag}` : ""}`
+        : `Completes live ${bestAlly} + ${cn} 2v2 (${bestLift.toFixed(1)}× lift)${playerTag ? ` · ${playerTag}` : ""}`;
     } else if (compNote && compScore >= 1.1) {
       category = "comp_balance";
       reason = isTr
-        ? `${roleLabel(targetRole, locale)} — ${compNote}${aiOwner && aiOwner.games >= 2 ? ` (${aiOwner.player})` : ""}`
-        : `${targetRole.toUpperCase()} — ${compNote}${aiOwner && aiOwner.games >= 2 ? ` (${aiOwner.player})` : ""}`;
+        ? `${roleLabel(targetRole, locale)} — ${compNote}${playerTag ? ` · ${playerTag}` : ""}`
+        : `${targetRole.toUpperCase()} — ${compNote}${playerTag ? ` · ${playerTag}` : ""}`;
     } else if (blindScore >= 0.7 && !userSameRole) {
       category = "safe_blind";
       reason = isTr
-        ? `Güvenli 1. Faz kör seçim (%${Math.round(cm.blind_safety * 100)})${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player} (${aiOwner.games}m)` : ""}`
-        : `Safe Phase-1 blind (${Math.round(cm.blind_safety * 100)}% safety)${aiOwner && aiOwner.games >= 2 ? ` · ${aiOwner.player} (${aiOwner.games}g)` : ""}`;
+        ? `Güvenli 1. Faz kör seçim (%${Math.round(cm.blind_safety * 100)})${playerTag ? ` · ${playerTag}` : ""}`
+        : `Safe Phase-1 blind (${Math.round(cm.blind_safety * 100)}% safety)${playerTag ? ` · ${playerTag}` : ""}`;
     }
 
     pickCands.push({ champion: cn, role: targetRole, baseScore, category, reason });
@@ -2793,10 +3093,26 @@ export function chooseContextualAiMove(params: {
             const uFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * userOpen[r], 0);
             return uFit >= 0.32;
           })
-          .map((cm) => ({
-            name: cm.name,
-            sc: (userMaps.aff.get(cm.name) ?? 0) * 2.2 + cm.patch_presence * 1.6,
-          }))
+          .map((cm) => {
+            const bestUserRole = [...ROLES].sort(
+              (a, b) => (cm.role_probs[b] ?? 0) * userOpen[b] - (cm.role_probs[a] ?? 0) * userOpen[a]
+            )[0];
+            const ue = evalRoleScopedRosterFit({
+              champion: cm.name,
+              targetRole: bestUserRole,
+              roleProbs: cm.role_probs,
+              openRoleProbs: userOpen,
+              lineup: userLineup,
+              patchPresence: cm.patch_presence,
+              comfortSlider,
+              locale,
+              isBanContext: false,
+            });
+            return {
+              name: cm.name,
+              sc: Math.max(0, ue.qualityComfort) * 2.2 * aiComfortMul + cm.patch_presence * 1.6 * aiMetaMul,
+            };
+          })
           .sort((a, b) => b.sc - a.sc)
           .slice(0, 6)
           .map((x) => x.name)
