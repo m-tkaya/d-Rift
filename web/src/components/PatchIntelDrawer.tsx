@@ -156,8 +156,8 @@ export function PatchIntelDrawer({
         </div>
 
         {/* Mode Switcher Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-[#121215] px-6 py-3">
-          <div className="inline-flex rounded-lg bg-[#09090B] p-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-[#0B101C]/90 px-6 py-3">
+          <div className="inline-flex rounded-lg bg-black/45 p-0.5">
             <button
               type="button"
               onClick={() => setMode("patch")}
@@ -201,7 +201,7 @@ export function PatchIntelDrawer({
               aria-label="Select Patch"
               value={activePatchRec.patch}
               onChange={(e) => setSelectedPatch(e.target.value)}
-              className="rounded-lg border border-white/12 bg-[#09090B] px-3 py-1.5 font-mono text-[12px] font-semibold text-white focus:border-[#3B82F6] focus:outline-none"
+              className="rounded-lg border border-white/12 bg-black/45 px-3 py-1.5 font-mono text-[12px] font-semibold text-white focus:border-[#3B82F6] focus:outline-none"
             >
               {patchIntel.patches.map((p) => (
                 <option key={p.patch} value={p.patch}>
@@ -216,7 +216,7 @@ export function PatchIntelDrawer({
               aria-label="Select Tournament"
               value={activeTournamentRec.event}
               onChange={(e) => setSelectedEvent(e.target.value)}
-              className="rounded-lg border border-white/12 bg-[#09090B] px-3 py-1.5 font-mono text-[12px] font-semibold text-white focus:border-[#3B82F6] focus:outline-none"
+              className="rounded-lg border border-white/12 bg-black/45 px-3 py-1.5 font-mono text-[12px] font-semibold text-white focus:border-[#3B82F6] focus:outline-none"
             >
               {patchIntel.tournaments.map((ev) => (
                 <option key={ev.event} value={ev.event}>
@@ -228,7 +228,7 @@ export function PatchIntelDrawer({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+        <div className="drawer-scroll flex-1 overflow-y-auto px-6 py-5 space-y-5">
           {/* ================= MODE 1: BY PATCH ================= */}
           {mode === "patch" && activePatchRec && (
             <>
@@ -241,7 +241,7 @@ export function PatchIntelDrawer({
                     onClick={() => setSelectedPatch(p.patch)}
                     className={`rounded-md border px-2 py-1 font-mono text-[10.5px] cursor-pointer ${
                       activePatchRec.patch === p.patch
-                        ? "border-[#D9B36C]/60 bg-[#D9B36C]/15 font-semibold text-[#F0D59B]"
+                        ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 font-semibold text-[#7DD3FC]"
                         : "border-white/[0.07] bg-white/[0.02] text-[#A1A1AA] hover:text-white"
                     }`}
                   >
@@ -251,9 +251,9 @@ export function PatchIntelDrawer({
               </div>
 
               {/* Season Rules Strip (Verified GRID Season 16 vs Season 15 Rule Context!) */}
-              <div className="rounded-xl border border-[#D9B36C]/30 bg-[#D9B36C]/[0.06] px-4 py-3 text-[12px]">
+              <div className="rounded-xl border border-[#38BDF8]/30 bg-[#38BDF8]/[0.06] px-4 py-3 text-[12px]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-mono text-[11px] font-semibold text-[#F0D59B]">
+                  <div className="flex items-center gap-2 font-mono text-[11px] font-semibold text-[#7DD3FC]">
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>
                       v{activePatchRec.patch} ·{" "}
@@ -283,7 +283,7 @@ export function PatchIntelDrawer({
                           setSelectedEvent(evName);
                           setMode("tournament");
                         }}
-                        className="rounded border border-white/12 bg-black/35 px-2 py-0.5 text-[#E4E4E7] hover:border-[#D9B36C]/50 hover:text-[#F0D59B] cursor-pointer"
+                        className="rounded border border-white/12 bg-black/35 px-2 py-0.5 text-[#E4E4E7] hover:border-[#38BDF8]/50 hover:text-[#7DD3FC] cursor-pointer"
                       >
                         {evName}
                       </button>
@@ -319,7 +319,7 @@ export function PatchIntelDrawer({
                   <div className="text-[9.5px] uppercase text-[#8E8E99]">
                     {isTr ? "1. Seçim (FP) WR" : "1st Pick (FP) WR"}
                   </div>
-                  <div className="mt-0.5 text-[19px] font-bold text-[#F0D59B]">
+                  <div className="mt-0.5 text-[19px] font-bold text-[#7DD3FC]">
                     {Math.round(activePatchRec.fp_wr * 100)}%
                   </div>
                   <div className="text-[9.5px] text-[#71717A]">
@@ -339,7 +339,7 @@ export function PatchIntelDrawer({
 
               {/* Empirical Meta Risers vs Fallers (vs Prior 3 Patches!) */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="luxury-panel rounded-xl p-4 space-y-2.5">
+                <div className="bento-card rounded-[26px] p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#34D399]">
                       <ArrowUpRight className="h-4 w-4" />
@@ -392,7 +392,7 @@ export function PatchIntelDrawer({
                   )}
                 </div>
 
-                <div className="luxury-panel rounded-xl p-4 space-y-2.5">
+                <div className="bento-card rounded-[26px] p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#FB7185]">
                       <ArrowDownRight className="h-4 w-4" />
@@ -447,9 +447,9 @@ export function PatchIntelDrawer({
               </div>
 
               {/* Top Priority Champions on This Patch */}
-              <div className="luxury-panel rounded-xl p-4 space-y-3">
+              <div className="bento-card rounded-[26px] p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#F0D59B]">
+                  <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#7DD3FC]">
                     {t(locale, "patch_top_priority_heading")} (v{activePatchRec.patch})
                   </span>
                   <span className="font-mono text-[9.5px] text-[#8E8E99]">
@@ -465,7 +465,7 @@ export function PatchIntelDrawer({
                         onClose();
                         onOpenFilmRoom({ champion: cm.champion, initialPatch: activePatchRec.patch });
                       }}
-                      className="tactical-btn luxury-card flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#D9B36C]/50 cursor-pointer"
+                      className="tactical-btn luxury-card flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#38BDF8]/50 cursor-pointer"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <ChampAvatar
@@ -483,7 +483,7 @@ export function PatchIntelDrawer({
                           </div>
                         </div>
                       </div>
-                      <span className="font-mono text-[11px] font-bold text-[#F0D59B]">
+                      <span className="font-mono text-[11px] font-bold text-[#7DD3FC]">
                         {Math.round(cm.presence * 100)}%
                       </span>
                     </button>
@@ -496,10 +496,10 @@ export function PatchIntelDrawer({
           {/* ================= MODE 2: BY TOURNAMENT ================= */}
           {mode === "tournament" && activeTournamentRec && (
             <>
-              <div className="luxury-panel rounded-xl p-5 space-y-4">
+              <div className="bento-card rounded-[26px] p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#D9B36C]">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#38BDF8]">
                       {activeTournamentRec.region} · S{activeTournamentRec.season}
                     </div>
                     <h3 className="mt-0.5 font-display text-[26px] font-semibold uppercase text-[#F6F5F1] leading-none">
@@ -521,7 +521,7 @@ export function PatchIntelDrawer({
                       onClose();
                       onOpenFilmRoom({ initialEvent: activeTournamentRec.event });
                     }}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#D9B36C] px-3.5 py-2 text-[12px] font-semibold text-[#09090D] hover:bg-[#F0D59B] cursor-pointer"
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#38BDF8] px-3.5 py-2 text-[12px] font-semibold text-[#09090D] hover:bg-[#7DD3FC] cursor-pointer"
                   >
                     <Film className="h-3.5 w-3.5" />
                     {isTr ? "Turnuva Maçlarını Aç" : "Open Tournament Film"}
@@ -530,7 +530,7 @@ export function PatchIntelDrawer({
 
                 {/* Exact Patches Played Timeline Inside This Tournament! */}
                 <div className="space-y-2 border-t border-white/[0.06] pt-3.5">
-                  <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#F0D59B]">
+                  <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#7DD3FC]">
                     {t(locale, "patch_tournament_timeline")} ({activeTournamentRec.patches.length})
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -542,10 +542,10 @@ export function PatchIntelDrawer({
                           setSelectedPatch(ps.patch);
                           setMode("patch");
                         }}
-                        className="tactical-btn luxury-card rounded-xl p-3 text-left hover:border-[#D9B36C]/55 cursor-pointer"
+                        className="tactical-btn luxury-card rounded-xl p-3 text-left hover:border-[#38BDF8]/55 cursor-pointer"
                       >
                         <div className="flex items-center justify-between font-mono">
-                          <span className="text-[15px] font-bold text-[#F0D59B]">v{ps.patch}</span>
+                          <span className="text-[15px] font-bold text-[#7DD3FC]">v{ps.patch}</span>
                           <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#E4E4E7]">
                             {ps.games}g
                           </span>
@@ -554,7 +554,7 @@ export function PatchIntelDrawer({
                           <span>Blue {Math.round(ps.blue_wr * 100)}%</span>
                           <span>Red+FP {Math.round(ps.red_fp_share * 100)}%</span>
                         </div>
-                        <div className="mt-1 font-mono text-[9.5px] text-[#D9B36C]">
+                        <div className="mt-1 font-mono text-[9.5px] text-[#38BDF8]">
                           {isTr ? "Yama değişimini gör →" : "Inspect patch shift →"}
                         </div>
                       </button>
@@ -565,8 +565,8 @@ export function PatchIntelDrawer({
 
               {/* Tournament Top Picks & Top Bans */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="luxury-panel rounded-xl p-4 space-y-2.5">
-                  <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#F0D59B]">
+                <div className="bento-card rounded-[26px] p-4 space-y-2.5">
+                  <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#7DD3FC]">
                     {isTr ? "Turnuvada En Çok Seçilenler" : "Most Picked in Tournament"}
                   </div>
                   <div className="space-y-1.5">
@@ -581,7 +581,7 @@ export function PatchIntelDrawer({
                             initialEvent: activeTournamentRec.event,
                           });
                         }}
-                        className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#D9B36C]/45 cursor-pointer"
+                        className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#38BDF8]/45 cursor-pointer"
                       >
                         <div className="flex items-center gap-2">
                           <ChampAvatar
@@ -591,7 +591,7 @@ export function PatchIntelDrawer({
                           />
                           <span className="text-[12.5px] font-medium text-[#F6F5F1]">{tp.champion}</span>
                         </div>
-                        <span className="font-mono text-[11px] text-[#F0D59B]">
+                        <span className="font-mono text-[11px] text-[#7DD3FC]">
                           {Math.round(tp.rate * 100)}% ({tp.count}g)
                         </span>
                       </button>
@@ -599,7 +599,7 @@ export function PatchIntelDrawer({
                   </div>
                 </div>
 
-                <div className="luxury-panel rounded-xl p-4 space-y-2.5">
+                <div className="bento-card rounded-[26px] p-4 space-y-2.5">
                   <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#FB7185]">
                     {isTr ? "Turnuvada En Çok Banlananlar" : "Most Banned in Tournament"}
                   </div>
@@ -642,7 +642,7 @@ export function PatchIntelDrawer({
             <div className="space-y-5">
               {/* Role Filter Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#121215] p-1">
+                <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#0B101C]/90 p-1">
                   {(["all", ...ROLES] as const).map((rf) => (
                     <button
                       key={rf}

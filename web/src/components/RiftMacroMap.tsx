@@ -198,18 +198,23 @@ export function RiftMacroMap({
             <button
               key={label}
               type="button"
+              aria-pressed={active}
               onClick={toggle}
-              className={`tactical-btn inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+              className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-wider cursor-pointer ${
                 active
-                  ? "border-white/15 bg-white/[0.06] text-[#F6F5F1]"
-                  : "border-white/[0.05] bg-transparent text-[#71717A] hover:text-[#A1A1AA]"
+                  ? "border-white/25 bg-white/[0.11] text-white font-semibold shadow-sm"
+                  : "border-white/[0.06] bg-white/[0.015] text-[#71717A] opacity-70 hover:opacity-100 hover:border-white/15 hover:text-[#D4D4D8]"
               }`}
             >
               <span
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: active ? dot : "#52525B" }}
+                className="h-2 w-2 rounded-full shrink-0"
+                style={{
+                  backgroundColor: active ? dot : "transparent",
+                  border: active ? "none" : `1.5px solid #71717A`,
+                  boxShadow: active ? `0 0 6px ${dot}99` : "none",
+                }}
               />
-              {label}
+              <span>{label}</span>
             </button>
           ))}
         </div>

@@ -2,7 +2,8 @@ export type Role = "top" | "jungle" | "mid" | "bot" | "support";
 export type MapSide = "blue" | "red";
 export type PickOrder = "first" | "second";
 export type Locale = "en" | "tr";
-export type ActiveWorkspace = "home" | "scouting" | "players" | "planner" | "cockpit";
+export type ActiveWorkspace = "prep" | "pool" | "plan" | "draft" | "proof" | "scouting" | "players";
+export type LegacyWorkspace = ActiveWorkspace | "home" | "planner" | "cockpit";
 export type EraScope = "active" | "all_time";
 export type ScenarioKey =
   | "all"
@@ -25,6 +26,15 @@ export type GameLogTuple = [
   gd14: number | null,
 ];
 
+export interface EvidenceSecondaryGroup {
+  title: string;
+  champion?: string;
+  receiptIds: number[];
+  totalK?: number;
+  totalN?: number;
+  totalLabel?: string;
+}
+
 export interface EvidenceSelection {
   title: string;
   subtitle: string;
@@ -32,6 +42,10 @@ export interface EvidenceSelection {
   champion?: string;
   receiptIds: number[];
   gameLog: GameLogTuple[];
+  totalK?: number;
+  totalN?: number;
+  totalLabel?: string;
+  secondaryGroup?: EvidenceSecondaryGroup;
 }
 
 export interface ScenarioBanItem {

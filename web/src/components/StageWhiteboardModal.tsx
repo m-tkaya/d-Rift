@@ -1,0 +1,641 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowRight,
+  Ban,
+  Clock,
+  Download,
+  GitBranch,
+  Plus,
+  Printer,
+  Radar,
+  Scale,
+  Shield,
+  Swords,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { ChampAvatar } from "./ChampAvatar";
+import { TeamCrest } from "./TacticalPrimitives";
+import type { CoachNote } from "@/lib/coach-notes";
+import { roleLabel, t } from "@/lib/i18n";
+import {
+  buildSeason16Whiteboard,
+  computeContestedPicks,
+  generateAutoStageRules,
+  getTeamScrimIntel,
+  parseCoachPack,
+  serializeCoachPack,
+  solve2026RoFsMinimax,
+  type CoachPackExport,
+  type PoolTierOverrideMap,
+  type ScrimIntelEntry,
+  type StageRule,
+} from "@/lib/pro-coach";
+import type {
+  Bo5GamePlan,
+  DraftModelBundle,
+  Locale,
+  PlayerProfile,
+  Role,
+  TeamDossier,
+} from "@/lib/types";
+
+interface StageWhiteboardModalProps {
+  open: boolean;
+  onClose: () => void;
+  ourTeam: TeamDossier;
+  oppTeam: TeamDossier;
+  ourLineup: Record<Role, PlayerProfile>;
+  oppLineup: Record<Role, PlayerProfile>;
+  gameNumber: number;
+  bo5Plans: Bo5GamePlan[];
+  scrimIntel: ScrimIntelEntry[];
+  coachNotes: CoachNote[];
+  stageRules: StageRule[];
+  poolOverrides?: PoolTierOverrideMap;
+  onAddStageRule: (teamId: string, ifCondition: string, thenAction: string) => void;
+  onDeleteStageRule: (id: string) => void;
+  onImportCoachPack: (pack: CoachPackExport) => void;
+  onPrintA4: () => void;
+  model: DraftModelBundle;
+  locale: Locale;
+}
+
+/**
+ * Interactive 1-Page Coach Whiteboard & Stage Binder Preview (V6.4).
+ * Lets coaches preview their Riot-legal stage sheet on screen, inspect Contested Shared Picks
+ * and the Season 16 Timestamped Early-Game Whiteboard (0:55 -> 8:00), edit custom IF -> THEN
+ * decision trees (synced directly to A4 print), and Export/Import their full Bo5 Coach Pack (.json).
+ */
+export function StageWhiteboardModal({
+  open,
+  onClose,
+  ourTeam,
+  oppTeam,
+  ourLineup,
+  oppLineup,
+  gameNumber,
+  bo5Plans,
+  scrimIntel,
+  coachNotes,
+  stageRules,
+  poolOverrides,
+  onAddStageRule,
+  onDeleteStageRule,
+  onImportCoachPack,
+  onPrintA4,
+  model,
+  locale,
+}: StageWhiteboardModalProps) {
+  const isTr = locale === "tr";
+  const [ifText, setIfText] = useState("");
+  const [thenText, setThenText] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  const oppScrimIntel = useMemo(
+    () => getTeamScrimIntel(scrimIntel, oppTeam.team_id),
+    [scrimIntel, oppTeam.team_id]
+  );
+
+  const contestedPicks = useMemo(
+    () => computeContestedPicks(ourLineup, oppLineup),
+    [ourLineup, oppLineup]
+  );
+
+  const timelineCards = useMemo(
+    () => buildSeason16Whiteboard({ oppTeam, oppLineup, locale }),
+    [oppTeam, oppLineup, locale]
+  );
+
+  const rofsMinimax = useMemo(
+    () =>
+      solve2026RoFsMinimax({
+        ourTeam,
+        oppTeam,
+        gameNumber,
+        selector: "us",
+        model,
+        locale,
+      }),
+    [ourTeam, oppTeam, gameNumber, model, locale]
+  );
+
+  const autoRules = useMemo(
+    () =>
+      generateAutoStageRules({
+        ourTeam,
+        oppTeam,
+        ourLineup,
+        rofsMinimax,
+        locale,
+      }),
+    [ourTeam, oppTeam, ourLineup, rofsMinimax, locale]
+  );
+
+  const customMatchupRules = useMemo(
+    () => stageRules.filter((r) => r.teamId === oppTeam.team_id),
+    [stageRules, oppTeam.team_id]
+  );
+
+  if (!open) return null;
+
+  const priorityBans = oppTeam.how_to_win
+    .filter((c) => c.type === "priority_denial" && c.champion)
+    .slice(0, 4);
+
+  const protectPicks = ourTeam.protect_our_picks.slice(0, 4);
+
+  const handleAddRule = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ifText.trim() || !thenText.trim()) return;
+    onAddStageRule(oppTeam.team_id, ifText.trim(), thenText.trim());
+    setIfText("");
+    setThenText("");
+    toast.success(
+      isTr
+        ? "IF → THEN sahne kuralı kaydedildi (A4 baskıya otomatik eklenir)."
+        : "IF → THEN stage rule saved (auto-included on A4 print).",
+      { duration: 2000 }
+    );
+  };
+
+  const handleExportJson = () => {
+    const matchupPrefixes = [`${ourTeam.team_id}:`, `${oppTeam.team_id}:`];
+    const scopedPoolEntries = poolOverrides
+      ? Object.entries(poolOverrides).filter(([k]) =>
+          matchupPrefixes.some((p) => k.startsWith(p))
+        )
+      : [];
+    const scopedPoolOverrides =
+      scopedPoolEntries.length > 0
+        ? (Object.fromEntries(scopedPoolEntries) as PoolTierOverrideMap)
+        : undefined;
+    const json = serializeCoachPack({
+      ourTeamId: ourTeam.team_id,
+      ourTeamName: ourTeam.team_name,
+      oppTeamId: oppTeam.team_id,
+      oppTeamName: oppTeam.team_name,
+      bo5Plans,
+      scrimIntel: oppScrimIntel,
+      coachNotes,
+      stageRules: customMatchupRules,
+      poolOverrides: scopedPoolOverrides,
+    });
+    const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const slug = `${ourTeam.team_name}-vs-${oppTeam.team_name}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-");
+    a.href = url;
+    a.download = `d-rift-coach-pack-${slug}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(
+      isTr ? "Bo5 Koç Paketi (.json) indirildi." : "Bo5 Coach Pack (.json) downloaded.",
+      { duration: 2000 }
+    );
+  };
+
+  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseCoachPack(text);
+      if (!parsed) {
+        toast.error(
+          isTr
+            ? "Geçersiz Koç Paketi dosyası (.json şeması eşleşmedi)."
+            : "Invalid Coach Pack file (schema mismatch)."
+        );
+        return;
+      }
+      onImportCoachPack(parsed);
+      const importedPoolCount = parsed.poolOverrides ? Object.keys(parsed.poolOverrides).length : 0;
+      const poolSuffixTr = importedPoolCount > 0 ? `, ${importedPoolCount} havuz etiketi` : "";
+      const poolSuffixEn = importedPoolCount > 0 ? `, ${importedPoolCount} pool tags` : "";
+      toast.success(
+        isTr
+          ? `Koç Paketi yüklendi: ${parsed.bo5Plans.length} maçlık Bo5 planı, ${parsed.scrimIntel.length} scrim uyarısı, ${parsed.stageRules.length} kural${poolSuffixTr}.`
+          : `Coach Pack imported: ${parsed.bo5Plans.length}-game Bo5 plan, ${parsed.scrimIntel.length} scrim reads, ${parsed.stageRules.length} rules${poolSuffixEn}.`
+      );
+    } catch {
+      toast.error(isTr ? "Dosya okunamadı." : "Failed to read JSON file.");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const toneBorder = {
+    blue: "border-[#38BDF8]/30 bg-[#38BDF8]/[0.06]",
+    amber: "border-amber-400/30 bg-amber-500/[0.06]",
+    rose: "border-[#F43F5E]/30 bg-[#F43F5E]/[0.06]",
+    emerald: "border-[#10B981]/30 bg-[#10B981]/[0.06]",
+  };
+  const toneTime = {
+    blue: "bg-[#38BDF8]/20 text-[#7DD3FC]",
+    amber: "bg-amber-500/20 text-amber-200",
+    rose: "bg-[#F43F5E]/20 text-[#FDA4AF]",
+    emerald: "bg-[#10B981]/20 text-[#6EE7B7]",
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/78 p-3 sm:p-5 backdrop-blur-md print:hidden"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t(locale, "whiteboard_title")}
+    >
+      <div
+        className="flex max-h-[92vh] w-full max-w-[1140px] flex-col overflow-hidden rounded-[28px] border border-white/14 bg-[#070B14] shadow-[0_32px_90px_-16px_rgba(0,0,0,0.96)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Action Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.09] bg-white/[0.02] px-5 py-4 sm:px-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="sm" />
+              <span className="font-mono text-[10px] text-[#64748B]">vs</span>
+              <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="sm" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display text-[18px] sm:text-[20px] font-bold text-white leading-tight truncate">
+                {t(locale, "whiteboard_title")}
+              </h2>
+              <p className="text-[11.5px] text-[#94A3B8] truncate">
+                {ourTeam.team_name} vs {oppTeam.team_name} · {isTr ? `Maç ${gameNumber}` : `Game ${gameNumber}`} ·{" "}
+                {isTr ? "Rakip Koç" : "Opp Coach"}: {oppTeam.coach_dna.active_regime.head_coach}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleFileImport}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.1] cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 text-[#38BDF8]" />
+              <span>{t(locale, "whiteboard_export_json")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.1] cursor-pointer"
+            >
+              <Upload className="h-3.5 w-3.5 text-[#A78BFA]" />
+              <span>{t(locale, "whiteboard_import_json")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onPrintA4}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-1.5 text-[12px] font-bold text-[#05070B] shadow-[0_8px_24px_-6px_rgba(56,189,248,0.45)] hover:bg-[#F1F5F9] cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5 text-[#0284C7]" />
+              <span>{t(locale, "whiteboard_print_a4")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t(locale, "close_drawer")}
+              className="rounded-xl border border-white/10 bg-white/[0.04] p-1.5 text-[#94A3B8] hover:text-white cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Whiteboard Surface */}
+        <div className="drawer-scroll flex-1 overflow-y-auto px-5 py-5 sm:px-6 space-y-5">
+          {/* ROW 1: 4-COLUMN PRO COACH WHITEBOARD */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            {/* Col 1: Priority Bans (+ Scrim Intel) */}
+            <div className="rounded-2xl border border-[#F43F5E]/25 bg-[#F43F5E]/[0.04] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-[#FDA4AF]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Ban className="h-3.5 w-3.5" />
+                  <span>{isTr ? "1. Öncelikli Banlar" : "1. Ban Targets"}</span>
+                </span>
+                {oppScrimIntel.length > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded bg-[#A78BFA]/25 px-1.5 py-0.5 text-[9.5px] text-[#EDE9FE]">
+                    <Radar className="h-2.5 w-2.5" />+{oppScrimIntel.length}
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                {oppScrimIntel.slice(0, 2).map((si) => (
+                  <div
+                    key={si.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-2.5 py-1.5"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ChampAvatar
+                        name={si.champion}
+                        ddKey={model.champions[si.champion]?.dd_key}
+                        size="xs"
+                        banned
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate text-[12px] font-semibold text-white">
+                          {si.champion}
+                        </div>
+                        <div className="truncate text-[10px] text-[#DDD6FE]">
+                          {si.playerName} · SCRIM
+                        </div>
+                      </div>
+                    </div>
+                    <span className="rounded bg-[#F43F5E]/30 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-white shrink-0">
+                      {si.threat === "must_ban" ? "BAN" : "WATCH"}
+                    </span>
+                  </div>
+                ))}
+                {priorityBans.map((c) => (
+                  <div
+                    key={`${c.champion}-${c.player_name}`}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ChampAvatar
+                        name={c.champion!}
+                        ddKey={model.champions[c.champion!]?.dd_key}
+                        size="xs"
+                        banned
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate text-[12px] font-semibold text-white">
+                          {c.champion}
+                        </div>
+                        <div className="truncate text-[10px] text-[#94A3B8]">
+                          {c.player_name} ({roleLabel(c.role, locale)})
+                        </div>
+                      </div>
+                    </div>
+                    <span className="font-mono text-[10.5px] font-semibold text-[#FDA4AF] shrink-0 tabular-nums">
+                      {c.with_k}/{c.with_n} · {Math.round((c.with_wr ?? 0) * 100)}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Col 2: Protect Our Picks */}
+            <div className="rounded-2xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.04] p-4 space-y-2.5">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+                <Shield className="h-3.5 w-3.5" />
+                <span>{isTr ? "2. Kendi Yıldızını Koru" : "2. Protect Our Picks"}</span>
+              </div>
+              <div className="space-y-1.5">
+                {protectPicks.map((p) => (
+                  <div
+                    key={`${p.champion}-${p.player_name}`}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ChampAvatar
+                        name={p.champion}
+                        ddKey={model.champions[p.champion]?.dd_key}
+                        size="xs"
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate text-[12px] font-semibold text-white">
+                          {p.champion}
+                        </div>
+                        <div className="truncate text-[10px] text-[#94A3B8]">
+                          {p.player_name} ({roleLabel(p.role, locale)})
+                        </div>
+                      </div>
+                    </div>
+                    <span className="font-mono text-[10.5px] font-semibold text-[#7DD3FC] shrink-0 tabular-nums">
+                      {Math.round(p.ban_against_rate * 100)}% ban
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Col 3: Contested Shared Picks */}
+            <div className="rounded-2xl border border-amber-400/25 bg-amber-500/[0.04] p-4 space-y-2.5">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-200">
+                <Swords className="h-3.5 w-3.5" />
+                <span>3. {t(locale, "whiteboard_contested")}</span>
+              </div>
+              {contestedPicks.length === 0 ? (
+                <p className="text-[11.5px] text-[#94A3B8] leading-relaxed">
+                  {isTr
+                    ? "Aynı koridorda iki oyuncunun da 2+ maç oynadığı ortak şampiyon yok."
+                    : "No same-lane champion overlap with 2+ games on both starters."}
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {contestedPicks.slice(0, 4).map((cp) => (
+                    <div
+                      key={`${cp.role}-${cp.champion}`}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ChampAvatar
+                          name={cp.champion}
+                          ddKey={model.champions[cp.champion]?.dd_key}
+                          size="xs"
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate text-[12px] font-semibold text-white">
+                            {cp.champion}{" "}
+                            <span className="font-mono text-[9.5px] text-[#94A3B8]">
+                              {roleLabel(cp.role, locale)}
+                            </span>
+                          </div>
+                          <div className="truncate text-[10px] text-[#CBD5E1] tabular-nums">
+                            {cp.ourPlayer} {cp.ourGames}g ({cp.ourWrPct}%) · {cp.oppPlayer} {cp.oppGames}g ({cp.oppWrPct}%)
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Col 4: 2026 RoFS Minimax & Side Call */}
+            <div className="rounded-2xl border border-[#10B981]/25 bg-[#10B981]/[0.04] p-4 space-y-2.5">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6EE7B7]">
+                <Scale className="h-3.5 w-3.5" />
+                <span>{isTr ? "4. 2026 RoFS Minimax" : "4. 2026 RoFS Minimax"}</span>
+              </div>
+              <div className="rounded-xl bg-black/35 border border-[#10B981]/30 p-3 space-y-1.5">
+                <div className="flex items-center justify-between font-mono text-[10px] text-[#6EE7B7]">
+                  <span>OPTIMAL</span>
+                  <span className="font-bold text-white">
+                    {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}%{" "}
+                    {t(locale, "rofs_minimax_floor")}
+                  </span>
+                </div>
+                <div className="text-[13px] font-bold text-white leading-snug">
+                  {rofsMinimax.recommended.choiceLabel}
+                </div>
+                <div className="text-[11px] text-[#CBD5E1] leading-snug">
+                  {rofsMinimax.recommended.oppCounterLabel} →{" "}
+                  <strong className="text-white">{rofsMinimax.recommended.resultingCellLabel}</strong>
+                </div>
+              </div>
+              <div className="space-y-1 text-[10.5px] font-mono text-[#94A3B8] tabular-nums">
+                <div>
+                  {ourTeam.team_name}: <strong className="text-white">{rofsMinimax.recommended.ourEmpiricalRecord}</strong>
+                </div>
+                <div>
+                  {oppTeam.team_name}: <strong className="text-white">{rofsMinimax.recommended.oppEmpiricalRecord}</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ROW 2: TIMESTAMPED SEASON 16 EARLY-GAME WHITEBOARD (0:55 -> 2:55 -> 3:30 -> 8:00) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 font-display text-[14.5px] font-bold text-white">
+                <Clock className="h-4 w-4 text-[#38BDF8]" />
+                <span>
+                  {t(locale, "whiteboard_timeline")} — {oppTeam.team_name}
+                </span>
+              </span>
+              <span className="font-mono text-[10.5px] text-[#94A3B8]">
+                {oppTeam.macro.games} {isTr ? "resmi GRID maçı" : "official GRID games"}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {timelineCards.map((card) => (
+                <div
+                  key={card.timeLabel}
+                  className={`rounded-2xl border p-3.5 space-y-1.5 ${toneBorder[card.tone]}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold ${toneTime[card.tone]}`}
+                    >
+                      {card.timeLabel}
+                    </span>
+                    <span className="text-[10.5px] font-semibold text-[#94A3B8]">
+                      {card.title}
+                    </span>
+                  </div>
+                  <div className="font-display text-[15px] font-bold text-white">
+                    {card.headline}
+                  </div>
+                  <p className="text-[11.5px] leading-relaxed text-[#CBD5E1]">{card.detail}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* ROW 3: EDITABLE IF -> THEN STAGE DECISION TREE (SYNCED TO A4 PRINT) */}
+          <div className="rounded-2xl border border-white/[0.1] bg-white/[0.02] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 font-display text-[14.5px] font-bold text-white">
+                <GitBranch className="h-4 w-4 text-[#A78BFA]" />
+                <span>{t(locale, "whiteboard_ifthen")}</span>
+              </span>
+              <span className="text-[11px] text-[#94A3B8]">
+                {isTr
+                  ? "Eklediğin kurallar A4 Sahne Kâğıdına ve JSON Koç Paketine otomatik kaydedilir."
+                  : "Custom rules automatically print onto your A4 Stage Sheet and export in Coach Packs."}
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              {[...customMatchupRules, ...autoRules].map((rule) => (
+                <div
+                  key={rule.id}
+                  className={`flex items-start justify-between gap-3 rounded-xl border px-3 py-2 text-[12px] ${
+                    rule.auto
+                      ? "border-white/[0.07] bg-black/30"
+                      : "border-[#A78BFA]/35 bg-[#A78BFA]/[0.08]"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0 leading-snug">
+                    <span className="rounded bg-[#38BDF8]/18 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#7DD3FC]">
+                      {isTr ? "EĞER" : "IF"}
+                    </span>
+                    <span className="text-white font-medium">{rule.ifCondition}</span>
+                    <ArrowRight className="h-3.5 w-3.5 text-[#64748B] shrink-0" />
+                    <span className="rounded bg-[#10B981]/18 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#6EE7B7]">
+                      {isTr ? "O ZAMAN" : "THEN"}
+                    </span>
+                    <span className="text-[#E2E8F0]">{rule.thenAction}</span>
+                    <span className="font-mono text-[9.5px] text-[#64748B]">
+                      [{rule.auto ? "GRID AUTO" : isTr ? "KOÇ" : "COACH"}]
+                    </span>
+                  </div>
+                  {!rule.auto && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteStageRule(rule.id)}
+                      aria-label={isTr ? "Kuralı sil" : "Delete rule"}
+                      className="shrink-0 rounded p-1 text-[#94A3B8] hover:text-[#FB7185] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleAddRule} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 pt-1">
+              <input
+                type="text"
+                value={ifText}
+                onChange={(e) => setIfText(e.target.value)}
+                placeholder={
+                  isTr
+                    ? "EĞER: Örn. 1. turda Orianna banlarlarsa..."
+                    : "IF: e.g., They Phase-1 ban Orianna..."
+                }
+                className="rounded-xl border border-white/[0.11] bg-black/45 px-3 py-2 text-[12px] text-white placeholder:text-[#64748B] focus:border-[#A78BFA] focus:outline-none"
+              />
+              <input
+                type="text"
+                value={thenText}
+                onChange={(e) => setThenText(e.target.value)}
+                placeholder={
+                  isTr
+                    ? "O ZAMAN: Örn. FP1'de Azir + Vi ikilisine dön..."
+                    : "THEN: e.g., Pivot FP1 into Azir + Vi combo..."
+                }
+                className="rounded-xl border border-white/[0.11] bg-black/45 px-3 py-2 text-[12px] text-white placeholder:text-[#64748B] focus:border-[#A78BFA] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!ifText.trim() || !thenText.trim()}
+                className="tactical-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#A78BFA] px-3.5 py-2 text-[12px] font-bold text-[#05070B] hover:bg-[#C4B5FD] disabled:opacity-40 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{isTr ? "Kural Ekle" : "Add Rule"}</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,18 @@
+version: "1.0"
+linter: jetbrains/qodana-python-community:2024.3
+profile:
+  name: qodana.starter
+include:
+  - name: CheckDependencyLicenses
+exclude:
+  - name: All
+    paths:
+      - .git
+      - .next
+      - .venv
+      - etl/.venv
+      - web/node_modules
+      - web/.next
+      - web/public/data
+      - web/.local-data
+      - docs

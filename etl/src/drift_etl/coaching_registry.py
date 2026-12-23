@@ -98,12 +98,20 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
     ],
     "Team Liquid Alienware": [
         (
-            "2025-01-01",
+            "2026-01-01",
             "2026-12-31",
             "Spawn",
+            (),
+            "2026 LCS Regime",
+            "Team Liquid 2026 LCS coaching staff",
+        ),
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Spawn",
             ("Swiffer",),
-            "2025–2026 LCS Regime",
-            "Team Liquid LCS coaching staff",
+            "2025 LTA North Regime",
+            "Team Liquid 2025 LTA North coaching staff",
         ),
     ],
     "Shopify Rebellion": [

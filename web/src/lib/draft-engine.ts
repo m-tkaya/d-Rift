@@ -77,8 +77,10 @@ export interface ResolvedPickRole {
   primaryRole: Role;
   confidence: number;
   roleDistribution: Record<Role, number>;
-  flexBadge: "locked" | "roster_flex" | "fake_flex" | "pocket_flex" | "meta_flex";
+  flexBadge: "locked" | "roster_flex" | "fake_flex" | "pocket_flex" | "meta_flex" | "manual_lock";
   flexNote: string;
+  viableRoles: Role[];
+  manualOverride?: boolean;
 }
 
 /**
@@ -132,13 +134,16 @@ export function inferOpenRolesPure(
 
 /**
  * Constraint-propagated role solver + Meta-vs-Roster Flex classifier (for UI role badges).
+ * Optional `roleOverrides` lets a coach manually lock/flip a flex champion (e.g. Rumble TOP <-> MID)
+ * and re-propagate the remaining 4 slots automatically without touching backtest parity.
  */
 export function resolveTeamRolesAndFlex(
   picks: string[],
   model: DraftModelBundle,
   teamDossier?: TeamDossier,
   lineupOverride?: Record<Role, PlayerProfile>,
-  locale: Locale = "en"
+  locale: Locale = "en",
+  roleOverrides?: Partial<Record<string, Role>>
 ): {
   resolvedPicks: ResolvedPickRole[];
   openRoleProbs: Record<Role, number>;
@@ -153,6 +158,18 @@ export function resolveTeamRolesAndFlex(
   }
 
   const weightsPerPick: Record<Role, number>[] = picks.map((cn) => {
+    const manualRole = roleOverrides?.[cn];
+    if (manualRole) {
+      const forced: Record<Role, number> = {
+        top: 0.0001,
+        jungle: 0.0001,
+        mid: 0.0001,
+        bot: 0.0001,
+        support: 0.0001,
+      };
+      forced[manualRole] = 1000;
+      return forced;
+    }
     const base = model.champions[cn]?.role_probs ?? {
       top: 0.2,
       jungle: 0.2,
@@ -230,7 +247,25 @@ export function resolveTeamRolesAndFlex(
         ? `${roleLabel(primaryRole, locale)} (${Math.round(confidence * 100)}%)`
         : `${roleLabel(sorted[0], locale)} ${Math.round(dist[sorted[0]] * 100)}% / ${roleLabel(sorted[1], locale)} ${Math.round(dist[sorted[1]] * 100)}%`;
 
-    if (flexEntry?.flex_type === "fake_flex") {
+    const manualRole = roleOverrides?.[cn];
+    const baseProbs = model.champions[cn]?.role_probs;
+    const viableSet = new Set<Role>([primaryRole]);
+    for (const r of ROLES) {
+      const gp = baseProbs?.[r] ?? 0;
+      const rosterGames = lineup?.[r]?.pool.find((p) => p.champion === cn)?.games ?? 0;
+      if (gp >= 0.08 || rosterGames >= 1) viableSet.add(r);
+    }
+    const viableRoles = Array.from(viableSet).sort(
+      (a, b) => (baseProbs?.[b] ?? 0) - (baseProbs?.[a] ?? 0)
+    );
+
+    if (manualRole) {
+      flexBadge = "manual_lock";
+      flexNote =
+        locale === "tr"
+          ? `Koç Kilidi: ${roleLabel(primaryRole, locale)} (Flex testi)`
+          : `Coach Lock: ${roleLabel(primaryRole, locale)} (Flex override)`;
+    } else if (flexEntry?.flex_type === "fake_flex") {
       flexBadge = "fake_flex";
       flexNote =
         locale === "tr"
@@ -257,6 +292,8 @@ export function resolveTeamRolesAndFlex(
       roleDistribution: dist,
       flexBadge,
       flexNote,
+      viableRoles,
+      manualOverride: Boolean(manualRole),
     };
   });
 
@@ -754,6 +791,8 @@ export function computeEloDeconfoundedDraftEdge(params: {
   gameNumber?: number;
   ourPicks: string[];
   oppPicks: string[];
+  ourRoleOverrides?: Partial<Record<string, Role>>;
+  oppRoleOverrides?: Partial<Record<string, Role>>;
   burnedFearless: Set<string>;
   comfortSlider: number; // 0..100 (50 = exact fitted weights!)
   model: DraftModelBundle;
@@ -769,6 +808,8 @@ export function computeEloDeconfoundedDraftEdge(params: {
     gameNumber = 1,
     ourPicks,
     oppPicks,
+    ourRoleOverrides,
+    oppRoleOverrides,
     burnedFearless,
     comfortSlider,
     model,
@@ -803,8 +844,22 @@ export function computeEloDeconfoundedDraftEdge(params: {
   // Away from 50, spans 0.25x .. 1.75x so Meta/Comfort slider shifts carry real weight!
   const comfortMul = 0.25 + (comfortSlider / 100) * 1.5;
 
-  const ourResolved = resolveTeamRolesAndFlex(ourPicks, model, ourTeam, ourLineup, locale).resolvedPicks;
-  const oppResolved = resolveTeamRolesAndFlex(oppPicks, model, oppTeam, oppLineup, locale).resolvedPicks;
+  const ourResolved = resolveTeamRolesAndFlex(
+    ourPicks,
+    model,
+    ourTeam,
+    ourLineup,
+    locale,
+    ourRoleOverrides
+  ).resolvedPicks;
+  const oppResolved = resolveTeamRolesAndFlex(
+    oppPicks,
+    model,
+    oppTeam,
+    oppLineup,
+    locale,
+    oppRoleOverrides
+  ).resolvedPicks;
 
   const calcComfortAndStress = (
     resolved: ResolvedPickRole[],
@@ -1533,7 +1588,24 @@ export function recommendSlotActions(params: {
       const oppOwner = oppMaps.owner.get(cn);
       const ourOwner = ourMaps.owner.get(cn);
 
-      const safeToBan = !ourOwner || ourOwner.games <= 2 || oppA > ourA * 1.15;
+      // Never claim a champion is "safe to ban" if our active starter plays it >=3g with >=50% WR
+      // or if it is one of our active starters' target-ban protected picks.
+      const actRoster = actingLineup ?? actingTeam?.active_lineup;
+      const actStarterNames = new Set(
+        actRoster ? Object.values(actRoster).map((p) => p.player_name) : []
+      );
+      const isOurProvenComfort = actRoster
+        ? Object.values(actRoster).some((pl) =>
+            (pl?.pool ?? []).some((p) => p.champion === cn && p.games >= 3 && p.raw_wr >= 0.5)
+          )
+        : false;
+      const isOurProtectedPick = (actingTeam?.protect_our_picks ?? []).some(
+        (p) => p.champion === cn && actStarterNames.has(p.player_name)
+      );
+      const safeToBan =
+        !isOurProvenComfort &&
+        !isOurProtectedPick &&
+        (!ourOwner || ourOwner.games <= 2 || oppA > ourA * 1.15);
 
       const repeatBonus =
         priorSeriesBansByActing?.has(cn)
@@ -1716,6 +1788,75 @@ export function recommendSlotActions(params: {
   }));
 }
 
+export interface CoachGuardedSuggestion extends ActionSuggestion {
+  ownComfortWarning?: string;
+}
+
+/**
+ * Live-UI display protection layer for the user's own ban turns (keeps `recommendSlotActions`
+ * 100% bit-for-bit identical for Python===TS parity & walk-forward backtests!).
+ * Demotes our own active starters' protected picks (`protect_our_picks`) and proven comfort picks
+ * (`>=3g` and `>=50% WR`) below clean opponent-threat bans and labels them with an explicit warning.
+ */
+export function applyCoachBanDisplayGuard(params: {
+  suggestions: ActionSuggestion[];
+  ourTeam: TeamDossier;
+  ourLineup: Record<Role, PlayerProfile>;
+  locale: Locale;
+  limit?: number;
+}): CoachGuardedSuggestion[] {
+  const { suggestions, ourTeam, ourLineup, locale, limit = 6 } = params;
+  const isTr = locale === "tr";
+  const starterNames = new Set(Object.values(ourLineup).map((p) => p.player_name));
+
+  const ownWarningByChamp = new Map<string, string>();
+
+  // 1. Protect Our Picks (matches Prep Brief "PROTECT" item!)
+  for (const p of ourTeam.protect_our_picks) {
+    if (!starterNames.has(p.player_name)) continue;
+    const pct = Math.round(p.ban_against_rate * 100);
+    ownWarningByChamp.set(
+      p.champion,
+      isTr
+        ? `⚠ Kendi havuzun — koru: ${p.player_name} ${p.champion} (%${pct} hedef ban)`
+        : `⚠ Own pool — protect: ${p.player_name} ${p.champion} (${pct}% banned vs us)`
+    );
+  }
+
+  // 2. Proven starter comfort picks (>=3g & >=50% WR)
+  for (const pl of Object.values(ourLineup)) {
+    for (const entry of pl?.pool ?? []) {
+      if (entry.games >= 3 && entry.raw_wr >= 0.5 && !ownWarningByChamp.has(entry.champion)) {
+        const wrPct = Math.round(entry.raw_wr * 100);
+        ownWarningByChamp.set(
+          entry.champion,
+          isTr
+            ? `⚠ Kendi konforun — koru: ${pl.player_name} ${entry.games}m %${wrPct}`
+            : `⚠ Own comfort — protect: ${pl.player_name} ${entry.games}g ${wrPct}%`
+        );
+      }
+    }
+  }
+
+  const cleanCalls: CoachGuardedSuggestion[] = [];
+  const demotedOwnCalls: CoachGuardedSuggestion[] = [];
+
+  for (const rec of suggestions) {
+    const ownWarning = ownWarningByChamp.get(rec.champion);
+    if (ownWarning) {
+      demotedOwnCalls.push({
+        ...rec,
+        safeToBan: false,
+        ownComfortWarning: ownWarning,
+      });
+    } else {
+      cleanCalls.push(rec);
+    }
+  }
+
+  return [...cleanCalls, ...demotedOwnCalls].slice(0, limit);
+}
+
 export interface FirstSelectionRecommendation {
   recommendedChoice: "blue_map" | "first_pick" | "second_pick_counter";
   headline: string;
@@ -1880,12 +2021,36 @@ export function computeLiveMacroPlanRead(params: {
   oppTeam?: TeamDossier;
   ourPicks: string[];
   oppPicks: string[];
+  ourRoleOverrides?: Partial<Record<string, Role>>;
+  oppRoleOverrides?: Partial<Record<string, Role>>;
   model: DraftModelBundle;
   locale?: Locale;
 }) {
-  const { oppTeam, ourPicks, oppPicks, model, locale = "en" } = params;
-  const oppResolved = resolveTeamRolesAndFlex(oppPicks, model, oppTeam, undefined, locale).resolvedPicks;
-  const ourResolved = resolveTeamRolesAndFlex(ourPicks, model, undefined, undefined, locale).resolvedPicks;
+  const {
+    oppTeam,
+    ourPicks,
+    oppPicks,
+    ourRoleOverrides,
+    oppRoleOverrides,
+    model,
+    locale = "en",
+  } = params;
+  const oppResolved = resolveTeamRolesAndFlex(
+    oppPicks,
+    model,
+    oppTeam,
+    undefined,
+    locale,
+    oppRoleOverrides
+  ).resolvedPicks;
+  const ourResolved = resolveTeamRolesAndFlex(
+    ourPicks,
+    model,
+    undefined,
+    undefined,
+    locale,
+    ourRoleOverrides
+  ).resolvedPicks;
 
   const oppJungler = oppResolved.find((r) => r.primaryRole === "jungle" && r.confidence >= 0.55)?.champion;
   const baseTopStart = oppTeam?.macro.jungle_start_top.rate ?? 0.5;
@@ -1924,8 +2089,8 @@ export function computeLiveMacroPlanRead(params: {
             ? `Ormancı Kilidi (${oppJungler}, n=${jRead.games}): %${Math.round(startTopProb * 100)} üst başlangıç (0:55 kamp) → ilk gank hedefi ${gankLabel}.`
             : `Takım Tabanı (${oppTeam?.team_name ?? "Rakip"}): %${Math.round(startTopProb * 100)} üst orman başlangıcı → en sık ilk gank ${gankLabel}.`,
           our2v2Prio >= 5
-            ? `8:00 Voidgrubs Çağrısı: Orta–Orman 2v2 önceliğimiz güçlü (${our2v2Prio}/6) — ilk Voidgrubs'a baskı kur (rakip %${Math.round(grubsProb * 100)}).`
-            : `8:00 Objektif Çağrısı: Rakip Voidgrubs %${Math.round(grubsProb * 100)} vs İlk Ejder %${Math.round(drakeProb * 100)} — orta dalga geç kalırsa çapraz İlk Ejder takasla.`,
+            ? `8:00 Voidgrubs Planı: Orta–Orman 2v2 önceliğimiz güçlü (${our2v2Prio}/6) — ilk Voidgrubs'a baskı kur (rakip %${Math.round(grubsProb * 100)}).`
+            : `8:00 Hedef Planı: Rakip Voidgrubs %${Math.round(grubsProb * 100)} vs İlk Ejder %${Math.round(drakeProb * 100)} — orta dalga geç kalırsa çapraz İlk Ejder takasla.`,
           `0–14dk Dış Kule Plakaları: Rakip dış plakaların %${Math.round(plateShares[strongPlateLane] * 100)} kadarını ${roleLabel(strongPlateLane, locale)} koridorunda topluyor.`,
         ]
       : [
@@ -1963,8 +2128,11 @@ export interface Bo5LintIssue {
   suggestedSwap?: string;
 }
 
+export const BO5_ROLE_PROB_MIN = 0.35;
+
 /**
- * Auto-fill a legal, ban-risk-aware, damage-balanced 5-Game Hard Fearless series blueprint!
+ * Auto-fill a legal, ban-risk-aware, role-verified, damage-balanced 5-Game Hard Fearless series blueprint!
+ * Never assigns off-role filler picks (`role_probs[role] < 0.35`); leaves the cell open for the linter if exhausted.
  */
 export function autoFillBo5Series(
   strategy: "comfort_first" | "save_comfort_g45",
@@ -1983,13 +2151,15 @@ export function autoFillBo5Series(
   const allByRole: Record<Role, string[]> = { top: [], jungle: [], mid: [], bot: [], support: [] };
   for (const r of ROLES) {
     allByRole[r] = Object.values(model.champions)
-      .filter((c) => (c.role_probs[r] ?? 0) >= 0.25)
+      .filter((c) => (c.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
       .sort((a, b) => b.patch_presence + b.patch_pick_rate - (a.patch_presence + a.patch_pick_rate))
       .map((c) => c.name);
   }
 
   const pickOrderedCandidates = (team: TeamDossier | undefined, r: Role, avoidRisk: boolean): string[] => {
-    const pool = (team?.active_lineup[r]?.pool ?? []).map((p) => p.champion);
+    const pool = (team?.active_lineup[r]?.pool ?? [])
+      .filter((p) => (model.champions[p.champion]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
+      .map((p) => p.champion);
     const merged = [...pool];
     for (const c of allByRole[r]) {
       if (!merged.includes(c)) merged.push(c);
@@ -2075,7 +2245,7 @@ export function lintBo5Series(
       if (isSafe(pe.champion)) return pe.champion;
     }
     const metaFallback = Object.values(model.champions)
-      .filter((c) => (c.role_probs[r] ?? 0) >= 0.3 && isSafe(c.name))
+      .filter((c) => (c.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN && isSafe(c.name))
       .sort((a, b) => b.patch_pick_rate - a.patch_pick_rate)[0];
     return metaFallback?.name;
   };
@@ -2150,7 +2320,29 @@ export function lintBo5Series(
       }
     }
 
-    // 3. Damage Balance Check for full 5-champ planned games
+    // 3. Unfilled / Pool-Exhausted Slot Check (when game is partially filled)
+    if (ourList.length > 0 && ourList.length < 5) {
+      for (const r of ROLES) {
+        if (!gp.ourPicks[r]) {
+          issues.push({
+            id: `empty-${gp.gameNumber}-${r}`,
+            severity: "warning",
+            gameNumber: gp.gameNumber,
+            role: r,
+            title:
+              locale === "tr"
+                ? `M${gp.gameNumber} Havuz Tükendi / Boş Slot (${roleLabel(r, locale)})`
+                : `G${gp.gameNumber} Pool Exhausted / Open Slot (${r.toUpperCase()})`,
+            detail:
+              locale === "tr"
+                ? `Bu koridor için rol uyumlu kalan meta/konfor şampiyonu atanmadı — manuel pocket seçim ekleyin.`
+                : `No role-verified champion assigned for this lane — pick a manual pocket option.`,
+          });
+        }
+      }
+    }
+
+    // 4. Damage Balance Check for full 5-champ planned games
     if (ourList.length === 5) {
       const adN = ourList.filter((c) => model.champions[c]?.damage === "AD").length;
       const apN = ourList.filter((c) => model.champions[c]?.damage === "AP").length;
@@ -2216,13 +2408,27 @@ export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null 
 export const DDRAGON_VERSION = "16.24.1";
 
 export function getChampionPortraitUrl(champName: string, ddKey?: string): string | null {
-  if (!ddKey) return null;
-  return `https://ddragon.leagueoflegends.com/cdn/${DDRAGON_VERSION}/img/champion/${ddKey}.png`;
+  const clean = ddKey?.trim();
+  if (!clean) return null;
+  return `https://ddragon.leagueoflegends.com/cdn/${DDRAGON_VERSION}/img/champion/${clean}.png`;
 }
 
 export function getChampionSplashUrl(champName: string, ddKey?: string): string | null {
-  if (!ddKey) return null;
-  return `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${ddKey}_0.jpg`;
+  const clean = ddKey?.trim();
+  if (!clean) return null;
+  return `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${clean}_0.jpg`;
+}
+
+export function getChampionCenteredSplashUrl(champName: string, ddKey?: string): string | null {
+  const clean = ddKey?.trim();
+  if (!clean) return null;
+  return `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${clean}_0.jpg`;
+}
+
+export function getChampionLoadingUrl(champName: string, ddKey?: string): string | null {
+  const clean = ddKey?.trim();
+  if (!clean) return null;
+  return `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${clean}_0.jpg`;
 }
 
 export function getSummonersRiftMapUrl(): string {
@@ -2239,6 +2445,7 @@ export interface DraftAuditTurn {
   actualChampion: string;
   aiTop1: string;
   aiTop3: string[];
+  aiTop5: Array<{ champion: string; probability: number }>;
   aiRank: number | null;
   verdict: "exact" | "top3" | "top5" | "pivot";
   ourDraftEdgeAfterPct: number;
@@ -2263,7 +2470,7 @@ export interface ProDraftAuditResult {
 }
 
 /**
- * Pure causal 20-turn audit of an official pro game against DraftEdge's live recommender & win model.
+ * Pure causal 20-turn audit of an official pro game against d-Rift's live recommender & win model.
  * Evaluates every real ban & pick strictly using information available prior to that turn (zero future leakage),
  * tracking Top-1 / Top-3 / Top-5 agreement and pick-by-pick Elo-deconfounded Draft Edge shifts.
  */
@@ -2436,6 +2643,7 @@ export function auditProDraftReplay(params: {
       actualChampion: da.champion,
       aiTop1: recs[0]?.champion ?? "—",
       aiTop3: recs.slice(0, 3).map((r) => r.champion),
+      aiTop5: recs.slice(0, 5).map((r) => ({ champion: r.champion, probability: r.probability })),
       aiRank,
       verdict,
       ourDraftEdgeAfterPct: nextEdgePct,
@@ -2474,6 +2682,16 @@ export function auditProDraftReplay(params: {
   };
 }
 
+export type AiOpponentStrategy =
+  | "team_dna"
+  | "pinch_weakest"
+  | "heavy_meta"
+  | "target_top"
+  | "target_jungle"
+  | "target_mid"
+  | "target_bot"
+  | "target_support";
+
 export type ContextualAiCategory =
   | "combo_breaker"
   | "protect_pick"
@@ -2481,6 +2699,8 @@ export type ContextualAiCategory =
   | "setup_read"
   | "role_pinch"
   | "target_denial"
+  | "scenario_focus"
+  | "team_habit"
   | "lane_counter"
   | "duo_synergy"
   | "comp_balance"
@@ -2497,13 +2717,12 @@ export interface ContextualAiMove {
 }
 
 /**
- * Context-Driven 2-Ply AI Opponent Engine (ZERO blind historical ban repetition!).
- * Thinks purely for `aiTeam` & its active 5-player roster in reaction to the live draft board:
+ * Context-Driven 2-Ply AI Opponent Engine calibrated to Team DNA + Roster Pools + Active Patch Meta:
+ *  - Roster-aware open-role inference (`resolveTeamRolesAndFlex`) catches off-role / pocket-flex picks accurately
  *  - Strictly gates Phase-2 bans by `userOpen` roles (never wastes bans on already-locked lanes!)
- *  - Reads `userBans` (setup-ban telegraphs & cleared lane counters!)
- *  - Breaks live 2v2 synergy combos forming in `userPicks` (e.g., Orianna -> Vi/J4/Noc, Lucian -> Nami/Milio)
- *  - Protects AI's own already-locked laners (`aiPicks`) from hard Δ₂ lane counters & comp-archetype nemeses
- *  - Detects Fearless role pinch opportunities when user's open role has scarce remaining comfort/meta options
+ *  - Blends real `team_habits` & `coach_dna` so LYON, Gen.G, FlyQuest, etc. draft with distinct team identities
+ *  - Confidence-damps small-sample lane counters so 0-game Meta Reaches never steamroll proven starter pools
+ *  - Supports structured Coach Sparring Scenarios (`team_dna`, `pinch_weakest`, `heavy_meta`, `target_<role>`)
  *  - Uses 2-ply minimax lookahead via `computeEloDeconfoundedDraftEdge` on picks so AI anticipates user's strongest reply!
  */
 export function chooseContextualAiMove(params: {
@@ -2522,6 +2741,7 @@ export function chooseContextualAiMove(params: {
   burnedFearless: Set<string>;
   unavailable: Set<string>;
   comfortSlider: number;
+  aiStrategy?: AiOpponentStrategy;
   model: DraftModelBundle;
   locale: Locale;
 }): ContextualAiMove | null {
@@ -2540,19 +2760,60 @@ export function chooseContextualAiMove(params: {
     burnedFearless,
     unavailable,
     comfortSlider,
+    aiStrategy = "team_dna",
     model,
     locale,
   } = params;
 
   const isTr = locale === "tr";
-  const aiOpen = inferOpenRolesPure(aiPicks, model);
-  const userOpen = inferOpenRolesPure(userPicks, model);
-  const aiResolved = resolveTeamRolesAndFlex(aiPicks, model, aiTeam, aiLineup, locale).resolvedPicks;
-  const userResolved = resolveTeamRolesAndFlex(userPicks, model, userTeam, userLineup, locale).resolvedPicks;
+  // Roster-aware role resolution (respects team-specific pocket/off-role picks, not meta-only!)
+  const aiRoleState = resolveTeamRolesAndFlex(aiPicks, model, aiTeam, aiLineup, locale);
+  const userRoleState = resolveTeamRolesAndFlex(userPicks, model, userTeam, userLineup, locale);
+  const aiOpen = aiRoleState.openRoleProbs;
+  const userOpen = userRoleState.openRoleProbs;
+  const aiResolved = aiRoleState.resolvedPicks;
+  const userResolved = userRoleState.resolvedPicks;
 
-  // Full 0.15x .. 1.85x Meta <-> Comfort scaling (exact 1.0 at slider=50) applied to BOTH AI Bans & AI Picks!
-  const aiComfortMul = 0.15 + (comfortSlider / 100) * 1.7;
-  const aiMetaMul = 1.85 - (comfortSlider / 100) * 1.7;
+  // Real historical team habits & Coach DNA lean from the GRID corpus
+  const aiHabits = model.team_habits?.[aiTeam.team_id];
+  const userHabits = model.team_habits?.[userTeam.team_id];
+  const coachComfortRate = aiTeam.coach_dna?.player_comfort_pick_rate ?? 0.5;
+  const coachMetaRate = aiTeam.coach_dna?.patch_meta_pick_rate ?? 0.5;
+  const coachComfortLean = Math.max(
+    -0.25,
+    Math.min(0.25, (coachComfortRate - coachMetaRate) * 0.55)
+  );
+  const dnaTilt = aiStrategy === "team_dna" ? coachComfortLean : 0;
+
+  // Full 0.15x .. 1.85x Meta <-> Comfort scaling + Strategy calibration
+  let aiComfortMul = Math.max(0.15, 0.15 + (comfortSlider / 100) * 1.7 + dnaTilt);
+  let aiMetaMul = Math.max(0.15, 1.85 - (comfortSlider / 100) * 1.7 - dnaTilt);
+  if (aiStrategy === "heavy_meta") {
+    aiMetaMul *= 1.45;
+    aiComfortMul *= 0.72;
+  }
+
+  // Resolve explicit scenario target role (either direct `target_<role>` or dynamic `pinch_weakest`)
+  let scenarioTargetRole: Role | null = null;
+  if (aiStrategy.startsWith("target_")) {
+    const r = aiStrategy.replace("target_", "") as Role;
+    if (ROLES.includes(r) && userOpen[r] >= 0.35) {
+      scenarioTargetRole = r;
+    }
+  } else if (aiStrategy === "pinch_weakest") {
+    const openRoles = ROLES.filter((r) => userOpen[r] >= 0.45);
+    if (openRoles.length > 0) {
+      scenarioTargetRole = openRoles.sort((a, b) => {
+        const aSurv = (userLineup[a]?.pool ?? []).filter(
+          (p) => p.games >= 2 && !unavailable.has(p.champion)
+        ).length;
+        const bSurv = (userLineup[b]?.pool ?? []).filter(
+          (p) => p.games >= 2 && !unavailable.has(p.champion)
+        ).length;
+        return aSurv - bSurv;
+      })[0];
+    }
+  }
 
   const synLookup = new Map<string, SynergyPair>();
   for (const sp of model.synergy_pairs) {
@@ -2615,6 +2876,8 @@ export function chooseContextualAiMove(params: {
       setup_read: ["Ban Read", "Ban Okuma"],
       role_pinch: ["Role Pinch", "Rol Sıkıştırma"],
       target_denial: ["Roster Denial", "Kadro Hedefi"],
+      scenario_focus: ["Scenario Focus", "Senaryo Hedefi"],
+      team_habit: ["Team DNA", "Takım DNA'sı"],
       lane_counter: ["Lane Counter", "Koridor Counter"],
       duo_synergy: ["2v2 Synergy", "2v2 Sinerji"],
       comp_balance: ["Comp Fit", "Komp Dengesi"],
@@ -2752,6 +3015,29 @@ export function chooseContextualAiMove(params: {
         (cm.patch_presence * 2.0 + cm.patch_ban_rate * 1.1 + Math.max(0, cm.elo_adj_edge) * 3.0) *
         (0.3 + 0.7 * userRoleFit);
 
+      // F2. Team-Specific Historical Ban Habits (gives LYON, Gen.G, FlyQuest distinct real identities!)
+      const rawAiBanHabit =
+        slot.phase === 1
+          ? (aiHabits?.p1_bans?.[cn] ?? 0) * 1.85 + (userHabits?.bans_against?.[cn] ?? 0) * 0.95
+          : (aiHabits?.p2_bans?.[cn] ?? 0) * 1.4;
+      const habitScale = aiStrategy === "team_dna" ? 1.0 : aiStrategy === "heavy_meta" ? 0.35 : 0.65;
+      const teamHabitBanScore = Math.min(2.1, rawAiBanHabit * habitScale) * (0.4 + 0.6 * userRoleFit);
+
+      // F3. Structured Scenario Target Focus (e.g. Coach testing "AI Pinches Our BOT / Weakest Role")
+      let scenarioBanScore = 0;
+      if (scenarioTargetRole) {
+        const roleProb = cm.role_probs[scenarioTargetRole] ?? 0;
+        const targetStarter = userLineup[scenarioTargetRole];
+        const targetPoolHit = targetStarter?.pool?.find((p) => p.champion === cn);
+        const fitsScenarioRole = roleProb >= 0.25 || (targetPoolHit?.games ?? 0) >= 2;
+        if (fitsScenarioRole) {
+          const poolWeight = targetPoolHit
+            ? Math.min(1.6, 0.55 + targetPoolHit.games * 0.14 + (targetPoolHit.raw_wr >= 0.55 ? 0.35 : 0))
+            : Math.min(1.0, cm.patch_presence * 1.15);
+          scenarioBanScore = 1.65 + poolWeight * 1.15;
+        }
+      }
+
       // G. Self-Ban Protection: don't ban a champ AI's own open roster wins on right now when AI picks immediately!
       const aiRoleFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * aiOpen[r], 0);
       const aiBestRole = [...ROLES].sort(
@@ -2783,6 +3069,8 @@ export function chooseContextualAiMove(params: {
         setupScore +
         rosterThreat +
         metaThreat +
+        teamHabitBanScore +
+        scenarioBanScore +
         userEval.stalePatchPenalty * 0.5 -
         selfProtectPenalty;
 
@@ -2793,6 +3081,15 @@ export function chooseContextualAiMove(params: {
         : `${targetRole.toUpperCase()} open — high patch priority (${Math.round(cm.patch_presence * 100)}% presence)`;
 
       const drivers: Array<[number, ContextualAiCategory, string]> = [
+        [
+          scenarioBanScore * 1.08,
+          "scenario_focus",
+          scenarioTargetRole
+            ? isTr
+              ? `Senaryo testi: ${userLineup[scenarioTargetRole]?.player_name ?? roleLabel(scenarioTargetRole, locale)} (${roleLabel(scenarioTargetRole, locale)}) havuzunu sıkıştırır`
+              : `Scenario focus: pinching ${userLineup[scenarioTargetRole]?.player_name ?? scenarioTargetRole.toUpperCase()}'s ${scenarioTargetRole.toUpperCase()} pool`
+            : reason,
+        ],
         [
           comboScore,
           "combo_breaker",
@@ -2836,6 +3133,13 @@ export function chooseContextualAiMove(params: {
               ? `${userEval.player} (${roleLabel(targetRole, locale)}) tehdidini kapatır (${userEval.games}m, %${Math.round(userEval.rawWr * 100)} WR)`
               : `Denies ${userEval.player}'s open ${targetRole.toUpperCase()} threat (${userEval.games}g, ${Math.round(userEval.rawWr * 100)}% WR)`
             : reason,
+        ],
+        [
+          teamHabitBanScore >= 0.85 ? teamHabitBanScore * 1.1 : 0,
+          "team_habit",
+          isTr
+            ? `${aiTeam.team_name} sık hedef ban alışkanlığı (${roleLabel(targetRole, locale)} açık)`
+            : `${aiTeam.team_name} recurring draft ban habit (${targetRole.toUpperCase()} open)`,
         ],
       ];
 
@@ -2927,9 +3231,11 @@ export function chooseContextualAiMove(params: {
       locale,
       isBanContext: false,
     });
-    const reachPenalty = aiEval.isMetaReach ? -0.45 * aiComfortMul : 0;
+    const reachPenalty = aiEval.isMetaReach
+      ? (aiStrategy === "heavy_meta" ? -0.35 : -1.15) * aiComfortMul
+      : 0;
     const rosterScore =
-      aiComfortMul * (aiEval.qualityComfort * 2.45 + (aiEval.hot ? 0.55 : 0)) +
+      aiComfortMul * (aiEval.qualityComfort * 2.55 + (aiEval.hot ? 0.6 : 0)) +
       aiEval.stalePatchPenalty +
       reachPenalty;
 
@@ -2937,14 +3243,16 @@ export function chooseContextualAiMove(params: {
     let synScore = 0;
     let bestAlly = "";
     let bestLift = 0;
+    let bestSynEdge = 0;
     for (const ally of aiPicks) {
       const sp = synLookup.get(`${cn}|${ally}`);
       if (sp && sp.games >= 4 && (sp.lift >= 1.35 || sp.elo_edge >= 0.02)) {
-        const val = (sp.lift - 1.0) * 1.7 + Math.max(0, sp.elo_edge * 16);
+        const val = Math.max(0, (sp.lift - 1.0) * 1.7) + Math.max(0, sp.elo_edge * 16);
         if (val > synScore) {
           synScore = val;
           bestAlly = ally;
           bestLift = sp.lift;
+          bestSynEdge = sp.elo_edge;
         }
       }
     }
@@ -2962,7 +3270,11 @@ export function chooseContextualAiMove(params: {
     if (userSameRole) {
       const lc = ctrLookup.get(`${targetRole}|${cn}|${userSameRole.champion}`);
       if (lc && lc.games >= 4) {
-        counterScore = lc.elo_edge * 32 + (lc.avg_gd14 ?? 0) / 260;
+        // Sample-confidence damped & bounded counter score so noisy small samples never steamroll 0g rosters!
+        const sampleConf = Math.min(1, lc.games / 10);
+        const rawCtr = (lc.elo_edge * 22 + (lc.avg_gd14 ?? 0) / 300) * sampleConf;
+        const boundedCtr = Math.max(-2.4, Math.min(3.2, rawCtr));
+        counterScore = aiEval.isMetaReach ? boundedCtr * 0.45 : boundedCtr;
         if (lc.elo_edge >= 0.015 || (lc.avg_gd14 ?? 0) >= 180) {
           counterTarget = userSameRole.champion;
           counterEdge = lc.elo_edge;
@@ -3018,13 +3330,22 @@ export function chooseContextualAiMove(params: {
         : null;
     const stealBonus =
       userRoleFit >= 0.45
-        ? Math.max(0, userStealEval?.qualityComfort ?? 0) * 0.85 + userPinchUrgency[targetRole] * 0.75
+        ? Math.max(0, userStealEval?.qualityComfort ?? 0) * 0.85 +
+          userPinchUrgency[targetRole] * 0.75 +
+          (scenarioTargetRole === targetRole ? 1.45 : 0)
         : 0;
 
-    // F. Patch Meta Strength (full 0.15x .. 1.85x slider responsiveness!)
+    // F. Patch Meta Strength + Team-Specific Historical Draft DNA (`p1_picks` / `all_picks`)
     const metaScore =
       aiMetaMul *
       (cm.patch_pick_rate * 2.1 + cm.patch_presence * 1.4 + Math.max(0, cm.elo_adj_edge) * 3.0);
+    const rawPickHabit =
+      slot.phase === 1
+        ? (aiHabits?.p1_picks?.[cn] ?? 0) * 2.3 + (aiHabits?.all_picks?.[cn] ?? 0) * 0.65
+        : (aiHabits?.all_picks?.[cn] ?? 0) * 1.45;
+    const teamHabitPickScore =
+      Math.min(2.2, rawPickHabit * (aiStrategy === "heavy_meta" ? 0.35 : 1.0)) *
+      (aiEval.isMetaReach ? 0.35 : 1.0);
 
     const baseScore =
       Math.log(Math.max(0.1, aiRoleFit)) * 1.4 +
@@ -3034,7 +3355,8 @@ export function chooseContextualAiMove(params: {
       blindScore +
       compScore +
       stealBonus +
-      metaScore;
+      metaScore +
+      teamHabitPickScore;
 
     // Choose clearest contextual explanation (strictly attributed to the actual starter in `targetRole`!)
     const playerTag =
@@ -3055,16 +3377,27 @@ export function chooseContextualAiMove(params: {
           ? `${roleLabel(targetRole, locale)} güçlü yama seçimi (%${Math.round(cm.patch_presence * 100)} varlık)${playerTag ? ` · ${playerTag}` : ""}`
           : `Strong patch pick for ${targetRole.toUpperCase()} (${Math.round(cm.patch_presence * 100)}% presence)${playerTag ? ` · ${playerTag}` : ""}`;
 
-    if (counterTarget && counterScore >= 0.9) {
+    if (scenarioTargetRole === targetRole && stealBonus >= 1.75) {
+      category = "scenario_focus";
+      reason = isTr
+        ? `Senaryo çalma: ${userLineup[targetRole]?.player_name ?? roleLabel(targetRole, locale)} havuzundan çalar${playerTag ? ` · ${playerTag}` : ""}`
+        : `Scenario steal: denies ${userLineup[targetRole]?.player_name ?? targetRole.toUpperCase()}'s pool${playerTag ? ` · ${playerTag}` : ""}`;
+    } else if (counterTarget && counterScore >= 0.9) {
       category = "lane_counter";
       reason = isTr
         ? `${counterTarget} karşısına koridor counter'ı (+${(counterEdge * 100).toFixed(1)}% Δ₂${counterGd14 && counterGd14 >= 150 ? `, +${counterGd14} GD@14` : ""})${playerTag ? ` · ${playerTag}` : ""}`
         : `Counters your ${counterTarget} (+${(counterEdge * 100).toFixed(1)}% Δ₂${counterGd14 && counterGd14 >= 150 ? `, +${counterGd14} GD@14` : ""})${playerTag ? ` · ${playerTag}` : ""}`;
     } else if (bestAlly && synScore >= 0.95) {
       category = "duo_synergy";
+      const synDetail =
+        bestLift >= 1.25
+          ? isTr
+            ? `${bestLift.toFixed(1)}× sinerji`
+            : `${bestLift.toFixed(1)}× lift`
+          : `+${(bestSynEdge * 100).toFixed(1)}% Δ₂`;
       reason = isTr
-        ? `Canlı ${bestAlly} + ${cn} ikilisini tamamlar (${bestLift.toFixed(1)}× sinerji)${playerTag ? ` · ${playerTag}` : ""}`
-        : `Completes live ${bestAlly} + ${cn} 2v2 (${bestLift.toFixed(1)}× lift)${playerTag ? ` · ${playerTag}` : ""}`;
+        ? `Canlı ${bestAlly} + ${cn} ikilisini tamamlar (${synDetail})${playerTag ? ` · ${playerTag}` : ""}`
+        : `Completes live ${bestAlly} + ${cn} 2v2 (${synDetail})${playerTag ? ` · ${playerTag}` : ""}`;
     } else if (compNote && compScore >= 1.1) {
       category = "comp_balance";
       reason = isTr

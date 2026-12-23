@@ -1,11 +1,10 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="DraftEdge: Web Vitest Suite" type="js.build_tools.npm" nameIsGenerated="false">
+  <configuration default="false" name="d-Rift: Web Dev Server (Next.js)" type="js.build_tools.npm" nameIsGenerated="false">
     <package-json value="$PROJECT_DIR$/web/package.json" />
     <command value="run" />
     <scripts>
-      <script value="test" />
+      <script value="dev" />
     </scripts>
-    <arguments value="-- --run" />
     <node-interpreter value="project" />
     <envs />
     <method v="2" />

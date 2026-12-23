@@ -26,7 +26,10 @@ import csv
 import json
 import os
 from collections import Counter, defaultdict
-from compression import zstd
+try:
+    from compression import zstd  # Python 3.14+ stdlib
+except ImportError:  # Python 3.12–3.13 fallback
+    import zstandard as zstd  # type: ignore[no-redef]
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -101,7 +104,7 @@ def resolve_data_dir(explicit_dir: str | Path | None = None) -> Path:
             p = (repo_root.parent / "stl-hackathon-2026-grid-starter").resolve()
     if not (p / "meta" / "games.csv").is_file():
         raise FileNotFoundError(
-            f"Official GRID dataset not found at {p}. Clone stl-hackathon-2026-grid-starter next to draftedge."
+            f"Official GRID dataset not found at {p}. Clone stl-hackathon-2026-grid-starter next to d-rift."
         )
     return p
 

@@ -2,7 +2,8 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/draftedge.iml" filepath="$PROJECT_DIR$/.idea/draftedge.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/d-rift.iml" filepath="$PROJECT_DIR$/.idea/d-rift.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/d-rift-etl.iml" filepath="$PROJECT_DIR$/.idea/d-rift-etl.iml" />
     </modules>
   </component>
 </project>

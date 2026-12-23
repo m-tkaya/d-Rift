@@ -1,0 +1,937 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  Ban,
+  Bot,
+  ChevronDown,
+  ClipboardCopy,
+  Compass,
+  FileSearch,
+  Flame,
+  Layers,
+  Play,
+  Plus,
+  Printer,
+  Radar,
+  Shield,
+  ShieldAlert,
+  Swords,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
+import { ScrimIntelBar } from "./ScrimIntelBar";
+import { EvidenceGradeBadge, StageReveal, TeamCrest } from "./TacticalPrimitives";
+import { Term } from "./Term";
+import {
+  buildOpponentBrief,
+  formatBriefMarkdown,
+  type BriefItem,
+  type BriefItemKind,
+} from "@/lib/brief-engine";
+import type { CoachNote, CoachNoteScope } from "@/lib/coach-notes";
+import {
+  getTeamScrimIntel,
+  summarizeScrimIntelLine,
+  type ScrimIntelEntry,
+  type ScrimThreatLevel,
+} from "@/lib/pro-coach";
+import { fmtGameShort, fmtWL, t } from "@/lib/i18n";
+import type { ScoutingSubTab } from "@/lib/search-engine";
+import type {
+  ActiveWorkspace,
+  Bo5GamePlan,
+  DraftModelBundle,
+  EvidenceSelection,
+  FilmRoomQuery,
+  Locale,
+  PatchIntelBundle,
+  PlayerProfile,
+  Role,
+  ScenarioKey,
+  ShowcaseSeries,
+  TeamDossier,
+  TeamsIndexBundle,
+} from "@/lib/types";
+
+interface PrepBriefProps {
+  teamsIndex: TeamsIndexBundle;
+  ourTeam: TeamDossier;
+  oppTeam: TeamDossier;
+  ourLineup: Record<Role, PlayerProfile>;
+  oppLineup: Record<Role, PlayerProfile>;
+  bo5Plans: Bo5GamePlan[];
+  onOpenTeamPicker: (side: "our" | "opp") => void;
+  onSelectOurTeam: (id: string) => void;
+  onSelectOppTeam: (id: string) => void;
+  onSelectMatchupPair?: (ourId: string, oppId: string) => void;
+  onSwapTeams: () => void;
+  onNavigate: (ws: ActiveWorkspace) => void;
+  onDrillDown: (opts: {
+    workspace: ActiveWorkspace;
+    subTab?: ScoutingSubTab;
+    scenario?: ScenarioKey;
+    focusSide?: "our" | "opp";
+  }) => void;
+  onInspectEvidence: (sel: EvidenceSelection) => void;
+  onOpenPatchIntel: (opts: { mode: "patch" | "tournament"; patch?: string; tournament?: string }) => void;
+  onOpenFilmRoom: (q: FilmRoomQuery) => void;
+  onLoadShowcaseGame: (series: ShowcaseSeries, gameIdx: number, openAudit?: boolean) => void;
+  onStartAiSparring: () => void;
+  onPrintStageSheet: () => void;
+  coachNotes: CoachNote[];
+  onAddCoachNote: (scope: CoachNoteScope, target: string, text: string) => void;
+  onDeleteCoachNote: (id: string) => void;
+  scrimIntel: ScrimIntelEntry[];
+  onAddScrimIntel: (entry: {
+    teamId: string;
+    teamName: string;
+    playerName: string;
+    role: Role;
+    champion: string;
+    threat: ScrimThreatLevel;
+    note?: string;
+  }) => void;
+  onDeleteScrimIntel: (id: string) => void;
+  showcaseSeries: ShowcaseSeries[];
+  patchIntel: PatchIntelBundle;
+  model: DraftModelBundle;
+  locale: Locale;
+}
+
+const KIND_STYLE: Record<
+  BriefItemKind,
+  {
+    Icon: React.ComponentType<{ className?: string }>;
+    pillCls: string;
+    iconCls: string;
+  }
+> = {
+  ban: {
+    Icon: Ban,
+    pillCls: "bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]",
+    iconCls: "text-[#DC2626]",
+  },
+  protect: {
+    Icon: Shield,
+    pillCls: "bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]",
+    iconCls: "text-[#1D4ED8]",
+  },
+  side: {
+    Icon: ArrowLeftRight,
+    pillCls: "bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]",
+    iconCls: "text-[#D97706]",
+  },
+  macro: {
+    Icon: Compass,
+    pillCls: "bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]",
+    iconCls: "text-[#059669]",
+  },
+  fearless: {
+    Icon: Flame,
+    pillCls: "bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]",
+    iconCls: "text-[#7C3AED]",
+  },
+};
+
+/**
+ * Step 1 — 60-Second Matchup Prep Brief (V6 "Prep -> Plan -> Draft").
+ * Gives a pro LoL coach 5 plain-language, evidence-verified game plan calls above the fold
+ * with clickable match receipts, direct drill-downs, and 1-click transition to Bo5 Plan & Live Draft.
+ */
+export function PrepBrief({
+  teamsIndex,
+  ourTeam,
+  oppTeam,
+  ourLineup,
+  oppLineup,
+  bo5Plans,
+  onOpenTeamPicker,
+  onSelectOurTeam,
+  onSelectOppTeam,
+  onSelectMatchupPair,
+  onSwapTeams,
+  onNavigate,
+  onDrillDown,
+  onInspectEvidence,
+  onOpenPatchIntel,
+  onOpenFilmRoom,
+  onLoadShowcaseGame,
+  onStartAiSparring,
+  onPrintStageSheet,
+  coachNotes,
+  onAddCoachNote,
+  onDeleteCoachNote,
+  scrimIntel,
+  onAddScrimIntel,
+  onDeleteScrimIntel,
+  showcaseSeries,
+  patchIntel,
+  model,
+  locale,
+}: PrepBriefProps) {
+  const isTr = locale === "tr";
+  const [noteInput, setNoteInput] = useState("");
+  const [noteFormOpen, setNoteFormOpen] = useState(false);
+  const [briefPerspective, setBriefPerspective] = useState<"attack" | "self_scout">("attack");
+
+  useEffect(() => {
+    setBriefPerspective("attack");
+  }, [ourTeam.team_id, oppTeam.team_id]);
+
+  const isSelfScout = briefPerspective === "self_scout";
+  const ourShort = ourTeam.team_name.split(" ")[0];
+  const oppShort = oppTeam.team_name.split(" ")[0];
+
+  const featuredMatchups = useMemo(() => {
+    const findId = (needle: string) =>
+      teamsIndex.teams.find((tm) => tm.team_name.toLowerCase().includes(needle.toLowerCase()))?.team_id;
+    const candidates: Array<{ label: string; tag: string; a?: string; b?: string }> = [
+      { label: "Cloud9 Kia vs LYON", tag: "LCS Playoffs", a: findId("Cloud9"), b: findId("LYON") },
+      { label: "Cloud9 Kia vs FlyQuest", tag: "LCS", a: findId("Cloud9"), b: findId("FlyQuest") },
+      { label: "T1 vs Gen.G", tag: "LCK", a: findId("T1"), b: findId("Gen.G") },
+      { label: "G2 Esports vs Karmine Corp", tag: "LEC", a: findId("G2 Esports"), b: findId("Karmine") },
+    ];
+    return candidates.filter((c): c is { label: string; tag: string; a: string; b: string } => Boolean(c.a && c.b));
+  }, [teamsIndex.teams]);
+
+  const briefItems = useMemo(
+    () =>
+      isSelfScout
+        ? buildOpponentBrief({
+            ourTeam: oppTeam,
+            oppTeam: ourTeam,
+            ourLineup: oppLineup,
+            oppLineup: ourLineup,
+            model,
+            teamsIndex,
+            locale,
+          })
+        : buildOpponentBrief({
+            ourTeam,
+            oppTeam,
+            ourLineup,
+            oppLineup,
+            model,
+            teamsIndex,
+            locale,
+            bo5Plans,
+          }),
+    [isSelfScout, ourTeam, oppTeam, ourLineup, oppLineup, model, teamsIndex, locale, bo5Plans]
+  );
+
+  // Dynamic Hero Splash keyed to opponent's #1 priority denial threat
+  const heroChamp = useMemo(() => {
+    const threatChamp =
+      briefItems.find((i) => i.kind === "ban")?.champions[0] ??
+      oppTeam.how_to_win.find((c) => c.type === "priority_denial" && c.champion)?.champion;
+    if (threatChamp && model.champions[threatChamp]) {
+      return model.champions[threatChamp];
+    }
+    return Object.values(model.champions).sort((a, b) => b.patch_presence - a.patch_presence)[0];
+  }, [briefItems, oppTeam, model.champions]);
+
+  const h2h = ourTeam.h2h_by_opp?.[oppTeam.team_id];
+
+  const oppScrimIntel = useMemo(
+    () => getTeamScrimIntel(scrimIntel, oppTeam.team_id),
+    [scrimIntel, oppTeam.team_id]
+  );
+  const scrimBriefSummary = useMemo(
+    () => summarizeScrimIntelLine(oppScrimIntel, oppTeam.team_name, locale),
+    [oppScrimIntel, oppTeam.team_name, locale]
+  );
+
+  const matchupNotes = useMemo(() => {
+    const targets = new Set([ourTeam.team_name.toLowerCase(), oppTeam.team_name.toLowerCase()]);
+    return coachNotes.filter(
+      (n) => n.scope === "team" && targets.has(n.target.toLowerCase())
+    );
+  }, [coachNotes, ourTeam.team_name, oppTeam.team_name]);
+
+  const recentProGames = useMemo(() => {
+    const out: Array<{
+      series: ShowcaseSeries;
+      gameIdx: number;
+      date: string;
+      patch: string;
+      blueName: string;
+      redName: string;
+      blueWon: boolean;
+      bluePicks: string[];
+      redPicks: string[];
+      gameNumber: number;
+    }> = [];
+    for (const sr of showcaseSeries) {
+      for (let gi = sr.games.length - 1; gi >= 0; gi--) {
+        const gm = sr.games[gi];
+        const t1IsBlue = gm.team1_side === "blue";
+        const blueId = t1IsBlue ? sr.team1_id : sr.team2_id;
+        const redId = t1IsBlue ? sr.team2_id : sr.team1_id;
+        out.push({
+          series: sr,
+          gameIdx: gi,
+          date: sr.date,
+          patch: gm.patch,
+          blueName: t1IsBlue ? sr.team1_name : sr.team2_name,
+          redName: t1IsBlue ? sr.team2_name : sr.team1_name,
+          blueWon: gm.winner_team_id === blueId,
+          bluePicks: gm.draft_actions
+            .filter((a) => a.type === "pick" && a.team_id === blueId)
+            .map((a) => a.champion)
+            .slice(0, 5),
+          redPicks: gm.draft_actions
+            .filter((a) => a.type === "pick" && a.team_id === redId)
+            .map((a) => a.champion)
+            .slice(0, 5),
+          gameNumber: gm.game_number,
+        });
+      }
+    }
+    return out.slice(0, 4);
+  }, [showcaseSeries]);
+
+  const handleCopyBrief = () => {
+    const md = formatBriefMarkdown({
+      ourTeam: isSelfScout ? oppTeam : ourTeam,
+      oppTeam: isSelfScout ? ourTeam : oppTeam,
+      items: briefItems,
+      locale,
+      h2h: isSelfScout ? oppTeam.h2h_by_opp?.[ourTeam.team_id] : h2h,
+      coachNotes: matchupNotes,
+      scrimIntel: isSelfScout ? [] : oppScrimIntel,
+    });
+    navigator.clipboard
+      ?.writeText(md)
+      .then(() => toast.success(t(locale, "coach_brief_copied")))
+      .catch(() => toast.error("Clipboard access blocked."));
+  };
+
+  const handleOpenEvidence = (item: BriefItem) => {
+    const wilsonText = item.evidence.wilson90
+      ? ` · 90% CI ${Math.round(item.evidence.wilson90[0] * 100)}–${Math.round(item.evidence.wilson90[1] * 100)}%`
+      : "";
+    onInspectEvidence({
+      title: item.headline,
+      subtitle: `${item.evidence.label}${wilsonText}`,
+      teamName: item.evidence.teamName,
+      champion: item.evidence.champion,
+      receiptIds: item.evidence.receiptIds,
+      gameLog: item.evidence.gameLog,
+      totalK: item.evidence.k,
+      totalN: item.evidence.n,
+      totalLabel: item.evidence.label,
+      secondaryGroup: item.evidence.secondaryGroup,
+    });
+  };
+
+  const handleSubmitNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = noteInput.trim();
+    if (!trimmed) return;
+    onAddCoachNote("team", oppTeam.team_name, trimmed);
+    setNoteInput("");
+    toast.success(
+      isTr ? "Koç notu kaydedildi (Sahne Kâğıdına eklendi)." : "Coach note saved (synced to Stage Sheet).",
+      { duration: 1800 }
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* ================= 1. DRAMATIC OBSIDIAN CINEMATIC MATCHUP STAGE ================= */}
+      <section className="obsidian-stage relative overflow-hidden rounded-2xl px-5 py-5 sm:px-7 sm:py-6">
+        {heroChamp && (
+          <ChampSplashBackdrop
+            key={heroChamp.name}
+            name={heroChamp.name}
+            ddKey={heroChamp.dd_key}
+            variant="hero"
+          />
+        )}
+
+        <div className="relative z-10 space-y-4">
+          {/* Quick Preset Matchup Pills + Patch Version */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {featuredMatchups.map((m) => {
+                const isSelected = ourTeam.team_id === m.a && oppTeam.team_id === m.b;
+                return (
+                  <button
+                    key={m.label}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      if (onSelectMatchupPair) {
+                        onSelectMatchupPair(m.a, m.b);
+                      } else {
+                        onSelectOurTeam(m.a);
+                        onSelectOppTeam(m.b);
+                      }
+                    }}
+                    className={`tactical-btn inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-medium cursor-pointer backdrop-blur-xl ${
+                      isSelected
+                        ? "border-white/50 bg-white text-[#05070B] font-semibold shadow-sm"
+                        : "border-white/[0.12] bg-black/40 text-[#CBD5E1] hover:border-white/30 hover:bg-black/60 hover:text-white"
+                    }`}
+                  >
+                    <span>{m.label}</span>
+                    <span className={`text-[10px] ${isSelected ? "text-[#0284C7] font-semibold" : "text-[#94A3B8]"}`}>
+                      {m.tag}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenPatchIntel({ mode: "patch", patch: patchIntel.latest_patch })}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/12 border border-white/15 px-2.5 py-1 font-mono text-[11px] font-semibold text-white hover:bg-white/20 cursor-pointer"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
+                v{patchIntel.latest_patch}
+              </button>
+            </div>
+          </div>
+
+          {/* One-Sentence Product Value Proposition (P1-1) */}
+          <p className="text-[12.5px] sm:text-[13px] text-[#CBD5E1]/95 leading-snug">
+            {t(locale, "prep_value_tagline")}
+          </p>
+
+          {/* Matchup Headline + Team Picker Capsule in One Tight Row */}
+          <StageReveal
+            transitionKey={`${ourTeam.team_id}-${oppTeam.team_id}`}
+            className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+          >
+            <div className="space-y-1.5 min-w-0">
+              <h1 className="font-broadcast text-[36px] sm:text-[46px] font-extrabold uppercase tracking-[-0.015em] text-white leading-[0.96]">
+                <span>{ourTeam.team_name}</span>{" "}
+                <span className="text-[#64748B] font-semibold px-1 text-[0.65em] align-middle">VS</span>{" "}
+                <span className="text-[#F8FAFC]">{oppTeam.team_name}</span>
+              </h1>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#CBD5E1] tabular-nums">
+                <span>
+                  <Term id="elo" locale={locale}>Elo</Term>{" "}
+                  <strong className="text-white font-semibold">{Math.round(ourTeam.elo)}</strong> vs{" "}
+                  <strong className="text-white font-semibold">{Math.round(oppTeam.elo)}</strong>
+                </span>
+                <span className="text-white/25">·</span>
+                {h2h ? (
+                  <span>
+                    <Term id="h2h" locale={locale}>H2H</Term>{" "}
+                    <strong className="text-[#7DD3FC] font-semibold">
+                      {h2h.series_wins}–{h2h.series_losses}
+                    </strong>{" "}
+                    <span className="text-[#94A3B8]">
+                      ({fmtWL(h2h.wins, h2h.games - h2h.wins, locale)})
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-[#94A3B8]">
+                    {isTr ? "İlk 2026 karşılaşması" : "First 2026 meeting"}
+                  </span>
+                )}
+                <span className="text-white/25">·</span>
+                <span>
+                  {isTr ? "Rakip Koç:" : "Opp Coach:"}{" "}
+                  <strong className="text-white font-semibold">
+                    {oppTeam.coach_dna.active_regime.head_coach}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            {/* Interactive Team Selector Capsule */}
+            <div className="bento-glass grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:inline-flex items-center gap-1 rounded-2xl p-1 sm:p-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenTeamPicker("our")}
+                className="tactical-btn inline-flex items-center gap-1.5 sm:gap-2 rounded-xl px-2 sm:px-2.5 py-1.5 text-left hover:bg-white/[0.1] cursor-pointer min-w-0"
+              >
+                <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="sm" />
+                <div className="min-w-0 flex-1 leading-tight">
+                  <div className="text-[9px] sm:text-[9.5px] uppercase tracking-wider text-[#7DD3FC] font-semibold">
+                    {t(locale, "our_team")}
+                  </div>
+                  <div className="text-[12px] sm:text-[12.5px] font-semibold text-white truncate sm:max-w-[130px]">
+                    {ourTeam.team_name}
+                  </div>
+                </div>
+                <ChevronDown className="hidden sm:block h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onSwapTeams}
+                aria-label={t(locale, "swap_teams")}
+                title={t(locale, "swap_teams")}
+                className="tactical-btn rounded-xl p-1.5 text-[#94A3B8] hover:bg-white/[0.1] hover:text-white cursor-pointer"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenTeamPicker("opp")}
+                className="tactical-btn inline-flex items-center gap-1.5 sm:gap-2 rounded-xl px-2 sm:px-2.5 py-1.5 text-left hover:bg-white/[0.1] cursor-pointer min-w-0"
+              >
+                <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="sm" />
+                <div className="min-w-0 flex-1 leading-tight">
+                  <div className="text-[9px] sm:text-[9.5px] uppercase tracking-wider text-[#FDA4AF] font-semibold">
+                    {t(locale, "opponent")}
+                  </div>
+                  <div className="text-[12px] sm:text-[12.5px] font-semibold text-white truncate sm:max-w-[130px]">
+                    {oppTeam.team_name}
+                  </div>
+                </div>
+                <ChevronDown className="hidden sm:block h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
+              </button>
+            </div>
+          </StageReveal>
+        </div>
+      </section>
+
+      {/* ================= 2. 60-SECOND GAME PLAN CARD (5 PLAIN-LANGUAGE CALLS) ================= */}
+      <section
+        data-tour="prep-gameplan"
+        className="scroll-mt-24 bento-card rounded-2xl overflow-hidden"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEF0F4] px-5 py-4 sm:px-6">
+          <div>
+            <h2 className="font-display text-[20px] font-extrabold tracking-[-0.02em] text-[#0F172A]">
+              {t(locale, "prep_gameplan_title")}
+            </h2>
+            <p className="mt-0.5 text-[12.5px] text-[#64748B]">
+              {t(locale, "prep_gameplan_sub")}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Local Perspective Toggle */}
+            <div
+              role="group"
+              aria-label={isTr ? "Brifing bakış açısı" : "Brief perspective"}
+              className="inline-flex items-center rounded-lg border border-[#E2E5EC] bg-[#EEF0F4] p-0.5 text-[11.5px]"
+            >
+              <button
+                type="button"
+                aria-pressed={!isSelfScout}
+                onClick={() => setBriefPerspective("attack")}
+                className={`tactical-btn inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-semibold cursor-pointer ${
+                  !isSelfScout
+                    ? "bg-[#0E1014] text-white shadow-xs"
+                    : "text-[#475569] hover:text-[#0F172A]"
+                }`}
+              >
+                <span>
+                  {isTr ? `${t(locale, "brief_mode_attack")}: ${oppShort}` : `${t(locale, "brief_mode_attack")} ${oppShort}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={isSelfScout}
+                onClick={() => setBriefPerspective("self_scout")}
+                className={`tactical-btn inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-semibold cursor-pointer ${
+                  isSelfScout
+                    ? "bg-[#D97706] text-white shadow-xs"
+                    : "text-[#475569] hover:text-[#0F172A]"
+                }`}
+              >
+                <ShieldAlert className={`h-3.5 w-3.5 ${isSelfScout ? "text-white" : "text-[#D97706]"}`} />
+                <span>{t(locale, "brief_mode_self_scout")}</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCopyBrief}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D8DCE6] bg-[#F8F9FB] px-3 py-1.5 text-[12px] font-semibold text-[#0F172A] hover:bg-[#EEF0F4] cursor-pointer"
+            >
+              <ClipboardCopy className="h-3.5 w-3.5 text-[#1D4ED8]" />
+              <span>{t(locale, "prep_cta_copy")}</span>
+            </button>
+            <button
+              type="button"
+              data-tour="prep-print"
+              onClick={onPrintStageSheet}
+              aria-label={t(locale, "whiteboard_btn")}
+              title={t(locale, "whiteboard_btn")}
+              className="scroll-mt-24 tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D8DCE6] bg-[#F8F9FB] px-3 py-1.5 text-[12px] font-semibold text-[#0F172A] hover:bg-[#EEF0F4] cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5 text-[#475569]" />
+              <span className="hidden sm:inline">{t(locale, "whiteboard_btn")}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Non-Mutating Self-Scout Perspective Banner */}
+        {isSelfScout && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#FDE68A] bg-[#FFFBEB] px-5 py-2.5 sm:px-6 text-[12px]">
+            <div className="flex items-center gap-2 min-w-0 text-[#92400E]">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-[#D97706]" />
+              <span>
+                <strong className="text-[#0F172A]">{t(locale, "brief_self_scout_banner_title")}</strong>{" "}
+                {isTr
+                  ? `${oppTeam.team_name} koçunun ${ourTeam.team_name} aleyhine vurabileceği 5 zayıf nokta. Seri Planı ve Canlı Draftta takımın ${ourShort} olarak sabit kalır.`
+                  : `How ${oppTeam.team_name} can attack ${ourTeam.team_name} — your active team stays locked as ${ourTeam.team_name} across Bo5 Plan & Live Draft.`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBriefPerspective("attack")}
+              className="tactical-btn shrink-0 rounded-lg border border-[#F59E0B] bg-white px-2.5 py-1 text-[11.5px] font-bold text-[#92400E] hover:bg-[#FEF3C7] cursor-pointer"
+            >
+              {t(locale, "brief_return_attack")}
+            </button>
+          </div>
+        )}
+
+        {/* 5 Scannable Rows */}
+        <div className="divide-y divide-[#EEF0F4]">
+          {!isSelfScout && scrimBriefSummary && oppScrimIntel.length > 0 && (
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 bg-[#F5F3FF]/70 px-5 py-4 sm:px-6">
+              <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                <div className="flex flex-col items-start gap-2 shrink-0 w-[108px] sm:w-[116px]">
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-[#DDD6FE] bg-white px-2 py-0.5 text-[10.5px] font-bold tracking-wide text-[#6D28D9]">
+                    <Radar className="h-3 w-3 shrink-0 text-[#7C3AED]" />
+                    <span>{isTr ? "SCRIM" : "SCRIM INTEL"}</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {oppScrimIntel.slice(0, 2).map((entry) => (
+                      <ChampAvatar
+                        key={entry.id}
+                        name={entry.champion}
+                        ddKey={model.champions[entry.champion]?.dd_key}
+                        size="sm"
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="min-w-0 flex-1 max-w-[68ch]">
+                  <h3 className="text-[15px] font-bold text-[#0F172A] leading-snug">
+                    {scrimBriefSummary.headline}
+                  </h3>
+                  <p className="mt-1 text-[13px] text-[#475569] leading-relaxed">
+                    {scrimBriefSummary.detail}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap md:flex-col md:items-end items-center justify-between gap-2 shrink-0 pl-0 md:pl-4">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-white px-2.5 py-1 text-[11px] font-bold text-[#6D28D9]">
+                  {isTr ? "Koç Scrim Okuması · Lokal" : "Coach Scrim Read · Local"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate("draft")}
+                  className="text-[11.5px] font-semibold text-[#6D28D9] hover:text-[#4C1D95] transition-colors cursor-pointer"
+                >
+                  {isTr ? "Canlı Draftta test et →" : "Test in Live Draft →"}
+                </button>
+              </div>
+            </div>
+          )}
+          {briefItems.map((item, idx) => {
+            const style = KIND_STYLE[item.kind];
+            const Icon = style.Icon;
+            const wilsonRange = item.evidence.wilson90
+              ? `${Math.round(item.evidence.wilson90[0] * 100)}–${Math.round(item.evidence.wilson90[1] * 100)}%`
+              : null;
+
+            return (
+              <div
+                key={item.kind}
+                className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 px-5 py-4 sm:px-6 hover:bg-[#F8F9FB] transition-colors"
+              >
+                <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                  {/* Category Tag + Avatars */}
+                  <div className="flex flex-col items-start gap-2 shrink-0 w-[108px] sm:w-[116px]">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10.5px] font-bold tracking-wide ${style.pillCls}`}
+                    >
+                      <Icon className={`h-3 w-3 shrink-0 ${style.iconCls}`} />
+                      <span>{item.tag}</span>
+                    </span>
+                    {item.champions.length > 0 && (
+                      <div className="flex items-center gap-1.5">
+                        {item.champions.slice(0, 2).map((champ) => (
+                          <button
+                            key={champ}
+                            type="button"
+                            onClick={() => onOpenFilmRoom({ champion: champ })}
+                            title={`${champ} — ${t(locale, "film_inspect_champ_hint")}`}
+                            className="tactical-btn rounded-lg cursor-pointer hover:ring-2 hover:ring-[#1D4ED8]/50"
+                          >
+                            <ChampAvatar
+                              name={champ}
+                              ddKey={model.champions[champ]?.dd_key}
+                              size="sm"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Plain-Language Call */}
+                  <div className="min-w-0 flex-1 max-w-[68ch]">
+                    <h3 className="text-[15px] font-bold text-[#0F172A] leading-snug">
+                      {item.headline}
+                    </h3>
+                    <p className="mt-1 text-[13px] text-[#475569] leading-relaxed">
+                      {item.detail}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Clickable Evidence Receipt Chip + Drill-Down Link */}
+                <div className="flex flex-wrap md:flex-col md:items-end items-center justify-between gap-2 shrink-0 pl-0 md:pl-4">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-tour={idx === 0 ? "prep-evidence-chip" : undefined}
+                      onClick={() => handleOpenEvidence(item)}
+                      title={t(locale, "click_for_receipts")}
+                      className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-[#F8F9FB] px-2.5 py-1 text-[11.5px] font-semibold text-[#0F172A] hover:border-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer tabular-nums"
+                    >
+                      <FileSearch className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                      <span>{item.evidence.label}</span>
+                      {wilsonRange && (
+                        <span className="hidden xl:inline text-[10.5px] text-[#64748B]">
+                          · 90% CI {wilsonRange}
+                        </span>
+                      )}
+                    </button>
+                    {item.evidence.grade === "low_sample" && (
+                      <EvidenceGradeBadge grade="low_sample" locale={locale} />
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onDrillDown({
+                        workspace: item.drillDown.workspace,
+                        subTab: item.drillDown.subTab,
+                        scenario: item.drillDown.scenario,
+                        focusSide: isSelfScout ? "our" : "opp",
+                      })
+                    }
+                    className="text-[11.5px] font-semibold text-[#1D4ED8] hover:text-[#1E3A8A] transition-colors cursor-pointer"
+                  >
+                    {item.drillDown.label}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Local Scrim / Pocket-Pick Override Bar (Syncs to Live Draft & Stage Sheet) */}
+        {!isSelfScout && (
+          <ScrimIntelBar
+            oppTeam={oppTeam}
+            oppLineup={oppLineup}
+            entries={oppScrimIntel}
+            onAdd={onAddScrimIntel}
+            onDelete={onDeleteScrimIntel}
+            model={model}
+            locale={locale}
+          />
+        )}
+
+        {/* Compact Coach Pre-Match Note Strip (Collapsed by default to keep Game Plan uncluttered!) */}
+        <div className="border-t border-white/[0.06] bg-white/[0.015] px-5 py-2.5 sm:px-6 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              {matchupNotes.length === 0 ? (
+                <span className="text-[11.5px] text-[#64748B]">
+                  {isTr
+                    ? "Maç öncesi notlar Sahne Beyaz Tahtasına ve A4 çıktısına aktarılır."
+                    : "Pre-match coach notes sync to your Stage Whiteboard & A4 print sheet."}
+                </span>
+              ) : (
+                matchupNotes.slice(0, 4).map((note) => (
+                  <span
+                    key={note.id}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#38BDF8]/25 bg-[#38BDF8]/10 px-2.5 py-0.5 text-[11.5px] text-[#E2E8F0]"
+                  >
+                    <span className="font-semibold text-[#7DD3FC]">{note.target}:</span>
+                    <span>{note.text}</span>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteCoachNote(note.id)}
+                      aria-label="Delete note"
+                      className="text-[#94A3B8] hover:text-[#FB7185] cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setNoteFormOpen((v) => !v)}
+              className="tactical-btn inline-flex items-center gap-1 rounded-xl border border-white/[0.11] bg-white/[0.05] px-2.5 py-1 text-[11.5px] font-medium text-[#CBD5E1] hover:bg-white/[0.11] hover:text-white cursor-pointer shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5 text-[#38BDF8]" />
+              <span>{noteFormOpen ? (isTr ? "Kapat" : "Close") : t(locale, "prep_add_note")}</span>
+            </button>
+          </div>
+          {noteFormOpen && (
+            <form
+              onSubmit={(e) => {
+                handleSubmitNote(e);
+                setNoteFormOpen(false);
+              }}
+              className="flex items-center gap-2 pt-1"
+            >
+              <input
+                type="text"
+                value={noteInput}
+                onChange={(e) => setNoteInput(e.target.value)}
+                placeholder={t(locale, "prep_note_placeholder")}
+                className="flex-1 min-w-0 rounded-xl border border-white/[0.09] bg-black/35 px-3 py-1.5 text-[12.5px] text-white placeholder:text-[#64748B] focus:border-[#38BDF8]/50 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!noteInput.trim()}
+                className="tactical-btn inline-flex items-center gap-1 rounded-xl bg-white px-3 py-1.5 text-[12px] font-semibold text-[#05070B] hover:bg-[#E2E8F0] disabled:opacity-40 cursor-pointer"
+              >
+                <span>{t(locale, "prep_add_note")}</span>
+              </button>
+            </form>
+          )}
+        </div>
+      </section>
+
+      {/* ================= 3. THREE PRIMARY WORKFLOW ACTION BUTTONS ================= */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <button
+          type="button"
+          onClick={() => onNavigate("plan")}
+          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl bg-white px-5 py-4 text-left text-[#05070B] shadow-[0_10px_32px_-8px_rgba(56,189,248,0.5)] hover:bg-[#F1F5F9] cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0284C7]/12 text-[#0284C7]">
+              <Layers className="h-4.5 w-4.5" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-[#0284C7]">
+                {isTr ? "Adım 2" : "Step 2"}
+              </div>
+              <div className="text-[15px] font-bold truncate">{t(locale, "prep_cta_plan")}</div>
+            </div>
+          </div>
+          <ArrowRight className="h-4.5 w-4.5 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate("draft")}
+          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl border border-[#38BDF8]/40 bg-[#38BDF8]/14 px-5 py-4 text-left text-white hover:bg-[#38BDF8]/22 cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#38BDF8]/20 text-[#7DD3FC]">
+              <Swords className="h-4.5 w-4.5" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-[#7DD3FC]">
+                {isTr ? "Adım 3" : "Step 3"}
+              </div>
+              <div className="text-[15px] font-bold truncate">{t(locale, "prep_cta_draft")}</div>
+            </div>
+          </div>
+          <ArrowRight className="h-4.5 w-4.5 shrink-0 text-[#7DD3FC]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onPrintStageSheet}
+          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl border border-white/[0.12] bg-white/[0.045] px-5 py-4 text-left text-white hover:bg-white/[0.09] cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-[#CBD5E1]">
+              <Printer className="h-4.5 w-4.5" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-[#94A3B8]">
+                {isTr ? "IF–THEN · A4 · .json Paket" : "IF–THEN · 1-Page A4 · .json"}
+              </div>
+              <div className="text-[15px] font-bold truncate">{t(locale, "whiteboard_btn")}</div>
+            </div>
+          </div>
+          <ArrowRight className="h-4.5 w-4.5 shrink-0 text-[#94A3B8]" />
+        </button>
+      </section>
+
+      {/* ================= 4. QUICK LAUNCH & RECENT PRO DRAFTS ================= */}
+      <section className="bento-card rounded-[24px] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-display text-[15px] font-bold text-white">
+            {t(locale, "prep_deep_tools_title")}
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onStartAiSparring}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/30 bg-[#10B981]/12 px-3 py-1 text-[11.5px] font-semibold text-[#6EE7B7] hover:bg-[#10B981]/20 cursor-pointer"
+            >
+              <Bot className="h-3.5 w-3.5" />
+              <span>{isTr ? "AI'ya Karşı Prova" : "Spar vs 2-Ply AI"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate("proof")}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-3 py-1 text-[11.5px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/20 cursor-pointer"
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>{isTr ? "Gerçek 2026 Maçını Oynat" : "Replay Real 2026 Match"}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {recentProGames.map((g) => (
+            <button
+              key={`${g.series.series_id}-${g.gameNumber}`}
+              type="button"
+              onClick={() => onLoadShowcaseGame(g.series, g.gameIdx, false)}
+              className="studio-tile tactical-btn flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left cursor-pointer"
+            >
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2 text-[12px]">
+                  <span className="font-semibold text-[#7DD3FC] truncate">{g.blueName}</span>
+                  <span className="text-[#64748B]">vs</span>
+                  <span className="font-semibold text-[#FDA4AF] truncate">{g.redName}</span>
+                  <span className="font-mono text-[10.5px] text-[#94A3B8]">
+                    {fmtGameShort(g.gameNumber, locale)} · v{g.patch}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-0.5">
+                    {g.bluePicks.map((ch) => (
+                      <ChampAvatar key={`b-${ch}`} name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" />
+                    ))}
+                  </div>
+                  <span className="text-[10px] text-[#64748B]">vs</span>
+                  <div className="flex items-center gap-0.5">
+                    {g.redPicks.map((ch) => (
+                      <ChampAvatar key={`r-${ch}`} name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" />
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="h-4 w-4 shrink-0 text-[#64748B]" />
+            </button>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

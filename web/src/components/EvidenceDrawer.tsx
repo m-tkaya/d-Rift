@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { X, Calendar, Film, ShieldCheck } from "lucide-react";
+import { X, Calendar, ExternalLink, Film, ShieldCheck } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
 import { OrderBadge, SideBadge } from "./TacticalPrimitives";
 import { t } from "@/lib/i18n";
+import { buildOfficialVodUrl } from "@/lib/pro-coach";
 import type { DraftModelBundle, EvidenceSelection, FilmRoomQuery, Locale } from "@/lib/types";
 
 interface EvidenceDrawerProps {
@@ -43,6 +44,14 @@ export function EvidenceDrawer({
 
   const wins = entries.filter((e) => e[5] === 1).length;
 
+  const secondaryGroup = selection.secondaryGroup;
+  const secondaryEntries = secondaryGroup
+    ? secondaryGroup.receiptIds
+        .map((idx) => selection.gameLog[idx])
+        .filter((row): row is NonNullable<typeof row> => Array.isArray(row))
+    : [];
+  const secondaryWins = secondaryEntries.filter((e) => e[5] === 1).length;
+
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-[3px]"
@@ -66,11 +75,11 @@ export function EvidenceDrawer({
               />
             )}
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[#D9B36C]">
+              <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[#38BDF8]">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 {t(locale, "evidence_drawer_title")}
               </div>
-              <h3 className="truncate font-display text-[20px] font-semibold uppercase tracking-wide text-[#F6F5F1]">
+              <h3 className="font-display text-[19px] font-semibold uppercase tracking-wide text-[#F6F5F1] leading-snug break-words">
                 {selection.title}
               </h3>
               <p className="text-[12px] text-[#8E8E99]">{selection.subtitle}</p>
@@ -80,26 +89,40 @@ export function EvidenceDrawer({
             type="button"
             onClick={onClose}
             aria-label={t(locale, "close_drawer")}
-            className="tactical-btn rounded-lg border border-white/10 bg-white/[0.04] p-1.5 text-[#A1A1AA] hover:border-white/25 hover:text-white cursor-pointer"
+            className="tactical-btn shrink-0 rounded-lg border border-white/10 bg-white/[0.04] p-1.5 text-[#A1A1AA] hover:border-white/25 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Summary Ribbon */}
-        <div className="flex items-center justify-between border-b border-white/[0.06] bg-white/[0.02] px-5 py-2.5 font-mono text-[11px] text-[#A1A1AA]">
+        {/* Summary Ribbon (Explicitly reconciles latest receipts subset vs full aggregate sample!) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-white/[0.02] px-5 py-2.5 font-mono text-[11px] text-[#A1A1AA]">
           <span>
-            {selection.teamName} · {entries.length} {locale === "tr" ? "kayıtlı maç" : "verified matches"}
+            {selection.totalN && selection.totalN > entries.length
+              ? locale === "tr"
+                ? `Son ${entries.length} maç makbuzu (${wins}G–${entries.length - wins}M) · Toplam: ${selection.totalLabel ?? `${selection.totalK}/${selection.totalN}`}`
+                : `Latest ${entries.length} receipts (${wins}W–${entries.length - wins}L) · Full sample: ${selection.totalLabel ?? `${selection.totalK}/${selection.totalN}`}`
+              : `${selection.teamName} · ${entries.length} ${locale === "tr" ? "kayıtlı maç" : "verified matches"}`}
           </span>
-          {entries.length > 0 && (
-            <span className="text-[#F0D59B]">
+          {entries.length > 0 && !(selection.totalN && selection.totalN > entries.length) && (
+            <span className="text-[#7DD3FC]">
               {wins}W–{entries.length - wins}L ({Math.round((wins / entries.length) * 100)}%)
             </span>
           )}
         </div>
 
         {/* Receipt List */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-2.5">
+        <div className="drawer-scroll flex-1 overflow-y-auto px-5 py-4 space-y-2.5">
+          {secondaryGroup && selection.champion && (
+            <div className="flex items-center justify-between gap-2 pb-1 text-[11px] font-mono uppercase tracking-wider text-[#7DD3FC]">
+              <span>
+                {locale === "tr" ? `1. Hedef · ${selection.champion}` : `Primary Target · ${selection.champion}`}
+              </span>
+              <span className="text-[#94A3B8]">
+                {selection.totalLabel ?? `${wins}W–${entries.length - wins}L`}
+              </span>
+            </div>
+          )}
           {entries.length === 0 ? (
             <div className="rounded-lg border border-white/10 bg-white/[0.02] p-4 text-center text-[12.5px] text-[#8E8E99]">
               {t(locale, "evidence_empty")}
@@ -108,10 +131,17 @@ export function EvidenceDrawer({
             entries.map((row, idx) => {
               const [date, patch, opp, sideChar, fpBit, wonBit, gnum, gd14] = row;
               const won = wonBit === 1;
+              const vodUrl = buildOfficialVodUrl({
+                team1: selection.teamName,
+                team2: opp,
+                gameNumber: gnum,
+                date,
+              });
               return (
-                <button
+                <div
                   key={`${date}-${opp}-${gnum}-${idx}`}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() =>
                     onOpenFilmRoom?.({
                       champion: selection.champion,
@@ -119,7 +149,17 @@ export function EvidenceDrawer({
                       initialMatchHint: { date, oppName: opp, gameNumber: gnum },
                     })
                   }
-                  className="tactical-btn luxury-card flex w-full items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 text-left hover:border-[#D9B36C]/50 cursor-pointer"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onOpenFilmRoom?.({
+                        champion: selection.champion,
+                        teamName: selection.teamName,
+                        initialMatchHint: { date, oppName: opp, gameNumber: gnum },
+                      });
+                    }
+                  }}
+                  className="tactical-btn luxury-card flex w-full items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 text-left hover:border-[#38BDF8]/50 cursor-pointer"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2">
@@ -152,20 +192,150 @@ export function EvidenceDrawer({
                         </span>
                       )}
                       {onOpenFilmRoom && (
-                        <span className="inline-flex items-center gap-0.5 text-[#D9B36C]">
+                        <span className="inline-flex items-center gap-0.5 text-[#38BDF8]">
                           <Film className="h-3 w-3" />
                           {t(locale, "film_open_match_screen")} →
                         </span>
                       )}
+                      <a
+                        href={vodUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        title={
+                          locale === "tr"
+                            ? "YouTube'da resmi maç VOD kaydını aç"
+                            : "Search official YouTube match VOD"
+                        }
+                        className="inline-flex items-center gap-0.5 rounded bg-[#F43F5E]/14 px-1.5 py-0.2 text-[#FDA4AF] hover:bg-[#F43F5E]/28 hover:text-white transition-colors"
+                      >
+                        <span>{t(locale, "watch_official_vod")}</span>
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <SideBadge side={sideChar === "B" ? "blue" : "red"} locale={locale} />
                     <OrderBadge isFp={fpBit === 1} />
                   </div>
-                </button>
+                </div>
               );
             })
+          )}
+
+          {secondaryGroup && secondaryEntries.length > 0 && (
+            <div className="pt-3 mt-2 border-t border-white/[0.08] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {secondaryGroup.champion && (
+                    <ChampAvatar
+                      name={secondaryGroup.champion}
+                      ddKey={model.champions[secondaryGroup.champion]?.dd_key}
+                      size="xs"
+                    />
+                  )}
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#C4B5FD] truncate">
+                    {locale === "tr" ? `2. Hedef · ${secondaryGroup.title}` : `Secondary Target · ${secondaryGroup.title}`}
+                  </span>
+                </div>
+                <span className="font-mono text-[10.5px] text-[#94A3B8] shrink-0">
+                  {secondaryGroup.totalN && secondaryGroup.totalN > secondaryEntries.length
+                    ? locale === "tr"
+                      ? `Son ${secondaryEntries.length} (${secondaryWins}G–${secondaryEntries.length - secondaryWins}M) · Toplam ${secondaryGroup.totalLabel ?? `${secondaryGroup.totalK}/${secondaryGroup.totalN}`}`
+                      : `Latest ${secondaryEntries.length} (${secondaryWins}W–${secondaryEntries.length - secondaryWins}L) · Full ${secondaryGroup.totalLabel ?? `${secondaryGroup.totalK}/${secondaryGroup.totalN}`}`
+                    : secondaryGroup.totalLabel ?? `${secondaryWins}W–${secondaryEntries.length - secondaryWins}L`}
+                </span>
+              </div>
+
+              {secondaryEntries.map((row, idx) => {
+                const [date, patch, opp, sideChar, fpBit, wonBit, gnum, gd14] = row;
+                const won = wonBit === 1;
+                const vodUrl = buildOfficialVodUrl({
+                  team1: selection.teamName,
+                  team2: opp,
+                  gameNumber: gnum,
+                  date,
+                });
+                return (
+                  <div
+                    key={`sec-${date}-${opp}-${gnum}-${idx}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() =>
+                      onOpenFilmRoom?.({
+                        champion: secondaryGroup.champion,
+                        teamName: selection.teamName,
+                        initialMatchHint: { date, oppName: opp, gameNumber: gnum },
+                      })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onOpenFilmRoom?.({
+                          champion: secondaryGroup.champion,
+                          teamName: selection.teamName,
+                          initialMatchHint: { date, oppName: opp, gameNumber: gnum },
+                        });
+                      }
+                    }}
+                    className="tactical-btn luxury-card flex w-full items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 text-left hover:border-[#A78BFA]/50 cursor-pointer"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`inline-flex h-5 w-5 items-center justify-center rounded font-mono text-[10.5px] font-bold ${
+                            won
+                              ? "bg-[#10B981]/18 text-[#34D399] border border-[#10B981]/35"
+                              : "bg-[#E5485E]/15 text-[#FB7185] border border-[#E5485E]/30"
+                          }`}
+                        >
+                          {won ? "W" : "L"}
+                        </span>
+                        <span className="truncate text-[13px] font-medium text-[#F6F5F1]">
+                          vs {opp}
+                        </span>
+                        <span className="font-mono text-[10.5px] text-[#8E8E99]">
+                          {locale === "tr" ? `M${gnum}` : `G${gnum}`}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-[#8E8E99]">
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="h-3 w-3 opacity-65" />
+                          {date}
+                        </span>
+                        <span>v{patch}</span>
+                        {gd14 !== null && (
+                          <span className={gd14 >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
+                            GD@14 {gd14 >= 0 ? "+" : ""}
+                            {gd14}g
+                          </span>
+                        )}
+                        {onOpenFilmRoom && (
+                          <span className="inline-flex items-center gap-0.5 text-[#38BDF8]">
+                            <Film className="h-3 w-3" />
+                            {t(locale, "film_open_match_screen")} →
+                          </span>
+                        )}
+                        <a
+                          href={vodUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-0.5 rounded bg-[#F43F5E]/14 px-1.5 py-0.2 text-[#FDA4AF] hover:bg-[#F43F5E]/28 hover:text-white transition-colors"
+                        >
+                          <span>{t(locale, "watch_official_vod")}</span>
+                          <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <SideBadge side={sideChar === "B" ? "blue" : "red"} locale={locale} />
+                      <OrderBadge isFp={fpBit === 1} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
 

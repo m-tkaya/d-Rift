@@ -4,15 +4,13 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
+  Download,
   Film,
   Flame,
   Search,
-  Sparkles,
-  Swords,
   Trophy,
-  UserCheck,
-  Users,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   PolarAngleAxis,
   PolarGrid,
@@ -22,11 +20,12 @@ import {
   ResponsiveContainer,
   Tooltip,
 } from "recharts";
-import { ChampAvatar } from "./ChampAvatar";
-import { SectionHeading, TeamCrest } from "./TacticalPrimitives";
+import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
+import { isTeamTagRedundant, SectionHeading, SegmentedTabs, StageReveal, TeamCrest } from "./TacticalPrimitives";
 import { ROLES } from "@/lib/draft-engine";
 import { filterFilmPerspectiveRows } from "@/lib/film-room";
 import { roleLabel, t } from "@/lib/i18n";
+import { downloadCsvFile, formatPlayerDirectoryCsv } from "@/lib/pro-coach";
 import {
   getChampionAliases,
   getPlayerAliases,
@@ -106,13 +105,10 @@ export function PlayerIntelligenceView({
   oppTeam,
   ourLineup,
   oppLineup,
-  onSelectOurTeam,
-  onSelectOppTeam,
   onSwapTeams,
   onFetchTeam,
   model,
   locale,
-  onInspectEvidence,
   onOpenFilmRoom,
   onOpenPatchIntel,
   filmMatches = [],
@@ -482,10 +478,13 @@ export function PlayerIntelligenceView({
     const pl = td.active_lineup[entry.role];
     if (pl) {
       setInspectedGlobal({ team: td, player: pl });
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     }
   };
 
-  const statRows: Array<{
+  const allStatRows: Array<{
     label: string;
     ourVal: number | null | undefined;
     oppVal: number | null | undefined;
@@ -595,6 +594,9 @@ export function PlayerIntelligenceView({
           : "—",
     },
   ];
+  const statRows = allStatRows.filter(
+    (row) => (row.ourVal !== null && row.ourVal !== undefined) || (row.oppVal !== null && row.oppVal !== undefined)
+  );
 
   const renderPoolTable = (team: TeamDossier, pl: PlayerProfile) => (
     <div className="overflow-x-auto">
@@ -602,7 +604,7 @@ export function PlayerIntelligenceView({
         <thead className="border-b border-white/10 text-[9.5px] uppercase text-[#8E8E99]">
           <tr>
             <th className="py-2 pr-2">{locale === "tr" ? "Şampiyon" : "Champion"}</th>
-            <th className="py-2 px-1.5">W–L</th>
+            <th className="py-2 px-1.5">{locale === "tr" ? "G–M" : "W–L"}</th>
             <th className="py-2 px-1.5">GD@14</th>
             <th className="py-2 px-1.5">KDA</th>
             <th className="py-2 px-1.5">KP%</th>
@@ -625,7 +627,7 @@ export function PlayerIntelligenceView({
                 })
               }
               title={t(locale, "film_inspect_champ_hint")}
-              className="hover:bg-[#D9B36C]/[0.07] cursor-pointer transition-colors"
+              className="hover:bg-[#38BDF8]/[0.08] cursor-pointer transition-colors"
             >
               <td className="py-1.5 pr-2">
                 <div className="flex items-center gap-2">
@@ -673,7 +675,7 @@ export function PlayerIntelligenceView({
                       role: pl.role,
                     })
                   }
-                  className="tactical-btn inline-flex items-center gap-1 rounded border border-[#D9B36C]/35 bg-[#D9B36C]/10 px-2 py-0.5 font-mono text-[10px] text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+                  className="tactical-btn inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/25 cursor-pointer"
                 >
                   <Film className="h-3 w-3" />
                   {pe.games}g
@@ -686,142 +688,247 @@ export function PlayerIntelligenceView({
     </div>
   );
 
+  const ourTopChamp = ourPl.pool[0]?.champion;
+  const oppTopChamp = oppPl.pool[0]?.champion;
+
   return (
-    <div className="space-y-6">
-      {/* Header + Mode Switcher (Zero Eyebrow, Zero Native <select> Clutter!) */}
+    <div className="space-y-7">
+      {/* Header + Mode Switcher */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-2xl">
-          <h1 className="font-display text-[26px] sm:text-[30px] font-bold tracking-[-0.03em] text-[#FAFAFA] leading-tight">
+          <h1 className="font-broadcast text-[36px] sm:text-[44px] font-extrabold uppercase tracking-[-0.015em] text-white leading-none">
             {t(locale, "player_lab_title")}
           </h1>
-          <p className="mt-1 text-[13px] text-[#8E8E99]">
+          <p className="mt-1.5 text-[13.5px] text-[#94A3B8]">
             {locale === "tr"
               ? `13 koridor & ekonomi metriği · ${teamsIndex.players_directory?.length ?? 0} profesyonel oyuncu · Şampiyon Counter & 2v2 matrisi`
               : `13 role-normalized laning & economy metrics · ${teamsIndex.players_directory?.length ?? 0} pro starters · Counter & 2v2 matrix`}
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl bg-[#121215] border border-white/[0.07] p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMode("h2h");
-              setInspectedGlobal(null);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
-              mode === "h2h"
-                ? "bg-white text-[#09090B] font-semibold"
-                : "text-[#A1A1AA] hover:text-white"
-            }`}
-          >
-            <Swords className="h-3.5 w-3.5" />
-            {t(locale, "player_mode_h2h")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("directory")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
-              mode === "directory"
-                ? "bg-white text-[#09090B] font-semibold"
-                : "text-[#A1A1AA] hover:text-white"
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            {t(locale, "player_mode_directory")} ({teamsIndex.players_directory?.length ?? 0})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("matrix");
-              setInspectedGlobal(null);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
-              mode === "matrix"
-                ? "bg-white text-[#09090B] font-semibold"
-                : "text-[#A1A1AA] hover:text-white"
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            {t(locale, "player_mode_matrix")}
-          </button>
-        </div>
+        <SegmentedTabs
+          layoutId="player-lab-mode"
+          value={mode}
+          onChange={(nextMode) => {
+            setMode(nextMode);
+            if (nextMode !== "directory") setInspectedGlobal(null);
+          }}
+          size="md"
+          options={[
+            { id: "h2h", label: t(locale, "player_mode_h2h") },
+            {
+              id: "directory",
+              label: t(locale, "player_mode_directory"),
+              badge: `(${teamsIndex.players_directory?.length ?? 0})`,
+            },
+            { id: "matrix", label: t(locale, "player_mode_matrix") },
+          ]}
+        />
       </div>
 
-      {mode === "h2h" && (
-        <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
-          <span className="inline-flex items-center gap-2 rounded-xl bg-[#121215] border border-white/[0.07] px-3 py-1.5">
-            <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
-            <span className="font-semibold text-[#60A5FA]">{ourTeam.team_name}</span>
-          </span>
-          <button
-            type="button"
-            onClick={onSwapTeams}
-            title={t(locale, "swap_teams")}
-            className="tactical-btn rounded-lg bg-white/[0.05] p-1.5 text-[#A1A1AA] hover:bg-white/10 hover:text-white cursor-pointer"
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" />
-          </button>
-          <span className="inline-flex items-center gap-2 rounded-xl bg-[#121215] border border-white/[0.07] px-3 py-1.5">
-            <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
-            <span className="font-semibold text-[#F87171]">{oppTeam.team_name}</span>
-          </span>
-        </div>
-      )}
-
-      {/* ================= MODE 1: 5-LANE HEAD-TO-HEAD ================= */}
+      {/* ================= MODE 1: 5-LANE CINEMATIC DUAL-SPLASH HEAD-TO-HEAD ================= */}
       {mode === "h2h" && (
         <div className="space-y-6">
-          {/* 5-Lane Selector Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+          {/* 5-Lane Interactive Selector Strip (Stacked dual-row cards: full player names, zero ellipsis, aligned single-line headers) */}
+          <div
+            role="group"
+            aria-label={locale === "tr" ? "5 koridor 1v1 seçici" : "5-lane 1v1 selector"}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
+          >
             {ROLES.map((r) => {
               const pA = ourLineup[r];
               const pB = oppLineup[r];
-              const gdDiff = (pA.avg_gd14 ?? 0) - (pB.avg_gd14 ?? 0);
+              const gdDiff = Math.round((pA.avg_gd14 ?? 0) - (pB.avg_gd14 ?? 0));
               const isAct = selectedRole === r;
+              const isTr = locale === "tr";
+              const poolUnit = isTr ? "k" : "c";
               return (
                 <button
                   key={r}
                   type="button"
+                  aria-pressed={isAct}
                   onClick={() => setSelectedRole(r)}
-                  className={`tactical-btn rounded-xl p-3.5 text-left cursor-pointer ${
+                  className={`interactive-card rounded-2xl p-3.5 text-left space-y-2.5 cursor-pointer ${
                     isAct
-                      ? "bg-[#3B82F6]/14 ring-1 ring-inset ring-[#3B82F6]/45"
-                      : "bg-[#121215] border border-white/[0.06] hover:bg-[#19191E]"
+                      ? "!border-[#38BDF8]/65 !bg-[#38BDF8]/14 shadow-[0_12px_32px_-12px_rgba(56,189,248,0.55)]"
+                      : ""
                   }`}
                 >
-                  <div className="flex items-center justify-between text-[11px] font-medium">
-                    <span className="text-[#A1A1AA]">{roleLabel(r, locale)}</span>
-                    <span className={`font-mono ${gdDiff >= 0 ? "text-[#34D399]" : "text-[#F87171]"}`}>
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider">
+                    <span
+                      className={`whitespace-nowrap ${
+                        isAct ? "text-[#7DD3FC]" : "text-[#94A3B8]"
+                      }`}
+                    >
+                      {roleLabel(r, locale)}
+                    </span>
+                    <span
+                      className={`font-mono whitespace-nowrap shrink-0 tabular-nums ${
+                        gdDiff >= 0 ? "text-[#34D399]" : "text-[#FB7185]"
+                      }`}
+                    >
                       Δ14 {gdDiff >= 0 ? "+" : ""}
                       {gdDiff}g
                     </span>
                   </div>
-                  <div className="mt-1.5 flex items-baseline justify-between gap-1">
-                    <span className="truncate font-display text-[15px] font-semibold text-[#60A5FA]">
-                      {pA.player_name}
-                    </span>
-                    <span className="text-[10.5px] text-[#52525B]">vs</span>
-                    <span className="truncate font-display text-[15px] font-semibold text-[#F87171]">
-                      {pB.player_name}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-[#8E8E99] tabular-nums">
-                    <span>
-                      KDA {pA.avg_kda?.toFixed(1) ?? "—"} · {pA.comfort_count_ge3}c
-                    </span>
-                    <span>
-                      {pB.avg_kda?.toFixed(1) ?? "—"} · {pB.comfort_count_ge3}c
-                    </span>
+
+                  <div className="space-y-1.5 border-t border-white/[0.07] pt-2">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#38BDF8]"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate font-display text-[14px] font-bold text-[#7DD3FC] leading-tight">
+                          {pA.player_name}
+                        </span>
+                      </span>
+                      <span
+                        title={isTr ? "KDA · 3+ maç konfor havuzu" : "KDA · 3+g comfort pool"}
+                        className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
+                      >
+                        {pA.avg_kda?.toFixed(1) ?? "—"} · {pA.comfort_count_ge3}
+                        {poolUnit}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#FB7185]"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate font-display text-[14px] font-bold text-[#FDA4AF] leading-tight">
+                          {pB.player_name}
+                        </span>
+                      </span>
+                      <span
+                        title={isTr ? "KDA · 3+ maç konfor havuzu" : "KDA · 3+g comfort pool"}
+                        className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
+                      >
+                        {pB.avg_kda?.toFixed(1) ?? "—"} · {pB.comfort_count_ge3}
+                        {poolUnit}
+                      </span>
+                    </div>
                   </div>
                 </button>
               );
             })}
           </div>
 
-          {/* Deep 1v1 Lane Matchup Analytics */}
+          {/* Cinematic Dual-Splash Lane Head-to-Head Hero Stage */}
+          <StageReveal transitionKey={`${ourTeam.team_id}-${oppTeam.team_id}-${selectedRole}`} className="space-y-6">
+          <section className="relative overflow-hidden rounded-[28px] border border-white/[0.11] bg-[#070B14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_28px_60px_-24px_rgba(0,0,0,0.92)]">
+            {/* Split Dual Champion Splash Backdrops (Left = Our Laner's #1 Champ, Right = Opp Laner's #1 Champ) */}
+            <div className="pointer-events-none absolute inset-0 grid grid-cols-2" aria-hidden="true">
+              <div className="relative h-full w-full overflow-hidden">
+                {ourTopChamp && (
+                  <ChampSplashBackdrop
+                    name={ourTopChamp}
+                    ddKey={model.champions[ourTopChamp]?.dd_key}
+                    variant="split-left"
+                  />
+                )}
+              </div>
+              <div className="relative h-full w-full overflow-hidden">
+                {oppTopChamp && (
+                  <ChampSplashBackdrop
+                    name={oppTopChamp}
+                    ddKey={model.champions[oppTopChamp]?.dd_key}
+                    variant="split-right"
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className="relative z-10 grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-5 p-6 sm:p-7">
+              {/* Left Player Spotlight */}
+              <div className="flex items-center gap-4 min-w-0">
+                {ourTopChamp && (
+                  <ChampAvatar
+                    name={ourTopChamp}
+                    ddKey={model.champions[ourTopChamp]?.dd_key}
+                    size="xl"
+                    className="ring-2 ring-[#38BDF8]/50 shadow-xl"
+                  />
+                )}
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2">
+                    {!isTeamTagRedundant(ourTeam.team_name) && (
+                      <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
+                    )}
+                    <span className="text-[12px] font-semibold text-[#7DD3FC]">{ourTeam.team_name}</span>
+                  </div>
+                  <div className="font-broadcast text-[38px] sm:text-[46px] font-extrabold uppercase tracking-tight text-white leading-[0.92]">
+                    {ourPl.player_name}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5 font-mono text-[12px] text-[#CBD5E1] tabular-nums">
+                    <span>{locale === "tr" ? `${ourPl.games}m` : `${ourPl.games}g`}</span>
+                    <span className="text-[#34D399] font-semibold">
+                      {locale === "tr"
+                        ? `%${Math.round(ourPl.win_rate * 100)}`
+                        : `${Math.round(ourPl.win_rate * 100)}% WR`}
+                    </span>
+                    <span>GD@14 {fmtVal(ourPl.avg_gd14, "g", true)}</span>
+                    <span>KDA {ourPl.avg_kda?.toFixed(2) ?? "—"}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Center VS + Swap Control */}
+              <div className="flex flex-row md:flex-col items-center justify-center gap-2">
+                <span className="bento-glass rounded-full px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-widest text-white">
+                  {roleLabel(selectedRole, locale)}
+                </span>
+                <button
+                  type="button"
+                  onClick={onSwapTeams}
+                  aria-label={t(locale, "swap_teams")}
+                  title={t(locale, "swap_teams")}
+                  className="bento-glass tactical-btn rounded-full p-2 text-[#CBD5E1] hover:bg-white/[0.14] hover:text-white cursor-pointer"
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Right Player Spotlight */}
+              <div className="flex items-center justify-end gap-4 min-w-0 text-right">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center justify-end gap-2">
+                    <span className="text-[12px] font-semibold text-[#FDA4AF]">{oppTeam.team_name}</span>
+                    {!isTeamTagRedundant(oppTeam.team_name) && (
+                      <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
+                    )}
+                  </div>
+                  <div className="font-broadcast text-[38px] sm:text-[46px] font-extrabold uppercase tracking-tight text-white leading-[0.92]">
+                    {oppPl.player_name}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2.5 font-mono text-[12px] text-[#CBD5E1] tabular-nums">
+                    <span>KDA {oppPl.avg_kda?.toFixed(2) ?? "—"}</span>
+                    <span>GD@14 {fmtVal(oppPl.avg_gd14, "g", true)}</span>
+                    <span className="text-[#34D399] font-semibold">
+                      {locale === "tr"
+                        ? `%${Math.round(oppPl.win_rate * 100)}`
+                        : `${Math.round(oppPl.win_rate * 100)}% WR`}
+                    </span>
+                    <span>{locale === "tr" ? `${oppPl.games}m` : `${oppPl.games}g`}</span>
+                  </div>
+                </div>
+                {oppTopChamp && (
+                  <ChampAvatar
+                    name={oppTopChamp}
+                    ddKey={model.champions[oppTopChamp]?.dd_key}
+                    size="xl"
+                    className="ring-2 ring-[#F43F5E]/50 shadow-xl"
+                  />
+                )}
+              </div>
+            </div>
+          </section>
+
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             {/* Left 5 Cols: 6-Axis Role-Normalized Radar */}
-            <div className="xl:col-span-5 luxury-panel rounded-xl p-5 flex flex-col justify-between">
+            <div className="xl:col-span-5 bento-card rounded-[26px] p-6 flex flex-col justify-between">
               <SectionHeading
                 title={`${roleLabel(selectedRole, locale)}: ${ourPl.player_name} vs ${oppPl.player_name}`}
                 subtitle={t(locale, "role_baseline_note")}
@@ -845,7 +952,7 @@ export function PlayerIntelligenceView({
                         return (
                           <div className="rounded-lg border border-white/15 bg-[#0D0D14]/95 px-3 py-2 font-mono text-[11px] shadow-xl space-y-1">
                             <div className="font-semibold text-[#F6F5F1]">{row.axis}</div>
-                            <div className="text-[#F0D59B]">
+                            <div className="text-[#7DD3FC]">
                               {ourPl.player_name}: <strong>{row.ourRaw}</strong>
                             </div>
                             <div className="text-[#7DD3FC]">
@@ -902,7 +1009,7 @@ export function PlayerIntelligenceView({
             </div>
 
             {/* Right 7 Cols: 11-Metric Exact Pro Box & Laning Comparison */}
-            <div className="xl:col-span-7 luxury-panel rounded-xl p-5">
+            <div className="xl:col-span-7 bento-card rounded-[26px] p-6">
               <SectionHeading
                 title={locale === "tr" ? "Detaylı Koridor & Ekonomi Metrikleri" : "Exact Laning, Economy & Combat Metrics"}
                 right={
@@ -959,7 +1066,7 @@ export function PlayerIntelligenceView({
           </div>
 
           {/* Contested Shared Champions */}
-          <div className="luxury-panel rounded-xl p-5">
+          <div className="bento-card rounded-[26px] p-5">
             <SectionHeading title={t(locale, "contested_picks_heading")} />
             {contestedChamps.length === 0 ? (
               <p className="text-[12.5px] text-[#8E8E99]">{t(locale, "no_contested_picks")}</p>
@@ -976,7 +1083,7 @@ export function PlayerIntelligenceView({
                       })
                     }
                     title={t(locale, "film_inspect_champ_hint")}
-                    className="tactical-btn luxury-card rounded-xl p-3 space-y-2 text-left hover:border-[#D9B36C]/50 cursor-pointer"
+                    className="tactical-btn luxury-card rounded-xl p-3 space-y-2 text-left hover:border-[#38BDF8]/50 cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5">
                       <ChampAvatar name={champion} ddKey={model.champions[champion]?.dd_key} size="sm" />
@@ -984,13 +1091,13 @@ export function PlayerIntelligenceView({
                         <div className="font-display text-[17px] font-semibold uppercase text-[#F6F5F1]">
                           {champion}
                         </div>
-                        <div className="font-mono text-[10px] text-[#D9B36C]">
+                        <div className="font-mono text-[10px] text-[#38BDF8]">
                           {ourEntry.games + oppEntry.games} {locale === "tr" ? "toplam maç" : "combined games"}
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center justify-between font-mono text-[10.5px] tabular-nums border-t border-white/[0.06] pt-2">
-                      <span className="text-[#F0D59B]">
+                      <span className="text-[#7DD3FC]">
                         {ourPl.player_name}: {ourEntry.wins}–{ourEntry.games - ourEntry.wins} (
                         {Math.round(ourEntry.raw_wr * 100)}%)
                       </span>
@@ -1007,7 +1114,7 @@ export function PlayerIntelligenceView({
 
           {/* Side-by-Side Full Champion Pool Tables */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <div className="luxury-panel rounded-xl p-5">
+            <div className="bento-card rounded-[26px] p-5">
               <SectionHeading
                 title={`${ourPl.player_name} (${ourTeam.team_name})`}
                 subtitle={
@@ -1018,7 +1125,7 @@ export function PlayerIntelligenceView({
               />
               {renderPoolTable(ourTeam, ourPl)}
             </div>
-            <div className="luxury-panel rounded-xl p-5">
+            <div className="bento-card rounded-[26px] p-5">
               <SectionHeading
                 title={`${oppPl.player_name} (${oppTeam.team_name})`}
                 subtitle={
@@ -1030,12 +1137,13 @@ export function PlayerIntelligenceView({
               {renderPoolTable(oppTeam, oppPl)}
             </div>
           </div>
+          </StageReveal>
         </div>
       )}
 
       {/* ================= MODE 2: GLOBAL PRO PLAYER DIRECTORY (220+ STARTERS) ================= */}
       {mode === "directory" && !inspectedGlobal && (
-        <div className="luxury-panel rounded-xl p-5 space-y-4">
+        <div className="bento-card rounded-[26px] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {(["all", ...ROLES] as const).map((rf) => (
@@ -1045,7 +1153,7 @@ export function PlayerIntelligenceView({
                   onClick={() => setDirRole(rf)}
                   className={`rounded-lg border px-2.5 py-1 font-mono text-[10.5px] uppercase cursor-pointer ${
                     dirRole === rf
-                      ? "border-[#D9B36C]/50 bg-[#D9B36C]/15 text-[#F0D59B]"
+                      ? "border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#7DD3FC]"
                       : "border-white/[0.08] bg-white/[0.02] text-[#8E8E99] hover:text-white"
                   }`}
                 >
@@ -1055,7 +1163,7 @@ export function PlayerIntelligenceView({
               <select
                 value={dirRegion}
                 onChange={(e) => setDirRegion(e.target.value)}
-                className="ml-1 rounded-lg border border-white/10 bg-[#121218] px-2.5 py-1 font-mono text-[10.5px] text-[#E4E4E7]"
+                className="ml-1 rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1 font-mono text-[10.5px] text-[#E4E4E7]"
               >
                 <option value="ALL">{locale === "tr" ? "Tüm Ligler" : "All Leagues"}</option>
                 <option value="LCS / Americas">LCS / Americas</option>
@@ -1083,14 +1191,14 @@ export function PlayerIntelligenceView({
                   value={dirQuery}
                   onChange={(e) => setDirQuery(e.target.value)}
                   placeholder={t(locale, "search_players_placeholder")}
-                  className="w-64 rounded-lg border border-white/10 bg-[#0A0A0E] pl-8 pr-3 py-1.5 text-[12px] text-[#F6F5F1] focus:border-[#D9B36C] focus:outline-none"
+                  className="w-64 rounded-lg border border-white/10 bg-[#0A0A0E] pl-8 pr-3 py-1.5 text-[12px] text-[#F6F5F1] focus:border-[#38BDF8] focus:outline-none"
                 />
               </div>
               <select
                 aria-label={t(locale, "sort_by_label")}
                 value={dirSort}
                 onChange={(e) => setDirSort(e.target.value as SortKey)}
-                className="rounded-lg border border-white/10 bg-[#121218] px-2.5 py-1.5 font-mono text-[11px] text-[#F0D59B]"
+                className="rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1.5 font-mono text-[11px] text-[#7DD3FC]"
               >
                 <option value="avg_gd14">{t(locale, "sort_by_label")}: GD@14</option>
                 <option value="avg_gpm">{t(locale, "sort_by_label")}: GPM</option>
@@ -1105,11 +1213,32 @@ export function PlayerIntelligenceView({
                   {t(locale, "sort_by_label")}: {locale === "tr" ? "Konfor Havuzu" : "Comfort Pool"}
                 </option>
               </select>
+              <button
+                type="button"
+                disabled={filteredDirectory.length === 0}
+                onClick={() => {
+                  const csv = formatPlayerDirectoryCsv(filteredDirectory, locale);
+                  const roleTag = dirRole === "all" ? "all-roles" : dirRole;
+                  downloadCsvFile(csv, `d-rift-players-${roleTag}.csv`);
+                  toast.success(
+                    locale === "tr"
+                      ? `${filteredDirectory.length} oyuncu Excel/CSV olarak indirildi.`
+                      : `Exported ${filteredDirectory.length} players to CSV (Excel-ready).`,
+                    { id: "players-csv", duration: 2200 }
+                  );
+                }}
+                className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#E2E8F0] hover:bg-white/[0.12] hover:text-white disabled:opacity-40 cursor-pointer tabular-nums"
+              >
+                <Download className="h-3.5 w-3.5 text-[#38BDF8]" />
+                <span>
+                  {t(locale, "export_csv_btn")} ({filteredDirectory.length})
+                </span>
+              </button>
             </div>
           </div>
 
           {loadingGlobal && (
-            <div className="font-mono text-[11px] text-[#F0D59B]">{t(locale, "loading_team")}</div>
+            <div className="font-mono text-[11px] text-[#7DD3FC]">{t(locale, "loading_team")}</div>
           )}
 
           <div className="overflow-x-auto">
@@ -1134,11 +1263,11 @@ export function PlayerIntelligenceView({
                   <tr
                     key={`${p.team_id}-${p.player_id}-${p.role}`}
                     onClick={() => handleOpenGlobalPlayer(p)}
-                    className="hover:bg-[#D9B36C]/[0.06] cursor-pointer transition-colors"
+                    className="hover:bg-[#38BDF8]/[0.06] cursor-pointer transition-colors"
                   >
                     <td className="py-2 pr-2">
                       <div className="flex items-center gap-2">
-                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] text-[#D9B36C]">
+                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] text-[#38BDF8]">
                           {roleLabel(p.role, locale)}
                         </span>
                         <span className="font-sans text-[13px] font-semibold text-[#F6F5F1]">
@@ -1174,7 +1303,7 @@ export function PlayerIntelligenceView({
                         : "—"}
                     </td>
                     <td className="py-2 px-2 text-[#D4D4D8]">{p.avg_kp !== null ? `${p.avg_kp}%` : "—"}</td>
-                    <td className="py-2 px-2 text-[#F0D59B]">{p.avg_kda?.toFixed(2) ?? "—"}</td>
+                    <td className="py-2 px-2 text-[#7DD3FC]">{p.avg_kda?.toFixed(2) ?? "—"}</td>
                     <td className="py-2 px-2 text-[#7DD3FC]">{p.avg_vision_per_min?.toFixed(2) ?? "—"}</td>
                     <td className="py-2 pl-2">
                       <div className="flex items-center gap-1">
@@ -1193,20 +1322,20 @@ export function PlayerIntelligenceView({
 
       {/* Deep Single-Player Dossier (from Global Directory click!) */}
       {mode === "directory" && inspectedGlobal && (
-        <div className="space-y-5">
+        <StageReveal transitionKey={inspectedGlobal.player.player_id} className="space-y-5">
           <button
             type="button"
             onClick={() => setInspectedGlobal(null)}
-            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] text-[#E4E4E7] hover:border-[#D9B36C]/45 cursor-pointer"
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] text-[#E4E4E7] hover:border-[#38BDF8]/45 cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {t(locale, "back_to_directory")}
           </button>
 
-          <div className="luxury-panel rounded-xl p-5 space-y-5">
+          <div className="bento-card rounded-[26px] p-5 space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#D9B36C]">
+                <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#38BDF8]">
                   {roleLabel(inspectedGlobal.player.role, locale)} · {inspectedGlobal.team.team_name} ·{" "}
                   {inspectedGlobal.team.active_era_label}
                 </div>
@@ -1220,7 +1349,7 @@ export function PlayerIntelligenceView({
                   {inspectedGlobal.player.wins}–{inspectedGlobal.player.games - inspectedGlobal.player.wins})
                 </span>
                 <span className="luxury-card rounded-lg px-3 py-1.5">
-                  KDA <strong className="text-[#F0D59B]">{inspectedGlobal.player.avg_kda?.toFixed(2) ?? "—"}</strong> (
+                  KDA <strong className="text-[#7DD3FC]">{inspectedGlobal.player.avg_kda?.toFixed(2) ?? "—"}</strong> (
                   {inspectedGlobal.player.avg_kills}/{inspectedGlobal.player.avg_deaths}/{inspectedGlobal.player.avg_assists})
                 </span>
                 <span className="luxury-card rounded-lg px-3 py-1.5">
@@ -1241,7 +1370,13 @@ export function PlayerIntelligenceView({
             <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 font-mono text-[11px] tabular-nums">
               {(
                 [
-                  [t(locale, "metric_xpd14"), fmtVal(inspectedGlobal.player.avg_xpd14, " xp", true)],
+                  [
+                    t(locale, "metric_wards_cleared"),
+                    inspectedGlobal.player.avg_wards_cleared_per_min !== null &&
+                    inspectedGlobal.player.avg_wards_cleared_per_min !== undefined
+                      ? `${inspectedGlobal.player.avg_wards_cleared_per_min.toFixed(2)}/m`
+                      : "—",
+                  ],
                   [t(locale, "metric_gold_pct"), fmtVal(inspectedGlobal.player.avg_gold_pct, "%")],
                   [
                     t(locale, "metric_ctrl_wards"),
@@ -1315,7 +1450,7 @@ export function PlayerIntelligenceView({
                           ? "Turnuva & Sezon Bazlı Şampiyon Havuzu"
                           : "Tournament & Season Champion Splits"}
                       </span>
-                      <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px] tabular-nums">
+                      <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px] tabular-nums">
                         {(
                           [
                             ["all", locale === "tr" ? "Tümü" : "All", inspectedPlayerFilm.totalGamesAll],
@@ -1465,7 +1600,7 @@ export function PlayerIntelligenceView({
                       <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
                         <tr>
                           <th className="py-2 pr-2">{locale === "tr" ? "Şampiyon" : "Champion"}</th>
-                          <th className="py-2 px-1.5">W–L</th>
+                          <th className="py-2 px-1.5">{locale === "tr" ? "G–M" : "W–L"}</th>
                           <th className="py-2 px-1.5">GD@14</th>
                           <th className="py-2 px-1.5">KDA</th>
                           <th className="py-2 px-1.5">CS/m</th>
@@ -1547,13 +1682,13 @@ export function PlayerIntelligenceView({
               </div>
             </div>
           </div>
-        </div>
+        </StageReveal>
       )}
 
       {/* ================= MODE 3: CHAMPION COUNTER & 2V2 SYNERGY MATRIX ================= */}
       {mode === "matrix" && (
         <div className="space-y-5">
-          <div className="luxury-panel rounded-xl p-5 space-y-4">
+          <div className="bento-card rounded-[26px] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <ChampAvatar name={matrixChamp} ddKey={model.champions[matrixChamp]?.dd_key} size="md" />
@@ -1565,7 +1700,7 @@ export function PlayerIntelligenceView({
                     <button
                       type="button"
                       onClick={() => onOpenFilmRoom({ champion: matrixChamp })}
-                      className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#D9B36C]/45 bg-[#D9B36C]/12 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+                      className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#38BDF8]/45 bg-[#38BDF8]/12 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
                     >
                       <Film className="h-3 w-3" />
                       {locale === "tr" ? "Pro Maçlarını Aç (Film Odası)" : "Inspect Pro Matches (Film Room)"}
@@ -1573,7 +1708,7 @@ export function PlayerIntelligenceView({
                   </div>
                   <div className="mt-1 font-mono text-[10.5px] text-[#8E8E99]">
                     {locale === "tr" ? "2026 Tier-1 Varlık" : "2026 Tier-1 Presence"}:{" "}
-                    <strong className="text-[#F0D59B]">
+                    <strong className="text-[#7DD3FC]">
                       {Math.round((model.champions[matrixChamp]?.patch_presence ?? 0) * 100)}%
                     </strong>{" "}
                     · {model.champions[matrixChamp]?.damage ?? "MIX"} ·{" "}
@@ -1588,7 +1723,7 @@ export function PlayerIntelligenceView({
                   value={matrixQuery}
                   onChange={(e) => setMatrixQuery(e.target.value)}
                   placeholder={t(locale, "matrix_search_placeholder")}
-                  className="w-full rounded-lg border border-white/12 bg-[#0A0A0E] pl-9 pr-3 py-1.5 text-[12.5px] text-[#F6F5F1] focus:border-[#D9B36C] focus:outline-none"
+                  className="w-full rounded-lg border border-white/12 bg-[#0A0A0E] pl-9 pr-3 py-1.5 text-[12.5px] text-[#F6F5F1] focus:border-[#38BDF8] focus:outline-none"
                 />
               </div>
             </div>
@@ -1601,8 +1736,8 @@ export function PlayerIntelligenceView({
                   onClick={() => setMatrixChamp(cm.name)}
                   className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] cursor-pointer ${
                     matrixChamp === cm.name
-                      ? "border-[#D9B36C]/60 bg-[#D9B36C]/15 font-semibold text-[#F0D59B]"
-                      : "border-white/[0.07] bg-[#121218] text-[#D4D4D8] hover:border-white/20"
+                      ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 font-semibold text-[#7DD3FC]"
+                      : "border-white/[0.07] bg-white/[0.035] text-[#D4D4D8] hover:border-white/20"
                   }`}
                 >
                   <ChampAvatar name={cm.name} ddKey={cm.dd_key} size="xs" className="!w-4 !h-4" />
@@ -1614,7 +1749,7 @@ export function PlayerIntelligenceView({
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             {/* Column 1: Best Lane Counters AGAINST matrixChamp */}
-            <div className="luxury-panel rounded-xl p-5 space-y-3">
+            <div className="bento-card rounded-[26px] p-5 space-y-3">
               <SectionHeading
                 title={`${t(locale, "matrix_best_counters")} ${matrixChamp}`}
                 subtitle={locale === "tr" ? "Elo-arındırılmış galibiyet & GD@14 (n≥3)" : "Elo-deconfounded win edge & lane GD@14 (n≥3)"}
@@ -1633,7 +1768,7 @@ export function PlayerIntelligenceView({
                       <button
                         type="button"
                         onClick={() => setMatrixChamp(lc.champ)}
-                        className="flex items-center gap-2 min-w-0 text-left hover:text-[#F0D59B] cursor-pointer"
+                        className="flex items-center gap-2 min-w-0 text-left hover:text-[#7DD3FC] cursor-pointer"
                       >
                         <ChampAvatar name={lc.champ} ddKey={model.champions[lc.champ]?.dd_key} size="sm" />
                         <div className="min-w-0">
@@ -1648,7 +1783,7 @@ export function PlayerIntelligenceView({
                           <div className={(lc.avg_gd14 ?? 0) >= 0 ? "text-[#34D399] font-semibold" : "text-[#FB7185]"}>
                             {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14` : "—"}
                           </div>
-                          <div className="text-[9.5px] text-[#D9B36C]">
+                          <div className="text-[9.5px] text-[#38BDF8]">
                             Elo {lc.elo_edge >= 0 ? "+" : ""}
                             {Math.round(lc.elo_edge * 100)}pp
                           </div>
@@ -1662,8 +1797,9 @@ export function PlayerIntelligenceView({
                               role: lc.role,
                             })
                           }
+                          aria-label={`${lc.champ} vs ${matrixChamp} Film Room`}
                           title={`${lc.champ} vs ${matrixChamp} Film Room`}
-                          className="tactical-btn rounded-md border border-[#D9B36C]/35 bg-[#D9B36C]/10 p-1.5 text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+                          className="tactical-btn rounded-md border border-[#38BDF8]/35 bg-[#38BDF8]/10 p-1.5 text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
                         >
                           <Film className="h-3.5 w-3.5" />
                         </button>
@@ -1675,7 +1811,7 @@ export function PlayerIntelligenceView({
             </div>
 
             {/* Column 2: Matchups matrixChamp Beats */}
-            <div className="luxury-panel rounded-xl p-5 space-y-3">
+            <div className="bento-card rounded-[26px] p-5 space-y-3">
               <SectionHeading
                 title={`${matrixChamp} ${locale === "tr" ? "Üstün Eşleşmeleri" : "Favorable Lane Matchups"}`}
                 subtitle={locale === "tr" ? "Koridorda avantaj sağladığı rakipler" : "Lane matchups where this champion excels"}
@@ -1723,6 +1859,7 @@ export function PlayerIntelligenceView({
                               role: lc.role,
                             })
                           }
+                          aria-label={`${matrixChamp} vs ${lc.vs} Film Room`}
                           title={`${matrixChamp} vs ${lc.vs} Film Room`}
                           className="tactical-btn rounded-md border border-[#38BDF8]/35 bg-[#38BDF8]/10 p-1.5 text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
                         >
@@ -1736,7 +1873,7 @@ export function PlayerIntelligenceView({
             </div>
 
             {/* Column 3: Top 2v2 Co-Pick Synergies */}
-            <div className="luxury-panel rounded-xl p-5 space-y-3">
+            <div className="bento-card rounded-[26px] p-5 space-y-3">
               <SectionHeading
                 title={`${t(locale, "matrix_best_duos")} · ${matrixChamp}`}
                 subtitle={locale === "tr" ? "Pro draft birlikte seçim katsayısı (lift)" : "Pro co-pick synergy lift & Elo-adjusted WR"}
@@ -1752,7 +1889,7 @@ export function PlayerIntelligenceView({
                       key={d.partner}
                       type="button"
                       onClick={() => setMatrixChamp(d.partner)}
-                      className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#D9B36C]/45 cursor-pointer"
+                      className="tactical-btn luxury-card flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:border-[#38BDF8]/45 cursor-pointer"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <ChampAvatar name={d.partner} ddKey={model.champions[d.partner]?.dd_key} size="sm" />
@@ -1764,7 +1901,7 @@ export function PlayerIntelligenceView({
                         </div>
                       </div>
                       <div className="text-right font-mono text-[11px] tabular-nums">
-                        <div className="font-semibold text-[#F0D59B]">{d.lift.toFixed(2)}× lift</div>
+                        <div className="font-semibold text-[#7DD3FC]">{d.lift.toFixed(2)}× lift</div>
                         <div className={d.elo_edge >= 0 ? "text-[9.5px] text-[#34D399]" : "text-[9.5px] text-[#FB7185]"}>
                           Elo {d.elo_edge >= 0 ? "+" : ""}
                           {Math.round(d.elo_edge * 100)}pp

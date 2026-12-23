@@ -1,0 +1,601 @@
+"use client";
+
+import React, { memo, useMemo, useState } from "react";
+import { AlertTriangle, ChevronDown, Layers, ShieldAlert, TrendingUp } from "lucide-react";
+import { ChampAvatar } from "../ChampAvatar";
+import { RiftMacroMap } from "../RiftMacroMap";
+import { Term } from "../Term";
+import {
+  Season16TimerStrip,
+  SectionHeading,
+  SegmentedTabs,
+  StageReveal,
+} from "../TacticalPrimitives";
+import type {
+  BanDiagnosis,
+  DraftEdgeBreakdown,
+  DuoLockThreat,
+} from "@/lib/draft-engine";
+import {
+  advise2026FirstSelection,
+  computeLiveMacroPlanRead,
+  resolveTeamRolesAndFlex,
+  ROLES,
+} from "@/lib/draft-engine";
+import { roleLabel, t } from "@/lib/i18n";
+import {
+  computeDraftToMacroLinkages,
+  solve2026RoFsMinimax,
+} from "@/lib/pro-coach";
+import type { DraftModelBundle, Locale, MapSide, TeamDossier } from "@/lib/types";
+
+type LiveMacroPlanRead = ReturnType<typeof computeLiveMacroPlanRead>;
+type FirstSelectionAdvice = ReturnType<typeof advise2026FirstSelection>;
+type TeamRoleResolution = ReturnType<typeof resolveTeamRolesAndFlex>;
+
+function fmtSignedPp(v: number): string {
+  if (Math.abs(v) < 0.005) return "0.0pp";
+  return `${v > 0 ? "+" : ""}${v.toFixed(1)}pp`;
+}
+
+interface IntelTabsProps {
+  ourTeam: TeamDossier;
+  oppTeam: TeamDossier;
+  ourMapSide: MapSide;
+  gameNumber?: number;
+  oppPicks?: string[];
+  draftEdge: DraftEdgeBreakdown;
+  liveMacro: LiveMacroPlanRead;
+  fsAdvice: FirstSelectionAdvice;
+  duoThreats: DuoLockThreat[];
+  oppBanDiagnoses: BanDiagnosis[];
+  oppRoleRes: TeamRoleResolution;
+  model: DraftModelBundle;
+  locale: Locale;
+}
+
+/**
+ * Collapsible Deep Tactical Intel Accordion (CLOSED by default during Live Draft so the coach focuses
+ * on the Champion Grid + #1 AI Call + Both Pick Columns without scrolling past walls of charts).
+ */
+export const IntelTabs = memo(function IntelTabs({
+  ourTeam,
+  oppTeam,
+  ourMapSide,
+  gameNumber = 1,
+  oppPicks = [],
+  draftEdge,
+  liveMacro,
+  fsAdvice,
+  duoThreats,
+  oppBanDiagnoses,
+  oppRoleRes,
+  model,
+  locale,
+}: IntelTabsProps) {
+  const isTr = locale === "tr";
+  const [expanded, setExpanded] = useState(false);
+  const [lowerTab, setLowerTab] = useState<"comp" | "win" | "ban">("comp");
+  const [rofsSelector, setRofsSelector] = useState<"us" | "opp">("us");
+
+  const rofsMinimax = useMemo(
+    () =>
+      solve2026RoFsMinimax({
+        ourTeam,
+        oppTeam,
+        gameNumber,
+        selector: rofsSelector,
+        model,
+        locale,
+      }),
+    [ourTeam, oppTeam, gameNumber, rofsSelector, model, locale]
+  );
+
+  const oppCausal = useMemo(
+    () => computeDraftToMacroLinkages(oppTeam, locale),
+    [oppTeam, locale]
+  );
+
+  const activeOppCausalHits = useMemo(() => {
+    const pickSet = new Set(oppPicks);
+    const jgHit = oppCausal.junglerShifts.find((j) => pickSet.has(j.champion)) ?? oppCausal.junglerShifts[0];
+    const goldHits = oppCausal.championGoldShifts
+      .filter((c) => pickSet.has(c.champion))
+      .slice(0, 2);
+    return { jgHit, goldHits, matchedBoard: oppPicks.length > 0 && (Boolean(jgHit && pickSet.has(jgHit.champion)) || goldHits.length > 0) };
+  }, [oppCausal, oppPicks]);
+
+  const ourSideColor = ourMapSide === "blue" ? "text-[#60A5FA]" : "text-[#F87171]";
+  const oppSideColor = ourMapSide === "blue" ? "text-[#F87171]" : "text-[#60A5FA]";
+  const alertCount = duoThreats.length + oppBanDiagnoses.length;
+
+  return (
+    <div className="bento-card rounded-[24px] overflow-hidden">
+      {/* Accordion Header Bar */}
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className="flex w-full flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-white/[0.025] transition-colors cursor-pointer"
+      >
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Layers className="h-4 w-4 text-[#38BDF8]" />
+          <span className="font-display text-[15px] font-bold text-white">
+            {t(locale, "draft_deep_intel_accordion")}
+          </span>
+          <span className="text-[12px] text-[#94A3B8] hidden sm:inline">
+            {isTr
+              ? "Komp Profili · Vadi Makrosu · İlk Seçim · Ban Niyeti"
+              : "Comp Profile · Rift Macro · First Selection · Ban Intent"}
+          </span>
+          {alertCount > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/18 border border-amber-400/30 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-amber-200">
+              <AlertTriangle className="h-3 w-3" />
+              {alertCount} {isTr ? "uyarı" : alertCount === 1 ? "alert" : "alerts"}
+            </span>
+          )}
+        </div>
+
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] border border-white/[0.09] px-3 py-1 text-[11.5px] font-medium text-[#CBD5E1]">
+          <span>
+            {expanded
+              ? isTr
+                ? "Gizle"
+                : "Hide"
+              : isTr
+                ? "Aç"
+                : "Expand"}
+          </span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 transition-transform duration-200 ${
+              expanded ? "rotate-180 text-[#38BDF8]" : ""
+            }`}
+          />
+        </span>
+      </button>
+
+      {/* Expandable 3-Tab Tactical Deck */}
+      {expanded && (
+        <div className="border-t border-white/[0.08] p-5 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SegmentedTabs
+              layoutId="cockpit-lower-intel"
+              value={lowerTab}
+              onChange={setLowerTab}
+              size="md"
+              options={[
+                {
+                  id: "comp",
+                  label: isTr ? "Komp Profili & Vadi Makrosu" : "Comp Profile & Rift Macro",
+                },
+                {
+                  id: "win",
+                  label: isTr ? "Kazanma Formülü & 2026 İlk Seçim" : "Win Formula & 2026 First Selection",
+                },
+                {
+                  id: "ban",
+                  label: isTr ? "Ban Niyeti & İkili Tuzak Radarı" : "Ban Intent & Duo-Lock Radar",
+                  badge: alertCount > 0 ? alertCount : undefined,
+                },
+              ]}
+            />
+            <span className="rounded-full bg-[#10B981]/14 border border-[#10B981]/25 px-3 py-1 font-mono text-[11px] font-semibold text-[#34D399]">
+              LogLoss 0.6481 · P(A)+P(B)=100%
+            </span>
+          </div>
+
+          <StageReveal transitionKey={lowerTab}>
+            {lowerTab === "comp" && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-6 space-y-4">
+                  <SectionHeading
+                    title={t(locale, "comp_profile_heading")}
+                    subtitle={t(locale, "live_macro_read_heading")}
+                  />
+                  {(() => {
+                    const ourP = draftEdge.compDiagnostics.ourProfile;
+                    const oppP = draftEdge.compDiagnostics.oppProfile;
+                    const ourBarBg = ourMapSide === "blue" ? "bg-[#38BDF8]" : "bg-[#F43F5E]";
+                    const oppBarBg = ourMapSide === "blue" ? "bg-[#F43F5E]" : "bg-[#38BDF8]";
+                    const rows: Array<{ label: string; ourVal: number; oppVal: number }> = [
+                      { label: isTr ? "Erken Oyun" : "Early Power", ourVal: ourP.earlyPower, oppVal: oppP.earlyPower },
+                      { label: isTr ? "Orta Oyun" : "Mid Power", ourVal: ourP.midPower, oppVal: oppP.midPower },
+                      { label: isTr ? "Geç Oyun" : "Late Scaling", ourVal: ourP.latePower, oppVal: oppP.latePower },
+                      { label: isTr ? "Ön Cephe / Tank" : "Tankiness", ourVal: ourP.tankiness, oppVal: oppP.tankiness },
+                      { label: isTr ? "Savaş Başlatma" : "Engage", ourVal: ourP.engage, oppVal: oppP.engage },
+                    ];
+                    return (
+                      <div className="studio-tile rounded-2xl p-4 space-y-3 text-[12px]">
+                        <div className="flex items-center justify-between font-semibold">
+                          <span className={`truncate max-w-[44%] ${ourSideColor}`}>{ourTeam.team_name}</span>
+                          <span className="font-mono text-[10.5px] text-[#64748B]">0–5.0</span>
+                          <span className={`truncate max-w-[44%] text-right ${oppSideColor}`}>{oppTeam.team_name}</span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3 pb-2 border-b border-white/[0.07]">
+                          {[
+                            { p: ourP, name: ourTeam.team_name },
+                            { p: oppP, name: oppTeam.team_name },
+                          ].map((side, sIdx) => (
+                            <div key={sIdx} className="space-y-1.5">
+                              <div className="flex items-center justify-between font-mono text-[10.5px]">
+                                <span className="text-[#F5B963]">AD {side.p.adPct}%</span>
+                                <span className="text-[#A5B4FC]">AP {side.p.apPct}%</span>
+                              </div>
+                              <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                                <div className="bg-[#F59E0B] transition-[width] duration-200" style={{ width: `${side.p.adPct}%` }} />
+                                <div className="bg-[#818CF8] transition-[width] duration-200" style={{ width: `${side.p.apPct}%` }} />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="space-y-2 tabular-nums">
+                          {rows.map((r) => (
+                            <div key={r.label} className="grid grid-cols-[36px_1fr_92px_1fr_36px] items-center gap-2">
+                              <span
+                                className={`font-mono text-[11.5px] font-semibold ${
+                                  r.ourVal > r.oppVal + 0.15 ? ourSideColor : "text-[#CBD5E1]"
+                                }`}
+                              >
+                                {r.ourVal > 0 ? r.ourVal.toFixed(1) : "—"}
+                              </span>
+                              <div className="flex h-2 justify-end overflow-hidden rounded-full bg-white/[0.06]">
+                                <div
+                                  className={`rounded-full transition-[width] duration-200 ${ourBarBg}`}
+                                  style={{ width: `${Math.min(100, (r.ourVal / 5) * 100)}%` }}
+                                />
+                              </div>
+                              <span className="text-center text-[11px] font-medium text-[#94A3B8] truncate">
+                                {r.label}
+                              </span>
+                              <div className="flex h-2 justify-start overflow-hidden rounded-full bg-white/[0.06]">
+                                <div
+                                  className={`rounded-full transition-[width] duration-200 ${oppBarBg}`}
+                                  style={{ width: `${Math.min(100, (r.oppVal / 5) * 100)}%` }}
+                                />
+                              </div>
+                              <span
+                                className={`text-right font-mono text-[11.5px] font-semibold ${
+                                  r.oppVal > r.ourVal + 0.15 ? oppSideColor : "text-[#CBD5E1]"
+                                }`}
+                              >
+                                {r.oppVal > 0 ? r.oppVal.toFixed(1) : "—"}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="border-t border-white/[0.07] pt-2.5 text-[12px] text-[#E2E8F0]">
+                          {draftEdge.compDiagnostics.midJungleSynergyLabel}
+                        </div>
+
+                        {draftEdge.compDiagnostics.warnings.map((w, i) => (
+                          <div key={i} className="flex items-start gap-2 text-[12px] text-[#FDA4AF]">
+                            <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
+                            <span>{w}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+
+                  <Season16TimerStrip locale={locale} />
+                  <ul className="space-y-2 text-[12.5px] text-[#CBD5E1]">
+                    {liveMacro.bullets.map((b, i) => (
+                      <li key={i} className="studio-tile rounded-xl px-3.5 py-2.5 leading-relaxed">
+                        {b}
+                      </li>
+                    ))}
+                  </ul>
+
+                  {/* Draft-to-Macro Causal Linkage Callout (Real GRID deltas vs team baseline!) */}
+                  {(activeOppCausalHits.jgHit || activeOppCausalHits.goldHits.length > 0) && (
+                    <div className="studio-tile rounded-2xl p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#7DD3FC]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <TrendingUp className="h-3.5 w-3.5" />
+                          <span>
+                            {t(locale, "draft_macro_causal_title")} ({oppTeam.team_name})
+                          </span>
+                        </span>
+                        <span className="font-mono text-[10px] text-[#94A3B8]">
+                          {activeOppCausalHits.matchedBoard
+                            ? isTr
+                              ? "Canlı kilitli seçim"
+                              : "Live locked read"
+                            : isTr
+                              ? "En büyük kayma"
+                              : "Top causal shift"}
+                        </span>
+                      </div>
+                      <div className="space-y-1.5 text-[11.5px] tabular-nums">
+                        {activeOppCausalHits.jgHit && (
+                          <div className="flex items-center justify-between gap-2 rounded-lg bg-black/35 px-2.5 py-1.5">
+                            <span className="inline-flex items-center gap-1.5 text-white font-medium min-w-0">
+                              <ChampAvatar
+                                name={activeOppCausalHits.jgHit.champion}
+                                ddKey={model.champions[activeOppCausalHits.jgHit.champion]?.dd_key}
+                                size="xs"
+                                className="!h-5 !w-5"
+                              />
+                              <span className="truncate">
+                                {activeOppCausalHits.jgHit.champion} ({activeOppCausalHits.jgHit.games}g)
+                              </span>
+                            </span>
+                            <span className="font-mono text-[10.5px] text-[#6EE7B7] shrink-0">
+                              {activeOppCausalHits.jgHit.headlineDelta}
+                              {activeOppCausalHits.jgHit.primaryGankLane
+                                ? ` · 1st ${roleLabel(activeOppCausalHits.jgHit.primaryGankLane, locale)}`
+                                : ""}
+                            </span>
+                          </div>
+                        )}
+                        {activeOppCausalHits.goldHits.map((g) => (
+                          <div
+                            key={g.champion}
+                            className="flex items-center justify-between gap-2 rounded-lg bg-black/35 px-2.5 py-1.5"
+                          >
+                            <span className="inline-flex items-center gap-1.5 text-white font-medium min-w-0">
+                              <ChampAvatar
+                                name={g.champion}
+                                ddKey={model.champions[g.champion]?.dd_key}
+                                size="xs"
+                                className="!h-5 !w-5"
+                              />
+                              <span className="truncate">
+                                {g.champion} ({g.player}, {g.games}g)
+                              </span>
+                            </span>
+                            <span
+                              className={`font-mono text-[10.5px] font-semibold shrink-0 ${
+                                g.gd14DeltaVsTeam >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"
+                              }`}
+                            >
+                              GD@14 {g.gd14DeltaVsTeam >= 0 ? "+" : ""}
+                              {g.gd14DeltaVsTeam}g {isTr ? "vs ort." : "vs avg"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="lg:col-span-6">
+                  <RiftMacroMap teamName={oppTeam.team_name} macro={oppTeam.macro} locale={locale} compact />
+                </div>
+              </div>
+            )}
+
+            {lowerTab === "win" && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                <div className="studio-tile rounded-2xl p-5 space-y-4">
+                  <SectionHeading
+                    title={t(locale, "draft_edge_heading")}
+                    subtitle={
+                      isTr
+                        ? `Güven aralığı ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6481`
+                        : `Uncertainty band ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6481`
+                    }
+                  />
+                  <div className="space-y-2 text-[13px] tabular-nums">
+                    <div className="flex items-center justify-between text-[#94A3B8]">
+                      <span>
+                        {t(locale, "pregame_elo_prior")} ({draftEdge.pregameBreakdown.ourElo} vs{" "}
+                        {draftEdge.pregameBreakdown.oppElo})
+                      </span>
+                      <span className="font-mono font-semibold text-white">
+                        {(draftEdge.pregameBaseProb * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[#94A3B8]">
+                      <span>{t(locale, "net_draft_edge")}</span>
+                      <span
+                        className={`font-mono font-semibold ${
+                          draftEdge.netDraftEdgePct >= 0 ? "text-[#34D399]" : "text-[#FB7185]"
+                        }`}
+                      >
+                        {fmtSignedPp(draftEdge.netDraftEdgePct)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="space-y-2 pt-3 border-t border-white/[0.07] text-[12.5px] tabular-nums">
+                    {(
+                      [
+                        [t(locale, "factor_comfort"), draftEdge.factorsPct.comfortForm],
+                        [t(locale, "factor_gd14"), draftEdge.factorsPct.laneGd14],
+                        ...(Math.abs(draftEdge.factorsPct.structuralGuard) >= 0.05
+                          ? ([[t(locale, "factor_structural_guard"), draftEdge.factorsPct.structuralGuard]] as const)
+                          : []),
+                      ] as const
+                    ).map(([lbl, val]) => (
+                      <div key={lbl} className="flex items-center justify-between">
+                        <span className="text-[#94A3B8]">
+                          {lbl === t(locale, "factor_gd14") ? (
+                            <Term id="gd14" locale={locale}>{lbl}</Term>
+                          ) : (
+                            lbl
+                          )}
+                        </span>
+                        <span
+                          className={`font-mono font-semibold ${
+                            val > 0 ? "text-[#34D399]" : val < 0 ? "text-[#FB7185]" : "text-[#64748B]"
+                          }`}
+                        >
+                          {fmtSignedPp(val)}
+                        </span>
+                      </div>
+                    ))}
+                    <p className="pt-2 text-[11.5px] text-[#64748B] leading-relaxed">
+                      {isTr
+                        ? "Şeffaflık: Kazanma modeli Elo+Taraf tabanını çok az geçtiği için karar yerine bağlam olarak gösterilir. %52,0 Top-5 öneri motoru ise canlı draftta ana karar sinyali olarak çalışır."
+                        : "Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 52.0% Top-5 action predictor drives live decisions."}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="studio-tile rounded-2xl p-5 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[#38BDF8]">
+                        {t(locale, "rofs_minimax_title")}
+                      </div>
+                      <p className="text-[11.5px] text-[#94A3B8]">{t(locale, "rofs_minimax_sub")}</p>
+                    </div>
+                    <div className="inline-flex rounded-xl bg-black/45 border border-white/[0.08] p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setRofsSelector("us")}
+                        className={`rounded-lg px-2.5 py-1 font-semibold cursor-pointer ${
+                          rofsSelector === "us" ? "bg-white text-[#05070B]" : "text-[#94A3B8] hover:text-white"
+                        }`}
+                      >
+                        {isTr ? "Biz Seçiyoruz" : "We Select"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRofsSelector("opp")}
+                        className={`rounded-lg px-2.5 py-1 font-semibold cursor-pointer ${
+                          rofsSelector === "opp" ? "bg-[#F43F5E] text-white" : "text-[#94A3B8] hover:text-white"
+                        }`}
+                      >
+                        {isTr ? "Rakip Seçiyor" : "Opp Selects"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="font-display text-[15.5px] font-bold text-white leading-snug">
+                    {rofsMinimax.summaryHeadline}
+                  </div>
+                  <p className="text-[12px] leading-relaxed text-[#CBD5E1]">
+                    {rofsMinimax.summaryRationale}
+                  </p>
+
+                  <div className="space-y-1.5">
+                    {rofsMinimax.branches.map((br) => (
+                      <div
+                        key={br.choiceId}
+                        className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-[11.5px] ${
+                          br.isOptimal
+                            ? "border-[#10B981]/45 bg-[#10B981]/10"
+                            : "border-white/[0.07] bg-black/30"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 font-semibold text-white">
+                            {br.isOptimal && (
+                              <span className="rounded bg-[#10B981]/25 px-1.5 py-0.2 font-mono text-[9px] font-bold text-[#6EE7B7]">
+                                {rofsSelector === "us" ? "OPTIMAL" : isTr ? "OLASI" : "LIKELY"}
+                              </span>
+                            )}
+                            <span className="truncate">{br.choiceLabel}</span>
+                          </div>
+                          <div className="text-[10.5px] text-[#94A3B8] truncate">
+                            {br.oppCounterLabel} · {br.resultingCellLabel}
+                          </div>
+                        </div>
+                        <div className="text-right font-mono shrink-0 tabular-nums">
+                          <div className="text-[12.5px] font-bold text-[#7DD3FC]">
+                            {(br.ourMinimaxProb * 100).toFixed(1)}%
+                          </div>
+                          <div className="text-[9.5px] text-[#64748B]">{br.ourEmpiricalRecord}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/[0.07] font-mono text-[10.5px] text-[#94A3B8]">
+                    {fsAdvice.options.map((o) => (
+                      <span key={o.id} className="rounded-full bg-white/[0.05] border border-white/[0.08] px-2.5 py-0.5">
+                        {o.empiricalStat}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {lowerTab === "ban" && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                <div className="space-y-3">
+                  <SectionHeading title={t(locale, "ban_intent_heading")} />
+                  {duoThreats.length > 0 && (
+                    <div className="space-y-2.5">
+                      {duoThreats.map((dt) => (
+                        <div
+                          key={`${dt.champA}-${dt.champB}`}
+                          className="rounded-2xl bg-amber-500/[0.1] border border-amber-400/30 p-4 space-y-1"
+                        >
+                          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-amber-300">
+                            <AlertTriangle className="h-4 w-4" />
+                            Duo-Lock ({dt.turnWindow}): {dt.champA} + {dt.champB}
+                          </div>
+                          <p className="text-[12.5px] text-[#E2E8F0]">{dt.note}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {oppBanDiagnoses.length === 0 ? (
+                    <div className="studio-tile rounded-2xl p-5 text-[13px] text-[#94A3B8]">
+                      {isTr
+                        ? "Rakip ban yaptığında hedef ban, sıcak form veya setup ipucu tanısı burada görünür."
+                        : "Lock opponent bans to diagnose Target Bans, Hot-Form denials, or empirical Setup Tells."}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
+                      {oppBanDiagnoses.map((d, i) => (
+                        <div key={`${d.champion}-${i}`} className="studio-tile rounded-2xl p-3.5 space-y-1.5">
+                          <div className="flex items-center gap-2.5">
+                            <ChampAvatar
+                              name={d.champion}
+                              ddKey={model.champions[d.champion]?.dd_key}
+                              size="xs"
+                              banned
+                            />
+                            <span className="text-[13px] font-semibold text-white">{d.headline}</span>
+                          </div>
+                          <p className="text-[12px] text-[#94A3B8]">{d.detail}</p>
+                          {d.counterAction && (
+                            <div className="text-[11.5px] font-medium text-[#7DD3FC]">{d.counterAction}</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="studio-tile rounded-2xl p-5 space-y-3">
+                  <div className="text-[13px] font-semibold text-white">
+                    {oppTeam.team_name} · {t(locale, "unfilled_roles")}
+                  </div>
+                  <div className="grid grid-cols-5 gap-2 font-mono text-[11px]">
+                    {ROLES.map((r) => {
+                      const openP = oppRoleRes.openRoleProbs[r];
+                      return (
+                        <div
+                          key={r}
+                          className={`rounded-xl px-2 py-3 text-center border ${
+                            openP >= 0.5
+                              ? "border-[#38BDF8]/35 bg-[#38BDF8]/15 text-[#7DD3FC]"
+                              : "border-white/[0.06] bg-white/[0.03] text-[#64748B]"
+                          }`}
+                        >
+                          <div className="text-[10.5px]">{roleLabel(r, locale)}</div>
+                          <div className="mt-1 font-broadcast text-[20px] font-bold leading-none">
+                            {Math.round(openP * 100)}%
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </StageReveal>
+        </div>
+      )}
+    </div>
+  );
+});

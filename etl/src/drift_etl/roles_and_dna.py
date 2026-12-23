@@ -1287,9 +1287,11 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
 
         def _format_player(cand: dict[str, Any], rl: str, is_starter: bool) -> dict[str, Any]:
             pool_entries = []
-            pool_limit = 7 if is_starter else 3
-            rec_limit = 2 if is_starter else 0
-            for cn, cg in cand["champ_counts"].most_common(pool_limit):
+            pool_limit = 12 if is_starter else 3
+            for p_idx, (cn, cg) in enumerate(cand["champ_counts"].most_common(pool_limit)):
+                if is_starter and p_idx >= 7 and cg < 3:
+                    break
+                rec_limit = 2 if (is_starter and p_idx < 5) else 0
                 cw = cand["champ_wins"][cn]
                 rc_g = cand["recent_counts"][cn]
                 rc_w = cand["recent_wins"][cn]
@@ -1924,7 +1926,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     "role": rl_o,
                     "player_games": pg_o,
                     "player_wr": pwr_o,
-                    "receipt_ids": starter_bans_rec[(pid_o, cn)][-8:][::-1],
+                    "receipt_ids": starter_bans_rec[(pid_o, cn)][-5:][::-1],
                 }
             )
         protect_our_picks.sort(
@@ -1961,7 +1963,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                         "rank_score": round(rank_score, 3),
                         "wilson_90": list(wilson_interval_90(k_v, n_v)),
                         "grade": evidence_grade(n_v, abs(z_v)),
-                        "receipt_ids": macro_receipts[rec_key][-8:][::-1],
+                        "receipt_ids": macro_receipts[rec_key][-5:][::-1],
                     }
                 )
 
@@ -1986,7 +1988,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     "rank_score": round(rank_score, 3),
                     "wilson_90": list(wilson_interval_90(r1_k, era_c20_denom)),
                     "grade": evidence_grade(era_c20_denom, abs(z_v)),
-                    "receipt_ids": first_rot_receipts[cn][-8:][::-1],
+                    "receipt_ids": first_rot_receipts[cn][-5:][::-1],
                 }
             )
         candidate_tells.sort(key=lambda x: x["rank_score"], reverse=True)
@@ -2074,7 +2076,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                                 3,
                             ),
                             "when_burned_fallbacks": when_burned_fallbacks,
-                            "receipt_ids": [game_idx_map[wg["game_id"]] for wg in with_games[-8:][::-1]],
+                            "receipt_ids": [game_idx_map[wg["game_id"]] for wg in with_games[-5:][::-1]],
                         }
                     )
 
@@ -2256,6 +2258,41 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             "explorer": explorer_active,
             "explorer_all_time": explorer_all,
         }
+
+        # COMP-01 hygiene + NFR-02 budget: retain strictly the compact game_log rows
+        # actively referenced by clickable k/n Evidence Receipts (not a full corpus dump).
+        referenced_ids: set[int] = set()
+
+        def _collect_refs(node: Any) -> None:
+            if isinstance(node, dict):
+                rids = node.get("receipt_ids")
+                if isinstance(rids, list):
+                    for rid in rids:
+                        if isinstance(rid, int) and 0 <= rid < len(game_log):
+                            referenced_ids.add(rid)
+                for v in node.values():
+                    _collect_refs(v)
+            elif isinstance(node, list):
+                for item in node:
+                    _collect_refs(item)
+
+        _collect_refs(team_dossiers[tid])
+        ordered_refs = sorted(referenced_ids)
+        remap = {old_i: new_i for new_i, old_i in enumerate(ordered_refs)}
+
+        def _remap_refs(node: Any) -> None:
+            if isinstance(node, dict):
+                rids = node.get("receipt_ids")
+                if isinstance(rids, list):
+                    node["receipt_ids"] = [remap[rid] for rid in rids if isinstance(rid, int) and rid in remap]
+                for v in node.values():
+                    _remap_refs(v)
+            elif isinstance(node, list):
+                for item in node:
+                    _remap_refs(item)
+
+        _remap_refs(team_dossiers[tid])
+        team_dossiers[tid]["game_log"] = [game_log[i] for i in ordered_refs]
 
     for ek in ("2026", "all"):
         for mk, vals in dna_baseline_accum[ek].items():

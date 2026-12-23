@@ -44,7 +44,7 @@ import type {
 
 type SearchCategory = "all" | "teams" | "players" | "champions" | "tournaments" | "matches";
 
-const RECENT_STORAGE_KEY = "draftedge_recent_searches_v1";
+const RECENT_STORAGE_KEY = "drift_recent_searches_v1";
 const EXAMPLE_QUERIES = ["c9 vs lyon", "c9 ban", "lyon red", "g2 t1", "faker ryze", "j4", "t1 g3"];
 
 interface CommandSearchModalProps {
@@ -287,7 +287,7 @@ export function CommandSearchModal({
           id: "intent-live-draft",
           run: () => {
             saveRecent(trimmed);
-            onLaunchMatchup(smartIntent.teamA.team_id, smartIntent.teamB.team_id, "cockpit");
+            onLaunchMatchup(smartIntent.teamA.team_id, smartIntent.teamB.team_id, "draft");
             onClose();
           },
         });
@@ -522,7 +522,7 @@ export function CommandSearchModal({
                 ? "Kısaltma, eşleşme veya yazım hatasıyla ara (c9, g2 t1, g2 vs lyon, faker ryze, j4, fakre)..."
                 : "Search tags, matchups, or typos (c9, g2 t1, g2 vs lyon, faker ryze, j4, fakre)..."
             }
-            className="w-full bg-transparent text-[14.5px] text-white placeholder:text-[#71717A] focus:outline-none"
+            className="w-full bg-transparent text-[14.5px] text-white placeholder:text-[#71717A] focus:outline-none focus-visible:outline-none"
           />
           {query && (
             <button
@@ -544,7 +544,7 @@ export function CommandSearchModal({
         </div>
 
         {/* Category Filter Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#111115] px-4 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0A0F1B] px-4 py-2">
           <div className="flex flex-wrap items-center gap-1">
             {(
               [
@@ -619,7 +619,7 @@ export function CommandSearchModal({
         )}
 
         {/* Results Feed */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+        <div className="drawer-scroll flex-1 overflow-y-auto px-4 py-4 space-y-5">
           {/* ================= SMART MULTI-ENTITY INTENT BANNER ================= */}
           {smartIntent?.kind === "team_vs_team" && (
             <div
@@ -676,7 +676,7 @@ export function CommandSearchModal({
                   type="button"
                   onClick={() => {
                     saveRecent(trimmed);
-                    onLaunchMatchup(smartIntent.teamA.team_id, smartIntent.teamB.team_id, "cockpit");
+                    onLaunchMatchup(smartIntent.teamA.team_id, smartIntent.teamB.team_id, "draft");
                     onClose();
                   }}
                   className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"

@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { t } from "@/lib/i18n";
+import { fmtInt, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
   Empirical2026FirstSelection,
@@ -71,14 +71,14 @@ export function MethodologyDrawer({
     ...(na25
       ? [
           {
-            name: locale === "tr" ? "DraftEdge 2025-H2" : "DraftEdge 2025-H2 Val",
+            name: locale === "tr" ? "d-Rift 2025-H2" : "d-Rift 2025-H2 Val",
             top5: Number((na25.draftedge_full.top5 * 100).toFixed(2)),
             color: "#34D399",
           },
         ]
       : []),
     {
-      name: "DraftEdge Full (2026)",
+      name: "d-Rift Full (2026)",
       top5: Number((na.draftedge_full.top5 * 100).toFixed(2)),
       color: "#3B82F6",
     },
@@ -101,9 +101,9 @@ export function MethodologyDrawer({
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] px-6 py-4">
           <div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#D9B36C]">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#38BDF8]">
               <ShieldCheck className="h-3.5 w-3.5" />
-              <span>{model.model_version}</span>
+              <span>{model.model_version.replace(/^draftedge/i, "d-rift")}</span>
               <span className="rounded border border-[#10B981]/35 bg-[#10B981]/10 px-1.5 py-0.5 text-[9.5px] text-[#6EE7B7]">
                 {t(locale, "symmetry_verified_badge")}
               </span>
@@ -124,9 +124,9 @@ export function MethodologyDrawer({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+        <div className="drawer-scroll flex-1 overflow-y-auto px-6 py-5 space-y-6">
           {/* 1. Headline Next-Action Backtest Comparison */}
-          <section className="luxury-panel rounded-xl p-5">
+          <section className="bento-card rounded-[26px] p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <div>
                 <h3 className="font-display text-[16px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
@@ -135,15 +135,15 @@ export function MethodologyDrawer({
                     : "1. 2026 Walk-Forward Next-Action Prediction (Backtest = Live Engine)"}
                 </h3>
                 <p className="text-[12px] text-[#8E8E99]">
-                  n = {na.draftedge_full.actions_n.toLocaleString()}{" "}
+                  n = {fmtInt(na.draftedge_full.actions_n, locale)}{" "}
                   {locale === "tr"
-                    ? "resmi 2026 draft adımı (1,000-tekrarlı %95 bootstrap güven aralığı)"
+                    ? "resmi 2026 draft adımı (1.000-tekrarlı %95 bootstrap güven aralığı)"
                     : "official 2026 pro draft turns (1,000-resample 95% bootstrap CI)"}
                 </p>
               </div>
-              <div className="rounded-lg border border-[#D9B36C]/35 bg-[#D9B36C]/10 px-3 py-1.5 text-right font-mono">
-                <div className="text-[10px] uppercase text-[#D9B36C]">DraftEdge Top-5</div>
-                <div className="text-[20px] font-bold text-[#F0D59B]">
+              <div className="rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-3 py-1.5 text-right font-mono">
+                <div className="text-[10px] uppercase text-[#38BDF8]">d-Rift Top-5</div>
+                <div className="text-[20px] font-bold text-[#7DD3FC]">
                   {(na.draftedge_full.top5 * 100).toFixed(2)}%
                 </div>
               </div>
@@ -159,7 +159,7 @@ export function MethodologyDrawer({
                     tick={{ fill: "#8E8E99", fontSize: 11 }}
                     tickFormatter={(v) => `${v}%`}
                   />
-                  <YAxis type="category" dataKey="name" width={145} tick={{ fill: "#E4E4E7", fontSize: 11.5 }} />
+                  <YAxis type="category" dataKey="name" width={172} tick={{ fill: "#E4E4E7", fontSize: 11 }} />
                   <Tooltip
                     cursor={{ fill: "rgba(255,255,255,0.03)" }}
                     contentStyle={{
@@ -198,15 +198,15 @@ export function MethodologyDrawer({
                     [
                       ["Patch Meta Only (2026)", na.patch_meta_only, false],
                       ["Team Habits Only (2026)", na.team_habit_only, false],
-                      ...(na25 ? ([["DraftEdge Full (2025-H2 Val)", na25.draftedge_full, false]] as const) : []),
-                      ["DraftEdge Full (2026 Holdout)", na.draftedge_full, true],
+                      ...(na25 ? ([["d-Rift Full (2025-H2 Val)", na25.draftedge_full, false]] as const) : []),
+                      ["d-Rift Full (2026 Holdout)", na.draftedge_full, true],
                     ] as const
                   ).map(([lbl, m, hi]) => (
-                    <tr key={lbl} className={hi ? "bg-[#D9B36C]/[0.06] text-[#F6F5F1]" : "text-[#A1A1AA]"}>
+                    <tr key={lbl} className={hi ? "bg-[#38BDF8]/[0.06] text-[#F6F5F1]" : "text-[#A1A1AA]"}>
                       <td className="py-2 pr-3 font-medium">{lbl}</td>
                       <td className="py-2 px-2">{(m.top1 * 100).toFixed(1)}%</td>
                       <td className="py-2 px-2">{(m.top3 * 100).toFixed(1)}%</td>
-                      <td className={`py-2 px-2 ${hi ? "font-semibold text-[#F0D59B]" : ""}`}>
+                      <td className={`py-2 px-2 ${hi ? "font-semibold text-[#7DD3FC]" : ""}`}>
                         {(m.top5 * 100).toFixed(2)}%{" "}
                         <span className="text-[10px] text-[#71717A]">
                           [{(m.top5_ci95[0] * 100).toFixed(1)}–{(m.top5_ci95[1] * 100).toFixed(1)}%]
@@ -224,9 +224,9 @@ export function MethodologyDrawer({
           </section>
 
           {/* 2. Strictly Symmetric Draft Win-Impact Model */}
-          <section className="luxury-panel rounded-xl p-5">
+          <section className="bento-card rounded-[26px] p-5">
             <div className="flex items-center gap-2 mb-3">
-              <Scale className="h-4 w-4 text-[#D9B36C]" />
+              <Scale className="h-4 w-4 text-[#38BDF8]" />
               <h3 className="font-display text-[16px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
                 {locale === "tr"
                   ? "2. Simetrik Elo-Arındırılmış Draft Kazanma Modeli (Sıfır Kesişim)"
@@ -253,9 +253,9 @@ export function MethodologyDrawer({
                   Brier {out.elo_plus_first_selection_brier.toFixed(4)}
                 </div>
               </div>
-              <div className="rounded-lg border border-[#D9B36C]/35 bg-[#D9B36C]/[0.08] p-3">
-                <div className="font-mono text-[10px] uppercase text-[#D9B36C]">DraftEdge Full</div>
-                <div className="mt-1 font-mono text-[16px] font-bold text-[#F0D59B]">
+              <div className="rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/[0.08] p-3">
+                <div className="font-mono text-[10px] uppercase text-[#38BDF8]">d-Rift Full</div>
+                <div className="mt-1 font-mono text-[16px] font-bold text-[#7DD3FC]">
                   {out.draftedge_full_logloss.toFixed(4)}
                 </div>
                 <div className="font-mono text-[10px] text-[#6EE7B7]">
@@ -298,7 +298,7 @@ export function MethodologyDrawer({
                 <>
                   {" "}
                   · Python===TS Parity Vectors:{" "}
-                  <strong className="font-mono text-[#F0D59B]">{parityVecs.length} verified (&lt;1e-3)</strong>
+                  <strong className="font-mono text-[#7DD3FC]">{parityVecs.length} verified (&lt;1e-3)</strong>
                 </>
               )}
               .
@@ -306,9 +306,9 @@ export function MethodologyDrawer({
           </section>
 
           {/* 3. Empirical 2026 First Selection 2x2 Matrix */}
-          <section className="luxury-panel rounded-xl p-5">
+          <section className="bento-card rounded-[26px] p-5">
             <div className="flex items-center gap-2 mb-3">
-              <Activity className="h-4 w-4 text-[#D9B36C]" />
+              <Activity className="h-4 w-4 text-[#38BDF8]" />
               <h3 className="font-display text-[16px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
                 {locale === "tr"
                   ? `3. 2026 First Selection Ampirik Kanıtı (n=${empirical2026.total_2026_games} maç)`
@@ -343,7 +343,7 @@ export function MethodologyDrawer({
           </section>
 
           {/* 4. Data Hygiene & Season 16 Telemetry Verification */}
-          <section className="luxury-panel rounded-xl p-5">
+          <section className="bento-card rounded-[26px] p-5">
             <div className="flex items-center gap-2 mb-3">
               <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
               <h3 className="font-display text-[16px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
@@ -359,7 +359,7 @@ export function MethodologyDrawer({
               </div>
               <div className="luxury-card rounded-lg p-3">
                 <div className="text-[10px] text-[#8E8E99]">Valid Finished Games</div>
-                <div className="mt-0.5 text-[16px] text-[#F6F5F1]">{hygiene.valid_finished_games}</div>
+                <div className="mt-0.5 text-[16px] text-[#F6F5F1]">{fmtInt(hygiene.valid_finished_games, locale)}</div>
               </div>
               <div className="luxury-card rounded-lg p-3">
                 <div className="text-[10px] text-[#8E8E99]">Clean 20-Action Drafts</div>
@@ -373,11 +373,11 @@ export function MethodologyDrawer({
               </div>
               <div className="luxury-card rounded-lg p-3">
                 <div className="text-[10px] text-[#8E8E99]">6-Player Sides Filtered</div>
-                <div className="mt-0.5 text-[16px] text-[#F0D59B]">{hygiene.six_player_roster_filtered_sides}</div>
+                <div className="mt-0.5 text-[16px] text-[#7DD3FC]">{hygiene.six_player_roster_filtered_sides}</div>
               </div>
               <div className="luxury-card rounded-lg p-3">
                 <div className="text-[10px] text-[#8E8E99]">2026 Red+FP Adoption</div>
-                <div className="mt-0.5 text-[16px] text-[#F0D59B]">
+                <div className="mt-0.5 text-[16px] text-[#7DD3FC]">
                   {(hygiene.red_side_first_pick_rate_2026 * 100).toFixed(1)}%
                 </div>
               </div>
@@ -385,7 +385,7 @@ export function MethodologyDrawer({
           </section>
 
           {/* 5. Scientific Honesty: Backtest-Fitted Models vs Heuristic Layers & Corpus Scope */}
-          <section className="luxury-panel rounded-xl p-5 space-y-3">
+          <section className="bento-card rounded-[26px] p-5 space-y-3">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-[#60A5FA]" />
               <h3 className="font-display text-[16px] font-semibold uppercase tracking-wider text-[#F6F5F1]">

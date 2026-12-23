@@ -430,7 +430,7 @@ def _build_single_scenario_slice(
                 "count": c,
                 "rate": round(c / d_denom, 3),
                 "role": get_champ_trait(cn).prior_roles[0],
-                "receipt_ids": rec_map[cn][-rec_cap:][::-1],
+                "receipt_ids": rec_map[cn][-rec_cap:][::-1] if rec_cap > 0 else [],
             }
             for cn, c in cnt.most_common(limit)
         ]
@@ -446,7 +446,7 @@ def _build_single_scenario_slice(
                     "rate": round(c / d_denom, 3),
                     "target_player": owner[0] if owner else "",
                     "role": owner[1] if owner else get_champ_trait(cn).prior_roles[0],
-                    "receipt_ids": rec_map[cn][-rec_cap:][::-1],
+                    "receipt_ids": rec_map[cn][-rec_cap:][::-1] if rec_cap > 0 else [],
                 }
             )
         return out
@@ -463,7 +463,7 @@ def _build_single_scenario_slice(
                 "wr": round(w_c / max(1, g_c), 3),
                 "role": rl,
                 "player": pl,
-                "receipt_ids": recs[-rec_cap:][::-1],
+                "receipt_ids": recs[-rec_cap:][::-1] if rec_cap > 0 else [],
             }
             if is_closing:
                 item["sp5_count"] = extra
@@ -492,7 +492,7 @@ def _build_single_scenario_slice(
                 "counter_p2": c_p2_counter[cn],
                 "archetype": tr.archetype,
                 "damage": tr.damage,
-                "receipt_ids": c_receipts[cn][-rec_cap:][::-1],
+                "receipt_ids": c_receipts[cn][-rec_cap:][::-1] if rec_cap > 0 else [],
             }
         )
 

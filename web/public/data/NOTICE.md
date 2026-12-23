@@ -1,0 +1,9 @@
+# Data License Boundary Notice (`web/public/data/`)
+
+**IMPORTANT:** The root [`LICENSE`](../../../LICENSE) (MIT License) applies **exclusively to the original source code** of `d-Rift`.
+
+The precomputed JSON files in this directory (`web/public/data/*.json` and `web/public/data/teams/*.json`) contain **strictly statistical aggregates, trained model coefficients, compact match-receipt headers, and 4 Cloud9 Kia showcase series excerpts** derived from the official **Sky's The Limit 2026: Cloud9 × JetBrains Hackathon GRID Data Starter** (`cloud9esports/stl-hackathon-2026-grid-starter`) solely for building, demonstrating, and judging this Hackathon submission during the official Hackathon Period (November 17, 2026 – February 8, 2027), as permitted under the starter repository's Data License and official organizer guidance.
+
+- **No raw GRID data is stored here:** Zero `.jsonl.zst` event feeds, zero decompressed `.jsonl` logs, zero `meta/*.csv` tables, and zero full per-game corpus mirrors are included in this repository.
+- **Not Open-Source / Not Commercial:** Any GRID-derived outputs and model artifacts in this directory remain subject to the proprietary **Cloud9 × GRID Hackathon Data License** (Copyright © GRID eSports GmbH, Riot Games, Inc., and Cloud9 Esports, Inc. All rights reserved). They are **NOT** licensed under MIT, may **NOT** be used commercially, and may **NOT** be reused outside this Hackathon Project or after the Hackathon Period ends without prior written permission from Cloud9 / GRID.
+- **Riot Games Legal Jibber Jabber:** Match data is provided by GRID. d-Rift is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

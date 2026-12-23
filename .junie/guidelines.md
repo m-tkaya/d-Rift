@@ -1,4 +1,4 @@
-# JetBrains Junie Guidelines — DraftEdge V3
+# JetBrains Junie Guidelines — d-Rift V6 ("Prep → Plan → Draft")
 
 Always read `AGENTS.md` and `docs/REQUIREMENTS.md` before modifying ETL, ML, or frontend code.
 
@@ -7,9 +7,9 @@ Always read `AGENTS.md` and `docs/REQUIREMENTS.md` before modifying ETL, ML, or 
 2. **Strict Data Size Budget (`NFR-02`)**: Total uncompressed `web/public/data/*.json` + `teams/*.json` MUST stay strictly `< 4.0 MB`.
 3. **Zero Future Leakage & Exact Parity**:
    - Never use end-of-season priors, future games, or non-causal role/coach stats inside walk-forward backtest loops.
-   - Any change to `etl/src/draftedge_etl/models_and_backtest.py` MUST preserve bit-for-bit Python===TypeScript parity verified by `web/src/lib/draft-engine.test.ts` (`parity_vectors` tolerance `< 0.0005` on softmax probabilities).
+   - Any change to `etl/src/drift_etl/models_and_backtest.py` MUST preserve bit-for-bit Python===TypeScript parity verified by `web/src/lib/draft-engine.test.ts` (`parity_vectors` tolerance `< 0.0005` on softmax probabilities).
    - `logistic_weights` MUST remain strictly non-negative (`all(w >= 0)`), symmetric (`intercept === 0.0`, `P(A) + P(B) === 1.0000`), with `map_side_blue > first_pick_order`.
-4. **Honest GRID Telemetry Only**: Never expose PvE `damagePerMinute` or `damagePercentage` as champion damage. Use verified GRID metrics (`Control Wards/g`, `Wards Cleared/m`, `Oracle Lens`, `Solo Kills/Deaths`, synchronized `±0s` `GD@14`/`XPD@14`, `Baron Power Play`, `Closeout%/Comeback%`, `killAssistsReceivedFromPlayer`, real 2D `0:55–3:30` jungle pathing).
+4. **Honest GRID Telemetry Only**: Never expose PvE `damagePerMinute` or `damagePercentage` as champion damage. Use verified GRID metrics (`Control Wards/g`, `Wards Cleared/m`, `Oracle Lens`, `Solo Kills/Deaths`, synchronized `±0s` `GD@14`, `Baron Power Play`, `Closeout%/Comeback%`, `killAssistsReceivedFromPlayer`, real 2D `0:55–3:30` jungle pathing).
 5. **Verification Before Sign-Off**:
    - Run `python scripts/verify_compliance.py` (`0 errors, 0 warnings`).
-   - Run `cd etl && pytest -v` (`13/13` green) and `cd web && npx vitest run` (`9/9` green) and `npm run build`.
+   - Run `cd etl && pytest -v` (`13/13` green) and `cd web && npx vitest run` (`38/38` green) and `npm run build`.

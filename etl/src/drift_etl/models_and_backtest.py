@@ -450,7 +450,7 @@ class OnlineDraftHistory:
                     )
             return scores
 
-        # === Full DraftEdge V3 Policy (BIT-FOR-BIT PARITY with TypeScript engine!) ===
+        # === Full d-Rift V3 Policy (BIT-FOR-BIT PARITY with TypeScript engine!) ===
         ad_count = sum(1 for c in our_picks_so_far if get_champ_trait(c).damage == "AD")
         ap_count = sum(1 for c in our_picks_so_far if get_champ_trait(c).damage == "AP")
         front_sum = sum(get_champ_trait(c).frontline for c in our_picks_so_far)

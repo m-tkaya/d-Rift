@@ -1,22 +1,51 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light;
+  /* Direction C — Apple Sports x Nike Lab High-Contrast Studio Contrast */
+  --font-sans: "Schibsted Grotesk", system-ui, -apple-system, sans-serif;
+  --font-broadcast: "Archivo", "Schibsted Grotesk", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --bg-canvas: #f4f5f7;
+  --bg-surface: #ffffff;
+  --bg-raised: #f8f9fb;
+  --bg-hover: #eef0f4;
+  --bg-obsidian: #0e1014;
+  --bg-obsidian-raised: #161920;
+  --border-subtle: #e2e5ec;
+  --border-strong: #cbd2df;
+  --ink-primary: #0f172a;
+  --ink-secondary: #334155;
+  --ink-muted: #64748b;
+  --accent-blue: #1d4ed8;
+  --accent-cobalt: #2563eb;
+  --accent-red: #dc2626;
+  --accent-emerald: #059669;
+  --accent-amber: #d97706;
+  /* Emil Kowalski custom UI curves */
+  --ease-out-studio: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-studio: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+:root[data-theme="dark"] {
   color-scheme: dark;
-  --font-mono: var(--font-sans);
-  --bg-canvas: #09090b;
-  --bg-surface: #121215;
-  --bg-raised: #19191e;
-  --bg-hover: #212128;
-  --border-subtle: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --ink-primary: #fafafa;
-  --ink-secondary: #a1a1aa;
-  --ink-muted: #71717a;
+  /* Broadcast Obsidian Dark Mode — Warm Carbon Graphite, Zero Neon Cyan AI Slop */
+  --bg-canvas: #0a0b0e;
+  --bg-surface: #12141a;
+  --bg-raised: #191c24;
+  --bg-hover: #212530;
+  --bg-obsidian: #0e1014;
+  --bg-obsidian-raised: #161920;
+  --border-subtle: #232733;
+  --border-strong: #343b4c;
+  --ink-primary: #f4f5f7;
+  --ink-secondary: #cbd5e1;
+  --ink-muted: #94a3b8;
   --accent-blue: #3b82f6;
+  --accent-cobalt: #2563eb;
   --accent-red: #ef4444;
   --accent-emerald: #10b981;
-  --accent-amber: #e2b978;
-  --ease-out-studio: cubic-bezier(0.22, 1, 0.36, 1);
+  --accent-amber: #f59e0b;
 }
 
 * {
@@ -36,17 +65,23 @@ body {
 }
 
 .font-display {
-  font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
+  font-family: var(--font-broadcast), var(--font-sans), system-ui, sans-serif;
   font-feature-settings: "zero" 0;
   letter-spacing: -0.025em;
 }
 
-/* Clean tabular numbers using Inter (plain open 0 — zero dots or slashes inside 0!) */
-.font-mono {
-  font-family: var(--font-sans), system-ui, -apple-system, sans-serif !important;
+.font-broadcast {
+  font-family: var(--font-broadcast), var(--font-sans), system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1, "zero" 0;
-  letter-spacing: -0.008em;
+  letter-spacing: -0.02em;
+}
+
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace !important;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 0;
+  letter-spacing: -0.01em;
 }
 
 .tabular-nums {
@@ -54,71 +89,212 @@ body {
   font-feature-settings: "tnum" 1, "zero" 0;
 }
 
-/* Modern LoL Esports Studio Surfaces — Clean Tonal Elevation, Zero Box-in-Box Clutter */
+/* ================= STUDIO LIGHT SCULPTED SURFACES ================= */
+.bento-card,
 .studio-surface,
 .luxury-panel {
-  background-color: var(--bg-surface);
+  background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  box-shadow: 0 12px 32px -18px rgba(0, 0, 0, 0.72);
+  box-shadow:
+    0 1px 2px rgba(14, 16, 20, 0.04),
+    0 8px 24px -12px rgba(14, 16, 20, 0.08);
 }
 
-/* Flat tonal lift for inner items (NO nested hard border soup!) */
+/* Dramatic Obsidian Cinematic Spotlight (Hero Call / Header / Active Stage) */
+.obsidian-stage {
+  background: linear-gradient(135deg, #0e1014 0%, #141820 55%, #0e1014 100%);
+  color: #f8fafc;
+  border: 1px solid #1f242f;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 20px 44px -20px rgba(14, 16, 20, 0.45);
+}
+
+/* Recessed inner tiles on Studio Light cards */
 .studio-tile,
 .luxury-card {
-  background-color: rgba(255, 255, 255, 0.032);
-  border: 1px solid transparent;
-  transition: background-color 140ms var(--ease-out-studio), border-color 140ms var(--ease-out-studio);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  transition:
+    transform 160ms var(--ease-out-studio),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 160ms var(--ease-out-studio);
 }
 
-.studio-tile:hover,
-button.luxury-card:hover {
-  background-color: rgba(255, 255, 255, 0.058);
+/* Clickable Studio cards with crisp hover elevation */
+.interactive-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow:
+    0 1px 2px rgba(14, 16, 20, 0.04),
+    0 6px 18px -10px rgba(14, 16, 20, 0.07);
+  transition:
+    transform 180ms var(--ease-out-studio),
+    border-color 150ms ease,
+    box-shadow 180ms var(--ease-out-studio),
+    background-color 150ms ease;
 }
 
-/* Frosted glass KPI chips layered exclusively over full-bleed Champion Splash Art */
+@media (hover: hover) and (pointer: fine) {
+  .studio-tile:hover,
+  button.luxury-card:hover {
+    background-color: #ffffff;
+    border-color: var(--border-strong);
+  }
+
+  .interactive-card:hover {
+    transform: translateY(-2px);
+    border-color: #94a3b8;
+    box-shadow:
+      0 2px 6px rgba(14, 16, 20, 0.06),
+      0 14px 28px -12px rgba(14, 16, 20, 0.12);
+  }
+}
+
+.interactive-card:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+/* Glass chips layered strictly over Dark Obsidian Hero Splash Art */
+.bento-glass,
 .studio-glass {
-  background: rgba(14, 14, 18, 0.68);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(14, 16, 20, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .luxury-glass {
-  background: rgba(9, 9, 11, 0.88);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
 
-/* Tactile button physics */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ================= EMIL KOWALSKI INTERACTION PHYSICS ================= */
 .tactical-btn {
+  touch-action: manipulation;
   transition:
-    transform 130ms var(--ease-out-studio),
-    background-color 130ms var(--ease-out-studio),
-    border-color 130ms var(--ease-out-studio),
-    color 130ms var(--ease-out-studio);
+    transform 140ms var(--ease-out-studio),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 150ms var(--ease-out-studio);
 }
 
 .tactical-btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.97);
+}
+
+.drawer-scroll {
+  overscroll-behavior: contain;
+}
+
+@keyframes value-pop {
+  0% {
+    opacity: 0.45;
+    transform: translateY(3px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.value-flash {
+  animation: value-pop 200ms var(--ease-out-studio);
+}
+
+@keyframes tile-pulse-ring {
+  0% {
+    box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.35);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(29, 78, 216, 0);
+  }
+}
+
+.tile-changed {
+  animation: tile-pulse-ring 420ms var(--ease-out-studio);
+}
+
+@keyframes slot-lock-in {
+  0% {
+    transform: scale(0.975);
+    box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.45);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(29, 78, 216, 0);
+  }
+}
+
+.slot-lock-flash {
+  animation: slot-lock-in 300ms var(--ease-out-studio);
+}
+
+@keyframes top-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.loading-shimmer-bar {
+  animation: top-shimmer 1.1s linear infinite;
+}
+
+/* Popovers enter from scale(0.96), NEVER scale(0), anchored via origin-* utility */
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.popover-enter {
+  animation: popover-in 150ms var(--ease-out-studio) forwards;
 }
 
 @keyframes pulse-slot-blue {
   0%,
   100% {
-    box-shadow: inset 0 0 0 1.5px rgba(59, 130, 246, 0.65), 0 8px 24px -8px rgba(59, 130, 246, 0.32);
+    box-shadow:
+      inset 0 0 0 1.5px rgba(29, 78, 216, 0.85),
+      0 6px 18px -6px rgba(29, 78, 216, 0.25);
   }
   50% {
-    box-shadow: inset 0 0 0 1.5px rgba(96, 165, 250, 0.95), 0 8px 28px -6px rgba(59, 130, 246, 0.5);
+    box-shadow:
+      inset 0 0 0 2px rgba(37, 99, 235, 1),
+      0 8px 22px -4px rgba(29, 78, 216, 0.38);
   }
 }
 
 @keyframes pulse-slot-red {
   0%,
   100% {
-    box-shadow: inset 0 0 0 1.5px rgba(239, 68, 68, 0.65), 0 8px 24px -8px rgba(239, 68, 68, 0.32);
+    box-shadow:
+      inset 0 0 0 1.5px rgba(220, 38, 38, 0.85),
+      0 6px 18px -6px rgba(220, 38, 38, 0.25);
   }
   50% {
-    box-shadow: inset 0 0 0 1.5px rgba(248, 113, 113, 0.95), 0 8px 28px -6px rgba(239, 68, 68, 0.5);
+    box-shadow:
+      inset 0 0 0 2px rgba(239, 68, 68, 1),
+      0 8px 22px -4px rgba(220, 38, 38, 0.38);
   }
 }
 
@@ -131,8 +307,205 @@ button.luxury-card:hover {
   animation: pulse-slot-red 2.1s ease-in-out infinite;
 }
 
+/* ================= SCOPED STUDIO-LIGHT HARMONY LAYER =================
+   Ensures deep secondary workspaces & drawers (Scouting, Players, Pool Matrix,
+   Film Room, Whiteboard, Modals) automatically inherit crisp Studio Light contrast
+   while leaving intentional `.obsidian-stage` spotlights untouched. */
+.studio-light-scope :where([class*="text-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#1D4ED8]"]):not([class*="bg-[#2563EB]"]):not([class*="bg-[#DC2626]"]):not([class*="bg-[#E11D48]"]):not([class*="bg-[#F43F5E]"]):not([class*="bg-[#059669]"]):not([class*="bg-[#10B981]"]):not([class*="bg-[#0E1014]"]):not([class*="bg-[#0F172A]"]):not([class*="bg-[#111"]):not([class*="bg-black"]):not([class*="bg-red-"]):not([class*="bg-blue-"]):not([class*="bg-emerald-"]):not([class*="from-[#38BDF8]"]):not([class*="from-[#F43F5E]"]) {
+  color: #0f172a;
+}
+
+.studio-light-scope :where([class*="text-[#F8FAFC]"], [class*="text-[#FAFAFA]"], [class*="text-[#F1F5F9]"], [class*="text-[#E2E8F0]"], [class*="text-[#E4E4E7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #0f172a;
+}
+
+.studio-light-scope :where([class*="text-[#CBD5E1]"], [class*="text-[#D4D4D8]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #334155;
+}
+
+.studio-light-scope :where([class*="text-[#94A3B8]"], [class*="text-[#A1A1AA]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #475569;
+}
+
+.studio-light-scope :where([class*="text-[#E0F2FE]"], [class*="text-[#BFDBFE]"], [class*="text-[#93C5FD]"], [class*="text-[#7DD3FC]"], [class*="text-[#60A5FA]"], [class*="text-[#38BDF8]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #1d4ed8;
+}
+
+.studio-light-scope :where([class*="text-[#FECDD3]"], [class*="text-[#FCA5A5]"], [class*="text-[#FDA4AF]"], [class*="text-[#FB7185]"], [class*="text-[#F87171]"], [class*="text-[#F43F5E]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #dc2626;
+}
+
+.studio-light-scope :where([class*="text-[#A7F3D0]"], [class*="text-[#6EE7B7]"], [class*="text-[#34D399]"], [class*="text-emerald-200"], [class*="text-emerald-300"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #047857;
+}
+
+.studio-light-scope :where([class*="text-[#FEF3C7]"], [class*="text-[#FDE68A]"], [class*="text-[#FCD34D]"], [class*="text-[#F5B963]"], [class*="text-[#FBBF24]"], [class*="text-amber-100"], [class*="text-amber-200"], [class*="text-amber-300"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #b45309;
+}
+
+.studio-light-scope :where([class*="text-[#EDE9FE]"], [class*="text-[#DDD6FE]"], [class*="text-[#C4B5FD]"], [class*="text-[#A78BFA]"], [class*="text-[#C7D2FE]"], [class*="text-[#A5B4FC]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #6d28d9;
+}
+
+.studio-light-scope :where([class*="bg-[#05070B]"], [class*="bg-[#060912]"], [class*="bg-[#070A12]"], [class*="bg-[#070B14]"], [class*="bg-[#080C17]"], [class*="bg-[#091526]"], [class*="bg-[#0A0F1C]"], [class*="bg-[#0A1529]"], [class*="bg-[#0B0F18]"], [class*="bg-[#0B101C]"], [class*="bg-[#0B1E1A]"], [class*="bg-[#0C1220]"], [class*="bg-[#0D1322]"], [class*="bg-[#0D1424]"], [class*="bg-[#0F1626]"], [class*="bg-[#101624]"], [class*="bg-[#111726]"], [class*="bg-[#12192A]"], [class*="bg-[#161019]"], [class*="bg-[#1B0B13]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: #ffffff;
+}
+
+.studio-light-scope :where([class*="bg-white/["], [class*="bg-black/"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-avatar-overlay]) {
+  background-color: #f4f5f7;
+}
+
+.studio-light-scope :where([class*="border-white/"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  border-color: #e2e5ec;
+}
+
+/* ================= BROADCAST OBSIDIAN DARK MODE HARMONY LAYER =================
+   Cleanly transforms Studio Light surfaces into warm carbon graphite (#0A0B0E / #12141A / #191C24)
+   with stark-white active pills (Linear / Apple Pro craft) and zero neon glow slop. */
+.obsidian-dark-scope {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+}
+
+.obsidian-dark-scope .bento-card,
+.obsidian-dark-scope .studio-surface,
+.obsidian-dark-scope .luxury-panel {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 18px 40px -22px rgba(0, 0, 0, 0.85);
+}
+
+.obsidian-dark-scope .studio-tile,
+.obsidian-dark-scope .luxury-card {
+  background: var(--bg-raised);
+  border-color: var(--border-subtle);
+}
+
+.obsidian-dark-scope .interactive-card {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  box-shadow: 0 12px 30px -18px rgba(0, 0, 0, 0.8);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .obsidian-dark-scope .studio-tile:hover,
+  .obsidian-dark-scope button.luxury-card:hover {
+    background-color: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+  .obsidian-dark-scope .interactive-card:hover {
+    border-color: #475569;
+    box-shadow: 0 20px 38px -18px rgba(0, 0, 0, 0.92);
+  }
+}
+
+.obsidian-dark-scope :where([class*="bg-[#F4F5F7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: #0a0b0e;
+}
+
+.obsidian-dark-scope :where([class*="bg-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-white/"]):not([data-team-crest]):not([class*="text-[#05070B]"]):not([class*="text-[#0E1014]"]) {
+  background-color: #12141a;
+}
+
+.obsidian-dark-scope :where([class*="bg-[#F8F9FB]"], [class*="bg-[#F1F5F9]"], [class*="bg-[#EEF0F4]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="text-[#05070B]"]):not([class*="text-[#0E1014]"]) {
+  background-color: #191c24;
+}
+
+.obsidian-dark-scope :where([class*="hover:bg-[#F8F9FB]"], [class*="hover:bg-[#F4F5F7]"], [class*="hover:bg-[#EEF0F4]"], [class*="hover:bg-[#F1F5F9]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: #212530;
+}
+
+/* Active jet-black pills in Light Mode become stark crisp white pills on Dark Graphite (Linear/Vercel craft) */
+.obsidian-dark-scope :where([class*="bg-[#0E1014]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) {
+  background-color: #f4f5f7;
+  color: #0e1014;
+}
+
+.obsidian-dark-scope :where([class*="bg-[#0E1014]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) * {
+  color: #0e1014;
+}
+
+.obsidian-dark-scope :where([class*="border-[#E2E5EC]"], [class*="border-[#EEF0F4]"], [class*="border-[#E6E9F0]"], [class*="border-[#D8DCE6]"], [class*="border-[#CBD5E1]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  border-color: #252a36;
+}
+
+.obsidian-dark-scope :where([class*="divide-[#EEF0F4]"]) > :not([hidden]) ~ :not([hidden]) {
+  border-color: #222631;
+}
+
+.obsidian-dark-scope :where([class*="text-[#0F172A]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#0E1014]"]) {
+  color: #f4f5f7;
+}
+
+.obsidian-dark-scope :where([class*="text-[#334155]"], [class*="text-[#475569]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#0E1014]"]) {
+  color: #cbd5e1;
+}
+
+.obsidian-dark-scope :where([class*="text-[#64748B]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#0E1014]"]) {
+  color: #94a3b8;
+}
+
+/* Crisp dark-surface semantic tints for status panels & badges */
+.obsidian-dark-scope :where([class*="bg-[#EFF6FF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(37, 99, 235, 0.16);
+}
+.obsidian-dark-scope :where([class*="border-[#BFDBFE]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  border-color: rgba(59, 130, 246, 0.35);
+}
+.obsidian-dark-scope :where([class*="text-[#1D4ED8]"], [class*="text-[#1E3A8A]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #60a5fa;
+}
+
+.obsidian-dark-scope :where([class*="bg-[#FEF2F2]"], [class*="bg-[#FEE2E2]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(220, 38, 38, 0.16);
+}
+.obsidian-dark-scope :where([class*="border-[#FECACA]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  border-color: rgba(239, 68, 68, 0.38);
+}
+.obsidian-dark-scope :where([class*="text-[#DC2626]"], [class*="text-[#B91C1C]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #f87171;
+}
+
+.obsidian-dark-scope :where([class*="bg-[#ECFDF5]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(5, 150, 105, 0.16);
+}
+.obsidian-dark-scope :where([class*="border-[#A7F3D0]"], [class*="border-[#6EE7B7]"], [class*="border-[#D1FAE5]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+.obsidian-dark-scope :where([class*="text-[#047857]"], [class*="text-[#059669]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #34d399;
+}
+
+.obsidian-dark-scope :where([class*="bg-[#FFFBEB]"], [class*="bg-[#FEF3C7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(217, 119, 6, 0.16);
+}
+.obsidian-dark-scope :where([class*="border-[#FDE68A]"], [class*="border-[#FCD34D]"], [class*="border-[#FEF3C7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  border-color: rgba(245, 158, 11, 0.36);
+}
+.obsidian-dark-scope :where([class*="text-[#B45309]"], [class*="text-[#92400E]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #fbbf24;
+}
+
+.obsidian-dark-scope :where([class*="bg-[#F5F3FF]"], [class*="bg-[#FDF4FF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(124, 58, 237, 0.18);
+}
+.obsidian-dark-scope :where([class*="border-[#DDD6FE]"], [class*="border-[#F0ABFC]"], [class*="border-[#F5D0FE]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  border-color: rgba(167, 139, 250, 0.38);
+}
+.obsidian-dark-scope :where([class*="text-[#6D28D9]"], [class*="text-[#A21CAF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #c4b5fd;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tactical-btn,
+  .interactive-card,
+  .popover-enter,
+  .value-flash,
+  .tile-changed,
+  .slot-lock-flash,
+  .loading-shimmer-bar,
   .active-slot-gold,
   .active-slot-ruby,
   .active-slot-blue {
@@ -142,12 +515,12 @@ button.luxury-card:hover {
 }
 
 ::selection {
-  background-color: rgba(59, 130, 246, 0.32);
-  color: #ffffff;
+  background-color: rgba(29, 78, 216, 0.18);
+  color: #0f172a;
 }
 
 :focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid #1d4ed8;
   outline-offset: 2px;
 }
 
@@ -161,12 +534,24 @@ button.luxury-card:hover {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(100, 116, 139, 0.3);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.26);
+  background: rgba(71, 85, 105, 0.55);
+}
+
+[data-sonner-toast] {
+  transition:
+    transform 180ms var(--ease-out-studio),
+    opacity 180ms var(--ease-out-studio),
+    height 180ms var(--ease-out-studio) !important;
+}
+
+[data-sonner-toast] [data-action] {
+  cursor: pointer !important;
+  font-weight: 600 !important;
 }
 
 @media print {

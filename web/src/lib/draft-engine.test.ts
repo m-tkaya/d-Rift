@@ -63,7 +63,7 @@ const flyquest: TeamDossier = JSON.parse(
   fs.readFileSync(path.join(dataDir, "teams", "340.json"), "utf-8")
 );
 
-describe("DraftEdge V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () => {
+describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () => {
   it("enforces exact 20-turn FP/SP schedule decoupled from Blue/Red map side", () => {
     const sched = build20TurnSchedule("47351", "54198");
     expect(sched).toHaveLength(20);

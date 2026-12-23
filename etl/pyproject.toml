@@ -3,11 +3,14 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "draftedge-etl"
+name = "d-rift-etl"
 version = "0.1.0"
-description = "DraftEdge LoL GRID ETL, Coach Draft DNA, Elo-Deconfounded Draft Edge & Walk-Forward Backtest Engine"
+description = "d-Rift LoL GRID ETL, Coach Draft DNA, Elo-Deconfounded Draft Edge & Walk-Forward Backtest Engine"
 requires-python = ">=3.12"
-dependencies = ["numpy>=1.26"]
+dependencies = [
+    "numpy>=1.26",
+    "zstandard>=0.23; python_version < '3.14'",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]

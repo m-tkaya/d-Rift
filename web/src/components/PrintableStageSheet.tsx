@@ -2,6 +2,7 @@
 
 import React from "react";
 import type { CoachNote } from "@/lib/coach-notes";
+import type { CompWinConditionRead, ScrimIntelEntry, StageRule } from "@/lib/pro-coach";
 import type {
   ActionSuggestion,
   DraftEdgeBreakdown,
@@ -40,6 +41,9 @@ interface PrintableStageSheetProps {
   macroBullets: string[];
   draftEdge: DraftEdgeBreakdown;
   coachNotes?: CoachNote[];
+  scrimIntel?: ScrimIntelEntry[];
+  stageRules?: StageRule[];
+  winCondition?: CompWinConditionRead;
   locale: Locale;
 }
 
@@ -66,6 +70,9 @@ export function PrintableStageSheet({
   macroBullets,
   draftEdge,
   coachNotes = [],
+  scrimIntel = [],
+  stageRules = [],
+  winCondition,
   locale,
 }: PrintableStageSheetProps) {
   const burnedSet = new Set(burnedFearless.map((b) => b.champion));
@@ -84,8 +91,8 @@ export function PrintableStageSheet({
         <div>
           <h1 className="text-[16px] font-bold tracking-tight">
             {isTr
-              ? `DRAFTEDGE SAHNE REFERANS KÂĞIDI — MAÇ ${gameNumber} (HARD FEARLESS)`
-              : `DRAFTEDGE STAGE REFERENCE SHEET — GAME ${gameNumber} (HARD FEARLESS)`}
+              ? `D-RIFT SAHNE REFERANS KÂĞIDI — MAÇ ${gameNumber} (HARD FEARLESS)`
+              : `D-RIFT STAGE REFERENCE SHEET — GAME ${gameNumber} (HARD FEARLESS)`}
           </h1>
           <div className="font-mono text-[10.5px]">
             {ourTeam.team_name} ({ourMapSide.toUpperCase()} · {ourIsFirstPick ? "1ST PICK FP" : "2ND PICK SP"}) vs{" "}
@@ -227,6 +234,13 @@ export function PrintableStageSheet({
               </li>
             ))}
           </ul>
+          {winCondition?.ready && (
+            <div className="mt-1.5 border-t border-gray-400 pt-1 text-[10px]">
+              <strong>{isTr ? "Kazanma Şartı" : "Win Condition"}:</strong>{" "}
+              {winCondition.ourIdentity.label} vs {winCondition.oppIdentity.label} —{" "}
+              {winCondition.headline}.
+            </div>
+          )}
         </div>
 
         <div className="border border-black p-2">
@@ -246,13 +260,30 @@ export function PrintableStageSheet({
         </div>
       </div>
 
-      {coachNotes.length > 0 && (
+      {(coachNotes.length > 0 || scrimIntel.length > 0 || stageRules.length > 0) && (
         <div className="border border-black p-2 mb-2">
           <h2 className="font-bold uppercase text-[11px] border-b border-black pb-1 mb-1">
-            {isTr ? "6. Sabitlenmiş Koç Hazırlık Notları" : "6. Pinned Coach Prep Notes"}
+            {isTr
+              ? "6. IF–THEN Karar Ağacı, Scrim İstihbaratı & Koç Notları"
+              : "6. IF–THEN Stage Tree, Private Scrim Intel & Pinned Coach Notes"}
           </h2>
           <ul className="list-disc pl-4 space-y-0.5 text-[10.5px]">
-            {coachNotes.slice(0, 5).map((n) => (
+            {stageRules.slice(0, 4).map((sr) => (
+              <li key={sr.id}>
+                <strong>[{isTr ? "EĞER" : "IF"}]</strong> {sr.ifCondition}{" "}
+                <strong>→ [{isTr ? "O ZAMAN" : "THEN"}]</strong> {sr.thenAction}
+              </li>
+            ))}
+            {scrimIntel.slice(0, 4).map((si) => (
+              <li key={si.id}>
+                <strong>
+                  [SCRIM {si.threat === "must_ban" ? (isTr ? "MUTLAK BAN" : "MUST-BAN") : isTr ? "RADAR" : "WATCH"}]{" "}
+                  {si.playerName} ({roleLabel(si.role, locale)}) — {si.champion}
+                </strong>
+                {si.note ? `: ${si.note}` : ""}
+              </li>
+            ))}
+            {coachNotes.slice(0, 4).map((n) => (
               <li key={n.id}>
                 <strong>[{n.target}]</strong> {n.text}
               </li>
@@ -262,9 +293,10 @@ export function PrintableStageSheet({
       )}
 
       <div className="text-[9px] text-gray-600 border-t border-gray-400 pt-1">
-        Match data is provided by GRID. DraftEdge is not endorsed by Riot Games and does not reflect
+        Match data is provided by GRID. d-Rift is not endorsed by Riot Games and does not reflect
         the views or opinions of Riot Games or anyone officially involved in producing or managing
-        Riot Games properties.
+        Riot Games properties. Riot Games and all associated properties are trademarks or registered
+        trademarks of Riot Games, Inc.
       </div>
     </div>
   );

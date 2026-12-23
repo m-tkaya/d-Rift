@@ -1,4 +1,4 @@
-# DraftEdge — Requirements Specification (v3.1 Final Baseline)
+# d-Rift — Requirements Specification (v3.1 Final Baseline)
 
 > **Status:** Locked Baseline v3.1 (Approved)  
 > **Modification Policy:** Protected by `AGENTS.md`. Zero relaxation, stubbing, or removal permitted without explicit user approval.
@@ -10,9 +10,9 @@
 - **COMP-01 (Two-Tier License-Safe Data Boundary):** Repository MUST NOT contain `.zst`, `.jsonl`, `.parquet`, `.sqlite`, `.sqlite3`, `.duckdb`, per-game corpus mirrors, or copies of `meta/*.csv`. Public `web/public/data/*.json` holds **strictly statistical aggregates, model parameters, and 4–5 Cloud9 Kia showcase series draft excerpts**; optional local per-game drill-down writes exclusively to gitignored `web/.local-data/`.
 - **COMP-02 (Reproducible External Data Path):** ETL CLI MUST read raw GRID data from `--data-dir` / `STL_DATA_DIR` (defaulting to `../stl-hackathon-2026-grid-starter`).
 - **COMP-03 (Open-Source License):** Repository root MUST contain a standard MIT `LICENSE` file.
-- **COMP-04 (Full Riot Legal Jibber Jabber & GRID Attribution):** Both `README.md` and the web application footer MUST include: *"Match data is provided by GRID. DraftEdge is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc."*
+- **COMP-04 (Full Riot Legal Jibber Jabber & GRID Attribution):** Both `README.md` and the web application footer MUST include: *"Match data is provided by GRID. d-Rift is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc."*
 - **COMP-05 (Riot Esports Stage Integrity):** Zero LCU hooks or live OCR cheats; LAN stage usability is delivered via a **1-Page Printable A4/Letter Stage Sheet (`@media print`)**.
-- **COMP-06 (English Default + Verified Turkish i18n):** Default UI locale MUST be `en` (English) with complete, verified `tr` (Turkish) translation dictionary.
+- **COMP-06 (English-Only Public UI + Extensible i18n Engine):** Public web application renders cleanly in `en` (English) matching global pro LoL tools (no partial single-region switcher in the navbar), while retaining verified `i18n` dictionaries underneath for future multi-region expansion.
 - **COMP-07 (JetBrains Tooling & Bonus Story):** Repository MUST retain clean `.idea/` project configuration (PyCharm/WebStorm) and `AI_SHOWCASE.md` documenting real JetBrains IDE / Junie / Air workflows.
 - **COMP-08 (Zero Paid Runtime):** Public live web app MUST run with **$0 runtime cost**, zero required login, and zero mandatory external LLM keys through February 3, 2027.
 
@@ -45,7 +45,7 @@
   - Compute **First Selection Advisor** comparison (`Choose Blue Map Side` vs. `Choose 1st Pick [FP1]` vs. `Choose 2nd Pick [SP5 Counter]`) conditioned on current series Fearless lockouts.
 - **FR-09 (Strict Rolling-Origin 2026 Holdout Backtest):**
   - Evaluate all 2026 valid 20-action games chronologically using **strictly prior games (`t_train < t_eval`)** — enforced by an automated unit test checking zero future leakage.
-  - Report Top-1, Top-3, Top-5 Hit Rate and Log-Loss (with seeded 1,000-iteration 95% bootstrap confidence intervals) comparing **DraftEdge Full** against **Patch-Meta-Only** and **Team-Habit-Only** baselines, overall and specifically on **Fearless Game 3–5**.
+  - Report Top-1, Top-3, Top-5 Hit Rate and Log-Loss (with seeded 1,000-iteration 95% bootstrap confidence intervals) comparing **d-Rift Full** against **Patch-Meta-Only** and **Team-Habit-Only** baselines, overall and specifically on **Fearless Game 3–5**.
 
 ### C. Web Application — 3 Integrated Screens + Printable Stage Sheet (`web/`)
 - **FR-10 (Command Header, Active Lineup/Coach Selector, Guided Demo & URL State):**

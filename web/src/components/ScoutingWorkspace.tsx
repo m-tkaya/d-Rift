@@ -2,25 +2,21 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeftRight,
   ChevronDown,
   ChevronUp,
   ClipboardCopy,
   Eye,
   Film,
   Flame,
-  Layers,
   Play,
   Plus,
   Search,
   ShieldAlert,
   Sparkles,
   StickyNote,
-  Swords,
   Trash2,
+  TrendingUp,
   Trophy,
-  UserCheck,
-  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -36,7 +32,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ChampAvatar } from "./ChampAvatar";
+import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { RiftMacroMap } from "./RiftMacroMap";
 import { TeamSwitcherModal } from "./TeamSwitcherModal";
 import {
@@ -44,15 +40,22 @@ import {
   CoachDnaBar,
   EvidenceGradeBadge,
   EvidenceReceiptPill,
+  isTeamTagRedundant,
   KpiMetricTile,
   OrderBadge,
   Season16TimerStrip,
   SectionHeading,
+  SegmentedTabs,
   SideBadge,
+  StageReveal,
   TeamCrest,
 } from "./TacticalPrimitives";
 import { ROLES } from "@/lib/draft-engine";
-import { archetypeLabel, localizeTellLabel, roleLabel, t } from "@/lib/i18n";
+import { archetypeLabel, fmtWL, localizeTellLabel, roleLabel, t } from "@/lib/i18n";
+import {
+  computeDraftToMacroLinkages,
+  solve2026RoFsMinimax,
+} from "@/lib/pro-coach";
 import type { CoachNote, CoachNoteScope } from "@/lib/coach-notes";
 import type {
   DraftModelBundle,
@@ -64,7 +67,6 @@ import type {
   Role,
   ScenarioKey,
   TeamDossier,
-  TeamIndexCard,
   TeamsIndexBundle,
 } from "@/lib/types";
 
@@ -88,7 +90,12 @@ interface ScoutingWorkspaceProps {
   onNavigateCockpit: () => void;
   onNavigatePlanner: () => void;
   loadingTeamId: string | null;
-  externalSlice?: { subTab?: SubTab; scenario?: ScenarioKey; nonce: number } | null;
+  externalSlice?: {
+    subTab?: SubTab;
+    scenario?: ScenarioKey;
+    focusSide?: "our" | "opp";
+    nonce: number;
+  } | null;
   coachNotes?: CoachNote[];
   onAddCoachNote?: (scope: CoachNoteScope, target: string, text: string) => void;
   onDeleteCoachNote?: (id: string) => void;
@@ -132,7 +139,6 @@ export function ScoutingWorkspace({
   oppLineup,
   onSelectOurTeam,
   onSelectOppTeam,
-  onSwapTeams,
   onSwapSub,
   model,
   locale,
@@ -159,7 +165,7 @@ export function ScoutingWorkspace({
 
   useEffect(() => {
     if (!externalSlice) return;
-    setCompareMode(true);
+    setCompareMode(externalSlice.focusSide === "our" ? false : true);
     setEraScope("active");
     if (externalSlice.subTab) setSubTab(externalSlice.subTab);
     if (externalSlice.scenario) setScenario(externalSlice.scenario);
@@ -226,6 +232,24 @@ export function ScoutingWorkspace({
   const h2hRecord = compareMode ? ourTeam.h2h_by_opp?.[oppTeam.team_id] : undefined;
   const fShift = focusedTeam.fearless_shift;
 
+  const rofsMinimax = useMemo(
+    () =>
+      solve2026RoFsMinimax({
+        ourTeam,
+        oppTeam,
+        gameNumber: 1,
+        selector: "us",
+        model,
+        locale,
+      }),
+    [ourTeam, oppTeam, model, locale]
+  );
+
+  const causalMacro = useMemo(
+    () => computeDraftToMacroLinkages(focusedTeam, locale),
+    [focusedTeam, locale]
+  );
+
   const handleCopyExecBrief = () => {
     const denials = oppTeam.how_to_win
       .filter((c) => c.type === "priority_denial" && c.champion)
@@ -241,7 +265,7 @@ export function ScoutingWorkspace({
           `- Protect ${p.champion} (${p.player_name}): ${Math.round(p.ban_against_rate * 100)}% banned (${p.banned_against_k}/${p.games_n}g, +${Math.round(p.excess_ban_rate * 100)}pp vs meta)`
       );
     const md = [
-      `# DraftEdge Executive Scouting Brief: ${ourTeam.team_name} vs ${oppTeam.team_name}`,
+      `# d-Rift Executive Scouting Brief: ${ourTeam.team_name} vs ${oppTeam.team_name}`,
       `Opponent Coach: ${oppTeam.coach_dna.active_regime.head_coach} | Scenario: ${scenarioLabel(scenario, locale)} (n=${summ.games})`,
       h2hRecord
         ? `Head-to-Head: ${h2hRecord.series_wins}–${h2hRecord.series_losses} series (${h2hRecord.wins}W–${h2hRecord.games - h2hRecord.wins}L)`
@@ -296,8 +320,16 @@ export function ScoutingWorkspace({
     share: Math.round(a.share * 100),
   }));
 
+  const heroScoutingChamp = useMemo(() => {
+    const denial = focusedTeam.how_to_win.find((c) => c.type === "priority_denial" && c.champion)?.champion;
+    if (denial && model.champions[denial]) return model.champions[denial];
+    const midTop = focusedTeam.active_lineup.mid?.pool?.[0]?.champion;
+    if (midTop && model.champions[midTop]) return model.champions[midTop];
+    return null;
+  }, [focusedTeam, model.champions]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* Sleek Searchable 44-Team Switcher Modal */}
       <TeamSwitcherModal
         open={switcherSide !== null}
@@ -315,163 +347,181 @@ export function ScoutingWorkspace({
 
       {/* Loading Indicator for Lazy Team Fetch */}
       {loadingTeamId && (
-        <div className="rounded-xl bg-[#3B82F6]/12 px-4 py-2 text-[12px] font-medium text-[#93C5FD]">
+        <div className="rounded-2xl bg-[#38BDF8]/12 border border-[#38BDF8]/25 px-4 py-2.5 text-[12.5px] font-medium text-[#7DD3FC]">
           {t(locale, "loading_team")}
         </div>
       )}
 
-      {/* 1. Unified Compact Team Hero + Scenario-Synchronized KPI Strip (Half the old chrome!) */}
-      <div className="studio-surface rounded-2xl p-5 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <TeamCrest name={focusedTeam.team_name} region={activeExplorer.region} size="lg" />
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="font-display text-[26px] sm:text-[30px] font-bold tracking-[-0.03em] text-[#FAFAFA] leading-none">
-                  {focusedTeam.team_name}
-                </h1>
-                <span className="rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11.5px] font-semibold text-[#D4D4D8] tabular-nums">
-                  Elo {Math.round(focusedTeam.elo)}
-                </span>
-                {compareMode && (
-                  <button
-                    type="button"
-                    onClick={() => setSwitcherSide("our")}
-                    className="inline-flex items-center gap-1 rounded-md bg-[#3B82F6]/14 px-2 py-0.5 text-[11.5px] font-medium text-[#60A5FA] hover:bg-[#3B82F6]/22 cursor-pointer"
-                  >
-                    <span>
-                      {locale === "tr" ? `vs ${ourTeam.team_name}` : `vs ${ourTeam.team_name}`}
-                    </span>
-                  </button>
-                )}
+      {/* 1. CINEMATIC TEAM DOSSIER BENTO STAGE (Dynamic Signature Champion Splash + Frosted Controls) */}
+      <div className="relative bento-card rounded-[30px] overflow-hidden">
+        {heroScoutingChamp && (
+          <ChampSplashBackdrop
+            key={heroScoutingChamp.name}
+            name={heroScoutingChamp.name}
+            ddKey={heroScoutingChamp.dd_key}
+            variant="hero"
+          />
+        )}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -left-20 -top-20 h-64 w-64 rounded-full blur-[90px] ${
+            compareMode ? "bg-[#F43F5E]/18" : "bg-[#38BDF8]/18"
+          }`}
+        />
+
+        <div className="relative z-10 p-6 sm:p-8 space-y-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              {!isTeamTagRedundant(focusedTeam.team_name) && (
+                <TeamCrest name={focusedTeam.team_name} region={activeExplorer.region} size="lg" />
+              )}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 className="font-broadcast text-[38px] sm:text-[48px] font-extrabold uppercase tracking-[-0.015em] text-white leading-[0.95]">
+                    {focusedTeam.team_name}
+                  </h1>
+                  <span className="bento-glass rounded-full px-3 py-1 font-mono text-[11.5px] font-semibold text-white tabular-nums">
+                    Elo {Math.round(focusedTeam.elo)}
+                  </span>
+                  {compareMode && (
+                    <button
+                      type="button"
+                      onClick={() => setSwitcherSide("our")}
+                      className="tactical-btn inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-3 py-1 text-[12px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/28 cursor-pointer backdrop-blur-md"
+                    >
+                      <span>vs {ourTeam.team_name}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-[#CBD5E1]">
+                  <span className="font-medium text-white">{activeExplorer.region}</span>
+                  <span className="text-[#64748B]">·</span>
+                  <span>
+                    {locale === "tr" ? "Baş Koç" : "Head Coach"}:{" "}
+                    <strong className="font-semibold text-white">
+                      {focusedTeam.coach_dna.active_regime.head_coach}
+                    </strong>
+                  </span>
+                  <span className="text-[#64748B]">·</span>
+                  <span className="text-[#94A3B8]">
+                    {eraScope === "active"
+                      ? `${focusedTeam.active_era_label} ${locale === "tr" ? "Aktif Sezon" : "Active Season"}`
+                      : t(locale, "era_all_time")}
+                  </span>
+                </div>
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-[#8E8E99]">
-                <span>{activeExplorer.region}</span>
-                <span>·</span>
-                <span>
-                  {locale === "tr" ? "Baş Koç" : "Head Coach"}:{" "}
-                  <strong className="font-medium text-[#E4E4E7]">
-                    {focusedTeam.coach_dna.active_regime.head_coach}
-                  </strong>
-                </span>
-                <span>·</span>
-                <span>
-                  {eraScope === "active"
-                    ? `${focusedTeam.active_era_label} ${locale === "tr" ? "Aktif Sezon" : "Active Season"}`
-                    : t(locale, "era_all_time")}
-                </span>
-              </div>
+            </div>
+
+            {/* Primary Controls: Mode + Era + Luminous Live Draft CTA */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <SegmentedTabs
+                layoutId="scouting-compare-mode"
+                value={compareMode ? "h2h" : "single"}
+                onChange={(v) => setCompareMode(v === "h2h")}
+                size="xs"
+                options={[
+                  { id: "h2h", label: t(locale, "mode_head_to_head") },
+                  { id: "single", label: t(locale, "mode_single_team") },
+                ]}
+              />
+
+              {focusedTeam.has_dual_era && (
+                <SegmentedTabs
+                  layoutId="scouting-era-scope"
+                  value={eraScope}
+                  onChange={(v) => setEraScope(v)}
+                  size="xs"
+                  options={[
+                    { id: "active", label: "2026", badge: `${focusedTeam.games_2026}g` },
+                    {
+                      id: "all_time",
+                      label: locale === "tr" ? "Tümü" : "All",
+                      badge: `${focusedTeam.macro.all_time_games}g`,
+                    },
+                  ]}
+                />
+              )}
+
+              <button
+                type="button"
+                onClick={onNavigateCockpit}
+                className="tactical-btn inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-2.5 text-[13px] font-bold text-[#05070B] shadow-[0_8px_28px_-6px_rgba(56,189,248,0.5)] hover:bg-[#F1F5F9] cursor-pointer"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>{t(locale, "simulate_in_cockpit")}</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Compare vs Single Mode */}
-            <div className="inline-flex rounded-lg bg-[#09090B] p-0.5">
+          {/* Clean Frosted Action Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.1] pt-4">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setCompareMode(true)}
-                className={`rounded-md px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
-                  compareMode ? "bg-white/12 text-white font-semibold" : "text-[#8E8E99] hover:text-white"
-                }`}
+                onClick={() => setSwitcherSide(compareMode ? "opp" : "our")}
+                className="bento-glass tactical-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium text-[#E2E8F0] hover:bg-white/[0.14] hover:text-white cursor-pointer"
               >
-                {t(locale, "mode_head_to_head")}
+                <Search className="h-3.5 w-3.5 text-[#38BDF8]" />
+                <span>{locale === "tr" ? "Takım Değiştir" : "Switch Team"}</span>
               </button>
+
               <button
                 type="button"
-                onClick={() => setCompareMode(false)}
-                className={`rounded-md px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
-                  !compareMode ? "bg-white/12 text-white font-semibold" : "text-[#8E8E99] hover:text-white"
+                onClick={() =>
+                  onOpenFilmRoom({
+                    teamId: focusedTeam.team_id,
+                    teamName: focusedTeam.team_name,
+                  })
+                }
+                className="bento-glass tactical-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium text-[#E2E8F0] hover:bg-white/[0.14] hover:text-white cursor-pointer"
+              >
+                <Film className="h-3.5 w-3.5 text-[#A78BFA]" />
+                <span>{locale === "tr" ? "Maçlar & Film" : "Matches & Film"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setNotesOpen((v) => !v)}
+                className={`tactical-btn inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[12px] font-medium cursor-pointer backdrop-blur-md ${
+                  notesOpen || focusedTeamNotes.length > 0
+                    ? "border-[#FBBF24]/45 bg-[#FBBF24]/18 text-[#FDE68A]"
+                    : "border-white/[0.12] bg-black/35 text-[#E2E8F0] hover:bg-white/[0.14] hover:text-white"
                 }`}
               >
-                {t(locale, "mode_single_team")}
+                <StickyNote className="h-3.5 w-3.5" />
+                <span>
+                  {locale === "tr" ? "Notlar" : "Notes"}
+                  {focusedTeamNotes.length > 0 ? ` (${focusedTeamNotes.length})` : ""}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyExecBrief}
+                className="bento-glass tactical-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium text-[#E2E8F0] hover:bg-white/[0.14] hover:text-white cursor-pointer"
+              >
+                <ClipboardCopy className="h-3.5 w-3.5 text-[#94A3B8]" />
+                <span>{t(locale, "exec_coach_brief_btn")}</span>
               </button>
             </div>
 
-            {focusedTeam.has_dual_era && (
-              <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11.5px]">
-                <button
-                  type="button"
-                  onClick={() => setEraScope("active")}
-                  className={`rounded-md px-2.5 py-1 cursor-pointer ${
-                    eraScope === "active"
-                      ? "bg-white/12 font-semibold text-white"
-                      : "text-[#8E8E99] hover:text-white"
-                  }`}
-                >
-                  2026 ({focusedTeam.games_2026}g)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEraScope("all_time")}
-                  className={`rounded-md px-2.5 py-1 cursor-pointer ${
-                    eraScope === "all_time"
-                      ? "bg-white/12 font-semibold text-white"
-                      : "text-[#8E8E99] hover:text-white"
-                  }`}
-                >
-                  {locale === "tr" ? "Tümü" : "All"} ({focusedTeam.macro.all_time_games}g)
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setSwitcherSide(compareMode ? "opp" : "our")}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:bg-white/[0.1] cursor-pointer"
-            >
-              <Search className="h-3.5 w-3.5 text-[#A1A1AA]" />
-              <span>{locale === "tr" ? "Takım Değiştir" : "Switch Team"}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                onOpenFilmRoom({
-                  teamId: focusedTeam.team_id,
-                  teamName: focusedTeam.team_name,
-                })
-              }
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:bg-white/[0.1] cursor-pointer"
-            >
-              <Film className="h-3.5 w-3.5 text-[#60A5FA]" />
-              <span>{locale === "tr" ? "Maçlar & Turnuvalar" : "Matches & Tournaments"}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setNotesOpen((v) => !v)}
-              className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium cursor-pointer ${
-                notesOpen || focusedTeamNotes.length > 0
-                  ? "bg-[#FBBF24]/15 text-[#FDE68A]"
-                  : "bg-white/[0.05] text-[#E4E4E7] hover:bg-white/[0.1]"
-              }`}
-            >
-              <StickyNote className="h-3.5 w-3.5" />
-              <span>
-                {locale === "tr" ? "Notlar" : "Notes"}
-                {focusedTeamNotes.length > 0 ? ` (${focusedTeamNotes.length})` : ""}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyExecBrief}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:bg-white/[0.1] cursor-pointer"
-            >
-              <ClipboardCopy className="h-3.5 w-3.5 text-[#A1A1AA]" />
-              <span>{t(locale, "exec_coach_brief_btn")}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onNavigateCockpit}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
-            >
-              <Play className="h-3.5 w-3.5" />
-              <span>{t(locale, "simulate_in_cockpit")}</span>
-            </button>
+            <div className="hidden sm:flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onNavigatePlayers}
+                className="rounded-full px-3 py-1 text-[12px] font-medium text-[#CBD5E1] hover:bg-white/[0.08] hover:text-white cursor-pointer"
+              >
+                {t(locale, "nav_players")} →
+              </button>
+              <button
+                type="button"
+                onClick={onNavigatePlanner}
+                className="rounded-full px-3 py-1 text-[12px] font-medium text-[#CBD5E1] hover:bg-white/[0.08] hover:text-white cursor-pointer"
+              >
+                {t(locale, "nav_planner")} →
+              </button>
+            </div>
           </div>
-        </div>
 
         {/* Optional Pinned Team Coach Notes Drawer */}
         {(notesOpen || focusedTeamNotes.length > 0) && (
@@ -531,7 +581,7 @@ export function ScoutingWorkspace({
                       ? `${focusedTeam.team_name} için sahne notu yaz (Canlı Draft + PDF'de görünür)...`
                       : `Pin a coaching cue for ${focusedTeam.team_name} (surfaces in Live Draft & Stage Sheet)...`
                   }
-                  className="min-w-[220px] flex-1 rounded-lg border border-white/10 bg-[#121215] px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-[#71717A] focus:outline-none"
+                  className="min-w-[220px] flex-1 rounded-lg border border-white/10 bg-[#0B101C]/90 px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-[#71717A] focus:border-[#3B82F6] focus-visible:ring-2 focus-visible:ring-[#3B82F6]/40 focus:outline-none"
                 />
                 <button
                   type="submit"
@@ -545,28 +595,35 @@ export function ScoutingWorkspace({
           </div>
         )}
 
-        {/* 7-Scenario Filter Pills (Bound to ALL KPIs, Tables & RiftMacroMap) */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {SCENARIO_KEYS.map((sk) => {
-            const cnt = activeExplorer.scenarios[sk]?.summary.games ?? 0;
-            const isAct = scenario === sk;
-            return (
-              <button
-                key={sk}
-                type="button"
-                disabled={cnt === 0 && sk !== "all"}
-                onClick={() => setScenario(sk)}
-                className={`tactical-btn rounded-lg px-3 py-1.5 text-[12px] font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                  isAct
-                    ? "bg-[#3B82F6]/18 text-[#93C5FD] ring-1 ring-inset ring-[#3B82F6]/40 font-semibold"
-                    : "bg-white/[0.035] text-[#A1A1AA] hover:bg-white/[0.07] hover:text-white"
-                }`}
-              >
-                {scenarioLabel(sk, locale)}{" "}
-                <span className="font-mono text-[11px] opacity-65">({cnt})</span>
-              </button>
-            );
-          })}
+        {/* 7-Scenario Sliding Filter Ribbon (Immediately flashes KPIs & refreshes active tab!) */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <SegmentedTabs
+            layoutId="scouting-scenario"
+            value={scenario}
+            onChange={(sk) => setScenario(sk)}
+            size="xs"
+            options={SCENARIO_KEYS.map((sk) => {
+              const cnt = activeExplorer.scenarios[sk]?.summary.games ?? 0;
+              return {
+                id: sk,
+                label: scenarioLabel(sk, locale),
+                badge: `(${cnt})`,
+                disabled: cnt === 0 && sk !== "all",
+              };
+            })}
+          />
+          {scenario !== "all" && (
+            <button
+              type="button"
+              onClick={() => setScenario("all")}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#38BDF8]/14 border border-[#38BDF8]/30 px-2.5 py-1 text-[11px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
+            >
+              <span>
+                {locale === "tr" ? "Aktif Filtre:" : "Active Slice:"} {scenarioLabel(scenario, locale)} ({summ.games}g) ·{" "}
+                {locale === "tr" ? "Sıfırla" : "Reset"}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* 6 Synchronized Telemetry KPIs */}
@@ -576,8 +633,8 @@ export function ScoutingWorkspace({
             value={`${Math.round(summ.wr * 100)}%`}
             sub={
               ourScenSumm
-                ? `${summ.wins}W–${summ.games - summ.wins}L · ${ourShort} ${Math.round(ourScenSumm.wr * 100)}%`
-                : `${summ.wins}W–${summ.games - summ.wins}L · ${fmtMinSec(summ.avg_duration_sec)}`
+                ? `${fmtWL(summ.wins, summ.games - summ.wins, locale)} · ${ourShort} ${Math.round(ourScenSumm.wr * 100)}%`
+                : `${fmtWL(summ.wins, summ.games - summ.wins, locale)} · ${fmtMinSec(summ.avg_duration_sec)}`
             }
             tone={summ.wr >= 0.55 ? "emerald" : summ.wr < 0.45 ? "ruby" : "neutral"}
           />
@@ -622,7 +679,7 @@ export function ScoutingWorkspace({
             value={`${Math.round(summ.first_turret_rate * 100)}%`}
             sub={
               ourScenSumm
-                ? `${ourShort}: ${Math.round(ourScenSumm.first_turret_rate * 100)}% · FB ${Math.round(summ.first_blood_rate * 100)}%`
+                ? `${ourShort}: ${Math.round(ourScenSumm.first_turret_rate * 100)}% · ${locale === "tr" ? "İ.Kan" : "FB"} ${Math.round(summ.first_blood_rate * 100)}%`
                 : `${t(locale, "first_blood")}: ${Math.round(summ.first_blood_rate * 100)}%`
             }
             tone="neutral"
@@ -632,8 +689,8 @@ export function ScoutingWorkspace({
             value={`${Math.round(summ.first_grubs_rate * 100)}%`}
             sub={
               ourScenSumm
-                ? `${ourShort}: ${Math.round(ourScenSumm.first_grubs_rate * 100)}% · Hrl ${Math.round(summ.herald_rate * 100)}%`
-                : `Herald: ${Math.round(summ.herald_rate * 100)}%`
+                ? `${ourShort}: ${Math.round(ourScenSumm.first_grubs_rate * 100)}% · ${locale === "tr" ? "Vadi" : "Hrl"} ${Math.round(summ.herald_rate * 100)}%`
+                : `${locale === "tr" ? "Vadi Alameti" : "Herald"}: ${Math.round(summ.herald_rate * 100)}%`
             }
             tone="neutral"
           />
@@ -642,66 +699,42 @@ export function ScoutingWorkspace({
             value={`${Math.round(summ.first_dragon_rate * 100)}%`}
             sub={
               ourScenSumm
-                ? `${ourShort}: ${Math.round(ourScenSumm.first_dragon_rate * 100)}% · Soul ${Math.round(summ.dragon_soul_rate * 100)}%`
+                ? `${ourShort}: ${Math.round(ourScenSumm.first_dragon_rate * 100)}% · ${locale === "tr" ? "Ruh" : "Soul"} ${Math.round(summ.dragon_soul_rate * 100)}%`
                 : `${t(locale, "dragon_soul")}: ${Math.round(summ.dragon_soul_rate * 100)}%`
             }
             tone={summ.dragon_soul_rate >= 0.3 ? "emerald" : "neutral"}
           />
         </div>
 
-        {/* 5 Clean Sub-Tab Navigation */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3.5">
-          <div className="flex flex-wrap items-center gap-1">
-            {(
-              [
-                ["overview", t(locale, "tab_overview")],
-                ["flow", t(locale, "tab_draft_flow")],
-                ["roster", t(locale, "tab_picks_roster")],
-                ["comps", t(locale, "tab_comps_duos")],
-                ["macro", t(locale, "tab_rift_macro")],
-              ] as const
-            ).map(([id, lbl]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setSubTab(id)}
-                className={`tactical-btn rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer ${
-                  subTab === id
-                    ? "bg-white text-[#09090B] font-semibold"
-                    : "text-[#A1A1AA] hover:bg-white/[0.05] hover:text-white"
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
+        </div>
 
-          <div className="hidden sm:flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onNavigatePlayers}
-              className="rounded-lg px-2.5 py-1 text-[12px] text-[#A1A1AA] hover:bg-white/[0.05] hover:text-white cursor-pointer"
-            >
-              {t(locale, "nav_players")} →
-            </button>
-            <button
-              type="button"
-              onClick={onNavigatePlanner}
-              className="rounded-lg px-2.5 py-1 text-[12px] text-[#A1A1AA] hover:bg-white/[0.05] hover:text-white cursor-pointer"
-            >
-              {t(locale, "nav_planner")} →
-            </button>
-          </div>
+        {/* 5 Broadcast Underline Sub-Tabs with Sliding Electric-Sky Indicator */}
+        <div className="bg-[#080B12]/70 px-4 sm:px-6">
+          <SegmentedTabs
+            layoutId="scouting-subtabs"
+            variant="underline"
+            value={subTab}
+            onChange={(id) => setSubTab(id)}
+            options={[
+              { id: "overview", label: t(locale, "tab_overview") },
+              { id: "flow", label: t(locale, "tab_draft_flow") },
+              { id: "roster", label: t(locale, "tab_picks_roster") },
+              { id: "comps", label: t(locale, "tab_comps_duos") },
+              { id: "macro", label: t(locale, "tab_rift_macro") },
+            ]}
+          />
         </div>
       </div>
 
+      {/* Smooth Animated Sub-Tab & Scenario Body */}
+      <StageReveal transitionKey={`${focusedTeam.team_id}-${eraScope}-${scenario}-${subTab}`}>
       {/* ================= SUB-TAB 1: OVERVIEW & MATCHUP ================= */}
       {subTab === "overview" && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
           {/* Left 7 Cols: Priority Denials ("How to Win" + When Burned Fallback) & Tells */}
           <div className="xl:col-span-7 space-y-6">
             {/* Priority Denials & Fearless Pinches */}
-            <div className="luxury-panel rounded-xl p-5">
+            <div className="bento-card rounded-[26px] p-5">
               <SectionHeading
                 title={`${t(locale, "how_to_win_heading")} · ${focusedTeam.team_name}`}
                 right={
@@ -742,7 +775,7 @@ export function ScoutingWorkspace({
                             />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className="truncate font-display text-[17px] font-semibold uppercase text-[#F6F5F1] group-hover:text-[#F0D59B] transition-colors">
+                                <span className="truncate font-display text-[17px] font-semibold uppercase text-[#F6F5F1] group-hover:text-[#7DD3FC] transition-colors">
                                   {card.champion}
                                 </span>
                                 {card.hot_streak && (
@@ -856,18 +889,18 @@ export function ScoutingWorkspace({
 
             {/* Direct Head-to-Head Matchup History (when comparing two teams with shared games) */}
             {h2hRecord && (
-              <div className="luxury-panel rounded-xl p-5 space-y-3.5">
+              <div className="bento-card rounded-[26px] p-5 space-y-3.5">
                 <SectionHeading
                   title={`${t(locale, "h2h_history_heading")}: ${ourTeam.team_name} vs ${oppTeam.team_name}`}
                   right={
-                    <span className="rounded-md border border-[#D9B36C]/40 bg-[#D9B36C]/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#F0D59B] tabular-nums">
+                    <span className="rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#7DD3FC] tabular-nums">
                       {h2hRecord.series_wins}–{h2hRecord.series_losses} {locale === "tr" ? "Seri" : "Series"} ({h2hRecord.wins}W–{h2hRecord.games - h2hRecord.wins}L)
                     </span>
                   }
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 font-mono text-[11px]">
                   <div className="luxury-card rounded-lg p-3">
-                    <div className="text-[9.5px] uppercase text-[#D9B36C] mb-1">
+                    <div className="text-[9.5px] uppercase text-[#38BDF8] mb-1">
                       {ourTeam.team_name} {locale === "tr" ? "En Çok Banladığı" : "Top Bans vs Opp"}
                     </div>
                     <div className="text-[#F6F5F1]">{h2hRecord.bans_by_us.join(" · ") || "—"}</div>
@@ -896,7 +929,7 @@ export function ScoutingWorkspace({
                             },
                           })
                         }
-                        className="tactical-btn luxury-card w-full rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-left text-[11.5px] hover:border-[#D9B36C]/45 cursor-pointer"
+                        className="tactical-btn luxury-card w-full rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-left text-[11.5px] hover:border-[#38BDF8]/45 cursor-pointer"
                       >
                         <div className="flex items-center gap-2 font-mono text-[10.5px]">
                           <span className={`rounded px-1.5 py-0.5 font-bold ${rg.won ? "bg-[#10B981]/18 text-[#34D399]" : "bg-[#E5485E]/15 text-[#FB7185]"}`}>
@@ -923,7 +956,7 @@ export function ScoutingWorkspace({
 
             {/* Fearless Draft Game 1-2 vs Game 3-5 Adaptation Card */}
             {fShift && (fShift.g12_games > 0 || fShift.g35_games > 0) && (
-              <div className="luxury-panel rounded-xl p-5 space-y-3.5">
+              <div className="bento-card rounded-[26px] p-5 space-y-3.5">
                 <SectionHeading
                   title={`${t(locale, "fearless_shift_heading")} · ${focusedTeam.team_name}`}
                   right={
@@ -960,13 +993,13 @@ export function ScoutingWorkspace({
                       {fShift.g12_top_champs.slice(0, 4).map((c) => c.champion).join(", ")}
                     </div>
                   </div>
-                  <div className="luxury-card rounded-lg border-[#D9B36C]/25 p-3 space-y-1.5">
-                    <div className="flex items-center justify-between text-[#D9B36C]">
+                  <div className="luxury-card rounded-lg border-[#38BDF8]/25 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-[#38BDF8]">
                       <span>{locale === "tr" ? "Maç 3–5 (Derin Fearless)" : "Games 3–5 (Deep Fearless)"}</span>
                       <span>n={fShift.g35_games}g</span>
                     </div>
                     <div className="flex items-baseline justify-between">
-                      <span className="text-[17px] font-semibold text-[#F0D59B]">
+                      <span className="text-[17px] font-semibold text-[#7DD3FC]">
                         {fShift.g35_wr !== null ? `${Math.round(fShift.g35_wr * 100)}% WR` : "—"}
                       </span>
                       <span className={(fShift.g35_avg_gd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
@@ -983,7 +1016,7 @@ export function ScoutingWorkspace({
             )}
 
             {/* Evidence-Graded Draft & Macro Tells (Positive-Z Verified + Clickable Receipts!) */}
-            <div className="luxury-panel rounded-xl p-5">
+            <div className="bento-card rounded-[26px] p-5">
               <SectionHeading
                 title={t(locale, "tells_heading")}
                 subtitle={
@@ -1040,11 +1073,11 @@ export function ScoutingWorkspace({
           {/* Right 5 Cols: Real Per-Regime Coach DNA + Target-Ban Protection + 2026 2x2 Matrix + Recent Series */}
           <div className="xl:col-span-5 space-y-6">
             {/* Coaching Staff & Draft DNA */}
-            <div className="luxury-panel rounded-xl p-5 space-y-4">
+            <div className="bento-card rounded-[26px] p-5 space-y-4">
               <SectionHeading
                 title={t(locale, "coach_dna_heading")}
                 right={
-                  <span className="rounded-md border border-[#D9B36C]/30 bg-[#D9B36C]/10 px-2 py-0.5 font-mono text-[10px] text-[#F0D59B]">
+                  <span className="rounded-md border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2 py-0.5 font-mono text-[10px] text-[#7DD3FC]">
                     {activeRegimeInfo.verified ? t(locale, "verified_regime") : t(locale, "stage_derived_regime")}
                   </span>
                 }
@@ -1060,8 +1093,8 @@ export function ScoutingWorkspace({
                       onClick={() => setSelectedRegimeId(rg.regime_id)}
                       className={`tactical-btn rounded-md border px-2.5 py-1 font-mono text-[10px] cursor-pointer ${
                         activeRegimeInfo.regime_id === rg.regime_id
-                          ? "border-[#D9B36C]/55 bg-[#D9B36C]/14 text-[#F0D59B]"
-                          : "border-white/[0.08] bg-[#121218] text-[#8E8E99] hover:text-white"
+                          ? "border-[#38BDF8]/55 bg-[#38BDF8]/14 text-[#7DD3FC]"
+                          : "border-white/[0.08] bg-white/[0.035] text-[#8E8E99] hover:text-white"
                       }`}
                     >
                       {rg.head_coach} · {rg.era_label} ({rg.games}g)
@@ -1087,7 +1120,7 @@ export function ScoutingWorkspace({
                         coachName: activeRegimeInfo.head_coach,
                       })
                     }
-                    className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#D9B36C]/40 bg-[#D9B36C]/12 px-2 py-1 font-mono text-[10px] font-semibold text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+                    className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-1 font-mono text-[10px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
                   >
                     <Film className="h-3 w-3" />
                     {t(locale, "film_inspect_coach_btn")}
@@ -1147,7 +1180,7 @@ export function ScoutingWorkspace({
             </div>
 
             {/* Target-Ban Protection (True Excess vs Global OP!) */}
-            <div className="luxury-panel rounded-xl p-5">
+            <div className="bento-card rounded-[26px] p-5">
               <SectionHeading
                 title={`${t(locale, "self_scout_heading")} · ${compareMode ? ourTeam.team_name : focusedTeam.team_name}`}
                 subtitle={
@@ -1183,7 +1216,7 @@ export function ScoutingWorkspace({
                         size="sm"
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-[13px] font-medium text-[#F6F5F1] group-hover:text-[#F0D59B] transition-colors">
+                        <div className="truncate text-[13px] font-medium text-[#F6F5F1] group-hover:text-[#7DD3FC] transition-colors">
                           {p.champion}{" "}
                           <span className="font-mono text-[10.5px] text-[#8E8E99]">
                             · {p.player_name} ({roleLabel(p.role, locale)})
@@ -1217,7 +1250,7 @@ export function ScoutingWorkspace({
             </div>
 
             {/* 2x2 Side x Order Matrix & Recent Series */}
-            <div className="luxury-panel rounded-xl p-5 space-y-4">
+            <div className="bento-card rounded-[26px] p-5 space-y-4">
               <SectionHeading title={t(locale, "side_order_matrix_heading")} />
               <div className="grid grid-cols-2 gap-2.5 font-mono">
                 {(
@@ -1242,6 +1275,24 @@ export function ScoutingWorkspace({
                   );
                 })}
               </div>
+
+              {compareMode && (
+                <div className="rounded-xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.06] p-3 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono uppercase tracking-wider text-[#7DD3FC]">
+                    <span>{t(locale, "rofs_minimax_title")}</span>
+                    <span className="font-bold text-white">
+                      {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}%{" "}
+                      {t(locale, "rofs_minimax_floor")}
+                    </span>
+                  </div>
+                  <div className="text-[12.5px] font-semibold text-white">
+                    {rofsMinimax.summaryHeadline}
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-[#CBD5E1]">
+                    {rofsMinimax.recommended.oppCounterLabel} · {rofsMinimax.recommended.resultingCellLabel}
+                  </p>
+                </div>
+              )}
 
               <div className="pt-2 border-t border-white/[0.06]">
                 <div className="mb-2 font-mono text-[10.5px] uppercase tracking-wider text-[#8E8E99]">
@@ -1382,7 +1433,7 @@ export function ScoutingWorkspace({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Phase 1 Bans */}
-          <div className="luxury-panel rounded-xl p-5 space-y-4">
+          <div className="bento-card rounded-[26px] p-5 space-y-4">
             <SectionHeading
               title={t(locale, "phase1_bans_heading")}
               subtitle={`${scenarioLabel(scenario, locale)} · n=${flow.draft_20_n} clean 20-action drafts`}
@@ -1420,7 +1471,7 @@ export function ScoutingWorkspace({
                 </div>
               </div>
               <div>
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#F0D59B]">
+                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#7DD3FC]">
                   {t(locale, "bans_against_team")}
                 </div>
                 <div className="space-y-1.5">
@@ -1459,14 +1510,14 @@ export function ScoutingWorkspace({
           </div>
 
           {/* Phase 1 Picks */}
-          <div className="luxury-panel rounded-xl p-5 space-y-4">
+          <div className="bento-card rounded-[26px] p-5 space-y-4">
             <SectionHeading title={t(locale, "phase1_picks_heading")} />
             {/* Role Share Ribbon */}
             <div className="grid grid-cols-5 gap-1.5 font-mono text-[10px]">
               {ROLES.map((r) => (
                 <div key={r} className="luxury-card rounded-md px-2 py-1.5 text-center">
                   <div className="text-[#8E8E99]">{roleLabel(r, locale)}</div>
-                  <div className="mt-0.5 text-[13px] font-semibold text-[#F0D59B]">
+                  <div className="mt-0.5 text-[13px] font-semibold text-[#7DD3FC]">
                     {Math.round((flow.pick_phase_1.opening_role_shares[r] ?? 0) * 100)}%
                   </div>
                 </div>
@@ -1474,7 +1525,7 @@ export function ScoutingWorkspace({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#D9B36C]">
+                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#38BDF8]">
                   {t(locale, "opening_turn")}
                 </div>
                 <div className="space-y-1.5">
@@ -1549,7 +1600,7 @@ export function ScoutingWorkspace({
           </div>
 
           {/* Phase 2 Pinch Bans */}
-          <div className="luxury-panel rounded-xl p-5 space-y-4">
+          <div className="bento-card rounded-[26px] p-5 space-y-4">
             <SectionHeading title={t(locale, "phase2_bans_heading")} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -1584,7 +1635,7 @@ export function ScoutingWorkspace({
                 </div>
               </div>
               <div>
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#F0D59B]">
+                <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[#7DD3FC]">
                   {t(locale, "bans_against_team")}
                 </div>
                 <div className="space-y-1.5">
@@ -1618,7 +1669,7 @@ export function ScoutingWorkspace({
           </div>
 
           {/* Phase 2 Closing & SP5 Counter */}
-          <div className="luxury-panel rounded-xl p-5 space-y-4">
+          <div className="bento-card rounded-[26px] p-5 space-y-4">
             <SectionHeading title={t(locale, "phase2_picks_heading")} />
             <div className="grid grid-cols-5 gap-1.5 font-mono text-[10px]">
               {ROLES.map((r) => (
@@ -1677,7 +1728,7 @@ export function ScoutingWorkspace({
       {subTab === "roster" && (
         <div className="space-y-6">
           {/* Active 5-Lane Starting Lineup */}
-          <div className="luxury-panel rounded-xl p-5">
+          <div className="bento-card rounded-[26px] p-5">
             <SectionHeading
               title={`${t(locale, "active_roster_heading")} · ${focusedTeam.team_name}`}
               subtitle={
@@ -1695,7 +1746,7 @@ export function ScoutingWorkspace({
                   <div key={r} className="luxury-card rounded-xl p-3.5 flex flex-col gap-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="font-mono text-[10px] uppercase tracking-wider text-[#D9B36C]">
+                        <div className="font-mono text-[10px] uppercase tracking-wider text-[#38BDF8]">
                           {roleLabel(r, locale)}
                         </div>
                         <div className="font-display text-[20px] font-semibold text-[#F6F5F1] leading-tight">
@@ -1726,7 +1777,7 @@ export function ScoutingWorkspace({
                       </div>
                       <div>
                         <span className="text-[#71717A]">CW/g </span>
-                        <span className="text-[#F0D59B]">
+                        <span className="text-[#7DD3FC]">
                           {pl.avg_control_wards !== null && pl.avg_control_wards !== undefined
                             ? pl.avg_control_wards.toFixed(1)
                             : "—"}
@@ -1758,7 +1809,7 @@ export function ScoutingWorkspace({
                             onClick={() => onSwapSub(focusedSide, r, cand)}
                             className={`tactical-btn rounded px-2 py-0.5 font-mono text-[9.5px] cursor-pointer ${
                               pl.player_id === cand.player_id
-                                ? "bg-[#D9B36C]/20 text-[#F0D59B] border border-[#D9B36C]/45"
+                                ? "bg-[#38BDF8]/20 text-[#7DD3FC] border border-[#38BDF8]/45"
                                 : "bg-white/[0.03] text-[#8E8E99] border border-white/10 hover:text-white"
                             }`}
                           >
@@ -1785,7 +1836,7 @@ export function ScoutingWorkspace({
                             })
                           }
                           title={t(locale, "film_inspect_champ_hint")}
-                          className="tactical-btn flex w-full items-center justify-between gap-1.5 rounded-md border border-transparent bg-white/[0.02] px-2 py-1 text-left hover:border-[#D9B36C]/45 hover:bg-[#D9B36C]/[0.08] cursor-pointer"
+                          className="tactical-btn flex w-full items-center justify-between gap-1.5 rounded-md border border-transparent bg-white/[0.02] px-2 py-1 text-left hover:border-[#38BDF8]/45 hover:bg-[#38BDF8]/[0.08] cursor-pointer"
                         >
                           <div className="flex items-center gap-1.5 min-w-0">
                             <ChampAvatar
@@ -1851,7 +1902,7 @@ export function ScoutingWorkspace({
 
           {/* Flex Verification Matrix + Scenario Champion Table */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-            <div className="xl:col-span-5 luxury-panel rounded-xl p-5">
+            <div className="xl:col-span-5 bento-card rounded-[26px] p-5">
               <SectionHeading title={t(locale, "flex_matrix_heading")} />
               <div className="space-y-2">
                 {focusedTeam.flex_matrix.slice(0, 8).map((fx) => {
@@ -1891,7 +1942,7 @@ export function ScoutingWorkspace({
               </div>
             </div>
 
-            <div className="xl:col-span-7 luxury-panel rounded-xl p-5 overflow-x-auto">
+            <div className="xl:col-span-7 bento-card rounded-[26px] p-5 overflow-x-auto">
               <SectionHeading
                 title={`${locale === "tr" ? "Şampiyon Seçim Tablosu" : "Champion Pick & GD@14 Table"} (${scenarioLabel(scenario, locale)})`}
               />
@@ -1920,7 +1971,7 @@ export function ScoutingWorkspace({
                         })
                       }
                       title={t(locale, "film_inspect_champ_hint")}
-                      className="hover:bg-[#D9B36C]/[0.07] cursor-pointer transition-colors"
+                      className="hover:bg-[#38BDF8]/[0.07] cursor-pointer transition-colors"
                     >
                       <td className="py-2 pr-2">
                         <div className="flex items-center gap-2">
@@ -1980,7 +2031,7 @@ export function ScoutingWorkspace({
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Archetype Win Rate Recharts Visual */}
-            <div className="lg:col-span-5 luxury-panel rounded-xl p-5">
+            <div className="lg:col-span-5 bento-card rounded-[26px] p-5">
               <SectionHeading title={t(locale, "archetype_dist_heading")} />
               <div className="h-[220px] w-full">
                 <ResponsiveContainer width="100%" height={220}>
@@ -1999,7 +2050,7 @@ export function ScoutingWorkspace({
                     />
                     <Bar dataKey="wr" radius={[0, 5, 5, 0]} barSize={20} isAnimationActive={false}>
                       {archetypeChartData.map((entry, idx) => (
-                        <Cell key={idx} fill={entry.wr >= 55 ? "#D9B36C" : entry.wr < 45 ? "#E5485E" : "#38BDF8"} />
+                        <Cell key={idx} fill={entry.wr >= 55 ? "#38BDF8" : entry.wr < 45 ? "#E5485E" : "#38BDF8"} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -2015,7 +2066,7 @@ export function ScoutingWorkspace({
                   [t(locale, "bot_support_duos"), scenSlice.compositions.duos_bot_support],
                 ] as const
               ).map(([heading, rows]) => (
-                <div key={heading} className="luxury-panel rounded-xl p-5">
+                <div key={heading} className="bento-card rounded-[26px] p-5">
                   <SectionHeading title={heading} />
                   {rows.length === 0 ? (
                     <p className="text-[12px] text-[#71717A]">
@@ -2039,7 +2090,7 @@ export function ScoutingWorkspace({
                               </div>
                             </div>
                           </div>
-                          <span className="shrink-0 font-mono text-[11px] font-semibold text-[#F0D59B]">
+                          <span className="shrink-0 font-mono text-[11px] font-semibold text-[#7DD3FC]">
                             {d.wins}–{d.games - d.wins} ({Math.round(d.wr * 100)}%)
                           </span>
                         </div>
@@ -2052,7 +2103,7 @@ export function ScoutingWorkspace({
           </div>
 
           {/* Signature 5-Champion Stage Drafts */}
-          <div className="luxury-panel rounded-xl p-5">
+          <div className="bento-card rounded-[26px] p-5">
             <SectionHeading title={t(locale, "signature_comps_heading")} />
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
               {activeExplorer.signature_comps.map((sc, idx) => (
@@ -2070,7 +2121,7 @@ export function ScoutingWorkspace({
                       },
                     })
                   }
-                  className="tactical-btn luxury-card rounded-xl p-3.5 space-y-2.5 text-left hover:border-[#D9B36C]/50 cursor-pointer"
+                  className="tactical-btn luxury-card rounded-xl p-3.5 space-y-2.5 text-left hover:border-[#38BDF8]/50 cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
@@ -2216,6 +2267,7 @@ export function ScoutingWorkspace({
                         strokeWidth={2}
                         dot={{ r: 2.5, fill: "#34D399" }}
                         connectNulls
+                        isAnimationActive={false}
                       />
                       <Line
                         type="monotone"
@@ -2224,6 +2276,7 @@ export function ScoutingWorkspace({
                         strokeWidth={2.5}
                         dot={{ r: 3, fill: "#F4F4F5" }}
                         connectNulls
+                        isAnimationActive={false}
                       />
                       <Line
                         type="monotone"
@@ -2233,6 +2286,7 @@ export function ScoutingWorkspace({
                         strokeDasharray="4 4"
                         dot={{ r: 2.5, fill: "#F87171" }}
                         connectNulls
+                        isAnimationActive={false}
                       />
                     </LineChart>
                   </ResponsiveContainer>
@@ -2243,7 +2297,7 @@ export function ScoutingWorkspace({
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Synchronized RiftMacroMap */}
-            <div className="lg:col-span-5 luxury-panel rounded-xl p-5">
+            <div className="lg:col-span-5 bento-card rounded-[26px] p-5">
               <SectionHeading
                 title={t(locale, "rift_macro_heading")}
                 subtitle={`${focusedTeam.team_name} · ${scenarioLabel(scenario, locale)} (n=${summ.games})`}
@@ -2261,7 +2315,7 @@ export function ScoutingWorkspace({
             <div className="lg:col-span-7 space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Warding & Vision Control (GRID Telemetry Goldmine!) */}
-                <div className="luxury-panel rounded-xl p-5 space-y-3">
+                <div className="bento-card rounded-[26px] p-5 space-y-3">
                   <SectionHeading
                     title={t(locale, "warding_discipline_heading")}
                     right={<Eye className="h-4 w-4 text-[#7DD3FC]" />}
@@ -2270,7 +2324,7 @@ export function ScoutingWorkspace({
                   <div className="grid grid-cols-2 gap-2.5 font-mono tabular-nums">
                     <div className="luxury-card rounded-lg p-2.5">
                       <div className="text-[9.5px] uppercase text-[#8E8E99]">{t(locale, "metric_ctrl_wards")}</div>
-                      <div className="mt-0.5 text-[17px] font-semibold text-[#F0D59B]">
+                      <div className="mt-0.5 text-[17px] font-semibold text-[#7DD3FC]">
                         {summ.avg_control_wards !== null && summ.avg_control_wards !== undefined
                           ? summ.avg_control_wards.toFixed(1)
                           : "—"}
@@ -2307,10 +2361,10 @@ export function ScoutingWorkspace({
                 </div>
 
                 {/* Baron Power Play & Lead Conversion (Closeout% / Comeback%) */}
-                <div className="luxury-panel rounded-xl p-5 space-y-3">
+                <div className="bento-card rounded-[26px] p-5 space-y-3">
                   <SectionHeading
                     title={t(locale, "baron_closeout_heading")}
-                    right={<Trophy className="h-4 w-4 text-[#D9B36C]" />}
+                    right={<Trophy className="h-4 w-4 text-[#38BDF8]" />}
                     subtitle={`${scenarioLabel(scenario, locale)} · n=${summ.games}g`}
                   />
                   <div className="grid grid-cols-2 gap-2.5 font-mono tabular-nums">
@@ -2353,7 +2407,7 @@ export function ScoutingWorkspace({
                       <div className="text-[9.5px] uppercase text-[#8E8E99]">
                         {locale === "tr" ? "Geri Dönüş %" : "Deficit Comeback"}
                       </div>
-                      <div className="mt-0.5 text-[16px] font-semibold text-[#F0D59B]">
+                      <div className="mt-0.5 text-[16px] font-semibold text-[#7DD3FC]">
                         {summ.comeback_rate !== null && summ.comeback_rate !== undefined
                           ? `${Math.round(summ.comeback_rate * 100)}%`
                           : "—"}
@@ -2368,7 +2422,7 @@ export function ScoutingWorkspace({
 
               {/* 2-Player Kill-Assist Synergy Network */}
               {focusedTeam.macro.duo_synergy_network && focusedTeam.macro.duo_synergy_network.length > 0 && (
-                <div className="luxury-panel rounded-xl p-5 space-y-3">
+                <div className="bento-card rounded-[26px] p-5 space-y-3">
                   <SectionHeading
                     title={t(locale, "duo_synergy_network_heading")}
                     subtitle={
@@ -2392,7 +2446,7 @@ export function ScoutingWorkspace({
                           </div>
                         </div>
                         <div className="shrink-0 text-right font-mono tabular-nums">
-                          <div className="text-[13px] font-bold text-[#F0D59B]">{lnk.assists_per_game}/g</div>
+                          <div className="text-[13px] font-bold text-[#7DD3FC]">{lnk.assists_per_game}/g</div>
                           <div className="text-[9px] text-[#71717A]">{lnk.total_assists} ast</div>
                         </div>
                       </div>
@@ -2401,47 +2455,133 @@ export function ScoutingWorkspace({
                 </div>
               )}
 
-              {/* Jungler-Conditioned Plan Reads */}
-              <div className="luxury-panel rounded-xl p-5">
+              {/* Draft-to-Macro Causal Linkages (Jungler Objective/Pathing Shifts + Champion GD@14 Shifts vs Team Baseline) */}
+              <div className="bento-card rounded-[26px] p-5 space-y-4">
                 <SectionHeading
-                  title={locale === "tr" ? "Ormancı Şampiyonuna Göre Erken Oyun Planı" : "Jungler-Conditioned Early Plan Reads"}
-                  subtitle={
-                    locale === "tr"
-                      ? "En az 2 gank verisi olmayan ormancılarda sahte koridor tahmini gösterilmez."
-                      : "Empirical Bayes conditioned on jungler lock; displays honest 'insufficient sample' when ganks < 2."
-                  }
+                  title={t(locale, "draft_macro_causal_title")}
+                  subtitle={`${t(locale, "draft_macro_causal_sub")} (${locale === "tr" ? "Taban" : "Base"}: Grubs ${causalMacro.teamBaseGrubsPct}% · Drake ${causalMacro.teamBaseDragonPct}%${causalMacro.teamBaseGd14 !== null ? ` · GD@14 ${causalMacro.teamBaseGd14 >= 0 ? "+" : ""}${causalMacro.teamBaseGd14}g` : ""})`}
                 />
+
+                {/* A. Jungler Lock -> Early Pathing & Objective Deltas */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {Object.entries(focusedTeam.macro.jungler_plan_reads)
-                    .sort((a, b) => b[1].games - a[1].games)
-                    .slice(0, 6)
-                    .map(([jChamp, jInfo]) => (
-                      <div key={jChamp} className="luxury-card flex items-center justify-between gap-2 rounded-lg p-3">
+                  {causalMacro.junglerShifts.slice(0, 6).map((j) => (
+                    <div key={j.champion} className="luxury-card rounded-xl p-3 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <ChampAvatar name={jChamp} ddKey={model.champions[jChamp]?.dd_key} size="sm" />
+                          <ChampAvatar name={j.champion} ddKey={model.champions[j.champion]?.dd_key} size="sm" />
                           <div className="min-w-0">
                             <div className="truncate text-[13px] font-semibold text-[#F6F5F1]">
-                              {jChamp} <span className="font-mono text-[10px] text-[#8E8E99]">({jInfo.games}g)</span>
+                              {j.champion}{" "}
+                              <span className="font-mono text-[10px] text-[#8E8E99]">({j.games}g)</span>
                             </div>
                             <div className="font-mono text-[10px] text-[#A1A1AA]">
-                              Top Start {Math.round(jInfo.start_top_prob * 100)}% · Grubs {Math.round(jInfo.first_grubs_prob * 100)}%
+                              Top {j.startTopPct}%{" "}
+                              <span className={j.startTopDeltaPp >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"}>
+                                ({j.startTopDeltaPp >= 0 ? "+" : ""}
+                                {j.startTopDeltaPp}p)
+                              </span>{" "}
+                              · Grubs {j.grubsPct}%{" "}
+                              <span className={j.grubsDeltaPp >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"}>
+                                ({j.grubsDeltaPp >= 0 ? "+" : ""}
+                                {j.grubsDeltaPp}p)
+                              </span>
                             </div>
                           </div>
                         </div>
-                        <span className="shrink-0 rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-[#F0D59B]">
-                          {jInfo.primary_gank_lane
-                            ? `1st: ${roleLabel(jInfo.primary_gank_lane, locale)}`
+                        <span className="shrink-0 rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-[#7DD3FC]">
+                          {j.primaryGankLane
+                            ? `1st: ${roleLabel(j.primaryGankLane, locale)}${j.totalGanks > 0 ? ` (${j.topGankCount}/${j.totalGanks})` : ""}`
                             : t(locale, "insufficient_gank_data")}
                         </span>
                       </div>
-                    ))}
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06] font-mono text-[10px] text-[#94A3B8]">
+                        <span>
+                          Drake {j.dragonPct}%{" "}
+                          <strong className={j.dragonDeltaPp >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"}>
+                            ({j.dragonDeltaPp >= 0 ? "+" : ""}
+                            {j.dragonDeltaPp}p)
+                          </strong>
+                        </span>
+                        <span className="text-[#CBD5E1] font-semibold">{j.headlineDelta}</span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
+
+                {/* B. Priority Champion Pick -> Early 14m Gold Shift (GD@14 Δ vs Team Baseline) */}
+                {causalMacro.championGoldShifts.length > 0 && (
+                  <div className="pt-2 border-t border-white/[0.07] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#CBD5E1]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <TrendingUp className="h-3.5 w-3.5 text-[#38BDF8]" />
+                        <span>
+                          {locale === "tr"
+                            ? "Öncelik Şampiyonu → 14. Dk Altın Kayması (GD@14 Δ · 3+ maç)"
+                            : "Priority Pick → 14m Gold Shift (GD@14 Δ vs Team Avg · 3+g)"}
+                        </span>
+                      </span>
+                      <span className="font-mono text-[10px] text-[#8E8E99]">
+                        {locale === "tr" ? "Maç kanıtı için tıkla" : "Click for receipts"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {causalMacro.championGoldShifts.slice(0, 4).map((cg) => (
+                        <button
+                          key={`${cg.champion}-${cg.role}`}
+                          type="button"
+                          onClick={() =>
+                            onInspectEvidence({
+                              title: `${focusedTeam.team_name} · ${cg.champion} (${cg.player})`,
+                              subtitle: `GD@14 ${cg.avgGd14 >= 0 ? "+" : ""}${cg.avgGd14}g (${cg.gd14DeltaVsTeam >= 0 ? "+" : ""}${cg.gd14DeltaVsTeam}g vs team avg) · ${cg.wins}/${cg.games}g (${cg.wrPct}%)`,
+                              teamName: focusedTeam.team_name,
+                              champion: cg.champion,
+                              receiptIds: cg.receiptIds,
+                              gameLog: focusedTeam.game_log,
+                              totalK: cg.wins,
+                              totalN: cg.games,
+                              totalLabel: `${cg.wins}/${cg.games}g`,
+                            })
+                          }
+                          className="tactical-btn luxury-card flex items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left hover:border-[#38BDF8]/45 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ChampAvatar
+                              name={cg.champion}
+                              ddKey={model.champions[cg.champion]?.dd_key}
+                              size="xs"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-[12px] font-semibold text-white">
+                                {cg.champion}{" "}
+                                <span className="font-normal text-[#94A3B8]">· {cg.player}</span>
+                              </div>
+                              <div className="font-mono text-[10px] text-[#8E8E99]">
+                                {cg.wins}/{cg.games}g ({cg.wrPct}% WR) · GD@14 {cg.avgGd14 >= 0 ? "+" : ""}
+                                {cg.avgGd14}g
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                              cg.gd14DeltaVsTeam >= 0
+                                ? "bg-[#10B981]/16 text-[#34D399]"
+                                : "bg-[#F43F5E]/16 text-[#FDA4AF]"
+                            }`}
+                          >
+                            {cg.gd14DeltaVsTeam >= 0 ? "+" : ""}
+                            {cg.gd14DeltaVsTeam}g Δ
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Active Tournament Drift */}
-              <div className="luxury-panel rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="bento-card rounded-[26px] p-5 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#D9B36C]">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#38BDF8]">
                     <Sparkles className="h-3.5 w-3.5" />
                     {t(locale, "tournament_calib_heading")}
                   </div>
@@ -2453,7 +2593,7 @@ export function ScoutingWorkspace({
                 <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums">
                   <span className="luxury-card rounded-lg px-3 py-1.5">
                     WR{" "}
-                    <strong className="text-[#F0D59B]">
+                    <strong className="text-[#7DD3FC]">
                       {Math.round(focusedTeam.macro.tournament_calibration.event_win_rate * 100)}%
                     </strong>
                   </span>
@@ -2489,6 +2629,7 @@ export function ScoutingWorkspace({
           </div>
         </div>
       )}
+      </StageReveal>
     </div>
   );
 }

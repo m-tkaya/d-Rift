@@ -1,7 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { getChampionPortraitUrl, getChampionSplashUrl } from "@/lib/draft-engine";
+import React, { memo, useEffect, useState } from "react";
+import {
+  getChampionCenteredSplashUrl,
+  getChampionLoadingUrl,
+  getChampionPortraitUrl,
+  getChampionSplashUrl,
+} from "@/lib/draft-engine";
+import type { Locale } from "@/lib/types";
 
 interface ChampAvatarProps {
   name: string;
@@ -9,15 +15,16 @@ interface ChampAvatarProps {
   size?: "xs" | "sm" | "md" | "lg" | "xl";
   burnedGame?: number;
   banned?: boolean;
+  locale?: Locale;
   className?: string;
 }
 
 const SIZE_MAP = {
-  xs: "w-6 h-6 text-[9.5px] rounded-[5px]",
-  sm: "w-8 h-8 text-[10.5px] rounded-[6px]",
-  md: "w-10 h-10 text-xs rounded-[7px]",
-  lg: "w-12 h-12 text-sm rounded-[8px]",
-  xl: "w-14 h-14 text-base rounded-[9px]",
+  xs: "w-6 h-6 text-[9.5px] rounded-md",
+  sm: "w-8 h-8 text-[10.5px] rounded-lg",
+  md: "w-10 h-10 text-xs rounded-xl",
+  lg: "w-12 h-12 text-sm rounded-xl",
+  xl: "w-14 h-14 text-base rounded-2xl",
 };
 
 function getChampMonogram(name: string): string {
@@ -28,35 +35,45 @@ function getChampMonogram(name: string): string {
     : clean.slice(0, 2).toUpperCase() || "CH";
 }
 
-export function ChampAvatar({
+export const ChampAvatar = memo(function ChampAvatar({
   name,
   ddKey,
   size = "sm",
   burnedGame,
   banned = false,
+  locale = "en",
   className = "",
 }: ChampAvatarProps) {
+  const isTr = locale === "tr";
   const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
     setImgError(false);
   }, [name, ddKey]);
 
-  const url = !imgError ? getChampionPortraitUrl(name, ddKey) : null;
+  const rawUrl = !imgError ? getChampionPortraitUrl(name, ddKey) : null;
+  const url = rawUrl && rawUrl.trim().length > 0 ? rawUrl : null;
   const initials = getChampMonogram(name);
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden bg-[#19191E] ring-1 ring-inset ring-white/10 select-none ${SIZE_MAP[size]} ${className}`}
-      title={burnedGame ? `${name} — Fearless Locked (Game ${burnedGame})` : name}
+      className={`relative shrink-0 overflow-hidden bg-[#141820] ring-1 ring-inset ring-black/15 select-none ${SIZE_MAP[size]} ${className}`}
+      title={
+        burnedGame
+          ? isTr
+            ? `${name} — Fearless Kilitli (Maç ${burnedGame})`
+            : `${name} — Fearless Locked (Game ${burnedGame})`
+          : name
+      }
     >
       {url ? (
         <img
           src={url}
           alt={name}
           loading="lazy"
+          decoding="async"
           onError={() => setImgError(true)}
-          className={`h-full w-full object-cover scale-[1.08] ${
+          className={`h-full w-full object-cover scale-[1.08] transition-transform duration-300 ${
             burnedGame
               ? "grayscale contrast-75 opacity-30"
               : banned
@@ -66,7 +83,7 @@ export function ChampAvatar({
         />
       ) : (
         <div
-          className={`relative flex h-full w-full items-center justify-center bg-[#1F1F27] font-display font-bold text-[#D4D4D8] ${
+          className={`relative flex h-full w-full items-center justify-center bg-[#172033] font-display font-bold text-[#E2E8F0] ${
             burnedGame || banned ? "opacity-35" : ""
           }`}
         >
@@ -75,85 +92,212 @@ export function ChampAvatar({
       )}
 
       {burnedGame !== undefined && (
-        <div className="absolute inset-0 flex items-end justify-end bg-black/45 p-[2px]">
-          <span className="rounded-[3px] bg-[#E2B978] px-1 py-[0.5px] font-mono text-[8.5px] font-bold leading-none text-[#09090B]">
-            G{burnedGame}
+        <div
+          data-avatar-overlay="1"
+          style={{ backgroundColor: "rgba(14, 16, 20, 0.56)" }}
+          className="absolute inset-0 flex items-end justify-end p-[2px]"
+        >
+          <span className="rounded bg-[#F59E0B] px-1 py-[0.5px] font-mono text-[8.5px] font-bold leading-none text-[#0E1014]">
+            {isTr ? `M${burnedGame}` : `G${burnedGame}`}
           </span>
         </div>
       )}
 
       {banned && !burnedGame && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 ring-1 ring-inset ring-[#EF4444]/70">
-          <div className="h-[2px] w-[135%] -rotate-45 bg-[#EF4444]" />
+        <div
+          data-avatar-overlay="1"
+          style={{ backgroundColor: "rgba(14, 16, 20, 0.28)" }}
+          className="pointer-events-none absolute inset-0 flex items-center justify-center ring-1 ring-inset ring-[#DC2626]/90"
+        >
+          <div className="h-[2px] w-[135%] -rotate-45 bg-[#DC2626]" />
         </div>
       )}
     </div>
   );
-}
+});
 
 /**
- * Full-bleed horizontal Riot Splash-Art backdrop for Hero Banners, Broadcast Draft Pick Slots, and Podium Cards.
+ * Full-bleed cinematic Riot Centered Splash-Art backdrop (with automatic fallback to wide splash).
+ * Designed to let rich LoL champion artwork glow cleanly behind Apple-TV-grade frosted glass & typography.
  */
-export function ChampSplashBackdrop({
+export const ChampSplashBackdrop = memo(function ChampSplashBackdrop({
   name,
   ddKey,
   align = "left",
   dimmed = false,
   tone = "neutral",
   variant = "slot",
+  hoverZoom = false,
 }: {
   name: string;
   ddKey?: string;
   align?: "left" | "right";
   dimmed?: boolean;
   tone?: "neutral" | "ruby" | "gold" | "blue";
-  variant?: "slot" | "hero" | "podium";
+  variant?: "slot" | "hero" | "podium" | "spotlight" | "split-left" | "split-right";
+  hoverZoom?: boolean;
 }) {
-  const [imgError, setImgError] = useState(false);
+  const [fallbackStep, setFallbackStep] = useState<0 | 1 | 2>(0);
 
   useEffect(() => {
-    setImgError(false);
+    setFallbackStep(0);
   }, [name, ddKey]);
 
-  const splashUrl = !imgError ? getChampionSplashUrl(name, ddKey) : null;
+  const rawSplashUrl =
+    fallbackStep === 0
+      ? getChampionCenteredSplashUrl(name, ddKey)
+      : fallbackStep === 1
+        ? getChampionSplashUrl(name, ddKey)
+        : null;
+  const splashUrl = rawSplashUrl && rawSplashUrl.trim().length > 0 ? rawSplashUrl : null;
+
+  // Verify decorative backdrop URL off-DOM so fallback advances cleanly without decorative <img> nodes
+  useEffect(() => {
+    if (!splashUrl || typeof window === "undefined") return;
+    let cancelled = false;
+    const probe = new window.Image();
+    probe.onerror = () => {
+      if (!cancelled) setFallbackStep((s) => (s < 2 ? ((s + 1) as 1 | 2) : 2));
+    };
+    probe.src = splashUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [splashUrl]);
 
   const scrimGradient =
     variant === "hero"
-      ? "linear-gradient(90deg, rgba(18,18,21,0.98) 0%, rgba(18,18,21,0.88) 38%, rgba(18,18,21,0.38) 72%, rgba(18,18,21,0.18) 100%), linear-gradient(180deg, rgba(18,18,21,0.12) 0%, rgba(18,18,21,0.88) 100%)"
-      : variant === "podium"
-        ? "linear-gradient(180deg, rgba(18,18,21,0.15) 0%, rgba(18,18,21,0.68) 65%, rgba(18,18,21,0.96) 100%)"
-        : tone === "ruby"
-          ? "linear-gradient(90deg, rgba(22,12,15,0.96) 0%, rgba(22,12,15,0.86) 52%, rgba(22,12,15,0.34) 100%)"
-          : tone === "blue"
-            ? "linear-gradient(90deg, rgba(14,19,29,0.96) 0%, rgba(14,19,29,0.84) 52%, rgba(14,19,29,0.30) 100%)"
-            : align === "left"
-              ? "linear-gradient(90deg, rgba(16,16,20,0.96) 0%, rgba(16,16,20,0.84) 50%, rgba(16,16,20,0.24) 100%)"
-              : "linear-gradient(270deg, rgba(16,16,20,0.96) 0%, rgba(16,16,20,0.84) 50%, rgba(16,16,20,0.24) 100%)";
+      ? "linear-gradient(100deg, rgba(14,16,20,0.96) 0%, rgba(14,16,20,0.84) 42%, rgba(14,16,20,0.28) 72%, rgba(14,16,20,0.44) 100%), linear-gradient(180deg, rgba(14,16,20,0.16) 0%, rgba(14,16,20,0.1) 45%, rgba(14,16,20,0.92) 100%)"
+      : variant === "spotlight"
+        ? "linear-gradient(102deg, rgba(14,16,20,0.97) 0%, rgba(14,16,20,0.82) 48%, rgba(14,16,20,0.16) 100%), linear-gradient(180deg, rgba(14,16,20,0.1) 0%, rgba(14,16,20,0.84) 100%)"
+        : variant === "podium"
+          ? "linear-gradient(180deg, rgba(14,16,20,0.06) 0%, rgba(14,16,20,0.34) 48%, rgba(14,16,20,0.94) 100%)"
+          : variant === "split-left"
+            ? "linear-gradient(90deg, rgba(14,16,20,0.42) 0%, rgba(14,16,20,0.78) 72%, rgba(14,16,20,0.98) 100%), linear-gradient(180deg, rgba(14,16,20,0.15) 0%, rgba(14,16,20,0.88) 100%)"
+            : variant === "split-right"
+              ? "linear-gradient(270deg, rgba(14,16,20,0.42) 0%, rgba(14,16,20,0.78) 72%, rgba(14,16,20,0.98) 100%), linear-gradient(180deg, rgba(14,16,20,0.15) 0%, rgba(14,16,20,0.88) 100%)"
+              : tone === "ruby"
+                ? "linear-gradient(270deg, rgba(28,10,18,0.92) 0%, rgba(18,10,16,0.72) 52%, rgba(14,10,16,0.22) 100%)"
+                : tone === "blue"
+                  ? "linear-gradient(90deg, rgba(8,18,34,0.92) 0%, rgba(10,16,28,0.72) 52%, rgba(10,16,28,0.22) 100%)"
+                  : align === "left"
+                    ? "linear-gradient(90deg, rgba(14,16,20,0.92) 0%, rgba(14,16,20,0.72) 52%, rgba(14,16,20,0.22) 100%)"
+                    : "linear-gradient(270deg, rgba(14,16,20,0.92) 0%, rgba(14,16,20,0.72) 52%, rgba(14,16,20,0.22) 100%)";
 
-  const imgClass =
+  const bgPosition =
     variant === "hero"
-      ? "object-[75%_22%] opacity-90"
-      : variant === "podium"
-        ? "object-[50%_20%] opacity-85"
-        : `${align === "left" ? "object-[76%_18%]" : "object-[24%_18%] scale-x-[-1]"} ${
-            dimmed ? "grayscale opacity-25" : tone === "ruby" ? "grayscale-[30%] opacity-55" : "opacity-68"
-          }`;
+      ? "68% 22%"
+      : variant === "spotlight"
+        ? "72% 20%"
+        : variant === "podium"
+          ? "50% 18%"
+          : variant === "split-left"
+            ? "38% 20%"
+            : variant === "split-right"
+              ? "62% 20%"
+              : align === "left"
+                ? "74% 20%"
+                : "26% 20%";
+
+  const bgClass =
+    variant === "hero"
+      ? "opacity-95"
+      : variant === "spotlight"
+        ? "opacity-88"
+        : variant === "podium"
+          ? "opacity-95"
+          : variant === "split-left" || variant === "split-right"
+            ? "opacity-85"
+            : `${align === "right" ? "scale-x-[-1]" : ""} ${
+                dimmed ? "grayscale opacity-30" : tone === "ruby" ? "opacity-75" : "opacity-82"
+              }`;
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden select-none" aria-hidden="true">
       {splashUrl ? (
-        <img
-          src={splashUrl}
-          alt=""
-          loading="lazy"
-          onError={() => setImgError(true)}
-          className={`h-full w-full object-cover transition-transform duration-500 ${imgClass}`}
+        <div
+          role="presentation"
+          style={{
+            backgroundImage: `url("${splashUrl}")`,
+            backgroundPosition: bgPosition,
+            backgroundSize: "cover",
+          }}
+          className={`h-full w-full transition-transform duration-700 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+            hoverZoom ? "group-hover:scale-[1.06]" : ""
+          } ${bgClass}`}
         />
       ) : (
-        <div className="h-full w-full bg-[#16161B]" />
+        <div className="h-full w-full bg-gradient-to-br from-[#111827] via-[#0B0F1A] to-[#05070B]" />
       )}
 
       <div className="absolute inset-0" style={{ background: scrimGradient }} />
     </div>
   );
-}
+});
+
+/**
+ * Tall vertical Riot Loading-Screen Art backdrop (308x560 native aspect) for Podium & Showcase Bento Cards.
+ */
+export const ChampLoadingBackdrop = memo(function ChampLoadingBackdrop({
+  name,
+  ddKey,
+  hoverZoom = true,
+}: {
+  name: string;
+  ddKey?: string;
+  hoverZoom?: boolean;
+}) {
+  const [fallbackStep, setFallbackStep] = useState<0 | 1 | 2>(0);
+
+  useEffect(() => {
+    setFallbackStep(0);
+  }, [name, ddKey]);
+
+  const rawUrl =
+    fallbackStep === 0
+      ? getChampionLoadingUrl(name, ddKey)
+      : fallbackStep === 1
+        ? getChampionCenteredSplashUrl(name, ddKey)
+        : null;
+  const url = rawUrl && rawUrl.trim().length > 0 ? rawUrl : null;
+
+  useEffect(() => {
+    if (!url || typeof window === "undefined") return;
+    let cancelled = false;
+    const probe = new window.Image();
+    probe.onerror = () => {
+      if (!cancelled) setFallbackStep((s) => (s < 2 ? ((s + 1) as 1 | 2) : 2));
+    };
+    probe.src = url;
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden select-none" aria-hidden="true">
+      {url ? (
+        <div
+          role="presentation"
+          style={{
+            backgroundImage: `url("${url}")`,
+            backgroundPosition: "50% 14%",
+            backgroundSize: "cover",
+          }}
+          className={`h-full w-full transition-transform duration-700 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+            hoverZoom ? "group-hover:scale-[1.07]" : ""
+          }`}
+        />
+      ) : (
+        <div className="h-full w-full bg-gradient-to-b from-[#172033] to-[#080B12]" />
+      )}
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(5,7,11,0.08) 0%, rgba(5,7,11,0.22) 45%, rgba(5,7,11,0.88) 82%, rgba(5,7,11,0.97) 100%)",
+        }}
+      />
+    </div>
+  );
+});

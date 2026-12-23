@@ -1,5 +1,5 @@
 """
-End-to-End DraftEdge V3 ETL Orchestrator (`python -m draftedge_etl.build_all`).
+End-to-End d-Rift V3 ETL Orchestrator (`python -m drift_etl.build_all`).
 
 Reads external `STL_DATA_DIR`, builds split-JSON lean aggregate bundles strictly `< 4.0 MB` (`NFR-02`):
   - `web/public/data/teams_index.json` (~145 KB global metadata + 44 team summary cards + 220 pro starters)
@@ -833,7 +833,7 @@ def build_all_bundles(
     )
     print(
         f"2025-H2 Validation Top-5: {bt_25.get('top5', 0)*100:.2f}% | "
-        f"2026 Holdout Top-5: DraftEdge Full = {bt_full.get('top5', 0)*100:.2f}% "
+        f"2026 Holdout Top-5: d-Rift Full = {bt_full.get('top5', 0)*100:.2f}% "
         f"(Top-1={bt_full.get('top1', 0)*100:.2f}%, Top-3={bt_full.get('top3', 0)*100:.2f}%, "
         f"95% CI {bt_full.get('top5_ci95')}) vs Patch-Meta Baseline = {bt_meta.get('top5', 0)*100:.2f}%"
     )
@@ -854,7 +854,7 @@ def build_all_bundles(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build DraftEdge V3 aggregate bundles from official GRID dataset.")
+    parser = argparse.ArgumentParser(description="Build d-Rift V3 aggregate bundles from official GRID dataset.")
     parser.add_argument("--data-dir", default=None, help="Path to stl-hackathon-2026-grid-starter")
     parser.add_argument("--out-dir", default=None, help="Output directory for aggregate JSON bundles")
     parser.add_argument("--workers", type=int, default=None, help="Max worker processes")

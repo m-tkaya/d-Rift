@@ -1,0 +1,2460 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  ArrowLeft,
+  BarChart3,
+  ChevronDown,
+  ChevronRight,
+  Compass,
+  FileText,
+  Film,
+  Keyboard,
+  Layers,
+  LayoutGrid,
+  Moon,
+  Play,
+  Printer,
+  Search,
+  Share2,
+  ShieldCheck,
+  Sun,
+  Swords,
+  TrendingUp,
+  UserCheck,
+  X,
+} from "lucide-react";
+import { Toaster, toast } from "sonner";
+import { Bo5SeriesPlanner } from "./Bo5SeriesPlanner";
+import { ChampionFilmRoomModal } from "./ChampionFilmRoomModal";
+import { CommandSearchModal } from "./CommandSearchModal";
+import { DRiftLogo } from "./DRiftLogo";
+import { DraftCockpitView } from "./DraftCockpitView";
+import { EvidenceDrawer } from "./EvidenceDrawer";
+import { GuidedTour } from "./GuidedTour";
+import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
+import { MatchupPoolMatrixView } from "./MatchupPoolMatrixView";
+import { MethodologyDrawer } from "./MethodologyDrawer";
+import { PatchIntelDrawer } from "./PatchIntelDrawer";
+import { PlayerIntelligenceView, type PlayerLabExternalFocus } from "./PlayerIntelligenceView";
+import { PrepBrief } from "./PrepBrief";
+import { PrintableStageSheet } from "./PrintableStageSheet";
+import { ProofLab } from "./ProofLab";
+import { ScoutingWorkspace } from "./ScoutingWorkspace";
+import { StageWhiteboardModal } from "./StageWhiteboardModal";
+import { StageReveal, TeamCrest } from "./TacticalPrimitives";
+import { TeamSwitcherModal } from "./TeamSwitcherModal";
+import {
+  normalizeWorkspace,
+  resolveDistinctMatchup,
+  sanitizeMatchupPair,
+} from "@/lib/brief-engine";
+import {
+  advise2026FirstSelection,
+  autoFillBo5Series,
+  build20TurnSchedule,
+  computeEloDeconfoundedDraftEdge,
+  computeLiveMacroPlanRead,
+  decodeScenarioFromQuery,
+  detectDuoLockThreats,
+  encodeScenarioToQuery,
+  recommendSlotActions,
+  resolveTeamRolesAndFlex,
+} from "@/lib/draft-engine";
+import {
+  createCoachNote,
+  getRelevantCoachNotes,
+  loadCoachNotes,
+  saveCoachNotes,
+  type CoachNote,
+  type CoachNoteScope,
+} from "@/lib/coach-notes";
+import {
+  computeCompWinCondition,
+  createScrimIntelEntry,
+  createStageRule,
+  getTeamScrimIntel,
+  loadPoolTierOverrides,
+  loadScrimIntel,
+  loadStageRules,
+  poolOverrideKey,
+  savePoolTierOverrides,
+  saveScrimIntel,
+  saveStageRules,
+  type CoachPackExport,
+  type CoachTierOverride,
+  type DraftBranchId,
+  type DraftBranchSnapshot,
+  type PoolTierOverrideMap,
+  type ScrimIntelEntry,
+  type ScrimThreatLevel,
+  type StageRule,
+} from "@/lib/pro-coach";
+import {
+  hydrateMatchFilmBundle,
+  hydrateShowcaseSeriesToFilm,
+} from "@/lib/film-room";
+import { fmtInt, t } from "@/lib/i18n";
+import type { ScoutingSubTab } from "@/lib/search-engine";
+import type {
+  ActiveWorkspace,
+  Bo5GamePlan,
+  DraftModelBundle,
+  EvidenceSelection,
+  FearlessBurnRecord,
+  FilmRoomQuery,
+  HydratedFilmMatch,
+  Locale,
+  MapSide,
+  MatchFilmBundle,
+  PatchIntelBundle,
+  PlayerProfile,
+  Role,
+  ScenarioKey,
+  ShowcaseSeries,
+  TeamDossier,
+  TeamsIndexBundle,
+  ValidationReportBundle,
+} from "@/lib/types";
+
+interface DRiftAppProps {
+  teamsIndex: TeamsIndexBundle;
+  initialTeams: Record<string, TeamDossier>;
+  defaultOurTeamId: string;
+  defaultOppTeamId: string;
+  model: DraftModelBundle;
+  showcaseSeries: ShowcaseSeries[];
+  validationReport: ValidationReportBundle;
+  patchIntel: PatchIntelBundle;
+}
+
+const MATCHUP_STORAGE_KEY = "drift_matchup_v1";
+
+function workspaceLabel(ws: ActiveWorkspace, locale: Locale): string {
+  switch (ws) {
+    case "prep":
+      return t(locale, "nav_prep");
+    case "pool":
+      return t(locale, "nav_pool");
+    case "plan":
+      return t(locale, "nav_plan");
+    case "draft":
+      return t(locale, "nav_draft");
+    case "proof":
+      return t(locale, "nav_proof");
+    case "scouting":
+      return t(locale, "nav_scouting");
+    case "players":
+      return t(locale, "nav_players");
+  }
+}
+
+function buildAppUrl(
+  ws: ActiveWorkspace,
+  our: string,
+  opp: string,
+  defaultOur: string,
+  defaultOpp: string
+): string {
+  if (typeof window === "undefined") return "/";
+  const currentParams = new URLSearchParams(window.location.search);
+  const nextParams = new URLSearchParams();
+  if (ws !== "prep") nextParams.set("ws", ws);
+  if (our !== defaultOur || opp !== defaultOpp) {
+    nextParams.set("our", our);
+    nextParams.set("opp", opp);
+  }
+  if (currentParams.get("public") === "1") {
+    nextParams.set("public", "1");
+  }
+  const qs = nextParams.toString();
+  return `${window.location.pathname}${qs ? `?${qs}` : ""}`;
+}
+
+export function DRiftApp({
+  teamsIndex,
+  initialTeams,
+  defaultOurTeamId,
+  defaultOppTeamId,
+  model,
+  showcaseSeries,
+  validationReport,
+  patchIntel,
+}: DRiftAppProps) {
+  const [workspace, setWorkspace] = useState<ActiveWorkspace>("prep");
+  const [historyTrail, setHistoryTrail] = useState<ActiveWorkspace[]>([]);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const locale: Locale = "en" as Locale;
+  const [methodologyOpen, setMethodologyOpen] = useState(false);
+  const [globalSwitcherSide, setGlobalSwitcherSide] = useState<"our" | "opp" | null>(null);
+  const [cmdSearchOpen, setCmdSearchOpen] = useState(false);
+  const [playerLabFocus, setPlayerLabFocus] = useState<PlayerLabExternalFocus | null>(null);
+  const [scoutingSliceFocus, setScoutingSliceFocus] = useState<{
+    subTab?: ScoutingSubTab;
+    scenario?: ScenarioKey;
+    focusSide?: "our" | "opp";
+    nonce: number;
+  } | null>(null);
+  const [autoOpponent, setAutoOpponent] = useState(false);
+  const [replayAuditOpen, setReplayAuditOpen] = useState(false);
+  const [coachNotes, setCoachNotes] = useState<CoachNote[]>([]);
+  const [scrimIntel, setScrimIntel] = useState<ScrimIntelEntry[]>([]);
+  const [stageRules, setStageRules] = useState<StageRule[]>([]);
+  const [poolOverrides, setPoolOverrides] = useState<PoolTierOverrideMap>({});
+  const [whiteboardOpen, setWhiteboardOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [showTourInvite, setShowTourInvite] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const toolsMenuRef = useRef<HTMLDivElement | null>(null);
+  const workspaceRef = useRef<ActiveWorkspace>(workspace);
+  workspaceRef.current = workspace;
+  const ourTeamIdRef = useRef<string>(defaultOurTeamId);
+  const oppTeamIdRef = useRef<string>(defaultOppTeamId);
+  const isRestoringPopRef = useRef(false);
+
+  const persistMatchupUrlAndStorage = useCallback(
+    (nextOur: string, nextOpp: string, wsOverride?: ActiveWorkspace) => {
+      try {
+        window.localStorage.setItem(
+          MATCHUP_STORAGE_KEY,
+          JSON.stringify({ our: nextOur, opp: nextOpp })
+        );
+      } catch {
+        // ignore storage restrictions
+      }
+      if (typeof window !== "undefined" && !isRestoringPopRef.current) {
+        const activeWs = wsOverride ?? workspaceRef.current;
+        const url = buildAppUrl(activeWs, nextOur, nextOpp, defaultOurTeamId, defaultOppTeamId);
+        window.history.replaceState(
+          { draftedge: true, ws: activeWs, our: nextOur, opp: nextOpp },
+          "",
+          url
+        );
+      }
+    },
+    [defaultOurTeamId, defaultOppTeamId]
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const seen = window.localStorage.getItem("drift_tour_seen_v6");
+      if (!seen) setShowTourInvite(true);
+      const savedTheme = window.localStorage.getItem("drift_theme_v1");
+      if (savedTheme === "dark" || savedTheme === "light") {
+        setTheme(savedTheme);
+        document.documentElement.dataset.theme = savedTheme;
+      } else {
+        document.documentElement.dataset.theme = "light";
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === "light" ? "dark" : "light";
+      if (typeof document !== "undefined") {
+        document.documentElement.dataset.theme = next;
+      }
+      try {
+        window.localStorage.setItem("drift_theme_v1", next);
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  }, []);
+
+  const handleStartTour = useCallback(() => {
+    setShowTourInvite(false);
+    setToolsMenuOpen(false);
+    setTourOpen(true);
+    try {
+      window.localStorage.setItem("drift_tour_seen_v6", "1");
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleDismissTourInvite = useCallback(() => {
+    setShowTourInvite(false);
+    try {
+      window.localStorage.setItem("drift_tour_seen_v6", "1");
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const navigateWorkspace = useCallback(
+    (
+      next: ActiveWorkspace,
+      opts?: { our?: string; opp?: string; replace?: boolean }
+    ) => {
+      const prev = workspaceRef.current;
+      const nextOur = opts?.our ?? ourTeamIdRef.current;
+      const nextOpp = opts?.opp ?? oppTeamIdRef.current;
+      setToolsMenuOpen(false);
+      setPatchDrawer((cur) => (cur.open ? { ...cur, open: false } : cur));
+      setEvidenceSelection(null);
+      setMethodologyOpen(false);
+      if (prev !== next) {
+        setHistoryTrail((trail) => [...trail.slice(-11), prev]);
+      }
+      setWorkspace(next);
+      if (typeof window !== "undefined" && !isRestoringPopRef.current) {
+        const url = buildAppUrl(next, nextOur, nextOpp, defaultOurTeamId, defaultOppTeamId);
+        const stateObj = { draftedge: true, ws: next, our: nextOur, opp: nextOpp };
+        if (opts?.replace) {
+          window.history.replaceState(stateObj, "", url);
+        } else if (
+          prev !== next ||
+          nextOur !== ourTeamIdRef.current ||
+          nextOpp !== oppTeamIdRef.current
+        ) {
+          window.history.pushState(stateObj, "", url);
+        }
+      }
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+      }
+    },
+    [defaultOurTeamId, defaultOppTeamId]
+  );
+
+  const handleGoBack = useCallback(() => {
+    setToolsMenuOpen(false);
+    setPatchDrawer((cur) => (cur.open ? { ...cur, open: false } : cur));
+    setEvidenceSelection(null);
+    setMethodologyOpen(false);
+    if (
+      typeof window !== "undefined" &&
+      (window.history.state as { draftedge?: boolean } | null)?.draftedge &&
+      historyTrail.length > 0
+    ) {
+      window.history.back();
+      return;
+    }
+    if (historyTrail.length > 0) {
+      const target = historyTrail[historyTrail.length - 1];
+      setHistoryTrail((trail) => trail.slice(0, -1));
+      setWorkspace(target);
+      if (typeof window !== "undefined") {
+        const url = buildAppUrl(
+          target,
+          ourTeamIdRef.current,
+          oppTeamIdRef.current,
+          defaultOurTeamId,
+          defaultOppTeamId
+        );
+        window.history.replaceState(
+          {
+            draftedge: true,
+            ws: target,
+            our: ourTeamIdRef.current,
+            opp: oppTeamIdRef.current,
+          },
+          "",
+          url
+        );
+        window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+      }
+      return;
+    }
+    if (workspaceRef.current !== "prep") {
+      navigateWorkspace("prep");
+    }
+  }, [historyTrail, defaultOurTeamId, defaultOppTeamId, navigateWorkspace]);
+
+  useEffect(() => {
+    if (!toolsMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setToolsMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [toolsMenuOpen]);
+
+  useEffect(() => {
+    setCoachNotes(loadCoachNotes());
+    setScrimIntel(loadScrimIntel());
+    setStageRules(loadStageRules());
+    setPoolOverrides(loadPoolTierOverrides());
+  }, []);
+
+  const handleSetPoolOverride = useCallback(
+    (teamId: string, role: Role, champion: string, tag: CoachTierOverride | null) => {
+      const k = poolOverrideKey(teamId, role, champion);
+      setPoolOverrides((prev) => {
+        const next = { ...prev };
+        if (tag) next[k] = tag;
+        else delete next[k];
+        savePoolTierOverrides(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleClearMatchupPoolOverrides = useCallback((teamIds: string[]) => {
+    const prefixes = teamIds.map((tid) => `${tid}:`);
+    setPoolOverrides((prev) => {
+      const next: PoolTierOverrideMap = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!prefixes.some((p) => k.startsWith(p))) next[k] = v;
+      }
+      savePoolTierOverrides(next);
+      return next;
+    });
+  }, []);
+
+  const handleAddStageRule = useCallback(
+    (teamId: string, ifCondition: string, thenAction: string) => {
+      setStageRules((prev) => {
+        const next = [createStageRule(teamId, ifCondition, thenAction), ...prev].slice(0, 40);
+        saveStageRules(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDeleteStageRule = useCallback((id: string) => {
+    setStageRules((prev) => {
+      const next = prev.filter((r) => r.id !== id);
+      saveStageRules(next);
+      return next;
+    });
+  }, []);
+
+  const handleImportCoachPack = useCallback((pack: CoachPackExport) => {
+    setBo5Plans(pack.bo5Plans);
+    if (pack.scrimIntel.length > 0) {
+      setScrimIntel((prev) => {
+        const merged = [...pack.scrimIntel, ...prev.filter((p) => !pack.scrimIntel.some((x) => x.id === p.id))].slice(0, 40);
+        saveScrimIntel(merged);
+        return merged;
+      });
+    }
+    if (pack.coachNotes.length > 0) {
+      setCoachNotes((prev) => {
+        const merged = [...pack.coachNotes, ...prev.filter((p) => !pack.coachNotes.some((x) => x.id === p.id))].slice(0, 60);
+        saveCoachNotes(merged);
+        return merged;
+      });
+    }
+    if (pack.stageRules.length > 0) {
+      setStageRules((prev) => {
+        const merged = [...pack.stageRules, ...prev.filter((p) => !pack.stageRules.some((x) => x.id === p.id))].slice(0, 40);
+        saveStageRules(merged);
+        return merged;
+      });
+    }
+    if (pack.poolOverrides && Object.keys(pack.poolOverrides).length > 0) {
+      setPoolOverrides((prev) => {
+        const merged = { ...prev, ...pack.poolOverrides };
+        savePoolTierOverrides(merged);
+        return merged;
+      });
+    }
+  }, []);
+
+  const handleAddScrimIntel = useCallback(
+    (entry: {
+      teamId: string;
+      teamName: string;
+      playerName: string;
+      role: Role;
+      champion: string;
+      threat: ScrimThreatLevel;
+      note?: string;
+    }) => {
+      setScrimIntel((prev) => {
+        const filtered = prev.filter(
+          (e) => !(e.teamId === entry.teamId && e.champion === entry.champion && e.role === entry.role)
+        );
+        const next = [createScrimIntelEntry(entry), ...filtered].slice(0, 40);
+        saveScrimIntel(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDeleteScrimIntel = useCallback((id: string) => {
+    setScrimIntel((prev) => {
+      const next = prev.filter((e) => e.id !== id);
+      saveScrimIntel(next);
+      return next;
+    });
+  }, []);
+
+  const handleAddCoachNote = useCallback(
+    (scope: CoachNoteScope, target: string, text: string) => {
+      setCoachNotes((prev) => {
+        const next = [createCoachNote(scope, target, text), ...prev].slice(0, 60);
+        saveCoachNotes(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDeleteCoachNote = useCallback((id: string) => {
+    setCoachNotes((prev) => {
+      const next = prev.filter((n) => n.id !== id);
+      saveCoachNotes(next);
+      return next;
+    });
+  }, []);
+  const [patchDrawer, setPatchDrawer] = useState<{
+    open: boolean;
+    mode: "patch" | "tournament";
+    patch?: string;
+    tournament?: string;
+  }>({ open: false, mode: "patch" });
+  const [evidenceSelection, setEvidenceSelection] = useState<EvidenceSelection | null>(null);
+
+  // Lazy-loaded Full-Corpus Champion Film Room state (`GET /api/film` -> local 1,697 games or public showcase fallback)
+  const [filmRoomQuery, setFilmRoomQuery] = useState<FilmRoomQuery | null>(null);
+  const [filmMatches, setFilmMatches] = useState<HydratedFilmMatch[]>(() =>
+    hydrateShowcaseSeriesToFilm(showcaseSeries)
+  );
+  const [filmMode, setFilmMode] = useState<"full_corpus" | "showcase_only" | "loading">(
+    "showcase_only"
+  );
+  const [filmProbed, setFilmProbed] = useState(false);
+  const filmFetchedRef = useRef(false);
+
+  const ensureFilmLoaded = useCallback(async () => {
+    if (filmFetchedRef.current) return;
+    filmFetchedRef.current = true;
+    setFilmMode("loading");
+    try {
+      const forcePublic =
+        typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("public") === "1";
+      const res = await fetch(forcePublic ? "/api/film?mode=showcase" : "/api/film");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload: MatchFilmBundle = await res.json();
+      if (payload.mode === "full_corpus" && payload.matches && payload.matches.length > 0) {
+        setFilmMatches(hydrateMatchFilmBundle(payload));
+        setFilmMode("full_corpus");
+      } else {
+        setFilmMode("showcase_only");
+      }
+    } catch {
+      setFilmMode("showcase_only");
+    } finally {
+      setFilmProbed(true);
+    }
+  }, []);
+
+  const handleOpenCommandSearch = useCallback(() => {
+    setCmdSearchOpen(true);
+    void ensureFilmLoaded();
+  }, [ensureFilmLoaded]);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K omni-search, 1/2/3/4 workspace jumps, ? shortcuts cheatsheet
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdSearchOpen((prev) => {
+          const next = !prev;
+          if (next) void ensureFilmLoaded();
+          return next;
+        });
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const anyOtherOverlayOpen =
+        cmdSearchOpen ||
+        whiteboardOpen ||
+        globalSwitcherSide !== null ||
+        filmRoomQuery !== null ||
+        evidenceSelection !== null ||
+        patchDrawer.open ||
+        methodologyOpen ||
+        tourOpen;
+
+      if (e.key === "?") {
+        if (!anyOtherOverlayOpen) {
+          e.preventDefault();
+          setShortcutsOpen((prev) => !prev);
+        }
+        return;
+      }
+
+      if (anyOtherOverlayOpen || shortcutsOpen) return;
+
+      if (e.key === "1") {
+        e.preventDefault();
+        navigateWorkspace("prep");
+      } else if (e.key === "2") {
+        e.preventDefault();
+        navigateWorkspace("plan");
+      } else if (e.key === "3") {
+        e.preventDefault();
+        navigateWorkspace("draft");
+      } else if (e.key === "4") {
+        e.preventDefault();
+        navigateWorkspace("proof");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    ensureFilmLoaded,
+    navigateWorkspace,
+    cmdSearchOpen,
+    whiteboardOpen,
+    globalSwitcherSide,
+    filmRoomQuery,
+    evidenceSelection,
+    patchDrawer.open,
+    methodologyOpen,
+    tourOpen,
+    shortcutsOpen,
+  ]);
+
+  const handleOpenPatchIntel = useCallback(
+    (opts: { mode: "patch" | "tournament"; patch?: string; tournament?: string }) => {
+      setFilmRoomQuery(null);
+      setMethodologyOpen(false);
+      setEvidenceSelection(null);
+      setPatchDrawer({ open: true, ...opts });
+    },
+    []
+  );
+
+  // Lazy-loaded team dossier cache
+  const [teamCache, setTeamCache] = useState<Record<string, TeamDossier>>(initialTeams);
+  const cacheRef = useRef(teamCache);
+  cacheRef.current = teamCache;
+  const [loadingTeamId, setLoadingTeamId] = useState<string | null>(null);
+
+  const [ourTeamId, setOurTeamId] = useState<string>(defaultOurTeamId);
+  const [oppTeamId, setOppTeamId] = useState<string>(defaultOppTeamId);
+  ourTeamIdRef.current = ourTeamId;
+  oppTeamIdRef.current = oppTeamId;
+  const ourReqRef = useRef(0);
+  const oppReqRef = useRef(0);
+  const [activeReplayGame, setActiveReplayGame] = useState<{
+    series: ShowcaseSeries;
+    gameIdx: number;
+  } | null>(null);
+  const [activeBlueprint, setActiveBlueprint] = useState<Partial<Record<Role, string>> | null>(null);
+
+  const fetchTeamIfNeeded = useCallback(async (tid: string): Promise<TeamDossier | null> => {
+    if (cacheRef.current[tid]) return cacheRef.current[tid];
+    setLoadingTeamId(tid);
+    try {
+      const res = await fetch(`/data/teams/${encodeURIComponent(tid)}.json`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const dossier: TeamDossier = await res.json();
+      setTeamCache((prev) => ({ ...prev, [tid]: dossier }));
+      return dossier;
+    } catch {
+      toast.error("Failed to load team dossier.");
+      return null;
+    } finally {
+      setLoadingTeamId((cur) => (cur === tid ? null : cur));
+    }
+  }, []);
+
+  const handleOpenFilmRoom = useCallback(
+    (q: FilmRoomQuery) => {
+      setEvidenceSelection(null);
+      setPatchDrawer((prev) => (prev.open ? { ...prev, open: false } : prev));
+      setFilmRoomQuery(q);
+      if (q.teamId) void fetchTeamIfNeeded(q.teamId);
+      void ensureFilmLoaded();
+    },
+    [ensureFilmLoaded, fetchTeamIfNeeded]
+  );
+
+  const allTeamIds = useMemo(
+    () => teamsIndex.teams.map((tm) => tm.team_id),
+    [teamsIndex.teams]
+  );
+
+  const handleSelectOurTeam = useCallback(
+    async (tid: string) => {
+      const reqId = ++ourReqRef.current;
+      const resolved = resolveDistinctMatchup({
+        side: "our",
+        nextId: tid,
+        currentOurId: ourTeamIdRef.current,
+        currentOppId: oppTeamIdRef.current,
+        fallbackTeamIds: allTeamIds,
+      });
+      const [loadedOur, loadedOpp] = await Promise.all([
+        fetchTeamIfNeeded(resolved.ourId),
+        resolved.oppId !== oppTeamIdRef.current
+          ? fetchTeamIfNeeded(resolved.oppId)
+          : Promise.resolve(cacheRef.current[resolved.oppId] ?? null),
+      ]);
+      if (reqId !== ourReqRef.current || !loadedOur) return;
+      setOurTeamId(resolved.ourId);
+      if (resolved.oppId !== oppTeamIdRef.current && loadedOpp) {
+        setOppTeamId(resolved.oppId);
+      }
+      setActions(Array(20).fill(""));
+      setBurnedFearless([]);
+      setPriorSeriesBans({});
+      setGameNumber(1);
+      setActiveReplayGame(null);
+      setActiveBlueprint(null);
+      persistMatchupUrlAndStorage(resolved.ourId, resolved.oppId);
+      toast.success(
+        resolved.swapped && loadedOpp
+          ? locale === "tr"
+            ? `Taraf otomatik değişti: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
+            : `Auto-swapped sides: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
+          : locale === "tr"
+            ? `Bizim takım: ${loadedOur.team_name}`
+            : `Our team set to ${loadedOur.team_name}`,
+        { id: "matchup-change", duration: 1800 }
+      );
+    },
+    [allTeamIds, fetchTeamIfNeeded, locale, persistMatchupUrlAndStorage]
+  );
+
+  const handleSelectOppTeam = useCallback(
+    async (tid: string) => {
+      const reqId = ++oppReqRef.current;
+      const resolved = resolveDistinctMatchup({
+        side: "opp",
+        nextId: tid,
+        currentOurId: ourTeamIdRef.current,
+        currentOppId: oppTeamIdRef.current,
+        fallbackTeamIds: allTeamIds,
+      });
+      const [loadedOpp, loadedOur] = await Promise.all([
+        fetchTeamIfNeeded(resolved.oppId),
+        resolved.ourId !== ourTeamIdRef.current
+          ? fetchTeamIfNeeded(resolved.ourId)
+          : Promise.resolve(cacheRef.current[resolved.ourId] ?? null),
+      ]);
+      if (reqId !== oppReqRef.current || !loadedOpp) return;
+      if (resolved.ourId !== ourTeamIdRef.current && loadedOur) {
+        setOurTeamId(resolved.ourId);
+      }
+      setOppTeamId(resolved.oppId);
+      setActions(Array(20).fill(""));
+      setBurnedFearless([]);
+      setPriorSeriesBans({});
+      setGameNumber(1);
+      setActiveReplayGame(null);
+      setActiveBlueprint(null);
+      persistMatchupUrlAndStorage(resolved.ourId, resolved.oppId);
+      toast.success(
+        resolved.swapped && loadedOur
+          ? locale === "tr"
+            ? `Taraf otomatik değişti: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
+            : `Auto-swapped sides: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
+          : locale === "tr"
+            ? `Rakip takım: ${loadedOpp.team_name}`
+            : `Opponent set to ${loadedOpp.team_name}`,
+        { id: "matchup-change", duration: 1800 }
+      );
+    },
+    [allTeamIds, fetchTeamIfNeeded, locale, persistMatchupUrlAndStorage]
+  );
+
+  const handleSelectMatchupPair = useCallback(
+    async (nextOurId: string, nextOppId: string) => {
+      const clean = sanitizeMatchupPair(nextOurId, nextOppId, allTeamIds);
+      const ourReq = ++ourReqRef.current;
+      const oppReq = ++oppReqRef.current;
+      const [loadedOur, loadedOpp] = await Promise.all([
+        fetchTeamIfNeeded(clean.ourId),
+        fetchTeamIfNeeded(clean.oppId),
+      ]);
+      if (ourReq !== ourReqRef.current || oppReq !== oppReqRef.current || !loadedOur || !loadedOpp) {
+        return;
+      }
+      setOurTeamId(clean.ourId);
+      setOppTeamId(clean.oppId);
+      setActions(Array(20).fill(""));
+      setBurnedFearless([]);
+      setPriorSeriesBans({});
+      setGameNumber(1);
+      setActiveReplayGame(null);
+      setActiveBlueprint(null);
+      persistMatchupUrlAndStorage(clean.ourId, clean.oppId);
+      toast.success(
+        locale === "tr"
+          ? `Eşleşme: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
+          : `Matchup: ${loadedOur.team_name} vs ${loadedOpp.team_name}`,
+        { id: "matchup-change", duration: 1800 }
+      );
+    },
+    [allTeamIds, fetchTeamIfNeeded, locale, persistMatchupUrlAndStorage]
+  );
+
+  const ourTeam = teamCache[ourTeamId] ?? Object.values(teamCache)[0];
+  const oppTeam = teamCache[oppTeamId] ?? Object.values(teamCache)[1] ?? ourTeam;
+
+  // Active sub overrides
+  const [ourLineupOverrides, setOurLineupOverrides] = useState<Partial<Record<Role, PlayerProfile>>>({});
+  const [oppLineupOverrides, setOppLineupOverrides] = useState<Partial<Record<Role, PlayerProfile>>>({});
+
+  useEffect(() => {
+    setOurLineupOverrides({});
+  }, [ourTeamId]);
+  useEffect(() => {
+    setOppLineupOverrides({});
+  }, [oppTeamId]);
+
+  const ourLineup: Record<Role, PlayerProfile> = useMemo(
+    () => ({ ...ourTeam.active_lineup, ...ourLineupOverrides }),
+    [ourTeam, ourLineupOverrides]
+  );
+  const oppLineup: Record<Role, PlayerProfile> = useMemo(
+    () => ({ ...oppTeam.active_lineup, ...oppLineupOverrides }),
+    [oppTeam, oppLineupOverrides]
+  );
+
+  const handleSwapSub = (side: "our" | "opp", role: Role, player: PlayerProfile) => {
+    if (side === "our") {
+      setOurLineupOverrides((prev) => ({ ...prev, [role]: player }));
+    } else {
+      setOppLineupOverrides((prev) => ({ ...prev, [role]: player }));
+    }
+  };
+
+  // Bo5 Series Planner State
+  const [bo5Plans, setBo5Plans] = useState<Bo5GamePlan[]>(() =>
+    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model)
+  );
+
+  useEffect(() => {
+    setBo5Plans(autoFillBo5Series("comfort_first", ourTeam, oppTeam, model));
+  }, [ourTeam.team_id, oppTeam.team_id, model]);
+
+  // Live Fearless Draft Cockpit State
+  const [gameNumber, setGameNumber] = useState<number>(1);
+  const [ourMapSide, setOurMapSide] = useState<MapSide>("blue");
+  const [ourIsFirstPick, setOurIsFirstPick] = useState<boolean>(true);
+  const [actions, setActions] = useState<string[]>(() => Array(20).fill(""));
+  const [burnedFearless, setBurnedFearless] = useState<FearlessBurnRecord[]>([]);
+  const [priorSeriesBans, setPriorSeriesBans] = useState<Record<string, string[]>>({});
+  const [comfortSlider, setComfortSlider] = useState<number>(50);
+  const [draftBranches, setDraftBranches] = useState<
+    Partial<Record<DraftBranchId, DraftBranchSnapshot>>
+  >({});
+  const [draftBranchNames, setDraftBranchNames] = useState<Record<DraftBranchId, string>>({
+    A: "",
+    B: "",
+    C: "",
+  });
+
+  useEffect(() => {
+    setDraftBranches({});
+    setDraftBranchNames({ A: "", B: "", C: "" });
+  }, [ourTeamId, oppTeamId, gameNumber]);
+
+  // Restore shareable URL scenario (`?s=...`), URL workspace/matchup (`?ws=...&our=...&opp=...`),
+  // or returning-user matchup from localStorage.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+
+    const wsParam = params.get("ws");
+    const initialWs: ActiveWorkspace = wsParam ? normalizeWorkspace(wsParam) : "prep";
+    if (wsParam) {
+      setWorkspace(initialWs);
+    }
+
+    const raw = params.get("s");
+    if (raw) {
+      const decoded = decodeScenarioFromQuery(raw);
+      if (decoded) {
+        (async () => {
+          const clean = sanitizeMatchupPair(decoded.our, decoded.opp, allTeamIds);
+          await Promise.all([fetchTeamIfNeeded(clean.ourId), fetchTeamIfNeeded(clean.oppId)]);
+          setOurTeamId(clean.ourId);
+          setOppTeamId(clean.oppId);
+          setGameNumber(decoded.g || 1);
+          setOurMapSide(decoded.side || "blue");
+          setOurIsFirstPick(decoded.fp === 1);
+          const padded = Array(20).fill("");
+          decoded.acts.slice(0, 20).forEach((c, i) => {
+            padded[i] = c;
+          });
+          setActions(padded);
+          setBurnedFearless(decoded.burn || []);
+          setComfortSlider(decoded.cw ?? 50);
+          setWorkspace("draft");
+          window.history.replaceState(
+            { draftedge: true, ws: "draft", our: clean.ourId, opp: clean.oppId },
+            "",
+            window.location.href
+          );
+        })();
+        return;
+      }
+    }
+
+    const validTeamIds = new Set(teamsIndex.teams.map((tm) => tm.team_id));
+    let targetOur = defaultOurTeamId;
+    let targetOpp = defaultOppTeamId;
+    const urlOur = params.get("our");
+    const urlOpp = params.get("opp");
+    if (urlOur && validTeamIds.has(urlOur)) targetOur = urlOur;
+    if (urlOpp && validTeamIds.has(urlOpp)) targetOpp = urlOpp;
+
+    if (!urlOur && !urlOpp) {
+      try {
+        const savedRaw = window.localStorage.getItem(MATCHUP_STORAGE_KEY);
+        if (savedRaw) {
+          const parsed = JSON.parse(savedRaw) as { our?: string; opp?: string };
+          if (parsed.our && validTeamIds.has(parsed.our)) targetOur = parsed.our;
+          if (parsed.opp && validTeamIds.has(parsed.opp)) targetOpp = parsed.opp;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const cleanInit = sanitizeMatchupPair(targetOur, targetOpp, allTeamIds);
+    targetOur = cleanInit.ourId;
+    targetOpp = cleanInit.oppId;
+
+    const initUrl = buildAppUrl(initialWs, targetOur, targetOpp, defaultOurTeamId, defaultOppTeamId);
+    window.history.replaceState(
+      { draftedge: true, ws: initialWs, our: targetOur, opp: targetOpp },
+      "",
+      initUrl
+    );
+
+    if (targetOur !== defaultOurTeamId || targetOpp !== defaultOppTeamId) {
+      void (async () => {
+        const [ourLoaded, oppLoaded] = await Promise.all([
+          fetchTeamIfNeeded(targetOur),
+          fetchTeamIfNeeded(targetOpp),
+        ]);
+        if (ourLoaded) setOurTeamId(targetOur);
+        if (oppLoaded) setOppTeamId(targetOpp);
+      })();
+    }
+  }, [fetchTeamIfNeeded, defaultOurTeamId, defaultOppTeamId, teamsIndex.teams]);
+
+  // Sync browser Back / Forward buttons cleanly (`popstate`)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const validTeamIds = new Set(teamsIndex.teams.map((tm) => tm.team_id));
+    const onPopState = (e: PopStateEvent) => {
+      const st = e.state as {
+        draftedge?: boolean;
+        ws?: ActiveWorkspace;
+        our?: string;
+        opp?: string;
+      } | null;
+      const params = new URLSearchParams(window.location.search);
+      const targetWs: ActiveWorkspace =
+        st?.ws ?? (params.get("ws") ? normalizeWorkspace(params.get("ws")!) : "prep");
+      const rawOur = st?.our ?? params.get("our") ?? defaultOurTeamId;
+      const rawOpp = st?.opp ?? params.get("opp") ?? defaultOppTeamId;
+      const rawTargetOur = validTeamIds.has(rawOur) ? rawOur : defaultOurTeamId;
+      const rawTargetOpp = validTeamIds.has(rawOpp) ? rawOpp : defaultOppTeamId;
+      const cleanPop = sanitizeMatchupPair(rawTargetOur, rawTargetOpp, allTeamIds);
+      const targetOur = cleanPop.ourId;
+      const targetOpp = cleanPop.oppId;
+
+      isRestoringPopRef.current = true;
+      setToolsMenuOpen(false);
+      setPatchDrawer((cur) => (cur.open ? { ...cur, open: false } : cur));
+      setEvidenceSelection(null);
+      setMethodologyOpen(false);
+      setHistoryTrail((trail) => (trail.length > 0 ? trail.slice(0, -1) : []));
+      setWorkspace(targetWs);
+
+      const fetches: Promise<TeamDossier | null>[] = [];
+      if (targetOur !== ourTeamIdRef.current) fetches.push(fetchTeamIfNeeded(targetOur));
+      if (targetOpp !== oppTeamIdRef.current) fetches.push(fetchTeamIfNeeded(targetOpp));
+      void Promise.all(fetches).finally(() => {
+        if (targetOur !== ourTeamIdRef.current) setOurTeamId(targetOur);
+        if (targetOpp !== oppTeamIdRef.current) setOppTeamId(targetOpp);
+        isRestoringPopRef.current = false;
+      });
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [defaultOurTeamId, defaultOppTeamId, fetchTeamIfNeeded, teamsIndex.teams]);
+
+  const schedule = useMemo(() => {
+    const fpTeam = ourIsFirstPick ? ourTeam.team_id : oppTeam.team_id;
+    const spTeam = ourIsFirstPick ? oppTeam.team_id : ourTeam.team_id;
+    return build20TurnSchedule(fpTeam, spTeam);
+  }, [ourIsFirstPick, ourTeam.team_id, oppTeam.team_id]);
+
+  const handleSwapTeams = () => {
+    const prevOur = ourTeamId;
+    const prevOpp = oppTeamId;
+    const prevOurName = ourTeam.team_name;
+    const prevOppName = oppTeam.team_name;
+    setOurTeamId(prevOpp);
+    setOppTeamId(prevOur);
+    setActiveReplayGame(null);
+    setActiveBlueprint(null);
+    persistMatchupUrlAndStorage(prevOpp, prevOur);
+    toast.success(
+      locale === "tr"
+        ? `Taraf değişti: ${prevOppName} vs ${prevOurName}`
+        : `Swapped matchup: ${prevOppName} vs ${prevOurName}`,
+      { id: "matchup-change", duration: 1800 }
+    );
+  };
+
+  const handleCompleteGame = (
+    ourWon: boolean,
+    nextConfig?: { nextMapSide?: MapSide; nextIsFirstPick?: boolean }
+  ) => {
+    if (gameNumber >= 5) {
+      toast.info(t(locale, "series_complete_badge"));
+      return;
+    }
+    const newBurns: FearlessBurnRecord[] = [];
+    const nextPriorBans: Record<string, string[]> = {
+      [ourTeam.team_id]: [...(priorSeriesBans[ourTeam.team_id] ?? [])],
+      [oppTeam.team_id]: [...(priorSeriesBans[oppTeam.team_id] ?? [])],
+    };
+
+    schedule.forEach((slot, idx) => {
+      const ch = actions[idx];
+      if (!ch) return;
+      if (slot.type === "pick") {
+        newBurns.push({ champion: ch, gameNumber, teamId: slot.teamId });
+      } else if (slot.type === "ban") {
+        const arr = nextPriorBans[slot.teamId] ?? [];
+        if (!arr.includes(ch)) arr.push(ch);
+        nextPriorBans[slot.teamId] = arr;
+      }
+    });
+
+    setBurnedFearless((prev) => [...prev, ...newBurns]);
+    setPriorSeriesBans(nextPriorBans);
+    setGameNumber((g) => Math.min(5, g + 1));
+    setActions(Array(20).fill(""));
+    setActiveReplayGame(null);
+    if (nextConfig?.nextMapSide) {
+      setOurMapSide(nextConfig.nextMapSide);
+    } else if (!ourWon) {
+      setOurMapSide("blue");
+    }
+    if (nextConfig?.nextIsFirstPick !== undefined) {
+      setOurIsFirstPick(nextConfig.nextIsFirstPick);
+    }
+    toast.success(
+      locale === "tr"
+        ? `Maç ${gameNumber} kilitlendi (${newBurns.length} şampiyon Fearless kasasına eklendi) → Maç ${gameNumber + 1}.`
+        : `Game ${gameNumber} locked (${newBurns.length} champions added to Hard Fearless Vault) → Game ${gameNumber + 1}.`
+    );
+  };
+
+  const handleResetGame = useCallback(() => {
+    const snapshot = actions.slice();
+    const prevReplay = activeReplayGame;
+    const hadAny = snapshot.some(Boolean);
+    setActions(Array(20).fill(""));
+    setActiveReplayGame(null);
+    if (hadAny) {
+      toast.info(
+        locale === "tr" ? `Maç ${gameNumber} draftı sıfırlandı` : `Game ${gameNumber} draft reset`,
+        {
+          id: "draft-reset",
+          duration: 7000,
+          action: {
+            label: t(locale, "undo_btn"),
+            onClick: () => {
+              setActions(snapshot);
+              if (prevReplay) setActiveReplayGame(prevReplay);
+            },
+          },
+        }
+      );
+    } else {
+      toast.info(
+        locale === "tr" ? `Maç ${gameNumber} draftı zaten boş` : `Game ${gameNumber} draft is already empty`,
+        { id: "draft-reset", duration: 1800 }
+      );
+    }
+  }, [actions, activeReplayGame, gameNumber, locale]);
+
+  const handleLoadShowcaseGame = async (
+    series: ShowcaseSeries,
+    gameIdx: number,
+    openAudit = false
+  ) => {
+    const gm = series.games[gameIdx];
+    if (!gm) return;
+    await Promise.all([fetchTeamIfNeeded(series.team1_id), fetchTeamIfNeeded(series.team2_id)]);
+    const c9IsT1 = series.team1_id === "47351";
+    const ourId = c9IsT1 ? series.team1_id : series.team2_id;
+    const oppId = c9IsT1 ? series.team2_id : series.team1_id;
+    setOurTeamId(ourId);
+    setOppTeamId(oppId);
+    setGameNumber(gm.game_number);
+    setOurMapSide(ourId === series.team1_id ? gm.team1_side : gm.team2_side);
+    setOurIsFirstPick(gm.first_pick_team_id === ourId);
+
+    const priorBurns: FearlessBurnRecord[] = [];
+    const priorBans: Record<string, string[]> = { [ourId]: [], [oppId]: [] };
+    for (let gi = 0; gi < gameIdx; gi++) {
+      const prevG = series.games[gi];
+      for (const da of prevG.draft_actions) {
+        if (da.type === "pick") {
+          priorBurns.push({ champion: da.champion, gameNumber: prevG.game_number, teamId: da.team_id });
+        } else if (da.type === "ban") {
+          priorBans[da.team_id] = Array.from(new Set([...(priorBans[da.team_id] ?? []), da.champion]));
+        }
+      }
+    }
+    setBurnedFearless(priorBurns);
+    setPriorSeriesBans(priorBans);
+    setActiveBlueprint(null);
+    setAutoOpponent(false);
+    setDraftBranches({});
+    setDraftBranchNames({ A: "", B: "", C: "" });
+    setReplayAuditOpen(openAudit);
+    setActiveReplayGame({ series, gameIdx });
+
+    const padded = Array(20).fill("");
+    gm.draft_actions.slice(0, openAudit ? 20 : 12).forEach((da, idx) => {
+      padded[idx] = da.champion;
+    });
+    setActions(padded);
+    navigateWorkspace("draft", { our: ourId, opp: oppId });
+    toast.success(
+      openAudit
+        ? `${series.score_summary} · G${gm.game_number} loaded with 20-Turn AI Audit`
+        : `${series.score_summary} · G${gm.game_number} loaded (20-Turn Replay Scrubber active)`
+    );
+  };
+
+  const handleSimulateFilmMatch = async (match: HydratedFilmMatch, focusTeamId?: string) => {
+    await Promise.all([fetchTeamIfNeeded(match.team1Id), fetchTeamIfNeeded(match.team2Id)]);
+    const ourId =
+      focusTeamId && (focusTeamId === match.team1Id || focusTeamId === match.team2Id)
+        ? focusTeamId
+        : match.team1Id;
+    const oppId = ourId === match.team1Id ? match.team2Id : match.team1Id;
+    setOurTeamId(ourId);
+    setOppTeamId(oppId);
+    setGameNumber(match.gameNumber);
+    setOurMapSide(ourId === match.team1Id ? match.team1Side : match.team2Side);
+    setOurIsFirstPick(match.firstPickTeamId === ourId);
+
+    const seriesGamesUpToCurrent = filmMatches
+      .filter((m) => m.seriesId === match.seriesId && m.gameNumber <= match.gameNumber)
+      .sort((a, b) => a.gameNumber - b.gameNumber);
+    const orderedGames =
+      seriesGamesUpToCurrent.length > 0 &&
+      seriesGamesUpToCurrent.some((g) => g.gameId === match.gameId)
+        ? seriesGamesUpToCurrent
+        : [match];
+
+    const priorBurns: FearlessBurnRecord[] = [];
+    const priorBans: Record<string, string[]> = { [ourId]: [], [oppId]: [] };
+    for (const prevM of orderedGames) {
+      if (prevM.gameNumber >= match.gameNumber) continue;
+      for (const da of prevM.draftActions) {
+        if (da.type === "pick") {
+          priorBurns.push({
+            champion: da.champion,
+            gameNumber: prevM.gameNumber,
+            teamId: da.teamId,
+          });
+        } else if (da.type === "ban") {
+          priorBans[da.teamId] = Array.from(
+            new Set([...(priorBans[da.teamId] ?? []), da.champion])
+          );
+        }
+      }
+    }
+
+    setBurnedFearless(priorBurns);
+    setPriorSeriesBans(priorBans);
+    setActiveBlueprint(null);
+
+    const syntheticSeries: ShowcaseSeries = {
+      series_id: match.seriesId,
+      event: match.event,
+      stage: "",
+      date: match.date,
+      patch: match.patch,
+      team1_id: match.team1Id,
+      team1_name: match.team1Name,
+      team1_coach: match.team1Coach,
+      team2_id: match.team2Id,
+      team2_name: match.team2Name,
+      team2_coach: match.team2Coach,
+      score_summary: `${match.team1Name} vs ${match.team2Name}`,
+      games: orderedGames.map((gm) => ({
+        game_id: gm.gameId,
+        game_number: gm.gameNumber,
+        patch: gm.patch,
+        duration_sec: gm.durationSec,
+        winner_team_id: gm.winnerTeamId,
+        first_pick_team_id: gm.firstPickTeamId,
+        team1_side: gm.team1Side,
+        team2_side: gm.team2Side,
+        team1_gd14: gm.team1Gd14,
+        draft_actions: gm.draftActions.map((d) => ({
+          seq: d.seq,
+          type: d.type,
+          team_id: d.teamId,
+          champion: d.champion,
+        })),
+        lineups: [
+          ...gm.team1Roster.map((p) => ({
+            team_id: gm.team1Id,
+            player_id: p.playerId,
+            player_name: p.playerName,
+            role: p.role,
+            champion: p.champion,
+          })),
+          ...gm.team2Roster.map((p) => ({
+            team_id: gm.team2Id,
+            player_id: p.playerId,
+            player_name: p.playerName,
+            role: p.role,
+            champion: p.champion,
+          })),
+        ],
+      })),
+    };
+
+    const targetGameIdx = Math.max(
+      0,
+      orderedGames.findIndex((g) => g.gameId === match.gameId)
+    );
+    setActiveReplayGame({ series: syntheticSeries, gameIdx: targetGameIdx });
+    const padded = Array(20).fill("");
+    match.draftActions.slice(0, 12).forEach((da, idx) => {
+      padded[idx] = da.champion;
+    });
+    setActions(padded);
+    navigateWorkspace("draft", { our: ourId, opp: oppId });
+    toast.success(
+      locale === "tr"
+        ? `${match.team1Name} vs ${match.team2Name} (G${match.gameNumber}) Canlı Drafta yüklendi${priorBurns.length > 0 ? ` (${priorBurns.length} Fearless kilitli)` : ""}.`
+        : `Loaded ${match.team1Name} vs ${match.team2Name} (G${match.gameNumber}) in Live Draft${priorBurns.length > 0 ? ` (${priorBurns.length} Hard Fearless locked)` : ""}.`
+    );
+  };
+
+  const handleLaunchFromPlanner = (
+    targetGameNum: number,
+    priorBurns: Array<{ champion: string; gameNumber: number; teamId: string }>,
+    plannedOurPicks?: Partial<Record<Role, string>>
+  ) => {
+    setGameNumber(targetGameNum);
+    setBurnedFearless(priorBurns);
+    setPriorSeriesBans({});
+    setActions(Array(20).fill(""));
+    setActiveReplayGame(null);
+    setActiveBlueprint(plannedOurPicks ?? null);
+    navigateWorkspace("draft");
+    toast.success(
+      locale === "tr"
+        ? `Maç ${targetGameNum} Canlı Drafta aktarıldı (${priorBurns.length} şampiyon Fearless kilitli).`
+        : `Launched Game ${targetGameNum} in Live Draft (${priorBurns.length} prior champions burned).`
+    );
+  };
+
+  const handleShareLink = () => {
+    const encoded = encodeScenarioToQuery({
+      our: ourTeam.team_id,
+      opp: oppTeam.team_id,
+      g: gameNumber,
+      side: ourMapSide,
+      fp: ourIsFirstPick ? 1 : 0,
+      acts: actions,
+      burn: burnedFearless,
+      cw: comfortSlider,
+    });
+    const url = `${window.location.origin}${window.location.pathname}?s=${encoded}`;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(url)
+        .then(() => toast.success(t(locale, "copied")))
+        .catch(() => toast.error("Clipboard access blocked."));
+    } else {
+      toast.info(url);
+    }
+  };
+
+  // Compute Print Stage Sheet Props
+  const stageSheetData = useMemo(() => {
+    const ourP: string[] = [];
+    const oppP: string[] = [];
+    const ourB: string[] = [];
+    const oppB: string[] = [];
+    const used = new Set<string>(burnedFearless.map((b) => b.champion));
+    schedule.forEach((slot, idx) => {
+      const ch = actions[idx];
+      if (!ch) return;
+      used.add(ch);
+      if (slot.teamId === ourTeam.team_id) {
+        if (slot.type === "pick") ourP.push(ch);
+        else ourB.push(ch);
+      } else {
+        if (slot.type === "pick") oppP.push(ch);
+        else oppB.push(ch);
+      }
+    });
+    const nextIdx = actions.findIndex((a) => !a);
+    const activeSlot = schedule[nextIdx === -1 ? 19 : nextIdx];
+    const isOurAct = activeSlot.teamId === ourTeam.team_id;
+    const burnedSet = new Set(burnedFearless.map((b) => b.champion));
+
+    const suggestions = recommendSlotActions({
+      slot: activeSlot,
+      actingTeam: isOurAct ? ourTeam : oppTeam,
+      oppTeam: isOurAct ? oppTeam : ourTeam,
+      actingLineup: isOurAct ? ourLineup : oppLineup,
+      oppLineup: isOurAct ? oppLineup : ourLineup,
+      actingPicks: isOurAct ? ourP : oppP,
+      oppPicks: isOurAct ? oppP : ourP,
+      actingBans: isOurAct ? ourB : oppB,
+      unavailable: used,
+      comfortSlider,
+      model,
+      limit: 3,
+      locale,
+    });
+
+    const oppOpen = resolveTeamRolesAndFlex(oppP, model, oppTeam, oppLineup, locale).openRoleProbs;
+    const duoThreats = detectDuoLockThreats(
+      schedule,
+      nextIdx === -1 ? 19 : nextIdx,
+      oppTeam.team_id,
+      oppLineup,
+      oppOpen,
+      used,
+      model,
+      locale
+    );
+    const fsAdvice = advise2026FirstSelection({
+      gameNumber,
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      burnedFearless: burnedSet,
+      model,
+      empirical2026: teamsIndex.empirical_2026_first_selection,
+      locale,
+    });
+    const macroRead = computeLiveMacroPlanRead({
+      ourTeam,
+      oppTeam,
+      ourPicks: ourP,
+      oppPicks: oppP,
+      model,
+      locale,
+    });
+    const draftEdge = computeEloDeconfoundedDraftEdge({
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      ourMapSide,
+      ourIsFirstPick,
+      ourPicks: ourP,
+      oppPicks: oppP,
+      burnedFearless: burnedSet,
+      comfortSlider,
+      model,
+      locale,
+      gameNumber,
+    });
+
+    const winCondition = computeCompWinCondition({
+      ourPicks: ourP,
+      oppPicks: oppP,
+      ourTeam,
+      oppTeam,
+      model,
+      locale,
+    });
+
+    return {
+      ourP,
+      oppP,
+      ourB,
+      oppB,
+      activeSlot,
+      suggestions,
+      duoThreats,
+      fsAdvice,
+      macroBullets: macroRead.bullets,
+      draftEdge,
+      winCondition,
+    };
+  }, [
+    schedule,
+    actions,
+    burnedFearless,
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    comfortSlider,
+    model,
+    locale,
+    gameNumber,
+    ourMapSide,
+    ourIsFirstPick,
+    teamsIndex.empirical_2026_first_selection,
+  ]);
+
+  const top5Pct = (
+    validationReport.backtest_2026.next_action_prediction.draftedge_full.top5 * 100
+  ).toFixed(1);
+
+  const stepNavItems = [
+    ["prep", 1, t(locale, "nav_prep"), FileText],
+    ["plan", 2, t(locale, "nav_plan"), Layers],
+    ["draft", 3, t(locale, "nav_draft"), Swords],
+  ] as const;
+
+  const isDeepWorkspace =
+    workspace === "pool" || workspace === "scouting" || workspace === "players";
+  const isPrepHub = workspace === "prep" || isDeepWorkspace;
+
+  // Full-stage Broadcast mode when inside Live Draft: arena claims 100% viewport width!
+  const isFullStage = workspace === "draft";
+
+  return (
+    <>
+      {/* Global Cobalt Top Loading Shimmer Bar */}
+      {loadingTeamId && (
+        <div className="fixed inset-x-0 top-0 z-50 h-[2.5px] overflow-hidden bg-[#2563EB]/20 print:hidden">
+          <div className="loading-shimmer-bar h-full w-1/3 rounded-full bg-gradient-to-r from-transparent via-[#2563EB] to-transparent" />
+        </div>
+      )}
+
+      <div
+        className={`${
+          theme === "dark"
+            ? "obsidian-dark-scope bg-[#0A0B0E] text-[#F4F5F7]"
+            : "studio-light-scope bg-[#F4F5F7] text-[#0F172A]"
+        } min-h-screen flex flex-col print:hidden`}
+      >
+        {/* ================= DIRECTION C: JET-BLACK ARCHITECTURAL TOP BAR ================= */}
+        <header className="obsidian-stage sticky top-0 z-50 !rounded-none !border-x-0 !border-t-0 border-b border-[#1E232D] !bg-[#0E1014] !shadow-none">
+          <div className="mx-auto max-w-[1560px] px-4 sm:px-5 lg:px-6">
+            <div className="flex h-14 items-center justify-between gap-3">
+              {/* Left: Split-Diamond Rift Emblem + Wordmark + Patch + Official Team Logo Matchup Pill */}
+              <div className="flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => navigateWorkspace("prep")}
+                  className="tactical-btn flex items-center gap-2.5 shrink-0 text-left cursor-pointer group"
+                >
+                  <DRiftLogo
+                    size={26}
+                    className="shrink-0 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-105"
+                  />
+                  <div className="flex items-center gap-2">
+                    <span className="font-display text-[17px] font-extrabold tracking-[-0.03em] text-white leading-none">
+                      d-Rift
+                    </span>
+                    <span className="hidden sm:inline-flex items-center rounded bg-[#1B1F29] border border-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#94A3B8] tabular-nums">
+                      v{patchIntel.latest_patch}
+                    </span>
+                  </div>
+                </button>
+
+                {/* Crisp Official-Logo Matchup Switcher Pill */}
+                <div className="hidden xl:flex items-center gap-1 rounded-lg bg-[#161922] border border-white/[0.09] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setGlobalSwitcherSide("our")}
+                    aria-label={`${ourTeam.team_name} — ${locale === "tr" ? "Bizim takımı değiştir" : "Switch our team"}`}
+                    title={`${ourTeam.team_name} — ${locale === "tr" ? "Bizim takımı değiştir" : "Switch our team"}`}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 bg-[#1D4ED8]/25 border border-[#3B82F6]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#1D4ED8]/45 cursor-pointer"
+                  >
+                    <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" bare />
+                    <span>{ourTeam.team_name.split(" ")[0].slice(0, 6).toUpperCase()}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSwapTeams}
+                    aria-label={t(locale, "swap_teams")}
+                    title={t(locale, "swap_teams")}
+                    className="tactical-btn rounded px-1 py-0.5 text-[10px] font-bold text-[#64748B] hover:text-white cursor-pointer"
+                  >
+                    VS
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGlobalSwitcherSide("opp")}
+                    aria-label={`${oppTeam.team_name} — ${locale === "tr" ? "Rakip takımı değiştir" : "Switch opponent"}`}
+                    title={`${oppTeam.team_name} — ${locale === "tr" ? "Rakip takımı değiştir" : "Switch opponent"}`}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#DC2626]/45 cursor-pointer"
+                  >
+                    <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" bare />
+                    <span>{oppTeam.team_name.split(" ")[0].slice(0, 6).toUpperCase()}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Center: Crisp Architectural Single-Row Navigation (Solid White 2px Indicator) */}
+              <nav
+                aria-label="Primary workflow"
+                className="hidden lg:flex h-14 shrink-0 items-stretch gap-2"
+              >
+                {stepNavItems.map(([id, , label]) => {
+                  const active = id === "prep" ? isPrepHub : workspace === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => navigateWorkspace(id)}
+                      className={`relative inline-flex items-center px-3.5 text-[13px] font-medium transition-colors cursor-pointer ${
+                        active ? "text-white font-semibold" : "text-[#8E96A4] hover:text-[#E2E8F0]"
+                      }`}
+                    >
+                      <span className="whitespace-nowrap">{label}</span>
+                      {active && (
+                        <motion.span
+                          layoutId="primary-top-underline"
+                          transition={{ type: "spring", duration: 0.24, bounce: 0.08 }}
+                          className="absolute inset-x-1 bottom-0 h-[2.5px] bg-white"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => navigateWorkspace("proof")}
+                  className={`relative inline-flex items-center gap-1.5 px-3.5 text-[13px] font-medium transition-colors cursor-pointer ${
+                    workspace === "proof"
+                      ? "text-white font-semibold"
+                      : "text-[#8E96A4] hover:text-[#E2E8F0]"
+                  }`}
+                >
+                  <span className="whitespace-nowrap">{t(locale, "nav_proof")}</span>
+                  <span className="rounded bg-[#059669]/25 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-[#34D399] tabular-nums">
+                    {top5Pct}%
+                  </span>
+                  {workspace === "proof" && (
+                    <motion.span
+                      layoutId="primary-top-underline"
+                      transition={{ type: "spring", duration: 0.24, bounce: 0.08 }}
+                      className="absolute inset-x-1 bottom-0 h-[2.5px] bg-[#34D399]"
+                    />
+                  )}
+                </button>
+              </nav>
+
+              {/* Right: Clean Utility Trio (Search + Demo + Origin-Aware Tools Popover) */}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleOpenCommandSearch}
+                  aria-label={locale === "tr" ? "Genel Arama (Ctrl+K)" : "Global Search (Ctrl+K)"}
+                  title={locale === "tr" ? "Genel Arama (Ctrl+K)" : "Global Search (Ctrl+K)"}
+                  className="tactical-btn inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] px-2.5 py-1.5 text-[12px] text-[#94A3B8] hover:border-white/25 hover:text-white cursor-pointer"
+                >
+                  <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+                  <span className="hidden xl:inline">
+                    {locale === "tr" ? "Ara..." : "Search..."}
+                  </span>
+                  <kbd className="hidden sm:inline rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
+                    ⌘K
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleStartTour}
+                  title={locale === "tr" ? "60 Saniyelik Rehberli Demo" : "60-Second Guided Demo"}
+                  className="tactical-btn inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[#CBD5E1] hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                >
+                  <Play className="h-3 w-3 shrink-0 fill-current text-white" />
+                  <span>{t(locale, "nav_demo_btn")}</span>
+                </button>
+
+                {/* Crisp Studio Light / Broadcast Obsidian Dark Toggle */}
+                <button
+                  type="button"
+                  onClick={handleToggleTheme}
+                  aria-label={
+                    theme === "light"
+                      ? locale === "tr"
+                        ? "Koyu moda geç"
+                        : "Switch to Obsidian Dark mode"
+                      : locale === "tr"
+                        ? "Açık stüdyo moduna geç"
+                        : "Switch to Studio Light mode"
+                  }
+                  title={
+                    theme === "light"
+                      ? locale === "tr"
+                        ? "Koyu Mod (Broadcast Obsidian)"
+                        : "Switch to Obsidian Dark Mode"
+                      : locale === "tr"
+                        ? "Açık Mod (Studio Light)"
+                        : "Switch to Studio Light Mode"
+                  }
+                  className="tactical-btn inline-flex h-8 w-8 items-center justify-center shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] text-[#CBD5E1] hover:border-white/25 hover:text-white cursor-pointer"
+                >
+                  {theme === "light" ? (
+                    <Moon className="h-3.5 w-3.5" />
+                  ) : (
+                    <Sun className="h-3.5 w-3.5 text-[#FBBF24]" />
+                  )}
+                </button>
+
+                <div ref={toolsMenuRef} className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={toolsMenuOpen}
+                    aria-label={t(locale, "nav_tools_menu")}
+                    onClick={() => setToolsMenuOpen((o) => !o)}
+                    className={`tactical-btn inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium cursor-pointer ${
+                      toolsMenuOpen
+                        ? "border-white/30 bg-white/12 text-white"
+                        : "border-white/[0.1] bg-[#161922] text-[#E2E8F0] hover:border-white/25 hover:text-white"
+                    }`}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
+                    <span className="hidden sm:inline whitespace-nowrap">
+                      {t(locale, "nav_tools_menu")}
+                    </span>
+                    <ChevronDown
+                      className={`h-3 w-3 shrink-0 text-[#94A3B8] transition-transform duration-150 ${
+                        toolsMenuOpen ? "rotate-180 text-white" : ""
+                      }`}
+                    />
+                  </button>
+
+                  <AnimatePresence>
+                    {toolsMenuOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 4, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 2, scale: 0.96 }}
+                        transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
+                        className={`origin-top-right absolute right-0 mt-2 w-64 rounded-xl border p-1.5 z-50 ${
+                          theme === "dark"
+                            ? "border-[#2B3040] bg-[#141720] text-[#F4F5F7] shadow-[0_24px_60px_-14px_rgba(0,0,0,0.85)]"
+                            : "border-[#E2E5EC] bg-white text-[#0F172A] shadow-[0_20px_50px_-14px_rgba(14,16,20,0.32)]"
+                        }`}
+                      >
+                        <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                          {t(locale, "nav_tools_menu")}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setToolsMenuOpen(false);
+                            setWhiteboardOpen(true);
+                          }}
+                          className={`tactical-btn flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-medium cursor-pointer ${
+                            theme === "dark"
+                              ? "text-[#E2E8F0] hover:bg-white/[0.08]"
+                              : "text-[#0F172A] hover:bg-[#F4F5F7]"
+                          }`}
+                        >
+                          <Printer className={`h-4 w-4 ${theme === "dark" ? "text-[#60A5FA]" : "text-[#1D4ED8]"}`} />
+                          <span>{t(locale, "whiteboard_btn")}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setToolsMenuOpen(false);
+                            handleShareLink();
+                          }}
+                          className={`tactical-btn flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-medium cursor-pointer ${
+                            theme === "dark"
+                              ? "text-[#E2E8F0] hover:bg-white/[0.08]"
+                              : "text-[#0F172A] hover:bg-[#F4F5F7]"
+                          }`}
+                        >
+                          <Share2 className="h-4 w-4 text-[#94A3B8]" />
+                          <span>{t(locale, "copy_scenario_link")}</span>
+                        </button>
+
+                        <div className={`my-1 border-t ${theme === "dark" ? "border-white/[0.08]" : "border-[#E2E5EC]"}`} />
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setToolsMenuOpen(false);
+                            setMethodologyOpen(true);
+                          }}
+                          className={`tactical-btn flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-[12.5px] font-medium cursor-pointer ${
+                            theme === "dark"
+                              ? "text-[#E2E8F0] hover:bg-white/[0.08]"
+                              : "text-[#0F172A] hover:bg-[#F4F5F7]"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            <BarChart3 className={`h-4 w-4 ${theme === "dark" ? "text-[#34D399]" : "text-[#059669]"}`} />
+                            <span>{t(locale, "nav_methodology")}</span>
+                          </span>
+                          <span className={`font-mono text-[11px] font-bold ${theme === "dark" ? "text-[#34D399]" : "text-[#059669]"}`}>
+                            {top5Pct}%
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setToolsMenuOpen(false);
+                            setShortcutsOpen(true);
+                          }}
+                          className={`tactical-btn flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-[12.5px] font-medium cursor-pointer ${
+                            theme === "dark"
+                              ? "text-[#E2E8F0] hover:bg-white/[0.08]"
+                              : "text-[#0F172A] hover:bg-[#F4F5F7]"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            <Keyboard className="h-4 w-4 text-[#94A3B8]" />
+                            <span>{t(locale, "shortcuts_btn")}</span>
+                          </span>
+                          <kbd
+                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                              theme === "dark"
+                                ? "bg-white/[0.1] text-[#CBD5E1]"
+                                : "bg-[#EEF0F4] text-[#334155]"
+                            }`}
+                          >
+                            ?
+                          </kbd>
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </div>
+            </div>
+
+            {/* Mobile & Tablet Horizontal Navigation Tab Bar */}
+            <nav
+              aria-label="Mobile workflow"
+              className="no-scrollbar flex lg:hidden items-center gap-1 overflow-x-auto border-t border-white/[0.08] py-1.5"
+            >
+              {stepNavItems.map(([id, , label]) => {
+                const active = id === "prep" ? isPrepHub : workspace === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => navigateWorkspace(id)}
+                    className={`shrink-0 inline-flex items-center rounded-md px-2.5 py-1 text-[11.5px] font-medium cursor-pointer ${
+                      active
+                        ? "bg-white text-[#0E1014] font-bold"
+                        : "text-[#94A3B8] hover:text-white"
+                    }`}
+                  >
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => navigateWorkspace("proof")}
+                className={`shrink-0 inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11.5px] font-medium cursor-pointer ${
+                  workspace === "proof"
+                    ? "bg-[#059669] text-white font-bold"
+                    : "text-[#34D399] hover:text-white"
+                }`}
+              >
+                <ShieldCheck className="h-3 w-3" />
+                <span>{t(locale, "nav_proof")}</span>
+              </button>
+            </nav>
+          </div>
+        </header>
+
+        {/* ================= MAIN STUDIO LIGHT WORKSPACE ================= */}
+        <div className="flex-1 flex flex-col min-w-0">
+          <main
+            className={`mx-auto w-full flex-1 ${
+              isFullStage
+                ? "max-w-[1560px] px-3.5 sm:px-5 lg:px-6 py-3"
+                : "max-w-[1400px] px-4 sm:px-6 lg:px-8 py-5"
+            }`}
+          >
+            {/* One-Time First-Visit Guided Demo Inline Ribbon (Prep landing only) */}
+            {showTourInvite && !tourOpen && workspace === "prep" && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#CBD5E1] bg-white px-4 py-2.5 text-[12.5px] shadow-[0_1px_2px_rgba(14,16,20,0.04)]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#0E1014] text-white">
+                    <Play className="h-3 w-3 fill-current" />
+                  </span>
+                  <span className="text-[#334155]">
+                    <strong className="text-[#0F172A]">
+                      {locale === "tr" ? "60 Saniyelik Rehberli Tur:" : "60-Second Guided Demo:"}
+                    </strong>{" "}
+                    {locale === "tr"
+                      ? "Hazırlık → Seri Planı → Canlı Draft → Kanıt akışını 6 adımda gör."
+                      : "Walk through Prep → Series Plan → Live Draft → Proof in 6 steps."}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleStartTour}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#0E1014] px-3 py-1.5 text-[11.5px] font-bold text-white hover:bg-[#1F242E] cursor-pointer"
+                  >
+                    <Play className="h-3 w-3 fill-current" />
+                    <span>{locale === "tr" ? "Turu Başlat" : "Start Demo"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDismissTourInvite}
+                    aria-label="Dismiss"
+                    className="rounded-lg p-1 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Contextual Back & Breadcrumb Bar */}
+            {(historyTrail.length > 0 || workspace !== "prep") && (
+              <div className={`${isFullStage ? "mb-2" : "mb-3.5"} flex flex-wrap items-center justify-between gap-2`}>
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={handleGoBack}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D8DCE6] bg-white px-2.5 py-1 text-[11.5px] font-semibold text-[#0F172A] hover:border-[#94A3B8] hover:bg-[#F8F9FB] cursor-pointer shadow-[0_1px_2px_rgba(14,16,20,0.04)]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                    <span>
+                      {t(locale, "back_to_prefix")}{" "}
+                      {(() => {
+                        const prevWs =
+                          historyTrail.length > 0 ? historyTrail[historyTrail.length - 1] : "prep";
+                        if (prevWs === "prep" && isDeepWorkspace) {
+                          return t(locale, "prep_tab_brief");
+                        }
+                        return workspaceLabel(prevWs, locale);
+                      })()}
+                    </span>
+                  </button>
+
+                  <nav
+                    aria-label="Breadcrumb"
+                    className="hidden sm:flex items-center gap-1.5 text-[12px] text-[#64748B]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => navigateWorkspace("prep")}
+                      className="hover:text-[#0F172A] transition-colors cursor-pointer"
+                    >
+                      {t(locale, "nav_prep")}
+                    </button>
+                    {workspace !== "prep" && (
+                      <>
+                        <ChevronRight className="h-3 w-3 text-[#94A3B8]" />
+                        <span className="font-semibold text-[#0F172A]">
+                          {workspaceLabel(workspace, locale)}
+                        </span>
+                      </>
+                    )}
+                  </nav>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShortcutsOpen(true)}
+                  title={`${t(locale, "shortcuts_btn")} (?)`}
+                  className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D8DCE6] bg-white px-2.5 py-1 text-[11px] font-medium text-[#475569] hover:border-[#94A3B8] hover:text-[#0F172A] cursor-pointer"
+                >
+                  <Keyboard className="h-3 w-3 text-[#1D4ED8]" />
+                  <span className="hidden sm:inline">{t(locale, "shortcuts_btn")}</span>
+                  <kbd className="rounded bg-[#EEF0F4] px-1 py-0.2 font-mono text-[9.5px] text-[#334155]">
+                    ?
+                  </kbd>
+                </button>
+              </div>
+            )}
+
+            {/* Unified Prep & Research Sub-Navigation Strip */}
+            {isPrepHub && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#E2E5EC] bg-white px-2.5 py-2 shadow-[0_1px_2px_rgba(14,16,20,0.04)]">
+                <div
+                  role="tablist"
+                  aria-label={t(locale, "nav_prep")}
+                  className="no-scrollbar flex items-center gap-1 overflow-x-auto"
+                >
+                  {(
+                    [
+                      ["prep", t(locale, "prep_tab_brief"), FileText, null],
+                      ["pool", t(locale, "prep_tab_pool"), Layers, null],
+                      ["scouting", t(locale, "prep_tab_scouting"), Compass, String(teamsIndex.teams.length)],
+                      ["players", t(locale, "prep_tab_players"), UserCheck, String(teamsIndex.players_directory.length)],
+                    ] as const
+                  ).map(([tabId, label, Icon, countBadge]) => {
+                    const active = workspace === tabId;
+                    return (
+                      <button
+                        key={tabId}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => navigateWorkspace(tabId)}
+                        className={`tactical-btn shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium cursor-pointer ${
+                          active
+                            ? "bg-[#0E1014] text-white font-semibold shadow-sm"
+                            : "text-[#475569] hover:bg-[#F4F5F7] hover:text-[#0F172A]"
+                        }`}
+                      >
+                        <Icon
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            active ? "text-white" : "text-[#64748B]"
+                          }`}
+                        />
+                        <span className="whitespace-nowrap">{label}</span>
+                        {countBadge && (
+                          <span
+                            className={`rounded px-1.5 py-0.2 font-mono text-[10px] ${
+                              active
+                                ? "bg-white/15 text-white font-semibold"
+                                : "bg-[#EEF0F4] text-[#475569]"
+                            }`}
+                          >
+                            {countBadge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleOpenPatchIntel({ mode: "patch", patch: patchIntel.latest_patch })
+                    }
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#0F172A] hover:border-[#CBD5E1] hover:bg-[#EEF0F4] cursor-pointer"
+                  >
+                    <TrendingUp className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                    <span>{t(locale, "prep_tab_patch")}</span>
+                    <span className="font-mono text-[10px] text-[#1D4ED8]">
+                      v{patchIntel.latest_patch}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenFilmRoom({})}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#0F172A] hover:border-[#CBD5E1] hover:bg-[#EEF0F4] cursor-pointer"
+                  >
+                    <Film className="h-3.5 w-3.5 text-[#6D28D9]" />
+                    <span>{t(locale, "prep_tab_film")}</span>
+                    <span className="font-mono text-[10px] text-[#64748B]">
+                      {filmProbed && filmMode === "showcase_only"
+                        ? "17"
+                        : fmtInt(validationReport.hygiene.valid_finished_games, locale)}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <StageReveal transitionKey={workspace}>
+            {workspace === "prep" && (
+              <PrepBrief
+                teamsIndex={teamsIndex}
+                ourTeam={ourTeam}
+                oppTeam={oppTeam}
+                ourLineup={ourLineup}
+                oppLineup={oppLineup}
+                bo5Plans={bo5Plans}
+                onOpenTeamPicker={(side) => setGlobalSwitcherSide(side)}
+                onSelectOurTeam={handleSelectOurTeam}
+                onSelectOppTeam={handleSelectOppTeam}
+                onSelectMatchupPair={handleSelectMatchupPair}
+                onSwapTeams={handleSwapTeams}
+                onNavigate={navigateWorkspace}
+                onDrillDown={({ workspace: targetWs, subTab, scenario, focusSide }) => {
+                  if (targetWs === "scouting" && (subTab || scenario || focusSide)) {
+                    setScoutingSliceFocus({ subTab, scenario, focusSide, nonce: Date.now() });
+                  }
+                  navigateWorkspace(targetWs);
+                }}
+                onInspectEvidence={(sel) => setEvidenceSelection(sel)}
+                onOpenPatchIntel={handleOpenPatchIntel}
+                onOpenFilmRoom={handleOpenFilmRoom}
+                onLoadShowcaseGame={handleLoadShowcaseGame}
+                onStartAiSparring={() => {
+                  setActiveReplayGame(null);
+                  setReplayAuditOpen(false);
+                  setActions(Array(20).fill(""));
+                  setAutoOpponent(true);
+                  navigateWorkspace("draft");
+                }}
+                onPrintStageSheet={() => setWhiteboardOpen(true)}
+                coachNotes={coachNotes}
+                onAddCoachNote={handleAddCoachNote}
+                onDeleteCoachNote={handleDeleteCoachNote}
+                scrimIntel={scrimIntel}
+                onAddScrimIntel={handleAddScrimIntel}
+                onDeleteScrimIntel={handleDeleteScrimIntel}
+                showcaseSeries={showcaseSeries}
+                patchIntel={patchIntel}
+                model={model}
+                locale={locale}
+              />
+            )}
+
+            {workspace === "pool" && (
+              <MatchupPoolMatrixView
+                ourTeam={ourTeam}
+                oppTeam={oppTeam}
+                ourLineup={ourLineup}
+                oppLineup={oppLineup}
+                scrimIntel={scrimIntel}
+                poolOverrides={poolOverrides}
+                onSetPoolOverride={handleSetPoolOverride}
+                onClearMatchupOverrides={handleClearMatchupPoolOverrides}
+                onOpenFilmRoom={handleOpenFilmRoom}
+                onNavigateDraft={() => navigateWorkspace("draft")}
+                model={model}
+                locale={locale}
+              />
+            )}
+
+            {workspace === "proof" && (
+              <ProofLab
+                validationReport={validationReport}
+                empirical2026={teamsIndex.empirical_2026_first_selection}
+                model={model}
+                showcaseSeries={showcaseSeries}
+                teamCache={teamCache}
+                onFetchTeam={fetchTeamIfNeeded}
+                onOpenMethodologyDrawer={() => setMethodologyOpen(true)}
+                onLoadShowcaseGame={handleLoadShowcaseGame}
+                locale={locale}
+              />
+            )}
+
+            {workspace === "scouting" && (
+              <ScoutingWorkspace
+                teamsIndex={teamsIndex}
+                ourTeam={ourTeam}
+                oppTeam={oppTeam}
+                ourLineup={ourLineup}
+                oppLineup={oppLineup}
+                onSelectOurTeam={handleSelectOurTeam}
+                onSelectOppTeam={handleSelectOppTeam}
+                onSwapTeams={handleSwapTeams}
+                onSwapSub={handleSwapSub}
+                model={model}
+                locale={locale}
+                onInspectEvidence={(sel) => setEvidenceSelection(sel)}
+                onOpenFilmRoom={handleOpenFilmRoom}
+                onNavigatePlayers={() => navigateWorkspace("players")}
+                onNavigateCockpit={() => navigateWorkspace("draft")}
+                onNavigatePlanner={() => navigateWorkspace("plan")}
+                loadingTeamId={loadingTeamId}
+                externalSlice={scoutingSliceFocus}
+                coachNotes={coachNotes}
+                onAddCoachNote={handleAddCoachNote}
+                onDeleteCoachNote={handleDeleteCoachNote}
+              />
+            )}
+
+            {workspace === "players" && (
+              <PlayerIntelligenceView
+                teamsIndex={teamsIndex}
+                ourTeam={ourTeam}
+                oppTeam={oppTeam}
+                ourLineup={ourLineup}
+                oppLineup={oppLineup}
+                onSelectOurTeam={handleSelectOurTeam}
+                onSelectOppTeam={handleSelectOppTeam}
+                onSwapTeams={handleSwapTeams}
+                onFetchTeam={fetchTeamIfNeeded}
+                model={model}
+                locale={locale}
+                onInspectEvidence={(sel) => setEvidenceSelection(sel)}
+                onOpenFilmRoom={handleOpenFilmRoom}
+                onOpenPatchIntel={handleOpenPatchIntel}
+                filmMatches={filmMatches}
+                filmMode={filmMode}
+                onEnsureFilmLoaded={ensureFilmLoaded}
+                externalFocus={playerLabFocus}
+              />
+            )}
+
+            {workspace === "plan" && (
+              <Bo5SeriesPlanner
+                teamsList={teamsIndex.teams}
+                ourTeam={ourTeam}
+                oppTeam={oppTeam}
+                ourLineup={ourLineup}
+                oppLineup={oppLineup}
+                onSelectOurTeam={handleSelectOurTeam}
+                onSelectOppTeam={handleSelectOppTeam}
+                plans={bo5Plans}
+                onChangePlans={setBo5Plans}
+                model={model}
+                locale={locale}
+                onLaunchGameInCockpit={handleLaunchFromPlanner}
+              />
+            )}
+
+            {workspace === "draft" && (
+              <DraftCockpitView
+                teamsList={teamsIndex.teams}
+                ourTeam={ourTeam}
+                oppTeam={oppTeam}
+                ourLineup={ourLineup}
+                oppLineup={oppLineup}
+                onOpenTeamPicker={(side) => setGlobalSwitcherSide(side)}
+                onSelectOurTeam={handleSelectOurTeam}
+                onSelectOppTeam={handleSelectOppTeam}
+                onSwapTeams={handleSwapTeams}
+                gameNumber={gameNumber}
+                ourMapSide={ourMapSide}
+                setOurMapSide={setOurMapSide}
+                ourIsFirstPick={ourIsFirstPick}
+                setOurIsFirstPick={setOurIsFirstPick}
+                schedule={schedule}
+                actions={actions}
+                setActions={setActions}
+                burnedFearless={burnedFearless}
+                priorSeriesBans={priorSeriesBans}
+                onCompleteGame={handleCompleteGame}
+                onResetGame={handleResetGame}
+                onLoadShowcaseGame={handleLoadShowcaseGame}
+                activeReplayGame={activeReplayGame}
+                onCloseReplay={() => {
+                  setActiveReplayGame(null);
+                  setReplayAuditOpen(false);
+                }}
+                initialAuditOpen={replayAuditOpen}
+                autoOpponent={autoOpponent}
+                onToggleAutoOpponent={setAutoOpponent}
+                coachNotes={coachNotes}
+                onAddCoachNote={handleAddCoachNote}
+                onDeleteCoachNote={handleDeleteCoachNote}
+                scrimIntel={scrimIntel}
+                onAddScrimIntel={handleAddScrimIntel}
+                onDeleteScrimIntel={handleDeleteScrimIntel}
+                activeBlueprint={activeBlueprint}
+                onClearBlueprint={() => setActiveBlueprint(null)}
+                branches={draftBranches}
+                onChangeBranches={setDraftBranches}
+                branchNames={draftBranchNames}
+                onChangeBranchNames={setDraftBranchNames}
+                showcaseSeries={showcaseSeries}
+                comfortSlider={comfortSlider}
+                setComfortSlider={setComfortSlider}
+                model={model}
+                empirical2026={teamsIndex.empirical_2026_first_selection}
+                locale={locale}
+              />
+            )}
+            </StageReveal>
+          </main>
+
+          {/* Clean Compliance Footer */}
+          <footer className="border-t border-[#E2E5EC] bg-white py-6 mt-10">
+            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-4 px-5 sm:px-8 lg:px-10 text-[11.5px] text-[#64748B]">
+              <div className="max-w-3xl space-y-1.5">
+                <p className="leading-relaxed">{t(locale, "legal_footer")}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setShortcutsOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#475569] hover:text-[#0F172A] cursor-pointer"
+                >
+                  <Keyboard className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                  <span>{t(locale, "shortcuts_btn")}</span>
+                  <kbd className="rounded bg-[#EEF0F4] border border-[#D8DCE6] px-1.5 py-0.5 font-mono text-[10px] text-[#334155]">
+                    ?
+                  </kbd>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMethodologyOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#475569] hover:text-[#0F172A] cursor-pointer"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#059669]" />
+                  {t(locale, "nav_methodology")} · {fmtInt(validationReport.hygiene.valid_finished_games, locale)}{" "}
+                  {locale === "tr" ? "GRID maçı" : "GRID games"}
+                </button>
+              </div>
+            </div>
+          </footer>
+        </div>
+      </div>
+
+      {/* Global Omni-Search Command Palette (Teams, Players, Champions, Tournaments & 1,697 Matches — Ctrl+K) */}
+      <CommandSearchModal
+        open={cmdSearchOpen}
+        onClose={() => setCmdSearchOpen(false)}
+        teamsIndex={teamsIndex}
+        patchIntel={patchIntel}
+        model={model}
+        filmMatches={filmMatches}
+        filmMode={filmMode}
+        locale={locale}
+        onSelectTeamScouting={(tid) => {
+          void handleSelectOppTeam(tid);
+          navigateWorkspace("scouting", { opp: tid });
+        }}
+        onLaunchTeamAction={(tid, opts) => {
+          void (async () => {
+            await handleSelectOppTeam(tid);
+            setScoutingSliceFocus({
+              subTab: opts.subTab,
+              scenario: opts.scenario,
+              nonce: Date.now(),
+            });
+            navigateWorkspace("scouting", { opp: tid });
+          })();
+        }}
+        onLaunchMatchup={(teamAId, teamBId, target) => {
+          void (async () => {
+            await handleSelectMatchupPair(teamAId, teamBId);
+            const clean = sanitizeMatchupPair(teamAId, teamBId, allTeamIds);
+            navigateWorkspace(target, { our: clean.ourId, opp: clean.oppId });
+          })();
+        }}
+        onSelectPlayerProfile={(pl) => {
+          setPlayerLabFocus({ type: "player", player: pl, nonce: Date.now() });
+          navigateWorkspace("players");
+        }}
+        onSelectChampionMatrix={(ch) => {
+          setPlayerLabFocus({ type: "matrix", champion: ch, nonce: Date.now() });
+          navigateWorkspace("players");
+        }}
+        onOpenFilmRoom={handleOpenFilmRoom}
+        onOpenPatchIntel={handleOpenPatchIntel}
+        onSimulateMatch={(m) => void handleSimulateFilmMatch(m)}
+      />
+
+      {/* Global Searchable 44-Team Picker Modal (Replaces Native <select> Everywhere) */}
+      <TeamSwitcherModal
+        open={globalSwitcherSide !== null}
+        title={
+          globalSwitcherSide === "our"
+            ? `${t(locale, "team_switcher_title")} — ${t(locale, "our_team")}`
+            : `${t(locale, "team_switcher_title")} — ${t(locale, "opponent")}`
+        }
+        teams={teamsIndex.teams}
+        selectedTeamId={globalSwitcherSide === "our" ? ourTeam.team_id : oppTeam.team_id}
+        oppositeTeamId={globalSwitcherSide === "our" ? oppTeam.team_id : ourTeam.team_id}
+        onSelect={(tid) =>
+          globalSwitcherSide === "our" ? handleSelectOurTeam(tid) : handleSelectOppTeam(tid)
+        }
+        onClose={() => setGlobalSwitcherSide(null)}
+        locale={locale}
+      />
+
+      {/* Slide-Over Drawers & Champion Film Room Studio */}
+      <EvidenceDrawer
+        selection={evidenceSelection}
+        model={model}
+        locale={locale}
+        onClose={() => setEvidenceSelection(null)}
+        onOpenFilmRoom={handleOpenFilmRoom}
+      />
+
+      <ChampionFilmRoomModal
+        query={filmRoomQuery}
+        matches={filmMatches}
+        filmMode={filmMode}
+        model={model}
+        patchIntel={patchIntel}
+        locale={locale}
+        onClose={() => setFilmRoomQuery(null)}
+        onUpdateQuery={setFilmRoomQuery}
+        onSimulateMatchInCockpit={handleSimulateFilmMatch}
+        onOpenPatchIntel={handleOpenPatchIntel}
+        fallbackTeamDossier={(() => {
+          const tid = filmRoomQuery?.teamId;
+          const td = tid ? teamCache[tid] : undefined;
+          if (!td) return null;
+          const allPlayers = [
+            ...Object.values(td.active_lineup),
+            ...(td.substitutes ?? []),
+            ...(td.former_players ?? []),
+          ];
+          const targetPlayers = filmRoomQuery?.playerId
+            ? allPlayers.filter((pl) => pl.player_id === filmRoomQuery.playerId)
+            : Object.values(td.active_lineup);
+          const poolEntries = (targetPlayers.length > 0 ? targetPlayers : Object.values(td.active_lineup)).flatMap(
+            (pl) =>
+              pl.pool.map((p) => ({
+                champion: p.champion,
+                games: p.games,
+                wins: p.wins,
+                raw_wr: p.raw_wr,
+                avg_gd14: p.avg_gd14,
+                avg_kda: p.avg_kda,
+              }))
+          );
+          return {
+            teamName: td.team_name,
+            playerName: filmRoomQuery?.playerName,
+            pool: poolEntries,
+          };
+        })()}
+      />
+
+      <PatchIntelDrawer
+        open={patchDrawer.open}
+        initialMode={patchDrawer.mode}
+        initialPatch={patchDrawer.patch}
+        initialTournament={patchDrawer.tournament}
+        patchIntel={patchIntel}
+        model={model}
+        locale={locale}
+        onClose={() => setPatchDrawer((prev) => ({ ...prev, open: false }))}
+        onOpenFilmRoom={handleOpenFilmRoom}
+      />
+
+      <MethodologyDrawer
+        open={methodologyOpen}
+        onClose={() => setMethodologyOpen(false)}
+        validationReport={validationReport}
+        empirical2026={teamsIndex.empirical_2026_first_selection}
+        model={model}
+        locale={locale}
+      />
+
+      {/* 6-Step Guided Demo Tour (FR-10 / P0-4) */}
+      <GuidedTour
+        open={tourOpen}
+        onClose={() => setTourOpen(false)}
+        workspace={workspace}
+        onNavigateWorkspace={navigateWorkspace}
+        locale={locale}
+      />
+
+      {/* Interactive Coach Whiteboard & Stage Binder Preview (V6.4) */}
+      <StageWhiteboardModal
+        open={whiteboardOpen}
+        onClose={() => setWhiteboardOpen(false)}
+        ourTeam={ourTeam}
+        oppTeam={oppTeam}
+        ourLineup={ourLineup}
+        oppLineup={oppLineup}
+        gameNumber={gameNumber}
+        bo5Plans={bo5Plans}
+        scrimIntel={scrimIntel}
+        coachNotes={getRelevantCoachNotes(coachNotes, {
+          ourTeamName: ourTeam.team_name,
+          oppTeamName: oppTeam.team_name,
+          playerNames: [
+            ...Object.values(ourLineup).map((p) => p.player_name),
+            ...Object.values(oppLineup).map((p) => p.player_name),
+          ],
+          champions: [
+            ...stageSheetData.ourP,
+            ...stageSheetData.oppP,
+            ...stageSheetData.ourB,
+            ...stageSheetData.oppB,
+          ],
+        })}
+        stageRules={stageRules}
+        poolOverrides={poolOverrides}
+        onAddStageRule={handleAddStageRule}
+        onDeleteStageRule={handleDeleteStageRule}
+        onImportCoachPack={handleImportCoachPack}
+        onPrintA4={() => {
+          setWhiteboardOpen(false);
+          window.setTimeout(() => window.print(), 120);
+        }}
+        model={model}
+        locale={locale}
+      />
+
+      {/* Riot-Compliant 1-Page Printable Stage Reference Sheet */}
+      <PrintableStageSheet
+        ourTeam={ourTeam}
+        oppTeam={oppTeam}
+        ourLineup={ourLineup}
+        oppLineup={oppLineup}
+        gameNumber={gameNumber}
+        ourMapSide={ourMapSide}
+        ourIsFirstPick={ourIsFirstPick}
+        activeSlotType={stageSheetData.activeSlot.type}
+        activeSlotLabel={stageSheetData.activeSlot.label}
+        burnedFearless={burnedFearless}
+        ourPicks={stageSheetData.ourP}
+        oppPicks={stageSheetData.oppP}
+        ourBans={stageSheetData.ourB}
+        oppBans={stageSheetData.oppB}
+        topSuggestions={stageSheetData.suggestions}
+        duoThreats={stageSheetData.duoThreats}
+        fsAdvice={stageSheetData.fsAdvice}
+        macroBullets={stageSheetData.macroBullets}
+        draftEdge={stageSheetData.draftEdge}
+        scrimIntel={getTeamScrimIntel(scrimIntel, oppTeam.team_id)}
+        stageRules={stageRules.filter((r) => r.teamId === oppTeam.team_id)}
+        winCondition={stageSheetData.winCondition}
+        coachNotes={getRelevantCoachNotes(coachNotes, {
+          ourTeamName: ourTeam.team_name,
+          oppTeamName: oppTeam.team_name,
+          playerNames: [
+            ...Object.values(ourLineup).map((p) => p.player_name),
+            ...Object.values(oppLineup).map((p) => p.player_name),
+          ],
+          champions: [
+            ...stageSheetData.ourP,
+            ...stageSheetData.oppP,
+            ...stageSheetData.ourB,
+            ...stageSheetData.oppB,
+          ],
+        })}
+        locale={locale}
+      />
+
+      <KeyboardShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        locale={locale}
+      />
+
+      <Toaster theme={theme} position="bottom-right" richColors />
+    </>
+  );
+}

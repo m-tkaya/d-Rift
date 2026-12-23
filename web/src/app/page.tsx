@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { DraftEdgeApp } from "@/components/DraftEdgeApp";
+import { DRiftApp } from "@/components/DRiftApp";
 import type {
   DraftModelBundle,
   PatchIntelBundle,
@@ -11,7 +11,7 @@ import type {
 } from "@/lib/types";
 
 const DEFAULT_OUR_TEAM_ID = "47351"; // Cloud9 Kia
-const DEFAULT_OPP_TEAM_ID = "340"; // FlyQuest
+const DEFAULT_OPP_TEAM_ID = "54198"; // LYON (2026 LCS Split 3 Playoffs)
 
 export default function HomePage() {
   const dataDir = path.join(process.cwd(), "public", "data");
@@ -42,7 +42,7 @@ export default function HomePage() {
   }
 
   return (
-    <DraftEdgeApp
+    <DRiftApp
       teamsIndex={teamsIndex}
       initialTeams={initialTeams}
       defaultOurTeamId={DEFAULT_OUR_TEAM_ID}

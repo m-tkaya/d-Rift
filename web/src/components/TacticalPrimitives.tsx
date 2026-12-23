@@ -1,42 +1,68 @@
 "use client";
 
 import React from "react";
+import { motion } from "motion/react";
 import { Clock, FileSearch } from "lucide-react";
 import { archetypeLabel, t } from "@/lib/i18n";
-import type { Locale, MapSide } from "@/lib/types";
+import type { Locale, MapSide, Role } from "@/lib/types";
 
 /**
- * Clean geometric organization monogram crest (authentic org colors, zero raw broken images).
+ * Broadcast-grade geometric esports organization shield crest (all 44 pro teams mapped to
+ * authentic org colorways — zero third-party logo copyright risk, zero broken external hotlinks).
  */
-const TEAM_BRAND_MAP: Array<[string, { tag: string; bg: string; fg: string; ring: string }]> = [
-  ["cloud9", { tag: "C9", bg: "bg-[#0EA5E9]/15", fg: "text-[#38BDF8]", ring: "ring-[#38BDF8]/30" }],
-  ["flyquest", { tag: "FLY", bg: "bg-[#10B981]/15", fg: "text-[#34D399]", ring: "ring-[#34D399]/30" }],
-  ["lyon", { tag: "LYON", bg: "bg-[#F59E0B]/15", fg: "text-[#FBBF24]", ring: "ring-[#FBBF24]/30" }],
-  ["liquid", { tag: "TL", bg: "bg-[#3B82F6]/16", fg: "text-[#60A5FA]", ring: "ring-[#60A5FA]/30" }],
-  ["100 thieves", { tag: "100T", bg: "bg-[#EF4444]/16", fg: "text-[#F87171]", ring: "ring-[#F87171]/30" }],
-  ["shopify", { tag: "SR", bg: "bg-[#22C55E]/15", fg: "text-[#4ADE80]", ring: "ring-[#4ADE80]/30" }],
-  ["dignitas", { tag: "DIG", bg: "bg-[#EAB308]/15", fg: "text-[#FACC15]", ring: "ring-[#FACC15]/30" }],
-  ["disguised", { tag: "DSG", bg: "bg-[#A1A1AA]/15", fg: "text-[#E4E4E7]", ring: "ring-white/20" }],
-  ["g2", { tag: "G2", bg: "bg-white/10", fg: "text-white", ring: "ring-white/25" }],
-  ["karmine", { tag: "KC", bg: "bg-[#3B82F6]/18", fg: "text-[#60A5FA]", ring: "ring-[#60A5FA]/35" }],
-  ["fnatic", { tag: "FNC", bg: "bg-[#F97316]/16", fg: "text-[#FB923C]", ring: "ring-[#FB923C]/30" }],
-  ["koi", { tag: "MKOI", bg: "bg-[#8B5CF6]/16", fg: "text-[#A78BFA]", ring: "ring-[#A78BFA]/30" }],
-  ["giantx", { tag: "GX", bg: "bg-[#06B6D4]/15", fg: "text-[#22D3EE]", ring: "ring-[#22D3EE]/30" }],
-  ["bds", { tag: "BDS", bg: "bg-[#EC4899]/15", fg: "text-[#F472B6]", ring: "ring-[#F472B6]/30" }],
-  ["heretics", { tag: "TH", bg: "bg-[#E4E4E7]/12", fg: "text-[#F4F4F5]", ring: "ring-white/20" }],
-  ["vitality", { tag: "VIT", bg: "bg-[#FACC15]/16", fg: "text-[#FDE047]", ring: "ring-[#FDE047]/30" }],
-  ["sk gaming", { tag: "SK", bg: "bg-white/10", fg: "text-[#E4E4E7]", ring: "ring-white/20" }],
-  ["rogue", { tag: "RGE", bg: "bg-[#38BDF8]/15", fg: "text-[#7DD3FC]", ring: "ring-[#7DD3FC]/30" }],
-  ["t1", { tag: "T1", bg: "bg-[#EF4444]/18", fg: "text-[#F87171]", ring: "ring-[#F87171]/35" }],
-  ["gen.g", { tag: "GEN", bg: "bg-[#EAB308]/16", fg: "text-[#FACC15]", ring: "ring-[#FACC15]/35" }],
-  ["hanwha", { tag: "HLE", bg: "bg-[#F97316]/16", fg: "text-[#FB923C]", ring: "ring-[#FB923C]/30" }],
-  ["dplus", { tag: "DK", bg: "bg-[#14B8A6]/16", fg: "text-[#2DD4BF]", ring: "ring-[#2DD4BF]/30" }],
-  ["kt rolster", { tag: "KT", bg: "bg-[#EF4444]/15", fg: "text-[#FCA5A5]", ring: "ring-[#EF4444]/30" }],
-  ["nongshim", { tag: "NS", bg: "bg-[#DC2626]/15", fg: "text-[#F87171]", ring: "ring-[#DC2626]/30" }],
-  ["bnk", { tag: "BFX", bg: "bg-[#F59E0B]/15", fg: "text-[#FCD34D]", ring: "ring-[#F59E0B]/30" }],
-  ["drx", { tag: "DRX", bg: "bg-[#2563EB]/18", fg: "text-[#60A5FA]", ring: "ring-[#3B82F6]/30" }],
-  ["freecs", { tag: "DNF", bg: "bg-[#F97316]/15", fg: "text-[#FDBA74]", ring: "ring-[#F97316]/30" }],
-  ["brion", { tag: "BRO", bg: "bg-[#10B981]/15", fg: "text-[#34D399]", ring: "ring-[#10B981]/30" }],
+interface TeamBrandSpec {
+  tag: string;
+  primary: string;
+  accent: string;
+  fg: string;
+}
+
+const TEAM_BRAND_MAP: Array<[string, TeamBrandSpec]> = [
+  ["cloud9", { tag: "C9", primary: "#1D4ED8", accent: "#3B82F6", fg: "#FFFFFF" }],
+  ["flyquest", { tag: "FLY", primary: "#059669", accent: "#10B981", fg: "#FFFFFF" }],
+  ["lyon", { tag: "LYON", primary: "#B45309", accent: "#F59E0B", fg: "#FFFFFF" }],
+  ["liquid", { tag: "TL", primary: "#1E40AF", accent: "#3B82F6", fg: "#FFFFFF" }],
+  ["100 thieves", { tag: "100T", primary: "#DC2626", accent: "#EF4444", fg: "#FFFFFF" }],
+  ["shopify", { tag: "SR", primary: "#15803D", accent: "#22C55E", fg: "#FFFFFF" }],
+  ["dignitas", { tag: "DIG", primary: "#A16207", accent: "#EAB308", fg: "#FFFFFF" }],
+  ["disguised", { tag: "DSG", primary: "#3F3F46", accent: "#71717A", fg: "#FFFFFF" }],
+  ["sentinels", { tag: "SEN", primary: "#BE123C", accent: "#F43F5E", fg: "#FFFFFF" }],
+  ["g2", { tag: "G2", primary: "#111827", accent: "#E11D48", fg: "#FFFFFF" }],
+  ["karmine corp blue", { tag: "KCB", primary: "#0369A1", accent: "#38BDF8", fg: "#FFFFFF" }],
+  ["karmine", { tag: "KC", primary: "#1D4ED8", accent: "#60A5FA", fg: "#FFFFFF" }],
+  ["fnatic", { tag: "FNC", primary: "#C2410C", accent: "#F97316", fg: "#FFFFFF" }],
+  ["koi", { tag: "MKOI", primary: "#6D28D9", accent: "#8B5CF6", fg: "#FFFFFF" }],
+  ["giantx", { tag: "GX", primary: "#0E7490", accent: "#06B6D4", fg: "#FFFFFF" }],
+  ["bds", { tag: "BDS", primary: "#BE185D", accent: "#EC4899", fg: "#FFFFFF" }],
+  ["heretics", { tag: "TH", primary: "#334155", accent: "#94A3B8", fg: "#FFFFFF" }],
+  ["vitality", { tag: "VIT", primary: "#A16207", accent: "#FACC15", fg: "#FFFFFF" }],
+  ["sk gaming", { tag: "SK", primary: "#334155", accent: "#64748B", fg: "#FFFFFF" }],
+  ["rogue", { tag: "RGE", primary: "#0369A1", accent: "#38BDF8", fg: "#FFFFFF" }],
+  ["los ratones", { tag: "LR", primary: "#0E7490", accent: "#FACC15", fg: "#FFFFFF" }],
+  ["natus vincere", { tag: "NAVI", primary: "#A16207", accent: "#FACC15", fg: "#FFFFFF" }],
+  ["shifters", { tag: "SHFT", primary: "#6D28D9", accent: "#A78BFA", fg: "#FFFFFF" }],
+  ["t1", { tag: "T1", primary: "#BE123C", accent: "#F43F5E", fg: "#FFFFFF" }],
+  ["gen.g", { tag: "GEN", primary: "#A16207", accent: "#EAB308", fg: "#FFFFFF" }],
+  ["hanwha", { tag: "HLE", primary: "#C2410C", accent: "#FB923C", fg: "#FFFFFF" }],
+  ["dplus", { tag: "DK", primary: "#0F766E", accent: "#14B8A6", fg: "#FFFFFF" }],
+  ["kt rolster", { tag: "KT", primary: "#B91C1C", accent: "#EF4444", fg: "#FFFFFF" }],
+  ["nongshim", { tag: "NS", primary: "#991B1B", accent: "#EF4444", fg: "#FFFFFF" }],
+  ["bnk", { tag: "BFX", primary: "#B45309", accent: "#F59E0B", fg: "#FFFFFF" }],
+  ["drx", { tag: "DRX", primary: "#1D4ED8", accent: "#3B82F6", fg: "#FFFFFF" }],
+  ["freecs", { tag: "DNF", primary: "#C2410C", accent: "#F97316", fg: "#FFFFFF" }],
+  ["brion", { tag: "BRO", primary: "#047857", accent: "#10B981", fg: "#FFFFFF" }],
+  ["vivo keyd", { tag: "VKS", primary: "#6D28D9", accent: "#8B5CF6", fg: "#FFFFFF" }],
+  ["loud", { tag: "LLL", primary: "#15803D", accent: "#22C55E", fg: "#FFFFFF" }],
+  ["red kalunga", { tag: "RED", primary: "#B91C1C", accent: "#EF4444", fg: "#FFFFFF" }],
+  ["furia", { tag: "FUR", primary: "#18181B", accent: "#71717A", fg: "#FFFFFF" }],
+  ["pain gaming", { tag: "PNG", primary: "#BE123C", accent: "#F43F5E", fg: "#FFFFFF" }],
+  ["isurus", { tag: "ISG", primary: "#0369A1", accent: "#0EA5E9", fg: "#FFFFFF" }],
+  ["leviat", { tag: "LEV", primary: "#0284C7", accent: "#38BDF8", fg: "#FFFFFF" }],
+  ["fluxo", { tag: "FXW", primary: "#5B21B6", accent: "#8B5CF6", fg: "#FFFFFF" }],
+  ["maryville", { tag: "MU", primary: "#B91C1C", accent: "#EF4444", fg: "#FFFFFF" }],
+  ["cupid", { tag: "CUP", primary: "#BE185D", accent: "#EC4899", fg: "#FFFFFF" }],
+  ["fuego", { tag: "FG", primary: "#C2410C", accent: "#F59E0B", fg: "#FFFFFF" }],
+  ["zeu5", { tag: "Z5", primary: "#0369A1", accent: "#F59E0B", fg: "#FFFFFF" }],
 ];
 
 export function getTeamTag(name: string): string {
@@ -59,6 +85,74 @@ export function getTeamTag(name: string): string {
   return (words[0] ?? "TM").slice(0, 3).toUpperCase();
 }
 
+export function isTeamTagRedundant(name: string): boolean {
+  return getTeamTag(name).toLowerCase() === name.trim().toLowerCase();
+}
+
+/**
+ * Crisp geometric League of Legends lane / role icons (TOP, JGL, MID, BOT, SUP).
+ */
+export function RoleIcon({
+  role,
+  className = "h-4 w-4",
+}: {
+  role: Role;
+  className?: string;
+}) {
+  switch (role) {
+    case "top":
+      return (
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
+          <path d="M3 16V3H16L13 6H6V13L3 16Z" fill="currentColor" />
+          <path d="M17 4V17H4L7 14H14V7L17 4Z" fill="currentColor" fillOpacity="0.28" />
+          <rect x="8.5" y="8.5" width="3" height="3" fill="currentColor" fillOpacity="0.45" />
+        </svg>
+      );
+    case "jungle":
+      return (
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
+          <path
+            d="M10 2.5C11.4 5.5 11.8 8.7 10 13.5C8.2 8.7 8.6 5.5 10 2.5Z"
+            fill="currentColor"
+          />
+          <path
+            d="M4.2 6.5C6.8 8 8.3 10.6 8.8 14.8C6 12.6 4.4 9.8 4.2 6.5Z"
+            fill="currentColor"
+          />
+          <path
+            d="M15.8 6.5C13.2 8 11.7 10.6 11.2 14.8C14 12.6 15.6 9.8 15.8 6.5Z"
+            fill="currentColor"
+          />
+          <path d="M7.5 16.5L10 14.2L12.5 16.5H7.5Z" fill="currentColor" fillOpacity="0.6" />
+        </svg>
+      );
+    case "mid":
+      return (
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
+          <path d="M14.5 3H17V5.5L5.5 17H3V14.5L14.5 3Z" fill="currentColor" />
+          <path d="M3 3H10.5L8 5.5H5.5V8L3 10.5V3Z" fill="currentColor" fillOpacity="0.28" />
+          <path d="M17 17H9.5L12 14.5H14.5V12L17 9.5V17Z" fill="currentColor" fillOpacity="0.28" />
+        </svg>
+      );
+    case "bot":
+      return (
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
+          <path d="M17 4V17H4L7 14H14V7L17 4Z" fill="currentColor" />
+          <path d="M3 16V3H16L13 6H6V13L3 16Z" fill="currentColor" fillOpacity="0.28" />
+          <rect x="8.5" y="8.5" width="3" height="3" fill="currentColor" fillOpacity="0.45" />
+        </svg>
+      );
+    case "support":
+      return (
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
+          <path d="M10 3L12.2 7.5L10 17L7.8 7.5L10 3Z" fill="currentColor" />
+          <path d="M2.5 6.5H7L8.2 10.5L5.4 9.5L2.5 6.5Z" fill="currentColor" fillOpacity="0.85" />
+          <path d="M17.5 6.5H13L11.8 10.5L14.6 9.5L17.5 6.5Z" fill="currentColor" fillOpacity="0.85" />
+        </svg>
+      );
+  }
+}
+
 export function TeamCrest({
   name,
   region,
@@ -67,29 +161,36 @@ export function TeamCrest({
   name: string;
   region?: string;
   size?: "xs" | "sm" | "md" | "lg";
+  bare?: boolean;
 }) {
   const low = name.toLowerCase();
   const matched = TEAM_BRAND_MAP.find(([needle]) => low.includes(needle))?.[1];
-  const fallbackStyle =
-    region?.includes("LCK")
-      ? { bg: "bg-[#F43F5E]/12", fg: "text-[#FDA4AF]", ring: "ring-[#F43F5E]/25" }
-      : region?.includes("LEC")
-        ? { bg: "bg-[#10B981]/12", fg: "text-[#6EE7B7]", ring: "ring-[#10B981]/25" }
-        : { bg: "bg-[#3B82F6]/12", fg: "text-[#93C5FD]", ring: "ring-[#3B82F6]/25" };
+  const fallbackStyle: TeamBrandSpec = region?.includes("LCK")
+    ? { tag: getTeamTag(name), primary: "#BE123C", accent: "#F43F5E", fg: "#FFFFFF" }
+    : region?.includes("LEC")
+      ? { tag: getTeamTag(name), primary: "#059669", accent: "#10B981", fg: "#FFFFFF" }
+      : { tag: getTeamTag(name), primary: "#1D4ED8", accent: "#3B82F6", fg: "#FFFFFF" };
 
-  const style = matched ?? fallbackStyle;
-  const tag = matched?.tag ?? getTeamTag(name);
+  const spec = matched ?? fallbackStyle;
+  const tag = spec.tag;
 
   const dims = {
-    xs: "h-5 min-w-[24px] px-1 text-[9px] rounded-[5px]",
-    sm: "h-7 min-w-[30px] px-1.5 text-[10px] rounded-md",
-    md: "h-9 min-w-[38px] px-2 text-[11px] rounded-lg",
-    lg: "h-11 min-w-[46px] px-2.5 text-[12.5px] rounded-xl",
+    xs: { box: "h-6 w-6", font: tag.length >= 4 ? "text-[7px]" : "text-[8.5px]" },
+    sm: { box: "h-7 w-7", font: tag.length >= 4 ? "text-[8px]" : "text-[9.5px]" },
+    md: { box: "h-9 w-9", font: tag.length >= 4 ? "text-[9.5px]" : "text-[11px]" },
+    lg: { box: "h-11 w-11", font: tag.length >= 4 ? "text-[11px]" : "text-[13px]" },
   }[size];
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center font-display font-bold tracking-tight ring-1 ring-inset select-none ${dims} ${style.bg} ${style.fg} ${style.ring}`}
+      data-team-crest="1"
+      title={name}
+      className={`relative inline-flex shrink-0 items-center justify-center rounded-md font-broadcast font-extrabold tracking-tight leading-none select-none shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ${dims.box} ${dims.font}`}
+      style={{
+        backgroundColor: spec.primary,
+        color: spec.fg,
+        border: `1px solid ${spec.accent}66`,
+      }}
     >
       {tag}
     </span>
@@ -106,12 +207,12 @@ export function SectionHeading({
   right?: React.ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h3 className="font-display text-[17px] font-semibold tracking-[-0.02em] text-[#FAFAFA]">
+        <h3 className="font-display text-[19px] font-extrabold tracking-[-0.025em] text-[#0F172A]">
           {title}
         </h3>
-        {subtitle && <p className="mt-0.5 text-[12.5px] text-[#8E8E99]">{subtitle}</p>}
+        {subtitle && <p className="mt-0.5 text-[13px] text-[#475569]">{subtitle}</p>}
       </div>
       {right}
     </div>
@@ -130,22 +231,145 @@ export function KpiMetricTile({
   tone?: "neutral" | "gold" | "emerald" | "ruby" | "blue";
 }) {
   const colorMap = {
-    neutral: "text-[#FAFAFA]",
-    gold: "text-[#F4F4F5]",
-    emerald: "text-[#34D399]",
-    ruby: "text-[#F87171]",
-    blue: "text-[#60A5FA]",
+    neutral: "text-[#0F172A]",
+    gold: "text-[#B45309]",
+    emerald: "text-[#047857]",
+    ruby: "text-[#DC2626]",
+    blue: "text-[#1D4ED8]",
   };
   return (
-    <div className="rounded-xl bg-white/[0.03] px-4 py-3">
-      <div className="text-[11.5px] font-medium text-[#8E8E99]">{label}</div>
+    <div key={value} className="tile-changed bento-card rounded-2xl px-4 py-3.5">
+      <div className="text-[11.5px] font-semibold text-[#64748B]">{label}</div>
       <div
-        className={`mt-1 font-display text-[22px] font-semibold leading-none tracking-tight tabular-nums ${colorMap[tone]}`}
+        className={`value-flash mt-1 font-broadcast text-[30px] font-extrabold leading-none tracking-tight tabular-nums ${colorMap[tone]}`}
       >
         {value}
       </div>
-      {sub && <div className="mt-1.5 text-[11px] text-[#71717A] tabular-nums">{sub}</div>}
+      {sub && <div className="mt-1.5 text-[11.5px] text-[#64748B] tabular-nums truncate">{sub}</div>}
     </div>
+  );
+}
+
+/**
+ * Crisp Studio-Contrast Segmented Control powered by Motion `layoutId`.
+ */
+export function SegmentedTabs<T extends string>({
+  layoutId,
+  value,
+  onChange,
+  options,
+  size = "sm",
+  variant = "pill",
+  className = "",
+}: {
+  layoutId: string;
+  value: T;
+  onChange: (next: T) => void;
+  options: Array<{ id: T; label: string; badge?: string | number; disabled?: boolean }>;
+  size?: "xs" | "sm" | "md";
+  variant?: "pill" | "underline";
+  className?: string;
+}) {
+  if (variant === "underline") {
+    return (
+      <div className={`flex items-center gap-1 overflow-x-auto border-b border-[#E2E5EC] ${className}`}>
+        {options.map((opt) => {
+          const active = value === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              disabled={opt.disabled}
+              onClick={() => onChange(opt.id)}
+              className={`relative shrink-0 px-3.5 py-2.5 text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                active ? "text-[#0F172A] font-bold" : "text-[#64748B] hover:text-[#0F172A]"
+              }`}
+            >
+              <span className="relative z-10 inline-flex items-center gap-1.5">
+                {opt.label}
+                {opt.badge !== undefined && (
+                  <span className={`font-mono text-[10.5px] ${active ? "text-[#1D4ED8] font-semibold" : "text-[#64748B]"}`}>
+                    {opt.badge}
+                  </span>
+                )}
+              </span>
+              {active && (
+                <motion.span
+                  layoutId={layoutId}
+                  transition={{ type: "spring", duration: 0.24, bounce: 0.08 }}
+                  className="absolute inset-x-1 -bottom-[1px] h-[2px] bg-[#0E1014]"
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
+  const pad =
+    size === "xs"
+      ? "px-2.5 py-1 text-[11.5px]"
+      : size === "md"
+        ? "px-4 py-1.5 text-[13px]"
+        : "px-3 py-1.5 text-[12px]";
+  return (
+    <div
+      className={`inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-[#EEF0F4] p-1 border border-[#E2E5EC] ${className}`}
+    >
+      {options.map((opt) => {
+        const active = value === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            disabled={opt.disabled}
+            onClick={() => onChange(opt.id)}
+            className={`relative rounded-lg font-medium transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${pad} ${
+              active ? "text-[#0F172A] font-bold" : "text-[#475569] hover:text-[#0F172A]"
+            }`}
+          >
+            {active && (
+              <motion.span
+                layoutId={layoutId}
+                transition={{ type: "spring", duration: 0.24, bounce: 0.08 }}
+                className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_3px_rgba(14,16,20,0.12)] border border-[#E2E5EC]"
+              />
+            )}
+            <span className="relative z-10 inline-flex items-center gap-1.5">
+              <span>{opt.label}</span>
+              {opt.badge !== undefined && (
+                <span className={`font-mono text-[10.5px] ${active ? "text-[#1D4ED8] font-semibold" : "text-[#64748B]"}`}>
+                  {opt.badge}
+                </span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function StageReveal({
+  transitionKey,
+  children,
+  className = "",
+}: {
+  transitionKey: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <motion.div
+      key={transitionKey}
+      initial={{ opacity: 0, y: 5 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.17, ease: [0.23, 1, 0.32, 1] }}
+      className={className}
+    >
+      {children}
+    </motion.div>
   );
 }
 
@@ -162,7 +386,7 @@ export function EvidenceReceiptPill({
 }) {
   if (!onClick || count <= 0) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-md bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-[#A1A1AA] tabular-nums">
+      <span className="inline-flex items-center gap-1 rounded-md bg-[#F1F5F9] border border-[#E2E5EC] px-2 py-0.5 text-[11px] font-medium text-[#475569] tabular-nums">
         {label}
       </span>
     );
@@ -175,9 +399,9 @@ export function EvidenceReceiptPill({
         onClick();
       }}
       title={t(locale, "click_for_receipts")}
-      className="tactical-btn inline-flex items-center gap-1 rounded-md bg-white/[0.07] px-2 py-0.5 text-[11px] font-medium text-[#E4E4E7] hover:bg-white/[0.13] hover:text-white cursor-pointer tabular-nums"
+      className="tactical-btn inline-flex items-center gap-1 rounded-md bg-[#F1F5F9] border border-[#CBD5E1] px-2 py-0.5 text-[11px] font-semibold text-[#0F172A] hover:bg-[#E2E8F0] cursor-pointer tabular-nums"
     >
-      <FileSearch className="h-3 w-3 opacity-75" />
+      <FileSearch className="h-3 w-3 text-[#1D4ED8]" />
       {label}
     </button>
   );
@@ -191,14 +415,14 @@ export function EvidenceGradeBadge({
   locale: Locale;
 }) {
   const styles = {
-    strong: "bg-[#10B981]/14 text-[#34D399]",
-    moderate: "bg-[#3B82F6]/14 text-[#60A5FA]",
-    low_sample: "bg-white/[0.06] text-[#A1A1AA]",
+    strong: "bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]",
+    moderate: "bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]",
+    low_sample: "bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]",
   };
   const key =
     grade === "strong" ? "grade_strong" : grade === "moderate" ? "grade_moderate" : "grade_low_sample";
   return (
-    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10.5px] font-medium ${styles[grade]}`}>
+    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold ${styles[grade]}`}>
       {t(locale, key)}
     </span>
   );
@@ -208,10 +432,8 @@ export function SideBadge({ side, locale }: { side: MapSide; locale: Locale }) {
   const isBlue = side === "blue";
   return (
     <span
-      className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wide ${
-        isBlue
-          ? "bg-[#3B82F6]/16 text-[#60A5FA]"
-          : "bg-[#EF4444]/16 text-[#F87171]"
+      className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white ${
+        isBlue ? "bg-[#1D4ED8]" : "bg-[#DC2626]"
       }`}
     >
       {isBlue ? (locale === "tr" ? "Mavi" : "Blue") : locale === "tr" ? "Kırmızı" : "Red"}
@@ -222,10 +444,10 @@ export function SideBadge({ side, locale }: { side: MapSide; locale: Locale }) {
 export function OrderBadge({ isFp }: { isFp: boolean }) {
   return (
     <span
-      className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+      className={`inline-flex items-center rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
         isFp
-          ? "bg-white/12 text-[#FAFAFA]"
-          : "bg-white/[0.05] text-[#A1A1AA]"
+          ? "bg-[#0E1014] text-white"
+          : "bg-[#EEF0F4] text-[#475569] border border-[#D8DCE6]"
       }`}
     >
       {isFp ? "FP" : "SP"}
@@ -235,7 +457,7 @@ export function OrderBadge({ isFp }: { isFp: boolean }) {
 
 export function ArchetypeBadge({ arch, locale }: { arch: string; locale: Locale }) {
   return (
-    <span className="inline-flex items-center rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-[#D4D4D8]">
+    <span className="inline-flex items-center rounded-md bg-[#F1F5F9] border border-[#E2E5EC] px-2 py-0.5 text-[11px] font-semibold text-[#334155]">
       {archetypeLabel(arch, locale)}
     </span>
   );
@@ -265,43 +487,43 @@ export function CoachDnaBar({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 text-[12.5px]">
-        <span className="text-[#D4D4D8]">{label}</span>
+        <span className="text-[#334155] font-medium">{label}</span>
         <div className="flex items-center gap-2 text-[11.5px] tabular-nums">
           {pct !== null ? (
-            <span className="font-semibold text-[#FAFAFA]">{pct}%</span>
+            <span className="font-bold text-[#0F172A]">{pct}%</span>
           ) : (
-            <span className="text-[#71717A]">{emptyLabel ?? "—"}</span>
+            <span className="text-[#94A3B8]">{emptyLabel ?? "—"}</span>
           )}
           {cmpPct !== null && (
-            <span className="text-[#60A5FA]">
+            <span className="text-[#1D4ED8] font-semibold">
               {compareLabel ? `${compareLabel}: ` : "vs "}
               {cmpPct}%
             </span>
           )}
           {basePct !== null && (
-            <span className="text-[#71717A]">
+            <span className="text-[#64748B]">
               {t(locale, "vs_league")} {basePct}%
             </span>
           )}
         </div>
       </div>
-      <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+      <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[#E2E5EC]">
         {pct !== null && (
           <div
-            className="h-full rounded-full bg-gradient-to-r from-[#3B82F6] to-[#60A5FA] transition-all duration-300"
+            className="h-full rounded-full bg-[#1D4ED8] transition-[width] duration-200"
             style={{ width: `${Math.max(2, Math.min(100, pct))}%` }}
           />
         )}
         {cmpPct !== null && (
           <div
-            className="absolute top-0 bottom-0 w-1 rounded-full bg-[#F87171]"
+            className="absolute top-0 bottom-0 w-1 rounded-full bg-[#DC2626]"
             style={{ left: `calc(${Math.max(1, Math.min(99, cmpPct))}% - 2px)` }}
           />
         )}
         {basePct !== null && (
           <div
-            className="absolute top-0 bottom-0 w-[1.5px] bg-white/50"
-            style={{ left: `${Math.max(1, Math.min(99, basePct))}%` }}
+            className="absolute top-0 bottom-0 w-[1.5px] bg-[#0F172A]/50"
+            style={{ left: `calc(${Math.max(1, Math.min(99, basePct))}%` }}
             title={`${t(locale, "vs_league")}: ${basePct}%`}
           />
         )}
@@ -312,8 +534,8 @@ export function CoachDnaBar({
 
 export function Season16TimerStrip({ locale }: { locale: Locale }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/[0.03] px-3.5 py-2 text-[12px] text-[#A1A1AA]">
-      <Clock className="h-3.5 w-3.5 shrink-0 text-[#60A5FA]" />
+    <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] px-3.5 py-2 text-[12px] text-[#475569]">
+      <Clock className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
       <span>{t(locale, "season16_timer_strip")}</span>
     </div>
   );

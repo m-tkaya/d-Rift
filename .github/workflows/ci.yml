@@ -1,0 +1,71 @@
+name: d-Rift CI & JetBrains Qodana
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+
+jobs:
+  web-typecheck-test-build:
+    name: Web (TypeScript + 42 Vitest + Next.js Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+      - name: Vitest unit & Python===TS parity suite
+        run: npx vitest run
+      - name: Production Next.js build
+        run: npm run build
+
+  python-etl-and-compliance:
+    name: Python ETL (13 Pytest) & Compliance Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install d-Rift ETL + dev deps
+        run: pip install -e "./etl[dev]"
+      - name: Setup Node for full compliance gate
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web deps for compliance gate
+        working-directory: web
+        run: npm ci
+      - name: Run Python ETL & Model tests
+        working-directory: etl
+        run: pytest -v
+      - name: Run Automated Hackathon Compliance & Quality Gate
+        run: python scripts/verify_compliance.py
+
+  qodana:
+    name: JetBrains Qodana Static Analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run JetBrains Qodana (Python Community)
+        uses: JetBrains/qodana-action@v2024.3
+        with:
+          args: --source-directory,etl/src

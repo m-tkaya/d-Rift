@@ -14,6 +14,7 @@ interface TeamSwitcherModalProps {
   title: string;
   teams: TeamIndexCard[];
   selectedTeamId: string;
+  oppositeTeamId?: string;
   onSelect: (teamId: string) => void;
   onClose: () => void;
   locale: Locale;
@@ -27,6 +28,7 @@ export function TeamSwitcherModal({
   title,
   teams,
   selectedTeamId,
+  oppositeTeamId,
   onSelect,
   onClose,
   locale,
@@ -72,7 +74,7 @@ export function TeamSwitcherModal({
       aria-label={title}
     >
       <div
-        className="flex max-h-[80vh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#121215] shadow-2xl"
+        className="flex max-h-[80vh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0B101C]/90 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-4">
@@ -98,7 +100,7 @@ export function TeamSwitcherModal({
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t(locale, "search_teams")}
               autoFocus
-              className="w-full rounded-xl border border-white/10 bg-[#09090B] pl-10 pr-3.5 py-2.5 text-[13.5px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#3B82F6] focus:outline-none"
+              className="w-full rounded-xl border border-white/10 bg-black/45 pl-10 pr-3.5 py-2.5 text-[13.5px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#3B82F6] focus:outline-none"
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -123,9 +125,10 @@ export function TeamSwitcherModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 overflow-y-auto p-4">
+        <div className="drawer-scroll grid grid-cols-1 sm:grid-cols-2 gap-2 overflow-y-auto p-4">
           {filtered.map((tm) => {
             const isSel = tm.team_id === selectedTeamId;
+            const isOpposite = Boolean(oppositeTeamId && tm.team_id === oppositeTeamId && !isSel);
             return (
               <button
                 key={tm.team_id}
@@ -137,7 +140,9 @@ export function TeamSwitcherModal({
                 className={`tactical-btn flex items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-left cursor-pointer ${
                   isSel
                     ? "bg-[#3B82F6]/16 ring-1 ring-inset ring-[#3B82F6]/50"
-                    : "bg-white/[0.028] hover:bg-white/[0.06]"
+                    : isOpposite
+                      ? "bg-[#F59E0B]/[0.08] ring-1 ring-inset ring-[#F59E0B]/30 hover:bg-[#F59E0B]/[0.14]"
+                      : "bg-white/[0.028] hover:bg-white/[0.06]"
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -150,6 +155,11 @@ export function TeamSwitcherModal({
                       {tm.tier === "tier2" && (
                         <span className="rounded bg-white/10 px-1 py-[1px] text-[9.5px] font-medium text-[#A1A1AA]">
                           T2
+                        </span>
+                      )}
+                      {isOpposite && (
+                        <span className="shrink-0 rounded bg-[#F59E0B]/20 px-1.5 py-[1px] text-[9.5px] font-semibold text-[#FDE68A]">
+                          {locale === "tr" ? "Taraf değişir" : "Swaps sides"}
                         </span>
                       )}
                     </div>

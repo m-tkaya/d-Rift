@@ -8,7 +8,7 @@ export interface CoachNote {
   createdAt: string;
 }
 
-const STORAGE_KEY = "draftedge_coach_notes_v1";
+const STORAGE_KEY = "drift_coach_notes_v1";
 
 export function loadCoachNotes(): CoachNote[] {
   if (typeof window === "undefined") return [];

@@ -1,5 +1,5 @@
 """
-Automated verification tests for DraftEdge V3 ETL, 2026 First Selection,
+Automated verification tests for d-Rift V3 ETL, 2026 First Selection,
 2026 Role-Quest & Lane-Swap-Resistant Role Inference, Coach Draft DNA,
 Non-Negative Symmetric Draft Win-Impact Model, Zero-Leakage Backtest,
 NFR-02 (< 4 MB) Budget, and Generated Artifact Truth.
@@ -9,27 +9,30 @@ from __future__ import annotations
 
 import copy
 import json
-from compression import zstd
+try:
+    from compression import zstd  # Python 3.14+ stdlib
+except ImportError:  # Python 3.12–3.13 fallback
+    import zstandard as zstd  # type: ignore[no-redef]
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from draftedge_etl.coaching_registry import classify_team_tier, resolve_coaching_regime
-from draftedge_etl.ingest import (
+from drift_etl.coaching_registry import classify_team_tier, resolve_coaching_regime
+from drift_etl.ingest import (
     _parse_single_series_file,
     canon_player,
     normalize_xy,
     resolve_data_dir,
 )
-from draftedge_etl.models_and_backtest import (
+from drift_etl.models_and_backtest import (
     _fit_nonneg_symmetric_l2_logistic,
     infer_open_roles_distribution,
     predict_single_game_for_leakage_test,
 )
-from draftedge_etl.ontology import CHAMP_TRAITS, ROLES, get_champ_trait
-from draftedge_etl.roles_and_dna import _assign_team_roles_pass1
-from draftedge_etl.stats_utils import (
+from drift_etl.ontology import CHAMP_TRAITS, ROLES, get_champ_trait
+from drift_etl.roles_and_dna import _assign_team_roles_pass1
+from drift_etl.stats_utils import (
     eb_shrink,
     parse_patch_tuple,
     wilson_interval_90,

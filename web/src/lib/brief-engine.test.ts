@@ -1,0 +1,369 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  buildOpponentBrief,
+  computeFearlessRoleCliff,
+  computeLiveFearlessPressure,
+  formatBriefMarkdown,
+  normalizeWorkspace,
+  resolveDistinctMatchup,
+  sanitizeMatchupPair,
+  wilsonInterval90,
+} from "./brief-engine";
+import {
+  applyCoachBanDisplayGuard,
+  auditProDraftReplay,
+  autoFillBo5Series,
+  build20TurnSchedule,
+  lintBo5Series,
+  recommendSlotActions,
+  ROLES,
+} from "./draft-engine";
+import { GLOSSARY, type GlossaryTermId } from "./glossary";
+import { trAccusative, trDative, trGenitive, trPossessed } from "./tr-grammar";
+import type { DraftModelBundle, ShowcaseSeries, TeamDossier, TeamsIndexBundle } from "./types";
+
+const dataDir = path.resolve(__dirname, "../../public/data");
+const teamsIndex: TeamsIndexBundle = JSON.parse(
+  fs.readFileSync(path.join(dataDir, "teams_index.json"), "utf-8")
+);
+const model: DraftModelBundle = JSON.parse(
+  fs.readFileSync(path.join(dataDir, "draft_model.json"), "utf-8")
+);
+const c9: TeamDossier = JSON.parse(
+  fs.readFileSync(path.join(dataDir, "teams", "47351.json"), "utf-8")
+);
+const lyon: TeamDossier = JSON.parse(
+  fs.readFileSync(path.join(dataDir, "teams", "54198.json"), "utf-8")
+);
+const flyquest: TeamDossier = JSON.parse(
+  fs.readFileSync(path.join(dataDir, "teams", "340.json"), "utf-8")
+);
+
+describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
+  it("generates all 5 real evidence-backed brief items for Cloud9 Kia vs LYON in EN and TR", () => {
+    for (const locale of ["en", "tr"] as const) {
+      const items = buildOpponentBrief({
+        ourTeam: c9,
+        oppTeam: lyon,
+        model,
+        teamsIndex,
+        locale,
+      });
+
+      expect(items).toHaveLength(5);
+      expect(items.map((i) => i.kind)).toEqual(["ban", "protect", "side", "macro", "fearless"]);
+
+      for (const item of items) {
+        expect(item.headline.length).toBeGreaterThan(8);
+        expect(item.detail.length).toBeGreaterThan(20);
+        expect(item.evidence.n).toBeGreaterThan(0);
+        expect(item.evidence.k).toBeGreaterThanOrEqual(0);
+        expect(item.evidence.k).toBeLessThanOrEqual(item.evidence.n);
+        expect(item.evidence.gameLog.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("grounds Cloud9 Kia vs LYON claims in exact verified GRID numbers", () => {
+    const items = buildOpponentBrief({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      teamsIndex,
+      locale: "en",
+    });
+
+    const ban = items.find((i) => i.kind === "ban")!;
+    expect(ban.champions).toContain("Ryze");
+    expect(ban.champions).toContain("Nautilus");
+    expect(ban.evidence.k).toBe(7);
+    expect(ban.evidence.n).toBe(8);
+    expect(ban.evidence.receiptIds.length).toBeGreaterThan(0);
+
+    const protect = items.find((i) => i.kind === "protect")!;
+    expect(protect.champions[0]).toBe("Nocturne");
+    expect(protect.evidence.k).toBe(18);
+    expect(protect.evidence.n).toBe(78);
+
+    const side = items.find((i) => i.kind === "side")!;
+    expect(side.headline).toContain("Red + 1st Pick");
+    expect(side.evidence.k).toBe(9);
+    expect(side.evidence.n).toBe(12);
+    expect(side.evidence.receiptIds.length).toBeGreaterThan(0);
+
+    const macro = items.find((i) => i.kind === "macro")!;
+    expect(macro.detail).toContain("72%");
+    expect(macro.detail).toContain("49%");
+    expect(macro.evidence.k).toBe(44);
+    expect(macro.evidence.n).toBe(61);
+
+    const fearless = items.find((i) => i.kind === "fearless")!;
+    expect(fearless.headline).toContain("Dhokla");
+    expect(fearless.drillDown.workspace).toBe("plan");
+  });
+
+  it("handles reversed matchups and alternate teams without fabricated stats", () => {
+    const c9VsFly = buildOpponentBrief({
+      ourTeam: c9,
+      oppTeam: flyquest,
+      model,
+      teamsIndex,
+      locale: "en",
+    });
+    expect(c9VsFly).toHaveLength(5);
+    c9VsFly.forEach((item) => expect(item.evidence.n).toBeGreaterThan(0));
+
+    const lyonVsC9 = buildOpponentBrief({
+      ourTeam: lyon,
+      oppTeam: c9,
+      model,
+      teamsIndex,
+      locale: "tr",
+    });
+    expect(lyonVsC9).toHaveLength(5);
+    lyonVsC9.forEach((item) => expect(item.evidence.n).toBeGreaterThan(0));
+  });
+
+  it("computes consistent Fearless cliffs, live pressure, Wilson 90% CI, workspace normalization, and markdown brief", () => {
+    const plans = autoFillBo5Series("comfort_first", c9, lyon, model);
+    const cliffs = computeFearlessRoleCliff(lyon.active_lineup, plans);
+    expect(cliffs).toHaveLength(5);
+    for (const c of cliffs) {
+      expect(c.byGameRemaining).toHaveLength(5);
+      // Remaining comfort count monotonically non-increases across Games 1 -> 5
+      for (let i = 1; i < 5; i++) {
+        expect(c.byGameRemaining[i]).toBeLessThanOrEqual(c.byGameRemaining[i - 1]);
+      }
+    }
+
+    const pressure = computeLiveFearlessPressure(
+      lyon.active_lineup,
+      new Set(["Rumble", "Gnar", "Renekton", "Sion"])
+    );
+    const topPressure = pressure.find((p) => p.role === "top")!;
+    expect(topPressure.remainingComfort).toBe(topPressure.totalComfort - 4);
+    expect(topPressure.status).toBe("critical");
+
+    const [lo, hi] = wilsonInterval90(7, 8);
+    expect(lo).toBeGreaterThan(0.55);
+    expect(hi).toBeLessThan(0.99);
+
+    expect(normalizeWorkspace("home")).toBe("prep");
+    expect(normalizeWorkspace("planner")).toBe("plan");
+    expect(normalizeWorkspace("cockpit")).toBe("draft");
+    expect(normalizeWorkspace("proof")).toBe("proof");
+
+    const items = buildOpponentBrief({ ourTeam: c9, oppTeam: lyon, model, teamsIndex, locale: "en" });
+    const md = formatBriefMarkdown({
+      ourTeam: c9,
+      oppTeam: lyon,
+      items,
+      locale: "en",
+      h2h: c9.h2h_by_opp[lyon.team_id],
+    });
+    expect(md).toContain("Cloud9 Kia vs LYON");
+    expect(md).toContain("Ryze");
+    expect(md).toContain("Nocturne");
+  });
+
+  it("populates aiTop5 on auditProDraftReplay and matches running Top-5 hit count", () => {
+    const ssBundle: { series: ShowcaseSeries[] } = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "showcase_series.json"), "utf-8")
+    );
+    const c9Lyon = ssBundle.series.find(
+      (s) => s.team1_id === "47351" && s.team2_id === "54198"
+    ) ?? ssBundle.series[0];
+    const gm = c9Lyon.games[0];
+    const audit = auditProDraftReplay({
+      game: gm,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: gm.team1_side,
+      ourIsFirstPick: gm.first_pick_team_id === c9.team_id,
+      burnedFearless: new Set(),
+      priorSeriesBans: {},
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+
+    expect(audit.turns).toHaveLength(20);
+    let hitCount = 0;
+    for (const tr of audit.turns) {
+      expect(tr.aiTop5).toHaveLength(5);
+      const inTop5 = tr.aiTop5.some((p) => p.champion === tr.actualChampion);
+      if (inTop5) hitCount++;
+      expect(inTop5).toBe(tr.aiRank !== null && tr.aiRank <= 5);
+    }
+    expect(hitCount).toBe(audit.top5Hits);
+  });
+
+  it("provides complete bilingual EN/TR definitions for every glossary term", () => {
+    const keys = Object.keys(GLOSSARY) as GlossaryTermId[];
+    expect(keys.length).toBeGreaterThanOrEqual(12);
+    for (const k of keys) {
+      const entry = GLOSSARY[k];
+      expect(entry.shortEn.trim().length).toBeGreaterThan(1);
+      expect(entry.shortTr.trim().length).toBeGreaterThan(1);
+      expect(entry.descEn.trim().length).toBeGreaterThan(10);
+      expect(entry.descTr.trim().length).toBeGreaterThan(10);
+    }
+  });
+
+  it("P0-1: C9 FP B1 display guard never recommends banning a C9 starter comfort pick or Brief PROTECT pick", () => {
+    const brief = buildOpponentBrief({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      teamsIndex,
+      locale: "en",
+    });
+    const protectChamps = new Set(brief.find((b) => b.kind === "protect")?.champions ?? []);
+    const c9ProvenComfort = new Set<string>();
+    for (const pl of Object.values(c9.active_lineup)) {
+      for (const p of pl.pool) {
+        if (p.games >= 3 && p.raw_wr >= 0.5) c9ProvenComfort.add(p.champion);
+      }
+    }
+
+    const fpB1Slot = build20TurnSchedule(c9.team_id, lyon.team_id)[0];
+    const rawRecs = recommendSlotActions({
+      slot: fpB1Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: new Set(),
+      comfortSlider: 50,
+      model,
+      limit: 16,
+      locale: "en",
+    });
+
+    // Verify safeToBan is strictly false for our proven comfort (Jarvan IV 10g 70%) & protected pick (Nocturne)
+    const rawNocturne = rawRecs.find((r) => r.champion === "Nocturne");
+    const rawJ4 = rawRecs.find((r) => r.champion === "Jarvan IV");
+    if (rawNocturne) expect(rawNocturne.safeToBan).toBe(false);
+    if (rawJ4) expect(rawJ4.safeToBan).toBe(false);
+
+    // Apply live display guard for our ban turn
+    const guarded = applyCoachBanDisplayGuard({
+      suggestions: rawRecs,
+      ourTeam: c9,
+      ourLineup: c9.active_lineup,
+      locale: "en",
+      limit: 6,
+    });
+
+    expect(guarded.length).toBeGreaterThan(0);
+    const top1 = guarded[0];
+    expect(c9ProvenComfort.has(top1.champion)).toBe(false);
+    expect(protectChamps.has(top1.champion)).toBe(false);
+    expect(top1.ownComfortWarning).toBeUndefined();
+  });
+
+  it("P1-2: autoFillBo5Series enforces genuine role threshold (>=0.35), never assigns Anivia Top, and linter flags empty slots", () => {
+    for (const strategy of ["comfort_first", "save_comfort_g45"] as const) {
+      for (const [teamA, teamB] of [
+        [c9, lyon],
+        [c9, flyquest],
+        [lyon, c9],
+      ] as const) {
+        const plans = autoFillBo5Series(strategy, teamA, teamB, model);
+        expect(plans).toHaveLength(5);
+        for (const gp of plans) {
+          for (const r of ROLES) {
+            const ourCh = gp.ourPicks[r];
+            const oppCh = gp.oppExpected[r];
+            if (ourCh) {
+              expect(model.champions[ourCh]?.role_probs[r] ?? 0).toBeGreaterThanOrEqual(0.35);
+            }
+            if (oppCh) {
+              expect(model.champions[oppCh]?.role_probs[r] ?? 0).toBeGreaterThanOrEqual(0.35);
+            }
+          }
+          expect(gp.ourPicks.top).not.toBe("Anivia");
+          expect(gp.oppExpected.top).not.toBe("Anivia");
+        }
+      }
+    }
+
+    // Verify linter flags an unfilled slot when a lane is left blank
+    const plansWithBlank = autoFillBo5Series("comfort_first", c9, lyon, model);
+    delete plansWithBlank[4].ourPicks.top;
+    const issues = lintBo5Series(plansWithBlank, c9, lyon, model, "en");
+    expect(issues.some((is) => is.gameNumber === 5 && is.role === "top" && is.id.startsWith("empty-"))).toBe(true);
+  });
+
+  it("P1-3: Turkish vowel-harmony suffix helpers and brief role wording pass exact grammar checks", () => {
+    expect(trGenitive("Dhokla")).toBe("Dhokla'nın");
+    expect(trGenitive("Thanatos")).toBe("Thanatos'un");
+    expect(trGenitive("Saint")).toBe("Saint'in");
+    expect(trPossessed("Ryze")).toBe("Ryze'ı");
+    expect(trAccusative("Ryze")).toBe("Ryze'ı");
+    expect(trDative("LYON")).toBe("LYON'a");
+    expect(trGenitive("LYON")).toBe("LYON'un");
+
+    const trItems = buildOpponentBrief({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      teamsIndex,
+      locale: "tr",
+    });
+    const fullTrText = trItems.map((i) => `${i.headline} ${i.detail}`).join(" ");
+    expect(fullTrText).toContain("Dhokla'nın");
+    expect(fullTrText).not.toContain("Dhokla'ın");
+    expect(fullTrText).not.toContain("Thanatos'ın");
+    expect(fullTrText).not.toContain("ort–des");
+    expect(fullTrText).toContain("orta–destek");
+  });
+
+  it("Faz 1 P0-1 & P2-2: prevents self-matchups via auto-swap and attaches secondary champion receipts on combined BAN cards", () => {
+    // Selecting current opp as our team cleanly auto-swaps sides instead of producing C9 vs C9
+    const swappedOur = resolveDistinctMatchup({
+      side: "our",
+      nextId: "47351",
+      currentOurId: "54198",
+      currentOppId: "47351",
+      fallbackTeamIds: ["47351", "54198", "340"],
+    });
+    expect(swappedOur).toEqual({ ourId: "47351", oppId: "54198", swapped: true });
+
+    // Selecting current our as opp team cleanly auto-swaps sides too
+    const swappedOpp = resolveDistinctMatchup({
+      side: "opp",
+      nextId: "47351",
+      currentOurId: "47351",
+      currentOppId: "54198",
+      fallbackTeamIds: ["47351", "54198", "340"],
+    });
+    expect(swappedOpp).toEqual({ ourId: "54198", oppId: "47351", swapped: true });
+
+    // Duplicate URL/localStorage matchup pairs are always sanitized to two distinct teams
+    const sanitized = sanitizeMatchupPair("47351", "47351", ["47351", "54198", "340"]);
+    expect(sanitized.ourId).toBe("47351");
+    expect(sanitized.oppId).not.toBe("47351");
+
+    // Combined 2-champion BAN card attaches secondaryGroup receipts for the second champion
+    const items = buildOpponentBrief({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      teamsIndex,
+      locale: "en",
+    });
+    const ban = items.find((i) => i.kind === "ban")!;
+    expect(ban.champions).toHaveLength(2);
+    expect(ban.evidence.secondaryGroup).toBeDefined();
+    expect(ban.evidence.secondaryGroup?.champion).toBe(ban.champions[1]);
+    expect(ban.evidence.secondaryGroup?.receiptIds.length).toBeGreaterThan(0);
+    expect(ban.evidence.secondaryGroup?.totalN).toBeGreaterThan(0);
+  });
+});

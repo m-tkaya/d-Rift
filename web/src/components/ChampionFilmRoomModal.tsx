@@ -6,6 +6,7 @@ import {
   Calendar,
   ChevronRight,
   Clock,
+  ExternalLink,
   Film,
   Filter,
   Play,
@@ -31,6 +32,7 @@ import {
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { OrderBadge, SideBadge } from "./TacticalPrimitives";
 import { ROLES } from "@/lib/draft-engine";
+import { buildOfficialVodUrl } from "@/lib/pro-coach";
 import {
   filterFilmPerspectiveRows,
   pickSeqToBadge,
@@ -323,7 +325,7 @@ export function ChampionFilmRoomModal({
                 }}
                 className={`tactical-btn flex items-center gap-2 rounded-lg border border-l-[3px] px-2 py-1.5 text-left cursor-pointer ${sideColor} ${
                   isFocal
-                    ? "border-[#D9B36C] bg-[#D9B36C]/15"
+                    ? "border-[#38BDF8] bg-[#38BDF8]/15"
                     : "border-white/[0.08] bg-[#101016] hover:border-white/25"
                 }`}
               >
@@ -335,7 +337,7 @@ export function ChampionFilmRoomModal({
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1 font-mono text-[9px]">
-                    <span className={isBanPhase ? "text-[#FB7185] font-semibold" : "text-[#F0D59B] font-semibold"}>
+                    <span className={isBanPhase ? "text-[#FB7185] font-semibold" : "text-[#7DD3FC] font-semibold"}>
                       #{da.seq} {da.label}
                     </span>
                     <span className="truncate text-[#71717A] max-w-[58px]">{da.teamName}</span>
@@ -352,39 +354,57 @@ export function ChampionFilmRoomModal({
     );
 
     return (
-      <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
+      <div className="drawer-scroll flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
         {/* Top Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => setSelectedMatch(null)}
-            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:border-[#D9B36C]/50 cursor-pointer"
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E4E4E7] hover:border-[#38BDF8]/50 cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {t(locale, "film_back_to_list")}
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              onSimulateMatchInCockpit(m, query.teamId || m.team1Id);
-              onClose();
-            }}
-            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#D9B36C] px-4 py-1.5 text-[12px] font-semibold text-[#09090D] hover:bg-[#F0D59B] cursor-pointer"
-          >
-            <Play className="h-3.5 w-3.5" />
-            {t(locale, "film_load_in_cockpit")}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={buildOfficialVodUrl({
+                team1: m.team1Name,
+                team2: m.team2Name,
+                gameNumber: m.gameNumber,
+                date: m.date,
+                event: m.event,
+              })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#F43F5E]/35 bg-[#F43F5E]/12 px-3 py-1.5 text-[12px] font-semibold text-[#FDA4AF] hover:bg-[#F43F5E]/22 hover:text-white cursor-pointer"
+            >
+              <span>{t(locale, "watch_official_vod")}</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                onSimulateMatchInCockpit(m, query.teamId || m.team1Id);
+                onClose();
+              }}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#38BDF8] px-4 py-1.5 text-[12px] font-semibold text-[#09090D] hover:bg-[#7DD3FC] cursor-pointer"
+            >
+              <Play className="h-3.5 w-3.5" />
+              {t(locale, "film_load_in_cockpit")}
+            </button>
+          </div>
         </div>
 
         {/* Broadcast Match Scoreboard Header */}
-        <div className="luxury-panel rounded-xl p-4 sm:p-5">
+        <div className="bento-card rounded-[26px] p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.06] font-mono text-[10.5px] text-[#8E8E99]">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onOpenPatchIntel?.({ mode: "tournament", tournament: m.event })}
-                className="rounded bg-[#D9B36C]/15 px-2 py-0.5 font-semibold text-[#F0D59B] hover:bg-[#D9B36C]/28 cursor-pointer"
+                className="rounded bg-[#38BDF8]/15 px-2 py-0.5 font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/28 cursor-pointer"
                 title={t(locale, "patch_intel_title")}
               >
                 {m.event}
@@ -393,7 +413,7 @@ export function ChampionFilmRoomModal({
               <button
                 type="button"
                 onClick={() => onOpenPatchIntel?.({ mode: "patch", patch: m.patch })}
-                className="inline-flex items-center gap-1 rounded border border-[#D9B36C]/35 bg-[#D9B36C]/10 px-1.5 py-0.5 font-semibold text-[#F0D59B] hover:bg-[#D9B36C]/22 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-1.5 py-0.5 font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
                 title={t(locale, "patch_intel_title")}
               >
                 <TrendingUp className="h-3 w-3" />
@@ -481,7 +501,7 @@ export function ChampionFilmRoomModal({
 
         {/* Match Gold Diff Trajectory & Major Objective Timeline */}
         {(m.goldCurve.length >= 2 || m.objTimeline.length > 0) && (
-          <div className="luxury-panel rounded-xl p-4 sm:p-5 space-y-3">
+          <div className="bento-card rounded-[26px] p-4 sm:p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-[17px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
                 {t(locale, "match_gold_curve_heading")}
@@ -516,7 +536,7 @@ export function ChampionFilmRoomModal({
                       formatter={(val) => {
                         const n = Number(val);
                         const leader = n >= 0 ? m.team1Name : m.team2Name;
-                        return [`${n >= 0 ? "+" : ""}${n.toLocaleString()}g (${leader})`, "Gold Diff"];
+                        return [`${n >= 0 ? "+" : ""}${n.toLocaleString(isTr ? "tr-TR" : "en-US")}g (${leader})`, isTr ? "Altın Farkı" : "Gold Diff"];
                       }}
                     />
                     <Area
@@ -592,7 +612,7 @@ export function ChampionFilmRoomModal({
         </div>
 
         {/* Full 5v5 Role-Aligned Matchup Box Score */}
-        <div className="luxury-panel rounded-xl p-4 sm:p-5 space-y-3">
+        <div className="bento-card rounded-[26px] p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-[17px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
               {t(locale, "film_box_score_heading")}
@@ -632,7 +652,7 @@ export function ChampionFilmRoomModal({
                       }}
                       className={`tactical-btn flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left cursor-pointer ${
                         p1Highlight
-                          ? "border-[#D9B36C]/60 bg-[#D9B36C]/12"
+                          ? "border-[#38BDF8]/60 bg-[#38BDF8]/12"
                           : "border-transparent hover:border-white/15 hover:bg-white/[0.03]"
                       }`}
                     >
@@ -644,7 +664,7 @@ export function ChampionFilmRoomModal({
                               {p1.playerName}
                             </span>
                             {p1.pickSeq > 0 && (
-                              <span className="rounded bg-white/[0.07] px-1 py-[0.5px] font-mono text-[8.5px] text-[#F0D59B]">
+                              <span className="rounded bg-white/[0.07] px-1 py-[0.5px] font-mono text-[8.5px] text-[#7DD3FC]">
                                 #{p1.pickSeq} {pickSeqToBadge(p1.pickSeq)}
                               </span>
                             )}
@@ -680,7 +700,7 @@ export function ChampionFilmRoomModal({
 
                   {/* Center Role & Lane GD@14 Swing */}
                   <div className="flex flex-col items-center justify-center rounded-lg bg-white/[0.03] px-2 py-1.5 font-mono text-center tabular-nums">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#D9B36C]">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#38BDF8]">
                       {roleLabel(rl, locale)}
                     </span>
                     {laneGd !== null && laneGd !== undefined ? (
@@ -713,7 +733,7 @@ export function ChampionFilmRoomModal({
                       }}
                       className={`tactical-btn flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-right cursor-pointer ${
                         p2Highlight
-                          ? "border-[#D9B36C]/60 bg-[#D9B36C]/12"
+                          ? "border-[#38BDF8]/60 bg-[#38BDF8]/12"
                           : "border-transparent hover:border-white/15 hover:bg-white/[0.03]"
                       }`}
                     >
@@ -790,8 +810,8 @@ export function ChampionFilmRoomModal({
               {query.champion ? (
                 <ChampAvatar name={query.champion} ddKey={champEntry?.dd_key} size="lg" />
               ) : (
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#D9B36C]/40 bg-[#D9B36C]/12">
-                  <Film className="h-5 w-5 text-[#F0D59B]" />
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#38BDF8]/40 bg-[#38BDF8]/12">
+                  <Film className="h-5 w-5 text-[#7DD3FC]" />
                 </div>
               )}
               <div className="min-w-0">
@@ -821,7 +841,7 @@ export function ChampionFilmRoomModal({
                 {/* Scope Escalation Pills (Player -> Team -> All Pro Matches!) */}
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
                   {(query.playerName || query.playerId) && (
-                    <span className="inline-flex items-center gap-1 rounded border border-[#D9B36C]/45 bg-[#D9B36C]/15 px-2 py-0.5 text-[#F0D59B]">
+                    <span className="inline-flex items-center gap-1 rounded border border-[#38BDF8]/45 bg-[#38BDF8]/15 px-2 py-0.5 text-[#7DD3FC]">
                       <UserCheck className="h-3 w-3" />
                       {query.playerName}
                       <button
@@ -879,7 +899,7 @@ export function ChampionFilmRoomModal({
                         setSelectedMatch(null);
                         onUpdateQuery({ champion: query.champion });
                       }}
-                      className="rounded border border-white/12 bg-white/[0.04] px-2 py-0.5 text-[#A1A1AA] hover:border-[#D9B36C]/45 hover:text-[#F0D59B] cursor-pointer"
+                      className="rounded border border-white/12 bg-white/[0.04] px-2 py-0.5 text-[#A1A1AA] hover:border-[#38BDF8]/45 hover:text-[#7DD3FC] cursor-pointer"
                     >
                       {t(locale, "film_scope_global")}: {query.champion} →
                     </button>
@@ -903,7 +923,7 @@ export function ChampionFilmRoomModal({
         {selectedMatch ? (
           renderMatchScreen(selectedMatch)
         ) : (
-          <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-5">
+          <div className="drawer-scroll flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-5">
             {/* Quick Champion Switcher inside Player/Team/Coach Scope */}
             {quickChampsInScope.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -912,8 +932,8 @@ export function ChampionFilmRoomModal({
                   onClick={() => onUpdateQuery({ ...query, champion: undefined })}
                   className={`rounded-lg border px-2.5 py-1 font-mono text-[10.5px] cursor-pointer ${
                     !query.champion
-                      ? "border-[#D9B36C]/60 bg-[#D9B36C]/15 font-semibold text-[#F0D59B]"
-                      : "border-white/[0.08] bg-[#121218] text-[#8E8E99] hover:text-white"
+                      ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 font-semibold text-[#7DD3FC]"
+                      : "border-white/[0.08] bg-white/[0.035] text-[#8E8E99] hover:text-white"
                   }`}
                 >
                   {isTr ? "Tüm Şampiyonlar" : "All Champs"}
@@ -925,8 +945,8 @@ export function ChampionFilmRoomModal({
                     onClick={() => onUpdateQuery({ ...query, champion: qc.name })}
                     className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] cursor-pointer ${
                       query.champion === qc.name
-                        ? "border-[#D9B36C]/60 bg-[#D9B36C]/15 font-semibold text-[#F0D59B]"
-                        : "border-white/[0.07] bg-[#121218] text-[#D4D4D8] hover:border-white/20"
+                        ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 font-semibold text-[#7DD3FC]"
+                        : "border-white/[0.07] bg-white/[0.035] text-[#D4D4D8] hover:border-white/20"
                     }`}
                   >
                     <ChampAvatar
@@ -953,7 +973,7 @@ export function ChampionFilmRoomModal({
                   </span>
 
                   {/* Season Quick Pills */}
-                  <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px] tabular-nums">
+                  <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px] tabular-nums">
                     {(
                       [
                         ["all", isTr ? "Tümü" : "All", seasonCounts.all],
@@ -994,7 +1014,7 @@ export function ChampionFilmRoomModal({
                           ? "Rakip, oyuncu veya maç ara (C9 vs LYON)..."
                           : "Filter opponent, player or match..."
                       }
-                      className="w-56 sm:w-64 rounded-lg border border-white/10 bg-[#09090B] pl-8 pr-2.5 py-1 text-[12px] text-white placeholder:text-[#71717A] focus:border-[#3B82F6] focus:outline-none"
+                      className="w-56 sm:w-64 rounded-lg border border-white/10 bg-black/45 pl-8 pr-2.5 py-1 text-[12px] text-white placeholder:text-[#71717A] focus:border-[#3B82F6] focus:outline-none"
                     />
                   </div>
 
@@ -1003,7 +1023,7 @@ export function ChampionFilmRoomModal({
                     aria-label={t(locale, "film_filter_patch")}
                     value={selectedPatch}
                     onChange={(e) => setSelectedPatch(e.target.value)}
-                    className="rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1 text-[11.5px] text-[#E4E4E7] tabular-nums focus:border-[#3B82F6] focus:outline-none"
+                    className="rounded-lg border border-white/10 bg-black/45 px-2.5 py-1 text-[11.5px] text-[#E4E4E7] tabular-nums focus:border-[#3B82F6] focus:outline-none"
                   >
                     <option value="ALL">{t(locale, "film_filter_patch")}</option>
                     {availablePatches.map((pch) => (
@@ -1062,7 +1082,7 @@ export function ChampionFilmRoomModal({
                       aria-label={t(locale, "film_filter_tournament")}
                       value={selectedEvent}
                       onChange={(e) => setSelectedEvent(e.target.value)}
-                      className="rounded-lg border border-white/10 bg-[#09090B] px-2 py-1 text-[11px] text-[#D4D4D8] focus:border-[#3B82F6] focus:outline-none"
+                      className="rounded-lg border border-white/10 bg-black/45 px-2 py-1 text-[11px] text-[#D4D4D8] focus:border-[#3B82F6] focus:outline-none"
                     >
                       <option value="ALL">+{availableEvents.length - 12} {isTr ? "daha..." : "more..."}</option>
                       {availableEvents.map((ev) => (
@@ -1083,7 +1103,7 @@ export function ChampionFilmRoomModal({
                 </span>
 
                 {/* Side Filter */}
-                <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px]">
+                <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px]">
                   {(
                     [
                       ["all", isTr ? "Tümü" : "All"],
@@ -1111,7 +1131,7 @@ export function ChampionFilmRoomModal({
                 </div>
 
                 {/* Pick Order Filter */}
-                <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px]">
+                <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px]">
                   {(
                     [
                       ["all", isTr ? "Sıra" : "Order"],
@@ -1136,7 +1156,7 @@ export function ChampionFilmRoomModal({
 
                 {/* Blind vs Counter Pick Context Filter */}
                 {(query.champion || query.playerId || query.playerName) && (
-                  <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px]">
+                  <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px]">
                     {(
                       [
                         ["all", isTr ? "Kör/Counter" : "Blind/Ctr"],
@@ -1161,7 +1181,7 @@ export function ChampionFilmRoomModal({
                 )}
 
                 {/* Outcome Filter */}
-                <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px]">
+                <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px]">
                   {(
                     [
                       ["all", "W/L"],
@@ -1189,7 +1209,7 @@ export function ChampionFilmRoomModal({
                 </div>
 
                 {/* Role Filter (Flex Picks!) */}
-                <div className="inline-flex rounded-lg bg-[#09090B] p-0.5 text-[11px]">
+                <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px]">
                   {(["all", ...ROLES] as const).map((rl) => (
                     <button
                       key={rl}
@@ -1224,7 +1244,7 @@ export function ChampionFilmRoomModal({
                 <div className="text-[9.5px] uppercase text-[#8E8E99]">{t(locale, "win_rate")}</div>
                 <div
                   className={`mt-0.5 text-[19px] font-bold ${
-                    summary.wr >= 0.55 ? "text-[#34D399]" : summary.wr < 0.45 && summary.games > 0 ? "text-[#FB7185]" : "text-[#F0D59B]"
+                    summary.wr >= 0.55 ? "text-[#34D399]" : summary.wr < 0.45 && summary.games > 0 ? "text-[#FB7185]" : "text-[#7DD3FC]"
                   }`}
                 >
                   {summary.games > 0 ? `${Math.round(summary.wr * 100)}%` : "—"}
@@ -1236,7 +1256,7 @@ export function ChampionFilmRoomModal({
 
               <div className="luxury-card rounded-xl p-3">
                 <div className="text-[9.5px] uppercase text-[#8E8E99]">KDA</div>
-                <div className="mt-0.5 text-[19px] font-bold text-[#F0D59B]">
+                <div className="mt-0.5 text-[19px] font-bold text-[#7DD3FC]">
                   {summary.games > 0 && (query.champion || query.playerId || query.playerName)
                     ? summary.kda.toFixed(2)
                     : "—"}
@@ -1293,16 +1313,16 @@ export function ChampionFilmRoomModal({
                 <div className="mt-0.5 text-[17px] font-bold text-[#E4E4E7]">
                   P1:{summary.p1BlindGames} / P2:{summary.p2CounterGames}
                 </div>
-                <div className="text-[9.5px] text-[#D9B36C]">FP1 (#7): {summary.fp1Games}×</div>
+                <div className="text-[9.5px] text-[#38BDF8]">FP1 (#7): {summary.fp1Games}×</div>
               </div>
             </div>
 
             {/* Lane Matchup Breakdown & Ally Co-Picks (when inspecting a champion or player) */}
             {(summary.laneMatchups.length > 0 || summary.allyPartners.length > 0) && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <div className="lg:col-span-7 luxury-panel rounded-xl p-4 space-y-2.5">
+                <div className="lg:col-span-7 bento-card rounded-[26px] p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-[#D9B36C]">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-[#38BDF8]">
                       <Swords className="h-3.5 w-3.5" />
                       {t(locale, "film_lane_matchups")}
                     </span>
@@ -1342,7 +1362,7 @@ export function ChampionFilmRoomModal({
                             </div>
                           </div>
                           <div className="shrink-0 text-right font-mono text-[10.5px] tabular-nums">
-                            <div className={mu.wr >= 0.55 ? "text-[#34D399] font-semibold" : mu.wr < 0.45 ? "text-[#FB7185]" : "text-[#F0D59B]"}>
+                            <div className={mu.wr >= 0.55 ? "text-[#34D399] font-semibold" : mu.wr < 0.45 ? "text-[#FB7185]" : "text-[#7DD3FC]"}>
                               {Math.round(mu.wr * 100)}%
                             </div>
                             {mu.avgGd14 !== null && (
@@ -1358,7 +1378,7 @@ export function ChampionFilmRoomModal({
                   </div>
                 </div>
 
-                <div className="lg:col-span-5 luxury-panel rounded-xl p-4 space-y-2.5">
+                <div className="lg:col-span-5 bento-card rounded-[26px] p-4 space-y-2.5">
                   <div className="flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-[#7DD3FC]">
                     <Sparkles className="h-3.5 w-3.5" />
                     {t(locale, "film_ally_synergies")}
@@ -1377,7 +1397,7 @@ export function ChampionFilmRoomModal({
                             role: al.role,
                           })
                         }
-                        className="tactical-btn flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#111117] px-2.5 py-2 text-left hover:border-[#D9B36C]/45 cursor-pointer"
+                        className="tactical-btn flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#111117] px-2.5 py-2 text-left hover:border-[#38BDF8]/45 cursor-pointer"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <ChampAvatar
@@ -1394,7 +1414,7 @@ export function ChampionFilmRoomModal({
                             </div>
                           </div>
                         </div>
-                        <span className="font-mono text-[10.5px] font-semibold text-[#F0D59B]">
+                        <span className="font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
                           {Math.round(al.wr * 100)}%
                         </span>
                       </button>
@@ -1496,7 +1516,7 @@ export function ChampionFilmRoomModal({
                       const cm = model.champions[query.champion];
                       return (
                         <div className="mx-auto max-w-lg rounded-xl bg-white/[0.03] px-4 py-3 text-[12px] text-[#D4D4D8] tabular-nums">
-                          <strong>{cm.name}</strong> (1.697 GRID): {cm.pro_picks}{" "}
+                          <strong>{cm.name}</strong> ({isTr ? "1.697" : "1,697"} GRID): {cm.pro_picks}{" "}
                           {isTr ? "pro seçim" : "pro picks"} · {Math.round(cm.patch_presence * 100)}%{" "}
                           {isTr ? "yama varlığı" : "patch presence"}
                           {cm.avg_pick_slot != null ? ` · Avg Slot #${cm.avg_pick_slot.toFixed(1)}` : ""}
@@ -1529,7 +1549,7 @@ export function ChampionFilmRoomModal({
                         key={`${m.gameId}-${row.sideIdx}`}
                         type="button"
                         onClick={() => setSelectedMatch(m)}
-                        className="tactical-btn luxury-card group w-full rounded-xl p-3.5 text-left hover:border-[#D9B36C]/55 cursor-pointer"
+                        className="tactical-btn luxury-card group w-full rounded-xl p-3.5 text-left hover:border-[#38BDF8]/55 cursor-pointer"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           {/* Left: W/L + Tournament + Matchup */}
@@ -1548,7 +1568,7 @@ export function ChampionFilmRoomModal({
                                 <span className="font-semibold text-[13.5px] text-[#F6F5F1]">
                                   {row.ourTeamName} vs {row.oppTeamName}
                                 </span>
-                                <span className="rounded bg-[#D9B36C]/12 px-1.5 py-0.5 font-mono text-[9.5px] text-[#F0D59B]">
+                                <span className="rounded bg-[#38BDF8]/12 px-1.5 py-0.5 font-mono text-[9.5px] text-[#7DD3FC]">
                                   {m.event}
                                 </span>
                                 <SideBadge side={row.ourSide} locale={locale} />
@@ -1586,7 +1606,7 @@ export function ChampionFilmRoomModal({
                                 <div>
                                   <div className="text-[12px] font-semibold text-[#F6F5F1]">
                                     {fp.playerName}:{" "}
-                                    <span className="text-[#F0D59B]">
+                                    <span className="text-[#7DD3FC]">
                                       {fp.kills}/{fp.deaths}/{fp.assists}
                                     </span>
                                   </div>
@@ -1609,7 +1629,7 @@ export function ChampionFilmRoomModal({
                             )}
 
                             {opp && opp.champion && (
-                              <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-[#121218] px-2.5 py-1.5">
+                              <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.035] px-2.5 py-1.5">
                                 <span className="text-[9.5px] text-[#71717A]">vs</span>
                                 <ChampAvatar
                                   name={opp.champion}
@@ -1623,7 +1643,7 @@ export function ChampionFilmRoomModal({
                               </div>
                             )}
 
-                            <span className="inline-flex items-center gap-1 rounded-lg border border-[#D9B36C]/35 bg-[#D9B36C]/10 px-2.5 py-1.5 text-[10.5px] font-semibold text-[#F0D59B] group-hover:bg-[#D9B36C]/22">
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-2.5 py-1.5 text-[10.5px] font-semibold text-[#7DD3FC] group-hover:bg-[#38BDF8]/22">
                               {t(locale, "film_open_match_screen")}
                               <ChevronRight className="h-3.5 w-3.5" />
                             </span>

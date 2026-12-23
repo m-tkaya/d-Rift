@@ -54,12 +54,17 @@ etl/.venv/
 # JetBrains IDE — Keep .idea/ structure for hackathon evidence, ignore user caches
 # ==============================================================================
 .idea/workspace.xml
+.idea/misc.xml
 .idea/usage.statistics.xml
 .idea/shelf/
 .idea/tasks.xml
 .idea/httpRequests/
 .idea/dataSources.local.xml
 .idea/caches/
+.qodana/
+
+# Local design-tool scratch directories (never commit)
+.impeccable/
 
 # OS files
 .DS_Store

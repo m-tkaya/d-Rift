@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-DraftEdge Automated Compliance & Quality Gatekeeper.
+d-Rift Automated Compliance & Quality Gatekeeper.
 
 Enforces non-negotiable hackathon rules (COMP-01 through COMP-08) and verifies
 automated test suites. Exit code 0 = PASS, non-zero = FAIL.
@@ -49,8 +49,15 @@ REQUIRED_FILES = [
     "LICENSE",
     "AGENTS.md",
     "docs/REQUIREMENTS.md",
+    "web/public/data/NOTICE.md",
     ".gitignore",
 ]
+
+FORBIDDEN_REPO_PATHS = {
+    "docs/WINNING_PLAN.md",
+    "docs/FIX_LIST_V6_1.md",
+    "web/src/lib/team-logos.ts",
+}
 
 RIOT_DISCLAIMER_FRAGMENT = "does not reflect the views or opinions of riot games"
 GRID_DISCLAIMER_FRAGMENT = "grid"
@@ -108,7 +115,10 @@ def check_git_tracked_forbidden(errors: list[str]) -> None:
         errors.append("[GIT] Failed to run `git ls-files`")
         return
     for line in res.stdout.splitlines():
-        p = Path(line.strip())
+        norm = line.strip().replace("\\", "/")
+        p = Path(norm)
+        if norm in FORBIDDEN_REPO_PATHS or ".impeccable" in p.parts:
+            errors.append(f"[HYGIENE] Forbidden internal/trademark file tracked by git: {norm}")
         if ".local-data" in p.parts:
             errors.append(f"[COMP-01] Gitignored local film cache MUST NOT be tracked by git: {line}")
         if p.suffix.lower() in FORBIDDEN_EXTENSIONS or p.name.lower().endswith(".jsonl.zst"):
@@ -152,6 +162,14 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
 
 
 def check_attributions(errors: list[str], warnings: list[str]) -> None:
+    lic = REPO_ROOT / "LICENSE"
+    if lic.is_file() and "draftedge" in lic.read_text(encoding="utf-8", errors="ignore").lower():
+        errors.append("[BRAND] Root LICENSE still references legacy name 'DraftEdge'.")
+
+    for src in (REPO_ROOT / "web" / "src").rglob("*.ts*"):
+        if "static.lolesports.com" in src.read_text(encoding="utf-8", errors="ignore"):
+            errors.append(f"[LEGAL] Third-party team logo hotlink found in {src.relative_to(REPO_ROOT)}")
+
     readme = REPO_ROOT / "README.md"
     if readme.is_file():
         text = readme.read_text(encoding="utf-8", errors="ignore").lower()
@@ -216,7 +234,7 @@ def main() -> int:
     check_attributions(errors, warnings)
     check_tests(errors, warnings)
 
-    print("=== DraftEdge Compliance & Quality Gate ===")
+    print("=== d-Rift Compliance & Quality Gate ===")
     for w in warnings:
         print(f"WARN: {w}")
     if errors:

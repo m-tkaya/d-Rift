@@ -1,57 +1,79 @@
-# DraftEdge
+# d-Rift
 
-**2026 Pro League of Legends Macro Scouting, Player & Film Studio, Bo5 Hard Fearless Planner & Context-Aware Live Draft Intelligence**  
+**60-Second Matchup Prep, Bo5 Hard Fearless Series Planning & Decision-First Live Draft Intelligence for Pro League of Legends**  
 Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 (Category 2: League of Legends)** + **Bonus Prize: Best AI-Powered Workflow Story**.
 
-> **Attribution & Legal Notice:** Match data is provided by GRID. DraftEdge is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+![Top-5 Accuracy](https://img.shields.io/badge/2026%20Holdout%20Top--5-51.98%25-059669?style=flat-square)
+![Fearless G3-5](https://img.shields.io/badge/Hard%20Fearless%20G3--5-52.92%25-1D4ED8?style=flat-square)
+![GRID Matches](https://img.shields.io/badge/Official%20GRID%20Games-1%2C697%20(44%20Teams)-0E1014?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-42%20Vitest%20%2B%2013%20Pytest-059669?style=flat-square)
+![Runtime Cost](https://img.shields.io/badge/Runtime%20Cost-%240%20%C2%B7%20Zero%20API%20Keys-0E1014?style=flat-square)
+![JetBrains](https://img.shields.io/badge/Built%20with-PyCharm%202026.3%20%2B%20JetBrains%20Air%20%2B%20Qodana-000000?style=flat-square)
+
+> **Product Thesis:** d-Rift finishes a pro LoL coach's opponent prep in 60 seconds, blueprints the full 5-game Hard Fearless series upfront, and predicts the opponent's next live draft move with **52.0% Top-5 accuracy** (out of 155+ champions, verified on `8,859` held-out 2026 pro draft turns with zero future leakage) — telling the coach *what to do and why* in plain coaching language at **\$0 runtime cost**.
+
+> **Judge Fast-Path:** See [`docs/JUDGING_MAP.md`](docs/JUDGING_MAP.md) for a 90-second walkthrough across all 5 official judging criteria, [`DESIGN.md`](DESIGN.md) for the bespoke Studio Contrast & Broadcast Obsidian design system, and [`docs/jetbrains/junie-sessions.md`](docs/jetbrains/junie-sessions.md) + [`AI_SHOWCASE.md`](AI_SHOWCASE.md) for verified PyCharm 2026.3 + JetBrains Air + Qodana evidence.
+
+> **Attribution & Legal Notice:** Match data is provided by GRID. d-Rift is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+
+---
+
+## Visual Tour (Studio Light ☀ & Broadcast Obsidian Dark ☾ · 44 Geometric Pro Team Crests)
+
+| Live Draft — Studio Light Mode (Default) | Live Draft — Broadcast Obsidian Dark Mode |
+| :---: | :---: |
+| ![d-Rift Live Draft Studio Light Mode](docs/screenshots/01-live-draft-light.png) | ![d-Rift Live Draft Broadcast Obsidian Dark Mode](docs/screenshots/02-live-draft-dark.png) |
+
+<details>
+<summary><strong>Preview: 60-Second Matchup Prep Brief (Cloud9 Kia vs. LYON)</strong></summary>
+
+![d-Rift 60-Second Matchup Prep Brief](docs/screenshots/03-prep-brief.png)
+
+</details>
 
 ---
 
 ## Verified Walk-Forward Benchmarks (Zero Future Leakage · Exact Python === TypeScript Parity)
 
-All models and statistics are computed directly from the official GRID starter corpus (`745` LoL series files → `1,697` valid finished games · `44` pro teams · `220+` starters · `28` patches · `20` tournaments across `LCS / Americas`, `LEC / EMEA`, and `LCK 2025`):
+All models and statistics are computed directly from the official GRID starter corpus (`745` LoL series files → `1,697` valid finished games → `1,684` full 20-action drafts · `44` pro teams · `220+` starters · `28` patches · `20` tournaments across `LCS / Americas`, `LEC / EMEA`, and `LCK 2025`):
 
-| Metric (`stl-hackathon-2026-grid-starter`, `v15.x–v16.17`) | Baseline | **DraftEdge (Verified)** |
+| Metric (`stl-hackathon-2026-grid-starter`, `v15.x–v16.17`) | Baseline | **d-Rift (Verified)** |
 |---|---:|---:|
-| **2025-H2 Walk-Forward Validation Top-5** (`n = 8,740` draft turns) | `41.66%` (Patch Meta) | **`55.09%`** (`95% CI [54.03%, 56.15%]`, `+13.43 pp`) |
-| **2026 Out-of-Sample Holdout Top-5** (`n = 8,859` turns · `444` games) | `38.37%` (Patch Meta) | **`51.98%`** (`Top-1 16.82% · Top-3 37.89% · G3–5 52.92%`, `+13.61 pp`) |
-| **Symmetric Elo-Deconfounded Win Projection** (`all w ≥ 0`, `intercept = 0.0`) | `0.6906` (Side) / `0.6502` (Elo+Side) | **`LogLoss 0.6481`** (`Brier 0.2258`, `Acc 65.5%`, **`MaxSymErr = 0.0`**) |
+| **2026 Out-of-Sample Holdout Top-5** (`n = 8,859` turns · `444` games) | `38.37%` (Patch Meta) / `41.83%` (Team Habits) | **`51.98%`** (`Bans 55.7% · Picks 48.2% · Fearless G3–5 52.92%`) |
+| **2025-H2 Walk-Forward Validation Top-5** (`n = 8,740` turns) | `41.66%` (Patch Meta) | **`55.09%`** (`95% CI [54.03%, 56.15%]`, `+13.43 pp`) |
+| **Symmetric Pre-Game + Draft Win Model** (`all w ≥ 0`, `intercept = 0.0`) | `0.6906` (Side) / `0.6502` (Elo+Side) | **`LogLoss 0.6481`** (`Brier 0.2258`, `Acc 65.5%`, **`MaxSymErr = 0.0`**) |
 | **Python Backtest === Live TypeScript Engine Parity** (`3` golden slots / `24` ranks) | — | **24/24 Exact Rank Match · Max Prob Diff `≤ 0.00015`** |
 | **GRID Telemetry Sync & Public Bundle Budget (`NFR-02`)** | `< 4.00 MB` limit | **Median GD@14 Delta `±0s` · Public Split JSONs `3.98 MB`** |
-| **Automated Verification Suite** | — | **`13/13 pytest` · `16/16 vitest` · `verify_compliance.py` PASS (`0/0`)** |
+| **Automated Verification Suite** | — | **`13/13 pytest` · `42/42 vitest` · `verify_compliance.py` PASS (`0/0`)** |
 
-### Scientific Honesty: Fitted ML vs. Heuristic Tactical Layers
+### Scientific Honesty: Why Win Probability Is Context, Not the Headline
 
-DraftEdge separates **walk-forward fitted statistical models** from **heuristic tactical layers** transparently in both code and UI (`Backtest & Proof` drawer):
+d-Rift separates **walk-forward fitted statistical models** from **heuristic tactical layers** transparently in both code and UI (`Proof` tab & `Methodology` drawer):
 
-- **Walk-Forward Fitted & Parity-Verified (`50%` Balanced Default):**
-  - *20-Turn Next-Action Policy:* Exact Python === TypeScript log-linear policy (`51.98%` 2026 holdout Top-5) combining 72-day decayed player affinity, hot form, team/coach habits, patch-window meta, pure LoLalytics $\Delta_2$ lane counters & 2v2 synergies, and open-role constraint propagation.
-  - *Symmetric Win Projection (`LogLoss 0.6481`):* Pure-NumPy FISTA non-negative standardized L2 logistic regression (`P(A,B) + P(B,A) === 1.0000`). Active fitted weights: `elo_diff_400 (+2.1502)`, `map_side_blue (+0.1010)`, `first_pick_order (+0.0288)`, `comfort_form (+0.3023)`, `lane_gd14 (+0.0322)`. Zero-signal outcome terms (`duo_synergy`, `lane_counter`, `comp_structure`, `fearless_pool_health`) were shrunk honestly to `0.0` by L2 regularization — team Elo + side + player comfort + lane GD@14 dominate out-of-sample match outcomes, while $\Delta_2$ counters & 2v2 synergies power draft prediction and AI sparring.
-- **Heuristic Tactical Layers (Explicitly Labeled in UI):**
-  - *2-Ply Context-Aware AI Opponent (`chooseContextualAiMove`):* Zero blind historical ban repetition — enforces a hard Phase-2 open-role gate, reads user setup bans, breaks live 2v2 combos, protects AI's locked laners & comp archetype, applies role-scoped WR-calibrated roster comfort, and runs 2-ply minimax lookahead on picks in `< 15 ms` (client-side, **\$0** runtime, zero LLM API keys).
-  - *Custom `Meta ↔ Comfort` Slider Overrides (`≠ 50%`):* Exact `1.0×` backtest parity at `50%`; widens symmetrically to `0.15×–1.85×` with WR-quality gating (`Low WR` trap discounting & `<5%` stale-patch damping) when coaches intentionally lean Meta or Comfort.
-  - *Symmetric Off-Role / Extreme-Comp Guard:* Adds `0.0pp` distortion on legal pro comps while penalizing unplayed off-roles (`Jinx Jungle`) or 5-AD / 0-Frontline breakdowns symmetrically in live stress testing.
+- **Where our model genuinely excels:** Predicting the next professional ban or pick (`51.98%` Top-5 overall on 2026 holdout, `52.92%` in Fearless Games 3–5, `55.7%` on bans) — powered by exact Python === TypeScript parity combining 72-day decayed player comfort, hot-streak form, team/coach habits, active patch-window meta, pure LoLalytics $\Delta_2$ lane counters & 2v2 synergies, and open-role constraint propagation.
+- **Where we stay brutally honest:** Our symmetric L2 win-probability model (`LogLoss 0.6481`) beats the pre-game Elo + Side baseline (`0.6502`) only marginally — pro game outcomes are dominated by team Elo, map side, player comfort, and lane GD@14, so non-negative L2 shrunk 4 weak outcome terms cleanly to `0.0`. Accordingly, Live Draft surfaces win probability as understated pre-game context (with full formula popover) while putting **Enemy Next Move**, **Fearless Pressure**, **Opponent Pick Read**, and plain-language **#1 AI Calls** front and center.
+- **Heuristic Tactical Layers (Explicitly Labeled):** Calibrated 2-Ply Team DNA AI Opponent (`chooseContextualAiMove`, `< 15 ms` client-side), structured **Focus / Scenario** tactical overlays (`applyCoachFocusOverlay`), custom `Meta ↔ Comfort` slider overrides (`≠ 50%`), and symmetric Off-Role / Extreme-Comp Guard (`0.0pp` distortion on legal pro comps).
 
 ---
 
-## Five Integrated Coaching Workspaces + Intelligence Drawers
+## Core Coaching Workflow: `Prep → Series Plan → Live Draft` + `Proof`
 
-1. **Overview Command Center (`Home`):**
-   - Full-bleed champion splash hero with instant matchup switcher across **44 pro teams** (`LCS / Americas`, `LEC / EMEA`, `LCK`), **3 One-Click Guided Coach Workflows** (*Live Draft vs AI*, *20-Turn AI Audit: C9 vs LYON G1*, *2026 First Selection Red + FP Slice*), Tier-1 Patch Meta Podium, Live Patch Shift risers/fallers, and 5v5 Recent Pro Draft Feed.
-2. **Team Scouting (`5 Sub-Tabs` × `7 Scenario Filters`):**
-   - `2026 Active Season` vs `2025–2026 All` era toggle, **Head-to-Head Matchup History**, **GOL.gg-style `Role Pick Priority (Avg Slot 1–5)`** & **`Team Average Gold Curve (0m–30m)`**, **Fearless Game 1–2 vs Game 3–5 Strategy Shift**, split-verified **6-Dimension Coach Draft DNA** (including Cloud9 Kia's 2026 Split 3 `IWillDominate / Veigar v2` regime and active `Thanatos / Blaber / Loki / Tactical / Vulcan` roster with departed `APA / Zven` separated cleanly), pinned **Coach Prep Notes**, and clickable `k/n` **Evidence Receipts**.
-   - **Season 16 Summoner's Rift Telestrator (`0:55` camps · `2:55` Scuttle · `8:00` Voidgrubs · `20:00` Baron):** Real 5-waypoint 2D jungle pathing polylines (`0:55–3:30`), **Warding & Vision Discipline** (`Control Wards/g`, `Wards Cleared/m`, `Oracle Lens Swap`), **Baron Power Play & Closeout% / Comeback%**, and **2-Player Kill-Assist Synergy Network**.
-3. **Player, Lane & Matchup Lab (`3 Modes`):**
-   - **5-Lane Head-to-Head:** Uniform-baseline 6-axis radar with real-unit tooltips, 13 verified GRID laning/vision/combat metrics (zero bogus PvE `DMG%`), and inline **Season & Tournament Champion Splits**.
-   - **Global Player Directory (`220+` Pro Starters):** Searchable, sortable across `GD@14`, `GPM`, `CS/m`, `Control Wards/g`, `Solo Kills/g`, `KP%`, `KDA`, and `Vision/m`.
-   - **Pure LoLalytics $\Delta_2$ Counter & 2v2 Synergy Matrix:** Search any champion for Elo- and champion-strength-deconfounded counters and 2v2 co-pick duos.
-4. **Bo5 Hard Fearless Series Planner:**
-   - 5-Game × 5-Role Hard Fearless planner (`Comfort First` / `Save for G4–5`), live duplicate/ban-risk **Draft Linter** with 1-click swaps, Opponent Comfort Cliff, and **Role-by-Role Tier-1 Meta Cliff** launching directly into Live Draft.
-5. **Full-Stage Live Draft Arena + Riot-Compliant Printable Stage Sheet:**
-   - Exact **2026 First Selection (`Map Side ≠ Pick Order`)** 20-turn schedule + Hard Fearless Vault, **Context-Driven 2-Ply AI Opponent** (assign any of the 44 teams to the AI in 1 click!), **20-Turn Pro Draft Audit** (causal Turn 1–20 AI vs. Pro Stage Reality with Top-5 Hit Rate & 3 clickable Turning Points), **Role-Scoped Roster Fit Badges** (`Proven Comfort`, `Low WR`, `0g Meta Reach`, `Off-Meta`), interactive `Meta ↔ Comfort` slider, side-by-side **Comp Profile** (`Early/Mid/Late`, `AD/AP%`, `Frontline`, `Engage`), **Coach Prep Notes** (`localStorage`), Plan A vs B branching, `Ctrl+Z` smart undo, and a **1-Page Printable A4/Letter Stage Reference Sheet (`@media print`)**.
-6. **Global Omni-Search (`Ctrl+K`), Patch & Tournament Meta Drawer & Champion Film Room:**
-   - Typo-tolerant (`fakre → Faker`, `oriana → Orianna`), slang/tag-aware (`c9`, `g2 t1`, `g2 vs lyon`, `j4`, `ksante`, `c9 ban`, `lyon red`, `t1 g3`) command palette spanning all 44 teams, 220+ players, 155+ champions, 20 tournaments, and 1,697 matches — plus **Patch & Tournament Meta Shift Drawer** (`Drafter.lol` Draft Order `1–10` & `Prolytics` True Blind Picks) and **Champion Film Room** with graceful **Public Showcase Mode** aggregate fallbacks.
-   - **100% Bilingual (`EN` / `TR`)** with zero runtime API keys (**\$0** hosting cost).
+1. **60-Second Matchup Prep Brief (`Prep`):**
+   - Opens straight into **Cloud9 Kia vs. LYON** (switchable across all 44 teams with bespoke geometric organization crests — zero third-party trademark hotlinks — plus 1-click **"Our Weaknesses"** non-mutating self-scout toggle).
+   - Generates **5 plain-language coach calls** (*Ban*, *Protect*, *Side / Order*, *Early Game*, *Fearless*) deterministically from official GRID aggregates (`$0` runtime, zero LLM API keys). Every call carries a clickable `k/n` + 90% Wilson CI evidence chip opening `EvidenceDrawer` match receipts and a 1-click drill-down into Deep Analysis.
+   - Local **Scrim Intel** & **Coach Prep Notes** automatically sync to Live Draft, the copied Markdown brief, and the **Riot-Compliant 1-Page Printable Stage Sheet (`@media print`)**.
+2. **Bo5 Hard Fearless Series Plan (`Series Plan`):**
+   - Plain-language **Opponent Fearless Pool Cliff**, Game 4 targeted-ban coach directive (`formatRolePinchDirective`), and **"Save for Games 4–5"** strategic callout at the top.
+   - 5-Game × 5-Role blueprint with `Comfort First` / `Save for G4–5` auto-fill, live Hard Fearless duplicate & ban-risk **Draft Linter** with 1-click swaps, Role Pinch Stress Test, Tier-1 Meta Cliff, and direct **"Open Live Draft →"** launch per game.
+3. **Decision-First Live Draft (`Live Draft`):**
+   - Exact **2026 First Selection (`Map Side ≠ Pick Order`)** 20-turn schedule + cumulative Hard Fearless Vault.
+   - Scoreboard leads with **Enemy Next Move (Top-3 predictor)** + **Live Fearless Pressure (Us/Opp per role)** while demoting pre-game Elo+side win probability to an honest context pill with full formula popover.
+   - Dramatic obsidian **#1 AI Call Spotlight** with plain-language 2–3 sentence coaching rationale (raw factor weights inside collapsible `Model factor details`), **Focus / Scenario** tactical overlay (`Pinch TOP/JGL/MID/BOT/SUP`, `Early Tempo`, `Late Scaling` + 8 calibrated Team DNA 2-Ply AI sparring scenarios), live **Opponent Pick Read (`OpponentLockInCard`)** unifying Pro Meta vs. 5-Starter Flex verdicts (`TRUE ROSTER FLEX`, `FAKE FLEX`, `PLAYER POCKET OFF-ROLE`, `LOCKED`, `0g ROSTER · META REACH`), WR-calibrated open counters with 1-click lock, ≥1.2× unlocked 2v2 threats with 1-click ban, and automatic **0–14m Jungler Plan Read**, Plan A/B/C branching, `Ctrl+Z` / `Ctrl+Y` smart undo/redo, and a **60-Second Between-Game Transition Modal**.
+4. **Proof Lab (`Proof`):**
+   - Hero `52.0%` Top-5 accuracy with 95% CI horizontal comparisons (Overall & Fearless G3–5), **Real 2026 Pro Match Autoplay** (~1.2s/turn, live hit counters synced directly to `auditProDraftReplay`), Honest Win-Model Disclosure, GRID Hygiene Funnel (`745 series → 1,697 games → 1,684 clean 20-action drafts`), and 2026 First Selection 2×2 matrix.
+5. **Studio Contrast Design System, Dual Theme & Deep Tools:**
+   - Bespoke **Split-Diamond Rift Monolith** brand mark + **44 bespoke geometric pro team crests** (zero third-party logo copyright risk) + geometric LoL lane glyphs (`TOP`, `JGL`, `MID`, `BOT`, `SUP`) + 1-click **Studio Light ☀ / Broadcast Obsidian Dark ☾** switcher (`localStorage` persistent) + Emil Kowalski tactile interaction craft.
+   - Full research & coaching toolkit: **6-Step Guided Demo (`▶ Demo`)**, **Team Scouting** (5 sub-tabs × 7 scenarios + Season 16 Summoner's Rift Telestrator), **Player Lab** (5-lane H2H, 220+ directory, pure $\Delta_2$ Counter & 2v2 Matrix), **Patch Intel** (28 patches, 20 tournaments), **Match Film Room**, **Global `⌘K` Omni-Search**, and **Methodology Drawer**.
 
 ---
 
@@ -59,45 +81,63 @@ DraftEdge separates **walk-forward fitted statistical models** from **heuristic 
 
 Per the official Cloud9 × GRID starter repository license, raw GRID event feeds (`.jsonl.zst`), `meta/*.csv`, and full per-game corpus mirrors are **never committed** to Git:
 
-1. **Public Web Bundle (`web/public/data/*.json`, `3.98 MB < 4.00 MB`):** Contains strictly statistical aggregates, trained model parameters, 28-patch / 20-tournament summaries, and `17` Cloud9 Kia 2026 Bo5 showcase replays (`showcase_series.json`) so the hosted web app delivers 100% of scouting, ML, 2-Ply AI sparring, and 20-Turn Audit workflows with zero licensing risk.
-2. **Optional Local Full-Corpus Drill-Down (`web/.local-data/match_film.json`, gitignored):** Generated locally when running the ETL against a sibling checkout of `stl-hackathon-2026-grid-starter`, unlocking all `1,697` individual 20-turn match box scores inside the Film Room. Append `?public=1` to the local URL to simulate the exact public Vercel showcase mode locally.
+1. **Public Web Bundle (`web/public/data/*.json`, `< 4.00 MB`):** Contains strictly statistical aggregates, trained model parameters, 28-patch / 20-tournament summaries, receipt-only match headers, and **4 Cloud9 Kia 2026 showcase series (17 games)** in `showcase_series.json`. See [`web/public/data/NOTICE.md`](web/public/data/NOTICE.md) for the explicit GRID Hackathon Data License boundary.
+2. **Optional Local Full-Corpus Drill-Down (`web/.local-data/match_film.json`, gitignored):** Generated locally when running the ETL against a sibling checkout of `stl-hackathon-2026-grid-starter`, unlocking all `1,697` individual 20-turn match box scores inside the Film Room. Append `?public=1` to simulate the public Vercel showcase mode locally.
 
 ---
 
 ## Repository Structure
 
 ```text
-draftedge/
-├── .idea/                       # JetBrains PyCharm & WebStorm project & runConfigurations
-├── .junie/guidelines.md         # JetBrains Junie spec-driven guardrails
+d-rift/
+├── .github/workflows/ci.yml     # Automated pytest, 42 vitest, Next.js build, compliance & Qodana CI
+├── .idea/                       # JetBrains PyCharm & WebStorm project & 5 runConfigurations
+├── .junie/guidelines.md         # JetBrains Junie / Air spec-driven guardrails
+├── qodana.yaml                  # JetBrains Qodana static analysis configuration
 ├── AGENTS.md                    # Non-negotiable engineering & hackathon compliance constitution
-├── AI_SHOWCASE.md               # V1→V5.2 AI-powered & JetBrains workflow story ($1,000 bonus)
+├── AI_SHOWCASE.md               # Honest AI workflow story & forensic audit log ($1,000 bonus)
+├── DESIGN.md                    # Direction C Studio Contrast + Broadcast Obsidian design tokens
+├── PRODUCT.md                   # Durable product truth, constraints & operating context
 ├── LICENSE                      # MIT Open-Source License
+├── docs/JUDGING_MAP.md          # 90-second judge verification map across all 5 official criteria
 ├── docs/REQUIREMENTS.md         # Traceable COMP, FR, and NFR specification
+├── docs/jetbrains/              # Authentic JetBrains PyCharm 2026.3, Air & Qodana evidence pack
+├── docs/screenshots/            # Verified live rendered UI screenshots (Light & Dark modes)
 ├── scripts/verify_compliance.py # Automated license, <4MB NFR-02, non-negativity & test gate
-├── etl/                         # Python 3.15 GRID ETL, causal Role-Quest solver & FISTA ML
-└── web/                         # Next.js 15 + TypeScript Modern Esports Studio web app
+├── etl/                         # Python 3.12+ GRID ETL, causal Role-Quest solver & FISTA ML
+└── web/                         # Next.js 15 + TypeScript coaching web app
 ```
 
 ---
 
 ## Quickstart & Automated Compliance Verification
 
-Clone the official GRID starter dataset **alongside** `draftedge` (never inside it) to rebuild all bundles from raw `.jsonl.zst` feeds:
+Clone this repository and (optionally, to rebuild bundles from raw `.jsonl.zst` feeds) clone the official GRID starter dataset **alongside** `d-rift` (never inside it):
 
 ```bash
+git clone https://github.com/m-tkaya/d-Rift.git
+cd d-Rift
+
+# Optional: clone official GRID starter dataset as a sibling directory to rebuild ETL from scratch
 git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hackathon-2026-grid-starter.git ../stl-hackathon-2026-grid-starter
-cd ../stl-hackathon-2026-grid-starter
-git sparse-checkout set lol meta
+cd ../stl-hackathon-2026-grid-starter && git sparse-checkout set lol meta && cd ../d-Rift
 ```
 
-Rebuild ETL + run the full automated compliance & verification suite (`13/13 pytest`, `16/16 vitest`, `< 4.00 MB`, zero raw GRID leakage, non-negative symmetric weights):
+Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the full compliance & test gate (`13/13 pytest`, `42/42 vitest`, `< 4.00 MB`, zero raw GRID leakage, non-negative symmetric weights):
 
 ```bash
+python -m venv etl/.venv
+# Windows PowerShell: etl\.venv\Scripts\Activate.ps1  |  macOS/Linux: source etl/.venv/bin/activate
+pip install -e "./etl[dev]"
+
+# Optional: rebuild public aggregates + gitignored local Film Room cache (~80s)
+PYTHONPATH=etl/src python -m drift_etl.build_all --data-dir ../stl-hackathon-2026-grid-starter
+
+# Run automated compliance & test verification gate
 python scripts/verify_compliance.py
 ```
 
-Run the web application locally:
+Run the web application locally (works immediately out of the box with the precomputed `< 4 MB` public aggregates):
 
 ```bash
 cd web && npm install && npm run dev
@@ -107,4 +147,6 @@ cd web && npm install && npm run dev
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Original source code is released under the [MIT License](LICENSE).
+
+> **Data License Carve-Out:** Precomputed statistical aggregates, model coefficients, and showcase draft excerpts in [`web/public/data/`](web/public/data/NOTICE.md) are derived from the official `cloud9esports/stl-hackathon-2026-grid-starter` dataset strictly for **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026** demonstration and judging. Those derived data files are **excluded** from the MIT license and remain governed by the proprietary Cloud9 / GRID Hackathon Data License (non-commercial, Hackathon Period only; see [`web/public/data/NOTICE.md`](web/public/data/NOTICE.md)).
