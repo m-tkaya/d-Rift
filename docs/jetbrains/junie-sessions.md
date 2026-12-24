@@ -45,3 +45,18 @@ Every screenshot and change below comes from real engineering sessions run insid
   - Output: `=== d-Rift Compliance & Quality Gate === RESULT: PASS (0 errors, 0 warning(s)) — Process finished with exit code 0`.
 
 ![PyCharm Run Configuration — d-Rift Compliance & Test Gatekeeper PASS](03-pycharm-compliance-pass.jpg)
+
+---
+
+## Session 4 — Live JetBrains Air Integration with d-Rift's Read-Only MCP Server (`scripts/drift_mcp.py`)
+
+- **Environment:** PyCharm 2026.3.2 (`DR d-rift`) · JetBrains Air (`Agent Sessions` → `AI → Air → MCP Servers`, configured via `mcp.json`) · JetBrains AI (`Worked for 18s`)
+- **MCP Server Registered:** `d-rift-scouting` (`scripts/drift_mcp.py`, pure Python stdlib JSON-RPC 2.0 over stdio, strictly read-only over `web/public/data/*.json`, `$0` runtime cost, 6 deterministic tools)
+- **Prompt Executed:**
+  > Use the d-rift-scouting MCP server to call scout_matchup for Cloud9 Kia vs LYON and get_validation_proof, then give a concise coaching summary.
+- **Verified Live MCP Tool Calls Executed by JetBrains Air:**
+  - `Called d-rift-scouting/get_validation_proof`
+  - `Called d-rift-scouting/scout_matchup`
+- **Verified Grounded Output Returned Inside PyCharm:** Surfaced exact official GRID aggregate numbers directly from our MCP tools (`LYON +567 GD@14 vs Cloud9 Kia +394`, `Cloud9 Kia 16–14 H2H`, `Saint Ryze 7–1`, `Dhokla Rumble 8–2`, `Thanatos Gnar 9–1`, `Cloud9 75.6% topside jungle start across 78 games`, `Berserker +358 GD@14`, `52.0% 2026 holdout Top-5`, and honest `60.4%` First Dragon caution matching side baseline).
+
+![PyCharm 2026.3 + JetBrains Air Live MCP Scouting Session](04-pycharm-air-mcp-scouting.jpg)

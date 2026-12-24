@@ -46,7 +46,7 @@ d-Rift is a pro League of Legends macro scouting, Bo5 Hard Fearless series plann
 ## Evidence on Hand
 
 - `web/public/data/*.json` — 1,697 official 2025–2026 GRID matches (444 in 2026 + 1,253 in 2025; `44` teams, `155` champions, `validation_report.json`, `draft_model.json`, `patch_intel.json`, `showcase_series.json`).
-- `docs/jetbrains/` — 3 verified PyCharm 2026.3 + JetBrains Air + Inspect Code + Compliance gate screenshots.
+- `docs/jetbrains/` — 4 verified PyCharm 2026.3 + JetBrains Air + Live MCP + Inspect Code + Compliance gate screenshots.
 - Automated verification suite (`68/68` Vitest, `27/27` Pytest = **95 tests**, `verify_compliance.py`).
 
 ## Product Principles

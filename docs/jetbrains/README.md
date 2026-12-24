@@ -10,6 +10,7 @@ This folder stores **real, verifiable JetBrains workflow evidence** captured ins
 | [`01-pycharm-air-opponent-card.jpg`](01-pycharm-air-opponent-card.jpg) | Real PyCharm 2026.3.2 + JetBrains Air session compacting `OpponentLockInCard.tsx`, cleaning unused web imports, running Qodana on `etl/`, and passing all 55 automated tests + `verify_compliance.py`. |
 | [`02-pycharm-inspections.png`](02-pycharm-inspections.png) | PyCharm `Code → Inspect Code` whole-project analysis on `d-rift` confirming **0 JavaScript/TypeScript errors** and **0 Python errors**. |
 | [`03-pycharm-compliance-pass.jpg`](03-pycharm-compliance-pass.jpg) | PyCharm one-click Run Configuration (`d-Rift: Compliance & Test Gatekeeper`) passing with `0 errors, 0 warning(s)` and exit code `0`. |
+| [`04-pycharm-air-mcp-scouting.jpg`](04-pycharm-air-mcp-scouting.jpg) | Live **PyCharm 2026.3 + JetBrains Air** agent session connected via `AI → Air → MCP Servers` (`mcp.json`) calling `d-rift-scouting/get_validation_proof` and `d-rift-scouting/scout_matchup` (`Made 2 MCP calls`) to produce a verified Cloud9 Kia vs. LYON coaching brief inside the IDE. |
 
 ## Pre-Configured JetBrains Assets in Repo
 
