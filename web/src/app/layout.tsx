@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 const GOOGLE_FONTS_STYLESHEET =
-  "https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800;900&family=JetBrains+Mono:wght@500;600;700&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap";
+  "https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800;900&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap";
 
 export const metadata: Metadata = {
   title: "d-Rift — 2026 LoL Fearless & First-Selection Coaching Studio",

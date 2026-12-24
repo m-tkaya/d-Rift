@@ -1303,8 +1303,11 @@ export function ChampionFilmRoomModal({
                     ? summary.avgControlWards.toFixed(1)
                     : "—"}
                 </div>
-                <div className="text-[9.5px] text-[#71717A]">
-                  Vis/m {summary.avgVisionPerMin.toFixed(2)}
+                <div
+                  title={isTr ? "Dakika başına görüş skoru" : "Average Vision Score per Minute"}
+                  className="text-[9.5px] text-[#71717A] cursor-help"
+                >
+                  {isTr ? "Görüş/dk" : "Vision/m"} {summary.avgVisionPerMin.toFixed(2)}
                 </div>
               </div>
 
@@ -1315,7 +1318,12 @@ export function ChampionFilmRoomModal({
                 <div className="mt-0.5 text-[17px] font-bold text-[#E4E4E7]">
                   P1:{summary.p1BlindGames} / P2:{summary.p2CounterGames}
                 </div>
-                <div className="text-[9.5px] text-[#38BDF8]">FP1 (#7): {summary.fp1Games}×</div>
+                <div
+                  title={isTr ? "7. tur — draftın ilk seçimi (FP1)" : "Turn 7 — First Pick of the draft (FP1)"}
+                  className="text-[9.5px] text-[#38BDF8] cursor-help"
+                >
+                  {isTr ? "1. Seçim:" : "1st Pick:"} {summary.fp1Games}×
+                </div>
               </div>
             </div>
 

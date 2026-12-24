@@ -5,7 +5,7 @@
   /* Direction C — Apple Sports x Nike Lab High-Contrast Studio Contrast */
   --font-sans: "Schibsted Grotesk", system-ui, -apple-system, sans-serif;
   --font-broadcast: "Archivo", "Schibsted Grotesk", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: "Schibsted Grotesk", "Archivo", system-ui, -apple-system, sans-serif;
   --bg-canvas: #f4f5f7;
   --bg-surface: #ffffff;
   --bg-raised: #f8f9fb;
@@ -77,11 +77,15 @@ body {
   letter-spacing: -0.02em;
 }
 
-.font-mono {
-  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace !important;
+.font-mono,
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--font-mono), "Schibsted Grotesk", system-ui, sans-serif !important;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1, "zero" 0;
-  letter-spacing: -0.01em;
+  letter-spacing: 0em;
 }
 
 .tabular-nums {

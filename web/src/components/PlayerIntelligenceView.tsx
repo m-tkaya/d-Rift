@@ -1247,14 +1247,54 @@ export function PlayerIntelligenceView({
                 <tr>
                   <th className="py-2 pr-2">{locale === "tr" ? "Oyuncu" : "Player"}</th>
                   <th className="py-2 px-2">{locale === "tr" ? "Takım" : "Team"}</th>
-                  <th className="py-2 px-2">WR</th>
-                  <th className="py-2 px-2">GD@14</th>
-                  <th className="py-2 px-2">GPM</th>
-                  <th className="py-2 px-2">CS/m</th>
-                  <th className="py-2 px-2">CW/g</th>
-                  <th className="py-2 px-2">KP%</th>
-                  <th className="py-2 px-2">KDA</th>
-                  <th className="py-2 px-2">V/m</th>
+                  <th
+                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
+                    title={locale === "tr" ? "Kazanma Oranı (Win Rate)" : "Win Rate"}
+                  >
+                    WR
+                  </th>
+                  <th
+                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
+                    title={locale === "tr" ? "14. Dakika Altın Farkı" : "Gold Difference at 14:00"}
+                  >
+                    GD@14
+                  </th>
+                  <th
+                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
+                    title={locale === "tr" ? "Dakika Başına Altın (Gold Per Minute)" : "Gold Per Minute"}
+                  >
+                    GPM
+                  </th>
+                  <th
+                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
+                    title={locale === "tr" ? "Dakika Başına Minyon (Creep Score / min)" : "Creep Score per Minute"}
+                  >
+                    CS/m
+                  </th>
+                  <th
+                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
+                    title={locale === "tr" ? "Maç Başına Kontrol Totemi (Control Wards / game)" : "Control Wards Purchased per Game"}
+                  >
+                    CW/g
+                  </th>
+                  <th
+                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
+                    title={locale === "tr" ? "Skor Katılım Oranı (Kill Participation %)" : "Kill Participation %"}
+                  >
+                    KP%
+                  </th>
+                  <th
+                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
+                    title={locale === "tr" ? "(Skor + Asist) / Ölüm Oranı" : "(Kills + Assists) / Deaths"}
+                  >
+                    KDA
+                  </th>
+                  <th
+                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
+                    title={locale === "tr" ? "Dakika Başına Görüş Skoru (Vision Score / min)" : "Vision Score per Minute"}
+                  >
+                    V/m
+                  </th>
                   <th className="py-2 pl-2">{locale === "tr" ? "Ana Havuz" : "Top Pool"}</th>
                 </tr>
               </thead>

@@ -164,7 +164,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                 </span>
               ))}
               <span className="font-mono text-[10px] text-[#64748B] tabular-nums">
-                ({intel.patchPresencePct}% {isTr ? "varlık" : "pres"})
+                ({intel.patchPresencePct}% {isTr ? "meta" : "meta"})
               </span>
             </div>
 
@@ -238,8 +238,15 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                             <div className="flex flex-wrap items-center gap-x-1 gap-y-0 text-[11px] font-bold text-[#0F172A]">
                               <span className="break-words">{ctr.champion}</span>
                               {showElo && (
-                                <span className="font-mono text-[9.5px] text-[#059669] tabular-nums">
-                                  +{ctr.eloEdgePct}% Δ₂
+                                <span
+                                  title={
+                                    isTr
+                                      ? "Takım gücü (Elo) arındırılmış saf koridor kazanma üstünlüğü (Delta-2)"
+                                      : "Pure lane win-rate edge after adjusting for team Elo (LoLalytics Delta-2)"
+                                  }
+                                  className="font-mono text-[9.5px] text-[#059669] tabular-nums"
+                                >
+                                  +{ctr.eloEdgePct}% {isTr ? "avantaj" : "edge"}
                                 </span>
                               )}
                               {showGd && ctr.avgGd14 !== null && (
@@ -256,7 +263,9 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               {ctr.ourPlayerName} ({roleLabel(ctr.role, locale)}) ·{" "}
                               {ctr.ourPlayerGames > 0
                                 ? `${ctr.ourPlayerGames}g ${ctr.ourPlayerWrPct}%`
-                                : "0g meta"}
+                                : isTr
+                                  ? "Meta counter (0g)"
+                                  : "Meta counter (0g)"}
                             </div>
                           </div>
                         </>

@@ -440,8 +440,8 @@ export const Scoreboard = memo(function Scoreboard({
               toast.success(
                 nextAi
                   ? isTr
-                    ? `2-Ply AI Rakip aktif: ${oppTeam.team_name}`
-                    : `2-Ply AI Opponent active for ${oppTeam.team_name}`
+                    ? `Canlı AI Rakip aktif: ${oppTeam.team_name}`
+                    : `Live AI Opponent active for ${oppTeam.team_name}`
                   : isTr
                     ? "AI Rakip duraklatıldı"
                     : "AI Opponent paused",

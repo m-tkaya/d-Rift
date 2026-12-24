@@ -745,8 +745,8 @@ export function ScoutingWorkspace({
                 }
                 subtitle={
                   locale === "tr"
-                    ? "Aktif ilk 5 oyuncu bazlı koşullu kazanma farkı (%90 Wilson GA) + kapatıldığında yedek seçimleri."
-                    : "Active starter conditional win-rate impact (exact 90% Wilson CI) with empirical 'When Burned' fallbacks."
+                    ? "Aktif ilk 5 oyuncu bazlı kazanma oranı etkisi + şampiyon kapatıldığında yedek seçimler."
+                    : "Active starter win-rate impact with empirical 'When Burned' fallbacks."
                 }
               />
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -807,10 +807,17 @@ export function ScoutingWorkspace({
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.025] px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
-                          <span>
+                          <span
+                            title={
+                              locale === "tr"
+                                ? `%90 Wilson güven aralığı: [%${Math.round((card.wilson_90?.[0] ?? 0) * 100)}–%${Math.round((card.wilson_90?.[1] ?? 1) * 100)}]`
+                                : `90% Wilson confidence interval: [${Math.round((card.wilson_90?.[0] ?? 0) * 100)}–${Math.round((card.wilson_90?.[1] ?? 1) * 100)}%]`
+                            }
+                            className="cursor-help"
+                          >
                             WR <strong className="text-[#34D399]">{Math.round((card.with_wr ?? 0) * 100)}%</strong>{" "}
                             <span className="text-[#71717A]">
-                              [{Math.round((card.wilson_90?.[0] ?? 0) * 100)}–{Math.round((card.wilson_90?.[1] ?? 1) * 100)}%]
+                              ({card.with_k}/{card.with_n}g)
                             </span>
                           </span>
                           <span className="text-[#FB7185]">
@@ -1022,8 +1029,8 @@ export function ScoutingWorkspace({
                 title={t(locale, "tells_heading")}
                 subtitle={
                   locale === "tr"
-                    ? "Lig tabanına göre z-skoru yüksek sinyaller · her k/n etiketine tıklayıp maç kanıtlarını açın."
-                    : "Ranked by |z| · log(1+n) vs era league baseline · click any k/n badge to inspect official match receipts."
+                    ? "Lig ortalamasından en çok ayrışan alışkanlıklar · maç kanıtları için herhangi bir k/n rozetine tıklayın."
+                    : "Standout habits vs. league average · click any k/n badge to inspect official match receipts."
                 }
               />
               <div className="divide-y divide-white/[0.05]">
@@ -1041,11 +1048,19 @@ export function ScoutingWorkspace({
                         <div className="truncate text-[13px] font-medium text-[#F6F5F1]">
                           {localizeTellLabel(tl.label, locale)}
                         </div>
-                        <div className="font-mono text-[10.5px] text-[#8E8E99] tabular-nums">
+                        <div
+                          title={`z=${tl.z_score >= 0 ? `+${tl.z_score}` : tl.z_score} · 90% Wilson CI [${Math.round(tl.wilson_90[0] * 100)}–${Math.round(tl.wilson_90[1] * 100)}%]`}
+                          className="font-mono text-[10.5px] text-[#8E8E99] tabular-nums cursor-help"
+                        >
                           {Math.round(tl.rate * 100)}% vs {t(locale, "vs_league")}{" "}
-                          {Math.round(tl.league_rate * 100)}% · z={tl.z_score >= 0 ? `+${tl.z_score}` : tl.z_score} ·{" "}
-                          {locale === "tr" ? "GA" : "CI"} [
-                          {Math.round(tl.wilson_90[0] * 100)}–{Math.round(tl.wilson_90[1] * 100)}%]
+                          {Math.round(tl.league_rate * 100)}% ·{" "}
+                          {Math.abs(tl.z_score) >= 2.0
+                            ? locale === "tr"
+                              ? "Güçlü alışkanlık"
+                              : "Strong habit"
+                            : locale === "tr"
+                              ? "Lig ortalamasından yüksek"
+                              : "Above league avg"}
                         </div>
                       </div>
                     </div>

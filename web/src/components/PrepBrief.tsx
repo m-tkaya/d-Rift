@@ -884,7 +884,7 @@ export function PrepBrief({
               className="tactical-btn inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/30 bg-[#10B981]/12 px-3 py-1 text-[11.5px] font-semibold text-[#6EE7B7] hover:bg-[#10B981]/20 cursor-pointer"
             >
               <Bot className="h-3.5 w-3.5" />
-              <span>{isTr ? "AI'ya Karşı Prova" : "Spar vs 2-Ply AI"}</span>
+              <span>{isTr ? "AI'ya Karşı Prova" : "Spar vs Live AI"}</span>
             </button>
             <button
               type="button"

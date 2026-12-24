@@ -21,7 +21,7 @@
 | :--- | :--- | :--- | :--- |
 | Primary UI / Body | **Schibsted Grotesk** | `--font-sans` | Navigation, coach sentences, labels, cards |
 | Display / Broadcast | **Archivo** (600–900) | `--font-broadcast` | Wordmark, team matchups, champion calls, KPI figures |
-| Tabular Data | **JetBrains Mono** (500–700) | `--font-mono` | Strictly for win rates, game counts, CI ranges, turn slots, keyboard hints (`font-variant-numeric: tabular-nums`) |
+| Tabular Data | **Schibsted Grotesk** (`tnum`, unslashed zeroes) | `--font-mono` | Strictly for win rates, game counts, CI ranges, turn slots, keyboard hints (`font-variant-numeric: tabular-nums`, zero slashed/dotted `0` glyphs) |
 
 ## Color Tokens
 

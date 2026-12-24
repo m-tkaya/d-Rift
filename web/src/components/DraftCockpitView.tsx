@@ -1703,13 +1703,22 @@ export function DraftCockpitView({
           <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
             {autoOpponent && !activeReplayGame && (
               <>
-                <span className="inline-flex items-center gap-1 rounded-md bg-[#10B981]/20 border border-[#10B981]/30 px-2 py-0.5 text-[10.5px] font-bold text-[#34D399] shrink-0">
+                <span
+                  title={
+                    isTr
+                      ? "Rakibin canlı tahtaya tepki veren 2 adımlı (2-ply minimax) simülasyon motoru"
+                      : "Live 2-ply lookahead opponent simulator reacting to open roles, synergies & team DNA"
+                  }
+                  className="inline-flex items-center gap-1 rounded-md bg-[#10B981]/20 border border-[#10B981]/30 px-2 py-0.5 text-[10.5px] font-bold text-[#34D399] shrink-0"
+                >
                   <Bot className="h-3 w-3" />
                   {aiThinking
                     ? isTr
                       ? `AI · ${oppTeam.team_name} tahtayı okuyor...`
                       : `AI · ${oppTeam.team_name} reading board...`
-                    : `AI · ${oppTeam.team_name} (2-Ply)`}
+                    : isTr
+                      ? `AI · ${oppTeam.team_name} (Canlı Sim)`
+                      : `AI · ${oppTeam.team_name} (Live Sim)`}
                 </span>
                 {lastAiMove ? (
                   <span className="inline-flex items-center gap-1.5 text-[#D4D4D8] min-w-0 truncate">

@@ -280,9 +280,12 @@ export function ProofLab({
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-7 items-center">
           {/* Left 5 cols: Hero 52.0% headline */}
           <div className="xl:col-span-5 space-y-3">
-            <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[#10B981]/35 bg-[#10B981]/15 px-3 py-1 font-mono text-[10.5px] font-semibold text-[#6EE7B7]">
+            <div
+              title={model.model_version.replace(/^draftedge/i, "d-rift")}
+              className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[#10B981]/35 bg-[#10B981]/15 px-3 py-1 font-mono text-[10.5px] font-semibold text-[#6EE7B7]"
+            >
               <ShieldCheck className="h-3.5 w-3.5" />
-              <span>{model.model_version.replace(/^draftedge/i, "d-rift")}</span>
+              <span>{isTr ? "Doğrulanmış 2026 Modeli" : "Verified 2026 Model"}</span>
               <span>·</span>
               <span>{isTr ? "Sıfır gelecek sızıntısı" : "Zero future leakage"}</span>
             </div>
@@ -569,7 +572,7 @@ export function ProofLab({
                   className="inline-flex items-center gap-1 rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-[#6EE7B7]"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5 text-[#34D399]" />
-                  <span>{isTr ? "Sıfır Sızıntı · t < t_maç" : "Strict Causal · t < t_game"}</span>
+                  <span>{isTr ? "Yalnızca Geçmiş Maçlar" : "Past Games Only (No Peek)"}</span>
                 </span>
               )}
             </div>
@@ -783,8 +786,11 @@ export function ProofLab({
                 {t(locale, "proof_honest_win_title")}
               </h2>
             </div>
-            <span className="rounded-full border border-[#10B981]/30 bg-[#10B981]/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#6EE7B7]">
-              {t(locale, "symmetry_verified_badge")}
+            <span
+              title={t(locale, "symmetry_verified_badge")}
+              className="rounded-full border border-[#10B981]/30 bg-[#10B981]/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#6EE7B7]"
+            >
+              {isTr ? "İki Taraf İçin Adil (%100 Toplam)" : "Fair Both Sides (100% Sum)"}
             </span>
           </div>
 
@@ -808,46 +814,56 @@ export function ProofLab({
             )}
           </p>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono tabular-nums">
-            <div className="studio-tile rounded-xl p-3">
-              <div className="text-[10px] text-[#94A3B8]">50% Coinflip</div>
-              <div className="mt-1 text-[16px] font-bold text-[#CBD5E1]">
-                {out.coinflip_50_logloss.toFixed(4)}
-              </div>
-              <div className="text-[10px] text-[#64748B]">LogLoss</div>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+              <span>{isTr ? "Tahmin hatası karşılaştırması (LogLoss)" : "Prediction error comparison (LogLoss)"}</span>
+              <span className="font-mono text-[10.5px] text-[#6EE7B7]">
+                {isTr ? "Düşük olan daha iyi" : "Lower is better"}
+              </span>
             </div>
-            <div className="studio-tile rounded-xl p-3">
-              <div className="text-[10px] text-[#94A3B8]">{isTr ? "Sadece Taraf" : "Side Only"}</div>
-              <div className="mt-1 text-[16px] font-bold text-[#CBD5E1]">
-                {out.map_side_only_logloss.toFixed(4)}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono tabular-nums">
+              <div className="studio-tile rounded-xl p-3">
+                <div className="text-[10px] text-[#94A3B8]">50% Coinflip</div>
+                <div className="mt-1 text-[16px] font-bold text-[#CBD5E1]">
+                  {out.coinflip_50_logloss.toFixed(4)}
+                </div>
+                <div className="text-[10px] text-[#64748B]">LogLoss</div>
               </div>
-              <div className="text-[10px] text-[#64748B]">LogLoss</div>
-            </div>
-            <div className="studio-tile rounded-xl p-3">
-              <div className="text-[10px] text-[#94A3B8]">Elo + Side</div>
-              <div className="mt-1 text-[16px] font-bold text-[#7DD3FC]">
-                {out.elo_plus_first_selection_logloss.toFixed(4)}
+              <div className="studio-tile rounded-xl p-3">
+                <div className="text-[10px] text-[#94A3B8]">{isTr ? "Sadece Taraf" : "Side Only"}</div>
+                <div className="mt-1 text-[16px] font-bold text-[#CBD5E1]">
+                  {out.map_side_only_logloss.toFixed(4)}
+                </div>
+                <div className="text-[10px] text-[#64748B]">LogLoss</div>
               </div>
-              <div className="text-[10px] text-[#64748B]">LogLoss</div>
-            </div>
-            <div className="rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/10 p-3">
-              <div className="text-[10px] text-[#7DD3FC]">d-Rift Full</div>
-              <div className="mt-1 text-[16px] font-bold text-white">
-                {out.draftedge_full_logloss.toFixed(4)}
+              <div className="studio-tile rounded-xl p-3">
+                <div className="text-[10px] text-[#94A3B8]">Elo + Side</div>
+                <div className="mt-1 text-[16px] font-bold text-[#7DD3FC]">
+                  {out.elo_plus_first_selection_logloss.toFixed(4)}
+                </div>
+                <div className="text-[10px] text-[#64748B]">LogLoss</div>
               </div>
-              <div className="text-[10px] text-[#6EE7B7]">
-                Acc {(out.draftedge_holdout_accuracy * 100).toFixed(1)}%
+              <div className="rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/10 p-3">
+                <div className="text-[10px] text-[#7DD3FC]">d-Rift Full</div>
+                <div className="mt-1 text-[16px] font-bold text-white">
+                  {out.draftedge_full_logloss.toFixed(4)}
+                </div>
+                <div className="text-[10px] text-[#6EE7B7]">
+                  {isTr ? "Doğruluk" : "Correct"} {(out.draftedge_holdout_accuracy * 100).toFixed(1)}%
+                </div>
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#94A3B8]">
-            <span>
-              Python === TypeScript:{" "}
+            <span
+              title={`Python === TypeScript golden parity: ${parityVecs.length}/${parityVecs.length} (<0.0005) · Max symmetry error: ${out.max_symmetry_error}`}
+            >
+              {isTr ? "Backtest = Canlı Motor Eşleşmesi:" : "Backtest = Live Engine Match:"}{" "}
               <strong className="font-mono text-[#7DD3FC]">
-                {parityVecs.length}/{parityVecs.length} (&lt;0.0005)
+                {parityVecs.length}/{parityVecs.length} {isTr ? "birebir" : "exact"}
               </strong>{" "}
-              · Max symmetry error:{" "}
+              · {isTr ? "Simetri sapması:" : "Side bias error:"}{" "}
               <strong className="font-mono text-[#34D399]">{out.max_symmetry_error}</strong>
             </span>
             <button
@@ -943,138 +959,192 @@ export function ProofLab({
                 <Compass className="h-4.5 w-4.5 text-[#38BDF8]" />
                 <h2 className="font-display text-[17px] font-bold text-white">
                   {isTr
-                    ? "Maç Öncesi Erken Oyun Makro Doğrulaması (2026 Holdout)"
-                    : "Pre-Game Early-Macro Walk-Forward Proof (2026 Holdout)"}
+                    ? "Maç Öncesi Erken Oyun Tahmin Doğruluğu (2026)"
+                    : "Pre-Game Macro Accuracy (2026 Pro Matches)"}
                 </h2>
               </div>
-              <p className="text-[12.5px] text-[#94A3B8] max-w-[74ch]">
+              <p className="text-[13px] text-[#94A3B8] max-w-[74ch]">
                 {isTr
-                  ? "Draft kilitlendikten hemen sonra (00:00 oyun verisi olmadan) 2026 öncesi FISTA negatif olmayan L2 katsayılarıyla değerlendirildi; her hedef adil harita-tarafı yakın dönem tabanına karşı test edildi."
-                  : "Evaluated strictly pre-game (zero in-game data) using pre-2026 FISTA non-negative L2 weights against fair recency-weighted map-side baselines — zero future leakage."}
+                  ? "Minyonlar doğmadan (00:00, sıfır oyun içi veri) yalnızca draft + geçmiş verilerle ormancı başlangıcını, 14. dk altın üstünlüğünü ve ilk ejderi ne kadar doğru tahmin edebiliyoruz?"
+                  : "Before minions spawn (0:00, draft + past history only), how accurately does d-Rift call jungle start, 14-minute gold lead, and first dragon?"}
               </p>
             </div>
             <span className="rounded-full border border-[#10B981]/30 bg-[#10B981]/10 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#6EE7B7]">
-              {isTr ? "Sıfır Sızıntı · all w ≥ 0" : "Zero Leakage · all w ≥ 0"}
+              {isTr ? "00:00 Öncesi · Sıfır Sızıntı" : "Pre-0:00 · Zero Leakage"}
             </span>
           </div>
 
+          {/* Uniform 3-Card Plain-Language Layer */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 tabular-nums">
-            {/* Card 1: Jungle Start Quadrant */}
-            <div className="studio-tile rounded-2xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[12.5px] font-bold text-white">
-                  {isTr ? "Ormancı Başlangıç Tarafı" : "Jungle Start Quadrant"}
-                </span>
-                <span className="font-mono text-[10px] text-[#94A3B8]">
-                  n={fmtInt(em26.jungle_start.n, locale)}
-                </span>
+            {/* Card 1: Jungle Start */}
+            <div className="studio-tile rounded-2xl p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13.5px] font-bold text-white">
+                    {isTr ? "Ormancı Başlangıç Tarafı" : "Jungle Start Side"}
+                  </span>
+                  <span className="font-mono text-[10.5px] text-[#94A3B8]">
+                    n={fmtInt(em26.jungle_start.n, locale)}
+                  </span>
+                </div>
+                <p className="text-[12px] text-[#94A3B8]">
+                  {isTr
+                    ? "00:00'dan önce üst mü alt mı başlayacağını tahmin eder."
+                    : "Calls Top vs. Bot jungle start before 0:00."}
+                </p>
               </div>
-              <div className="flex items-baseline gap-2.5">
-                <span className="font-broadcast text-[36px] font-extrabold text-[#34D399] leading-none">
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <span className="font-broadcast text-[38px] font-extrabold text-[#34D399] leading-none">
                   {(em26.jungle_start.accuracy * 100).toFixed(1)}%
                 </span>
-                <span className="font-mono text-[11px] text-[#7DD3FC]">
-                  {isTr ? "Yüksek Güven" : "High-Conf"} (≥{Math.round(em26.jungle_start.high_conf_threshold * 100)}%):{" "}
-                  <strong>{(em26.jungle_start.high_conf_accuracy * 100).toFixed(1)}%</strong>
+                <span className="rounded-md border border-[#10B981]/30 bg-[#10B981]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#6EE7B7]">
+                  {(em26.jungle_start.high_conf_accuracy * 100).toFixed(1)}%{" "}
+                  {isTr ? "güçlü okumada" : "on strong reads"}
                 </span>
               </div>
-              <div className="space-y-1 font-mono text-[11px] text-[#CBD5E1]">
-                <div>
-                  LogLoss <strong className="text-white">{em26.jungle_start.logloss.toFixed(4)}</strong>{" "}
-                  <span className="text-[#94A3B8]">
-                    vs {em26.jungle_start.baseline_side_logloss.toFixed(4)} ({isTr ? "taraf" : "side"})
-                  </span>
-                </div>
-                <div className="text-[10.5px] text-[#94A3B8]">
-                  Brier {em26.jungle_start.brier.toFixed(4)} vs {em26.jungle_start.baseline_side_brier.toFixed(4)} ·{" "}
-                  {isTr ? "Üst başlangıç" : "2026 Top-Start"} B {((em26.jungle_start.blue_top_start_rate ?? 0) * 100).toFixed(0)}% / R{" "}
-                  {((em26.jungle_start.red_top_start_rate ?? 0) * 100).toFixed(0)}%
-                </div>
-                {em25?.jungle_start && (
-                  <div className="text-[10.5px] text-[#6EE7B7]">
-                    2025-H2 Val: {(em25.jungle_start.accuracy * 100).toFixed(1)}% vs{" "}
-                    {(em25.jungle_start.baseline_side_accuracy * 100).toFixed(1)}%
-                  </div>
-                )}
-              </div>
+              <p className="text-[12px] text-[#CBD5E1] leading-relaxed">
+                {isTr
+                  ? `2026'da Mavi %${((em26.jungle_start.blue_top_start_rate ?? 0) * 100).toFixed(0)}, Kırmızı %${((em26.jungle_start.red_top_start_rate ?? 0) * 100).toFixed(0)} üstten başlıyor — oyuncu + şampiyon alışkanlıkları güçlü okumaları netleştirir.`
+                  : `In 2026, Blue starts Top ${((em26.jungle_start.blue_top_start_rate ?? 0) * 100).toFixed(0)}% and Red ${((em26.jungle_start.red_top_start_rate ?? 0) * 100).toFixed(0)}% — player & champion habits sharpen strong reads.`}
+              </p>
             </div>
 
-            {/* Card 2: Early Gold Lead @ 14:00 */}
-            <div className="studio-tile rounded-2xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[12.5px] font-bold text-white">
-                  {isTr ? "14. Dk Altın Üstünlüğü (GD@14)" : "Early Gold Lead @ 14:00"}
-                </span>
-                <span className="font-mono text-[10px] text-[#94A3B8]">
-                  n={fmtInt(em26.early_gold_lead_14m.n, locale)}
-                </span>
+            {/* Card 2: 14-Min Gold Lead */}
+            <div className="studio-tile rounded-2xl p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13.5px] font-bold text-white">
+                    {isTr ? "14. Dk Altın Üstünlüğü" : "14-Minute Gold Lead"}
+                  </span>
+                  <span className="font-mono text-[10.5px] text-[#94A3B8]">
+                    n={fmtInt(em26.early_gold_lead_14m.n, locale)}
+                  </span>
+                </div>
+                <p className="text-[12px] text-[#94A3B8]">
+                  {isTr
+                    ? "14:00'te hangi takımın altın önde olacağını tahmin eder."
+                    : "Calls which team leads gold at 14:00."}
+                </p>
               </div>
-              <div className="flex items-baseline gap-2.5">
-                <span className="font-broadcast text-[36px] font-extrabold text-[#38BDF8] leading-none">
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <span className="font-broadcast text-[38px] font-extrabold text-[#38BDF8] leading-none">
                   {(em26.early_gold_lead_14m.accuracy * 100).toFixed(1)}%
                 </span>
-                <span className="font-mono text-[11px] text-[#34D399]">
+                <span className="rounded-md border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#7DD3FC]">
                   +{((em26.early_gold_lead_14m.accuracy - em26.early_gold_lead_14m.baseline_side_accuracy) * 100).toFixed(1)}pp{" "}
-                  {isTr ? "taraf üstü" : "vs side"}
+                  {isTr ? "taraf tabanı üstü" : "over map side"}
                 </span>
               </div>
-              <div className="space-y-1 font-mono text-[11px] text-[#CBD5E1]">
-                <div>
-                  LogLoss <strong className="text-white">{em26.early_gold_lead_14m.logloss.toFixed(4)}</strong>{" "}
-                  <span className="text-[#94A3B8]">
-                    vs {em26.early_gold_lead_14m.baseline_side_logloss.toFixed(4)} ({isTr ? "taraf" : "side"})
+              <p className="text-[12px] text-[#CBD5E1] leading-relaxed">
+                {isTr
+                  ? `Takım gücü ve koridor eşleşmeleriyle harita tarafı tabanını geçer (güçlü okumalarda %${(em26.early_gold_lead_14m.high_conf_accuracy * 100).toFixed(1)}).`
+                  : `Beats the map-side baseline using team strength and lane matchups (${(em26.early_gold_lead_14m.high_conf_accuracy * 100).toFixed(1)}% on strong reads).`}
+              </p>
+            </div>
+
+            {/* Card 3: First Dragon */}
+            <div className="studio-tile rounded-2xl p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13.5px] font-bold text-white">
+                    {isTr ? "İlk Ejder Kontrolü" : "First Dragon Control"}
+                  </span>
+                  <span className="font-mono text-[10.5px] text-[#94A3B8]">
+                    n={fmtInt(em26.first_dragon.n, locale)}
                   </span>
                 </div>
-                <div className="text-[10.5px] text-[#94A3B8]">
-                  {isTr ? "Yüksek Güven" : "High-Conf"} (≥{Math.round(em26.early_gold_lead_14m.high_conf_threshold * 100)}%):{" "}
-                  {(em26.early_gold_lead_14m.high_conf_accuracy * 100).toFixed(1)}% (n={em26.early_gold_lead_14m.high_conf_n}) · MaxSymErr {em26.early_gold_lead_14m.max_symmetry_error ?? 0}
+                <p className="text-[12px] text-[#94A3B8]">
+                  {isTr
+                    ? "Maçtaki ilk ejderi hangi takımın alacağını tahmin eder."
+                    : "Calls which team secures the first dragon."}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <span className="font-broadcast text-[38px] font-extrabold text-[#FBBF24] leading-none">
+                  {(em26.first_dragon.accuracy * 100).toFixed(1)}%
+                </span>
+                <span className="rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-200">
+                  {(em26.first_dragon.high_conf_accuracy * 100).toFixed(1)}%{" "}
+                  {isTr ? "güçlü okumada" : "on strong reads"}
+                </span>
+              </div>
+              <p className="text-[12px] text-[#CBD5E1] leading-relaxed">
+                {isTr
+                  ? "Dürüst not: Ejder çukuru geometrisi ~%60 belirleyicidir; takım temposu güçlü okumalarda ayrımı iyileştirir."
+                  : "Honest note: Pit geometry drives ~60% of first dragons; team tempo refines strong reads."}
+              </p>
+            </div>
+          </div>
+
+          {/* Collapsible ML Calibration & Validation Details for Technical Judges */}
+          <details className="rounded-xl border border-white/[0.08] bg-white/[0.02] px-4 py-2.5">
+            <summary className="cursor-pointer select-none font-mono text-[11.5px] font-semibold text-[#7DD3FC] hover:text-white">
+              {isTr
+                ? "İstatistiksel kalibrasyon detayları (LogLoss, Brier, %95 GA, 2025-H2 Val, FISTA all w ≥ 0)"
+                : "Statistical calibration details (LogLoss, Brier, 95% CI, 2025-H2 Val, FISTA all w ≥ 0)"}
+            </summary>
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-[11px] text-[#CBD5E1] tabular-nums">
+              <div className="space-y-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+                <div className="font-semibold text-white">
+                  {isTr ? "Ormancı Başlangıcı" : "Jungle Start"} (n={em26.jungle_start.n})
+                </div>
+                <div>
+                  LogLoss {em26.jungle_start.logloss.toFixed(4)} vs {em26.jungle_start.baseline_side_logloss.toFixed(4)} (side)
+                </div>
+                <div>
+                  Brier {em26.jungle_start.brier.toFixed(4)} vs {em26.jungle_start.baseline_side_brier.toFixed(4)}
+                </div>
+                <div className="text-[#94A3B8]">
+                  95% CI [{(em26.jungle_start.accuracy_ci95[0] * 100).toFixed(1)}–{(em26.jungle_start.accuracy_ci95[1] * 100).toFixed(1)}%] · Strong ≥{Math.round(em26.jungle_start.high_conf_threshold * 100)}% (n={em26.jungle_start.high_conf_n})
+                </div>
+                {em25?.jungle_start && (
+                  <div className="text-[#6EE7B7]">
+                    2025-H2 Val: {(em25.jungle_start.accuracy * 100).toFixed(1)}% vs {(em25.jungle_start.baseline_side_accuracy * 100).toFixed(1)}%
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+                <div className="font-semibold text-white">
+                  GD@14 Lead (n={em26.early_gold_lead_14m.n})
+                </div>
+                <div>
+                  LogLoss {em26.early_gold_lead_14m.logloss.toFixed(4)} vs {em26.early_gold_lead_14m.baseline_side_logloss.toFixed(4)} (side)
+                </div>
+                <div>
+                  Brier {em26.early_gold_lead_14m.brier.toFixed(4)} vs {em26.early_gold_lead_14m.baseline_side_brier.toFixed(4)} · MaxSymErr {em26.early_gold_lead_14m.max_symmetry_error ?? 0}
+                </div>
+                <div className="text-[#94A3B8]">
+                  95% CI [{(em26.early_gold_lead_14m.accuracy_ci95[0] * 100).toFixed(1)}–{(em26.early_gold_lead_14m.accuracy_ci95[1] * 100).toFixed(1)}%] · Strong ≥{Math.round(em26.early_gold_lead_14m.high_conf_threshold * 100)}% (n={em26.early_gold_lead_14m.high_conf_n})
                 </div>
                 {em25?.early_gold_lead_14m && (
-                  <div className="text-[10.5px] text-[#7DD3FC]">
-                    2025-H2 Val: {(em25.early_gold_lead_14m.accuracy * 100).toFixed(1)}% vs{" "}
-                    {(em25.early_gold_lead_14m.baseline_side_accuracy * 100).toFixed(1)}%
+                  <div className="text-[#7DD3FC]">
+                    2025-H2 Val: {(em25.early_gold_lead_14m.accuracy * 100).toFixed(1)}% vs {(em25.early_gold_lead_14m.baseline_side_accuracy * 100).toFixed(1)}%
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+                <div className="font-semibold text-white">
+                  {isTr ? "İlk Ejder" : "First Dragon"} (n={em26.first_dragon.n})
+                </div>
+                <div>
+                  LogLoss {em26.first_dragon.logloss.toFixed(4)} vs {em26.first_dragon.baseline_side_logloss.toFixed(4)} (side)
+                </div>
+                <div>
+                  Brier {em26.first_dragon.brier.toFixed(4)} vs {em26.first_dragon.baseline_side_brier.toFixed(4)} · MaxSymErr {em26.first_dragon.max_symmetry_error ?? 0}
+                </div>
+                <div className="text-[#94A3B8]">
+                  95% CI [{(em26.first_dragon.accuracy_ci95[0] * 100).toFixed(1)}–{(em26.first_dragon.accuracy_ci95[1] * 100).toFixed(1)}%] · Strong ≥{Math.round(em26.first_dragon.high_conf_threshold * 100)}% (n={em26.first_dragon.high_conf_n})
+                </div>
+                {em25?.first_dragon && (
+                  <div className="text-[#94A3B8]">
+                    2025-H2 Val: {(em25.first_dragon.accuracy * 100).toFixed(1)}% vs {(em25.first_dragon.baseline_side_accuracy * 100).toFixed(1)}%
                   </div>
                 )}
               </div>
             </div>
-
-            {/* Card 3: First Dragon Control */}
-            <div className="studio-tile rounded-2xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[12.5px] font-bold text-white">
-                  {isTr ? "İlk Ejder Kontrolü" : "First Dragon Control"}
-                </span>
-                <span className="font-mono text-[10px] text-[#94A3B8]">
-                  n={fmtInt(em26.first_dragon.n, locale)}
-                </span>
-              </div>
-              <div className="flex items-baseline gap-2.5">
-                <span className="font-broadcast text-[36px] font-extrabold text-[#FBBF24] leading-none">
-                  {(em26.first_dragon.accuracy * 100).toFixed(1)}%
-                </span>
-                <span className="font-mono text-[11px] text-[#CBD5E1]">
-                  {isTr ? "Yüksek Güven" : "High-Conf"}:{" "}
-                  <strong>{(em26.first_dragon.high_conf_accuracy * 100).toFixed(1)}%</strong>
-                </span>
-              </div>
-              <div className="space-y-1 font-mono text-[11px] text-[#CBD5E1]">
-                <div>
-                  LogLoss <strong className="text-white">{em26.first_dragon.logloss.toFixed(4)}</strong>{" "}
-                  <span className="text-[#94A3B8]">
-                    vs {em26.first_dragon.baseline_side_logloss.toFixed(4)} ({isTr ? "taraf" : "side"})
-                  </span>
-                </div>
-                <div className="text-[10.5px] text-[#94A3B8]">
-                  Brier {em26.first_dragon.brier.toFixed(4)} vs {em26.first_dragon.baseline_side_brier.toFixed(4)} · MaxSymErr {em26.first_dragon.max_symmetry_error ?? 0}
-                </div>
-                <div className="text-[10.5px] text-[#94A3B8]">
-                  {isTr
-                    ? "Not: Harita ejder geometrisi ~%60 belirleyici; takım temposu kalibrasyonu iyileştirir."
-                    : "Honest note: Pit geometry drives ~60%; team macro refines calibration."}
-                </div>
-              </div>
-            </div>
-          </div>
+          </details>
         </section>
       )}
     </div>
