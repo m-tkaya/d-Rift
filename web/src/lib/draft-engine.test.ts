@@ -322,9 +322,10 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(g4PosFp.pregameBaseProb).toBeLessThan(g1PosFp.pregameBaseProb);
   });
 
-  it("matches Python backtest policy BIT-FOR-BIT (< 1e-3) across all exported Golden Parity Vectors", () => {
+  it("matches Python backtest policy BIT-FOR-BIT (< 1e-3) across all 5 exported Golden Parity Vectors (40/40 ranks)", () => {
     const vectors = validationReport.parity_vectors ?? [];
-    expect(vectors.length).toBeGreaterThanOrEqual(3);
+    expect(vectors.length).toBeGreaterThanOrEqual(5);
+    const FP_SEQS = new Set([1, 3, 5, 7, 10, 11, 14, 16, 18, 19]);
 
     for (const vec of vectors) {
       const actingTeam: TeamDossier = JSON.parse(
@@ -333,10 +334,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       const oppTeam: TeamDossier = JSON.parse(
         fs.readFileSync(path.join(dataDir, "teams", `${vec.opp_team_id}.json`), "utf-8")
       );
-      const fpId =
-        vec.seq_num === 1 || vec.seq_num === 7
-          ? vec.acting_team_id
-          : vec.opp_team_id;
+      const fpId = FP_SEQS.has(vec.seq_num) ? vec.acting_team_id : vec.opp_team_id;
       const spId = fpId === vec.acting_team_id ? vec.opp_team_id : vec.acting_team_id;
       const sched = build20TurnSchedule(fpId, spId);
       const slot = sched.find((s) => s.seq === vec.seq_num)!;
@@ -359,6 +357,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
         actingPicks: vec.our_picks,
         oppPicks: vec.opp_picks,
         actingBans: vec.our_bans,
+        priorSeriesBansByActing: new Set(vec.prior_series_bans ?? []),
         unavailable: unavail,
         comfortSlider: 50,
         model,
@@ -1415,5 +1414,47 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       });
       expect(Math.abs(fwd.projectedProb + rev.projectedProb - 1.0)).toBeLessThan(1e-6);
     }
+  });
+
+  it("never freezes chooseContextualAiMove in deep Game 5 Fearless even when all proven Bot picks are burned", () => {
+    const sched = build20TurnSchedule("47351", "54198");
+    const slot = sched[19]; // SP P5 final pick (LYON needs Bot)
+    // Burn every Bot-role champion from model + LYON Bot pool
+    const burnedAllBot = new Set<string>();
+    for (const [champ, meta] of Object.entries(model.champions)) {
+      if ((meta.role_probs.bot ?? 0) >= 0.25) burnedAllBot.add(champ);
+    }
+    for (const entry of lyon.active_lineup.bot.pool) {
+      burnedAllBot.add(entry.champion);
+    }
+    const aiPick = chooseContextualAiMove({
+      slot,
+      aiTeam: lyon,
+      userTeam: c9,
+      aiLineup: lyon.active_lineup,
+      userLineup: c9.active_lineup,
+      aiMapSide: "red",
+      aiIsFirstPick: false,
+      gameNumber: 5,
+      aiPicks: ["K'Sante", "Vi", "Orianna", "Nautilus"],
+      userPicks: ["Rumble", "Xin Zhao", "Azir", "Rell", "Aatrox"],
+      aiBans: ["Ambessa", "Aurora", "Jayce", "Skarner", "Poppy"],
+      userBans: ["Maokai", "Sejuani", "Yone", "Neeko", "Braum"],
+      unavailable: new Set([
+        ...burnedAllBot,
+        "K'Sante", "Vi", "Orianna", "Nautilus",
+        "Rumble", "Xin Zhao", "Azir", "Rell", "Aatrox",
+        "Ambessa", "Aurora", "Jayce", "Skarner", "Poppy",
+        "Maokai", "Sejuani", "Yone", "Neeko", "Braum",
+      ]),
+      burnedFearless: burnedAllBot,
+      comfortSlider: 50,
+      aiStrategy: "team_dna",
+      model,
+      locale: "en",
+    });
+    expect(aiPick).not.toBeNull();
+    expect(aiPick!.champion.length).toBeGreaterThan(0);
+    expect(burnedAllBot.has(aiPick!.champion)).toBe(false);
   });
 });

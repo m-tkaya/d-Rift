@@ -201,7 +201,7 @@ export function Bo5SeriesPlanner({
     })[0];
     if (!tightestOpp) return null;
     const hitGame = tightestOpp.cliffGame ?? ((tightestOpp.byGameRemaining[3] ?? 9) <= 3 ? 4 : 5);
-    const ourSameRolePl = ourTeam.active_lineup[tightestOpp.role];
+    const ourSameRolePl = activeOurLineup[tightestOpp.role];
     const ourAnchor = [...(ourSameRolePl?.pool ?? [])]
       .filter((p) => p.games >= 3)
       .sort((a, b) => b.raw_wr - a.raw_wr || b.games - a.games)[0];
@@ -385,8 +385,7 @@ export function Bo5SeriesPlanner({
 
   const pickerCandidates = useMemo(() => {
     if (!editingCell) return [];
-    const team = editingCell.side === "our" ? ourTeam : oppTeam;
-    const pl = team.active_lineup[editingCell.role];
+    const pl = (editingCell.side === "our" ? activeOurLineup : activeOppLineup)[editingCell.role];
     const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
     const q = pickerSearch.trim().toLowerCase();
 
@@ -407,7 +406,7 @@ export function Bo5SeriesPlanner({
         poolEntry: poolMap.get(c.name),
         usedGame: usedInGameMap.get(c.name),
       }));
-  }, [editingCell, ourTeam, oppTeam, model, pickerSearch, usedInGameMap]);
+  }, [editingCell, activeOurLineup, activeOppLineup, model, pickerSearch, usedInGameMap]);
 
   return (
     <div className="space-y-7">

@@ -583,7 +583,11 @@ export function ProofLab({
         {auditResult && auditResult.historicalRosterLabel && selectedSeries && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-white/[0.025] px-3.5 py-2 text-[11.5px] text-[#CBD5E1]">
             <span className="truncate">
-              <strong className="text-white">{selectedSeries.team1_name}</strong>{" "}
+              <strong className="text-white">
+                {selectedSeries.team1_id === "47351"
+                  ? selectedSeries.team1_name
+                  : selectedSeries.team2_name}
+              </strong>{" "}
               {isTr ? "maç günü kadrosu" : "match-day roster"}:{" "}
               <span className="font-mono text-[#7DD3FC]">{auditResult.historicalRosterLabel}</span>
             </span>

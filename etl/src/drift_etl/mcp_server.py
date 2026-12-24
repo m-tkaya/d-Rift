@@ -82,7 +82,7 @@ class DRiftDataStore:
 
     def _read_json(self, rel_path: str) -> dict[str, Any]:
         target = (self.data_dir / rel_path).resolve()
-        if not str(target).startswith(str(self.data_dir)):
+        if not target.is_relative_to(self.data_dir):
             raise ValueError("Path outside public aggregate data directory is forbidden.")
         if not target.is_file():
             raise FileNotFoundError(f"Aggregate bundle not found: {rel_path}")
@@ -568,10 +568,22 @@ class DRiftMcpServer:
             "our_picks_to_protect": our_protect,
         }
 
+    def _canon_champ_list(self, items: Any) -> list[str]:
+        out: list[str] = []
+        for raw in items or []:
+            s = str(raw).strip()
+            if not s:
+                continue
+            try:
+                out.append(self.store.resolve_champion(s))
+            except ValueError:
+                out.append(s)
+        return out
+
     def _tool_fearless_role_pinch(self, args: dict[str, Any]) -> dict[str, Any]:
         opp = self.store.get_team(str(args.get("opponent_team") or ""))
-        burned = {str(c).strip() for c in (args.get("burned_champions") or []) if str(c).strip()}
-        extra_bans = {str(c).strip() for c in (args.get("extra_bans") or []) if str(c).strip()}
+        burned = set(self._canon_champ_list(args.get("burned_champions")))
+        extra_bans = set(self._canon_champ_list(args.get("extra_bans")))
         blocked = burned | extra_bans
 
         role_rows = []
@@ -636,13 +648,19 @@ class DRiftMcpServer:
         seq_num = int(args.get("seq_num") or 0)
         if not (1 <= seq_num <= 20):
             raise ValueError("seq_num must be between 1 and 20.")
+        expected_action = DRAFT_SCHEDULE_2026[seq_num - 1][2]
+        if action_type != expected_action:
+            raise ValueError(
+                f"Schedule mismatch: seq_num {seq_num} ({DRAFT_SCHEDULE_2026[seq_num - 1][4]}) "
+                f"requires action_type='{expected_action}', got '{action_type}'."
+            )
 
-        our_picks = [str(c) for c in (args.get("our_picks") or [])]
-        opp_picks = [str(c) for c in (args.get("opp_picks") or [])]
-        our_bans = [str(c) for c in (args.get("our_bans") or [])]
-        opp_bans = [str(c) for c in (args.get("opp_bans") or [])]
-        burned = [str(c) for c in (args.get("burned_fearless") or [])]
-        prior_bans = {str(c) for c in (args.get("prior_series_bans") or [])}
+        our_picks = self._canon_champ_list(args.get("our_picks"))
+        opp_picks = self._canon_champ_list(args.get("opp_picks"))
+        our_bans = self._canon_champ_list(args.get("our_bans"))
+        opp_bans = self._canon_champ_list(args.get("opp_bans"))
+        burned = self._canon_champ_list(args.get("burned_fearless"))
+        prior_bans = set(self._canon_champ_list(args.get("prior_series_bans")))
         acting_pids = [str(p) for p in args["acting_pids"]] if args.get("acting_pids") else None
         opp_pids = [str(p) for p in args["opp_pids"]] if args.get("opp_pids") else None
         top_k = max(1, min(15, int(args.get("top_k") or 5)))
@@ -683,7 +701,7 @@ class DRiftMcpServer:
                     intervening_opp.append(nxt)
             if has_next_our_pick and intervening_opp:
                 survival = 1.0
-                for opp_sl in intervening_opp[:3]:
+                for opp_sl in intervening_opp:
                     _, opp_probs, _, _ = self._score_slot_exact(
                         action_type=opp_sl[2],
                         seq_num=opp_sl[0],
@@ -870,6 +888,10 @@ class DRiftMcpServer:
         }
 
     def serve_stdio(self) -> int:
+        if hasattr(sys.stdin, "reconfigure"):
+            sys.stdin.reconfigure(encoding="utf-8")
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
         for raw_line in sys.stdin:
             line = raw_line.strip()
             if not line:

@@ -1942,4 +1942,65 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       })
     ).toBe(true);
   });
+
+  it("flags 0-game opponent jungler as Team Baseline (isChampionSpecific=false) and rejects prototype-pollution keys in Coach Pack", () => {
+    const liveMacro = computeLiveMacroPlanRead({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourPicks: ["Orianna"],
+      oppPicks: ["Shyvana"],
+      model,
+      locale: "en",
+    });
+    // Mid-only lock without a jungler MUST NOT assert "Our Mid–Jungle holds 2v2 prio"
+    expect(liveMacro.bullets.join(" ")).not.toContain("Our Mid–Jungle holds 2v2 prio");
+    expect(liveMacro.conditionedOnJungler).toBeNull();
+
+    const oppRes = resolveTeamRolesAndFlex(["Shyvana"], model, lyon, lyon.active_lineup, "en");
+    const intel = buildOpponentLockInIntel({
+      oppTeam: lyon,
+      oppLineup: lyon.active_lineup,
+      ourTeam: c9,
+      ourLineup: c9.active_lineup,
+      oppPicks: ["Shyvana"],
+      oppResolved: oppRes.resolvedPicks,
+      ourOpenRoleProbs: { top: 1, jungle: 1, mid: 0, bot: 1, support: 1 },
+      oppOpenRoleProbs: oppRes.openRoleProbs,
+      unavailable: new Set(["Orianna", "Shyvana"]),
+      liveMacro,
+      model,
+      locale: "en",
+    })!;
+    expect(intel.junglerMacro).not.toBeNull();
+    expect(intel.junglerMacro!.isChampionSpecific).toBe(false);
+
+    // Prototype pollution guard in parseCoachPack + new d_rift_coach_pack_v1 schema
+    const bo5 = autoFillBo5Series("comfort_first", c9, lyon, model);
+    const serialized = serializeCoachPack({
+      ourTeamId: c9.team_id,
+      ourTeamName: c9.team_name,
+      oppTeamId: lyon.team_id,
+      oppTeamName: lyon.team_name,
+      bo5Plans: bo5,
+      scrimIntel: [],
+      coachNotes: [],
+      stageRules: [],
+    });
+    expect(JSON.parse(serialized).schema).toBe("d_rift_coach_pack_v1");
+
+    const poisoned = parseCoachPack(
+      JSON.stringify({
+        schema: "d_rift_coach_pack_v1",
+        ourTeamId: c9.team_id,
+        oppTeamId: lyon.team_id,
+        bo5Plans: bo5,
+        poolOverrides: {
+          "__proto__:mid:Ryze": "ban",
+          "54198:mid:constructor": "ban",
+          "54198:mid:Ryze": "ban",
+        },
+      })
+    );
+    expect(poisoned?.poolOverrides).toEqual({ "54198:mid:Ryze": "ban" });
+  });
 });

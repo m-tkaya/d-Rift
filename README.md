@@ -4,14 +4,14 @@
 Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 (Category 2: League of Legends)** + **Bonus Prize: Best AI-Powered Workflow Story**.
 
 [![CI & JetBrains Qodana](https://github.com/m-tkaya/d-Rift/actions/workflows/ci.yml/badge.svg)](https://github.com/m-tkaya/d-Rift/actions/workflows/ci.yml)
-![Top-5 Accuracy](https://img.shields.io/badge/2026%20Holdout%20Top--5-51.98%25-059669?style=flat-square)
-![Fearless G3-5](https://img.shields.io/badge/Hard%20Fearless%20G3--5-52.92%25-1D4ED8?style=flat-square)
+![Top-5 Accuracy](https://img.shields.io/badge/2026%20Holdout%20Top--5-51.70%25-059669?style=flat-square)
+![Fearless G3-5](https://img.shields.io/badge/Hard%20Fearless%20G3--5-52.97%25-1D4ED8?style=flat-square)
 ![GRID Matches](https://img.shields.io/badge/Official%20GRID%20Games-1%2C697%20(44%20Teams)-0E1014?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-68%20Vitest%20%2B%2027%20Pytest%20(95)-059669?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-71%20Vitest%20%2B%2027%20Pytest%20(98)-059669?style=flat-square)
 ![Runtime Cost](https://img.shields.io/badge/Runtime%20Cost-%240%20%C2%B7%20Zero%20API%20Keys-0E1014?style=flat-square)
 ![JetBrains](https://img.shields.io/badge/Built%20with-PyCharm%202026.3%20%2B%20JetBrains%20Air%20%2B%20Qodana%20%2B%20MCP-000000?style=flat-square)
 
-> **Product Thesis:** d-Rift finishes a pro LoL coach's opponent prep in 60 seconds, blueprints the full 5-game Hard Fearless series upfront, and predicts the opponent's next live draft move with **52.0% Top-5 accuracy** (out of 155+ champions, verified on `8,859` held-out 2026 pro draft turns with zero future leakage) — telling the coach *what to do and why* in plain coaching language at **\$0 runtime cost**.
+> **Product Thesis:** d-Rift finishes a pro LoL coach's opponent prep in 60 seconds, blueprints the full 5-game Hard Fearless series upfront, and predicts the opponent's next live draft move with **51.7% Top-5 accuracy** (out of 156 champions, verified on `8,860` held-out 2026 pro draft turns with zero future leakage) — telling the coach *what to do and why* in plain coaching language at **\$0 runtime cost**.
 
 > **Judge Fast-Path:** See [`docs/JUDGING_MAP.md`](docs/JUDGING_MAP.md) for a 90-second walkthrough across all 5 official judging criteria, [`DESIGN.md`](DESIGN.md) for the bespoke Studio Contrast & Broadcast Obsidian design system, and [`docs/jetbrains/junie-sessions.md`](docs/jetbrains/junie-sessions.md) + [`AI_SHOWCASE.md`](AI_SHOWCASE.md) for verified PyCharm 2026.3 + JetBrains Air + Qodana evidence.
 
@@ -40,20 +40,20 @@ All models and statistics are computed directly from the official GRID starter c
 
 | Metric (`stl-hackathon-2026-grid-starter`, `v15.x–v16.17`) | Baseline | **d-Rift (Verified)** |
 |---|---:|---:|
-| **2026 Out-of-Sample Holdout Top-5** (`n = 8,859` turns · `444` games) | `38.37%` (Patch Meta) / `41.83%` (Team Habits) | **`51.98%`** (`Bans 55.7% · Picks 48.2% · Fearless G3–5 52.92%`) |
-| **2025-H2 Walk-Forward Validation Top-5** (`n = 8,740` turns) | `41.66%` (Patch Meta) | **`55.09%`** (`95% CI [54.03%, 56.15%]`, `+13.43 pp`) |
-| **Symmetric Pre-Game + Draft Win Model** (`all w ≥ 0`, `intercept = 0.0`) | `0.6906` (Side) / `0.6508` (Elo+Side) | **`LogLoss 0.6481`** (`Brier 0.2258`, `Acc 65.5%`, **`MaxSymErr = 0.0`**) |
-| **Pre-Game Early-Macro Holdout (`n = 885 / 443 / 444`)** | Fair Recency Map-Side Prior | **Jungle Start `75.6%` (`79.05%` High-Conf, LL `0.5538` vs `0.5626`) · GD@14 Lead `60.5%` (`+3.4pp`, LL `0.6639` vs `0.6864`) · First Dragon `60.4%` (LL `0.6706` vs `0.6745`)** |
-| **Python Backtest === Live TS === MCP Parity** (`3` golden slots / `24` ranks) | — | **24/24 Exact Rank Match · Max Prob Diff `≤ 0.00015`** |
-| **GRID Telemetry Sync & Public Bundle Budget (`NFR-02`)** | `< 4.00 MB` limit | **Median GD@14 Delta `±0s` · Public Split JSONs `3.99 MB`** |
-| **Automated Verification Suite** | — | **`27/27 pytest` (incl. MCP & macro zero-leakage) · `68/68 vitest` (**`95` tests**) · `verify_compliance.py` PASS (`0/0`)** |
+| **2026 Out-of-Sample Holdout Top-5** (`n = 8,860` turns · `444` games) | `38.16%` (Patch Meta) / `41.85%` (Team Habits) | **`51.70%`** (`Bans 55.4% · Picks 48.0% · Fearless G3–5 52.97%`) |
+| **2025-H2 Walk-Forward Validation Top-5** (`n = 8,740` turns) | `41.66%` (Patch Meta) | **`55.09%`** (`95% CI [54.03%, 56.16%]`, `+13.43 pp`) |
+| **Symmetric Pre-Game + Draft Win Model** (`all w ≥ 0`, `intercept = 0.0`) | `0.6906` (Side) / `0.6516` (Elo+Side, `Acc 66.0%`) | **`LogLoss 0.6491`** (`Brier 0.2259`, `Acc 65.5%`, **`MaxSymErr = 0.0`**) |
+| **Post-Draft Early-Macro Holdout (`n = 885 / 443 / 444`)** | Fair Side / Elo+Side Priors | **GD@14 Lead `61.4%` vs `60.7%` Elo+Side (LL `0.6634` vs `0.6735`) · Jungle Start `75.6%` (ties Side majority; High-Conf `79.05%` vs `76.65%`, LL `0.5538` vs `0.5626`) · First Dragon `60.4%` vs `60.1%` Side (LL `0.6706` vs `0.6721` Elo+Side)** |
+| **Python Backtest === Live TS === MCP Parity** (`5` golden slots / `40` ranks) | — | **40/40 Exact Rank Match · Max Prob Diff `≤ 0.0005`** |
+| **GRID Telemetry Sync & Public Bundle Budget (`NFR-02`)** | `< 4.00 MB` limit | **Median GD@14 Delta `±0s` · Public Split JSONs `3.96 MB`** |
+| **Automated Verification Suite** | — | **`27/27 pytest` (incl. MCP & macro zero-leakage) · `71/71 vitest` (**`98` tests**) · `verify_compliance.py` PASS (`0/0`)** |
 
 ### Scientific Honesty: Why Win Probability Is Context, Not the Headline
 
 d-Rift separates **walk-forward fitted statistical models** from **heuristic tactical layers** transparently in both code and UI (`Proof` tab & `Methodology` drawer):
 
-- **Where our model genuinely excels:** Predicting the next professional ban or pick (`51.98%` Top-5 overall on 2026 holdout, `52.92%` in Fearless Games 3–5, `55.7%` on bans) — powered by exact Python === TypeScript parity combining 72-day decayed player comfort, hot-streak form, team/coach habits, active patch-window meta, pure LoLalytics $\Delta_2$ lane counters & 2v2 synergies, and open-role constraint propagation.
-- **Where we stay brutally honest:** Our symmetric L2 win-probability model (`LogLoss 0.6481`) beats the fair decoupled pre-game Elo + Side baseline (`0.6508`) only marginally — pro game outcomes are dominated by team Elo, map side, player comfort, and lane GD@14, so non-negative L2 shrunk weak outcome terms (including independent `first_pick_order`) cleanly to `0.0`. Accordingly, Live Draft surfaces win probability as understated pre-game context (with full formula popover) while putting **Enemy Next Move**, **Fearless Pressure**, **Pick Steal Risk (`LOCK NOW / CONTESTED / DELAYABLE`)**, **Opponent Pick Read**, and plain-language **#1 AI Calls** front and center.
+- **Where our model genuinely excels:** Predicting the next professional ban or pick (`51.70%` Top-5 overall on 2026 holdout, `52.97%` in Fearless Games 3–5, `55.4%` on bans) — powered by exact Python === TypeScript parity combining 72-day decayed player comfort, hot-streak form, team/coach habits, active patch-window meta, pure LoLalytics $\Delta_2$ lane counters & 2v2 synergies, and open-role constraint propagation.
+- **Where we stay brutally honest:** Our symmetric L2 win-probability model (`LogLoss 0.6491`) beats the fair decoupled pre-game Elo + Side baseline (`0.6516`) only marginally (and trails slightly on binary accuracy `65.5%` vs `66.0%`) — pro game outcomes are dominated by team Elo, map side, player comfort, and lane GD@14, so non-negative L2 shrunk 5 weak outcome terms (including independent `first_pick_order`) cleanly to `0.0`. Similarly, on post-draft early macro, GD@14 Lead beats Elo+Side (`61.4%` vs `60.7%`, LL `0.6634` vs `0.6735`), while Jungle Start overall ties the 2026 Top-start majority (`75.6%`) and gains signal on High-Confidence reads (`79.05%` vs `76.65%`) and LogLoss (`0.5538` vs `0.5626`). Accordingly, Live Draft surfaces win probability as understated pre-game context (with full formula popover) while putting **Enemy Next Move**, **Fearless Pressure**, **Pick Steal Risk (`LOCK NOW / CONTESTED / DELAYABLE`)**, **Opponent Pick Read**, and plain-language **#1 AI Calls** front and center.
 - **Heuristic Tactical Layers (Explicitly Labeled):** Calibrated 2-Ply Team DNA AI Opponent (`chooseContextualAiMove`, `< 15 ms` client-side), structured **Focus / Scenario** tactical overlays (`applyCoachFocusOverlay`), custom `Meta ↔ Comfort` slider overrides (`≠ 50%`), and symmetric Off-Role / Extreme-Comp Guard (`0.0pp` distortion on legal pro comps).
 
 ---
@@ -72,7 +72,7 @@ d-Rift separates **walk-forward fitted statistical models** from **heuristic tac
    - Scoreboard leads with **Enemy Next Move (Top-3 predictor)** + **Live Fearless Pressure (Us/Opp per role)** while demoting pre-game Elo+side win probability to an honest context pill with full formula popover.
    - Dramatic obsidian **#1 AI Call Spotlight** with plain-language 2–3 sentence coaching rationale (raw factor weights inside collapsible `Model factor details`), live **Pick Steal Risk** urgency badge (`LOCK NOW` / `CONTESTED` / `DELAYABLE` across intervening opponent turns), **Focus / Scenario** tactical overlay (`Pinch TOP/JGL/MID/BOT/SUP`, `Early Tempo`, `Late Scaling` + 8 calibrated Team DNA 2-Ply AI sparring scenarios), live **Opponent Pick Read (`OpponentLockInCard`)** unifying Pro Meta vs. 5-Starter Flex verdicts (`TRUE ROSTER FLEX`, `FAKE FLEX`, `PLAYER POCKET OFF-ROLE`, `LOCKED`, `0g ROSTER · META REACH`), WR-calibrated open counters with 1-click lock, ≥1.2× unlocked 2v2 threats with 1-click ban, and automatic **0–14m Jungler Plan Read**, Plan A/B/C branching, `Ctrl+Z` / `Ctrl+Y` smart undo/redo, and a **60-Second Between-Game Transition Modal**.
 4. **Proof Lab (`Proof`):**
-   - Hero `52.0%` Top-5 accuracy with 95% CI horizontal comparisons (Overall & Fearless G3–5), **Real 2026 Pro Match Autoplay** (~1.2s/turn, powered by precomputed strictly causal `t_train < t_game` traces and match-day historical 5-player rosters via `auditProDraftReplay`), Honest Win-Model Disclosure, GRID Hygiene Funnel (`745 series → 1,697 games → 1,684 clean 20-action drafts`), and 2026 First Selection 2×2 matrix.
+   - Hero `51.7%` Top-5 accuracy with 95% CI horizontal comparisons (Overall & Fearless G3–5), **Real 2026 Pro Match Autoplay** (~1.2s/turn, powered by precomputed strictly causal `t_train < t_game` traces and match-day historical 5-player rosters via `auditProDraftReplay`), Honest Win-Model Disclosure, GRID Hygiene Funnel (`745 series → 1,697 games → 1,684 clean 20-action drafts`), and 2026 First Selection 2×2 matrix.
 5. **Studio Contrast Design System, Dual Theme & Deep Tools:**
    - Bespoke **Split-Diamond Rift Monolith** brand mark + **44 bespoke geometric pro team crests** (zero third-party logo copyright risk) + geometric LoL lane glyphs (`TOP`, `JGL`, `MID`, `BOT`, `SUP`) + 1-click **Studio Light ☀ / Broadcast Obsidian Dark ☾** switcher (`localStorage` persistent) + Emil Kowalski tactile interaction craft.
    - Full research & coaching toolkit: **6-Step Guided Demo (`▶ Demo`)**, **Team Scouting** (5 sub-tabs × 7 scenarios + Season 16 Summoner's Rift Telestrator), **Player Lab** (5-lane H2H, 220+ directory, pure $\Delta_2$ Counter & 2v2 Matrix), **Patch Intel** (28 patches, 20 tournaments), **Match Film Room**, **Global `⌘K` Omni-Search**, and **Methodology Drawer**.
@@ -92,7 +92,7 @@ Per the official Cloud9 × GRID starter repository license, raw GRID event feeds
 
 ```text
 d-rift/
-├── .github/workflows/ci.yml     # Automated 27 pytest, 68 vitest, Next.js build, compliance & Qodana CI
+├── .github/workflows/ci.yml     # Automated 27 pytest, 71 vitest, Next.js build, compliance & Qodana CI
 ├── .idea/                       # JetBrains PyCharm & WebStorm project & 6 runConfigurations (incl. MCP)
 ├── .junie/guidelines.md         # JetBrains Junie / Air spec-driven guardrails
 ├── qodana.yaml                  # JetBrains Qodana static analysis configuration
@@ -126,7 +126,7 @@ git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hacka
 cd ../stl-hackathon-2026-grid-starter && git sparse-checkout set lol meta && cd ../d-Rift
 ```
 
-Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the full compliance & test gate (`27/27 pytest`, `68/68 vitest`, `< 4.00 MB`, zero raw GRID leakage, non-negative symmetric weights):
+Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the full compliance & test gate (`27/27 pytest`, `71/71 vitest`, `< 4.00 MB`, zero raw GRID leakage, non-negative symmetric weights):
 
 ```bash
 python -m venv etl/.venv
@@ -142,7 +142,7 @@ python scripts/verify_compliance.py
 
 ### Connect d-Rift to JetBrains PyCharm AI Assistant / Junie via Read-Only MCP (`$0`)
 
-d-Rift ships a zero-extra-dependency, read-only JSON-RPC 2.0 **Model Context Protocol (MCP)** server (`scripts/drift_mcp.py`, backed by `etl/src/drift_etl/mcp_server.py`) exposing 6 deterministic coaching tools directly inside JetBrains AI / Junie / Claude (`list_teams`, `scout_matchup`, `fearless_role_pinch`, `predict_draft_turn` with exact `24/24` golden parity + Pick Steal Risk, `lookup_champion_intel`, and `get_validation_proof`):
+d-Rift ships a zero-extra-dependency, read-only JSON-RPC 2.0 **Model Context Protocol (MCP)** server (`scripts/drift_mcp.py`, backed by `etl/src/drift_etl/mcp_server.py`) exposing 6 deterministic coaching tools directly inside JetBrains AI / Junie / Claude (`list_teams`, `scout_matchup`, `fearless_role_pinch`, `predict_draft_turn` with exact `40/40` golden parity + Pick Steal Risk, `lookup_champion_intel`, and `get_validation_proof`):
 
 ```json
 {

@@ -484,4 +484,32 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       expect(opp.team_name).toBe(beforeOppName);
     }
   });
+
+  it("never advises denying a 0%-WR side on struggling opponents (Fuego 0-5) and respects 2026 First Selection single-axis rule", () => {
+    const fuegoMeta = teamsIndex.teams.find((tm) => tm.team_name === "Fuego");
+    if (fuegoMeta) {
+      const fuego: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${fuegoMeta.team_id}.json`), "utf-8")
+      );
+      const fuegoSide = buildOpponentBrief({
+        ourTeam: c9,
+        oppTeam: fuego,
+        model,
+        teamsIndex,
+        locale: "en",
+      }).find((i) => i.kind === "side");
+      expect(fuegoSide).toBeDefined();
+      expect(fuegoSide!.headline).not.toMatch(/^Deny Fuego/i);
+    }
+
+    const lyonSide = buildOpponentBrief({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      teamsIndex,
+      locale: "en",
+    }).find((i) => i.kind === "side");
+    expect(lyonSide).toBeDefined();
+    expect(lyonSide!.detail).not.toContain("Force them onto Blue + 2nd Pick");
+  });
 });

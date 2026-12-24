@@ -224,10 +224,10 @@ def test_mcp_fearless_role_pinch_and_champion_intel(mcp_server: DRiftMcpServer) 
     assert ch["pro_picks"] > 20
 
 
-def test_mcp_predict_draft_turn_exact_24_of_24_golden_parity(mcp_server: DRiftMcpServer) -> None:
+def test_mcp_predict_draft_turn_exact_40_of_40_golden_parity(mcp_server: DRiftMcpServer) -> None:
     val = json.loads((PUBLIC_DATA_DIR / "validation_report.json").read_text(encoding="utf-8"))
     vectors = val.get("parity_vectors") or []
-    assert len(vectors) >= 3
+    assert len(vectors) >= 5
 
     checked_slots = 0
     for vec in vectors:
@@ -247,6 +247,7 @@ def test_mcp_predict_draft_turn_exact_24_of_24_golden_parity(mcp_server: DRiftMc
                         "opp_picks": vec["opp_picks"],
                         "our_bans": vec["our_bans"],
                         "opp_bans": vec["opp_bans"],
+                        "prior_series_bans": vec.get("prior_series_bans") or [],
                         "acting_pids": vec["acting_pids"],
                         "opp_pids": vec["opp_pids"],
                         "top_k": 8,
@@ -263,7 +264,49 @@ def test_mcp_predict_draft_turn_exact_24_of_24_golden_parity(mcp_server: DRiftMc
             assert abs(r_item["prob"] - e_item["prob"]) <= 0.0005
             checked_slots += 1
 
-    assert checked_slots == 24
+    assert checked_slots == 40
+
+    # Regression test: lowercase champion bans/burns MUST be normalized & excluded, and schedule mismatch rejected!
+    lower_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 91,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {
+                    "acting_team": "LYON",
+                    "opp_team": "Cloud9 Kia",
+                    "action_type": "ban",
+                    "seq_num": 3,
+                    "our_bans": ["orianna", "nocturne"],
+                    "opp_bans": ["vi"],
+                    "top_k": 8,
+                },
+            },
+        }
+    )
+    assert lower_resp is not None and lower_resp["result"]["isError"] is False
+    rec_names = {r["champion"] for r in lower_resp["result"]["structuredContent"]["recommendations"]}
+    assert "Orianna" not in rec_names and "Nocturne" not in rec_names and "Vi" not in rec_names
+
+    bad_sched = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 92,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {
+                    "acting_team": "Cloud9 Kia",
+                    "opp_team": "LYON",
+                    "action_type": "pick",
+                    "seq_num": 1,
+                },
+            },
+        }
+    )
+    assert bad_sched is not None and bad_sched["result"]["isError"] is True
 
     # Verify Pick Steal Risk on FP1 (seq 7) vs final pick SP5 (seq 20)
     fp1_resp = mcp_server.handle_request(

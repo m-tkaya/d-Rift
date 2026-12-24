@@ -230,7 +230,7 @@ export function DRiftApp({
         const activeWs = wsOverride ?? workspaceRef.current;
         const url = buildAppUrl(activeWs, nextOur, nextOpp, defaultOurTeamId, defaultOppTeamId);
         window.history.replaceState(
-          { draftedge: true, ws: activeWs, our: nextOur, opp: nextOpp },
+          { drift: true, ws: activeWs, our: nextOur, opp: nextOpp },
           "",
           url
         );
@@ -314,7 +314,7 @@ export function DRiftApp({
       setWorkspace(next);
       if (typeof window !== "undefined" && !isRestoringPopRef.current) {
         const url = buildAppUrl(next, nextOur, nextOpp, defaultOurTeamId, defaultOppTeamId);
-        const stateObj = { draftedge: true, ws: next, our: nextOur, opp: nextOpp };
+        const stateObj = { drift: true, ws: next, our: nextOur, opp: nextOpp };
         if (opts?.replace) {
           window.history.replaceState(stateObj, "", url);
         } else if (
@@ -339,7 +339,7 @@ export function DRiftApp({
     setMethodologyOpen(false);
     if (
       typeof window !== "undefined" &&
-      (window.history.state as { draftedge?: boolean } | null)?.draftedge &&
+      (window.history.state as { drift?: boolean } | null)?.drift &&
       historyTrail.length > 0
     ) {
       window.history.back();
@@ -359,7 +359,7 @@ export function DRiftApp({
         );
         window.history.replaceState(
           {
-            draftedge: true,
+            drift: true,
             ws: target,
             our: ourTeamIdRef.current,
             opp: oppTeamIdRef.current,
@@ -444,38 +444,6 @@ export function DRiftApp({
       saveStageRules(next);
       return next;
     });
-  }, []);
-
-  const handleImportCoachPack = useCallback((pack: CoachPackExport) => {
-    setBo5Plans(pack.bo5Plans);
-    if (pack.scrimIntel.length > 0) {
-      setScrimIntel((prev) => {
-        const merged = [...pack.scrimIntel, ...prev.filter((p) => !pack.scrimIntel.some((x) => x.id === p.id))].slice(0, 40);
-        saveScrimIntel(merged);
-        return merged;
-      });
-    }
-    if (pack.coachNotes.length > 0) {
-      setCoachNotes((prev) => {
-        const merged = [...pack.coachNotes, ...prev.filter((p) => !pack.coachNotes.some((x) => x.id === p.id))].slice(0, 60);
-        saveCoachNotes(merged);
-        return merged;
-      });
-    }
-    if (pack.stageRules.length > 0) {
-      setStageRules((prev) => {
-        const merged = [...pack.stageRules, ...prev.filter((p) => !pack.stageRules.some((x) => x.id === p.id))].slice(0, 40);
-        saveStageRules(merged);
-        return merged;
-      });
-    }
-    if (pack.poolOverrides && Object.keys(pack.poolOverrides).length > 0) {
-      setPoolOverrides((prev) => {
-        const merged = { ...prev, ...pack.poolOverrides };
-        savePoolTierOverrides(merged);
-        return merged;
-      });
-    }
   }, []);
 
   const handleAddScrimIntel = useCallback(
@@ -693,6 +661,73 @@ export function DRiftApp({
       setLoadingTeamId((cur) => (cur === tid ? null : cur));
     }
   }, []);
+
+  const handleImportCoachPack = useCallback(
+    (pack: CoachPackExport) => {
+      const mismatch =
+        pack.ourTeamId !== ourTeamId || pack.oppTeamId !== oppTeamId;
+      if (mismatch) {
+        const hasOur = teamsIndex.teams.some((tm) => tm.team_id === pack.ourTeamId);
+        const hasOpp = teamsIndex.teams.some((tm) => tm.team_id === pack.oppTeamId);
+        if (hasOur && hasOpp && pack.ourTeamId !== pack.oppTeamId) {
+          void Promise.all([
+            fetchTeamIfNeeded(pack.ourTeamId),
+            fetchTeamIfNeeded(pack.oppTeamId),
+          ]).then(([loadedOur, loadedOpp]) => {
+            if (loadedOur && loadedOpp) {
+              setOurTeamId(pack.ourTeamId);
+              setOppTeamId(pack.oppTeamId);
+              toast.info(
+                locale === "tr"
+                  ? `Eşleşme pakete göre güncellendi: ${pack.ourTeamName} vs ${pack.oppTeamName}.`
+                  : `Switched matchup to match Coach Pack: ${pack.ourTeamName} vs ${pack.oppTeamName}.`,
+                { duration: 2800 }
+              );
+            }
+          });
+        }
+      }
+      setBo5Plans(pack.bo5Plans);
+      if (pack.scrimIntel.length > 0) {
+        setScrimIntel((prev) => {
+          const merged = [
+            ...pack.scrimIntel,
+            ...prev.filter((p) => !pack.scrimIntel.some((x) => x.id === p.id)),
+          ].slice(0, 40);
+          saveScrimIntel(merged);
+          return merged;
+        });
+      }
+      if (pack.coachNotes.length > 0) {
+        setCoachNotes((prev) => {
+          const merged = [
+            ...pack.coachNotes,
+            ...prev.filter((p) => !pack.coachNotes.some((x) => x.id === p.id)),
+          ].slice(0, 60);
+          saveCoachNotes(merged);
+          return merged;
+        });
+      }
+      if (pack.stageRules.length > 0) {
+        setStageRules((prev) => {
+          const merged = [
+            ...pack.stageRules,
+            ...prev.filter((p) => !pack.stageRules.some((x) => x.id === p.id)),
+          ].slice(0, 40);
+          saveStageRules(merged);
+          return merged;
+        });
+      }
+      if (pack.poolOverrides && Object.keys(pack.poolOverrides).length > 0) {
+        setPoolOverrides((prev) => {
+          const merged = { ...prev, ...pack.poolOverrides };
+          savePoolTierOverrides(merged);
+          return merged;
+        });
+      }
+    },
+    [ourTeamId, oppTeamId, teamsIndex.teams, locale, fetchTeamIfNeeded]
+  );
 
   const handleOpenFilmRoom = useCallback(
     (q: FilmRoomQuery) => {
@@ -922,7 +957,7 @@ export function DRiftApp({
           setComfortSlider(decoded.cw ?? 50);
           setWorkspace("draft");
           window.history.replaceState(
-            { draftedge: true, ws: "draft", our: clean.ourId, opp: clean.oppId },
+            { drift: true, ws: "draft", our: clean.ourId, opp: clean.oppId },
             "",
             window.location.href
           );
@@ -958,7 +993,7 @@ export function DRiftApp({
 
     const initUrl = buildAppUrl(initialWs, targetOur, targetOpp, defaultOurTeamId, defaultOppTeamId);
     window.history.replaceState(
-      { draftedge: true, ws: initialWs, our: targetOur, opp: targetOpp },
+      { drift: true, ws: initialWs, our: targetOur, opp: targetOpp },
       "",
       initUrl
     );
@@ -981,7 +1016,7 @@ export function DRiftApp({
     const validTeamIds = new Set(teamsIndex.teams.map((tm) => tm.team_id));
     const onPopState = (e: PopStateEvent) => {
       const st = e.state as {
-        draftedge?: boolean;
+        drift?: boolean;
         ws?: ActiveWorkspace;
         our?: string;
         opp?: string;
@@ -2026,9 +2061,11 @@ export function DRiftApp({
                     <Film className="h-3.5 w-3.5 text-[#6D28D9]" />
                     <span>{t(locale, "prep_tab_film")}</span>
                     <span className="font-mono text-[10px] text-[#64748B]">
-                      {filmProbed && filmMode === "showcase_only"
-                        ? "17"
-                        : fmtInt(validationReport.hygiene.valid_finished_games, locale)}
+                      {filmProbed && filmMode === "full_corpus"
+                        ? fmtInt(validationReport.hygiene.valid_finished_games, locale)
+                        : String(
+                            showcaseSeries.reduce((acc, s) => acc + s.games.length, 0) || 17
+                          )}
                     </span>
                   </button>
                 </div>

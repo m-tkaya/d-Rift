@@ -315,7 +315,7 @@ samp {
    Ensures deep secondary workspaces & drawers (Scouting, Players, Pool Matrix,
    Film Room, Whiteboard, Modals) automatically inherit crisp Studio Light contrast
    while leaving intentional `.obsidian-stage` spotlights untouched. */
-.studio-light-scope :where([class*="text-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#1D4ED8]"]):not([class*="bg-[#2563EB]"]):not([class*="bg-[#DC2626]"]):not([class*="bg-[#E11D48]"]):not([class*="bg-[#F43F5E]"]):not([class*="bg-[#059669]"]):not([class*="bg-[#10B981]"]):not([class*="bg-[#0E1014]"]):not([class*="bg-[#0F172A]"]):not([class*="bg-[#111"]):not([class*="bg-black"]):not([class*="bg-red-"]):not([class*="bg-blue-"]):not([class*="bg-emerald-"]):not([class*="from-[#38BDF8]"]):not([class*="from-[#F43F5E]"]) {
+.studio-light-scope :where([class*="text-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#1D4ED8]"]):not([class*="bg-[#2563EB]"]):not([class*="bg-[#3B82F6]"]):not([class*="bg-[#DC2626]"]):not([class*="bg-[#E11D48]"]):not([class~="bg-[#F43F5E]"]):not([class*="bg-[#059669]"]):not([class*="bg-[#10B981]"]):not([class*="bg-[#D97706]"]):not([class*="bg-[#7C3AED]"]):not([class*="bg-[#A21CAF]"]):not([class*="bg-[#0E1014]"]):not([class*="bg-[#0F172A]"]):not([class*="bg-[#111"]):not([class~="bg-black"]):not([class*="bg-red-"]):not([class*="bg-blue-"]):not([class*="bg-emerald-"]):not([class*="from-[#38BDF8]"]):not([class*="from-[#F43F5E]"]) {
   color: #0f172a;
 }
 
@@ -351,7 +351,7 @@ samp {
   color: #6d28d9;
 }
 
-.studio-light-scope :where([class*="bg-[#05070B]"], [class*="bg-[#060912]"], [class*="bg-[#070A12]"], [class*="bg-[#070B14]"], [class*="bg-[#070E1B]"], [class*="bg-[#080B10]"], [class*="bg-[#080B12]"], [class*="bg-[#080C17]"], [class*="bg-[#080D1A]"], [class*="bg-[#080E1B]"], [class*="bg-[#090E1B]"], [class*="bg-[#091526]"], [class*="bg-[#0A0A0E]"], [class*="bg-[#0A0A0F]"], [class*="bg-[#0A0B0E]"], [class*="bg-[#0A0F1B]"], [class*="bg-[#0A0F1C]"], [class*="bg-[#0A0F1D]"], [class*="bg-[#0A1529]"], [class*="bg-[#0B0B0F]"], [class*="bg-[#0B0F18]"], [class*="bg-[#0B101C]"], [class*="bg-[#0B1120]"], [class*="bg-[#0B1426]"], [class*="bg-[#0B1E1A]"], [class*="bg-[#0C1220]"], [class*="bg-[#0C172B]"], [class*="bg-[#0D0A1A]"], [class*="bg-[#0D0D10]"], [class*="bg-[#0D0D11]"], [class*="bg-[#0D0D14]"], [class*="bg-[#0D1322]"], [class*="bg-[#0D1424]"], [class*="bg-[#0F1626]"], [class*="bg-[#101016]"], [class*="bg-[#101624]"], [class*="bg-[#111117]"], [class*="bg-[#111726]"], [class*="bg-[#12192A]"], [class*="bg-[#141720]"], [class*="bg-[#161019]"], [class*="bg-[#16161F]"], [class*="bg-[#161922]"], [class*="bg-[#1B0B13]"], [class*="bg-[#1B1F29]"], [class*="bg-[#1F242E]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.studio-light-scope :where([class*="bg-[#05070B]"], [class*="bg-[#060912]"], [class*="bg-[#070A12]"], [class*="bg-[#070B14]"], [class*="bg-[#070E1B]"], [class*="bg-[#080B10]"], [class*="bg-[#080B12]"], [class*="bg-[#080C17]"], [class*="bg-[#080D1A]"], [class*="bg-[#080E1B]"], [class*="bg-[#090E1B]"], [class*="bg-[#091526]"], [class*="bg-[#0A0A0E]"], [class*="bg-[#0A0A0F]"], [class*="bg-[#0A0B0E]"], [class*="bg-[#0A0F1B]"], [class*="bg-[#0A0F1C]"], [class*="bg-[#0A0F1D]"], [class*="bg-[#0A1529]"], [class*="bg-[#0B0B0F]"], [class*="bg-[#0B0F18]"], [class*="bg-[#0B101C]"], [class*="bg-[#0B1120]"], [class*="bg-[#0B1426]"], [class*="bg-[#0B1E1A]"], [class*="bg-[#0C1220]"], [class*="bg-[#0C172B]"], [class*="bg-[#0D0A1A]"], [class*="bg-[#0D0D10]"], [class*="bg-[#0D0D11]"], [class*="bg-[#0D0D14]"], [class*="bg-[#0D1322]"], [class*="bg-[#0D1424]"], [class*="bg-[#0F1626]"], [class*="bg-[#101016]"], [class*="bg-[#101624]"], [class*="bg-[#111117]"], [class*="bg-[#111726]"], [class*="bg-[#12192A]"], [class*="bg-[#141720]"], [class*="bg-[#161019]"], [class*="bg-[#16161F]"], [class*="bg-[#161922]"], [class*="bg-[#1B0B13]"], [class*="bg-[#1B1F29]"], [class*="bg-[#1F242E]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#0E1014]"]):not([class*="bg-[#0F172A]"]) {
   background-color: #ffffff;
 }
 
@@ -427,7 +427,7 @@ samp {
   color: #0e1014;
 }
 
-.obsidian-dark-scope :where([class*="bg-[#0E1014]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) * {
+.obsidian-dark-scope :where([class*="bg-[#0E1014]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) *:not([class*="bg-[#2563EB]"]):not([class*="bg-[#1D4ED8]"]):not([class*="bg-[#DC2626]"]):not([class*="bg-[#059669]"]) {
   color: #0e1014;
 }
 

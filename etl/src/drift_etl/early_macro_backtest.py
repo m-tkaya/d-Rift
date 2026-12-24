@@ -330,6 +330,7 @@ def _summarize_binary_task(
     *,
     high_conf_margin: float = 0.20,
     check_symmetry: bool = False,
+    elo_side_weights: np.ndarray | None = None,
 ) -> dict[str, Any]:
     if not rows:
         return {}
@@ -349,6 +350,7 @@ def _summarize_binary_task(
 
     hits_mod = ((p_mod >= 0.5) == (y >= 0.5)).astype(np.float64)
     hits_side = ((p_side >= 0.5) == (y >= 0.5)).astype(np.float64)
+    maj_rate = float(max(np.mean(y), 1.0 - np.mean(y)))
 
     hc_mask = np.abs(p_mod - 0.5) >= high_conf_margin
     hc_n = int(np.sum(hc_mask))
@@ -360,10 +362,12 @@ def _summarize_binary_task(
 
     out: dict[str, Any] = {
         "n": int(len(y)),
+        "scope": "post_draft",
         "accuracy": round(float(np.mean(hits_mod)), 4),
         "accuracy_ci95": _bootstrap_ci_95(hits_mod.tolist()),
         "logloss": round(_logloss(p_mod), 4),
         "brier": round(_brier(p_mod), 4),
+        "majority_class_accuracy": round(maj_rate, 4),
         "baseline_side_accuracy": round(float(np.mean(hits_side)), 4),
         "baseline_side_logloss": round(_logloss(p_side), 4),
         "baseline_side_brier": round(_brier(p_side), 4),
@@ -379,6 +383,13 @@ def _summarize_binary_task(
         },
         "non_negative_monotonic": bool(np.all(weights >= 0.0)),
     }
+    if elo_side_weights is not None and X.shape[1] >= 2:
+        z_es = np.clip(X[:, :2] @ elo_side_weights, -20.0, 20.0)
+        p_es = np.clip(1.0 / (1.0 + np.exp(-z_es)), 1e-6, 1.0 - 1e-6)
+        hits_es = ((p_es >= 0.5) == (y >= 0.5)).astype(np.float64)
+        out["baseline_elo_side_accuracy"] = round(float(np.mean(hits_es)), 4)
+        out["baseline_elo_side_logloss"] = round(_logloss(p_es), 4)
+        out["baseline_elo_side_brier"] = round(_brier(p_es), 4)
     if check_symmetry:
         p_rev = np.clip(1.0 / (1.0 + np.exp(z)), 1e-6, 1.0 - 1e-6)
         out["max_symmetry_error"] = round(float(np.max(np.abs((p_mod + p_rev) - 1.0))), 8)
@@ -393,10 +404,18 @@ def run_early_macro_walkforward_backtest(
     team_tiers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """
-    Run strictly causal early-game macro walk-forward backtests on BOTH
+    Run strictly causal post-draft early-game macro walk-forward backtests on BOTH
     2025-H2 validation (`train < 2025-07-01`) and 2026 out-of-sample holdout (`train < 2026-01-01`).
     """
-    ordered = sorted(games, key=lambda item: (item["started_at"], item["game_id"]))
+    ordered = sorted(
+        games,
+        key=lambda item: (
+            item["started_at"],
+            str(item.get("series_id") or ""),
+            int(item.get("game_number") or 1),
+            str(item["game_id"]),
+        ),
+    )
     state = CausalMacroState(team_tiers=team_tiers)
 
     buckets: dict[str, dict[str, list[dict[str, Any]]]] = {
@@ -439,12 +458,18 @@ def run_early_macro_walkforward_backtest(
         X_tr = np.asarray([row["x"] for row in train_rows], dtype=np.float64)
         y_tr = np.asarray([row["y"] for row in train_rows], dtype=np.float64)
         w = _fit_nonneg_symmetric_l2_logistic(X_tr, y_tr, l2_reg=l2_reg)
+        w_es = (
+            _fit_nonneg_symmetric_l2_logistic(X_tr[:, :2], y_tr, l2_reg=l2_reg)
+            if task_key in ("early_gold_lead_14m", "first_dragon")
+            else None
+        )
         res = _summarize_binary_task(
             eval_rows,
             w,
             feat_names,
             high_conf_margin=hc_margin,
             check_symmetry=check_sym,
+            elo_side_weights=w_es,
         )
         res["train_n"] = int(len(train_rows))
         if task_key == "jungle_start":

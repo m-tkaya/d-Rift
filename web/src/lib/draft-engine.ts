@@ -985,7 +985,8 @@ export function computeEloDeconfoundedDraftEdge(params: {
   const draftLogit = lComfort + lSyn + lCtr + lGd14 + lComp + lStress + lGuard;
   const totalLogit = Math.max(-3.0, Math.min(3.0, baseLogit + draftLogit));
   const projectedProb = 1 / (1 + Math.exp(-totalLogit));
-  const netDraftEdgePct = Number(((projectedProb - pregameBaseProb) * 100).toFixed(2));
+  const rawNetDraftEdgePct = (projectedProb - pregameBaseProb) * 100;
+  const netDraftEdgePct = Number(rawNetDraftEdgePct.toFixed(2));
 
   const sumAbsLogit =
     Math.abs(lComfort) +
@@ -997,8 +998,8 @@ export function computeEloDeconfoundedDraftEdge(params: {
     Math.abs(lGuard);
   const deriv = pregameBaseProb * (1 - pregameBaseProb) * 100;
   const scaleFactor =
-    sumAbsLogit > 1e-6 && Math.abs(draftLogit) > 1e-6
-      ? netDraftEdgePct / (draftLogit * deriv)
+    sumAbsLogit > 1e-6 && Math.abs(draftLogit) > 1e-4 && deriv > 1e-6
+      ? Math.max(0.5, Math.min(1.5, rawNetDraftEdgePct / (draftLogit * deriv)))
       : 1;
 
   const toPct = (lVal: number) => Number((lVal * deriv * scaleFactor).toFixed(2));
@@ -1528,7 +1529,7 @@ export function recommendSlotActions(params: {
       const oppA = oppMaps.aff.get(cn) ?? 0;
       const burnTerm = pw.pick_burn_w * oppA * oppFit;
       const oppOwner = oppMaps.owner.get(cn);
-      if (oppOwner && oppOwner.games >= 4 && oppOwner.wr >= 0.58 && oppOpen[targetRole] >= 0.5) {
+      if (oppOwner && oppOwner.games >= 4 && oppOwner.wr >= 0.58 && (oppOpen[oppOwner.role] ?? 0) >= 0.5) {
         tags.push(
           locale === "tr" ? `${oppOwner.player} Havuzunu Yakar` : `Burns ${oppOwner.player}`
         );
@@ -2075,6 +2076,7 @@ export function computeLiveMacroPlanRead(params: {
   locale?: Locale;
 }) {
   const {
+    ourTeam,
     oppTeam,
     ourPicks,
     oppPicks,
@@ -2094,7 +2096,7 @@ export function computeLiveMacroPlanRead(params: {
   const ourResolved = resolveTeamRolesAndFlex(
     ourPicks,
     model,
-    undefined,
+    ourTeam,
     undefined,
     locale,
     ourRoleOverrides
@@ -2120,9 +2122,10 @@ export function computeLiveMacroPlanRead(params: {
 
   const ourMid = ourResolved.find((r) => r.primaryRole === "mid")?.champion;
   const ourJgl = ourResolved.find((r) => r.primaryRole === "jungle")?.champion;
-  const our2v2Prio =
-    (ourMid ? model.champions[ourMid]?.early_prio ?? 2 : 2) +
-    (ourJgl ? model.champions[ourJgl]?.early_prio ?? 2 : 2);
+  const hasFullMidJgl = Boolean(ourMid && ourJgl);
+  const our2v2Prio = hasFullMidJgl
+    ? (model.champions[ourMid!]?.early_prio ?? 2) + (model.champions[ourJgl!]?.early_prio ?? 2)
+    : 0;
 
   const gankLabel = primaryGank
     ? roleLabel(primaryGank, locale)
@@ -2136,18 +2139,22 @@ export function computeLiveMacroPlanRead(params: {
           oppJungler && jRead
             ? `Ormancı Kilidi (${oppJungler}, n=${jRead.games}): %${Math.round(startTopProb * 100)} üst başlangıç (0:55 kamp) → ilk gank hedefi ${gankLabel}.`
             : `Takım Tabanı (${oppTeam?.team_name ?? "Rakip"}): %${Math.round(startTopProb * 100)} üst orman başlangıcı → en sık ilk gank ${gankLabel}.`,
-          our2v2Prio >= 5
-            ? `8:00 Voidgrubs Planı: Orta–Orman 2v2 önceliğimiz güçlü (${our2v2Prio}/6) — ilk Voidgrubs'a baskı kur (rakip %${Math.round(grubsProb * 100)}).`
-            : `8:00 Hedef Planı: Rakip Voidgrubs %${Math.round(grubsProb * 100)} vs İlk Ejder %${Math.round(drakeProb * 100)} — orta dalga geç kalırsa çapraz İlk Ejder takasla.`,
+          !hasFullMidJgl
+            ? `8:00 Hedef Planı: Orta–Orman 2v2 kilidi bekleniyor — rakip Voidgrubs %${Math.round(grubsProb * 100)} vs İlk Ejder %${Math.round(drakeProb * 100)}.`
+            : our2v2Prio >= 5
+              ? `8:00 Voidgrubs Planı: Orta–Orman 2v2 önceliğimiz güçlü (${our2v2Prio}/6) — ilk Voidgrubs'a baskı kur (rakip %${Math.round(grubsProb * 100)}).`
+              : `8:00 Hedef Planı: Rakip Voidgrubs %${Math.round(grubsProb * 100)} vs İlk Ejder %${Math.round(drakeProb * 100)} — orta dalga geç kalırsa çapraz İlk Ejder takasla.`,
           `0–14dk Dış Kule Plakaları: Rakip dış plakaların %${Math.round(plateShares[strongPlateLane] * 100)} kadarını ${roleLabel(strongPlateLane, locale)} koridorunda topluyor.`,
         ]
       : [
           oppJungler && jRead
             ? `Jungler Lock (${oppJungler}, n=${jRead.games}): ${Math.round(startTopProb * 100)}% Top-quad start (0:55 camps) → primary first gank ${gankLabel}.`
             : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}): ${Math.round(startTopProb * 100)}% Top-quad start → primary first gank ${gankLabel}.`,
-          our2v2Prio >= 5
-            ? `8:00 Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest single-spawn Voidgrubs (opponent takes ${Math.round(grubsProb * 100)}%).`
-            : `8:00 Objective Call: Opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}% — trade cross-map Dragon if mid pushes late.`,
+          !hasFullMidJgl
+            ? `8:00 Objective Call: Awaiting full Mid–Jungle lock — opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}%.`
+            : our2v2Prio >= 5
+              ? `8:00 Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest single-spawn Voidgrubs (opponent takes ${Math.round(grubsProb * 100)}%).`
+              : `8:00 Objective Call: Opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}% — trade cross-map Dragon if mid pushes late.`,
           `0–14m Outer Plates: Opponent funnels ${Math.round(plateShares[strongPlateLane] * 100)}% of outer plates into ${strongPlateLane.toUpperCase()} (avg GD@14: ${oppTeam?.macro.avg_gd14 !== null && oppTeam?.macro.avg_gd14 !== undefined ? `${oppTeam.macro.avg_gd14 >= 0 ? "+" : ""}${oppTeam.macro.avg_gd14}g` : "n/a"}).`,
         ];
 
@@ -3645,7 +3652,29 @@ export function chooseContextualAiMove(params: {
     pickCands.push({ champion: cn, role: targetRole, baseScore, category, reason });
   }
 
-  if (pickCands.length === 0) return null;
+  if (pickCands.length === 0) {
+    // Deep Game 4–5 Fearless exhaustion fallback: pick the highest open-role-fit legal unburned champion
+    // so AI Opponent never freezes permanently when narrow role pools (e.g. Bot) are depleted.
+    const openRoleFallback = [...ROLES].sort((a, b) => aiOpen[b] - aiOpen[a])[0];
+    const emergency = Object.values(model.champions)
+      .filter((cm) => !unavailable.has(cm.name))
+      .sort(
+        (a, b) =>
+          (b.role_probs[openRoleFallback] ?? 0) * 3 +
+          b.patch_presence -
+          ((a.role_probs[openRoleFallback] ?? 0) * 3 + a.patch_presence)
+      )[0];
+    if (!emergency) return null;
+    return {
+      champion: emergency.name,
+      role: openRoleFallback,
+      category: "meta_contest",
+      categoryLabel: catLabel("meta_contest"),
+      reason: isTr
+        ? `Derin Fearless acil havuz seçimi (${roleLabel(openRoleFallback, locale)} havuzu tükendi)`
+        : `Deep Fearless emergency fallback (${openRoleFallback.toUpperCase()} pool exhausted)`,
+    };
+  }
   pickCands.sort((a, b) => b.baseScore - a.baseScore);
 
   // Stage 2: 2-Ply Minimax Lookahead across AI's Top-10 candidates vs User's Top-4 strongest legal replies!

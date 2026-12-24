@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-from .coaching_registry import resolve_coaching_regime
+from .coaching_registry import is_promotion_event, resolve_coaching_regime
 from .early_macro_backtest import run_early_macro_walkforward_backtest
 from .ingest import ingest_grid_corpus
 from .models_and_backtest import run_models_and_walkforward_backtest
@@ -65,6 +65,8 @@ def _extract_obj_timeline(g: dict[str, Any]) -> list[list[Any]]:
             tag = "Elder"
         elif "Baron" in oname:
             tag = "Baron"
+        elif "Atakhan" in oname:
+            tag = "Atakhan"
         elif "RiftHerald" in oname:
             tag = "Herald"
         elif "Drake" in oname:
@@ -110,7 +112,9 @@ def _build_patch_and_tournament_intel(games: list[dict[str, Any]]) -> dict[str, 
     patch_champ_wr: dict[str, dict[str, tuple[int, int]]] = {}
 
     for pch in patches_sorted:
-        pgames = by_patch[pch]
+        raw_pgames = by_patch[pch]
+        tier1_pgames = [g for g in raw_pgames if not is_promotion_event(g.get("event", ""))]
+        pgames = tier1_pgames if len(tier1_pgames) >= 8 else raw_pgames
         n = max(1, len(pgames))
         pres_c: Counter[str] = Counter()
         pick_c: Counter[str] = Counter()
@@ -141,7 +145,9 @@ def _build_patch_and_tournament_intel(games: list[dict[str, Any]]) -> dict[str, 
 
     patches_out: list[dict[str, Any]] = []
     for idx_p, pch in enumerate(patches_sorted):
-        pgames = by_patch[pch]
+        raw_pgames = by_patch[pch]
+        tier1_pgames = [g for g in raw_pgames if not is_promotion_event(g.get("event", ""))]
+        pgames = tier1_pgames if len(tier1_pgames) >= 8 else raw_pgames
         n = len(pgames)
         major = parse_patch_tuple(pch)[0] or 16
         blue_w = fp_w = red_fp_n = grub_fb_n = drake_n = 0

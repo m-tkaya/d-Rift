@@ -11,6 +11,7 @@ import type {
   DraftTurnSlot,
   Locale,
   MapSide,
+  PlayerProfile,
   Role,
   TeamDossier,
 } from "@/lib/types";
@@ -18,6 +19,7 @@ import type {
 interface PickColumnProps {
   side: "our" | "opp";
   team: TeamDossier;
+  lineup?: Record<Role, PlayerProfile>;
   mapSide: MapSide;
   isFirstPick: boolean;
   pickSlots: Array<{ s: DraftTurnSlot; i: number }>;
@@ -37,6 +39,7 @@ interface PickColumnProps {
 export const PickColumn = memo(function PickColumn({
   side,
   team,
+  lineup,
   mapSide,
   isFirstPick,
   pickSlots,
@@ -58,6 +61,16 @@ export const PickColumn = memo(function PickColumn({
   const sideText = isBlue ? "text-[#1D4ED8]" : "text-[#DC2626]";
   const lockedCount = pickSlots.filter(({ i }) => Boolean(actions[i])).length;
   const slotRoles = assignPickSlotRoles(pickSlots, actions, resolvedPicks);
+  const activeLineup = lineup ?? team.active_lineup;
+  const lockedRoleSet = new Set<Role>(
+    pickSlots
+      .map(({ i }, idx) => (actions[i] ? slotRoles[idx] : null))
+      .filter((r): r is Role => Boolean(r))
+  );
+  const openRolesSummary = (["top", "jungle", "mid", "bot", "support"] as Role[])
+    .filter((r) => !lockedRoleSet.has(r))
+    .map((r) => roleLabel(r, locale))
+    .join(" · ");
 
   const renderBanTile = (s: DraftTurnSlot, i: number) => {
     const ch = actions[i];
@@ -143,7 +156,7 @@ export const PickColumn = memo(function PickColumn({
             const isAct = i === activeIdx && !isDraftComplete;
             const resolved = ch ? resolvedPicks.find((r) => r.champion === ch) : undefined;
             const displayRole: Role = slotRoles[slotOrderIdx];
-            const starterForRole = team.active_lineup?.[displayRole];
+            const starterForRole = ch ? activeLineup?.[displayRole] : undefined;
 
             const canFlexSwap = Boolean(
               ch &&
@@ -198,21 +211,24 @@ export const PickColumn = memo(function PickColumn({
                     isOpp ? "flex-row-reverse justify-start" : ""
                   }`}
                 >
-                  {/* Crisp Lane Glyph Indicator */}
+                  {/* Crisp Lane Glyph Indicator (locked picks only; open slots are role-agnostic in pro draft!) */}
                   <div className="flex flex-col items-center justify-center w-7 shrink-0">
-                    <RoleIcon
-                      role={displayRole}
-                      className={`h-4 w-4 ${
-                        isAct
-                          ? sideText
-                          : ch
-                            ? "text-[#0F172A]"
-                            : "text-[#64748B]"
-                      }`}
-                    />
-                    <span className="mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#64748B]">
-                      {roleLabel(displayRole, locale)}
-                    </span>
+                    {ch ? (
+                      <>
+                        <RoleIcon role={displayRole} className="h-4 w-4 text-[#0F172A]" />
+                        <span className="mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#64748B]">
+                          {roleLabel(displayRole, locale)}
+                        </span>
+                      </>
+                    ) : (
+                      <span
+                        className={`font-mono text-[9px] font-bold uppercase tracking-wider ${
+                          isAct ? sideText : "text-[#94A3B8]"
+                        }`}
+                      >
+                        {isTr ? "AÇIK" : "OPEN"}
+                      </span>
+                    )}
                   </div>
 
                   {/* Champion Portrait or Clean Open Slot Box */}
@@ -313,19 +329,23 @@ export const PickColumn = memo(function PickColumn({
 
                     <div className="truncate font-broadcast text-[17px] font-extrabold tracking-tight text-[#0F172A] leading-tight">
                       {ch ||
-                        (starterForRole
-                          ? starterForRole.player_name
-                          : isAct
-                            ? isTr
-                              ? "Seçim Sırası..."
-                              : "Selecting..."
-                            : "—")}
+                        (isAct
+                          ? isTr
+                            ? "Sıradaki Seçim"
+                            : "Any Open Role"
+                          : isTr
+                            ? "Açık Seçim Slotu"
+                            : "Open Pick Slot")}
                     </div>
-                    {ch && starterForRole && (
+                    {ch && starterForRole ? (
                       <div className="truncate text-[11px] font-medium text-[#64748B] leading-tight">
                         {starterForRole.player_name}
                       </div>
-                    )}
+                    ) : !ch && isAct && openRolesSummary ? (
+                      <div className="truncate font-mono text-[10px] font-medium text-[#64748B] leading-tight">
+                        {openRolesSummary}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </div>

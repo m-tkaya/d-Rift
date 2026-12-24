@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="d-Rift: Build ETL Bundles" type="PythonConfigurationType" factoryName="Python">
-    <module name="d-rift" />
+    <module name="d-rift-etl" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/etl" />
     <option name="ENV_FILES" value="" />
     <option name="INTERPRETER_OPTIONS" value="" />

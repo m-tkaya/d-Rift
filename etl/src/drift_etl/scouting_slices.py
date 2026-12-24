@@ -195,7 +195,7 @@ def _build_single_scenario_slice(
     champ_cap = 2 if compact else (7 if is_primary_all else 3)
     turn_cap = 2 if compact else (3 if is_primary_all else 2)
     duo_cap = 2 if compact else (3 if is_primary_all else 2)
-    kill_cap = 0 if compact else (20 if is_primary_all else 3)
+    kill_cap = 0 if (compact or not is_primary_all) else 20
 
     for g in sgames:
         gidx = game_idx_map[g["game_id"]]
@@ -696,6 +696,7 @@ def build_team_scouting_explorer(
             is_primary_all=(key == "all"),
         )
         for key, glist in scenario_buckets.items()
+        if key == "all" or len(glist) > 0
     }
 
     # 2x2 Side x Pick Order Matrix

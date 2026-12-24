@@ -1138,7 +1138,16 @@ export function DraftCockpitView({
       model,
       locale,
     });
-    if (!aiMove || unavailable.has(aiMove.champion)) return;
+    if (!aiMove || unavailable.has(aiMove.champion)) {
+      onToggleAutoOpponent?.(false);
+      toast.info(
+        isTr
+          ? "AI Rakip için uygun havuz kalmadı — manuel seçime geçildi."
+          : "No legal AI pool move remaining — paused AI Opponent for manual pick.",
+        { duration: 2400 }
+      );
+      return;
+    }
     const timer = window.setTimeout(() => {
       setRedoStack([]);
       setActions((prev) => {
@@ -2205,9 +2214,13 @@ export function DraftCockpitView({
                     </h3>
                   </div>
                   <p className="text-[11.5px] text-[#8E8E99]">
-                    {isTr
-                      ? "Her tur yalnızca o ana kadarki açık bilgilerle nedensel olarak hesaplanır. Herhangi bir tura tıklayarak tahtaya zıpla."
-                      : "Every turn is scored causally with zero future leakage. Click any turn or turning point to jump the board directly."}
+                    {proAudit.isCausalTrace
+                      ? isTr
+                        ? "Her tur yalnızca o ana kadarki geçmiş maç verileriyle nedensel olarak hesaplanır (sıfır gelecek sızıntısı). Herhangi bir tura tıklayarak tahtaya zıpla."
+                        : "Every turn is scored causally with zero future leakage (t_train < t_game). Click any turn or turning point to jump the board directly."
+                      : isTr
+                        ? "Arşiv tekrarı sezon sonu model anlık görüntüsüyle skorlanmıştır (nedensel olmayan özet görünüm). Herhangi bir tura tıklayarak tahtaya zıpla."
+                        : "Archive replay scored with the end-of-season model snapshot (non-causal archive view). Click any turn or turning point to jump the board directly."}
                   </p>
                 </div>
 
@@ -2432,6 +2445,7 @@ export function DraftCockpitView({
         <PickColumn
           side="our"
           team={ourTeam}
+          lineup={ourLineup}
           mapSide={ourMapSide}
           isFirstPick={ourIsFirstPick}
           pickSlots={ourSlotsPicks}
@@ -2532,6 +2546,7 @@ export function DraftCockpitView({
         <PickColumn
           side="opp"
           team={oppTeam}
+          lineup={oppLineup}
           mapSide={oppMapSide}
           isFirstPick={!ourIsFirstPick}
           pickSlots={oppSlotsPicks}

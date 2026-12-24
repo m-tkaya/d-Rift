@@ -1014,7 +1014,10 @@ export function solve2026RoFsMinimax(params: {
       resultingOurIsFp: cfg.fp,
       resultingCellLabel: cellLabel(cfg.side, cfg.fp),
       ourMinimaxProb: chosenTerm.ourWinProb,
-      ourBestCaseProb: altTerm.ourWinProb,
+      ourBestCaseProb:
+        selector === "us"
+          ? Math.max(chosenTerm.ourWinProb, altTerm.ourWinProb)
+          : chosenTerm.ourWinProb,
       ourEmpiricalRecord: chosenTerm.ourRecord,
       oppEmpiricalRecord: chosenTerm.oppRecord,
       isOptimal: false,
@@ -1525,7 +1528,7 @@ export function generateAutoStageRules(params: {
 }
 
 export interface CoachPackExport {
-  schema: "draftedge_coach_pack_v1";
+  schema: "d_rift_coach_pack_v1" | "draftedge_coach_pack_v1";
   exportedAt: string;
   ourTeamId: string;
   ourTeamName: string;
@@ -1540,29 +1543,34 @@ export interface CoachPackExport {
 
 export function serializeCoachPack(pack: Omit<CoachPackExport, "schema" | "exportedAt">): string {
   const payload: CoachPackExport = {
-    schema: "draftedge_coach_pack_v1",
+    schema: "d_rift_coach_pack_v1",
     exportedAt: new Date().toISOString(),
     ...pack,
   };
   return JSON.stringify(payload, null, 2);
 }
 
+const FORBIDDEN_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function sanitizePoolOverrides(raw: unknown): PoolTierOverrideMap | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const out: PoolTierOverrideMap = {};
+  const out: PoolTierOverrideMap = Object.create(null);
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (FORBIDDEN_OBJECT_KEYS.has(k)) continue;
     if (v !== "S" && v !== "A" && v !== "pocket" && v !== "ban") continue;
     const parts = k.split(":");
     if (
       parts.length >= 3 &&
       parts[0].length > 0 &&
+      !FORBIDDEN_OBJECT_KEYS.has(parts[0]) &&
       ROLES.includes(parts[1] as Role) &&
-      parts.slice(2).join(":").length > 0
+      parts.slice(2).join(":").length > 0 &&
+      !FORBIDDEN_OBJECT_KEYS.has(parts.slice(2).join(":"))
     ) {
       out[k] = v;
     }
   }
-  return out;
+  return { ...out };
 }
 
 export function parseCoachPack(rawJson: string): CoachPackExport | null {
@@ -2787,8 +2795,8 @@ export function simulateRolePinchStressTest(params: {
       : `${safeBans} ${roleStr} bans in Game ${safeGame} exhaust all of ${player.player_name}'s 3+g comfort picks — ${fallbackClauseEn}`;
   } else if (severity === "strained") {
     verdictLine = isTr
-      ? `${trGameLoc} ${safeBans} ${roleStr} banı sonrası ${player.player_name} için yalnızca 1 konfor seçim kalıyor (${survivingComfort[0].champion}) — 1. turda korumak kritik.`
-      : `${safeBans} ${roleStr} bans in Game ${safeGame} squeeze ${player.player_name} down to 1 comfort pick (${survivingComfort[0].champion}) — must protect in Rotation 1.`;
+      ? `${trGameLoc} ${safeBans} ${roleStr} banı sonrası ${player.player_name} için yalnızca 1 konfor seçim kalıyor (${survivingComfort[0].champion}) — 1. turda baskı/çalma hedefi.`
+      : `${safeBans} ${roleStr} bans in Game ${safeGame} squeeze ${player.player_name} down to 1 comfort pick (${survivingComfort[0].champion}) — prime Rotation 1 deny/steal target.`;
   } else {
     verdictLine = isTr
       ? `${player.player_name} ${trGameLoc} ${safeBans} ${roleStr} banına dayanıklı: hâlâ ${survivingComfort.length} kanıtlı konfor şampiyonu açık.`
@@ -2845,7 +2853,7 @@ export function formatRolePinchDirective(result: RolePinchStressResult, locale: 
 
   return locale === "tr"
     ? `${targetedComfortBans} hedef ban sonrasında Maç ${result.gameNumber}'te ${result.playerName} (${role}) için ${provenPicksLeft} kanıtlı seçim kalıyor.`
-    : `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban leaves" : "bans leave"} ${result.playerName} (${role}) with ${provenPicksLeft} proven picks by Game ${result.gameNumber}.`;
+    : `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban leaves" : "bans leave"} ${result.playerName} (${role}) with ${provenPicksLeft} proven ${provenPicksLeft === 1 ? "pick" : "picks"} by Game ${result.gameNumber}.`;
 }
 
 // ============================================================================
@@ -3589,6 +3597,7 @@ export interface OpponentLockInIntel {
   synergyThreats: LiveSynergyThreatOption[];
   junglerMacro: {
     junglerName: string;
+    isChampionSpecific: boolean;
     sampleN: number;
     startTopPct: number;
     primaryGankLane: "top" | "mid" | "bot" | null;
@@ -3849,6 +3858,7 @@ export function buildOpponentLockInIntel(params: {
     liveMacro && oppJunglerResolved
       ? {
           junglerName: oppJunglerResolved.champion,
+          isChampionSpecific: Boolean(liveMacro.conditionedOnJungler),
           sampleN: liveMacro.junglerSampleN,
           startTopPct: Math.round(liveMacro.startTopProb * 100),
           primaryGankLane: liveMacro.primaryGankLane,
@@ -3953,7 +3963,7 @@ export function computePickStealRisk(params: {
   let maxThreatSlotLabel = interveningOppSlots[0].label;
   let maxSingleProb = 0;
 
-  for (const oppSlot of interveningOppSlots.slice(0, 3)) {
+  for (const oppSlot of interveningOppSlots) {
     const oppRecs = recommendSlotActions({
       slot: oppSlot,
       actingTeam: oppTeam,

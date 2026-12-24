@@ -201,7 +201,7 @@ export function PatchIntelDrawer({
               aria-label="Select Patch"
               value={activePatchRec.patch}
               onChange={(e) => setSelectedPatch(e.target.value)}
-              className="rounded-lg border border-white/12 bg-black/45 px-3 py-1.5 font-mono text-[12px] font-semibold text-white focus:border-[#3B82F6] focus:outline-none"
+              className="rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 font-mono text-[12px] font-semibold text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
             >
               {patchIntel.patches.map((p) => (
                 <option key={p.patch} value={p.patch}>
@@ -216,7 +216,7 @@ export function PatchIntelDrawer({
               aria-label="Select Tournament"
               value={activeTournamentRec.event}
               onChange={(e) => setSelectedEvent(e.target.value)}
-              className="rounded-lg border border-white/12 bg-black/45 px-3 py-1.5 font-mono text-[12px] font-semibold text-white focus:border-[#3B82F6] focus:outline-none"
+              className="rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 font-mono text-[12px] font-semibold text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
             >
               {patchIntel.tournaments.map((ev) => (
                 <option key={ev.event} value={ev.event}>

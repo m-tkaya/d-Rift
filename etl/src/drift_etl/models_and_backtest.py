@@ -1166,6 +1166,11 @@ def run_models_and_walkforward_backtest(
         for idx_n, nm in enumerate(feature_names):
             weights_dict[nm] = round(max(0.0, float(w_deploy[idx_n])), 4)
 
+        def ll_per_game(p_arr: np.ndarray) -> np.ndarray:
+            pc = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
+            return -(y_te * np.log(pc) + (1.0 - y_te) * np.log(1.0 - pc))
+
+        paired_ll_diffs = (ll_per_game(p_full) - ll_per_game(p_elo_side)).tolist()
         outcome_eval = {
             "train_games_pre2026": int(len(y_tr)),
             "holdout_games_2026": int(len(y_te)),
@@ -1175,9 +1180,13 @@ def run_models_and_walkforward_backtest(
             "map_side_only_brier": round(brier(p_side_only), 4),
             "elo_plus_first_selection_logloss": round(ll(p_elo_side), 4),
             "elo_plus_first_selection_brier": round(brier(p_elo_side), 4),
+            "elo_plus_first_selection_accuracy": round(
+                float(np.mean((p_elo_side >= 0.5) == (y_te >= 0.5))), 4
+            ),
             "draftedge_full_logloss": round(ll(p_full), 4),
             "draftedge_full_brier": round(brier(p_full), 4),
             "draftedge_holdout_accuracy": round(float(np.mean((p_full >= 0.5) == (y_te >= 0.5))), 4),
+            "paired_logloss_diff_ci95": _bootstrap_ci_95(paired_ll_diffs),
             "max_symmetry_error": round(max_sym_err, 8),
             "symmetric_zero_intercept": True,
             "non_negative_monotonic": all(v >= 0.0 for v in weights_dict.values()),
@@ -1185,7 +1194,8 @@ def run_models_and_walkforward_backtest(
             "note_collinearity": (
                 "Standardized non-negative L2 logistic regression guarantees all weights >= 0 and "
                 "P(A)+P(B)=1.0000; 2026 causal expanding-window calibration decouples Blue map geometry "
-                "from First Pick order so Red+FP retains real Blue map advantage."
+                "from First Pick order. 5 of 9 draft features shrunk cleanly to 0.0 because pro game "
+                "outcomes are dominated by Elo, map side, player comfort, and lane GD@14."
             ),
         }
 
@@ -1432,7 +1442,9 @@ def run_models_and_walkforward_backtest(
         t1_a, t2_a = anchor_game["team1_id"], anchor_game["team2_id"]
         pids1 = [r["player_id"] for r in anchor_game["roster"] if r["team_id"] == t1_a]
         pids2 = [r["player_id"] for r in anchor_game["roster"] if r["team_id"] == t2_a]
-        # Construct 3 clean parity checkpoints: Step 1 (P1 Ban), Step 7 (FP1 Pick), Step 13 (P2 Ban)
+        # Construct 5 comprehensive parity checkpoints exercising ALL scoring terms:
+        # seq 1 (FP Ban1), seq 2 (SP Ban1 + repeat), seq 7 (FP1 Pick),
+        # seq 13 (Phase-2 Ban + duo block + repeat), seq 18 (Late FP4 Pick + syn/ctr/comp/setup)
         rp_export = {cn: cm["role_probs"] for cn, cm in champ_metrics.items()}
         mp_export = {cn: cm["patch_pick_rate"] for cn, cm in champ_metrics.items()}
         mb_export = {cn: cm["patch_ban_rate"] for cn, cm in champ_metrics.items()}
@@ -1440,11 +1452,13 @@ def run_models_and_walkforward_backtest(
         mfp1_export = {cn: cm["patch_fp1_rate"] for cn, cm in champ_metrics.items()}
 
         sample_configs = [
-            ("ban", 1, [], [], [], []),
-            ("pick", 7, [], [], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Gnar"]),
-            ("ban", 13, ["Renekton", "Xin Zhao", "Taliyah"], ["Gnar", "Sejuani", "Viktor"], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Kalista"]),
+            ("ban", 1, [], [], [], [], []),
+            ("ban", 2, [], [], ["Cassiopeia"], [], ["Orianna"]),
+            ("pick", 7, [], [], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Gnar"], []),
+            ("ban", 13, ["Renekton", "Xin Zhao", "Taliyah"], ["Gnar", "Sejuani", "Viktor"], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Kalista"], ["Rumble"]),
+            ("pick", 18, ["Renekton", "Xin Zhao", "Ezreal"], ["Gnar", "Sejuani", "Orianna", "Varus"], ["Cassiopeia", "Vi", "Nocturne", "Nautilus"], ["Azir", "Kalista", "Rumble", "Rell"], []),
         ]
-        for act_t, sq, opks, epks, obns, ebns in sample_configs:
+        for act_t, sq, opks, epks, obns, ebns, pbns in sample_configs:
             used_s = set(opks + epks + obns + ebns)
             avail_s = [c for c in hist.all_champions if c not in used_s]
             raw_sc = hist.score_candidates_raw(
@@ -1459,7 +1473,7 @@ def run_models_and_walkforward_backtest(
                 our_picks_so_far=opks,
                 opp_picks_so_far=epks,
                 our_bans_so_far=obns,
-                prior_series_bans_by_acting=set(),
+                prior_series_bans_by_acting=set(pbns),
                 game_dt=ref_dt,
                 patch_major=latest_patch_major,
                 role_probs=rp_export,
@@ -1482,6 +1496,7 @@ def run_models_and_walkforward_backtest(
                     "opp_picks": epks,
                     "our_bans": obns,
                     "opp_bans": ebns,
+                    "prior_series_bans": pbns,
                     "top8_expected": [
                         {"champion": c, "raw_score": round(sc, 5), "prob": round(probs_s[c], 5)}
                         for c, sc in top8

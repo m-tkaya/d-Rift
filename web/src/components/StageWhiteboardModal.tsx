@@ -156,7 +156,11 @@ export function StageWhiteboardModal({
     .filter((c) => c.type === "priority_denial" && c.champion)
     .slice(0, 4);
 
-  const protectPicks = ourTeam.protect_our_picks.slice(0, 4);
+  const activeStarterNames = new Set(Object.values(ourLineup).map((p) => p.player_name));
+  const filteredProtects = ourTeam.protect_our_picks.filter((p) =>
+    activeStarterNames.has(p.player_name)
+  );
+  const protectPicks = (filteredProtects.length > 0 ? filteredProtects : ourTeam.protect_our_picks).slice(0, 4);
 
   const handleAddRule = (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,7 +206,9 @@ export function StageWhiteboardModal({
       .replace(/[^a-z0-9]+/g, "-");
     a.href = url;
     a.download = `d-rift-coach-pack-${slug}.json`;
+    document.body.appendChild(a);
     a.click();
+    a.remove();
     URL.revokeObjectURL(url);
     toast.success(
       isTr ? "Bo5 Koç Paketi (.json) indirildi." : "Bo5 Coach Pack (.json) downloaded.",

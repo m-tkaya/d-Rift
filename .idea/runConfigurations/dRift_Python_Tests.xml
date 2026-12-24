@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="d-Rift: Python ETL &amp; Model Tests (pytest)" type="PythonConfigurationType" factoryName="Python">
-    <module name="d-rift" />
+    <module name="d-rift-etl" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/etl" />
     <option name="SCRIPT_NAME" value="pytest" />
     <option name="PARAMETERS" value="-v" />

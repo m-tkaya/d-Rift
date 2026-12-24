@@ -443,7 +443,7 @@ export function buildOpponentBrief({
         kind: "ban",
         tag: isTr ? "YASAKLA" : "BAN",
         headline: isTr
-          ? `${topPick.player}'ın ${topPick.champion} önceliğini kontrol et`
+          ? `${trGenitive(topPick.player)} ${topPick.champion} önceliğini kontrol et`
           : `Contest ${topPick.player}'s ${topPick.champion} priority`,
         detail: isTr
           ? `${oppTeam.team_name} ${topPick.champion} ile ${topPick.wins}/${topPick.picks} (%${wr}) oynuyor. İlk fazda cevap planın yoksa yasakla.`
@@ -544,7 +544,7 @@ export function buildOpponentBrief({
         kind: "protect",
         tag: isTr ? "KORU" : "PROTECT",
         headline: isTr
-          ? `${pl.player_name}'ın ${entry.champion} konforunu koru`
+          ? `${trGenitive(pl.player_name)} ${entry.champion} konforunu koru`
           : `Anchor early draft around ${pl.player_name}'s ${entry.champion}`,
         detail: isTr
           ? `${pl.player_name} ${entry.champion} ile ${entry.wins}/${entry.games} (%${Math.round(entry.raw_wr * 100)}) kazanıyor. İlk fazda güvenilir açılış kartın.`
@@ -611,15 +611,6 @@ export function buildOpponentBrief({
       10
     );
 
-    const weakClauseEn =
-      weakestCell && weakestCell.games >= 5
-        ? ` Force them onto ${sideOrderLabel(weakestCell.key, locale)} (${Math.round(weakestCell.wr * 100)}%, ${weakestCell.wins}–${weakestCell.games - weakestCell.wins}) when you hold selection.`
-        : ` Deny them ${bestLabel} whenever you hold selection.`;
-    const weakClauseTr =
-      weakestCell && weakestCell.games >= 5
-        ? ` Seçim hakkı sende ise onları ${sideOrderLabel(weakestCell.key, locale)} tarafına it (%${Math.round(weakestCell.wr * 100)}, ${weakestCell.wins}–${weakestCell.games - weakestCell.wins}).`
-        : ` Seçim hakkı sende olduğunda onlara ${bestLabel} verme.`;
-
     const postLossNoteEn =
       fs.post_loss_opportunities >= 4 && fs.retained_first_pick_rate !== null
         ? ` After a loss, they take 1st Pick ${Math.round(fs.retained_first_pick_rate * 100)}% of the time.`
@@ -629,15 +620,44 @@ export function buildOpponentBrief({
         ? ` Mağlubiyet sonrası %${Math.round(fs.retained_first_pick_rate * 100)} oranla 1. Seçimi alıyorlar.`
         : "";
 
+    const oppHasDangerousSide = bestCell.wr >= 0.5;
+    // Under 2026 First Selection (RoFS), the holder chooses ONE axis (Map Side OR Pick Order),
+    // and the opponent picks the remaining axis — never claim we can force both unilaterally!
+    const denialAxisEn = bestCell.key.endsWith("fp")
+      ? "Take 1st Pick when holding selection so they cannot open on"
+      : "Take Blue Side when holding selection to disrupt their";
+    const denialAxisTr = bestCell.key.endsWith("fp")
+      ? "Seçim hakkı sende iken 1. Seçimi alarak onları şu düzenden kopar:"
+      : "Seçim hakkı sende iken Mavi Tarafı alarak şu düzeni boz:";
+
+    const weakNoteEn =
+      weakestCell && weakestCell.games >= 5
+        ? ` Their softest split is ${sideOrderLabel(weakestCell.key, locale)} (${Math.round(weakestCell.wr * 100)}%, ${weakestCell.wins}–${weakestCell.games - weakestCell.wins}).`
+        : "";
+    const weakNoteTr =
+      weakestCell && weakestCell.games >= 5
+        ? ` En zayıf düzenleri ${sideOrderLabel(weakestCell.key, locale)} (%${Math.round(weakestCell.wr * 100)}, ${weakestCell.wins}–${weakestCell.games - weakestCell.wins}).`
+        : "";
+
+    const headlineEn = oppHasDangerousSide
+      ? `Deny ${oppTeam.team_name} ${bestLabel}`
+      : `Claim Blue Side or 1st Pick vs ${oppTeam.team_name}`;
+    const headlineTr = oppHasDangerousSide
+      ? `${trDative(oppTeam.team_name)} ${bestLabel} düzenini bırakma`
+      : `${oppTeam.team_name} karşısında Mavi Taraf veya 1. Seçimi al`;
+
+    const detailEn = oppHasDangerousSide
+      ? `${oppTeam.team_name} is ${bestCell.wins}–${bestLosses} (${bestPct}%) on ${bestLabel}.${postLossNoteEn} ${denialAxisEn} ${bestLabel}.${weakNoteEn}${bestCell.games < 4 ? " (Low sample)" : ""}`
+      : `${oppTeam.team_name} struggles across every side/order split (peak ${bestPct}%, ${bestCell.wins}–${bestLosses} on ${bestLabel}).${postLossNoteEn} Take your preferred Blue Side or 1st Pick when holding First Selection.${bestCell.games < 4 ? " (Low sample)" : ""}`;
+    const detailTr = oppHasDangerousSide
+      ? `${oppTeam.team_name} ${bestLabel} oynarken ${bestCell.wins}–${bestLosses} (%${bestPct}).${postLossNoteTr} ${denialAxisTr} ${bestLabel}.${weakNoteTr}${bestCell.games < 4 ? " (Düşük örneklem)" : ""}`
+      : `${oppTeam.team_name} tüm taraf/sıra düzenlerinde %50 altında kalıyor (en iyi %${bestPct}, ${bestCell.wins}–${bestLosses} · ${bestLabel}).${postLossNoteTr} İlk Seçim hakkı sende iken kendi güçlü Mavi Taraf veya 1. Seçim tercihini al.${bestCell.games < 4 ? " (Düşük örneklem)" : ""}`;
+
     items.push({
       kind: "side",
       tag: isTr ? "TARAF / SIRA" : "SIDE / ORDER",
-      headline: isTr
-        ? `${trDative(oppTeam.team_name)} ${bestLabel} düzenini bırakma`
-        : `Deny ${oppTeam.team_name} ${bestLabel}`,
-      detail: isTr
-        ? `${oppTeam.team_name} ${bestLabel} oynarken ${bestCell.wins}–${bestLosses} (%${bestPct}).${postLossNoteTr}${weakClauseTr}${bestCell.games < 4 ? " (Düşük örneklem)" : ""}`
-        : `${oppTeam.team_name} is ${bestCell.wins}–${bestLosses} (${bestPct}%) on ${bestLabel}.${postLossNoteEn}${weakClauseEn}${bestCell.games < 4 ? " (Low sample)" : ""}`,
+      headline: isTr ? headlineTr : headlineEn,
+      detail: isTr ? detailTr : detailEn,
       champions: [],
       evidence: {
         k: bestCell.wins,

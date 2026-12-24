@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="d-Rift: Read-Only MCP Server (stdio)" type="PythonConfigurationType" factoryName="Python">
-    <module name="d-Rift" />
+    <module name="d-rift-etl" />
     <option name="ENV_FILES" value="" />
     <option name="INTERPRETER_OPTIONS" value="" />
     <option name="PARENT_ENVS" value="true" />

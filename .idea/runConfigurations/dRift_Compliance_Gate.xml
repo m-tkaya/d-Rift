@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="d-Rift: Compliance &amp; Test Gatekeeper" type="PythonConfigurationType" factoryName="Python">
-    <module name="d-rift" />
+    <module name="d-rift-etl" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
     <option name="SCRIPT_NAME" value="$PROJECT_DIR$/scripts/verify_compliance.py" />
     <option name="MODULE_MODE" value="false" />

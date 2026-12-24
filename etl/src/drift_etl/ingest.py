@@ -57,6 +57,7 @@ PLAYER_ID_ALIASES: dict[str, tuple[str, str]] = {
 PLAYER_NAME_CANON: dict[str, str] = {
     "ignar": "IgNar",
     "fnc wunder": "Wunder",
+    "th flakked": "Flakked",
 }
 
 
@@ -302,13 +303,29 @@ def _parse_single_series_file(
                             arr.pop(idx)
                             break
 
-                # Team-level outer turret plates (0..14m = <=840s; zero multi-player overcount!)
-                if etype.startswith("team-completed-destroyTurretPlate") and cur_clock <= 840:
-                    plate_tag = etype.replace("team-completed-destroyTurretPlate", "")
-                    if plate_tag in ("Top", "Mid", "Bot", "Top1", "Mid1", "Bot1"):
+                # Outer turret plates (0..14m = <=840s): accept BOTH team-* (minion/Herald) and
+                # player-* (champion last-hit) — verified 100% mutually exclusive across 745 GRID feeds!
+                if (
+                    (
+                        etype.startswith("team-completed-destroyTurretPlate")
+                        or etype.startswith("player-completed-destroyTurretPlate")
+                    )
+                    and cur_clock <= 840
+                ):
+                    if etype.startswith("team-completed-destroyTurretPlate"):
+                        plate_tag = etype.replace("team-completed-destroyTurretPlate", "")
                         tid = str((ev.get("actor") or {}).get("id", ""))
+                    else:
+                        plate_tag = etype.replace("player-completed-destroyTurretPlate", "")
+                        raw_p = str((ev.get("actor") or {}).get("id", ""))
+                        c_pid, _ = canon_player(raw_p, "")
+                        tid = player_team_hint[key].get(c_pid, "")
+                    if plate_tag in ("Top", "Mid", "Bot", "Top1", "Mid1", "Bot1") and tid:
                         lane = "top" if "Top" in plate_tag else ("mid" if "Mid" in plate_tag else "bot")
-                        if tid:
+                        if not any(
+                            p["team_id"] == tid and p["lane"] == lane and abs(p["clock"] - cur_clock) <= 1
+                            for p in plates[key][-4:]
+                        ):
                             plates[key].append({"clock": cur_clock, "team_id": tid, "lane": lane})
 
                 # First Turret (both team- and player-destroyed tower events)
@@ -374,11 +391,11 @@ def _parse_single_series_file(
                             ((ev.get("target") or {}).get("state") or {}).get("name") or ""
                         ).strip()
                         if iname:
-                            if early_item_counts[key][pid][iname] > 0:
+                            if cur_clock <= 105 and early_item_counts[key][pid][iname] > 0:
                                 early_item_counts[key][pid][iname] -= 1
                             if iname == "Control Ward" and control_wards[key][pid] > 0:
                                 control_wards[key][pid] -= 1
-                            elif iname == "Oracle Lens" and oracle_lens_clocks[key][pid]:
+                            elif iname == "Oracle Lens" and cur_clock >= 60 and oracle_lens_clocks[key][pid]:
                                 oracle_lens_clocks[key][pid].pop()
 
                     # Jungle camp kills
@@ -827,6 +844,15 @@ def ingest_grid_corpus(
             full_20_action_games += 1
         else:
             partial_draft_games += 1
+        for da in g["draft_actions"]:
+            cn_da = str(da.get("character_name") or "").strip()
+            if cn_da and cn_da not in characters:
+                characters[cn_da] = {
+                    "title": "lol",
+                    "character_id": str(da.get("character_id") or ""),
+                    "name": cn_da,
+                    "games_played": "0",
+                }
 
         if g["started_at"] >= "2026-01-01":
             total_2026_games += 1

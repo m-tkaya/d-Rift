@@ -69,26 +69,43 @@ def test_player_alias_and_tier_classification() -> None:
     assert canon_player("21565", "Loki ") == ("21565", "Loki")
     assert canon_player("25365", "Ignar") == ("25365", "IgNar")
     assert canon_player("99999", "FNC Wunder") == ("99999", "Wunder")
+    assert canon_player("28555", "TH Flakked") == ("28555", "Flakked")
     assert classify_team_tier(["LCS - Promotion 2026"], "Maryville University") == "tier2"
+    assert classify_team_tier(["LEC - LEC Versus 2026"], "Los Ratones") == "tier2"
     assert classify_team_tier(["LCS - Split 3 2026"], "Cloud9 Kia") == "tier1"
 
 
-def test_all_155_ontology_champions_and_locke_valid() -> None:
-    assert len(CHAMP_TRAITS) >= 155
+def test_all_156_ontology_champions_and_locke_graves_valid() -> None:
+    assert len(CHAMP_TRAITS) >= 156
     for name, tr in CHAMP_TRAITS.items():
         assert tr.damage in ("AD", "AP", "MIX", "TANK"), name
         assert all(r in ROLES for r in tr.prior_roles), name
     locke = get_champ_trait("Locke")
     assert locke.damage == "AP"
     assert locke.prior_roles == ("mid",)
+    graves = get_champ_trait("Graves")
+    assert graves.damage == "AD"
+    assert "jungle" in graves.prior_roles
 
 
-def test_coaching_regime_splits_cloud9_and_flyquest_distinct_ids() -> None:
+def test_coaching_regime_splits_cloud9_kc_fearx_and_flyquest() -> None:
+    r_2025 = resolve_coaching_regime("Cloud9 Kia", "2025-07-10T20:00:00Z", "LTA North 2025")
     r_spring = resolve_coaching_regime("Cloud9 Kia", "2026-04-10T20:00:00Z", "LCS - Split 2 2026")
     r_summer = resolve_coaching_regime("Cloud9 Kia", "2026-09-19T20:00:00Z", "LCS - Split 3 2026")
-    assert r_spring.regime_id != r_summer.regime_id
+    assert r_2025.head_coach == "Reapered"
+    assert r_spring.head_coach == "Inero"
     assert r_summer.head_coach == "IWillDominate"
+    assert len({r_2025.regime_id, r_spring.regime_id, r_summer.regime_id}) == 3
     assert r_summer.verified is True
+
+    kc_2025 = resolve_coaching_regime("Karmine Corp", "2025-06-01T20:00:00Z", "LEC - Spring 2025")
+    kc_2026 = resolve_coaching_regime("Karmine Corp", "2026-04-15T20:00:00Z", "LEC - Spring 2026")
+    assert kc_2025.head_coach == "Reha"
+    assert kc_2026.head_coach == "Reapered"
+    assert "Apples" not in kc_2025.assistants and "Apples" not in kc_2026.assistants
+
+    bfx = resolve_coaching_regime("BNK FearX", "2025-05-01T10:00:00Z", "LCK - Split 2 2025")
+    assert bfx.head_coach == "Ryu"
 
     fq_2025 = resolve_coaching_regime("FlyQuest", "2025-07-10T20:00:00Z", "LTA North 2025")
     fq_2026 = resolve_coaching_regime("FlyQuest", "2026-06-10T20:00:00Z", "LCS 2026")
@@ -397,7 +414,9 @@ def test_generated_v3_data_invariants() -> None:
     assert val["backtest_2026"]["outcome_draft_edge_model"]["max_symmetry_error"] == 0.0
     assert val["hygiene"]["median_gd14_clock_delta_sec"] <= 15
     assert "synergy_lifts" in mdl and "counter_lifts" in mdl and "setup_lifts" in mdl
-    assert len(val.get("parity_vectors", [])) >= 3
+    assert len(val.get("parity_vectors", [])) >= 5
+    assert "elo_plus_first_selection_accuracy" in val["backtest_2026"]["outcome_draft_edge_model"]
+    assert "Graves" in mdl["champions"]
 
     # 3. Tier-1 vs Tier-2 Hygiene, Real Role Baselines (zero PvE DMG%), G2 BrokenBlade, C9 starter-scoped bans
     assert all(p.get("avg_damage_pct") is None for p in idx["players_directory"])
@@ -422,7 +441,15 @@ def test_generated_v3_data_invariants() -> None:
         for pl in td["active_lineup"].values():
             assert "LECTest" not in pl["player_name"]
             assert not pl["player_name"].startswith("FNC ")
+            assert not pl["player_name"].startswith("TH ")
             assert "avg_damage_pct" not in pl
+        for fp in td.get("former_players") or []:
+            assert not fp["player_name"].startswith("TH ")
+        if td["team_name"] == "Cloud9 Kia":
+            # Verify fixed turret-plate ingestion captures player-last-hit plates (~2x+ vs old 1.86/g bug)
+            c9_plates_per_g = sum(td["explorer"]["scenarios"]["all"]["summary"]["plate_shares"].values())
+            assert td["explorer"]["scenarios"]["all"]["summary"]["plates_total_n"] >= td["macro"]["games"] * 2.5
+            assert c9_plates_per_g > 0.98
         if td["team_name"] == "G2 Esports":
             assert td["active_lineup"]["top"]["player_name"] == "BrokenBlade"
         if td["team_name"] == "Cloud9 Kia":
@@ -445,7 +472,7 @@ def test_generated_v3_data_invariants() -> None:
 
 
 def test_2026_real_grid_quest_reward_names_assign_top_and_support() -> None:
-    """Verify actual 2026 GRID quest reward item strings map cleanly to top and support."""
+    """Verify both in-progress and completed 2026 GRID quest strings map cleanly to roles."""
     roster = [
         {"player_id": "p1", "character_name": "Rumble"},
         {"player_id": "p2", "character_name": "Vi"},
@@ -453,28 +480,41 @@ def test_2026_real_grid_quest_reward_names_assign_top_and_support() -> None:
         {"player_id": "p4", "character_name": "Varus"},
         {"player_id": "p5", "character_name": "Nautilus"},
     ]
-    fake_game = {
-        "patch": "16.17",
-        "player_positions": {},
-        "camp_kills": {},
-        "gold_at_8m": {},
-        "early_items": {},
-        "player_box": {
-            "p1": {"items": ["Unleashed Teleport (Top Lane Quest Reward)"], "net_worth": 10200},
-            "p2": {"items": ["Jungle Quest Reward"], "net_worth": 9400},
-            "p3": {"items": ["Mid Lane Quest Reward"], "net_worth": 10500},
-            "p4": {"items": ["Bot Lane Quest Reward"], "net_worth": 11000},
-            "p5": {"items": ["Support Quest Reward"], "net_worth": 6200},
+    for item_variant in (
+        {
+            "p1": ["Unleashed Teleport (Top Lane Quest Reward)"],
+            "p2": ["Jungle Quest Reward"],
+            "p3": ["Mid Lane Quest Reward"],
+            "p4": ["Bot Lane Quest Reward"],
+            "p5": ["Support Quest Reward"],
         },
-    }
-    assigned = _assign_team_roles_pass1(roster, fake_game, "blue")
-    assert assigned == {
-        "p1": "top",
-        "p2": "jungle",
-        "p3": "mid",
-        "p4": "bot",
-        "p5": "support",
-    }
+        {
+            "p1": ["Top Lane Quest"],
+            "p2": ["Jungle Quest"],
+            "p3": ["Mid Lane Quest"],
+            "p4": ["Bot Lane Quest"],
+            "p5": ["Support Quest"],
+        },
+    ):
+        fake_game = {
+            "patch": "16.17",
+            "player_positions": {},
+            "camp_kills": {},
+            "gold_at_8m": {},
+            "early_items": {},
+            "player_box": {
+                pid: {"items": items, "net_worth": 6200 if pid == "p5" else 10200}
+                for pid, items in item_variant.items()
+            },
+        }
+        assigned = _assign_team_roles_pass1(roster, fake_game, "blue")
+        assert assigned == {
+            "p1": "top",
+            "p2": "jungle",
+            "p3": "mid",
+            "p4": "bot",
+            "p5": "support",
+        }
 
 
 def test_fair_decoupled_outcome_baseline_and_unconfounded_weights() -> None:

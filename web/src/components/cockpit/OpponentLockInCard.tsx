@@ -377,8 +377,12 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                 <Compass className="h-3.5 w-3.5 shrink-0" />
                 <span className="break-words">
                   {isTr ? "0–14dk Ormancı Planı" : "0–14m Jungler Plan"} (
-                  {intel.junglerMacro.junglerName}
-                  {intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""})
+                  {intel.junglerMacro.isChampionSpecific
+                    ? `${intel.junglerMacro.junglerName}${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""}`
+                    : isTr
+                      ? `Takım Tabanı${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.junglerName} 0 maç`
+                      : `Team Baseline${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · 0g on ${intel.junglerMacro.junglerName}`}
+                  )
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10.5px] text-[#334155] tabular-nums">

@@ -1006,19 +1006,25 @@ export interface ParityVector {
   opp_picks: string[];
   our_bans: string[];
   opp_bans: string[];
+  prior_series_bans?: string[];
   top8_expected: Array<{ champion: string; raw_score: number; prob: number }>;
 }
 
 export interface EarlyMacroTaskMetrics {
   n: number;
   train_n?: number;
+  scope?: string;
   accuracy: number;
   accuracy_ci95: [number, number];
   logloss: number;
   brier: number;
+  majority_class_accuracy?: number;
   baseline_side_accuracy: number;
   baseline_side_logloss: number;
   baseline_side_brier: number;
+  baseline_elo_side_accuracy?: number;
+  baseline_elo_side_logloss?: number;
+  baseline_elo_side_brier?: number;
   coinflip_logloss: number;
   high_conf_threshold: number;
   high_conf_n: number;
@@ -1085,9 +1091,11 @@ export interface ValidationReportBundle {
       map_side_only_brier: number;
       elo_plus_first_selection_logloss: number;
       elo_plus_first_selection_brier: number;
+      elo_plus_first_selection_accuracy?: number;
       draftedge_full_logloss: number;
       draftedge_full_brier: number;
       draftedge_holdout_accuracy: number;
+      paired_logloss_diff_ci95?: [number, number];
       max_symmetry_error: number;
       symmetric_zero_intercept: boolean;
       non_negative_monotonic?: boolean;

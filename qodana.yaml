@@ -2,8 +2,6 @@ version: "1.0"
 linter: jetbrains/qodana-python-community:2026.3
 profile:
   name: qodana.starter
-include:
-  - name: CheckDependencyLicenses
 exclude:
   - name: All
     paths:

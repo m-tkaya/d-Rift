@@ -195,11 +195,16 @@ def test_generated_early_macro_holdout_invariants() -> None:
     assert js26["high_conf_accuracy"] >= js26["accuracy"]
 
     assert gd26["n"] >= 400
+    assert gd26["scope"] == "post_draft"
     assert gd26["max_symmetry_error"] == 0.0
     assert gd26["logloss"] < gd26["baseline_side_logloss"]
+    assert gd26["logloss"] < gd26["baseline_elo_side_logloss"]
     assert gd26["brier"] < gd26["baseline_side_brier"]
     assert gd26["accuracy"] > gd26["baseline_side_accuracy"]
+    assert gd26["accuracy"] >= gd26["baseline_elo_side_accuracy"]
 
     assert fd26["n"] >= 400
+    assert fd26["scope"] == "post_draft"
     assert fd26["max_symmetry_error"] == 0.0
     assert fd26["logloss"] <= fd26["baseline_side_logloss"]
+    assert "baseline_elo_side_logloss" in fd26

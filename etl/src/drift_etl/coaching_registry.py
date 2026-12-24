@@ -31,6 +31,7 @@ TIER2_TEAM_NAMES = {
     "Fuego",
     "Zeu5 Esports",
     "Karmine Corp Blue",
+    "Los Ratones",
 }
 
 
@@ -60,12 +61,20 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
             "Mid-2026 promotion of IWillDominate to Head Coach for LCS Split 3",
         ),
         (
-            "2025-01-01",
+            "2025-10-15",
             "2026-06-30",
             "Inero",
             ("Veigar v2",),
-            "2025–2026 Spring Regime",
-            "2025 LTA North & 2026 LCS Splits 1–2 coaching staff",
+            "2026 Splits 1–2 Regime",
+            "Inero promoted to Head Coach (Oct 2025 – Jun 2026, LCS Splits 1–2)",
+        ),
+        (
+            "2025-01-01",
+            "2025-10-14",
+            "Reapered",
+            ("Inero", "Veigar v2"),
+            "2025 LTA North Regime",
+            "Reapered 2025 LTA North Head Coach stint (through Oct 2025)",
         ),
     ],
     "LYON": [
@@ -167,12 +176,20 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
     ],
     "Karmine Corp": [
         (
-            "2025-01-01",
+            "2026-01-01",
             "2026-12-31",
+            "Reapered",
+            (),
+            "2026 LEC Regime",
+            "Reapered 2026 LEC Head Coach stint",
+        ),
+        (
+            "2025-01-01",
+            "2025-12-31",
             "Reha",
-            ("Apples",),
-            "2025–2026 LEC Regime",
-            "Karmine Corp LEC coaching staff",
+            (),
+            "2025 LEC Regime",
+            "Karmine Corp 2025 LEC coaching staff",
         ),
     ],
     "Fnatic": [
@@ -217,16 +234,16 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
     ],
     "Team Heretics": [
         (
-            "2026-06-15",
+            "2026-05-11",
             "2026-12-31",
             "Nukeduck",
             (),
             "2026 Summer Regime",
-            "Team Heretics mid-2026 coaching change",
+            "Team Heretics mid-2026 coaching change (signed May 2026)",
         ),
         (
             "2026-01-01",
-            "2026-06-14",
+            "2026-05-10",
             "Hidon",
             (),
             "2026 Spring Regime",
@@ -328,10 +345,10 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
         (
             "2025-01-01",
             "2025-12-31",
-            "Edo",
+            "Ryu",
             ("LirA",),
             "2025 LCK Regime",
-            "BNK FearX 2025 LCK staff",
+            "BNK FearX 2025 LCK coaching staff",
         ),
     ],
     "DRX": [
@@ -394,7 +411,7 @@ def resolve_coaching_regime(team_name: str, iso_date: str, event_name: str) -> C
                 notes=notes,
             )
     year = day[:4] if len(day) >= 4 else "2026"
-    split_tag = event_name if event_name else f"{year} Season"
+    split_tag = f"{year} Season"
     slug = f"{team_name.lower().replace(' ', '_')}__{year}"
     return CoachingRegime(
         regime_id=slug,

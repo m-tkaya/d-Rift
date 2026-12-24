@@ -371,13 +371,13 @@ export const Scoreboard = memo(function Scoreboard({
                   {isTr ? (
                     <>
                       <strong>Dürüstlük Notu:</strong> Kazanma olasılığı modeli Elo+Taraf tabanını çok az geçer
-                      (LogLoss <span className="font-mono">0.6481</span> vs <span className="font-mono">0.6502</span>).
+                      (LogLoss <span className="font-mono">0.6491</span> vs <span className="font-mono">0.6516</span>).
                       Bu yüzden vitrinde karar aracı değil, arka plan bağlamı olarak tutulur.
                     </>
                   ) : (
                     <>
-                      <strong>Honest Model Note:</strong> Win probability beats the Elo+Side baseline only marginally
-                      (LogLoss <span className="font-mono">0.6481</span> vs <span className="font-mono">0.6502</span>),
+                      <strong>Honest Model Note:</strong> Win probability beats the decoupled Elo+Side baseline only marginally
+                      (LogLoss <span className="font-mono">0.6491</span> vs <span className="font-mono">0.6516</span>),
                       so we surface it as context rather than a headline call.
                     </>
                   )}

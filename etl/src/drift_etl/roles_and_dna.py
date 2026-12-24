@@ -36,18 +36,22 @@ ROLE_PERMS = list(itertools.permutations(ROLES))
 # Deterministic Role Quest & Starter Item Ground-Truth Signals (2025 + 2026 Season 16)
 ROLE_QUEST_ITEMS: dict[str, set[str]] = {
     "top": {
+        "Top Lane Quest",
         "Top Lane Quest Reward",
+        "Unleashed Teleport",
         "Unleashed Teleport (Top Lane Quest Reward)",
     },
     "jungle": {
+        "Jungle Quest",
         "Jungle Quest Reward",
         "Scorchclaw Pup",
         "Gustwalker Hatchling",
         "Mosstomper Seedling",
     },
-    "mid": {"Mid Lane Quest Reward"},
-    "bot": {"Bot Lane Quest Reward"},
+    "mid": {"Mid Lane Quest", "Mid Lane Quest Reward"},
+    "bot": {"Bot Lane Quest", "Bot Lane Quest Reward"},
     "support": {
+        "Support Quest",
         "Support Quest Reward",
         "World Atlas",
         "Runic Compass",

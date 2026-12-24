@@ -340,7 +340,7 @@ export function MethodologyDrawer({
             <p className="mt-3 text-[12px] text-[#9A9AA6]">
               {locale === "tr"
                 ? `2026 verisinde Mavi harita tarafı (%${(empirical2026.blue.wr * 100).toFixed(1)}) Kırmızı tarafa (%${(empirical2026.red.wr * 100).toFixed(1)}) karşı +${((empirical2026.blue.wr - empirical2026.red.wr) * 100).toFixed(1)} puan avantaj sağlarken, 1. Seçim (%${(empirical2026.fp.wr * 100).toFixed(1)}) 2. Seçime (%${(empirical2026.sp.wr * 100).toFixed(1)}) karşı +${((empirical2026.fp.wr - empirical2026.sp.wr) * 100).toFixed(1)} puan fark yaratır.`
-                : `Across all ${empirical2026.total_2026_games} official 2026 games, Blue map geometry (${(empirical2026.blue.wr * 100).toFixed(1)}% vs ${(empirical2026.red.wr * 100).toFixed(1)}%, +${((empirical2026.blue.wr - empirical2026.red.wr) * 100).toFixed(1)}pp) outstrips 1st-Pick priority (${(empirical2026.fp.wr * 100).toFixed(1)}% vs ${(empirical2026.sp.wr * 100).toFixed(1)}%, +${((empirical2026.fp.wr - empirical2026.sp.wr) * 100).toFixed(1)}pp).`}
+                : `Across all ${empirical2026.total_2026_games} official Tier-1 2026 games, Blue map geometry (${(empirical2026.blue.wr * 100).toFixed(1)}% vs ${(empirical2026.red.wr * 100).toFixed(1)}%, +${((empirical2026.blue.wr - empirical2026.red.wr) * 100).toFixed(1)}pp) outstrips 1st-Pick priority (${(empirical2026.fp.wr * 100).toFixed(1)}% vs ${(empirical2026.sp.wr * 100).toFixed(1)}%, +${((empirical2026.fp.wr - empirical2026.sp.wr) * 100).toFixed(1)}pp).`}
             </p>
           </section>
 
@@ -406,19 +406,19 @@ export function MethodologyDrawer({
                 <ul className="list-disc pl-4 space-y-1 text-[#D4D4D8]">
                   <li>
                     {locale === "tr"
-                      ? "Varsayılan %50 Sürgüdeki 20-Tur Öneri Motoru (2026 Top-5: %51,98, Python===TS 24/24 birebir)"
-                      : "Default 50% 20-Turn Recommender (2026 Top-5: 51.98%, exact Python===TS 24/24 parity)"}
+                      ? `Varsayılan %50 Sürgüdeki 20-Tur Öneri Motoru (2026 Top-5: %${(bt.next_action_prediction.draftedge_full.top5 * 100).toFixed(2)}, Python===TS ${(validationReport.parity_vectors?.length ?? 5) * 8}/${(validationReport.parity_vectors?.length ?? 5) * 8} birebir)`
+                      : `Default 50% 20-Turn Recommender (2026 Top-5: ${(bt.next_action_prediction.draftedge_full.top5 * 100).toFixed(2)}%, exact Python===TS ${(validationReport.parity_vectors?.length ?? 5) * 8}/${(validationReport.parity_vectors?.length ?? 5) * 8} parity)`}
                   </li>
                   <li>
                     {locale === "tr"
-                      ? "Simetrik Kazanma Olasılığı (LogLoss 0.6481): aktif fit edilen terimler Elo, Taraf, Sıra, Konfor (+0.3023) ve GD@14 (+0.0322); diğer 4 terim L2 tarafından dürüstçe 0.0'a indirilmiştir."
-                      : "Symmetric Win Projection (LogLoss 0.6481): active fitted terms are Elo, Side, Order, Comfort (+0.3023), and GD@14 (+0.0322); 4 zero-signal terms were shrunk honestly to 0.0 by L2 NNLS."}
+                      ? `Simetrik Kazanma Olasılığı (LogLoss ${bt.outcome_draft_edge_model.draftedge_full_logloss.toFixed(4)} vs ${bt.outcome_draft_edge_model.elo_plus_first_selection_logloss.toFixed(4)} Elo+Taraf): aktif fit edilen 4 terim Elo, Taraf, Konfor ve GD@14'tür; bağımsız Seçim Sırası dahil diğer 5 zayıf sinyal L2 NNLS tarafından dürüstçe 0.0'a indirilmiştir.`
+                      : `Symmetric Win Projection (LogLoss ${bt.outcome_draft_edge_model.draftedge_full_logloss.toFixed(4)} vs ${bt.outcome_draft_edge_model.elo_plus_first_selection_logloss.toFixed(4)} Elo+Side): 4 active fitted terms are Elo, Map Side, Comfort, and Lane GD@14; 5 weak-signal terms (including independent Pick Order) were shrunk honestly to 0.0 by L2 NNLS.`}
                   </li>
                   {bt.early_macro_backtest && (
                     <li>
                       {locale === "tr"
-                        ? `Maç Öncesi Erken Makro Backtest (2026 Holdout): Ormancı Başlangıç %${(bt.early_macro_backtest.jungle_start.accuracy * 100).toFixed(1)} (Yüksek Güven %${(bt.early_macro_backtest.jungle_start.high_conf_accuracy * 100).toFixed(1)}, LL ${bt.early_macro_backtest.jungle_start.logloss.toFixed(4)}), GD@14 Liderliği %${(bt.early_macro_backtest.early_gold_lead_14m.accuracy * 100).toFixed(1)} (LL ${bt.early_macro_backtest.early_gold_lead_14m.logloss.toFixed(4)}), İlk Ejder %${(bt.early_macro_backtest.first_dragon.accuracy * 100).toFixed(1)}.`
-                        : `Pre-Game Early-Macro Backtest (2026 Holdout): Jungle Start ${(bt.early_macro_backtest.jungle_start.accuracy * 100).toFixed(1)}% (High-Conf ${(bt.early_macro_backtest.jungle_start.high_conf_accuracy * 100).toFixed(1)}%, LL ${bt.early_macro_backtest.jungle_start.logloss.toFixed(4)}), GD@14 Lead ${(bt.early_macro_backtest.early_gold_lead_14m.accuracy * 100).toFixed(1)}% (LL ${bt.early_macro_backtest.early_gold_lead_14m.logloss.toFixed(4)}), First Dragon ${(bt.early_macro_backtest.first_dragon.accuracy * 100).toFixed(1)}%.`}
+                        ? `Draft Sonrası Erken Makro Backtest (2026 Holdout): Ormancı Başlangıç %${(bt.early_macro_backtest.jungle_start.accuracy * 100).toFixed(1)} (Yüksek Güven %${(bt.early_macro_backtest.jungle_start.high_conf_accuracy * 100).toFixed(1)}, LL ${bt.early_macro_backtest.jungle_start.logloss.toFixed(4)} vs ${bt.early_macro_backtest.jungle_start.baseline_side_logloss.toFixed(4)} taraf tabanı), GD@14 Liderliği %${(bt.early_macro_backtest.early_gold_lead_14m.accuracy * 100).toFixed(1)} (LL ${bt.early_macro_backtest.early_gold_lead_14m.logloss.toFixed(4)} vs ${(bt.early_macro_backtest.early_gold_lead_14m.baseline_elo_side_logloss ?? bt.early_macro_backtest.early_gold_lead_14m.baseline_side_logloss).toFixed(4)} Elo+Taraf), İlk Ejder %${(bt.early_macro_backtest.first_dragon.accuracy * 100).toFixed(1)} (taraf tabanına yakın — temkinli bağlam).`
+                        : `Post-Draft Early-Macro Backtest (2026 Holdout): Jungle Start ${(bt.early_macro_backtest.jungle_start.accuracy * 100).toFixed(1)}% (ties side majority; High-Conf ${(bt.early_macro_backtest.jungle_start.high_conf_accuracy * 100).toFixed(1)}%, LL ${bt.early_macro_backtest.jungle_start.logloss.toFixed(4)} vs ${bt.early_macro_backtest.jungle_start.baseline_side_logloss.toFixed(4)} side prior), GD@14 Lead ${(bt.early_macro_backtest.early_gold_lead_14m.accuracy * 100).toFixed(1)}% (LL ${bt.early_macro_backtest.early_gold_lead_14m.logloss.toFixed(4)} vs ${(bt.early_macro_backtest.early_gold_lead_14m.baseline_elo_side_logloss ?? bt.early_macro_backtest.early_gold_lead_14m.baseline_side_logloss).toFixed(4)} Elo+Side), First Dragon ${(bt.early_macro_backtest.first_dragon.accuracy * 100).toFixed(1)}% (near side prior — treat cautiously).`}
                     </li>
                   )}
                 </ul>
