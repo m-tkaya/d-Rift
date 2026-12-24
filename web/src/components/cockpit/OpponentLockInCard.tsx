@@ -380,8 +380,8 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                   {intel.junglerMacro.isChampionSpecific
                     ? `${intel.junglerMacro.junglerName}${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""}`
                     : isTr
-                      ? `Takım Tabanı${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.junglerName} 0 maç`
-                      : `Team Baseline${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · 0g on ${intel.junglerMacro.junglerName}`}
+                      ? `Takım Tabanı${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.junglerName} ${intel.junglerMacro.rosterGames} maç`
+                      : `Team Baseline${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.rosterGames}g on ${intel.junglerMacro.junglerName}`}
                   )
                 </span>
               </div>

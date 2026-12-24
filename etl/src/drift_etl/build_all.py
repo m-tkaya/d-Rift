@@ -89,7 +89,10 @@ def _extract_obj_timeline(g: dict[str, Any]) -> list[list[Any]]:
     return cleaned
 
 
-def _build_patch_and_tournament_intel(games: list[dict[str, Any]]) -> dict[str, Any]:
+def _build_patch_and_tournament_intel(
+    games: list[dict[str, Any]],
+    team_tiers: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """
     Build empirical Patch-to-Patch Meta Shift & Tournament Patch Progression bundle (`patch_intel.json`, ~24 KB).
     100% derived from real GRID matches — zero invented patch notes!
@@ -105,16 +108,28 @@ def _build_patch_and_tournament_intel(games: list[dict[str, Any]]) -> dict[str, 
 
     patches_sorted = sorted(by_patch.keys(), key=parse_patch_tuple)
 
+    def _is_tier1_patch_game(g: dict[str, Any]) -> bool:
+        if is_promotion_event(g.get("event", "")):
+            return False
+        if team_tiers:
+            if team_tiers.get(g.get("team1_id", "")) != "tier1":
+                return False
+            if team_tiers.get(g.get("team2_id", "")) != "tier1":
+                return False
+        return True
+
     # Precompute per-patch champion presence, pick, ban, win counts
     patch_pres_rates: dict[str, dict[str, float]] = {}
     patch_pick_rates: dict[str, dict[str, float]] = {}
     patch_ban_rates: dict[str, dict[str, float]] = {}
     patch_champ_wr: dict[str, dict[str, tuple[int, int]]] = {}
+    filtered_by_patch: dict[str, list[dict[str, Any]]] = {}
 
     for pch in patches_sorted:
         raw_pgames = by_patch[pch]
-        tier1_pgames = [g for g in raw_pgames if not is_promotion_event(g.get("event", ""))]
+        tier1_pgames = [g for g in raw_pgames if _is_tier1_patch_game(g)]
         pgames = tier1_pgames if len(tier1_pgames) >= 8 else raw_pgames
+        filtered_by_patch[pch] = pgames
         n = max(1, len(pgames))
         pres_c: Counter[str] = Counter()
         pick_c: Counter[str] = Counter()
@@ -145,9 +160,7 @@ def _build_patch_and_tournament_intel(games: list[dict[str, Any]]) -> dict[str, 
 
     patches_out: list[dict[str, Any]] = []
     for idx_p, pch in enumerate(patches_sorted):
-        raw_pgames = by_patch[pch]
-        tier1_pgames = [g for g in raw_pgames if not is_promotion_event(g.get("event", ""))]
-        pgames = tier1_pgames if len(tier1_pgames) >= 8 else raw_pgames
+        pgames = filtered_by_patch[pch]
         n = len(pgames)
         major = parse_patch_tuple(pch)[0] or 16
         blue_w = fp_w = red_fp_n = grub_fb_n = drake_n = 0
@@ -173,23 +186,26 @@ def _build_patch_and_tournament_intel(games: list[dict[str, Any]]) -> dict[str, 
             if m1.get("first_dragon") or ((g.get("macro") or {}).get(g["team2_id"]) or {}).get("first_dragon"):
                 drake_n += 1
 
-        # Prior baseline: up to 3 immediately preceding patches in the same season with >= 6 games
+        # Prior baseline: up to 3 immediately preceding patches in the same season with >= 4 filtered games
         prev_patches = [
             p_prev
             for p_prev in patches_sorted[max(0, idx_p - 4) : idx_p]
-            if (parse_patch_tuple(p_prev)[0] or 16) == major and len(by_patch[p_prev]) >= 4
+            if (parse_patch_tuple(p_prev)[0] or 16) == major and len(filtered_by_patch[p_prev]) >= 4
         ][-3:]
         if not prev_patches and idx_p > 0:
             prev_patches = patches_sorted[max(0, idx_p - 2) : idx_p]
 
         prev_pres_avg: dict[str, float] = {}
         if prev_patches:
-            tot_prev_g = sum(len(by_patch[pp]) for pp in prev_patches)
+            tot_prev_g = sum(len(filtered_by_patch[pp]) for pp in prev_patches)
             all_prev_c = set()
             for pp in prev_patches:
                 all_prev_c.update(patch_pres_rates[pp].keys())
             for cn in all_prev_c:
-                w_sum = sum(patch_pres_rates[pp].get(cn, 0.0) * len(by_patch[pp]) for pp in prev_patches)
+                w_sum = sum(
+                    patch_pres_rates[pp].get(cn, 0.0) * len(filtered_by_patch[pp])
+                    for pp in prev_patches
+                )
                 prev_pres_avg[cn] = w_sum / max(1, tot_prev_g)
 
         cur_pres = patch_pres_rates[pch]
@@ -777,7 +793,10 @@ def build_all_bundles(
         corpus.games,
         causal_replay_traces=model_bundle.get("causal_replay_traces"),
     )
-    patch_intel_payload = _build_patch_and_tournament_intel(corpus.games)
+    team_tiers_map = {
+        tid: td.get("tier", "tier1") for tid, td in dossiers_bundle["teams"].items()
+    }
+    patch_intel_payload = _build_patch_and_tournament_intel(corpus.games, team_tiers_map)
     elapsed = round(time.perf_counter() - t0, 2)
 
     teams_index_payload = {

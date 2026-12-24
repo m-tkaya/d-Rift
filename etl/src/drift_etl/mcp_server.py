@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -130,7 +131,24 @@ class DRiftDataStore:
         for cname in champs:
             if cname.lower() == q:
                 return cname
+        q_norm = re.sub(r"[^a-z0-9]", "", q)
+        for cname, cdata in champs.items():
+            dd_key = str((cdata or {}).get("dd_key") or "").lower()
+            if dd_key and dd_key == q:
+                return cname
+            if q_norm and re.sub(r"[^a-z0-9]", "", cname.lower()) == q_norm:
+                return cname
         raise ValueError(f"Unknown champion '{raw}'.")
+
+
+def _parse_int_arg(value: Any, name: str, default: int | None = None) -> int:
+    if value is None:
+        if default is not None:
+            return default
+        raise ValueError(f"{name} is required and must be an integer.")
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{name} must be an integer, got {type(value).__name__}.")
+    return int(value)
 
 
 class DRiftMcpServer:
@@ -138,6 +156,13 @@ class DRiftMcpServer:
 
     def __init__(self, data_dir: Path) -> None:
         self.store = DRiftDataStore(data_dir)
+        vr = self.store.validation_report
+        bt26 = vr.get("backtest_2026") or {}
+        na26 = (bt26.get("next_action_prediction") or {}).get("draftedge_full") or {}
+        om26 = bt26.get("outcome_draft_edge_model") or {}
+        t5_pct = f"{float(na26.get('top5', 0.517)) * 100:.2f}%"
+        g35_pct = f"{float(na26.get('fearless_g3_5_top5', 0.5297)) * 100:.2f}%"
+        ll_str = f"{float(om26.get('draftedge_full_logloss', 0.6491)):.4f}"
         self._tool_defs: list[dict[str, Any]] = [
             {
                 "name": "list_teams",
@@ -200,7 +225,7 @@ class DRiftMcpServer:
             {
                 "name": "predict_draft_turn",
                 "description": (
-                    "Score live draft candidates with exact Python===TypeScript parity (51.98% 2026 holdout "
+                    f"Score live draft candidates with exact Python===TypeScript parity ({t5_pct} 2026 holdout "
                     "Top-5) for any 2026 First Selection turn (seq 1..20), returning Top-K actions, probabilities, "
                     "open-role distributions, and Pick Steal Risk (LOCK NOW / CONTESTED / DELAYABLE)."
                 ),
@@ -247,8 +272,8 @@ class DRiftMcpServer:
                 "name": "get_validation_proof",
                 "description": (
                     "Return d-Rift's verified zero-leakage 2025-H2 validation and 2026 out-of-sample holdout "
-                    "benchmarks: Draft Next-Action Top-5 (51.98%), Hard Fearless G3-5 (52.92%), Symmetric Outcome "
-                    "Model (0.6481 LogLoss, MaxSymErr=0.0), Early-Game Macro Backtest (Jungle Start, GD@14, First Dragon), "
+                    f"benchmarks: Draft Next-Action Top-5 ({t5_pct}), Hard Fearless G3-5 ({g35_pct}), Symmetric Outcome "
+                    f"Model ({ll_str} LogLoss, MaxSymErr=0.0), Early-Game Macro Backtest (Jungle Start, GD@14, First Dragon), "
                     "and GRID data hygiene counts."
                 ),
                 "inputSchema": {"type": "object", "properties": {}},
@@ -456,7 +481,7 @@ class DRiftMcpServer:
         region_q = str(args.get("region") or "").strip().lower()
         tier_q = str(args.get("tier") or "all").strip().lower()
         search_q = str(args.get("search") or "").strip().lower()
-        limit = max(1, min(50, int(args.get("limit") or 20)))
+        limit = max(1, min(50, _parse_int_arg(args.get("limit"), "limit", default=20)))
 
         rows = []
         for item in self.store.teams_index.get("teams", []):
@@ -568,9 +593,13 @@ class DRiftMcpServer:
             "our_picks_to_protect": our_protect,
         }
 
-    def _canon_champ_list(self, items: Any) -> list[str]:
+    def _canon_champ_list(self, items: Any, field_name: str = "champions") -> list[str]:
+        if items is None:
+            return []
+        if isinstance(items, (str, bytes)) or not isinstance(items, (list, tuple, set)):
+            raise ValueError(f"'{field_name}' must be a JSON array of champion name strings.")
         out: list[str] = []
-        for raw in items or []:
+        for raw in items:
             s = str(raw).strip()
             if not s:
                 continue
@@ -582,8 +611,8 @@ class DRiftMcpServer:
 
     def _tool_fearless_role_pinch(self, args: dict[str, Any]) -> dict[str, Any]:
         opp = self.store.get_team(str(args.get("opponent_team") or ""))
-        burned = set(self._canon_champ_list(args.get("burned_champions")))
-        extra_bans = set(self._canon_champ_list(args.get("extra_bans")))
+        burned = set(self._canon_champ_list(args.get("burned_champions"), "burned_champions"))
+        extra_bans = set(self._canon_champ_list(args.get("extra_bans"), "extra_bans"))
         blocked = burned | extra_bans
 
         role_rows = []
@@ -645,7 +674,7 @@ class DRiftMcpServer:
         action_type = str(args.get("action_type") or "").strip().lower()
         if action_type not in ("ban", "pick"):
             raise ValueError("action_type must be 'ban' or 'pick'.")
-        seq_num = int(args.get("seq_num") or 0)
+        seq_num = _parse_int_arg(args.get("seq_num"), "seq_num")
         if not (1 <= seq_num <= 20):
             raise ValueError("seq_num must be between 1 and 20.")
         expected_action = DRAFT_SCHEDULE_2026[seq_num - 1][2]
@@ -655,15 +684,15 @@ class DRiftMcpServer:
                 f"requires action_type='{expected_action}', got '{action_type}'."
             )
 
-        our_picks = self._canon_champ_list(args.get("our_picks"))
-        opp_picks = self._canon_champ_list(args.get("opp_picks"))
-        our_bans = self._canon_champ_list(args.get("our_bans"))
-        opp_bans = self._canon_champ_list(args.get("opp_bans"))
-        burned = self._canon_champ_list(args.get("burned_fearless"))
-        prior_bans = set(self._canon_champ_list(args.get("prior_series_bans")))
+        our_picks = self._canon_champ_list(args.get("our_picks"), "our_picks")
+        opp_picks = self._canon_champ_list(args.get("opp_picks"), "opp_picks")
+        our_bans = self._canon_champ_list(args.get("our_bans"), "our_bans")
+        opp_bans = self._canon_champ_list(args.get("opp_bans"), "opp_bans")
+        burned = self._canon_champ_list(args.get("burned_fearless"), "burned_fearless")
+        prior_bans = set(self._canon_champ_list(args.get("prior_series_bans"), "prior_series_bans"))
         acting_pids = [str(p) for p in args["acting_pids"]] if args.get("acting_pids") else None
         opp_pids = [str(p) for p in args["opp_pids"]] if args.get("opp_pids") else None
-        top_k = max(1, min(15, int(args.get("top_k") or 5)))
+        top_k = max(1, min(15, _parse_int_arg(args.get("top_k"), "top_k", default=5)))
 
         unavailable = set(our_picks + opp_picks + our_bans + opp_bans + burned)
         raw_scores, probs, our_open, opp_open = self._score_slot_exact(
@@ -806,11 +835,22 @@ class DRiftMcpServer:
     def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:
         method = req.get("method")
         req_id = req.get("id")
-        params = req.get("params") or {}
+        raw_params = req.get("params")
 
         # Notifications (no id) must not receive a response
         if req_id is None and isinstance(method, str) and method.startswith("notifications/"):
             return None
+
+        if raw_params is None:
+            params: dict[str, Any] = {}
+        elif isinstance(raw_params, dict):
+            params = raw_params
+        else:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32602, "message": "Invalid params: expected a JSON object."},
+            }
 
         if method == "initialize":
             client_proto = str(params.get("protocolVersion") or MCP_PROTOCOL_VERSION)
@@ -836,7 +876,20 @@ class DRiftMcpServer:
 
         if method == "tools/call":
             tool_name = str(params.get("name") or "")
-            tool_args = params.get("arguments") or {}
+            raw_tool_args = params.get("arguments")
+            if raw_tool_args is None:
+                tool_args: dict[str, Any] = {}
+            elif isinstance(raw_tool_args, dict):
+                tool_args = raw_tool_args
+            else:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {
+                        "code": -32602,
+                        "message": "Invalid params: tool 'arguments' must be a JSON object.",
+                    },
+                }
             dispatch = {
                 "list_teams": self._tool_list_teams,
                 "scout_matchup": self._tool_scout_matchup,
@@ -910,7 +963,14 @@ class DRiftMcpServer:
                 sys.stdout.flush()
                 continue
 
-            resp = self.handle_request(req)
+            try:
+                resp = self.handle_request(req)
+            except Exception as exc:
+                resp = {
+                    "jsonrpc": "2.0",
+                    "id": req.get("id"),
+                    "error": {"code": -32603, "message": f"Internal error: {exc}"},
+                }
             if resp is not None:
                 sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
                 sys.stdout.flush()

@@ -782,10 +782,14 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         evs = [e.strip() for e in (tm.get("events") or "").split(";") if e.strip()]
         team_tier_map[tid] = classify_team_tier(evs, tm.get("name", ""))
 
-    # 1. Contemporaneous patch-window top 15 OPs (Tier-1 games preferred!)
+    # 1. Contemporaneous patch-window top 15 OPs (Tier-1 games only — excludes Promotion & Tier-2 guest teams!)
     games_by_patch: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for g in all_games:
-        if not is_promotion_event(g.get("event", "")):
+        if (
+            not is_promotion_event(g.get("event", ""))
+            and team_tier_map.get(g["team1_id"]) == "tier1"
+            and team_tier_map.get(g["team2_id"]) == "tier1"
+        ):
             games_by_patch[g["patch"]].append(g)
 
     contemp_patch_ops: dict[str, set[str]] = {}

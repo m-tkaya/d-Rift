@@ -1973,8 +1973,40 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     })!;
     expect(intel.junglerMacro).not.toBeNull();
     expect(intel.junglerMacro!.isChampionSpecific).toBe(false);
+    expect(intel.junglerMacro!.rosterGames).toBe(0);
 
-    // Prototype pollution guard in parseCoachPack + new d_rift_coach_pack_v1 schema
+    // 1-game jungler (absent from jungler_plan_reads due to <2g threshold) must report rosterGames=1, never 0g!
+    const oneGameJgl = lyon.active_lineup.jungle.pool.find((p) => p.games === 1);
+    if (oneGameJgl) {
+      const oneMacro = computeLiveMacroPlanRead({
+        ourTeam: c9,
+        oppTeam: lyon,
+        ourPicks: [],
+        oppPicks: [oneGameJgl.champion],
+        model,
+        locale: "en",
+      });
+      const oneRes = resolveTeamRolesAndFlex([oneGameJgl.champion], model, lyon, lyon.active_lineup, "en");
+      const oneIntel = buildOpponentLockInIntel({
+        oppTeam: lyon,
+        oppLineup: lyon.active_lineup,
+        ourTeam: c9,
+        ourLineup: c9.active_lineup,
+        oppPicks: [oneGameJgl.champion],
+        oppResolved: oneRes.resolvedPicks,
+        ourOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+        oppOpenRoleProbs: oneRes.openRoleProbs,
+        unavailable: new Set([oneGameJgl.champion]),
+        liveMacro: oneMacro,
+        model,
+        locale: "en",
+      });
+      if (oneIntel?.junglerMacro) {
+        expect(oneIntel.junglerMacro.rosterGames).toBe(1);
+      }
+    }
+
+    // Prototype pollution guard in parseCoachPack + new d_rift_coach_pack_v1 schema preserved on round-trip
     const bo5 = autoFillBo5Series("comfort_first", c9, lyon, model);
     const serialized = serializeCoachPack({
       ourTeamId: c9.team_id,
@@ -1987,6 +2019,7 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       stageRules: [],
     });
     expect(JSON.parse(serialized).schema).toBe("d_rift_coach_pack_v1");
+    expect(parseCoachPack(serialized)?.schema).toBe("d_rift_coach_pack_v1");
 
     const poisoned = parseCoachPack(
       JSON.stringify({

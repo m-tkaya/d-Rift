@@ -6,7 +6,7 @@ This folder stores **real, verifiable JetBrains workflow evidence** captured ins
 
 | File | Description |
 |---|---|
-| [`junie-sessions.md`](junie-sessions.md) | Full factual log of our PyCharm + JetBrains Air / JetBrains AI engineering sessions, exact prompts, modified files, Qodana notes, and verification results (`27/27 pytest`, `71/71 vitest` = `98` automated tests, `verify_compliance.py PASS`). |
+| [`junie-sessions.md`](junie-sessions.md) | Full factual log of our PyCharm + JetBrains Air / JetBrains AI engineering sessions, exact prompts, modified files, Qodana notes, and verification results (`28/28 pytest`, `71/71 vitest` = `99` automated tests, `verify_compliance.py PASS`). |
 | [`01-pycharm-air-opponent-card.jpg`](01-pycharm-air-opponent-card.jpg) | Real PyCharm 2026.3.2 + JetBrains Air session compacting `OpponentLockInCard.tsx`, cleaning unused web imports, running Qodana on `etl/`, and passing automated tests + `verify_compliance.py`. |
 | [`02-pycharm-inspections.png`](02-pycharm-inspections.png) | PyCharm `Code → Inspect Code` whole-project analysis on `d-rift` confirming **0 JavaScript/TypeScript errors** and **0 Python errors**. |
 | [`03-pycharm-compliance-pass.jpg`](03-pycharm-compliance-pass.jpg) | PyCharm one-click Run Configuration (`d-Rift: Compliance & Test Gatekeeper`) passing with `0 errors, 0 warning(s)` and exit code `0`. |
@@ -21,4 +21,4 @@ This folder stores **real, verifiable JetBrains workflow evidence** captured ins
 - `.idea/runConfigurations/dRift_Build_ETL.xml` — 1-click GRID ETL rebuild
 - `.idea/runConfigurations/dRift_MCP_Server.xml` — 1-click read-only stdio MCP server (`scripts/drift_mcp.py`) for JetBrains AI Assistant / Junie (6 deterministic scouting & exact-parity draft tools, `$0` runtime)
 - `.junie/guidelines.md` — Spec-driven safety constitution enforced during JetBrains Air / Junie sessions
-- `qodana.yaml` + `.github/workflows/ci.yml` — Automated JetBrains Qodana (`2026.3`) static analysis + GitHub Actions CI (`27/27 pytest` + `71/71 vitest` = `98` automated tests)
+- `qodana.yaml` + `.github/workflows/ci.yml` — Automated JetBrains Qodana (`2026.3`) static analysis + GitHub Actions CI (`28/28 pytest` + `71/71 vitest` = `99` automated tests)

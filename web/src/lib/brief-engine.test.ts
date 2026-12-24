@@ -511,5 +511,26 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     }).find((i) => i.kind === "side");
     expect(lyonSide).toBeDefined();
     expect(lyonSide!.detail).not.toContain("Force them onto Blue + 2nd Pick");
+
+    // 2026 RoFS red_sp denial check (e.g. G2 Esports 9-2 on Red + 2nd Pick):
+    // NEVER advise "Take Blue Side" (that hands opponent Red + 2nd Pick!). Must advise 2nd Pick (or Red Side).
+    const g2Meta = teamsIndex.teams.find((tm) => tm.team_name === "G2 Esports");
+    if (g2Meta) {
+      const g2: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${g2Meta.team_id}.json`), "utf-8")
+      );
+      const g2Side = buildOpponentBrief({
+        ourTeam: c9,
+        oppTeam: g2,
+        model,
+        teamsIndex,
+        locale: "en",
+      }).find((i) => i.kind === "side");
+      expect(g2Side).toBeDefined();
+      if (g2Side!.headline.includes("Red + 2nd Pick")) {
+        expect(g2Side!.detail).toContain("2nd Pick");
+        expect(g2Side!.detail).not.toContain("Take Blue Side");
+      }
+    }
   });
 });

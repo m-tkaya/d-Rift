@@ -1686,7 +1686,7 @@ export function parseCoachPack(rawJson: string): CoachPackExport | null {
 
     const cleanPool = sanitizePoolOverrides(parsed.poolOverrides);
     return {
-      schema: "draftedge_coach_pack_v1",
+      schema: "d_rift_coach_pack_v1",
       exportedAt: typeof parsed.exportedAt === "string" ? parsed.exportedAt : new Date().toISOString(),
       ourTeamId: parsed.ourTeamId.slice(0, 40),
       ourTeamName: typeof parsed.ourTeamName === "string" ? parsed.ourTeamName.slice(0, 80) : "",
@@ -3598,6 +3598,7 @@ export interface OpponentLockInIntel {
   junglerMacro: {
     junglerName: string;
     isChampionSpecific: boolean;
+    rosterGames: number;
     sampleN: number;
     startTopPct: number;
     primaryGankLane: "top" | "mid" | "bot" | null;
@@ -3854,11 +3855,15 @@ export function buildOpponentLockInIntel(params: {
   const oppJunglerResolved = oppResolved.find(
     (r) => r.primaryRole === "jungle" && r.confidence >= 0.55
   );
+  const oppJunglerRosterGames = oppJunglerResolved
+    ? (oppLineup.jungle?.pool?.find((p) => p.champion === oppJunglerResolved.champion)?.games ?? 0)
+    : 0;
   const junglerMacro =
     liveMacro && oppJunglerResolved
       ? {
           junglerName: oppJunglerResolved.champion,
           isChampionSpecific: Boolean(liveMacro.conditionedOnJungler),
+          rosterGames: oppJunglerRosterGames,
           sampleN: liveMacro.junglerSampleN,
           startTopPct: Math.round(liveMacro.startTopProb * 100),
           primaryGankLane: liveMacro.primaryGankLane,

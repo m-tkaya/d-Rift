@@ -180,7 +180,7 @@ export const IntelTabs = memo(function IntelTabs({
               ]}
             />
             <span className="rounded-full bg-[#10B981]/14 border border-[#10B981]/25 px-3 py-1 font-mono text-[11px] font-semibold text-[#34D399]">
-              LogLoss 0.6481 · P(A)+P(B)=100%
+              LogLoss 0.6491 · P(A)+P(B)=100%
             </span>
           </div>
 
@@ -375,8 +375,8 @@ export const IntelTabs = memo(function IntelTabs({
                     title={t(locale, "draft_edge_heading")}
                     subtitle={
                       isTr
-                        ? `Güven aralığı ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6481`
-                        : `Uncertainty band ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6481`
+                        ? `Güven aralığı ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6491`
+                        : `Uncertainty band ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6491`
                     }
                   />
                   <div className="space-y-2 text-[13px] tabular-nums">
@@ -429,8 +429,8 @@ export const IntelTabs = memo(function IntelTabs({
                     ))}
                     <p className="pt-2 text-[11.5px] text-[#64748B] leading-relaxed">
                       {isTr
-                        ? "Şeffaflık: Kazanma modeli Elo+Taraf tabanını çok az geçtiği için karar yerine bağlam olarak gösterilir. %52,0 Top-5 öneri motoru ise canlı draftta ana karar sinyali olarak çalışır."
-                        : "Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 52.0% Top-5 action predictor drives live decisions."}
+                        ? "Şeffaflık: Kazanma modeli Elo+Taraf tabanını çok az geçtiği için karar yerine bağlam olarak gösterilir. %51,7 Top-5 öneri motoru ise canlı draftta ana karar sinyali olarak çalışır."
+                        : "Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 51.7% Top-5 action predictor drives live decisions."}
                     </p>
                   </div>
                 </div>

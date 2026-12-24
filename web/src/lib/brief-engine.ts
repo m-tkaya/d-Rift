@@ -623,12 +623,20 @@ export function buildOpponentBrief({
     const oppHasDangerousSide = bestCell.wr >= 0.5;
     // Under 2026 First Selection (RoFS), the holder chooses ONE axis (Map Side OR Pick Order),
     // and the opponent picks the remaining axis — never claim we can force both unilaterally!
+    // Exact single-axis denial per cell:
+    // - blue_fp / red_fp -> take 1st Pick (opponent forced onto 2nd Pick)
+    // - blue_sp          -> take Blue Side (opponent forced onto Red Side)
+    // - red_sp           -> take 2nd Pick or Red Side (opponent cannot get Red + 2nd Pick!)
     const denialAxisEn = bestCell.key.endsWith("fp")
       ? "Take 1st Pick when holding selection so they cannot open on"
-      : "Take Blue Side when holding selection to disrupt their";
+      : bestCell.key === "blue_sp"
+        ? "Take Blue Side when holding selection so they cannot land on"
+        : "Take 2nd Pick (or Red Side) when holding selection so they cannot land on";
     const denialAxisTr = bestCell.key.endsWith("fp")
       ? "Seçim hakkı sende iken 1. Seçimi alarak onları şu düzenden kopar:"
-      : "Seçim hakkı sende iken Mavi Tarafı alarak şu düzeni boz:";
+      : bestCell.key === "blue_sp"
+        ? "Seçim hakkı sende iken Mavi Tarafı alarak onları şu düzenden kopar:"
+        : "Seçim hakkı sende iken 2. Seçimi (veya Kırmızı Tarafı) alarak onları şu düzenden kopar:";
 
     const weakNoteEn =
       weakestCell && weakestCell.games >= 5

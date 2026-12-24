@@ -204,7 +204,7 @@ def test_generated_early_macro_holdout_invariants() -> None:
     assert gd26["accuracy"] >= gd26["baseline_elo_side_accuracy"]
 
     assert fd26["n"] >= 400
-    assert fd26["scope"] == "post_draft"
+    assert fd26["scope"] == "pre_game"
     assert fd26["max_symmetry_error"] == 0.0
     assert fd26["logloss"] <= fd26["baseline_side_logloss"]
     assert "baseline_elo_side_logloss" in fd26

@@ -315,7 +315,7 @@ samp {
    Ensures deep secondary workspaces & drawers (Scouting, Players, Pool Matrix,
    Film Room, Whiteboard, Modals) automatically inherit crisp Studio Light contrast
    while leaving intentional `.obsidian-stage` spotlights untouched. */
-.studio-light-scope :where([class*="text-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#1D4ED8]"]):not([class*="bg-[#2563EB]"]):not([class*="bg-[#3B82F6]"]):not([class*="bg-[#DC2626]"]):not([class*="bg-[#E11D48]"]):not([class~="bg-[#F43F5E]"]):not([class*="bg-[#059669]"]):not([class*="bg-[#10B981]"]):not([class*="bg-[#D97706]"]):not([class*="bg-[#7C3AED]"]):not([class*="bg-[#A21CAF]"]):not([class*="bg-[#0E1014]"]):not([class*="bg-[#0F172A]"]):not([class*="bg-[#111"]):not([class~="bg-black"]):not([class*="bg-red-"]):not([class*="bg-blue-"]):not([class*="bg-emerald-"]):not([class*="from-[#38BDF8]"]):not([class*="from-[#F43F5E]"]) {
+.studio-light-scope :where([class~="text-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#1D4ED8]"]):not([class~="bg-[#2563EB]"]):not([class~="bg-[#3B82F6]"]):not([class~="bg-[#DC2626]"]):not([class~="bg-[#E11D48]"]):not([class~="bg-[#F43F5E]"]):not([class~="bg-[#059669]"]):not([class~="bg-[#10B981]"]):not([class~="bg-[#D97706]"]):not([class~="bg-[#7C3AED]"]):not([class~="bg-[#A21CAF]"]):not([class~="bg-[#0E1014]"]):not([class~="bg-[#0F172A]"]):not([class~="bg-[#111827]"]):not([class~="bg-black"]):not([class*="bg-red-"]):not([class*="bg-blue-"]):not([class*="bg-emerald-"]):not([class*="from-[#38BDF8]"]):not([class*="from-[#F43F5E]"]) {
   color: #0f172a;
 }
 
@@ -405,100 +405,115 @@ samp {
   }
 }
 
-.obsidian-dark-scope :where([class*="bg-[#F4F5F7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="bg-[#F4F5F7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: #0a0b0e;
 }
 
-.obsidian-dark-scope :where([class*="bg-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-white/"]):not([data-team-crest]):not([class*="text-[#05070B]"]):not([class*="text-[#0E1014]"]):not([class*="text-[#09090B]"]) {
+.obsidian-dark-scope :where([class~="bg-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]):not([class~="text-[#09090B]"]) {
   background-color: #12141a;
 }
 
-.obsidian-dark-scope :where([class*="bg-[#F8F9FB]"], [class*="bg-[#F1F5F9]"], [class*="bg-[#EEF0F4]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="text-[#05070B]"]):not([class*="text-[#0E1014]"]) {
+.obsidian-dark-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]) {
   background-color: #191c24;
 }
 
-.obsidian-dark-scope :where([class*="hover:bg-[#F8F9FB]"], [class*="hover:bg-[#F4F5F7]"], [class*="hover:bg-[#EEF0F4]"], [class*="hover:bg-[#F1F5F9]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="hover:bg-[#F8F9FB]"], [class~="hover:bg-[#F4F5F7]"], [class~="hover:bg-[#EEF0F4]"], [class~="hover:bg-[#F1F5F9]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: #212530;
 }
 
 /* Active jet-black pills in Light Mode become stark crisp white pills on Dark Graphite (Linear/Vercel craft) */
-.obsidian-dark-scope :where([class*="bg-[#0E1014]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) {
+.obsidian-dark-scope :where([class~="bg-[#0E1014]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) {
   background-color: #f4f5f7;
   color: #0e1014;
 }
 
-.obsidian-dark-scope :where([class*="bg-[#0E1014]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) *:not([class*="bg-[#2563EB]"]):not([class*="bg-[#1D4ED8]"]):not([class*="bg-[#DC2626]"]):not([class*="bg-[#059669]"]) {
+.obsidian-dark-scope :where([class~="bg-[#0E1014]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) *:not([class~="bg-[#2563EB]"]):not([class~="bg-[#1D4ED8]"]):not([class~="bg-[#DC2626]"]):not([class~="bg-[#059669]"]) {
   color: #0e1014;
 }
 
-.obsidian-dark-scope :where([class*="border-[#E2E5EC]"], [class*="border-[#EEF0F4]"], [class*="border-[#E6E9F0]"], [class*="border-[#D8DCE6]"], [class*="border-[#CBD5E1]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="border-[#E2E5EC]"], [class~="border-[#EEF0F4]"], [class~="border-[#E6E9F0]"], [class~="border-[#D8DCE6]"], [class~="border-[#CBD5E1]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   border-color: #252a36;
 }
 
-.obsidian-dark-scope :where([class*="divide-[#EEF0F4]"]) > :not([hidden]) ~ :not([hidden]) {
+.obsidian-dark-scope :where([class~="divide-[#EEF0F4]"]) > :not([hidden]) ~ :not([hidden]) {
   border-color: #222631;
 }
 
-.obsidian-dark-scope :where([class*="text-[#0F172A]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#0E1014]"]) {
+.obsidian-dark-scope :where([class~="text-[#0F172A]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#0E1014]"]) {
   color: #f4f5f7;
 }
 
-.obsidian-dark-scope :where([class*="text-[#334155]"], [class*="text-[#475569]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#0E1014]"]) {
+.obsidian-dark-scope :where([class~="text-[#334155]"], [class~="text-[#475569]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#0E1014]"]) {
   color: #cbd5e1;
 }
 
-.obsidian-dark-scope :where([class*="text-[#64748B]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#0E1014]"]) {
+.obsidian-dark-scope :where([class~="text-[#64748B]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#0E1014]"]) {
   color: #94a3b8;
 }
 
-/* Crisp dark-surface semantic tints for status panels & badges */
-.obsidian-dark-scope :where([class*="bg-[#EFF6FF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+/* Crisp dark-surface semantic tints for status panels & badges (exact token matches only — never collide with hover:*) */
+.obsidian-dark-scope :where([class~="bg-[#EFF6FF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(37, 99, 235, 0.16);
 }
-.obsidian-dark-scope :where([class*="border-[#BFDBFE]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="hover:bg-[#EFF6FF]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(37, 99, 235, 0.22);
+}
+.obsidian-dark-scope :where([class~="border-[#BFDBFE]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   border-color: rgba(59, 130, 246, 0.35);
 }
-.obsidian-dark-scope :where([class*="text-[#1D4ED8]"], [class*="text-[#1E3A8A]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="text-[#1D4ED8]"], [class~="text-[#1E3A8A]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   color: #60a5fa;
 }
 
-.obsidian-dark-scope :where([class*="bg-[#FEF2F2]"], [class*="bg-[#FEE2E2]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="bg-[#FEF2F2]"], [class~="bg-[#FEE2E2]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(220, 38, 38, 0.16);
 }
-.obsidian-dark-scope :where([class*="border-[#FECACA]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="hover:bg-[#FEF2F2]"], [class~="hover:bg-[#FEE2E2]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(220, 38, 38, 0.24);
+}
+.obsidian-dark-scope :where([class~="border-[#FECACA]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   border-color: rgba(239, 68, 68, 0.38);
 }
-.obsidian-dark-scope :where([class*="text-[#DC2626]"], [class*="text-[#B91C1C]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="text-[#DC2626]"], [class~="text-[#B91C1C]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   color: #f87171;
 }
 
-.obsidian-dark-scope :where([class*="bg-[#ECFDF5]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="bg-[#ECFDF5]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(5, 150, 105, 0.16);
 }
-.obsidian-dark-scope :where([class*="border-[#A7F3D0]"], [class*="border-[#6EE7B7]"], [class*="border-[#D1FAE5]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="border-[#A7F3D0]"], [class~="border-[#6EE7B7]"], [class~="border-[#D1FAE5]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   border-color: rgba(16, 185, 129, 0.35);
 }
-.obsidian-dark-scope :where([class*="text-[#047857]"], [class*="text-[#059669]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="text-[#047857]"], [class~="text-[#059669]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   color: #34d399;
 }
 
-.obsidian-dark-scope :where([class*="bg-[#FFFBEB]"], [class*="bg-[#FEF3C7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="bg-[#FFFBEB]"], [class~="bg-[#FEF3C7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(217, 119, 6, 0.16);
 }
-.obsidian-dark-scope :where([class*="border-[#FDE68A]"], [class*="border-[#FCD34D]"], [class*="border-[#FEF3C7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="hover:bg-[#FFFBEB]"], [class~="hover:bg-[#FEF3C7]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(217, 119, 6, 0.24);
+}
+.obsidian-dark-scope :where([class~="border-[#FDE68A]"], [class~="border-[#FCD34D]"], [class~="border-[#FEF3C7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   border-color: rgba(245, 158, 11, 0.36);
 }
-.obsidian-dark-scope :where([class*="text-[#B45309]"], [class*="text-[#92400E]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="text-[#B45309]"], [class~="text-[#92400E]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   color: #fbbf24;
 }
 
-.obsidian-dark-scope :where([class*="bg-[#F5F3FF]"], [class*="bg-[#FDF4FF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="bg-[#F5F3FF]"], [class~="bg-[#FDF4FF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(124, 58, 237, 0.18);
 }
-.obsidian-dark-scope :where([class*="border-[#DDD6FE]"], [class*="border-[#F0ABFC]"], [class*="border-[#F5D0FE]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="hover:bg-[#F5F3FF]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(124, 58, 237, 0.26);
+}
+.obsidian-dark-scope :where([class~="border-[#DDD6FE]"], [class~="border-[#F0ABFC]"], [class~="border-[#F5D0FE]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   border-color: rgba(167, 139, 250, 0.38);
 }
-.obsidian-dark-scope :where([class*="text-[#6D28D9]"], [class*="text-[#A21CAF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="text-[#6D28D9]"], [class~="text-[#A21CAF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #c4b5fd;
+}
+.obsidian-dark-scope :where([class~="hover:text-[#6D28D9]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
   color: #c4b5fd;
 }
 

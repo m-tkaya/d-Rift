@@ -1188,6 +1188,8 @@ export function DraftCockpitView({
     aiStrategy,
     model,
     locale,
+    isTr,
+    onToggleAutoOpponent,
     setActions,
   ]);
 

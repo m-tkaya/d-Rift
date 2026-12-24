@@ -2193,7 +2193,9 @@ export function autoFillBo5Series(
   strategy: "comfort_first" | "save_comfort_g45",
   ourTeam: TeamDossier | undefined,
   oppTeam: TeamDossier | undefined,
-  model: DraftModelBundle
+  model: DraftModelBundle,
+  ourLineupOverride?: Record<Role, PlayerProfile>,
+  oppLineupOverride?: Record<Role, PlayerProfile>
 ): Bo5GamePlan[] {
   const usedGlobal = new Set<string>();
   const oppP1Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {} : {};
@@ -2216,8 +2218,13 @@ export function autoFillBo5Series(
     allByRole[r] = [...activeMeta, ...deepFallback];
   }
 
-  const pickOrderedCandidates = (team: TeamDossier | undefined, r: Role, avoidRisk: boolean): string[] => {
-    const pool = (team?.active_lineup[r]?.pool ?? [])
+  const pickOrderedCandidates = (
+    team: TeamDossier | undefined,
+    lineup: Record<Role, PlayerProfile> | undefined,
+    r: Role,
+    avoidRisk: boolean
+  ): string[] => {
+    const pool = (lineup?.[r]?.pool ?? team?.active_lineup[r]?.pool ?? [])
       .filter(
         (p) =>
           (model.champions[p.champion]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN ||
@@ -2248,7 +2255,7 @@ export function autoFillBo5Series(
   // Fill opponent expected picks chronologically (pro opponents spend comfort early in G1–G3!)
   for (const gi of oppGameOrder) {
     for (const r of ROLES) {
-      const oppCands = pickOrderedCandidates(oppTeam, r, false);
+      const oppCands = pickOrderedCandidates(oppTeam, oppLineupOverride, r, false);
       const chosenOpp = oppCands.find((c) => !usedGlobal.has(c));
       if (chosenOpp) {
         plans[gi].oppExpected[r] = chosenOpp;
@@ -2262,7 +2269,7 @@ export function autoFillBo5Series(
     let adCount = 0;
     let apCount = 0;
     for (const r of ROLES) {
-      const ourCands = pickOrderedCandidates(ourTeam, r, true);
+      const ourCands = pickOrderedCandidates(ourTeam, ourLineupOverride, r, true);
       const chosenOur =
         ourCands.find((c) => {
           if (usedGlobal.has(c)) return false;
@@ -2329,7 +2336,8 @@ export function lintBo5Series(
   ourTeam: TeamDossier | undefined,
   oppTeam: TeamDossier | undefined,
   model: DraftModelBundle,
-  locale: Locale = "en"
+  locale: Locale = "en",
+  ourLineupOverride?: Record<Role, PlayerProfile>
 ): Bo5LintIssue[] {
   const issues: Bo5LintIssue[] = [];
   const allPlanned = new Set<string>();
@@ -2348,7 +2356,7 @@ export function lintBo5Series(
   const findSafeSwap = (r: Role, avoidSet: Set<string>): string | undefined => {
     const isSafe = (ch: string) =>
       !avoidSet.has(ch) && (oppP1BansAll[ch] ?? 0) < 0.14 && (ourProtectAll.get(ch) ?? 0) < 0.24;
-    const pool = ourTeam?.active_lineup[r]?.pool ?? [];
+    const pool = ourLineupOverride?.[r]?.pool ?? ourTeam?.active_lineup[r]?.pool ?? [];
     for (const pe of pool) {
       if (isSafe(pe.champion)) return pe.champion;
     }

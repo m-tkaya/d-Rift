@@ -331,6 +331,7 @@ def _summarize_binary_task(
     high_conf_margin: float = 0.20,
     check_symmetry: bool = False,
     elo_side_weights: np.ndarray | None = None,
+    scope: str = "post_draft",
 ) -> dict[str, Any]:
     if not rows:
         return {}
@@ -362,7 +363,7 @@ def _summarize_binary_task(
 
     out: dict[str, Any] = {
         "n": int(len(y)),
-        "scope": "post_draft",
+        "scope": scope,
         "accuracy": round(float(np.mean(hits_mod)), 4),
         "accuracy_ci95": _bootstrap_ci_95(hits_mod.tolist()),
         "logloss": round(_logloss(p_mod), 4),
@@ -470,6 +471,7 @@ def run_early_macro_walkforward_backtest(
             high_conf_margin=hc_margin,
             check_symmetry=check_sym,
             elo_side_weights=w_es,
+            scope="pre_game" if task_key == "first_dragon" else "post_draft",
         )
         res["train_n"] = int(len(train_rows))
         if task_key == "jungle_start":

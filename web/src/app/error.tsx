@@ -10,21 +10,41 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const showDetail = process.env.NODE_ENV !== "production" && Boolean(error?.message);
   return (
-    <div className="min-h-screen bg-[#F4F5F7] text-[#0F172A] flex items-center justify-center p-6">
-      <div className="max-w-md w-full rounded-2xl border border-[#E2E5EC] bg-white p-6 shadow-[0_8px_24px_-12px_rgba(14,16,20,0.12)] space-y-4">
+    <div
+      className="min-h-screen flex items-center justify-center p-6"
+      style={{ backgroundColor: "var(--bg-canvas, #F4F5F7)", color: "var(--ink-primary, #0F172A)" }}
+    >
+      <div
+        className="max-w-md w-full rounded-2xl border p-6 shadow-[0_8px_24px_-12px_rgba(14,16,20,0.18)] space-y-4"
+        style={{
+          backgroundColor: "var(--bg-surface, #FFFFFF)",
+          borderColor: "var(--border-subtle, #E2E5EC)",
+        }}
+      >
         <div className="flex items-center gap-2.5 text-[#DC2626]">
           <AlertTriangle className="h-5 w-5 shrink-0" />
           <h1 className="font-broadcast text-[20px] font-extrabold uppercase tracking-tight">
             Workspace Recovery
           </h1>
         </div>
-        <p className="text-[13px] text-[#334155] leading-relaxed">
+        <p
+          className="text-[13px] leading-relaxed"
+          style={{ color: "var(--ink-secondary, #334155)" }}
+        >
           An unexpected rendering error interrupted the coaching workspace. Your local scrim notes
           and stage rules remain safe in browser storage.
         </p>
-        {error?.message && (
-          <div className="rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-3 py-2 font-mono text-[11px] text-[#64748B] break-words">
+        {showDetail && (
+          <div
+            className="rounded-lg border px-3 py-2 font-mono text-[11px] break-words"
+            style={{
+              backgroundColor: "var(--bg-raised, #F8F9FB)",
+              borderColor: "var(--border-subtle, #E2E5EC)",
+              color: "var(--ink-muted, #64748B)",
+            }}
+          >
             {error.message}
           </div>
         )}

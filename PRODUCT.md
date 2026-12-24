@@ -32,7 +32,7 @@ d-Rift is a pro League of Legends macro scouting, Bo5 Hard Fearless series plann
 
 ## Capabilities and Constraints
 
-- **Must preserve 100% of existing product logic and tests:** `tsc --noEmit` (0 errors), `vitest` (`71/71` including `40/40` Python===TS parity), `pytest` (`27/27` including early-macro zero-leakage & MCP parity), `next build`, and `python scripts/verify_compliance.py` (`PASS`) — **98 automated tests**.
+- **Must preserve 100% of existing product logic and tests:** `tsc --noEmit` (0 errors), `vitest` (`71/71` including `40/40` Python===TS parity), `pytest` (`28/28` including early-macro zero-leakage & MCP parity), `next build`, and `python scripts/verify_compliance.py` (`PASS`) — **99 automated tests**.
 - **Bundle & compliance constraints:** Do not modify `web/public/data/*.json` beyond `< 4.00 MB` (`3.96 MB` verified). Zero raw GRID files. Zero occurrences of the legacy brand name anywhere in rendered UI. Public UI defaults to English (`COMP-06`) while maintaining EN/TR key parity in `i18n.ts`.
 - **Responsive breakpoints:** Must hold clean layout with zero horizontal overflow at `1440×900`, `1272×800` (3-column Live Draft intact), and `390×844` mobile.
 - **Interaction craft:** Apply Emil Kowalski design-engineering discipline (tactile `:active` scale feedback, custom `ease-out` curves, origin-aware popovers, zero animation on high-frequency keyboard actions, interruptible transitions, `prefers-reduced-motion` support).
@@ -47,7 +47,7 @@ d-Rift is a pro League of Legends macro scouting, Bo5 Hard Fearless series plann
 
 - `web/public/data/*.json` — 1,697 official 2025–2026 GRID matches (444 in 2026 + 1,253 in 2025; `44` teams, `156` champions, `validation_report.json`, `draft_model.json`, `patch_intel.json`, `showcase_series.json`).
 - `docs/jetbrains/` — 4 verified PyCharm 2026.3 + JetBrains Air + Live MCP + Inspect Code + Compliance gate screenshots.
-- Automated verification suite (`71/71` Vitest, `27/27` Pytest = **98 tests**, `verify_compliance.py`).
+- Automated verification suite (`71/71` Vitest, `28/28` Pytest = **99 tests**, `verify_compliance.py`).
 
 ## Product Principles
 

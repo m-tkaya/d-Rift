@@ -189,8 +189,8 @@ export const ChampionGrid = memo(function ChampionGrid({
           className="flex items-center gap-1.5 text-[11px] text-[#475569]"
           title={
             isTr
-              ? "0 = Saf Yama Metası, 50 = Dengeli (%52,0 Backtest), 100 = Kanıtlı Oyuncu Konforu."
-              : "0 = Pure Patch Meta, 50 = Balanced (52.0% Backtest), 100 = Proven Player Comfort."
+              ? "0 = Saf Yama Metası, 50 = Dengeli (%51,7 Backtest), 100 = Kanıtlı Oyuncu Konforu."
+              : "0 = Pure Patch Meta, 50 = Balanced (51.7% Backtest), 100 = Proven Player Comfort."
           }
         >
           <button

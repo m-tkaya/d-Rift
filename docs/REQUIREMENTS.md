@@ -69,7 +69,7 @@
 - **FR-13 (Riot-Compliant 1-Page Printable Stage Sheet):**
   - Dedicated `@media print` A4/Letter single-page high-contrast tactical sheet containing matchup Coach DNA summary, priority bans & picks to protect, IF–THEN decision tree / Duo-Lock warnings, cumulative Fearless lockout grid + pinched roles, First Selection note, and 3-bullet early macro plan.
 - **FR-14 (Screen 3 — Model & Backtest Lab):**
-  - Displays transparent data hygiene pipeline (`745 series → 1,697 valid games → 1,684 full 20-action drafts`), 2026 First Selection empirical breakdown (`67.5% Red-Side FP in LCS 2026`, `52.4%` across 2026 holdout), and full 2026 walk-forward backtest tables (Top-1/3/5 Hit Rate, Log-Loss, Game 3–5 Fearless subset, 95% bootstrap CIs).
+  - Displays transparent data hygiene pipeline (`745 series → 1,697 valid games → 1,684 full 20-action drafts`), 2026 First Selection empirical breakdown (`67.5% Red-Side FP in LCS 2026`, `53.83%` across 2026 holdout), and full 2026 walk-forward backtest tables (Top-1/3/5 Hit Rate, Log-Loss, Game 3–5 Fearless subset, 95% bootstrap CIs).
 
 ---
 

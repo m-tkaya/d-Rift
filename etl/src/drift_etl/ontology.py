@@ -1,8 +1,8 @@
 """
 Tactical Champion Ontology & Counter-Protection Setup Tell Knowledge Base.
 
-Covers all 155 pro League of Legends champions appearing in the 2025-2026 GRID
-dataset (including 2025-2026 releases: Ambessa, Aurora, Mel, Yunara, Zaahen, Locke).
+Covers all 156 pro League of Legends champions appearing in the 2025-2026 GRID
+dataset (including banned-only Graves and 2025-2026 releases: Ambessa, Aurora, Mel, Yunara, Zaahen, Locke).
 Empirical role probabilities, win rates, synergies, and counters are calibrated
 from actual GRID feeds and blended with these structural tactical traits.
 """

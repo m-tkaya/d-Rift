@@ -145,8 +145,8 @@ export function Bo5SeriesPlanner({
   const activePinch = pinchSummaryByRole[activePinchRole];
 
   const issues = useMemo(
-    () => lintBo5Series(plans, ourTeam, oppTeam, model, locale),
-    [plans, ourTeam, oppTeam, model, locale]
+    () => lintBo5Series(plans, ourTeam, oppTeam, model, locale, activeOurLineup),
+    [plans, ourTeam, oppTeam, model, locale, activeOurLineup]
   );
 
   const errorCount = issues.filter((i) => i.severity === "error").length;
@@ -232,7 +232,7 @@ export function Bo5SeriesPlanner({
       saveChamp,
       savedInG45,
     };
-  }, [enemyPoolCliff, ourTeam.active_lineup, plans, activeFillStrategy, locale]);
+  }, [enemyPoolCliff, activeOurLineup, plans, activeFillStrategy, locale]);
 
   const fearlessDirectivePinchByRole = useMemo(() => {
     if (pinchSide === "opp" && pinchGame === 4 && pinchBanCount === 3) {
@@ -281,7 +281,14 @@ export function Bo5SeriesPlanner({
   }, [model.champions, plans]);
 
   const handleAutoFill = (strategy: "comfort_first" | "save_comfort_g45") => {
-    const generated = autoFillBo5Series(strategy, ourTeam, oppTeam, model);
+    const generated = autoFillBo5Series(
+      strategy,
+      ourTeam,
+      oppTeam,
+      model,
+      activeOurLineup,
+      activeOppLineup
+    );
     onChangePlans(generated);
     setActiveFillStrategy(strategy);
     toast.success(
@@ -690,8 +697,8 @@ export function Bo5SeriesPlanner({
               {/* 5 Lane Rows */}
               <div className="space-y-2.5">
                 {ROLES.map((r) => {
-                  const ourPl = ourTeam.active_lineup[r];
-                  const oppPl = oppTeam.active_lineup[r];
+                  const ourPl = activeOurLineup[r];
+                  const oppPl = activeOppLineup[r];
                   return (
                     <div
                       key={r}

@@ -19,7 +19,13 @@ export function loadCoachNotes(): CoachNote[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (n): n is CoachNote =>
-        Boolean(n && typeof n.id === "string" && typeof n.target === "string" && typeof n.text === "string")
+        Boolean(
+          n &&
+            typeof n.id === "string" &&
+            (n.scope === "team" || n.scope === "player" || n.scope === "champion") &&
+            typeof n.target === "string" &&
+            typeof n.text === "string"
+        )
     );
   } catch {
     return [];

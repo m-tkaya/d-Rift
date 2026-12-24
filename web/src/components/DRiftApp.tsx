@@ -662,6 +662,8 @@ export function DRiftApp({
     }
   }, []);
 
+  const pendingImportedBo5Ref = useRef<{ pairKey: string; plans: Bo5GamePlan[] } | null>(null);
+
   const handleImportCoachPack = useCallback(
     (pack: CoachPackExport) => {
       const mismatch =
@@ -670,6 +672,10 @@ export function DRiftApp({
         const hasOur = teamsIndex.teams.some((tm) => tm.team_id === pack.ourTeamId);
         const hasOpp = teamsIndex.teams.some((tm) => tm.team_id === pack.oppTeamId);
         if (hasOur && hasOpp && pack.ourTeamId !== pack.oppTeamId) {
+          pendingImportedBo5Ref.current = {
+            pairKey: `${pack.ourTeamId}:${pack.oppTeamId}`,
+            plans: pack.bo5Plans,
+          };
           void Promise.all([
             fetchTeamIfNeeded(pack.ourTeamId),
             fetchTeamIfNeeded(pack.oppTeamId),
@@ -677,17 +683,30 @@ export function DRiftApp({
             if (loadedOur && loadedOpp) {
               setOurTeamId(pack.ourTeamId);
               setOppTeamId(pack.oppTeamId);
+              setBo5Plans(pack.bo5Plans);
+              setActions(Array(20).fill(""));
+              setBurnedFearless([]);
+              setPriorSeriesBans({});
+              setGameNumber(1);
+              setActiveReplayGame(null);
+              setActiveBlueprint(null);
+              persistMatchupUrlAndStorage(pack.ourTeamId, pack.oppTeamId);
               toast.info(
                 locale === "tr"
                   ? `Eşleşme pakete göre güncellendi: ${pack.ourTeamName} vs ${pack.oppTeamName}.`
                   : `Switched matchup to match Coach Pack: ${pack.ourTeamName} vs ${pack.oppTeamName}.`,
                 { duration: 2800 }
               );
+            } else {
+              pendingImportedBo5Ref.current = null;
             }
           });
+        } else {
+          setBo5Plans(pack.bo5Plans);
         }
+      } else {
+        setBo5Plans(pack.bo5Plans);
       }
-      setBo5Plans(pack.bo5Plans);
       if (pack.scrimIntel.length > 0) {
         setScrimIntel((prev) => {
           const merged = [
@@ -726,7 +745,7 @@ export function DRiftApp({
         });
       }
     },
-    [ourTeamId, oppTeamId, teamsIndex.teams, locale, fetchTeamIfNeeded]
+    [ourTeamId, oppTeamId, teamsIndex.teams, locale, fetchTeamIfNeeded, persistMatchupUrlAndStorage]
   );
 
   const handleOpenFilmRoom = useCallback(
@@ -897,6 +916,13 @@ export function DRiftApp({
   );
 
   useEffect(() => {
+    const pairKey = `${ourTeam.team_id}:${oppTeam.team_id}`;
+    if (pendingImportedBo5Ref.current?.pairKey === pairKey) {
+      const imported = pendingImportedBo5Ref.current.plans;
+      pendingImportedBo5Ref.current = null;
+      setBo5Plans(imported);
+      return;
+    }
     setBo5Plans(autoFillBo5Series("comfort_first", ourTeam, oppTeam, model));
   }, [ourTeam.team_id, oppTeam.team_id, model]);
 

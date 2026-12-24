@@ -368,6 +368,78 @@ def test_mcp_get_validation_proof_matches_report(mcp_server: DRiftMcpServer) -> 
     )
     assert resp is not None and resp["result"]["isError"] is False
     sc = resp["result"]["structuredContent"]
-    assert sc["parity_vectors_count"] >= 3
+    assert sc["parity_vectors_count"] >= 5
     assert "early_macro_backtest" in sc["backtest_2026"]
     assert sc["backtest_2026"]["next_action_prediction"]["draftedge_full"]["top5"] > 0.50
+
+    # Dynamic tools/list descriptions stay synced to validation_report.json (zero stale literals)
+    t5_str = f"{sc['backtest_2026']['next_action_prediction']['draftedge_full']['top5'] * 100:.2f}%"
+    ll_str = f"{sc['backtest_2026']['outcome_draft_edge_model']['draftedge_full_logloss']:.4f}"
+    list_resp = mcp_server.handle_request({"jsonrpc": "2.0", "id": 61, "method": "tools/list"})
+    assert list_resp is not None
+    by_name = {t["name"]: t["description"] for t in list_resp["result"]["tools"]}
+    assert t5_str in by_name["predict_draft_turn"]
+    assert ll_str in by_name["get_validation_proof"]
+
+
+def test_mcp_hardening_non_dict_params_string_lists_bool_and_ddragon_keys(
+    mcp_server: DRiftMcpServer,
+) -> None:
+    # 1. Non-dict JSON-RPC params must return -32602 instead of raising AttributeError
+    arr_params = mcp_server.handle_request(
+        {"jsonrpc": "2.0", "id": 70, "method": "tools/call", "params": ["bad"]}
+    )
+    assert arr_params is not None and arr_params["error"]["code"] == -32602
+
+    # 2. String instead of array for champion lists must return isError=True (never char-split!)
+    str_bans = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 71,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {
+                    "acting_team": "LYON",
+                    "opp_team": "Cloud9 Kia",
+                    "action_type": "ban",
+                    "seq_num": 1,
+                    "our_bans": "Orianna",
+                },
+            },
+        }
+    )
+    assert str_bans is not None and str_bans["result"]["isError"] is True
+
+    # 3. Boolean seq_num must be rejected cleanly
+    bool_seq = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 72,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {
+                    "acting_team": "Cloud9 Kia",
+                    "opp_team": "LYON",
+                    "action_type": "ban",
+                    "seq_num": True,
+                },
+            },
+        }
+    )
+    assert bool_seq is not None and bool_seq["result"]["isError"] is True
+
+    # 4. DDragon & stripped champion keys resolve cleanly
+    assert mcp_server.store.resolve_champion("KSante") == "K'Sante"
+    assert mcp_server.store.resolve_champion("LeeSin") == "Lee Sin"
+    assert mcp_server.store.resolve_champion("JarvanIV") == "Jarvan IV"
+    assert mcp_server.store.resolve_champion("MonkeyKing") == "Wukong"
+
+    # 5. Tier-1 patch isolation on v16.1–v16.3 (no Tier-2 guest teams polluting LEC Versus patches)
+    pi = json.loads((PUBLIC_DATA_DIR / "patch_intel.json").read_text(encoding="utf-8"))
+    by_p = {p["patch"]: p for p in pi["patches"]}
+    assert by_p["16.1"]["games"] == 13
+    assert by_p["16.2"]["games"] == 41
+    assert by_p["16.3"]["games"] == 60
+    assert by_p["16.17"]["games"] == 22
