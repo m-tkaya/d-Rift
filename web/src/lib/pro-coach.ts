@@ -1,6 +1,6 @@
 import type { CoachNote } from "./coach-notes";
 import type { CoachGuardedSuggestion, ResolvedPickRole } from "./draft-engine";
-import { ROLES } from "./draft-engine";
+import { recommendSlotActions, ROLES } from "./draft-engine";
 import { roleLabel } from "./i18n";
 import { trAccusative, trGenitive } from "./tr-grammar";
 import type {
@@ -1566,23 +1566,128 @@ function sanitizePoolOverrides(raw: unknown): PoolTierOverrideMap | undefined {
 }
 
 export function parseCoachPack(rawJson: string): CoachPackExport | null {
+  if (typeof rawJson !== "string" || rawJson.length === 0 || rawJson.length > 512 * 1024) {
+    return null;
+  }
   try {
     const parsed = JSON.parse(rawJson);
-    if (!parsed || parsed.schema !== "draftedge_coach_pack_v1") return null;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      (parsed.schema !== "draftedge_coach_pack_v1" && parsed.schema !== "d_rift_coach_pack_v1")
+    ) {
+      return null;
+    }
     if (typeof parsed.ourTeamId !== "string" || typeof parsed.oppTeamId !== "string") return null;
     if (!Array.isArray(parsed.bo5Plans) || parsed.bo5Plans.length !== 5) return null;
+
+    const sanitizeRolePickMap = (raw: unknown): Partial<Record<Role, string>> => {
+      const out: Partial<Record<Role, string>> = {};
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+      for (const r of ROLES) {
+        const val = (raw as Record<string, unknown>)[r];
+        if (typeof val === "string" && val.trim().length > 0 && val.length <= 64) {
+          out[r] = val.trim();
+        }
+      }
+      return out;
+    };
+
+    const cleanPlans: Bo5GamePlan[] = [];
+    for (let i = 0; i < 5; i++) {
+      const gp = parsed.bo5Plans[i];
+      if (!gp || typeof gp !== "object" || Array.isArray(gp)) return null;
+      const gn = typeof gp.gameNumber === "number" && gp.gameNumber >= 1 && gp.gameNumber <= 5 ? gp.gameNumber : i + 1;
+      cleanPlans.push({
+        gameNumber: gn,
+        ourPicks: sanitizeRolePickMap(gp.ourPicks),
+        oppExpected: sanitizeRolePickMap(gp.oppExpected),
+        notes: typeof gp.notes === "string" ? gp.notes.slice(0, 500) : "",
+      });
+    }
+
+    const cleanScrim: ScrimIntelEntry[] = Array.isArray(parsed.scrimIntel)
+      ? (parsed.scrimIntel as unknown[])
+          .filter(
+            (x: unknown): x is Record<string, unknown> =>
+              Boolean(x && typeof x === "object" && !Array.isArray(x)) &&
+              typeof (x as Record<string, unknown>).id === "string" &&
+              typeof (x as Record<string, unknown>).teamId === "string" &&
+              typeof (x as Record<string, unknown>).champion === "string" &&
+              ROLES.includes((x as Record<string, unknown>).role as Role) &&
+              ((x as Record<string, unknown>).threat === "must_ban" ||
+                (x as Record<string, unknown>).threat === "watch")
+          )
+          .slice(0, 200)
+          .map((x: Record<string, unknown>) => ({
+            id: String(x.id).slice(0, 80),
+            teamId: String(x.teamId).slice(0, 40),
+            teamName: typeof x.teamName === "string" ? x.teamName.slice(0, 80) : "",
+            playerName: typeof x.playerName === "string" ? x.playerName.slice(0, 60) : "",
+            role: x.role as Role,
+            champion: String(x.champion).slice(0, 60),
+            threat: x.threat as ScrimThreatLevel,
+            note: typeof x.note === "string" ? x.note.slice(0, 240) : "",
+            createdAt: typeof x.createdAt === "string" ? x.createdAt : new Date().toISOString(),
+          }))
+      : [];
+
+    const cleanNotes: CoachNote[] = Array.isArray(parsed.coachNotes)
+      ? (parsed.coachNotes as unknown[])
+          .filter(
+            (x: unknown): x is Record<string, unknown> =>
+              Boolean(x && typeof x === "object" && !Array.isArray(x)) &&
+              typeof (x as Record<string, unknown>).id === "string" &&
+              typeof (x as Record<string, unknown>).text === "string" &&
+              ((x as Record<string, unknown>).scope === "team" ||
+                (x as Record<string, unknown>).scope === "player" ||
+                (x as Record<string, unknown>).scope === "champion")
+          )
+          .slice(0, 200)
+          .map((x: Record<string, unknown>) => ({
+            id: String(x.id).slice(0, 80),
+            scope: x.scope as CoachNote["scope"],
+            target: typeof x.target === "string" ? x.target.slice(0, 80) : "",
+            text: String(x.text).slice(0, 500),
+            createdAt: typeof x.createdAt === "string" ? x.createdAt : new Date().toISOString(),
+          }))
+      : [];
+
+    const cleanRules: StageRule[] = Array.isArray(parsed.stageRules)
+      ? (parsed.stageRules as unknown[])
+          .filter(
+            (x: unknown): x is Record<string, unknown> =>
+              Boolean(x && typeof x === "object" && !Array.isArray(x)) &&
+              typeof (x as Record<string, unknown>).id === "string" &&
+              typeof (x as Record<string, unknown>).ifCondition === "string" &&
+              typeof (x as Record<string, unknown>).thenAction === "string"
+          )
+          .slice(0, 100)
+          .map((x: Record<string, unknown>) => ({
+            id: String(x.id).slice(0, 80),
+            teamId:
+              typeof x.teamId === "string" && x.teamId.trim().length > 0
+                ? x.teamId.slice(0, 40)
+                : parsed.oppTeamId.slice(0, 40),
+            ifCondition: String(x.ifCondition).slice(0, 240),
+            thenAction: String(x.thenAction).slice(0, 240),
+            createdAt: typeof x.createdAt === "string" ? x.createdAt : new Date().toISOString(),
+            auto: typeof x.auto === "boolean" ? x.auto : undefined,
+          }))
+      : [];
+
     const cleanPool = sanitizePoolOverrides(parsed.poolOverrides);
     return {
       schema: "draftedge_coach_pack_v1",
       exportedAt: typeof parsed.exportedAt === "string" ? parsed.exportedAt : new Date().toISOString(),
-      ourTeamId: parsed.ourTeamId,
-      ourTeamName: typeof parsed.ourTeamName === "string" ? parsed.ourTeamName : "",
-      oppTeamId: parsed.oppTeamId,
-      oppTeamName: typeof parsed.oppTeamName === "string" ? parsed.oppTeamName : "",
-      bo5Plans: parsed.bo5Plans,
-      scrimIntel: Array.isArray(parsed.scrimIntel) ? parsed.scrimIntel : [],
-      coachNotes: Array.isArray(parsed.coachNotes) ? parsed.coachNotes : [],
-      stageRules: Array.isArray(parsed.stageRules) ? parsed.stageRules : [],
+      ourTeamId: parsed.ourTeamId.slice(0, 40),
+      ourTeamName: typeof parsed.ourTeamName === "string" ? parsed.ourTeamName.slice(0, 80) : "",
+      oppTeamId: parsed.oppTeamId.slice(0, 40),
+      oppTeamName: typeof parsed.oppTeamName === "string" ? parsed.oppTeamName.slice(0, 80) : "",
+      bo5Plans: cleanPlans,
+      scrimIntel: cleanScrim,
+      coachNotes: cleanNotes,
+      stageRules: cleanRules,
       poolOverrides: cleanPool,
     };
   } catch {
@@ -2041,7 +2146,16 @@ export function matchesCoachGridFilter(params: {
     oppScrimIntel = [],
   } = params;
   if (filter === "all") return true;
-  if (filter === "flex") return isChampionFlex(champ);
+  if (filter === "flex") {
+    if (isChampionFlex(champ)) return true;
+    const ourFlexRoles = ROLES.filter((r) =>
+      ourLineup[r]?.pool?.some((p) => p.champion === champ.name && p.games >= 2)
+    ).length;
+    const oppFlexRoles = ROLES.filter((r) =>
+      oppLineup[r]?.pool?.some((p) => p.champion === champ.name && p.games >= 2)
+    ).length;
+    return ourFlexRoles >= 2 || oppFlexRoles >= 2;
+  }
   if (filter === "blind_safe") return isChampionBlindSafe(champ);
 
   const activeRoles: readonly Role[] = roleFilter === "all" ? ROLES : [roleFilter];
@@ -2616,15 +2730,23 @@ export function simulateRolePinchStressTest(params: {
 
   const burnedPrior = pool.filter((p) => priorBurnSet.has(p.champion)).map((p) => p.champion);
 
-  // Rank remaining unburned pool picks by how threatening/likely they are to be target-banned
+  // Rank remaining unburned pool picks by real coaching ban threat:
+  // Proven winning comfort picks first, then volume comfort, deprioritizing 0%-WR traps unless no threats remain.
+  const banThreatScore = (p: (typeof pool)[number]): number => {
+    const pres = model.champions[p.champion]?.patch_presence ?? 0;
+    const isZeroWrTrap = p.games >= 2 && p.wins === 0;
+    const winBonus = p.wins > 0 ? p.raw_wr * 3.0 + Math.min(3, p.wins) * 0.6 : 0;
+    const volBonus = Math.min(8, p.games) * 0.45;
+    return (isZeroWrTrap ? -5.0 : 0) + winBonus + volBonus + pres * 1.5;
+  };
   const openPool = pool
     .filter((p) => !priorBurnSet.has(p.champion))
     .sort((a, b) => {
+      const sa = banThreatScore(a);
+      const sb = banThreatScore(b);
+      if (Math.abs(sb - sa) > 1e-6) return sb - sa;
       if (b.games !== a.games) return b.games - a.games;
-      if (b.raw_wr !== a.raw_wr) return b.raw_wr - a.raw_wr;
-      const presA = model.champions[a.champion]?.patch_presence ?? 0;
-      const presB = model.champions[b.champion]?.patch_presence ?? 0;
-      return presB - presA;
+      return b.raw_wr - a.raw_wr;
     });
 
   const toSnap = (p: (typeof openPool)[number]): RolePinchChampSnap => ({
@@ -3033,16 +3155,16 @@ export function formatPlayerDirectoryCsv(
     roundOrEmpty(p.avg_gd14, 0),
     roundOrEmpty(p.avg_xpd14, 0),
     roundOrEmpty(p.avg_gpm, 0),
-    pctOrEmpty(p.avg_gold_pct),
+    roundOrEmpty(p.avg_gold_pct, 1),
     roundOrEmpty(p.avg_cs_per_min, 2),
     roundOrEmpty(p.avg_control_wards, 2),
     roundOrEmpty(p.avg_wards_cleared_per_min, 2),
     roundOrEmpty(p.avg_solo_kills, 2),
     roundOrEmpty(p.avg_early_deaths_14m, 2),
-    pctOrEmpty(p.avg_kp),
+    roundOrEmpty(p.avg_kp, 1),
     roundOrEmpty(p.avg_kda, 2),
     roundOrEmpty(p.avg_vision_per_min, 2),
-    pctOrEmpty(p.avg_forward_pct),
+    roundOrEmpty(p.avg_forward_pct, 1),
     p.comfort_count_ge3,
     p.played_distinct,
     (p.top_champs ?? []).join(" / "),
@@ -3615,56 +3737,77 @@ export function buildOpponentLockInIntel(params: {
   }
 
   // 3. Best Available Live Counters matched to OUR open roster + Δ₂ / GD@14
-  const candidateRoles =
+  const candidateRoles: Role[] =
     verdict === "true_roster_flex"
-      ? activeViableMatches.slice(0, 2).map((m) => m.role)
-      : [primaryRole];
+      ? Array.from(new Set<Role>([primaryRole, ...activeViableMatches.slice(0, 2).map((m) => m.role)]))
+      : verdict === "pocket_offrole" && offMetaMatch
+        ? [offMetaMatch.role]
+        : [primaryRole];
   const openTargetRoles = candidateRoles.filter((r) => (ourOpenRoleProbs[r] ?? 0) >= 0.25);
 
-  const counterList: LiveCounterOption[] = [];
-  for (const r of openTargetRoles) {
-    const ourStarter = ourLineup[r];
-    for (const lc of model.lane_counters) {
-      if (lc.role !== r || lc.vs !== targetChamp || lc.games < 4) continue;
-      if (unavailable.has(lc.champ)) continue;
-      if (lc.elo_edge < 0.01 && (lc.avg_gd14 ?? 0) < 120) continue;
-      const ourHit = ourStarter?.pool?.find((p) => p.champion === lc.champ);
-      const comfortBonus = ourHit
-        ? ourHit.games >= 3 && ourHit.raw_wr < 0.4
-          ? -0.65
-          : Math.min(
-              2.2,
-              0.4 +
-                ourHit.games * 0.16 +
-                (ourHit.raw_wr >= 0.55 ? 0.75 : ourHit.raw_wr >= 0.45 ? 0.25 : -0.2)
-            )
-        : 0;
-      const sc =
-        Math.min(1, lc.games / 10) * (lc.elo_edge * 22 + Math.max(0, (lc.avg_gd14 ?? 0) / 260)) +
-        comfortBonus;
-      counterList.push({
-        champion: lc.champ,
-        ddKey: model.champions[lc.champ]?.dd_key,
-        role: r,
-        games: lc.games,
-        eloEdgePct: Number((lc.elo_edge * 100).toFixed(1)),
-        avgGd14: lc.avg_gd14 !== null ? Math.round(lc.avg_gd14) : null,
-        ourPlayerName: ourStarter?.player_name ?? roleLabel(r, locale),
-        ourPlayerGames: ourHit?.games ?? 0,
-        ourPlayerWrPct: ourHit ? Math.round(ourHit.raw_wr * 100) : null,
-        score: sc,
-      });
+  const collectCounters = (minGames: number): LiveCounterOption[] => {
+    const list: LiveCounterOption[] = [];
+    for (const r of openTargetRoles) {
+      const ourStarter = ourLineup[r];
+      for (const lc of model.lane_counters) {
+        if (lc.role !== r || lc.vs !== targetChamp || lc.games < minGames) continue;
+        if (unavailable.has(lc.champ)) continue;
+        if (lc.elo_edge < 0.01 && (lc.avg_gd14 ?? 0) < 120) continue;
+        const ourHit = ourStarter?.pool?.find((p) => p.champion === lc.champ);
+        const comfortBonus = ourHit
+          ? ourHit.games >= 3 && ourHit.raw_wr < 0.4
+            ? -0.65
+            : Math.min(
+                2.2,
+                0.4 +
+                  ourHit.games * 0.16 +
+                  (ourHit.raw_wr >= 0.55 ? 0.75 : ourHit.raw_wr >= 0.45 ? 0.25 : -0.2)
+              )
+          : 0;
+        const sc =
+          Math.min(1, lc.games / 10) * (lc.elo_edge * 22 + Math.max(0, (lc.avg_gd14 ?? 0) / 260)) +
+          comfortBonus;
+        list.push({
+          champion: lc.champ,
+          ddKey: model.champions[lc.champ]?.dd_key,
+          role: r,
+          games: lc.games,
+          eloEdgePct: Number((lc.elo_edge * 100).toFixed(1)),
+          avgGd14: lc.avg_gd14 !== null ? Math.round(lc.avg_gd14) : null,
+          ourPlayerName: ourStarter?.player_name ?? roleLabel(r, locale),
+          ourPlayerGames: ourHit?.games ?? 0,
+          ourPlayerWrPct: ourHit ? Math.round(ourHit.raw_wr * 100) : null,
+          score: sc,
+        });
+      }
+    }
+    list.sort((a, b) => b.score - a.score);
+    return list;
+  };
+
+  let counterList = collectCounters(4);
+  if (counterList.length === 0 && verdict === "pocket_offrole") {
+    counterList = collectCounters(2);
+  }
+
+  const seenCtr = new Set<string>();
+  const bestCounters: LiveCounterOption[] = [];
+  // For true 2-lane flex picks, guarantee representation from BOTH viable lanes when counters exist!
+  if (verdict === "true_roster_flex" && openTargetRoles.length >= 2) {
+    for (const r of openTargetRoles.slice(0, 2)) {
+      const topForRole = counterList.find((c) => c.role === r && !seenCtr.has(c.champion));
+      if (topForRole) {
+        seenCtr.add(topForRole.champion);
+        bestCounters.push(topForRole);
+      }
     }
   }
-  counterList.sort((a, b) => b.score - a.score);
-  const seenCtr = new Set<string>();
-  const bestCounters = counterList
-    .filter((c) => {
-      if (seenCtr.has(c.champion)) return false;
-      seenCtr.add(c.champion);
-      return true;
-    })
-    .slice(0, 3);
+  for (const c of counterList) {
+    if (bestCounters.length >= 3) break;
+    if (seenCtr.has(c.champion)) continue;
+    seenCtr.add(c.champion);
+    bestCounters.push(c);
+  }
 
   // 4. Unlocked 2v2 Synergy Threats (available partners fitting opponent's OPEN roles with real positive lift!)
   const synList: Array<LiveSynergyThreatOption & { score: number }> = [];
@@ -3731,6 +3874,148 @@ export function buildOpponentLockInIntel(params: {
     bestCounters,
     synergyThreats,
     junglerMacro,
+  };
+}
+
+export interface PickStealRisk {
+  champion: string;
+  level: "lock_now" | "contested" | "delayable";
+  stealProbPct: number;
+  oppSlotsBeforeUs: number;
+  label: string;
+  detail: string;
+}
+
+/**
+ * Estimates whether our #1 recommended pick will survive until our next pick turn, or if the
+ * opponent is likely to steal or ban it across their upcoming turns before we act again.
+ * Uses zero extra data: purely composes `recommendSlotActions` across intervening enemy slots.
+ */
+export function computePickStealRisk(params: {
+  champion: string;
+  activeIdx: number;
+  schedule: DraftTurnSlot[];
+  ourTeam: TeamDossier;
+  oppTeam: TeamDossier;
+  ourLineup: Record<Role, PlayerProfile>;
+  oppLineup: Record<Role, PlayerProfile>;
+  ourPicks: string[];
+  oppPicks: string[];
+  oppBans: string[];
+  priorSeriesBansByOpp?: Set<string>;
+  unavailable: Set<string>;
+  comfortSlider: number;
+  model: DraftModelBundle;
+  locale: Locale;
+}): PickStealRisk | null {
+  const {
+    champion,
+    activeIdx,
+    schedule,
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    ourPicks,
+    oppPicks,
+    oppBans,
+    priorSeriesBansByOpp,
+    unavailable,
+    comfortSlider,
+    model,
+    locale,
+  } = params;
+  const isTr = locale === "tr";
+  const current = schedule[activeIdx];
+  if (!current || current.type !== "pick" || current.teamId !== ourTeam.team_id) return null;
+
+  // Skip contiguous own-team pick slots (e.g. FP2 -> FP3 or SP1 -> SP2) so double-pick turns
+  // evaluate steal/ban risk across the opponent's next intervening rotation before our subsequent pick!
+  const interveningOppSlots: DraftTurnSlot[] = [];
+  let hasNextOurPick = false;
+  let seenOppSlot = false;
+  for (let idx = activeIdx + 1; idx < schedule.length; idx++) {
+    const sl = schedule[idx];
+    if (sl.teamId === ourTeam.team_id && sl.type === "pick") {
+      if (!seenOppSlot) continue;
+      hasNextOurPick = true;
+      break;
+    }
+    if (sl.teamId === oppTeam.team_id) {
+      seenOppSlot = true;
+      interveningOppSlots.push(sl);
+    }
+  }
+  if (!hasNextOurPick || interveningOppSlots.length === 0) return null;
+
+  // Compute complement survival probability across intervening opponent slots (assuming we delay)
+  let survivalProb = 1.0;
+  let maxThreatSlotLabel = interveningOppSlots[0].label;
+  let maxSingleProb = 0;
+
+  for (const oppSlot of interveningOppSlots.slice(0, 3)) {
+    const oppRecs = recommendSlotActions({
+      slot: oppSlot,
+      actingTeam: oppTeam,
+      oppTeam: ourTeam,
+      actingLineup: oppLineup,
+      oppLineup: ourLineup,
+      actingPicks: oppPicks,
+      oppPicks: ourPicks,
+      actingBans: oppBans,
+      priorSeriesBansByActing: priorSeriesBansByOpp,
+      unavailable,
+      comfortSlider,
+      model,
+      limit: 25,
+      locale,
+    });
+    const hit = oppRecs.find((r) => r.champion === champion);
+    const pSlot = hit ? Math.min(0.85, Math.max(0, hit.probability)) : 0;
+    survivalProb *= 1 - pSlot;
+    if (pSlot > maxSingleProb) {
+      maxSingleProb = pSlot;
+      maxThreatSlotLabel = oppSlot.label;
+    }
+  }
+
+  const stealProbPct = Math.round((1 - survivalProb) * 100);
+  const level: PickStealRisk["level"] =
+    stealProbPct >= 22 ? "lock_now" : stealProbPct >= 10 ? "contested" : "delayable";
+
+  const label =
+    level === "lock_now"
+      ? isTr
+        ? `ŞİMDİ KİLİTLE · %${stealProbPct} çalınma`
+        : `LOCK NOW · ${stealProbPct}% steal risk`
+      : level === "contested"
+        ? isTr
+          ? `ÇEKİŞMELİ · %${stealProbPct} risk`
+          : `CONTESTED · ${stealProbPct}% risk`
+        : isTr
+          ? `ERTELENEBİLİR · %${100 - stealProbPct} açık kalır`
+          : `DELAYABLE · ${100 - stealProbPct}% survives`;
+
+  const detail =
+    level === "lock_now"
+      ? isTr
+        ? `${oppTeam.team_name} bir sonraki ${interveningOppSlots.length} turda (${maxThreatSlotLabel}) ${champion} alma/yasaklama ihtimali yüksek (%${stealProbPct}).`
+        : `${oppTeam.team_name} has a ${stealProbPct}% chance to steal or ban ${champion} across their next ${interveningOppSlots.length} turn(s) (peak at ${maxThreatSlotLabel}).`
+      : level === "contested"
+        ? isTr
+          ? `${oppTeam.team_name} aradaki ${interveningOppSlots.length} turda ${champion} için orta düzey tehdit (%${stealProbPct}).`
+          : `Moderate ${stealProbPct}% chance ${oppTeam.team_name} contests ${champion} across ${interveningOppSlots.length} intervening turn(s).`
+        : isTr
+          ? `${champion} büyük olasılıkla bir sonraki seçimimize kadar açık kalır (%${100 - stealProbPct} hayatta kalma).`
+          : `High survival (${100 - stealProbPct}%) until our next pick — safe to delay if prioritizing a higher-contest lane.`;
+
+  return {
+    champion,
+    level,
+    stealProbPct,
+    oppSlotsBeforeUs: interveningOppSlots.length,
+    label,
+    detail,
   };
 }
 

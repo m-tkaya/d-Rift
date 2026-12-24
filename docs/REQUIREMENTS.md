@@ -25,7 +25,7 @@
 - **FR-02 (2026 First Selection Decoupling):** Determine `mapSide` (`blue` / `red`) and `pickOrder` (`first` / `second`, derived from `draftActions[0].drafter`) as **two independent variables** — never assuming Blue Map Side equals First Pick.
 - **FR-03 (Lane-Swap-Resistant Role Inference & Active Roster/Sub Tracking):** Infer Top/Jungle/Mid/Bot/Support per game from `1:30–8:00` normalized `{x, y}` spatial occupancy + `8:00` gold/item signatures across all 120 permutations with player career-role consensus fallback. Track each team's **Current Active 5-Player Starting Lineup** AND **Substitute Rotations** (e.g., `APA ↔ Loki`, `Tactical ↔ Zven`, `Dhokla ↔ Castle`, `Bwipo ↔ Gakgos`).
 - **FR-04 (Verified Coaching Staff Registry, Regime Split & 6-Dimension Coach Draft DNA):**
-  - Map verified split-by-split head/strategic coaching regimes (e.g., Cloud9 Kia 2026 Split 1–2 vs. Split 3 `IWillDominate / Veigarv2 / YamatoCannon`, LYON `Reignover / Rigby`, FlyQuest `Nukeduck`, Team Liquid `Brandini`, plus verified LEC/LCK staffs; unverified academy teams labeled transparently as `"Coaching Staff — [Split]"`).
+  - Map verified split-by-split head/strategic coaching regimes (e.g., Cloud9 Kia 2026 Split 1–2 vs. Split 3 `IWillDominate / Veigarv2`, LYON `Reignover / Rigby`, FlyQuest `Thinkcard`, Team Liquid `Spawn`, Sentinels `Goldenglue`, plus verified LEC/LCK staffs; unverified academy teams labeled transparently as `"Coaching Staff — [Split]"`).
   - Compute per-regime **6-Dimension Coach Draft DNA**: (1) Phase-1 Target-Ban vs. Meta-Ban share, (2) Phase-2 Self-Protect vs. Open-Role Pinch share, (3) 2026 First Selection preference (Blue Map vs. FP1 vs. SP5), (4) Early Blind-Pick vs. SP5 Counter-Pick role allocation, (5) Player-Comfort vs. Patch-Meta lean, and (6) Preferred Comp Identity & Fearless Game 3–5 adaptation style (Archetype Pivot vs. Tier-2 Continuity).
 - **FR-05 (Statistical Rigor, Patch-Window Isolation & Hot-Streak Form):**
   - Apply Empirical Bayes shrinkage and **90% Wilson confidence intervals** + evidence grades (`Strong`, `Moderate`, `Low Sample`) with explicit `k/n` counts on every scouting claim.
@@ -33,7 +33,7 @@
   - Compute **Player Hot-Streak / Recent Form** (performance & pick surge over the player's most recent 3 series / 8–10 games vs. baseline).
 - **FR-06 (Early-Game `{x, y}` Macro & Draft-Conditioned Plan Read):**
   - Normalize `{x, y}` coordinates (`[0..15000, -300..14700]`) with anti-diagonal mirroring for Red-to-Blue team perspective.
-  - Extract **Jungle Start Quadrant (`1:30–2:15` Top vs. Bot)**, **First Gank Lane & Window (`2:30–7:00`)**, **First Scuttle (Top/Bot)**, **Early Lane-Swap Rate**, **`0–14m` Turret Plate Distribution (Top/Mid/Bot Strong-Side share)**, **First Blood / Voidgrubs / First Dragon / Herald / Baron rates & timings** (with Atakhan gated strictly to 2025 patches; zero fabricated ward metrics), and 24×24 spatial density grids.
+  - Extract **Jungle Start Quadrant (`1:30–2:15` Top vs. Bot)**, **First Gank Lane & Window (`2:30–7:00`)**, **First Scuttle (Top/Bot)**, **Early Lane-Swap Rate**, **`0–14m` Turret Plate Distribution (Top/Mid/Bot Strong-Side share)**, **First Blood / Voidgrubs / First Dragon / Herald / Baron rates & timings** (zero fabricated ward metrics), and 24×24 spatial density grids.
   - Compute hierarchical shrinkage (`League → Team → Jungler Archetype → Specific Jungler Champion`) so locking an opponent Jungler live in draft updates the expected early-game macro read.
 
 ### B. Predictive Models & Leak-Free 2026 Backtest (`etl/`)
@@ -49,7 +49,7 @@
 
 ### C. Web Application — 3 Integrated Screens + Printable Stage Sheet (`web/`)
 - **FR-10 (Command Header, Active Lineup/Coach Selector, Guided Demo & URL State):**
-  - Opens directly into the tactical workspace (zero marketing fluff) defaulted to **Cloud9 Kia vs. LYON (2026 LCS Split 3 Playoffs)** with active 5-player lineups, substitute swap dropdowns, coaching regime selector, tournament/patch filter, **1-Click Guided Demo**, **Shareable Scenario URL (`Copy Link`)**, and `EN / TR` language toggle.
+  - Opens directly into the tactical workspace (zero marketing fluff) defaulted to **Cloud9 Kia vs. LYON (2026 LCS Split 3 Playoffs)** with active 5-player lineups, substitute swap dropdowns, coaching regime selector, tournament/patch filter, **1-Click Guided Demo**, **Shareable Scenario URL (`Copy Link`)**, and English public UI (`COMP-06`) backed by verified `en`/`tr` i18n dictionaries.
 - **FR-11 (Screen 1 — Matchup & Macro Dossier + C9 Self-Scout):**
   - **Coach Draft DNA Card:** Visualizes the 6 measured coaching tendencies vs. league baseline.
   - **Evidence-Graded "How to Win" & Draft Tells:** Ranked statistical tells (`z · log(1+n)`) and conditional drop-off insights with `k/n`, 90% Wilson CIs, and evidence grades.
@@ -69,7 +69,7 @@
 - **FR-13 (Riot-Compliant 1-Page Printable Stage Sheet):**
   - Dedicated `@media print` A4/Letter single-page high-contrast tactical sheet containing matchup Coach DNA summary, priority bans & picks to protect, IF–THEN decision tree / Duo-Lock warnings, cumulative Fearless lockout grid + pinched roles, First Selection note, and 3-bullet early macro plan.
 - **FR-14 (Screen 3 — Model & Backtest Lab):**
-  - Displays transparent data hygiene pipeline (`745 series → 1,697 valid games → 1,669 full 20-action drafts`), 2026 First Selection empirical breakdown (`68% Red-Side FP in LCS 2026`), and full 2026 walk-forward backtest tables (Top-1/3/5 Hit Rate, Log-Loss, Game 3–5 Fearless subset, 95% bootstrap CIs).
+  - Displays transparent data hygiene pipeline (`745 series → 1,697 valid games → 1,684 full 20-action drafts`), 2026 First Selection empirical breakdown (`67.5% Red-Side FP in LCS 2026`, `52.4%` across 2026 holdout), and full 2026 walk-forward backtest tables (Top-1/3/5 Hit Rate, Log-Loss, Game 3–5 Fearless subset, 95% bootstrap CIs).
 
 ---
 

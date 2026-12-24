@@ -328,7 +328,10 @@ def _build_patch_and_tournament_intel(games: list[dict[str, Any]]) -> dict[str, 
     }
 
 
-def _extract_showcase_series_excerpts(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _extract_showcase_series_excerpts(
+    games: list[dict[str, Any]],
+    causal_replay_traces: dict[str, list[dict[str, Any]]] | None = None,
+) -> list[dict[str, Any]]:
     by_sid: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for g in games:
         if g["series_id"] in SHOWCASE_SERIES_IDS:
@@ -381,6 +384,7 @@ def _extract_showcase_series_excerpts(games: list[dict[str, Any]]) -> list[dict[
                             }
                             for da in g["draft_actions"]
                         ],
+                        "causal_replay": (causal_replay_traces or {}).get(g["game_id"], []),
                         "lineups": [
                             {
                                 "team_id": r["team_id"],
@@ -646,7 +650,9 @@ def build_all_bundles(
             "pick": dossiers_bundle["patch_pick_rate_tier1"],
             "ban": dossiers_bundle["patch_ban_rate_tier1"],
             "pres": dossiers_bundle["patch_presence"],
+            "fp1": dossiers_bundle["patch_fp1_rate_tier1"],
         },
+        causal_trace_series_ids=SHOWCASE_SERIES_IDS,
     )
 
     # Inject exact pre-decayed `affinity_live` & `hot_live` onto every active starter & sub!
@@ -754,7 +760,10 @@ def build_all_bundles(
         reverse=True,
     )
 
-    showcase_excerpts = _extract_showcase_series_excerpts(corpus.games)
+    showcase_excerpts = _extract_showcase_series_excerpts(
+        corpus.games,
+        causal_replay_traces=model_bundle.get("causal_replay_traces"),
+    )
     patch_intel_payload = _build_patch_and_tournament_intel(corpus.games)
     elapsed = round(time.perf_counter() - t0, 2)
 

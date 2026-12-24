@@ -206,7 +206,22 @@ export function Bo5SeriesPlanner({
       .filter((p) => p.games >= 3)
       .sort((a, b) => b.raw_wr - a.raw_wr || b.games - a.games)[0];
     const g1OurPick = plans[0]?.ourPicks?.[tightestOpp.role];
-    const saveChamp = ourAnchor?.champion ?? g1OurPick;
+    const g4OurPick = plans[3]?.ourPicks?.[tightestOpp.role];
+    const g5OurPick = plans[4]?.ourPicks?.[tightestOpp.role];
+    const ourComfortSet = new Set(
+      (ourSameRolePl?.pool ?? []).filter((p) => p.games >= 3).map((p) => p.champion)
+    );
+    const reservedLateComfort =
+      (g5OurPick && ourComfortSet.has(g5OurPick) && g5OurPick !== g1OurPick ? g5OurPick : null) ??
+      (g4OurPick && ourComfortSet.has(g4OurPick) && g4OurPick !== g1OurPick ? g4OurPick : null) ??
+      (activeFillStrategy === "save_comfort_g45" ? g5OurPick ?? g4OurPick ?? null : null);
+    const savedInG45 = Boolean(
+      activeFillStrategy === "save_comfort_g45" ||
+        (reservedLateComfort && (!g1OurPick || !ourComfortSet.has(g1OurPick)))
+    );
+    const saveChamp = savedInG45
+      ? reservedLateComfort ?? ourAnchor?.champion ?? g1OurPick
+      : ourAnchor?.champion ?? g1OurPick;
     return {
       oppPlayer: tightestOpp.playerName,
       role: tightestOpp.role,
@@ -215,8 +230,9 @@ export function Bo5SeriesPlanner({
       hitGame,
       ourPlayer: ourSameRolePl?.player_name ?? roleLabel(tightestOpp.role, locale),
       saveChamp,
+      savedInG45,
     };
-  }, [enemyPoolCliff, ourTeam.active_lineup, plans, locale]);
+  }, [enemyPoolCliff, ourTeam.active_lineup, plans, activeFillStrategy, locale]);
 
   const fearlessDirectivePinchByRole = useMemo(() => {
     if (pinchSide === "opp" && pinchGame === 4 && pinchBanCount === 3) {
@@ -433,7 +449,15 @@ export function Bo5SeriesPlanner({
                       {fearlessHeadlineCallout.saveChamp && (
                         <>
                           {" "}
-                          <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> kartını Maç 1&apos;de harcama, Maç 4–5&apos;e sakla.
+                          {fearlessHeadlineCallout.savedInG45 ? (
+                            <>
+                              <strong className="text-[#6EE7B7]">{fearlessHeadlineCallout.saveChamp}</strong> kartı Maç 4–5 için korunmuş durumda.
+                            </>
+                          ) : (
+                            <>
+                              <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> kartını Maç 1&apos;de harcama, Maç 4–5&apos;e sakla.
+                            </>
+                          )}
                         </>
                       )}
                     </>
@@ -447,8 +471,16 @@ export function Bo5SeriesPlanner({
                       {fearlessHeadlineCallout.saveChamp && (
                         <>
                           {" "}
-                          Don&apos;t burn{" "}
-                          <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> in Game 1 — save it for Games 4–5.
+                          {fearlessHeadlineCallout.savedInG45 ? (
+                            <>
+                              <strong className="text-[#6EE7B7]">{fearlessHeadlineCallout.saveChamp}</strong> is already reserved for Games 4–5.
+                            </>
+                          ) : (
+                            <>
+                              Don&apos;t burn{" "}
+                              <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> in Game 1 — save it for Games 4–5.
+                            </>
+                          )}
                         </>
                       )}
                     </>
@@ -465,9 +497,19 @@ export function Bo5SeriesPlanner({
             <button
               type="button"
               onClick={() => handleAutoFill("save_comfort_g45")}
-              className="tactical-btn w-full sm:w-auto text-center shrink-0 rounded-xl border border-[#C4B5FD]/40 bg-[#A78BFA]/20 px-3.5 py-2 sm:py-1.5 text-[12px] font-semibold text-white hover:bg-[#A78BFA]/35 cursor-pointer"
+              className={`tactical-btn w-full sm:w-auto text-center shrink-0 rounded-xl border px-3.5 py-2 sm:py-1.5 text-[12px] font-semibold cursor-pointer ${
+                fearlessHeadlineCallout.savedInG45
+                  ? "border-[#10B981]/45 bg-[#10B981]/20 text-[#6EE7B7] hover:bg-[#10B981]/30"
+                  : "border-[#C4B5FD]/40 bg-[#A78BFA]/20 text-white hover:bg-[#A78BFA]/35"
+              }`}
             >
-              {locale === "tr" ? "M4–5 İçin Sakla Uygula" : "Apply Save for G4–5"}
+              {fearlessHeadlineCallout.savedInG45
+                ? locale === "tr"
+                  ? "M4–5 İçin Korundu ✓"
+                  : "Saved for G4–5 ✓"
+                : locale === "tr"
+                  ? "M4–5 İçin Sakla Uygula"
+                  : "Apply Save for G4–5"}
             </button>
           </div>
         )}
@@ -1094,8 +1136,8 @@ export function Bo5SeriesPlanner({
                 <div className="rounded-xl border border-[#F43F5E]/25 bg-black/35 p-3 space-y-2">
                   <div className="font-mono text-[10px] uppercase tracking-wider text-[#FDA4AF]">
                     {isTr
-                      ? `Simüle ${activePinch.banCount} Hedef Ban`
-                      : `Simulated ${activePinch.banCount} Target Bans`}
+                      ? `Simüle ${activePinch.simulatedBans.length} Hedef Ban`
+                      : `Simulated ${activePinch.simulatedBans.length} Target Bans`}
                   </div>
                   {activePinch.simulatedBans.length > 0 ? (
                     <div className="space-y-1.5">

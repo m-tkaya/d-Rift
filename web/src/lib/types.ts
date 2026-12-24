@@ -756,6 +756,13 @@ export interface ShowcaseLineupEntry {
   pick_seq?: number;
 }
 
+export type CausalReplayTurnTuple = [
+  seq: number,
+  rank: number,
+  prob: number,
+  top5: Array<[string, number]>,
+];
+
 export interface ShowcaseGame {
   game_id?: string;
   game_number: number;
@@ -769,6 +776,7 @@ export interface ShowcaseGame {
   gold_curve?: Array<[number, number]>;
   obj_timeline?: Array<[number, 0 | 1, string]>;
   draft_actions: { seq: number; type: "ban" | "pick"; team_id: string; champion: string }[];
+  causal_replay?: CausalReplayTurnTuple[];
   lineups: ShowcaseLineupEntry[];
 }
 

@@ -68,6 +68,7 @@ def test_player_alias_and_tier_classification() -> None:
     assert canon_player("123346", "LECTest1") == ("22523", "BrokenBlade")
     assert canon_player("21565", "Loki ") == ("21565", "Loki")
     assert canon_player("25365", "Ignar") == ("25365", "IgNar")
+    assert canon_player("99999", "FNC Wunder") == ("99999", "Wunder")
     assert classify_team_tier(["LCS - Promotion 2026"], "Maryville University") == "tier2"
     assert classify_team_tier(["LCS - Split 3 2026"], "Cloud9 Kia") == "tier1"
 
@@ -417,9 +418,10 @@ def test_generated_v3_data_invariants() -> None:
     assert len(team_files) == len(idx["teams"])
     for tf in team_files:
         td = json.loads(tf.read_text(encoding="utf-8"))
-        # Zero LECTest1 ghost starters!
+        # Zero LECTest1 ghost starters or stale team-tag prefixes (e.g. FNC Wunder)!
         for pl in td["active_lineup"].values():
             assert "LECTest" not in pl["player_name"]
+            assert not pl["player_name"].startswith("FNC ")
             assert "avg_damage_pct" not in pl
         if td["team_name"] == "G2 Esports":
             assert td["active_lineup"]["top"]["player_name"] == "BrokenBlade"
@@ -440,3 +442,102 @@ def test_generated_v3_data_invariants() -> None:
         for jc, jinfo in td["macro"]["jungler_plan_reads"].items():
             if sum(jinfo["gank_counts"].values()) < 2:
                 assert jinfo["primary_gank_lane"] is None, (td["team_name"], jc, jinfo)
+
+
+def test_2026_real_grid_quest_reward_names_assign_top_and_support() -> None:
+    """Verify actual 2026 GRID quest reward item strings map cleanly to top and support."""
+    roster = [
+        {"player_id": "p1", "character_name": "Rumble"},
+        {"player_id": "p2", "character_name": "Vi"},
+        {"player_id": "p3", "character_name": "Orianna"},
+        {"player_id": "p4", "character_name": "Varus"},
+        {"player_id": "p5", "character_name": "Nautilus"},
+    ]
+    fake_game = {
+        "patch": "16.17",
+        "player_positions": {},
+        "camp_kills": {},
+        "gold_at_8m": {},
+        "early_items": {},
+        "player_box": {
+            "p1": {"items": ["Unleashed Teleport (Top Lane Quest Reward)"], "net_worth": 10200},
+            "p2": {"items": ["Jungle Quest Reward"], "net_worth": 9400},
+            "p3": {"items": ["Mid Lane Quest Reward"], "net_worth": 10500},
+            "p4": {"items": ["Bot Lane Quest Reward"], "net_worth": 11000},
+            "p5": {"items": ["Support Quest Reward"], "net_worth": 6200},
+        },
+    }
+    assigned = _assign_team_roles_pass1(roster, fake_game, "blue")
+    assert assigned == {
+        "p1": "top",
+        "p2": "jungle",
+        "p3": "mid",
+        "p4": "bot",
+        "p5": "support",
+    }
+
+
+def test_fair_decoupled_outcome_baseline_and_unconfounded_weights() -> None:
+    data_dir = REPO_ROOT / "web" / "public" / "data"
+    mdl_file = data_dir / "draft_model.json"
+    val_file = data_dir / "validation_report.json"
+    if not mdl_file.is_file() or not val_file.is_file():
+        pytest.skip("V3 public data bundles not generated yet")
+
+    mdl = json.loads(mdl_file.read_text(encoding="utf-8"))
+    val = json.loads(val_file.read_text(encoding="utf-8"))
+
+    out = val["backtest_2026"]["outcome_draft_edge_model"]
+    assert out["draftedge_full_logloss"] < out["elo_plus_first_selection_logloss"]
+    assert out["elo_plus_first_selection_logloss"] < out["map_side_only_logloss"]
+    assert out["max_symmetry_error"] == 0.0
+
+    lw = mdl["logistic_weights"]
+    assert lw["intercept"] == 0.0
+    assert lw["map_side_blue"] > 0.05
+    assert lw["first_pick_order"] == 0.0
+    assert all(v >= 0.0 for v in lw.values())
+
+    # Every champion carries bounded patch_fp1_rate synced from Tier-1 meta window
+    fp1_rates = [float(c["patch_fp1_rate"]) for c in mdl["champions"].values()]
+    assert all(0.0 <= r <= 1.0 for r in fp1_rates)
+    assert max(fp1_rates) > 0.05
+
+
+def test_showcase_series_strictly_causal_replay_traces_valid() -> None:
+    ss_file = REPO_ROOT / "web" / "public" / "data" / "showcase_series.json"
+    mdl_file = REPO_ROOT / "web" / "public" / "data" / "draft_model.json"
+    if not ss_file.is_file() or not mdl_file.is_file():
+        pytest.skip("Public showcase_series.json not generated yet")
+
+    ss = json.loads(ss_file.read_text(encoding="utf-8"))
+    mdl = json.loads(mdl_file.read_text(encoding="utf-8"))
+    known_champs = set(mdl["champions"].keys())
+
+    total_games = 0
+    for sr in ss["series"]:
+        for gm in sr["games"]:
+            total_games += 1
+            trace = gm.get("causal_replay")
+            assert isinstance(trace, list) and len(trace) == len(gm["draft_actions"])
+            for row in trace:
+                seq, rank, prob, top5 = row
+                assert 1 <= seq <= 20
+                assert rank >= 1
+                assert 0.0 <= prob <= 1.0
+                assert isinstance(top5, list) and len(top5) == 5
+                for ch, pr in top5:
+                    assert ch in known_champs, f"Unknown champ {ch} in causal_replay"
+                    assert 0.0 <= pr <= 1.0
+    assert total_games >= 15
+
+
+def test_no_future_patch_lookahead_in_contemp_ops() -> None:
+    """Guard against future-patch lookahead in roles_and_dna.py contemp_patch_ops."""
+    src = (REPO_ROOT / "etl" / "src" / "drift_etl" / "roles_and_dna.py").read_text(encoding="utf-8")
+    start = src.index("contemp_patch_ops: dict[str, set[str]] = {}")
+    end = src.index("tier1_2026_games = [", start)
+    block = src[start:end]
+    assert "idx_p + radius" not in block
+    assert "j = idx_p - radius" in block
+

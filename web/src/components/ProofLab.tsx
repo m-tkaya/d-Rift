@@ -556,9 +556,36 @@ export function ProofLab({
                   {auditResult.top5Hits}/{auditResult.totalTurns} ({auditResult.hitRateTop5Pct}%)
                 </strong>
               </span>
+              {auditResult.isCausalTrace && (
+                <span
+                  title={
+                    isTr
+                      ? "Yalnızca t_train < t_game geçmiş maç verileriyle sıfır sızıntılı tahmin."
+                      : "Precomputed zero-leakage online trace trained strictly on matches before this game (t_train < t_game)."
+                  }
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-[#6EE7B7]"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[#34D399]" />
+                  <span>{isTr ? "Sıfır Sızıntı · t < t_maç" : "Strict Causal · t < t_game"}</span>
+                </span>
+              )}
             </div>
           )}
         </div>
+
+        {/* Historical Match Roster Strip (Exact 5-player roster from that GRID match date) */}
+        {auditResult && auditResult.historicalRosterLabel && selectedSeries && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-white/[0.025] px-3.5 py-2 text-[11.5px] text-[#CBD5E1]">
+            <span className="truncate">
+              <strong className="text-white">{selectedSeries.team1_name}</strong>{" "}
+              {isTr ? "maç günü kadrosu" : "match-day roster"}:{" "}
+              <span className="font-mono text-[#7DD3FC]">{auditResult.historicalRosterLabel}</span>
+            </span>
+            <span className="font-mono text-[10.5px] text-[#94A3B8] shrink-0">
+              {selectedSeries.date} · {selectedSeries.event}
+            </span>
+          </div>
+        )}
 
         {/* Active Turn Stage: AI Top-5 Portraits vs Actual Pro Stage Move */}
         {loadingTeams || !currentTurn || !auditResult ? (
@@ -875,7 +902,9 @@ export function ProofLab({
                 {isTr ? "2026 İlk Seçim Ampirik Kanıtı" : "2026 First Selection Empirical"}
               </span>
               <span className="font-mono text-[10.5px] text-[#94A3B8]">
-                n={empirical2026.total_2026_games} · Red+FP {(empirical2026.red_fp_share * 100).toFixed(1)}%
+                n={empirical2026.total_2026_games} ·{" "}
+                {isTr ? "Kırmızı+1S Payı" : "Red+FP Share"}{" "}
+                {(empirical2026.red_fp_share * 100).toFixed(1)}%
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-center tabular-nums">

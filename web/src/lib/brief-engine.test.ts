@@ -268,7 +268,13 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(top1.ownComfortWarning).toBeUndefined();
   });
 
-  it("P1-2: autoFillBo5Series enforces genuine role threshold (>=0.35), never assigns Anivia Top, and linter flags empty slots", () => {
+  it("P1-2: autoFillBo5Series enforces genuine role threshold (>=0.35) or proven starter 3+g winning pocket, never assigns Anivia Top, and linter flags empty slots", () => {
+    const isLegalBo5Pick = (team: TeamDossier, role: (typeof ROLES)[number], champ: string) => {
+      if ((model.champions[champ]?.role_probs[role] ?? 0) >= 0.35) return true;
+      const pe = team.active_lineup[role]?.pool.find((p) => p.champion === champ);
+      return Boolean(pe && pe.games >= 3 && pe.raw_wr >= 0.5);
+    };
+
     for (const strategy of ["comfort_first", "save_comfort_g45"] as const) {
       for (const [teamA, teamB] of [
         [c9, lyon],
@@ -282,10 +288,10 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
             const ourCh = gp.ourPicks[r];
             const oppCh = gp.oppExpected[r];
             if (ourCh) {
-              expect(model.champions[ourCh]?.role_probs[r] ?? 0).toBeGreaterThanOrEqual(0.35);
+              expect(isLegalBo5Pick(teamA, r, ourCh), `${teamA.team_name} ${r} ${ourCh}`).toBe(true);
             }
             if (oppCh) {
-              expect(model.champions[oppCh]?.role_probs[r] ?? 0).toBeGreaterThanOrEqual(0.35);
+              expect(isLegalBo5Pick(teamB, r, oppCh), `${teamB.team_name} ${r} ${oppCh}`).toBe(true);
             }
           }
           expect(gp.ourPicks.top).not.toBe("Anivia");
@@ -365,5 +371,74 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(ban.evidence.secondaryGroup?.champion).toBe(ban.champions[1]);
     expect(ban.evidence.secondaryGroup?.receiptIds.length).toBeGreaterThan(0);
     expect(ban.evidence.secondaryGroup?.totalN).toBeGreaterThan(0);
+  });
+
+  it("Prep Fearless brief never prints tautological same-count drop when remG4 === totalComfort", () => {
+    const emptyPlans = ([1, 2, 3, 4, 5] as const).map((g) => ({
+      gameNumber: g,
+      ourPicks: {},
+      oppExpected: {},
+      notes: "",
+    }));
+    const savedPlans = autoFillBo5Series("save_comfort_g45", c9, lyon, model);
+
+    for (const plans of [emptyPlans, savedPlans]) {
+      const items = buildOpponentBrief({
+        ourTeam: c9,
+        oppTeam: lyon,
+        bo5Plans: plans,
+        model,
+        teamsIndex,
+        locale: "en",
+      });
+      const fearless = items.find((i) => i.kind === "fearless")!;
+      // Must never emit "has 6 proven comfort picks (3+ games), dropping to 6 left by Game 4 and 6 by Game 5"
+      expect(fearless.detail).not.toMatch(/has (\d+) proven comfort picks \(3\+ games\), dropping to \1 left by Game 4 and \1 by Game 5/);
+    }
+  });
+
+  it("Prep Early Game card exposes 1-click 2D Rift Macro Map bridge in both EN and TR", () => {
+    const enMacro = buildOpponentBrief({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      teamsIndex,
+      locale: "en",
+    }).find((i) => i.kind === "macro")!;
+    const trMacro = buildOpponentBrief({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      teamsIndex,
+      locale: "tr",
+    }).find((i) => i.kind === "macro")!;
+
+    expect(enMacro.drillDown.workspace).toBe("scouting");
+    expect(enMacro.drillDown.subTab).toBe("macro");
+    expect(enMacro.drillDown.label).toContain("2D Rift Macro Map");
+    expect(trMacro.drillDown.label).toContain("2D Vadi Makro Haritası");
+  });
+
+  it("buildOpponentBrief produces valid, grounded 5-item briefs with zero NaN across all 44 teams", () => {
+    expect(teamsIndex.teams.length).toBe(44);
+    for (const card of teamsIndex.teams) {
+      const opp: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8")
+      );
+      const our = opp.team_id === c9.team_id ? lyon : c9;
+      const items = buildOpponentBrief({
+        ourTeam: our,
+        oppTeam: opp,
+        model,
+        teamsIndex,
+        locale: "en",
+      });
+      expect(items.length, `Brief for ${opp.team_name}`).toBeGreaterThanOrEqual(4);
+      for (const item of items) {
+        expect(item.headline).not.toContain("NaN");
+        expect(item.detail).not.toContain("NaN");
+        expect(item.evidence.n, `${opp.team_name} ${item.kind}`).toBeGreaterThan(0);
+      }
+    }
   });
 });

@@ -168,6 +168,8 @@ export function MethodologyDrawer({
                       borderRadius: "8px",
                       fontSize: "12px",
                     }}
+                    labelStyle={{ color: "#F4F5F7", fontWeight: 600 }}
+                    itemStyle={{ color: "#E2E8F0" }}
                     formatter={(val) => [`${val}%`, "Top-5 Hit Rate"]}
                   />
                   <Bar dataKey="top5" radius={[0, 5, 5, 0]} barSize={24} isAnimationActive={false}>

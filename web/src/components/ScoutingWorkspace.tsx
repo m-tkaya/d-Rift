@@ -353,7 +353,7 @@ export function ScoutingWorkspace({
       )}
 
       {/* 1. CINEMATIC TEAM DOSSIER BENTO STAGE (Dynamic Signature Champion Splash + Frosted Controls) */}
-      <div className="relative bento-card rounded-[30px] overflow-hidden">
+      <div className="obsidian-stage relative rounded-[30px] overflow-hidden">
         {heroScoutingChamp && (
           <ChampSplashBackdrop
             key={heroScoutingChamp.name}
@@ -713,6 +713,7 @@ export function ScoutingWorkspace({
           <SegmentedTabs
             layoutId="scouting-subtabs"
             variant="underline"
+            surface="dark"
             value={subTab}
             onChange={(id) => setSubTab(id)}
             options={[
@@ -2046,6 +2047,8 @@ export function ScoutingWorkspace({
                         borderRadius: "8px",
                         fontSize: "12px",
                       }}
+                      labelStyle={{ color: "#F4F5F7", fontWeight: 600 }}
+                      itemStyle={{ color: "#E2E8F0" }}
                       formatter={(val, _nm, props) => [`${val}% (${props?.payload?.games ?? 0}g)`, "WR"]}
                     />
                     <Bar dataKey="wr" radius={[0, 5, 5, 0]} barSize={20} isAnimationActive={false}>
@@ -2186,8 +2189,8 @@ export function ScoutingWorkspace({
                   title={t(locale, "team_gold_curve_heading")}
                   subtitle={
                     locale === "tr"
-                      ? `${focusedTeam.team_name} · Tüm Maçlar (Beyaz), Galibiyetler (Yeşil) ve Mağlubiyetler (Kırmızı kesikli) ortalama altın eğrisi`
-                      : `${focusedTeam.team_name} · Average gold trajectory across All Games (white), Wins (emerald), and Losses (dashed ruby)`
+                      ? `${focusedTeam.team_name} · Tüm Maçlar (Mavi), Galibiyetler (Yeşil) ve Mağlubiyetler (Kırmızı kesikli) ortalama altın eğrisi`
+                      : `${focusedTeam.team_name} · Average gold trajectory across All Games (blue), Wins (emerald), and Losses (dashed ruby)`
                   }
                   right={
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
@@ -2243,6 +2246,8 @@ export function ScoutingWorkspace({
                           borderRadius: 12,
                           fontSize: 12,
                         }}
+                        labelStyle={{ color: "#F4F5F7", fontWeight: 600 }}
+                        itemStyle={{ color: "#E2E8F0" }}
                         formatter={(val: unknown, name: unknown) => {
                           const nVal = typeof val === "number" ? `${val >= 0 ? "+" : ""}${val}g` : "—";
                           const lbl =
@@ -2272,9 +2277,9 @@ export function ScoutingWorkspace({
                       <Line
                         type="monotone"
                         dataKey="all"
-                        stroke="#F4F4F5"
+                        stroke="#3B82F6"
                         strokeWidth={2.5}
-                        dot={{ r: 3, fill: "#F4F4F5" }}
+                        dot={{ r: 3, fill: "#3B82F6" }}
                         connectNulls
                         isAnimationActive={false}
                       />

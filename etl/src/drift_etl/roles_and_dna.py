@@ -35,7 +35,10 @@ ROLE_PERMS = list(itertools.permutations(ROLES))
 
 # Deterministic Role Quest & Starter Item Ground-Truth Signals (2025 + 2026 Season 16)
 ROLE_QUEST_ITEMS: dict[str, set[str]] = {
-    "top": {"Top Lane Quest Reward"},
+    "top": {
+        "Top Lane Quest Reward",
+        "Unleashed Teleport (Top Lane Quest Reward)",
+    },
     "jungle": {
         "Jungle Quest Reward",
         "Scorchclaw Pup",
@@ -45,6 +48,7 @@ ROLE_QUEST_ITEMS: dict[str, set[str]] = {
     "mid": {"Mid Lane Quest Reward"},
     "bot": {"Bot Lane Quest Reward"},
     "support": {
+        "Support Quest Reward",
         "World Atlas",
         "Runic Compass",
         "Bounty of Worlds",
@@ -784,13 +788,14 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
     for idx_p, pch in enumerate(all_patches_sorted):
         win_games = list(games_by_patch[pch])
         major = parse_patch_tuple(pch)[0]
+        # Strictly causal window: only current & earlier patches in the same season (zero future-patch lookahead)
         radius = 1
-        while len(win_games) < 40 and radius <= 4:
-            for j in (idx_p - radius, idx_p + radius):
-                if 0 <= j < len(all_patches_sorted):
-                    cand_p = all_patches_sorted[j]
-                    if parse_patch_tuple(cand_p)[0] == major:
-                        win_games.extend(games_by_patch[cand_p])
+        while len(win_games) < 40 and radius <= 6:
+            j = idx_p - radius
+            if j >= 0:
+                cand_p = all_patches_sorted[j]
+                if parse_patch_tuple(cand_p)[0] == major:
+                    win_games.extend(games_by_patch[cand_p])
             radius += 1
         pres_c: Counter[str] = Counter()
         for wg in win_games:
@@ -824,6 +829,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
     patch_pick_w: dict[str, float] = defaultdict(float)
     patch_ban_w: dict[str, float] = defaultdict(float)
     patch_pres_w: dict[str, float] = defaultdict(float)
+    patch_fp1_w: dict[str, float] = defaultdict(float)
     patch_total_w = 0.0
     for g in meta_pool:
         w1 = min(1.0, max_team_cap / max(1, team_app_in_pool[g["team1_id"]]))
@@ -838,6 +844,8 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         for da in g["draft_actions"]:
             if da["type"] == "ban" and da["character_name"]:
                 seen_b.add(da["character_name"])
+            elif da["type"] == "pick" and da["seq"] == 7 and da["character_name"]:
+                patch_fp1_w[da["character_name"]] += gw
         for cn in seen_p:
             patch_pick_w[cn] += gw
         for cn in seen_b:
@@ -848,10 +856,12 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
     patch_presence: dict[str, float] = {}
     patch_pick_rate_tier1: dict[str, float] = {}
     patch_ban_rate_tier1: dict[str, float] = {}
+    patch_fp1_rate_tier1: dict[str, float] = {}
     for cn in corpus.characters:
         patch_presence[cn] = round(min(1.0, patch_pres_w[cn] / max(1e-6, patch_total_w)), 4)
         patch_pick_rate_tier1[cn] = round(min(1.0, patch_pick_w[cn] / max(1e-6, patch_total_w)), 4)
         patch_ban_rate_tier1[cn] = round(min(1.0, patch_ban_w[cn] / max(1e-6, patch_total_w)), 4)
+        patch_fp1_rate_tier1[cn] = round(min(1.0, patch_fp1_w[cn] / max(1e-6, patch_total_w)), 4)
 
     # 3. Global champion roles, running causal comfort, & per-era macro baselines (Tier-1!)
     global_champ_roles: dict[str, Counter[str]] = defaultdict(Counter)
@@ -1407,20 +1417,8 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 "wins": cand["wins"],
                 "win_rate": round(cand["wins"] / gn, 3),
                 "avg_gd14": None,
-                "avg_xpd14": None,
-                "avg_gpm": None,
-                "avg_gold_pct": None,
-                "avg_cs_per_min": None,
                 "avg_vision_per_min": None,
                 "avg_kp": None,
-                "avg_kda": None,
-                "avg_kills": 0.0,
-                "avg_deaths": 0.0,
-                "avg_assists": 0.0,
-                "avg_forward_pct": None,
-                "fb_part_rate": 0.0,
-                "p1_blind_rate": None,
-                "p2_counter_rate": None,
                 "first_seen": cand["first_seen"],
                 "last_seen": cand["last_seen"],
                 "comfort_count_ge3": sum(1 for _cn, _cg in cand["champ_counts"].items() if _cg >= 3),
@@ -2339,6 +2337,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         "patch_presence": patch_presence,
         "patch_pick_rate_tier1": patch_pick_rate_tier1,
         "patch_ban_rate_tier1": patch_ban_rate_tier1,
+        "patch_fp1_rate_tier1": patch_fp1_rate_tier1,
         "league_baselines": league_baselines_by_era["2026"],
         "league_baselines_by_era": league_baselines_by_era,
         "role_baselines": role_baselines,

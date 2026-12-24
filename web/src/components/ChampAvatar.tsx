@@ -72,6 +72,7 @@ export const ChampAvatar = memo(function ChampAvatar({
           alt={name}
           loading="lazy"
           decoding="async"
+          referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className={`h-full w-full object-cover scale-[1.08] transition-transform duration-300 ${
             burnedGame

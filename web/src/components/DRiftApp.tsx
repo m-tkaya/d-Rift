@@ -43,7 +43,7 @@ import { PrintableStageSheet } from "./PrintableStageSheet";
 import { ProofLab } from "./ProofLab";
 import { ScoutingWorkspace } from "./ScoutingWorkspace";
 import { StageWhiteboardModal } from "./StageWhiteboardModal";
-import { StageReveal, TeamCrest } from "./TacticalPrimitives";
+import { getTeamTag, StageReveal, TeamCrest } from "./TacticalPrimitives";
 import { TeamSwitcherModal } from "./TeamSwitcherModal";
 import {
   normalizeWorkspace,
@@ -52,6 +52,7 @@ import {
 } from "@/lib/brief-engine";
 import {
   advise2026FirstSelection,
+  applyCoachBanDisplayGuard,
   autoFillBo5Series,
   build20TurnSchedule,
   computeEloDeconfoundedDraftEdge,
@@ -71,6 +72,7 @@ import {
   type CoachNoteScope,
 } from "@/lib/coach-notes";
 import {
+  applyScrimIntelOverlay,
   computeCompWinCondition,
   createScrimIntelEntry,
   createStageRule,
@@ -237,6 +239,8 @@ export function DRiftApp({
     [defaultOurTeamId, defaultOppTeamId]
   );
 
+  const themeReadyRef = useRef(false);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
@@ -251,22 +255,25 @@ export function DRiftApp({
       }
     } catch {
       // ignore storage restrictions
+    } finally {
+      themeReadyRef.current = true;
     }
   }, []);
 
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.theme = theme;
+    }
+    if (!themeReadyRef.current) return;
+    try {
+      window.localStorage.setItem("drift_theme_v1", theme);
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [theme]);
+
   const handleToggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next = prev === "light" ? "dark" : "light";
-      if (typeof document !== "undefined") {
-        document.documentElement.dataset.theme = next;
-      }
-      try {
-        window.localStorage.setItem("drift_theme_v1", next);
-      } catch {
-        // ignore storage restrictions
-      }
-      return next;
-    });
+    setTheme((prev) => (prev === "light" ? "dark" : "light"));
   }, []);
 
   const handleStartTour = useCallback(() => {
@@ -906,10 +913,12 @@ export function DRiftApp({
           setOurIsFirstPick(decoded.fp === 1);
           const padded = Array(20).fill("");
           decoded.acts.slice(0, 20).forEach((c, i) => {
-            padded[i] = c;
+            padded[i] = c && model.champions[c] ? c : "";
           });
           setActions(padded);
-          setBurnedFearless(decoded.burn || []);
+          setBurnedFearless(
+            (decoded.burn || []).filter((b) => Boolean(b.champion && model.champions[b.champion]))
+          );
           setComfortSlider(decoded.cw ?? 50);
           setWorkspace("draft");
           window.history.replaceState(
@@ -1336,7 +1345,7 @@ export function DRiftApp({
     const isOurAct = activeSlot.teamId === ourTeam.team_id;
     const burnedSet = new Set(burnedFearless.map((b) => b.champion));
 
-    const suggestions = recommendSlotActions({
+    const rawSuggestions = recommendSlotActions({
       slot: activeSlot,
       actingTeam: isOurAct ? ourTeam : oppTeam,
       oppTeam: isOurAct ? oppTeam : ourTeam,
@@ -1348,11 +1357,42 @@ export function DRiftApp({
       unavailable: used,
       comfortSlider,
       model,
-      limit: 3,
+      limit: isOurAct && activeSlot.type === "ban" ? 12 : 6,
       locale,
     });
 
     const oppOpen = resolveTeamRolesAndFlex(oppP, model, oppTeam, oppLineup, locale).openRoleProbs;
+    const oppScrimList = getTeamScrimIntel(scrimIntel, oppTeam.team_id);
+    const suggestions =
+      isOurAct && activeSlot.type === "ban"
+        ? applyScrimIntelOverlay({
+            suggestions: applyCoachBanDisplayGuard({
+              suggestions: rawSuggestions,
+              ourTeam,
+              ourLineup,
+              locale,
+              limit: 10,
+            }),
+            targetTeamScrimIntel: oppScrimList,
+            mode: "our_ban",
+            unavailable: used,
+            openRoleProbs: oppOpen,
+            model,
+            locale,
+            limit: 3,
+          })
+        : !isOurAct && activeSlot.type === "pick" && oppScrimList.length > 0
+          ? applyScrimIntelOverlay({
+              suggestions: rawSuggestions,
+              targetTeamScrimIntel: oppScrimList,
+              mode: "opp_pick",
+              unavailable: used,
+              openRoleProbs: oppOpen,
+              model,
+              locale,
+              limit: 3,
+            })
+          : rawSuggestions.slice(0, 3);
     const duoThreats = detectDuoLockThreats(
       schedule,
       nextIdx === -1 ? 19 : nextIdx,
@@ -1434,6 +1474,7 @@ export function DRiftApp({
     gameNumber,
     ourMapSide,
     ourIsFirstPick,
+    scrimIntel,
     teamsIndex.empirical_2026_first_selection,
   ]);
 
@@ -1496,7 +1537,7 @@ export function DRiftApp({
                 </button>
 
                 {/* Crisp Official-Logo Matchup Switcher Pill */}
-                <div className="hidden xl:flex items-center gap-1 rounded-lg bg-[#161922] border border-white/[0.09] p-0.5">
+                <div className="hidden lg:flex items-center gap-1 rounded-lg bg-[#161922] border border-white/[0.09] p-0.5">
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("our")}
@@ -1505,7 +1546,7 @@ export function DRiftApp({
                     className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 bg-[#1D4ED8]/25 border border-[#3B82F6]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#1D4ED8]/45 cursor-pointer"
                   >
                     <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" bare />
-                    <span>{ourTeam.team_name.split(" ")[0].slice(0, 6).toUpperCase()}</span>
+                    <span>{getTeamTag(ourTeam.team_name)}</span>
                   </button>
                   <button
                     type="button"
@@ -1524,7 +1565,7 @@ export function DRiftApp({
                     className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#DC2626]/45 cursor-pointer"
                   >
                     <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" bare />
-                    <span>{oppTeam.team_name.split(" ")[0].slice(0, 6).toUpperCase()}</span>
+                    <span>{getTeamTag(oppTeam.team_name)}</span>
                   </button>
                 </div>
               </div>
@@ -1951,7 +1992,7 @@ export function DRiftApp({
                           <span
                             className={`rounded px-1.5 py-0.2 font-mono text-[10px] ${
                               active
-                                ? "bg-white/15 text-white font-semibold"
+                                ? "bg-[#2563EB] text-white font-semibold"
                                 : "bg-[#EEF0F4] text-[#475569]"
                             }`}
                           >
@@ -2223,7 +2264,6 @@ export function DRiftApp({
             </div>
           </footer>
         </div>
-      </div>
 
       {/* Global Omni-Search Command Palette (Teams, Players, Champions, Tournaments & 1,697 Matches — Ctrl+K) */}
       <CommandSearchModal
@@ -2407,6 +2447,13 @@ export function DRiftApp({
         locale={locale}
       />
 
+      <KeyboardShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        locale={locale}
+      />
+      </div>
+
       {/* Riot-Compliant 1-Page Printable Stage Reference Sheet */}
       <PrintableStageSheet
         ourTeam={ourTeam}
@@ -2445,12 +2492,6 @@ export function DRiftApp({
             ...stageSheetData.oppB,
           ],
         })}
-        locale={locale}
-      />
-
-      <KeyboardShortcutsModal
-        open={shortcutsOpen}
-        onClose={() => setShortcutsOpen(false)}
         locale={locale}
       />
 

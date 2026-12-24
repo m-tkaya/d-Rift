@@ -333,7 +333,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                     <button
                       type="button"
                       onClick={() => onLoadBranch(id)}
-                      className="tactical-btn flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#05070B] hover:bg-[#F1F5F9] cursor-pointer"
+                      className="tactical-btn flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#1D4ED8] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1E40AF] cursor-pointer"
                     >
                       <RotateCcw className="h-3 w-3" />
                       <span>{isTr ? "Tahtaya Yükle" : "Load Board"}</span>

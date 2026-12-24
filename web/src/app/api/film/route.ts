@@ -1,29 +1,27 @@
-import fs from "node:fs";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
+let cachedFilmRaw: string | null = null;
+let cachedFilmMtimeMs = -1;
+let cachedFilmEtag = "";
+
 /**
  * Local-Only Full-Corpus Film Room Endpoint (COMP-01 Compliant).
- * Reads gitignored `web/.local-data/match_film.json` when running locally with the GRID dataset.
- * On public deployments (where `.local-data/` is absent), gracefully returns `{ mode: "showcase_only" }`
- * so the Film Room smoothly falls back to the permitted showcase series excerpts without errors.
+ * Strictly gated to local development (`NODE_ENV === "development"`) so production
+ * deployments never expose full-corpus per-game mirrors even if `.local-data/` is present.
+ * On public deployments (or `?mode=showcase`), gracefully returns `{ mode: "showcase_only" }`
+ * so the Film Room falls back to permitted showcase series excerpts without errors.
  */
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
-    if (url.searchParams.get("mode") === "showcase") {
-      return NextResponse.json(
-        { mode: "showcase_only" },
-        {
-          status: 200,
-          headers: { "Cache-Control": "no-store" },
-        }
-      );
-    }
-    const filmPath = path.join(process.cwd(), ".local-data", "match_film.json");
-    if (!fs.existsSync(filmPath)) {
+    if (
+      url.searchParams.get("mode") === "showcase" ||
+      process.env.NODE_ENV !== "development"
+    ) {
       return NextResponse.json(
         { mode: "showcase_only" },
         {
@@ -32,12 +30,43 @@ export async function GET(request: Request) {
         }
       );
     }
-    const raw = fs.readFileSync(filmPath, "utf-8");
-    return new NextResponse(raw, {
+
+    const filmPath = path.join(process.cwd(), ".local-data", "match_film.json");
+    let stat;
+    try {
+      stat = await fs.stat(filmPath);
+    } catch {
+      return NextResponse.json(
+        { mode: "showcase_only" },
+        {
+          status: 200,
+          headers: { "Cache-Control": "public, max-age=300" },
+        }
+      );
+    }
+
+    if (cachedFilmRaw === null || cachedFilmMtimeMs !== stat.mtimeMs) {
+      cachedFilmRaw = await fs.readFile(filmPath, "utf-8");
+      cachedFilmMtimeMs = stat.mtimeMs;
+      cachedFilmEtag = `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
+    }
+
+    if (request.headers.get("if-none-match") === cachedFilmEtag) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: {
+          ETag: cachedFilmEtag,
+          "Cache-Control": "private, max-age=300",
+        },
+      });
+    }
+
+    return new NextResponse(cachedFilmRaw, {
       status: 200,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "private, max-age=300",
+        ETag: cachedFilmEtag,
       },
     });
   } catch {

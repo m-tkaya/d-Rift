@@ -3,6 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   advise2026FirstSelection,
+  applyCoachBanDisplayGuard,
+  assignPickSlotRoles,
   auditProDraftReplay,
   autoFillBo5Series,
   build20TurnSchedule,
@@ -16,7 +18,9 @@ import {
   lintBo5Series,
   recommendSlotActions,
   resolveTeamRolesAndFlex,
+  ROLES,
 } from "./draft-engine";
+import { applyScrimIntelOverlay } from "./pro-coach";
 import { createCoachNote, getRelevantCoachNotes } from "./coach-notes";
 import {
   filterFilmPerspectiveRows,
@@ -249,7 +253,9 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       model.logistic_weights.first_pick_order
     );
 
-    // Game 3-5 First Pick advantage decays under Hard Fearless (Kim Jeong-soo rule)
+    // Game 3-5 First Pick advantage decays under Hard Fearless (Kim Jeong-soo rule).
+    // With honest unconfounded multivariate fit (first_pick_order === 0), G4 <= G1 and fpDecayApplied === true;
+    // with any positive first_pick_order weight, G4 is strictly less than G1.
     const g1Edge = computeEloDeconfoundedDraftEdge({
       ourTeam: c9,
       oppTeam: lyon,
@@ -278,7 +284,42 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       model,
       gameNumber: 4,
     });
-    expect(g4Edge.pregameBaseProb).toBeLessThan(g1Edge.pregameBaseProb);
+    expect(g4Edge.pregameBreakdown.fpDecayApplied).toBe(true);
+    expect(g4Edge.pregameBaseProb).toBeLessThanOrEqual(g1Edge.pregameBaseProb);
+
+    const syntheticPosFpModel: DraftModelBundle = {
+      ...model,
+      logistic_weights: { ...model.logistic_weights, first_pick_order: 0.06 },
+    };
+    const g1PosFp = computeEloDeconfoundedDraftEdge({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "red",
+      ourIsFirstPick: true,
+      ourPicks: [],
+      oppPicks: [],
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model: syntheticPosFpModel,
+      gameNumber: 1,
+    });
+    const g4PosFp = computeEloDeconfoundedDraftEdge({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "red",
+      ourIsFirstPick: true,
+      ourPicks: [],
+      oppPicks: [],
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model: syntheticPosFpModel,
+      gameNumber: 4,
+    });
+    expect(g4PosFp.pregameBaseProb).toBeLessThan(g1PosFp.pregameBaseProb);
   });
 
   it("matches Python backtest policy BIT-FOR-BIT (< 1e-3) across all exported Golden Parity Vectors", () => {
@@ -972,5 +1013,237 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     });
     expect(metaRecs[0].rosterFit).toBeDefined();
     expect(comfortRecs[0].score).not.toBe(metaRecs[0].score);
+  });
+
+  it("assignPickSlotRoles guarantees 5 unique roles and zero duplicate starters for any out-of-order picks", () => {
+    const pickSlots = [{ i: 6 }, { i: 9 }, { i: 10 }, { i: 17 }, { i: 18 }];
+    // Out-of-order picks: BOT (Varus), JGL (Vi), SUP (Nautilus), leaving slots 4 & 5 open
+    const actions = Array(20).fill("");
+    actions[6] = "Varus";
+    actions[9] = "Vi";
+    actions[10] = "Nautilus";
+    const resolved = resolveTeamRolesAndFlex(
+      ["Varus", "Vi", "Nautilus"],
+      model,
+      c9,
+      c9.active_lineup,
+      "en"
+    ).resolvedPicks;
+
+    const slotRoles = assignPickSlotRoles(pickSlots, actions, resolved);
+    expect(slotRoles).toHaveLength(5);
+    expect(new Set(slotRoles).size).toBe(5);
+    expect(slotRoles[0]).toBe("bot");
+    expect(slotRoles[1]).toBe("jungle");
+    expect(slotRoles[2]).toBe("support");
+    // Open slots get the two unclaimed roles (top, mid) with zero duplicates!
+    expect(new Set([slotRoles[3], slotRoles[4]])).toEqual(new Set(["top", "mid"]));
+    // All 5 active C9 starters appear exactly once across the 5 rows
+    const starterNames = slotRoles.map((r) => c9.active_lineup[r].player_name);
+    expect(new Set(starterNames)).toEqual(
+      new Set(["Thanatos", "Blaber", "Loki", "Tactical", "Vulcan"])
+    );
+  });
+
+  it("decodeScenarioFromQuery hardens against oversized payloads, NaN sliders, and malformed field types", () => {
+    expect(decodeScenarioFromQuery("A".repeat(20_000))).toBeNull();
+    expect(decodeScenarioFromQuery("!!!not-base64!!!")).toBeNull();
+
+    const encodeRaw = (obj: unknown) =>
+      Buffer.from(JSON.stringify(obj), "utf-8")
+        .toString("base64")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+
+    // Missing team IDs rejected
+    expect(decodeScenarioFromQuery(encodeRaw({ our: 123, opp: null }))).toBeNull();
+
+    // Malformed nested fields cleanly clamped / filtered instead of crashing
+    const fuzzed = decodeScenarioFromQuery(
+      encodeRaw({
+        our: "47351",
+        opp: "54198",
+        g: 99,
+        side: "purple",
+        fp: 7,
+        cw: "NaN",
+        acts: ["Orianna", 42, null, "   ", "Vi"],
+        burn: "not-an-array",
+      })
+    );
+    expect(fuzzed).not.toBeNull();
+    expect(fuzzed!.g).toBe(1); // out-of-range game defaults safely to 1
+    expect(fuzzed!.side).toBe("blue"); // fallback valid MapSide
+    expect(fuzzed!.fp).toBe(0); // coerced strictly to 0 | 1
+    expect(fuzzed!.cw).toBe(50); // NaN fallback
+    expect(Number.isNaN(fuzzed!.cw)).toBe(false);
+    expect(fuzzed!.acts).toEqual(["Orianna", "", "", "", "Vi"]);
+    expect(fuzzed!.burn).toEqual([]);
+  });
+
+  it("auditProDraftReplay uses precomputed strictly causal t < t_game trace and exact historical roster", () => {
+    const ssBundle: { series: ShowcaseSeries[] } = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "showcase_series.json"), "utf-8")
+    );
+    const maySeries = ssBundle.series.find((s) => s.series_id === "2953533");
+    expect(maySeries).toBeDefined();
+    const g1 = maySeries!.games[0];
+    const oppFile = path.join(dataDir, "teams", `${maySeries!.team2_id}.json`);
+    const oppTeam: TeamDossier = JSON.parse(fs.readFileSync(oppFile, "utf-8"));
+
+    const audit = auditProDraftReplay({
+      game: g1,
+      ourTeam: c9,
+      oppTeam,
+      ourLineup: c9.active_lineup,
+      oppLineup: oppTeam.active_lineup,
+      ourMapSide: g1.team1_side,
+      ourIsFirstPick: g1.first_pick_team_id === c9.team_id,
+      burnedFearless: new Set(),
+      priorSeriesBans: {},
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+
+    expect(audit.isCausalTrace).toBe(true);
+    expect(audit.turns).toHaveLength(20);
+    // Series 2953533 (May 23, 2026) played APA & Zven, NOT Split 3 starters Loki & Tactical!
+    expect(audit.historicalRosterLabel).toContain("APA");
+    expect(audit.historicalRosterLabel).toContain("Zven");
+    expect(audit.historicalRosterLabel).not.toContain("Tactical");
+  });
+
+  it("autoFillBo5Series save_comfort_g45 fills opponent picks chronologically for realistic Game 4 cliff drop", () => {
+    const plans = autoFillBo5Series("save_comfort_g45", c9, lyon, model);
+    expect(plans).toHaveLength(5);
+    // Opponent expected top picks in Games 1..3 should draw from LYON's early comfort pool (Dhokla)
+    const oppTopG123 = [plans[0].oppExpected.top, plans[1].oppExpected.top, plans[2].oppExpected.top].filter(
+      (c): c is string => Boolean(c)
+    );
+    const dhoklaComfort = new Set(
+      lyon.active_lineup.top.pool.filter((p) => p.games >= 3).map((p) => p.champion)
+    );
+    const burnedByG4 = oppTopG123.filter((c) => dhoklaComfort.has(c)).length;
+    expect(burnedByG4).toBeGreaterThanOrEqual(2);
+  });
+
+  it("PrintableStageSheet ban pipeline guards our own comfort picks on our ban turn", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const fpB1 = sched[0];
+    const raw = recommendSlotActions({
+      slot: fpB1,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      actingBans: [],
+      unavailable: new Set(),
+      comfortSlider: 50,
+      model,
+      limit: 12,
+      locale: "en",
+    });
+    const oppOpen = resolveTeamRolesAndFlex([], model, lyon, lyon.active_lineup, "en").openRoleProbs;
+    const sheetRecs = applyScrimIntelOverlay({
+      suggestions: applyCoachBanDisplayGuard({
+        suggestions: raw,
+        ourTeam: c9,
+        ourLineup: c9.active_lineup,
+        locale: "en",
+        limit: 10,
+      }),
+      targetTeamScrimIntel: [],
+      mode: "our_ban",
+      unavailable: new Set(),
+      openRoleProbs: oppOpen,
+      model,
+      locale: "en",
+      limit: 3,
+    });
+    expect(sheetRecs).toHaveLength(3);
+    expect(sheetRecs[0].ownComfortWarning).toBeUndefined();
+    expect(sheetRecs[0].champion).not.toBe("Nocturne");
+  });
+
+  it("resolveTeamRolesAndFlex assigns 5 unique roles with zero collisions when 5 picks are locked", () => {
+    const fivePicks = ["K'Sante", "Vi", "Orianna", "Varus", "Nautilus"];
+    const res = resolveTeamRolesAndFlex(fivePicks, model, c9, c9.active_lineup, "en");
+    expect(res.resolvedPicks).toHaveLength(5);
+    expect(new Set(res.resolvedPicks.map((p) => p.primaryRole))).toEqual(new Set(ROLES));
+    for (const r of ROLES) {
+      expect(res.openRoleProbs[r]).toBeLessThan(0.05);
+    }
+  });
+
+  it("advise2026FirstSelection uses empirical 2026 matrix cleanly across Games 1 and 4 without NaN", () => {
+    for (const g of [1, 4]) {
+      const adv = advise2026FirstSelection({
+        gameNumber: g,
+        ourTeam: c9,
+        oppTeam: lyon,
+        ourLineup: c9.active_lineup,
+        oppLineup: lyon.active_lineup,
+        burnedFearless: new Set(g === 4 ? ["Rumble", "Gnar", "Renekton", "K'Sante", "Orianna", "Azir"] : []),
+        model,
+        empirical2026: teamsIndex.empirical_2026_first_selection,
+        locale: "en",
+      });
+      expect(["blue_map", "first_pick", "second_pick_counter"]).toContain(adv.recommendedChoice);
+      expect(adv.options).toHaveLength(3);
+      expect(Number.isFinite(adv.empiricalSummary.blueWr2026)).toBe(true);
+      expect(adv.headline.length).toBeGreaterThan(5);
+    }
+  });
+
+  it("resolves single-player off-role pockets to the actual player's lane and preserves 2-player roster flex", () => {
+    const loadByName = (name: string): TeamDossier => {
+      const card = teamsIndex.teams.find((t) => t.team_name === name)!;
+      return JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8"));
+    };
+    const mkoi = loadByName("Movistar KOI");
+    const dk = loadByName("Dplus KIA");
+    const vit = loadByName("Team Vitality");
+
+    // 1. Single-player pockets: ONLY Myrwn (TOP 3g) plays Varus on MKOI; ONLY Tactical (BOT 2g) plays Cassiopeia on C9; ONLY BeryL (SUP 3g) plays Maokai on DK
+    const mkoiVarus = resolveTeamRolesAndFlex(["Varus"], model, mkoi, mkoi.active_lineup, "en").resolvedPicks[0];
+    expect(mkoiVarus.primaryRole).toBe("top");
+    expect(mkoiVarus.flexBadge).toBe("pocket_flex");
+
+    const c9Cass = resolveTeamRolesAndFlex(["Cassiopeia"], model, c9, c9.active_lineup, "en").resolvedPicks[0];
+    expect(c9Cass.primaryRole).toBe("bot");
+    expect(c9Cass.flexBadge).toBe("pocket_flex");
+
+    const dkMaokai = resolveTeamRolesAndFlex(["Maokai"], model, dk, dk.active_lineup, "en").resolvedPicks[0];
+    expect(dkMaokai.primaryRole).toBe("support");
+    expect(dkMaokai.flexBadge).toBe("pocket_flex");
+
+    // 2. Active 2-player flex stays roster_flex with both lanes viable (C9 Thanatos+Blaber Ambessa; VIT Naak Nako+Lyncas Aatrox)
+    const c9Ambessa = resolveTeamRolesAndFlex(["Ambessa"], model, c9, c9.active_lineup, "en").resolvedPicks[0];
+    expect(c9Ambessa.flexBadge).toBe("roster_flex");
+    expect(c9Ambessa.roleDistribution.top).toBeGreaterThanOrEqual(0.35);
+    expect(c9Ambessa.roleDistribution.jungle).toBeGreaterThanOrEqual(0.25);
+
+    const vitAatrox = resolveTeamRolesAndFlex(["Aatrox"], model, vit, vit.active_lineup, "en").resolvedPicks[0];
+    expect(vitAatrox.flexBadge).toBe("roster_flex");
+    expect(vitAatrox.primaryRole).toBe("jungle"); // Lyncas 7g > Naak Nako 3g
+
+    // 3. evalRoleScopedRosterFit never skips <4% global-role pockets when open role has 2+g starter comfort
+    const cassFit = evalRoleScopedRosterFit({
+      champion: "Cassiopeia",
+      targetRole: "bot",
+      roleProbs: model.champions["Cassiopeia"].role_probs,
+      openRoleProbs: { top: 0, jungle: 0, mid: 0, bot: 1, support: 0 },
+      lineup: c9.active_lineup,
+      patchPresence: model.champions["Cassiopeia"].patch_presence,
+      comfortSlider: 50,
+      locale: "en",
+    });
+    expect(cassFit.player).toBe("Tactical");
+    expect(cassFit.games).toBe(2);
+    expect(cassFit.badge?.label).toContain("Pocket");
   });
 });

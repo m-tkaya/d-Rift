@@ -45,6 +45,7 @@ import {
   computeCompWinCondition,
   computeFiveAxisCompAudit,
   computeLaneMatchupReads,
+  computePickStealRisk,
   formatDraftReviewMarkdown,
   getCoachFocusLabel,
   getTeamScrimIntel,
@@ -54,6 +55,7 @@ import {
   type CoachGridFilter,
   type DraftBranchId,
   type DraftBranchSnapshot,
+  type PickStealRisk,
   type ScrimAwareSuggestion,
   type ScrimIntelEntry,
   type ScrimThreatLevel,
@@ -329,6 +331,7 @@ export function DraftCockpitView({
     setRedoStack((prev) => [...prev.slice(-19), beforeSnapshot]);
     setActions(next);
     setSelectedSlotIdx(null);
+    setLastAiMove(null);
   }, [actions, setActions, autoOpponent, activeReplayGame, schedule, ourTeam.team_id]);
 
   const handleRedo = useCallback(() => {
@@ -337,6 +340,7 @@ export function DraftCockpitView({
     setRedoStack((prev) => prev.slice(0, -1));
     setActions(restored.slice());
     setSelectedSlotIdx(null);
+    setLastAiMove(null);
   }, [redoStack, setActions]);
 
   const handleClearSlot = useCallback(
@@ -349,6 +353,7 @@ export function DraftCockpitView({
       setRedoStack((prev) => [...prev.slice(-19), beforeSnapshot]);
       setActions(next);
       setSelectedSlotIdx(idx);
+      setLastAiMove(null);
       const label = schedule[idx]?.label ?? `#${idx + 1}`;
       toast.info(
         isTr ? `${label} (${ch}) temizlendi` : `Cleared ${label} (${ch})`,
@@ -638,6 +643,10 @@ export function DraftCockpitView({
 
   const oppNextPreview: ScrimAwareSuggestion[] = useMemo(() => {
     if (!nextOppSlot || isDraftComplete) return [];
+    const nextUnavailable = new Set(unavailable);
+    if (isOurTurn && displayedSuggestions[0]) {
+      nextUnavailable.add(displayedSuggestions[0].champion);
+    }
     const baseNext =
       !isOurTurn && activeSlot && nextOppSlot.seq === activeSlot.seq
         ? slotSuggestions.slice(0, 4)
@@ -651,11 +660,7 @@ export function DraftCockpitView({
             oppPicks: ourPicks,
             actingBans: oppBans,
             priorSeriesBansByActing: new Set(priorSeriesBans[oppTeam.team_id] ?? []),
-            unavailable: (() => {
-              const s = new Set(unavailable);
-              if (isOurTurn && displayedSuggestions[0]) s.add(displayedSuggestions[0].champion);
-              return s;
-            })(),
+            unavailable: nextUnavailable,
             comfortSlider,
             model,
             limit: 4,
@@ -666,7 +671,7 @@ export function DraftCockpitView({
         suggestions: baseNext,
         targetTeamScrimIntel: oppScrimIntel,
         mode: "opp_pick",
-        unavailable,
+        unavailable: nextUnavailable,
         openRoleProbs: oppRoleRes.openRoleProbs,
         model,
         locale,
@@ -695,6 +700,48 @@ export function DraftCockpitView({
     locale,
     oppScrimIntel,
     oppRoleRes.openRoleProbs,
+  ]);
+
+  const topPickStealRisk: PickStealRisk | null = useMemo(() => {
+    if (isDraftComplete || !isOurTurn || activeSlot?.type !== "pick") return null;
+    const topChamp = displayedSuggestions[0]?.champion;
+    if (!topChamp) return null;
+    return computePickStealRisk({
+      champion: topChamp,
+      activeIdx,
+      schedule,
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      ourPicks,
+      oppPicks,
+      oppBans,
+      priorSeriesBansByOpp: new Set(priorSeriesBans[oppTeam.team_id] ?? []),
+      unavailable,
+      comfortSlider,
+      model,
+      locale,
+    });
+  }, [
+    isDraftComplete,
+    isOurTurn,
+    activeSlot?.type,
+    displayedSuggestions,
+    activeIdx,
+    schedule,
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    ourPicks,
+    oppPicks,
+    oppBans,
+    priorSeriesBans,
+    unavailable,
+    comfortSlider,
+    model,
+    locale,
   ]);
 
   const draftEdge: DraftEdgeBreakdown = useMemo(
@@ -1455,13 +1502,22 @@ export function DraftCockpitView({
     });
   }, [isTr]);
 
-  const roleScopedChampions = useMemo(
-    () =>
-      Object.values(model.champions).filter(
-        (c) => roleFilter === "all" || (c.role_probs[roleFilter] ?? 0) >= 0.16
-      ),
-    [model.champions, roleFilter]
-  );
+  const roleScopedChampions = useMemo(() => {
+    if (roleFilter === "all") return Object.values(model.champions);
+    const pocketChamps = new Set<string>();
+    for (const pe of ourLineup[roleFilter]?.pool ?? []) {
+      if (pe.games >= 2) pocketChamps.add(pe.champion);
+    }
+    for (const pe of oppLineup[roleFilter]?.pool ?? []) {
+      if (pe.games >= 2) pocketChamps.add(pe.champion);
+    }
+    for (const s of oppScrimIntel) {
+      if (s.role === roleFilter) pocketChamps.add(s.champion);
+    }
+    return Object.values(model.champions).filter(
+      (c) => (c.role_probs[roleFilter] ?? 0) >= 0.16 || pocketChamps.has(c.name)
+    );
+  }, [model.champions, roleFilter, ourLineup, oppLineup, oppScrimIntel]);
 
   const coachFilterCounts = useMemo<Record<CoachGridFilter, number>>(() => {
     const counts: Record<CoachGridFilter, number> = {
@@ -2329,7 +2385,7 @@ export function DraftCockpitView({
 
       {/* Above-the-Fold 1-Line Live Comp & Red-Flag Pulse Ribbon (Activates once picks lock — zero 0/20 clutter!) */}
       {fiveAxis.ready && (fiveAxis.redFlags.length > 0 || ourPicks.length >= 3 || oppPicks.length >= 3) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.09] bg-[#0B1120]/90 px-3.5 py-2 text-[11.5px]">
+        <div className="obsidian-stage flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-[11.5px]">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="rounded-md bg-[#38BDF8]/18 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#7DD3FC] tabular-nums">
               {t(locale, "five_axis_title")}: {fiveAxis.ourAxesWon}–{fiveAxis.oppAxesWon}
@@ -2410,6 +2466,7 @@ export function DraftCockpitView({
             actingPicks={actingPicks}
             waitingPicks={waitingPicks}
             slotSuggestions={displayedSuggestions}
+            stealRisk={topPickStealRisk}
             comfortSlider={comfortSlider}
             onLockChampion={lockChampion}
             onCompleteGame={onCompleteGame}

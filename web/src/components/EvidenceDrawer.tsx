@@ -225,7 +225,7 @@ export function EvidenceDrawer({
 
           {secondaryGroup && secondaryEntries.length > 0 && (
             <div className="pt-3 mt-2 border-t border-white/[0.08] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                 <div className="flex items-center gap-2 min-w-0">
                   {secondaryGroup.champion && (
                     <ChampAvatar
@@ -234,7 +234,7 @@ export function EvidenceDrawer({
                       size="xs"
                     />
                   )}
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#C4B5FD] truncate">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#C4B5FD] break-words">
                     {locale === "tr" ? `2. Hedef · ${secondaryGroup.title}` : `Secondary Target · ${secondaryGroup.title}`}
                   </span>
                 </div>

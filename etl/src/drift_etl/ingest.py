@@ -56,6 +56,7 @@ PLAYER_ID_ALIASES: dict[str, tuple[str, str]] = {
 
 PLAYER_NAME_CANON: dict[str, str] = {
     "ignar": "IgNar",
+    "fnc wunder": "Wunder",
 }
 
 

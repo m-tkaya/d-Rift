@@ -178,10 +178,29 @@ export function resolveTeamRolesAndFlex(
       support: 0.2,
     };
     const w: Record<Role, number> = { top: 0.001, jungle: 0.001, mid: 0.001, bot: 0.001, support: 0.001 };
+    const rosterGamesByRole: Record<Role, number> = { top: 0, jungle: 0, mid: 0, bot: 0, support: 0 };
+    let totalRosterGames = 0;
+    for (const r of ROLES) {
+      const g = lineup?.[r]?.pool.find((p) => p.champion === cn)?.games ?? 0;
+      rosterGamesByRole[r] = g;
+      totalRosterGames += g;
+    }
     for (const r of ROLES) {
       const gp = base[r] ?? 0;
-      const rosterGames = lineup?.[r]?.pool.find((p) => p.champion === cn)?.games ?? 0;
-      const val = gp < 0.04 && rosterGames === 0 ? 0.001 : gp + rosterGames * 0.12;
+      const rg = rosterGamesByRole[r];
+      let val: number;
+      if (totalRosterGames >= 2) {
+        // Active starter(s) on this team have real pro games on `cn`:
+        // give proven starter lanes decisive priority over 0-game meta lanes while preserving meta ambiguity!
+        val =
+          rg >= 1
+            ? gp * 0.45 + Math.min(2.0, 0.35 + rg * 0.32)
+            : gp < 0.04
+              ? 0.001
+              : gp * 0.45;
+      } else {
+        val = gp < 0.04 && rg === 0 ? 0.001 : gp + rg * 0.12;
+      }
       w[r] = Math.max(0.001, val);
     }
     return w;
@@ -256,7 +275,16 @@ export function resolveTeamRolesAndFlex(
       if (gp >= 0.08 || rosterGames >= 1) viableSet.add(r);
     }
     const viableRoles = Array.from(viableSet).sort(
-      (a, b) => (baseProbs?.[b] ?? 0) - (baseProbs?.[a] ?? 0)
+      (a, b) => dist[b] - dist[a] || (baseProbs?.[b] ?? 0) - (baseProbs?.[a] ?? 0)
+    );
+
+    const activeRosterPlayers = lineup
+      ? ROLES.filter((r) => (lineup[r]?.pool.find((p) => p.champion === cn)?.games ?? 0) >= 1).length
+      : 0;
+    const isPlayerPocketOffRole = Boolean(
+      playerEntry &&
+        (playerEntry.pocket_flex ||
+          (playerEntry.games >= 2 && (baseProbs?.[primaryRole] ?? 0) < 0.15))
     );
 
     if (manualRole) {
@@ -265,24 +293,35 @@ export function resolveTeamRolesAndFlex(
         locale === "tr"
           ? `Koç Kilidi: ${roleLabel(primaryRole, locale)} (Flex testi)`
           : `Coach Lock: ${roleLabel(primaryRole, locale)} (Flex override)`;
-    } else if (flexEntry?.flex_type === "fake_flex") {
+    } else if (isPlayerPocketOffRole && activeRosterPlayers <= 1) {
+      flexBadge = "pocket_flex";
+      flexNote =
+        locale === "tr"
+          ? `${lineup?.[primaryRole]?.player_name} Cep (${playerEntry!.games}m)`
+          : `${lineup?.[primaryRole]?.player_name} Pocket (${playerEntry!.games}g)`;
+    } else if (flexEntry?.flex_type === "fake_flex" && activeRosterPlayers <= 1) {
       flexBadge = "fake_flex";
       flexNote =
         locale === "tr"
           ? `Sahte Flex: %${Math.round(flexEntry.dominant_share * 100)} ${roleLabel(flexEntry.dominant_role, locale)} (${flexEntry.total_games}m)`
           : `Fake Flex: ${Math.round(flexEntry.dominant_share * 100)}% ${flexEntry.dominant_role.toUpperCase()} (${flexEntry.total_games}g)`;
-    } else if (flexEntry?.flex_type === "verified_roster_flex" && confidence < 0.92) {
+    } else if (
+      (activeRosterPlayers >= 2 || (!lineup && flexEntry?.flex_type === "verified_roster_flex")) &&
+      confidence < 0.92
+    ) {
       flexBadge = "roster_flex";
+      const totalFlexGames = flexEntry?.total_games ??
+        ROLES.reduce((acc, r) => acc + (lineup?.[r]?.pool.find((p) => p.champion === cn)?.games ?? 0), 0);
       flexNote =
         locale === "tr"
-          ? `Doğrulanmış Kadro Flex (${flexEntry.total_games}m)`
-          : `Verified Roster Flex (${flexEntry.total_games}g)`;
-    } else if (playerEntry?.pocket_flex) {
+          ? `Doğrulanmış Kadro Flex (${totalFlexGames}m)`
+          : `Verified Roster Flex (${totalFlexGames}g)`;
+    } else if (isPlayerPocketOffRole) {
       flexBadge = "pocket_flex";
       flexNote =
         locale === "tr"
-          ? `${lineup?.[primaryRole]?.player_name} Cep (${playerEntry.games}m)`
-          : `${lineup?.[primaryRole]?.player_name} Pocket (${playerEntry.games}g)`;
+          ? `${lineup?.[primaryRole]?.player_name} Cep (${playerEntry!.games}m)`
+          : `${lineup?.[primaryRole]?.player_name} Pocket (${playerEntry!.games}g)`;
     }
 
     return {
@@ -1114,13 +1153,15 @@ export function evalRoleScopedRosterFit(params: {
   for (const r of ROLES) {
     const rp = roleProbs[r] ?? 0;
     const op = openRoleProbs[r] ?? 0;
-    const w = rp * op;
+    const pl = lineup?.[r];
+    const pe = pl?.pool.find((p) => p.champion === champion);
+    const games = pe?.games ?? 0;
+    // Never skip a starter's proven 2+g pocket pick in an open role when global role_prob < 4%!
+    const effRp = games >= 2 ? Math.max(rp, 0.25) : rp;
+    const w = effRp * op;
     if (w < 0.04) continue;
     openFitSum += w;
-    const pl = lineup?.[r];
     if (!pl) continue;
-    const pe = pl.pool.find((p) => p.champion === champion);
-    const games = pe?.games ?? 0;
     const rawWr = pe?.raw_wr ?? 0.5;
     const ebWr = pe?.eb_wr ?? 0.5;
     const gd14 = pe?.avg_gd14 ?? null;
@@ -1193,6 +1234,13 @@ export function evalRoleScopedRosterFit(params: {
         label: isTr
           ? `${player} ${games}m · %${Math.round(rawWr * 100)} WR`
           : `${player} ${games}g · ${Math.round(rawWr * 100)}% WR`,
+      };
+    } else if (games >= 2 && (roleProbs[targetRole] ?? 0) < 0.15 && rawWr >= 0.5) {
+      badge = {
+        status: "proven_comfort",
+        label: isTr
+          ? `${player} ${games}m · Cep (%${Math.round(rawWr * 100)})`
+          : `${player} ${games}g · Pocket (${Math.round(rawWr * 100)}%)`,
       };
     } else if (games === 0 && !isBanContext) {
       badge = {
@@ -2150,15 +2198,24 @@ export function autoFillBo5Series(
 
   const allByRole: Record<Role, string[]> = { top: [], jungle: [], mid: [], bot: [], support: [] };
   for (const r of ROLES) {
-    allByRole[r] = Object.values(model.champions)
-      .filter((c) => (c.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
+    const activeMeta = Object.values(model.champions)
+      .filter((c) => (c.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN && c.patch_presence >= 0.04)
       .sort((a, b) => b.patch_presence + b.patch_pick_rate - (a.patch_presence + a.patch_pick_rate))
       .map((c) => c.name);
+    const deepFallback = Object.values(model.champions)
+      .filter((c) => (c.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN && c.patch_presence < 0.04)
+      .sort((a, b) => b.patch_presence + b.patch_pick_rate - (a.patch_presence + a.patch_pick_rate))
+      .map((c) => c.name);
+    allByRole[r] = [...activeMeta, ...deepFallback];
   }
 
   const pickOrderedCandidates = (team: TeamDossier | undefined, r: Role, avoidRisk: boolean): string[] => {
     const pool = (team?.active_lineup[r]?.pool ?? [])
-      .filter((p) => (model.champions[p.champion]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
+      .filter(
+        (p) =>
+          (model.champions[p.champion]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN ||
+          (p.games >= 3 && p.raw_wr >= 0.5)
+      )
       .map((p) => p.champion);
     const merged = [...pool];
     for (const c of allByRole[r]) {
@@ -2178,9 +2235,23 @@ export function autoFillBo5Series(
     notes: "",
   }));
 
-  const gameOrder = strategy === "comfort_first" ? [0, 1, 2, 3, 4] : [3, 4, 0, 1, 2];
+  const ourGameOrder = strategy === "comfort_first" ? [0, 1, 2, 3, 4] : [3, 4, 0, 1, 2];
+  const oppGameOrder = [0, 1, 2, 3, 4];
 
-  for (const gi of gameOrder) {
+  // Fill opponent expected picks chronologically (pro opponents spend comfort early in G1–G3!)
+  for (const gi of oppGameOrder) {
+    for (const r of ROLES) {
+      const oppCands = pickOrderedCandidates(oppTeam, r, false);
+      const chosenOpp = oppCands.find((c) => !usedGlobal.has(c));
+      if (chosenOpp) {
+        plans[gi].oppExpected[r] = chosenOpp;
+        usedGlobal.add(chosenOpp);
+      }
+    }
+  }
+
+  // Fill our blueprint respecting chosen strategy (Comfort First vs Save Comfort for G4–5)
+  for (const gi of ourGameOrder) {
     let adCount = 0;
     let apCount = 0;
     for (const r of ROLES) {
@@ -2200,16 +2271,46 @@ export function autoFillBo5Series(
         if (dmg === "AD") adCount++;
         else if (dmg === "AP") apCount++;
       }
-      const oppCands = pickOrderedCandidates(oppTeam, r, false);
-      const chosenOpp = oppCands.find((c) => !usedGlobal.has(c));
-      if (chosenOpp) {
-        plans[gi].oppExpected[r] = chosenOpp;
-        usedGlobal.add(chosenOpp);
-      }
     }
   }
 
   return plans;
+}
+
+/**
+ * Assigns each of a team's 5 pick slots a unique Role (`TOP → JGL → MID → BOT → SUP`):
+ * filled slots claim their resolved primary role first; empty slots deterministically
+ * receive only the remaining unassigned roles so starters are never duplicated or hidden.
+ */
+export function assignPickSlotRoles(
+  pickSlots: Array<{ i: number }>,
+  actions: string[],
+  resolvedPicks: ResolvedPickRole[]
+): Role[] {
+  const claimed = new Set<Role>();
+  const assigned: Array<Role | null> = pickSlots.map(({ i }) => {
+    const ch = actions[i];
+    if (!ch) return null;
+    const res = resolvedPicks.find((r) => r.champion === ch);
+    if (res && !claimed.has(res.primaryRole)) {
+      claimed.add(res.primaryRole);
+      return res.primaryRole;
+    }
+    const viableFree = res?.viableRoles.find((vr) => !claimed.has(vr));
+    if (viableFree) {
+      claimed.add(viableFree);
+      return viableFree;
+    }
+    return null;
+  });
+
+  const remaining = ROLES.filter((r) => !claimed.has(r));
+  let remIdx = 0;
+  return assigned.map((role, idx) => {
+    if (role) return role;
+    const next = remaining[remIdx++];
+    return next ?? ROLES[idx % 5];
+  });
 }
 
 /**
@@ -2387,7 +2488,7 @@ export function encodeScenarioToQuery(s: CompactUrlScenario): string {
 }
 
 export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null {
-  if (!raw) return null;
+  if (!raw || raw.length > 16384) return null;
   try {
     let jsonStr = "";
     if (typeof window !== "undefined" && typeof window.atob === "function") {
@@ -2396,10 +2497,52 @@ export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null 
       jsonStr = Buffer.from(raw, "base64url").toString("utf-8");
     }
     const obj = JSON.parse(jsonStr);
-    if (obj && typeof obj.our === "string" && typeof obj.opp === "string" && Array.isArray(obj.acts)) {
-      return obj as CompactUrlScenario;
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+    if (typeof obj.our !== "string" || !obj.our.trim() || typeof obj.opp !== "string" || !obj.opp.trim()) {
+      return null;
     }
-    return null;
+    if (!Array.isArray(obj.acts)) return null;
+
+    const rawG = Number(obj.g);
+    const safeG = Number.isInteger(rawG) && rawG >= 1 && rawG <= 5 ? rawG : 1;
+    const safeSide: MapSide = obj.side === "red" ? "red" : "blue";
+    const safeFp: 0 | 1 = obj.fp === 1 || obj.fp === true ? 1 : 0;
+    const rawCw = Number(obj.cw);
+    const safeCw = Number.isFinite(rawCw) ? Math.max(0, Math.min(100, Math.round(rawCw))) : 50;
+
+    const safeActs = obj.acts
+      .slice(0, 20)
+      .map((a: unknown) => (typeof a === "string" ? a.trim().slice(0, 64) : ""));
+
+    const safeBurn: FearlessBurnRecord[] = Array.isArray(obj.burn)
+      ? (obj.burn as unknown[])
+          .filter(
+            (b: unknown): b is Record<string, unknown> =>
+              Boolean(b && typeof b === "object" && !Array.isArray(b)) &&
+              typeof (b as Record<string, unknown>).champion === "string" &&
+              (b as Record<string, unknown>).champion !== ""
+          )
+          .slice(0, 50)
+          .map((b: Record<string, unknown>) => {
+            const gn = Number(b.gameNumber);
+            return {
+              champion: String(b.champion).trim().slice(0, 64),
+              gameNumber: Number.isInteger(gn) && gn >= 1 && gn <= 5 ? gn : 1,
+              teamId: typeof b.teamId === "string" ? b.teamId.slice(0, 40) : "",
+            };
+          })
+      : [];
+
+    return {
+      our: obj.our.trim().slice(0, 40),
+      opp: obj.opp.trim().slice(0, 40),
+      g: safeG,
+      side: safeSide,
+      fp: safeFp,
+      acts: safeActs,
+      burn: safeBurn,
+      cw: safeCw,
+    };
   } catch {
     return null;
   }
@@ -2465,14 +2608,50 @@ export interface ProDraftAuditResult {
   hitRateTop5Pct: number;
   finalDraftEdgePct: number;
   finalWinProbPct: number;
+  isCausalTrace: boolean;
+  historicalRosterLabel: string;
   turns: DraftAuditTurn[];
   turningPoints: DraftAuditTurn[];
 }
 
+function resolveHistoricalLineupForTeam(
+  game: ShowcaseGame,
+  team: TeamDossier,
+  fallbackLineup: Record<Role, PlayerProfile>
+): Record<Role, PlayerProfile> {
+  const candidates: PlayerProfile[] = [
+    ...Object.values(team.active_lineup ?? {}),
+    ...(team.substitutes ?? []),
+    ...(team.former_players ?? []),
+  ];
+  const out: Record<Role, PlayerProfile> = { ...fallbackLineup };
+  for (const entry of game.lineups ?? []) {
+    if (entry.team_id !== team.team_id) continue;
+    const rl = entry.role as Role;
+    if (!ROLES.includes(rl)) continue;
+    const matched = candidates.find(
+      (p) =>
+        (entry.player_id && p.player_id === entry.player_id) ||
+        p.player_name.toLowerCase() === entry.player_name.toLowerCase()
+    );
+    if (matched) {
+      out[rl] = matched;
+    } else if (out[rl]) {
+      out[rl] = {
+        ...out[rl],
+        player_id: entry.player_id ?? out[rl].player_id,
+        player_name: entry.player_name,
+      };
+    }
+  }
+  return out;
+}
+
 /**
- * Pure causal 20-turn audit of an official pro game against d-Rift's live recommender & win model.
- * Evaluates every real ban & pick strictly using information available prior to that turn (zero future leakage),
- * tracking Top-1 / Top-3 / Top-5 agreement and pick-by-pick Elo-deconfounded Draft Edge shifts.
+ * Pure causal 20-turn audit of an official pro game against d-Rift's walk-forward engine.
+ * When precomputed strictly causal ETL traces (`game.causal_replay`) are present, uses the exact
+ * zero-leakage predictions from `OnlineDraftHistory` (strictly `t_train < t_game` with the match's
+ * historical 5-player rosters); otherwise falls back to live model replay with historical rosters.
  */
 export function auditProDraftReplay(params: {
   game: ShowcaseGame;
@@ -2503,6 +2682,17 @@ export function auditProDraftReplay(params: {
     locale,
   } = params;
 
+  const histOurLineup = resolveHistoricalLineupForTeam(game, ourTeam, ourLineup);
+  const histOppLineup = resolveHistoricalLineupForTeam(game, oppTeam, oppLineup);
+  const causalBySeq = new Map<number, { rank: number; prob: number; top5: Array<[string, number]> }>();
+  for (const row of game.causal_replay ?? []) {
+    if (Array.isArray(row) && row.length >= 4) {
+      causalBySeq.set(row[0], { rank: row[1], prob: row[2], top5: row[3] });
+    }
+  }
+  const isCausalTrace = causalBySeq.size >= Math.min(20, game.draft_actions.length) && causalBySeq.size > 0;
+  const historicalRosterLabel = ROLES.map((r) => histOurLineup[r]?.player_name).filter(Boolean).join(" · ");
+
   const fpTeamId = ourIsFirstPick ? ourTeam.team_id : oppTeam.team_id;
   const spTeamId = ourIsFirstPick ? oppTeam.team_id : ourTeam.team_id;
   const schedule = build20TurnSchedule(fpTeamId, spTeamId);
@@ -2516,8 +2706,8 @@ export function auditProDraftReplay(params: {
   const baselineEdge = computeEloDeconfoundedDraftEdge({
     ourTeam,
     oppTeam,
-    ourLineup,
-    oppLineup,
+    ourLineup: histOurLineup,
+    oppLineup: histOppLineup,
     ourMapSide,
     ourIsFirstPick,
     ourPicks: [],
@@ -2554,32 +2744,48 @@ export function auditProDraftReplay(params: {
 
     const actingTeam = isOurTurn ? ourTeam : oppTeam;
     const waitingTeam = isOurTurn ? oppTeam : ourTeam;
-    const actingLineup = isOurTurn ? ourLineup : oppLineup;
-    const waitingLineup = isOurTurn ? oppLineup : ourLineup;
+    const actingLineup = isOurTurn ? histOurLineup : histOppLineup;
+    const waitingLineup = isOurTurn ? histOppLineup : histOurLineup;
     const actingPicks = isOurTurn ? ourPicks : oppPicks;
     const waitingPicks = isOurTurn ? oppPicks : ourPicks;
     const actingBans = isOurTurn ? ourBans : oppBans;
     const priorBansSet = new Set<string>(priorSeriesBans[actingTeam.team_id] ?? []);
 
-    const recs = recommendSlotActions({
-      slot,
-      actingTeam,
-      oppTeam: waitingTeam,
-      actingLineup,
-      oppLineup: waitingLineup,
-      actingPicks,
-      oppPicks: waitingPicks,
-      actingBans,
-      priorSeriesBansByActing: priorBansSet,
-      unavailable,
-      comfortSlider,
-      model,
-      limit: 10,
-      locale,
-    });
+    const causalTurn = causalBySeq.get(da.seq);
+    let aiTop1 = "—";
+    let aiTop3: string[] = [];
+    let aiTop5: Array<{ champion: string; probability: number }> = [];
+    let aiRank: number | null = null;
 
-    const matchIdx = recs.findIndex((r) => r.champion === da.champion);
-    const aiRank = matchIdx >= 0 ? matchIdx + 1 : null;
+    if (causalTurn && causalTurn.top5.length > 0) {
+      aiTop5 = causalTurn.top5.slice(0, 5).map(([champion, probability]) => ({ champion, probability }));
+      aiTop1 = aiTop5[0]?.champion ?? "—";
+      aiTop3 = aiTop5.slice(0, 3).map((x) => x.champion);
+      aiRank = causalTurn.rank > 0 ? causalTurn.rank : null;
+    } else {
+      const recs = recommendSlotActions({
+        slot,
+        actingTeam,
+        oppTeam: waitingTeam,
+        actingLineup,
+        oppLineup: waitingLineup,
+        actingPicks,
+        oppPicks: waitingPicks,
+        actingBans,
+        priorSeriesBansByActing: priorBansSet,
+        unavailable,
+        comfortSlider,
+        model,
+        limit: 10,
+        locale,
+      });
+      const matchIdx = recs.findIndex((r) => r.champion === da.champion);
+      aiRank = matchIdx >= 0 ? matchIdx + 1 : null;
+      aiTop1 = recs[0]?.champion ?? "—";
+      aiTop3 = recs.slice(0, 3).map((r) => r.champion);
+      aiTop5 = recs.slice(0, 5).map((r) => ({ champion: r.champion, probability: r.probability }));
+    }
+
     const verdict: DraftAuditTurn["verdict"] =
       aiRank === 1
         ? "exact"
@@ -2614,8 +2820,8 @@ export function auditProDraftReplay(params: {
       const edgeAfter = computeEloDeconfoundedDraftEdge({
         ourTeam,
         oppTeam,
-        ourLineup,
-        oppLineup,
+        ourLineup: histOurLineup,
+        oppLineup: histOppLineup,
         ourMapSide,
         ourIsFirstPick,
         ourPicks,
@@ -2641,9 +2847,9 @@ export function auditProDraftReplay(params: {
       actingTeamName: actingTeam.team_name,
       isOurTurn,
       actualChampion: da.champion,
-      aiTop1: recs[0]?.champion ?? "—",
-      aiTop3: recs.slice(0, 3).map((r) => r.champion),
-      aiTop5: recs.slice(0, 5).map((r) => ({ champion: r.champion, probability: r.probability })),
+      aiTop1,
+      aiTop3,
+      aiTop5,
       aiRank,
       verdict,
       ourDraftEdgeAfterPct: nextEdgePct,
@@ -2677,6 +2883,8 @@ export function auditProDraftReplay(params: {
     hitRateTop5Pct: turns.length > 0 ? Number(((top5Hits / turns.length) * 100).toFixed(1)) : 0,
     finalDraftEdgePct: prevEdgePct,
     finalWinProbPct: prevWinProbPct,
+    isCausalTrace,
+    historicalRosterLabel,
     turns,
     turningPoints,
   };
@@ -3210,12 +3418,22 @@ export function chooseContextualAiMove(params: {
     if (unavailable.has(cn)) continue;
     const cm = model.champions[cn];
     const aiRoleFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * aiOpen[r], 0);
-    // Strict open-role filter: AI never drafts off-role!
-    if (aiRoleFit < 0.3) continue;
+    // Allow genuine 3+g >=50% WR starter pocket picks in an open role (e.g. Lyncas Aatrox JGL, Blaber Ambessa JGL)
+    const openPocketRole = ROLES.find((r) => {
+      if (aiOpen[r] < 0.45) return false;
+      const pe = aiLineup?.[r]?.pool?.find((p) => p.champion === cn);
+      return Boolean(pe && pe.games >= 3 && pe.raw_wr >= 0.5);
+    });
+    // Strict open-role filter: AI never drafts unproven off-role picks!
+    if (aiRoleFit < 0.3 && !openPocketRole) continue;
 
-    const targetRole = [...ROLES].sort(
-      (a, b) => (cm.role_probs[b] ?? 0) * aiOpen[b] - (cm.role_probs[a] ?? 0) * aiOpen[a]
-    )[0];
+    const targetRole =
+      aiRoleFit < 0.3 && openPocketRole
+        ? openPocketRole
+        : [...ROLES].sort(
+            (a, b) => (cm.role_probs[b] ?? 0) * aiOpen[b] - (cm.role_probs[a] ?? 0) * aiOpen[a]
+          )[0];
+    const effectiveAiRoleFit = openPocketRole ? Math.max(aiRoleFit, 0.55) : aiRoleFit;
 
     // A. Strictly Role-Scoped, WR-Calibrated, Stale-Patch-Gated AI Roster Comfort!
     // Never leaks a locked role's flex games into an open role, discounts Low-WR comfort (<45% WR),
@@ -3303,12 +3521,26 @@ export function chooseContextualAiMove(params: {
         compScore -= 1.1;
       }
       if (aiComp.front <= 1 && cm.frontline >= 2) {
-        compScore += 1.2;
+        compScore += 1.35;
         compNote = compNote
           ? `${compNote} + ${isTr ? "ön cephe ekler" : "adds frontline"}`
           : isTr
             ? "eksik ön cephe & başlatma ekler"
             : "adds needed frontline & engage";
+      } else if (aiPicks.length >= 3 && aiComp.front <= 3 && cm.frontline >= 2) {
+        compScore += 1.1;
+        compNote = compNote
+          ? `${compNote} + ${isTr ? "ön cephe sağlamlaştırır" : "reinforces frontline"}`
+          : isTr
+            ? "5v5 için ön cephe sağlamlaştırır"
+            : "reinforces frontline for 5v5";
+      } else if (
+        aiPicks.length >= 3 &&
+        aiComp.front <= 2 &&
+        cm.frontline === 0 &&
+        (targetRole === "top" || targetRole === "jungle" || targetRole === "support")
+      ) {
+        compScore -= 0.45;
       }
     }
 
@@ -3348,7 +3580,7 @@ export function chooseContextualAiMove(params: {
       (aiEval.isMetaReach ? 0.35 : 1.0);
 
     const baseScore =
-      Math.log(Math.max(0.1, aiRoleFit)) * 1.4 +
+      Math.log(Math.max(0.1, effectiveAiRoleFit)) * 1.4 +
       rosterScore +
       synScore +
       counterScore +

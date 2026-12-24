@@ -784,7 +784,7 @@ def build_team_scouting_explorer(
                     "lineup": {r: role_map.get(r, "") for r in ROLES},
                 }
             )
-        if len(signature_comps) >= 4:
+        if len(signature_comps) >= 3:
             break
 
     # Recent 5 Series Scoreboard Summary

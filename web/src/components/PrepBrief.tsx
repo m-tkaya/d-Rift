@@ -663,6 +663,7 @@ export function PrepBrief({
                             key={champ}
                             type="button"
                             onClick={() => onOpenFilmRoom({ champion: champ })}
+                            aria-label={`${champ} — ${t(locale, "film_inspect_champ_hint")}`}
                             title={`${champ} — ${t(locale, "film_inspect_champ_hint")}`}
                             className="tactical-btn rounded-lg cursor-pointer hover:ring-2 hover:ring-[#1D4ED8]/50"
                           >

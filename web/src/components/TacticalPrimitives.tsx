@@ -260,6 +260,7 @@ export function SegmentedTabs<T extends string>({
   options,
   size = "sm",
   variant = "pill",
+  surface = "light",
   className = "",
 }: {
   layoutId: string;
@@ -268,11 +269,17 @@ export function SegmentedTabs<T extends string>({
   options: Array<{ id: T; label: string; badge?: string | number; disabled?: boolean }>;
   size?: "xs" | "sm" | "md";
   variant?: "pill" | "underline";
+  surface?: "light" | "dark";
   className?: string;
 }) {
   if (variant === "underline") {
+    const isDark = surface === "dark";
     return (
-      <div className={`flex items-center gap-1 overflow-x-auto border-b border-[#E2E5EC] ${className}`}>
+      <div
+        className={`flex items-center gap-1 overflow-x-auto border-b ${
+          isDark ? "border-white/[0.1]" : "border-[#E2E5EC]"
+        } ${className}`}
+      >
         {options.map((opt) => {
           const active = value === opt.id;
           return (
@@ -282,13 +289,29 @@ export function SegmentedTabs<T extends string>({
               disabled={opt.disabled}
               onClick={() => onChange(opt.id)}
               className={`relative shrink-0 px-3.5 py-2.5 text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                active ? "text-[#0F172A] font-bold" : "text-[#64748B] hover:text-[#0F172A]"
+                isDark
+                  ? active
+                    ? "text-white font-bold"
+                    : "text-[#94A3B8] hover:text-white"
+                  : active
+                    ? "text-[#0F172A] font-bold"
+                    : "text-[#64748B] hover:text-[#0F172A]"
               }`}
             >
               <span className="relative z-10 inline-flex items-center gap-1.5">
                 {opt.label}
                 {opt.badge !== undefined && (
-                  <span className={`font-mono text-[10.5px] ${active ? "text-[#1D4ED8] font-semibold" : "text-[#64748B]"}`}>
+                  <span
+                    className={`font-mono text-[10.5px] ${
+                      isDark
+                        ? active
+                          ? "text-[#7DD3FC] font-semibold"
+                          : "text-[#94A3B8]"
+                        : active
+                          ? "text-[#1D4ED8] font-semibold"
+                          : "text-[#64748B]"
+                    }`}
+                  >
                     {opt.badge}
                   </span>
                 )}
@@ -297,7 +320,9 @@ export function SegmentedTabs<T extends string>({
                 <motion.span
                   layoutId={layoutId}
                   transition={{ type: "spring", duration: 0.24, bounce: 0.08 }}
-                  className="absolute inset-x-1 -bottom-[1px] h-[2px] bg-[#0E1014]"
+                  className={`absolute inset-x-1 -bottom-[1px] h-[2px] ${
+                    isDark ? "bg-[#38BDF8]" : "bg-[#0E1014]"
+                  }`}
                 />
               )}
             </button>

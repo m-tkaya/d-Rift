@@ -213,6 +213,15 @@ export function StageWhiteboardModal({
   const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 512 * 1024) {
+      toast.error(
+        isTr
+          ? "Koç Paketi dosyası 512 KB sınırını aşıyor."
+          : "Coach Pack file exceeds the 512 KB safety limit."
+      );
+      e.target.value = "";
+      return;
+    }
     try {
       const text = await file.text();
       const parsed = parseCoachPack(text);

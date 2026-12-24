@@ -89,11 +89,11 @@ export function PrintableStageSheet({
     <div className="hidden print:block print:w-full print:bg-white print:text-black print:p-4 print:text-[11px] print:leading-snug">
       <div className="flex items-baseline justify-between border-b-2 border-black pb-2 mb-3">
         <div>
-          <h1 className="text-[16px] font-bold tracking-tight">
+          <h2 className="text-[16px] font-bold tracking-tight">
             {isTr
               ? `D-RIFT SAHNE REFERANS KÂĞIDI — MAÇ ${gameNumber} (HARD FEARLESS)`
               : `D-RIFT STAGE REFERENCE SHEET — GAME ${gameNumber} (HARD FEARLESS)`}
-          </h1>
+          </h2>
           <div className="font-mono text-[10.5px]">
             {ourTeam.team_name} ({ourMapSide.toUpperCase()} · {ourIsFirstPick ? "1ST PICK FP" : "2ND PICK SP"}) vs{" "}
             {oppTeam.team_name} ({isTr ? "Koç" : "Coach"}: {reg.head_coach})

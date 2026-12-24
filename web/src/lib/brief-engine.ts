@@ -722,7 +722,7 @@ export function buildOpponentBrief({
       drillDown: {
         workspace: "scouting",
         subTab: "macro",
-        label: isTr ? "Vadi haritasını aç →" : "Open Rift map →",
+        label: isTr ? "2D Vadi Makro Haritası →" : "2D Rift Macro Map →",
       },
     });
   }
@@ -761,15 +761,21 @@ export function buildOpponentBrief({
     const denom = Math.max(1, tightest.playedDistinct, tightest.totalComfort);
     const kSafe = Math.min(tightest.totalComfort, denom);
 
+    const hasDrop = remG4 < tightest.totalComfort || remG5 < tightest.totalComfort;
+    const detailEn = hasDrop
+      ? `${tightest.playerName} has ${tightest.totalComfort} proven comfort picks (3+ games), dropping to ${remG4} left by Game 4 and ${remG5} by Game 5.${ourEdgeEn}`
+      : `${tightest.playerName} holds only ${tightest.totalComfort} proven comfort picks (3+ games) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses their Game 4–5 pool.${ourEdgeEn}`;
+    const detailTr = hasDrop
+      ? `${trGenitive(tightest.playerName)} 3+ maçlık ${tightest.totalComfort} konfor şampiyonu var; Bo5 planında Maç 4'e ${remG4}, Maç 5'e ${remG5} tane kalıyor.${ourEdgeTr}`
+      : `${trGenitive(tightest.playerName)} ${fullRoleName(tightest.role, locale)} havuzunda yalnızca ${tightest.totalComfort} kanıtlı (3+ maç) konfor şampiyonu var; Maç 1–3'te bu rolü hedeflemek Maç 4–5 havuzunu daraltır.${ourEdgeTr}`;
+
     items.push({
       kind: "fearless",
       tag: isTr ? "FEARLESS" : "FEARLESS",
       headline: isTr
         ? `${trGenitive(tightest.playerName)} (${roleName}) konfor havuzu Maç ${hitGame}'te daralıyor`
         : `Pinch ${tightest.playerName} (${roleName}) — pool thins by Game ${hitGame}`,
-      detail: isTr
-        ? `${trGenitive(tightest.playerName)} 3+ maçlık ${tightest.totalComfort} konfor şampiyonu var; Bo5 planında Maç 4'e ${remG4}, Maç 5'e ${remG5} tane kalıyor.${ourEdgeTr}`
-        : `${tightest.playerName} has ${tightest.totalComfort} proven comfort picks (3+ games), dropping to ${remG4} left by Game 4 and ${remG5} by Game 5.${ourEdgeEn}`,
+      detail: isTr ? detailTr : detailEn,
       champions: tightest.topChamps.slice(0, 2),
       evidence: {
         k: kSafe,

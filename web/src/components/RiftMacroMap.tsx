@@ -222,15 +222,16 @@ export function RiftMacroMap({
 
       {/* Map Viewport */}
       <div
-        className={`relative mx-auto w-full ${
+        className={`obsidian-stage relative mx-auto w-full ${
           compact ? "max-w-[276px]" : "max-w-[368px]"
         } aspect-square overflow-hidden rounded-xl border border-white/[0.09] bg-[#080B10] shadow-[inset_0_0_28px_rgba(0,0,0,0.8)]`}
       >
-        {!mapImgFailed && (
+        {!mapImgFailed && mapUrl && (
           <img
             src={mapUrl}
             alt=""
             loading="lazy"
+            referrerPolicy="no-referrer"
             onError={() => setMapImgFailed(true)}
             className="pointer-events-none absolute inset-[12px] h-[calc(100%-24px)] w-[calc(100%-24px)] rounded-md object-cover brightness-[0.58] contrast-[1.16] saturate-[0.72] select-none"
           />

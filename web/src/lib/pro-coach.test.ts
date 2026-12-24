@@ -27,6 +27,7 @@ import {
   computeFearlessVaultEconomy,
   computeFiveAxisCompAudit,
   computeLaneMatchupReads,
+  computePickStealRisk,
   createScrimIntelEntry,
   createStageRule,
   escapeCsvCell,
@@ -49,7 +50,7 @@ import {
   summarizeScrimIntelLine,
 } from "./pro-coach";
 import type { RolePinchStressResult } from "./pro-coach";
-import type { DraftModelBundle, TeamDossier, TeamsIndexBundle } from "./types";
+import type { DraftModelBundle, PlayerDirectoryEntry, ShowcaseSeries, TeamDossier, TeamsIndexBundle } from "./types";
 
 const dataDir = path.resolve(__dirname, "../../public/data");
 const teamsIndex: TeamsIndexBundle = JSON.parse(
@@ -1494,5 +1495,451 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     expect(formatRolePinchDirective(alreadyExhausted, "tr")).toBe(
       "Saint (ORT), Maç 4'e 3+ maçlık kanıtlı seçim kalmadan giriyor — hedef ban gerekmiyor."
     );
+  });
+});
+
+describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal Risk, Pinch Traps)", () => {
+  it("formatPlayerDirectoryCsv exports exact 0..100 percentage scale (no 100x inflation on Gold%, KP%, FWD%)", () => {
+    const samplePlayer: PlayerDirectoryEntry = {
+      ...teamsIndex.players_directory[0],
+      player_name: "TestBot",
+      avg_gold_pct: 20.24,
+      avg_kp: 53.91,
+      avg_forward_pct: 40.12,
+      win_rate: 0.625,
+    };
+    const csv = formatPlayerDirectoryCsv([samplePlayer], "en").replace(/^\uFEFF/, "").trim();
+    const lines = csv.split(/\r?\n/);
+    expect(lines.length).toBe(2);
+    const headers = lines[0].split(",");
+    const cells = lines[1].split(",");
+    const cellByHeader = (h: string) => cells[headers.indexOf(h)];
+
+    expect(cellByHeader("Win Rate %")).toBe("62.5");
+    expect(cellByHeader("Gold %")).toBe("20.2");
+    expect(cellByHeader("KP %")).toBe("53.9");
+    expect(cellByHeader("Forward %")).toBe("40.1");
+    expect(csv).not.toContain("2024");
+    expect(csv).not.toContain("5391");
+  });
+
+  it("parseCoachPack rejects oversized >512KB payloads, invalid schemas, and null/corrupt nested items", () => {
+    expect(parseCoachPack("")).toBeNull();
+    expect(parseCoachPack("x".repeat(513 * 1024))).toBeNull();
+    expect(parseCoachPack(JSON.stringify({ schema: "unknown_v9" }))).toBeNull();
+
+    const bo5 = autoFillBo5Series("comfort_first", c9, lyon, model);
+    // Rejects bo5Plans containing null element
+    const badPlansJson = JSON.stringify({
+      schema: "d_rift_coach_pack_v1",
+      ourTeamId: c9.team_id,
+      oppTeamId: lyon.team_id,
+      bo5Plans: [null, ...bo5.slice(1)],
+      scrimIntel: [],
+      coachNotes: [],
+      stageRules: [],
+    });
+    expect(parseCoachPack(badPlansJson)).toBeNull();
+
+    // Filters corrupt null entries inside scrimIntel / coachNotes / stageRules safely
+    const mixedJson = JSON.stringify({
+      schema: "d_rift_coach_pack_v1",
+      ourTeamId: c9.team_id,
+      oppTeamId: lyon.team_id,
+      bo5Plans: bo5,
+      scrimIntel: [null, { id: "bad" }],
+      coachNotes: [null, { id: "n1", scope: "invalid", text: "nope" }],
+      stageRules: [
+        null,
+        { id: "r-bad" },
+        { id: "r-ok", teamId: lyon.team_id, ifCondition: "B1 Ryze open", thenAction: "First pick Ryze" },
+      ],
+    });
+    const parsed = parseCoachPack(mixedJson);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.scrimIntel).toEqual([]);
+    expect(parsed!.coachNotes).toEqual([]);
+    expect(parsed!.stageRules).toHaveLength(1);
+    expect(parsed!.stageRules[0].ifCondition).toBe("B1 Ryze open");
+  });
+
+  it("simulateRolePinchStressTest deprioritizes 0%-WR (0W-3L) losing traps behind positive-WR picks", () => {
+    const syntheticLineup = {
+      ...lyon.active_lineup,
+      top: {
+        ...lyon.active_lineup.top,
+        player_name: "TrapLaner",
+        pool: [
+          { champion: "K'Sante", games: 3, wins: 0, raw_wr: 0.0, eb_wr: 0.35, avg_gd14: -300, hot_streak: false, wilson_90: [0.0, 0.54] as [number, number], recent_games: 1, recent_wins: 0, pocket_flex: false, tier: "comfort" as const },
+          { champion: "Gnar", games: 3, wins: 3, raw_wr: 1.0, eb_wr: 0.65, avg_gd14: 250, hot_streak: false, wilson_90: [0.46, 1.0] as [number, number], recent_games: 2, recent_wins: 2, pocket_flex: false, tier: "comfort" as const },
+          { champion: "Rumble", games: 3, wins: 2, raw_wr: 0.67, eb_wr: 0.56, avg_gd14: 180, hot_streak: false, wilson_90: [0.22, 0.94] as [number, number], recent_games: 1, recent_wins: 1, pocket_flex: false, tier: "comfort" as const },
+          { champion: "Ambessa", games: 3, wins: 2, raw_wr: 0.67, eb_wr: 0.56, avg_gd14: 120, hot_streak: false, wilson_90: [0.22, 0.94] as [number, number], recent_games: 1, recent_wins: 1, pocket_flex: false, tier: "comfort" as const },
+        ],
+      },
+    };
+    const emptyPlans = ([1, 2, 3, 4, 5] as const).map((g) => ({
+      gameNumber: g,
+      ourPicks: {},
+      oppExpected: {},
+      notes: "",
+    }));
+    const res = simulateRolePinchStressTest({
+      team: lyon,
+      lineup: syntheticLineup,
+      role: "top",
+      plans: emptyPlans,
+      gameNumber: 4,
+      banCount: 3,
+      model,
+      locale: "en",
+    });
+    const bannedChamps = res.simulatedBans.map((b) => b.champion);
+    expect(bannedChamps).toHaveLength(3);
+    expect(bannedChamps).not.toContain("K'Sante");
+    expect(bannedChamps).toContain("Gnar");
+  });
+
+  it("computePickStealRisk returns bounded 0..100% steal risk on our pick turns and null on ban/opp/final turns", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    // Turn 0 is FP Ban -> must return null
+    expect(
+      computePickStealRisk({
+        champion: "Orianna",
+        activeIdx: 0,
+        schedule: sched,
+        ourTeam: c9,
+        oppTeam: lyon,
+        ourLineup: c9.active_lineup,
+        oppLineup: lyon.active_lineup,
+        ourPicks: [],
+        oppPicks: [],
+        oppBans: [],
+        unavailable: new Set(),
+        comfortSlider: 50,
+        model,
+        locale: "en",
+      })
+    ).toBeNull();
+
+    // Turn 6 is FP1 (our pick before LYON's SP1+SP2 double pick) -> valid steal risk
+    const fp1Risk = computePickStealRisk({
+      champion: "Orianna",
+      activeIdx: 6,
+      schedule: sched,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourPicks: [],
+      oppPicks: [],
+      oppBans: ["Ryze", "Nautilus", "Nocturne"],
+      unavailable: new Set(["Ryze", "Nautilus", "Nocturne", "Azir", "Vi", "Varus"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+    expect(fp1Risk).not.toBeNull();
+    expect(fp1Risk!.stealProbPct).toBeGreaterThanOrEqual(0);
+    expect(fp1Risk!.stealProbPct).toBeLessThanOrEqual(100);
+    expect(fp1Risk!.oppSlotsBeforeUs).toBe(2);
+    expect(["lock_now", "contested", "delayable"]).toContain(fp1Risk!.level);
+    expect(fp1Risk!.label.length).toBeGreaterThan(4);
+    expect(fp1Risk!.detail.length).toBeGreaterThan(10);
+
+    // Turn 19 is SP5 (final pick of draft, no future our pick) -> null
+    expect(
+      computePickStealRisk({
+        champion: "Nautilus",
+        activeIdx: 19,
+        schedule: sched,
+        ourTeam: lyon,
+        oppTeam: c9,
+        ourLineup: lyon.active_lineup,
+        oppLineup: c9.active_lineup,
+        ourPicks: ["Gnar", "Vi", "Orianna", "Varus"],
+        oppPicks: ["Rumble", "Nocturne", "Azir", "Lucian", "Braum"],
+        oppBans: [],
+        unavailable: new Set(),
+        comfortSlider: 50,
+        model,
+        locale: "en",
+      })
+    ).toBeNull();
+  });
+
+  it("computePickStealRisk yields higher steal probability for contested meta/comfort picks than off-meta picks", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const unavailable = new Set(["Nocturne", "Rumble", "Azir", "Varus", "Nautilus", "Vi"]);
+    const contested = computePickStealRisk({
+      champion: "Ryze",
+      activeIdx: 6,
+      schedule: sched,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourPicks: [],
+      oppPicks: [],
+      oppBans: ["Nocturne", "Rumble", "Azir"],
+      unavailable,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    })!;
+    const niche = computePickStealRisk({
+      champion: "Teemo",
+      activeIdx: 6,
+      schedule: sched,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourPicks: [],
+      oppPicks: [],
+      oppBans: ["Nocturne", "Rumble", "Azir"],
+      unavailable,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    })!;
+    expect(contested.stealProbPct).toBeGreaterThanOrEqual(niche.stealProbPct);
+    expect(niche.level).toBe("delayable");
+  });
+
+  it("applyScrimIntelOverlay never injects a champion already inside nextUnavailable", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const scrimEntry = createScrimIntelEntry({
+      teamId: lyon.team_id,
+      teamName: lyon.team_name,
+      playerName: "Saint",
+      role: "mid",
+      champion: "Ryze",
+      threat: "must_ban",
+      note: "Scrim pocket",
+    });
+    const nextUnavailable = new Set(["Ryze"]);
+    const base = recommendSlotActions({
+      slot: sched[7],
+      actingTeam: lyon,
+      oppTeam: c9,
+      actingLineup: lyon.active_lineup,
+      oppLineup: c9.active_lineup,
+      actingPicks: [],
+      oppPicks: ["Ryze"],
+      unavailable: nextUnavailable,
+      comfortSlider: 50,
+      model,
+      limit: 4,
+      locale: "en",
+    });
+    const oppOpen = resolveTeamRolesAndFlex([], model, lyon, lyon.active_lineup, "en").openRoleProbs;
+    const out = applyScrimIntelOverlay({
+      suggestions: base,
+      targetTeamScrimIntel: [scrimEntry],
+      mode: "opp_pick",
+      unavailable: nextUnavailable,
+      openRoleProbs: oppOpen,
+      model,
+      locale: "en",
+      limit: 3,
+    });
+    expect(out.some((s) => s.champion === "Ryze")).toBe(false);
+  });
+
+  it("buildOpponentLockInIntel produces valid verdicts across showcase series opponent picks without throwing", () => {
+    const ssBundle: { series: ShowcaseSeries[] } = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "showcase_series.json"), "utf-8")
+    );
+    const gm = ssBundle.series[0].games[0];
+    const oppPicks = gm.draft_actions
+      .filter((a) => a.type === "pick" && a.team_id === lyon.team_id)
+      .map((a) => a.champion);
+    const unavailable = new Set(gm.draft_actions.map((a) => a.champion));
+    const oppRes = resolveTeamRolesAndFlex(oppPicks, model, lyon, lyon.active_lineup, "en");
+    const ourRes = resolveTeamRolesAndFlex([], model, c9, c9.active_lineup, "en");
+
+    for (const champ of oppPicks) {
+      const intel = buildOpponentLockInIntel({
+        focusedOppChamp: champ,
+        oppTeam: lyon,
+        ourTeam: c9,
+        oppLineup: lyon.active_lineup,
+        ourLineup: c9.active_lineup,
+        oppPicks,
+        oppResolved: oppRes.resolvedPicks,
+        oppOpenRoleProbs: oppRes.openRoleProbs,
+        ourOpenRoleProbs: ourRes.openRoleProbs,
+        unavailable,
+        model,
+        locale: "en",
+      });
+      expect(intel).not.toBeNull();
+      expect(intel!.champion).toBe(champ);
+      expect(intel!.verdictSummary.length).toBeGreaterThan(4);
+    }
+  });
+
+  it("compareDraftBranches is strictly antisymmetric in probability and 5-axis deltas", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const branchA = {
+      name: "Plan A",
+      filledCount: 10,
+      ourMapSide: "blue" as const,
+      ourIsFirstPick: true,
+      actions: Array(20).fill(""),
+      ourPicks: ["K'Sante", "Vi", "Orianna"],
+      oppPicks: ["Rumble", "Xin Zhao", "Ryze"],
+      projectedProb: 0.562,
+      netDraftEdgePct: 2.8,
+      ourAxesWon: 4,
+      oppAxesWon: 1,
+    };
+    const branchB = {
+      name: "Plan B",
+      filledCount: 10,
+      ourMapSide: "red" as const,
+      ourIsFirstPick: false,
+      actions: Array(20).fill(""),
+      ourPicks: ["Gnar", "Nocturne", "Azir"],
+      oppPicks: ["Rumble", "Xin Zhao", "Ryze"],
+      projectedProb: 0.491,
+      netDraftEdgePct: -1.4,
+      ourAxesWon: 2,
+      oppAxesWon: 3,
+    };
+    const ab = compareDraftBranches({ branchA, branchB, schedule: sched, locale: "en" });
+    const ba = compareDraftBranches({ branchA: branchB, branchB: branchA, schedule: sched, locale: "en" });
+    expect(ab.probDeltaPp).toBeCloseTo(-ba.probDeltaPp, 4);
+    expect(ab.axisNetDelta).toBe(-ba.axisNetDelta);
+  });
+
+  it("OpponentLockInCard counters match pocket_offrole lane (never wrong meta lane) and cover both lanes on true_roster_flex", () => {
+    const loadByName = (name: string): TeamDossier => {
+      const card = teamsIndex.teams.find((t) => t.team_name === name)!;
+      return JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8"));
+    };
+    const mkoi = loadByName("Movistar KOI");
+    const dk = loadByName("Dplus KIA");
+    const vit = loadByName("Team Vitality");
+    const g2 = loadByName("G2 Esports");
+    const t1 = loadByName("T1");
+
+    // DK BeryL Maokai (SUP pocket, Lucid JGL 0g) -> must NEVER return jungle counters!
+    const dkRes = resolveTeamRolesAndFlex(["Maokai"], model, dk, dk.active_lineup, "en");
+    const t1Open = resolveTeamRolesAndFlex([], model, t1, t1.active_lineup, "en").openRoleProbs;
+    const dkIntel = buildOpponentLockInIntel({
+      oppTeam: dk,
+      oppLineup: dk.active_lineup,
+      ourTeam: t1,
+      ourLineup: t1.active_lineup,
+      oppPicks: ["Maokai"],
+      oppResolved: dkRes.resolvedPicks,
+      ourOpenRoleProbs: t1Open,
+      oppOpenRoleProbs: dkRes.openRoleProbs,
+      unavailable: new Set(["Maokai"]),
+      model,
+      locale: "en",
+    })!;
+    expect(dkIntel.verdict).toBe("pocket_offrole");
+    expect(dkIntel.primaryRole).toBe("support");
+    expect(dkIntel.bestCounters.every((c) => c.role === "support")).toBe(true);
+
+    // MKOI Myrwn Varus (TOP pocket, Supa BOT 0g) -> must NEVER return bot counters!
+    const mkoiRes = resolveTeamRolesAndFlex(["Varus"], model, mkoi, mkoi.active_lineup, "en");
+    const g2Open = resolveTeamRolesAndFlex([], model, g2, g2.active_lineup, "en").openRoleProbs;
+    const mkoiIntel = buildOpponentLockInIntel({
+      oppTeam: mkoi,
+      oppLineup: mkoi.active_lineup,
+      ourTeam: g2,
+      ourLineup: g2.active_lineup,
+      oppPicks: ["Varus"],
+      oppResolved: mkoiRes.resolvedPicks,
+      ourOpenRoleProbs: g2Open,
+      oppOpenRoleProbs: mkoiRes.openRoleProbs,
+      unavailable: new Set(["Varus"]),
+      model,
+      locale: "en",
+    })!;
+    expect(mkoiIntel.verdict).toBe("pocket_offrole");
+    expect(mkoiIntel.primaryRole).toBe("top");
+    expect(mkoiIntel.bestCounters.every((c) => c.role === "top")).toBe(true);
+
+    // VIT Aatrox (Naak Nako TOP + Lyncas JGL) -> true_roster_flex shows counters for BOTH lanes!
+    const vitRes = resolveTeamRolesAndFlex(["Aatrox"], model, vit, vit.active_lineup, "en");
+    const vitIntel = buildOpponentLockInIntel({
+      oppTeam: vit,
+      oppLineup: vit.active_lineup,
+      ourTeam: g2,
+      ourLineup: g2.active_lineup,
+      oppPicks: ["Aatrox"],
+      oppResolved: vitRes.resolvedPicks,
+      ourOpenRoleProbs: g2Open,
+      oppOpenRoleProbs: vitRes.openRoleProbs,
+      unavailable: new Set(["Aatrox"]),
+      model,
+      locale: "en",
+    })!;
+    expect(vitIntel.verdict).toBe("true_roster_flex");
+    expect(new Set(vitIntel.bestCounters.map((c) => c.role))).toEqual(new Set(["top", "jungle"]));
+  });
+
+  it("computePickStealRisk evaluates next opponent rotation on double-pick turns (FP2/SP1) and returns null on final rotation (FP4/FP5)", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    // Turn 9 is FP2 (followed immediately by FP3, then LYON SP3 + P2 bans)
+    const unavail = new Set(["Ryze", "Nocturne", "Nautilus", "Rumble", "Jarvan IV", "Karma", "Varus", "Orianna", "Vi"]);
+    const luluRisk = computePickStealRisk({
+      champion: "Lulu", // LYON Isles 11g comfort pick + open SUP!
+      activeIdx: 9,
+      schedule: sched,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourPicks: ["Varus"],
+      oppPicks: ["Orianna", "Vi"],
+      oppBans: ["Ryze", "Nocturne", "Nautilus"],
+      unavailable: unavail,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+    expect(luluRisk).not.toBeNull();
+    expect(luluRisk!.oppSlotsBeforeUs).toBeGreaterThanOrEqual(2);
+    expect(luluRisk!.stealProbPct).toBeGreaterThan(0);
+
+    // Turn 17 is FP4 (followed only by FP5 -> SP5, no later C9 pick) -> must be null
+    const fp4Risk = computePickStealRisk({
+      champion: "Gnar",
+      activeIdx: 17,
+      schedule: sched,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourPicks: ["Varus", "Orianna", "Vi"],
+      oppPicks: ["Rumble", "Xin Zhao", "Ryze", "Bard"],
+      oppBans: [],
+      unavailable: unavail,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+    expect(fp4Risk).toBeNull();
+  });
+
+  it("matchesCoachGridFilter('flex') recognizes active-roster multi-lane flex like C9 Ambessa (Thanatos TOP + Blaber JGL)", () => {
+    const ambessa = model.champions["Ambessa"];
+    expect(ambessa).toBeDefined();
+    expect(
+      matchesCoachGridFilter({
+        champ: ambessa,
+        filter: "flex",
+        roleFilter: "all",
+        ourLineup: c9.active_lineup,
+        oppLineup: lyon.active_lineup,
+        oppTeam: lyon,
+        oppScrimIntel: [],
+      })
+    ).toBe(true);
   });
 });

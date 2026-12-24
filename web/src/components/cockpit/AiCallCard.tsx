@@ -18,6 +18,7 @@ import {
   type CoachFocusAwareSuggestion,
   type CompWinConditionRead,
   type FiveAxisCompAudit,
+  type PickStealRisk,
 } from "@/lib/pro-coach";
 import { roleLabel, t } from "@/lib/i18n";
 import type {
@@ -42,6 +43,7 @@ interface AiCallCardProps {
   actingPicks: string[];
   waitingPicks: string[];
   slotSuggestions: CoachFocusAwareSuggestion[];
+  stealRisk?: PickStealRisk | null;
   comfortSlider: number;
   onLockChampion: (champ: string) => void;
   onCompleteGame: (ourWon: boolean) => void;
@@ -269,6 +271,7 @@ export const AiCallCard = memo(function AiCallCard({
   actingPicks,
   waitingPicks,
   slotSuggestions,
+  stealRisk,
   comfortSlider,
   onLockChampion,
   onCompleteGame,
@@ -580,6 +583,29 @@ export const AiCallCard = memo(function AiCallCard({
                   {t(locale, "safe_to_ban_badge")}
                 </span>
               )}
+              {!isBanTurn && isOurTurn && stealRisk && (
+                <span
+                  title={stealRisk.detail}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-tight ${
+                    stealRisk.level === "lock_now"
+                      ? "border-[#FB7185]/45 bg-[#E11D48]/25 text-[#FECDD3]"
+                      : stealRisk.level === "contested"
+                        ? "border-amber-400/45 bg-amber-500/20 text-amber-200"
+                        : "border-[#10B981]/40 bg-[#059669]/22 text-[#6EE7B7]"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      stealRisk.level === "lock_now"
+                        ? "bg-[#FB7185]"
+                        : stealRisk.level === "contested"
+                          ? "bg-amber-400"
+                          : "bg-[#34D399]"
+                    }`}
+                  />
+                  {stealRisk.label}
+                </span>
+              )}
               {topRec.scrimAlert && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/45 bg-[#A78BFA]/22 px-2 py-0.5 text-[10px] font-bold text-[#EDE9FE]">
                   <Radar className="h-3 w-3 text-[#C4B5FD]" />
@@ -679,7 +705,7 @@ export const AiCallCard = memo(function AiCallCard({
                 ? `${t(locale, "scrim_intel_badge")}: ${rec.scrimAlert.playerName} · ${rec.scrimAlert.champion}`
                 : undefined)
             }
-            className={`bento-glass tactical-btn flex items-center gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-white/[0.12] cursor-pointer ${
+            className={`bento-glass tactical-btn flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-left hover:bg-white/[0.12] cursor-pointer ${
               rec.ownComfortWarning
                 ? "border-amber-400/40"
                 : rec.scrimAlert
@@ -694,7 +720,7 @@ export const AiCallCard = memo(function AiCallCard({
               banned={isBanTurn}
             />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[12px] font-semibold text-white">
+              <div className="truncate text-[11.5px] font-semibold text-white">
                 #{idx + 2} {rec.champion}
               </div>
               <div className="flex items-center gap-1 font-mono text-[10px] text-[#94A3B8] truncate">

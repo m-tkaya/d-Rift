@@ -533,6 +533,8 @@ export function ChampionFilmRoomModal({
                         borderRadius: "8px",
                         fontSize: "11.5px",
                       }}
+                      labelStyle={{ color: "#F4F5F7", fontWeight: 600 }}
+                      itemStyle={{ color: "#E2E8F0" }}
                       formatter={(val) => {
                         const n = Number(val);
                         const leader = n >= 0 ? m.team1Name : m.team2Name;
@@ -801,7 +803,7 @@ export function ChampionFilmRoomModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Studio Header */}
-        <div className="relative overflow-hidden border-b border-white/[0.08] px-5 sm:px-6 py-4">
+        <div className="obsidian-stage relative overflow-hidden border-b border-white/[0.08] px-5 sm:px-6 py-4">
           {query.champion && champEntry && (
             <ChampSplashBackdrop name={query.champion} ddKey={champEntry.dd_key} align="right" tone="gold" />
           )}

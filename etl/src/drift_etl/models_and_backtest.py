@@ -825,15 +825,19 @@ def run_models_and_walkforward_backtest(
     val_2025_start_date: str = "2025-07-01",
     team_tiers: dict[str, str] | None = None,
     tier1_meta_override: dict[str, dict[str, float]] | None = None,
+    causal_trace_series_ids: set[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """
     Execute strict chronological online pass over `games`, recording:
       1. 2025-H2 Pre-2026 Walk-Forward Validation + 2026 Strict Holdout Backtest
       2. Strictly Symmetric Non-Negative Elo-Deconfounded Draft Win-Impact Model (ZERO negative weights!)
       3. Exportable Bit-for-Bit Backtest === Live Parity tables + Golden Parity Vectors!
+      4. Optional strictly causal per-turn Top-5 replay traces for showcase series (zero future leakage!).
     """
     hist = OnlineDraftHistory(all_champions, team_tiers=team_tiers)
     all_champ_set = set(all_champions)
+    trace_sids = set(causal_trace_series_ids or ())
+    causal_replay_traces: dict[str, list[dict[str, Any]]] = {}
     series_burned: dict[str, set[str]] = collections.defaultdict(set)
     series_prior_bans: dict[str, dict[str, set[str]]] = collections.defaultdict(
         lambda: collections.defaultdict(set)
@@ -936,6 +940,19 @@ def run_models_and_walkforward_backtest(
                             "is_g3_plus": gnum >= 3,
                         }
                     )
+                    if pol == "draftedge_full" and sid in trace_sids:
+                        actual_rank = next(
+                            (idx_r + 1 for idx_r, (ch_r, _) in enumerate(ranked) if ch_r == true_ch),
+                            len(ranked),
+                        )
+                        causal_replay_traces.setdefault(g["game_id"], []).append(
+                            [
+                                seq_num,
+                                actual_rank,
+                                round(p_true, 4),
+                                [[ch_r, round(pr_r, 4)] for ch_r, pr_r in ranked[:5]],
+                            ]
+                        )
 
                 used_in_game.add(true_ch)
                 if act_type == "pick":
@@ -1083,14 +1100,17 @@ def run_models_and_walkforward_backtest(
         w_elo_side = _fit_nonneg_symmetric_l2_logistic(X_tr[:, :3], y_tr, l2_reg=25.0)
         w_side_only = _fit_nonneg_symmetric_l2_logistic(X_tr[:, 1:2], y_tr, l2_reg=15.0)
 
-        # Evaluate strictly out-of-sample on 2026 using causal expanding-window side/order decoupling:
-        # Before predicting 2026 game i, split joint Blue+FP weight using ONLY prior 2026 decoupled games!
+        # Evaluate strictly out-of-sample on 2026 using IDENTICAL causal expanding-window
+        # side/order decoupling on BOTH the full model AND the Elo+Side baseline (apples-to-apples!):
         p_full_list: list[float] = []
         p_full_rev_list: list[float] = []
+        p_elo_side_list: list[float] = []
         blue_w_run = blue_n_run = fp_w_run = fp_n_run = 0
         w_joint_pre26 = float(w_pre26[1] + w_pre26[2])
+        w_joint_elo_pre26 = float(w_elo_side[1] + w_elo_side[2])
         for i_te in range(len(y_te)):
             w_cur = w_pre26.copy()
+            w_base_cur = w_elo_side.copy()
             if blue_n_run >= 40:
                 # Causal 2026 empirical logit ratio between Blue map side and First Pick order
                 p_b = (blue_w_run + 10.0) / (blue_n_run + 20.0)
@@ -1100,11 +1120,17 @@ def run_models_and_walkforward_backtest(
                 share_b = l_b / max(1e-6, l_b + l_f)
                 w_cur[1] = w_joint_pre26 * share_b
                 w_cur[2] = w_joint_pre26 * (1.0 - share_b)
+                w_base_cur[1] = w_joint_elo_pre26 * share_b
+                w_base_cur[2] = w_joint_elo_pre26 * (1.0 - share_b)
             z_i = float(np.clip(X_te[i_te] @ w_cur, -20.0, 20.0))
             p_i = 1.0 / (1.0 + math.exp(-z_i))
             p_rev_i = 1.0 / (1.0 + math.exp(z_i))
             p_full_list.append(p_i)
             p_full_rev_list.append(p_rev_i)
+
+            z_base_i = float(np.clip(X_te[i_te, :3] @ w_base_cur, -20.0, 20.0))
+            p_elo_side_list.append(1.0 / (1.0 + math.exp(-z_base_i)))
+
             # Update causal 2026 side/order tallies AFTER predicting game i
             is_b_i = X_te[i_te, 1] > 0
             is_f_i = X_te[i_te, 2] > 0
@@ -1118,7 +1144,7 @@ def run_models_and_walkforward_backtest(
         p_full_rev = np.asarray(p_full_rev_list, dtype=np.float64)
         max_sym_err = float(np.max(np.abs((p_full + p_full_rev) - 1.0)))
 
-        p_elo_side = 1.0 / (1.0 + np.exp(-np.clip(X_te[:, :3] @ w_elo_side, -20.0, 20.0)))
+        p_elo_side = np.asarray(p_elo_side_list, dtype=np.float64)
         p_side_only = 1.0 / (1.0 + np.exp(-np.clip(X_te[:, 1:2] @ w_side_only, -20.0, 20.0)))
         p_coin = np.full_like(y_te, 0.5)
 
@@ -1129,21 +1155,13 @@ def run_models_and_walkforward_backtest(
         def brier(p_arr: np.ndarray) -> float:
             return float(np.mean((p_arr - y_te) ** 2))
 
-        # Final deployed weights: fit non-negative symmetric model on ALL 2025+2026 games so
-        # map_side_blue vs first_pick_order are naturally decoupled by all 440+ 2026 games!
+        # Final deployed weights: keep the unconfounded multivariate non-negative symmetric L2 fit
+        # directly on ALL 2025+2026 games (444 decoupled 2026 games naturally separate Blue vs FP!).
         X_all = np.vstack([X_tr, X_te])
         y_all = np.concatenate([y_tr, y_te])
         w_deploy = _fit_nonneg_symmetric_l2_logistic(X_all, y_all, l2_reg=25.0)
-        # Ensure decoupled Blue > FP reflects the 2026 empirical Blue (+9.5pp) vs FP (+2.7pp) split
-        p_b_fin = (blue_w_run + 10.0) / (blue_n_run + 20.0)
-        p_f_fin = (fp_w_run + 10.0) / (fp_n_run + 20.0)
-        l_b_fin = max(0.01, math.log(p_b_fin / (1.0 - p_b_fin)))
-        l_f_fin = max(0.0, math.log(p_f_fin / (1.0 - p_f_fin)))
-        share_b_fin = l_b_fin / max(1e-6, l_b_fin + l_f_fin)
         w_joint_dep = float(w_deploy[1] + w_deploy[2])
-        if w_joint_dep > 0:
-            w_deploy[1] = w_joint_dep * share_b_fin
-            w_deploy[2] = w_joint_dep * (1.0 - share_b_fin)
+        share_b_fin = float(w_deploy[1]) / max(1e-6, w_joint_dep) if w_joint_dep > 0 else 0.5
 
         for idx_n, nm in enumerate(feature_names):
             weights_dict[nm] = round(max(0.0, float(w_deploy[idx_n])), 4)
@@ -1178,11 +1196,14 @@ def run_models_and_walkforward_backtest(
         t1_pk = tier1_meta_override.get("pick", {})
         t1_bn = tier1_meta_override.get("ban", {})
         t1_pr = tier1_meta_override.get("pres", {})
+        t1_fp1 = tier1_meta_override.get("fp1", {})
         for c in hist.all_champions:
             if c in t1_pr:
                 final_meta_pick[c] = t1_pk.get(c, final_meta_pick[c])
                 final_meta_ban[c] = t1_bn.get(c, final_meta_ban[c])
                 final_meta_pres[c] = t1_pr.get(c, final_meta_pres[c])
+                if t1_fp1:
+                    final_meta_fp1[c] = t1_fp1.get(c, final_meta_fp1[c])
 
     final_role_probs = hist.current_role_probs()
     ref_dt = parse_iso_utc(games[-1]["started_at"]) if games else parse_iso_utc("2026-09-01T00:00:00Z")
@@ -1486,6 +1507,7 @@ def run_models_and_walkforward_backtest(
         "setup_ban_tells": SETUP_BAN_TELLS,
         "empirical_setup_ban_tells": empirical_setup_ban_tells,
         "parity_vectors": parity_vectors,
+        "causal_replay_traces": causal_replay_traces,
         "backtest_2025_h2": {
             "eval_window": f"{val_2025_start_date}..2025-12-31",
             "next_action_prediction": next_action_validation_2025_h2,

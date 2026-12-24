@@ -4,7 +4,7 @@ import React, { memo } from "react";
 import { ArrowLeftRight, Lock, X } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
 import { OrderBadge, RoleIcon, SideBadge, TeamCrest } from "../TacticalPrimitives";
-import { ROLES, type ResolvedPickRole } from "@/lib/draft-engine";
+import { assignPickSlotRoles, type ResolvedPickRole } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
@@ -57,6 +57,7 @@ export const PickColumn = memo(function PickColumn({
   const isBlue = mapSide === "blue";
   const sideText = isBlue ? "text-[#1D4ED8]" : "text-[#DC2626]";
   const lockedCount = pickSlots.filter(({ i }) => Boolean(actions[i])).length;
+  const slotRoles = assignPickSlotRoles(pickSlots, actions, resolvedPicks);
 
   const renderBanTile = (s: DraftTurnSlot, i: number) => {
     const ch = actions[i];
@@ -141,7 +142,7 @@ export const PickColumn = memo(function PickColumn({
             const ch = actions[i];
             const isAct = i === activeIdx && !isDraftComplete;
             const resolved = ch ? resolvedPicks.find((r) => r.champion === ch) : undefined;
-            const displayRole: Role = resolved?.primaryRole ?? ROLES[slotOrderIdx % 5];
+            const displayRole: Role = slotRoles[slotOrderIdx];
             const starterForRole = team.active_lineup?.[displayRole];
 
             const canFlexSwap = Boolean(

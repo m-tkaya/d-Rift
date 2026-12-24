@@ -818,7 +818,7 @@ export function PlayerIntelligenceView({
 
           {/* Cinematic Dual-Splash Lane Head-to-Head Hero Stage */}
           <StageReveal transitionKey={`${ourTeam.team_id}-${oppTeam.team_id}-${selectedRole}`} className="space-y-6">
-          <section className="relative overflow-hidden rounded-[28px] border border-white/[0.11] bg-[#070B14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_28px_60px_-24px_rgba(0,0,0,0.92)]">
+          <section className="obsidian-stage relative overflow-hidden rounded-[28px] border border-white/[0.11] bg-[#070B14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_28px_60px_-24px_rgba(0,0,0,0.92)]">
             {/* Split Dual Champion Splash Backdrops (Left = Our Laner's #1 Champ, Right = Opp Laner's #1 Champ) */}
             <div className="pointer-events-none absolute inset-0 grid grid-cols-2" aria-hidden="true">
               <div className="relative h-full w-full overflow-hidden">
