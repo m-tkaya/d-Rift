@@ -18,5 +18,6 @@ This folder stores **real, verifiable JetBrains workflow evidence** captured ins
 - `.idea/runConfigurations/dRift_Web_Tests.xml` — 1-click `vitest` in `web/`
 - `.idea/runConfigurations/dRift_Web_Dev.xml` — 1-click Next.js dev server
 - `.idea/runConfigurations/dRift_Build_ETL.xml` — 1-click GRID ETL rebuild
+- `.idea/runConfigurations/dRift_MCP_Server.xml` — 1-click read-only stdio MCP server (`scripts/drift_mcp.py`) for JetBrains AI Assistant / Junie (6 deterministic scouting & exact-parity draft tools, `$0` runtime)
 - `.junie/guidelines.md` — Spec-driven safety constitution enforced during JetBrains Air / Junie sessions
-- `qodana.yaml` + `.github/workflows/ci.yml` — Automated JetBrains Qodana static analysis + GitHub Actions CI
+- `qodana.yaml` + `.github/workflows/ci.yml` — Automated JetBrains Qodana (`2026.3`) static analysis + GitHub Actions CI (`27/27 pytest` + `68/68 vitest` = `95` automated tests)

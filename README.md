@@ -3,12 +3,13 @@
 **60-Second Matchup Prep, Bo5 Hard Fearless Series Planning & Decision-First Live Draft Intelligence for Pro League of Legends**  
 Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 (Category 2: League of Legends)** + **Bonus Prize: Best AI-Powered Workflow Story**.
 
+[![CI & JetBrains Qodana](https://github.com/m-tkaya/d-Rift/actions/workflows/ci.yml/badge.svg)](https://github.com/m-tkaya/d-Rift/actions/workflows/ci.yml)
 ![Top-5 Accuracy](https://img.shields.io/badge/2026%20Holdout%20Top--5-51.98%25-059669?style=flat-square)
 ![Fearless G3-5](https://img.shields.io/badge/Hard%20Fearless%20G3--5-52.92%25-1D4ED8?style=flat-square)
 ![GRID Matches](https://img.shields.io/badge/Official%20GRID%20Games-1%2C697%20(44%20Teams)-0E1014?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-64%20Vitest%20%2B%2017%20Pytest-059669?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-68%20Vitest%20%2B%2027%20Pytest%20(95)-059669?style=flat-square)
 ![Runtime Cost](https://img.shields.io/badge/Runtime%20Cost-%240%20%C2%B7%20Zero%20API%20Keys-0E1014?style=flat-square)
-![JetBrains](https://img.shields.io/badge/Built%20with-PyCharm%202026.3%20%2B%20JetBrains%20Air%20%2B%20Qodana-000000?style=flat-square)
+![JetBrains](https://img.shields.io/badge/Built%20with-PyCharm%202026.3%20%2B%20JetBrains%20Air%20%2B%20Qodana%20%2B%20MCP-000000?style=flat-square)
 
 > **Product Thesis:** d-Rift finishes a pro LoL coach's opponent prep in 60 seconds, blueprints the full 5-game Hard Fearless series upfront, and predicts the opponent's next live draft move with **52.0% Top-5 accuracy** (out of 155+ champions, verified on `8,859` held-out 2026 pro draft turns with zero future leakage) — telling the coach *what to do and why* in plain coaching language at **\$0 runtime cost**.
 
@@ -42,9 +43,10 @@ All models and statistics are computed directly from the official GRID starter c
 | **2026 Out-of-Sample Holdout Top-5** (`n = 8,859` turns · `444` games) | `38.37%` (Patch Meta) / `41.83%` (Team Habits) | **`51.98%`** (`Bans 55.7% · Picks 48.2% · Fearless G3–5 52.92%`) |
 | **2025-H2 Walk-Forward Validation Top-5** (`n = 8,740` turns) | `41.66%` (Patch Meta) | **`55.09%`** (`95% CI [54.03%, 56.15%]`, `+13.43 pp`) |
 | **Symmetric Pre-Game + Draft Win Model** (`all w ≥ 0`, `intercept = 0.0`) | `0.6906` (Side) / `0.6508` (Elo+Side) | **`LogLoss 0.6481`** (`Brier 0.2258`, `Acc 65.5%`, **`MaxSymErr = 0.0`**) |
-| **Python Backtest === Live TypeScript Engine Parity** (`3` golden slots / `24` ranks) | — | **24/24 Exact Rank Match · Max Prob Diff `≤ 0.00015`** |
-| **GRID Telemetry Sync & Public Bundle Budget (`NFR-02`)** | `< 4.00 MB` limit | **Median GD@14 Delta `±0s` · Public Split JSONs `3.98 MB`** |
-| **Automated Verification Suite** | — | **`17/17 pytest` · `64/64 vitest` · `verify_compliance.py` PASS (`0/0`)** |
+| **Pre-Game Early-Macro Holdout (`n = 885 / 443 / 444`)** | Fair Recency Map-Side Prior | **Jungle Start `75.6%` (`79.05%` High-Conf, LL `0.5538` vs `0.5626`) · GD@14 Lead `60.5%` (`+3.4pp`, LL `0.6639` vs `0.6864`) · First Dragon `60.4%` (LL `0.6706` vs `0.6745`)** |
+| **Python Backtest === Live TS === MCP Parity** (`3` golden slots / `24` ranks) | — | **24/24 Exact Rank Match · Max Prob Diff `≤ 0.00015`** |
+| **GRID Telemetry Sync & Public Bundle Budget (`NFR-02`)** | `< 4.00 MB` limit | **Median GD@14 Delta `±0s` · Public Split JSONs `3.99 MB`** |
+| **Automated Verification Suite** | — | **`27/27 pytest` (incl. MCP & macro zero-leakage) · `68/68 vitest` (**`95` tests**) · `verify_compliance.py` PASS (`0/0`)** |
 
 ### Scientific Honesty: Why Win Probability Is Context, Not the Headline
 
@@ -90,8 +92,8 @@ Per the official Cloud9 × GRID starter repository license, raw GRID event feeds
 
 ```text
 d-rift/
-├── .github/workflows/ci.yml     # Automated 17 pytest, 64 vitest, Next.js build, compliance & Qodana CI
-├── .idea/                       # JetBrains PyCharm & WebStorm project & 5 runConfigurations
+├── .github/workflows/ci.yml     # Automated 27 pytest, 68 vitest, Next.js build, compliance & Qodana CI
+├── .idea/                       # JetBrains PyCharm & WebStorm project & 6 runConfigurations (incl. MCP)
 ├── .junie/guidelines.md         # JetBrains Junie / Air spec-driven guardrails
 ├── qodana.yaml                  # JetBrains Qodana static analysis configuration
 ├── AGENTS.md                    # Non-negotiable engineering & hackathon compliance constitution
@@ -103,8 +105,9 @@ d-rift/
 ├── docs/REQUIREMENTS.md         # Traceable COMP, FR, and NFR specification
 ├── docs/jetbrains/              # Authentic JetBrains PyCharm 2026.3, Air & Qodana evidence pack
 ├── docs/screenshots/            # Verified live rendered UI screenshots (Light & Dark modes)
+├── scripts/drift_mcp.py         # Read-only stdio MCP server for PyCharm / JetBrains AI / Junie ($0)
 ├── scripts/verify_compliance.py # Automated license, <4MB NFR-02, non-negativity & test gate
-├── etl/                         # Python 3.12+ GRID ETL, causal Role-Quest solver & FISTA ML
+├── etl/                         # Python 3.12+ GRID ETL, causal Role-Quest solver, FISTA ML & MCP
 └── web/                         # Next.js 15 + TypeScript coaching web app
 ```
 
@@ -123,7 +126,7 @@ git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hacka
 cd ../stl-hackathon-2026-grid-starter && git sparse-checkout set lol meta && cd ../d-Rift
 ```
 
-Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the full compliance & test gate (`17/17 pytest`, `64/64 vitest`, `< 4.00 MB`, zero raw GRID leakage, non-negative symmetric weights):
+Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the full compliance & test gate (`27/27 pytest`, `68/68 vitest`, `< 4.00 MB`, zero raw GRID leakage, non-negative symmetric weights):
 
 ```bash
 python -m venv etl/.venv
@@ -135,6 +138,21 @@ PYTHONPATH=etl/src python -m drift_etl.build_all --data-dir ../stl-hackathon-202
 
 # Run automated compliance & test verification gate
 python scripts/verify_compliance.py
+```
+
+### Connect d-Rift to JetBrains PyCharm AI Assistant / Junie via Read-Only MCP (`$0`)
+
+d-Rift ships a zero-extra-dependency, read-only JSON-RPC 2.0 **Model Context Protocol (MCP)** server (`scripts/drift_mcp.py`, backed by `etl/src/drift_etl/mcp_server.py`) exposing 6 deterministic coaching tools directly inside JetBrains AI / Junie / Claude (`list_teams`, `scout_matchup`, `fearless_role_pinch`, `predict_draft_turn` with exact `24/24` golden parity + Pick Steal Risk, `lookup_champion_intel`, and `get_validation_proof`):
+
+```json
+{
+  "mcpServers": {
+    "d-rift-scouting": {
+      "command": "python",
+      "args": ["scripts/drift_mcp.py"]
+    }
+  }
+}
 ```
 
 Run the web application locally (works immediately out of the box with the precomputed `< 4 MB` public aggregates):

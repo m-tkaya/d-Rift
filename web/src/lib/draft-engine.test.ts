@@ -1246,4 +1246,174 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(cassFit.games).toBe(2);
     expect(cassFit.badge?.label).toContain("Pocket");
   });
+
+  it("validation_report.json early_macro_backtest satisfies zero-leakage calibration and symmetry invariants", () => {
+    const val: ValidationReportBundle = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "validation_report.json"), "utf-8")
+    );
+    const em26 = val.backtest_2026.early_macro_backtest;
+    const em25 = val.backtest_2025_h2?.early_macro_backtest;
+    expect(em26).toBeDefined();
+    expect(em25).toBeDefined();
+
+    for (const task of ["jungle_start", "early_gold_lead_14m", "first_dragon"] as const) {
+      const m26 = em26![task];
+      const m25 = em25![task];
+      expect(m26.non_negative_monotonic).toBe(true);
+      expect(m25.non_negative_monotonic).toBe(true);
+      for (const w of Object.values(m26.weights)) {
+        expect(Number.isFinite(w) && w >= 0).toBe(true);
+      }
+      expect(m26.logloss).toBeLessThan(m26.coinflip_logloss);
+      expect(m26.accuracy_ci95[0]).toBeLessThanOrEqual(m26.accuracy);
+      expect(m26.accuracy).toBeLessThanOrEqual(m26.accuracy_ci95[1]);
+    }
+
+    // Jungle Start: beats fair Season-16 recency side prior on LogLoss & Brier + stronger HC reads
+    expect(em26!.jungle_start.n).toBeGreaterThanOrEqual(800);
+    expect(em26!.jungle_start.logloss).toBeLessThan(em26!.jungle_start.baseline_side_logloss);
+    expect(em26!.jungle_start.brier).toBeLessThan(em26!.jungle_start.baseline_side_brier);
+    expect(em26!.jungle_start.high_conf_accuracy).toBeGreaterThanOrEqual(em26!.jungle_start.accuracy);
+
+    // GD@14 Lead: beats fair side baseline on Accuracy, LogLoss & Brier with exact 0.0 symmetry error
+    expect(em26!.early_gold_lead_14m.n).toBeGreaterThanOrEqual(400);
+    expect(em26!.early_gold_lead_14m.max_symmetry_error).toBe(0);
+    expect(em26!.early_gold_lead_14m.accuracy).toBeGreaterThan(
+      em26!.early_gold_lead_14m.baseline_side_accuracy
+    );
+    expect(em26!.early_gold_lead_14m.logloss).toBeLessThan(
+      em26!.early_gold_lead_14m.baseline_side_logloss
+    );
+
+    // First Dragon: exact 0.0 symmetry error and improves calibration over pit-geometry prior
+    expect(em26!.first_dragon.n).toBeGreaterThanOrEqual(400);
+    expect(em26!.first_dragon.max_symmetry_error).toBe(0);
+    expect(em26!.first_dragon.logloss).toBeLessThanOrEqual(em26!.first_dragon.baseline_side_logloss);
+  });
+
+  it("all 17 showcase games across 4 series pass strictly causal auditProDraftReplay with valid historical rosters", () => {
+    const ssBundle: { series: ShowcaseSeries[] } = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "showcase_series.json"), "utf-8")
+    );
+    const knownChamps = new Set(Object.keys(model.champions));
+    let totalGames = 0;
+
+    for (const sr of ssBundle.series) {
+      const t1: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${sr.team1_id}.json`), "utf-8")
+      );
+      const t2: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${sr.team2_id}.json`), "utf-8")
+      );
+      const c9IsT1 = sr.team1_id === "47351";
+      const ourTeam = c9IsT1 ? t1 : t2;
+      const oppTeam = c9IsT1 ? t2 : t1;
+      const burned = new Set<string>();
+
+      for (const gm of sr.games) {
+        totalGames += 1;
+        const ourMapSide = ourTeam.team_id === sr.team1_id ? gm.team1_side : gm.team2_side;
+        const audit = auditProDraftReplay({
+          game: gm,
+          ourTeam,
+          oppTeam,
+          ourLineup: ourTeam.active_lineup,
+          oppLineup: oppTeam.active_lineup,
+          ourMapSide,
+          ourIsFirstPick: gm.first_pick_team_id === ourTeam.team_id,
+          burnedFearless: new Set(burned),
+          priorSeriesBans: {},
+          comfortSlider: 50,
+          model,
+          locale: "en",
+        });
+
+        expect(audit.isCausalTrace, `${sr.series_id} G${gm.game_number}`).toBe(true);
+        expect(audit.turns).toHaveLength(gm.draft_actions.length);
+        expect(audit.hitRateTop5Pct).toBeGreaterThanOrEqual(0);
+        expect(audit.hitRateTop5Pct).toBeLessThanOrEqual(100);
+        expect(audit.historicalRosterLabel.length).toBeGreaterThan(5);
+        for (const turn of audit.turns) {
+          expect(turn.aiTop5).toHaveLength(5);
+          for (const pred of turn.aiTop5) {
+            expect(knownChamps.has(pred.champion)).toBe(true);
+            expect(Number.isFinite(pred.probability)).toBe(true);
+          }
+        }
+        for (const da of gm.draft_actions) {
+          if (da.type === "pick") burned.add(da.champion);
+        }
+      }
+    }
+    expect(totalGames).toBe(17);
+  });
+
+  it("all 44 teams pass roster hygiene, zero-PvE telemetry, and exact cross-region P(A)+P(B)=1.0 symmetry", () => {
+    expect(teamsIndex.teams).toHaveLength(44);
+    const byName = new Map<string, TeamDossier>();
+
+    for (const card of teamsIndex.teams) {
+      const td: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8")
+      );
+      byName.set(td.team_name, td);
+      expect(Number.isFinite(td.elo) && td.elo >= 1150 && td.elo <= 1850).toBe(true);
+
+      const starterIds = new Set<string>();
+      for (const rl of ROLES) {
+        const pl = td.active_lineup[rl];
+        expect(pl, `${td.team_name} missing ${rl}`).toBeDefined();
+        expect(pl.player_name).not.toContain("LECTest");
+        expect(pl.player_name.startsWith("FNC ")).toBe(false);
+        expect("avg_damage_pct" in pl).toBe(false);
+        starterIds.add(pl.player_id);
+      }
+      expect(starterIds.size).toBe(5);
+    }
+
+    const pairs: Array<[string, string]> = [
+      ["Cloud9 Kia", "LYON"],
+      ["G2 Esports", "Movistar KOI"],
+      ["Gen.G Esports", "T1"],
+      ["FlyQuest", "Team Liquid Alienware"],
+      ["Fnatic", "Karmine Corp"],
+    ];
+    for (const [nameA, nameB] of pairs) {
+      const a = byName.get(nameA)!;
+      const b = byName.get(nameB)!;
+      expect(a && b, `Missing pair ${nameA} vs ${nameB}`).toBeTruthy();
+      const picksA = ["K'Sante", "Vi", "Orianna", "Varus", "Nautilus"];
+      const picksB = ["Rumble", "Xin Zhao", "Azir", "Corki", "Rell"];
+
+      const fwd = computeEloDeconfoundedDraftEdge({
+        ourTeam: a,
+        oppTeam: b,
+        ourLineup: a.active_lineup,
+        oppLineup: b.active_lineup,
+        ourPicks: picksA,
+        oppPicks: picksB,
+        ourMapSide: "blue",
+        ourIsFirstPick: true,
+        burnedFearless: new Set(),
+        comfortSlider: 50,
+        model,
+        locale: "en",
+      });
+      const rev = computeEloDeconfoundedDraftEdge({
+        ourTeam: b,
+        oppTeam: a,
+        ourLineup: b.active_lineup,
+        oppLineup: a.active_lineup,
+        ourPicks: picksB,
+        oppPicks: picksA,
+        ourMapSide: "red",
+        ourIsFirstPick: false,
+        burnedFearless: new Set(),
+        comfortSlider: 50,
+        model,
+        locale: "en",
+      });
+      expect(Math.abs(fwd.projectedProb + rev.projectedProb - 1.0)).toBeLessThan(1e-6);
+    }
+  });
 });

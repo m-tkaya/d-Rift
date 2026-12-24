@@ -1,0 +1,909 @@
+"""
+d-Rift Read-Only MCP Server (Model Context Protocol — JSON-RPC 2.0 over stdio).
+
+Exposes d-Rift's deterministic, zero-cost ($0 runtime, zero external API keys)
+League of Legends pro scouting, Hard Fearless role-pinch, champion counter/synergy,
+and exact Python===TS parity live draft prediction tools directly to JetBrains
+PyCharm / WebStorm AI Assistant, Junie, Claude Desktop, or any MCP client.
+
+Security & Compliance Guarantees:
+  - Strictly READ-ONLY against `web/public/data/*.json` aggregate bundles (COMP-01).
+  - Never accesses raw GRID `.jsonl.zst` feeds or external network APIs (COMP-08).
+  - Team IDs are allow-listed strictly against `teams_index.json` (zero path traversal).
+  - Pure Python stdlib + `drift_etl` (zero extra third-party dependencies).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Any
+
+from .models_and_backtest import POLICY_WEIGHTS, infer_open_roles_distribution
+from .ontology import ROLES, get_champ_trait
+
+MCP_PROTOCOL_VERSION = "2024-11-05"
+SUPPORTED_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18"}
+
+# Official 2026 First Selection 20-turn schedule: (seq, phase, type, order_slot, label)
+DRAFT_SCHEDULE_2026: tuple[tuple[int, int, str, str, str], ...] = (
+    (1, 1, "ban", "FP", "FB1"),
+    (2, 1, "ban", "SP", "SB1"),
+    (3, 1, "ban", "FP", "FB2"),
+    (4, 1, "ban", "SP", "SB2"),
+    (5, 1, "ban", "FP", "FB3"),
+    (6, 1, "ban", "SP", "SB3"),
+    (7, 1, "pick", "FP", "FP1"),
+    (8, 1, "pick", "SP", "SP1"),
+    (9, 1, "pick", "SP", "SP2"),
+    (10, 1, "pick", "FP", "FP2"),
+    (11, 1, "pick", "FP", "FP3"),
+    (12, 1, "pick", "SP", "SP3"),
+    (13, 2, "ban", "SP", "SB4"),
+    (14, 2, "ban", "FP", "FB4"),
+    (15, 2, "ban", "SP", "SB5"),
+    (16, 2, "ban", "FP", "FB5"),
+    (17, 2, "pick", "SP", "SP4"),
+    (18, 2, "pick", "FP", "FP4"),
+    (19, 2, "pick", "FP", "FP5"),
+    (20, 2, "pick", "SP", "SP5"),
+)
+
+
+def _softmax(scores: dict[str, float]) -> dict[str, float]:
+    if not scores:
+        return {}
+    m = max(scores.values())
+    exps = {k: math.exp(v - m) for k, v in scores.items()}
+    tot = sum(exps.values())
+    return {k: v / tot for k, v in exps.items()}
+
+
+class DRiftDataStore:
+    """Strict read-only loader over `web/public/data/*.json` aggregate bundles."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.data_dir = data_dir.resolve()
+        self.teams_index = self._read_json("teams_index.json")
+        self.draft_model = self._read_json("draft_model.json")
+        self.validation_report = self._read_json("validation_report.json")
+        self._team_cache: dict[str, dict[str, Any]] = {}
+        self._valid_team_ids: set[str] = {
+            str(item["team_id"]) for item in self.teams_index.get("teams", [])
+        }
+        self._name_to_id: dict[str, str] = {}
+        for item in self.teams_index.get("teams", []):
+            tid = str(item["team_id"])
+            tname = str(item["team_name"]).strip().lower()
+            self._name_to_id[tname] = tid
+            self._name_to_id[tid] = tid
+
+    def _read_json(self, rel_path: str) -> dict[str, Any]:
+        target = (self.data_dir / rel_path).resolve()
+        if not str(target).startswith(str(self.data_dir)):
+            raise ValueError("Path outside public aggregate data directory is forbidden.")
+        if not target.is_file():
+            raise FileNotFoundError(f"Aggregate bundle not found: {rel_path}")
+        return json.loads(target.read_text(encoding="utf-8"))
+
+    def resolve_team_id(self, query: str) -> str:
+        raw = (query or "").strip()
+        if not raw:
+            raise ValueError("Team identifier or name is required.")
+        q = raw.lower()
+        if q in self._name_to_id:
+            return self._name_to_id[q]
+        # Substring fallback (e.g. "cloud9", "lyon", "g2", "t1", "gen.g")
+        matches = [
+            tid for name_l, tid in self._name_to_id.items() if name_l != tid and q in name_l
+        ]
+        unique = list(dict.fromkeys(matches))
+        if len(unique) == 1:
+            return unique[0]
+        if len(unique) > 1:
+            names = [
+                str(t["team_name"])
+                for t in self.teams_index.get("teams", [])
+                if str(t["team_id"]) in unique
+            ]
+            raise ValueError(f"Ambiguous team '{raw}'. Matches: {', '.join(names[:5])}")
+        raise ValueError(f"Unknown team '{raw}'. Call `list_teams` to inspect all 44 teams.")
+
+    def get_team(self, team_query: str) -> dict[str, Any]:
+        tid = self.resolve_team_id(team_query)
+        if tid not in self._valid_team_ids:
+            raise ValueError(f"Team ID '{tid}' is not in the allow-listed public index.")
+        if tid not in self._team_cache:
+            self._team_cache[tid] = self._read_json(f"teams/{tid}.json")
+        return self._team_cache[tid]
+
+    def resolve_champion(self, query: str) -> str:
+        raw = (query or "").strip()
+        if not raw:
+            raise ValueError("Champion name is required.")
+        champs = self.draft_model.get("champions", {})
+        if raw in champs:
+            return raw
+        q = raw.lower()
+        for cname in champs:
+            if cname.lower() == q:
+                return cname
+        raise ValueError(f"Unknown champion '{raw}'.")
+
+
+class DRiftMcpServer:
+    """Stateless, read-only JSON-RPC 2.0 MCP server exposing 6 pro LoL scouting tools."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.store = DRiftDataStore(data_dir)
+        self._tool_defs: list[dict[str, Any]] = [
+            {
+                "name": "list_teams",
+                "description": (
+                    "List and filter the 44 pro LoL teams in d-Rift's official GRID aggregate index "
+                    "by region (LCS/Americas, LEC/EMEA, LCK, etc.), tier (tier1/tier2), or search query."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "region": {"type": "string", "description": "Optional region substring filter (e.g. 'LCS', 'LEC', 'LCK')."},
+                        "tier": {"type": "string", "enum": ["tier1", "tier2", "all"], "default": "all"},
+                        "search": {"type": "string", "description": "Optional team name or coach search substring."},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
+                    },
+                },
+            },
+            {
+                "name": "scout_matchup",
+                "description": (
+                    "Generate a deterministic 60-second pre-match scouting dossier comparing `our_team` vs "
+                    "`opponent_team`: Elo, active starters, off-role pocket picks, early macro deltas "
+                    "(GD@14, jungle start, first dragon/grubs), H2H record, target bans, and active coach DNA."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "our_team": {"type": "string", "description": "Team ID or name (e.g. 'Cloud9 Kia' or '47351')."},
+                        "opponent_team": {"type": "string", "description": "Opponent team ID or name (e.g. 'LYON' or '54198')."},
+                    },
+                    "required": ["our_team", "opponent_team"],
+                },
+            },
+            {
+                "name": "fearless_role_pinch",
+                "description": (
+                    "Run a Hard Fearless Bo5 Game 3-5 Role Pinch stress test on an opponent team given "
+                    "already-burned champions and optional target bans, identifying which role collapses first."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "opponent_team": {"type": "string", "description": "Opponent team ID or name."},
+                        "burned_champions": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Champions already locked/burned in prior games of the Bo5.",
+                            "default": [],
+                        },
+                        "extra_bans": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Optional additional bans to simulate in this game.",
+                            "default": [],
+                        },
+                    },
+                    "required": ["opponent_team"],
+                },
+            },
+            {
+                "name": "predict_draft_turn",
+                "description": (
+                    "Score live draft candidates with exact Python===TypeScript parity (51.98% 2026 holdout "
+                    "Top-5) for any 2026 First Selection turn (seq 1..20), returning Top-K actions, probabilities, "
+                    "open-role distributions, and Pick Steal Risk (LOCK NOW / CONTESTED / DELAYABLE)."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "acting_team": {"type": "string", "description": "Acting team ID or name."},
+                        "opp_team": {"type": "string", "description": "Opponent team ID or name."},
+                        "action_type": {"type": "string", "enum": ["ban", "pick"]},
+                        "seq_num": {"type": "integer", "minimum": 1, "maximum": 20},
+                        "our_picks": {"type": "array", "items": {"type": "string"}, "default": []},
+                        "opp_picks": {"type": "array", "items": {"type": "string"}, "default": []},
+                        "our_bans": {"type": "array", "items": {"type": "string"}, "default": []},
+                        "opp_bans": {"type": "array", "items": {"type": "string"}, "default": []},
+                        "burned_fearless": {"type": "array", "items": {"type": "string"}, "default": []},
+                        "prior_series_bans": {"type": "array", "items": {"type": "string"}, "default": []},
+                        "acting_pids": {"type": "array", "items": {"type": "string"}},
+                        "opp_pids": {"type": "array", "items": {"type": "string"}},
+                        "top_k": {"type": "integer", "minimum": 1, "maximum": 15, "default": 5},
+                    },
+                    "required": ["acting_team", "opp_team", "action_type", "seq_num"],
+                },
+            },
+            {
+                "name": "lookup_champion_intel",
+                "description": (
+                    "Inspect a champion's active Tier-1 patch presence, role distribution, blind-pick safety, "
+                    "average pro pick slot, pure Delta2 lane counters (with avg GD@14), top 2v2 synergies, and setup ban tells."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "champion": {"type": "string", "description": "Champion name (e.g. 'Ambessa', 'Varus', 'Orianna')."},
+                        "role": {
+                            "type": "string",
+                            "enum": ["top", "jungle", "mid", "bot", "support", "all"],
+                            "default": "all",
+                        },
+                    },
+                    "required": ["champion"],
+                },
+            },
+            {
+                "name": "get_validation_proof",
+                "description": (
+                    "Return d-Rift's verified zero-leakage 2025-H2 validation and 2026 out-of-sample holdout "
+                    "benchmarks: Draft Next-Action Top-5 (51.98%), Hard Fearless G3-5 (52.92%), Symmetric Outcome "
+                    "Model (0.6481 LogLoss, MaxSymErr=0.0), Early-Game Macro Backtest (Jungle Start, GD@14, First Dragon), "
+                    "and GRID data hygiene counts."
+                ),
+                "inputSchema": {"type": "object", "properties": {}},
+            },
+        ]
+
+    # ------------------------------------------------------------------
+    # Exact Parity Draft Scorer (Matches models_and_backtest.py & TS)
+    # ------------------------------------------------------------------
+
+    def _team_player_maps(
+        self, team_doc: dict[str, Any], explicit_pids: list[str] | None = None
+    ) -> tuple[dict[str, float], dict[str, float]]:
+        by_pid: dict[str, dict[str, Any]] = {}
+        active_lineup = team_doc.get("active_lineup") or {}
+        for pl in active_lineup.values():
+            if pl and pl.get("player_id"):
+                by_pid[str(pl["player_id"])] = pl
+        for sub in team_doc.get("substitutes") or []:
+            if sub and sub.get("player_id"):
+                by_pid.setdefault(str(sub["player_id"]), sub)
+
+        if explicit_pids:
+            players = [by_pid[pid] for pid in explicit_pids if pid in by_pid]
+        else:
+            players = [active_lineup[rl] for rl in ROLES if rl in active_lineup]
+
+        aff: dict[str, float] = {}
+        hot: dict[str, float] = {}
+        for pl in players:
+            for ch_n, val in (pl.get("affinity_live") or {}).items():
+                fv = float(val)
+                if fv > aff.get(ch_n, 0.0):
+                    aff[ch_n] = fv
+            for ch_n, val in (pl.get("hot_live") or {}).items():
+                fv = float(val)
+                if fv > hot.get(ch_n, 0.0):
+                    hot[ch_n] = fv
+        return aff, hot
+
+    def _score_slot_exact(
+        self,
+        *,
+        action_type: str,
+        seq_num: int,
+        acting_team: dict[str, Any],
+        opp_team: dict[str, Any],
+        our_picks: list[str],
+        opp_picks: list[str],
+        our_bans: list[str],
+        unavailable: set[str],
+        prior_series_bans: set[str],
+        acting_pids: list[str] | None = None,
+        opp_pids: list[str] | None = None,
+    ) -> tuple[dict[str, float], dict[str, float], dict[str, float], dict[str, float]]:
+        mdl = self.store.draft_model
+        pw = mdl.get("policy_weights") or POLICY_WEIGHTS
+        champs_map = mdl["champions"]
+        role_probs = {cn: cm["role_probs"] for cn, cm in champs_map.items()}
+        our_open = infer_open_roles_distribution(our_picks, role_probs)
+        opp_open = infer_open_roles_distribution(opp_picks, role_probs)
+
+        our_aff, our_hot = self._team_player_maps(acting_team, acting_pids)
+        opp_aff, opp_hot = self._team_player_maps(opp_team, opp_pids)
+
+        hab_all = mdl.get("team_habits") or {}
+        act_hab = hab_all.get(str(acting_team["team_id"])) or {}
+        opp_hab = hab_all.get(str(opp_team["team_id"])) or {}
+        p1_pick_rates = act_hab.get("p1_picks") or {}
+        all_pick_rates = act_hab.get("all_picks") or {}
+        p1_ban_rates = act_hab.get("p1_bans") or {}
+        p2_ban_rates = act_hab.get("p2_bans") or {}
+        resp_opp_rates = opp_hab.get("bans_against") or {}
+
+        syn_lifts = mdl.get("synergy_lifts") or {}
+        ctr_lifts = mdl.get("counter_lifts") or {}
+        setup_lifts = mdl.get("setup_lifts") or {}
+
+        ad_count = sum(1 for c in our_picks if get_champ_trait(c).damage == "AD")
+        ap_count = sum(1 for c in our_picks if get_champ_trait(c).damage == "AP")
+        front_sum = sum(get_champ_trait(c).frontline for c in our_picks)
+        acting_is_fp_ban = seq_num in (1, 3, 5)
+
+        raw_scores: dict[str, float] = {}
+        for cn in sorted(champs_map.keys()):
+            if cn in unavailable:
+                continue
+            cm = champs_map[cn]
+            rp = cm["role_probs"]
+            if action_type == "pick":
+                role_fit = sum(float(rp.get(rl, 0.0)) * our_open[rl] for rl in ROLES)
+                role_term = pw["pick_role_log_w"] * math.log(max(0.015, role_fit))
+                meta_term = (
+                    pw["pick_meta_pick_w"] * float(cm.get("patch_pick_rate", 0.0))
+                    + pw["pick_meta_pres_w"] * float(cm.get("patch_presence", 0.0))
+                )
+                comfort_term = (
+                    pw["pick_comfort_w"] * our_aff.get(cn, 0.0)
+                    + pw["pick_hot_w"] * our_hot.get(cn, 0.0)
+                )
+                syn_term = 0.0
+                for ally in our_picks:
+                    k_syn = f"{min(cn, ally)}|{max(cn, ally)}"
+                    syn_term += pw["pick_syn_w"] * float(syn_lifts.get(k_syn, 0.0))
+                ctr_term = 0.0
+                for enemy in opp_picks:
+                    ctr_term += pw["pick_ctr_w"] * float(ctr_lifts.get(f"{enemy}|{cn}", 0.0))
+                setup_term = 0.0
+                for b_ch in our_bans:
+                    setup_term += pw["pick_setup_tell_w"] * float(setup_lifts.get(f"{b_ch}|{cn}", 0.0))
+                opp_fit = sum(float(rp.get(rl, 0.0)) * opp_open[rl] for rl in ROLES)
+                burn_term = pw["pick_burn_w"] * opp_aff.get(cn, 0.0) * opp_fit
+                comp_term = 0.0
+                if len(our_picks) >= 3:
+                    tr = get_champ_trait(cn)
+                    if ad_count >= 3 and tr.damage == "AP":
+                        comp_term += pw["pick_comp_dmg_w"]
+                    elif ap_count >= 3 and tr.damage == "AD":
+                        comp_term += pw["pick_comp_dmg_w"]
+                    if front_sum <= 2 and tr.frontline >= 2:
+                        comp_term += pw["pick_comp_front_w"]
+
+                raw_scores[cn] = (
+                    role_term
+                    + meta_term
+                    + comfort_term
+                    + pw["pick_team_p1_habit_w"] * float(p1_pick_rates.get(cn, 0.0))
+                    + pw["pick_team_all_habit_w"] * float(all_pick_rates.get(cn, 0.0))
+                    + syn_term
+                    + ctr_term
+                    + setup_term
+                    + burn_term
+                    + comp_term
+                )
+            else:
+                opp_role_fit = sum(float(rp.get(rl, 0.0)) * opp_open[rl] for rl in ROLES)
+                repeat_bonus = (
+                    (pw["ban1_series_repeat_w"] if seq_num <= 6 else pw["ban2_series_repeat_w"])
+                    if cn in prior_series_bans
+                    else 0.0
+                )
+                if seq_num <= 6:
+                    role_term = pw["ban1_role_log_w"] * math.log(max(0.15, opp_role_fit))
+                    meta_term = (
+                        pw["ban1_meta_ban_w"] * float(cm.get("patch_ban_rate", 0.0))
+                        + pw["ban1_meta_pres_w"] * float(cm.get("patch_presence", 0.0))
+                        + (
+                            0.0
+                            if acting_is_fp_ban
+                            else pw["ban1_sp_fp1_op_w"] * float(cm.get("patch_fp1_rate", 0.0))
+                        )
+                    )
+                    target_term = (
+                        pw["ban1_target_w"] * opp_aff.get(cn, 0.0)
+                        + pw["ban1_target_hot_w"] * opp_hot.get(cn, 0.0)
+                    )
+                    self_pen = 0.0
+                    if acting_is_fp_ban:
+                        oa = our_aff.get(cn, 0.0)
+                        ea = opp_aff.get(cn, 0.0)
+                        if oa >= 0.05 and oa >= ea * 0.85:
+                            self_pen = -pw["ban1_fp_self_protect_w"] * oa
+                    raw_scores[cn] = (
+                        role_term
+                        + meta_term
+                        + target_term
+                        + pw["ban1_coach_hab_w"] * float(p1_ban_rates.get(cn, 0.0))
+                        + pw["ban1_respect_opp_w"] * float(resp_opp_rates.get(cn, 0.0))
+                        + self_pen
+                        + repeat_bonus
+                    )
+                else:
+                    role_term = pw["ban2_role_log_w"] * math.log(max(0.015, opp_role_fit))
+                    meta_term = (
+                        pw["ban2_meta_pick_w"] * float(cm.get("patch_pick_rate", 0.0))
+                        + pw["ban2_meta_ban_w"] * float(cm.get("patch_ban_rate", 0.0))
+                    )
+                    target_term = (
+                        pw["ban2_target_w"] * opp_aff.get(cn, 0.0)
+                        + pw["ban2_target_hot_w"] * opp_hot.get(cn, 0.0)
+                    )
+                    duo_block = 0.0
+                    for enemy_locked in opp_picks:
+                        k_syn = f"{min(cn, enemy_locked)}|{max(cn, enemy_locked)}"
+                        ll_s = float(syn_lifts.get(k_syn, 0.0))
+                        if ll_s > 0.0:
+                            duo_block += pw["ban2_duo_block_w"] * min(1.6, ll_s)
+                    raw_scores[cn] = (
+                        role_term
+                        + meta_term
+                        + target_term
+                        + pw["ban2_coach_hab_w"] * float(p2_ban_rates.get(cn, 0.0))
+                        + duo_block
+                        + repeat_bonus
+                    )
+
+        probs = _softmax(raw_scores)
+        return raw_scores, probs, our_open, opp_open
+
+    # ------------------------------------------------------------------
+    # Tool Implementations
+    # ------------------------------------------------------------------
+
+    def _tool_list_teams(self, args: dict[str, Any]) -> dict[str, Any]:
+        region_q = str(args.get("region") or "").strip().lower()
+        tier_q = str(args.get("tier") or "all").strip().lower()
+        search_q = str(args.get("search") or "").strip().lower()
+        limit = max(1, min(50, int(args.get("limit") or 20)))
+
+        rows = []
+        for item in self.store.teams_index.get("teams", []):
+            if tier_q in ("tier1", "tier2") and item.get("tier") != tier_q:
+                continue
+            if region_q and region_q not in str(item.get("region", "")).lower():
+                continue
+            if search_q:
+                hay = f"{item.get('team_name', '')} {item.get('head_coach', '')}".lower()
+                if search_q not in hay:
+                    continue
+            rows.append(
+                {
+                    "team_id": item["team_id"],
+                    "team_name": item["team_name"],
+                    "region": item["region"],
+                    "tier": item["tier"],
+                    "elo": item["elo"],
+                    "active_era": item["active_era_label"],
+                    "record": f"{item['active_wins']}-{item['active_games'] - item['active_wins']}",
+                    "win_rate": round(float(item["active_wr"]), 3),
+                    "avg_gd14": item.get("avg_gd14"),
+                    "head_coach": item.get("head_coach"),
+                    "starters": item.get("starters"),
+                }
+            )
+        return {
+            "total_teams_in_corpus": len(self.store.teams_index.get("teams", [])),
+            "active_patch_window": self.store.teams_index.get("active_patch_window"),
+            "matched_count": len(rows),
+            "teams": rows[:limit],
+        }
+
+    def _tool_scout_matchup(self, args: dict[str, Any]) -> dict[str, Any]:
+        our = self.store.get_team(str(args.get("our_team") or ""))
+        opp = self.store.get_team(str(args.get("opponent_team") or ""))
+
+        def _pocket_picks(team_doc: dict[str, Any]) -> list[dict[str, Any]]:
+            pockets = []
+            for rl in ROLES:
+                pl = (team_doc.get("active_lineup") or {}).get(rl)
+                if not pl:
+                    continue
+                for entry in pl.get("pool") or []:
+                    if entry.get("pocket_flex") and int(entry.get("games", 0)) >= 2:
+                        pockets.append(
+                            {
+                                "role": rl,
+                                "player": pl["player_name"],
+                                "champion": entry["champion"],
+                                "games": entry["games"],
+                                "wins": entry["wins"],
+                                "raw_wr": round(float(entry["raw_wr"]), 3),
+                            }
+                        )
+            return pockets
+
+        def _team_summary(team_doc: dict[str, Any]) -> dict[str, Any]:
+            m = team_doc.get("macro") or {}
+            cdna = team_doc.get("coach_dna") or {}
+            return {
+                "team_id": team_doc["team_id"],
+                "team_name": team_doc["team_name"],
+                "elo": team_doc.get("elo"),
+                "era": team_doc.get("active_era_label"),
+                "games": m.get("games"),
+                "win_rate": round(float(team_doc.get("base_win_rate", 0.0)), 3),
+                "avg_gd14": m.get("avg_gd14"),
+                "jungle_start_top_rate": (m.get("jungle_start_top") or {}).get("rate"),
+                "first_dragon_rate": (m.get("first_dragon") or {}).get("rate"),
+                "first_grubs_rate": (m.get("first_grubs") or {}).get("rate"),
+                "first_gank_shares": m.get("first_gank_shares"),
+                "head_coach": (cdna.get("active_regime") or {}).get("head_coach"),
+                "coach_verified": (cdna.get("active_regime") or {}).get("verified"),
+                "starters": {
+                    rl: {
+                        "player": team_doc["active_lineup"][rl]["player_name"],
+                        "games": team_doc["active_lineup"][rl]["games"],
+                        "avg_gd14": team_doc["active_lineup"][rl].get("avg_gd14"),
+                        "comfort_ge3": team_doc["active_lineup"][rl].get("comfort_count_ge3"),
+                        "top_champs": [
+                            {
+                                "champion": p["champion"],
+                                "games": p["games"],
+                                "wr": round(float(p["raw_wr"]), 3),
+                            }
+                            for p in (team_doc["active_lineup"][rl].get("pool") or [])[:3]
+                        ],
+                    }
+                    for rl in ROLES
+                    if rl in (team_doc.get("active_lineup") or {})
+                },
+                "off_role_pockets": _pocket_picks(team_doc),
+            }
+
+        h2h = (our.get("h2h_by_opp") or {}).get(str(opp["team_id"]))
+        opp_p1_bans = (opp.get("frequent_bans_phase1") or [])[:5]
+        opp_fp_favs = (opp.get("first_pick_favorites") or [])[:5]
+        opp_how_to_win = (opp.get("how_to_win") or [])[:4]
+        our_protect = (our.get("protect_our_picks") or [])[:4]
+
+        return {
+            "our_team": _team_summary(our),
+            "opponent_team": _team_summary(opp),
+            "head_to_head": h2h,
+            "opponent_phase1_bans": opp_p1_bans,
+            "opponent_first_pick_favorites": opp_fp_favs,
+            "how_to_beat_opponent": opp_how_to_win,
+            "our_picks_to_protect": our_protect,
+        }
+
+    def _tool_fearless_role_pinch(self, args: dict[str, Any]) -> dict[str, Any]:
+        opp = self.store.get_team(str(args.get("opponent_team") or ""))
+        burned = {str(c).strip() for c in (args.get("burned_champions") or []) if str(c).strip()}
+        extra_bans = {str(c).strip() for c in (args.get("extra_bans") or []) if str(c).strip()}
+        blocked = burned | extra_bans
+
+        role_rows = []
+        for rl in ROLES:
+            pl = (opp.get("active_lineup") or {}).get(rl)
+            if not pl:
+                continue
+            pool = pl.get("pool") or []
+            proven_all = [
+                p for p in pool if int(p.get("games", 0)) >= 2 and float(p.get("raw_wr", 0.0)) > 0.0
+            ]
+            remaining = [p for p in proven_all if p["champion"] not in blocked]
+            remaining_strong = [
+                p for p in remaining if int(p.get("games", 0)) >= 3 and float(p.get("raw_wr", 0.0)) >= 0.45
+            ]
+            pinch_targets = [
+                {
+                    "champion": p["champion"],
+                    "games": p["games"],
+                    "wins": p["wins"],
+                    "raw_wr": round(float(p["raw_wr"]), 3),
+                }
+                for p in sorted(
+                    remaining,
+                    key=lambda item: (float(item.get("raw_wr", 0.0)) >= 0.5, int(item.get("games", 0)), float(item.get("eb_wr", 0.0))),
+                    reverse=True,
+                )[:3]
+            ]
+            # Collapse risk score: higher when fewer proven options survive
+            collapse_score = round(1.0 / (1.0 + len(remaining_strong) + 0.5 * len(remaining)), 3)
+            role_rows.append(
+                {
+                    "role": rl,
+                    "player": pl["player_name"],
+                    "total_proven_pool": len(proven_all),
+                    "remaining_proven": len(remaining),
+                    "remaining_comfort_ge3": len(remaining_strong),
+                    "pool_collapse_risk": collapse_score,
+                    "top_pinch_targets": pinch_targets,
+                }
+            )
+
+        role_rows.sort(
+            key=lambda item: (item["remaining_comfort_ge3"], item["remaining_proven"], -item["pool_collapse_risk"])
+        )
+        weakest = role_rows[0] if role_rows else None
+        return {
+            "opponent_team": opp["team_name"],
+            "burned_count": len(burned),
+            "extra_bans_count": len(extra_bans),
+            "priority_pinch_role": weakest["role"] if weakest else None,
+            "priority_pinch_player": weakest["player"] if weakest else None,
+            "roles_ranked_by_vulnerability": role_rows,
+        }
+
+    def _tool_predict_draft_turn(self, args: dict[str, Any]) -> dict[str, Any]:
+        acting = self.store.get_team(str(args.get("acting_team") or ""))
+        opp = self.store.get_team(str(args.get("opp_team") or ""))
+        action_type = str(args.get("action_type") or "").strip().lower()
+        if action_type not in ("ban", "pick"):
+            raise ValueError("action_type must be 'ban' or 'pick'.")
+        seq_num = int(args.get("seq_num") or 0)
+        if not (1 <= seq_num <= 20):
+            raise ValueError("seq_num must be between 1 and 20.")
+
+        our_picks = [str(c) for c in (args.get("our_picks") or [])]
+        opp_picks = [str(c) for c in (args.get("opp_picks") or [])]
+        our_bans = [str(c) for c in (args.get("our_bans") or [])]
+        opp_bans = [str(c) for c in (args.get("opp_bans") or [])]
+        burned = [str(c) for c in (args.get("burned_fearless") or [])]
+        prior_bans = {str(c) for c in (args.get("prior_series_bans") or [])}
+        acting_pids = [str(p) for p in args["acting_pids"]] if args.get("acting_pids") else None
+        opp_pids = [str(p) for p in args["opp_pids"]] if args.get("opp_pids") else None
+        top_k = max(1, min(15, int(args.get("top_k") or 5)))
+
+        unavailable = set(our_picks + opp_picks + our_bans + opp_bans + burned)
+        raw_scores, probs, our_open, opp_open = self._score_slot_exact(
+            action_type=action_type,
+            seq_num=seq_num,
+            acting_team=acting,
+            opp_team=opp,
+            our_picks=our_picks,
+            opp_picks=opp_picks,
+            our_bans=our_bans,
+            unavailable=unavailable,
+            prior_series_bans=prior_bans,
+            acting_pids=acting_pids,
+            opp_pids=opp_pids,
+        )
+        ranked = sorted(raw_scores.items(), key=lambda kv: kv[1], reverse=True)[:top_k]
+
+        # Compute Pick Steal Risk when acting on a pick turn with intervening enemy slots
+        steal_risk = None
+        if action_type == "pick" and ranked:
+            top_champ = ranked[0][0]
+            slot_meta = DRAFT_SCHEDULE_2026[seq_num - 1]
+            acting_order = slot_meta[3]  # "FP" or "SP"
+            intervening_opp = []
+            seen_opp = False
+            has_next_our_pick = False
+            for nxt in DRAFT_SCHEDULE_2026[seq_num:]:
+                if nxt[3] == acting_order and nxt[2] == "pick":
+                    if not seen_opp:
+                        continue
+                    has_next_our_pick = True
+                    break
+                if nxt[3] != acting_order:
+                    seen_opp = True
+                    intervening_opp.append(nxt)
+            if has_next_our_pick and intervening_opp:
+                survival = 1.0
+                for opp_sl in intervening_opp[:3]:
+                    _, opp_probs, _, _ = self._score_slot_exact(
+                        action_type=opp_sl[2],
+                        seq_num=opp_sl[0],
+                        acting_team=opp,
+                        opp_team=acting,
+                        our_picks=opp_picks,
+                        opp_picks=our_picks,
+                        our_bans=opp_bans,
+                        unavailable=unavailable,
+                        prior_series_bans=set(),
+                        acting_pids=opp_pids,
+                        opp_pids=acting_pids,
+                    )
+                    p_slot = min(0.85, max(0.0, opp_probs.get(top_champ, 0.0)))
+                    survival *= 1.0 - p_slot
+                steal_pct = round((1.0 - survival) * 100)
+                level = "lock_now" if steal_pct >= 22 else ("contested" if steal_pct >= 10 else "delayable")
+                steal_risk = {
+                    "champion": top_champ,
+                    "level": level,
+                    "steal_prob_pct": steal_pct,
+                    "intervening_opp_slots": len(intervening_opp),
+                }
+
+        return {
+            "model_version": self.store.draft_model.get("model_version"),
+            "acting_team": acting["team_name"],
+            "opp_team": opp["team_name"],
+            "action_type": action_type,
+            "seq_num": seq_num,
+            "our_open_roles": {rl: round(our_open[rl], 3) for rl in ROLES},
+            "opp_open_roles": {rl: round(opp_open[rl], 3) for rl in ROLES},
+            "recommendations": [
+                {
+                    "rank": idx + 1,
+                    "champion": ch_name,
+                    "raw_score": round(sc, 5),
+                    "prob": round(probs[ch_name], 5),
+                }
+                for idx, (ch_name, sc) in enumerate(ranked)
+            ],
+            "pick_steal_risk": steal_risk,
+        }
+
+    def _tool_lookup_champion_intel(self, args: dict[str, Any]) -> dict[str, Any]:
+        cname = self.store.resolve_champion(str(args.get("champion") or ""))
+        role_filter = str(args.get("role") or "all").strip().lower()
+        mdl = self.store.draft_model
+        cm = mdl["champions"][cname]
+
+        counters_against = [
+            lc
+            for lc in mdl.get("lane_counters", [])
+            if lc["vs"] == cname and (role_filter == "all" or lc["role"] == role_filter)
+        ][:6]
+        favorable_into = [
+            lc
+            for lc in mdl.get("lane_counters", [])
+            if lc["champ"] == cname and (role_filter == "all" or lc["role"] == role_filter)
+        ][:6]
+        synergies = [
+            sp
+            for sp in mdl.get("synergy_pairs", [])
+            if sp["a"] == cname or sp["b"] == cname
+        ][:6]
+
+        return {
+            "champion": cname,
+            "archetype": cm.get("archetype"),
+            "damage": cm.get("damage"),
+            "role_probs": cm.get("role_probs"),
+            "patch_presence": cm.get("patch_presence"),
+            "patch_pick_rate": cm.get("patch_pick_rate"),
+            "patch_ban_rate": cm.get("patch_ban_rate"),
+            "patch_fp1_rate": cm.get("patch_fp1_rate"),
+            "pro_picks": cm.get("pro_picks"),
+            "blind_safety": cm.get("blind_safety"),
+            "avg_pick_slot": cm.get("avg_pick_slot"),
+            "blind_rate": cm.get("blind_rate"),
+            "blind_wr": cm.get("blind_wr"),
+            "top_counters_against": counters_against,
+            "favorable_lane_matchups": favorable_into,
+            "top_2v2_synergies": synergies,
+            "empirical_setup_ban_tells": (mdl.get("empirical_setup_ban_tells") or {}).get(cname, []),
+        }
+
+    def _tool_get_validation_proof(self, _args: dict[str, Any]) -> dict[str, Any]:
+        val = self.store.validation_report
+        return {
+            "model_version": self.store.draft_model.get("model_version"),
+            "hygiene": val.get("hygiene"),
+            "backtest_2025_h2": val.get("backtest_2025_h2"),
+            "backtest_2026": val.get("backtest_2026"),
+            "parity_vectors_count": len(val.get("parity_vectors") or []),
+            "logistic_weights": self.store.draft_model.get("logistic_weights"),
+        }
+
+    # ------------------------------------------------------------------
+    # JSON-RPC 2.0 Dispatcher
+    # ------------------------------------------------------------------
+
+    def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:
+        method = req.get("method")
+        req_id = req.get("id")
+        params = req.get("params") or {}
+
+        # Notifications (no id) must not receive a response
+        if req_id is None and isinstance(method, str) and method.startswith("notifications/"):
+            return None
+
+        if method == "initialize":
+            client_proto = str(params.get("protocolVersion") or MCP_PROTOCOL_VERSION)
+            proto = client_proto if client_proto in SUPPORTED_PROTOCOLS else MCP_PROTOCOL_VERSION
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": proto,
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {
+                        "name": "d-rift-scouting-mcp",
+                        "version": "1.0.0",
+                    },
+                },
+            }
+
+        if method == "ping":
+            return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+
+        if method == "tools/list":
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": self._tool_defs}}
+
+        if method == "tools/call":
+            tool_name = str(params.get("name") or "")
+            tool_args = params.get("arguments") or {}
+            dispatch = {
+                "list_teams": self._tool_list_teams,
+                "scout_matchup": self._tool_scout_matchup,
+                "fearless_role_pinch": self._tool_fearless_role_pinch,
+                "predict_draft_turn": self._tool_predict_draft_turn,
+                "lookup_champion_intel": self._tool_lookup_champion_intel,
+                "get_validation_proof": self._tool_get_validation_proof,
+            }
+            handler = dispatch.get(tool_name)
+            if handler is None:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": f"Unknown tool: {tool_name}"}],
+                        "isError": True,
+                    },
+                }
+            try:
+                payload = handler(tool_args)
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": json.dumps(payload, ensure_ascii=False, indent=2),
+                            }
+                        ],
+                        "structuredContent": payload,
+                        "isError": False,
+                    },
+                }
+            except Exception as exc:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": f"Tool error ({tool_name}): {exc}"}],
+                        "isError": True,
+                    },
+                }
+
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "error": {"code": -32601, "message": f"Method not found: {method}"},
+        }
+
+    def serve_stdio(self) -> int:
+        for raw_line in sys.stdin:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                req = json.loads(line)
+                if not isinstance(req, dict):
+                    raise ValueError("JSON-RPC payload must be an object.")
+            except Exception as exc:
+                err = {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": f"Parse error: {exc}"},
+                }
+                sys.stdout.write(json.dumps(err) + "\n")
+                sys.stdout.flush()
+                continue
+
+            resp = self.handle_request(req)
+            if resp is not None:
+                sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+        return 0
+
+
+def default_public_data_dir() -> Path:
+    return Path(__file__).resolve().parents[3] / "web" / "public" / "data"
+
+
+def main() -> int:
+    data_dir = default_public_data_dir()
+    server = DRiftMcpServer(data_dir=data_dir)
+    return server.serve_stdio()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

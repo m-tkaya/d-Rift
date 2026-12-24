@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   web-typecheck-test-build:
-    name: Web (TypeScript + 64 Vitest + Next.js Build)
+    name: Web (TypeScript + Vitest + Next.js Build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -34,7 +34,7 @@ jobs:
         run: npm run build
 
   python-etl-and-compliance:
-    name: Python ETL (17 Pytest) & Compliance Gate
+    name: Python ETL (Pytest + MCP) & Compliance Gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,4 +68,4 @@ jobs:
       - name: Run JetBrains Qodana (Python Community)
         uses: JetBrains/qodana-action@v2026.3
         with:
-          args: --source-directory,etl/src
+          args: --source-directory etl/src

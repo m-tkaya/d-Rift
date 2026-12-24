@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .coaching_registry import resolve_coaching_regime
+from .early_macro_backtest import run_early_macro_walkforward_backtest
 from .ingest import ingest_grid_corpus
 from .models_and_backtest import run_models_and_walkforward_backtest
 from .ontology import ROLES
@@ -654,6 +655,12 @@ def build_all_bundles(
         },
         causal_trace_series_ids=SHOWCASE_SERIES_IDS,
     )
+    early_macro_bt = run_early_macro_walkforward_backtest(
+        corpus.games,
+        team_tiers=team_tiers,
+    )
+    model_bundle["backtest_2025_h2"]["early_macro_backtest"] = early_macro_bt["val_2025_h2"]
+    model_bundle["backtest_2026"]["early_macro_backtest"] = early_macro_bt["holdout_2026"]
 
     # Inject exact pre-decayed `affinity_live` & `hot_live` onto every active starter & sub!
     pl_aff_all = model_bundle["player_live_affinity"]
@@ -836,6 +843,10 @@ def build_all_bundles(
     bt_meta = model_bundle["backtest_2026"]["next_action_prediction"].get("patch_meta_only", {})
     bt_25 = model_bundle["backtest_2025_h2"]["next_action_prediction"].get("draftedge_full", {})
     out_ev = model_bundle["backtest_2026"]["outcome_draft_edge_model"]
+    em_26 = model_bundle["backtest_2026"].get("early_macro_backtest", {})
+    js_26 = em_26.get("jungle_start", {})
+    gd_26 = em_26.get("early_gold_lead_14m", {})
+    fd_26 = em_26.get("first_dragon", {})
     print(
         f"\n=== ETL V3 COMPLETE in {elapsed}s | Total: {tot_mb:.2f} MB "
         f"(index={idx_kb:.1f} KB, model={mdl_kb:.1f} KB, {len(team_index_cards)} split team JSONs) ==="
@@ -853,6 +864,13 @@ def build_all_bundles(
         f"MaxSymErr={out_ev.get('max_symmetry_error')}, "
         f"Weights={model_bundle['logistic_weights']}"
     )
+    if js_26 and gd_26 and fd_26:
+        print(
+            f"2026 Early-Macro Holdout: "
+            f"JungleStart={js_26.get('accuracy', 0)*100:.2f}% (LL {js_26.get('logloss')} vs {js_26.get('baseline_side_logloss')}, HC {js_26.get('high_conf_accuracy', 0)*100:.2f}%) | "
+            f"GD@14 Lead={gd_26.get('accuracy', 0)*100:.2f}% (LL {gd_26.get('logloss')} vs {gd_26.get('baseline_side_logloss')}) | "
+            f"FirstDragon={fd_26.get('accuracy', 0)*100:.2f}% (LL {fd_26.get('logloss')} vs {fd_26.get('baseline_side_logloss')})"
+        )
     return {
         "elapsed_sec": elapsed,
         "sizes_bytes": written_sizes,

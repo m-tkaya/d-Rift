@@ -1,0 +1,330 @@
+"""
+Automated verification tests for the read-only d-Rift MCP Server (`drift_etl.mcp_server`
+and `scripts/drift_mcp.py`), including JSON-RPC 2.0 protocol conformance, path-traversal
+safety, pro scouting accuracy, Hard Fearless role pinch, and 24/24 golden parity against
+`validation_report.json`.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from drift_etl.mcp_server import DRiftMcpServer
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PUBLIC_DATA_DIR = REPO_ROOT / "web" / "public" / "data"
+
+
+@pytest.fixture(scope="module")
+def mcp_server() -> DRiftMcpServer:
+    if not (PUBLIC_DATA_DIR / "teams_index.json").is_file():
+        pytest.skip("Public aggregate data bundles not generated yet")
+    return DRiftMcpServer(data_dir=PUBLIC_DATA_DIR)
+
+
+def test_mcp_jsonrpc_handshake_and_error_handling(mcp_server: DRiftMcpServer) -> None:
+    init_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2024-11-05"},
+        }
+    )
+    assert init_resp is not None
+    assert init_resp["result"]["protocolVersion"] == "2024-11-05"
+    assert init_resp["result"]["serverInfo"]["name"] == "d-rift-scouting-mcp"
+
+    # Notification must produce no response
+    assert (
+        mcp_server.handle_request({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        is None
+    )
+
+    ping_resp = mcp_server.handle_request({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+    assert ping_resp == {"jsonrpc": "2.0", "id": 2, "result": {}}
+
+    list_resp = mcp_server.handle_request({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
+    assert list_resp is not None
+    tools = list_resp["result"]["tools"]
+    tool_names = {t["name"] for t in tools}
+    assert tool_names == {
+        "list_teams",
+        "scout_matchup",
+        "fearless_role_pinch",
+        "predict_draft_turn",
+        "lookup_champion_intel",
+        "get_validation_proof",
+    }
+    for t in tools:
+        assert t["inputSchema"]["type"] == "object"
+
+    bad_method = mcp_server.handle_request({"jsonrpc": "2.0", "id": 4, "method": "unknown/op"})
+    assert bad_method is not None
+    assert bad_method["error"]["code"] == -32601
+
+    bad_tool = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {"name": "nonexistent_tool", "arguments": {}},
+        }
+    )
+    assert bad_tool is not None
+    assert bad_tool["result"]["isError"] is True
+
+
+def test_mcp_stdio_subprocess_roundtrip() -> None:
+    if not (PUBLIC_DATA_DIR / "teams_index.json").is_file():
+        pytest.skip("Public aggregate data bundles not generated yet")
+
+    script = REPO_ROOT / "scripts" / "drift_mcp.py"
+    stdin_payload = "\n".join(
+        [
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            "{broken-json",
+        ]
+    ) + "\n"
+    proc = subprocess.run(
+        [sys.executable, str(script)],
+        input=stdin_payload,
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        timeout=15,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    lines = [json.loads(line) for line in proc.stdout.strip().splitlines() if line.strip()]
+    assert len(lines) == 3
+    assert lines[0]["id"] == 1 and lines[0]["result"]["serverInfo"]["name"] == "d-rift-scouting-mcp"
+    assert lines[1]["id"] == 2 and len(lines[1]["result"]["tools"]) == 6
+    assert lines[2]["error"]["code"] == -32700
+
+
+def test_mcp_list_teams_and_path_traversal_blocked(mcp_server: DRiftMcpServer) -> None:
+    resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": {"name": "list_teams", "arguments": {"limit": 50}},
+        }
+    )
+    assert resp is not None and resp["result"]["isError"] is False
+    data = resp["result"]["structuredContent"]
+    assert data["total_teams_in_corpus"] == 44
+    assert len(data["teams"]) == 44
+
+    # Malicious path traversal attempts MUST be rejected cleanly
+    for evil in ("../../LICENSE", "../draft_model", "teams/47351", "/etc/passwd"):
+        err_resp = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {
+                    "name": "scout_matchup",
+                    "arguments": {"our_team": evil, "opponent_team": "LYON"},
+                },
+            }
+        )
+        assert err_resp is not None
+        assert err_resp["result"]["isError"] is True
+
+
+def test_mcp_scout_matchup_and_offrole_pockets(mcp_server: DRiftMcpServer) -> None:
+    resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 20,
+            "method": "tools/call",
+            "params": {
+                "name": "scout_matchup",
+                "arguments": {"our_team": "Cloud9 Kia", "opponent_team": "LYON"},
+            },
+        }
+    )
+    assert resp is not None and resp["result"]["isError"] is False
+    sc = resp["result"]["structuredContent"]
+    assert sc["our_team"]["team_id"] == "47351"
+    assert sc["opponent_team"]["team_id"] == "54198"
+    assert len(sc["our_team"]["starters"]) == 5
+    assert sc["our_team"]["head_coach"] == "IWillDominate"
+
+    # Movistar KOI's real Myrwn Varus TOP off-role pocket must be surfaced accurately
+    koi_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 21,
+            "method": "tools/call",
+            "params": {
+                "name": "scout_matchup",
+                "arguments": {"our_team": "Cloud9 Kia", "opponent_team": "Movistar KOI"},
+            },
+        }
+    )
+    assert koi_resp is not None and koi_resp["result"]["isError"] is False
+    koi_pockets = koi_resp["result"]["structuredContent"]["opponent_team"]["off_role_pockets"]
+    assert any(
+        p["player"] == "Myrwn" and p["role"] == "top" and p["champion"] == "Varus"
+        for p in koi_pockets
+    )
+
+
+def test_mcp_fearless_role_pinch_and_champion_intel(mcp_server: DRiftMcpServer) -> None:
+    burned = ["Ambessa", "Rumble", "K'Sante", "Vi", "Xin Zhao", "Orianna", "Azir", "Varus", "Corki"]
+    extra_bans = ["Renekton", "Sejuani"]
+    resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 30,
+            "method": "tools/call",
+            "params": {
+                "name": "fearless_role_pinch",
+                "arguments": {
+                    "opponent_team": "LYON",
+                    "burned_champions": burned,
+                    "extra_bans": extra_bans,
+                },
+            },
+        }
+    )
+    assert resp is not None and resp["result"]["isError"] is False
+    sc = resp["result"]["structuredContent"]
+    assert sc["priority_pinch_role"] in {"top", "jungle", "mid", "bot", "support"}
+    blocked = set(burned) | set(extra_bans)
+    for role_row in sc["roles_ranked_by_vulnerability"]:
+        for tgt in role_row["top_pinch_targets"]:
+            assert tgt["champion"] not in blocked
+
+    champ_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 31,
+            "method": "tools/call",
+            "params": {
+                "name": "lookup_champion_intel",
+                "arguments": {"champion": "ambessa", "role": "top"},
+            },
+        }
+    )
+    assert champ_resp is not None and champ_resp["result"]["isError"] is False
+    ch = champ_resp["result"]["structuredContent"]
+    assert ch["champion"] == "Ambessa"
+    assert ch["blind_safety"] > 0.0
+    assert ch["pro_picks"] > 20
+
+
+def test_mcp_predict_draft_turn_exact_24_of_24_golden_parity(mcp_server: DRiftMcpServer) -> None:
+    val = json.loads((PUBLIC_DATA_DIR / "validation_report.json").read_text(encoding="utf-8"))
+    vectors = val.get("parity_vectors") or []
+    assert len(vectors) >= 3
+
+    checked_slots = 0
+    for vec in vectors:
+        resp = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 40 + checked_slots,
+                "method": "tools/call",
+                "params": {
+                    "name": "predict_draft_turn",
+                    "arguments": {
+                        "acting_team": vec["acting_team_id"],
+                        "opp_team": vec["opp_team_id"],
+                        "action_type": vec["action_type"],
+                        "seq_num": vec["seq_num"],
+                        "our_picks": vec["our_picks"],
+                        "opp_picks": vec["opp_picks"],
+                        "our_bans": vec["our_bans"],
+                        "opp_bans": vec["opp_bans"],
+                        "acting_pids": vec["acting_pids"],
+                        "opp_pids": vec["opp_pids"],
+                        "top_k": 8,
+                    },
+                },
+            }
+        )
+        assert resp is not None and resp["result"]["isError"] is False
+        recs = resp["result"]["structuredContent"]["recommendations"]
+        expected = vec["top8_expected"]
+        assert [r["champion"] for r in recs] == [e["champion"] for e in expected]
+        for r_item, e_item in zip(recs, expected):
+            assert abs(r_item["raw_score"] - e_item["raw_score"]) <= 0.002
+            assert abs(r_item["prob"] - e_item["prob"]) <= 0.0005
+            checked_slots += 1
+
+    assert checked_slots == 24
+
+    # Verify Pick Steal Risk on FP1 (seq 7) vs final pick SP5 (seq 20)
+    fp1_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 50,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {
+                    "acting_team": "Cloud9 Kia",
+                    "opp_team": "LYON",
+                    "action_type": "pick",
+                    "seq_num": 7,
+                    "our_bans": ["Orianna", "Azir", "Vi"],
+                    "opp_bans": ["Ambessa", "Rumble", "Nocturne"],
+                },
+            },
+        }
+    )
+    assert fp1_resp is not None and fp1_resp["result"]["isError"] is False
+    sr = fp1_resp["result"]["structuredContent"]["pick_steal_risk"]
+    assert sr is not None
+    assert sr["level"] in {"lock_now", "contested", "delayable"}
+    assert sr["intervening_opp_slots"] >= 2
+
+    sp5_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 51,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {
+                    "acting_team": "LYON",
+                    "opp_team": "Cloud9 Kia",
+                    "action_type": "pick",
+                    "seq_num": 20,
+                    "our_picks": ["Rumble", "Xin Zhao", "Orianna", "Varus"],
+                    "opp_picks": ["Ambessa", "Vi", "Azir", "Corki", "Rell"],
+                    "our_bans": ["Gnar", "Ahri", "Nocturne", "Nautilus", "Alistar"],
+                    "opp_bans": ["K'Sante", "Sejuani", "Syndra", "Lucian", "Karma"],
+                },
+            },
+        }
+    )
+    assert sp5_resp is not None and sp5_resp["result"]["isError"] is False
+    assert sp5_resp["result"]["structuredContent"]["pick_steal_risk"] is None
+
+
+def test_mcp_get_validation_proof_matches_report(mcp_server: DRiftMcpServer) -> None:
+    resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 60,
+            "method": "tools/call",
+            "params": {"name": "get_validation_proof", "arguments": {}},
+        }
+    )
+    assert resp is not None and resp["result"]["isError"] is False
+    sc = resp["result"]["structuredContent"]
+    assert sc["parity_vectors_count"] >= 3
+    assert "early_macro_backtest" in sc["backtest_2026"]
+    assert sc["backtest_2026"]["next_action_prediction"]["draftedge_full"]["top5"] > 0.50

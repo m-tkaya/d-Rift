@@ -414,6 +414,13 @@ export function MethodologyDrawer({
                       ? "Simetrik Kazanma Olasılığı (LogLoss 0.6481): aktif fit edilen terimler Elo, Taraf, Sıra, Konfor (+0.3023) ve GD@14 (+0.0322); diğer 4 terim L2 tarafından dürüstçe 0.0'a indirilmiştir."
                       : "Symmetric Win Projection (LogLoss 0.6481): active fitted terms are Elo, Side, Order, Comfort (+0.3023), and GD@14 (+0.0322); 4 zero-signal terms were shrunk honestly to 0.0 by L2 NNLS."}
                   </li>
+                  {bt.early_macro_backtest && (
+                    <li>
+                      {locale === "tr"
+                        ? `Maç Öncesi Erken Makro Backtest (2026 Holdout): Ormancı Başlangıç %${(bt.early_macro_backtest.jungle_start.accuracy * 100).toFixed(1)} (Yüksek Güven %${(bt.early_macro_backtest.jungle_start.high_conf_accuracy * 100).toFixed(1)}, LL ${bt.early_macro_backtest.jungle_start.logloss.toFixed(4)}), GD@14 Liderliği %${(bt.early_macro_backtest.early_gold_lead_14m.accuracy * 100).toFixed(1)} (LL ${bt.early_macro_backtest.early_gold_lead_14m.logloss.toFixed(4)}), İlk Ejder %${(bt.early_macro_backtest.first_dragon.accuracy * 100).toFixed(1)}.`
+                        : `Pre-Game Early-Macro Backtest (2026 Holdout): Jungle Start ${(bt.early_macro_backtest.jungle_start.accuracy * 100).toFixed(1)}% (High-Conf ${(bt.early_macro_backtest.jungle_start.high_conf_accuracy * 100).toFixed(1)}%, LL ${bt.early_macro_backtest.jungle_start.logloss.toFixed(4)}), GD@14 Lead ${(bt.early_macro_backtest.early_gold_lead_14m.accuracy * 100).toFixed(1)}% (LL ${bt.early_macro_backtest.early_gold_lead_14m.logloss.toFixed(4)}), First Dragon ${(bt.early_macro_backtest.first_dragon.accuracy * 100).toFixed(1)}%.`}
+                    </li>
+                  )}
                 </ul>
               </div>
               <div className="rounded-lg border border-[#3B82F6]/25 bg-[#3B82F6]/[0.05] p-3.5 space-y-1.5">

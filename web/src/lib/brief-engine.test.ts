@@ -441,4 +441,47 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       }
     }
   });
+
+  it("buildOpponentBrief handles Turkish locale and non-mutating self-scout swaps cleanly across Tier-1 & Tier-2", () => {
+    const sampleNames = ["Cloud9 Kia", "LYON", "G2 Esports", "Gen.G Esports", "Maryville University"];
+    const sampleTeams = sampleNames.map((nm) => {
+      const card = teamsIndex.teams.find((t) => t.team_name === nm)!;
+      return JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8")
+      ) as TeamDossier;
+    });
+
+    for (let idx = 0; idx < sampleTeams.length; idx += 1) {
+      const our = sampleTeams[idx];
+      const opp = sampleTeams[(idx + 1) % sampleTeams.length];
+      const beforeOurName = our.team_name;
+      const beforeOppName = opp.team_name;
+
+      const trBrief = buildOpponentBrief({
+        ourTeam: our,
+        oppTeam: opp,
+        model,
+        teamsIndex,
+        locale: "tr",
+      });
+      expect(trBrief.length).toBeGreaterThanOrEqual(4);
+      for (const item of trBrief) {
+        expect(item.headline).not.toContain("NaN");
+        expect(item.headline).not.toContain("undefined");
+        expect(item.detail).not.toContain("NaN");
+      }
+
+      // Self-scout perspective swaps roles without mutating either dossier object
+      const selfBrief = buildOpponentBrief({
+        ourTeam: opp,
+        oppTeam: our,
+        model,
+        teamsIndex,
+        locale: "en",
+      });
+      expect(selfBrief.length).toBeGreaterThanOrEqual(4);
+      expect(our.team_name).toBe(beforeOurName);
+      expect(opp.team_name).toBe(beforeOppName);
+    }
+  });
 });

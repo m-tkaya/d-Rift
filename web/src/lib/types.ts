@@ -1009,6 +1009,36 @@ export interface ParityVector {
   top8_expected: Array<{ champion: string; raw_score: number; prob: number }>;
 }
 
+export interface EarlyMacroTaskMetrics {
+  n: number;
+  train_n?: number;
+  accuracy: number;
+  accuracy_ci95: [number, number];
+  logloss: number;
+  brier: number;
+  baseline_side_accuracy: number;
+  baseline_side_logloss: number;
+  baseline_side_brier: number;
+  coinflip_logloss: number;
+  high_conf_threshold: number;
+  high_conf_n: number;
+  high_conf_coverage: number;
+  high_conf_accuracy: number;
+  baseline_high_conf_n: number;
+  baseline_high_conf_accuracy: number;
+  weights: Record<string, number>;
+  non_negative_monotonic: boolean;
+  max_symmetry_error?: number;
+  blue_top_start_rate?: number;
+  red_top_start_rate?: number;
+}
+
+export interface EarlyMacroBacktestBundle {
+  jungle_start: EarlyMacroTaskMetrics;
+  early_gold_lead_14m: EarlyMacroTaskMetrics;
+  first_dragon: EarlyMacroTaskMetrics;
+}
+
 export interface ValidationReportBundle {
   build_seconds: number;
   hygiene: {
@@ -1036,6 +1066,7 @@ export interface ValidationReportBundle {
       team_habit_only: PolicyMetrics;
       draftedge_full: PolicyMetrics;
     };
+    early_macro_backtest?: EarlyMacroBacktestBundle;
   };
   backtest_2026: {
     eval_start_date: string;
@@ -1044,6 +1075,7 @@ export interface ValidationReportBundle {
       team_habit_only: PolicyMetrics;
       draftedge_full: PolicyMetrics;
     };
+    early_macro_backtest?: EarlyMacroBacktestBundle;
     outcome_draft_edge_model: {
       train_games_pre2026: number;
       holdout_games_2026: number;
