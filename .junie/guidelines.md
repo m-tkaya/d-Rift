@@ -12,4 +12,4 @@ Always read `AGENTS.md` and `docs/REQUIREMENTS.md` before modifying ETL, ML, or 
 4. **Honest GRID Telemetry Only**: Never expose PvE `damagePerMinute` or `damagePercentage` as champion damage. Use verified GRID metrics (`Control Wards/g`, `Wards Cleared/m`, `Oracle Lens`, `Solo Kills/Deaths`, synchronized `±0s` `GD@14`, `Baron Power Play`, `Closeout%/Comeback%`, `killAssistsReceivedFromPlayer`, real 2D `0:55–3:30` jungle pathing).
 5. **Verification Before Sign-Off**:
    - Run `python scripts/verify_compliance.py` (`0 errors, 0 warnings`).
-   - Run `cd etl && pytest -v` (`17/17` green) and `cd web && npx vitest run` (`64/64` green) and `npm run build`.
+   - Run `cd etl && pytest -v` (`27/27` green, incl. early-macro zero-leakage & MCP parity) and `cd web && npx vitest run` (`68/68` green) and `npm run build` (**95 automated tests**).

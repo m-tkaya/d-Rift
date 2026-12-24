@@ -63,7 +63,7 @@ Before shipping, a zero-trust audit tested all 44 real teams, 155 champions, 33 
 | **6** | **G2 Alias Split (`LECTest1`) & Starter Mis-Attribution** | `BrokenBlade` split; departed starters mixed | Canonical alias merger (`LECTest1 → BrokenBlade`); `protect_our_picks` strictly starter-scoped |
 | **7** | **Unused GRID Goldmines** | Hardcoded Bezier gank curve | Real **5-waypoint 2D jungle pathing (`0:55–3:30`)**, **Warding Discipline**, **Baron Power Play**, **2-Player Kill-Assist Synergy Network**, and **Fearless Shift** |
 | **8** | **Zero-Leakage Causal Role/Coach Priors** | End-of-season priors leaked slightly | 100% causal online priors across **2025-H2 Val (`55.09%` Top-5)** AND **2026 Holdout (`51.98%` Top-5)** |
-| **9** | **Bundle Size Bloat (`6.92 MB`) & Dead UI** | Exceeded `4.00 MB` `NFR-02` | Lean split-JSON bundle **`3.98 MB`** enforced by `verify_compliance.py` |
+| **9** | **Bundle Size Bloat (`6.92 MB`) & Dead UI** | Exceeded `4.00 MB` `NFR-02` | Lean split-JSON bundle **`3.99 MB`** enforced by `verify_compliance.py` |
 
 ---
 

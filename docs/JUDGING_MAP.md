@@ -2,7 +2,7 @@
 
 > **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026**  
 > **Category 2:** League of Legends Macro Scouting & Draft Management System + **Bonus Prize:** Best AI-Powered Workflow Story  
-> **Zero-Setup Instant Verification:** Opens directly into **Cloud9 Kia vs. LYON** on real official GRID telemetry (`745` series → `1,697` valid games · `44` pro teams · `3.98 MB` public split-JSON · `$0` runtime · zero API keys required).
+> **Zero-Setup Instant Verification:** Opens directly into **Cloud9 Kia vs. LYON** on real official GRID telemetry (`745` series → `1,697` valid games · `44` pro teams · `3.99 MB` public split-JSON · `$0` runtime · zero API keys required).
 
 ---
 
