@@ -225,7 +225,7 @@ export const PickColumn = memo(function PickColumn({
                 aria-expanded={hasFreeRolePicker ? isFlexMenuOpen : undefined}
                 onClick={handleRoleBadgeClick}
                 title={flexButtonTitle}
-                className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.2 text-[9px] font-bold cursor-pointer transition-colors ${
+                className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-px text-[9px] font-bold cursor-pointer transition-colors ${
                   resolved?.manualOverride || isFlexMenuOpen
                     ? "border-[#6D28D9]/55 bg-[#F5F3FF] text-[#6D28D9]"
                     : resolved && resolved.viableRoles.length >= 2

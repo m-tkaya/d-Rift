@@ -308,7 +308,7 @@ export function PatchIntelDrawer({
                   <div className="flex items-center justify-between gap-1 text-[9.5px] uppercase text-[#8E8E99]">
                     <span>Pro Games</span>
                     {activePatchRec.games < 8 && (
-                      <span className="rounded bg-amber-500/20 px-1.5 py-0.2 text-[8.5px] font-bold text-amber-300">
+                      <span className="rounded bg-amber-500/20 px-1.5 py-px text-[8.5px] font-bold text-amber-300">
                         Low sample
                       </span>
                     )}
@@ -323,7 +323,7 @@ export function PatchIntelDrawer({
                   <div className="flex items-center justify-between gap-1 text-[9.5px] uppercase text-[#8E8E99]">
                     <span>Blue Side WR</span>
                     {activePatchRec.games < 8 && (
-                      <span className="rounded bg-amber-500/20 px-1.5 py-0.2 text-[8.5px] font-bold text-amber-300">
+                      <span className="rounded bg-amber-500/20 px-1.5 py-px text-[8.5px] font-bold text-amber-300">
                         Low sample
                       </span>
                     )}

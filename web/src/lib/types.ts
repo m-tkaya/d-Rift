@@ -605,7 +605,7 @@ export interface PlayerDirectoryEntry {
   wins: number;
   win_rate: number;
   avg_gd14: number | null;
-  avg_xpd14: number | null;
+  avg_xpd14?: number | null;
   avg_gpm: number | null;
   avg_gold_pct: number | null;
   avg_cs_per_min: number | null;
@@ -615,6 +615,7 @@ export interface PlayerDirectoryEntry {
   avg_early_deaths_14m?: number | null;
   avg_kp: number | null;
   avg_kda: number | null;
+  fb_part_rate?: number | null;
   avg_vision_per_min: number | null;
   avg_forward_pct: number | null;
   comfort_count_ge3: number;
@@ -995,6 +996,8 @@ export interface PolicyMetrics {
   top5_ci95: [number, number];
   logloss: number;
   logloss_ci95: [number, number];
+  ece_top1?: number;
+  ece_top5?: number;
   picks_top5: number;
   bans_top5: number;
   fearless_g3_plus_actions_n: number;

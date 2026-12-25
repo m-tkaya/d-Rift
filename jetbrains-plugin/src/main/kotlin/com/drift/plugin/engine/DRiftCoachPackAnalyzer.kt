@@ -7,6 +7,7 @@ import com.google.gson.JsonParser
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
@@ -119,9 +120,12 @@ object DRiftCoachPackAnalyzer {
         "Azir", "Cassiopeia", "Kalista", "Kai'Sa", "Jinx", "Aphelios", "Kog'Maw", "Vayne", "Brand",
         "Zyra", "Lillia", "Vi", "Kindred", "Bel'Veth", "Master Yi", "Gwen", "Varus", "Sivir",
         "Tristana", "Xayah", "Smolder", "Yunara", "Karthus", "Heimerdinger", "Ryze", "Mordekaiser",
-        "Caitlyn", "Ashe", "Corki", "Zeri", "Yone", "Yasuo", "Xin Zhao",
+        "Caitlyn", "Ashe", "Corki", "Zeri", "Yone", "Yasuo", "Xin Zhao", "Miss Fortune",
         "Viego", "Trundle", "Nocturne"
     )
+    private data class CachedEntry<T>(val mtimeMs: Long, val value: T)
+    private val draftModelCache = ConcurrentHashMap<Path, CachedEntry<DraftModelSummary>>()
+    private val teamDossierCache = ConcurrentHashMap<Path, CachedEntry<TeamDossierSummary>>()
     private val FARM_FRAGILE_JUNGLERS: Set<String> = setOf("Lillia", "Karthus", "Viego", "Kindred", "Bel'Veth", "Shyvana", "Evelynn", "Master Yi", "Graves")
     private const val MIN_ROLE_PROB_FOR_LEGAL_BO5 = 0.15
     private const val MIN_ROLE_PROB_FOR_SWAP = 0.35
@@ -202,8 +206,12 @@ object DRiftCoachPackAnalyzer {
     }
 
     fun loadDraftModel(dataDir: Path): DraftModelSummary? {
-        val file = dataDir.resolve("draft_model.json")
+        val file = dataDir.resolve("draft_model.json").toAbsolutePath().normalize()
         if (!Files.isRegularFile(file)) return null
+        val mtimeMs = runCatching { Files.getLastModifiedTime(file).toMillis() }.getOrDefault(-1L)
+        draftModelCache[file]?.let { cached ->
+            if (cached.mtimeMs == mtimeMs) return cached.value
+        }
         return try {
             val root = JsonParser.parseString(Files.readString(file)).asJsonObject
             val version = root.get("model_version")?.asString ?: "d-rift-v4"
@@ -284,7 +292,11 @@ object DRiftCoachPackAnalyzer {
                 }
             }
 
-            DraftModelSummary(version, champions, teamHabits, synLifts, ctrLifts, laneCounters)
+            val summary = DraftModelSummary(version, champions, teamHabits, synLifts, ctrLifts, laneCounters)
+            if (mtimeMs >= 0L) {
+                draftModelCache[file] = CachedEntry(mtimeMs, summary)
+            }
+            summary
         } catch (_: Exception) {
             null
         }
@@ -293,8 +305,12 @@ object DRiftCoachPackAnalyzer {
     fun loadTeamDossier(dataDir: Path, teamId: String): TeamDossierSummary? {
         val safeId = teamId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
         if (safeId.isEmpty()) return null
-        val file = dataDir.resolve("teams").resolve("$safeId.json")
+        val file = dataDir.resolve("teams").resolve("$safeId.json").toAbsolutePath().normalize()
         if (!Files.isRegularFile(file)) return null
+        val mtimeMs = runCatching { Files.getLastModifiedTime(file).toMillis() }.getOrDefault(-1L)
+        teamDossierCache[file]?.let { cached ->
+            if (cached.mtimeMs == mtimeMs) return cached.value
+        }
         return try {
             val root = JsonParser.parseString(Files.readString(file)).asJsonObject
             val teamName = root.get("team_name")?.asString ?: safeId
@@ -341,7 +357,33 @@ object DRiftCoachPackAnalyzer {
                     val po = pe.asJsonObject
                     val ch = po.get("champion")?.asString ?: continue
                     val rate = po.get("ban_against_rate")?.asDouble ?: 0.0
-                    protectRates[ch] = rate
+                    protectRates[ch] = maxOf(protectRates[ch] ?: 0.0, rate)
+                }
+            }
+            // Track Phase-1 bans_against separately for high-volume active starters (games >= 6,
+            // e.g. Blaber's 9g Nocturne) so DRIFT_BAN_RISK warnings stay accurate without leaking
+            // departed players' target bans (e.g. former mid APA's Ziggs) into isSafeSwapCandidate.
+            val activeHighVolBanRates = mutableMapOf<String, Double>()
+            val starterGamesByChamp = mutableMapOf<String, Int>()
+            for (ps in lineup.values) {
+                for (pe in ps.pool) {
+                    starterGamesByChamp[pe.champion] = maxOf(starterGamesByChamp[pe.champion] ?: 0, pe.games)
+                }
+            }
+            val p1BansAgainst = root.getAsJsonObject("explorer")
+                ?.getAsJsonObject("scenarios")
+                ?.getAsJsonObject("all")
+                ?.getAsJsonObject("draft_flow")
+                ?.getAsJsonObject("ban_phase_1")
+                ?.getAsJsonArray("bans_against")
+            if (p1BansAgainst != null) {
+                for (be in p1BansAgainst) {
+                    if (!be.isJsonObject) continue
+                    val bo = be.asJsonObject
+                    val ch = bo.get("champion")?.asString ?: continue
+                    if ((starterGamesByChamp[ch] ?: 0) < 6) continue
+                    val rate = bo.get("rate")?.asDouble ?: 0.0
+                    activeHighVolBanRates[ch] = maxOf(activeHighVolBanRates[ch] ?: 0.0, rate)
                 }
             }
 
@@ -363,7 +405,7 @@ object DRiftCoachPackAnalyzer {
                 ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
                 ?.asDouble ?: 0.0
 
-            TeamDossierSummary(
+            val summary = TeamDossierSummary(
                 teamId = safeId,
                 teamName = teamName,
                 elo = elo,
@@ -371,8 +413,13 @@ object DRiftCoachPackAnalyzer {
                 activeLineup = lineup,
                 protectBanRates = protectRates,
                 sideOrderCells = cells,
-                redSideFirstPickRate = redFpRate
+                redSideFirstPickRate = redFpRate,
+                activeHighVolumeBanRates = activeHighVolBanRates
             )
+            if (mtimeMs >= 0L) {
+                teamDossierCache[file] = CachedEntry(mtimeMs, summary)
+            }
+            summary
         } catch (_: Exception) {
             null
         }
@@ -395,6 +442,7 @@ object DRiftCoachPackAnalyzer {
         val oppP1Bans = oppHabits?.p1Bans.orEmpty()
         val oppP2Bans = oppHabits?.p2Bans.orEmpty()
         val ourProtect = ourTeam?.protectBanRates.orEmpty()
+        val ourHighVolBans = ourTeam?.activeHighVolumeBanRates.orEmpty()
 
         fun isSafeSwapCandidate(champ: String, avoid: Set<String>, checkBanRisk: Boolean): Boolean {
             if (champ in avoid) return false
@@ -1403,7 +1451,7 @@ object DRiftCoachPackAnalyzer {
                     // 3. Opponent Phase-1 Ban Risk & Target-Ban Risk on OUR picks
                     if (sideField == "ourPicks") {
                         val oppBanRate = oppP1Bans[champ] ?: 0.0
-                        val targetRate = ourProtect[champ] ?: 0.0
+                        val targetRate = maxOf(ourProtect[champ] ?: 0.0, ourHighVolBans[champ] ?: 0.0)
                         if (oppBanRate >= OPP_P1_BAN_RISK_THRESHOLD || targetRate >= PROTECT_BAN_RISK_THRESHOLD) {
                             val swaps = findSafeSwaps(gp, sideField, role, allPlanned, ourTeam)
                             val oppPct = (oppBanRate * 100.0).roundToInt()

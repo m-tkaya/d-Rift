@@ -799,6 +799,105 @@ def test_causal_feature_group_ablation_2026_holdout() -> None:
         assert by_id[core_key]["delta_logloss"] > 0.20, (core_key, by_id[core_key])
 
 
+def test_v41_trait_cross_weights_calibration_and_starter_hygiene() -> None:
+    """Verify V4.1 learned trait-cross features, ECE calibration, NFR-03 timing, and 0 departed-player leaks across all 44 teams."""
+    data_dir = REPO_ROOT / "web" / "public" / "data"
+    mdl_file = data_dir / "draft_model.json"
+    val_file = data_dir / "validation_report.json"
+    idx_file = data_dir / "teams_index.json"
+    if not mdl_file.is_file():
+        pytest.skip("V3 public data bundles not generated yet")
+
+    mdl = json.loads(mdl_file.read_text(encoding="utf-8"))
+    val = json.loads(val_file.read_text(encoding="utf-8"))
+    idx = json.loads(idx_file.read_text(encoding="utf-8"))
+
+    # 1. NFR-03 strict < 180s full rebuild time
+    assert float(val["build_seconds"]) < 180.0, f"NFR-03 exceeded: {val['build_seconds']}s"
+
+    # 2. V4.1 learned trait-cross weights (non-negative, >=4 genuinely active) + causal temperature
+    pw = mdl["policy_weights"]
+    assert float(pw.get("policy_temperature", 0.0)) >= 1.0
+    v41_keys = (
+        "pick_anti_tank_shred_w",
+        "pick_anti_dive_peel_w",
+        "pick_anti_poke_engage_w",
+        "pick_true_tank_need_w",
+        "pick_carry_dmg_balance_w",
+        "pick_anti_sidelane_w",
+    )
+    for k in v41_keys:
+        assert k in pw and float(pw[k]) >= 0.0, (k, pw.get(k))
+    assert sum(1 for k in v41_keys if float(pw[k]) > 0.0) >= 3
+
+    # 3. ECE calibration reported on both splits
+    for split in ("backtest_2025_h2", "backtest_2026"):
+        df_m = val[split]["next_action_prediction"]["draftedge_full"]
+        assert 0.0 <= float(df_m["ece_top1"]) < 0.12
+        assert 0.0 <= float(df_m["ece_top5"]) < 0.12
+
+    # 4. Zero departed-player leaks across ALL 44 teams' active draft_flow and duos
+    for tf in (data_dir / "teams").glob("*.json"):
+        td = json.loads(tf.read_text(encoding="utf-8"))
+        active_names = {p["player_name"] for p in td["active_lineup"].values()}
+        former_names = {p["player_name"] for p in (td.get("former_players") or [])} - active_names
+        scen_all = td["explorer"]["scenarios"]["all"]
+        dflow = scen_all.get("draft_flow") or {}
+        for item in (
+            (dflow.get("pick_phase_1") or {}).get("first_turn_picks") or []
+        ) + (
+            (dflow.get("pick_phase_1") or {}).get("followup_turn_picks") or []
+        ) + (
+            (dflow.get("pick_phase_2") or {}).get("closing_picks") or []
+        ):
+            pname = item.get("player_name")
+            if pname:
+                assert pname not in former_names, (td["team_name"], item)
+        comps = scen_all.get("compositions") or {}
+        for dk in ("duos_bot_support", "duos_mid_jungle"):
+            for duo in comps.get(dk) or []:
+                assert duo["player_a"] not in former_names and duo["player_b"] not in former_names, (
+                    td["team_name"],
+                    dk,
+                    duo,
+                )
+
+    # 5. players_directory includes fb_part_rate and omits dead all-null avg_xpd14
+    pdir = idx.get("players_directory") or []
+    assert len(pdir) == 220
+    assert any(p.get("fb_part_rate") is not None for p in pdir)
+    assert all("avg_xpd14" not in p for p in pdir)
+
+    # 6. Empirical blind_safety + ontology sanity + 0 sub-50% protect_our_picks + 0 departed-jungler plan leaks
+    champs = mdl["champions"]
+    assert champs["Miss Fortune"]["archetype"] == "front_to_back"
+    assert champs["Talon"]["archetype"] == "pick_catch"
+    assert champs["Vladimir"]["archetype"] == "front_to_back"
+    for blind_sup in ("Alistar", "Rell", "Rakan"):
+        assert float(champs[blind_sup]["blind_safety"]) >= 0.48, (blind_sup, champs[blind_sup]["blind_safety"])
+    assert float(champs["Rumble"]["blind_safety"]) > float(champs["Nidalee"]["blind_safety"])
+    assert float(champs["Varus"]["blind_safety"]) > float(champs["Nidalee"]["blind_safety"])
+
+    for tf in (data_dir / "teams").glob("*.json"):
+        td = json.loads(tf.read_text(encoding="utf-8"))
+        for pr in td.get("protect_our_picks") or []:
+            assert float(pr["player_wr"]) >= 0.50, (td["team_name"], pr)
+        active_jgl = (td.get("active_lineup") or {}).get("jungle") or {}
+        active_jgl_pool = active_jgl.get("pool") or []
+        active_jgl_champs = {p["champion"] for p in active_jgl_pool}
+        min_pool_g = min((p["games"] for p in active_jgl_pool), default=1)
+        for jc, jinfo in ((td.get("macro") or {}).get("jungler_plan_reads") or {}).items():
+            # Active starter's `pool` stores top-N played champions; when uncapped (len == played_distinct)
+            # or strictly above the pool's minimum game count, the champion must appear in active starter's pool.
+            played_distinct = int(active_jgl.get("played_distinct", 0))
+            if len(active_jgl_pool) >= played_distinct or int(jinfo.get("games", 0)) > min_pool_g:
+                assert jc in active_jgl_champs, (td["team_name"], active_jgl.get("player_name"), jc, jinfo)
+        if td["team_name"] == "LOUD":
+            for leaked in ("Vi", "Skarner", "Pantheon", "Nocturne", "Poppy"):
+                assert leaked not in ((td.get("macro") or {}).get("jungler_plan_reads") or {})
+
+
+
 
 
 

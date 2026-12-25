@@ -1366,33 +1366,39 @@ export function ChampionFilmRoomModal({
                     Season & Tournament
                   </span>
 
-                  {/* Season Quick Pills */}
-                  <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px] tabular-nums">
-                    {(
-                      [
-                        ["all", "All", seasonCounts.all],
-                        ["2026", "2026", seasonCounts["2026"]],
-                        ["2025", "2025", seasonCounts["2025"]],
-                      ] as const
-                    ).map(([sv, lbl, cnt]) => (
-                      <button
-                        key={sv}
-                        type="button"
-                        disabled={cnt === 0 && sv !== "all"}
-                        onClick={() => {
-                          setSelectedSeason(sv);
-                          setSelectedEvent("ALL");
-                        }}
-                        className={`rounded-md px-2.5 py-1 font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                          selectedSeason === sv
-                            ? "bg-white text-[#09090B] font-semibold"
-                            : "text-[#8E8E99] hover:text-white"
-                        }`}
-                      >
-                        {lbl} ({cnt})
-                      </button>
-                    ))}
-                  </div>
+                  {/* Season Quick Pills (hide empty 0/0/0 pills when viewing verified GRID aggregate dossier in showcase_only mode) */}
+                  {filmMode === "showcase_only" && seasonCounts.all === 0 ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
+                      Verified GRID Aggregate · 1,697-game corpus (Replays = C9 2026 showcase)
+                    </span>
+                  ) : (
+                    <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px] tabular-nums">
+                      {(
+                        [
+                          ["all", "All", seasonCounts.all],
+                          ["2026", "2026", seasonCounts["2026"]],
+                          ["2025", "2025", seasonCounts["2025"]],
+                        ] as const
+                      ).map(([sv, lbl, cnt]) => (
+                        <button
+                          key={sv}
+                          type="button"
+                          disabled={cnt === 0 && sv !== "all"}
+                          onClick={() => {
+                            setSelectedSeason(sv);
+                            setSelectedEvent("ALL");
+                          }}
+                          className={`rounded-md px-2.5 py-1 font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                            selectedSeason === sv
+                              ? "bg-white text-[#09090B] font-semibold"
+                              : "text-[#8E8E99] hover:text-white"
+                          }`}
+                        >
+                          {lbl} ({cnt})
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">

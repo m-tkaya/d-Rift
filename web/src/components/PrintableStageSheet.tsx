@@ -108,12 +108,9 @@ export function PrintableStageSheet({
       .filter(Boolean)
       .map((p) => p.player_name)
   );
-  const filteredProtects = ourTeam.protect_our_picks.filter((p) =>
-    activeOurNames.has(p.player_name)
-  );
-  const printedProtects = (
-    filteredProtects.length > 0 ? filteredProtects : ourTeam.protect_our_picks
-  ).slice(0, 3);
+  const printedProtects = ourTeam.protect_our_picks
+    .filter((p) => activeOurNames.has(p.player_name) && p.player_wr >= 0.5)
+    .slice(0, 3);
 
   const printedRules = stageRules.slice(0, 3);
   const printedScrim = scrimIntel.slice(0, 3);

@@ -889,4 +889,35 @@ class DRiftCoachPackAnalyzerTest {
             "Example pack must have 0 Slow Baron/Dragon burn false warnings: ${report.diagnostics}"
         )
     }
+
+    @Test
+    fun `Miss Fortune objective burn parity and mtime cache reuse work cleanly`() {
+        val dataDir = findRepoDataDir()
+        // 1. mtime-keyed cache returns the exact cached instance across repeated calls
+        val m1 = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
+        val m2 = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
+        assertSame(m1, m2, "Expected loadDraftModel mtime cache to reuse parsed DraftModelSummary")
+        val t1 = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "47351")!!
+        val t2 = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "47351")!!
+        assertSame(t1, t2, "Expected loadTeamDossier mtime cache to reuse parsed TeamDossierSummary")
+
+        // 2. Miss Fortune satisfies OBJECTIVE_BURN_DPS (exact 37/37 parity with TypeScript comp-synergy.ts)
+        val mfPack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351", "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198", "oppTeamName": "LYON",
+              "bo5Plans": [{
+                "gameNumber": 1,
+                "ourPicks": { "top": "Ornn", "jungle": "Sejuani", "mid": "Orianna", "bot": "Miss Fortune", "support": "Nautilus" },
+                "oppExpected": { "top": "Rumble", "jungle": "Vi", "mid": "Ahri", "bot": "Varus", "support": "Rell" }
+              }]
+            }
+        """.trimIndent()
+        val mfReport = DRiftCoachPackAnalyzer.analyze(mfPack, dataDir)!!
+        assertTrue(
+            mfReport.diagnostics.none { it.message.contains("Slow Baron/Dragon burn") },
+            "Miss Fortune comp must NOT emit Slow Baron/Dragon burn warning: ${mfReport.diagnostics}"
+        )
+    }
 }

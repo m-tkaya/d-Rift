@@ -482,7 +482,7 @@ export function Bo5SeriesPlanner({
       <div className="obsidian-stage relative overflow-hidden rounded-2xl p-5 sm:p-7 space-y-5">
         <div className="relative z-10 flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-2xl">
-            <h1 className="font-broadcast text-[36px] sm:text-[44px] font-extrabold uppercase tracking-[-0.015em] text-white leading-none">
+            <h1 className="font-broadcast text-[26px] sm:text-[44px] font-extrabold uppercase tracking-[-0.015em] text-white leading-tight sm:leading-none">
               {t(locale, "planner_title")}
             </h1>
             <p className="mt-2 text-[13.5px] text-[#94A3B8]">{t(locale, "planner_subtitle")}</p>
@@ -592,7 +592,7 @@ export function Bo5SeriesPlanner({
               />
               <span>Save Comfort for Games 4–5</span>
               {activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0 && (
-                <span className="rounded-full bg-[#7C3AED]/15 px-2 py-0.2 font-mono text-[10.5px] font-bold text-[#6D28D9] tabular-nums">
+                <span className="rounded-full bg-[#7C3AED]/15 px-2 py-px font-mono text-[10.5px] font-bold text-[#6D28D9] tabular-nums">
                   {savedComfortStats.savedCount}/{savedComfortStats.reservedTotal}
                 </span>
               )}

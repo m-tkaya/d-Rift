@@ -36,6 +36,7 @@ import {
 import type { CoachNote, CoachNoteScope } from "@/lib/coach-notes";
 import {
   getTeamScrimIntel,
+  shortTeamLabel,
   summarizeScrimIntelLine,
   type ScrimIntelEntry,
   type ScrimThreatLevel,
@@ -185,7 +186,7 @@ export function PrepBrief({
   }, [ourTeam.team_id, oppTeam.team_id]);
 
   const isSelfScout = briefPerspective === "self_scout";
-  const oppShort = oppTeam.team_name.split(" ")[0];
+  const oppShort = shortTeamLabel(oppTeam, ourTeam, "Opp");
 
   const featuredMatchups = useMemo(() => {
     const findId = (needle: string) =>
@@ -957,9 +958,16 @@ export function PrepBrief({
       {/* ================= 4. QUICK LAUNCH & RECENT PRO DRAFTS ================= */}
       <section className="bento-card rounded-[24px] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-[15px] font-bold text-white">
-            {t(locale, "prep_deep_tools_title")}
-          </h3>
+          <div className="space-y-0.5">
+            <h3 className="font-display text-[15px] font-bold text-white">
+              {t(locale, "prep_deep_tools_title")}
+            </h3>
+            {ourTeam.team_id !== "47351" && oppTeam.team_id !== "47351" && (
+              <p className="text-[11px] text-[#94A3B8]">
+                2026 Cloud9 Kia Official Showcase Replays (4 Series · 17 Games) — click any game to replay turn-by-turn
+              </p>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"

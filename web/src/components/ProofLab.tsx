@@ -86,7 +86,7 @@ function HorizontalComparisonBar({
 
 /**
  * Dedicated Proof & Real-Match Verification Lab (P0-3 / FR-14).
- * Leads with our verified 55.05% Top-5 next-action accuracy, lets judges watch a real 2026 pro match
+ * Leads with our verified V4.1 Top-5 next-action accuracy, lets judges watch a real 2026 pro match
  * auto-play turn-by-turn with live hit counters synced to `auditProDraftReplay`, discloses the honest
  * win-model baseline, and presents the GRID hygiene funnel + 2026 First Selection empirical matrix.
  */
@@ -279,7 +279,7 @@ export function ProofLab({
       {/* ================= 1. OBSIDIAN HERO ACCURACY PROOF + COMPARISON BARS ================= */}
       <section className="obsidian-stage rounded-2xl p-6 sm:p-8">
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-7 items-center">
-          {/* Left 5 cols: Hero 55.05% headline */}
+          {/* Left 5 cols: Hero V4.1 headline */}
           <div className="xl:col-span-5 space-y-3">
             <div
               title={model.model_version.replace(/^draftedge/i, "d-rift")}
@@ -363,6 +363,7 @@ export function ProofLab({
                 pct={na.draftedge_full.fearless_g3_plus_top5 * 100}
                 accent="#10B981"
                 highlight
+                decimals={2}
               />
               <HorizontalComparisonBar
                 label="Team Habits"
@@ -423,6 +424,9 @@ export function ProofLab({
               </div>
               <div className="text-[#94A3B8]">
                 95% CI [{(na.draftedge_full.top5_ci95[0] * 100).toFixed(1)}–{(na.draftedge_full.top5_ci95[1] * 100).toFixed(1)}%] · LogLoss {na.draftedge_full.logloss.toFixed(4)}
+                {na.draftedge_full.ece_top1 !== undefined && na.draftedge_full.ece_top5 !== undefined
+                  ? ` · ECE Top-1 ${(na.draftedge_full.ece_top1 * 100).toFixed(1)}% / Top-5 ${(na.draftedge_full.ece_top5 * 100).toFixed(1)}%`
+                  : ""}
               </div>
               <div className="text-[#94A3B8]">
                 Team Habits: {(na.team_habit_only.top5 * 100).toFixed(1)}% [{(na.team_habit_only.top5_ci95[0] * 100).toFixed(1)}–{(na.team_habit_only.top5_ci95[1] * 100).toFixed(1)}%] · Meta: {(na.patch_meta_only.top5 * 100).toFixed(1)}% [{(na.patch_meta_only.top5_ci95[0] * 100).toFixed(1)}–{(na.patch_meta_only.top5_ci95[1] * 100).toFixed(1)}%]
@@ -456,17 +460,17 @@ export function ProofLab({
               </div>
               <div>
                 2026 Games 3–5 (n={fmtInt(na.draftedge_full.fearless_g3_plus_actions_n, locale)}):{" "}
-                <span className="text-[#6EE7B7]">{(na.draftedge_full.fearless_g3_plus_top5 * 100).toFixed(1)}%</span> vs {(na.team_habit_only.fearless_g3_plus_top5 * 100).toFixed(1)}% / {(na.patch_meta_only.fearless_g3_plus_top5 * 100).toFixed(1)}%
+                <span className="text-[#6EE7B7]">{(na.draftedge_full.fearless_g3_plus_top5 * 100).toFixed(2)}%</span> vs {(na.team_habit_only.fearless_g3_plus_top5 * 100).toFixed(1)}% / {(na.patch_meta_only.fearless_g3_plus_top5 * 100).toFixed(1)}%
               </div>
               {validationReport.backtest_2025_h2 && (
                 <div className="text-[#94A3B8]">
                   2025-H2 Val (n={fmtInt(validationReport.backtest_2025_h2.next_action_prediction.draftedge_full.actions_n, locale)}):{" "}
-                  {(validationReport.backtest_2025_h2.next_action_prediction.draftedge_full.top5 * 100).toFixed(1)}% Top-5 · Games 3–5{" "}
-                  {(validationReport.backtest_2025_h2.next_action_prediction.draftedge_full.fearless_g3_plus_top5 * 100).toFixed(1)}%
+                  {(validationReport.backtest_2025_h2.next_action_prediction.draftedge_full.top5 * 100).toFixed(2)}% Top-5 · Games 3–5{" "}
+                  {(validationReport.backtest_2025_h2.next_action_prediction.draftedge_full.fearless_g3_plus_top5 * 100).toFixed(2)}%
                 </div>
               )}
               <div className="text-[#94A3B8]">
-                V4 Causal Non-Negative FISTA Softmax L2 (54 weights ≥ 0)
+                V4.1 Causal Non-Negative FISTA Softmax L2 (60 weights ≥ 0, incl. 6 learned trait-cross terms · T={(model.policy_weights?.policy_temperature ?? 1.0).toFixed(2)})
               </div>
             </div>
           </div>

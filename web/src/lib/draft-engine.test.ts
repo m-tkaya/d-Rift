@@ -27,6 +27,7 @@ import {
   applyCoachPickCompGuard,
   applyScrimIntelOverlay,
   buildMatchupPoolMatrix,
+  buildOpponentLockInIntel,
   buildSeason16Whiteboard,
   computeBot2v2MatchupRead,
   computeCompWinCondition,
@@ -246,7 +247,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(dupErrorsBroken[0].suggestedSwap).toBeTruthy();
   });
 
-  it("round-trips shareable URL state and validates clean English-only dictionary (55.05% calibrated)", () => {
+  it("round-trips shareable URL state and validates clean English-only dictionary (55.01% calibrated)", () => {
     const sample = {
       our: "47351",
       opp: "54198",
@@ -267,7 +268,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       expect(val.length).toBeGreaterThan(0);
       expect(val).not.toContain("55.2%");
     }
-    expect(DICTIONARY.en.prep_value_tagline).toContain("55.05%");
+    expect(DICTIONARY.en.prep_value_tagline).toContain("55.01%");
   });
 
   it("enforces non-negative monotonic weights, map_side_blue > first_pick_order, and G3-5 FP1 decay", () => {
@@ -2665,5 +2666,104 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
 
     expect(DICTIONARY.en.metric_p1_blind).toBe("Blind Pick %");
     expect(DICTIONARY.en.metric_p2_counter).toBe("Counter Pick %");
+  });
+
+  it("Pro-Coach Second-Pass Hardening: Bot 2v2, S15/S16 macro, Simpson whiteboard, fallback honesty & counter WR guard", () => {
+    const loadTeamByName = (namePart: string): TeamDossier => {
+      const found = teamsIndex.teams.find((tm) =>
+        tm.team_name.toLowerCase().includes(namePart.toLowerCase())
+      );
+      expect(found, `Team not found: ${namePart}`).toBeDefined();
+      return JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${found!.team_id}.json`), "utf-8"));
+    };
+    const tl = loadTeamByName("Team Liquid");
+    const t1 = loadTeamByName("T1");
+    const navi = loadTeamByName("Natus Vincere");
+    const loud = loadTeamByName("LOUD");
+
+    // 1. Bot 2v2 style classification: Smolder+Milio -> Hyper-Scale/Peel, Ashe+Braum != Hard Engage, Ziggs+Alistar -> Poke/Push
+    const smolderMilio = computeBot2v2MatchupRead({
+      ourResolved: resolveTeamRolesAndFlex(["Lucian", "Nami"], model, c9).resolvedPicks,
+      oppResolved: resolveTeamRolesAndFlex(["Smolder", "Milio"], model, lyon).resolvedPicks,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(smolderMilio?.oppStyle).toBe("Hyper-Scale / Peel");
+
+    const asheBraum = computeBot2v2MatchupRead({
+      ourResolved: resolveTeamRolesAndFlex(["Ashe", "Braum"], model, c9).resolvedPicks,
+      oppResolved: resolveTeamRolesAndFlex(["Ziggs", "Alistar"], model, lyon).resolvedPicks,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(asheBraum?.ourStyle).not.toBe("Hard Engage / All-In");
+    expect(asheBraum?.oppStyle).toBe("Poke / Push");
+
+    // 2. computeLiveMacroPlanRead honors Season 15 timers (1:30 / 6:00) on 2025 teams and Season 16 (0:55 / 8:00) on 2026 teams
+    const s15Macro = computeLiveMacroPlanRead({
+      ourTeam: c9,
+      oppTeam: t1,
+      ourPicks: ["Orianna", "Xin Zhao"],
+      oppPicks: ["Rumble", "Vi"],
+      model,
+      locale: "en",
+    });
+    expect(s15Macro.bullets.join(" ")).toContain("1:30 camps");
+    expect(s15Macro.bullets.join(" ")).toContain("6:00 Voidgrubs");
+    expect(s15Macro.bullets.join(" ")).not.toContain("0:55 camps");
+    expect(s15Macro.bullets.join(" ")).not.toContain("8:00");
+
+    const s16Macro = computeLiveMacroPlanRead({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourPicks: ["Orianna", "Xin Zhao"],
+      oppPicks: ["Rumble", "Vi"],
+      model,
+      locale: "en",
+    });
+    expect(s16Macro.bullets.join(" ")).toContain("0:55 camps");
+    expect(s16Macro.bullets.join(" ")).toContain("8:00 Voidgrubs");
+
+    // 3. buildSeason16Whiteboard matches Simpson side-split alert (never says "50/50 Split" on Team Liquid)
+    const tlWb = buildSeason16Whiteboard({ oppTeam: tl, oppLineup: tl.active_lineup, locale: "en" });
+    expect(tlWb[0].headline).toContain("Side-Split:");
+    expect(tlWb[0].headline).not.toContain("50/50");
+
+    // 4. generateAutoStageRules never calls a 0% WR fallback "proven fallback" and never advises protecting <50% WR picks
+    const rofs = solve2026RoFsMinimax({ ourTeam: c9, oppTeam: navi, gameNumber: 1, selector: "us", model, locale: "en" });
+    const naviRules = generateAutoStageRules({ ourTeam: c9, oppTeam: navi, rofsMinimax: rofs, locale: "en" });
+    for (const r of naviRules) {
+      if (r.thenAction.includes("0%)") && !r.thenAction.includes("67%)") && !r.thenAction.includes("50%)")) {
+        expect(r.thenAction).not.toContain("proven fallback");
+      }
+      if (r.id.startsWith("auto-protect-")) {
+        expect(r.ifCondition).not.toContain("Bard");
+        expect(r.ifCondition).not.toContain("Nocturne");
+      }
+    }
+
+    // 5. buildOpponentLockInIntel demotes 4g 0% WR our-player counters below proven positive-WR counters
+    const ourRes = resolveTeamRolesAndFlex(["Ezreal"], model, c9);
+    const oppRes = resolveTeamRolesAndFlex(["Vi"], model, loud);
+    const lockIntel = buildOpponentLockInIntel({
+      oppPicks: ["Vi"],
+      focusedOppChamp: "Vi",
+      oppTeam: loud,
+      oppLineup: loud.active_lineup,
+      ourTeam: c9,
+      ourLineup: c9.active_lineup,
+      oppResolved: oppRes.resolvedPicks,
+      ourOpenRoleProbs: ourRes.openRoleProbs,
+      oppOpenRoleProbs: oppRes.openRoleProbs,
+      unavailable: new Set(["Ezreal", "Vi"]),
+      model,
+      locale: "en",
+    });
+    const top2Counters = (lockIntel?.bestCounters ?? []).slice(0, 2).map((x) => x.champion);
+    expect(top2Counters).not.toContain("Skarner");
   });
 });

@@ -53,11 +53,12 @@ DRAFT_SCHEDULE_2026: tuple[tuple[int, int, str, str, str], ...] = (
 )
 
 
-def _softmax(scores: dict[str, float]) -> dict[str, float]:
+def _softmax(scores: dict[str, float], temp: float = 1.0) -> dict[str, float]:
     if not scores:
         return {}
+    inv_t = 1.0 / max(1e-6, temp)
     m = max(scores.values())
-    exps = {k: math.exp(v - m) for k, v in scores.items()}
+    exps = {k: math.exp((v - m) * inv_t) for k, v in scores.items()}
     tot = sum(exps.values())
     return {k: v / tot for k, v in exps.items()}
 
@@ -412,6 +413,45 @@ class DRiftMcpServer:
         ap_count = sum(1 for c_item in our_picks if get_champ_trait(c_item).damage == "AP")
         mix_count = sum(1 for c_item in our_picks if get_champ_trait(c_item).damage == "MIX")
         front_sum = sum(get_champ_trait(c_item).frontline for c_item in our_picks)
+
+        opp_tanks = sum(1 for c_item in opp_picks if get_champ_trait(c_item).frontline >= 3)
+        our_shred_sum = sum(get_champ_trait(c_item).tank_shred for c_item in our_picks)
+        opp_engage_sum = sum(get_champ_trait(c_item).engage for c_item in opp_picks)
+        opp_dive_cnt = sum(1 for c_item in opp_picks if get_champ_trait(c_item).archetype == "dive")
+        opp_poke_sum = sum(get_champ_trait(c_item).range_poke for c_item in opp_picks)
+        opp_poke_cnt = sum(1 for c_item in opp_picks if get_champ_trait(c_item).archetype == "poke_siege")
+        our_true_tanks = sum(1 for c_item in our_picks if get_champ_trait(c_item).frontline >= 3)
+        has_fragile_jgl = any(
+            get_champ_trait(c_item).frontline <= 1
+            and float((role_probs.get(c_item) or {}).get("jungle", 0.0)) >= 0.45
+            for c_item in our_picks
+        )
+        our_ad_carry = 0.0
+        our_ap_carry = 0.0
+        for c_item in our_picks:
+            tr_o = get_champ_trait(c_item)
+            sup_sc = 0.25 if float((role_probs.get(c_item) or {}).get("support", 0.0)) >= 0.55 else 1.0
+            if tr_o.damage == "AD":
+                our_ad_carry += 1.0 * sup_sc
+            elif tr_o.damage == "AP":
+                our_ap_carry += 1.0 * sup_sc
+            elif tr_o.damage == "MIX":
+                our_ad_carry += 0.5 * sup_sc
+                our_ap_carry += 0.5 * sup_sc
+        opp_has_sidelane = any(get_champ_trait(c_item).sidelane >= 3 for c_item in opp_picks)
+        our_has_sidelane = any(get_champ_trait(c_item).sidelane >= 2 for c_item in our_picks)
+        need_tank_shred_flag = opp_tanks >= 2 and our_shred_sum <= 4
+        need_anti_dive_flag = opp_engage_sum >= 7 or opp_dive_cnt >= 2
+        need_anti_poke_flag = opp_poke_sum >= 5 or opp_poke_cnt >= 2
+        need_true_tank_flag = (
+            len(our_picks) >= 2
+            and our_true_tanks == 0
+            and (len(our_picks) >= 3 or has_fragile_jgl)
+        )
+        need_ap_carry_flag = our_ad_carry >= 1.0 and our_ap_carry < 0.5
+        need_ad_carry_flag = our_ap_carry >= 1.0 and our_ad_carry < 0.5
+        need_sidelane_flag = opp_has_sidelane and not our_has_sidelane
+
         acting_is_fp_ban = seq_num in (1, 3, 5)
         is_fp1 = seq_num == 7
         is_early_pick = seq_num <= 12
@@ -438,16 +478,32 @@ class DRiftMcpServer:
                 )
                 ctr_s = sum(float(ctr_lifts.get(f"{enemy}|{cn}", 0.0)) for enemy in opp_picks)
                 set_s = sum(float(setup_lifts.get(f"{b_ch}|{cn}", 0.0)) for b_ch in our_bans)
+                tr = get_champ_trait(cn)
                 c_dmg = 0.0
                 c_frt = 0.0
                 if len(our_picks) >= 3:
-                    tr = get_champ_trait(cn)
                     needs_ap = ad_count >= 3 or (ad_count >= 2 and ap_count == 0 and mix_count == 0)
                     needs_ad = ap_count >= 3 or (ap_count >= 2 and ad_count == 0 and mix_count == 0)
                     if (needs_ap and tr.damage == "AP") or (needs_ad and tr.damage == "AD"):
                         c_dmg = 1.0
                     if front_sum <= 2 <= tr.frontline:
                         c_frt = 1.0
+                c_anti_tank_shred = (
+                    min(1.0, opp_tanks / 2.0) * (tr.tank_shred / 3.0)
+                    if (need_tank_shred_flag and tr.tank_shred >= 2)
+                    else 0.0
+                )
+                c_anti_dive_peel = (tr.peel / 3.0) if (need_anti_dive_flag and tr.peel >= 2) else 0.0
+                c_anti_poke_engage = (tr.engage / 3.0) if (need_anti_poke_flag and tr.engage >= 2) else 0.0
+                c_true_tank_need = (1.0 if tr.frontline >= 3 else 0.0) if need_true_tank_flag else 0.0
+                cand_sup_sc = 0.25 if float(rp.get("support", 0.0)) >= 0.55 else 1.0
+                if need_ap_carry_flag:
+                    c_carry_dmg_bal = (1.0 if tr.damage == "AP" else (0.4 if tr.damage == "MIX" else 0.0)) * cand_sup_sc
+                elif need_ad_carry_flag:
+                    c_carry_dmg_bal = (1.0 if tr.damage == "AD" else (0.4 if tr.damage == "MIX" else 0.0)) * cand_sup_sc
+                else:
+                    c_carry_dmg_bal = 0.0
+                c_anti_sidelane = (tr.sidelane / 3.0) if (need_sidelane_flag and tr.sidelane >= 2) else 0.0
                 raw_scores[cn] = (
                     _w("pick_role_log_w") * math.log(max(0.015, role_fit))
                     + _w("pick_meta_pick_lin_w") * mp
@@ -469,6 +525,12 @@ class DRiftMcpServer:
                     + _w("pick_comp_dmg_w") * c_dmg
                     + _w("pick_comp_front_w") * c_frt
                     + (_w("pick_series_opp_banned_w") if cn in opp_prior_bans else 0.0)
+                    + _w("pick_anti_tank_shred_w") * c_anti_tank_shred
+                    + _w("pick_anti_dive_peel_w") * c_anti_dive_peel
+                    + _w("pick_anti_poke_engage_w") * c_anti_poke_engage
+                    + _w("pick_true_tank_need_w") * c_true_tank_need
+                    + _w("pick_carry_dmg_balance_w") * c_carry_dmg_bal
+                    + _w("pick_anti_sidelane_w") * c_anti_sidelane
                 )
             elif seq_num <= 6:
                 ea = opp_aff.get(cn, 0.0)
@@ -524,7 +586,7 @@ class DRiftMcpServer:
                     + (_w("ban2_series_repeat_w") if cn in prior_series_bans else 0.0)
                 )
 
-        probs = _softmax(raw_scores)
+        probs = _softmax(raw_scores, temp=float(pw.get("policy_temperature", 1.0)))
         return raw_scores, probs, our_open, opp_open
 
     # ------------------------------------------------------------------

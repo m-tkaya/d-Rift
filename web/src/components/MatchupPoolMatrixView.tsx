@@ -276,7 +276,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                 {item.contested && (
                   <span
                     title="Played by both laners (Contested)"
-                    className="rounded bg-amber-500/22 px-1 py-0.2 font-mono text-[8.5px] font-bold text-amber-200 shrink-0"
+                    className="rounded bg-amber-500/22 px-1 py-px font-mono text-[8.5px] font-bold text-amber-200 shrink-0"
                   >
                     2×
                   </span>

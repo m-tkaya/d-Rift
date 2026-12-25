@@ -587,16 +587,16 @@ export function buildOpponentBrief({
     }
   }
 
-  // ── 2. PROTECT — Our most target-banned active starter pick ────────────────
+  // ── 2. PROTECT — Our most target-banned active starter WINNING pick (≥50% WR) ─
   const starterNames = new Set(Object.values(ourLineup).map((p) => p.player_name));
   const activeProtects = ourTeam.protect_our_picks.filter(
-    (p) => starterNames.has(p.player_name) && p.games_n > 0
+    (p) => starterNames.has(p.player_name) && p.games_n > 0 && p.player_wr >= 0.5
   );
   const protectCandidates = activeProtects
     .slice()
     .sort((a, b) => {
-      const scoreA = a.ban_against_rate + (a.games_n >= 40 ? 0.03 : 0);
-      const scoreB = b.ban_against_rate + (b.games_n >= 40 ? 0.03 : 0);
+      const scoreA = a.ban_against_rate + (a.games_n >= 40 ? 0.03 : 0) + (a.player_wr - 0.5) * 0.15;
+      const scoreB = b.ban_against_rate + (b.games_n >= 40 ? 0.03 : 0) + (b.player_wr - 0.5) * 0.15;
       return scoreB - scoreA;
     });
 
@@ -825,7 +825,7 @@ export function buildOpponentBrief({
         redSum.jungle_start_n >= 6 &&
         blueTop !== null &&
         redTop !== null &&
-        Math.abs(blueTop - redTop) >= 0.22
+        Math.abs(blueTop - redTop) >= 0.2
     );
 
     let headline: string;

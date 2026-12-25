@@ -167,9 +167,9 @@ def _build_single_scenario_slice(
     gc_wins: dict[int, list[int]] = {mk: [] for mk in gc_marks}
     gc_losses: dict[int, list[int]] = {mk: [] for mk in gc_marks}
 
-    first_turn_stats: dict[str, list[Any]] = {}
-    followup_turn_stats: dict[str, list[Any]] = {}
-    closing_turn_stats: dict[str, list[Any]] = {}
+    first_turn_stats: dict[tuple[str, str], list[Any]] = {}
+    followup_turn_stats: dict[tuple[str, str], list[Any]] = {}
+    closing_turn_stats: dict[tuple[str, str], list[Any]] = {}
 
     # Key champion picks and 2v2 duos by exact `(champ, player_id)` so departed players' games
     # (e.g. C9 Zven / APA) NEVER get merged into or misattributed to current starters (Tactical / Loki)!
@@ -400,6 +400,7 @@ def _build_single_scenario_slice(
                 cn = s["character_name"]
                 rl = char_to_role.get(cn, get_champ_trait(cn).prior_roles[0])
                 pl = char_to_player.get(cn, "")
+                pid_s = char_to_pid.get(cn, pl)
                 p1_roles[rl] += 1
 
                 is_opening_turn = (is_fp and idx_s == 6) or ((not is_fp) and idx_s in (7, 8))
@@ -409,7 +410,7 @@ def _build_single_scenario_slice(
                     else ("SP1–2" if idx_s in (7, 8) else ("FP2–3" if idx_s in (9, 10) else "SP3"))
                 )
                 bucket = first_turn_stats if is_opening_turn else followup_turn_stats
-                rec = bucket.setdefault(cn, [0, 0, rl, pl, slot_lbl, []])
+                rec = bucket.setdefault((cn, pid_s), [0, 0, rl, pl, slot_lbl, []])
                 rec[0] += 1
                 if won:
                     rec[1] += 1
@@ -433,9 +434,10 @@ def _build_single_scenario_slice(
                 cn = s["character_name"]
                 rl = char_to_role.get(cn, get_champ_trait(cn).prior_roles[0])
                 pl = char_to_player.get(cn, "")
+                pid_s = char_to_pid.get(cn, pl)
                 p2_roles[rl] += 1
 
-                rec = closing_turn_stats.setdefault(cn, [0, 0, rl, pl, 0, []])
+                rec = closing_turn_stats.setdefault((cn, pid_s), [0, 0, rl, pl, 0, []])
                 rec[0] += 1
                 if won:
                     rec[1] += 1
@@ -479,10 +481,15 @@ def _build_single_scenario_slice(
             )
         return out
 
-    def _fmt_turn_picks(turn_bucket: dict[str, list[Any]], is_closing: bool = False) -> list[dict[str, Any]]:
-        items = sorted(turn_bucket.items(), key=lambda kv: (kv[1][0], kv[1][1]), reverse=True)[:turn_cap]
+    def _fmt_turn_picks(
+        turn_bucket: dict[tuple[str, str], list[Any]], is_closing: bool = False
+    ) -> list[dict[str, Any]]:
+        raw_items = list(turn_bucket.items())
+        if active_starter_pids and not compact:
+            raw_items = [kv for kv in raw_items if kv[0][1] in active_starter_pids]
+        items = sorted(raw_items, key=lambda kv: (kv[1][0], kv[1][1]), reverse=True)[:turn_cap]
         out = []
-        for ch_nm, vals in items:
+        for (ch_nm, _pid_k), vals in items:
             g_c, w_c, rl, pl, extra, recs = vals
             item: dict[str, Any] = {
                 "champion": ch_nm,
@@ -555,11 +562,9 @@ def _build_single_scenario_slice(
 
     mj_items = [(k, cnt) for k, cnt in mj_games.items() if cnt >= 2]
     if active_starter_pids and not compact:
-        mj_active = [
+        mj_items = [
             kv for kv in mj_items if kv[0][1] in active_starter_pids and kv[0][3] in active_starter_pids
         ]
-        if mj_active:
-            mj_items = mj_active
     mj_items.sort(key=lambda kv: (kv[1], mj_wins[kv[0]]), reverse=True)
 
     duos_mj = [
@@ -578,11 +583,9 @@ def _build_single_scenario_slice(
 
     bs_items = [(k, cnt) for k, cnt in bs_games.items() if cnt >= 2]
     if active_starter_pids and not compact:
-        bs_active = [
+        bs_items = [
             kv for kv in bs_items if kv[0][1] in active_starter_pids and kv[0][3] in active_starter_pids
         ]
-        if bs_active:
-            bs_items = bs_active
     bs_items.sort(key=lambda kv: (kv[1], bs_wins[kv[0]]), reverse=True)
 
     duos_bs = [

@@ -184,7 +184,7 @@ export const ChampionGrid = memo(function ChampionGrid({
           ) : (
             <kbd
               aria-hidden="true"
-              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded bg-[#EEF0F4] px-1.5 py-0.2 font-mono text-[10px] font-semibold text-[#64748B]"
+              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded bg-[#EEF0F4] px-1.5 py-px font-mono text-[10px] font-semibold text-[#64748B]"
             >
               /
             </kbd>
@@ -193,7 +193,7 @@ export const ChampionGrid = memo(function ChampionGrid({
 
         <div
           className="flex items-center gap-1.5 text-[11px] text-[#475569]"
-          title="0 = Pure Patch Meta, 50 = Balanced (55.05% Backtest), 100 = Proven Player Comfort. Live-sorts both AI calls and the champion grid below."
+          title="0 = Pure Patch Meta, 50 = Balanced (55.01% V4.1 Backtest), 100 = Proven Player Comfort. Live-sorts both AI calls and the champion grid below."
         >
           <button
             type="button"
@@ -394,7 +394,7 @@ export const ChampionGrid = memo(function ChampionGrid({
           <>
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <strong className="text-[#0F172A]">{hoveredIntel.cm.name}</strong>
-              <span className="rounded bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.2 font-mono text-[10px] font-semibold text-[#1D4ED8]">
+              <span className="rounded bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-px font-mono text-[10px] font-semibold text-[#1D4ED8]">
                 {Math.round((hoveredIntel.cm.patch_presence ?? 0) * 100)}% patch presence
               </span>
               {hoveredIntel.bestStarter ? (
@@ -430,7 +430,7 @@ export const ChampionGrid = memo(function ChampionGrid({
               )}
             </div>
             {hoveredIntel.burnedG && (
-              <span className="rounded bg-[#FEF3C7] border border-[#FCD34D] px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#B45309]">
+              <span className="rounded bg-[#FEF3C7] border border-[#FCD34D] px-1.5 py-px font-mono text-[10px] font-bold text-[#B45309]">
                 Burned Game {hoveredIntel.burnedG}
               </span>
             )}
@@ -439,7 +439,7 @@ export const ChampionGrid = memo(function ChampionGrid({
           <div className="flex w-full items-center justify-between gap-2 text-[#64748B]">
             <span className="truncate">{t(locale, "hover_intel_hint")}</span>
             <span className="hidden sm:inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-[#64748B]">
-              <kbd className="rounded bg-white border border-[#D8DCE6] px-1 py-0.2">/</kbd>
+              <kbd className="rounded bg-white border border-[#D8DCE6] px-1 py-px">/</kbd>
               <span>Search</span>
             </span>
           </div>

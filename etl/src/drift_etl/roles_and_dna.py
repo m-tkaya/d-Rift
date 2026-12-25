@@ -1702,8 +1702,15 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 gy = min(23, max(0, int(v * 24)))
                 kill_cells_counter[(gx, gy)] += 1
 
+            active_jgl_pid = (active_lineup.get("jungle") or {}).get("player_id")
             j_champ = next(
-                (r["character_name"] for r in g["roster"] if r["team_id"] == tid and r.get("role") == "jungle"),
+                (
+                    r["character_name"]
+                    for r in g["roster"]
+                    if r["team_id"] == tid
+                    and r.get("role") == "jungle"
+                    and (not active_jgl_pid or r["player_id"] == active_jgl_pid)
+                ),
                 "",
             )
             if j_champ:
@@ -1955,9 +1962,9 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             excess_rate = team_ban_rate - global_ban_rate
             if excess_rate < 0.02 or (excess_rate < 0.04 and team_ban_rate < 0.28):
                 continue
-            # Never advise protecting a losing champion (<45% WR), except genuine high-volume
-            # signature target-bans (games >= 6, excess ban >= +8pp, WR >= 40% — e.g. Blaber Nocturne 4/9, 23% banned).
-            if pwr_o < 0.40 or (pwr_o < 0.45 and (pg_o < 6 or excess_rate < 0.08)):
+            # Never advise protecting a sub-50% WR pick — target bans against losing champions
+            # are opponent misreads, not picks our coach should spend priority to protect.
+            if pwr_o < 0.50:
                 continue
             protect_our_picks.append(
                 {

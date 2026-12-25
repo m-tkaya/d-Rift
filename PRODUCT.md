@@ -17,8 +17,8 @@ d-Rift is a pro League of Legends macro scouting, Bo5 Hard Fearless series plann
 
 ## Positioning
 
-- **Zero-leakage, exact-parity ML draft engine:** Temporal walk-forward validated V4 FISTA Softmax on 2026 pro matches (**`55.05%`** Top-5 next-move accuracy overall, **`59.87%`** on 2025-H2 validation, **`62.6%` Top-3 / `81.9%` Top-5** on Ban-Sheet Reranking), with bit-for-bit Python (`etl/src/drift_etl`) === TypeScript (`web/src/lib/draft-engine.ts`) === MCP parity verified across 40/40 ranks by automated tests.
-- **Zero API keys, zero runtime cost (`$0`):** Runs 100% locally/statically from precomputed compact JSON bundles (`3.96 MiB < 4.00 MiB`, `678 KiB` gzipped) with instant client-side inference — no hallucinating chatbots, no external LLM latency.
+- **Zero-leakage, exact-parity ML draft engine:** Temporal walk-forward validated V4.1 FISTA Softmax on 2026 pro matches (**`55.01%`** Top-5 next-move accuracy overall, **`60.40%`** on 2025-H2 validation, **`62.6%` Top-3 / `81.9%` Top-5** on Ban-Sheet Reranking, `60 weights ≥ 0` incl. 6 learned factorized trait-cross comp terms), with bit-for-bit Python (`etl/src/drift_etl`) === TypeScript (`web/src/lib/draft-engine.ts`) === MCP parity verified across 40/40 ranks by automated tests.
+- **Zero API keys, zero runtime cost (`$0`):** Runs 100% locally/statically from precomputed compact JSON bundles (`3.93 MiB < 4.00 MiB`, `674 KiB` gzipped, `344 kB` First Load JS) with instant client-side inference — no hallucinating chatbots, no external LLM latency.
 - **Coach-ready depth:** Combines 2026 First-Selection side/pick-order optimization, Hard Fearless pool-cliff pinches, Meta vs. 5-Starter opponent lock-in flex detection (`TRUE ROSTER FLEX`, `FAKE FLEX`, `PLAYER POCKET OFF-ROLE`), post-draft early-macro walk-forward proof (`Jungle Start 75.6% / 79.05% strong reads`, `GD@14 Lead 61.4%`, `First Dragon 60.4%`), 8 structured AI sparring opponents, 8 live coach focus overlays, and a read-only 6-tool JetBrains MCP server (`scripts/drift_mcp.py`).
 
 ## Operating Context
@@ -32,8 +32,8 @@ d-Rift is a pro League of Legends macro scouting, Bo5 Hard Fearless series plann
 
 ## Capabilities and Constraints
 
-- **Must preserve 100% of existing product logic and tests:** `tsc --noEmit` (0 errors), `vitest` (`87/87` including `40/40` Python===TS parity), `pytest` (`34/34` including early-macro zero-leakage, causal feature ablation, 173-champ ontology, EB shrinkage, starter attribution & MCP parity), Kotlin JUnit 5 (`21/21` JetBrains IDE plugin tests), `next build`, and `python scripts/verify_compliance.py` (`PASS`) — **142 automated tests**.
-- **Bundle & compliance constraints:** Do not modify `web/public/data/*.json` beyond `< 4.00 MiB` (`3.96 MiB` verified, `678 KiB` gzipped). Zero raw GRID files. Zero occurrences of the legacy brand name anywhere in rendered UI. Public UI is cleanly English-only (`COMP-06`).
+- **Must preserve 100% of existing product logic and tests:** `tsc --noEmit` (0 errors), `vitest` (`90/90` including `40/40` Python===TS parity), `pytest` (`35/35` including V4.1 trait-cross + starter-hygiene, empirical blind safety, early-macro zero-leakage, causal feature ablation, 173-champ ontology, EB shrinkage & MCP parity), Kotlin JUnit 5 (`22/22` JetBrains IDE plugin tests), `next build` (`344 kB` First Load JS), and `python scripts/verify_compliance.py` (`PASS`) — **147 automated tests**.
+- **Bundle & compliance constraints:** Do not modify `web/public/data/*.json` beyond `< 4.00 MiB` (`3.93 MiB` verified, `674 KiB` gzipped). Zero raw GRID files. Zero occurrences of the legacy brand name anywhere in rendered UI. Public UI is cleanly English-only (`COMP-06`).
 - **Responsive breakpoints:** Must hold clean layout with zero horizontal overflow at `1440×900`, `1272×800` (3-column Live Draft intact), and `390×844` mobile.
 - **Interaction craft:** Apply Emil Kowalski design-engineering discipline (tactile `:active` scale feedback, custom `ease-out` curves, origin-aware popovers, zero animation on high-frequency keyboard actions, interruptible transitions, `prefers-reduced-motion` support).
 
@@ -47,7 +47,7 @@ d-Rift is a pro League of Legends macro scouting, Bo5 Hard Fearless series plann
 
 - `web/public/data/*.json` — 1,697 official 2025–2026 GRID matches (444 in 2026 + 1,253 in 2025; `44` teams, `173` legal Patch 16.24.1 champions, `validation_report.json`, `draft_model.json`, `patch_intel.json`, `showcase_series.json`).
 - `docs/jetbrains/` — 5 verified PyCharm 2026.3 + JetBrains Air + Live MCP + Inspect Code + Compliance gate + Native Kotlin Plugin screenshots.
-- Automated verification suite (`87/87` Vitest, `34/34` Pytest, `21/21` Kotlin JUnit 5 = **142 tests**, `verify_compliance.py`).
+- Automated verification suite (`90/90` Vitest, `35/35` Pytest, `22/22` Kotlin JUnit 5 = **147 tests**, `verify_compliance.py`).
 
 ## Product Principles
 

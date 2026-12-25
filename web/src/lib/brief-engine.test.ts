@@ -81,9 +81,9 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(ban.evidence.receiptIds.length).toBeGreaterThan(0);
 
     const protect = items.find((i) => i.kind === "protect")!;
-    expect(protect.champions[0]).toBe("Nocturne");
-    expect(protect.evidence.k).toBe(18);
-    expect(protect.evidence.n).toBe(78);
+    expect(protect.champions[0]).toBe("Ezreal");
+    expect(protect.evidence.k).toBe(6);
+    expect(protect.evidence.n).toBe(32);
 
     const side = items.find((i) => i.kind === "side")!;
     expect(side.headline).toContain("Red + 1st Pick");
@@ -163,7 +163,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     });
     expect(md).toContain("Cloud9 Kia vs LYON");
     expect(md).toContain("Ryze");
-    expect(md).toContain("Nocturne");
+    expect(md).toContain("Ezreal");
   });
 
   it("populates aiTop5 on auditProDraftReplay and matches running Top-5 hit count", () => {
@@ -533,5 +533,43 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
         expect(g2Side!.detail).not.toContain("Take Blue Side");
       }
     }
+  });
+
+  it("never recommends <50% WR PROTECT picks across all 44 teams and catches >=20pp Simpson jungle splits (TL, SR)", () => {
+    for (const tm of teamsIndex.teams) {
+      const td: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${tm.team_id}.json`), "utf-8")
+      );
+      const opp = tm.team_id === lyon.team_id ? c9 : lyon;
+      const brief = buildOpponentBrief({
+        ourTeam: td,
+        oppTeam: opp,
+        model,
+        teamsIndex,
+        locale: "en",
+      });
+      const protect = brief.find((i) => i.kind === "protect");
+      if (protect && protect.champions[0]) {
+        const matchProt = td.protect_our_picks.find((p) => p.champion === protect.champions[0]);
+        if (matchProt) {
+          expect(matchProt.player_wr).toBeGreaterThanOrEqual(0.5);
+        }
+      }
+    }
+
+    const tlCard = teamsIndex.teams.find((t) => t.team_name === "Team Liquid Alienware");
+    expect(tlCard).toBeDefined();
+    const tl: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${tlCard!.team_id}.json`), "utf-8")
+    );
+    const tlMacro = buildOpponentBrief({
+      ourTeam: c9,
+      oppTeam: tl,
+      model,
+      teamsIndex,
+      locale: "en",
+    }).find((i) => i.kind === "macro")!;
+    expect(tlMacro.headline).toContain("switches Lv1 start by side");
+    expect(tlMacro.headline).not.toContain("50/50");
   });
 });

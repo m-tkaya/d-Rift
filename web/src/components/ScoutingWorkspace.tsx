@@ -56,6 +56,7 @@ import { ROLES } from "@/lib/draft-engine";
 import { archetypeLabel, fmtWL, localizeTellLabel, roleLabel, t } from "@/lib/i18n";
 import {
   computeDraftToMacroLinkages,
+  shortTeamLabel,
   solve2026RoFsMinimax,
 } from "@/lib/pro-coach";
 import type { CoachNote, CoachNoteScope } from "@/lib/coach-notes";
@@ -228,7 +229,7 @@ export function ScoutingWorkspace({
       ? ourScenSlice.summary
       : ourExplorer.scenarios.all.summary
     : null;
-  const ourShort = ourTeam.team_name.split(" ")[0];
+  const ourShort = shortTeamLabel(ourTeam, oppTeam, "Us");
   const h2hRecord = compareMode ? resolveSymmetricH2H(ourTeam, oppTeam) : undefined;
   const fShift = focusedTeam.fearless_shift;
 
@@ -261,6 +262,7 @@ export function ScoutingWorkspace({
           `- Deny ${c.champion} (${c.player_name} ${c.role.toUpperCase()}): ${Math.round((c.with_wr ?? 0) * 100)}% WR (${c.with_k}/${c.with_n}g), -${Math.round((c.wr_drop_when_denied ?? 0) * 100)}pp when denied`
       );
     const protects = ourTeam.protect_our_picks
+      .filter((p) => p.player_wr >= 0.5)
       .slice(0, 3)
       .map(
         (p) =>
@@ -336,11 +338,12 @@ export function ScoutingWorkspace({
     const subSwapped = ROLES.some(
       (r) => protectTargetLineup[r]?.player_id !== protectTargetTeam.active_lineup[r]?.player_id
     );
+    const baseList = protectTargetTeam.protect_our_picks.filter((p) => p.player_wr >= 0.5);
     const list = subSwapped
-      ? protectTargetTeam.protect_our_picks.filter((p) =>
+      ? baseList.filter((p) =>
           Object.values(protectTargetLineup).some((pl) => pl?.player_name === p.player_name)
         )
-      : protectTargetTeam.protect_our_picks;
+      : baseList;
     return list.slice(0, 5);
   }, [protectTargetTeam, protectTargetLineup]);
 
@@ -1138,10 +1141,55 @@ export function ScoutingWorkspace({
                     </div>
                   </div>
                 </div>
+                {focusedTeam.explorer.game_number_splits &&
+                  focusedTeam.explorer.game_number_splits.length > 0 && (
+                    <div
+                      className={`grid grid-cols-1 gap-2 pt-1 font-mono text-[10.5px] tabular-nums ${
+                        focusedTeam.explorer.game_number_splits.length === 3
+                          ? "sm:grid-cols-3"
+                          : "sm:grid-cols-4"
+                      }`}
+                    >
+                      {focusedTeam.explorer.game_number_splits.map((gs) => (
+                        <div
+                          key={gs.label}
+                          className="rounded-lg border border-white/[0.08] bg-white/[0.025] px-2.5 py-2 space-y-0.5"
+                        >
+                          <div className="flex items-center justify-between text-[#94A3B8]">
+                            <span className="font-semibold text-[#E2E8F0]">{gs.label}</span>
+                            <span>{gs.games}g</span>
+                          </div>
+                          <div className="flex items-baseline justify-between">
+                            <span
+                              className={
+                                gs.wr >= 0.55
+                                  ? "font-bold text-[#34D399]"
+                                  : gs.wr < 0.45
+                                    ? "font-bold text-[#FB7185]"
+                                    : "font-bold text-white"
+                              }
+                            >
+                              {Math.round(gs.wr * 100)}% WR
+                            </span>
+                            {gs.avg_gd14 !== null && gs.avg_gd14 !== undefined && (
+                              <span
+                                className={
+                                  gs.avg_gd14 >= 0 ? "text-[#34D399]" : "text-[#FB7185]"
+                                }
+                              >
+                                {gs.avg_gd14 >= 0 ? "+" : ""}
+                                {Math.round(gs.avg_gd14)}g
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
               </div>
             )}
 
-            {/* Evidence-Graded Draft & Macro Tells (Positive-Z Verified + Clickable Receipts!) */}
+            {/* Evidence-Graded Draft & Macro Tells (Signed Positive & Negative Z + Clickable Receipts!) */}
             <div className="bento-card rounded-[26px] p-5">
               <SectionHeading
                 title={t(locale, "tells_heading")}
@@ -1168,7 +1216,15 @@ export function ScoutingWorkspace({
                         >
                           {Math.round(tl.rate * 100)}% vs {t(locale, "vs_league")}{" "}
                           {Math.round(tl.league_rate * 100)}% ·{" "}
-                          {Math.abs(tl.z_score) >= 2.0 ? "Strong habit" : "Above league avg"}
+                          <span className={tl.z_score < 0 ? "text-[#FDA4AF]" : "text-[#6EE7B7]"}>
+                            {tl.z_score >= 2.0
+                              ? "Strong habit"
+                              : tl.z_score >= 0
+                                ? "Above league avg"
+                                : tl.z_score <= -2.0
+                                  ? "Strongly below avg"
+                                  : "Below league avg"}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -1678,7 +1734,7 @@ export function ScoutingWorkspace({
                                     {b.champion}
                                   </span>
                                   {sideOnly && (
-                                    <span className="shrink-0 rounded bg-[#38BDF8]/15 px-1.5 py-0.2 font-mono text-[9px] font-semibold text-[#7DD3FC]">
+                                    <span className="shrink-0 rounded bg-[#38BDF8]/15 px-1.5 py-px font-mono text-[9px] font-semibold text-[#7DD3FC]">
                                       Blue
                                     </span>
                                   )}
@@ -1737,7 +1793,7 @@ export function ScoutingWorkspace({
                                     {b.champion}
                                   </span>
                                   {sideOnly && (
-                                    <span className="shrink-0 rounded bg-[#F43F5E]/15 px-1.5 py-0.2 font-mono text-[9px] font-semibold text-[#FDA4AF]">
+                                    <span className="shrink-0 rounded bg-[#F43F5E]/15 px-1.5 py-px font-mono text-[9px] font-semibold text-[#FDA4AF]">
                                       Red
                                     </span>
                                   )}
@@ -1814,7 +1870,7 @@ export function ScoutingWorkspace({
                                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#F6F5F1]">
                                   <span>{roleLabel(r, locale)}</span>
                                   {isTopCounter && (
-                                    <span className="rounded bg-[#10B981]/16 px-1.5 py-0.2 text-[9px] font-bold text-[#34D399]">
+                                    <span className="rounded bg-[#10B981]/16 px-1.5 py-px text-[9px] font-bold text-[#34D399]">
                                       #1 R5
                                     </span>
                                   )}
@@ -2423,7 +2479,7 @@ export function ScoutingWorkspace({
                     />
                     <Bar dataKey="wr" radius={[0, 5, 5, 0]} barSize={20} isAnimationActive={false}>
                       {archetypeChartData.map((entry, idx) => (
-                        <Cell key={idx} fill={entry.wr >= 55 ? "#38BDF8" : entry.wr < 45 ? "#E5485E" : "#38BDF8"} />
+                        <Cell key={idx} fill={entry.wr >= 55 ? "#10B981" : entry.wr < 45 ? "#E5485E" : "#38BDF8"} />
                       ))}
                     </Bar>
                   </BarChart>

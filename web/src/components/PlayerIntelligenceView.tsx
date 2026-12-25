@@ -396,23 +396,15 @@ export function PlayerIntelligenceView({
 
   const matrixDetails = useMemo(() => {
     const target = matrixChamp;
+    const weightedCounterScore = (lc: DraftModelBundle["lane_counters"][number]) =>
+      Math.min(1, lc.games / 12) * (lc.elo_edge * 100 + (lc.avg_gd14 ?? 0) / 60);
     const countersAgainstTarget = (model.lane_counters ?? [])
       .filter((lc) => lc.vs === target && lc.games >= 3)
-      .sort(
-        (a, b) =>
-          b.elo_edge * 100 +
-          (b.avg_gd14 ?? 0) / 60 -
-          (a.elo_edge * 100 + (a.avg_gd14 ?? 0) / 60)
-      )
+      .sort((a, b) => weightedCounterScore(b) - weightedCounterScore(a))
       .slice(0, 8);
     const targetGoodInto = (model.lane_counters ?? [])
       .filter((lc) => lc.champ === target && lc.games >= 3)
-      .sort(
-        (a, b) =>
-          b.elo_edge * 100 +
-          (b.avg_gd14 ?? 0) / 60 -
-          (a.elo_edge * 100 + (a.avg_gd14 ?? 0) / 60)
-      )
+      .sort((a, b) => weightedCounterScore(b) - weightedCounterScore(a))
       .slice(0, 8);
     const topDuos = (model.synergy_pairs ?? [])
       .filter((sp) => (sp.a === target || sp.b === target) && sp.games >= 3)
@@ -524,13 +516,18 @@ export function PlayerIntelligenceView({
       baseVal: 0,
       fmt: (v) => fmtVal(v, "g", true),
     },
-    {
-      label: t(locale, "metric_xpd14"),
-      ourVal: ourPl.avg_xpd14,
-      oppVal: oppPl.avg_xpd14,
-      baseVal: 0,
-      fmt: (v) => fmtVal(v, " xp", true),
-    },
+    ...(ourPl.avg_xpd14 !== null && ourPl.avg_xpd14 !== undefined ||
+    (oppPl.avg_xpd14 !== null && oppPl.avg_xpd14 !== undefined)
+      ? [
+          {
+            label: t(locale, "metric_xpd14"),
+            ourVal: ourPl.avg_xpd14,
+            oppVal: oppPl.avg_xpd14,
+            baseVal: 0,
+            fmt: (v: number | null | undefined) => fmtVal(v, " xp", true),
+          },
+        ]
+      : []),
     {
       label: t(locale, "metric_gpm"),
       ourVal: ourPl.avg_gpm,
@@ -1355,6 +1352,12 @@ export function PlayerIntelligenceView({
                     KP%
                   </th>
                   <th
+                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
+                    title="First Blood Participation %"
+                  >
+                    FB%
+                  </th>
+                  <th
                     className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
                       dirSort === "avg_kda" ? "text-[#7DD3FC]" : ""
                     }`}
@@ -1431,6 +1434,11 @@ export function PlayerIntelligenceView({
                         : "—"}
                     </td>
                     <td className="py-2 px-2 text-[#D4D4D8]">{p.avg_kp !== null ? `${p.avg_kp}%` : "—"}</td>
+                    <td className="py-2 px-2 text-[#A1A1AA]">
+                      {p.fb_part_rate !== null && p.fb_part_rate !== undefined
+                        ? `${Math.round(p.fb_part_rate * 100)}%`
+                        : "—"}
+                    </td>
                     <td className="py-2 px-2 text-[#7DD3FC]">{p.avg_kda?.toFixed(2) ?? "—"}</td>
                     <td className="py-2 px-2 text-[#7DD3FC]">{p.avg_vision_per_min?.toFixed(2) ?? "—"}</td>
                     <td className="py-2 px-2 whitespace-nowrap">

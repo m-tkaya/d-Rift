@@ -136,7 +136,8 @@ data class TeamDossierSummary(
     val activeLineup: Map<String, PlayerSummary>,
     val protectBanRates: Map<String, Double>,
     val sideOrderCells: List<SideOrderCell>,
-    val redSideFirstPickRate: Double = 0.0
+    val redSideFirstPickRate: Double = 0.0,
+    val activeHighVolumeBanRates: Map<String, Double> = emptyMap()
 )
 
 data class GameCompProfile(

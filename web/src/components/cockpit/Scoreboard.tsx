@@ -719,12 +719,12 @@ export const Scoreboard = memo(function Scoreboard({
               className="text-[10.5px] text-[#059669] font-semibold"
               title={
                 autoOpponent && !activeReplayActive && aiSparringNext
-                  ? "Live 2-ply lookahead AI sparring preview blended with calibrated full-pool FISTA pro forecast (55.05% Top-5)."
-                  : "Calibrated full-pool normalized FISTA pro forecast (55.05% Top-5 on 2026 pro moves)."
+                  ? "Live 2-ply lookahead AI sparring preview blended with calibrated full-pool V4.1 FISTA pro forecast (55.01% Top-5)."
+                  : "Calibrated full-pool normalized V4.1 FISTA pro forecast (55.01% Top-5 on 2026 pro moves)."
               }
             >
               {autoOpponent && !activeReplayActive && aiSparringNext
-                ? "2-Ply AI Sparring · FISTA 55.05% Top-5"
+                ? "2-Ply AI Sparring · V4.1 FISTA 55.01% Top-5"
                 : `Pro Forecast · ${t(locale, "draft_enemy_next_proof_note")}`}
             </span>
           </div>
@@ -768,7 +768,7 @@ export const Scoreboard = memo(function Scoreboard({
                     <span className="font-bold text-[#0F172A]">{rec.champion}</span>
                     {isAiPick ? (
                       <span className="inline-flex items-center gap-1">
-                        <span className="rounded bg-[#059669] px-1 py-0.2 font-mono text-[9.5px] font-bold text-white">
+                        <span className="rounded bg-[#059669] px-1 py-px font-mono text-[9.5px] font-bold text-white">
                           2-PLY
                         </span>
                         {pct > 0 && (
@@ -778,7 +778,7 @@ export const Scoreboard = memo(function Scoreboard({
                         )}
                       </span>
                     ) : rec.scrimAlert ? (
-                      <span className="rounded bg-[#7C3AED] px-1 py-0.2 font-mono text-[9.5px] font-bold text-white">
+                      <span className="rounded bg-[#7C3AED] px-1 py-px font-mono text-[9.5px] font-bold text-white">
                         SCRIM
                       </span>
                     ) : (

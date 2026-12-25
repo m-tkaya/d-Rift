@@ -2767,4 +2767,166 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     });
     expect(yasBps.some((b) => b.ruleId === "yasuo_knockup_pair")).toBe(true);
   });
+
+  it("V4.1 regression: 100T short label, Manual Flex Team Synergy sync, troll comp win-condition guards, and Jhin/Smolder/0-Tank CompGuard fixes", () => {
+    // 1. shortTeamLabel handles numeric prefix orgs cleanly ("100 Thieves" -> "100T")
+    expect(
+      shortTeamLabel({ team_name: "100 Thieves" }, { team_name: "Cloud9 Kia" }, "Opp")
+    ).toBe("100T");
+
+    // 2. Manual Flex override propagates directly into computeFiveAxisCompAudit().synergyAudit!
+    const ourFlex = ["K'Sante", "Xin Zhao", "Orianna", "Ezreal", "Bard"];
+    const oppStd = ["Rumble", "Vi", "Taliyah", "Varus", "Rell"];
+    const auditDefault = computeFiveAxisCompAudit({
+      ourPicks: ourFlex,
+      oppPicks: oppStd,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const auditSwapped = computeFiveAxisCompAudit({
+      ourPicks: ourFlex,
+      oppPicks: oppStd,
+      ourRoleOverrides: { Orianna: "support", Bard: "mid" },
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(auditDefault.synergyAudit?.ours.botSupLabel).toContain("Bard");
+    expect(auditSwapped.synergyAudit?.ours.botSupLabel).toContain("Orianna");
+
+    // 3. 5-Support -> utility_stall (NEVER "Full Tank"); 5-ADC & 5-OffRole -> clockOwner="opp"
+    const fiveSupWin = computeCompWinCondition({
+      ourPicks: ["Karma", "Ivern", "Milio", "Soraka", "Lulu"],
+      oppPicks: oppStd,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(fiveSupWin.ourIdentity.key).toBe("utility_stall");
+    expect(fiveSupWin.ourIdentity.label).not.toContain("Full Tank");
+    expect(fiveSupWin.clockOwner).toBe("opp");
+
+    const fiveAdcWin = computeCompWinCondition({
+      ourPicks: ["Vayne", "Kindred", "Tristana", "Ezreal", "Senna"],
+      oppPicks: oppStd,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(fiveAdcWin.clockOwner).toBe("opp");
+
+    const fiveOffRoleWin = computeCompWinCondition({
+      ourPicks: ["Ornn", "Yuumi", "Garen", "Sona", "Soraka"],
+      oppPicks: oppStd,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(fiveOffRoleWin.clockOwner).toBe("opp");
+
+    const flexAudit = computeFiveAxisCompAudit({
+      ourPicks: ["Jayce", "Pantheon", "Aurora", "Gragas", "Neeko"],
+      oppPicks: oppStd,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(flexAudit.synergyAudit!.ours.score).toBeLessThanOrEqual(6.2);
+
+    // 4. Jhin vs 3 Tanks -> #1 has tank_shred >= 2; Lulu+Ezreal+Syndra 0-tank -> #1 has frontline >= 3;
+    //    Smolder vs Hard Dive -> Blueprint fires power_window_sync
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const slotP4 = sched.find((s) => s.seq === 18)!;
+
+    const jhinOur = ["Jhin", "Xin Zhao", "Rakan"];
+    const jhinOpp = ["Ornn", "Sejuani", "Alistar", "Azir"];
+    const jhinUn = new Set([...jhinOur, ...jhinOpp, "Varus", "Vi", "Orianna"]);
+    const jhinRes = resolveTeamRolesAndFlex(jhinOur, model, c9);
+    const jhinRaw = recommendSlotActions({
+      slot: slotP4,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: jhinOur,
+      oppPicks: jhinOpp,
+      actingBans: ["Varus", "Vi"],
+      unavailable: jhinUn,
+      comfortSlider: 50,
+      model,
+      limit: 60,
+      locale: "en",
+    });
+    const jhinGuarded = applyCoachPickCompGuard({
+      suggestions: jhinRaw,
+      actingPicks: jhinOur,
+      oppPicks: jhinOpp,
+      actingResolved: jhinRes.resolvedPicks,
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: jhinRes.openRoleProbs,
+      slotPhase: 2,
+      unavailable: jhinUn,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(model.champions[jhinGuarded[0].champion]?.tank_shred ?? 0).toBeGreaterThanOrEqual(2);
+
+    const zeroTankOur = ["Lulu", "Ezreal", "Syndra"];
+    const zeroTankOpp = ["Rumble", "Vi", "Varus", "Rell"];
+    const zeroTankUn = new Set([...zeroTankOur, ...zeroTankOpp]);
+    const zeroTankRes = resolveTeamRolesAndFlex(zeroTankOur, model, c9);
+    const zeroTankRaw = recommendSlotActions({
+      slot: slotP4,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: zeroTankOur,
+      oppPicks: zeroTankOpp,
+      actingBans: [],
+      unavailable: zeroTankUn,
+      comfortSlider: 50,
+      model,
+      limit: 60,
+      locale: "en",
+    });
+    const zeroTankGuarded = applyCoachPickCompGuard({
+      suggestions: zeroTankRaw,
+      actingPicks: zeroTankOur,
+      oppPicks: zeroTankOpp,
+      actingResolved: zeroTankRes.resolvedPicks,
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: zeroTankRes.openRoleProbs,
+      slotPhase: 2,
+      unavailable: zeroTankUn,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(model.champions[zeroTankGuarded[0].champion]?.frontline ?? 0).toBeGreaterThanOrEqual(3);
+    expect(zeroTankGuarded[0].compGuardApplied).toBe(true);
+
+    const smolderOur = ["Smolder", "Orianna", "Xin Zhao"];
+    const smolderRes = resolveTeamRolesAndFlex(smolderOur, model, c9);
+    const smolderBps = computeCrossRoleCompBlueprints({
+      ourResolved: smolderRes.resolvedPicks,
+      ourOpenRoleProbs: smolderRes.openRoleProbs,
+      oppPicks: ["Ambessa", "Vi", "Ahri", "Kai'Sa", "Rell"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set([...smolderOur, "Ambessa", "Vi", "Ahri", "Kai'Sa", "Rell"]),
+      model,
+      locale: "en",
+    });
+    expect(smolderBps.some((b) => b.ruleId === "power_window_sync")).toBe(true);
+  });
 });

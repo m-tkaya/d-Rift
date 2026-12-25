@@ -1106,12 +1106,14 @@ export function DraftCockpitView({
       computeFiveAxisCompAudit({
         ourPicks,
         oppPicks,
+        ourRoleOverrides: activeOurRoleOverrides,
+        oppRoleOverrides: activeOppRoleOverrides,
         ourTeam,
         oppTeam,
         model,
         locale,
       }),
-    [ourPicks, oppPicks, ourTeam, oppTeam, model, locale]
+    [ourPicks, oppPicks, activeOurRoleOverrides, activeOppRoleOverrides, ourTeam, oppTeam, model, locale]
   );
 
   const handleCopyDraftReview = useCallback(() => {
@@ -2085,7 +2087,7 @@ export function DraftCockpitView({
                     <strong className="text-white shrink-0">
                       {lastAiMove.label} {lastAiMove.champion}
                     </strong>
-                    <span className="rounded bg-white/10 px-1.5 py-0.2 text-[10px] font-semibold text-[#6EE7B7] shrink-0">
+                    <span className="rounded bg-white/10 px-1.5 py-px text-[10px] font-semibold text-[#6EE7B7] shrink-0">
                       {lastAiMove.categoryLabel}
                     </span>
                     <span className="text-[#A1A1AA] truncate hidden md:inline">— {lastAiMove.reason}</span>
@@ -2666,7 +2668,7 @@ export function DraftCockpitView({
       {activeBlueprint && Object.keys(activeBlueprint).length > 0 && (() => {
         const isOurPickTurn = isOurTurn && activeSlot?.type === "pick" && !isDraftComplete;
         return (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0B101C]/90 border border-[#3B82F6]/30 px-3.5 py-2 text-[12px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0B101C]/90 border border-[#3B82F6]/35 px-3.5 py-2 text-[12px] shadow-sm">
             <div className="flex flex-wrap items-center gap-2">
               <Layers className="h-3.5 w-3.5 text-[#60A5FA]" />
               <span className="font-semibold text-[#93C5FD]">
@@ -2676,8 +2678,8 @@ export function DraftCockpitView({
                 <span
                   className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${
                     isOurPickTurn
-                      ? "border-[#10B981]/45 bg-[#10B981]/18 text-[#6EE7B7]"
-                      : "border-white/[0.1] bg-white/[0.04] text-[#94A3B8]"
+                      ? "border-[#10B981]/50 bg-[#10B981]/18 text-[#6EE7B7]"
+                      : "border-white/[0.18] bg-white/[0.06] text-[#CBD5E1]"
                   }`}
                 >
                   {isOurPickTurn
@@ -2711,18 +2713,22 @@ export function DraftCockpitView({
                     }}
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
                       locked
-                        ? "border-[#10B981]/35 bg-[#10B981]/16 text-[#34D399] cursor-default"
+                        ? "border-[#10B981]/45 bg-[#10B981]/18 text-[#34D399] cursor-default"
                         : blocked
-                          ? "border-[#EF4444]/25 bg-[#EF4444]/14 text-[#FCA5A5] line-through opacity-65 cursor-not-allowed"
+                          ? "border-[#EF4444]/35 bg-[#EF4444]/14 text-[#FCA5A5] line-through opacity-75 cursor-not-allowed"
                           : canPickPlanned
-                            ? "border-[#10B981]/55 bg-[#10B981]/16 text-[#D1FAE5] hover:bg-[#10B981]/30 hover:border-[#34D399] cursor-pointer"
-                            : "border-white/[0.08] bg-white/[0.04] text-[#CBD5E1] opacity-65 cursor-not-allowed"
+                            ? "border-[#10B981]/55 bg-[#10B981]/18 text-[#D1FAE5] hover:bg-[#10B981]/30 hover:border-[#34D399] cursor-pointer"
+                            : "border-white/[0.16] bg-white/[0.06] text-[#E2E8F0] cursor-not-allowed"
                     }`}
                   >
-                    <span className={canPickPlanned ? "text-[#A7F3D0]" : "text-[#8E8E99]"}>
+                    <span
+                      className={`font-semibold ${
+                        canPickPlanned ? "text-[#A7F3D0]" : locked ? "text-[#34D399]" : "text-[#94A3B8]"
+                      }`}
+                    >
                       {roleLabel(r, locale)}
                     </span>
-                    <span className="font-medium">{ch}</span>
+                    <span className="font-semibold">{ch}</span>
                   </button>
                 );
               })}

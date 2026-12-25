@@ -43,7 +43,7 @@ export function isTruePrimaryTank(cm: ChampionModelEntry | undefined): boolean {
 export const AA_BUFF_ENCHANTERS = new Set(["Lulu", "Milio", "Yuumi", "Sona", "Soraka", "Janna"]);
 export const PASSIVE_ENCHANTERS = new Set(["Yuumi", "Sona", "Soraka", "Janna", "Nami", "Lulu", "Milio"]);
 export const ENGAGE_TANK_SUPS = new Set([
-  "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Poppy", "Tahm Kench", "Thresh", "Blitzcrank", "Maokai",
+  "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Poppy", "Tahm Kench", "Thresh", "Blitzcrank", "Maokai", "Amumu",
 ]);
 export const HARD_CC_ENGAGE_SUPS = new Set([
   "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Blitzcrank", "Poppy", "Thresh", "Maokai", "Amumu",
@@ -226,10 +226,26 @@ export function evaluateBotSupDuo(
   return { delta, tone, label, warning };
 }
 
-export function assignBestRoleMap(picks: string[], model: DraftModelBundle): Partial<Record<Role, string>> {
+export function assignBestRoleMap(
+  picks: string[],
+  model: DraftModelBundle,
+  roleOverrides?: Partial<Record<string, Role>>
+): Partial<Record<Role, string>> {
   const taken = new Set<Role>();
+  const assignedChamps = new Set<string>();
   const out: Partial<Record<Role, string>> = {};
+  if (roleOverrides) {
+    for (const ch of picks) {
+      const ov = roleOverrides[ch];
+      if (ov && !taken.has(ov) && model.champions[ch]) {
+        taken.add(ov);
+        assignedChamps.add(ch);
+        out[ov] = ch;
+      }
+    }
+  }
   const entries = picks
+    .filter((ch) => !assignedChamps.has(ch))
     .map((ch) => ({ ch, cm: model.champions[ch] }))
     .filter((x): x is { ch: string; cm: ChampionModelEntry } => Boolean(x.cm))
     .sort((a, b) => {
@@ -254,9 +270,10 @@ export function evaluateCompSynergySide(
   oppPicks: string[],
   model: DraftModelBundle,
   _locale: Locale = "en",
-  explicitRoles?: Partial<Record<Role, string>>
+  explicitRoles?: Partial<Record<Role, string>>,
+  roleOverrides?: Partial<Record<string, Role>>
 ): CompSynergySideSummary {
-  const roleMap = explicitRoles ?? assignBestRoleMap(picks, model);
+  const roleMap = explicitRoles ?? assignBestRoleMap(picks, model, roleOverrides);
   const validPicks = picks.filter((p) => Boolean(model.champions[p]));
   const enemyEngage = oppPicks.reduce((a, ch) => a + (model.champions[ch]?.engage ?? 0), 0);
 
@@ -541,6 +558,37 @@ export function evaluateCompSynergySide(
       if (topSide <= 1 && midSide <= 1) {
         score -= 0.85;
         warnings.push(`Sidelane gap: 0 side-lane answer in Top/Mid vs enemy ${enemySplitter}`);
+      }
+    }
+
+    // Off-role structural penalty (prevents off-role troll/5-flex cheese like Gragas Bot or Yuumi Jgl from inflating synergy!)
+    const offRolePicks: Array<{ champ: string; role: Role; rp: number }> = [];
+    for (const r of ROLES) {
+      const ch = roleMap[r];
+      if (!ch) continue;
+      const cm = model.champions[ch];
+      if (!cm) continue;
+      const rp = cm.role_probs[r] ?? 0;
+      if (rp < 0.05) {
+        offRolePicks.push({ champ: ch, role: r, rp });
+      }
+    }
+    if (offRolePicks.length >= 2) {
+      score -= Math.min(3.5, 1.15 * offRolePicks.length);
+      maxScoreCap = Math.min(maxScoreCap, 4.2);
+      warnings.push(
+        `Off-role structure (${offRolePicks.length} picks <5% pro role fit: ${offRolePicks
+          .slice(0, 2)
+          .map((x) => `${x.champ} ${x.role.toUpperCase()}`)
+          .join(", ")})`
+      );
+    } else if (botCh) {
+      const botCmCheck = model.champions[botCh];
+      const botRp = botCmCheck?.role_probs.bot ?? 0;
+      if (botCmCheck && botRp < 0.05 && botCmCheck.damage !== "AD" && botCmCheck.range_poke < 3) {
+        score -= 1.6;
+        maxScoreCap = Math.min(maxScoreCap, 6.2);
+        warnings.push(`Off-role Bot lane (${botCh} — ${Math.round(botRp * 100)}% pro Bot fit)`);
       }
     }
   }

@@ -244,7 +244,7 @@ export function EvidenceDrawer({
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
                         title="Search official YouTube match VOD"
-                        className="inline-flex items-center gap-0.5 rounded bg-[#F43F5E]/14 px-1.5 py-0.2 text-[#FDA4AF] hover:bg-[#F43F5E]/28 hover:text-white transition-colors"
+                        className="inline-flex items-center gap-0.5 rounded bg-[#F43F5E]/14 px-1.5 py-px text-[#FDA4AF] hover:bg-[#F43F5E]/28 hover:text-white transition-colors"
                       >
                         <span>{t(locale, "watch_official_vod")}</span>
                         <ExternalLink className="h-2.5 w-2.5" />
@@ -362,7 +362,7 @@ export function EvidenceDrawer({
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-0.5 rounded bg-[#F43F5E]/14 px-1.5 py-0.2 text-[#FDA4AF] hover:bg-[#F43F5E]/28 hover:text-white transition-colors"
+                          className="inline-flex items-center gap-0.5 rounded bg-[#F43F5E]/14 px-1.5 py-px text-[#FDA4AF] hover:bg-[#F43F5E]/28 hover:text-white transition-colors"
                         >
                           <span>{t(locale, "watch_official_vod")}</span>
                           <ExternalLink className="h-2.5 w-2.5" />

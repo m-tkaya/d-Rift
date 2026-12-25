@@ -169,7 +169,7 @@ export function ScrimIntelBar({
                     {entry.playerName} ({roleLabel(entry.role, locale)})
                   </span>
                   <span
-                    className={`rounded px-1 py-0.2 text-[9px] font-bold uppercase ${
+                    className={`rounded px-1 py-px text-[9px] font-bold uppercase ${
                       entry.threat === "must_ban"
                         ? "bg-[#F43F5E]/30 text-white"
                         : "bg-white/10 text-[#DDD6FE]"

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
@@ -26,25 +27,63 @@ import {
   X,
 } from "lucide-react";
 import { Toaster, toast } from "sonner";
-import { Bo5SeriesPlanner } from "./Bo5SeriesPlanner";
-import { ChampionFilmRoomModal } from "./ChampionFilmRoomModal";
-import { CommandSearchModal } from "./CommandSearchModal";
 import { DRiftLogo } from "./DRiftLogo";
 import { DraftCockpitView } from "./DraftCockpitView";
 import { EvidenceDrawer } from "./EvidenceDrawer";
-import { GuidedTour } from "./GuidedTour";
-import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
-import { MatchupPoolMatrixView } from "./MatchupPoolMatrixView";
-import { MethodologyDrawer } from "./MethodologyDrawer";
-import { PatchIntelDrawer } from "./PatchIntelDrawer";
-import { PlayerIntelligenceView, type PlayerLabExternalFocus } from "./PlayerIntelligenceView";
+import type { PlayerLabExternalFocus } from "./PlayerIntelligenceView";
 import { PrepBrief } from "./PrepBrief";
 import { PrintableStageSheet } from "./PrintableStageSheet";
-import { ProofLab } from "./ProofLab";
-import { ScoutingWorkspace } from "./ScoutingWorkspace";
-import { StageWhiteboardModal } from "./StageWhiteboardModal";
 import { getTeamTag, StageReveal, TeamCrest } from "./TacticalPrimitives";
 import { TeamSwitcherModal } from "./TeamSwitcherModal";
+
+const Bo5SeriesPlanner = dynamic(
+  () => import("./Bo5SeriesPlanner").then((m) => m.Bo5SeriesPlanner),
+  { ssr: false }
+);
+const ChampionFilmRoomModal = dynamic(
+  () => import("./ChampionFilmRoomModal").then((m) => m.ChampionFilmRoomModal),
+  { ssr: false }
+);
+const CommandSearchModal = dynamic(
+  () => import("./CommandSearchModal").then((m) => m.CommandSearchModal),
+  { ssr: false }
+);
+const GuidedTour = dynamic(
+  () => import("./GuidedTour").then((m) => m.GuidedTour),
+  { ssr: false }
+);
+const KeyboardShortcutsModal = dynamic(
+  () => import("./KeyboardShortcutsModal").then((m) => m.KeyboardShortcutsModal),
+  { ssr: false }
+);
+const MatchupPoolMatrixView = dynamic(
+  () => import("./MatchupPoolMatrixView").then((m) => m.MatchupPoolMatrixView),
+  { ssr: false }
+);
+const MethodologyDrawer = dynamic(
+  () => import("./MethodologyDrawer").then((m) => m.MethodologyDrawer),
+  { ssr: false }
+);
+const PatchIntelDrawer = dynamic(
+  () => import("./PatchIntelDrawer").then((m) => m.PatchIntelDrawer),
+  { ssr: false }
+);
+const PlayerIntelligenceView = dynamic(
+  () => import("./PlayerIntelligenceView").then((m) => m.PlayerIntelligenceView),
+  { ssr: false }
+);
+const ProofLab = dynamic(
+  () => import("./ProofLab").then((m) => m.ProofLab),
+  { ssr: false }
+);
+const ScoutingWorkspace = dynamic(
+  () => import("./ScoutingWorkspace").then((m) => m.ScoutingWorkspace),
+  { ssr: false }
+);
+const StageWhiteboardModal = dynamic(
+  () => import("./StageWhiteboardModal").then((m) => m.StageWhiteboardModal),
+  { ssr: false }
+);
 import {
   normalizeWorkspace,
   resolveDistinctMatchup,
@@ -276,6 +315,14 @@ export function DRiftApp({
   }, [theme]);
 
   const handleToggleTheme = useCallback(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.classList.add("theme-switching");
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          document.documentElement.classList.remove("theme-switching");
+        });
+      });
+    }
     setTheme((prev) => (prev === "light" ? "dark" : "light"));
   }, []);
 
@@ -959,6 +1006,7 @@ export function DRiftApp({
 
   // Live Fearless Draft Cockpit State
   const [gameNumber, setGameNumber] = useState<number>(1);
+  const [lastGameWinner, setLastGameWinner] = useState<"us" | "opp" | null>(null);
   const [ourMapSide, setOurMapSide] = useState<MapSide>("blue");
   const [ourIsFirstPick, setOurIsFirstPick] = useState<boolean>(true);
   const [actions, setActions] = useState<string[]>(() => Array(20).fill(""));
@@ -1161,6 +1209,7 @@ export function DRiftApp({
 
     setBurnedFearless((prev) => [...prev, ...newBurns]);
     setPriorSeriesBans(nextPriorBans);
+    setLastGameWinner(ourWon ? "us" : "opp");
     setGameNumber((g) => Math.min(5, g + 1));
     setActions(Array(20).fill(""));
     setActiveReplayGame(null);
@@ -1679,6 +1728,27 @@ export function DRiftApp({
                   </div>
                 </button>
 
+                {/* Compact Mobile/Tablet Matchup Switcher Pill (zero nav clipping on 390px!) */}
+                <div className="flex lg:hidden items-center gap-0.5 rounded-md bg-[#161922] border border-white/[0.1] p-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setGlobalSwitcherSide("our")}
+                    aria-label={`${ourTeam.team_name} — Switch our team`}
+                    className="inline-flex items-center rounded px-1.5 py-0.5 bg-[#1D4ED8]/25 text-[10px] font-extrabold text-white cursor-pointer"
+                  >
+                    <span>{getTeamTag(ourTeam.team_name)}</span>
+                  </button>
+                  <span className="text-[9px] font-bold text-[#64748B]">vs</span>
+                  <button
+                    type="button"
+                    onClick={() => setGlobalSwitcherSide("opp")}
+                    aria-label={`${oppTeam.team_name} — Switch opponent`}
+                    className="inline-flex items-center rounded px-1.5 py-0.5 bg-[#DC2626]/25 text-[10px] font-extrabold text-white cursor-pointer"
+                  >
+                    <span>{getTeamTag(oppTeam.team_name)}</span>
+                  </button>
+                </div>
+
                 {/* Crisp Official-Logo Matchup Switcher Pill */}
                 <div className="hidden lg:flex items-center gap-1 rounded-lg bg-[#161922] border border-white/[0.09] p-0.5">
                   <button
@@ -1783,11 +1853,12 @@ export function DRiftApp({
                 <button
                   type="button"
                   onClick={handleStartTour}
+                  aria-label="60-Second Guided Demo"
                   title="60-Second Guided Demo"
-                  className="tactical-btn inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[#CBD5E1] hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                  className="tactical-btn inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2 sm:px-2.5 py-1.5 text-[12px] font-medium text-[#CBD5E1] hover:bg-white/[0.08] hover:text-white cursor-pointer"
                 >
                   <Play className="h-3 w-3 shrink-0 fill-current text-white" />
-                  <span>{t(locale, "nav_demo_btn")}</span>
+                  <span className="hidden sm:inline">{t(locale, "nav_demo_btn")}</span>
                 </button>
 
                 {/* Crisp Studio Light / Broadcast Obsidian Dark Toggle */}
@@ -2074,7 +2145,7 @@ export function DRiftApp({
                 >
                   <Keyboard className="h-3 w-3 text-[#1D4ED8]" />
                   <span className="hidden sm:inline">{t(locale, "shortcuts_btn")}</span>
-                  <kbd className="rounded bg-[#EEF0F4] px-1 py-0.2 font-mono text-[9.5px] text-[#334155]">
+                  <kbd className="rounded bg-[#EEF0F4] px-1 py-px font-mono text-[9.5px] text-[#334155]">
                     ?
                   </kbd>
                 </button>
@@ -2101,9 +2172,11 @@ export function DRiftApp({
                     return (
                       <button
                         key={tabId}
+                        id={`prep-tab-${tabId}`}
                         type="button"
                         role="tab"
                         aria-selected={active}
+                        aria-controls={`prep-panel-${tabId}`}
                         onClick={() => navigateWorkspace(tabId)}
                         className={`tactical-btn shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium cursor-pointer ${
                           active
@@ -2119,7 +2192,7 @@ export function DRiftApp({
                         <span className="whitespace-nowrap">{label}</span>
                         {countBadge && (
                           <span
-                            className={`rounded px-1.5 py-0.2 font-mono text-[10px] ${
+                            className={`rounded px-1.5 py-px font-mono text-[10px] ${
                               active
                                 ? "bg-[#2563EB] text-white font-semibold"
                                 : "bg-[#EEF0F4] text-[#475569]"
@@ -2167,6 +2240,11 @@ export function DRiftApp({
             )}
 
             <StageReveal transitionKey={workspace}>
+            <div
+              id={isPrepHub ? `prep-panel-${workspace}` : undefined}
+              role={isPrepHub ? "tabpanel" : undefined}
+              aria-labelledby={isPrepHub ? `prep-tab-${workspace}` : undefined}
+            >
             {workspace === "prep" && (
               <PrepBrief
                 teamsIndex={teamsIndex}
@@ -2363,6 +2441,7 @@ export function DRiftApp({
                 locale={locale}
               />
             )}
+            </div>
             </StageReveal>
           </main>
 
@@ -2616,6 +2695,13 @@ export function DRiftApp({
         ourLineup={ourLineup}
         oppLineup={oppLineup}
         gameNumber={gameNumber}
+        rofsSelector={
+          gameNumber === 1 || lastGameWinner === null
+            ? "us"
+            : lastGameWinner === "us"
+              ? "opp"
+              : "us"
+        }
         bo5Plans={bo5Plans}
         scrimIntel={scrimIntel}
         coachNotes={getRelevantCoachNotes(coachNotes, {

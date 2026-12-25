@@ -600,6 +600,7 @@ export type CompIdentityKey =
   | "split_131"
   | "pick_tempo"
   | "tank_stall"
+  | "utility_stall"
   | "balanced_skirmish";
 
 export interface TeamCompIdentity {
@@ -706,7 +707,7 @@ function classifySideIdentity(
   if (entries.length === 0) {
     key = "balanced_skirmish";
   } else if (entries.length >= 4 && trueCarries === 0) {
-    key = "tank_stall";
+    key = avgFrontline >= 1.5 ? "tank_stall" : "utility_stall";
   } else if ((archCounts.poke_siege ?? 0) >= 2 || avgPoke >= 2.2) {
     key = "poke_siege";
   } else if ((archCounts.split_131 ?? 0) >= 2 && avgFrontline < 1.5) {
@@ -734,6 +735,7 @@ function classifySideIdentity(
     split_131: { en: "1-3-1 Side-Lane Pressure", spikeEn: "20m+ Side-Lane" },
     pick_tempo: { en: "Vision Pick & Catch", spikeEn: "14–25m Picks" },
     tank_stall: { en: "Full Tank / Low-Carry Stall", spikeEn: "Low-DPS Stall" },
+    utility_stall: { en: "Zero-Carry Utility / Support Stall", spikeEn: "No-Carry Stall" },
     balanced_skirmish: { en: "Balanced 2v2 Skirmish", spikeEn: "All-Phase" },
   };
 
@@ -767,8 +769,29 @@ export function computeCompWinCondition(params: {
   const oppIdentity = classifySideIdentity(oppPicks, model, locale);
 
   const ready = ourPicks.length >= 2 && oppPicks.length >= 2;
-  const ourZeroCarry = ourPicks.length >= 4 && ourIdentity.key === "tank_stall";
-  const oppZeroCarry = oppPicks.length >= 4 && oppIdentity.key === "tank_stall";
+  const ourZeroCarry =
+    ourPicks.length >= 4 && (ourIdentity.key === "tank_stall" || ourIdentity.key === "utility_stall");
+  const oppZeroCarry =
+    oppPicks.length >= 4 && (oppIdentity.key === "tank_stall" || oppIdentity.key === "utility_stall");
+
+  const countSevereOffRole = (picks: string[]) => {
+    if (picks.length < 4) return 0;
+    const rm = assignBestRoleMap(picks, model);
+    let cnt = 0;
+    for (const r of ROLES) {
+      const ch = rm[r];
+      if (ch && (model.champions[ch]?.role_probs[r] ?? 0) < 0.05) cnt++;
+    }
+    return cnt;
+  };
+  const ourOffRoleCnt = countSevereOffRole(ourPicks);
+  const oppOffRoleCnt = countSevereOffRole(oppPicks);
+  const ourSumFront = ourPicks.reduce((a, c) => a + (model.champions[c]?.frontline ?? 0), 0);
+  const oppSumFront = oppPicks.reduce((a, c) => a + (model.champions[c]?.frontline ?? 0), 0);
+  const ourTanklessGlass = ourPicks.length >= 4 && ourSumFront === 0;
+  const oppTanklessGlass = oppPicks.length >= 4 && oppSumFront === 0;
+  const ourStructuralCollapse = ourZeroCarry || ourTanklessGlass || ourOffRoleCnt >= 2;
+  const oppStructuralCollapse = oppZeroCarry || oppTanklessGlass || oppOffRoleCnt >= 2;
 
   const ourLateScore = computeCarryWeightedLateScore(ourPicks, model);
   const oppLateScore = computeCarryWeightedLateScore(oppPicks, model);
@@ -776,9 +799,9 @@ export function computeCompWinCondition(params: {
 
   let clockOwner: "ours" | "opp" | "even" = "even";
   if (ready) {
-    if (ourZeroCarry && !oppZeroCarry) clockOwner = "opp";
-    else if (oppZeroCarry && !ourZeroCarry) clockOwner = "ours";
-    else if (ourZeroCarry && oppZeroCarry) clockOwner = "even";
+    if (ourStructuralCollapse && !oppStructuralCollapse) clockOwner = "opp";
+    else if (oppStructuralCollapse && !ourStructuralCollapse) clockOwner = "ours";
+    else if (ourStructuralCollapse && oppStructuralCollapse) clockOwner = "even";
     else clockOwner = lateDiff >= 0.3 ? "ours" : lateDiff <= -0.3 ? "opp" : "even";
   }
 
@@ -787,6 +810,9 @@ export function computeCompWinCondition(params: {
   if (ready) {
     if (ourZeroCarry) {
       callouts.push({ label: "0-Carry Comp — No Late DPS", tone: "warning" });
+    }
+    if (ourOffRoleCnt >= 2) {
+      callouts.push({ label: "Severe Off-Role Comp — Unstable Scaling", tone: "warning" });
     }
 
     const engageGap = ourIdentity.avgEngage - oppIdentity.avgEngage;
@@ -797,7 +823,6 @@ export function computeCompWinCondition(params: {
     }
 
     const ourTrueTanks = ourPicks.filter((c) => isTruePrimaryTank(model.champions[c])).length;
-    const ourSumFront = ourPicks.reduce((a, c) => a + (model.champions[c]?.frontline ?? 0), 0);
     const hasReliableFrontline = ourTrueTanks >= 1 && ourSumFront >= 4;
     const frontGap = ourIdentity.avgFrontline - oppIdentity.avgFrontline;
     if (
@@ -1384,6 +1409,29 @@ export function buildSeason16Whiteboard(params: {
   const startK = prefersTop ? startTop.k : startTop.n - startTop.k;
   const isEvenStart = startTop.n > 0 && startTop.rate >= 0.43 && startTop.rate <= 0.57;
 
+  // Simpson's Paradox guard: match StageWhiteboardModal & PrepBrief (>=20pp Blue vs Red divergence)
+  const blueSum = oppTeam.explorer?.scenarios?.blue?.summary;
+  const redSum = oppTeam.explorer?.scenarios?.red?.summary;
+  const blueTopRate = blueSum?.jungle_start_top_rate;
+  const redTopRate = redSum?.jungle_start_top_rate;
+  const blueStartN = blueSum?.jungle_start_n ?? blueSum?.games ?? 0;
+  const redStartN = redSum?.jungle_start_n ?? redSum?.games ?? 0;
+  const sideSplitStart =
+    blueTopRate !== null &&
+    blueTopRate !== undefined &&
+    redTopRate !== null &&
+    redTopRate !== undefined &&
+    blueStartN >= 3 &&
+    redStartN >= 3 &&
+    Math.round(Math.abs(blueTopRate - redTopRate) * 100) >= 20
+      ? {
+          blueTopPct: Math.round(blueTopRate * 100),
+          redTopPct: Math.round(redTopRate * 100),
+          blueN: blueStartN,
+          redN: redStartN,
+        }
+      : null;
+
   const gankOrder: Array<["top" | "mid" | "bot", number]> = [
     ["top", m.first_gank_shares.top],
     ["mid", m.first_gank_shares.mid],
@@ -1409,12 +1457,16 @@ export function buildSeason16Whiteboard(params: {
       {
         timeLabel: "1:30",
         title: "Opening Camp Start",
-        headline: isEvenStart
-          ? `50/50 Split (${startPct}%)`
-          : `${startPct}% ${prefersTop ? "Top" : "Bot"} Quadrant`,
-        detail: isEvenStart
-          ? `${jgName} (${startK}/${startTop.n}g) splits top/bot starts evenly at 1:30 camp spawn — place Lv1 river ward.`
-          : `${jgName} (${startK}/${startTop.n}g) clears ${prefersTop ? "top-to-bot" : "bot-to-top"} from 1:30 camp spawn.`,
+        headline: sideSplitStart
+          ? `Side-Split: Blue ${sideSplitStart.blueTopPct}% / Red ${sideSplitStart.redTopPct}% Top`
+          : isEvenStart
+            ? `50/50 Split (${startPct}%)`
+            : `${startPct}% ${prefersTop ? "Top" : "Bot"} Quadrant`,
+        detail: sideSplitStart
+          ? `${jgName} flips 1:30 clear by map side (Blue ${sideSplitStart.blueTopPct}% Top, n=${sideSplitStart.blueN} vs Red ${sideSplitStart.redTopPct}% Top, n=${sideSplitStart.redN}) — adjust Lv1 ward by side.`
+          : isEvenStart
+            ? `${jgName} (${startK}/${startTop.n}g) splits top/bot starts evenly at 1:30 camp spawn — place Lv1 river ward.`
+            : `${jgName} (${startK}/${startTop.n}g) clears ${prefersTop ? "top-to-bot" : "bot-to-top"} from 1:30 camp spawn.`,
         tone: "blue",
       },
       {
@@ -1451,12 +1503,16 @@ export function buildSeason16Whiteboard(params: {
     {
       timeLabel: "0:55",
       title: "Opening Camp Start",
-      headline: isEvenStart
-        ? `50/50 Split (${startPct}%)`
-        : `${startPct}% ${prefersTop ? "Top" : "Bot"} Quadrant`,
-      detail: isEvenStart
-        ? `${jgName} (${startK}/${startTop.n}g) splits top/bot starts evenly at 0:55 camp spawn — place Lv1 river ward.`
-        : `${jgName} (${startK}/${startTop.n}g) clears ${prefersTop ? "top-to-bot" : "bot-to-top"} at camp spawn.`,
+      headline: sideSplitStart
+        ? `Side-Split: Blue ${sideSplitStart.blueTopPct}% / Red ${sideSplitStart.redTopPct}% Top`
+        : isEvenStart
+          ? `50/50 Split (${startPct}%)`
+          : `${startPct}% ${prefersTop ? "Top" : "Bot"} Quadrant`,
+      detail: sideSplitStart
+        ? `${jgName} flips 0:55 clear by map side (Blue ${sideSplitStart.blueTopPct}% Top, n=${sideSplitStart.blueN} vs Red ${sideSplitStart.redTopPct}% Top, n=${sideSplitStart.redN}) — adjust Lv1 ward by side.`
+        : isEvenStart
+          ? `${jgName} (${startK}/${startTop.n}g) splits top/bot starts evenly at 0:55 camp spawn — place Lv1 river ward.`
+          : `${jgName} (${startK}/${startTop.n}g) clears ${prefersTop ? "top-to-bot" : "bot-to-top"} at camp spawn.`,
       tone: "blue",
     },
     {
@@ -1571,21 +1627,25 @@ export function generateAutoStageRules(params: {
       (c.when_burned_fallbacks?.length ?? 0) > 0
   );
   if (denial && denial.champion && denial.when_burned_fallbacks) {
-    const fb = denial.when_burned_fallbacks
-      .slice(0, 2)
+    const topFallbacks = denial.when_burned_fallbacks.slice(0, 2);
+    const hasWinningFallback =
+      topFallbacks.length > 0 && topFallbacks[0].games >= 2 && topFallbacks[0].wr >= 0.5;
+    const fb = topFallbacks
       .map((f) => `${f.champion} (${f.games}g, ${Math.round(f.wr * 100)}%)`)
       .join(" / ");
     rules.push({
       id: `auto-denial-${oppTeam.team_id}`,
       teamId: oppTeam.team_id,
       ifCondition: `${denial.champion} is banned or burned vs ${oppTeam.team_name}`,
-      thenAction: `Prep for ${denial.player_name}'s proven fallback: ${fb}`,
+      thenAction: `Prep for ${denial.player_name}'s ${hasWinningFallback ? "proven" : "most frequent"} fallback: ${fb}`,
       createdAt: "GRID",
       auto: true,
     });
   }
 
-  const protect = ourTeam.protect_our_picks.find((p) => activeOurNames.has(p.player_name));
+  const protect = ourTeam.protect_our_picks.find(
+    (p) => activeOurNames.has(p.player_name) && p.player_wr >= 0.5
+  );
   if (protect) {
     const ourPl = Object.values(effOurLineup).find((p) => p.player_name === protect.player_name);
     const backup = ourPl?.pool.find((p) => p.champion !== protect.champion && p.games >= 2);
@@ -1806,6 +1866,9 @@ export function shortTeamLabel(
     if (tokens[0].toLowerCase() === "team" && tokens.length >= 2) {
       return tokens[1];
     }
+    if (/^\d+$/.test(tokens[0]) && tokens.length >= 2) {
+      return `${tokens[0]}${tokens[1][0].toUpperCase()}`;
+    }
     return tokens[0];
   };
   const mine = compact(raw);
@@ -1983,12 +2046,23 @@ function assessExecutionDifficulty(
 export function computeFiveAxisCompAudit(params: {
   ourPicks: string[];
   oppPicks: string[];
+  ourRoleOverrides?: Partial<Record<string, Role>>;
+  oppRoleOverrides?: Partial<Record<string, Role>>;
   ourTeam?: TeamDossier;
   oppTeam?: TeamDossier;
   model: DraftModelBundle;
   locale?: Locale;
 }): FiveAxisCompAudit {
-  const { ourPicks, oppPicks, ourTeam, oppTeam, model, locale = "en" } = params;
+  const {
+    ourPicks,
+    oppPicks,
+    ourRoleOverrides,
+    oppRoleOverrides,
+    ourTeam,
+    oppTeam,
+    model,
+    locale = "en",
+  } = params;
   const ours = summarizeCompMetrics(ourPicks, model);
   const opps = summarizeCompMetrics(oppPicks, model);
   const ready = ours.n >= 2 && opps.n >= 2;
@@ -2099,9 +2173,9 @@ export function computeFiveAxisCompAudit(params: {
   checkSideFlags("our", ours, opps, ourName);
   checkSideFlags("opp", opps, ours, oppName);
 
-  // Symmetric Bot-Sup 2v2 + Team-Sup + Core Mechanics Synergy Comparison
-  const ourSyn = evaluateCompSynergySide(ourPicks, oppPicks, model, locale);
-  const oppSyn = evaluateCompSynergySide(oppPicks, ourPicks, model, locale);
+  // Symmetric Bot-Sup 2v2 + Team-Sup + Core Mechanics Synergy Comparison (honors manual Flex overrides!)
+  const ourSyn = evaluateCompSynergySide(ourPicks, oppPicks, model, locale, undefined, ourRoleOverrides);
+  const oppSyn = evaluateCompSynergySide(oppPicks, ourPicks, model, locale, undefined, oppRoleOverrides);
   const synReady = ours.n >= 2 && opps.n >= 2;
   const synDelta = Number((ourSyn.score - oppSyn.score).toFixed(1));
   const synergyAudit: CompSynergyComparison = {
@@ -2808,6 +2882,7 @@ const COMP_SHORT_LABELS: Record<CompIdentityKey, string> = {
   split_131: "1-3-1 Split",
   pick_tempo: "Pick Tempo",
   tank_stall: "0-Carry Stall",
+  utility_stall: "0-Carry Utility",
   balanced_skirmish: "2v2 Skirmish",
 };
 
@@ -3394,6 +3469,7 @@ export interface CoachFocusAwareSuggestion extends ScrimAwareSuggestion {
   focusNote?: string;
   compGuardNote?: string;
   compGuardWarning?: string;
+  compGuardApplied?: boolean;
   synergyBadges?: string[];
 }
 
@@ -3791,12 +3867,15 @@ export function applyCoachPickCompGuard(params: {
 
   if (suggestions.length === 0) return [];
 
+  const rawTop1Champion = suggestions[0]?.champion;
+  const policyTemp = Math.max(0.1, model.policy_weights?.policy_temperature ?? 1.0);
+
   // Recover full-pool unranked tail partition mass from incoming suggestions so post-guard
   // Softmax probabilities remain calibrated across the entire champion pool (never 100% Top-3 inflation!).
   const sumOrigProb = suggestions.reduce((acc, s) => acc + Math.max(0, s.probability), 0);
   const logZEstimates = suggestions
     .filter((s) => s.probability > 1e-5 && s.probability < 0.99 && Number.isFinite(s.score))
-    .map((s) => s.score - Math.log(s.probability))
+    .map((s) => s.score / policyTemp - Math.log(s.probability))
     .sort((a, b) => a - b);
   const logZOrig =
     logZEstimates.length > 0
@@ -4051,6 +4130,16 @@ export function applyCoachPickCompGuard(params: {
       (cm, r) => r !== "support" && (cm.damage === "AD" || cm.damage === "AP" || cm.damage === "MIX")
     );
   }
+  if (hasLowShredBotVsTanks) {
+    injectStructuralCandidates(
+      (cm, r) => r !== "support" && cm.damage !== "TANK" && (cm.tank_shred ?? 1) >= 2
+    );
+  }
+  if (allyHasImmobileHyper && enemyEngage >= 7 && allyPeel <= 4 && openRoles.includes("support")) {
+    injectStructuralCandidates(
+      (cm, r) => r === "support" && (PEEL_WARDEN_SUPS.has(cm.name) || cm.peel >= 3)
+    );
+  }
 
   const guarded: CoachFocusAwareSuggestion[] = [];
   for (const item of byChamp.values()) {
@@ -4146,15 +4235,22 @@ export function applyCoachPickCompGuard(params: {
     // 2. Hard Primary Tank / Frontline Floor (closes 2-bruiser bypass & Rakan fake-tank)
     if (criticalTankless && isFrontRole) {
       if (isTank) {
-        hardDelta += nPicked >= 4 ? 3.4 : isLastFrontSlot ? 2.5 : 1.75;
+        hardDelta +=
+          nPicked >= 4
+            ? 3.4
+            : isLastFrontSlot
+              ? 2.65
+              : maxAllyFront === 0 && nPicked >= 3
+                ? 2.45
+                : 1.75;
         notes.push("Fixes missing primary tank frontline");
         item.tags = ["Adds Tank", ...item.tags.filter((x) => x !== "Adds Tank")].slice(0, 3);
       } else if (cm.frontline === 2) {
         if (nPicked >= 4 || isLastFrontSlot) {
           hardDelta -= 0.65;
           warn = warn ?? "Warning: Bruiser only — leaves comp without a primary tank";
-        } else {
-          hardDelta += 0.15;
+        } else if (maxAllyFront > 0) {
+          hardDelta += 0.1;
         }
       } else if (cm.frontline === 1) {
         hardDelta -= nPicked >= 4 ? 2.4 : isLastFrontSlot ? 1.8 : 0.75;
@@ -4163,12 +4259,13 @@ export function applyCoachPickCompGuard(params: {
         hardDelta -= nPicked >= 4 ? 3.8 : isLastFrontSlot ? 2.6 : 1.25;
         warn = warn ?? "Warning: 0 frontline — leaves team completely tankless";
       }
-    } else if (softNeedsFront && isFrontRole && isTank) {
-      softDelta += hasCarryJglNeedsTankPair ? 1.05 : 0.85;
+    } else if (softNeedsFront && isFrontRole && isTank && hasCarryJglNeedsTankPair) {
+      softDelta += 0.75;
       notes.push("Adds 5v5 primary tank frontline");
     }
 
     // 3. Hard Damage Split (support weighted 0.25) & 0-Carry Protection
+    // (Soft early AD/AP pairing is now learned directly by V4.1 `pick_carry_dmg_balance_w`!)
     if (criticalZeroCarry && isCarryRole) {
       if (cm.damage === "AD" || cm.damage === "AP" || cm.damage === "MIX") {
         hardDelta += 2.6;
@@ -4198,25 +4295,13 @@ export function applyCoachPickCompGuard(params: {
         hardDelta -= 2.6;
         warn = warn ?? "Warning: Leaves comp Full-AP (0 AD)";
       }
-    } else if (hasAdMidNeedsApPair && isCarryRole && cm.damage === "AP") {
-      softDelta += 0.45;
-    } else if (hasApBotNeedsAdPair && isCarryRole && cm.damage === "AD") {
-      softDelta += 0.45;
     }
 
-    // 4. Secondary Tactical Signals (damped for low-presence niche picks & non-starters)
+    // 4. Secondary Tactical Signals (thinned: V4.1 ML natively learns comfort, lane counter, carry balance & sidelane!)
     const isLowPresenceNiche = cm.patch_presence < 0.08 && cm.pro_picks < 60 && roleEval.games < 2;
     const nichePosScale = isLowPresenceNiche ? 0.5 : roleEval.isMetaReach ? 0.68 : roleEval.games < 2 ? 0.8 : 1.0;
 
-    // Reward proven winning team starter signatures so global staples don't flatten team identity
-    if (comfortSlider >= 35 && roleEval.games >= 3 && roleEval.rawWr >= 0.5) {
-      softDelta += Math.min(
-        0.78,
-        0.32 + (roleEval.rawWr - 0.46) * 1.1 + Math.min(0.25, Math.log1p(roleEval.games - 2) * 0.12)
-      );
-    }
-
-    // Opponent-tailored direct lane counter signal (breaks global staple convergence!)
+    // Light opponent-tailored direct lane counter tie-breaker (avoids fighting V4.1 learned `pick_ctr_w`)
     const enemyLaneChamp = oppByRole.get(resolvedRole);
     if (enemyLaneChamp) {
       const lcFor = model.lane_counters.find(
@@ -4228,10 +4313,10 @@ export function applyCoachPickCompGuard(params: {
       );
       if (lcFor) {
         const rawCtr =
-          (lcFor.elo_edge * 8.5 + (lcFor.avg_gd14 ?? 0) / 850) * Math.min(1, lcFor.games / 10);
-        const boundedCtr = Math.max(-0.55, Math.min(0.65, rawCtr));
+          (lcFor.elo_edge * 5.0 + (lcFor.avg_gd14 ?? 0) / 1300) * Math.min(1, lcFor.games / 10);
+        const boundedCtr = Math.max(-0.35, Math.min(0.35, rawCtr));
         softDelta += boundedCtr > 0 ? boundedCtr * (roleEval.isMetaReach ? 0.65 : 1.0) : boundedCtr;
-        if (boundedCtr >= 0.3) {
+        if (boundedCtr >= 0.22) {
           notes.push(`Counter vs ${enemyLaneChamp}`);
         }
       } else {
@@ -4242,49 +4327,67 @@ export function applyCoachPickCompGuard(params: {
             x.vs === item.champion &&
             x.games >= 4
         );
-        if (lcAgainst && lcAgainst.elo_edge >= 0.03) {
-          softDelta -= Math.min(0.5, lcAgainst.elo_edge * 7.5);
+        if (lcAgainst && lcAgainst.elo_edge >= 0.04) {
+          softDelta -= Math.min(0.35, lcAgainst.elo_edge * 5.5);
         }
       }
     }
 
     if ((needsTankShred || hasLowShredBotVsTanks) && isCarryRole) {
       if (shred >= 3) {
-        softDelta += (hasLowShredBotVsTanks ? 1.35 : 0.95) * nichePosScale;
+        if (hasLowShredBotVsTanks) {
+          hardDelta += 1.65 * nichePosScale;
+        } else {
+          softDelta += 0.8 * nichePosScale;
+        }
         notes.push(`High tank-shred vs ${enemyTanks} tanks`);
       } else if (shred === 2) {
-        softDelta += (hasLowShredBotVsTanks ? 0.7 : 0.45) * nichePosScale;
+        if (hasLowShredBotVsTanks) {
+          hardDelta += 0.9 * nichePosScale;
+        } else {
+          softDelta += 0.35 * nichePosScale;
+        }
       } else if (enemyTanks >= 2 && shred <= 1) {
-        softDelta -= hasLowShredBotVsTanks ? 0.65 : 0.4;
+        if (hasLowShredBotVsTanks) {
+          hardDelta -= 1.05;
+        } else {
+          softDelta -= 0.35;
+        }
       }
     }
     if (needsWaveclear && (resolvedRole === "mid" || resolvedRole === "bot")) {
       if (wc >= 2) {
-        softDelta += 0.65 * nichePosScale;
+        softDelta += 0.55 * nichePosScale;
         if (wc === 3) notes.push("Strong waveclear");
       } else {
-        softDelta -= 0.75;
+        softDelta -= 0.65;
       }
     }
     if (needsLockdown && cc >= 3) {
-      softDelta += 0.55 * nichePosScale;
+      softDelta += 0.45 * nichePosScale;
       notes.push("Point-and-click lockdown vs mobility");
     }
     // Anti-Dive Disengage / Peel Tank preference when protecting an immobile scaling carry vs heavy dive
     if (
       allyHasImmobileHyper &&
-      enemyEngage >= 6 &&
-      allyPeel <= 3 &&
+      enemyEngage >= 7 &&
+      allyPeel <= 4 &&
       (resolvedRole === "support" || resolvedRole === "top")
     ) {
       if (PEEL_WARDEN_SUPS.has(item.champion) || (cm.peel >= 3 && isTank)) {
-        softDelta += 1.05 * nichePosScale;
+        hardDelta += 1.35 * nichePosScale;
         notes.push("Anti-dive peel vs heavy engage");
-      } else if ((item.champion === "Nautilus" || item.champion === "Leona") && allyEng <= 2) {
-        softDelta -= 0.45;
+      } else if (
+        resolvedRole === "support" &&
+        (item.champion === "Nautilus" ||
+          item.champion === "Leona" ||
+          item.champion === "Alistar" ||
+          item.champion === "Rell")
+      ) {
+        hardDelta -= 0.75;
       }
     } else if (needsAntiDivePeel && cm.peel >= 2) {
-      softDelta += 0.48 * nichePosScale;
+      softDelta += 0.4 * nichePosScale;
     }
     // Mechanical Yasuo Knockup Enabler & Enemy Split-Pusher Side-Lane Answer
     if (allyHasYasuo && allyKnockupCount < 2 && KNOCKUP_ENABLERS.has(item.champion)) {
@@ -4297,20 +4400,17 @@ export function applyCoachPickCompGuard(params: {
       (resolvedRole === "top" || resolvedRole === "mid") &&
       (cm.sidelane ?? 1) >= 2
     ) {
-      softDelta += 0.65 * nichePosScale;
+      softDelta += 0.4 * nichePosScale;
       notes.push("Side-lane answer vs enemy split-push");
     }
     if (allyEarlyOnly >= 2 && cm.scaling >= 3 && cm.early_prio <= 1) {
-      softDelta -= 0.65;
+      softDelta -= 0.55;
     } else if (allyLateOnly >= 2 && cm.early_prio >= 3 && cm.scaling <= 1) {
-      softDelta -= 0.65;
-    }
-    if (slotPhase === 1) {
-      const flexRoles = ROLES.filter((r) => (cm.role_probs[r] ?? 0) >= 0.22).length;
-      if (flexRoles >= 2) softDelta += 0.22;
+      softDelta -= 0.55;
     }
 
     // 4b. Unified 5v5 Teamfight Combos, Bot-Sup 2v2, Team-Sup, Sejuani/Yone/Nidalee, Cross-Role & Map-Economy
+    // Keep negative clash penalties at 1.0x while damping positive nudges so V4.1 ML drives normal picks!
     const synInc = evaluateIncrementalPickSynergy({
       candidate: item.champion,
       role: resolvedRole,
@@ -4321,7 +4421,7 @@ export function applyCoachPickCompGuard(params: {
       model,
       locale: "en",
     });
-    const synPosScale = roleEval.isMetaReach ? 0.65 : roleEval.games < 2 ? 0.8 : 0.95;
+    const synPosScale = roleEval.isMetaReach ? 0.35 : roleEval.games < 2 ? 0.45 : 0.55;
     softDelta += synInc.delta > 0 ? synInc.delta * synPosScale : synInc.delta;
     if (synInc.warning) warn = warn ?? synInc.warning;
     for (const b of synInc.badges) notes.push(b);
@@ -4385,6 +4485,7 @@ export function applyCoachPickCompGuard(params: {
       score: nextScore,
       compGuardNote: notes.length > 0 ? Array.from(new Set(notes)).slice(0, 2).join(" · ") : item.compGuardNote,
       compGuardWarning: warn ?? item.compGuardWarning,
+      compGuardApplied: Math.abs(delta) >= 0.35 || Boolean(warn),
       synergyBadges: synInc.badges.length > 0 ? synInc.badges : item.synergyBadges,
     });
   }
@@ -4395,7 +4496,7 @@ export function applyCoachPickCompGuard(params: {
   // Preserves the unranked champion tail partition mass so Top-3 never artificially inflates to 100%,
   // and Pick probabilities remain invariant to `limit` and comparable to Ban probabilities.
   const maxS = Math.max(...guarded.map((x) => x.score));
-  const expsAll = guarded.map((x) => Math.exp(Math.max(-20, x.score - maxS)));
+  const expsAll = guarded.map((x) => Math.exp(Math.max(-20, (x.score - maxS) / policyTemp)));
   const sumGuardedExp = expsAll.reduce((a, b) => a + b, 0) || 1;
   const availCount = Math.max(guarded.length, Object.keys(model.champions).length - unavailable.size);
 
@@ -4408,7 +4509,7 @@ export function applyCoachPickCompGuard(params: {
         0.5,
         1 - injectedCount / Math.max(10, availCount - suggestions.length)
       );
-      tailExp = pTailOrig * tailAdjust * Math.exp(Math.max(-20, Math.min(20, logZOrig - maxS)));
+      tailExp = pTailOrig * tailAdjust * Math.exp(Math.max(-20, Math.min(20, logZOrig - maxS / policyTemp)));
     } else {
       // Fallback tail mass when incoming suggestions have no usable probability calibration
       tailExp = sumGuardedExp * Math.min(3.0, remainingTailChamps / Math.max(8, guarded.length));
@@ -4418,6 +4519,8 @@ export function applyCoachPickCompGuard(params: {
   const totalZ = sumGuardedExp + tailExp;
   return guarded.slice(0, limit).map((x, idx) => ({
     ...x,
+    compGuardApplied:
+      x.compGuardApplied || (idx === 0 && Boolean(rawTop1Champion) && x.champion !== rawTop1Champion),
     probability: Number(Math.min(0.85, Math.max(0.005, expsAll[idx] / totalZ)).toFixed(5)),
   }));
 }
@@ -4727,7 +4830,12 @@ export function computeCrossRoleCompBlueprints(params: {
   }
 
   // Rule 5: Double-Carry Power-Window Sync (Late Hyper-Carry + Heavy Enemy Engage -> Peel; Early Snowball -> Tempo)
-  if (allyLateHyper && enemyEngage >= 7 && allyPeel <= 3 && isRoleOpen("support")) {
+  if (
+    allyLateHyper &&
+    enemyEngage >= 7 &&
+    (allyPeel <= 3 || (enemyEngage >= 8 && allyPeel <= 4)) &&
+    isRoleOpen("support")
+  ) {
     const peelOpts = pickBestForRole(
       "support",
       (cm) => cm.peel >= 3,
@@ -5883,14 +5991,16 @@ export function buildOpponentLockInIntel(params: {
         if (lc.elo_edge < 0.01 && (lc.avg_gd14 ?? 0) < 120) continue;
         const ourHit = ourStarter?.pool?.find((p) => p.champion === lc.champ);
         const comfortBonus = ourHit
-          ? ourHit.games >= 3 && ourHit.raw_wr < 0.4
-            ? -0.65
-            : Math.min(
-                2.2,
-                0.4 +
-                  ourHit.games * 0.16 +
-                  (ourHit.raw_wr >= 0.55 ? 0.75 : ourHit.raw_wr >= 0.45 ? 0.25 : -0.2)
-              )
+          ? ourHit.games >= 4 && ourHit.raw_wr === 0
+            ? -3.5
+            : ourHit.games >= 3 && ourHit.raw_wr < 0.4
+              ? -2.4
+              : Math.min(
+                  2.2,
+                  0.4 +
+                    ourHit.games * 0.16 +
+                    (ourHit.raw_wr >= 0.55 ? 0.75 : ourHit.raw_wr >= 0.45 ? 0.25 : -0.2)
+                )
           : 0;
         const sampleWeight = Math.min(1, lc.games / 12) * (lc.games < 6 ? 0.78 : 1.0);
         const sc =
@@ -6645,21 +6755,30 @@ function classifyBot2v2Style(
     const sumEarly = botCm.early_prio + supCm.early_prio;
     const sumScale = botCm.scaling + supCm.scaling;
     const sumPeel = botCm.peel + supCm.peel;
-    if (sumPoke >= 5 || (sumPoke >= 4 && sumEng <= 2 && POKE_PUSH_SUPS.has(sup!))) {
-      return "Poke / Push";
-    }
-    if (
-      sumEng >= 4 ||
-      (ALLIN_CC_BOTS.has(bot!) && HARD_CC_ENGAGE_SUPS.has(sup!)) ||
-      (HARD_CC_ENGAGE_SUPS.has(sup!) && sumEng >= 3 && sumPoke <= 3)
-    ) {
-      return "Hard Engage / All-In";
-    }
+    // 1. Hyper-Scale / Peel takes precedence for scaling ADCs paired with wardens/enchanters
+    //    (e.g. Smolder+Milio, Jinx+Lulu, Zeri+Lulu, Aphelios+Thresh)
     if (
       (HYPER_CARRY_BOTS.has(bot!) && PEEL_WARDEN_SUPS.has(sup!)) ||
       (sumScale >= 5 && sumPeel >= 3 && sumEarly <= 3)
     ) {
       return "Hyper-Scale / Peel";
+    }
+    // 2. Poke / Push (high range-poke duos or pure poke mage/marksman bots like Ziggs/Caitlyn/Ezreal)
+    if (
+      sumPoke >= 5 ||
+      (botCm.range_poke >= 3 && botCm.engage === 0 && sumPoke >= 3) ||
+      (sumPoke >= 4 && sumEng <= 2 && POKE_PUSH_SUPS.has(sup!))
+    ) {
+      return "Poke / Push";
+    }
+    // 3. Hard Engage / All-In requires actual engage support commitment (not Peel Wardens like Braum)
+    const isEngageSup = HARD_CC_ENGAGE_SUPS.has(sup!) && !PEEL_WARDEN_SUPS.has(sup!);
+    if (
+      (isEngageSup && sumEng >= 3 && sumPoke <= 3) ||
+      (ALLIN_CC_BOTS.has(bot!) && HARD_CC_ENGAGE_SUPS.has(sup!)) ||
+      (supCm.engage >= 2 && sumEng >= 4)
+    ) {
+      return "Hard Engage / All-In";
     }
     if (
       botCm.archetype === "skirmish" ||

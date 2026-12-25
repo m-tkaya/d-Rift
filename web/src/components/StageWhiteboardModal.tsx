@@ -53,6 +53,7 @@ interface StageWhiteboardModalProps {
   ourLineup: Record<Role, PlayerProfile>;
   oppLineup: Record<Role, PlayerProfile>;
   gameNumber: number;
+  rofsSelector?: "us" | "opp";
   bo5Plans: Bo5GamePlan[];
   scrimIntel: ScrimIntelEntry[];
   coachNotes: CoachNote[];
@@ -80,6 +81,7 @@ export function StageWhiteboardModal({
   ourLineup,
   oppLineup,
   gameNumber,
+  rofsSelector = "us",
   bo5Plans,
   scrimIntel,
   coachNotes,
@@ -128,11 +130,11 @@ export function StageWhiteboardModal({
         ourLineup,
         oppLineup,
         gameNumber,
-        selector: "us",
+        selector: rofsSelector,
         model,
         locale,
       }),
-    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, model, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, model, locale]
   );
 
   const autoRules = useMemo(
@@ -153,7 +155,7 @@ export function StageWhiteboardModal({
     [stageRules, oppTeam.team_id]
   );
 
-  // Surface Blue-side vs Red-side jungle start divergence whenever |Blue - Red| >= 22pp
+  // Surface Blue-side vs Red-side jungle start divergence whenever |Blue - Red| >= 20pp (matches Prep Brief)
   const sideSplitJungleAlert = useMemo(() => {
     const blueSum = oppTeam.explorer.scenarios.blue?.summary;
     const redSum = oppTeam.explorer.scenarios.red?.summary;
@@ -171,7 +173,7 @@ export function StageWhiteboardModal({
     const redN = redSum?.jungle_start_n ?? redSum?.games ?? 0;
     if (blueN < 3 || redN < 3) return null;
     const diffPp = Math.round(Math.abs(blueTop - redTop) * 100);
-    if (diffPp < 22) return null;
+    if (diffPp < 20) return null;
     return {
       blueTopPct: Math.round(blueTop * 100),
       redTopPct: Math.round(redTop * 100),
@@ -203,10 +205,10 @@ export function StageWhiteboardModal({
       .filter(Boolean)
       .map((p) => p.player_name)
   );
-  const filteredProtects = ourTeam.protect_our_picks.filter((p) =>
-    activeStarterNames.has(p.player_name)
+  const filteredProtects = ourTeam.protect_our_picks.filter(
+    (p) => activeStarterNames.has(p.player_name) && p.player_wr >= 0.5
   );
-  const protectPicks = (filteredProtects.length > 0 ? filteredProtects : ourTeam.protect_our_picks).slice(0, 4);
+  const protectPicks = filteredProtects.slice(0, 4);
 
   const handleAddRule = (e: React.FormEvent) => {
     e.preventDefault();
@@ -582,7 +584,10 @@ export function StageWhiteboardModal({
               <span className="inline-flex items-center gap-2 font-display text-[14.5px] font-bold text-white">
                 <Clock className="h-4 w-4 text-[#38BDF8]" />
                 <span>
-                  {t(locale, "whiteboard_timeline")} — {oppTeam.team_name}
+                  {oppTeam.has_2026 === false
+                    ? "Season 15 Early-Game Whiteboard (1:30 → 6:00)"
+                    : t(locale, "whiteboard_timeline")}{" "}
+                  — {oppTeam.team_name}
                 </span>
               </span>
               <span className="font-mono text-[10.5px] text-[#94A3B8]">
@@ -596,7 +601,8 @@ export function StageWhiteboardModal({
                     Side-Split Pathing ({sideSplitJungleAlert.diffPp}pp)
                   </span>
                   <span className="text-[#F1F5F9]">
-                    <strong className="text-white">{oppTeam.team_name}</strong> flips 0:55 jungle start by map side:{" "}
+                    <strong className="text-white">{oppTeam.team_name}</strong> flips{" "}
+                    {oppTeam.has_2026 === false ? "1:30" : "0:55"} jungle start by map side:{" "}
                     <strong className="font-mono text-[#7DD3FC]">
                       {sideSplitJungleAlert.blueTopPct}% Top on Blue
                     </strong>{" "}

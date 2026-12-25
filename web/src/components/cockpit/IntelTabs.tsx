@@ -478,7 +478,7 @@ export const IntelTabs = memo(function IntelTabs({
                       </div>
                     ))}
                     <p className="pt-2 text-[11.5px] text-[#64748B] leading-relaxed">
-                      Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 55.05% Top-5 V4 FISTA Softmax predictor drives live decisions.
+                      Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 55.01% Top-5 V4.1 FISTA Softmax predictor drives live decisions.
                     </p>
                   </div>
                 </div>
@@ -533,7 +533,7 @@ export const IntelTabs = memo(function IntelTabs({
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 font-semibold text-white">
                             {br.isOptimal && (
-                              <span className="rounded bg-[#10B981]/25 px-1.5 py-0.2 font-mono text-[9px] font-bold text-[#6EE7B7]">
+                              <span className="rounded bg-[#10B981]/25 px-1.5 py-px font-mono text-[9px] font-bold text-[#6EE7B7]">
                                 {rofsSelector === "us" ? "OPTIMAL" : "LIKELY"}
                               </span>
                             )}

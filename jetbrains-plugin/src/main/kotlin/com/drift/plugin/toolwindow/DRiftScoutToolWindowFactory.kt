@@ -30,6 +30,7 @@ import java.awt.Color
 import java.awt.Font
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.*
 
 /**
@@ -69,6 +70,7 @@ private class DRiftScoutPanel(
     }
 
     private val accentHeader = JBColor(Color(0x1D4ED8), Color(0x7DD3FC))
+    private val refreshGeneration = AtomicInteger(0)
     private val errColor = JBColor(Color(0xDC2626), Color(0xF87171))
     private val warnColor = JBColor(Color(0xB45309), Color(0xFBBF24))
     private val okColor = JBColor(Color(0x059669), Color(0x34D399))
@@ -202,21 +204,29 @@ private class DRiftScoutPanel(
             return
         }
 
-        // Read live in-memory editor Document first so Alt+Enter quick-fixes update immediately without Ctrl+S
+        // Read live in-memory editor Document on EDT, then run JSON parsing & model analysis off-EDT
         val jsonText = targetVf?.let { readLiveDocumentText(it) }
-            ?: runCatching { Files.readString(targetPath) }.getOrNull()
-        val dataDir = DRiftCoachPackAnalyzer.findPublicDataDir(targetPath.parent ?: projectRoot)
-        val report = jsonText?.let { DRiftCoachPackAnalyzer.analyze(it, dataDir) }
+        val fileName = targetPath.fileName.toString()
+        val myGen = refreshGeneration.incrementAndGet()
+        statusLabel.text = "Analyzing $fileName..."
 
-        if (report == null) {
-            bodyPanel.add(JBLabel("Could not parse ${targetPath.fileName} as d_rift_coach_pack_v1."))
-            statusLabel.text = "Invalid Coach Pack schema"
-        } else {
-            renderReport(report, targetPath.fileName.toString(), dataDir != null)
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val effectiveJson = jsonText ?: runCatching { Files.readString(targetPath) }.getOrNull()
+            val dataDir = DRiftCoachPackAnalyzer.findPublicDataDir(targetPath.parent ?: projectRoot)
+            val report = effectiveJson?.let { DRiftCoachPackAnalyzer.analyze(it, dataDir) }
+            ApplicationManager.getApplication().invokeLater({
+                if (project.isDisposed || refreshGeneration.get() != myGen) return@invokeLater
+                bodyPanel.removeAll()
+                if (report == null) {
+                    bodyPanel.add(JBLabel("Could not parse $fileName as d_rift_coach_pack_v1."))
+                    statusLabel.text = "Invalid Coach Pack schema"
+                } else {
+                    renderReport(report, fileName, dataDir != null)
+                }
+                bodyPanel.revalidate()
+                bodyPanel.repaint()
+            }, project.disposed)
         }
-
-        bodyPanel.revalidate()
-        bodyPanel.repaint()
     }
 
     private fun renderReport(report: CoachPackAnalysisReport, fileName: String, hasLocalData: Boolean) {

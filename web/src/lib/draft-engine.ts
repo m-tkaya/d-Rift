@@ -1364,6 +1364,45 @@ export function recommendSlotActions(params: {
   const apPicked = actingPicks.filter((c) => model.champions[c]?.damage === "AP").length;
   const mixPicked = actingPicks.filter((c) => model.champions[c]?.damage === "MIX").length;
   const frontPicked = actingPicks.reduce((acc, c) => acc + (model.champions[c]?.frontline ?? 0), 0);
+
+  // V4.1 Learned Factorized Trait-Cross Board Summaries (bit-for-bit parity with Python & MCP!)
+  const oppTanksV41 = oppPicks.filter((c) => (model.champions[c]?.frontline ?? 0) >= 3).length;
+  const ourShredSumV41 = actingPicks.reduce((acc, c) => acc + (model.champions[c]?.tank_shred ?? 1), 0);
+  const oppEngageSumV41 = oppPicks.reduce((acc, c) => acc + (model.champions[c]?.engage ?? 0), 0);
+  const oppDiveCntV41 = oppPicks.filter((c) => model.champions[c]?.archetype === "dive").length;
+  const oppPokeSumV41 = oppPicks.reduce((acc, c) => acc + (model.champions[c]?.range_poke ?? 0), 0);
+  const oppPokeCntV41 = oppPicks.filter((c) => model.champions[c]?.archetype === "poke_siege").length;
+  const ourTrueTanksV41 = actingPicks.filter((c) => (model.champions[c]?.frontline ?? 0) >= 3).length;
+  const hasFragileJglV41 = actingPicks.some((c) => {
+    const m = model.champions[c];
+    return Boolean(m && m.frontline <= 1 && (m.role_probs.jungle ?? 0) >= 0.45);
+  });
+  let ourAdCarryV41 = 0;
+  let ourApCarryV41 = 0;
+  for (const c of actingPicks) {
+    const m = model.champions[c];
+    if (!m) continue;
+    const supSc = (m.role_probs.support ?? 0) >= 0.55 ? 0.25 : 1.0;
+    if (m.damage === "AD") ourAdCarryV41 += 1.0 * supSc;
+    else if (m.damage === "AP") ourApCarryV41 += 1.0 * supSc;
+    else if (m.damage === "MIX") {
+      ourAdCarryV41 += 0.5 * supSc;
+      ourApCarryV41 += 0.5 * supSc;
+    }
+  }
+  const oppHasSidelaneV41 = oppPicks.some((c) => (model.champions[c]?.sidelane ?? 0) >= 3);
+  const ourHasSidelaneV41 = actingPicks.some((c) => (model.champions[c]?.sidelane ?? 0) >= 2);
+  const needTankShredV41 = oppTanksV41 >= 2 && ourShredSumV41 <= 4;
+  const needAntiDiveV41 = oppEngageSumV41 >= 7 || oppDiveCntV41 >= 2;
+  const needAntiPokeV41 = oppPokeSumV41 >= 5 || oppPokeCntV41 >= 2;
+  const needTrueTankV41 =
+    actingPicks.length >= 2 &&
+    ourTrueTanksV41 === 0 &&
+    (actingPicks.length >= 3 || hasFragileJglV41);
+  const needApCarryV41 = ourAdCarryV41 >= 1.0 && ourApCarryV41 < 0.5;
+  const needAdCarryV41 = ourApCarryV41 >= 1.0 && ourAdCarryV41 < 0.5;
+  const needSidelaneV41 = oppHasSidelaneV41 && !ourHasSidelaneV41;
+
   const actingIsFpBan = slot.seq === 1 || slot.seq === 3 || slot.seq === 5;
 
   const rawItems: Array<{
@@ -1521,23 +1560,46 @@ export function recommendSlotActions(params: {
         tags.push(`Burns ${oppOwner.player}`);
       }
 
-      // Phase-2 Composition Structural Repair
+      // Phase-2 Composition Structural Repair + V4.1 Learned Factorized Trait-Cross Terms
       let compTerm = 0;
       if (actingPicks.length >= 3) {
         const needsAp = adPicked >= 3 || (adPicked >= 2 && apPicked === 0 && mixPicked === 0);
         const needsAd = apPicked >= 3 || (apPicked >= 2 && adPicked === 0 && mixPicked === 0);
         if (needsAp && cm.damage === "AP") {
-          compTerm += pw.pick_comp_dmg_w;
+          compTerm += w("pick_comp_dmg_w");
           tags.push("Fixes AP Gap");
         } else if (needsAd && cm.damage === "AD") {
-          compTerm += pw.pick_comp_dmg_w;
+          compTerm += w("pick_comp_dmg_w");
           tags.push("Fixes AD Gap");
         }
         if (frontPicked <= 2 && cm.frontline >= 2) {
-          compTerm += pw.pick_comp_front_w;
+          compTerm += w("pick_comp_front_w");
           tags.push("Adds Frontline");
         }
       }
+      const candShred = cm.tank_shred ?? 1;
+      const candSidelane = cm.sidelane ?? 0;
+      const cAntiTankShred =
+        needTankShredV41 && candShred >= 2
+          ? Math.min(1.0, oppTanksV41 / 2.0) * (candShred / 3.0)
+          : 0.0;
+      const cAntiDivePeel = needAntiDiveV41 && cm.peel >= 2 ? cm.peel / 3.0 : 0.0;
+      const cAntiPokeEngage = needAntiPokeV41 && cm.engage >= 2 ? cm.engage / 3.0 : 0.0;
+      const cTrueTankNeed = needTrueTankV41 && cm.frontline >= 3 ? 1.0 : 0.0;
+      const candSupSc = (cm.role_probs.support ?? 0) >= 0.55 ? 0.25 : 1.0;
+      const cCarryDmgBal = needApCarryV41
+        ? (cm.damage === "AP" ? 1.0 : cm.damage === "MIX" ? 0.4 : 0.0) * candSupSc
+        : needAdCarryV41
+          ? (cm.damage === "AD" ? 1.0 : cm.damage === "MIX" ? 0.4 : 0.0) * candSupSc
+          : 0.0;
+      const cAntiSidelane = needSidelaneV41 && candSidelane >= 2 ? candSidelane / 3.0 : 0.0;
+      compTerm +=
+        w("pick_anti_tank_shred_w") * cAntiTankShred +
+        w("pick_anti_dive_peel_w") * cAntiDivePeel +
+        w("pick_anti_poke_engage_w") * cAntiPokeEngage +
+        w("pick_true_tank_need_w") * cTrueTankNeed +
+        w("pick_carry_dmg_balance_w") * cCarryDmgBal +
+        w("pick_anti_sidelane_w") * cAntiSidelane;
 
       // Honest Blind-Pick Safety Tag / Warning (Phase 1 when lane opponent not shown)
       let volatileWarning: string | undefined;
@@ -1826,7 +1888,8 @@ export function recommendSlotActions(params: {
 
   rawItems.sort((a, b) => b.rawLogit - a.rawLogit);
   const maxL = rawItems[0]?.rawLogit ?? 0;
-  const exps = rawItems.map((x) => Math.exp(Math.max(-30, x.rawLogit - maxL)));
+  const policyTemp = Math.max(0.1, pw.policy_temperature ?? 1.0);
+  const exps = rawItems.map((x) => Math.exp(Math.max(-30, (x.rawLogit - maxL) / policyTemp)));
   const sumExp = exps.reduce((a, b) => a + b, 0) || 1;
 
   return rawItems.slice(0, limit).map((item, i) => ({
@@ -1889,10 +1952,12 @@ export function applyCoachBanDisplayGuard(params: {
     );
   }
 
-  // 2. Proven starter comfort picks (>=3g & >=50% WR)
+  // 2. Proven starter comfort picks (>=3g & >=50% WR) + high-volume staples (>=6g & >=40% WR)
   for (const pl of Object.values(ourLineup)) {
     for (const entry of pl?.pool ?? []) {
-      if (entry.games >= 3 && entry.raw_wr >= 0.5 && !ownWarningByChamp.has(entry.champion)) {
+      const isProven = entry.games >= 3 && entry.raw_wr >= 0.5;
+      const isHighVolumeStaple = entry.games >= 6 && entry.raw_wr >= 0.4;
+      if ((isProven || isHighVolumeStaple) && !ownWarningByChamp.has(entry.champion)) {
         const wrPct = Math.round(entry.raw_wr * 100);
         ownWarningByChamp.set(
           entry.champion,
@@ -2401,16 +2466,19 @@ export function computeLiveMacroPlanRead(params: {
 
   const gankLabel = primaryGank ? roleLabel(primaryGank, locale) : "low sample";
   const sideTag = mapSideConditioned ? (mapSideConditioned === "blue" ? "Blue Side" : "Red Side") : null;
+  const isSeason16 = oppTeam?.has_2026 !== false;
+  const campTime = isSeason16 ? "0:55" : "1:30";
+  const grubsTime = isSeason16 ? "8:00" : "6:00";
 
   const bullets: string[] = [
     oppJungler && jRead
-      ? `Jungler Lock (${oppJungler}, n=${jRead.games}${hasStrongSideSplit && sideTag ? ` · ${sideTag} adj.` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (0:55 camps) → primary first gank ${gankLabel}.`
-      : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start → primary first gank ${gankLabel}.`,
+      ? `Jungler Lock (${oppJungler}, n=${jRead.games}${hasStrongSideSplit && sideTag ? ` · ${sideTag} adj.` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → primary first gank ${gankLabel}.`
+      : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → primary first gank ${gankLabel}.`,
     !hasFullMidJgl
-      ? `8:00 Objective Call: Awaiting full Mid–Jungle lock — opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}%.`
+      ? `${grubsTime} Objective Call: Awaiting full Mid–Jungle lock — opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}%.`
       : our2v2Prio >= 5
-        ? `8:00 Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest single-spawn Voidgrubs (opponent takes ${Math.round(grubsProb * 100)}%).`
-        : `8:00 Objective Call: Opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}% — trade cross-map Dragon if mid pushes late.`,
+        ? `${grubsTime} Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest ${isSeason16 ? "single-spawn " : ""}Voidgrubs (opponent takes ${Math.round(grubsProb * 100)}%).`
+        : `${grubsTime} Objective Call: Opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}% — trade cross-map Dragon if mid pushes late.`,
     `0–14m Outer Plates: Opponent funnels ${Math.round(plateShares[strongPlateLane] * 100)}% of outer plates into ${strongPlateLane.toUpperCase()} (avg GD@14: ${oppTeam?.macro.avg_gd14 !== null && oppTeam?.macro.avg_gd14 !== undefined ? `${oppTeam.macro.avg_gd14 >= 0 ? "+" : ""}${oppTeam.macro.avg_gd14}g` : "n/a"}).`,
   ];
 
@@ -3782,8 +3850,8 @@ export function chooseContextualAiMove(params: {
   let aiComfortMul = Math.max(0.15, 0.15 + (comfortSlider / 100) * 1.7 + dnaTilt);
   let aiMetaMul = Math.max(0.15, 1.85 - (comfortSlider / 100) * 1.7 - dnaTilt);
   if (aiStrategy === "heavy_meta") {
-    aiMetaMul *= 1.45;
-    aiComfortMul *= 0.72;
+    aiMetaMul *= 2.35;
+    aiComfortMul *= 0.35;
   }
 
   // Resolve explicit scenario target role (either direct `target_<role>` or dynamic `pinch_weakest`)
@@ -3798,10 +3866,10 @@ export function chooseContextualAiMove(params: {
     if (openRoles.length > 0) {
       scenarioTargetRole = openRoles.sort((a, b) => {
         const aSurv = (userLineup[a]?.pool ?? []).filter(
-          (p) => p.games >= 2 && !unavailable.has(p.champion)
+          (p) => p.games >= 3 && !unavailable.has(p.champion)
         ).length;
         const bSurv = (userLineup[b]?.pool ?? []).filter(
-          (p) => p.games >= 2 && !unavailable.has(p.champion)
+          (p) => p.games >= 3 && !unavailable.has(p.champion)
         ).length;
         return aSurv - bSurv;
       })[0];
@@ -3827,12 +3895,12 @@ export function chooseContextualAiMove(params: {
     if (a) aiArchCounts[a] = (aiArchCounts[a] ?? 0) + 1;
   }
 
-  // Per-role Fearless pinch urgency on user's open roles
+  // Per-role Fearless pinch urgency on user's open roles (standardized >=3g comfort threshold)
   const userPinchUrgency: Record<Role, number> = { top: 0, jungle: 0, mid: 0, bot: 0, support: 0 };
   for (const r of ROLES) {
     if (userOpen[r] < 0.45) continue;
     const pl = userLineup[r];
-    const openComfort = (pl?.pool ?? []).filter((p) => p.games >= 2 && !unavailable.has(p.champion)).length;
+    const openComfort = (pl?.pool ?? []).filter((p) => p.games >= 3 && !unavailable.has(p.champion)).length;
     const openMeta = Object.values(model.champions).filter(
       (c) => !unavailable.has(c.name) && (c.role_probs[r] ?? 0) >= 0.35 && c.patch_presence >= 0.16
     ).length;
@@ -4151,7 +4219,7 @@ export function chooseContextualAiMove(params: {
         slot.phase === 1
           ? (aiHabits?.p1_bans?.[cn] ?? 0) * 1.85 + (userHabits?.bans_against?.[cn] ?? 0) * 0.95
           : (aiHabits?.p2_bans?.[cn] ?? 0) * 1.4;
-      const habitScale = aiStrategy === "team_dna" ? 1.0 : aiStrategy === "heavy_meta" ? 0.35 : 0.65;
+      const habitScale = aiStrategy === "team_dna" ? 1.0 : aiStrategy === "heavy_meta" ? 0.15 : 0.65;
       const teamHabitBanScore = Math.min(2.1, rawAiBanHabit * habitScale) * (0.4 + 0.6 * userRoleFit);
 
       // F3. Structured Scenario Target Focus
@@ -4641,7 +4709,8 @@ export function chooseContextualAiMove(params: {
         : 0;
 
     // F. Patch Meta Strength + Team-Specific Historical Draft DNA
-    const metaRateScale = aiStrategy === "team_dna" ? 0.78 : 1.0;
+    const metaRateScale =
+      aiStrategy === "team_dna" ? 0.78 : aiStrategy === "heavy_meta" ? 1.55 : 1.0;
     const metaScore =
       aiMetaMul *
       metaRateScale *
@@ -4651,7 +4720,7 @@ export function chooseContextualAiMove(params: {
         ? (aiHabits?.p1_picks?.[cn] ?? 0) * 2.85 + (aiHabits?.all_picks?.[cn] ?? 0) * 0.95
         : (aiHabits?.all_picks?.[cn] ?? 0) * 1.95;
     const pickHabitScale =
-      aiStrategy === "team_dna" ? 1.18 : aiStrategy === "heavy_meta" ? 0.35 : 0.65;
+      aiStrategy === "team_dna" ? 1.18 : aiStrategy === "heavy_meta" ? 0.15 : 0.65;
     const teamHabitPickScore =
       Math.min(2.85, rawPickHabit * pickHabitScale) * (aiEval.isMetaReach ? 0.35 : 1.0);
     const signatureStarterBonus =

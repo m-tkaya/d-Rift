@@ -569,6 +569,13 @@ samp {
   color: #c4b5fd;
 }
 
+/* Instant Light <-> Dark switch with zero 150ms white-on-white transition flash */
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tactical-btn,
   .interactive-card,
