@@ -63,6 +63,12 @@ etl/.venv/
 .idea/caches/
 .qodana/
 
+# JetBrains Kotlin Plugin Gradle & Kotlin compiler caches
+jetbrains-plugin/.gradle/
+jetbrains-plugin/.kotlin/
+jetbrains-plugin/.intellijPlatform/
+jetbrains-plugin/build/
+
 # Local design-tool scratch directories (never commit)
 .impeccable/
 

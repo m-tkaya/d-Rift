@@ -72,6 +72,7 @@ import {
   type CoachNoteScope,
 } from "@/lib/coach-notes";
 import {
+  applyCoachPickCompGuard,
   applyScrimIntelOverlay,
   computeCompWinCondition,
   createScrimIntelEntry,
@@ -1418,10 +1419,11 @@ export function DRiftApp({
       unavailable: used,
       comfortSlider,
       model,
-      limit: isOurAct && activeSlot.type === "ban" ? 12 : 6,
+      limit: activeSlot.type === "pick" ? 24 : 12,
       locale,
     });
 
+    const ourOpen = resolveTeamRolesAndFlex(ourP, model, ourTeam, ourLineup, locale).openRoleProbs;
     const oppOpen = resolveTeamRolesAndFlex(oppP, model, oppTeam, oppLineup, locale).openRoleProbs;
     const oppScrimList = getTeamScrimIntel(scrimIntel, oppTeam.team_id);
     const suggestions =
@@ -1442,13 +1444,28 @@ export function DRiftApp({
             locale,
             limit: 3,
           })
-        : !isOurAct && activeSlot.type === "pick" && oppScrimList.length > 0
-          ? applyScrimIntelOverlay({
-              suggestions: rawSuggestions,
-              targetTeamScrimIntel: oppScrimList,
-              mode: "opp_pick",
+        : activeSlot.type === "pick"
+          ? applyCoachPickCompGuard({
+              suggestions:
+                !isOurAct && oppScrimList.length > 0
+                  ? applyScrimIntelOverlay({
+                      suggestions: rawSuggestions,
+                      targetTeamScrimIntel: oppScrimList,
+                      mode: "opp_pick",
+                      unavailable: used,
+                      openRoleProbs: oppOpen,
+                      model,
+                      locale,
+                      limit: 16,
+                    })
+                  : rawSuggestions,
+              actingPicks: isOurAct ? ourP : oppP,
+              oppPicks: isOurAct ? oppP : ourP,
+              actingLineup: isOurAct ? ourLineup : oppLineup,
+              actingOpenRoleProbs: isOurAct ? ourOpen : oppOpen,
+              slotPhase: activeSlot.phase,
               unavailable: used,
-              openRoleProbs: oppOpen,
+              comfortSlider,
               model,
               locale,
               limit: 3,
@@ -2280,6 +2297,7 @@ export function DRiftApp({
                 onAddScrimIntel={handleAddScrimIntel}
                 onDeleteScrimIntel={handleDeleteScrimIntel}
                 activeBlueprint={activeBlueprint}
+                onPinBlueprint={(bp) => setActiveBlueprint(bp)}
                 onClearBlueprint={() => setActiveBlueprint(null)}
                 branches={draftBranches}
                 onChangeBranches={setDraftBranches}

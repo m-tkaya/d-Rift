@@ -78,8 +78,15 @@ def test_player_alias_and_tier_classification() -> None:
 def test_all_156_ontology_champions_and_locke_graves_valid() -> None:
     assert len(CHAMP_TRAITS) >= 156
     for name, tr in CHAMP_TRAITS.items():
-        assert tr.damage in ("AD", "AP", "MIX", "TANK"), name
+        assert tr.damage in ("AD", "AP", "MIX", "TANK", "UTIL"), name
         assert all(r in ROLES for r in tr.prior_roles), name
+        assert 1 <= tr.scaling <= 3, name
+    assert get_champ_trait("Karma").damage == "UTIL"
+    assert get_champ_trait("Milio").damage == "UTIL"
+    assert get_champ_trait("Lulu").damage == "UTIL"
+    assert get_champ_trait("Corki").damage == "AD"
+    assert get_champ_trait("Galio").damage == "AP"
+    assert get_champ_trait("Lucian").range_poke == 1
     locke = get_champ_trait("Locke")
     assert locke.damage == "AP"
     assert locke.prior_roles == ("mid",)
@@ -580,4 +587,69 @@ def test_no_future_patch_lookahead_in_contemp_ops() -> None:
     block = src[start:end]
     assert "idx_p + radius" not in block
     assert "j = idx_p - radius" in block
+
+
+def test_complete_173_patch_16_24_1_roster_and_pro_tactical_ontology() -> None:
+    """Verify all 173 legal Patch 16.24.1 champions and accurate pro traits (tank vs bruiser, waveclear, tank_shred)."""
+    assert len(CHAMP_TRAITS) == 173
+    for champ in ("Kayle", "Samira", "Bel'Veth", "Vel'Koz", "Heimerdinger", "Nunu & Willump", "Locke", "Graves"):
+        assert champ in CHAMP_TRAITS, f"Missing legal Patch 16.24.1 champ {champ}"
+    # True tanks vs fragile AP/AD divers
+    assert get_champ_trait("Ornn").is_tank is True and get_champ_trait("Ornn").frontline == 3
+    assert get_champ_trait("Rumble").is_tank is False and get_champ_trait("Rumble").frontline == 1
+    assert get_champ_trait("Lee Sin").frontline == 1
+    assert get_champ_trait("Bard").frontline == 0
+    # True waveclear separates Ezreal from Sivir/Ryze/Azir
+    assert get_champ_trait("Ezreal").waveclear == 1 and get_champ_trait("Ezreal").range_poke == 3
+    assert get_champ_trait("Sivir").waveclear == 3
+    assert get_champ_trait("Ryze").waveclear == 3
+    # True tank-shred separates Vayne/Gwen/Kog'Maw from Jhin/Ahri/Lucian
+    assert get_champ_trait("Vayne").tank_shred == 3
+    assert get_champ_trait("Gwen").tank_shred == 3
+    assert get_champ_trait("Jhin").tank_shred == 1
+    assert get_champ_trait("Lucian").tank_shred == 1 and get_champ_trait("Lucian").scaling == 1
+    # Calibrated pro scaling & early-prio curves (mid-game spikes vs true late hypers)
+    assert get_champ_trait("Ezreal").scaling == 2
+    assert get_champ_trait("Karma").scaling == 1
+    assert get_champ_trait("Ziggs").scaling == 2
+    assert get_champ_trait("Jhin").early_prio == 2
+    assert get_champ_trait("Syndra").early_prio == 2 and get_champ_trait("Syndra").scaling == 2
+
+    mdl_file = REPO_ROOT / "web" / "public" / "data" / "draft_model.json"
+    if mdl_file.is_file():
+        mdl = json.loads(mdl_file.read_text(encoding="utf-8"))
+        assert len(mdl["champions"]) == 173
+        assert mdl["champions"]["Graves"]["role_probs"]["jungle"] > 0.65
+        assert mdl["champions"]["Kayle"]["dd_key"] == "Kayle"
+        assert mdl["champions"]["Ezreal"]["waveclear"] == 1
+        assert mdl["champions"]["Ezreal"]["scaling"] == 2
+        assert mdl["champions"]["Karma"]["scaling"] == 1
+
+
+def test_how_to_win_priority_denial_uses_empirical_bayes_shrinkage() -> None:
+    """Small 3/3 or 4/4 denial samples must be EB-shrunk (kappa=4) so no team claims raw -50pp/-75pp collapses."""
+    teams_dir = REPO_ROOT / "web" / "public" / "data" / "teams"
+    if not teams_dir.is_dir():
+        return
+    checked = 0
+    for tf in teams_dir.glob("*.json"):
+        td = json.loads(tf.read_text(encoding="utf-8"))
+        for card in td.get("how_to_win", []):
+            if card.get("type") != "priority_denial":
+                continue
+            checked += 1
+            wk, wn = card["with_k"], card["with_n"]
+            ok, on = card["without_k"], card["without_n"]
+            raw_drop = (wk / wn) - (ok / on)
+            # EB-shrunk drop must strictly attenuate raw drop on every positive card
+            assert card["wr_drop_when_denied"] < raw_drop, (td["team_name"], card)
+            if wn <= 4:
+                assert card["wr_drop_when_denied"] <= 0.40, (td["team_name"], card)
+            if td["team_name"] == "Cloud9 Kia" and card.get("champion") in ("Sylas", "Kalista"):
+                assert card["wr_drop_when_denied"] <= 0.30, (td["team_name"], card)
+            if td["team_name"] == "LYON" and card.get("champion") == "Ryze":
+                assert 0.10 <= card["wr_drop_when_denied"] <= 0.25
+    assert checked >= 20
+
+
 

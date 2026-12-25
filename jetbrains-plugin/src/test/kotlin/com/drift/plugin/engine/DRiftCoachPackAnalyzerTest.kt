@@ -1,0 +1,488 @@
+package com.drift.plugin.engine
+
+import com.drift.plugin.model.DiagnosticCode
+import com.drift.plugin.model.DiagnosticSeverity
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
+
+class DRiftCoachPackAnalyzerTest {
+
+    private fun findRepoDataDir(): Path {
+        val cwd = Path.of("").toAbsolutePath().normalize()
+        val found = DRiftCoachPackAnalyzer.findPublicDataDir(cwd)
+        assertNotNull(found, "Expected web/public/data/draft_model.json reachable from $cwd")
+        return found!!
+    }
+
+    @Test
+    fun `loads official GRID model with all 173 Patch 16-24-1 champions including Graves and active C9 vs LYON rosters`() {
+        val dataDir = findRepoDataDir()
+        val model = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)
+        assertNotNull(model)
+        assertEquals(173, model!!.champions.size)
+        assertTrue("Graves" in model.champions)
+        assertTrue("Kayle" in model.champions)
+        assertTrue("Samira" in model.champions)
+        assertTrue("Vel'Koz" in model.champions)
+        assertEquals(1, model.champions["Ezreal"]?.waveclear, "Ezreal must have low waveclear despite range_poke=3")
+        assertEquals(3, model.champions["Sivir"]?.waveclear, "Sivir must have top-tier waveclear=3")
+        assertEquals(1, model.champions["Rumble"]?.frontline, "Rumble is an AP diver, not a primary tank frontline")
+        assertTrue(model.champions["Ornn"]?.isTank == true)
+
+        val c9 = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "47351")
+        val lyon = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "54198")
+        assertNotNull(c9)
+        assertNotNull(lyon)
+        assertEquals("Cloud9 Kia", c9!!.teamName)
+        assertEquals("IWillDominate", c9.headCoach)
+        assertEquals("LYON", lyon!!.teamName)
+    }
+
+    @Test
+    fun `detects Hard Fearless duplicate burn, P1 ban risk, unknown champion typo, and off-role pick with safe quick-fix swaps`() {
+        val dataDir = findRepoDataDir()
+        val packJson = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "exportedAt": "2026-10-05T12:00:00Z",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "K'Sante", "jungle": "Nocturne", "mid": "Orianna", "bot": "Ezreal", "support": "Bard" },
+                  "oppExpected": { "top": "Rumble", "jungle": "Vi", "mid": "Ryze", "bot": "Varus", "support": "Nautilus" }
+                },
+                {
+                  "gameNumber": 2,
+                  "ourPicks": { "top": "Gnar", "jungle": "Jarvan IV", "mid": "Orianna", "bot": "Corki", "support": "Alistar" },
+                  "oppExpected": { "top": "Ambessa", "jungle": "Xin Zhao", "mid": "Azir", "bot": "Kai'Sa", "support": "Rell" }
+                },
+                {
+                  "gameNumber": 3,
+                  "ourPicks": { "top": "Yuumi", "jungle": "Sejuani", "mid": "Oriana", "bot": "Lucian", "support": "Braum" },
+                  "oppExpected": { "top": "Renekton", "jungle": "Maokai", "mid": "Taliyah", "bot": "Kalista", "support": "Leona" }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val report = DRiftCoachPackAnalyzer.analyze(packJson, dataDir)
+        assertNotNull(report)
+        val diags = report!!.diagnostics
+
+        // 1. Hard Fearless duplicate on Game 2 Mid Orianna with safe unburned swap
+        val dup = diags.find { it.code == DiagnosticCode.DRIFT_FEARLESS_CONFLICT && it.champion == "Orianna" }
+        assertNotNull(dup, "Expected Hard Fearless duplicate error for Game 2 Orianna")
+        assertEquals(DiagnosticSeverity.ERROR, dup!!.severity)
+        assertEquals(2, dup.gameNumber)
+        assertNotNull(dup.suggestedSwap)
+        assertNotEquals("Orianna", dup.suggestedSwap)
+
+        // 2. High Ban Risk warning on Cloud9 Nocturne (23%+ target banned)
+        val banRisk = diags.find { it.code == DiagnosticCode.DRIFT_BAN_RISK && it.champion == "Nocturne" }
+        assertNotNull(banRisk, "Expected ban-risk warning for Nocturne")
+        assertEquals(DiagnosticSeverity.WARNING, banRisk!!.severity)
+        assertNotNull(banRisk.suggestedSwap)
+
+        // 3. Unknown champion typo 'Oriana' -> fuzzy suggestion 'Orianna'
+        val typo = diags.find { it.code == DiagnosticCode.DRIFT_UNKNOWN_CHAMPION && it.champion == "Oriana" }
+        assertNotNull(typo, "Expected unknown champion error for typo 'Oriana'")
+        assertEquals("Orianna", typo!!.suggestedSwap)
+
+        // 4. Unproven off-role Yuumi Top warning with safe Top swap
+        val offRole = diags.find { it.code == DiagnosticCode.DRIFT_ROLE_MISMATCH && it.champion == "Yuumi" }
+        assertNotNull(offRole, "Expected off-role warning for Yuumi Top")
+        assertNotNull(offRole!!.suggestedSwap)
+
+        // 5. Opponent Role Pinch Cliff populated for all 5 roles
+        assertEquals(5, report.oppRolePinch.size)
+    }
+
+    @Test
+    fun `computes accurate 2026 RoFS single-axis denial for both red_fp (LYON) and red_sp (G2 Esports)`() {
+        val dataDir = findRepoDataDir()
+        val lyon = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "54198")
+        val lyonCall = DRiftCoachPackAnalyzer.buildFirstSelectionCall("LYON", lyon)
+        assertTrue(lyonCall.contains("Take 1st Pick"), "Expected 1st Pick denial vs LYON, got: $lyonCall")
+
+        // Find G2 Esports dossier dynamically
+        val teamsDir = dataDir.resolve("teams")
+        val g2 = Files.list(teamsDir).use { stream ->
+            stream.map { DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, it.fileName.toString().removeSuffix(".json")) }
+                .filter { it?.teamName == "G2 Esports" }
+                .findFirst()
+                .orElse(null)
+        }
+        assertNotNull(g2)
+        val g2Call = DRiftCoachPackAnalyzer.buildFirstSelectionCall("G2 Esports", g2)
+        assertTrue(g2Call.contains("2nd Pick"), "Expected 2nd Pick denial for G2 red_sp, got: $g2Call")
+        assertFalse(g2Call.contains("Take Blue Side"), "Must NEVER advise Blue Side to deny Red + 2nd Pick")
+    }
+
+    @Test
+    fun `parses repository example Coach Pack file cleanly`() {
+        val dataDir = findRepoDataDir()
+        val exampleFile = dataDir.parent.parent.parent.resolve("examples/c9-vs-lyon-bo5.drift.json")
+        assertTrue(Files.isRegularFile(exampleFile), "Expected sample file at $exampleFile")
+        val report = DRiftCoachPackAnalyzer.analyze(Files.readString(exampleFile), dataDir)
+        assertNotNull(report)
+        assertTrue(report!!.errorCount >= 1, "Sample Coach Pack should demonstrate a live Hard Fearless error")
+        assertTrue(report.warningCount >= 1, "Sample Coach Pack should demonstrate a live Ban-Risk warning")
+    }
+
+    @Test
+    fun `reports zero errors on a clean conflict-free 2-game Bo5 blueprint`() {
+        val dataDir = findRepoDataDir()
+        val cleanPack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "K'Sante", "jungle": "Sejuani", "mid": "Orianna", "bot": "Ezreal", "support": "Karma" },
+                  "oppExpected": { "top": "Rumble", "jungle": "Vi", "mid": "Ryze", "bot": "Varus", "support": "Nautilus" }
+                },
+                {
+                  "gameNumber": 2,
+                  "ourPicks": { "top": "Gnar", "jungle": "Wukong", "mid": "Azir", "bot": "Corki", "support": "Alistar" },
+                  "oppExpected": { "top": "Ambessa", "jungle": "Xin Zhao", "mid": "Taliyah", "bot": "Kai'Sa", "support": "Rell" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val report = DRiftCoachPackAnalyzer.analyze(cleanPack, dataDir)
+        assertNotNull(report)
+        assertEquals(0, report!!.errorCount)
+        assertEquals(20, report.uniqueChampionsBudgeted)
+    }
+
+    @Test
+    fun `never recommends Full-AD Yone into Sion-Maokai-Leona for Game 3 Orianna pivot and returns 3 context-aware AP swaps`() {
+        val dataDir = findRepoDataDir()
+        val model = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
+        val exampleFile = dataDir.parent.parent.parent.resolve("examples/c9-vs-lyon-bo5.drift.json")
+        val report = DRiftCoachPackAnalyzer.analyze(Files.readString(exampleFile), dataDir)!!
+
+        val g3Dup = report.diagnostics.find {
+            it.code == DiagnosticCode.DRIFT_FEARLESS_CONFLICT && it.gameNumber == 3 && it.champion == "Orianna"
+        }
+        assertNotNull(g3Dup, "Expected Game 3 Orianna duplicate diagnostic")
+        assertTrue(g3Dup!!.suggestedSwaps.size == 3, "Expected Top 3 ranked swaps, got: ${g3Dup.suggestedSwaps}")
+
+        val topPick = g3Dup.suggestedSwaps.first()
+        val g2Ban = report.diagnostics.find { it.code == DiagnosticCode.DRIFT_BAN_RISK && it.gameNumber == 2 }
+        assertNotNull(g2Ban, "Expected Game 2 Nocturne ban-risk warning")
+        assertTrue(g2Ban!!.message.contains("18%") && g2Ban.message.contains("23%"), "Must separate LYON P1 ban (18%) from C9 target-ban (23%): ${g2Ban.message}")
+        println("Game 3 Orianna Top-3 Pivots: ${g3Dup.suggestedSwaps}")
+        println("Game 2 Nocturne Top-3 Pivots: ${g2Ban.suggestedSwaps}")
+        assertNotEquals("Yone", topPick.champion, "Must NEVER recommend Full-AD Yone when team has Renekton+Lucian into 3 enemy tanks")
+        assertNotEquals("Lissandra", topPick.champion, "Must NEVER recommend 8-game short-range fringe Lissandra over proven ranged/scaling AP mids")
+        assertEquals("AP", model.champions[topPick.champion]?.damage, "Top Game 3 mid pivot must be AP for damage balance")
+        assertTrue((model.champions[topPick.champion]?.rangePoke ?: 0) >= 2, "Top Game 3 mid pivot must provide waveclear/range (>=2)")
+        assertTrue(topPick.reason.contains("AP"), "Rationale should explicitly explain AP balance: ${topPick.reason}")
+        assertEquals(5, report.compProfiles.size, "Expected 5 per-game comp profiles")
+    }
+
+    @Test
+    fun `flags zero-frontline comp against heavy enemy engage with DRIFT_COMP_WEAKNESS`() {
+        val dataDir = findRepoDataDir()
+        val zeroFrontJson = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Jayce", "jungle": "Nidalee", "mid": "Orianna", "bot": "Ezreal", "support": "Karma" },
+                  "oppExpected": { "top": "Sion", "jungle": "Maokai", "mid": "Ahri", "bot": "Kalista", "support": "Leona" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val report = DRiftCoachPackAnalyzer.analyze(zeroFrontJson, dataDir)!!
+        val weak = report.diagnostics.find { it.code == DiagnosticCode.DRIFT_COMP_WEAKNESS }
+        assertNotNull(weak, "Expected DRIFT_COMP_WEAKNESS warning for zero-frontline comp into 12 enemy engage")
+        assertTrue(weak!!.message.contains("Zero-frontline"), weak.message)
+    }
+
+    @Test
+    fun `flags Full-AD comp into enemy tanks with DRIFT_DAMAGE_IMBALANCE warning and offers AP pivots`() {
+        val dataDir = findRepoDataDir()
+        val model = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
+        val exampleFile = dataDir.parent.parent.parent.resolve("examples/c9-vs-lyon-bo5.drift.json")
+        // Replace Game 3 Orianna (2nd occurrence) with Full-AD Yone -> 0 AP carries into Sion + Maokai + Leona!
+        val orig = Files.readString(exampleFile)
+        val firstIdx = orig.indexOf("\"mid\": \"Orianna\"")
+        val secondIdx = orig.indexOf("\"mid\": \"Orianna\"", firstIdx + 1)
+        assertTrue(secondIdx > firstIdx)
+        val fullAdJson = orig.substring(0, secondIdx) + "\"mid\": \"Yone\"" + orig.substring(secondIdx + "\"mid\": \"Orianna\"".length)
+
+        val report = DRiftCoachPackAnalyzer.analyze(fullAdJson, dataDir)!!
+        val dmgWarn = report.diagnostics.find {
+            it.code == DiagnosticCode.DRIFT_DAMAGE_IMBALANCE && it.gameNumber == 3
+        }
+        assertNotNull(dmgWarn, "Expected DRIFT_DAMAGE_IMBALANCE warning for Full-AD Game 3 comp")
+        assertEquals(DiagnosticSeverity.WARNING, dmgWarn!!.severity)
+        assertTrue(dmgWarn.message.contains("Full-AD") && dmgWarn.message.contains("3 enemy tanks"), dmgWarn.message)
+        assertTrue(dmgWarn.suggestedSwaps.isNotEmpty())
+        assertEquals("AP", model.champions[dmgWarn.suggestedSwaps.first().champion]?.damage)
+    }
+
+    @Test
+    fun `enchanter UTIL supports like Karma or Milio never mask a Full-AD comp`() {
+        val dataDir = findRepoDataDir()
+        val model = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
+        assertEquals("UTIL", model.champions["Karma"]?.damage, "Karma must be classified as UTIL, not AP carry")
+        assertEquals("UTIL", model.champions["Milio"]?.damage, "Milio must be classified as UTIL, not AP carry")
+        assertEquals("AD", model.champions["Corki"]?.damage, "Reworked Corki must be classified as AD")
+        assertEquals("AP", model.champions["Galio"]?.damage, "Pro Mid Galio must be classified as AP (with frontline=3)")
+
+        val fullAdWithEnchanter = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Renekton", "jungle": "Sejuani", "mid": "Yone", "bot": "Lucian", "support": "Karma" },
+                  "oppExpected": { "top": "Sion", "jungle": "Maokai", "mid": "Ahri", "bot": "Kalista", "support": "Leona" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val report = DRiftCoachPackAnalyzer.analyze(fullAdWithEnchanter, dataDir)!!
+        val dmgWarn = report.diagnostics.find { it.code == DiagnosticCode.DRIFT_DAMAGE_IMBALANCE }
+        assertNotNull(dmgWarn, "Full-AD comp with Karma UTIL support MUST still fire DRIFT_DAMAGE_IMBALANCE")
+        assertTrue(dmgWarn!!.message.contains("Full-AD"), dmgWarn.message)
+    }
+
+    @Test
+    fun `zero-frontline quick-fix always recommends a real tank and never suggests frontline-0 Nami or Bard`() {
+        val dataDir = findRepoDataDir()
+        val model = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
+        val zeroFrontPack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Jayce", "jungle": "Nidalee", "mid": "Azir", "bot": "Corki", "support": "Milio" },
+                  "oppExpected": { "top": "Ornn", "jungle": "Sejuani", "mid": "Ahri", "bot": "Ashe", "support": "Leona" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val report = DRiftCoachPackAnalyzer.analyze(zeroFrontPack, dataDir)!!
+        val weak = report.diagnostics.find {
+            it.code == DiagnosticCode.DRIFT_COMP_WEAKNESS && it.message.contains("Zero-frontline")
+        }
+        assertNotNull(weak, "Expected Zero-frontline warning")
+        val topSwap = weak!!.suggestedSwaps.firstOrNull()
+        assertNotNull(topSwap, "Expected a tank quick-fix swap")
+        val topCm = model.champions[topSwap!!.champion]!!
+        assertTrue(topCm.frontline >= 2, "Top zero-frontline swap must have frontline>=2 (got ${topSwap.champion}, front=${topCm.frontline})")
+        assertNotEquals("Nami", topSwap.champion)
+        assertNotEquals("Bard", topSwap.champion)
+    }
+
+    @Test
+    fun `catches 3-tank plus 1-AD Full-AD, 0-carry 5-tank, and tankless comp even when enemy engage is low`() {
+        val dataDir = findRepoDataDir()
+        val model = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
+        val pack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "K'Sante", "jungle": "Sejuani", "mid": "Yone", "bot": "Jinx", "support": "Nautilus" },
+                  "oppExpected": { "top": "Ornn", "jungle": "Maokai", "mid": "Orianna", "bot": "Varus", "support": "Braum" }
+                },
+                {
+                  "gameNumber": 2,
+                  "ourPicks": { "top": "Ornn", "jungle": "Amumu", "mid": "Galio", "bot": "Tahm Kench", "support": "Lulu" },
+                  "oppExpected": { "top": "Gnar", "jungle": "Vi", "mid": "Azir", "bot": "Corki", "support": "Rell" }
+                },
+                {
+                  "gameNumber": 3,
+                  "ourPicks": { "top": "Kennen", "jungle": "Nidalee", "mid": "Syndra", "bot": "Ezreal", "support": "Karma" },
+                  "oppExpected": { "top": "Jayce", "jungle": "Kindred", "mid": "Viktor", "bot": "Jhin", "support": "Milio" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val report = DRiftCoachPackAnalyzer.analyze(pack, dataDir)!!
+
+        // Game 1: 3-tank + 2-AD (0 AP) must warn Full-AD and suggest AP Mid
+        val g1Dmg = report.diagnostics.find { it.gameNumber == 1 && it.code == DiagnosticCode.DRIFT_DAMAGE_IMBALANCE }
+        assertNotNull(g1Dmg)
+        assertEquals("AP", model.champions[g1Dmg!!.suggestedSwaps.first().champion]?.damage)
+
+        // Game 3: Tankless comp MUST fire even when enemy engage < 8!
+        val g3Front = report.diagnostics.find {
+            it.gameNumber == 3 && it.code == DiagnosticCode.DRIFT_COMP_WEAKNESS && it.message.contains("frontline")
+        }
+        assertNotNull(g3Front, "Tankless comp must trigger even vs low enemy engage")
+    }
+
+    @Test
+    fun `offers Cross-Role Alt+Enter pivots keeping Yone Mid while swapping BOT to Ziggs or TOP to Aurora and respects calibrated scaling`() {
+        val dataDir = findRepoDataDir()
+        val model = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
+        assertEquals(2, model.champions["Ezreal"]?.scaling, "Ezreal is a mid-game spike (scaling=2)")
+        assertEquals(1, model.champions["Karma"]?.scaling, "Karma is an early lane bully (scaling=1)")
+        assertEquals(1, model.champions["Lucian"]?.scaling, "Lucian is an early/mid snowball ADC (scaling=1)")
+
+        val yoneFullAdPack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Renekton", "jungle": "Jarvan IV", "mid": "Yone", "bot": "Ezreal", "support": "Braum" },
+                  "oppExpected": { "top": "Sion", "jungle": "Maokai", "mid": "Orianna", "bot": "Varus", "support": "Leona" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val report = DRiftCoachPackAnalyzer.analyze(yoneFullAdPack, dataDir)!!
+        val dmgWarn = report.diagnostics.find { it.code == DiagnosticCode.DRIFT_DAMAGE_IMBALANCE }
+        assertNotNull(dmgWarn, "Expected Full-AD warning for Yone Mid + Ezreal Bot")
+        val crossBotSwap = dmgWarn!!.suggestedSwaps.find { it.targetRole == "bot" }
+        val crossTopSwap = dmgWarn.suggestedSwaps.find { it.targetRole == "top" }
+        assertNotNull(crossBotSwap, "Expected cross-role BOT AP swap keeping Yone Mid: ${dmgWarn.suggestedSwaps}")
+        assertNotNull(crossTopSwap, "Expected cross-role TOP AP swap keeping Yone Mid: ${dmgWarn.suggestedSwaps}")
+        assertEquals("Ziggs", crossBotSwap!!.champion, "Cloud9 Tactical has 3g 67% Ziggs Bot -> top AP Bot cross-role swap")
+        assertTrue(crossTopSwap!!.champion in setOf("Aurora", "Rumble", "Gwen"), "Expected C9 Thanatos AP Top (got ${crossTopSwap.champion})")
+        assertTrue(report.crossRoleHints.isNotEmpty(), "Expected Cross-Role Comp Blueprint hint in Tool Window")
+    }
+
+    @Test
+    fun `detects Bot-Sup and Team-Sup synergy mismatches and attaches 2-to-4 slot Coordinated Multi-Lane Packages`() {
+        val dataDir = findRepoDataDir()
+        val exampleFile = dataDir.parent.parent.parent.resolve("examples/c9-vs-lyon-bo5.drift.json")
+        val exReport = DRiftCoachPackAnalyzer.analyze(Files.readString(exampleFile), dataDir)!!
+
+        // Game 3 has Orianna error + Lucian low-shred warning -> must attach 2-slot, 3-slot & 4-slot packages!
+        val g3Dup = exReport.diagnostics.find { it.code == DiagnosticCode.DRIFT_FEARLESS_CONFLICT && it.gameNumber == 3 }!!
+        assertTrue(g3Dup.coordinatedFixes.size >= 2, "Expected 2..4 slot coordinated packages on Game 3: ${g3Dup.coordinatedFixes}")
+        assertTrue(g3Dup.coordinatedFixes.any { it.packageChanges.size >= 3 }, "Expected >=3-slot coordinated package: ${g3Dup.coordinatedFixes}")
+        println("Game 3 Coordinated Packages: ${g3Dup.coordinatedFixes.map { "${it.packageChanges.size}-Slot: ${it.packageChanges} (${it.reason})" }}")
+
+        // Bot-Sup mismatch (Ziggs AP Bot + Lulu AS enchanter) & Sejuani < 2 melees must emit DRIFT_SYNERGY_MISMATCH
+        val badSynergyPack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Jayce", "jungle": "Sejuani", "mid": "Viktor", "bot": "Ziggs", "support": "Lulu" },
+                  "oppExpected": { "top": "Ornn", "jungle": "Vi", "mid": "Ahri", "bot": "Varus", "support": "Nautilus" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val synReport = DRiftCoachPackAnalyzer.analyze(badSynergyPack, dataDir)!!
+        val synDiags = synReport.diagnostics.filter { it.code == DiagnosticCode.DRIFT_SYNERGY_MISMATCH }
+        assertTrue(synDiags.any { it.message.contains("Ziggs") && it.message.contains("Lulu") }, "Expected Ziggs+Lulu Bot-Sup warning: $synDiags")
+        assertTrue(synDiags.any { it.message.contains("Sejuani") }, "Expected Sejuani low-melee warning: $synDiags")
+    }
+
+    @Test
+    fun `detects 4-carry economy clash, 3 losing lanes, Poke-Dive split, sidelane gap, 5v5 combos, and self-validates Sejuani packages`() {
+        val dataDir = findRepoDataDir()
+        // 1. Self-validation on Game 3 example: every coordinated package keeps Sejuani with >=2 melee allies!
+        val exampleFile = dataDir.parent.parent.parent.resolve("examples/c9-vs-lyon-bo5.drift.json")
+        val exReport = DRiftCoachPackAnalyzer.analyze(Files.readString(exampleFile), dataDir)!!
+        val g3Pkgs = exReport.coordinatedPackages.filter { it.gameNumber == 3 }
+        assertTrue(g3Pkgs.isNotEmpty(), "Expected self-validated Game 3 packages")
+        println("Self-Validated Game 3 Packages: $g3Pkgs")
+        for (p in g3Pkgs) {
+            assertFalse(
+                p.changes.values.contains("Blitzcrank"),
+                "Game 3 coordinated package must NEVER throw away Braum for 0g fringe Blitzcrank! Got: ${p.changes}"
+            )
+            // Re-run analyzer on a 1-game pack after applying the package -> MUST have 0 Sejuani warnings!
+            val merged = mapOf("top" to "Renekton", "jungle" to "Sejuani", "mid" to "Orianna", "bot" to "Lucian", "support" to "Braum") + p.changes
+            val postJson = """
+                {
+                  "schema": "d_rift_coach_pack_v1",
+                  "ourTeamId": "47351", "ourTeamName": "Cloud9 Kia",
+                  "oppTeamId": "54198", "oppTeamName": "LYON",
+                  "bo5Plans": [{
+                    "gameNumber": 1,
+                    "ourPicks": { "top": "${merged["top"]}", "jungle": "${merged["jungle"]}", "mid": "${merged["mid"]}", "bot": "${merged["bot"]}", "support": "${merged["support"]}" },
+                    "oppExpected": { "top": "Sion", "jungle": "Maokai", "mid": "Ahri", "bot": "Kalista", "support": "Leona" }
+                  }]
+                }
+            """.trimIndent()
+            val postReport = DRiftCoachPackAnalyzer.analyze(postJson, dataDir)!!
+            assertFalse(
+                postReport.diagnostics.any { it.message.contains("Sejuani") },
+                "Self-validated package ${p.changes} must NEVER leave Sejuani with <2 melees!"
+            )
+        }
+
+        // 2. Deep architecture warnings: 4 hungry carries, 3 losing lanes, Poke-Dive clash, sidelane gap + Ball Delivery combo!
+        val archPack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351", "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198", "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Gwen", "jungle": "Viego", "mid": "Azir", "bot": "Jinx", "support": "Braum" },
+                  "oppExpected": { "top": "Ornn", "jungle": "Sejuani", "mid": "Orianna", "bot": "Varus", "support": "Alistar" }
+                },
+                {
+                  "gameNumber": 2,
+                  "ourPicks": { "top": "Ornn", "jungle": "Jarvan IV", "mid": "Kassadin", "bot": "Aphelios", "support": "Tahm Kench" },
+                  "oppExpected": { "top": "Jax", "jungle": "Lee Sin", "mid": "Taliyah", "bot": "Lucian", "support": "Nami" }
+                },
+                {
+                  "gameNumber": 3,
+                  "ourPicks": { "top": "Jayce", "jungle": "Vi", "mid": "Orianna", "bot": "Ezreal", "support": "Leona" },
+                  "oppExpected": { "top": "Sion", "jungle": "Maokai", "mid": "Ahri", "bot": "Kalista", "support": "Rell" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val archReport = DRiftCoachPackAnalyzer.analyze(archPack, dataDir)!!
+        assertTrue(archReport.diagnostics.any { it.gameNumber == 1 && it.message.contains("gold-hungry") }, "Expected 4-carry economy warning")
+        assertTrue(archReport.diagnostics.any { it.gameNumber == 2 && it.message.contains("3 losing lanes") }, "Expected 3 losing lanes warning")
+        assertTrue(archReport.diagnostics.any { it.gameNumber == 3 && it.message.contains("Comp identity split") }, "Expected Poke vs Dive split warning")
+        assertTrue(archReport.crossRoleHints.any { it.gameNumber == 3 && it.suggestion.contains("Ball Delivery") }, "Expected Ball Delivery combo highlight")
+    }
+}

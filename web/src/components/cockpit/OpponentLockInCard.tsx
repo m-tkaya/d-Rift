@@ -237,6 +237,18 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                           <div className="min-w-0 text-left leading-tight">
                             <div className="flex flex-wrap items-center gap-x-1 gap-y-0 text-[11px] font-bold text-[#0F172A]">
                               <span className="break-words">{ctr.champion}</span>
+                              {ctr.counterType === "scaling_counter" && (
+                                <span
+                                  title={
+                                    isTr
+                                      ? "Erken koridorda altın gerisinde kalır ancak oyun sonu ölçeklenmeyle maçı kazanır"
+                                      : "Concedes early lane gold (negative GD@14) but outscales to win the game"
+                                  }
+                                  className="rounded bg-[#EDE9FE] px-1 py-px font-mono text-[8.5px] font-bold uppercase text-[#6D28D9]"
+                                >
+                                  {isTr ? "Ölçeklenir" : "Outscales"}
+                                </span>
+                              )}
                               {showElo && (
                                 <span
                                   title={
@@ -252,12 +264,28 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               {showGd && ctr.avgGd14 !== null && (
                                 <span
                                   className={`font-mono text-[9.5px] tabular-nums ${
-                                    ctr.avgGd14 >= 0 ? "text-[#059669]" : "text-[#64748B]"
+                                    ctr.avgGd14 >= 0 ? "text-[#059669]" : "text-[#B45309]"
                                   }`}
                                 >
                                   {ctr.avgGd14 >= 0 ? `+${ctr.avgGd14}g` : `${ctr.avgGd14}g`}
                                 </span>
                               )}
+                              <span
+                                title={
+                                  ctr.lowSample
+                                    ? isTr
+                                      ? `Düşük örneklem (${ctr.games} pro maç) — dikkatli yorumla`
+                                      : `Low pro sample (${ctr.games} games) — interpret cautiously`
+                                    : `${ctr.games} pro games`
+                                }
+                                className={`font-mono text-[8.5px] tabular-nums ${
+                                  ctr.lowSample
+                                    ? "rounded bg-[#FEF3C7] px-1 text-[#B45309] font-semibold"
+                                    : "text-[#64748B]"
+                                }`}
+                              >
+                                {ctr.games}g{ctr.lowSample ? "!" : ""}
+                              </span>
                             </div>
                             <div className="break-words font-mono text-[9.5px] text-[#475569] tabular-nums">
                               {ctr.ourPlayerName} ({roleLabel(ctr.role, locale)}) ·{" "}

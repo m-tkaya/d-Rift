@@ -84,7 +84,7 @@ function HorizontalComparisonBar({
 
 /**
  * Dedicated Proof & Real-Match Verification Lab (P0-3 / FR-14).
- * Leads with our verified 52.0% Top-5 next-action accuracy, lets judges watch a real 2026 pro match
+ * Leads with our verified 55.2% Top-5 next-action accuracy, lets judges watch a real 2026 pro match
  * auto-play turn-by-turn with live hit counters synced to `auditProDraftReplay`, discloses the honest
  * win-model baseline, and presents the GRID hygiene funnel + 2026 First Selection empirical matrix.
  */
@@ -278,7 +278,7 @@ export function ProofLab({
       {/* ================= 1. OBSIDIAN HERO ACCURACY PROOF + COMPARISON BARS ================= */}
       <section className="obsidian-stage rounded-2xl p-6 sm:p-8">
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-7 items-center">
-          {/* Left 5 cols: Hero 52.0% headline */}
+          {/* Left 5 cols: Hero 55.2% headline */}
           <div className="xl:col-span-5 space-y-3">
             <div
               title={model.model_version.replace(/^draftedge/i, "d-rift")}
@@ -295,93 +295,185 @@ export function ProofLab({
                 {(na.draftedge_full.top5 * 100).toFixed(1)}%
               </h1>
               <div className="space-y-0.5 font-mono text-[11.5px] text-[#94A3B8] tabular-nums">
-                <div>Top-5 {isTr ? "İsabet" : "Hit Rate"}</div>
+                <div className="font-semibold text-[#E2E8F0]">Top-5 {isTr ? "İsabet" : "Hit Rate"}</div>
                 <div>
-                  95% CI {(na.draftedge_full.top5_ci95[0] * 100).toFixed(1)}–
-                  {(na.draftedge_full.top5_ci95[1] * 100).toFixed(1)}%
+                  {fmtInt(na.draftedge_full.actions_n, locale)} {isTr ? "2026 pro hamle" : "2026 pro moves"}
                 </div>
               </div>
             </div>
 
-            <p className="text-[15px] font-medium text-[#E2E8F0] leading-relaxed max-w-[48ch]">
+            <p className="text-[15px] font-medium text-[#E2E8F0] leading-relaxed max-w-[46ch]">
               {t(locale, "proof_hero_sub")}
             </p>
 
             <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[11.5px] tabular-nums">
-              <span className="rounded-lg border border-white/[0.1] bg-[#161922] px-2.5 py-1 text-[#CBD5E1]">
-                n = {fmtInt(na.draftedge_full.actions_n, locale)} {isTr ? "2026 aksiyon" : "2026 turns"}
-              </span>
               <span className="rounded-lg border border-white/[0.1] bg-[#161922] px-2.5 py-1 text-[#93C5FD]">
-                {isTr ? "Ban Top-5:" : "Bans Top-5:"} {(na.draftedge_full.bans_top5 * 100).toFixed(1)}%
+                {isTr ? "Ban:" : "Bans:"} {(na.draftedge_full.bans_top5 * 100).toFixed(1)}%
               </span>
               <span className="rounded-lg border border-white/[0.1] bg-[#161922] px-2.5 py-1 text-[#CBD5E1]">
-                {isTr ? "Seçim Top-5:" : "Picks Top-5:"} {(na.draftedge_full.picks_top5 * 100).toFixed(1)}%
+                {isTr ? "Seçim:" : "Picks:"} {(na.draftedge_full.picks_top5 * 100).toFixed(1)}%
               </span>
             </div>
           </div>
 
           {/* Right 7 cols: Two Clean Horizontal Comparison Bar Groups */}
-          <div className="xl:col-span-7 grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="xl:col-span-7 grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Group A: Overall 2026 Holdout */}
             <div className="rounded-2xl border border-white/[0.1] bg-[#161922] p-4 sm:p-5 space-y-3.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[13px] font-bold text-white">
-                  {isTr ? "Tüm 2026 Draft Hamleleri" : "All 2026 Holdout Turns"}
+                  {isTr ? "Tüm 2026 Pro Draftları" : "All 2026 Pro Drafts"}
                 </h2>
-                <span className="font-mono text-[10.5px] text-[#94A3B8]">
-                  n={fmtInt(na.draftedge_full.actions_n, locale)}
+                <span className="font-mono text-[10.5px] font-semibold text-[#34D399] tabular-nums">
+                  +{((na.draftedge_full.top5 - na.patch_meta_only.top5) * 100).toFixed(1)}pp {isTr ? "meta üstü" : "vs meta"}
                 </span>
               </div>
               <HorizontalComparisonBar
-                label="d-Rift Full"
+                label="d-Rift"
                 pct={na.draftedge_full.top5 * 100}
-                ci={na.draftedge_full.top5_ci95}
                 accent="#10B981"
                 highlight
               />
               <HorizontalComparisonBar
-                label={isTr ? "Takım Alışkanlığı Tabanı" : "Team Habits Only"}
+                label={isTr ? "Takım Alışkanlığı" : "Team Habits"}
                 pct={na.team_habit_only.top5 * 100}
-                ci={na.team_habit_only.top5_ci95}
                 accent="#3B82F6"
               />
               <HorizontalComparisonBar
-                label={isTr ? "Yama Metası Tabanı" : "Patch Meta Only"}
+                label={isTr ? "Yama Metası" : "Patch Meta"}
                 pct={na.patch_meta_only.top5 * 100}
-                ci={na.patch_meta_only.top5_ci95}
                 accent="#64748B"
               />
             </div>
 
             {/* Group B: Fearless Game 3-5 Subset */}
             <div className="rounded-2xl border border-white/[0.1] bg-[#161922] p-4 sm:p-5 space-y-3.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[13px] font-bold text-white">
-                  {isTr ? "Hard Fearless Maç 3–5" : "Hard Fearless Games 3–5"}
+                  {isTr ? "Hard Fearless Maç 3–5" : "Fearless Games 3–5"}
                 </h2>
-                <span className="font-mono text-[10.5px] text-[#94A3B8]">
-                  n={fmtInt(na.draftedge_full.fearless_g3_plus_actions_n, locale)}
+                <span className="font-mono text-[10.5px] font-semibold text-[#34D399] tabular-nums">
+                  +{((na.draftedge_full.fearless_g3_plus_top5 - na.patch_meta_only.fearless_g3_plus_top5) * 100).toFixed(1)}pp {isTr ? "meta üstü" : "vs meta"}
                 </span>
               </div>
               <HorizontalComparisonBar
-                label="d-Rift Full (G3+)"
+                label="d-Rift"
                 pct={na.draftedge_full.fearless_g3_plus_top5 * 100}
                 accent="#10B981"
                 highlight
               />
               <HorizontalComparisonBar
-                label={isTr ? "Takım Alışkanlığı (G3+)" : "Team Habits (G3+)"}
+                label={isTr ? "Takım Alışkanlığı" : "Team Habits"}
                 pct={na.team_habit_only.fearless_g3_plus_top5 * 100}
                 accent="#3B82F6"
               />
               <HorizontalComparisonBar
-                label={isTr ? "Yama Metası (G3+)" : "Patch Meta (G3+)"}
+                label={isTr ? "Yama Metası" : "Patch Meta"}
                 pct={na.patch_meta_only.fearless_g3_plus_top5 * 100}
                 accent="#64748B"
               />
             </div>
+
+            {/* Group C: Concise 1-Line Ban-Sheet Re-Ranking Callout */}
+            {validationReport.backtest_2026.ban_rerank_benchmark && (() => {
+              const br = validationReport.backtest_2026.ban_rerank_benchmark!;
+              const liftT3 = (br.sheet_rerank_v4_top3 - br.sheet_rerank_baseline_top3) * 100;
+              const liftT5 = (br.sheet_rerank_v4_top5 - br.sheet_rerank_baseline_top5) * 100;
+              return (
+                <div className="md:col-span-2 rounded-2xl border border-[#10B981]/25 bg-[#11151E] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[12.5px] font-bold text-white">
+                      {isTr ? "Maç Öncesi Ban Listesi Sıralaması" : "Pre-Match Ban Sheet Re-Ranking"}
+                    </div>
+                    <p className="text-[11.5px] text-[#94A3B8]">
+                      {isTr
+                        ? "Statik takım ban listesine göre canlı tur bazlı doğruluk artışı"
+                        : "Live turn-state lift over static pre-match team ban sheets"}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11.5px] tabular-nums">
+                    <span className="rounded-lg border border-[#10B981]/30 bg-[#10B981]/12 px-2.5 py-1 text-[#6EE7B7]">
+                      Top-3 <strong>{(br.sheet_rerank_v4_top3 * 100).toFixed(1)}%</strong>{" "}
+                      <span className="text-[#94A3B8]">(+{liftT3.toFixed(1)}pp)</span>
+                    </span>
+                    <span className="rounded-lg border border-[#3B82F6]/30 bg-[#3B82F6]/12 px-2.5 py-1 text-[#93C5FD]">
+                      Top-5 <strong>{(br.sheet_rerank_v4_top5 * 100).toFixed(1)}%</strong>{" "}
+                      <span className="text-[#94A3B8]">(+{liftT5.toFixed(1)}pp)</span>
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
+
+        {/* Progressive Disclosure: Full Statistical Audit Details for ML & Engineering Judges */}
+        <details className="mt-5 rounded-xl border border-white/[0.08] bg-white/[0.02] px-4 py-2.5">
+          <summary className="cursor-pointer select-none font-mono text-[11px] font-semibold text-[#7DD3FC] hover:text-white">
+            {isTr
+              ? "İstatistiksel doğrulama detayları (%95 GA, örneklem sayıları, LogLoss, 2025-H2 doğrulaması)"
+              : "Statistical audit details (95% CI, sample sizes, LogLoss, 2025-H2 validation)"}
+          </summary>
+          <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3 font-mono text-[11px] text-[#CBD5E1] tabular-nums">
+            <div className="space-y-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+              <div className="font-semibold text-white">
+                {isTr ? "2026 Holdout (Tüm 156 Şampiyon)" : "2026 Holdout (All 156 Champs)"} · n={fmtInt(na.draftedge_full.actions_n, locale)}
+              </div>
+              <div>
+                Top-1 {(na.draftedge_full.top1 * 100).toFixed(1)}% · Top-3 {(na.draftedge_full.top3 * 100).toFixed(1)}% ·{" "}
+                <span className="text-[#6EE7B7]">Top-5 {(na.draftedge_full.top5 * 100).toFixed(2)}%</span>
+              </div>
+              <div className="text-[#94A3B8]">
+                95% CI [{(na.draftedge_full.top5_ci95[0] * 100).toFixed(1)}–{(na.draftedge_full.top5_ci95[1] * 100).toFixed(1)}%] · LogLoss {na.draftedge_full.logloss.toFixed(4)}
+              </div>
+              <div className="text-[#94A3B8]">
+                {isTr ? "Takım Alışkanlığı:" : "Team Habits:"} {(na.team_habit_only.top5 * 100).toFixed(1)}% [{(na.team_habit_only.top5_ci95[0] * 100).toFixed(1)}–{(na.team_habit_only.top5_ci95[1] * 100).toFixed(1)}%] ·{" "}
+                {isTr ? "Meta:" : "Meta:"} {(na.patch_meta_only.top5 * 100).toFixed(1)}% [{(na.patch_meta_only.top5_ci95[0] * 100).toFixed(1)}–{(na.patch_meta_only.top5_ci95[1] * 100).toFixed(1)}%]
+              </div>
+            </div>
+
+            {validationReport.backtest_2026.ban_rerank_benchmark && (() => {
+              const br = validationReport.backtest_2026.ban_rerank_benchmark!;
+              return (
+                <div className="space-y-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+                  <div className="font-semibold text-white">
+                    {isTr ? "2026 Ban-Sheet Reranker" : "2026 Ban-Sheet Reranker"} · n={fmtInt(br.bans_n, locale)}
+                  </div>
+                  <div>
+                    Top-12 sheet ({fmtInt(br.top12_sheet_n, locale)}):{" "}
+                    <span className="text-[#6EE7B7]">Top-3 {(br.sheet_rerank_v4_top3 * 100).toFixed(1)}%</span> vs {(br.sheet_rerank_baseline_top3 * 100).toFixed(1)}%
+                  </div>
+                  <div>
+                    <span className="text-[#93C5FD]">Top-5 {(br.sheet_rerank_v4_top5 * 100).toFixed(1)}%</span> vs {(br.sheet_rerank_baseline_top5 * 100).toFixed(1)}% · Phase-1 Ban {(br.phase1_top5 * 100).toFixed(1)}%
+                  </div>
+                  <div className="text-[#94A3B8]">
+                    All-156 Static Sheet → V4 Top-5: {(br.static_sheet_all156_top5 * 100).toFixed(1)}% → {(br.v4_all156_top5 * 100).toFixed(1)}%
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="space-y-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+              <div className="font-semibold text-white">
+                {isTr ? "Fearless G3–5 & 2025-H2 Val" : "Fearless G3–5 & 2025-H2 Val"}
+              </div>
+              <div>
+                2026 G3–5 (n={fmtInt(na.draftedge_full.fearless_g3_plus_actions_n, locale)}):{" "}
+                <span className="text-[#6EE7B7]">{(na.draftedge_full.fearless_g3_plus_top5 * 100).toFixed(1)}%</span> vs {(na.team_habit_only.fearless_g3_plus_top5 * 100).toFixed(1)}% / {(na.patch_meta_only.fearless_g3_plus_top5 * 100).toFixed(1)}%
+              </div>
+              {validationReport.backtest_2025_h2 && (
+                <div className="text-[#94A3B8]">
+                  2025-H2 Val (n={fmtInt(validationReport.backtest_2025_h2.next_action_prediction.draftedge_full.actions_n, locale)}):{" "}
+                  {(validationReport.backtest_2025_h2.next_action_prediction.draftedge_full.top5 * 100).toFixed(1)}% Top-5 · G3–5{" "}
+                  {(validationReport.backtest_2025_h2.next_action_prediction.draftedge_full.fearless_g3_plus_top5 * 100).toFixed(1)}%
+                </div>
+              )}
+              <div className="text-[#94A3B8]">
+                V4 Causal Non-Negative FISTA Softmax L2 (54 weights ≥ 0)
+              </div>
+            </div>
+          </div>
+        </details>
       </section>
 
       {/* ================= 2. CINEMATIC REAL 2026 MATCH AUTOPLAY DEMO ================= */}

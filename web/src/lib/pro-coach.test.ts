@@ -23,11 +23,14 @@ import {
   computeAllRolePinchSummary,
   computeCompWinCondition,
   computeContestedPicks,
+  computeCoordinatedCompPackages,
+  computeCrossRoleCompBlueprints,
   computeDraftToMacroLinkages,
   computeFearlessVaultEconomy,
   computeFiveAxisCompAudit,
   computeLaneMatchupReads,
   computePickStealRisk,
+  evaluateCompSynergySide,
   createScrimIntelEntry,
   createStageRule,
   escapeCsvCell,
@@ -50,7 +53,7 @@ import {
   summarizeScrimIntelLine,
 } from "./pro-coach";
 import type { RolePinchStressResult } from "./pro-coach";
-import type { DraftModelBundle, PlayerDirectoryEntry, ShowcaseSeries, TeamDossier, TeamsIndexBundle } from "./types";
+import type { DraftModelBundle, PlayerDirectoryEntry, PlayerProfile, Role, ShowcaseSeries, TeamDossier, TeamsIndexBundle } from "./types";
 
 const dataDir = path.resolve(__dirname, "../../public/data");
 const teamsIndex: TeamsIndexBundle = JSON.parse(
@@ -2035,5 +2038,369 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       })
     );
     expect(poisoned?.poolOverrides).toEqual({ "54198:mid:Ryze": "ban" });
+  });
+
+  it("enforces apples-to-apples 1v1 lane GD@14 deltas, distinguishes scaling vs lane counters, and drops empty XPD@14 from CSV", () => {
+    // 1. Apples-to-apples 1v1 lane GD@14 vs player's own lane baseline (never subtracting 5-player team total!)
+    const causal = computeDraftToMacroLinkages(lyon, "en");
+    expect(causal.championGoldShifts.length).toBeGreaterThan(0);
+    for (const cg of causal.championGoldShifts) {
+      expect(cg.gd14DeltaVsTeam).toBe(Math.round(cg.avgGd14 - cg.playerBaseGd14));
+    }
+    const berserkerRow = causal.championGoldShifts.find((c) => c.player === lyon.active_lineup.bot.player_name);
+    if (berserkerRow && lyon.active_lineup.bot.avg_gd14 !== null) {
+      expect(berserkerRow.playerBaseGd14).toBe(Math.round(lyon.active_lineup.bot.avg_gd14));
+      expect(berserkerRow.playerBaseGd14).not.toBe(causal.teamBaseGd14);
+    }
+
+    // 2. Scaling-counter distinction (Gwen vs Jayce loses lane GD@14 heavily but outscales on Elo-adjusted WR!)
+    const gwenVsJayce = model.lane_counters.find(
+      (lc) => lc.role === "top" && lc.champ === "Gwen" && lc.vs === "Jayce"
+    );
+    if (gwenVsJayce && gwenVsJayce.avg_gd14 !== null && gwenVsJayce.avg_gd14 <= -120 && gwenVsJayce.elo_edge > 0.035) {
+      const gwenRes = resolveTeamRolesAndFlex(["Gwen"], model, c9, c9.active_lineup, "en");
+      const jayceRes = resolveTeamRolesAndFlex(["Jayce"], model, lyon, lyon.active_lineup, "en");
+      const reads = computeLaneMatchupReads({
+        ourResolved: gwenRes.resolvedPicks,
+        oppResolved: jayceRes.resolvedPicks,
+        ourLineup: c9.active_lineup,
+        oppLineup: lyon.active_lineup,
+        model,
+        locale: "en",
+      });
+      const topRead = reads.find((r) => r.role === "top")!;
+      expect(topRead.verdictBadge).toContain("Outscales");
+      expect(topRead.summaryLine).toContain("concedes early lane");
+
+      const oppIntel = buildOpponentLockInIntel({
+        oppTeam: lyon,
+        oppLineup: lyon.active_lineup,
+        ourTeam: c9,
+        ourLineup: c9.active_lineup,
+        oppPicks: ["Jayce"],
+        oppResolved: jayceRes.resolvedPicks,
+        ourOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+        oppOpenRoleProbs: jayceRes.openRoleProbs,
+        unavailable: new Set(["Jayce"]),
+        model,
+        locale: "en",
+      });
+      const gwenCtr = oppIntel?.bestCounters.find((c) => c.champion === "Gwen");
+      if (gwenCtr) {
+        expect(gwenCtr.counterType).toBe("scaling_counter");
+      }
+    }
+
+    // 3. Player Directory CSV drops 100%-empty XPD@14 column in both EN and TR
+    const sample = teamsIndex.players_directory.slice(0, 5);
+    expect(formatPlayerDirectoryCsv(sample, "en")).not.toContain("XPD@14");
+    expect(formatPlayerDirectoryCsv(sample, "tr")).not.toContain("XPD@14");
+  });
+
+  it("generates all 5 pro Cross-Role Comp Pairing Blueprints (AD Mid <-> AP Bot/Top/Jgl, AP Bot <-> AD Mid, Carry Jgl <-> Tank, Shred vs Tanks, Power-Window)", () => {
+    // Rule 1: C9 locks Yone AD Mid -> suggests Tactical's Ziggs/Cassiopeia AP Bot + Thanatos's Aurora/Rumble AP Top + optional AP Jgl
+    const yoneRes = resolveTeamRolesAndFlex(["Yone"], model, c9, c9.active_lineup, "en");
+    const r1 = computeCrossRoleCompBlueprints({
+      ourResolved: yoneRes.resolvedPicks,
+      ourOpenRoleProbs: yoneRes.openRoleProbs,
+      oppPicks: ["Sion", "Maokai"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Yone", "Sion", "Maokai"]),
+      model,
+      locale: "en",
+    });
+    const adMidBp = r1.find((b) => b.ruleId === "ad_mid_ap_pair");
+    expect(adMidBp).toBeTruthy();
+    expect(adMidBp!.options.some((o) => o.role === "bot" && (o.champion === "Ziggs" || o.damage === "AP"))).toBe(true);
+    expect(adMidBp!.options.some((o) => o.role === "top" && o.damage === "AP")).toBe(true);
+
+    // Rule 2: C9 locks Ziggs AP Bot -> unlocks AD Mid (Yone/Tristana/Smolder) or AD DPS Top
+    const ziggsRes = resolveTeamRolesAndFlex(["Ziggs"], model, c9, c9.active_lineup, "en");
+    const r2 = computeCrossRoleCompBlueprints({
+      ourResolved: ziggsRes.resolvedPicks,
+      ourOpenRoleProbs: ziggsRes.openRoleProbs,
+      oppPicks: [],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Ziggs"]),
+      model,
+      locale: "en",
+    });
+    const apBotBp = r2.find((b) => b.ruleId === "ap_bot_ad_pair");
+    expect(apBotBp).toBeTruthy();
+    expect(apBotBp!.options.some((o) => o.role === "mid" && o.damage === "AD")).toBe(true);
+
+    // Rule 3: Carry/fragile jungle (Nidalee) -> proactively recommends True Tank Top or Support
+    const nidRes = resolveTeamRolesAndFlex(["Nidalee"], model, c9, c9.active_lineup, "en");
+    const r3 = computeCrossRoleCompBlueprints({
+      ourResolved: nidRes.resolvedPicks,
+      ourOpenRoleProbs: nidRes.openRoleProbs,
+      oppPicks: [],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Nidalee"]),
+      model,
+      locale: "en",
+    });
+    const carryJglBp = r3.find((b) => b.ruleId === "carry_jungle_tank_pair");
+    expect(carryJglBp).toBeTruthy();
+    expect(carryJglBp!.options.every((o) => o.role === "top" || o.role === "support")).toBe(true);
+    expect(carryJglBp!.options.every((o) => Boolean(model.champions[o.champion]?.is_tank || model.champions[o.champion]?.frontline >= 3))).toBe(true);
+
+    // Rule 4: Low tank-shred Bot (Jhin) vs 3 enemy tanks (Sion, Maokai, Leona) -> recommends sustained DPS Mid/Top
+    const jhinRes = resolveTeamRolesAndFlex(["Jhin"], model, c9, c9.active_lineup, "en");
+    const r4 = computeCrossRoleCompBlueprints({
+      ourResolved: jhinRes.resolvedPicks,
+      ourOpenRoleProbs: jhinRes.openRoleProbs,
+      oppPicks: ["Sion", "Maokai", "Leona"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Jhin", "Sion", "Maokai", "Leona"]),
+      model,
+      locale: "en",
+    });
+    const shredBp = r4.find((b) => b.ruleId === "low_shred_bot_dps_pair");
+    expect(shredBp).toBeTruthy();
+    expect(shredBp!.options.every((o) => (model.champions[o.champion]?.tank_shred ?? 0) >= 2)).toBe(true);
+
+    // Rule 5: Late hyper-carry (Jinx) vs heavy engage (Leona + Alistar + Vi = 9) -> Anti-dive Peel Support
+    const jinxRes = resolveTeamRolesAndFlex(["Jinx"], model, c9, c9.active_lineup, "en");
+    const r5 = computeCrossRoleCompBlueprints({
+      ourResolved: jinxRes.resolvedPicks,
+      ourOpenRoleProbs: jinxRes.openRoleProbs,
+      oppPicks: ["Leona", "Vi", "Ornn"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Jinx", "Leona", "Vi", "Ornn"]),
+      model,
+      locale: "en",
+    });
+    const windowBp = r5.find((b) => b.ruleId === "power_window_sync");
+    expect(windowBp).toBeTruthy();
+    expect(windowBp!.options.every((o) => o.role === "support" && (model.champions[o.champion]?.peel ?? 0) >= 3)).toBe(true);
+
+    // Proportion invariants:
+    // A) Triple-tank Front-to-Back (Ornn+Sejuani+Azir+Jinx+Braum = 9 Fr) scores >= 9.0/10 (not artificially crushed to 6.0/10!)
+    const tripleTankAudit = computeFiveAxisCompAudit({
+      ourPicks: ["Ornn", "Sejuani", "Azir", "Jinx", "Braum"],
+      oppPicks: ["Renekton", "Lee Sin", "Jayce", "Lucian", "Pyke"],
+      model,
+      locale: "en",
+    });
+    expect(tripleTankAudit.axes.find((a) => a.key === "frontline")!.ourScore).toBeGreaterThanOrEqual(9.0);
+
+    // B) 0% WR starter trap in cross-role blueprint must NOT outrank proven high-presence AP Top (Rumble/Aurora)
+    const trapLineup: Record<Role, PlayerProfile> = {
+      ...c9.active_lineup,
+      top: {
+        ...c9.active_lineup.top,
+        pool: [
+          {
+            champion: "Teemo",
+            games: 3,
+            wins: 0,
+            raw_wr: 0.0,
+            eb_wr: 0.313,
+            wilson_90: [0, 0.47],
+            avg_gd14: -200,
+            recent_games: 0,
+            recent_wins: 0,
+            hot_streak: false,
+            pocket_flex: false,
+            tier: "comfort",
+          },
+        ],
+      },
+    };
+    const trapBp = computeCrossRoleCompBlueprints({
+      ourResolved: yoneRes.resolvedPicks,
+      ourOpenRoleProbs: yoneRes.openRoleProbs,
+      oppPicks: [],
+      ourLineup: trapLineup,
+      unavailable: new Set(["Yone"]),
+      model,
+      locale: "en",
+    });
+    const topOpts = trapBp.find((b) => b.ruleId === "ad_mid_ap_pair")?.options.filter((o) => o.role === "top") ?? [];
+    expect(topOpts.length).toBeGreaterThan(0);
+    expect(topOpts[0].champion).not.toBe("Teemo");
+  });
+
+  it("audits Bot-Sup 2v2 & Team-Sup synergy symmetrically and builds 2-to-4 slot Coordinated Multi-Lane Comp Packages", () => {
+    // 1. Symmetric Bot-Sup & Team-Sup Synergy comparison (Xayah+Rakan+Ornn+Sejuani+Azir vs Ziggs+Lulu+Nidalee+Ezreal+Jayce)
+    const highSyn = ["Ornn", "Sejuani", "Azir", "Xayah", "Rakan"];
+    const antiSyn = ["Jayce", "Nidalee", "Kassadin", "Ziggs", "Lulu"];
+    const auditAB = computeFiveAxisCompAudit({ ourPicks: highSyn, oppPicks: antiSyn, model, locale: "en" });
+    const auditBA = computeFiveAxisCompAudit({ ourPicks: antiSyn, oppPicks: highSyn, model, locale: "en" });
+    expect(auditAB.synergyAudit?.ready).toBe(true);
+    expect(auditAB.synergyAudit!.ours.score).toBe(auditBA.synergyAudit!.opp.score);
+    expect(auditAB.synergyAudit!.opp.score).toBe(auditBA.synergyAudit!.ours.score);
+    expect(auditAB.synergyAudit!.ours.score).toBeGreaterThan(auditAB.synergyAudit!.opp.score);
+    expect(auditAB.synergyAudit!.opp.warnings.some((w) => w.includes("Ziggs") || w.includes("Lulu"))).toBe(true);
+    expect(auditAB.synergyAudit!.opp.warnings.some((w) => w.includes("Nidalee"))).toBe(true);
+
+    // 2. Kalista + Yuumi Bot-Sup mismatch & Sejuani < 2 melee warning
+    const kalistaYuumi = evaluateCompSynergySide(
+      ["Jayce", "Sejuani", "Viktor", "Kalista", "Yuumi"],
+      ["Ornn", "Vi", "Azir", "Jinx", "Braum"],
+      model,
+      "en"
+    );
+    expect(kalistaYuumi.warnings.some((w) => w.includes("Kalista"))).toBe(true);
+    expect(kalistaYuumi.warnings.some((w) => w.includes("Sejuani"))).toBe(true);
+
+    // 3. Coordinated 2, 3, and 4-slot Multi-Lane Comp Packages for Game 3 vs 3 enemy tanks
+    const pkgs = computeCoordinatedCompPackages({
+      currentPicks: { top: "Renekton", jungle: "Sejuani", mid: "Orianna", bot: "Lucian", support: "Braum" },
+      oppPicks: ["Sion", "Maokai", "Ahri", "Kalista", "Leona"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Orianna", "Ryze", "Azir", "Taliyah", "Ahri", "Syndra", "Viktor", "Akali", "Sylas", "Sion", "Maokai", "Kalista", "Leona"]),
+      model,
+      locale: "en",
+    });
+    expect(pkgs.length).toBeGreaterThanOrEqual(2);
+    expect(pkgs.some((p) => p.slotCount === 2)).toBe(true);
+    expect(pkgs.some((p) => p.slotCount >= 3)).toBe(true);
+    // 3-slot cross-lane package pairs AD Mid + AP Bot + compatible Support (never Lulu/Milio/Braum on AP Bot!)
+    const triad = pkgs.find((p) => p.id === "pkg_3slot_ad_mid_ap_bot_sup");
+    if (triad) {
+      expect(model.champions[triad.changes.mid!]?.damage).toBe("AD");
+      expect(model.champions[triad.changes.bot!]?.damage).toBe("AP");
+      expect(["Lulu", "Milio", "Yuumi", "Braum"]).not.toContain(triad.changes.support);
+    }
+
+    // 4. Self-validation guarantee: NO returned package with Sejuani Jungle leaves Sejuani with <2 melee allies!
+    for (const pkg of pkgs) {
+      const merged = {
+        top: "Renekton",
+        jungle: "Sejuani",
+        mid: "Orianna",
+        bot: "Lucian",
+        support: "Braum",
+        ...pkg.changes,
+      };
+      const mergedAudit = evaluateCompSynergySide(
+        Object.values(merged),
+        ["Sion", "Maokai", "Ahri", "Kalista", "Leona"],
+        model,
+        "en",
+        merged
+      );
+      expect(mergedAudit.warnings.some((w) => w.includes("Sejuani"))).toBe(false);
+    }
+  });
+
+  it("evaluates deep 5v5 teamfight combos, 4-carry economy clash, 3 losing lanes, Poke-Dive split, objective control, and sidelane gaps", () => {
+    // Ball Delivery + AoE Wombo + Global Collapse + Reset Chain
+    const ballWombo = evaluateCompSynergySide(
+      ["K'Sante", "Jarvan IV", "Orianna", "Jinx", "Braum"],
+      ["Ornn", "Sejuani", "Azir", "Varus", "Rell"],
+      model,
+      "en"
+    );
+    expect(ballWombo.highlights.some((h) => h.includes("Ball Delivery"))).toBe(true);
+    expect(ballWombo.highlights.some((h) => h.includes("5v5 Wombo"))).toBe(true);
+
+    const globalComp = evaluateCompSynergySide(
+      ["Shen", "Nocturne", "Galio", "Kai'Sa", "Rakan"],
+      ["Ornn", "Vi", "Viktor", "Varus", "Braum"],
+      model,
+      "en"
+    );
+    expect(globalComp.highlights.some((h) => h.includes("Global Collapse"))).toBe(true);
+
+    // 4 Gold-Hungry Carries (0 weakside)
+    const hungry = evaluateCompSynergySide(
+      ["Gwen", "Viego", "Azir", "Jinx", "Braum"],
+      ["Ornn", "Sejuani", "Orianna", "Varus", "Alistar"],
+      model,
+      "en"
+    );
+    expect(hungry.warnings.some((w) => w.includes("gold-hungry"))).toBe(true);
+
+    // 3 Losing Lanes (0 early prio across TOP/MID/BOT)
+    const threeLosing = evaluateCompSynergySide(
+      ["Ornn", "Lillia", "Kassadin", "Jinx", "Braum"],
+      ["Renekton", "Lee Sin", "Taliyah", "Lucian", "Nami"],
+      model,
+      "en"
+    );
+    expect(threeLosing.warnings.some((w) => w.includes("3 losing lanes"))).toBe(true);
+
+    // Poke vs Hard-Dive Identity Split
+    const splitId = evaluateCompSynergySide(
+      ["Jayce", "Vi", "Ezreal", "Xerath", "Leona"],
+      ["Ornn", "Sejuani", "Orianna", "Jinx", "Braum"],
+      model,
+      "en"
+    );
+    expect(splitId.warnings.some((w) => w.includes("Comp identity split"))).toBe(true);
+
+    // Sidelane Gap vs enemy Jax
+    const noSide = evaluateCompSynergySide(
+      ["Ornn", "Sejuani", "Anivia", "Jinx", "Braum"],
+      ["Jax", "Vi", "Azir", "Varus", "Rell"],
+      model,
+      "en",
+      { top: "Ornn", jungle: "Sejuani", mid: "Anivia", bot: "Jinx", support: "Braum" }
+    );
+    expect(noSide.warnings.some((w) => w.includes("Sidelane gap"))).toBe(true);
+  });
+
+  it("wires 5v5 synergy into PC AI Opponent & Bo5 AutoFill and generates team-authentic non-clone packages", () => {
+    const t1Card = teamsIndex.teams.find((t) => t.team_name.toLowerCase().includes("t1"))!;
+    const hleCard = teamsIndex.teams.find((t) => t.team_name.toLowerCase().includes("hanwha"))!;
+    const t1: TeamDossier = JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${t1Card.team_id}.json`), "utf-8"));
+    const hle: TeamDossier = JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${hleCard.team_id}.json`), "utf-8"));
+
+    // 1. Archetype-adaptive Coordinated Packages differ cleanly across C9, T1, and HLE (zero identical clones!)
+    const enemy = ["Sion", "Maokai", "Ahri", "Kalista", "Leona"];
+    const unavail = new Set(enemy);
+    const c9TopPkg = JSON.stringify(
+      computeCoordinatedCompPackages({ currentPicks: {}, oppPicks: enemy, ourLineup: c9.active_lineup, unavailable: unavail, model, locale: "en" })[0]?.changes
+    );
+    const t1TopPkg = JSON.stringify(
+      computeCoordinatedCompPackages({ currentPicks: {}, oppPicks: enemy, ourLineup: t1.active_lineup, unavailable: unavail, model, locale: "en" })[0]?.changes
+    );
+    const hleTopPkg = JSON.stringify(
+      computeCoordinatedCompPackages({ currentPicks: {}, oppPicks: enemy, ourLineup: hle.active_lineup, unavailable: unavail, model, locale: "en" })[0]?.changes
+    );
+    expect(new Set([c9TopPkg, t1TopPkg, hleTopPkg]).size).toBe(3);
+
+    // 2. Bo5 AutoFill produces 0 Sejuani <2 melee traps and 0 Kalista+enchanter mismatches across C9 vs LYON
+    const plans = autoFillBo5Series("comfort_first", c9, lyon, model);
+    for (const gp of plans) {
+      const ourList = Object.values(gp.ourPicks).filter(Boolean) as string[];
+      const oppList = Object.values(gp.oppExpected).filter(Boolean) as string[];
+      const syn = evaluateCompSynergySide(ourList, oppList, model, "en", gp.ourPicks);
+      expect(syn.warnings.some((w) => w.includes("Sejuani"))).toBe(false);
+      expect(syn.warnings.some((w) => w.includes("Kalista"))).toBe(false);
+    }
+
+    // 3. PC AI Opponent respects Sejuani >=2 melee requirement & Bot-Sup synergy on final Support lock!
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const sp5 = sched[19];
+    const aiPick = chooseContextualAiMove({
+      slot: sp5,
+      aiTeam: lyon,
+      userTeam: c9,
+      aiLineup: lyon.active_lineup,
+      userLineup: c9.active_lineup,
+      aiMapSide: "red",
+      aiIsFirstPick: false,
+      gameNumber: 1,
+      aiPicks: ["Jayce", "Sejuani", "Orianna", "Kalista"],
+      userPicks: ["Ornn", "Vi", "Azir", "Jinx", "Braum"],
+      aiBans: ["Rumble", "Maokai", "Ahri", "Corki", "Rakan"],
+      userBans: ["Skarner", "Varus", "Taliyah", "K'Sante", "Rell"],
+      burnedFearless: new Set(),
+      unavailable: new Set([
+        "Jayce", "Sejuani", "Orianna", "Kalista", "Ornn", "Vi", "Azir", "Jinx", "Braum",
+        "Rumble", "Maokai", "Ahri", "Corki", "Rakan", "Skarner", "Varus", "Taliyah", "K'Sante", "Rell",
+      ]),
+      comfortSlider: 50,
+      aiStrategy: "team_dna",
+      model,
+      locale: "en",
+    });
+    expect(aiPick).not.toBeNull();
+    // Must NEVER pair Kalista + Sejuani with Yuumi/Sona/Soraka/Nami/Lulu!
+    expect(["Yuumi", "Sona", "Soraka", "Nami", "Lulu", "Milio"]).not.toContain(aiPick!.champion);
   });
 });

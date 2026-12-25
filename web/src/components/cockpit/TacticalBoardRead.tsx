@@ -7,6 +7,7 @@ import {
   Clock,
   Crosshair,
   Flame,
+  Pin,
   RotateCcw,
   ShieldAlert,
   Sparkles,
@@ -18,6 +19,8 @@ import { roleLabel, t } from "@/lib/i18n";
 import {
   shortTeamLabel,
   type CompWinConditionRead,
+  type CoordinatedCompPackage,
+  type CrossRoleCompBlueprint,
   type FiveAxisCompAudit,
   type LaneMatchupRead,
 } from "@/lib/pro-coach";
@@ -29,6 +32,11 @@ interface TacticalBoardReadProps {
   laneMatchups: LaneMatchupRead[];
   winCondition: CompWinConditionRead;
   fiveAxis?: FiveAxisCompAudit;
+  crossRoleBlueprints?: CrossRoleCompBlueprint[];
+  coordinatedPackages?: CoordinatedCompPackage[];
+  canQuickPick?: boolean;
+  onQuickPick?: (champion: string) => void;
+  onPinPackage?: (pkg: CoordinatedCompPackage) => void;
   onCopyDraftReview?: () => void;
   hasManualFlexOverrides: boolean;
   onResetFlexOverrides: () => void;
@@ -62,6 +70,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
   laneMatchups,
   winCondition,
   fiveAxis,
+  crossRoleBlueprints,
+  coordinatedPackages,
+  canQuickPick,
+  onQuickPick,
+  onPinPackage,
   onCopyDraftReview,
   hasManualFlexOverrides,
   onResetFlexOverrides,
@@ -180,6 +193,147 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
           </p>
         )}
 
+        {/* 1A. PRO CROSS-ROLE COMP PAIRING BLUEPRINTS (AD Mid <-> AP Bot/Top/Jgl, Carry Jgl <-> Tank, Shred vs Tanks, Power-Window) */}
+        {crossRoleBlueprints && crossRoleBlueprints.length > 0 && (
+          <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+            {crossRoleBlueprints.map((bp) => {
+              const badgeCls =
+                bp.tone === "warning"
+                  ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
+                  : bp.tone === "positive"
+                    ? "border-[#10B981]/35 bg-[#10B981]/14 text-[#6EE7B7]"
+                    : "border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#7DD3FC]";
+              return (
+                <div
+                  key={`${bp.ruleId}-${bp.triggerLabel}`}
+                  className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-white/[0.08] bg-black/25 px-3 py-2 text-[11.5px]"
+                >
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold shrink-0 ${badgeCls}`}
+                  >
+                    <Sparkles className="h-2.5 w-2.5" />
+                    <span>{bp.triggerLabel}</span>
+                  </span>
+                  <span className="text-[#CBD5E1] text-[11.5px]">{bp.headline}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {bp.options.map((opt) => {
+                      const chipBody = (
+                        <>
+                          <ChampAvatar
+                            name={opt.champion}
+                            ddKey={model.champions[opt.champion]?.dd_key}
+                            size="xs"
+                            className="!w-4 !h-4"
+                          />
+                          <span className="font-semibold text-white">{opt.champion}</span>
+                          <span className="font-mono text-[9.5px] text-[#7DD3FC]">{opt.tag}</span>
+                          {opt.playerGames > 0 && (
+                            <span className="font-mono text-[9.5px] text-[#94A3B8]">
+                              {opt.playerName} {opt.playerGames}g
+                              {opt.playerWrPct !== null ? ` (${opt.playerWrPct}%)` : ""}
+                            </span>
+                          )}
+                        </>
+                      );
+                      return canQuickPick && onQuickPick ? (
+                        <button
+                          key={`${bp.ruleId}-${opt.role}-${opt.champion}`}
+                          type="button"
+                          onClick={() => onQuickPick(opt.champion)}
+                          className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/14 bg-white/[0.06] px-2 py-0.5 text-[11px] hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/15 cursor-pointer"
+                        >
+                          {chipBody}
+                        </button>
+                      ) : (
+                        <span
+                          key={`${bp.ruleId}-${opt.role}-${opt.champion}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px]"
+                        >
+                          {chipBody}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 1A-2. COORDINATED MULTI-LANE PACKAGES (2–4 Open-Slot Pro Draft Plans) */}
+        {coordinatedPackages && coordinatedPackages.length > 0 && (
+          <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
+              <Sparkles className="h-3 w-3 text-[#A78BFA]" />
+              <span>
+                {isTr
+                  ? "Çoklu Koridor Komp Paketleri (Alt–Destek & Takım Uyumu)"
+                  : "Coordinated Multi-Lane Packages (Bot–Sup & Team Synergy)"}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              {coordinatedPackages.map((pkg) => (
+                <div
+                  key={pkg.id}
+                  className="rounded-xl border border-white/[0.08] bg-black/25 px-3 py-2 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[11px] font-bold text-white truncate">{pkg.title}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="rounded bg-[#A78BFA]/20 border border-[#A78BFA]/35 px-1.5 py-px font-mono text-[9.5px] font-bold text-[#DDD6FE]">
+                        {pkg.slotCount}-{isTr ? "Slot" : "Slot"}
+                      </span>
+                      {onPinPackage && (
+                        <button
+                          type="button"
+                          onClick={() => onPinPackage(pkg)}
+                          title={isTr ? "Bu paketi üstteki Canlı Draft Rehberine sabitle" : "Pin this package to the top Live Blueprint bar"}
+                          className="tactical-btn inline-flex items-center gap-0.5 rounded bg-[#38BDF8]/18 border border-[#38BDF8]/40 px-1.5 py-px text-[9.5px] font-bold text-[#7DD3FC] hover:bg-[#38BDF8]/30 cursor-pointer"
+                        >
+                          <Pin className="h-2.5 w-2.5" />
+                          <span>{isTr ? "Rehber Yap" : "Pin Plan"}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="inline-flex items-center gap-1 rounded bg-[#10B981]/12 border border-[#10B981]/25 px-1.5 py-px text-[9.5px] font-semibold text-[#6EE7B7]">
+                    <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                    <span className="truncate">{pkg.synergyTag}</span>
+                  </div>
+                  <p className="text-[10.5px] leading-snug text-[#94A3B8]">{pkg.rationale}</p>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {(Object.entries(pkg.changes) as Array<[Role, string]>).map(([r, ch]) =>
+                      canQuickPick && onQuickPick ? (
+                        <button
+                          key={`${pkg.id}-${r}-${ch}`}
+                          type="button"
+                          onClick={() => onQuickPick(ch)}
+                          className="tactical-btn inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.06] px-1.5 py-0.5 text-[10.5px] text-white hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/15 cursor-pointer"
+                        >
+                          <span className="font-mono text-[9px] uppercase text-[#7DD3FC]">
+                            {roleLabel(r, locale)}
+                          </span>
+                          <span className="font-semibold">{ch}</span>
+                        </button>
+                      ) : (
+                        <span
+                          key={`${pkg.id}-${r}-${ch}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10.5px] text-white"
+                        >
+                          <span className="font-mono text-[9px] uppercase text-[#7DD3FC]">
+                            {roleLabel(r, locale)}
+                          </span>
+                          <span className="font-semibold">{ch}</span>
+                        </span>
+                      )
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* 1B. 5-AXIS PRO COMP AUDIT BAR (Lane Prio · Frontline · Engage · Range · Scaling) */}
         {fiveAxis && fiveAxis.ready && (
           <div className="pt-2 border-t border-white/[0.06] space-y-2">
@@ -253,6 +407,100 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 </div>
               ))}
             </div>
+
+            {/* 1C. BOT-SUP 2v2 & TEAM-SUP SYNERGY COMPARISON */}
+            {fiveAxis.synergyAudit && fiveAxis.synergyAudit.ready && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1.5 border-t border-white/[0.05] text-[11px]">
+                {[
+                  {
+                    side: "ours" as const,
+                    label: shortTeamLabel(ourTeam, oppTeam, isTr ? "Biz" : "Us"),
+                    syn: fiveAxis.synergyAudit.ours,
+                    isWin: fiveAxis.synergyAudit.winner === "ours",
+                    accentCls: "text-[#7DD3FC]",
+                    borderCls:
+                      fiveAxis.synergyAudit.ours.warnings.length > 0
+                        ? "border-amber-400/35 bg-amber-500/[0.05]"
+                        : "border-[#38BDF8]/25 bg-[#38BDF8]/[0.05]",
+                  },
+                  {
+                    side: "opp" as const,
+                    label: shortTeamLabel(oppTeam, ourTeam, isTr ? "Rakip" : "Opp"),
+                    syn: fiveAxis.synergyAudit.opp,
+                    isWin: fiveAxis.synergyAudit.winner === "opp",
+                    accentCls: "text-[#FDA4AF]",
+                    borderCls:
+                      fiveAxis.synergyAudit.opp.warnings.length > 0
+                        ? "border-amber-400/35 bg-amber-500/[0.05]"
+                        : "border-[#F43F5E]/25 bg-[#F43F5E]/[0.05]",
+                  },
+                ].map(({ side, label, syn, accentCls, borderCls }) => (
+                  <div
+                    key={side}
+                    className={`rounded-xl border px-3 py-2 space-y-1 ${borderCls}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`font-semibold ${accentCls}`}>
+                        {label} · {isTr ? "Alt–Destek & Takım Uyumu" : "Bot–Sup & Team Synergy"}
+                      </span>
+                      <span className="font-mono font-bold text-white tabular-nums">
+                        {syn.score.toFixed(1)}/10
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                      {syn.botSupLabel && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 border ${
+                            syn.botSupTone === "warning"
+                              ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
+                              : syn.botSupTone === "strong"
+                                ? "border-[#10B981]/35 bg-[#10B981]/14 text-[#6EE7B7]"
+                                : "border-white/10 bg-white/[0.04] text-[#CBD5E1]"
+                          }`}
+                        >
+                          {syn.botSupLabel}
+                        </span>
+                      )}
+                      {syn.teamSupLabel && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 border ${
+                            syn.teamSupTone === "warning"
+                              ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
+                              : syn.teamSupTone === "strong"
+                                ? "border-[#10B981]/35 bg-[#10B981]/14 text-[#6EE7B7]"
+                                : "border-white/10 bg-white/[0.04] text-[#CBD5E1]"
+                          }`}
+                        >
+                          {syn.teamSupLabel}
+                        </span>
+                      )}
+                      {syn.highlights
+                        .filter((h) => h !== syn.botSupLabel && h !== syn.teamSupLabel)
+                        .slice(0, 2)
+                        .map((h) => (
+                          <span
+                            key={h}
+                            className="rounded border border-[#10B981]/30 bg-[#10B981]/12 px-1.5 py-0.5 text-[#6EE7B7]"
+                          >
+                            {h}
+                          </span>
+                        ))}
+                      {syn.warnings
+                        .filter((w) => w !== syn.botSupLabel && w !== syn.teamSupLabel)
+                        .slice(0, 2)
+                        .map((w) => (
+                          <span
+                            key={w}
+                            className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-amber-200"
+                          >
+                            {w}
+                          </span>
+                        ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

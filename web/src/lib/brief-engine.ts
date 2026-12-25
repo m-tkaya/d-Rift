@@ -3,7 +3,7 @@ import { roleLabel } from "./i18n";
 import { trAccusative, trDative, trGenitive, trPossessed } from "./tr-grammar";
 import type { ScoutingSubTab } from "./search-engine";
 import type { CoachNote } from "./coach-notes";
-import type { ScrimIntelEntry } from "./pro-coach";
+import { solve2026RoFsMinimax, type ScrimIntelEntry } from "./pro-coach";
 import type {
   ActiveWorkspace,
   Bo5GamePlan,
@@ -621,22 +621,29 @@ export function buildOpponentBrief({
         : "";
 
     const oppHasDangerousSide = bestCell.wr >= 0.5;
-    // Under 2026 First Selection (RoFS), the holder chooses ONE axis (Map Side OR Pick Order),
-    // and the opponent picks the remaining axis — never claim we can force both unilaterally!
-    // Exact single-axis denial per cell:
-    // - blue_fp / red_fp -> take 1st Pick (opponent forced onto 2nd Pick)
-    // - blue_sp          -> take Blue Side (opponent forced onto Red Side)
-    // - red_sp           -> take 2nd Pick or Red Side (opponent cannot get Red + 2nd Pick!)
-    const denialAxisEn = bestCell.key.endsWith("fp")
-      ? "Take 1st Pick when holding selection so they cannot open on"
-      : bestCell.key === "blue_sp"
-        ? "Take Blue Side when holding selection so they cannot land on"
-        : "Take 2nd Pick (or Red Side) when holding selection so they cannot land on";
-    const denialAxisTr = bestCell.key.endsWith("fp")
-      ? "Seçim hakkı sende iken 1. Seçimi alarak onları şu düzenden kopar:"
-      : bestCell.key === "blue_sp"
-        ? "Seçim hakkı sende iken Mavi Tarafı alarak onları şu düzenden kopar:"
-        : "Seçim hakkı sende iken 2. Seçimi (veya Kırmızı Tarafı) alarak onları şu düzenden kopar:";
+    // Align Prep Brief directly with the exact symmetric 2026 RoFS 2-Stage Minimax solver
+    // so Prep Brief and Stage Whiteboard / Scouting RoFS Minimax NEVER give contradictory orders!
+    const rofsSolution = solve2026RoFsMinimax({
+      ourTeam,
+      oppTeam,
+      gameNumber: 1,
+      selector: "us",
+      model,
+      locale,
+    });
+    const rec = rofsSolution.recommended;
+    const recFloorPct = (rec.ourMinimaxProb * 100).toFixed(1);
+    const denialMatchesMinimax =
+      (bestCell.key.endsWith("fp") && rec.choiceId === "first_pick") ||
+      (bestCell.key === "blue_sp" && rec.choiceId === "blue_map") ||
+      (bestCell.key === "red_sp" && (rec.choiceId === "second_pick" || rec.choiceId === "red_map"));
+
+    const minimaxDirectiveEn = denialMatchesMinimax
+      ? `${rec.choiceLabel} (Minimax optimal, ${recFloorPct}% floor) so they cannot open on ${bestLabel}.`
+      : `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${rec.oppCounterLabel}) while respecting their ${bestLabel} split.`;
+    const minimaxDirectiveTr = denialMatchesMinimax
+      ? `Seçim hakkı sende iken "${rec.choiceLabel}" al (Minimax optimal, %${recFloorPct} taban) — böylece ${bestLabel} düzenine giremezler.`
+      : `Minimax optimal 1. aşama hamlesi "${rec.choiceLabel}" (%${recFloorPct} taban → ${rec.resultingCellLabel}; ${rec.oppCounterLabel}) — ${bestLabel} güçlerine dikkat et.`;
 
     const weakNoteEn =
       weakestCell && weakestCell.games >= 5
@@ -647,19 +654,25 @@ export function buildOpponentBrief({
         ? ` En zayıf düzenleri ${sideOrderLabel(weakestCell.key, locale)} (%${Math.round(weakestCell.wr * 100)}, ${weakestCell.wins}–${weakestCell.games - weakestCell.wins}).`
         : "";
 
-    const headlineEn = oppHasDangerousSide
-      ? `Deny ${oppTeam.team_name} ${bestLabel}`
-      : `Claim Blue Side or 1st Pick vs ${oppTeam.team_name}`;
-    const headlineTr = oppHasDangerousSide
-      ? `${trDative(oppTeam.team_name)} ${bestLabel} düzenini bırakma`
-      : `${oppTeam.team_name} karşısında Mavi Taraf veya 1. Seçimi al`;
+    const headlineEn =
+      oppHasDangerousSide && denialMatchesMinimax
+        ? `Deny ${oppTeam.team_name} ${bestLabel} → ${rec.choiceLabel}`
+        : oppHasDangerousSide
+          ? `${rec.choiceLabel} vs ${oppTeam.team_name} (Watch ${bestLabel})`
+          : `${rec.choiceLabel} vs ${oppTeam.team_name}`;
+    const headlineTr =
+      oppHasDangerousSide && denialMatchesMinimax
+        ? `${trDative(oppTeam.team_name)} ${bestLabel} bırakma → ${rec.choiceLabel}`
+        : oppHasDangerousSide
+          ? `${oppTeam.team_name} karşısında ${rec.choiceLabel} (${bestLabel} dikkat)`
+          : `${oppTeam.team_name} karşısında ${rec.choiceLabel}`;
 
     const detailEn = oppHasDangerousSide
-      ? `${oppTeam.team_name} is ${bestCell.wins}–${bestLosses} (${bestPct}%) on ${bestLabel}.${postLossNoteEn} ${denialAxisEn} ${bestLabel}.${weakNoteEn}${bestCell.games < 4 ? " (Low sample)" : ""}`
-      : `${oppTeam.team_name} struggles across every side/order split (peak ${bestPct}%, ${bestCell.wins}–${bestLosses} on ${bestLabel}).${postLossNoteEn} Take your preferred Blue Side or 1st Pick when holding First Selection.${bestCell.games < 4 ? " (Low sample)" : ""}`;
+      ? `${oppTeam.team_name} is ${bestCell.wins}–${bestLosses} (${bestPct}%) on ${bestLabel}.${postLossNoteEn} ${minimaxDirectiveEn}${weakNoteEn}${bestCell.games < 4 ? " (Low sample)" : ""}`
+      : `${oppTeam.team_name} struggles across every side/order split (peak ${bestPct}%, ${bestCell.wins}–${bestLosses} on ${bestLabel}).${postLossNoteEn} ${minimaxDirectiveEn}${bestCell.games < 4 ? " (Low sample)" : ""}`;
     const detailTr = oppHasDangerousSide
-      ? `${oppTeam.team_name} ${bestLabel} oynarken ${bestCell.wins}–${bestLosses} (%${bestPct}).${postLossNoteTr} ${denialAxisTr} ${bestLabel}.${weakNoteTr}${bestCell.games < 4 ? " (Düşük örneklem)" : ""}`
-      : `${oppTeam.team_name} tüm taraf/sıra düzenlerinde %50 altında kalıyor (en iyi %${bestPct}, ${bestCell.wins}–${bestLosses} · ${bestLabel}).${postLossNoteTr} İlk Seçim hakkı sende iken kendi güçlü Mavi Taraf veya 1. Seçim tercihini al.${bestCell.games < 4 ? " (Düşük örneklem)" : ""}`;
+      ? `${oppTeam.team_name} ${bestLabel} oynarken ${bestCell.wins}–${bestLosses} (%${bestPct}).${postLossNoteTr} ${minimaxDirectiveTr}${weakNoteTr}${bestCell.games < 4 ? " (Düşük örneklem)" : ""}`
+      : `${oppTeam.team_name} tüm taraf/sıra düzenlerinde %50 altında kalıyor (en iyi %${bestPct}, ${bestCell.wins}–${bestLosses} · ${bestLabel}).${postLossNoteTr} ${minimaxDirectiveTr}${bestCell.games < 4 ? " (Düşük örneklem)" : ""}`;
 
     items.push({
       kind: "side",

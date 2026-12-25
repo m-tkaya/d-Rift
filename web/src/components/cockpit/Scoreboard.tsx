@@ -251,6 +251,15 @@ export const Scoreboard = memo(function Scoreboard({
               <span className="font-mono font-bold text-[#0F172A]">
                 {pregameOurPct.toFixed(0)}%–{pregameOppPct.toFixed(0)}%
               </span>
+              {Math.abs(draftEdge.netDraftEdgePct) >= 0.2 && (
+                <span
+                  className={`font-mono font-bold ${
+                    draftEdge.netDraftEdgePct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
+                  }`}
+                >
+                  ({fmtSignedPp(draftEdge.netDraftEdgePct)})
+                </span>
+              )}
               <Info className="h-3 w-3 text-[#64748B]" />
             </button>
 
@@ -322,7 +331,15 @@ export const Scoreboard = memo(function Scoreboard({
                     <span>
                       {isTr ? "Seçim Sırası" : "Selection Order"} (
                       {ourIsFirstPick ? (isTr ? "1. Seçim" : "1st Pick") : isTr ? "2. Seçim" : "2nd Pick"}
-                      {draftEdge.pregameBreakdown.fpDecayApplied ? " · G3–5 0.65×" : ""})
+                      {Math.abs(draftEdge.pregameBreakdown.orderDeltaPct) >= 0.05 &&
+                      draftEdge.pregameBreakdown.fpDecayApplied
+                        ? " · G3–5 0.65×"
+                        : Math.abs(draftEdge.pregameBreakdown.orderDeltaPct) < 0.05
+                          ? isTr
+                            ? " · 2026 nötr"
+                            : " · 2026 neutral"
+                          : ""}
+                      )
                     </span>
                     <span
                       className={`font-mono font-semibold ${

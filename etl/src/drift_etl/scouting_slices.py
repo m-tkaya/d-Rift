@@ -190,7 +190,7 @@ def _build_single_scenario_slice(
     bs_wins: Counter[tuple[str, str]] = Counter()
     bs_players: dict[tuple[str, str], tuple[str, str]] = {}
 
-    rec_cap = 0 if compact else (3 if is_primary_all else 1)
+    rec_cap = 0 if compact else (2 if is_primary_all else 0)
     ban_cap = 2 if compact else (4 if is_primary_all else 3)
     champ_cap = 2 if compact else (7 if is_primary_all else 3)
     turn_cap = 2 if compact else (3 if is_primary_all else 2)
@@ -426,38 +426,38 @@ def _build_single_scenario_slice(
     def _fmt_bans_by(cnt: Counter[str], rec_map: dict[str, list[int]], limit: int) -> list[dict[str, Any]]:
         return [
             {
-                "champion": cn,
+                "champion": ch_nm,
                 "count": c,
                 "rate": round(c / d_denom, 3),
-                "role": get_champ_trait(cn).prior_roles[0],
-                "receipt_ids": rec_map[cn][-rec_cap:][::-1] if rec_cap > 0 else [],
+                "role": get_champ_trait(ch_nm).prior_roles[0],
+                "receipt_ids": rec_map[ch_nm][-rec_cap:][::-1] if rec_cap > 0 else [],
             }
-            for cn, c in cnt.most_common(limit)
+            for ch_nm, c in cnt.most_common(limit)
         ]
 
     def _fmt_bans_against(cnt: Counter[str], rec_map: dict[str, list[int]], limit: int) -> list[dict[str, Any]]:
         out = []
-        for cn, c in cnt.most_common(limit):
-            owner = active_champ_owner.get(cn)
+        for ch_nm, c in cnt.most_common(limit):
+            owner = active_champ_owner.get(ch_nm)
             out.append(
                 {
-                    "champion": cn,
+                    "champion": ch_nm,
                     "count": c,
                     "rate": round(c / d_denom, 3),
                     "target_player": owner[0] if owner else "",
-                    "role": owner[1] if owner else get_champ_trait(cn).prior_roles[0],
-                    "receipt_ids": rec_map[cn][-rec_cap:][::-1] if rec_cap > 0 else [],
+                    "role": owner[1] if owner else get_champ_trait(ch_nm).prior_roles[0],
+                    "receipt_ids": rec_map[ch_nm][-rec_cap:][::-1] if rec_cap > 0 else [],
                 }
             )
         return out
 
-    def _fmt_turn_picks(bucket: dict[str, list[Any]], is_closing: bool = False) -> list[dict[str, Any]]:
-        items = sorted(bucket.items(), key=lambda kv: (kv[1][0], kv[1][1]), reverse=True)[:turn_cap]
+    def _fmt_turn_picks(turn_bucket: dict[str, list[Any]], is_closing: bool = False) -> list[dict[str, Any]]:
+        items = sorted(turn_bucket.items(), key=lambda kv: (kv[1][0], kv[1][1]), reverse=True)[:turn_cap]
         out = []
-        for cn, vals in items:
+        for ch_nm, vals in items:
             g_c, w_c, rl, pl, extra, recs = vals
             item: dict[str, Any] = {
-                "champion": cn,
+                "champion": ch_nm,
                 "games": g_c,
                 "wins": w_c,
                 "wr": round(w_c / max(1, g_c), 3),

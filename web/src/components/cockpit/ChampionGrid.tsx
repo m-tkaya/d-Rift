@@ -189,8 +189,8 @@ export const ChampionGrid = memo(function ChampionGrid({
           className="flex items-center gap-1.5 text-[11px] text-[#475569]"
           title={
             isTr
-              ? "0 = Saf Yama Metası, 50 = Dengeli (%51,7 Backtest), 100 = Kanıtlı Oyuncu Konforu."
-              : "0 = Pure Patch Meta, 50 = Balanced (51.7% Backtest), 100 = Proven Player Comfort."
+              ? "0 = Saf Yama Metası, 50 = Dengeli (%55,2 Backtest), 100 = Kanıtlı Oyuncu Konforu."
+              : "0 = Pure Patch Meta, 50 = Balanced (55.2% Backtest), 100 = Proven Player Comfort."
           }
         >
           <button
@@ -329,7 +329,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                 ? `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}): ${comfortMatch.games}m · %${Math.round(comfortMatch.wr * 100)} kazanma`
                 : `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}): ${comfortMatch.games}g · ${Math.round(comfortMatch.wr * 100)}% win rate`
               : null,
-            burnedG ? (isTr ? `Hard Fearless Kilitli (M${burnedG})` : `Hard Fearless Burned (G${burnedG})`) : null,
+            burnedG ? (isTr ? `Hard Fearless Kilitli (Maç ${burnedG})` : `Hard Fearless Burned (Game ${burnedG})`) : null,
           ]
             .filter(Boolean)
             .join(" · ");
@@ -416,7 +416,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             </div>
             {hoveredIntel.burnedG && (
               <span className="rounded bg-[#FEF3C7] border border-[#FCD34D] px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#B45309]">
-                {isTr ? `Fearless Kilitli (M${hoveredIntel.burnedG})` : `Burned G${hoveredIntel.burnedG}`}
+                {isTr ? `Fearless Kilitli (Maç ${hoveredIntel.burnedG})` : `Burned Game ${hoveredIntel.burnedG}`}
               </span>
             )}
           </>

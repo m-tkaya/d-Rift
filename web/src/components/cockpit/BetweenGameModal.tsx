@@ -149,7 +149,7 @@ export function BetweenGameModal({
               <span>
                 {isTr
                   ? `Oyun Arası 60 sn · ${fmtGameShort(gameNumber, locale)} → ${fmtGameShort(nextGameNumber, locale)}`
-                  : `60s Between-Game Transition · G${gameNumber} → G${nextGameNumber}`}
+                  : `60s Between-Game Transition · Game ${gameNumber} → Game ${nextGameNumber}`}
               </span>
             </div>
             <h2 className="font-display text-[20px] font-bold text-white">

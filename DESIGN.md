@@ -4,9 +4,9 @@
 
 **d-Rift** rejects the category-default dark-navy neon-cyan glass dashboard in favor of an **Apple Sports × Formula 1 Telemetry × Riot Broadcast High-Contrast Studio** design system:
 
-- **Jet-Black Architectural Anchor (`#0E1014`):** Full-bleed top navigation bar (`56px`) and exactly one dramatic dark obsidian cinematic hero spotlight per workspace (`Prep` Matchup Stage, `Series Plan` Blueprint Header, `Live Draft` `#1 Call` Spotlight, `Proof` `51.7%` Validation Banner, `Proof` Actual Stage Move card).
+- **Jet-Black Architectural Anchor (`#0E1014`):** Full-bleed top navigation bar (`56px`) and exactly one dramatic dark obsidian cinematic hero spotlight per workspace (`Prep` Matchup Stage, `Series Plan` Blueprint Header, `Live Draft` `#1 Call` Spotlight, `Proof` `55.2%` Validation Banner, `Proof` Actual Stage Move card).
 - **Sculpted Studio Alabaster Workspace (`#F4F5F7` canvas · `#FFFFFF` plates):** Crisp daylight-legible work plates lifted by subtle multi-layered studio shadows (`0 1px 2px rgba(14,16,20,0.04), 0 8px 24px -12px rgba(14,16,20,0.08)`) and `1px solid #E2E5EC` hairlines, allowing colorful League of Legends champion portraits to pop cleanly off white.
-- **Surgical Side & State Color Discipline:** Zero background color blobs, zero neon glow halos. Royal Cobalt (`#1D4ED8`) and Broadcast Crimson (`#DC2626`) mark Blue Side vs. Red Side (`4px` column top rails, side badges, active turn outlines); Emerald (`#059669`) is reserved strictly for verified ML proof (`51.7%`) and proven comfort hits; Amber (`#D97706`) signals Hard Fearless pressure and warnings.
+- **Surgical Side & State Color Discipline:** Zero background color blobs, zero neon glow halos. Royal Cobalt (`#1D4ED8`) and Broadcast Crimson (`#DC2626`) mark Blue Side vs. Red Side (`4px` column top rails, side badges, active turn outlines); Emerald (`#059669`) is reserved strictly for verified ML proof (`55.2%`) and proven comfort hits; Amber (`#D97706`) signals Hard Fearless pressure and warnings.
 
 ## Brand Identity
 
@@ -37,7 +37,7 @@
 | `--ink-muted` | `#64748B` | Secondary metadata |
 | `--accent-blue` | `#1D4ED8` | Blue Side rail, badges, links, focus ring |
 | `--accent-red` | `#DC2626` | Red Side rail, Ban CTA, critical alerts |
-| `--accent-emerald` | `#059669` | Verified `51.7%` ML proof, proven comfort |
+| `--accent-emerald` | `#059669` | Verified `55.2%` ML proof, proven comfort |
 | `--accent-amber` | `#D97706` | Fearless pressure & coach focus warnings |
 
 ## Interaction & Motion Grammar (Emil Kowalski Craft)

@@ -35,49 +35,187 @@ from typing import Any
 import numpy as np
 
 from .coaching_registry import is_promotion_event
-from .ontology import ROLES, SETUP_BAN_TELLS, get_champ_trait
+from .ontology import CHAMP_TRAITS, ROLES, SETUP_BAN_TELLS, get_champ_trait
 from .stats_utils import parse_iso_utc, parse_patch_tuple, recency_weight
 
-# Exact policy weights shared identically between Python backtest and TypeScript live engine
+# Exact V4 policy feature schema & fallback defaults (production weights are strictly
+# fitted via non-negative FISTA Softmax L2 and exported to `draft_model.json["policy_weights"]`).
+PICK_V4_FEATURES: tuple[str, ...] = (
+    "pick_role_log_w",
+    "pick_meta_pick_lin_w",
+    "pick_meta_pick_log_w",
+    "pick_meta_pres_lin_w",
+    "pick_meta_pres_log_w",
+    "pick_fp1_meta_log_w",
+    "pick_early_fp1_log_w",
+    "pick_comfort_lin_w",
+    "pick_comfort_log_w",
+    "pick_comfort_x_meta_w",
+    "pick_hot_w",
+    "pick_team_p1_habit_w",
+    "pick_team_all_habit_w",
+    "pick_resp_our_w",
+    "pick_syn_w",
+    "pick_ctr_w",
+    "pick_setup_tell_w",
+    "pick_comp_dmg_w",
+    "pick_comp_front_w",
+    "pick_series_opp_banned_w",
+)
+
+BAN1_V4_FEATURES: tuple[str, ...] = (
+    "ban1_meta_ban_lin_w",
+    "ban1_meta_ban_log_w",
+    "ban1_meta_pres_lin_w",
+    "ban1_meta_pres_log_w",
+    "ban1_sp_fp1_op_w",
+    "ban1_sp_fp1_log_w",
+    "ban1_target_lin_w",
+    "ban1_target_log_w",
+    "ban1_target_x_meta_w",
+    "ban1_target_hot_w",
+    "ban1_coach_hab_lin_w",
+    "ban1_coach_hab_log_w",
+    "ban1_respect_opp_lin_w",
+    "ban1_respect_opp_log_w",
+    "ban1_opp_p1_pick_w",
+    "ban1_opp_all_pick_w",
+    "ban1_fp_self_protect_w",
+    "ban1_series_repeat_w",
+)
+
+BAN2_V4_FEATURES: tuple[str, ...] = (
+    "ban2_role_log_w",
+    "ban2_meta_pick_lin_w",
+    "ban2_meta_pick_log_w",
+    "ban2_meta_ban_lin_w",
+    "ban2_meta_ban_log_w",
+    "ban2_meta_pres_log_w",
+    "ban2_target_lin_w",
+    "ban2_target_log_w",
+    "ban2_target_x_meta_w",
+    "ban2_target_hot_w",
+    "ban2_coach_hab_lin_w",
+    "ban2_coach_hab_log_w",
+    "ban2_respect_opp_log_w",
+    "ban2_opp_all_pick_w",
+    "ban2_duo_block_w",
+    "ban2_series_repeat_w",
+)
+
 POLICY_WEIGHTS: dict[str, float] = {
     "player_half_life_days": 72.0,
     "team_half_life_days": 85.0,
     "meta_window_games": 80.0,
-    # Pick scoring weights
-    "pick_role_log_w": 3.65,
-    "pick_meta_pick_w": 3.45,
-    "pick_meta_pres_w": 1.05,
-    "pick_comfort_w": 5.65,
-    "pick_hot_w": 0.85,
-    "pick_team_p1_habit_w": 2.15,
-    "pick_team_all_habit_w": 1.65,
-    "pick_syn_w": 0.36,
-    "pick_ctr_w": 0.32,
-    "pick_setup_tell_w": 0.28,
-    "pick_burn_w": 1.05,
-    "pick_comp_dmg_w": 0.45,
-    "pick_comp_front_w": 0.35,
-    # Phase-1 Ban scoring weights
-    "ban1_role_log_w": 0.55,
-    "ban1_meta_ban_w": 3.35,
-    "ban1_meta_pres_w": 1.45,
-    "ban1_sp_fp1_op_w": 3.20,
-    "ban1_target_w": 5.25,
-    "ban1_target_hot_w": 1.15,
-    "ban1_coach_hab_w": 3.85,
-    "ban1_respect_opp_w": 3.15,
-    "ban1_fp_self_protect_w": 1.65,
-    "ban1_series_repeat_w": 2.45,
-    # Phase-2 Ban scoring weights
-    "ban2_role_log_w": 3.75,
-    "ban2_meta_pick_w": 2.35,
-    "ban2_meta_ban_w": 1.25,
-    "ban2_target_w": 5.90,
-    "ban2_target_hot_w": 1.20,
-    "ban2_coach_hab_w": 2.95,
-    "ban2_duo_block_w": 0.36,
-    "ban2_series_repeat_w": 1.35,
+    # V4 Pick fallback defaults (overwritten by causal FISTA Softmax L2 fit)
+    "pick_role_log_w": 1.25,
+    "pick_meta_pick_lin_w": 0.35,
+    "pick_meta_pick_log_w": 1.75,
+    "pick_meta_pres_lin_w": 1.45,
+    "pick_meta_pres_log_w": 2.50,
+    "pick_fp1_meta_log_w": 0.60,
+    "pick_early_fp1_log_w": 0.65,
+    "pick_comfort_lin_w": 0.35,
+    "pick_comfort_log_w": 1.40,
+    "pick_comfort_x_meta_w": 0.20,
+    "pick_hot_w": 0.40,
+    "pick_team_p1_habit_w": 1.30,
+    "pick_team_all_habit_w": 0.30,
+    "pick_resp_our_w": 1.15,
+    "pick_syn_w": 0.80,
+    "pick_ctr_w": 0.35,
+    "pick_setup_tell_w": 0.35,
+    "pick_comp_dmg_w": 0.15,
+    "pick_comp_front_w": 0.30,
+    "pick_series_opp_banned_w": 0.25,
+    # V4 Phase-1 Ban fallback defaults
+    "ban1_meta_ban_lin_w": 0.30,
+    "ban1_meta_ban_log_w": 1.35,
+    "ban1_meta_pres_lin_w": 0.60,
+    "ban1_meta_pres_log_w": 1.60,
+    "ban1_sp_fp1_op_w": 0.35,
+    "ban1_sp_fp1_log_w": 1.50,
+    "ban1_target_lin_w": 0.45,
+    "ban1_target_log_w": 1.40,
+    "ban1_target_x_meta_w": 0.40,
+    "ban1_target_hot_w": 0.60,
+    "ban1_coach_hab_lin_w": 0.50,
+    "ban1_coach_hab_log_w": 1.80,
+    "ban1_respect_opp_lin_w": 0.65,
+    "ban1_respect_opp_log_w": 1.45,
+    "ban1_opp_p1_pick_w": 0.50,
+    "ban1_opp_all_pick_w": 0.35,
+    "ban1_fp_self_protect_w": 0.30,
+    "ban1_series_repeat_w": 0.75,
+    # V4 Phase-2 Ban fallback defaults
+    "ban2_role_log_w": 1.25,
+    "ban2_meta_pick_lin_w": 0.20,
+    "ban2_meta_pick_log_w": 1.15,
+    "ban2_meta_ban_lin_w": 0.35,
+    "ban2_meta_ban_log_w": 1.15,
+    "ban2_meta_pres_log_w": 1.70,
+    "ban2_target_lin_w": 0.35,
+    "ban2_target_log_w": 1.30,
+    "ban2_target_x_meta_w": 0.20,
+    "ban2_target_hot_w": 0.30,
+    "ban2_coach_hab_lin_w": 0.25,
+    "ban2_coach_hab_log_w": 0.85,
+    "ban2_respect_opp_log_w": 0.55,
+    "ban2_opp_all_pick_w": 0.30,
+    "ban2_duo_block_w": 1.05,
+    "ban2_series_repeat_w": 0.45,
 }
+
+
+def log_sub(x: float, k: float = 20.0) -> float:
+    """Bounded sublinear log transform in [0, 1] for x in [0, 1]; identical in Python, TS & MCP."""
+    return math.log1p(k * max(0.0, x)) / math.log1p(k)
+
+
+def _fit_softmax_nonneg_fista(
+    samples: list[tuple[np.ndarray, int]],
+    l2_reg: float = 6.0,
+    steps: int = 180,
+) -> np.ndarray:
+    """
+    Vectorized padded-3D FISTA projected-gradient non-negative L2 multinomial logistic regression
+    (`all w >= 0.0`). Strictly fitted on past splits only (zero future leakage).
+    """
+    n_samp = len(samples)
+    dim = samples[0][0].shape[1]
+    max_k = max(mat.shape[0] for mat, _ in samples)
+    x_pad = np.zeros((n_samp, max_k, dim), dtype=np.float64)
+    mask_pad = np.full((n_samp, max_k), -1e9, dtype=np.float64)
+    y_feats = np.zeros((n_samp, dim), dtype=np.float64)
+    for row_i, (mat, y_idx) in enumerate(samples):
+        k_len = mat.shape[0]
+        x_pad[row_i, :k_len, :] = mat
+        mask_pad[row_i, :k_len] = 0.0
+        y_feats[row_i] = mat[y_idx]
+    mean_y = np.mean(y_feats, axis=0)
+
+    row_norms = float(np.mean(np.sum(x_pad * x_pad, axis=2) * (mask_pad == 0.0)))
+    lr = min(1.2, max(0.05, 1.5 / (0.25 * max(1.0, row_norms) + 2.0 * l2_reg / n_samp + 0.5)))
+
+    w_cur = np.zeros(dim, dtype=np.float64)
+    v_cur = np.zeros(dim, dtype=np.float64)
+    t_k = 1.0
+    for _ in range(steps):
+        logits = np.einsum("nkd,d->nk", x_pad, v_cur) + mask_pad
+        logits -= np.max(logits, axis=1, keepdims=True)
+        ex = np.exp(logits)
+        probs = ex / np.sum(ex, axis=1, keepdims=True)
+        exp_f = np.einsum("nk,nkd->d", probs, x_pad) / n_samp
+        grad = (exp_f - mean_y) + (2.0 * l2_reg / n_samp) * v_cur
+        w_next = np.maximum(0.0, v_cur - lr * grad)
+        t_next = 0.5 * (1.0 + math.sqrt(1.0 + 4.0 * t_k * t_k))
+        v_cur = w_next + ((t_k - 1.0) / t_next) * (w_next - w_cur)
+        if np.max(np.abs(w_next - w_cur)) < 1e-5:
+            w_cur = w_next
+            break
+        w_cur = w_next
+        t_k = t_next
+    return w_cur
 
 
 def elo_expected(elo_a: float, elo_b: float) -> float:
@@ -195,6 +333,16 @@ class OnlineDraftHistory:
             self.team_elo[tid] = 1380.0 if self.team_tiers.get(tid) == "tier2" else 1500.0
         return self.team_elo[tid]
 
+    def _prior_role_weights(self, pri: tuple[str, ...]) -> dict[str, float]:
+        if len(pri) == 1:
+            return {pri[0]: 3.0}
+        if len(pri) == 2:
+            return {pri[0]: 2.16, pri[1]: 0.84}
+        if len(pri) == 3:
+            return {pri[0]: 1.74, pri[1]: 0.84, pri[2]: 0.42}
+        share = 3.0 / max(1, len(pri))
+        return {r: share for r in pri}
+
     def current_role_probs(self) -> dict[str, dict[str, float]]:
         out: dict[str, dict[str, float]] = {}
         for cn in self.all_champions:
@@ -202,11 +350,15 @@ class OnlineDraftHistory:
             tot = sum(cnt.values())
             pri = get_champ_trait(cn).prior_roles
             denom = tot + 3.0
-            pri_share = 3.0 / max(1, len(pri))
-            out[cn] = {
-                r: (cnt[r] + (pri_share if r in pri else 0.0)) / denom
-                for r in ROLES
-            }
+            if tot == 0:
+                pri_w = self._prior_role_weights(pri)
+                out[cn] = {r: pri_w.get(r, 0.0) / denom for r in ROLES}
+            else:
+                pri_share = 3.0 / max(1, len(pri))
+                out[cn] = {
+                    r: (cnt[r] + (pri_share if r in pri else 0.0)) / denom
+                    for r in ROLES
+                }
         return out
 
     def patch_meta_scores(
@@ -279,7 +431,7 @@ class OnlineDraftHistory:
         acc: dict[str, float] = collections.defaultdict(float)
         for dt_e, cn in log_entries:
             acc[cn] += recency_weight(dt_e, ref_dt, half_life_days=hl)
-        return {cn: val / denom for cn, val in acc.items()}
+        return {cn: val / denom for cn, val in acc.items() if (val / denom) >= 0.004}
 
     def player_affinity_single(
         self, pid: str, ref_dt: Any
@@ -296,7 +448,7 @@ class OnlineDraftHistory:
             w_tot += rw
             w_champ[ch_h] += rw * (1.15 if won_h else 0.90)
         denom = w_tot + 4.0
-        aff = {ch_h: val / denom for ch_h, val in w_champ.items()}
+        aff = {ch_h: val / denom for ch_h, val in w_champ.items() if (val / denom) >= 0.005}
 
         hot: dict[str, float] = {}
         rec8 = hist[-8:]
@@ -358,6 +510,198 @@ class OnlineDraftHistory:
             return 0.0
         return min(1.3, math.log(lift_b))
 
+    def extract_v4_feature_matrix(
+        self,
+        *,
+        action_type: str,
+        seq_num: int,
+        acting_team_id: str,
+        opp_team_id: str,
+        acting_pids: list[str],
+        opp_pids: list[str],
+        available_champs: list[str],
+        our_picks_so_far: list[str],
+        opp_picks_so_far: list[str],
+        our_bans_so_far: list[str],
+        prior_series_bans_by_acting: set[str],
+        prior_series_bans_by_opp: set[str],
+        game_dt: Any,
+        patch_major: int,
+        role_probs: dict[str, dict[str, float]],
+        meta_pick: dict[str, float],
+        meta_ban: dict[str, float],
+        meta_pres: dict[str, float],
+        meta_fp1: dict[str, float],
+    ) -> tuple[np.ndarray, tuple[str, ...], dict[str, float]]:
+        """
+        Build the exact V4 sublinear feature matrix `(len(available_champs), D)` and
+        return `(F_mat, feature_names, opp_aff_map)` for both FISTA training & exact-parity scoring.
+        """
+        our_open_roles = infer_open_roles_distribution(our_picks_so_far, role_probs)
+        opp_open_roles = infer_open_roles_distribution(opp_picks_so_far, role_probs)
+
+        def _player_affinity_map(pids: list[str]) -> tuple[dict[str, float], dict[str, float]]:
+            aff: dict[str, float] = collections.defaultdict(float)
+            hot: dict[str, float] = collections.defaultdict(float)
+            for pid_item in pids:
+                p_aff, p_hot = self.player_affinity_single(pid_item, game_dt)
+                for ch_h, val_h in p_aff.items():
+                    if val_h > aff[ch_h]:
+                        aff[ch_h] = val_h
+                for ch_h, val_h in p_hot.items():
+                    if val_h > hot[ch_h]:
+                        hot[ch_h] = val_h
+            return aff, hot
+
+        our_aff, our_hot = _player_affinity_map(acting_pids)
+        opp_aff, opp_hot = _player_affinity_map(opp_pids)
+
+        act_dts = self.team_game_dts.get(acting_team_id, [])
+        opp_dts = self.team_game_dts.get(opp_team_id, [])
+        our_p1_picks = self._recency_team_rates(
+            self.team_p1_picks_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
+        )
+        our_all_picks = self._recency_team_rates(
+            self.team_all_picks_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
+        )
+        opp_p1_picks = self._recency_team_rates(
+            self.team_p1_picks_log.get(opp_team_id, []), opp_dts, game_dt, prior_denom=8.0
+        )
+        opp_all_picks = self._recency_team_rates(
+            self.team_all_picks_log.get(opp_team_id, []), opp_dts, game_dt, prior_denom=8.0
+        )
+        p1_ban_rates = self._recency_team_rates(
+            self.team_p1_bans_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
+        )
+        p2_ban_rates = self._recency_team_rates(
+            self.team_p2_bans_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
+        )
+        resp_opp_rates = self._recency_team_rates(
+            self.bans_against_log.get(opp_team_id, []), opp_dts, game_dt, prior_denom=8.0
+        )
+        resp_our_rates = self._recency_team_rates(
+            self.bans_against_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
+        )
+
+        ad_count = sum(1 for c_item in our_picks_so_far if get_champ_trait(c_item).damage == "AD")
+        ap_count = sum(1 for c_item in our_picks_so_far if get_champ_trait(c_item).damage == "AP")
+        mix_count = sum(1 for c_item in our_picks_so_far if get_champ_trait(c_item).damage == "MIX")
+        front_sum = sum(get_champ_trait(c_item).frontline for c_item in our_picks_so_far)
+        acting_is_fp_ban = seq_num in (1, 3, 5)
+        is_fp1 = seq_num == 7
+        is_early_pick = seq_num <= 12
+
+        rows: list[list[float]] = []
+        if action_type == "pick":
+            f_names = PICK_V4_FEATURES
+            for cn in available_champs:
+                rp = role_probs.get(cn, {})
+                role_fit = sum(rp.get(rl_k, 0.0) * our_open_roles[rl_k] for rl_k in ROLES)
+                mp = meta_pick.get(cn, 0.0)
+                mpr = meta_pres.get(cn, 0.0)
+                mfp = meta_fp1.get(cn, 0.0)
+                oa = our_aff.get(cn, 0.0)
+                syn_s = sum(self._synergy_log_lift(cn, ally) for ally in our_picks_so_far)
+                ctr_s = sum(self._counter_log_lift(enemy, cn) for enemy in opp_picks_so_far)
+                set_s = sum(self._setup_ban_log_lift(b_ch, cn, patch_major) for b_ch in our_bans_so_far)
+                c_dmg = 0.0
+                c_frt = 0.0
+                if len(our_picks_so_far) >= 3:
+                    tr = get_champ_trait(cn)
+                    needs_ap = ad_count >= 3 or (ad_count >= 2 and ap_count == 0 and mix_count == 0)
+                    needs_ad = ap_count >= 3 or (ap_count >= 2 and ad_count == 0 and mix_count == 0)
+                    if (needs_ap and tr.damage == "AP") or (needs_ad and tr.damage == "AD"):
+                        c_dmg = 1.0
+                    if front_sum <= 2 and tr.frontline >= 2:
+                        c_frt = 1.0
+                rows.append([
+                    math.log(max(0.015, role_fit)),
+                    mp,
+                    log_sub(mp, 20.0),
+                    mpr,
+                    log_sub(mpr, 15.0),
+                    log_sub(mfp, 25.0) if is_fp1 else 0.0,
+                    log_sub(mfp, 25.0) if (is_early_pick and not is_fp1) else 0.0,
+                    oa,
+                    log_sub(oa, 20.0),
+                    log_sub(oa, 15.0) * log_sub(mpr, 15.0),
+                    our_hot.get(cn, 0.0),
+                    our_p1_picks.get(cn, 0.0),
+                    our_all_picks.get(cn, 0.0),
+                    log_sub(resp_our_rates.get(cn, 0.0), 20.0),
+                    syn_s,
+                    ctr_s,
+                    set_s,
+                    c_dmg,
+                    c_frt,
+                    1.0 if cn in prior_series_bans_by_opp else 0.0,
+                ])
+        elif seq_num <= 6:
+            f_names = BAN1_V4_FEATURES
+            for cn in available_champs:
+                mb = meta_ban.get(cn, 0.0)
+                mpr = meta_pres.get(cn, 0.0)
+                mfp = meta_fp1.get(cn, 0.0)
+                ea = opp_aff.get(cn, 0.0)
+                oa = our_aff.get(cn, 0.0)
+                cb1 = p1_ban_rates.get(cn, 0.0)
+                ro = resp_opp_rates.get(cn, 0.0)
+                self_p = -oa if (acting_is_fp_ban and oa >= 0.05 and oa >= ea * 0.85) else 0.0
+                rows.append([
+                    mb,
+                    log_sub(mb, 20.0),
+                    mpr,
+                    log_sub(mpr, 15.0),
+                    0.0 if acting_is_fp_ban else mfp,
+                    0.0 if acting_is_fp_ban else log_sub(mfp, 25.0),
+                    ea,
+                    log_sub(ea, 20.0),
+                    log_sub(ea, 15.0) * log_sub(mpr, 15.0),
+                    opp_hot.get(cn, 0.0),
+                    cb1,
+                    log_sub(cb1, 20.0),
+                    ro,
+                    log_sub(ro, 20.0),
+                    opp_p1_picks.get(cn, 0.0),
+                    opp_all_picks.get(cn, 0.0),
+                    self_p,
+                    1.0 if cn in prior_series_bans_by_acting else 0.0,
+                ])
+        else:
+            f_names = BAN2_V4_FEATURES
+            for cn in available_champs:
+                rp = role_probs.get(cn, {})
+                opp_role_fit = sum(rp.get(rl_k, 0.0) * opp_open_roles[rl_k] for rl_k in ROLES)
+                mp = meta_pick.get(cn, 0.0)
+                mb = meta_ban.get(cn, 0.0)
+                mpr = meta_pres.get(cn, 0.0)
+                ea = opp_aff.get(cn, 0.0)
+                cb2 = p2_ban_rates.get(cn, 0.0)
+                ro = resp_opp_rates.get(cn, 0.0)
+                duo_b = sum(
+                    min(1.6, max(0.0, self._synergy_log_lift(cn, el))) for el in opp_picks_so_far
+                )
+                rows.append([
+                    math.log(max(0.015, opp_role_fit)),
+                    mp,
+                    log_sub(mp, 20.0),
+                    mb,
+                    log_sub(mb, 20.0),
+                    log_sub(mpr, 15.0),
+                    ea,
+                    log_sub(ea, 20.0),
+                    log_sub(ea, 15.0) * log_sub(mpr, 15.0),
+                    opp_hot.get(cn, 0.0),
+                    cb2,
+                    log_sub(cb2, 20.0),
+                    log_sub(ro, 20.0),
+                    opp_all_picks.get(cn, 0.0),
+                    duo_b,
+                    1.0 if cn in prior_series_bans_by_acting else 0.0,
+                ])
+
+        return np.asarray(rows, dtype=np.float32), f_names, dict(opp_aff)
+
     def score_candidates_raw(
         self,
         *,
@@ -380,9 +724,11 @@ class OnlineDraftHistory:
         meta_ban: dict[str, float],
         meta_pres: dict[str, float],
         meta_fp1: dict[str, float],
+        prior_series_bans_by_opp: set[str] | None = None,
+        policy_weights: dict[str, float] | None = None,
     ) -> dict[str, float]:
-        """Compute exact un-normalized log-linear candidate scores over `available_champs`."""
-        pw = POLICY_WEIGHTS
+        """Compute exact un-normalized V4 candidate scores over `available_champs`."""
+        pw = policy_weights or POLICY_WEIGHTS
         if mode == "patch_meta_only":
             scores = {}
             for cn in available_champs:
@@ -392,56 +738,44 @@ class OnlineDraftHistory:
                     scores[cn] = 3.6 * meta_pick.get(cn, 0.0) + 1.4 * meta_pres.get(cn, 0.0)
             return scores
 
-        our_open_roles = infer_open_roles_distribution(our_picks_so_far, role_probs)
-        opp_open_roles = infer_open_roles_distribution(opp_picks_so_far, role_probs)
-
-        def player_affinity_map(pids: list[str]) -> tuple[dict[str, float], dict[str, float]]:
-            aff: dict[str, float] = collections.defaultdict(float)
-            hot: dict[str, float] = collections.defaultdict(float)
-            for pid in pids:
-                p_aff, p_hot = self.player_affinity_single(pid, game_dt)
-                for ch_h, val in p_aff.items():
-                    if val > aff[ch_h]:
-                        aff[ch_h] = val
-                for ch_h, val in p_hot.items():
-                    if val > hot[ch_h]:
-                        hot[ch_h] = val
-            return aff, hot
-
-        our_aff, our_hot = player_affinity_map(acting_pids)
-        opp_aff, opp_hot = player_affinity_map(opp_pids)
-
-        act_dts = self.team_game_dts.get(acting_team_id, [])
-        opp_dts = self.team_game_dts.get(opp_team_id, [])
-        p1_pick_rates = self._recency_team_rates(
-            self.team_p1_picks_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
-        )
-        all_pick_rates = self._recency_team_rates(
-            self.team_all_picks_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
-        )
-        p1_ban_rates = self._recency_team_rates(
-            self.team_p1_bans_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
-        )
-        p2_ban_rates = self._recency_team_rates(
-            self.team_p2_bans_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
-        )
-        resp_opp_rates = self._recency_team_rates(
-            self.bans_against_log.get(opp_team_id, []), opp_dts, game_dt, prior_denom=8.0
-        )
-
         if mode == "team_habit_only":
+            our_open_roles = infer_open_roles_distribution(our_picks_so_far, role_probs)
+            opp_open_roles = infer_open_roles_distribution(opp_picks_so_far, role_probs)
+            act_dts = self.team_game_dts.get(acting_team_id, [])
+            p1_pick_rates = self._recency_team_rates(
+                self.team_p1_picks_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
+            )
+            p1_ban_rates = self._recency_team_rates(
+                self.team_p1_bans_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
+            )
+            p2_ban_rates = self._recency_team_rates(
+                self.team_p2_bans_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
+            )
+            our_aff: dict[str, float] = collections.defaultdict(float)
+            for pid_item in acting_pids:
+                p_aff, _ = self.player_affinity_single(pid_item, game_dt)
+                for ch_h, val_h in p_aff.items():
+                    if val_h > our_aff[ch_h]:
+                        our_aff[ch_h] = val_h
+            opp_aff: dict[str, float] = collections.defaultdict(float)
+            for pid_item in opp_pids:
+                p_aff, _ = self.player_affinity_single(pid_item, game_dt)
+                for ch_h, val_h in p_aff.items():
+                    if val_h > opp_aff[ch_h]:
+                        opp_aff[ch_h] = val_h
+
             scores = {}
             for cn in available_champs:
                 rp = role_probs.get(cn, {})
                 if action_type == "pick":
-                    role_fit = sum(rp.get(r, 0.0) * our_open_roles[r] for r in ROLES)
+                    role_fit = sum(rp.get(rl_k, 0.0) * our_open_roles[rl_k] for rl_k in ROLES)
                     scores[cn] = (
                         3.4 * math.log(max(0.03, role_fit))
                         + 5.2 * our_aff.get(cn, 0.0)
                         + 3.0 * p1_pick_rates.get(cn, 0.0)
                     )
                 else:
-                    opp_role_fit = sum(rp.get(r, 0.0) * opp_open_roles[r] for r in ROLES)
+                    opp_role_fit = sum(rp.get(rl_k, 0.0) * opp_open_roles[rl_k] for rl_k in ROLES)
                     b_hab = p1_ban_rates.get(cn, 0.0) if seq_num <= 6 else p2_ban_rates.get(cn, 0.0)
                     scores[cn] = (
                         1.8 * math.log(max(0.08, opp_role_fit))
@@ -450,126 +784,31 @@ class OnlineDraftHistory:
                     )
             return scores
 
-        # === Full d-Rift V3 Policy (BIT-FOR-BIT PARITY with TypeScript engine!) ===
-        ad_count = sum(1 for c in our_picks_so_far if get_champ_trait(c).damage == "AD")
-        ap_count = sum(1 for c in our_picks_so_far if get_champ_trait(c).damage == "AP")
-        front_sum = sum(get_champ_trait(c).frontline for c in our_picks_so_far)
-        acting_is_fp_ban = seq_num in (1, 3, 5)
-        scores = {}
-
-        for cn in available_champs:
-            rp = role_probs.get(cn, {})
-            if action_type == "pick":
-                role_fit = sum(rp.get(r, 0.0) * our_open_roles[r] for r in ROLES)
-                role_term = pw["pick_role_log_w"] * math.log(max(0.015, role_fit))
-                meta_term = (
-                    pw["pick_meta_pick_w"] * meta_pick.get(cn, 0.0)
-                    + pw["pick_meta_pres_w"] * meta_pres.get(cn, 0.0)
-                )
-                comfort_term = (
-                    pw["pick_comfort_w"] * our_aff.get(cn, 0.0)
-                    + pw["pick_hot_w"] * our_hot.get(cn, 0.0)
-                )
-                t_hab = p1_pick_rates.get(cn, 0.0)
-                t_all_hab = all_pick_rates.get(cn, 0.0)
-
-                syn_term = 0.0
-                for ally in our_picks_so_far:
-                    syn_term += pw["pick_syn_w"] * self._synergy_log_lift(cn, ally)
-
-                ctr_term = 0.0
-                for enemy in opp_picks_so_far:
-                    ctr_term += pw["pick_ctr_w"] * self._counter_log_lift(enemy, cn)
-
-                setup_term = 0.0
-                for b_ch in our_bans_so_far:
-                    setup_term += pw["pick_setup_tell_w"] * self._setup_ban_log_lift(b_ch, cn, patch_major)
-
-                opp_fit = sum(rp.get(r, 0.0) * opp_open_roles[r] for r in ROLES)
-                burn_term = pw["pick_burn_w"] * opp_aff.get(cn, 0.0) * opp_fit
-
-                comp_term = 0.0
-                if len(our_picks_so_far) >= 3:
-                    tr = get_champ_trait(cn)
-                    if ad_count >= 3 and tr.damage == "AP":
-                        comp_term += pw["pick_comp_dmg_w"]
-                    elif ap_count >= 3 and tr.damage == "AD":
-                        comp_term += pw["pick_comp_dmg_w"]
-                    if front_sum <= 2 and tr.frontline >= 2:
-                        comp_term += pw["pick_comp_front_w"]
-
-                scores[cn] = (
-                    role_term
-                    + meta_term
-                    + comfort_term
-                    + pw["pick_team_p1_habit_w"] * t_hab
-                    + pw["pick_team_all_habit_w"] * t_all_hab
-                    + syn_term
-                    + ctr_term
-                    + setup_term
-                    + burn_term
-                    + comp_term
-                )
-            else:
-                opp_role_fit = sum(rp.get(r, 0.0) * opp_open_roles[r] for r in ROLES)
-                repeat_ban_bonus = (
-                    (pw["ban1_series_repeat_w"] if seq_num <= 6 else pw["ban2_series_repeat_w"])
-                    if cn in prior_series_bans_by_acting
-                    else 0.0
-                )
-                if seq_num <= 6:
-                    role_term = pw["ban1_role_log_w"] * math.log(max(0.15, opp_role_fit))
-                    meta_term = (
-                        pw["ban1_meta_ban_w"] * meta_ban.get(cn, 0.0)
-                        + pw["ban1_meta_pres_w"] * meta_pres.get(cn, 0.0)
-                        + (0.0 if acting_is_fp_ban else pw["ban1_sp_fp1_op_w"] * meta_fp1.get(cn, 0.0))
-                    )
-                    target_term = (
-                        pw["ban1_target_w"] * opp_aff.get(cn, 0.0)
-                        + pw["ban1_target_hot_w"] * opp_hot.get(cn, 0.0)
-                    )
-                    self_pen = 0.0
-                    if acting_is_fp_ban:
-                        oa = our_aff.get(cn, 0.0)
-                        ea = opp_aff.get(cn, 0.0)
-                        if oa >= 0.05 and oa >= ea * 0.85:
-                            self_pen = -pw["ban1_fp_self_protect_w"] * oa
-
-                    scores[cn] = (
-                        role_term
-                        + meta_term
-                        + target_term
-                        + pw["ban1_coach_hab_w"] * p1_ban_rates.get(cn, 0.0)
-                        + pw["ban1_respect_opp_w"] * resp_opp_rates.get(cn, 0.0)
-                        + self_pen
-                        + repeat_ban_bonus
-                    )
-                else:
-                    role_term = pw["ban2_role_log_w"] * math.log(max(0.015, opp_role_fit))
-                    meta_term = (
-                        pw["ban2_meta_pick_w"] * meta_pick.get(cn, 0.0)
-                        + pw["ban2_meta_ban_w"] * meta_ban.get(cn, 0.0)
-                    )
-                    target_term = (
-                        pw["ban2_target_w"] * opp_aff.get(cn, 0.0)
-                        + pw["ban2_target_hot_w"] * opp_hot.get(cn, 0.0)
-                    )
-                    duo_block = 0.0
-                    for enemy_locked in opp_picks_so_far:
-                        ll_s = self._synergy_log_lift(cn, enemy_locked)
-                        if ll_s > 0.0:
-                            duo_block += pw["ban2_duo_block_w"] * min(1.6, ll_s)
-
-                    scores[cn] = (
-                        role_term
-                        + meta_term
-                        + target_term
-                        + pw["ban2_coach_hab_w"] * p2_ban_rates.get(cn, 0.0)
-                        + duo_block
-                        + repeat_ban_bonus
-                    )
-
-        return scores
+        # === Full d-Rift V4 Sublinear Fitted Policy (BIT-FOR-BIT PARITY with TS & MCP!) ===
+        f_mat, f_names, _ = self.extract_v4_feature_matrix(
+            action_type=action_type,
+            seq_num=seq_num,
+            acting_team_id=acting_team_id,
+            opp_team_id=opp_team_id,
+            acting_pids=acting_pids,
+            opp_pids=opp_pids,
+            available_champs=available_champs,
+            our_picks_so_far=our_picks_so_far,
+            opp_picks_so_far=opp_picks_so_far,
+            our_bans_so_far=our_bans_so_far,
+            prior_series_bans_by_acting=prior_series_bans_by_acting,
+            prior_series_bans_by_opp=prior_series_bans_by_opp or set(),
+            game_dt=game_dt,
+            patch_major=patch_major,
+            role_probs=role_probs,
+            meta_pick=meta_pick,
+            meta_ban=meta_ban,
+            meta_pres=meta_pres,
+            meta_fp1=meta_fp1,
+        )
+        w_vec = np.asarray([float(pw.get(fn, 0.0)) for fn in f_names], dtype=np.float64)
+        logits = f_mat.astype(np.float64) @ w_vec
+        return {cn: float(logits[idx_c]) for idx_c, cn in enumerate(available_champs)}
 
     def score_candidates_for_step(self, **kwargs: Any) -> dict[str, float]:
         return _softmax(self.score_candidates_raw(**kwargs), temp=1.0)
@@ -743,7 +982,7 @@ def _comp_structure_score(champs: list[str]) -> float:
     score = 0.0
     if (ad_n >= 1 or mix_n >= 1) and (ap_n >= 1 or mix_n >= 2):
         score += 0.16
-    elif ad_n >= 4 or ap_n >= 4:
+    elif ad_n >= 4 or ap_n >= 4 or (ad_n >= 2 and ap_n == 0 and mix_n == 0) or (ap_n >= 2 and ad_n == 0 and mix_n == 0):
         score -= 0.22
 
     if front >= 4:
@@ -846,6 +1085,34 @@ def run_models_and_walkforward_backtest(
     policies = ("patch_meta_only", "team_habit_only", "draftedge_full")
     bt_records_2025_h2: dict[str, list[dict[str, Any]]] = {pol: [] for pol in policies}
     bt_records_2026: dict[str, list[dict[str, Any]]] = {pol: [] for pol in policies}
+    ban_rerank_2025_h2: list[dict[str, Any]] = []
+    ban_rerank_2026: list[dict[str, Any]] = []
+
+    # Strictly causal 3-stage FISTA Softmax L2 fitting pools (zero future leakage!)
+    fit_pool_pre_val: dict[str, list[tuple[np.ndarray, int]]] = {"pick": [], "ban1": [], "ban2": []}
+    fit_pool_val_h2: dict[str, list[tuple[np.ndarray, int]]] = {"pick": [], "ban1": [], "ban2": []}
+    fit_pool_2026: dict[str, list[tuple[np.ndarray, int]]] = {"pick": [], "ban1": [], "ban2": []}
+    weights_val_2025: dict[str, float] | None = None
+    weights_holdout_2026: dict[str, float] | None = None
+
+    def _fit_v4_policy_dict(
+        pools: list[dict[str, list[tuple[np.ndarray, int]]]], l2_val: float = 6.0
+    ) -> dict[str, float]:
+        merged = dict(POLICY_WEIGHTS)
+        bucket_spec = (
+            ("pick", PICK_V4_FEATURES),
+            ("ban1", BAN1_V4_FEATURES),
+            ("ban2", BAN2_V4_FEATURES),
+        )
+        for bkey, fnames in bucket_spec:
+            comb: list[tuple[np.ndarray, int]] = []
+            for pool_d in pools:
+                comb.extend(pool_d[bkey])
+            if len(comb) >= 120:
+                w_fit = _fit_softmax_nonneg_fista(comb, l2_reg=l2_val, steps=180)
+                for fn_item, wv_item in zip(fnames, w_fit):
+                    merged[fn_item] = round(max(0.0, float(wv_item)), 4)
+        return merged
 
     # Symmetrized feature matrix (NO intercept col! intercept = 0.0 guaranteed!)
     # Columns: [elo_diff_400, is_blue, is_first_pick, comfort_diff, syn_diff, ctr_diff, gd14_diff, comp_diff, fearless_stress_diff]
@@ -865,10 +1132,19 @@ def run_models_and_walkforward_backtest(
 
         is_2026_eval = g["started_at"] >= eval_start_date
         is_2025_val = (val_2025_start_date <= g["started_at"] < eval_start_date)
+        is_2025_h1_train = (not is_2025_val) and (not is_2026_eval) and hist.total_games >= 80
         da = g.get("draft_actions", ())
         t1, t2 = g["team1_id"], g["team2_id"]
         dt = parse_iso_utc(g["started_at"])
         patch_major = parse_patch_tuple(g.get("patch", ""))[0] or 15
+
+        # Fit strictly causal split weights the moment we cross each temporal boundary!
+        if is_2025_val and weights_val_2025 is None:
+            weights_val_2025 = _fit_v4_policy_dict([fit_pool_pre_val], l2_val=6.0)
+        if is_2026_eval and weights_holdout_2026 is None:
+            weights_holdout_2026 = _fit_v4_policy_dict(
+                [fit_pool_pre_val, fit_pool_val_h2], l2_val=6.0
+            )
 
         pids_by_team: dict[str, list[str]] = {t1: [], t2: []}
         champs_by_team: dict[str, list[str]] = {t1: [], t2: []}
@@ -880,9 +1156,20 @@ def run_models_and_walkforward_backtest(
                 if r.get("role") in ROLES:
                     roles_by_team[r["team_id"]][r["role"]] = r["character_name"]
 
-        # 1. Evaluate Next-Action Prediction on 2025-H2 validation AND 2026 holdout BEFORE updating history
-        if (is_2026_eval or is_2025_val) and len(da) == 20 and len(pids_by_team[t1]) == 5 and len(pids_by_team[t2]) == 5:
+        # 1. Collect causal training features AND evaluate Next-Action Prediction BEFORE updating history
+        if (
+            (is_2025_h1_train or is_2025_val or is_2026_eval)
+            and len(da) == 20
+            and len(pids_by_team[t1]) == 5
+            and len(pids_by_team[t2]) == 5
+        ):
             target_bucket = bt_records_2026 if is_2026_eval else bt_records_2025_h2
+            rerank_bucket = ban_rerank_2026 if is_2026_eval else ban_rerank_2025_h2
+            active_w = (
+                weights_holdout_2026
+                if is_2026_eval
+                else (weights_val_2025 if is_2025_val else POLICY_WEIGHTS)
+            )
             role_probs = hist.current_role_probs()
             meta_pick, meta_ban, meta_pres, meta_fp1 = hist.patch_meta_scores(g.get("patch", ""))
             used_in_game: set[str] = set()
@@ -902,57 +1189,131 @@ def run_models_and_walkforward_backtest(
                 avail = [c for c in hist.all_champions if c not in unavailable]
                 if true_ch not in avail:
                     avail.append(true_ch)
+                y_idx = avail.index(true_ch)
+                bkey = "pick" if act_type == "pick" else ("ban1" if seq_num <= 6 else "ban2")
 
-                for pol in policies:
-                    probs = hist.score_candidates_for_step(
-                        mode=pol,
-                        action_type=act_type,
-                        seq_num=seq_num,
-                        acting_team_id=act_tid,
-                        opp_team_id=opp_tid,
-                        acting_pids=pids_by_team[act_tid],
-                        opp_pids=pids_by_team[opp_tid],
-                        available_champs=avail,
-                        our_picks_so_far=picks_so_far[act_tid],
-                        opp_picks_so_far=picks_so_far[opp_tid],
-                        our_bans_so_far=bans_so_far[act_tid],
-                        prior_series_bans_by_acting=prior_bans_snap.get(act_tid, set()),
-                        game_dt=dt,
-                        patch_major=patch_major,
-                        role_probs=role_probs,
-                        meta_pick=meta_pick,
-                        meta_ban=meta_ban,
-                        meta_pres=meta_pres,
-                        meta_fp1=meta_fp1,
-                    )
-                    ranked = sorted(probs.items(), key=lambda x: x[1], reverse=True)
-                    top1 = ranked[0][0] == true_ch
-                    top3 = any(c == true_ch for c, _ in ranked[:3])
-                    top5 = any(c == true_ch for c, _ in ranked[:5])
-                    p_true = max(1e-6, probs.get(true_ch, 1e-6))
-                    target_bucket[pol].append(
-                        {
-                            "top1": 1.0 if top1 else 0.0,
-                            "top3": 1.0 if top3 else 0.0,
-                            "top5": 1.0 if top5 else 0.0,
-                            "logloss": -math.log(p_true),
-                            "type": act_type,
-                            "is_g3_plus": gnum >= 3,
-                        }
-                    )
-                    if pol == "draftedge_full" and sid in trace_sids:
-                        actual_rank = next(
-                            (idx_r + 1 for idx_r, (ch_r, _) in enumerate(ranked) if ch_r == true_ch),
-                            len(ranked),
+                f_mat, f_names, opp_aff_step = hist.extract_v4_feature_matrix(
+                    action_type=act_type,
+                    seq_num=seq_num,
+                    acting_team_id=act_tid,
+                    opp_team_id=opp_tid,
+                    acting_pids=pids_by_team[act_tid],
+                    opp_pids=pids_by_team[opp_tid],
+                    available_champs=avail,
+                    our_picks_so_far=picks_so_far[act_tid],
+                    opp_picks_so_far=picks_so_far[opp_tid],
+                    our_bans_so_far=bans_so_far[act_tid],
+                    prior_series_bans_by_acting=prior_bans_snap.get(act_tid, set()),
+                    prior_series_bans_by_opp=prior_bans_snap.get(opp_tid, set()),
+                    game_dt=dt,
+                    patch_major=patch_major,
+                    role_probs=role_probs,
+                    meta_pick=meta_pick,
+                    meta_ban=meta_ban,
+                    meta_pres=meta_pres,
+                    meta_fp1=meta_fp1,
+                )
+
+                if is_2025_h1_train:
+                    fit_pool_pre_val[bkey].append((f_mat, y_idx))
+                elif is_2025_val:
+                    fit_pool_val_h2[bkey].append((f_mat, y_idx))
+                elif is_2026_eval:
+                    fit_pool_2026[bkey].append((f_mat, y_idx))
+
+                if is_2025_val or is_2026_eval:
+                    for pol in policies:
+                        if pol == "draftedge_full":
+                            w_vec = np.asarray(
+                                [float((active_w or POLICY_WEIGHTS).get(fn_k, 0.0)) for fn_k in f_names],
+                                dtype=np.float64,
+                            )
+                            logits_v4 = f_mat.astype(np.float64) @ w_vec
+                            raw_map = {avail[ci]: float(logits_v4[ci]) for ci in range(len(avail))}
+                            probs = _softmax(raw_map, temp=1.0)
+                        else:
+                            probs = hist.score_candidates_for_step(
+                                mode=pol,
+                                action_type=act_type,
+                                seq_num=seq_num,
+                                acting_team_id=act_tid,
+                                opp_team_id=opp_tid,
+                                acting_pids=pids_by_team[act_tid],
+                                opp_pids=pids_by_team[opp_tid],
+                                available_champs=avail,
+                                our_picks_so_far=picks_so_far[act_tid],
+                                opp_picks_so_far=picks_so_far[opp_tid],
+                                our_bans_so_far=bans_so_far[act_tid],
+                                prior_series_bans_by_acting=prior_bans_snap.get(act_tid, set()),
+                                prior_series_bans_by_opp=prior_bans_snap.get(opp_tid, set()),
+                                game_dt=dt,
+                                patch_major=patch_major,
+                                role_probs=role_probs,
+                                meta_pick=meta_pick,
+                                meta_ban=meta_ban,
+                                meta_pres=meta_pres,
+                                meta_fp1=meta_fp1,
+                            )
+                        ranked = sorted(probs.items(), key=lambda x: x[1], reverse=True)
+                        top1 = ranked[0][0] == true_ch
+                        top3 = any(c == true_ch for c, _ in ranked[:3])
+                        top5 = any(c == true_ch for c, _ in ranked[:5])
+                        p_true = max(1e-6, probs.get(true_ch, 1e-6))
+                        target_bucket[pol].append(
+                            {
+                                "top1": 1.0 if top1 else 0.0,
+                                "top3": 1.0 if top3 else 0.0,
+                                "top5": 1.0 if top5 else 0.0,
+                                "logloss": -math.log(p_true),
+                                "type": act_type,
+                                "is_g3_plus": gnum >= 3,
+                            }
                         )
-                        causal_replay_traces.setdefault(g["game_id"], []).append(
-                            [
-                                seq_num,
-                                actual_rank,
-                                round(p_true, 4),
-                                [[ch_r, round(pr_r, 4)] for ch_r, pr_r in ranked[:5]],
-                            ]
-                        )
+                        if pol == "draftedge_full":
+                            if act_type == "ban":
+                                # Apple-to-apple Ban-Sheet Rerank benchmark:
+                                # Pre-match static ban sheet = Patch Ban Meta + Opponent Comfort (no live turn/role/synergy/repeat reranking)
+                                sheet_scores = {
+                                    c_av: 2.5 * meta_ban.get(c_av, 0.0)
+                                    + 1.5 * meta_pres.get(c_av, 0.0)
+                                    + 3.5 * opp_aff_step.get(c_av, 0.0)
+                                    for c_av in avail
+                                }
+                                sheet_ranked = [
+                                    c_av for c_av, _ in sorted(sheet_scores.items(), key=lambda kv: kv[1], reverse=True)
+                                ]
+                                top12_sheet = sheet_ranked[:12]
+                                in_top12 = true_ch in top12_sheet
+                                sheet_t3_in12 = true_ch in top12_sheet[:3]
+                                sheet_t5_in12 = true_ch in top12_sheet[:5]
+                                v4_in12 = sorted(top12_sheet, key=lambda c_av: probs.get(c_av, 0.0), reverse=True)
+                                v4_t3_in12 = true_ch in v4_in12[:3]
+                                v4_t5_in12 = true_ch in v4_in12[:5]
+                                rerank_bucket.append(
+                                    {
+                                        "phase": 1 if seq_num <= 6 else 2,
+                                        "sheet_all_t5": 1.0 if (true_ch in sheet_ranked[:5]) else 0.0,
+                                        "v4_all_t5": 1.0 if top5 else 0.0,
+                                        "in_top12": in_top12,
+                                        "sheet_in12_t3": 1.0 if sheet_t3_in12 else 0.0,
+                                        "v4_in12_t3": 1.0 if v4_t3_in12 else 0.0,
+                                        "sheet_in12_t5": 1.0 if sheet_t5_in12 else 0.0,
+                                        "v4_in12_t5": 1.0 if v4_t5_in12 else 0.0,
+                                    }
+                                )
+                            if sid in trace_sids:
+                                actual_rank = next(
+                                    (idx_r + 1 for idx_r, (ch_r, _) in enumerate(ranked) if ch_r == true_ch),
+                                    len(ranked),
+                                )
+                                causal_replay_traces.setdefault(g["game_id"], []).append(
+                                    [
+                                        seq_num,
+                                        actual_rank,
+                                        round(p_true, 4),
+                                        [[ch_r, round(pr_r, 4)] for ch_r, pr_r in ranked[:5]],
+                                    ]
+                                )
 
                 used_in_game.add(true_ch)
                 if act_type == "pick":
@@ -1069,8 +1430,41 @@ def run_models_and_walkforward_backtest(
             "fearless_g3_plus_top5": round(sum(r["top5"] for r in g3p_r) / max(1, len(g3p_r)), 4),
         }
 
+    def summarize_ban_rerank(recs: list[dict[str, Any]]) -> dict[str, Any]:
+        if not recs:
+            return {}
+        n_all = len(recs)
+        p1 = [r for r in recs if r["phase"] == 1]
+        p2 = [r for r in recs if r["phase"] == 2]
+        in12 = [r for r in recs if r["in_top12"]]
+        n12 = max(1, len(in12))
+        diffs_t3 = [r["v4_in12_t3"] - r["sheet_in12_t3"] for r in in12]
+        diffs_t5 = [r["v4_in12_t5"] - r["sheet_in12_t5"] for r in in12]
+        return {
+            "bans_n": n_all,
+            "static_sheet_all156_top5": round(sum(r["sheet_all_t5"] for r in recs) / n_all, 4),
+            "v4_all156_top5": round(sum(r["v4_all_t5"] for r in recs) / n_all, 4),
+            "phase1_top5": round(sum(r["v4_all_t5"] for r in p1) / max(1, len(p1)), 4),
+            "phase2_top5": round(sum(r["v4_all_t5"] for r in p2) / max(1, len(p2)), 4),
+            "top12_sheet_n": len(in12),
+            "top12_sheet_coverage": round(len(in12) / n_all, 4),
+            "sheet_rerank_baseline_top3": round(sum(r["sheet_in12_t3"] for r in in12) / n12, 4),
+            "sheet_rerank_v4_top3": round(sum(r["v4_in12_t3"] for r in in12) / n12, 4),
+            "sheet_rerank_lift_top3_ci95": _bootstrap_ci_95(diffs_t3),
+            "sheet_rerank_baseline_top5": round(sum(r["sheet_in12_t5"] for r in in12) / n12, 4),
+            "sheet_rerank_v4_top5": round(sum(r["v4_in12_t5"] for r in in12) / n12, 4),
+            "sheet_rerank_lift_top5_ci95": _bootstrap_ci_95(diffs_t5),
+        }
+
     next_action_benchmark_2026 = {pol: summarize_policy(bt_records_2026[pol]) for pol in policies}
     next_action_validation_2025_h2 = {pol: summarize_policy(bt_records_2025_h2[pol]) for pol in policies}
+    ban_rerank_benchmark_2026 = summarize_ban_rerank(ban_rerank_2026)
+    ban_rerank_validation_2025_h2 = summarize_ban_rerank(ban_rerank_2025_h2)
+
+    # Fit final production V4 policy weights across all official games (strictly non-negative, 4-dec rounded)
+    prod_policy_weights = _fit_v4_policy_dict(
+        [fit_pool_pre_val, fit_pool_val_h2, fit_pool_2026], l2_val=6.0
+    )
 
     # Fit STRICTLY SYMMETRIC NON-NEGATIVE Elo-Deconfounded Draft Win-Impact Model!
     feature_names = [
@@ -1269,6 +1663,11 @@ def run_models_and_walkforward_backtest(
             "range_poke": tr.range_poke,
             "early_prio": tr.early_prio,
             "scaling": tr.scaling,
+            "waveclear": tr.waveclear,
+            "tank_shred": tr.tank_shred,
+            "lockdown_cc": tr.lockdown_cc,
+            "sidelane": tr.sidelane,
+            "is_tank": tr.is_tank,
             "archetype": tr.archetype,
             "role_probs": {r: round(p, 4) for r, p in final_role_probs[cn].items()},
             "pro_picks": tot_p,
@@ -1283,6 +1682,46 @@ def run_models_and_walkforward_backtest(
             "blind_rate": blind_rate,
             "blind_wr": blind_wr,
             "blind_games": blind_g,
+        }
+
+    # Append remaining legal Riot Patch 16.24.1 champions with 0 pro picks in the GRID corpus
+    # so Live Draft, Scrim Intel, and Bo5 Coach Packs support all 173 legal champions
+    # without diluting the 156-champion causal walk-forward backtest above.
+    for cn in sorted(CHAMP_TRAITS.keys()):
+        if cn in champ_metrics:
+            continue
+        tr = CHAMP_TRAITS[cn]
+        pri_w = hist._prior_role_weights(tr.prior_roles)
+        rp_zero = {r: round(pri_w.get(r, 0.0) / 3.0, 4) for r in ROLES}
+        champ_metrics[cn] = {
+            "name": cn,
+            "dd_key": tr.dd_key,
+            "damage": tr.damage,
+            "engage": tr.engage,
+            "frontline": tr.frontline,
+            "peel": tr.peel,
+            "range_poke": tr.range_poke,
+            "early_prio": tr.early_prio,
+            "scaling": tr.scaling,
+            "waveclear": tr.waveclear,
+            "tank_shred": tr.tank_shred,
+            "lockdown_cc": tr.lockdown_cc,
+            "sidelane": tr.sidelane,
+            "is_tank": tr.is_tank,
+            "archetype": tr.archetype,
+            "role_probs": rp_zero,
+            "pro_picks": 0,
+            "pro_p1_picks": 0,
+            "patch_pick_rate": 0.0,
+            "patch_ban_rate": 0.0,
+            "patch_presence": 0.0,
+            "patch_fp1_rate": 0.0,
+            "elo_adj_edge": 0.0,
+            "blind_safety": 0.38,
+            "avg_pick_slot": None,
+            "blind_rate": None,
+            "blind_wr": None,
+            "blind_games": 0,
         }
 
     # 2. Export FULL non-trivial recency-weighted Team Habits (zero aggressive clipping!)
@@ -1452,15 +1891,15 @@ def run_models_and_walkforward_backtest(
         mfp1_export = {cn: cm["patch_fp1_rate"] for cn, cm in champ_metrics.items()}
 
         sample_configs = [
-            ("ban", 1, [], [], [], [], []),
-            ("ban", 2, [], [], ["Cassiopeia"], [], ["Orianna"]),
-            ("pick", 7, [], [], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Gnar"], []),
-            ("ban", 13, ["Renekton", "Xin Zhao", "Taliyah"], ["Gnar", "Sejuani", "Viktor"], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Kalista"], ["Rumble"]),
-            ("pick", 18, ["Renekton", "Xin Zhao", "Ezreal"], ["Gnar", "Sejuani", "Orianna", "Varus"], ["Cassiopeia", "Vi", "Nocturne", "Nautilus"], ["Azir", "Kalista", "Rumble", "Rell"], []),
+            ("ban", 1, [], [], [], [], [], []),
+            ("ban", 2, [], [], ["Cassiopeia"], [], ["Orianna"], []),
+            ("pick", 7, [], [], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Gnar"], [], ["Rumble"]),
+            ("ban", 13, ["Renekton", "Xin Zhao", "Taliyah"], ["Gnar", "Sejuani", "Viktor"], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Kalista"], ["Rumble"], []),
+            ("pick", 18, ["Renekton", "Xin Zhao", "Ezreal"], ["Gnar", "Sejuani", "Orianna", "Varus"], ["Cassiopeia", "Vi", "Nocturne", "Nautilus"], ["Azir", "Kalista", "Rumble", "Rell"], [], ["Poppy"]),
         ]
-        for act_t, sq, opks, epks, obns, ebns, pbns in sample_configs:
+        for act_t, sq, opks, epks, obns, ebns, pbns, pbns_opp in sample_configs:
             used_s = set(opks + epks + obns + ebns)
-            avail_s = [c for c in hist.all_champions if c not in used_s]
+            avail_s = [c for c in champ_metrics if c not in used_s]
             raw_sc = hist.score_candidates_raw(
                 mode="draftedge_full",
                 action_type=act_t,
@@ -1474,6 +1913,7 @@ def run_models_and_walkforward_backtest(
                 opp_picks_so_far=epks,
                 our_bans_so_far=obns,
                 prior_series_bans_by_acting=set(pbns),
+                prior_series_bans_by_opp=set(pbns_opp),
                 game_dt=ref_dt,
                 patch_major=latest_patch_major,
                 role_probs=rp_export,
@@ -1481,6 +1921,7 @@ def run_models_and_walkforward_backtest(
                 meta_ban=mb_export,
                 meta_pres=mpr_export,
                 meta_fp1=mfp1_export,
+                policy_weights=prod_policy_weights,
             )
             probs_s = _softmax(raw_sc, temp=1.0)
             top8 = sorted(raw_sc.items(), key=lambda x: x[1], reverse=True)[:8]
@@ -1497,6 +1938,7 @@ def run_models_and_walkforward_backtest(
                     "our_bans": obns,
                     "opp_bans": ebns,
                     "prior_series_bans": pbns,
+                    "prior_series_bans_opp": pbns_opp,
                     "top8_expected": [
                         {"champion": c, "raw_score": round(sc, 5), "prob": round(probs_s[c], 5)}
                         for c, sc in top8
@@ -1505,8 +1947,8 @@ def run_models_and_walkforward_backtest(
             )
 
     return {
-        "model_version": "draftedge-v3-exact-parity",
-        "policy_weights": POLICY_WEIGHTS,
+        "model_version": "d-rift-v4-fista-softmax-exact-parity",
+        "policy_weights": prod_policy_weights,
         "team_elos": {tid: round(hist.get_elo(tid), 1) for tid in hist.team_game_dts},
         "logistic_weights": weights_dict,
         "champions": champ_metrics,
@@ -1526,10 +1968,12 @@ def run_models_and_walkforward_backtest(
         "backtest_2025_h2": {
             "eval_window": f"{val_2025_start_date}..2025-12-31",
             "next_action_prediction": next_action_validation_2025_h2,
+            "ban_rerank_benchmark": ban_rerank_validation_2025_h2,
         },
         "backtest_2026": {
             "eval_start_date": eval_start_date,
             "next_action_prediction": next_action_benchmark_2026,
+            "ban_rerank_benchmark": ban_rerank_benchmark_2026,
             "outcome_draft_edge_model": outcome_eval,
         },
     }

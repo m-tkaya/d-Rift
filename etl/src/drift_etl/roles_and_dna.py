@@ -1035,13 +1035,13 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
     }
 
     def _fs_cell(prefix: str) -> dict[str, Any]:
-        n_v = fs_2026_counts[f"{prefix}_n"]
-        w_v = fs_2026_counts[f"{prefix}_w"]
+        cell_n = fs_2026_counts[f"{prefix}_n"]
+        cell_w = fs_2026_counts[f"{prefix}_w"]
         return {
-            "wins": w_v,
-            "games": n_v,
-            "wr": round(w_v / max(1, n_v), 4),
-            "wilson_90": list(wilson_interval_90(w_v, n_v)),
+            "wins": cell_w,
+            "games": cell_n,
+            "wr": round(cell_w / max(1, cell_n), 4),
+            "wilson_90": list(wilson_interval_90(cell_w, cell_n)),
         }
 
     empirical_2026_first_selection = {
@@ -1155,54 +1155,58 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             glist: list[dict[str, Any]],
             record_team_roles: bool,
         ) -> None:
-            for g in glist:
-                gidx = game_idx_map[g["game_id"]]
-                won_g = g["winner_team_id"] == tid
-                in_rec10 = g["game_id"] in recent_10_gids
-                in_rec15 = g["game_id"] in recent_15_gids
-                m = g["macro"][tid]
-                gd14_r = m.get("gd14_by_role") or {}
-                xpd14_r = m.get("xpd14_by_role") or {}
-                pbox = g.get("player_box") or {}
-                dur_min = max(1.0, (g.get("duration_sec") or 0) / 60.0) if (g.get("duration_sec") or 0) > 300 else None
+            for rg in glist:
+                rg_idx = game_idx_map[rg["game_id"]]
+                rg_won = rg["winner_team_id"] == tid
+                in_rec10 = rg["game_id"] in recent_10_gids
+                in_rec15 = rg["game_id"] in recent_15_gids
+                rg_macro = rg["macro"][tid]
+                gd14_r = rg_macro.get("gd14_by_role") or {}
+                xpd14_r = rg_macro.get("xpd14_by_role") or {}
+                rg_pbox = rg.get("player_box") or {}
+                dur_min = (
+                    max(1.0, (rg.get("duration_sec") or 0) / 60.0)
+                    if (rg.get("duration_sec") or 0) > 300
+                    else None
+                )
 
                 p1_champs_g: set[str] = set()
                 p2_champs_g: set[str] = set()
-                da = g.get("draft_actions") or ()
-                if len(da) == 20:
-                    for s in da[6:12]:
-                        if s["team_id"] == tid and s["type"] == "pick":
-                            p1_champs_g.add(s["character_name"])
-                    for s in da[16:20]:
-                        if s["team_id"] == tid and s["type"] == "pick":
-                            p2_champs_g.add(s["character_name"])
+                rg_da = rg.get("draft_actions") or ()
+                if len(rg_da) == 20:
+                    for act in rg_da[6:12]:
+                        if act["team_id"] == tid and act["type"] == "pick":
+                            p1_champs_g.add(act["character_name"])
+                    for act in rg_da[16:20]:
+                        if act["team_id"] == tid and act["type"] == "pick":
+                            p2_champs_g.add(act["character_name"])
 
                 fb_pids: set[str] = set()
-                ek_list = g.get("early_kills") or ()
+                ek_list = rg.get("early_kills") or ()
                 if ek_list:
-                    fb_ev = next((ek for ek in ek_list if ek.get("first_blood")), ek_list[0])
+                    fb_ev = next((ev_k for ev_k in ek_list if ev_k.get("first_blood")), ek_list[0])
                     if fb_ev.get("killer_id"):
                         fb_pids.add(fb_ev["killer_id"])
                     for ap in fb_ev.get("assisters") or ():
                         fb_pids.add(ap)
 
-                for r in g["roster"]:
-                    if r["team_id"] != tid:
+                for rr in rg["roster"]:
+                    if rr["team_id"] != tid:
                         continue
-                    rl = r.get("role", "")
-                    if rl not in ROLES:
+                    r_role = rr.get("role", "")
+                    if r_role not in ROLES:
                         continue
-                    pid = r["player_id"]
-                    pname = r["player_name"]
-                    cn = r["character_name"]
+                    r_pid = rr["player_id"]
+                    pname = rr["player_name"]
+                    r_cn = rr["character_name"]
                     if record_team_roles:
-                        team_champ_roles[cn][rl] += 1
-                    ph = target_map[rl].get(pid)
+                        team_champ_roles[r_cn][r_role] += 1
+                    ph = target_map[r_role].get(r_pid)
                     if ph is None:
                         ph = {
-                            "player_id": pid,
+                            "player_id": r_pid,
                             "player_name": pname,
-                            "role": rl,
+                            "role": r_role,
                             "games": 0,
                             "rec15_games": 0,
                             "wins": 0,
@@ -1216,8 +1220,8 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                             "p1_blind_g": 0,
                             "p2_counter_g": 0,
                             "draft20_g": 0,
-                            "first_seen": g["started_at"][:10],
-                            "last_seen": g["started_at"][:10],
+                            "first_seen": rg["started_at"][:10],
+                            "last_seen": rg["started_at"][:10],
                             "champ_counts": Counter(),
                             "champ_wins": Counter(),
                             "champ_kills": Counter(),
@@ -1241,33 +1245,33 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                             "kp_list": [],
                             "fwd_list": [],
                         }
-                        target_map[rl][pid] = ph
+                        target_map[r_role][r_pid] = ph
                     ph["games"] += 1
                     if in_rec15:
                         ph["rec15_games"] += 1
-                    if won_g:
+                    if rg_won:
                         ph["wins"] += 1
-                    ph["last_seen"] = max(ph["last_seen"], g["started_at"][:10])
-                    ph["champ_counts"][cn] += 1
-                    if won_g:
-                        ph["champ_wins"][cn] += 1
-                    ph["champ_receipts"][cn].append(gidx)
-                    if pid in fb_pids:
+                    ph["last_seen"] = max(ph["last_seen"], rg["started_at"][:10])
+                    ph["champ_counts"][r_cn] += 1
+                    if rg_won:
+                        ph["champ_wins"][r_cn] += 1
+                    ph["champ_receipts"][r_cn].append(rg_idx)
+                    if r_pid in fb_pids:
                         ph["fb_parts"] += 1
-                    if len(da) == 20:
+                    if len(rg_da) == 20:
                         ph["draft20_g"] += 1
-                        if cn in p1_champs_g:
+                        if r_cn in p1_champs_g:
                             ph["p1_blind_g"] += 1
-                            ph["champ_p1"][cn] += 1
-                        elif cn in p2_champs_g:
+                            ph["champ_p1"][r_cn] += 1
+                        elif r_cn in p2_champs_g:
                             ph["p2_counter_g"] += 1
-                            ph["champ_p2"][cn] += 1
-                    if rl in gd14_r:
-                        ph["gd14_list"].append(float(gd14_r[rl]))
-                        ph["champ_gd14"][cn].append(float(gd14_r[rl]))
-                    if rl in xpd14_r:
-                        ph["xpd14_list"].append(float(xpd14_r[rl]))
-                    pb = pbox.get(pid) or {}
+                            ph["champ_p2"][r_cn] += 1
+                    if r_role in gd14_r:
+                        ph["gd14_list"].append(float(gd14_r[r_role]))
+                        ph["champ_gd14"][r_cn].append(float(gd14_r[r_role]))
+                    if r_role in xpd14_r:
+                        ph["xpd14_list"].append(float(xpd14_r[r_role]))
+                    pb = rg_pbox.get(r_pid) or {}
                     if pb:
                         ph["kills"] += int(pb.get("kills") or 0)
                         ph["deaths"] += int(pb.get("deaths") or 0)
@@ -1275,9 +1279,9 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                         ph["solo_kills"] += int(pb.get("solo_kills") or 0)
                         ph["solo_deaths"] += int(pb.get("solo_deaths") or 0)
                         ph["early_deaths_14m"] += int(pb.get("early_deaths_14m") or 0)
-                        ph["champ_kills"][cn] += int(pb.get("kills") or 0)
-                        ph["champ_deaths"][cn] += int(pb.get("deaths") or 0)
-                        ph["champ_assists"][cn] += int(pb.get("assists") or 0)
+                        ph["champ_kills"][r_cn] += int(pb.get("kills") or 0)
+                        ph["champ_deaths"][r_cn] += int(pb.get("deaths") or 0)
+                        ph["champ_assists"][r_cn] += int(pb.get("assists") or 0)
                     if pb.get("gpm"):
                         ph["gpm_list"].append(float(pb["gpm"]))
                     if pb.get("gold_pct"):
@@ -1292,118 +1296,118 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                         ph["vis_list"].append(float(pb["vision_per_min"]))
                     if pb.get("kp"):
                         ph["kp_list"].append(float(pb["kp"]))
-                        ph["champ_kp"][cn].append(float(pb["kp"]))
+                        ph["champ_kp"][r_cn].append(float(pb["kp"]))
                     if pb.get("forward_pct"):
                         ph["fwd_list"].append(float(pb["forward_pct"]))
                     if in_rec10:
-                        ph["recent_counts"][cn] += 1
-                        if won_g:
-                            ph["recent_wins"][cn] += 1
+                        ph["recent_counts"][r_cn] += 1
+                        if rg_won:
+                            ph["recent_wins"][r_cn] += 1
 
         _accum_roster(role_players_active, active_era_games, record_team_roles=True)
         _accum_roster(role_players_all, tgames, record_team_roles=False)
 
-        def _format_player(cand: dict[str, Any], rl: str, is_starter: bool) -> dict[str, Any]:
+        def _format_player(p_cand: dict[str, Any], p_rl: str, is_starter: bool) -> dict[str, Any]:
             pool_entries = []
-            pool_limit = 12 if is_starter else 3
-            for p_idx, (cn, cg) in enumerate(cand["champ_counts"].most_common(pool_limit)):
-                if is_starter and p_idx >= 7 and cg < 3:
+            pool_limit = 16 if is_starter else 3
+            for p_idx, (p_cn, p_cg) in enumerate(p_cand["champ_counts"].most_common(pool_limit)):
+                if is_starter and p_idx >= 7 and p_cg < 3:
                     break
                 rec_limit = 2 if (is_starter and p_idx < 5) else 0
-                cw = cand["champ_wins"][cn]
-                rc_g = cand["recent_counts"][cn]
-                rc_w = cand["recent_wins"][cn]
+                cw = p_cand["champ_wins"][p_cn]
+                rc_g = p_cand["recent_counts"][p_cn]
+                rc_w = p_cand["recent_wins"][p_cn]
                 hot_streak = (rc_g >= 3 and rc_w / rc_g >= 0.66) or (
-                    rc_g >= 2 and rc_w == rc_g and cg <= 4
+                    2 <= rc_g == rc_w and p_cg <= 4
                 )
-                g_prob = global_role_probs.get(cn, {}).get(rl, 0.0)
-                pocket_flex = cg >= 2 and g_prob < 0.12
-                cgd = cand["champ_gd14"].get(cn, [])
-                ckp = cand["champ_kp"].get(cn, [])
-                ck_tot = cand["champ_kills"][cn]
-                cd_tot = cand["champ_deaths"][cn]
-                ca_tot = cand["champ_assists"][cn]
+                g_prob = global_role_probs.get(p_cn, {}).get(p_rl, 0.0)
+                pocket_flex = p_cg >= 2 and g_prob < 0.12
+                cgd = p_cand["champ_gd14"].get(p_cn, [])
+                ckp = p_cand["champ_kp"].get(p_cn, [])
+                ck_tot = p_cand["champ_kills"][p_cn]
+                cd_tot = p_cand["champ_deaths"][p_cn]
+                ca_tot = p_cand["champ_assists"][p_cn]
                 c_kda = round((ck_tot + ca_tot) / max(1, cd_tot), 2) if (ck_tot + cd_tot + ca_tot) > 0 else None
                 pool_entries.append(
                     {
-                        "champion": cn,
-                        "games": cg,
+                        "champion": p_cn,
+                        "games": p_cg,
                         "wins": cw,
-                        "raw_wr": round(cw / cg, 3),
-                        "eb_wr": eb_shrink(cw, cg, 0.50, kappa=5.0),
-                        "wilson_90": list(wilson_interval_90(cw, cg)),
+                        "raw_wr": round(cw / p_cg, 3),
+                        "eb_wr": eb_shrink(cw, p_cg, 0.50, kappa=5.0),
+                        "wilson_90": list(wilson_interval_90(cw, p_cg)),
                         "avg_gd14": int(round(sum(cgd) / len(cgd))) if cgd else None,
                         "avg_kda": c_kda,
                         "avg_kp": round(sum(ckp) / len(ckp), 1) if ckp else None,
-                        "blind_p1": cand["champ_p1"][cn],
-                        "counter_p2": cand["champ_p2"][cn],
+                        "blind_p1": p_cand["champ_p1"][p_cn],
+                        "counter_p2": p_cand["champ_p2"][p_cn],
                         "recent_games": rc_g,
                         "recent_wins": rc_w,
                         "hot_streak": hot_streak,
                         "pocket_flex": pocket_flex,
-                        "tier": "comfort" if cg >= 3 else ("familiar" if cg == 2 else "pocket"),
-                        "receipt_ids": cand["champ_receipts"][cn][-rec_limit:][::-1] if rec_limit > 0 else [],
+                        "tier": "comfort" if p_cg >= 3 else ("familiar" if p_cg == 2 else "pocket"),
+                        "receipt_ids": p_cand["champ_receipts"][p_cn][-rec_limit:][::-1] if rec_limit > 0 else [],
                     }
                 )
-            gn = max(1, cand["games"])
-            d20 = cand["draft20_g"]
+            gn = max(1, p_cand["games"])
+            d20 = p_cand["draft20_g"]
             kda_career = (
-                round((cand["kills"] + cand["assists"]) / max(1, cand["deaths"]), 2)
-                if (cand["kills"] + cand["deaths"] + cand["assists"]) > 0
+                round((p_cand["kills"] + p_cand["assists"]) / max(1, p_cand["deaths"]), 2)
+                if (p_cand["kills"] + p_cand["deaths"] + p_cand["assists"]) > 0
                 else None
             )
-            all_comfort_ge3 = sum(1 for _cn, _cg in cand["champ_counts"].items() if _cg >= 3)
-            all_distinct = len(cand["champ_counts"])
+            all_comfort_ge3 = sum(1 for _cn, _cg in p_cand["champ_counts"].items() if _cg >= 3)
+            all_distinct = len(p_cand["champ_counts"])
             return {
-                "player_id": cand["player_id"],
-                "player_name": cand["player_name"],
-                "role": rl,
+                "player_id": p_cand["player_id"],
+                "player_name": p_cand["player_name"],
+                "role": p_rl,
                 "is_starter": is_starter,
-                "games": cand["games"],
-                "wins": cand["wins"],
-                "win_rate": round(cand["wins"] / gn, 3),
-                "avg_gd14": int(round(sum(cand["gd14_list"]) / len(cand["gd14_list"])))
-                if cand["gd14_list"]
+                "games": p_cand["games"],
+                "wins": p_cand["wins"],
+                "win_rate": round(p_cand["wins"] / gn, 3),
+                "avg_gd14": int(round(sum(p_cand["gd14_list"]) / len(p_cand["gd14_list"])))
+                if p_cand["gd14_list"]
                 else None,
-                "avg_xpd14": int(round(sum(cand["xpd14_list"]) / len(cand["xpd14_list"])))
-                if cand["xpd14_list"]
+                "avg_xpd14": int(round(sum(p_cand["xpd14_list"]) / len(p_cand["xpd14_list"])))
+                if p_cand["xpd14_list"]
                 else None,
-                "avg_gpm": int(round(sum(cand["gpm_list"]) / len(cand["gpm_list"])))
-                if cand["gpm_list"]
+                "avg_gpm": int(round(sum(p_cand["gpm_list"]) / len(p_cand["gpm_list"])))
+                if p_cand["gpm_list"]
                 else None,
-                "avg_gold_pct": round(sum(cand["gold_pct_list"]) / len(cand["gold_pct_list"]), 1)
-                if cand["gold_pct_list"]
+                "avg_gold_pct": round(sum(p_cand["gold_pct_list"]) / len(p_cand["gold_pct_list"]), 1)
+                if p_cand["gold_pct_list"]
                 else None,
-                "avg_cs_per_min": round(sum(cand["cs_m_list"]) / len(cand["cs_m_list"]), 2)
-                if cand["cs_m_list"]
+                "avg_cs_per_min": round(sum(p_cand["cs_m_list"]) / len(p_cand["cs_m_list"]), 2)
+                if p_cand["cs_m_list"]
                 else None,
-                "avg_control_wards": round(sum(cand["cw_list"]) / len(cand["cw_list"]), 1)
-                if cand["cw_list"]
+                "avg_control_wards": round(sum(p_cand["cw_list"]) / len(p_cand["cw_list"]), 1)
+                if p_cand["cw_list"]
                 else None,
-                "avg_wards_cleared_per_min": round(sum(cand["wc_m_list"]) / len(cand["wc_m_list"]), 2)
-                if cand["wc_m_list"]
+                "avg_wards_cleared_per_min": round(sum(p_cand["wc_m_list"]) / len(p_cand["wc_m_list"]), 2)
+                if p_cand["wc_m_list"]
                 else None,
-                "avg_solo_kills": round(cand["solo_kills"] / gn, 2),
-                "avg_solo_deaths": round(cand["solo_deaths"] / gn, 2),
-                "avg_early_deaths_14m": round(cand["early_deaths_14m"] / gn, 2),
-                "avg_vision_per_min": round(sum(cand["vis_list"]) / len(cand["vis_list"]), 2)
-                if cand["vis_list"]
+                "avg_solo_kills": round(p_cand["solo_kills"] / gn, 2),
+                "avg_solo_deaths": round(p_cand["solo_deaths"] / gn, 2),
+                "avg_early_deaths_14m": round(p_cand["early_deaths_14m"] / gn, 2),
+                "avg_vision_per_min": round(sum(p_cand["vis_list"]) / len(p_cand["vis_list"]), 2)
+                if p_cand["vis_list"]
                 else None,
-                "avg_kp": round(sum(cand["kp_list"]) / len(cand["kp_list"]), 1)
-                if cand["kp_list"]
+                "avg_kp": round(sum(p_cand["kp_list"]) / len(p_cand["kp_list"]), 1)
+                if p_cand["kp_list"]
                 else None,
                 "avg_kda": kda_career,
-                "avg_kills": round(cand["kills"] / gn, 2),
-                "avg_deaths": round(cand["deaths"] / gn, 2),
-                "avg_assists": round(cand["assists"] / gn, 2),
-                "avg_forward_pct": round(sum(cand["fwd_list"]) / len(cand["fwd_list"]), 1)
-                if cand["fwd_list"]
+                "avg_kills": round(p_cand["kills"] / gn, 2),
+                "avg_deaths": round(p_cand["deaths"] / gn, 2),
+                "avg_assists": round(p_cand["assists"] / gn, 2),
+                "avg_forward_pct": round(sum(p_cand["fwd_list"]) / len(p_cand["fwd_list"]), 1)
+                if p_cand["fwd_list"]
                 else None,
-                "fb_part_rate": round(cand["fb_parts"] / gn, 3),
-                "p1_blind_rate": round(cand["p1_blind_g"] / d20, 3) if d20 >= 3 else None,
-                "p2_counter_rate": round(cand["p2_counter_g"] / d20, 3) if d20 >= 3 else None,
-                "first_seen": cand["first_seen"],
-                "last_seen": cand["last_seen"],
+                "fb_part_rate": round(p_cand["fb_parts"] / gn, 3),
+                "p1_blind_rate": round(p_cand["p1_blind_g"] / d20, 3) if d20 >= 3 else None,
+                "p2_counter_rate": round(p_cand["p2_counter_g"] / d20, 3) if d20 >= 3 else None,
+                "first_seen": p_cand["first_seen"],
+                "last_seen": p_cand["last_seen"],
                 "comfort_count_ge3": all_comfort_ge3,
                 "played_distinct": all_distinct,
                 "pool": pool_entries,
@@ -1414,39 +1418,39 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         former_players: list[dict[str, Any]] = []
         active_pids: set[str] = set()
 
-        def _format_former_player(cand: dict[str, Any], rl: str) -> dict[str, Any]:
-            gn = max(1, cand["games"])
+        def _format_former_player(f_cand: dict[str, Any], f_rl: str) -> dict[str, Any]:
+            gn = max(1, f_cand["games"])
             return {
-                "player_id": cand["player_id"],
-                "player_name": cand["player_name"],
-                "role": rl,
+                "player_id": f_cand["player_id"],
+                "player_name": f_cand["player_name"],
+                "role": f_rl,
                 "is_starter": False,
-                "games": cand["games"],
-                "wins": cand["wins"],
-                "win_rate": round(cand["wins"] / gn, 3),
+                "games": f_cand["games"],
+                "wins": f_cand["wins"],
+                "win_rate": round(f_cand["wins"] / gn, 3),
                 "avg_gd14": None,
                 "avg_vision_per_min": None,
                 "avg_kp": None,
-                "first_seen": cand["first_seen"],
-                "last_seen": cand["last_seen"],
-                "comfort_count_ge3": sum(1 for _cn, _cg in cand["champ_counts"].items() if _cg >= 3),
-                "played_distinct": len(cand["champ_counts"]),
+                "first_seen": f_cand["first_seen"],
+                "last_seen": f_cand["last_seen"],
+                "comfort_count_ge3": sum(1 for _cn, _cg in f_cand["champ_counts"].items() if _cg >= 3),
+                "played_distinct": len(f_cand["champ_counts"]),
                 "pool": [
                     {
-                        "champion": cn,
-                        "games": cg,
-                        "wins": cand["champ_wins"][cn],
-                        "raw_wr": round(cand["champ_wins"][cn] / cg, 3),
-                        "eb_wr": eb_shrink(cand["champ_wins"][cn], cg, 0.50, kappa=5.0),
+                        "champion": f_cn,
+                        "games": f_cg,
+                        "wins": f_cand["champ_wins"][f_cn],
+                        "raw_wr": round(f_cand["champ_wins"][f_cn] / f_cg, 3),
+                        "eb_wr": eb_shrink(f_cand["champ_wins"][f_cn], f_cg, 0.50, kappa=5.0),
                         "wilson_90": [0.0, 1.0],
                         "avg_gd14": None,
                         "recent_games": 0,
                         "recent_wins": 0,
                         "hot_streak": False,
                         "pocket_flex": False,
-                        "tier": "comfort" if cg >= 3 else "pocket",
+                        "tier": "comfort" if f_cg >= 3 else "pocket",
                     }
-                    for cn, cg in cand["champ_counts"].most_common(3)
+                    for f_cn, f_cg in f_cand["champ_counts"].most_common(3)
                 ],
             }
 
@@ -1715,10 +1719,10 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         for jc, jm in jungler_macro.items():
             if jm["n"] < 2:
                 continue
-            gank_counts = {ln: jm[f"gank_{ln}"] for ln in ("top", "mid", "bot")}
+            gank_counts = {lane_k: jm[f"gank_{lane_k}"] for lane_k in ("top", "mid", "bot")}
             gank_total = sum(gank_counts.values())
             primary_gank = (
-                max(("top", "mid", "bot"), key=lambda ln: gank_counts[ln])
+                max(("top", "mid", "bot"), key=lambda lane_k: gank_counts[lane_k])
                 if gank_total >= 2
                 else None
             )
@@ -1932,7 +1936,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     "role": rl_o,
                     "player_games": pg_o,
                     "player_wr": pwr_o,
-                    "receipt_ids": starter_bans_rec[(pid_o, cn)][-5:][::-1],
+                    "receipt_ids": starter_bans_rec[(pid_o, cn)][-3:][::-1],
                 }
             )
         protect_our_picks.sort(
@@ -1969,7 +1973,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                         "rank_score": round(rank_score, 3),
                         "wilson_90": list(wilson_interval_90(k_v, n_v)),
                         "grade": evidence_grade(n_v, abs(z_v)),
-                        "receipt_ids": macro_receipts[rec_key][-5:][::-1],
+                        "receipt_ids": macro_receipts[rec_key][-3:][::-1],
                     }
                 )
 
@@ -1994,7 +1998,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     "rank_score": round(rank_score, 3),
                     "wilson_90": list(wilson_interval_90(r1_k, era_c20_denom)),
                     "grade": evidence_grade(era_c20_denom, abs(z_v)),
-                    "receipt_ids": first_rot_receipts[cn][-5:][::-1],
+                    "receipt_ids": first_rot_receipts[cn][-3:][::-1],
                 }
             )
         candidate_tells.sort(key=lambda x: x["rank_score"], reverse=True)
@@ -2027,7 +2031,14 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 without_k = sum(1 for g in without_games if g["winner_team_id"] == tid)
                 with_wr = with_k / with_n
                 without_wr = without_k / without_n
-                delta_drop = round(with_wr - without_wr, 3)
+                # Empirical Bayes shrinkage (kappa=4 pseudo-games centered on the player's own
+                # active-era baseline) prevents small 3/3 or 4/4 samples from claiming unrealistic
+                # -50pp team win-rate collapses while preserving true high-sample denial gaps.
+                player_base_wr = (with_k + without_k) / max(1, with_n + without_n)
+                eb_kappa = 4.0
+                eb_with_wr = (with_k + eb_kappa * player_base_wr) / (with_n + eb_kappa)
+                eb_without_wr = (without_k + eb_kappa * player_base_wr) / (without_n + eb_kappa)
+                delta_drop = round(eb_with_wr - eb_without_wr, 3)
 
                 if delta_drop < 0.05:
                     continue
@@ -2078,11 +2089,11 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                             "wilson_90": list(wilson_interval_90(with_k, with_n)),
                             "grade": evidence_grade(with_n, abs(delta_drop) * 4.0),
                             "impact_score": round(
-                                (delta_drop + 0.12) * math.log1p(with_n) + (0.25 if pe["hot_streak"] else 0.0),
+                                (delta_drop + 0.03) * math.log1p(with_n) + (0.25 if pe["hot_streak"] else 0.0),
                                 3,
                             ),
                             "when_burned_fallbacks": when_burned_fallbacks,
-                            "receipt_ids": [game_idx_map[wg["game_id"]] for wg in with_games[-5:][::-1]],
+                            "receipt_ids": [game_idx_map[wg["game_id"]] for wg in with_games[-3:][::-1]],
                         }
                     )
 
@@ -2273,11 +2284,11 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             if isinstance(node, dict):
                 rids = node.get("receipt_ids")
                 if isinstance(rids, list):
-                    for rid in rids:
-                        if isinstance(rid, int) and 0 <= rid < len(game_log):
-                            referenced_ids.add(rid)
-                for v in node.values():
-                    _collect_refs(v)
+                    for ref_id in rids:
+                        if isinstance(ref_id, int) and 0 <= ref_id < len(game_log):
+                            referenced_ids.add(ref_id)
+                for val_node in node.values():
+                    _collect_refs(val_node)
             elif isinstance(node, list):
                 for item in node:
                     _collect_refs(item)
@@ -2290,9 +2301,9 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             if isinstance(node, dict):
                 rids = node.get("receipt_ids")
                 if isinstance(rids, list):
-                    node["receipt_ids"] = [remap[rid] for rid in rids if isinstance(rid, int) and rid in remap]
-                for v in node.values():
-                    _remap_refs(v)
+                    node["receipt_ids"] = [remap[ref_id] for ref_id in rids if isinstance(ref_id, int) and ref_id in remap]
+                for val_node in node.values():
+                    _remap_refs(val_node)
             elif isinstance(node, list):
                 for item in node:
                     _remap_refs(item)

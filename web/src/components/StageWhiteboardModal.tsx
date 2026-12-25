@@ -12,6 +12,7 @@ import {
   Radar,
   Scale,
   Shield,
+  ShieldAlert,
   Swords,
   Trash2,
   Upload,
@@ -205,7 +206,7 @@ export function StageWhiteboardModal({
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-");
     a.href = url;
-    a.download = `d-rift-coach-pack-${slug}.json`;
+    a.download = `d-rift-coach-pack-${slug}.drift.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -344,6 +345,20 @@ export function StageWhiteboardModal({
 
         {/* Scrollable Whiteboard Surface */}
         <div className="drawer-scroll flex-1 overflow-y-auto px-5 py-5 sm:px-6 space-y-5">
+          {ourTeam.has_2026 !== oppTeam.has_2026 && (
+            <div
+              role="note"
+              className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2 text-[11.5px] text-amber-200"
+            >
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+              <span>
+                {isTr
+                  ? `Sezonlar Arası Eşleşme: ${ourTeam.team_name} (${ourTeam.active_era_label}) vs ${oppTeam.team_name} (${oppTeam.active_era_label}) — 2025 verili takımda 2026 First Selection maçı bulunmadığından 2026 RoFS matrisi lig prior'u kullanır.`
+                  : `Cross-Season Matchup: ${ourTeam.team_name} (${ourTeam.active_era_label}) vs ${oppTeam.team_name} (${oppTeam.active_era_label}) — 2025-era roster has 0 games under 2026 First Selection, so RoFS cells fall back to league priors.`}
+              </span>
+            </div>
+          )}
+
           {/* ROW 1: 4-COLUMN PRO COACH WHITEBOARD */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
             {/* Col 1: Priority Bans (+ Scrim Intel) */}

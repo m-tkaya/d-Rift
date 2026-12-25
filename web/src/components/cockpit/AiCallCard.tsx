@@ -10,6 +10,7 @@ import {
   Radar,
   Shield,
   ShieldAlert,
+  Sparkles,
   Trophy,
 } from "lucide-react";
 import { ChampAvatar, ChampSplashBackdrop } from "../ChampAvatar";
@@ -106,6 +107,9 @@ function buildPlainCoachSentences(params: {
   }
   if (rec.focusNote) {
     sentences.push(rec.focusNote);
+  }
+  if (rec.compGuardNote) {
+    sentences.push(rec.compGuardNote);
   }
 
   if (isBan) {
@@ -473,6 +477,12 @@ export const AiCallCard = memo(function AiCallCard({
                   <strong className="text-[#FDA4AF]">{oppLabel}:</strong>{" "}
                   {fiveAxis.executionDifficulty.oppLabel}
                 </span>
+                {fiveAxis.synergyAudit?.ready && (
+                  <span className="rounded-lg bg-[#10B981]/12 border border-[#10B981]/30 px-2 py-0.5 font-mono text-[11px] text-[#6EE7B7] tabular-nums">
+                    {isTr ? "5v5 Sinerji" : "5v5 Synergy"}: {fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
+                    {fiveAxis.synergyAudit.opp.score.toFixed(1)}
+                  </span>
+                )}
               </div>
               {fiveAxis.redFlags.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -618,6 +628,23 @@ export const AiCallCard = memo(function AiCallCard({
                 <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
                   <Crosshair className="h-3 w-3 text-amber-300" />
                   <span>{isTr ? "Koç Odağı" : "Coach Focus"}</span>
+                </span>
+              )}
+              {!isBanTurn &&
+                topRec.synergyBadges &&
+                topRec.synergyBadges.slice(0, 2).map((badge) => (
+                  <span
+                    key={badge}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#10B981]/40 bg-[#059669]/22 px-2 py-0.5 text-[10px] font-bold text-[#6EE7B7]"
+                  >
+                    <Sparkles className="h-3 w-3 text-[#34D399]" />
+                    <span>{badge}</span>
+                  </span>
+                ))}
+              {topRec.compGuardWarning && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#FB7185]/45 bg-[#E11D48]/22 px-2 py-0.5 text-[10px] font-bold text-[#FECDD3]">
+                  <ShieldAlert className="h-3 w-3 text-[#FB7185]" />
+                  <span>{topRec.compGuardWarning}</span>
                 </span>
               )}
               {actingIsFpBan && (

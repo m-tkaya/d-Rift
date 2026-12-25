@@ -40,9 +40,12 @@ import type {
 } from "@/lib/draft-engine";
 import {
   applyCoachFocusOverlay,
+  applyCoachPickCompGuard,
   applyScrimIntelOverlay,
   buildOpponentLockInIntel,
   computeCompWinCondition,
+  computeCoordinatedCompPackages,
+  computeCrossRoleCompBlueprints,
   computeFiveAxisCompAudit,
   computeLaneMatchupReads,
   computePickStealRisk,
@@ -136,6 +139,7 @@ export interface DraftCockpitViewProps {
   }) => void;
   onDeleteScrimIntel?: (id: string) => void;
   activeBlueprint?: Partial<Record<Role, string>> | null;
+  onPinBlueprint?: (blueprint: Partial<Record<Role, string>>) => void;
   onClearBlueprint?: () => void;
   branches?: Partial<Record<DraftBranchId, DraftBranchSnapshot>>;
   onChangeBranches?: React.Dispatch<
@@ -183,6 +187,7 @@ export function DraftCockpitView({
   onAddScrimIntel,
   onDeleteScrimIntel,
   activeBlueprint,
+  onPinBlueprint,
   onClearBlueprint,
   branches: externalBranches,
   onChangeBranches: externalSetBranches,
@@ -526,10 +531,11 @@ export function DraftCockpitView({
       oppPicks: waitingPicks,
       actingBans,
       priorSeriesBansByActing: priorBansSet,
+      priorSeriesBansByOpp: new Set(priorSeriesBans[waitingTeam.team_id] ?? []),
       unavailable,
       comfortSlider,
       model,
-      limit: isOurTurn && (activeSlot.type === "ban" || coachFocus !== "balanced") ? 16 : 6,
+      limit: activeSlot.type === "pick" ? 24 : 16,
       locale,
     });
   }, [
@@ -589,7 +595,7 @@ export function DraftCockpitView({
       });
     }
     if (isOurTurn && activeSlot.type === "pick") {
-      return applyCoachFocusOverlay({
+      const focused = applyCoachFocusOverlay({
         suggestions: slotSuggestions,
         focus: coachFocus,
         mode: "our_pick",
@@ -602,16 +608,44 @@ export function DraftCockpitView({
         unavailable,
         model,
         locale,
+        limit: 16,
+      });
+      return applyCoachPickCompGuard({
+        suggestions: focused,
+        actingPicks: ourPicks,
+        oppPicks,
+        actingResolved: ourRoleRes.resolvedPicks,
+        actingLineup: ourLineup,
+        actingOpenRoleProbs: ourRoleRes.openRoleProbs,
+        slotPhase: activeSlot.phase,
+        unavailable,
+        comfortSlider,
+        model,
+        locale,
         limit: 6,
       });
     }
     if (!isOurTurn && activeSlot.type === "pick") {
-      return applyScrimIntelOverlay({
+      const withScrim = applyScrimIntelOverlay({
         suggestions: slotSuggestions,
         targetTeamScrimIntel: oppScrimIntel,
         mode: "opp_pick",
         unavailable,
         openRoleProbs: oppRoleRes.openRoleProbs,
+        model,
+        locale,
+        limit: 16,
+      });
+      return applyCoachPickCompGuard({
+        suggestions: withScrim,
+        actingPicks: oppPicks,
+        oppPicks: ourPicks,
+        actingResolved: oppRoleRes.resolvedPicks,
+        actingLineup: oppLineup,
+        actingOpenRoleProbs: oppRoleRes.openRoleProbs,
+        slotPhase: activeSlot.phase,
+        unavailable,
+        comfortSlider,
         model,
         locale,
         limit: 6,
@@ -627,8 +661,11 @@ export function DraftCockpitView({
     oppTeam,
     ourLineup,
     oppLineup,
+    ourPicks,
+    oppPicks,
     oppScrimIntel,
     coachFocus,
+    comfortSlider,
     unavailable,
     ourRoleRes.openRoleProbs,
     oppRoleRes.openRoleProbs,
@@ -660,6 +697,7 @@ export function DraftCockpitView({
             oppPicks: ourPicks,
             actingBans: oppBans,
             priorSeriesBansByActing: new Set(priorSeriesBans[oppTeam.team_id] ?? []),
+            priorSeriesBansByOpp: new Set(priorSeriesBans[ourTeam.team_id] ?? []),
             unavailable: nextUnavailable,
             comfortSlider,
             model,
@@ -1706,6 +1744,20 @@ export function DraftCockpitView({
         locale={locale}
       />
 
+      {ourTeam.has_2026 !== oppTeam.has_2026 && (
+        <div
+          role="note"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-1.5 text-[11.5px] text-amber-200"
+        >
+          <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+          <span>
+            {isTr
+              ? `Sezonlar Arası Eşleşme: ${ourTeam.team_name} (${ourTeam.active_era_label}) vs ${oppTeam.team_name} (${oppTeam.active_era_label}) — 2025 verili takımda 2026 First Selection (Red+FP/Blue+SP) maçı yok.`
+              : `Cross-Season Matchup: ${ourTeam.team_name} (${ourTeam.active_era_label}) vs ${oppTeam.team_name} (${oppTeam.active_era_label}) — 2025-era team has 0 games under 2026 First Selection (Red+FP/Blue+SP).`}
+          </span>
+        </div>
+      )}
+
       {/* Compact Unified Status Ribbon: AI Opponent (2-Ply) + Active Tactical Focus/Scenario + Collapsed Pinned Coach Notes */}
       {((autoOpponent && !activeReplayGame) ||
         (relevantCoachNotes.length > 0 && !notesPanelOpen) ||
@@ -2345,7 +2397,7 @@ export function DraftCockpitView({
           <div className="flex flex-wrap items-center gap-2">
             <Layers className="h-3.5 w-3.5 text-[#60A5FA]" />
             <span className="font-semibold text-[#93C5FD]">
-              {isTr ? `Bo5 Planı (M${gameNumber})` : `Bo5 Blueprint (G${gameNumber})`}
+              {isTr ? `Bo5 Planı (Maç ${gameNumber})` : `Bo5 Blueprint (Game ${gameNumber})`}
             </span>
             {ROLES.map((r) => {
               const ch = activeBlueprint[r];
@@ -2407,16 +2459,36 @@ export function DraftCockpitView({
         />
       )}
 
-      {/* Above-the-Fold 1-Line Live Comp & Red-Flag Pulse Ribbon (Activates once picks lock — zero 0/20 clutter!) */}
-      {fiveAxis.ready && (fiveAxis.redFlags.length > 0 || ourPicks.length >= 3 || oppPicks.length >= 3) && (
+      {/* Above-the-Fold 1-Line Live Comp, Synergy & Red-Flag Pulse Ribbon (Activates once picks lock — zero 0/20 clutter!) */}
+      {fiveAxis.ready && (fiveAxis.redFlags.length > 0 || ourPicks.length >= 2 || oppPicks.length >= 2) && (
         <div className="obsidian-stage flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-[11.5px]">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="rounded-md bg-[#38BDF8]/18 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#7DD3FC] tabular-nums">
               {t(locale, "five_axis_title")}: {fiveAxis.ourAxesWon}–{fiveAxis.oppAxesWon}
             </span>
+            {fiveAxis.synergyAudit?.ready && (
+              <span
+                className={`rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-bold tabular-nums ${
+                  fiveAxis.synergyAudit.winner === "ours"
+                    ? "border-[#10B981]/35 bg-[#10B981]/15 text-[#6EE7B7]"
+                    : fiveAxis.synergyAudit.winner === "opp"
+                      ? "border-[#F43F5E]/35 bg-[#F43F5E]/15 text-[#FDA4AF]"
+                      : "border-white/12 bg-white/[0.06] text-[#CBD5E1]"
+                }`}
+              >
+                {isTr ? "Sinerji" : "Synergy"}: {fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
+                {fiveAxis.synergyAudit.opp.score.toFixed(1)}
+              </span>
+            )}
             <span className="text-[#E2E8F0] font-medium truncate">
               {winCondition.ourIdentity.label} vs {winCondition.oppIdentity.label}
             </span>
+            {fiveAxis.synergyAudit?.ours.highlights[0] && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 text-[10.5px] font-semibold text-[#6EE7B7]">
+                <Sparkles className="h-3 w-3 shrink-0" />
+                <span>{fiveAxis.synergyAudit.ours.highlights[0]}</span>
+              </span>
+            )}
             {fiveAxis.redFlags.slice(0, 2).map((rf) => (
               <span
                 key={`${rf.side}-${rf.label}`}
@@ -2436,7 +2508,7 @@ export function DraftCockpitView({
             }
             className="shrink-0 font-semibold text-[#7DD3FC] hover:text-white cursor-pointer"
           >
-            {isTr ? "1v1 & 5 Eksen Detayı ↓" : "1v1 & 5-Axis Audit ↓"}
+            {isTr ? "Paketler & Sinerji ↓" : "Packages & Synergy ↓"}
           </button>
         </div>
       )}
@@ -2460,14 +2532,16 @@ export function DraftCockpitView({
           onCycleFlexRole={(ch) => handleCycleFlexRole("our", ch)}
           resolvedPicks={ourRoleRes.resolvedPicks}
           compFooter={
-            <div className="flex items-center justify-between rounded-xl bg-white/[0.035] border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[#94A3B8]">
+            <div className="flex items-center justify-between gap-1.5 rounded-xl bg-white/[0.035] border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
               <span>
                 AD {draftEdge.compDiagnostics.ourDamageSplit.ad} · AP{" "}
                 {draftEdge.compDiagnostics.ourDamageSplit.ap} · Tank{" "}
                 {draftEdge.compDiagnostics.ourDamageSplit.tank}
               </span>
               <span className="text-white font-semibold">
-                {isTr ? "Başl" : "Eng"} {draftEdge.compDiagnostics.ourProfile.engage.toFixed(1)} ·{" "}
+                {fiveAxis.synergyAudit?.ready
+                  ? `${isTr ? "Sin" : "Syn"} ${fiveAxis.synergyAudit.ours.score.toFixed(1)} · `
+                  : ""}
                 {isTr ? "Ön" : "Frt"} {draftEdge.compDiagnostics.ourProfile.tankiness.toFixed(1)}
               </span>
             </div>
@@ -2561,14 +2635,16 @@ export function DraftCockpitView({
           onCycleFlexRole={(ch) => handleCycleFlexRole("opp", ch)}
           resolvedPicks={oppRoleRes.resolvedPicks}
           compFooter={
-            <div className="flex items-center justify-between rounded-xl bg-white/[0.035] border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[#94A3B8]">
+            <div className="flex items-center justify-between gap-1.5 rounded-xl bg-white/[0.035] border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
               <span>
                 AD {draftEdge.compDiagnostics.oppDamageSplit.ad} · AP{" "}
                 {draftEdge.compDiagnostics.oppDamageSplit.ap} · Tank{" "}
                 {draftEdge.compDiagnostics.oppDamageSplit.tank}
               </span>
               <span className="text-white font-semibold">
-                {isTr ? "Başl" : "Eng"} {draftEdge.compDiagnostics.oppProfile.engage.toFixed(1)} ·{" "}
+                {fiveAxis.synergyAudit?.ready
+                  ? `${isTr ? "Sin" : "Syn"} ${fiveAxis.synergyAudit.opp.score.toFixed(1)} · `
+                  : ""}
                 {isTr ? "Ön" : "Frt"} {draftEdge.compDiagnostics.oppProfile.tankiness.toFixed(1)}
               </span>
             </div>
@@ -2585,6 +2661,64 @@ export function DraftCockpitView({
         laneMatchups={laneMatchups}
         winCondition={winCondition}
         fiveAxis={fiveAxis}
+        crossRoleBlueprints={computeCrossRoleCompBlueprints({
+          ourResolved: ourRoleRes.resolvedPicks,
+          ourOpenRoleProbs: ourRoleRes.openRoleProbs,
+          oppPicks,
+          ourLineup,
+          unavailable,
+          model,
+          locale,
+        })}
+        coordinatedPackages={
+          ourPicks.length >= 1 && ourPicks.length <= 3
+            ? computeCoordinatedCompPackages({
+                currentPicks: Object.fromEntries(
+                  ourRoleRes.resolvedPicks.map((r) => [r.primaryRole, r.champion])
+                ),
+                oppPicks,
+                ourLineup,
+                unavailable,
+                model,
+                locale,
+              })
+                .map((pkg) => {
+                  // Live Draft: only propose champions for currently OPEN lanes!
+                  const openOnly = Object.fromEntries(
+                    (Object.entries(pkg.changes) as Array<[Role, string]>).filter(
+                      ([r]) => (ourRoleRes.openRoleProbs[r] ?? 0) >= 0.35
+                    )
+                  ) as Partial<Record<Role, string>>;
+                  return {
+                    ...pkg,
+                    changes: openOnly,
+                    slotCount: Object.keys(openOnly).length,
+                  };
+                })
+                .filter((pkg) => pkg.slotCount >= 2)
+            : []
+        }
+        canQuickPick={Boolean(isOurTurn && !isDraftComplete && activeSlot?.type === "pick")}
+        onQuickPick={lockChampion}
+        onPinPackage={
+          onPinBlueprint
+            ? (pkg) => {
+                const merged: Partial<Record<Role, string>> = {};
+                for (const r of ourRoleRes.resolvedPicks) merged[r.primaryRole] = r.champion;
+                for (const [r, ch] of Object.entries(pkg.changes) as Array<[Role, string]>) {
+                  merged[r] = ch;
+                }
+                onPinBlueprint(merged);
+                toast.success(
+                  isTr
+                    ? `Canlı Rehbere Sabitlendi: ${pkg.title}`
+                    : `Pinned to Live Blueprint: ${pkg.title}`,
+                  { id: "pin-pkg-blueprint", duration: 2400 }
+                );
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }
+            : undefined
+        }
         onCopyDraftReview={handleCopyDraftReview}
         hasManualFlexOverrides={hasManualFlexOverrides}
         onResetFlexOverrides={() => {

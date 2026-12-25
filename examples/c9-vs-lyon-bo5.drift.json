@@ -1,0 +1,119 @@
+{
+  "schema": "d_rift_coach_pack_v1",
+  "exportedAt": "2026-10-05T18:00:00Z",
+  "ourTeamId": "47351",
+  "ourTeamName": "Cloud9 Kia",
+  "oppTeamId": "54198",
+  "oppTeamName": "LYON",
+  "bo5Plans": [
+    {
+      "gameNumber": 1,
+      "ourPicks": {
+        "top": "K'Sante",
+        "jungle": "Jarvan IV",
+        "mid": "Orianna",
+        "bot": "Ezreal",
+        "support": "Karma"
+      },
+      "oppExpected": {
+        "top": "Rumble",
+        "jungle": "Vi",
+        "mid": "Ryze",
+        "bot": "Varus",
+        "support": "Nautilus"
+      },
+      "notes": "Game 1 Blue/1st Pick opener — deny Ryze/Nautilus or take comfort scaling."
+    },
+    {
+      "gameNumber": 2,
+      "ourPicks": {
+        "top": "Gnar",
+        "jungle": "Nocturne",
+        "mid": "Azir",
+        "bot": "Corki",
+        "support": "Alistar"
+      },
+      "oppExpected": {
+        "top": "Ambessa",
+        "jungle": "Xin Zhao",
+        "mid": "Taliyah",
+        "bot": "Kai'Sa",
+        "support": "Rell"
+      },
+      "notes": "Intentional WARNING demo: Nocturne carries high opponent target-ban risk — press Alt+Enter for safe pivot."
+    },
+    {
+      "gameNumber": 3,
+      "ourPicks": {
+        "top": "Renekton",
+        "jungle": "Sejuani",
+        "mid": "Orianna",
+        "bot": "Lucian",
+        "support": "Braum"
+      },
+      "oppExpected": {
+        "top": "Sion",
+        "jungle": "Maokai",
+        "mid": "Ahri",
+        "bot": "Kalista",
+        "support": "Leona"
+      },
+      "notes": "Intentional ERROR demo: Orianna already burned in Game 1 — press Alt+Enter for d-Rift Safe Fearless Pivot."
+    },
+    {
+      "gameNumber": 4,
+      "ourPicks": {
+        "top": "Aatrox",
+        "jungle": "Wukong",
+        "mid": "Syndra",
+        "bot": "Sivir",
+        "support": "Tahm Kench"
+      },
+      "oppExpected": {
+        "top": "Jax",
+        "jungle": "Skarner",
+        "mid": "Viktor",
+        "bot": "Zeri",
+        "support": "Poppy"
+      },
+      "notes": "Game 4 Fearless pinch — Dhokla top pool compressed."
+    },
+    {
+      "gameNumber": 5,
+      "ourPicks": {
+        "top": "Ornn",
+        "jungle": "Viego",
+        "mid": "Akali",
+        "bot": "Jhin",
+        "support": "Rakan"
+      },
+      "oppExpected": {
+        "top": "Jayce",
+        "jungle": "Lee Sin",
+        "mid": "Sylas",
+        "bot": "Xayah",
+        "support": "Thresh"
+      },
+      "notes": "Silver Scrapes Game 5 deep-pool blueprint."
+    }
+  ],
+  "scrimIntel": [],
+  "coachNotes": [
+    {
+      "id": "cn-demo-1",
+      "scope": "team",
+      "target": "LYON",
+      "text": "Inspired starts Top camps 72% and paths Bot 49% of first ganks — ward river before 3:00.",
+      "createdAt": "2026-10-05"
+    }
+  ],
+  "stageRules": [
+    {
+      "id": "sr-demo-1",
+      "teamId": "54198",
+      "ifCondition": "LYON opens Red + 1st Pick with Rumble",
+      "thenAction": "Lock Gnar/K'Sante + high-tempo mid-jungle 2v2 before Phase-2 pinch.",
+      "createdAt": "2026-10-05"
+    }
+  ]
+}

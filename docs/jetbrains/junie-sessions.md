@@ -28,17 +28,17 @@ Every screenshot and change below comes from real engineering sessions run insid
 - **Verification:** `npx tsc --noEmit` PASS · `npx vitest run` **42 passed** · `pytest` **13 passed** · `npm run build` PASS · `python scripts/verify_compliance.py` PASS (`0 errors, 0 warnings`).
 
 ![PyCharm 2026.3 + JetBrains Air Session — OpponentLockInCard Compaction & Static Cleanup](01-pycharm-air-opponent-card.jpg)
+*(Historical capture note: PyCharm Air's "Since last turn" change pane includes local untracked IDE/cache files outside Git; `verify_compliance.py` enforces 0 raw GRID or external files tracked in Git.)*
 
 ---
 
-## Session 3 — PyCharm Whole-Project `Inspect Code` & One-Click Compliance Gate Run
+## Session 3 — PyCharm `Inspect Code` (`etl/`) & One-Click Compliance Gate Run
 
-- **PyCharm Whole-Project Static Analysis (`Code → Inspect Code` on `d-rift`):**
-  - **JavaScript & TypeScript:** **0 errors** (18 minor warnings)
-  - **Python (`etl/src/drift_etl`):** **0 errors** (27 minor warnings)
-  - *(Remaining items in PyCharm's default profile are Proofreading dictionary flags on pro LoL player/champion names & Turkish i18n strings, plus standard Tailwind CSS v4 at-rules.)*
+- **PyCharm Static Analysis (`Code → Inspect Code` on `etl/` with `.venv [3.15.1]`):**
+  - **Python (`etl/`):** **0 errors** (`5 warnings`, `83 weak warnings`, primarily type-annotation/style weak warnings & Proofreading dictionary flags on pro LoL player/champion names; 100% completed scan).
+  - **TypeScript / Web (`web/`):** Verified separately via `npx tsc --noEmit` (**0 errors**) and PyCharm JS/TS inspections (**0 JS/TS errors**; only 7 false-positive CSS flags on standard Tailwind CSS v4 `@theme`/`@custom-variant` at-rules).
 
-![PyCharm Whole-Project Inspection Results on d-rift](02-pycharm-inspections.png)
+![PyCharm Python Inspection Results on etl/](02-pycharm-inspections.png)
 
 - **PyCharm One-Click Run Configuration (`d-Rift: Compliance & Test Gatekeeper`):**
   - Executed directly inside PyCharm 2026.3.2 with local `.venv (3.15.1)` interpreter (`d-Rift: Compliance & Test Gatekeeper` from `.idea/runConfigurations/dRift_Compliance_Gate.xml`):
@@ -57,6 +57,16 @@ Every screenshot and change below comes from real engineering sessions run insid
 - **Verified Live MCP Tool Calls Executed by JetBrains Air:**
   - `Called d-rift-scouting/get_validation_proof`
   - `Called d-rift-scouting/scout_matchup`
-- **Verified Grounded Output Returned Inside PyCharm:** Surfaced exact official GRID aggregate numbers directly from our MCP tools (`LYON +567 GD@14 vs Cloud9 Kia +394`, `Cloud9 Kia 16–14 H2H`, `Saint Ryze 7–1`, `Dhokla Rumble 8–2`, `Thanatos Gnar 9–1`, `Cloud9 75.6% topside jungle start across 78 games`, `Berserker +358 GD@14`, `52.0% 2026 holdout Top-5`, and honest `60.4%` First Dragon caution matching side baseline).
+- **Verified Grounded Output Returned Inside PyCharm:** Surfaced exact official GRID aggregate numbers directly from our MCP tools (`LYON +567 GD@14 vs Cloud9 Kia +394`, `Cloud9 Kia 16–14 H2H`, `Saint Ryze 7–1`, `Dhokla Rumble 8–2`, `Thanatos Gnar 9–1`, `Cloud9 75.6% topside jungle start across 78 games`, `Berserker +358 GD@14`, `52.0%` V3 baseline holdout Top-5 at capture time — later upgraded to **`55.05%`** under V4 causal FISTA Softmax — and honest `60.4%` First Dragon caution matching side baseline).
 
 ![PyCharm 2026.3 + JetBrains Air Live MCP Scouting Session](04-pycharm-air-mcp-scouting.jpg)
+
+---
+
+## Session 5 — Native Kotlin JetBrains IDE Plugin (`jetbrains-plugin/`) Live Inspection & `Alt+Enter` Quick-Fixes
+
+- **Environment:** PyCharm 2026.3.2 (`DR d-rift`) · Native Kotlin IntelliJ Platform Plugin `d-rift-jetbrains-plugin-1.1.0.zip` (`14/14` Kotlin JUnit 5 tests green)
+- **Live Verification on `examples/c9-vs-lyon-bo5.drift.json`:**
+  - Confirmed live red/yellow editor squiggles (`1 Error · 2 Warnings`: `DRIFT_FEARLESS_CONFLICT` on Game 3 `Orianna`, `DRIFT_BAN_RISK` on Game 2 `Nocturne` with separate `18% P1 / 23% Target` ban rates, and `DRIFT_COMP_WEAKNESS` on Game 3 `Lucian` low tank-shred vs 3 tanks), 15-parameter ranked Top-3 **`Alt+Enter` safe pivot quick-fixes** (`Anivia` / `Aurora` / `Ziggs` with inline diff preview), plus `DRIFT_SYNERGY_MISMATCH` Bot–Sup/Team–Sup checks and atomic 2–4 slot Coordinated Multi-Lane Package PSI quick-fixes in the rebuilt `1.1.0` archive (`14/14` JUnit 5 tests).
+
+![PyCharm 2026.3 Native Kotlin d-Rift Plugin — Live Squiggles, Alt+Enter Pivots & Scout Tool Window](05-pycharm-drift-plugin.png)

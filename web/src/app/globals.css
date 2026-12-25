@@ -478,7 +478,7 @@ samp {
   color: #f87171;
 }
 
-.obsidian-dark-scope :where([class~="bg-[#ECFDF5]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="bg-[#ECFDF5]"], [class~="bg-[#ECFDF5]/60"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(5, 150, 105, 0.16);
 }
 .obsidian-dark-scope :where([class~="border-[#A7F3D0]"], [class~="border-[#6EE7B7]"], [class~="border-[#D1FAE5]"]):not(.obsidian-stage):not(.obsidian-stage *) {
@@ -488,7 +488,7 @@ samp {
   color: #34d399;
 }
 
-.obsidian-dark-scope :where([class~="bg-[#FFFBEB]"], [class~="bg-[#FEF3C7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="bg-[#FFFBEB]"], [class~="bg-[#FFFBEB]/70"], [class~="bg-[#FEF3C7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(217, 119, 6, 0.16);
 }
 .obsidian-dark-scope :where([class~="hover:bg-[#FFFBEB]"], [class~="hover:bg-[#FEF3C7]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
@@ -501,7 +501,7 @@ samp {
   color: #fbbf24;
 }
 
-.obsidian-dark-scope :where([class~="bg-[#F5F3FF]"], [class~="bg-[#FDF4FF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="bg-[#F5F3FF]"], [class~="bg-[#F5F3FF]/70"], [class~="bg-[#FDF4FF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(124, 58, 237, 0.18);
 }
 .obsidian-dark-scope :where([class~="hover:bg-[#F5F3FF]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {

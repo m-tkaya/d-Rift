@@ -20,7 +20,13 @@ import {
   resolveTeamRolesAndFlex,
   ROLES,
 } from "./draft-engine";
-import { applyScrimIntelOverlay } from "./pro-coach";
+import {
+  applyCoachPickCompGuard,
+  applyScrimIntelOverlay,
+  computeFiveAxisCompAudit,
+  solve2026RoFsMinimax,
+  summarizeBo5GameComps,
+} from "./pro-coach";
 import { createCoachNote, getRelevantCoachNotes } from "./coach-notes";
 import {
   filterFilmPerspectiveRows,
@@ -358,6 +364,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
         oppPicks: vec.opp_picks,
         actingBans: vec.our_bans,
         priorSeriesBansByActing: new Set(vec.prior_series_bans ?? []),
+        priorSeriesBansByOpp: new Set(vec.prior_series_bans_opp ?? []),
         unavailable: unavail,
         comfortSlider: 50,
         model,
@@ -1456,5 +1463,149 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(aiPick).not.toBeNull();
     expect(aiPick!.champion.length).toBeGreaterThan(0);
     expect(burnedAllBot.has(aiPick!.champion)).toBe(false);
+  });
+
+  it("enforces strict 1-to-1 role bijection in resolveTeamRolesAndFlex (never assigns two champs to MID)", () => {
+    const res = resolveTeamRolesAndFlex(
+      ["Ornn", "Sejuani", "Maokai", "Braum", "Lulu"],
+      model,
+      c9
+    );
+    const assignedRoles = res.resolvedPicks.map((p) => p.primaryRole);
+    expect(new Set(assignedRoles).size).toBe(5);
+  });
+
+  it("Multi-Objective Comp Guard prevents tankless #1 Bard on 4 squishies, eliminates 0g cross-role comfort leakage, and guards AI Opponent SP5", () => {
+    const sched = build20TurnSchedule("47351", "54198");
+    const slot = sched[19]; // SP P5 final pick
+    const fourSquishies = ["Jayce", "Nidalee", "Orianna", "Jinx"];
+    const enemyHeavyFront = ["Ornn", "Sejuani", "Azir", "Varus", "Rell"];
+    const used = new Set([...fourSquishies, ...enemyHeavyFront]);
+
+    const raw = recommendSlotActions({
+      slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: fourSquishies,
+      oppPicks: enemyHeavyFront,
+      unavailable: used,
+      comfortSlider: 50,
+      model,
+      limit: 24,
+      locale: "en",
+    });
+    const ourOpen = resolveTeamRolesAndFlex(fourSquishies, model, c9).openRoleProbs;
+    const guarded = applyCoachPickCompGuard({
+      suggestions: raw,
+      actingPicks: fourSquishies,
+      oppPicks: enemyHeavyFront,
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: ourOpen,
+      slotPhase: 2,
+      unavailable: used,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(guarded.length).toBeGreaterThan(0);
+    const top1Cm = model.champions[guarded[0].champion];
+    expect(top1Cm.frontline).toBeGreaterThanOrEqual(2);
+    expect(guarded[0].champion).not.toBe("Bard");
+
+    // AI Opponent SP5 must also choose a frontline tank instead of chasing a Bard lane counter into 0 tanks
+    const aiResp = chooseContextualAiMove({
+      slot,
+      aiTeam: lyon,
+      userTeam: c9,
+      aiLineup: lyon.active_lineup,
+      userLineup: c9.active_lineup,
+      aiMapSide: "red",
+      aiIsFirstPick: false,
+      gameNumber: 1,
+      aiPicks: fourSquishies,
+      userPicks: enemyHeavyFront,
+      aiBans: [],
+      userBans: [],
+      unavailable: used,
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      aiStrategy: "team_dna",
+      model,
+      locale: "en",
+    });
+    expect(aiResp).not.toBeNull();
+    expect(model.champions[aiResp!.champion].frontline).toBeGreaterThanOrEqual(2);
+
+    // Zero cross-role comfort factor leakage on 0g Meta Reach when only TOP (Thanatos) is open
+    const locked4 = ["Xin Zhao", "Orianna", "Jinx", "Rell"];
+    const topOnlyOpen = resolveTeamRolesAndFlex(locked4, model, c9).openRoleProbs;
+    const rawTop = recommendSlotActions({
+      slot: sched[18],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: locked4,
+      oppPicks: ["Sejuani", "Azir", "Varus", "Nautilus"],
+      unavailable: new Set([...locked4, "Sejuani", "Azir", "Varus", "Nautilus"]),
+      comfortSlider: 50,
+      model,
+      limit: 15,
+      locale: "en",
+    });
+    for (const s of rawTop) {
+      if (s.rosterFit?.status === "meta_reach") {
+        const hasComfortBar = (s.factors ?? []).some((f) => f.label === "Comfort" || f.label === "Konfor");
+        expect(hasComfortBar, `${s.champion} is 0g Meta Reach and must not display leaked Comfort`).toBe(false);
+      }
+    }
+    expect(topOnlyOpen.top).toBeGreaterThan(0.8);
+  });
+
+  it("Web lintBo5Series matches Kotlin by never suggesting Full-AD Yone into 3 tanks, and autoFillBo5Series guarantees balanced comps + 0-carry red flags", () => {
+    // 1. Load official repo example Coach Pack and confirm Web linter suggests AP (never Yone) on Game 3 Orianna duplicate
+    const examplePath = path.resolve(__dirname, "../../../examples/c9-vs-lyon-bo5.drift.json");
+    const examplePack = JSON.parse(fs.readFileSync(examplePath, "utf-8"));
+    const issues = lintBo5Series(examplePack.bo5Plans, c9, lyon, model, "en");
+    const g3Dup = issues.find((i) => i.severity === "error" && i.gameNumber === 3 && i.champion === "Orianna");
+    expect(g3Dup).toBeTruthy();
+    expect(g3Dup!.suggestedSwap).toBeTruthy();
+    expect(g3Dup!.suggestedSwap).not.toBe("Yone");
+    expect(model.champions[g3Dup!.suggestedSwap!].damage).toBe("AP");
+
+    // 2. autoFillBo5Series across strategies must produce 0 tankless and 0 Full-AD games
+    for (const strat of ["comfort_first", "save_comfort_g45"] as const) {
+      const plans = autoFillBo5Series(strat, c9, lyon, model);
+      const reads = summarizeBo5GameComps({ plans, model, locale: "en" });
+      for (let i = 0; i < plans.length; i++) {
+        const picks = ROLES.map((r) => plans[i].ourPicks[r]!).filter(Boolean);
+        const tanks = picks.filter((c) => model.champions[c]?.is_tank || model.champions[c]?.damage === "TANK" || (model.champions[c]?.frontline ?? 0) >= 3).length;
+        const apN = picks.filter((c) => model.champions[c]?.damage === "AP" || model.champions[c]?.damage === "MIX").length;
+        expect(tanks, `${strat} G${i + 1} picks=${picks.join(",")}`).toBeGreaterThanOrEqual(1);
+        expect(apN, `${strat} G${i + 1} picks=${picks.join(",")}`).toBeGreaterThanOrEqual(1);
+        expect(reads[i].warnings.filter((w) => w.code === "thin_front" || w.code === "all_ad")).toHaveLength(0);
+      }
+    }
+
+    // 3. 5-Tank / 0-Carry comp must trigger explicit zero-carry red flag and capped scaling
+    const zeroCarryAudit = computeFiveAxisCompAudit({
+      ourPicks: ["Ornn", "Sejuani", "Maokai", "Braum", "Lulu"],
+      oppPicks: ["K'Sante", "Vi", "Azir", "Jinx", "Rell"],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(zeroCarryAudit.redFlags.some((f) => f.side === "our" && f.label.includes("Zero primary carries"))).toBe(true);
+    const scaleAxis = zeroCarryAudit.axes.find((a) => a.key === "scaling")!;
+    expect(scaleAxis.ourScore).toBeLessThan(scaleAxis.oppScore);
+
+    // 4. Symmetric RoFS Minimax keeps exact P(A) + P(B) === 1.0000 with calibrated team signal
+    const rofsA = solve2026RoFsMinimax({ ourTeam: c9, oppTeam: lyon, gameNumber: 1, selector: "us", model, locale: "en" });
+    const rofsB = solve2026RoFsMinimax({ ourTeam: lyon, oppTeam: c9, gameNumber: 1, selector: "us", model, locale: "en" });
+    expect(Math.abs(rofsA.terminalMatrix.blue_sp.ourWinProb + rofsB.terminalMatrix.red_fp.ourWinProb - 1.0)).toBeLessThan(0.001);
   });
 });

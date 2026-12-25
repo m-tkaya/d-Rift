@@ -429,8 +429,8 @@ export const IntelTabs = memo(function IntelTabs({
                     ))}
                     <p className="pt-2 text-[11.5px] text-[#64748B] leading-relaxed">
                       {isTr
-                        ? "Şeffaflık: Kazanma modeli Elo+Taraf tabanını çok az geçtiği için karar yerine bağlam olarak gösterilir. %51,7 Top-5 öneri motoru ise canlı draftta ana karar sinyali olarak çalışır."
-                        : "Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 51.7% Top-5 action predictor drives live decisions."}
+                        ? "Şeffaflık: Kazanma modeli Elo+Taraf tabanını çok az geçtiği için karar yerine bağlam olarak gösterilir. %55,2 Top-5 V4 FISTA Softmax öneri motoru ise canlı draftta ana karar sinyali olarak çalışır."
+                        : "Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 55.2% Top-5 V4 FISTA Softmax predictor drives live decisions."}
                     </p>
                   </div>
                 </div>

@@ -643,13 +643,18 @@ export interface TeamsIndexBundle {
 export interface ChampionModelEntry {
   name: string;
   dd_key: string;
-  damage: "AD" | "AP" | "MIX" | "TANK";
+  damage: "AD" | "AP" | "MIX" | "TANK" | "UTIL";
   engage: number;
   frontline: number;
   peel: number;
   range_poke: number;
   early_prio: number;
   scaling: number;
+  waveclear?: number;
+  tank_shred?: number;
+  lockdown_cc?: number;
+  sidelane?: number;
+  is_tank?: boolean;
   archetype: "dive" | "front_to_back" | "poke_siege" | "split_131" | "pick_catch" | "skirmish";
   role_probs: Record<Role, number>;
   pro_picks: number;
@@ -1007,7 +1012,24 @@ export interface ParityVector {
   our_bans: string[];
   opp_bans: string[];
   prior_series_bans?: string[];
+  prior_series_bans_opp?: string[];
   top8_expected: Array<{ champion: string; raw_score: number; prob: number }>;
+}
+
+export interface BanRerankBenchmark {
+  bans_n: number;
+  static_sheet_all156_top5: number;
+  v4_all156_top5: number;
+  phase1_top5: number;
+  phase2_top5: number;
+  top12_sheet_n: number;
+  top12_sheet_coverage: number;
+  sheet_rerank_baseline_top3: number;
+  sheet_rerank_v4_top3: number;
+  sheet_rerank_lift_top3_ci95: [number, number];
+  sheet_rerank_baseline_top5: number;
+  sheet_rerank_v4_top5: number;
+  sheet_rerank_lift_top5_ci95: [number, number];
 }
 
 export interface EarlyMacroTaskMetrics {
@@ -1072,6 +1094,7 @@ export interface ValidationReportBundle {
       team_habit_only: PolicyMetrics;
       draftedge_full: PolicyMetrics;
     };
+    ban_rerank_benchmark?: BanRerankBenchmark;
     early_macro_backtest?: EarlyMacroBacktestBundle;
   };
   backtest_2026: {
@@ -1081,6 +1104,7 @@ export interface ValidationReportBundle {
       team_habit_only: PolicyMetrics;
       draftedge_full: PolicyMetrics;
     };
+    ban_rerank_benchmark?: BanRerankBenchmark;
     early_macro_backtest?: EarlyMacroBacktestBundle;
     outcome_draft_edge_model: {
       train_games_pre2026: number;

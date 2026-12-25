@@ -25,6 +25,7 @@ import { autoFillBo5Series, lintBo5Series, ROLES } from "@/lib/draft-engine";
 import { fmtWL, roleLabel, t } from "@/lib/i18n";
 import {
   computeAllRolePinchSummary,
+  computeCoordinatedCompPackages,
   downloadCsvFile,
   formatRolePinchDirective,
   formatBo5SeriesPlanCsv,
@@ -359,14 +360,76 @@ export function Bo5SeriesPlanner({
     toast.success(
       champ
         ? locale === "tr"
-          ? `M${gameIdx + 1} ${roleLabel(role, locale)} → ${champ} atandı`
-          : `G${gameIdx + 1} ${roleLabel(role, locale)} → ${champ} assigned`
+          ? `Maç ${gameIdx + 1} ${roleLabel(role, locale)} → ${champ} atandı`
+          : `Game ${gameIdx + 1} ${roleLabel(role, locale)} → ${champ} assigned`
         : locale === "tr"
-          ? `M${gameIdx + 1} ${roleLabel(role, locale)} temizlendi`
-          : `G${gameIdx + 1} ${roleLabel(role, locale)} cleared`,
+          ? `Maç ${gameIdx + 1} ${roleLabel(role, locale)} temizlendi`
+          : `Game ${gameIdx + 1} ${roleLabel(role, locale)} cleared`,
       { id: "bo5-cell-update", duration: 1500 }
     );
   };
+
+  const applyPackageToGame = (gameIdx: number, changes: Partial<Record<Role, string>>, title: string) => {
+    const prevPlans = plans.map((gp) => ({
+      ...gp,
+      ourPicks: { ...gp.ourPicks },
+      oppExpected: { ...gp.oppExpected },
+    }));
+    const next = plans.map((gp, i) => {
+      if (i !== gameIdx) return gp;
+      const updatedOur = { ...gp.ourPicks };
+      for (const [r, ch] of Object.entries(changes) as Array<[Role, string]>) {
+        if (ch) updatedOur[r] = ch;
+      }
+      return { ...gp, ourPicks: updatedOur };
+    });
+    onChangePlans(next);
+    toast.success(
+      locale === "tr"
+        ? `Maç ${gameIdx + 1} güncellendi: ${title}`
+        : `Game ${gameIdx + 1} updated: ${title}`,
+      {
+        id: "bo5-pkg-apply",
+        duration: 6000,
+        action: {
+          label: t(locale, "undo_btn"),
+          onClick: () => onChangePlans(prevPlans),
+        },
+      }
+    );
+  };
+
+  // Multi-lane coordinated 2-4 slot comp packages for the first game with issues (or Game 3 default)
+  const targetPackageGameIdx = useMemo(() => {
+    const firstIssue = issues.find((it) => it.gameNumber >= 1 && it.gameNumber <= 5);
+    if (firstIssue) return firstIssue.gameNumber - 1;
+    const firstWarnIdx = gameComps.findIndex((gc) => gc.warnings.length > 0);
+    return firstWarnIdx >= 0 ? firstWarnIdx : 2;
+  }, [issues, gameComps]);
+
+  const bo5CoordinatedPackages = useMemo(() => {
+    const gp = plans[targetPackageGameIdx];
+    if (!gp) return [];
+    const burnedElsewhere = new Set<string>();
+    plans.forEach((other, idx) => {
+      if (idx === targetPackageGameIdx) {
+        for (const ch of Object.values(other.oppExpected)) {
+          if (ch) burnedElsewhere.add(ch);
+        }
+        return;
+      }
+      for (const ch of Object.values(other.ourPicks)) if (ch) burnedElsewhere.add(ch);
+      for (const ch of Object.values(other.oppExpected)) if (ch) burnedElsewhere.add(ch);
+    });
+    return computeCoordinatedCompPackages({
+      currentPicks: gp.ourPicks,
+      oppPicks: Object.values(gp.oppExpected).filter((x): x is string => Boolean(x)),
+      ourLineup: activeOurLineup,
+      unavailable: burnedElsewhere,
+      model,
+      locale,
+    });
+  }, [plans, targetPackageGameIdx, activeOurLineup, model, locale]);
 
   const handleLaunchGame = (gameNumber: number) => {
     const priorBurns: Array<{ champion: string; gameNumber: number; teamId: string }> = [];
@@ -988,7 +1051,7 @@ export function Bo5SeriesPlanner({
                           active ? "bg-white text-[#05070B]" : "text-[#94A3B8] hover:text-white"
                         }`}
                       >
-                        {isTr ? `M${gn}` : `G${gn}`}
+                        {isTr ? `Maç ${gn}` : `Game ${gn}`}
                       </button>
                     );
                   })}
@@ -1412,7 +1475,7 @@ export function Bo5SeriesPlanner({
                           toast.success(
                             locale === "tr"
                               ? `Maç ${issue.gameNumber} ${roleLabel(issue.role!, locale)} → ${issue.suggestedSwap} olarak güncellendi`
-                              : `Swapped G${issue.gameNumber} ${issue.role!.toUpperCase()} → ${issue.suggestedSwap}`
+                              : `Swapped Game ${issue.gameNumber} ${issue.role!.toUpperCase()} → ${issue.suggestedSwap}`
                           );
                         }}
                         className="tactical-btn mt-1 inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/40 bg-[#38BDF8]/15 px-3 py-1 font-mono text-[11px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/28 cursor-pointer"
@@ -1431,6 +1494,63 @@ export function Bo5SeriesPlanner({
                     )}
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Multi-Lane Coordinated Comp Packages (2–4 Slot Atomic Pivots) */}
+            {bo5CoordinatedPackages.length > 0 && (
+              <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#C4B5FD]">
+                    <Sparkles className="h-3.5 w-3.5 text-[#A78BFA]" />
+                    <span>
+                      {isTr
+                        ? `Maç ${targetPackageGameIdx + 1} Çoklu-Slot Paketleri (2–4 Rol)`
+                        : `Game ${targetPackageGameIdx + 1} Multi-Lane Packages (2–4 Slots)`}
+                    </span>
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {bo5CoordinatedPackages.map((pkg) => (
+                    <div
+                      key={pkg.id}
+                      className="rounded-2xl border border-[#A78BFA]/30 bg-[#A78BFA]/[0.06] p-3 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[12px] font-bold text-white leading-snug">
+                          {pkg.title}
+                        </span>
+                        <span className="shrink-0 rounded bg-[#A78BFA]/20 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#EDE9FE]">
+                          {pkg.slotCount}-Slot
+                        </span>
+                      </div>
+                      <p className="text-[11px] leading-snug text-[#CBD5E1]">{pkg.rationale}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {(Object.entries(pkg.changes) as Array<[Role, string]>).map(([r, ch]) => (
+                            <span
+                              key={`${pkg.id}-${r}`}
+                              className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-black/35 px-1.5 py-0.5 font-mono text-[10px] text-white"
+                            >
+                              <span className="text-[#7DD3FC] uppercase">{roleLabel(r, locale)}</span>
+                              <span>→ {ch}</span>
+                            </span>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            applyPackageToGame(targetPackageGameIdx, pkg.changes, pkg.title)
+                          }
+                          className="tactical-btn inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#05070B] hover:bg-[#EDE9FE] cursor-pointer"
+                        >
+                          <span>{isTr ? "Paketi Uygula" : "Apply Package"}</span>
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>

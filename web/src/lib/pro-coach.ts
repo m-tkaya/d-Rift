@@ -1,8 +1,28 @@
 import type { CoachNote } from "./coach-notes";
+import {
+  AA_BUFF_ENCHANTERS,
+  AOE_WOMBO_PAYOFFS,
+  BALL_DELIVERY_PARTNERS,
+  evaluateBotSupDuo,
+  evaluateCompSynergySide,
+  evaluateIncrementalPickSynergy,
+  HARD_CC_ENGAGE_SUPS,
+  HYPER_CARRY_BOTS,
+  KNOCKUP_ENABLERS,
+  MELEE_CHAMPS,
+  OBJECTIVE_ZONE_CONTROLLERS,
+  PEEL_WARDEN_SUPS,
+  POKE_PUSH_SUPS,
+  PRIMARY_INITIATORS,
+  type CompSynergyComparison,
+  type CompSynergySideSummary,
+} from "./comp-synergy";
 import type { CoachGuardedSuggestion, ResolvedPickRole } from "./draft-engine";
-import { recommendSlotActions, ROLES } from "./draft-engine";
+import { evalRoleScopedRosterFit, recommendSlotActions, ROLES } from "./draft-engine";
 import { roleLabel } from "./i18n";
 import { trAccusative, trGenitive } from "./tr-grammar";
+
+export { evaluateCompSynergySide, type CompSynergyComparison, type CompSynergySideSummary };
 import type {
   Bo5GamePlan,
   ChampionModelEntry,
@@ -363,10 +383,36 @@ export function computeLaneMatchupReads(params: {
 
     let verdictTone: "our" | "opp" | "even" = "even";
     let verdictBadge = isTr ? "Dengeli" : "Skill / Even";
+    const weOutscale =
+      Boolean(
+        directPro &&
+          directPro.games >= 3 &&
+          directPro.avgGd14 !== null &&
+          directPro.avgGd14 <= -120 &&
+          directPro.eloEdgePp >= 3.5
+      );
+    const oppOutscales =
+      Boolean(
+        directPro &&
+          directPro.games >= 3 &&
+          directPro.avgGd14 !== null &&
+          directPro.avgGd14 >= 120 &&
+          directPro.eloEdgePp <= -3.5
+      );
 
     if (ourChamp && oppChamp) {
       const gd = directPro?.avgGd14 ?? null;
-      if (directPro && directPro.games >= 3 && gd !== null && Math.abs(gd) >= 160) {
+      if (weOutscale && directPro && gd !== null) {
+        verdictTone = "even";
+        verdictBadge = isTr
+          ? `Ölçeklenir (${gd}g · +${directPro.eloEdgePp}p)`
+          : `Outscales (${gd}g · +${directPro.eloEdgePp}pp)`;
+      } else if (oppOutscales && directPro && gd !== null) {
+        verdictTone = "even";
+        verdictBadge = isTr
+          ? `Erken +${gd}g · Rakip Ölç.`
+          : `Early +${gd}g · Opp Scales`;
+      } else if (directPro && directPro.games >= 3 && gd !== null && Math.abs(gd) >= 160) {
         verdictTone = gd > 0 ? "our" : "opp";
         verdictBadge = `${gd > 0 ? "+" : ""}${gd}g @14`;
       } else if (directPro && directPro.games >= 3 && Math.abs(directPro.eloEdgePp) >= 3.5) {
@@ -393,9 +439,25 @@ export function computeLaneMatchupReads(params: {
             ? `${directPro.avgGd14 >= 0 ? "+" : ""}${directPro.avgGd14}g`
             : "n/a";
         const edgeStr = `${directPro.eloEdgePp >= 0 ? "+" : ""}${directPro.eloEdgePp}pp`;
-        summaryLine = isTr
-          ? `Pro H2H (${directPro.games} maç): ${ourChamp}, ${oppChamp} karşısında 14. dk'da ortalama ${gdStr} (${edgeStr} Elo-düzeltmeli fark).`
-          : `Pro H2H (${directPro.games} games): ${ourChamp} averages ${gdStr} at 14m vs ${oppChamp} (${edgeStr} Elo-adjusted edge).`;
+        const lowNNote =
+          directPro.games < 8
+            ? isTr
+              ? " · Düşük örneklem"
+              : " · Low sample"
+            : "";
+        if (weOutscale) {
+          summaryLine = isTr
+            ? `Pro H2H (${directPro.games} maç${lowNNote}): ${ourChamp}, ${oppChamp} karşısında erken koridoru geride geçer (${gdStr} @14) ancak geç oyunda ölçeklenip kazanır (${edgeStr} Elo-düzeltmeli fark).`
+            : `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} concedes early lane vs ${oppChamp} (${gdStr} @14) but outscales to win (${edgeStr} Elo-adjusted edge).`;
+        } else if (oppOutscales) {
+          summaryLine = isTr
+            ? `Pro H2H (${directPro.games} maç${lowNNote}): ${ourChamp} erken koridorda öne geçer (${gdStr} @14) ama ${oppChamp} geç oyunda ölçeklenir (${edgeStr} Elo-düzeltmeli fark).`
+            : `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} wins early lane (${gdStr} @14) but ${oppChamp} outscales in game outcome (${edgeStr} Elo-adjusted edge).`;
+        } else {
+          summaryLine = isTr
+            ? `Pro H2H (${directPro.games} maç${lowNNote}): ${ourChamp}, ${oppChamp} karşısında 14. dk'da ortalama ${gdStr} (${edgeStr} Elo-düzeltmeli fark).`
+            : `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} averages ${gdStr} at 14m vs ${oppChamp} (${edgeStr} Elo-adjusted edge).`;
+        }
       } else {
         summaryLine = isTr
           ? `${ourChamp} vs ${oppChamp} için 3+ pro maç verisi yok — şampiyon erken itme (${ourEarlyPrio}/3 vs ${oppEarlyPrio}/3) ve ölçeklenme (${ourScaling}/3 vs ${oppScaling}/3) profiline göre değerlendiriliyor.`
@@ -857,8 +919,8 @@ export function solve2026RoFsMinimax(params: {
       : `${wins}W–${games - wins}L (${pct}%)`;
   };
 
-  const priorStrength = 12;
-  const maxTeamAdjLogit = 0.28;
+  const priorStrength = 6;
+  const maxTeamAdjLogit = 0.44;
 
   const terminalMatrix = {} as RoFsMinimaxSolution["terminalMatrix"];
 
@@ -874,7 +936,7 @@ export function solve2026RoFsMinimax(params: {
     const ourCell = ourTeam.explorer.side_order_matrix[key] ?? { games: 0, wins: 0, wr: 0.5 };
     const oppCell = oppTeam.explorer.side_order_matrix[oppKey] ?? { games: 0, wins: 0, wr: 0.5 };
 
-    // Team-specific empirical-Bayes excess vs their own overall win rate (symmetric!)
+    // Team-specific empirical-Bayes excess vs their own overall win rate (strictly symmetric!)
     const ourOverallWr =
       ourTeam.macro.games > 0 ? ourTeam.macro.wins / ourTeam.macro.games : 0.5;
     const oppOverallWr =
@@ -882,15 +944,15 @@ export function solve2026RoFsMinimax(params: {
 
     const ourShrunkDelta =
       ourCell.games > 0
-        ? ((ourCell.wins - ourCell.games * ourOverallWr) / (ourCell.games + priorStrength))
+        ? (ourCell.wins - ourCell.games * ourOverallWr) / (ourCell.games + priorStrength)
         : 0;
     const oppShrunkDelta =
       oppCell.games > 0
-        ? ((oppCell.wins - oppCell.games * oppOverallWr) / (oppCell.games + priorStrength))
+        ? (oppCell.wins - oppCell.games * oppOverallWr) / (oppCell.games + priorStrength)
         : 0;
 
     // Combine symmetrically: our cell outperformance minus opponent's corresponding cell outperformance
-    const rawAdj = (ourShrunkDelta - oppShrunkDelta) * 1.4;
+    const rawAdj = (ourShrunkDelta - oppShrunkDelta) * 2.6;
     const adjLogit = Math.max(-maxTeamAdjLogit, Math.min(maxTeamAdjLogit, rawAdj));
     const prob = 1 / (1 + Math.exp(-(baseLogit + adjLogit)));
 
@@ -1095,6 +1157,9 @@ export interface ChampGoldLinkage {
   wins: number;
   wrPct: number;
   avgGd14: number;
+  /** Player's own 1v1 lane baseline GD@14 (apples-to-apples vs 1v1 champion GD@14, never 5-player team total). */
+  playerBaseGd14: number;
+  /** 1v1 Champion GD@14 delta vs this player's own lane average (kept key name for backwards compatibility). */
   gd14DeltaVsTeam: number;
   wrDeltaPp: number;
   receiptIds: number[];
@@ -1184,12 +1249,27 @@ export function computeDraftToMacroLinkages(
         b.games - a.games
     );
 
+  const allRosterProfiles = [
+    ...Object.values(team.active_lineup ?? {}),
+    ...(team.substitutes ?? []),
+    ...(team.former_players ?? []),
+  ];
   const champRows = team.explorer.scenarios.all?.champion_picks ?? [];
   const championGoldShifts: ChampGoldLinkage[] = champRows
     .filter((c) => c.picks >= 3 && c.avg_gd14 !== null)
     .map((c) => {
       const avgGd14 = Math.round(c.avg_gd14!);
-      const gd14DeltaVsTeam = baseGd14 !== null ? Math.round(avgGd14 - baseGd14) : avgGd14;
+      // Apples-to-apples: `c.avg_gd14` is 1v1 player lane GD@14, so compare against that player's
+      // own 1v1 lane average (NOT the 5-player team total `team.macro.avg_gd14`!).
+      const matchedProfile =
+        allRosterProfiles.find((p) => p.player_name === c.player && p.role === c.role) ??
+        allRosterProfiles.find((p) => p.player_name === c.player) ??
+        team.active_lineup?.[c.role];
+      const playerBaseGd14 =
+        matchedProfile?.avg_gd14 !== null && matchedProfile?.avg_gd14 !== undefined
+          ? Math.round(matchedProfile.avg_gd14)
+          : 0;
+      const gd14DeltaVsTeam = Math.round(avgGd14 - playerBaseGd14);
       const wrPct = Math.round(c.wr * 100);
       const wrDeltaPp = Math.round((c.wr - baseWr) * 100);
       return {
@@ -1200,6 +1280,7 @@ export function computeDraftToMacroLinkages(
         wins: c.wins,
         wrPct,
         avgGd14,
+        playerBaseGd14,
         gd14DeltaVsTeam,
         wrDeltaPp,
         receiptIds: c.receipt_ids ?? [],
@@ -1768,6 +1849,7 @@ export interface FiveAxisCompAudit {
   ourDamage: CompDamageCounts;
   oppDamage: CompDamageCounts;
   redFlags: Array<{ side: "our" | "opp"; label: string }>;
+  synergyAudit?: CompSynergyComparison;
   executionDifficulty: {
     ours: "low" | "medium" | "high";
     opp: "low" | "medium" | "high";
@@ -1784,14 +1866,29 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
     .filter((x): x is ChampionModelEntry => Boolean(x));
   const n = entries.length;
   const dmg: CompDamageCounts = { ad: 0, ap: 0, mix: 0, tank: 0 };
+  let trueTanks = 0;
+  let earlyOnly = 0;
+  let lateOnly = 0;
   for (const c of entries) {
     if (c.damage === "AD") dmg.ad++;
     else if (c.damage === "AP") dmg.ap++;
     else if (c.damage === "MIX") dmg.mix++;
-    else dmg.tank++;
+    else if (c.damage === "TANK") dmg.tank++;
+    if (c.is_tank || c.damage === "TANK" || c.frontline >= 3) trueTanks++;
+    if (c.early_prio >= 3 && c.scaling <= 1) earlyOnly++;
+    if (c.scaling >= 3 && c.early_prio <= 1) lateOnly++;
   }
-  const scale10 = (sum: number) =>
-    n === 0 ? 0 : Math.min(10, Math.max(0, Number(((sum / n / 3) * 10).toFixed(1))));
+  // Normalize each axis onto 0..10: range/engage/prio/scaling can all legitimately reach 15/15
+  // across 5 champs, whereas frontline is structurally role-bounded (a legal triple-tank + 2-carry
+  // pro comp reaches 9 frontline, never 15 — so frontline uses realistic 5-man ceiling 9.0!).
+  // Strictly symmetric: depends only on this team's locked picks.
+  const scale10 = (sum: number, fullTeamCeiling = 15.0) =>
+    n === 0
+      ? 0
+      : Math.min(
+          10,
+          Math.max(0, Number(((sum / (fullTeamCeiling * (n / 5))) * 10).toFixed(1)))
+        );
   const avg = (sum: number) => (n === 0 ? 0 : sum / n);
 
   const sumPrio = entries.reduce((a, c) => a + c.early_prio, 0);
@@ -1800,16 +1897,32 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
   const sumRange = entries.reduce((a, c) => a + c.range_poke, 0);
   const sumScale = entries.reduce((a, c) => a + c.scaling, 0);
   const sumPeel = entries.reduce((a, c) => a + c.peel, 0);
+  const sumWaveclear = entries.reduce((a, c) => a + (c.waveclear ?? c.range_poke), 0);
+  const sumTankShred = entries.reduce(
+    (a, c) => a + (c.tank_shred ?? (c.damage === "AD" || c.damage === "MIX" ? 2 : 1)),
+    0
+  );
+  const carryCount = dmg.ad + dmg.ap + dmg.mix;
+  // A 0-carry 5-tank/support comp cannot scale into late-game teamfights like real hyper-carries!
+  const rawScaling10 = scale10(sumScale, 15.0);
+  const scaling10 = n >= 4 && carryCount === 0 ? Math.min(4.5, rawScaling10) : rawScaling10;
 
   return {
     n,
     dmg,
+    trueTanks,
+    carryCount,
+    sumFront,
+    sumWaveclear,
+    sumTankShred,
+    earlyOnly,
+    lateOnly,
     scores: {
-      prio: scale10(sumPrio),
-      frontline: scale10(sumFront),
-      engage: scale10(sumEng),
-      range: scale10(sumRange),
-      scaling: scale10(sumScale),
+      prio: scale10(sumPrio, 15.0),
+      frontline: scale10(sumFront, 9.0),
+      engage: scale10(sumEng, 15.0),
+      range: scale10(sumRange, 15.0),
+      scaling: scaling10,
     },
     avgs: {
       prio: avg(sumPrio),
@@ -1830,7 +1943,8 @@ function assessExecutionDifficulty(
   if (m.n < 3) {
     return { level: "medium", label: isTr ? "Değerlendiriliyor" : "Developing" };
   }
-  const thinFront = m.avgs.frontline < 0.9;
+  const thinFront =
+    m.n >= 4 ? (m.trueTanks === 0 && m.sumFront <= 3) || m.sumFront <= 2 : m.avgs.frontline < 0.7;
   const lowEngage = m.avgs.engage < 0.95;
   const mustSnowball = m.avgs.prio - m.avgs.scaling >= 0.65;
   const glassPoke = m.avgs.range >= 2.1 && m.avgs.peel < 1.1 && thinFront;
@@ -1840,7 +1954,8 @@ function assessExecutionDifficulty(
     return { level: "high", label: isTr ? "Yüksek Uygulama Zorluğu" : "High Execution" };
   }
   if (
-    m.avgs.frontline >= 1.35 &&
+    m.trueTanks >= 1 &&
+    m.sumFront >= 5 &&
     m.avgs.engage >= 1.45 &&
     m.dmg.ad < 4 &&
     !(m.dmg.ap >= 4 && m.dmg.ad === 0)
@@ -1903,7 +2018,15 @@ export function computeFiveAxisCompAudit(params: {
     other: ReturnType<typeof summarizeCompMetrics>,
     teamLabel: string
   ) => {
-    if (self.n >= 4 && self.avgs.frontline < 0.85) {
+    if (self.n >= 4 && self.carryCount === 0) {
+      redFlags.push({
+        side,
+        label: isTr
+          ? `${teamLabel}: Taşıyıcı hasar yok (0 AD/AP) — savaşları bitirecek DPS eksik`
+          : `${teamLabel}: Zero primary carries (0 AD/AP) — no sustained DPS`,
+      });
+    }
+    if (self.n >= 4 && (self.sumFront <= 2 || (self.trueTanks === 0 && self.sumFront <= 3))) {
       redFlags.push({
         side,
         label: isTr
@@ -1919,6 +2042,30 @@ export function computeFiveAxisCompAudit(params: {
           : `${teamLabel}: Low hard engage (hard to force objectives)`,
       });
     }
+    if (self.n >= 4 && self.sumWaveclear <= 4) {
+      redFlags.push({
+        side,
+        label: isTr
+          ? `${teamLabel}: Düşük dalga temizliği (kuşatma / Baron savunması zor)`
+          : `${teamLabel}: Weak waveclear (vulnerable to siege & Baron stalls)`,
+      });
+    }
+    if (self.n >= 4 && other.trueTanks >= 2 && self.sumTankShred <= 4) {
+      redFlags.push({
+        side,
+        label: isTr
+          ? `${teamLabel}: ${other.trueTanks} tanka karşı tank eritme (DPS) eksik`
+          : `${teamLabel}: Low tank-shred DPS into ${other.trueTanks} enemy tanks`,
+      });
+    }
+    if (self.n >= 4 && self.earlyOnly >= 2 && self.lateOnly >= 2) {
+      redFlags.push({
+        side,
+        label: isTr
+          ? `${teamLabel}: Tempo kimlik çatışması (erken düşen + geç stack)`
+          : `${teamLabel}: Tempo identity clash (early cliff + late stackers)`,
+      });
+    }
     const rangeGap = Number((other.scores.range - self.scores.range).toFixed(1));
     if (self.n >= 3 && other.n >= 3 && rangeGap >= 2.2) {
       redFlags.push({
@@ -1928,19 +2075,29 @@ export function computeFiveAxisCompAudit(params: {
           : `${teamLabel}: Out-ranged vs poke — must flank`,
       });
     }
-    if (self.n >= 4 && self.dmg.ad >= 4 && self.dmg.ap === 0) {
+    const isFullAd =
+      self.carryCount > 0 &&
+      ((self.n >= 4 && self.dmg.ad >= 4) ||
+        (self.n >= 5 && self.dmg.ad >= 1 && self.dmg.ap === 0 && self.dmg.mix === 0) ||
+        (self.n === 4 && self.dmg.ad >= 3 && self.dmg.ap === 0 && self.dmg.mix === 0));
+    const isFullAp =
+      self.carryCount > 0 &&
+      ((self.n >= 4 && self.dmg.ap >= 4) ||
+        (self.n >= 5 && self.dmg.ap >= 1 && self.dmg.ad === 0 && self.dmg.mix === 0) ||
+        (self.n === 4 && self.dmg.ap >= 3 && self.dmg.ad === 0 && self.dmg.mix === 0));
+    if (isFullAd) {
       redFlags.push({
         side,
         label: isTr
-          ? `${teamLabel}: Full AD — rakip zırh yığar`
-          : `${teamLabel}: Full AD — enemy stacks armor`,
+          ? `${teamLabel}: Full AD (0 AP) — rakip zırh yığar`
+          : `${teamLabel}: Full AD (0 AP) — enemy stacks armor`,
       });
-    } else if (self.n >= 4 && self.dmg.ap >= 4 && self.dmg.ad === 0) {
+    } else if (isFullAp) {
       redFlags.push({
         side,
         label: isTr
-          ? `${teamLabel}: Ağır AP — rakip MR yığar`
-          : `${teamLabel}: Heavy AP — enemy stacks MR`,
+          ? `${teamLabel}: Ağır AP (0 AD) — rakip MR yığar`
+          : `${teamLabel}: Heavy AP (0 AD) — enemy stacks MR`,
       });
     }
   };
@@ -1949,6 +2106,24 @@ export function computeFiveAxisCompAudit(params: {
   const oppName = shortTeamLabel(oppTeam, ourTeam, isTr ? "Rakip" : "Opp");
   checkSideFlags("our", ours, opps, ourName);
   checkSideFlags("opp", opps, ours, oppName);
+
+  // Symmetric Bot-Sup 2v2 + Team-Sup + Core Mechanics Synergy Comparison
+  const ourSyn = evaluateCompSynergySide(ourPicks, oppPicks, model, locale);
+  const oppSyn = evaluateCompSynergySide(oppPicks, ourPicks, model, locale);
+  const synReady = ours.n >= 2 && opps.n >= 2;
+  const synDelta = Number((ourSyn.score - oppSyn.score).toFixed(1));
+  const synergyAudit: CompSynergyComparison = {
+    ready: synReady,
+    ours: ourSyn,
+    opp: oppSyn,
+    winner: !synReady || Math.abs(synDelta) < 0.7 ? "even" : synDelta > 0 ? "ours" : "opp",
+  };
+  for (const w of ourSyn.warnings) {
+    redFlags.push({ side: "our", label: `${ourName}: ${w}` });
+  }
+  for (const w of oppSyn.warnings) {
+    redFlags.push({ side: "opp", label: `${oppName}: ${w}` });
+  }
 
   const ourExec = assessExecutionDifficulty(ours, locale);
   const oppExec = assessExecutionDifficulty(opps, locale);
@@ -2011,6 +2186,7 @@ export function computeFiveAxisCompAudit(params: {
     ourDamage: ours.dmg,
     oppDamage: opps.dmg,
     redFlags,
+    synergyAudit,
     executionDifficulty: {
       ours: ourExec.level,
       opp: oppExec.level,
@@ -2603,7 +2779,13 @@ export function computeFearlessVaultEconomy(params: {
 // 12. BO5 PER-GAME COMP IDENTITY & 3-BAN ROLE PINCH STRESS TEST (V7.1 Phase 2)
 // ============================================================================
 
-export type Bo5CompWarningCode = "thin_front" | "low_engage" | "all_ad" | "heavy_ap";
+export type Bo5CompWarningCode =
+  | "thin_front"
+  | "low_engage"
+  | "all_ad"
+  | "heavy_ap"
+  | "zero_carry"
+  | "low_waveclear";
 
 export interface Bo5GameCompRead {
   gameNumber: number;
@@ -2647,7 +2829,16 @@ export function summarizeBo5GameComps(params: {
     const warnings: Bo5GameCompRead["warnings"] = [];
 
     if (ready) {
-      if (metrics.avgs.frontline < 0.85) {
+      if (metrics.n >= 4 && metrics.carryCount === 0) {
+        warnings.push({
+          code: "zero_carry",
+          label: isTr ? "0 Taşıyıcı" : "0 Carries",
+        });
+      }
+      if (
+        (metrics.n >= 4 && (metrics.sumFront <= 2 || (metrics.trueTanks === 0 && metrics.sumFront <= 3))) ||
+        (metrics.n === 3 && metrics.sumFront <= 1)
+      ) {
         warnings.push({
           code: "thin_front",
           label: isTr ? "Zayıf Ön Saf" : "Thin Front",
@@ -2659,12 +2850,26 @@ export function summarizeBo5GameComps(params: {
           label: isTr ? "Düşük Başlatma" : "Low Engage",
         });
       }
-      if (metrics.n >= 4 && metrics.dmg.ad >= 4 && metrics.dmg.ap === 0) {
+      if (metrics.n >= 4 && metrics.sumWaveclear <= 4) {
+        warnings.push({
+          code: "low_waveclear",
+          label: isTr ? "Zayıf Dalga" : "Low Clear",
+        });
+      }
+      if (
+        metrics.carryCount > 0 &&
+        ((metrics.n >= 4 && metrics.dmg.ad >= 4 && metrics.dmg.ap === 0) ||
+          (metrics.n >= 5 && metrics.dmg.ad >= 1 && metrics.dmg.ap === 0 && metrics.dmg.mix === 0))
+      ) {
         warnings.push({
           code: "all_ad",
-          label: "4+ AD",
+          label: "Full AD",
         });
-      } else if (metrics.n >= 4 && metrics.dmg.ap >= 4 && metrics.dmg.ad === 0) {
+      } else if (
+        metrics.carryCount > 0 &&
+        ((metrics.n >= 4 && metrics.dmg.ap >= 4 && metrics.dmg.ad === 0) ||
+          (metrics.n >= 5 && metrics.dmg.ap >= 1 && metrics.dmg.ad === 0 && metrics.dmg.mix === 0))
+      ) {
         warnings.push({
           code: "heavy_ap",
           label: isTr ? "Ağır AP" : "Heavy AP",
@@ -3096,7 +3301,6 @@ export function formatPlayerDirectoryCsv(
         "Galibiyet",
         "Kazanma %",
         "GD@14",
-        "XPD@14",
         "GPM",
         "Altın %",
         "CS/dk",
@@ -3123,7 +3327,6 @@ export function formatPlayerDirectoryCsv(
         "Wins",
         "Win Rate %",
         "GD@14",
-        "XPD@14",
         "GPM",
         "Gold %",
         "CS/Min",
@@ -3161,7 +3364,6 @@ export function formatPlayerDirectoryCsv(
     p.wins,
     pctOrEmpty(p.win_rate),
     roundOrEmpty(p.avg_gd14, 0),
-    roundOrEmpty(p.avg_xpd14, 0),
     roundOrEmpty(p.avg_gpm, 0),
     roundOrEmpty(p.avg_gold_pct, 1),
     roundOrEmpty(p.avg_cs_per_min, 2),
@@ -3278,6 +3480,9 @@ export type CoachDraftFocus =
 
 export interface CoachFocusAwareSuggestion extends ScrimAwareSuggestion {
   focusNote?: string;
+  compGuardNote?: string;
+  compGuardWarning?: string;
+  synergyBadges?: string[];
 }
 
 export function getCoachFocusLabel(focus: CoachDraftFocus, locale: Locale): string {
@@ -3533,6 +3738,1231 @@ export function applyCoachFocusOverlay(params: {
   return ranked.slice(0, limit);
 }
 
+const HIGH_MOBILITY_POOL = new Set([
+  "Ahri", "Akali", "Ambessa", "Aurora", "Camille", "Ezreal", "Irelia",
+  "K'Sante", "Kai'Sa", "Kalista", "Kindred", "LeBlanc", "Lee Sin",
+  "Lucian", "Sylas", "Viego", "Yone", "Zeri",
+]);
+
+/**
+ * Pure display-layer Multi-Objective Pro Pick Comp Guard for Live Draft (`our_pick` & `opp_pick`).
+ * Preserves `recommendSlotActions()` 100.000% bit-for-bit for Python===TS===MCP 40/40 parity,
+ * while guaranteeing live coach recommendations NEVER solve one goal by breaking the team comp:
+ *  1) Eliminates cross-role comfort leakage on 0g Meta Reach picks at default slider=50
+ *  2) Enforces true tank / frontline floor on picks 4-5 (never suggests #1 Bard with 4 squishies when tanks are open!)
+ *  3) Enforces AD/AP split (including 3-tank + 1-AD!) & prevents 0-carry (5-tank) comps
+ *  4) Rewards tank-shred DPS vs >=2 enemy tanks, waveclear floor, anti-mobility lockdown CC, anti-dive peel,
+ *     Phase-1 flex hiding, and tempo power-window sync!
+ */
+export function applyCoachPickCompGuard(params: {
+  suggestions: CoachFocusAwareSuggestion[];
+  actingPicks: string[];
+  oppPicks: string[];
+  actingResolved?: ResolvedPickRole[];
+  actingLineup: Record<Role, PlayerProfile> | undefined;
+  actingOpenRoleProbs: Record<Role, number>;
+  slotPhase: 1 | 2;
+  unavailable: Set<string>;
+  comfortSlider: number;
+  model: DraftModelBundle;
+  locale: Locale;
+  limit?: number;
+}): CoachFocusAwareSuggestion[] {
+  const {
+    suggestions,
+    actingPicks,
+    oppPicks,
+    actingResolved,
+    actingLineup,
+    actingOpenRoleProbs,
+    slotPhase,
+    unavailable,
+    comfortSlider,
+    model,
+    locale,
+    limit = 6,
+  } = params;
+
+  if (suggestions.length === 0) return [];
+  const isTr = locale === "tr";
+
+  // Analyze already-locked ally comp & enemy comp
+  let allyAd = 0;
+  let allyAp = 0;
+  let allyMix = 0;
+  let allyFront = 0;
+  let allyTrueTanks = 0;
+  let allyEng = 0;
+  let allyPeel = 0;
+  let allyWave = 0;
+  let allyShred = 0;
+  let allyLockdown = 0;
+  let allyEarlyOnly = 0;
+  let allyLateOnly = 0;
+  let lockedMidChamp: string | null = null;
+  let lockedBotChamp: string | null = null;
+  let lockedJglChamp: string | null = null;
+  const lockedByRole: Partial<Record<Role, string>> = {};
+
+  for (const ch of actingPicks) {
+    const cm = model.champions[ch];
+    if (!cm) continue;
+    const resRole =
+      actingResolved?.find((r) => r.champion === ch)?.primaryRole ?? primaryRoleOfChampion(cm);
+    lockedByRole[resRole] = ch;
+    if (resRole === "mid") lockedMidChamp = ch;
+    else if (resRole === "bot") lockedBotChamp = ch;
+    else if (resRole === "jungle") lockedJglChamp = ch;
+
+    if (cm.damage === "AD") allyAd++;
+    else if (cm.damage === "AP") allyAp++;
+    else if (cm.damage === "MIX") allyMix++;
+    if (cm.is_tank || cm.damage === "TANK" || cm.frontline >= 3) allyTrueTanks++;
+    allyFront += cm.frontline;
+    allyEng += cm.engage;
+    allyPeel += cm.peel;
+    allyWave += cm.waveclear ?? cm.range_poke;
+    allyShred += cm.tank_shred ?? (cm.damage === "AD" || cm.damage === "MIX" ? 2 : 1);
+    allyLockdown += cm.lockdown_cc ?? cm.engage;
+    if (cm.early_prio >= 3 && cm.scaling <= 1) allyEarlyOnly++;
+    if (cm.scaling >= 3 && cm.early_prio <= 1) allyLateOnly++;
+  }
+
+  let enemyTanks = 0;
+  let enemyEngage = 0;
+  let enemyMobility = 0;
+  for (const ch of oppPicks) {
+    const cm = model.champions[ch];
+    if (!cm) continue;
+    if (cm.is_tank || cm.damage === "TANK" || cm.frontline >= 2) enemyTanks++;
+    enemyEngage += cm.engage;
+    if (HIGH_MOBILITY_POOL.has(ch)) enemyMobility++;
+  }
+
+  const openRoles = ROLES.filter((r) => (actingOpenRoleProbs[r] ?? 0) >= 0.35);
+  const openFrontRoles = openRoles.filter((r) => r === "top" || r === "jungle" || r === "support");
+  const openCarryRoles = openRoles.filter((r) => r !== "support");
+
+  // Proactive Cross-Role Pairing Flags (fire early on Picks 1..3 before comp breaks!)
+  const lockedMidCm = lockedMidChamp ? model.champions[lockedMidChamp] : undefined;
+  const lockedBotCm = lockedBotChamp ? model.champions[lockedBotChamp] : undefined;
+  const lockedJglCm = lockedJglChamp ? model.champions[lockedJglChamp] : undefined;
+  const hasAdMidNeedsApPair = Boolean(lockedMidCm && lockedMidCm.damage === "AD" && allyAp === 0);
+  const hasApBotNeedsAdPair = Boolean(lockedBotCm && lockedBotCm.damage === "AP" && allyAd === 0);
+  const hasCarryJglNeedsTankPair = Boolean(
+    lockedJglCm &&
+      !lockedJglCm.is_tank &&
+      lockedJglCm.damage !== "TANK" &&
+      lockedJglCm.frontline <= 1 &&
+      allyTrueTanks === 0
+  );
+  const hasLowShredBotVsTanks = Boolean(
+    lockedBotCm &&
+      (lockedBotCm.tank_shred ?? 2) <= 1 &&
+      enemyTanks >= 2 &&
+      allyShred <= 3
+  );
+
+  const nPicked = actingPicks.length;
+  const criticalTankless =
+    nPicked >= 3 &&
+    allyTrueTanks === 0 &&
+    allyFront <= 2 &&
+    openFrontRoles.length > 0 &&
+    (nPicked >= 4 || openFrontRoles.length === 1);
+  const softNeedsFront = nPicked >= 3 && allyFront <= 2 && openFrontRoles.length > 0;
+  const criticalZeroCarry =
+    nPicked >= 3 && allyAd === 0 && allyAp === 0 && allyMix === 0 && openCarryRoles.length > 0;
+  const needsAp =
+    nPicked >= 3 &&
+    !criticalZeroCarry &&
+    allyAp === 0 &&
+    allyMix === 0 &&
+    allyAd >= (nPicked >= 4 ? 1 : 2) &&
+    openCarryRoles.length > 0;
+  const needsAd =
+    nPicked >= 3 &&
+    !criticalZeroCarry &&
+    allyAd === 0 &&
+    allyMix === 0 &&
+    allyAp >= (nPicked >= 4 ? 1 : 2) &&
+    openCarryRoles.length > 0;
+  const needsWaveclear =
+    nPicked >= 3 && allyWave <= 3 && (openRoles.includes("mid") || openRoles.includes("bot"));
+  const needsTankShred = nPicked >= 2 && enemyTanks >= 2 && allyShred <= 3 && openCarryRoles.length > 0;
+  const needsLockdown = enemyMobility >= 3 && allyLockdown <= 5;
+  const needsAntiDivePeel = enemyEngage >= 9 && allyPeel <= 3;
+
+  const byChamp = new Map<string, CoachFocusAwareSuggestion>();
+  for (const s of suggestions) {
+    byChamp.set(s.champion, {
+      ...s,
+      tags: [...s.tags],
+      factors: s.factors ? s.factors.map((f) => ({ ...f })) : undefined,
+    });
+  }
+
+  // If critical structural hole exists (e.g. 4 squishies and tanks weren't in Top-N raw FISTA),
+  // inject the top legal open-role structural repairs directly from `model.champions`!
+  const baseAnchor = suggestions[0]?.score ?? 0;
+  const injectStructuralCandidates = (predicate: (cm: ChampionModelEntry, role: Role) => boolean) => {
+    const extras: Array<{ cm: ChampionModelEntry; role: Role; rankVal: number }> = [];
+    for (const cm of Object.values(model.champions)) {
+      if (unavailable.has(cm.name) || byChamp.has(cm.name)) continue;
+      if (cm.patch_presence < 0.02 && cm.pro_picks < 10) continue;
+      const bestRole = [...ROLES].sort(
+        (a, b) =>
+          (cm.role_probs[b] ?? 0) * (actingOpenRoleProbs[b] ?? 0) -
+          (cm.role_probs[a] ?? 0) * (actingOpenRoleProbs[a] ?? 0)
+      )[0];
+      const fit = (cm.role_probs[bestRole] ?? 0) * (actingOpenRoleProbs[bestRole] ?? 0);
+      const pe = actingLineup?.[bestRole]?.pool.find((p) => p.champion === cm.name);
+      const isProvenStarterPocket = Boolean(pe && pe.games >= 2 && (actingOpenRoleProbs[bestRole] ?? 0) >= 0.35);
+      if (fit < 0.25 && !isProvenStarterPocket) continue;
+      if (!predicate(cm, bestRole)) continue;
+      const rankVal = cm.patch_presence * 2.2 + cm.patch_pick_rate * 1.4 + (pe ? Math.log1p(pe.games) * 0.55 : 0);
+      extras.push({ cm, role: bestRole, rankVal });
+    }
+    extras.sort((a, b) => b.rankVal - a.rankVal);
+    for (const ex of extras.slice(0, 6)) {
+      const roleEval = evalRoleScopedRosterFit({
+        champion: ex.cm.name,
+        targetRole: ex.role,
+        roleProbs: ex.cm.role_probs,
+        openRoleProbs: actingOpenRoleProbs,
+        lineup: actingLineup,
+        patchPresence: ex.cm.patch_presence,
+        comfortSlider,
+        locale,
+        isBanContext: false,
+      });
+      byChamp.set(ex.cm.name, {
+        champion: ex.cm.name,
+        role: ex.role,
+        score: Number((baseAnchor - 0.85 + ex.rankVal * 0.4).toFixed(5)),
+        probability: 0.08,
+        tags: [isTr ? "Komp Koruma" : "Comp Guard"],
+        reason: isTr
+          ? `Yapısal kompozisyon dengesi için açık ${roleLabel(ex.role, locale)} seçimi`
+          : `Structural comp repair for open ${ex.role.toUpperCase()}`,
+        factors: [],
+        rosterFit: roleEval.badge,
+      });
+    }
+  };
+
+  if (criticalTankless) {
+    injectStructuralCandidates((cm, r) => (r === "top" || r === "jungle" || r === "support") && (Boolean(cm.is_tank) || cm.damage === "TANK" || cm.frontline >= 3));
+  }
+  if (needsAp) {
+    injectStructuralCandidates((cm, r) => r !== "support" && cm.damage === "AP");
+  } else if (needsAd) {
+    injectStructuralCandidates((cm, r) => r !== "support" && cm.damage === "AD");
+  } else if (criticalZeroCarry) {
+    injectStructuralCandidates((cm, r) => r !== "support" && (cm.damage === "AD" || cm.damage === "AP" || cm.damage === "MIX"));
+  }
+
+  const guarded: CoachFocusAwareSuggestion[] = [];
+  for (const item of byChamp.values()) {
+    const cm = model.champions[item.champion];
+    if (!cm) {
+      guarded.push(item);
+      continue;
+    }
+
+    const roleEval = evalRoleScopedRosterFit({
+      champion: item.champion,
+      targetRole: item.role,
+      roleProbs: cm.role_probs,
+      openRoleProbs: actingOpenRoleProbs,
+      lineup: actingLineup,
+      patchPresence: cm.patch_presence,
+      comfortSlider,
+      locale,
+      isBanContext: false,
+    });
+
+    let hardDelta = 0;
+    let softDelta = 0;
+    const notes: string[] = [];
+    let warn: string | undefined;
+
+    // 1. Eliminate cross-role flex comfort leakage on 0g Meta Reach picks at default slider=50
+    if (roleEval.isMetaReach && comfortSlider >= 35) {
+      hardDelta -= 0.42;
+      if (item.factors) {
+        item.factors = item.factors.filter((f) => f.label !== "Comfort" && f.label !== "Konfor");
+      }
+    }
+
+    const isFrontRole = item.role === "top" || item.role === "jungle" || item.role === "support";
+    const isCarryRole = item.role !== "support";
+    const isTank = Boolean(cm.is_tank || cm.damage === "TANK" || cm.frontline >= 3);
+    const wc = cm.waveclear ?? cm.range_poke;
+    const shred = cm.tank_shred ?? (cm.damage === "AD" || cm.damage === "MIX" ? 2 : 1);
+    const cc = cm.lockdown_cc ?? cm.engage;
+
+    // 2. Hard Tank / Frontline Floor
+    if (criticalTankless && isFrontRole) {
+      if (isTank) {
+        hardDelta += nPicked >= 4 ? 3.2 : 2.1;
+        notes.push(isTr ? "Eksik tank ön cepheyi kapatır" : "Fixes missing tank frontline");
+        item.tags = [isTr ? "Tank / Ön Cephe" : "Adds Tank", ...item.tags.filter((x) => x !== "Adds Tank" && x !== "Tank / Ön Cephe")].slice(0, 3);
+      } else if (cm.frontline === 2) {
+        hardDelta += 1.2;
+        notes.push(isTr ? "Ön cephe ekler" : "Adds frontline");
+      } else if (cm.frontline === 1) {
+        hardDelta -= nPicked >= 4 ? 1.85 : 1.05;
+        warn = isTr
+          ? "Uyarı: Gerçek tank yok — bu seçim takımı kırılgan bırakır"
+          : "Warning: Leaves team without a true tank frontline";
+      } else {
+        hardDelta -= nPicked >= 4 ? 3.5 : 2.1;
+        warn = isTr
+          ? "Uyarı: 0 ön cephe — bu seçim takımı tamamen tanksız bırakır"
+          : "Warning: 0 frontline — leaves team completely tankless";
+      }
+    } else if (softNeedsFront && isFrontRole && isTank) {
+      softDelta += 0.95;
+      notes.push(isTr ? "5v5 ön cephe ekler" : "Adds 5v5 tank frontline");
+    }
+
+    // 3. Hard Damage Split (including 3-tank + 1-AD!) & 0-Carry Protection
+    if (criticalZeroCarry && isCarryRole) {
+      if (cm.damage === "AD" || cm.damage === "AP" || cm.damage === "MIX") {
+        hardDelta += 2.6;
+        notes.push(isTr ? "Eksik taşıyıcı hasarı sağlar" : "Supplies missing carry DPS");
+      } else {
+        hardDelta -= 3.2;
+        warn = warn ?? (isTr ? "Uyarı: Taşıyıcı hasar yok (0 AD/AP)" : "Warning: Leaves team with 0 primary carries");
+      }
+    } else if (needsAp && isCarryRole) {
+      if (cm.damage === "AP") {
+        hardDelta += 2.3 + (enemyTanks >= 2 ? 0.7 : 0);
+        notes.push(isTr ? "Full-AD tuzağını AP ile kapatır" : "Prevents Full-AD comp");
+        item.tags = [isTr ? "AP Dengesi" : "Fixes AP Gap", ...item.tags.filter((x) => x !== "Fixes AP Gap" && x !== "AP Dengesi")].slice(0, 3);
+      } else if (cm.damage === "MIX") {
+        hardDelta += 1.0;
+      } else if (cm.damage === "AD") {
+        hardDelta -= 2.8 + (enemyTanks >= 2 ? 0.9 : 0);
+        warn = warn ?? (isTr ? "Uyarı: Full-AD (0 AP) riski — rakip zırh yığar" : "Warning: Leaves comp Full-AD (0 AP) into armor stacking");
+      }
+    } else if (needsAd && isCarryRole) {
+      if (cm.damage === "AD") {
+        hardDelta += 2.3 + (enemyTanks >= 2 ? 0.7 : 0);
+        notes.push(isTr ? "Fiziksel AD hasar açığını kapatır" : "Fixes AD damage gap");
+      } else if (cm.damage === "MIX") {
+        hardDelta += 1.0;
+      } else if (cm.damage === "AP") {
+        hardDelta -= 2.6;
+        warn = warn ?? (isTr ? "Uyarı: Full-AP (0 AD) riski" : "Warning: Leaves comp Full-AP (0 AD)");
+      }
+    }
+
+    // 4. Secondary Tactical Signals (damped for low-presence niche picks & non-starters so team DNA stays authentic!)
+    const isLowPresenceNiche = cm.patch_presence < 0.08 && cm.pro_picks < 60 && roleEval.games < 2;
+    const nichePosScale = isLowPresenceNiche ? 0.52 : roleEval.games < 2 ? 0.78 : 1.0;
+
+    // Preserve proven team starter comfort signatures when comfortSlider is balanced/high
+    if (comfortSlider >= 35 && roleEval.games >= 3 && roleEval.rawWr >= 0.45) {
+      softDelta += Math.min(0.58, 0.25 + (roleEval.rawWr - 0.42) * 0.95);
+    }
+
+    if ((needsTankShred || hasLowShredBotVsTanks) && isCarryRole) {
+      if (shred >= 3) {
+        softDelta += (hasLowShredBotVsTanks ? 1.05 : 0.85) * nichePosScale;
+        notes.push(isTr ? `${enemyTanks} tanka karşı yüksek DPS` : `High tank-shred vs ${enemyTanks} tanks`);
+      } else if (shred === 2) {
+        softDelta += 0.45 * nichePosScale;
+      } else if (enemyTanks >= 2 && shred <= 1) {
+        softDelta -= 0.4;
+      }
+    }
+    if (needsWaveclear && (item.role === "mid" || item.role === "bot")) {
+      if (wc >= 2) {
+        softDelta += 0.65 * nichePosScale;
+        if (wc === 3) notes.push(isTr ? "Güçlü dalga temizliği" : "Strong waveclear");
+      } else {
+        softDelta -= 0.75;
+      }
+    }
+    if (needsLockdown && cc >= 3) {
+      softDelta += 0.55 * nichePosScale;
+      notes.push(isTr ? "Yüksek mobiliteye karşı sert CC" : "Point-and-click lockdown vs mobility");
+    }
+    if (needsAntiDivePeel && cm.peel >= 2) {
+      softDelta += 0.48 * nichePosScale;
+    }
+    if (allyEarlyOnly >= 2 && cm.scaling >= 3 && cm.early_prio <= 1) {
+      softDelta -= 0.65;
+    } else if (allyLateOnly >= 2 && cm.early_prio >= 3 && cm.scaling <= 1) {
+      softDelta -= 0.65;
+    }
+    if (slotPhase === 1) {
+      const flexRoles = ROLES.filter((r) => (cm.role_probs[r] ?? 0) >= 0.22).length;
+      if (flexRoles >= 2) softDelta += 0.22;
+    }
+
+    // 4b. Unified 5v5 Teamfight Combos, Bot-Sup 2v2, Team-Sup, Sejuani/Yone/Nidalee, Cross-Role & Map-Economy
+    const synInc = evaluateIncrementalPickSynergy({
+      candidate: item.champion,
+      role: item.role,
+      lockedByRole,
+      allyPicks: actingPicks,
+      oppPicks,
+      starterGames: roleEval.games,
+      model,
+      locale,
+    });
+    softDelta += synInc.delta > 0 ? synInc.delta * (roleEval.games < 2 ? 0.78 : 0.95) : synInc.delta;
+    if (synInc.warning) warn = warn ?? synInc.warning;
+    for (const b of synInc.badges) notes.push(b);
+
+    const clampedSoft = Math.max(-1.6, Math.min(1.65, softDelta));
+    const delta = hardDelta + clampedSoft;
+
+    const nextScore = Number((item.score + delta).toFixed(5));
+    if (Math.abs(delta) >= 0.35 && item.factors) {
+      item.factors = [
+        ...item.factors.filter((f) => f.label !== "Comp Guard" && f.label !== "Komp Koruma"),
+        { label: isTr ? "Komp Koruma" : "Comp Guard", value: Number(delta.toFixed(2)) },
+      ]
+        .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
+        .slice(0, 4);
+    }
+
+    guarded.push({
+      ...item,
+      score: nextScore,
+      compGuardNote: notes.length > 0 ? Array.from(new Set(notes)).slice(0, 2).join(" · ") : item.compGuardNote,
+      compGuardWarning: warn ?? item.compGuardWarning,
+      synergyBadges: synInc.badges.length > 0 ? synInc.badges : item.synergyBadges,
+    });
+  }
+
+  guarded.sort((a, b) => b.score - a.score);
+  const top = guarded.slice(0, limit);
+
+  // Softmax re-normalize displayed probabilities smoothly over the guarded shortlist
+  const maxS = Math.max(...top.map((x) => x.score));
+  const exps = top.map((x) => Math.exp(Math.max(-12, x.score - maxS)));
+  const sumExp = exps.reduce((a, b) => a + b, 0) || 1;
+  return top.map((x, idx) => ({
+    ...x,
+    probability: Number(Math.min(0.88, Math.max(0.02, exps[idx] / sumExp)).toFixed(5)),
+  }));
+}
+
+// ============================================================================
+// 11B. 5-RULE PRO CROSS-ROLE COMP PAIRING BLUEPRINT ENGINE ($0 deterministic)
+// ============================================================================
+
+export type CrossRoleRuleId =
+  | "ad_mid_ap_pair"
+  | "ap_bot_ad_pair"
+  | "carry_jungle_tank_pair"
+  | "low_shred_bot_dps_pair"
+  | "power_window_sync";
+
+export interface CrossRolePairingOption {
+  champion: string;
+  role: Role;
+  playerName: string;
+  playerGames: number;
+  playerWrPct: number | null;
+  damage: string;
+  tag: string;
+}
+
+export interface CrossRoleCompBlueprint {
+  ruleId: CrossRoleRuleId;
+  tone: "info" | "warning" | "positive";
+  triggerLabel: string;
+  headline: string;
+  options: CrossRolePairingOption[];
+}
+
+/**
+ * Generates Tier-1 pro cross-lane pairing recommendations directly from locked board state,
+ * this team's actual 5-starter pools, and active GRID meta:
+ *  1) AD Mid (Yone/Jayce/Tristana/Smolder) -> Pair with AP Bot (Ziggs/Cassiopeia/Mel/Kai'Sa), AP Top (Aurora/Rumble/Gwen), or secondary AP Jungle (Lillia/Zyra/Nidalee)
+ *  2) AP Bot (Ziggs/Mel/Cassiopeia/Seraphine) -> Unlock AD Mid (Yone/Tristana/Smolder/Jayce) or AD DPS Top
+ *  3) Carry/Fragile Jungle (Nidalee/Lillia/Zyra/Viego/Kindred/Graves) -> Lock True Tank Top or Support early
+ *  4) Low Tank-Shred Bot (Jhin/Ezreal/Ziggs/Lucian) vs >=2 Enemy Tanks -> Pair Sustained Tank-Shred Mid/Top (shred>=2)
+ *  5) Double-Carry Power-Window Sync (Early snowball vs Late hyper-carry peel)
+ */
+export function computeCrossRoleCompBlueprints(params: {
+  ourResolved: ResolvedPickRole[];
+  ourOpenRoleProbs: Record<Role, number>;
+  oppPicks: string[];
+  ourLineup: Record<Role, PlayerProfile>;
+  unavailable: Set<string>;
+  model: DraftModelBundle;
+  locale: Locale;
+}): CrossRoleCompBlueprint[] {
+  const { ourResolved, ourOpenRoleProbs, oppPicks, ourLineup, unavailable, model, locale } = params;
+  if (ourResolved.length === 0) return [];
+  const isTr = locale === "tr";
+
+  const byRole = new Map<Role, { champ: string; cm: ChampionModelEntry }>();
+  let allyAd = 0;
+  let allyAp = 0;
+  let allyTrueTanks = 0;
+  let allyShred = 0;
+  let allyEarlyOnly = 0;
+  let allyLateHyper: string | null = null;
+  let allyPeel = 0;
+
+  for (const r of ourResolved) {
+    const cm = model.champions[r.champion];
+    if (!cm) continue;
+    byRole.set(r.primaryRole, { champ: r.champion, cm });
+    const dmgScale = r.primaryRole === "support" ? 0.25 : 1.0;
+    if (cm.damage === "AD") allyAd += dmgScale;
+    else if (cm.damage === "AP") allyAp += dmgScale;
+    else if (cm.damage === "MIX") {
+      allyAd += 0.5 * dmgScale;
+      allyAp += 0.5 * dmgScale;
+    }
+    if (cm.is_tank || cm.damage === "TANK" || cm.frontline >= 3) allyTrueTanks++;
+    allyShred += cm.tank_shred ?? (cm.damage === "AD" || cm.damage === "MIX" ? 2 : 1);
+    allyPeel += cm.peel;
+    if (cm.early_prio >= 3 && cm.scaling <= 1) allyEarlyOnly++;
+    if (
+      cm.scaling >= 3 &&
+      cm.early_prio <= 1 &&
+      (r.primaryRole === "bot" || r.primaryRole === "mid" || r.primaryRole === "top") &&
+      (cm.damage === "AD" || cm.damage === "AP" || cm.damage === "MIX")
+    ) {
+      allyLateHyper = r.champion;
+    }
+  }
+
+  let enemyTanks = 0;
+  let enemyEngage = 0;
+  for (const ch of oppPicks) {
+    const cm = model.champions[ch];
+    if (!cm) continue;
+    if (cm.is_tank || cm.damage === "TANK" || cm.frontline >= 2) enemyTanks++;
+    enemyEngage += cm.engage;
+  }
+
+  const isRoleOpen = (r: Role) => (ourOpenRoleProbs[r] ?? 0) >= 0.35 && !byRole.has(r);
+
+  const pickBestForRole = (
+    role: Role,
+    predicate: (cm: ChampionModelEntry, pe?: { games: number; raw_wr: number }) => boolean,
+    tagFn: (cm: ChampionModelEntry, role: Role) => string,
+    maxPerRole = 2
+  ): CrossRolePairingOption[] => {
+    const pl = ourLineup[role];
+    const poolMap = new Map(pl?.pool?.map((p) => [p.champion, p]) ?? []);
+    const cands: Array<{ opt: CrossRolePairingOption; rank: number }> = [];
+    for (const cm of Object.values(model.champions)) {
+      if (unavailable.has(cm.name)) continue;
+      const pe = poolMap.get(cm.name);
+      const rp = cm.role_probs[role] ?? 0;
+      const legalRole = rp >= 0.16 || (pe !== undefined && pe.games >= 2);
+      if (!legalRole) continue;
+      if (cm.patch_presence < 0.015 && cm.pro_picks < 12 && (!pe || pe.games < 2)) continue;
+      if (!predicate(cm, pe)) continue;
+
+      // EB-calibrated starter affinity (NO flat +1.9 handout so 0% WR / 30% WR volume traps never outrank proven meta!)
+      const ebWr = pe ? (pe.eb_wr ?? (pe.wins + 2.0) / (pe.games + 4.0)) : 0.5;
+      const starterScore = pe
+        ? Math.log1p(pe.games) * (0.3 + 1.45 * Math.max(0, ebWr - 0.38)) + (ebWr - 0.5) * 3.4
+        : 0;
+      const metaScore = cm.patch_presence * 3.0 + Math.min(1.0, cm.pro_picks / 120) * 0.75 + rp * 0.65;
+      cands.push({
+        opt: {
+          champion: cm.name,
+          role,
+          playerName: pl?.player_name ?? roleLabel(role, locale),
+          playerGames: pe?.games ?? 0,
+          playerWrPct: pe ? Math.round(pe.raw_wr * 100) : null,
+          damage: cm.damage,
+          tag: tagFn(cm, role),
+        },
+        rank: starterScore + metaScore,
+      });
+    }
+    cands.sort((a, b) => b.rank - a.rank);
+    return cands.slice(0, maxPerRole).map((x) => x.opt);
+  };
+
+  const out: CrossRoleCompBlueprint[] = [];
+
+  // Rule 1: AD Mid -> Cross-Lane AP Balance (AP/MIX Bot -> AP Top -> Secondary AP Jungle)
+  const midPick = byRole.get("mid");
+  if (midPick && midPick.cm.damage === "AD" && allyAp < 0.5) {
+    const options: CrossRolePairingOption[] = [];
+    if (isRoleOpen("bot")) {
+      options.push(
+        ...pickBestForRole(
+          "bot",
+          (cm) => cm.damage === "AP" || cm.damage === "MIX",
+          (cm) => (cm.damage === "AP" ? "AP Bot" : "MIX Bot"),
+          2
+        )
+      );
+    }
+    if (isRoleOpen("top")) {
+      options.push(
+        ...pickBestForRole(
+          "top",
+          (cm) => cm.damage === "AP",
+          () => "AP Top",
+          2
+        )
+      );
+    }
+    if (isRoleOpen("jungle")) {
+      options.push(
+        ...pickBestForRole(
+          "jungle",
+          (cm) => cm.damage === "AP" && (cm.role_probs.jungle ?? 0) >= 0.35,
+          () => (isTr ? "AP Orman (Ops.)" : "AP Jgl (Opt.)"),
+          1
+        )
+      );
+    }
+    if (options.length > 0) {
+      out.push({
+        ruleId: "ad_mid_ap_pair",
+        tone: "info",
+        triggerLabel: isTr
+          ? `AD Mid (${midPick.champ})`
+          : `AD Mid (${midPick.champ})`,
+        headline: isTr
+          ? `${midPick.champ} Mid açıkken Full-AD tuzağından kaçmak için Bot/Top (veya opsiyonel AP Orman) ile büyü hasarı eşleştir:`
+          : `With ${midPick.champ} AD Mid locked, balance magic damage via AP Bot, AP Top, or optional AP Jungle:`,
+        options: options.slice(0, 5),
+      });
+    }
+  }
+
+  // Rule 2: AP Bot -> Unlock AD Mid or AD DPS Top
+  const botPick = byRole.get("bot");
+  if (botPick && botPick.cm.damage === "AP" && allyAd < 0.5) {
+    const options: CrossRolePairingOption[] = [];
+    if (isRoleOpen("mid")) {
+      options.push(
+        ...pickBestForRole(
+          "mid",
+          (cm) => cm.damage === "AD" && (cm.role_probs.mid ?? 0) >= 0.2,
+          () => "AD Mid",
+          2
+        )
+      );
+    }
+    if (isRoleOpen("top")) {
+      options.push(
+        ...pickBestForRole(
+          "top",
+          (cm) => cm.damage === "AD" && (cm.tank_shred ?? 1) >= 2,
+          () => "AD DPS Top",
+          2
+        )
+      );
+    }
+    if (options.length > 0) {
+      out.push({
+        ruleId: "ap_bot_ad_pair",
+        tone: "positive",
+        triggerLabel: isTr ? `AP Bot (${botPick.champ})` : `AP Bot (${botPick.champ})`,
+        headline: isTr
+          ? `${botPick.champ} AP Bot kilitlendi — kule/Baron ve fiziksel DPS dengesi için AD Mid veya AD Top açıldı:`
+          : `${botPick.champ} AP Bot unlocks AD Mid or physical-DPS Top for tower/Baron balance:`,
+        options: options.slice(0, 4),
+      });
+    }
+  }
+
+  // Rule 3: Fragile / Carry Jungle -> Proactive Tank Frontline Lock in Top or Support
+  const jglPick = byRole.get("jungle");
+  if (
+    jglPick &&
+    !jglPick.cm.is_tank &&
+    jglPick.cm.damage !== "TANK" &&
+    jglPick.cm.frontline <= 1 &&
+    allyTrueTanks === 0
+  ) {
+    const options: CrossRolePairingOption[] = [];
+    if (isRoleOpen("top")) {
+      options.push(
+        ...pickBestForRole(
+          "top",
+          (cm) => Boolean(cm.is_tank || cm.damage === "TANK" || cm.frontline >= 3),
+          () => (isTr ? "Tank Top" : "Tank Top"),
+          2
+        )
+      );
+    }
+    if (isRoleOpen("support")) {
+      options.push(
+        ...pickBestForRole(
+          "support",
+          (cm) => Boolean(cm.is_tank || cm.damage === "TANK" || cm.frontline >= 3),
+          () => (isTr ? "Tank Destek" : "Tank Sup"),
+          2
+        )
+      );
+    }
+    if (options.length > 0) {
+      out.push({
+        ruleId: "carry_jungle_tank_pair",
+        tone: "warning",
+        triggerLabel: isTr
+          ? `Carry Orman (${jglPick.champ})`
+          : `Carry Jungle (${jglPick.champ})`,
+        headline: isTr
+          ? `${jglPick.champ} kırılgan/carry ormancı — takımın tanksız kalmaması için Top veya Destek'te gerçek Tank kilitle:`
+          : `${jglPick.champ} is a fragile/carry jungler — lock a primary Tank in Top or Support early:`,
+        options: options.slice(0, 4),
+      });
+    }
+  }
+
+  // Rule 4: Low Tank-Shred Bot vs >=2 Enemy Tanks -> Sustained Tank-Shred Mid or Top
+  if (
+    botPick &&
+    (botPick.cm.tank_shred ?? 2) <= 1 &&
+    enemyTanks >= 2 &&
+    allyShred <= 3
+  ) {
+    const options: CrossRolePairingOption[] = [];
+    if (isRoleOpen("mid")) {
+      options.push(
+        ...pickBestForRole(
+          "mid",
+          (cm) => (cm.tank_shred ?? 1) >= 2 && cm.damage !== "TANK",
+          (cm) => ((cm.tank_shred ?? 1) >= 3 ? (isTr ? "Tank Eritici" : "Tank Shred") : "DPS Mid"),
+          2
+        )
+      );
+    }
+    if (isRoleOpen("top")) {
+      options.push(
+        ...pickBestForRole(
+          "top",
+          (cm) => (cm.tank_shred ?? 1) >= 2 && cm.damage !== "TANK",
+          (cm) => ((cm.tank_shred ?? 1) >= 3 ? (isTr ? "Tank Eritici" : "Tank Shred") : "DPS Top"),
+          2
+        )
+      );
+    }
+    if (options.length > 0) {
+      out.push({
+        ruleId: "low_shred_bot_dps_pair",
+        tone: "warning",
+        triggerLabel: isTr
+          ? `${botPick.champ} vs ${enemyTanks} Tank`
+          : `${botPick.champ} vs ${enemyTanks} Tanks`,
+        headline: isTr
+          ? `${botPick.champ} tek başına ${enemyTanks} tankı eritemez — Mid veya Top'a sürekli DPS / %can hasarı ekle:`
+          : `${botPick.champ} lacks tank-shred vs ${enemyTanks} enemy tanks — add sustained DPS in Mid or Top:`,
+        options: options.slice(0, 4),
+      });
+    }
+  }
+
+  // Rule 5: Double-Carry Power-Window Sync (Late Hyper-Carry + Heavy Enemy Engage -> Peel; Early Snowball -> Tempo)
+  if (allyLateHyper && enemyEngage >= 7 && allyPeel <= 3 && isRoleOpen("support")) {
+    const peelOpts = pickBestForRole(
+      "support",
+      (cm) => cm.peel >= 3,
+      () => (isTr ? "Koruma / Peel" : "Anti-Dive Peel"),
+      3
+    );
+    if (peelOpts.length > 0) {
+      out.push({
+        ruleId: "power_window_sync",
+        tone: "info",
+        triggerLabel: isTr
+          ? `Geç Taşıyıcı (${allyLateHyper})`
+          : `Hyper-Carry (${allyLateHyper})`,
+        headline: isTr
+          ? `${allyLateHyper} geç oyunda kazanıyor ama rakibin başlatması yüksek (${enemyEngage}) — Destek'te koruma (Peel) eşleştir:`
+          : `${allyLateHyper} outscales vs heavy enemy engage (${enemyEngage}) — pair with anti-dive Peel Support:`,
+        options: peelOpts,
+      });
+    }
+  } else if (allyEarlyOnly >= 2 && (isRoleOpen("mid") || isRoleOpen("bot"))) {
+    const tempoOpts: CrossRolePairingOption[] = [];
+    if (isRoleOpen("mid")) {
+      tempoOpts.push(
+        ...pickBestForRole(
+          "mid",
+          (cm) => cm.early_prio >= 2 && cm.scaling >= 2 && cm.damage !== "TANK",
+          () => (isTr ? "Orta-Oyun Tempo" : "Mid-Game Tempo"),
+          2
+        )
+      );
+    }
+    if (isRoleOpen("bot")) {
+      tempoOpts.push(
+        ...pickBestForRole(
+          "bot",
+          (cm) => cm.early_prio >= 2 && cm.damage !== "TANK",
+          () => (isTr ? "Erken Prio" : "Lane Prio"),
+          2
+        )
+      );
+    }
+    if (tempoOpts.length > 0) {
+      out.push({
+        ruleId: "power_window_sync",
+        tone: "info",
+        triggerLabel: isTr ? "Erken Tempo Penceresi" : "Early Tempo Window",
+        headline: isTr
+          ? `Komp erken kartopuna kurulu (${allyEarlyOnly} erken şampiyon) — pasif geç-oyun seçimi yerine harita prio'lu eşleşme seç:`
+          : `Comp spikes early (${allyEarlyOnly} early picks) — avoid passive late scalers; pair with prio/mid-game tempo:`,
+        options: tempoOpts.slice(0, 3),
+      });
+    }
+  }
+
+  return out.slice(0, 3);
+}
+
+// ============================================================================
+// 11C. COORDINATED MULTI-LANE COMP PACKAGES (2, 3 & 4-SLOT PRO REWRITES)
+// ============================================================================
+
+export interface CoordinatedCompPackage {
+  id: string;
+  slotCount: number; // 2, 3, or 4 synchronized changes
+  title: string;
+  changes: Partial<Record<Role, string>>;
+  rationale: string;
+  synergyTag: string;
+}
+
+/**
+ * Generates archetype-adaptive 2, 3, and 4-slot synchronized multi-lane pro packages tailored to
+ * THIS team's actual starter pools (`eb_wr`), Hard Fearless burns, enemy counter-archetype
+ * (anti-dive Protect-the-Carry vs heavy dive, 5v5 Engage/Wombo vs poke/backline, Front-to-Back Tank-Shred
+ * vs tanks, Cross-Lane AD Mid + AP Bot, and AP Top + AD Mid Flex), and full 5v5 synergy self-validation!
+ */
+export function computeCoordinatedCompPackages(params: {
+  currentPicks: Partial<Record<Role, string>>;
+  oppPicks: string[];
+  ourLineup: Record<Role, PlayerProfile>;
+  unavailable: Set<string>;
+  model: DraftModelBundle;
+  locale: Locale;
+}): CoordinatedCompPackage[] {
+  const { currentPicks, oppPicks, ourLineup, unavailable, model, locale } = params;
+  const isTr = locale === "tr";
+
+  const enemyTanks = oppPicks.filter((ch) => {
+    const cm = model.champions[ch];
+    return Boolean(cm && (cm.is_tank || cm.damage === "TANK" || cm.frontline >= 2));
+  }).length;
+  const enemyEngage = oppPicks.reduce((a, ch) => a + (model.champions[ch]?.engage ?? 0), 0);
+  const enemyPoke = oppPicks.filter((ch) => (model.champions[ch]?.range_poke ?? 0) >= 3).length;
+
+  const starterScoreOf = (role: Role, champ: string): number => {
+    const pe = ourLineup[role]?.pool?.find((p) => p.champion === champ);
+    if (!pe || pe.games <= 0) return 0;
+    const ebWr = pe.eb_wr ?? (pe.wins + 2.0) / (pe.games + 4.0);
+    return Math.log1p(pe.games) * (0.45 + 1.85 * Math.max(0, ebWr - 0.36)) + (ebWr - 0.5) * 4.2 + (pe.hot_streak ? 0.35 : 0);
+  };
+
+  const pickBest = (
+    role: Role,
+    exclude: Set<string>,
+    predicate: (cm: ChampionModelEntry) => boolean,
+    bonusFn?: (cm: ChampionModelEntry) => number
+  ): string | null => {
+    const pl = ourLineup[role];
+    const poolMap = new Map(pl?.pool?.map((p) => [p.champion, p]) ?? []);
+    let best: { name: string; score: number } | null = null;
+    for (const cm of Object.values(model.champions)) {
+      if (exclude.has(cm.name)) continue;
+      const pe = poolMap.get(cm.name);
+      const rp = cm.role_probs[role] ?? 0;
+      const minRp = role === "bot" && cm.damage === "AP" ? 0.16 : role === "jungle" ? 0.35 : 0.2;
+      if (rp < minRp && (!pe || pe.games < 2)) continue;
+      if (cm.patch_presence < 0.015 && cm.pro_picks < 12 && (!pe || pe.games < 2)) continue;
+      if (!predicate(cm)) continue;
+      const isFringeNoPool = !pe && cm.patch_presence < 0.06 && cm.pro_picks < 55;
+      const starter = starterScoreOf(role, cm.name);
+      const meta = cm.patch_presence * 2.1 + Math.min(1.0, cm.pro_picks / 140) * 0.55 + rp * 0.45;
+      const extra = bonusFn ? bonusFn(cm) : 0;
+      const sc = starter * 1.35 + meta + extra - (isFringeNoPool ? 1.5 : 0);
+      if (!best || sc > best.score) best = { name: cm.name, score: sc };
+    }
+    return best?.name ?? null;
+  };
+
+  interface ScoredCandidatePkg {
+    pkg: CoordinatedCompPackage;
+    archetypeBonus: number;
+    comfortAvg: number;
+  }
+  const rawCandidates: ScoredCandidatePkg[] = [];
+
+  const registerPkg = (pkg: CoordinatedCompPackage, archetypeBonus: number) => {
+    const entries = Object.entries(pkg.changes) as Array<[Role, string]>;
+    const comfortAvg =
+      entries.length > 0
+        ? entries.reduce((acc, [r, ch]) => acc + starterScoreOf(r, ch), 0) / entries.length
+        : 0;
+    rawCandidates.push({ pkg, archetypeBonus, comfortAvg });
+  };
+
+  // Archetype 1 (2-Slot): Front-to-Back AP Control/Shred Mid + Sustained DPS Bot (preserves Support synergy)
+  {
+    const ex = new Set(unavailable);
+    const curSup = currentPicks.support;
+    const apMid = pickBest(
+      "mid",
+      ex,
+      (cm) => cm.damage === "AP" && (cm.waveclear ?? cm.range_poke) >= 2 && (enemyTanks >= 2 ? (cm.tank_shred ?? 1) >= 2 : true),
+      (cm) => (cm.tank_shred ?? 1) * 0.4 + cm.peel * 0.25 + (OBJECTIVE_ZONE_CONTROLLERS.has(cm.name) ? 0.35 : 0)
+    );
+    if (apMid) ex.add(apMid);
+    const dpsBot = pickBest(
+      "bot",
+      ex,
+      (cm) => cm.damage !== "AP" && cm.damage !== "TANK" && (cm.tank_shred ?? 2) >= (enemyTanks >= 2 ? 2 : 1),
+      (cm) =>
+        (cm.tank_shred ?? 2) * 0.45 +
+        (curSup ? evaluateBotSupDuo(cm.name, curSup, enemyEngage, Object.values(currentPicks).filter(Boolean) as string[], model, locale).delta * 0.65 : 0)
+    );
+    if (apMid && dpsBot && (apMid !== currentPicks.mid || dpsBot !== currentPicks.bot)) {
+      const changes: Partial<Record<Role, string>> = {};
+      if (apMid !== currentPicks.mid) changes.mid = apMid;
+      if (dpsBot !== currentPicks.bot) changes.bot = dpsBot;
+      const cnt = Object.keys(changes).length;
+      if (cnt >= 2) {
+        const synNote = curSup
+          ? evaluateBotSupDuo(dpsBot, curSup, enemyEngage, Object.values(currentPicks).filter(Boolean) as string[], model, locale).label
+          : `${apMid} + ${dpsBot}`;
+        registerPkg(
+          {
+            id: "pkg_2slot_ap_mid_shred_bot",
+            slotCount: cnt,
+            title: isTr ? `2-Slot Ön-Arka Çekirdek (${apMid} + ${dpsBot})` : `2-Slot Front-to-Back Core (${apMid} + ${dpsBot})`,
+            changes,
+            rationale: isTr
+              ? `${enemyTanks >= 2 ? `${enemyTanks} tanka karşı ` : ""}AP alan kontrolü + yüksek tank-eritme ADC dengesini ${curSup ? `${curSup} uyumuyla` : ""} birlikte çözer.`
+              : `Solves AP control + sustained tank-shred ADC${enemyTanks >= 2 ? ` into ${enemyTanks} tanks` : ""}${curSup ? ` while preserving ${curSup} synergy` : ""}.`,
+            synergyTag: synNote,
+          },
+          enemyTanks >= 2 ? 1.1 : 0.45
+        );
+      }
+    }
+  }
+
+  // Archetype 2 (3-Slot): Cross-Lane AD Mid + AP Bot + Matching CC/Poke Support (starter-driven, zero Yone hardcode!)
+  {
+    const ex = new Set(unavailable);
+    const adMid = pickBest("mid", ex, (cm) => cm.damage === "AD" && (cm.role_probs.mid ?? 0) >= 0.2);
+    if (adMid) ex.add(adMid);
+    const apBot = pickBest("bot", ex, (cm) => cm.damage === "AP", (cm) => (cm.waveclear ?? 2) * 0.25);
+    if (apBot) ex.add(apBot);
+    const fitSup = pickBest(
+      "support",
+      ex,
+      (cm) =>
+        (HARD_CC_ENGAGE_SUPS.has(cm.name) || POKE_PUSH_SUPS.has(cm.name)) &&
+        !AA_BUFF_ENCHANTERS.has(cm.name) &&
+        cm.name !== "Braum",
+      (cm) =>
+        (cm.is_tank || cm.frontline >= 3 ? 0.65 : 0) +
+        (adMid && (adMid === "Yone" || adMid === "Yasuo") && KNOCKUP_ENABLERS.has(cm.name) ? 0.65 : 0) +
+        (enemyEngage >= 8 && cm.peel >= 2 ? 0.4 : 0)
+    );
+    if (adMid && apBot && fitSup) {
+      const changes: Partial<Record<Role, string>> = {};
+      if (adMid !== currentPicks.mid) changes.mid = adMid;
+      if (apBot !== currentPicks.bot) changes.bot = apBot;
+      if (fitSup !== currentPicks.support) changes.support = fitSup;
+      const cnt = Object.keys(changes).length;
+      if (cnt >= 2) {
+        registerPkg(
+          {
+            id: "pkg_3slot_ad_mid_ap_bot_sup",
+            slotCount: cnt,
+            title: isTr
+              ? `${cnt}-Slot Çapraz Hasar Paketi (${adMid} Mid + ${apBot} Bot + ${fitSup} Destek)`
+              : `${cnt}-Slot Cross-Lane Package (${adMid} Mid + ${apBot} Bot + ${fitSup} Sup)`,
+            changes,
+            rationale: isTr
+              ? `${adMid} AD Mid + ${apBot} AP Bot ile hasarı dengeler; ${fitSup} hem ${apBot} ile 2v2 uyumlu hem de ${adMid} için CC/başlatma kurar.`
+              : `Balances ${adMid} AD Mid with ${apBot} AP Bot, aligning ${fitSup} for AP-Bot CC/push synergy and ${adMid} setup.`,
+            synergyTag: `${apBot} + ${fitSup} · ${adMid} ${isTr ? "kurulum" : "setup"}`,
+          },
+          0.55
+        );
+      }
+    }
+  }
+
+  // Archetype 3 (3-4 Slot): Protect-the-Carry / Anti-Dive Scaling (Team's Hyper-Carry Bot + Warden/Peel Sup + Frontline Tank Top + Zone Mid)
+  {
+    const ex = new Set(unavailable);
+    const curJgl = currentPicks.jungle;
+    const isSejJgl = curJgl === "Sejuani";
+    const tankTop = pickBest(
+      "top",
+      ex,
+      (cm) => Boolean(cm.is_tank || cm.damage === "TANK" || cm.frontline >= 3),
+      (cm) => (isSejJgl && MELEE_CHAMPS.has(cm.name) ? 0.65 : 0) + cm.peel * 0.25
+    );
+    if (tankTop) ex.add(tankTop);
+    const zoneMid = pickBest(
+      "mid",
+      ex,
+      (cm) => cm.damage === "AP" && (OBJECTIVE_ZONE_CONTROLLERS.has(cm.name) || cm.peel >= 2),
+      (cm) => cm.scaling * 0.35 + cm.peel * 0.35
+    );
+    if (zoneMid) ex.add(zoneMid);
+    const hyperBot = pickBest(
+      "bot",
+      ex,
+      (cm) => HYPER_CARRY_BOTS.has(cm.name) || (cm.damage === "AD" && cm.scaling >= 3),
+      (cm) => (cm.tank_shred ?? 2) * 0.4
+    );
+    if (hyperBot) ex.add(hyperBot);
+    const preMelees = [tankTop, zoneMid, hyperBot].filter((c) => Boolean(c && MELEE_CHAMPS.has(c))).length;
+    const needMeleeSup = isSejJgl && preMelees < 2;
+    const peelSup = pickBest(
+      "support",
+      ex,
+      (cm) => PEEL_WARDEN_SUPS.has(cm.name) && (!needMeleeSup || MELEE_CHAMPS.has(cm.name)),
+      (cm) =>
+        cm.peel * 0.4 +
+        (hyperBot ? evaluateBotSupDuo(hyperBot, cm.name, enemyEngage, [tankTop ?? "", zoneMid ?? "", hyperBot], model, locale).delta * 0.65 : 0)
+    );
+    const resolvedSup =
+      peelSup ?? (needMeleeSup && currentPicks.support && MELEE_CHAMPS.has(currentPicks.support) ? currentPicks.support : null);
+    if (tankTop && zoneMid && hyperBot && resolvedSup) {
+      const changes: Partial<Record<Role, string>> = {};
+      if (tankTop !== currentPicks.top) changes.top = tankTop;
+      if (zoneMid !== currentPicks.mid) changes.mid = zoneMid;
+      if (hyperBot !== currentPicks.bot) changes.bot = hyperBot;
+      if (resolvedSup !== currentPicks.support) changes.support = resolvedSup;
+      const cnt = Object.keys(changes).length;
+      if (cnt >= 3) {
+        registerPkg(
+          {
+            id: "pkg_antidive_protect_carry",
+            slotCount: cnt,
+            title: isTr
+              ? `${cnt}-Slot Taşıyıcı Koru / Anti-Dive (${hyperBot} + ${resolvedSup} + ${tankTop})`
+              : `${cnt}-Slot Protect-the-Carry (${hyperBot} + ${resolvedSup} + ${tankTop})`,
+            changes,
+            rationale: isTr
+              ? `${tankTop} ön safı ve ${resolvedSup} koruması ile ${hyperBot} geç oyun taşıyıcısını güvene alır; ${zoneMid} objektif çukuru kapatır.`
+              : `Anchors ${hyperBot} late carry behind ${tankTop} frontline and ${resolvedSup} anti-dive peel, with ${zoneMid} controlling objective chokes.`,
+            synergyTag: `${hyperBot} + ${resolvedSup} · ${isTr ? "Anti-Dive" : "Anti-Dive"}`,
+          },
+          enemyEngage >= 8 ? 1.25 : 0.65
+        );
+      }
+    }
+  }
+
+  // Archetype 4 (3-4 Slot): 5v5 Engage / Wombo Dive (Initiator Top/Sup + AoE Wombo Mid + Follow-Up Bot)
+  {
+    const ex = new Set(unavailable);
+    const curJgl = currentPicks.jungle;
+    const womboMid = pickBest(
+      "mid",
+      ex,
+      (cm) => cm.damage === "AP" && AOE_WOMBO_PAYOFFS.has(cm.name),
+      (cm) => (curJgl && BALL_DELIVERY_PARTNERS.has(curJgl) && cm.name === "Orianna" ? 0.95 : 0) + (cm.waveclear ?? 2) * 0.25
+    );
+    if (womboMid) ex.add(womboMid);
+    const initTop = pickBest(
+      "top",
+      ex,
+      (cm) => PRIMARY_INITIATORS.has(cm.name) || cm.engage >= 2,
+      (cm) =>
+        (womboMid === "Orianna" && BALL_DELIVERY_PARTNERS.has(cm.name) ? 0.65 : 0) +
+        (cm.is_tank || cm.frontline >= 2 ? 0.45 : 0)
+    );
+    if (initTop) ex.add(initTop);
+    const engageSup = pickBest(
+      "support",
+      ex,
+      (cm) => HARD_CC_ENGAGE_SUPS.has(cm.name) && (cm.engage >= 2 || Boolean(cm.is_tank)),
+      (cm) =>
+        (womboMid === "Orianna" && BALL_DELIVERY_PARTNERS.has(cm.name) ? 0.6 : 0) + cm.engage * 0.25
+    );
+    if (engageSup) ex.add(engageSup);
+    const followBot = pickBest(
+      "bot",
+      ex,
+      (cm) => cm.damage !== "AP" && cm.damage !== "TANK",
+      (cm) =>
+        (engageSup ? evaluateBotSupDuo(cm.name, engageSup, enemyEngage, [initTop ?? "", womboMid ?? "", engageSup], model, locale).delta * 0.75 : 0) +
+        (cm.tank_shred ?? 2) * 0.35
+    );
+    if (initTop && womboMid && followBot && engageSup) {
+      const changes: Partial<Record<Role, string>> = {};
+      if (initTop !== currentPicks.top) changes.top = initTop;
+      if (womboMid !== currentPicks.mid) changes.mid = womboMid;
+      if (followBot !== currentPicks.bot) changes.bot = followBot;
+      if (engageSup !== currentPicks.support) changes.support = engageSup;
+      const cnt = Object.keys(changes).length;
+      if (cnt >= 3) {
+        const comboTitle =
+          womboMid === "Orianna" && (BALL_DELIVERY_PARTNERS.has(initTop) || BALL_DELIVERY_PARTNERS.has(engageSup))
+            ? "Ball Delivery"
+            : "5v5 Wombo";
+        registerPkg(
+          {
+            id: "pkg_5v5_wombo_engage",
+            slotCount: cnt,
+            title: isTr
+              ? `${cnt}-Slot ${comboTitle} (${initTop} + ${womboMid} + ${engageSup})`
+              : `${cnt}-Slot ${comboTitle} (${initTop} + ${womboMid} + ${engageSup})`,
+            changes,
+            rationale: isTr
+              ? `${initTop} + ${engageSup} çoklu başlatmasıyla ${womboMid} alan ultisini birleştirir; ${followBot} savaş temizliği ve objektif DPS'i sağlar.`
+              : `Layers ${initTop} + ${engageSup} hard engage directly into ${womboMid} AoE payoff while ${followBot} cleans up fights & objectives.`,
+            synergyTag: `${comboTitle}: ${initTop} → ${womboMid}`,
+          },
+          enemyPoke >= 2 ? 1.3 : 0.75
+        );
+      }
+    }
+  }
+
+  // Archetype 5 (4-Slot): AP Top + AD Mid Flex Identity (only rises when team pools genuinely back it!)
+  {
+    const ex = new Set(unavailable);
+    const curJgl = currentPicks.jungle;
+    const isSejuaniJgl = curJgl === "Sejuani";
+    const apTop = pickBest(
+      "top",
+      ex,
+      (cm) => cm.damage === "AP",
+      (cm) =>
+        (cm.tank_shred ?? 1) * 0.35 +
+        (isSejuaniJgl && MELEE_CHAMPS.has(cm.name) ? 0.8 : 0) +
+        (AOE_WOMBO_PAYOFFS.has(cm.name) ? 0.25 : 0)
+    );
+    if (apTop) ex.add(apTop);
+    const adMid = pickBest(
+      "mid",
+      ex,
+      (cm) => cm.damage === "AD" && (cm.role_probs.mid ?? 0) >= 0.2,
+      (cm) => (isSejuaniJgl && MELEE_CHAMPS.has(cm.name) ? 0.45 : 0)
+    );
+    if (adMid) ex.add(adMid);
+    const shredBot = pickBest(
+      "bot",
+      ex,
+      (cm) => cm.damage !== "AP" && cm.damage !== "TANK" && (cm.tank_shred ?? 2) >= 2,
+      (cm) => (cm.tank_shred ?? 2) * 0.4
+    );
+    if (shredBot) ex.add(shredBot);
+    const preMeleeCount = [apTop, adMid, shredBot].filter((c) => Boolean(c && MELEE_CHAMPS.has(c))).length;
+    const needMeleeSup = isSejuaniJgl && preMeleeCount < 2;
+    const peelTankSup = pickBest(
+      "support",
+      ex,
+      (cm) =>
+        (Boolean(cm.is_tank || cm.frontline >= 3) || PEEL_WARDEN_SUPS.has(cm.name)) &&
+        (!needMeleeSup || MELEE_CHAMPS.has(cm.name)),
+      (cm) =>
+        (Boolean(cm.is_tank || cm.frontline >= 3) ? 0.55 : 0) +
+        (shredBot ? evaluateBotSupDuo(shredBot, cm.name, enemyEngage, [apTop ?? "", adMid ?? "", shredBot], model, locale).delta * 0.65 : 0) +
+        ((adMid === "Yone" || adMid === "Yasuo") && KNOCKUP_ENABLERS.has(cm.name) ? 0.5 : 0)
+    );
+    const resolvedSup =
+      peelTankSup ?? (needMeleeSup && currentPicks.support && MELEE_CHAMPS.has(currentPicks.support) ? currentPicks.support : null);
+    if (apTop && adMid && shredBot && resolvedSup) {
+      const changes: Partial<Record<Role, string>> = {};
+      if (apTop !== currentPicks.top) changes.top = apTop;
+      if (adMid !== currentPicks.mid) changes.mid = adMid;
+      if (shredBot !== currentPicks.bot) changes.bot = shredBot;
+      if (resolvedSup !== currentPicks.support) changes.support = resolvedSup;
+      const cnt = Object.keys(changes).length;
+      if (cnt >= 3) {
+        registerPkg(
+          {
+            id: "pkg_4slot_ap_top_ad_mid_duo",
+            slotCount: cnt,
+            title: isTr
+              ? `${cnt}-Slot Çapraz AP Üst + AD Orta (${apTop} + ${adMid} + ${shredBot})`
+              : `${cnt}-Slot AP Top + AD Mid Pivot (${apTop} + ${adMid} + ${shredBot})`,
+            changes,
+            rationale: isTr
+              ? `${apTop} AP Top ile ${adMid} AD Mid'i açar; ${shredBot} + ${resolvedSup} alt koridor uyumu, 5v5 kombo ve ön cephe dengesini birlikte kurar.`
+              : `${apTop} AP Top unlocks ${adMid} AD Mid while pairing ${shredBot} + ${resolvedSup} for cohesive Bot–Sup, 5v5 teamfight & frontline.`,
+            synergyTag: `${shredBot} + ${resolvedSup} · AP Top + AD Mid`,
+          },
+          0.55
+        );
+      }
+    }
+  }
+
+  // Self-Validation Gate + Team-Authenticity Ranking + Anti-Clone Diversity Filter!
+  const basePicksList = Object.values(currentPicks).filter((x): x is string => Boolean(x));
+  const baseWarnCount =
+    basePicksList.length >= 4
+      ? evaluateCompSynergySide(basePicksList, oppPicks, model, locale, currentPicks).warnings.length
+      : 99;
+
+  const validated = rawCandidates
+    .map(({ pkg, archetypeBonus, comfortAvg }) => {
+      const merged: Partial<Record<Role, string>> = { ...currentPicks, ...pkg.changes };
+      const mergedList = Object.values(merged).filter((x): x is string => Boolean(x));
+      if (mergedList.length < 4) {
+        return { pkg, totalRank: comfortAvg * 1.4 + archetypeBonus + 5.5, warns: 0 };
+      }
+      const audit = evaluateCompSynergySide(mergedList, oppPicks, model, locale, merged);
+      const comboNote = audit.highlights[0] ? ` · ${audit.highlights[0]}` : "";
+      const totalRank = audit.score * 0.85 + comfortAvg * 1.45 + archetypeBonus;
+      return {
+        pkg: {
+          ...pkg,
+          synergyTag: `${audit.score.toFixed(1)}/10${comboNote}`,
+        },
+        totalRank,
+        warns: audit.warnings.length,
+      };
+    })
+    .filter((x) => x.warns === 0 || x.warns <= baseWarnCount)
+    .sort((a, b) => a.warns - b.warns || b.totalRank - a.totalRank);
+
+  // Pick up to 3 genuinely distinct packages: 1 surgical 2-slot fix (when available) + 2 distinct 3-4 slot identity pivots!
+  const chosen: CoordinatedCompPackage[] = [];
+  const isDistinctFromChosen = (pkg: CoordinatedCompPackage): boolean => {
+    const candVals = new Set(Object.values(pkg.changes));
+    return !chosen.some((prev) => {
+      const prevVals = new Set(Object.values(prev.changes));
+      let shared = 0;
+      for (const c of candVals) if (prevVals.has(c)) shared++;
+      return shared >= Math.min(candVals.size, prevVals.size) - 1 && shared >= 2;
+    });
+  };
+  const bestTwoSlot = validated.find((c) => c.pkg.slotCount === 2);
+  const topMultiSlot = validated.filter((c) => c.pkg.slotCount >= 3);
+  for (const cand of topMultiSlot) {
+    if (chosen.length >= (bestTwoSlot ? 2 : 3)) break;
+    if (isDistinctFromChosen(cand.pkg)) chosen.push(cand.pkg);
+  }
+  if (bestTwoSlot && chosen.length < 3 && isDistinctFromChosen(bestTwoSlot.pkg)) {
+    chosen.push(bestTwoSlot.pkg);
+  }
+  for (const cand of validated) {
+    if (chosen.length >= 3) break;
+    if (!chosen.includes(cand.pkg) && isDistinctFromChosen(cand.pkg)) {
+      chosen.push(cand.pkg);
+    }
+  }
+  return chosen;
+}
+
 // ============================================================================
 // 12. FAZ 2 — LIVE OPPONENT PICK & PLAYER-LEVEL FLEX INTELLIGENCE
 // ============================================================================
@@ -3564,6 +4994,10 @@ export interface LiveCounterOption {
   games: number;
   eloEdgePct: number;
   avgGd14: number | null;
+  /** Distinguishes true lane bullies/winners from scaling counters that concede early lane GD@14 but outscale to win. */
+  counterType: "lane_counter" | "scaling_counter";
+  /** True when pro matchup sample is small (< 8 games) and should be interpreted cautiously. */
+  lowSample: boolean;
   ourPlayerName: string;
   ourPlayerGames: number;
   ourPlayerWrPct: number | null;
@@ -3774,9 +5208,14 @@ export function buildOpponentLockInIntel(params: {
                   (ourHit.raw_wr >= 0.55 ? 0.75 : ourHit.raw_wr >= 0.45 ? 0.25 : -0.2)
               )
           : 0;
+        const sampleWeight = Math.min(1, lc.games / 12) * (lc.games < 6 ? 0.78 : 1.0);
         const sc =
-          Math.min(1, lc.games / 10) * (lc.elo_edge * 22 + Math.max(0, (lc.avg_gd14 ?? 0) / 260)) +
+          sampleWeight * (lc.elo_edge * 22 + Math.max(0, (lc.avg_gd14 ?? 0) / 260)) +
           comfortBonus;
+        const counterType: LiveCounterOption["counterType"] =
+          lc.avg_gd14 !== null && lc.avg_gd14 <= -120 && lc.elo_edge > 0
+            ? "scaling_counter"
+            : "lane_counter";
         list.push({
           champion: lc.champ,
           ddKey: model.champions[lc.champ]?.dd_key,
@@ -3784,6 +5223,8 @@ export function buildOpponentLockInIntel(params: {
           games: lc.games,
           eloEdgePct: Number((lc.elo_edge * 100).toFixed(1)),
           avgGd14: lc.avg_gd14 !== null ? Math.round(lc.avg_gd14) : null,
+          counterType,
+          lowSample: lc.games < 8,
           ourPlayerName: ourStarter?.player_name ?? roleLabel(r, locale),
           ourPlayerGames: ourHit?.games ?? 0,
           ourPlayerWrPct: ourHit ? Math.round(ourHit.raw_wr * 100) : null,

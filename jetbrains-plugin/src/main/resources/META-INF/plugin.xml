@@ -1,0 +1,34 @@
+<idea-plugin>
+    <id>com.drift.esports.jetbrains</id>
+    <name>d-Rift — Pro LoL Fearless Draft Coach &amp; Linter</name>
+    <vendor url="https://github.com/m-tkaya/d-Rift">d-Rift Esports</vendor>
+
+    <description><![CDATA[
+        Native JetBrains IDE companion for <b>d-Rift</b> (Cloud9 &times; JetBrains Hackathon 2026).<br/>
+        <ul>
+            <li><b>Live Hard Fearless Inspection</b> on <code>*.drift.json</code> Bo5 Coach Packs (duplicate burns, unknown champions, opponent Phase-1 ban risk, off-role alerts).</li>
+            <li><b>Alt+Enter Safe Pivot Quick-Fixes</b> backed by real official GRID starter pools &amp; Tier-1 patch presence.</li>
+            <li><b>d-Rift Scout Tool Window</b> surfacing matchup summary, 2026 First Selection (RoFS) single-axis calls, and Opponent Role Pinch cliffs directly inside PyCharm, WebStorm, and IntelliJ IDEA.</li>
+        </ul>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.json</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <localInspection
+                language="JSON"
+                shortName="DRiftCoachPackInspection"
+                displayName="d-Rift Hard Fearless &amp; Ban-Risk Coach Pack Linter"
+                groupName="d-Rift Esports"
+                enabledByDefault="true"
+                level="ERROR"
+                implementationClass="com.drift.plugin.inspection.DRiftCoachPackInspection"/>
+
+        <toolWindow
+                id="d-Rift Scout"
+                anchor="right"
+                factoryClass="com.drift.plugin.toolwindow.DRiftScoutToolWindowFactory"
+                icon="AllIcons.Toolwindows.ToolWindowInspection"/>
+    </extensions>
+</idea-plugin>

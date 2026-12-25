@@ -820,7 +820,14 @@ export function ScoutingWorkspace({
                               ({card.with_k}/{card.with_n}g)
                             </span>
                           </span>
-                          <span className="text-[#FB7185]">
+                          <span
+                            title={
+                              locale === "tr"
+                                ? "Oyuncunun kendi kazanma tabanına doğru Empirical Bayes (κ=4) ile düzeltilmiş kapatma düşüşü — küçük örneklemlerde (örn. 4/4) abartıyı önler."
+                                : "Empirical Bayes shrunk (κ=4 toward player's baseline) win-rate drop when denied — prevents small-sample exaggeration."
+                            }
+                            className="text-[#FB7185] cursor-help"
+                          >
                             −{Math.round((card.wr_drop_when_denied ?? 0) * 100)}pp {locale === "tr" ? "düşüş" : "denied"}
                           </span>
                         </div>
@@ -2410,7 +2417,14 @@ export function ScoutingWorkspace({
                       </div>
                       <div className="text-[9px] text-[#71717A]">Herald {Math.round(summ.herald_rate * 100)}%</div>
                     </div>
-                    <div className="luxury-card rounded-lg p-2.5">
+                    <div
+                      title={
+                        locale === "tr"
+                          ? "GRID majorMoneyLead (≥60 sn kesintisiz büyük altın liderliği) yakaladığı maçları kazanma oranı."
+                          : "Win rate in games where the team held a sustained GRID majorMoneyLead for ≥60 seconds."
+                      }
+                      className="luxury-card rounded-lg p-2.5 cursor-help"
+                    >
                       <div className="text-[9.5px] uppercase text-[#8E8E99]">
                         {locale === "tr" ? "Liderlik Kapanışı" : "Major Lead Closeout"}
                       </div>
@@ -2420,10 +2434,17 @@ export function ScoutingWorkspace({
                           : "—"}
                       </div>
                       <div className="text-[9px] text-[#71717A]">
-                        {summ.closeout_k ?? 0}/{summ.closeout_n ?? 0}g
+                        {summ.closeout_k ?? 0}/{summ.closeout_n ?? 0}g · ≥60s
                       </div>
                     </div>
-                    <div className="luxury-card rounded-lg p-2.5">
+                    <div
+                      title={
+                        locale === "tr"
+                          ? "GRID majorMoneyDeficit (≥60 sn kesintisiz büyük altın gerisi) yaşadığı maçları çevirme oranı."
+                          : "Win rate in games where the team faced a sustained GRID majorMoneyDeficit for ≥60 seconds."
+                      }
+                      className="luxury-card rounded-lg p-2.5 cursor-help"
+                    >
                       <div className="text-[9.5px] uppercase text-[#8E8E99]">
                         {locale === "tr" ? "Geri Dönüş %" : "Deficit Comeback"}
                       </div>
@@ -2433,7 +2454,7 @@ export function ScoutingWorkspace({
                           : "—"}
                       </div>
                       <div className="text-[9px] text-[#71717A]">
-                        {summ.comeback_k ?? 0}/{summ.comeback_n ?? 0}g
+                        {summ.comeback_k ?? 0}/{summ.comeback_n ?? 0}g · ≥60s
                       </div>
                     </div>
                   </div>
@@ -2528,7 +2549,7 @@ export function ScoutingWorkspace({
                   ))}
                 </div>
 
-                {/* B. Priority Champion Pick -> Early 14m Gold Shift (GD@14 Δ vs Team Baseline) */}
+                {/* B. Priority Champion Pick -> Early 14m Gold Shift (1v1 Lane GD@14 Δ vs Player's Own Lane Avg) */}
                 {causalMacro.championGoldShifts.length > 0 && (
                   <div className="pt-2 border-t border-white/[0.07] space-y-2.5">
                     <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#CBD5E1]">
@@ -2536,8 +2557,8 @@ export function ScoutingWorkspace({
                         <TrendingUp className="h-3.5 w-3.5 text-[#38BDF8]" />
                         <span>
                           {locale === "tr"
-                            ? "Öncelik Şampiyonu → 14. Dk Altın Kayması (GD@14 Δ · 3+ maç)"
-                            : "Priority Pick → 14m Gold Shift (GD@14 Δ vs Team Avg · 3+g)"}
+                            ? "Öncelik Şampiyonu → 1v1 Koridor Altın Kayması (GD@14 Δ · Oyuncu Koridor Ort. · 3+ maç)"
+                            : "Priority Pick → 1v1 Lane Gold Shift (GD@14 Δ vs Player Lane Avg · 3+g)"}
                         </span>
                       </span>
                       <span className="font-mono text-[10px] text-[#8E8E99]">
@@ -2552,7 +2573,7 @@ export function ScoutingWorkspace({
                           onClick={() =>
                             onInspectEvidence({
                               title: `${focusedTeam.team_name} · ${cg.champion} (${cg.player})`,
-                              subtitle: `GD@14 ${cg.avgGd14 >= 0 ? "+" : ""}${cg.avgGd14}g (${cg.gd14DeltaVsTeam >= 0 ? "+" : ""}${cg.gd14DeltaVsTeam}g vs team avg) · ${cg.wins}/${cg.games}g (${cg.wrPct}%)`,
+                              subtitle: `1v1 Lane GD@14 ${cg.avgGd14 >= 0 ? "+" : ""}${cg.avgGd14}g (${cg.gd14DeltaVsTeam >= 0 ? "+" : ""}${cg.gd14DeltaVsTeam}g vs ${cg.player}'s ${cg.playerBaseGd14 >= 0 ? "+" : ""}${cg.playerBaseGd14}g lane avg) · ${cg.wins}/${cg.games}g (${cg.wrPct}%)`,
                               teamName: focusedTeam.team_name,
                               champion: cg.champion,
                               receiptIds: cg.receiptIds,

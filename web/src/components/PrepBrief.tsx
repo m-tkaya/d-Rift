@@ -497,6 +497,30 @@ export function PrepBrief({
         </div>
       </section>
 
+      {ourTeam.has_2026 !== oppTeam.has_2026 && (
+        <div
+          role="note"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2 text-[12px] text-[#92400E]"
+        >
+          <ShieldAlert className="h-4 w-4 shrink-0 text-[#D97706]" />
+          <span>
+            {isTr ? (
+              <>
+                <strong>Sezonlar Arası Karşılaştırma:</strong>{" "}
+                {ourTeam.team_name} ({ourTeam.active_era_label}) vs {oppTeam.team_name} ({oppTeam.active_era_label}).{" "}
+                2025 dönemli takımlarda 2026 <em>First Selection</em> (Red+FP / Blue+SP) maçı bulunmadığından taraf/sıra ve yama farklarını bu bağlamda yorumlayın.
+              </>
+            ) : (
+              <>
+                <strong>Cross-Season Matchup:</strong>{" "}
+                {ourTeam.team_name} ({ourTeam.active_era_label}) vs {oppTeam.team_name} ({oppTeam.active_era_label}).{" "}
+                2025-only rosters have 0 games under 2026 <em>First Selection</em> (Red+FP / Blue+SP) — interpret side/order & patch-meta gaps accordingly.
+              </>
+            )}
+          </span>
+        </div>
+      )}
+
       {/* ================= 2. 60-SECOND GAME PLAN CARD (5 PLAIN-LANGUAGE CALLS) ================= */}
       <section
         data-tour="prep-gameplan"

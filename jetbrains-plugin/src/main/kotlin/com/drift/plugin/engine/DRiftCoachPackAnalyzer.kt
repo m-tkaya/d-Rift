@@ -1,0 +1,1885 @@
+package com.drift.plugin.engine
+
+import com.drift.plugin.model.*
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.math.ln
+import kotlin.math.roundToInt
+
+/**
+ * Pure Kotlin deterministic analyzer for d-Rift Bo5 Hard Fearless Coach Packs (`.drift.json`).
+ * Zero external network calls ($0 runtime) — reads strictly from the workspace's `web/public/data`
+ * official GRID aggregate bundles (COMP-01 safe).
+ *
+ * Evaluates 15 real pro-LoL draft parameters backed by official GRID telemetry:
+ *  1. Team AD/AP damage split (incl. 3-tank + 1-carry & 0-carry floor) + enemy armor/MR tank density
+ *  2. True minion waveclear & siege defense (`waveclear` + `range_poke`)
+ *  3. True primary tank vs bruiser frontline & hard-engage coverage (`is_tank`, `frontline`, `engage`)
+ *  4. Peel / disengage vs enemy dive/engage threat (`peel` vs `oppEngage`)
+ *  5. Scaling curve, tempo power-window sync & mid-jungle early-prio (`scaling`, `early_prio`)
+ *  6. Tank-shred sustained DPS / %HP threat vs >=2 enemy tanks (`tank_shred`)
+ *  7. Point-and-click lockdown CC vs high-mobility threats (`lockdown_cc`)
+ *  8. 1-3-1 sidelane dueling anchor vs enemy split-pushers (`sidelane`)
+ *  9. Comp archetype cohesion & counter-archetype fit (`front_to_back`, `dive`, `poke_siege`, etc.)
+ * 10. Blind-pick safety & pro sample reliability (`blind_safety`, `pro_picks`, `patch_presence`)
+ * 11. Multi-role flex ambiguity (`role_probs` spread)
+ * 12. Starter player comfort, Empirical Bayes WR, lane GD@14 & hot streak
+ * 13. Team organizational draft DNA (`team_habits.all_picks` & `p1_picks`)
+ * 14. Direct lane matchup (`lane_counters`), full-comp counters (`counter_lifts`) & ally synergies (`synergy_lifts`)
+ * 15. Opponent Phase-1 & Phase-2 ban risk + Hard Fearless burn safety
+ */
+object DRiftCoachPackAnalyzer {
+
+    val ROLES: List<String> = listOf("top", "jungle", "mid", "bot", "support")
+    private val CARRY_ROLES: Set<String> = setOf("top", "jungle", "mid", "bot")
+    private val HIGH_MOBILITY_THREATS: Set<String> = setOf(
+        "Ahri", "Akali", "Ambessa", "Aurora", "Camille", "Ezreal", "Irelia",
+        "K'Sante", "Kai'Sa", "Kalista", "Kindred", "LeBlanc", "Lee Sin",
+        "Lucian", "Sylas", "Viego", "Yone", "Zeri"
+    )
+    private val RELIABLE_LOCKDOWN: Set<String> = setOf(
+        "Alistar", "Annie", "Braum", "Cassiopeia", "Galio", "Leona", "Lissandra",
+        "Malzahar", "Maokai", "Nautilus", "Pantheon", "Poppy", "Rell", "Renekton",
+        "Sejuani", "Skarner", "Taliyah", "Twisted Fate", "Vex", "Vi"
+    )
+    private val SIDELANE_THREATS: Set<String> = setOf(
+        "Ambessa", "Camille", "Fiora", "Garen", "Gwen", "Jax", "K'Sante",
+        "Nasus", "Ryze", "Sion", "Tryndamere", "Yorick"
+    )
+    private val AA_BUFF_ENCHANTERS: Set<String> = setOf("Lulu", "Milio", "Yuumi", "Sona", "Soraka", "Janna")
+    private val HARD_CC_ENGAGE_SUPS: Set<String> = setOf(
+        "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Blitzcrank", "Poppy", "Thresh", "Maokai", "Amumu"
+    )
+    private val POKE_PUSH_SUPS: Set<String> = setOf("Karma", "Lux", "Bard", "Elise", "Neeko", "Heimerdinger", "Zyra", "Vel'Koz")
+    private val HYPER_CARRY_BOTS: Set<String> = setOf("Jinx", "Aphelios", "Kog'Maw", "Zeri", "Twitch", "Smolder", "Vayne", "Sivir")
+    private val ALLIN_CC_BOTS: Set<String> = setOf("Kai'Sa", "Samira", "Nilah")
+    private val PEEL_WARDEN_SUPS: Set<String> = setOf("Braum", "Tahm Kench", "Renata Glasc", "Milio", "Lulu", "Poppy", "Janna", "Thresh", "Taric", "Yuumi")
+    private val KNOCKUP_ENABLERS: Set<String> = setOf(
+        "Alistar", "Rakan", "Ornn", "Gragas", "Wukong", "Jarvan IV", "Vi", "Diana", "Malphite",
+        "Nautilus", "Poppy", "Azir", "Rek'Sai", "Sion", "Xin Zhao", "Zac", "Cho'Gath", "Braum", "Aatrox", "Blitzcrank", "Lee Sin"
+    )
+    private val RELIABLE_CC_SETUP: Set<String> = setOf(
+        "Renekton", "Pantheon", "Twisted Fate", "Lissandra", "Galio", "Nautilus", "Leona", "Maokai",
+        "Vi", "Ryze", "Annie", "Sejuani", "Braum", "Alistar", "Rell", "Skarner", "Poppy", "Amumu", "Malzahar", "Taliyah"
+    )
+    private val MELEE_CHAMPS: Set<String> = setOf(
+        "Aatrox", "Akali", "Alistar", "Ambessa", "Amumu", "Bel'Veth", "Blitzcrank", "Braum", "Briar",
+        "Camille", "Cho'Gath", "Darius", "Diana", "Dr. Mundo", "Ekko", "Fiora", "Fizz", "Galio",
+        "Gangplank", "Garen", "Gnar", "Gragas", "Gwen", "Hecarim", "Illaoi", "Irelia", "Jarvan IV",
+        "Jax", "K'Sante", "Kassadin", "Katarina", "Kayn", "Kha'Zix", "Kled", "Lee Sin", "Leona",
+        "Malphite", "Maokai", "Master Yi", "Mordekaiser", "Naafiri", "Nasus", "Nautilus", "Nilah",
+        "Nocturne", "Nunu & Willump", "Olaf", "Ornn", "Pantheon", "Poppy", "Pyke", "Qiyana", "Rakan",
+        "Rammus", "Rek'Sai", "Rell", "Renekton", "Rengar", "Riven", "Rumble", "Sejuani", "Sett",
+        "Shaco", "Shen", "Shyvana", "Singed", "Sion", "Skarner", "Sylas", "Tahm Kench", "Talon",
+        "Taric", "Trundle", "Tryndamere", "Udyr", "Vi", "Viego", "Volibear", "Warwick", "Wukong",
+        "Xin Zhao", "Yasuo", "Yone", "Yorick", "Zaahen", "Zac", "Zed"
+    )
+    private val BALL_DELIVERY_PARTNERS: Set<String> = setOf(
+        "Jarvan IV", "Wukong", "Nocturne", "Vi", "Rakan", "Alistar", "Ambessa", "Malphite",
+        "Zac", "Camille", "Diana", "Hecarim", "Lee Sin", "Rek'Sai"
+    )
+    private val PRIMARY_INITIATORS: Set<String> = setOf(
+        "Ornn", "Alistar", "Rell", "Nautilus", "Sejuani", "Maokai", "Jarvan IV", "Vi", "Leona",
+        "Rakan", "Amumu", "Skarner", "Wukong", "Malphite", "Nocturne", "Zac", "Neeko", "Annie", "Kennen", "Bard", "Blitzcrank"
+    )
+    private val AOE_WOMBO_PAYOFFS: Set<String> = setOf(
+        "Orianna", "Rumble", "Aurora", "Miss Fortune", "Ziggs", "Kennen", "Viktor", "Neeko", "Yone",
+        "Galio", "Renata Glasc", "Anivia", "Brand", "Hwei", "Seraphine", "Cassiopeia", "Azir", "Jinx", "Aphelios", "Smolder", "Zyra", "Fiddlesticks"
+    )
+    private val GLOBAL_COLLAPSE_CHAMPS: Set<String> = setOf(
+        "Nocturne", "Twisted Fate", "Galio", "Shen", "Pantheon", "Taliyah", "Kai'Sa", "Gangplank", "Karthus"
+    )
+    private val HIGH_ECON_CARRIES: Set<String> = setOf(
+        "Gwen", "Fiora", "Jax", "Camille", "Jayce", "Ambessa", "Gangplank", "Kayle", "Vladimir", "Yorick", "Rumble", "Aurora",
+        "Viego", "Kindred", "Graves", "Lillia", "Karthus", "Nidalee", "Bel'Veth", "Master Yi", "Evelynn", "Shyvana", "Zed", "Qiyana", "Kayn",
+        "Azir", "Viktor", "Ryze", "Cassiopeia", "Syndra", "Orianna", "Yone", "Yasuo", "Smolder", "Tristana", "Corki", "Aurelion Sol", "Kassadin", "Akali", "Sylas", "Hwei", "Mel", "Ziggs",
+        "Jinx", "Aphelios", "Kai'Sa", "Zeri", "Sivir", "Xayah", "Ezreal", "Caitlyn", "Lucian", "Varus", "Kalista", "Kog'Maw", "Vayne", "Draven", "Twitch", "Yunara", "Samira", "Nilah", "Miss Fortune"
+    )
+    private val PURE_POKE_CHAMPS: Set<String> = setOf(
+        "Jayce", "Varus", "Ezreal", "Ziggs", "Nidalee", "Xerath", "Vel'Koz", "Zoe", "Hwei", "Corki", "Caitlyn", "Lux"
+    )
+    private val HARD_DIVE_COMMIT: Set<String> = setOf(
+        "Nocturne", "Vi", "Akali", "Leona", "Diana", "Camille", "Ambessa", "Kai'Sa", "Alistar", "Rell", "Rakan", "Wukong", "Jarvan IV", "Malphite", "Zac", "Samira", "Nilah", "Briar", "Hecarim"
+    )
+    private val OBJECTIVE_ZONE_CONTROLLERS: Set<String> = setOf(
+        "Anivia", "Orianna", "Rumble", "Viktor", "Taliyah", "Hwei", "Ziggs", "Aurora", "Maokai",
+        "Renata Glasc", "Braum", "Azir", "Cassiopeia", "Zyra", "Brand", "Gangplank", "Heimerdinger", "Veigar", "Syndra"
+    )
+    private val OBJECTIVE_BURN_DPS: Set<String> = setOf(
+        "Azir", "Cassiopeia", "Kalista", "Kai'Sa", "Jinx", "Aphelios", "Kog'Maw", "Vayne", "Brand",
+        "Zyra", "Lillia", "Vi", "Kindred", "Bel'Veth", "Master Yi", "Gwen", "Varus", "Sivir",
+        "Tristana", "Xayah", "Smolder", "Yunara", "Karthus", "Heimerdinger", "Ryze", "Mordekaiser"
+    )
+    private val FARM_FRAGILE_JUNGLERS: Set<String> = setOf("Lillia", "Karthus", "Viego", "Kindred", "Bel'Veth", "Shyvana", "Evelynn", "Master Yi", "Graves")
+    private const val MIN_ROLE_PROB_FOR_LEGAL_BO5 = 0.15
+    private const val MIN_ROLE_PROB_FOR_SWAP = 0.35
+    private const val OPP_P1_BAN_RISK_THRESHOLD = 0.14
+    private const val PROTECT_BAN_RISK_THRESHOLD = 0.24
+
+    fun isCoachPackFileName(fileName: String): Boolean {
+        val lower = fileName.lowercase()
+        return lower.endsWith(".drift.json") || lower.startsWith("d-rift-coach-pack")
+    }
+
+    fun looksLikeCoachPackJson(text: String): Boolean {
+        return (text.contains("\"d_rift_coach_pack_v1\"") || text.contains("\"draftedge_coach_pack_v1\"")) &&
+            text.contains("\"bo5Plans\"")
+    }
+
+    /**
+     * Walk upward from `startPath` to locate `web/public/data/draft_model.json`.
+     */
+    fun findPublicDataDir(startPath: Path?): Path? {
+        var cur = startPath?.toAbsolutePath()?.normalize()
+        var depth = 0
+        while (cur != null && depth < 8) {
+            val candidate = cur.resolve("web").resolve("public").resolve("data")
+            if (Files.isRegularFile(candidate.resolve("draft_model.json"))) {
+                return candidate
+            }
+            if (Files.isRegularFile(cur.resolve("draft_model.json"))) {
+                return cur
+            }
+            cur = cur.parent
+            depth++
+        }
+        return null
+    }
+
+    fun parseCoachPack(jsonText: String): CoachPack? {
+        return try {
+            val root = JsonParser.parseString(jsonText).asJsonObject
+            val schema = root.get("schema")?.asString ?: return null
+            if (schema != "d_rift_coach_pack_v1" && schema != "draftedge_coach_pack_v1") return null
+            val ourTeamId = root.get("ourTeamId")?.asString?.trim().orEmpty()
+            val oppTeamId = root.get("oppTeamId")?.asString?.trim().orEmpty()
+            if (ourTeamId.isEmpty() || oppTeamId.isEmpty()) return null
+            val ourTeamName = root.get("ourTeamName")?.asString ?: ourTeamId
+            val oppTeamName = root.get("oppTeamName")?.asString ?: oppTeamId
+            val plansArr = root.getAsJsonArray("bo5Plans") ?: return null
+
+            val plans = plansArr.mapNotNull { el ->
+                if (!el.isJsonObject) return@mapNotNull null
+                val obj = el.asJsonObject
+                val gNum = obj.get("gameNumber")?.asInt ?: return@mapNotNull null
+                Bo5GamePlan(
+                    gameNumber = gNum,
+                    ourPicks = readRoleMap(obj.get("ourPicks")),
+                    oppExpected = readRoleMap(obj.get("oppExpected")),
+                    notes = obj.get("notes")?.asString.orEmpty()
+                )
+            }.sortedBy { it.gameNumber }
+
+            CoachPack(
+                schema = schema,
+                ourTeamId = ourTeamId,
+                ourTeamName = ourTeamName,
+                oppTeamId = oppTeamId,
+                oppTeamName = oppTeamName,
+                bo5Plans = plans
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun loadDraftModel(dataDir: Path): DraftModelSummary? {
+        val file = dataDir.resolve("draft_model.json")
+        if (!Files.isRegularFile(file)) return null
+        return try {
+            val root = JsonParser.parseString(Files.readString(file)).asJsonObject
+            val version = root.get("model_version")?.asString ?: "d-rift-v4"
+            val champsObj = root.getAsJsonObject("champions") ?: JsonObject()
+            val champions = mutableMapOf<String, ChampionEntry>()
+            for ((name, el) in champsObj.entrySet()) {
+                if (!el.isJsonObject) continue
+                val co = el.asJsonObject
+                val rpObj = co.getAsJsonObject("role_probs")
+                val rp = mutableMapOf<String, Double>()
+                if (rpObj != null) {
+                    for (r in ROLES) {
+                        rp[r] = rpObj.get(r)?.asDouble ?: 0.0
+                    }
+                }
+                val dmg = co.get("damage")?.asString?.uppercase() ?: "MIX"
+                val eng = co.get("engage")?.asInt ?: 1
+                val front = co.get("frontline")?.asInt ?: 0
+                val rPoke = co.get("range_poke")?.asInt ?: 1
+                val arch = co.get("archetype")?.asString ?: "front_to_back"
+                champions[name] = ChampionEntry(
+                    name = name,
+                    damage = dmg,
+                    engage = eng,
+                    frontline = front,
+                    peel = co.get("peel")?.asInt ?: 1,
+                    rangePoke = rPoke,
+                    earlyPrio = co.get("early_prio")?.asInt ?: 1,
+                    scaling = co.get("scaling")?.asInt ?: 2,
+                    archetype = arch,
+                    proPicks = co.get("pro_picks")?.asInt ?: 0,
+                    patchPresence = co.get("patch_presence")?.asDouble ?: 0.0,
+                    patchPickRate = co.get("patch_pick_rate")?.asDouble ?: 0.0,
+                    eloAdjEdge = co.get("elo_adj_edge")?.asDouble ?: 0.0,
+                    blindSafety = co.get("blind_safety")?.asDouble ?: 0.55,
+                    roleProbs = rp,
+                    waveclear = co.get("waveclear")?.asInt ?: rPoke,
+                    tankShred = co.get("tank_shred")?.asInt ?: if (dmg == "AD" || dmg == "MIX") 2 else 1,
+                    lockdownCc = co.get("lockdown_cc")?.asInt ?: eng,
+                    sidelane = co.get("sidelane")?.asInt ?: if (arch == "split_131") 3 else 0,
+                    isTank = co.get("is_tank")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
+                        ?: (dmg == "TANK" || front >= 3)
+                )
+            }
+
+            val habObj = root.getAsJsonObject("team_habits") ?: JsonObject()
+            val teamHabits = mutableMapOf<String, TeamHabits>()
+            for ((tid, el) in habObj.entrySet()) {
+                if (!el.isJsonObject) continue
+                val ho = el.asJsonObject
+                teamHabits[tid] = TeamHabits(
+                    p1Bans = readDoubleMap(ho.get("p1_bans")),
+                    p2Bans = readDoubleMap(ho.get("p2_bans")),
+                    p1Picks = readDoubleMap(ho.get("p1_picks")),
+                    allPicks = readDoubleMap(ho.get("all_picks")),
+                    bansAgainst = readDoubleMap(ho.get("bans_against"))
+                )
+            }
+
+            val synLifts = readDoubleMap(root.get("synergy_lifts"))
+            val ctrLifts = readDoubleMap(root.get("counter_lifts"))
+            val laneCounters = mutableMapOf<String, LaneCounterEntry>()
+            val lcArr = root.getAsJsonArray("lane_counters")
+            if (lcArr != null) {
+                for (el in lcArr) {
+                    if (!el.isJsonObject) continue
+                    val o = el.asJsonObject
+                    val r = o.get("role")?.asString ?: continue
+                    val ch = o.get("champ")?.asString ?: continue
+                    val vs = o.get("vs")?.asString ?: continue
+                    laneCounters["$r|$ch|$vs"] = LaneCounterEntry(
+                        role = r,
+                        champ = ch,
+                        vs = vs,
+                        games = o.get("games")?.asInt ?: 0,
+                        eloEdge = o.get("elo_edge")?.asDouble ?: 0.0,
+                        avgGd14 = o.get("avg_gd14")?.asDouble ?: 0.0
+                    )
+                }
+            }
+
+            DraftModelSummary(version, champions, teamHabits, synLifts, ctrLifts, laneCounters)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun loadTeamDossier(dataDir: Path, teamId: String): TeamDossierSummary? {
+        val safeId = teamId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+        if (safeId.isEmpty()) return null
+        val file = dataDir.resolve("teams").resolve("$safeId.json")
+        if (!Files.isRegularFile(file)) return null
+        return try {
+            val root = JsonParser.parseString(Files.readString(file)).asJsonObject
+            val teamName = root.get("team_name")?.asString ?: safeId
+            val elo = root.get("elo")?.asDouble ?: 1500.0
+            val headCoach = root.getAsJsonObject("coach_dna")
+                ?.getAsJsonObject("active_regime")
+                ?.get("head_coach")?.asString
+                ?: "Coaching Staff"
+
+            val lineupObj = root.getAsJsonObject("active_lineup") ?: JsonObject()
+            val lineup = mutableMapOf<String, PlayerSummary>()
+            for (r in ROLES) {
+                val po = lineupObj.getAsJsonObject(r) ?: continue
+                val poolArr = po.getAsJsonArray("pool")
+                val pool = mutableListOf<PoolEntry>()
+                if (poolArr != null) {
+                    for (pe in poolArr) {
+                        if (!pe.isJsonObject) continue
+                        val peo = pe.asJsonObject
+                        val ch = peo.get("champion")?.asString ?: continue
+                        val g = peo.get("games")?.asInt ?: 0
+                        val w = peo.get("wins")?.asInt ?: 0
+                        val rawWr = peo.get("raw_wr")?.asDouble ?: 0.0
+                        val ebWr = peo.get("eb_wr")?.asDouble ?: ((w + 2.0) / (g + 4.0))
+                        val gd14 = peo.get("avg_gd14")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble ?: 0.0
+                        val hot = peo.get("hot_streak")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: false
+                        pool.add(PoolEntry(ch, g, w, rawWr, ebWr, gd14, hot))
+                    }
+                }
+                lineup[r] = PlayerSummary(
+                    playerName = po.get("player_name")?.asString ?: r.uppercase(),
+                    role = r,
+                    games = po.get("games")?.asInt ?: 0,
+                    winRate = po.get("win_rate")?.asDouble ?: 0.0,
+                    pool = pool
+                )
+            }
+
+            val protectRates = mutableMapOf<String, Double>()
+            val protectArr = root.getAsJsonArray("protect_our_picks")
+            if (protectArr != null) {
+                for (pe in protectArr) {
+                    if (!pe.isJsonObject) continue
+                    val po = pe.asJsonObject
+                    val ch = po.get("champion")?.asString ?: continue
+                    val rate = po.get("ban_against_rate")?.asDouble ?: 0.0
+                    protectRates[ch] = rate
+                }
+            }
+
+            val cells = mutableListOf<SideOrderCell>()
+            val matrixObj = root.getAsJsonObject("explorer")?.getAsJsonObject("side_order_matrix")
+            if (matrixObj != null) {
+                for (key in listOf("blue_fp", "blue_sp", "red_fp", "red_sp")) {
+                    val co = matrixObj.getAsJsonObject(key) ?: continue
+                    val g = co.get("games")?.asInt ?: 0
+                    val w = co.get("wins")?.asInt ?: 0
+                    val wr = co.get("wr")?.asDouble ?: 0.0
+                    cells.add(SideOrderCell(key, g, w, wr))
+                }
+            }
+
+            val redFpRate = root.getAsJsonObject("coach_dna")
+                ?.getAsJsonObject("first_selection_2026")
+                ?.get("red_side_first_pick_rate")
+                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+                ?.asDouble ?: 0.0
+
+            TeamDossierSummary(
+                teamId = safeId,
+                teamName = teamName,
+                elo = elo,
+                headCoach = headCoach,
+                activeLineup = lineup,
+                protectBanRates = protectRates,
+                sideOrderCells = cells,
+                redSideFirstPickRate = redFpRate
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun analyze(jsonText: String, dataDir: Path?): CoachPackAnalysisReport? {
+        val pack = parseCoachPack(jsonText) ?: return null
+        val model = dataDir?.let { loadDraftModel(it) }
+        val ourTeam = dataDir?.let { loadTeamDossier(it, pack.ourTeamId) }
+        val oppTeam = dataDir?.let { loadTeamDossier(it, pack.oppTeamId) }
+
+        val allPlanned = mutableSetOf<String>()
+        for (gp in pack.bo5Plans) {
+            allPlanned.addAll(gp.ourPicks.values)
+            allPlanned.addAll(gp.oppExpected.values)
+        }
+
+        val oppHabits = model?.teamHabits?.get(pack.oppTeamId)
+        val ourHabits = model?.teamHabits?.get(pack.ourTeamId)
+        val oppP1Bans = oppHabits?.p1Bans.orEmpty()
+        val oppP2Bans = oppHabits?.p2Bans.orEmpty()
+        val ourProtect = ourTeam?.protectBanRates.orEmpty()
+
+        fun isSafeSwapCandidate(champ: String, avoid: Set<String>, checkBanRisk: Boolean): Boolean {
+            if (champ in avoid) return false
+            if (checkBanRisk) {
+                if ((oppP1Bans[champ] ?: 0.0) >= OPP_P1_BAN_RISK_THRESHOLD) return false
+                if ((ourProtect[champ] ?: 0.0) >= PROTECT_BAN_RISK_THRESHOLD) return false
+            }
+            return true
+        }
+
+        fun canonicalSynKey(a: String, b: String): String = if (a < b) "$a|$b" else "$b|$a"
+
+        /**
+         * 12-Parameter Pro-LoL Context-Aware Safe Pivot Recommender (Top 3 ranked).
+         */
+        fun findSafeSwaps(
+            gp: Bo5GamePlan,
+            sideField: String,
+            role: String,
+            avoid: Set<String>,
+            team: TeamDossierSummary?,
+            limit: Int = 3
+        ): List<PivotRecommendation> {
+            val isOurSide = sideField == "ourPicks"
+            val allyMap = (if (isOurSide) gp.ourPicks else gp.oppExpected).filterKeys { it != role }
+            val allyPicks = allyMap.values.toList()
+            val enemyMap = if (isOurSide) gp.oppExpected else gp.ourPicks
+            val enemyPicks = enemyMap.values.toList()
+            val enemySameRole = enemyMap[role]
+            val teamHab = if (isOurSide) ourHabits else oppHabits
+
+            if (model == null) {
+                val player = team?.activeLineup?.get(role)
+                return player?.pool.orEmpty()
+                    .filter { isSafeSwapCandidate(it.champion, avoid, isOurSide) }
+                    .take(limit)
+                    .map {
+                        PivotRecommendation(
+                            champion = it.champion,
+                            reason = "${player?.playerName ?: role.uppercase()} ${it.games}g (${(it.rawWr * 100).roundToInt()}%)"
+                        )
+                    }
+            }
+
+            // Compute full comp vectors for the other 4 allies & all 5 enemies
+            // Utility/Enchanter supports ("UTIL") contribute 0.0 to primary AD/AP carry damage;
+            // damage-support picks in the support slot are damped to 0.25 so they never mask Full-AD/AP.
+            var allyAd = 0.0
+            var allyAp = 0.0
+            var allyFrontline = 0
+            var allyTrueTanks = 0
+            var allyEngage = 0
+            var allyRange = 0
+            var allyWaveclear = 0
+            var allyTankShred = 0
+            var allyScaling = 0
+            var allyEarlyOnly = 0
+            var allyLateOnly = 0
+            val allyArchCounts = mutableMapOf<String, Int>()
+            for ((allyRole, ally) in allyMap) {
+                val cm = model.champions[ally] ?: continue
+                val roleDmgScale = if (allyRole == "support") 0.25 else 1.0
+                when (cm.damage) {
+                    "AD" -> allyAd += 1.0 * roleDmgScale
+                    "AP" -> allyAp += 1.0 * roleDmgScale
+                    "MIX" -> {
+                        allyAd += 0.5 * roleDmgScale
+                        allyAp += 0.5 * roleDmgScale
+                    }
+                    // "TANK" and "UTIL" do not count as primary AD/AP carries
+                }
+                if (cm.isTank || cm.damage == "TANK" || cm.frontline >= 3) allyTrueTanks++
+                allyFrontline += cm.frontline
+                allyEngage += cm.engage
+                allyRange += cm.rangePoke
+                allyWaveclear += cm.waveclear
+                allyTankShred += cm.tankShred
+                allyScaling += cm.scaling
+                if (cm.earlyPrio >= 3 && cm.scaling <= 1) allyEarlyOnly++
+                if (cm.scaling >= 3 && cm.earlyPrio <= 1) allyLateOnly++
+                allyArchCounts[cm.archetype] = (allyArchCounts[cm.archetype] ?: 0) + 1
+            }
+            val dominantAllyArch = allyArchCounts.maxByOrNull { it.value }?.key ?: "front_to_back"
+
+            var enemyTanks = 0
+            var enemyEngage = 0
+            var enemyMobility = 0
+            var enemyHasSidelaner = false
+            val enemyArchCounts = mutableMapOf<String, Int>()
+            for (en in enemyPicks) {
+                val cm = model.champions[en] ?: continue
+                if (cm.isTank || cm.damage == "TANK" || cm.frontline >= 2) enemyTanks++
+                if (en in HIGH_MOBILITY_THREATS) enemyMobility++
+                if (cm.sidelane >= 3 || en in SIDELANE_THREATS || cm.archetype == "split_131") enemyHasSidelaner = true
+                enemyEngage += cm.engage
+                enemyArchCounts[cm.archetype] = (enemyArchCounts[cm.archetype] ?: 0) + 1
+            }
+            val enemyHeavyDive = enemyEngage >= 9 || (enemyArchCounts["dive"] ?: 0) >= 2
+            val enemyPokeSiege = (enemyArchCounts["poke_siege"] ?: 0) >= 2
+            val needsLockdown = enemyMobility >= 3
+            val allyHasSidelaner = allyMap.entries.any { (r, ch) ->
+                (r == "top" || r == "mid") &&
+                    ((model.champions[ch]?.sidelane ?: 0) >= 3 || ch in SIDELANE_THREATS || model.champions[ch]?.archetype == "split_131")
+            }
+            val needsSidelaneAnswer = enemyHasSidelaner && !allyHasSidelaner && (role == "top" || role == "mid")
+
+            val needsCarry = role in CARRY_ROLES && allyAd < 0.5 && allyAp < 0.5 && allyPicks.size >= 3
+            // Catch classic 3-tank + 1-AD/AP comps (`allyAd >= 1.0`, not just `>= 1.5`!)
+            val needsAp = !needsCarry && role in CARRY_ROLES && allyAp < 0.5 && allyAd >= 1.0
+            val needsAd = !needsCarry && role in CARRY_ROLES && allyAd < 0.5 && allyAp >= 1.0
+            val needsFrontline = role in setOf("top", "jungle", "support") && (allyFrontline <= 2 || allyTrueTanks == 0)
+            val criticalZeroFrontline = role in setOf("top", "jungle", "support") && allyTrueTanks == 0 && allyFrontline <= 2
+            val needsEngage = role in setOf("top", "jungle", "support", "mid") && allyEngage <= 4
+            val needsRangeWaveclear = role in setOf("mid", "bot") && (allyWaveclear <= 4 || allyRange <= 3)
+            val needsTankShred = role in CARRY_ROLES && enemyTanks >= 2 && allyTankShred <= 4
+            val needsScaling = role in setOf("mid", "bot", "top") && (allyScaling <= 8 || enemyTanks >= 2)
+            val partnerEarlyPrio = when (role) {
+                "mid" -> allyMap["jungle"]?.let { model.champions[it]?.earlyPrio } ?: 1
+                "jungle" -> allyMap["mid"]?.let { model.champions[it]?.earlyPrio } ?: 1
+                "bot" -> allyMap["support"]?.let { model.champions[it]?.earlyPrio } ?: 1
+                "support" -> allyMap["bot"]?.let { model.champions[it]?.earlyPrio } ?: 1
+                else -> 1
+            }
+
+            val player = team?.activeLineup?.get(role)
+            val playerPoolByChamp = player?.pool?.associateBy { it.champion }.orEmpty()
+
+            data class ScoredCandidate(
+                val champion: String,
+                val score: Double,
+                val tags: List<String>
+            )
+
+            val scored = mutableListOf<ScoredCandidate>()
+            for (cm in model.champions.values) {
+                if (!isSafeSwapCandidate(cm.name, avoid, isOurSide)) continue
+                val rp = cm.roleProbs[role] ?: 0.0
+                val pe = playerPoolByChamp[cm.name]
+                val isLegal = rp >= MIN_ROLE_PROB_FOR_SWAP || (pe != null && pe.games >= 3 && pe.rawWr >= 0.45)
+                if (!isLegal) continue
+                if (cm.patchPresence < 0.015 && (pe == null || pe.games < 2)) continue
+
+                var score = 0.0
+                val tags = mutableListOf<String>()
+
+                // 1. Damage balance, 0-carry floor & enemy armor/MR tank awareness
+                if (needsCarry) {
+                    if (cm.damage in setOf("AD", "AP", "MIX")) {
+                        score += 3.20
+                        tags.add("Carry DPS")
+                    } else {
+                        score -= 4.20
+                    }
+                } else if (needsAp) {
+                    when (cm.damage) {
+                        "AP" -> {
+                            score += 2.35 + if (enemyTanks >= 2) 0.55 else 0.0
+                            tags.add(if (enemyTanks >= 2) "AP vs ${enemyTanks} tanks" else "AP balance")
+                        }
+                        "MIX" -> {
+                            score += 1.05
+                            tags.add("Mixed dmg")
+                        }
+                        "AD" -> score -= 3.80 + if (enemyTanks >= 2) 1.20 else 0.0
+                    }
+                } else if (needsAd) {
+                    when (cm.damage) {
+                        "AD" -> {
+                            score += 2.35 + if (enemyTanks >= 2) 0.55 else 0.0
+                            tags.add(if (enemyTanks >= 2) "AD vs ${enemyTanks} tanks" else "AD balance")
+                        }
+                        "MIX" -> {
+                            score += 1.05
+                            tags.add("Mixed dmg")
+                        }
+                        "AP" -> score -= 3.80 + if (enemyTanks >= 2) 1.20 else 0.0
+                    }
+                }
+
+                // 2. True waveclear & range floor (separates Ezreal waveclear=1 from Azir/Sivir/Ryze=3)
+                if (needsRangeWaveclear) {
+                    if (cm.waveclear >= 2 || cm.rangePoke >= 2) {
+                        score += 0.45 * maxOf(cm.waveclear - 1, cm.rangePoke - 1)
+                        if (cm.waveclear == 3 || cm.rangePoke == 3) tags.add("Waveclear/range")
+                    } else {
+                        score -= 0.90
+                    }
+                }
+
+                // 3. Hard Tank / Frontline & Hard-Engage Deficit (NEVER recommend frontline=0 Nami/Bard to fix zero-frontline!)
+                if (criticalZeroFrontline) {
+                    when {
+                        cm.isTank || cm.frontline >= 3 -> {
+                            score += 2.85
+                            tags.add("Tank frontline")
+                        }
+                        cm.frontline == 2 -> {
+                            score += 1.30
+                            tags.add("Frontline")
+                        }
+                        cm.frontline == 1 -> score -= 1.45
+                        else -> score -= 3.60
+                    }
+                } else if (needsFrontline) {
+                    when {
+                        cm.isTank || cm.frontline >= 3 -> {
+                            score += 1.65
+                            tags.add("Tank frontline")
+                        }
+                        cm.frontline == 2 -> {
+                            score += 0.85
+                            tags.add("Frontline")
+                        }
+                        cm.frontline == 0 -> score -= 1.20
+                    }
+                }
+                if (needsEngage) {
+                    if (cm.engage >= 2) {
+                        score += 0.55
+                        tags.add("Engage")
+                    } else if (cm.engage == 0) {
+                        score -= 0.70
+                    }
+                }
+
+                // 3b. Tank-Shred DPS into >=2 enemy tanks & Tempo power-window sync
+                if (needsTankShred) {
+                    if (cm.tankShred >= 3) {
+                        score += 1.35
+                        tags.add("Tank shred")
+                    } else if (cm.tankShred == 2) {
+                        score += 0.65
+                        tags.add("Tank DPS")
+                    } else {
+                        score -= 0.55
+                    }
+                }
+                if (allyEarlyOnly >= 2 && cm.scaling >= 3 && cm.earlyPrio <= 1) score -= 0.65
+                if (allyLateOnly >= 2 && cm.earlyPrio >= 3 && cm.scaling <= 1) score -= 0.65
+
+                // 4. Peel / disengage counter into heavy enemy engage/dive (e.g. Sion+Maokai+Leona)
+                if (enemyHeavyDive && cm.peel >= 2) {
+                    score += 0.35 * cm.peel
+                    if (cm.peel >= 3) tags.add("Anti-dive peel")
+                }
+
+                // 5. Scaling curve & Mid-Jungle 2v2 early prio tempo
+                if (needsScaling) {
+                    if (cm.scaling >= 3) {
+                        score += 0.55
+                        tags.add("Scaling")
+                    } else if (cm.scaling <= 1) {
+                        score -= 0.45
+                    }
+                }
+                if (partnerEarlyPrio >= 2 && cm.earlyPrio >= 2 && role in setOf("mid", "jungle", "bot", "support")) {
+                    score += 0.25
+                }
+
+                // 5b. Point-and-click lockdown / anti-mobility vs >=3 high-mobility threats
+                if (needsLockdown && (cm.lockdownCc >= 3 || cm.name in RELIABLE_LOCKDOWN)) {
+                    score += 0.45
+                    if (tags.size < 3) tags.add("Lockdown")
+                }
+
+                // 5c. Sidelane 1v1 anchor vs enemy split-pushers
+                if (needsSidelaneAnswer && (cm.sidelane >= 3 || cm.name in SIDELANE_THREATS || cm.archetype == "split_131")) {
+                    score += 0.35
+                    if (tags.size < 3) tags.add("Sidelane")
+                }
+
+                // 6. Comp archetype cohesion & counter-archetype fit
+                if (cm.archetype == dominantAllyArch) {
+                    score += 0.35
+                }
+                if (enemyHeavyDive && cm.archetype == "front_to_back") {
+                    score += 0.30
+                }
+                if (enemyPokeSiege && (cm.archetype == "dive" || cm.archetype == "pick_catch")) {
+                    score += 0.30
+                }
+
+                // 7. Pro sample reliability, active Tier-1 patch meta & blind safety
+                val isFringeNiche = cm.proPicks < 20 && cm.patchPresence < 0.05 && (pe == null || pe.games < 2)
+                if (isFringeNiche) {
+                    score -= 1.45
+                } else if (cm.patchPresence < 0.06 && cm.proPicks < 65 && (pe == null || pe.games < 2)) {
+                    score -= 0.55
+                }
+                score += 2.65 * cm.patchPresence +
+                    1.65 * cm.patchPickRate +
+                    1.30 * cm.eloAdjEdge.coerceIn(-0.10, 0.10) +
+                    0.50 * (cm.blindSafety - 0.50)
+
+                // 8. Multi-role flex ambiguity value (hides draft lane in Phase 1)
+                val secondRoleProb = cm.roleProbs.filterKeys { it != role }.values.maxOrNull() ?: 0.0
+                if (secondRoleProb >= 0.25) {
+                    score += 0.30
+                    tags.add("Flex")
+                }
+
+                // 9. Starter player comfort, Empirical Bayes WR, lane GD@14 & hot streak
+                if (pe != null && pe.games > 0) {
+                    score += 0.60 * ln(1.0 + pe.games) +
+                        2.00 * (pe.ebWr - 0.50) +
+                        0.0008 * pe.avgGd14.coerceIn(-400.0, 400.0) +
+                        if (pe.hotStreak) 0.45 else 0.0
+                    val wrPct = (pe.rawWr * 100.0).roundToInt()
+                    tags.add("${player?.playerName ?: role.uppercase()} ${pe.games}g ($wrPct%)")
+                }
+
+                // 10. Team organizational draft DNA (`all_picks` & `p1_picks`)
+                val teamAllRate = teamHab?.allPicks?.get(cm.name) ?: 0.0
+                val teamP1Rate = teamHab?.p1Picks?.get(cm.name) ?: 0.0
+                if (teamAllRate > 0.0 || teamP1Rate > 0.0) {
+                    score += 3.50 * teamAllRate + 2.00 * teamP1Rate
+                    if (pe == null && teamAllRate >= 0.045) {
+                        tags.add("${team?.teamName ?: "Team"} DNA")
+                    }
+                }
+
+                // 11. Direct lane matchup (`lane_counters`, damped by sample reliability n/12), enemy counters, ally 2v2 synergy
+                if (!enemySameRole.isNullOrBlank()) {
+                    val lc = model.laneCounters["$role|${cm.name}|$enemySameRole"]
+                    if (lc != null && lc.games >= 4) {
+                        val reliability = minOf(1.0, lc.games / 12.0)
+                        score += reliability * (
+                            3.50 * lc.eloEdge.coerceIn(-0.20, 0.20) +
+                                0.0010 * lc.avgGd14.coerceIn(-500.0, 500.0)
+                            )
+                        if (lc.eloEdge >= 0.015 && lc.games >= 6) {
+                            val edgePct = (lc.eloEdge * 100.0).roundToInt()
+                            tags.add("+${edgePct}% vs $enemySameRole")
+                        }
+                    }
+                }
+
+                var ctrSum = 0.0
+                var bestEnemy: String? = null
+                var bestEnemyLift = 0.0
+                for (enemy in enemyPicks) {
+                    val ll = model.counterLifts["$enemy|${cm.name}"] ?: 0.0
+                    ctrSum += ll
+                    if (ll > bestEnemyLift) {
+                        bestEnemyLift = ll
+                        bestEnemy = enemy
+                    }
+                }
+                score += (ctrSum * 0.45).coerceIn(-0.80, 1.00)
+                if (bestEnemy != null && bestEnemyLift >= 0.30 && !isFringeNiche) {
+                    tags.add("Counters $bestEnemy")
+                }
+
+                var synSum = 0.0
+                var bestAlly: String? = null
+                var bestAllyLift = 0.0
+                for (ally in allyPicks) {
+                    val ll = model.synergyLifts[canonicalSynKey(cm.name, ally)] ?: 0.0
+                    synSum += ll
+                    if (ll > bestAllyLift) {
+                        bestAllyLift = ll
+                        bestAlly = ally
+                    }
+                }
+                score += (synSum * 0.65).coerceIn(-0.80, 1.15)
+                if (bestAlly != null && bestAllyLift >= 0.28) {
+                    tags.add("+$bestAlly syn")
+                }
+
+                // 12. Phase-2 ban risk soft discount (keeps pick safer into Rotation 2)
+                if (isOurSide) {
+                    val p2Ban = oppP2Bans[cm.name] ?: 0.0
+                    score -= 1.80 * p2Ban
+                }
+
+                // Add concise pro-meta badge if room remains
+                if (cm.patchPresence >= 0.15 && tags.size < 3) {
+                    tags.add("Meta ${(cm.patchPresence * 100.0).roundToInt()}%")
+                }
+
+                scored.add(ScoredCandidate(cm.name, score, tags))
+            }
+
+            return scored
+                .sortedByDescending { it.score }
+                .take(limit)
+                .map { cand ->
+                    val reasonText = if (cand.tags.isNotEmpty()) {
+                        cand.tags.distinct().take(3).joinToString(" · ")
+                    } else {
+                        "Safe Fearless pivot"
+                    }
+                    PivotRecommendation(cand.champion, reasonText)
+                }
+        }
+
+        /**
+         * Finds cross-role damage-balancing swaps that KEEP the flagged champion intact
+         * (e.g. keep Yone Mid -> swap BOT to Tactical's Ziggs / Kai'Sa, TOP to Thanatos's Aurora / Rumble, or JGL to Lillia/Zyra).
+         */
+        fun findCrossRoleDamagePivots(
+            gp: Bo5GamePlan,
+            keepRole: String,
+            keepChamp: String,
+            needDamage: String, // "AP" or "AD"
+            avoid: Set<String>,
+            team: TeamDossierSummary?
+        ): List<PivotRecommendation> {
+            if (model == null) return emptyList()
+            val candidateRoles = if (needDamage == "AP") {
+                listOf("bot", "top", "jungle")
+            } else {
+                listOf("mid", "top", "bot")
+            }.filter { it != keepRole && gp.ourPicks.containsKey(it) }
+
+            val results = mutableListOf<PivotRecommendation>()
+            for (r in candidateRoles) {
+                val player = team?.activeLineup?.get(r)
+                val poolByChamp = player?.pool?.associateBy { it.champion }.orEmpty()
+                val best = model.champions.values
+                    .asSequence()
+                    .filter { cm ->
+                        isSafeSwapCandidate(cm.name, avoid, checkBanRisk = true) &&
+                            (cm.damage == needDamage || (needDamage == "AP" && r == "bot" && cm.damage == "MIX"))
+                    }
+                    .mapNotNull { cm ->
+                        val rp = cm.roleProbs[r] ?: 0.0
+                        val pe = poolByChamp[cm.name]
+                        val minRp = if (r == "bot" && needDamage == "AP") 0.16 else if (r == "jungle") 0.35 else 0.20
+                        val legal = rp >= minRp || (pe != null && pe.games >= 2)
+                        if (!legal) return@mapNotNull null
+                        if (cm.patchPresence < 0.015 && cm.proPicks < 12 && (pe == null || pe.games < 2)) return@mapNotNull null
+                        // EB-calibrated starter affinity (NO flat +2.2 handout so 0% WR / 30% WR volume traps never outrank proven meta!)
+                        val starterBoost = if (pe != null) {
+                            ln(1.0 + pe.games) * (0.30 + 1.45 * maxOf(0.0, pe.ebWr - 0.38)) +
+                                (pe.ebWr - 0.50) * 3.4
+                        } else {
+                            0.0
+                        }
+                        val rolePriority = when {
+                            needDamage == "AP" && r == "bot" -> if (cm.damage == "AP") 0.85 else 0.40
+                            needDamage == "AP" && r == "top" -> 0.80
+                            needDamage == "AP" && r == "jungle" -> 0.25
+                            else -> 0.75
+                        }
+                        val metaScore = cm.patchPresence * 3.0 + minOf(1.0, cm.proPicks / 120.0) * 0.75 + rp * 0.60
+                        Triple(cm, pe, starterBoost + rolePriority + metaScore)
+                    }
+                    .maxByOrNull { it.third }
+                if (best != null) {
+                    val (cm, pe, _) = best
+                    val starterTag = if (pe != null) {
+                        "${player?.playerName ?: r.uppercase()} ${pe.games}g (${(pe.rawWr * 100.0).roundToInt()}%)"
+                    } else {
+                        "Meta ${(cm.patchPresence * 100.0).roundToInt()}%"
+                    }
+                    val dmgLabel = if (cm.damage == "MIX") "MIX" else needDamage
+                    results.add(
+                        PivotRecommendation(
+                            champion = cm.name,
+                            reason = "Keep $keepChamp ${keepRole.uppercase()} → $dmgLabel ${r.uppercase()} ($starterTag)",
+                            targetRole = r
+                        )
+                    )
+                }
+            }
+            return results.take(2)
+        }
+
+        /**
+         * Builds archetype-adaptive 2, 3, and 4-slot coordinated multi-lane pro comp packages respecting
+         * Hard Fearless burns OUTSIDE this game (preserving cohesive current-game picks like Braum!),
+         * EB-calibrated starter pools, damage balance, tank-shred, AND Bot-Sup / 5v5 Teamfight synergy!
+         */
+        fun buildCoordinatedPackages(
+            gp: Bo5GamePlan,
+            burnedOutsideThisGame: Set<String>,
+            team: TeamDossierSummary?
+        ): List<CoordinatedPackageSummary> {
+            if (model == null) return emptyList()
+            val enemyTanks = gp.oppExpected.values.count { en ->
+                val cm = model.champions[en]
+                cm != null && (cm.isTank || cm.damage == "TANK" || cm.frontline >= 2)
+            }
+            val enemyEngage = gp.oppExpected.values.sumOf { model.champions[it]?.engage ?: 0 }
+            val enemyPoke = gp.oppExpected.values.count { (model.champions[it]?.rangePoke ?: 0) >= 3 }
+
+            fun starterAffinity(role: String, champ: String): Double {
+                val pe = team?.activeLineup?.get(role)?.pool?.find { it.champion == champ } ?: return 0.0
+                return ln(1.0 + pe.games) * (0.45 + 1.85 * maxOf(0.0, pe.ebWr - 0.36)) +
+                    (pe.ebWr - 0.50) * 4.2 +
+                    if (pe.hotStreak) 0.35 else 0.0
+            }
+
+            fun pickBest(
+                role: String,
+                ex: Set<String>,
+                predicate: (ChampionEntry) -> Boolean,
+                bonusFn: (ChampionEntry) -> Double = { 0.0 }
+            ): String? {
+                val player = team?.activeLineup?.get(role)
+                val poolByChamp = player?.pool?.associateBy { it.champion }.orEmpty()
+                return model.champions.values
+                    .asSequence()
+                    .filter { cm -> isSafeSwapCandidate(cm.name, ex, checkBanRisk = true) && predicate(cm) }
+                    .mapNotNull { cm ->
+                        val rp = cm.roleProbs[role] ?: 0.0
+                        val pe = poolByChamp[cm.name]
+                        val minRp = if (role == "bot" && cm.damage == "AP") 0.16 else if (role == "jungle") 0.35 else 0.20
+                        if (rp < minRp && (pe == null || pe.games < 2)) return@mapNotNull null
+                        if (cm.patchPresence < 0.015 && cm.proPicks < 12 && (pe == null || pe.games < 2)) return@mapNotNull null
+                        // Reject 0g fringe picks like Blitzcrank (32 pro games, 0% Vulcan pool) when real pro picks exist!
+                        val isFringeNoPool = pe == null && cm.patchPresence < 0.06 && cm.proPicks < 55
+                        val starter = starterAffinity(role, cm.name)
+                        val meta = cm.patchPresence * 2.1 + minOf(1.0, cm.proPicks / 140.0) * 0.55 + rp * 0.45
+                        val keepBonus = if (gp.ourPicks[role] == cm.name) 0.55 else 0.0
+                        cm.name to (starter * 1.35 + meta + keepBonus + bonusFn(cm) - if (isFringeNoPool) 2.2 else 0.0)
+                    }
+                    .maxByOrNull { it.second }
+                    ?.first
+            }
+
+            data class RankedPkg(val pkg: CoordinatedPackageSummary, val rank: Double)
+            val candidates = mutableListOf<RankedPkg>()
+
+            fun register(pkg: CoordinatedPackageSummary, archetypeBonus: Double) {
+                val comfortAvg = if (pkg.changes.isNotEmpty()) {
+                    pkg.changes.entries.sumOf { (r, ch) -> starterAffinity(r, ch) } / pkg.changes.size
+                } else 0.0
+                candidates.add(RankedPkg(pkg, comfortAvg * 1.45 + archetypeBonus))
+            }
+
+            // Package 1 (2-Slot): Front-to-Back AP Control/Shred Mid + Sustained DPS Bot (preserves Support synergy!)
+            run {
+                val ex = burnedOutsideThisGame.toMutableSet()
+                val curSup = gp.ourPicks["support"]
+                val apMid = pickBest(
+                    "mid",
+                    ex,
+                    { cm -> cm.damage == "AP" && cm.waveclear >= 2 && (if (enemyTanks >= 2) cm.tankShred >= 2 else true) },
+                    { cm -> cm.tankShred * 0.40 + cm.peel * 0.25 }
+                )
+                if (apMid != null) ex.add(apMid)
+                val shredBot = pickBest(
+                    "bot",
+                    ex,
+                    { cm -> cm.damage != "AP" && cm.damage != "TANK" && cm.tankShred >= (if (enemyTanks >= 2) 2 else 1) },
+                    { cm ->
+                        cm.tankShred * 0.45 +
+                            (if (curSup == "Braum" && cm.damage == "AD") 0.50 else 0.0) +
+                            (if (curSup in PEEL_WARDEN_SUPS && cm.name in HYPER_CARRY_BOTS) 0.55 else 0.0)
+                    }
+                )
+                if (apMid != null && shredBot != null) {
+                    val ch = linkedMapOf<String, String>()
+                    if (apMid != gp.ourPicks["mid"]) ch["mid"] = apMid
+                    if (shredBot != gp.ourPicks["bot"]) ch["bot"] = shredBot
+                    if (ch.size >= 2) {
+                        register(
+                            CoordinatedPackageSummary(
+                                gameNumber = gp.gameNumber,
+                                slotCount = ch.size,
+                                title = "Front-to-Back Core ($apMid + $shredBot)",
+                                changes = ch,
+                                rationale = "Fixes AP control + tank-shred ADC${if (enemyTanks >= 2) " vs $enemyTanks tanks" else ""}${curSup?.let { " with $it synergy" }.orEmpty()}"
+                            ),
+                            if (enemyTanks >= 2) 1.25 else 0.60
+                        )
+                    }
+                }
+            }
+
+            // Package 2 (3-Slot): Cross-Lane AD Mid + AP Bot + Matching CC/Poke Support (zero hardcoded Yone bias!)
+            run {
+                val ex = burnedOutsideThisGame.toMutableSet()
+                val adMid = pickBest("mid", ex, { cm -> cm.damage == "AD" && (cm.roleProbs["mid"] ?: 0.0) >= 0.20 })
+                if (adMid != null) ex.add(adMid)
+                val apBot = pickBest("bot", ex, { cm -> cm.damage == "AP" }, { cm -> cm.waveclear * 0.25 })
+                if (apBot != null) ex.add(apBot)
+                val fitSup = pickBest(
+                    "support",
+                    ex,
+                    { cm -> (cm.name in HARD_CC_ENGAGE_SUPS || cm.name in POKE_PUSH_SUPS) && cm.name !in AA_BUFF_ENCHANTERS && cm.name != "Braum" },
+                    { cm ->
+                        (if (cm.isTank || cm.frontline >= 3) 0.65 else 0.0) +
+                            (if (adMid in setOf("Yone", "Yasuo") && cm.name in KNOCKUP_ENABLERS) 0.65 else 0.0) +
+                            (if (enemyEngage >= 8 && cm.peel >= 2) 0.40 else 0.0)
+                    }
+                )
+                if (adMid != null && apBot != null && fitSup != null) {
+                    val ch = linkedMapOf<String, String>()
+                    if (adMid != gp.ourPicks["mid"]) ch["mid"] = adMid
+                    if (apBot != gp.ourPicks["bot"]) ch["bot"] = apBot
+                    if (fitSup != gp.ourPicks["support"]) ch["support"] = fitSup
+                    if (ch.size >= 2) {
+                        register(
+                            CoordinatedPackageSummary(
+                                gameNumber = gp.gameNumber,
+                                slotCount = ch.size,
+                                title = "Cross-Lane Triad ($adMid Mid + $apBot Bot + $fitSup Sup)",
+                                changes = ch,
+                                rationale = "Pairs $adMid AD Mid + $apBot AP Bot & aligns $fitSup for AP-Bot CC/push + $adMid setup"
+                            ),
+                            0.65
+                        )
+                    }
+                }
+            }
+
+            // Package 3 (3-4 Slot): Protect-the-Carry / Anti-Dive (Tank Top + Zone Mid + Hyper-Carry Bot + Warden/Peel Sup)
+            run {
+                val ex = burnedOutsideThisGame.toMutableSet()
+                val isSejJgl = gp.ourPicks["jungle"] == "Sejuani"
+                val tankTop = pickBest(
+                    "top",
+                    ex,
+                    { cm -> cm.isTank || cm.damage == "TANK" || cm.frontline >= 3 },
+                    { cm -> (if (isSejJgl && cm.name in MELEE_CHAMPS) 0.65 else 0.0) + cm.peel * 0.25 }
+                )
+                if (tankTop != null) ex.add(tankTop)
+                val zoneMid = pickBest(
+                    "mid",
+                    ex,
+                    { cm -> cm.damage == "AP" && (cm.waveclear >= 2 || cm.peel >= 2) },
+                    { cm -> cm.scaling * 0.35 + cm.peel * 0.35 }
+                )
+                if (zoneMid != null) ex.add(zoneMid)
+                val hyperBot = pickBest(
+                    "bot",
+                    ex,
+                    { cm -> cm.name in HYPER_CARRY_BOTS || (cm.damage == "AD" && cm.scaling >= 3) },
+                    { cm -> cm.tankShred * 0.40 }
+                )
+                if (hyperBot != null) ex.add(hyperBot)
+                val preMelees = listOfNotNull(tankTop, zoneMid, hyperBot).count { it in MELEE_CHAMPS }
+                val needMeleeSup = isSejJgl && preMelees < 2
+                val peelSup = pickBest(
+                    "support",
+                    ex,
+                    { cm -> cm.name in PEEL_WARDEN_SUPS && (!needMeleeSup || cm.name in MELEE_CHAMPS) },
+                    { cm -> cm.peel * 0.45 }
+                )
+                if (tankTop != null && zoneMid != null && hyperBot != null && peelSup != null) {
+                    val ch = linkedMapOf<String, String>()
+                    if (tankTop != gp.ourPicks["top"]) ch["top"] = tankTop
+                    if (zoneMid != gp.ourPicks["mid"]) ch["mid"] = zoneMid
+                    if (hyperBot != gp.ourPicks["bot"]) ch["bot"] = hyperBot
+                    if (peelSup != gp.ourPicks["support"]) ch["support"] = peelSup
+                    if (ch.size >= 3) {
+                        register(
+                            CoordinatedPackageSummary(
+                                gameNumber = gp.gameNumber,
+                                slotCount = ch.size,
+                                title = "Protect-the-Carry ($hyperBot + $peelSup + $tankTop)",
+                                changes = ch,
+                                rationale = "Anchors $hyperBot behind $tankTop frontline & $peelSup anti-dive peel with $zoneMid choke control"
+                            ),
+                            if (enemyEngage >= 8) 1.35 else 0.70
+                        )
+                    }
+                }
+            }
+
+            // Package 4 (3-4 Slot): Self-Validating AP Top + AD Mid + Tank-Shred Bot + Cohesive Support (preserves Braum/Sejuani!)
+            run {
+                val ex = burnedOutsideThisGame.toMutableSet()
+                val curJgl = gp.ourPicks["jungle"]
+                val isSejJgl = curJgl == "Sejuani"
+                val apTop = pickBest(
+                    "top",
+                    ex,
+                    { cm -> cm.damage == "AP" },
+                    { cm ->
+                        cm.tankShred * 0.35 +
+                            (if (isSejJgl && cm.name in MELEE_CHAMPS) 0.80 else 0.0) +
+                            (if (cm.name in AOE_WOMBO_PAYOFFS) 0.25 else 0.0)
+                    }
+                )
+                if (apTop != null) ex.add(apTop)
+                val adMid = pickBest(
+                    "mid",
+                    ex,
+                    { cm -> cm.damage == "AD" && (cm.roleProbs["mid"] ?: 0.0) >= 0.20 },
+                    { cm -> if (isSejJgl && cm.name in MELEE_CHAMPS) 0.45 else 0.0 }
+                )
+                if (adMid != null) ex.add(adMid)
+                val shredBot = pickBest(
+                    "bot",
+                    ex,
+                    { cm -> cm.damage != "AP" && cm.damage != "TANK" && cm.tankShred >= 2 },
+                    { cm -> cm.tankShred * 0.40 }
+                )
+                if (shredBot != null) ex.add(shredBot)
+                val preMelees = listOfNotNull(apTop, adMid, shredBot).count { it in MELEE_CHAMPS }
+                val needMeleeSup = isSejJgl && preMelees < 2
+                val fitSup = pickBest(
+                    "support",
+                    ex,
+                    { cm ->
+                        (cm.isTank || cm.frontline >= 3 || cm.name in PEEL_WARDEN_SUPS) &&
+                            (!needMeleeSup || cm.name in MELEE_CHAMPS)
+                    },
+                    { cm ->
+                        (if (cm.isTank || cm.frontline >= 3) 0.55 else 0.0) +
+                            (if (shredBot in HYPER_CARRY_BOTS && cm.name in PEEL_WARDEN_SUPS) 0.55 else 0.0) +
+                            (if (adMid in setOf("Yone", "Yasuo") && cm.name in KNOCKUP_ENABLERS) 0.50 else 0.0)
+                    }
+                )
+                if (apTop != null && adMid != null && shredBot != null && fitSup != null) {
+                    val ch = linkedMapOf<String, String>()
+                    if (apTop != gp.ourPicks["top"]) ch["top"] = apTop
+                    if (adMid != gp.ourPicks["mid"]) ch["mid"] = adMid
+                    if (shredBot != gp.ourPicks["bot"]) ch["bot"] = shredBot
+                    if (fitSup != gp.ourPicks["support"]) ch["support"] = fitSup
+                    if (ch.size >= 3) {
+                        register(
+                            CoordinatedPackageSummary(
+                                gameNumber = gp.gameNumber,
+                                slotCount = ch.size,
+                                title = "AP Top + AD Mid Pivot ($apTop + $adMid + $shredBot)",
+                                changes = ch,
+                                rationale = "$apTop AP Top unlocks $adMid AD Mid with cohesive $shredBot + $fitSup Bot–Sup, 5v5 combo & frontline"
+                            ),
+                            if (enemyPoke >= 2) 1.0 else 0.65
+                        )
+                    }
+                }
+            }
+
+            // Self-Validation Gate + Diversity Dedup (max 3 distinct packages, zero broken Sejuani/4-carry/Poke-Dive!)
+            val valid = candidates
+                .filter { (p, _) ->
+                    val merged = gp.ourPicks + p.changes
+                    val vals = merged.values.toList()
+                    val sejOk = merged["jungle"] != "Sejuani" || vals.count { it != "Sejuani" && it in MELEE_CHAMPS } >= 2
+                    val econOk = vals.count { it in HIGH_ECON_CARRIES } <= 3
+                    val pokeCnt = vals.count { it in PURE_POKE_CHAMPS }
+                    val diveCnt = vals.count { it in HARD_DIVE_COMMIT && it !in PURE_POKE_CHAMPS }
+                    val identityOk = !(pokeCnt >= 2 && diveCnt >= 2)
+                    sejOk && econOk && identityOk
+                }
+                .sortedByDescending { it.rank }
+
+            val chosen = mutableListOf<CoordinatedPackageSummary>()
+            for ((pkg, _) in valid) {
+                if (chosen.size >= 3) break
+                val curVals = pkg.changes.values.toSet()
+                val tooSimilar = chosen.any { prev ->
+                    val prevVals = prev.changes.values.toSet()
+                    val shared = curVals.intersect(prevVals).size
+                    shared >= minOf(curVals.size, prevVals.size) - 1 && shared >= 2
+                }
+                if (!tooSimilar) chosen.add(pkg)
+            }
+            return chosen
+        }
+
+        val diagnostics = mutableListOf<CoachPackDiagnostic>()
+        val compProfiles = mutableListOf<GameCompProfile>()
+        val crossRoleHints = mutableListOf<CrossRoleBlueprintHint>()
+        val coordinatedPackages = mutableListOf<CoordinatedPackageSummary>()
+        val firstSeen = mutableMapOf<String, Pair<Int, String>>() // champ -> (gameNumber, sideField)
+
+        for (gp in pack.bo5Plans) {
+            for (role in ROLES) {
+                val sideChecks = listOf(
+                    "ourPicks" to gp.ourPicks[role],
+                    "oppExpected" to gp.oppExpected[role]
+                )
+                for ((sideField, champ) in sideChecks) {
+                    if (champ.isNullOrBlank()) continue
+                    val targetTeam = if (sideField == "ourPicks") ourTeam else oppTeam
+
+                    // 1. Unknown champion check (with Levenshtein fuzzy quick-fix)
+                    if (model != null && champ !in model.champions) {
+                        val suggestion = findClosestChampion(champ, model.champions.keys)
+                        diagnostics.add(
+                            CoachPackDiagnostic(
+                                code = DiagnosticCode.DRIFT_UNKNOWN_CHAMPION,
+                                severity = DiagnosticSeverity.ERROR,
+                                gameNumber = gp.gameNumber,
+                                sideField = sideField,
+                                role = role,
+                                champion = champ,
+                                message = "Unknown champion '$champ' in Game ${gp.gameNumber} (${role.uppercase()})." +
+                                    (suggestion?.let { " Did you mean '$it'?" } ?: ""),
+                                suggestedSwaps = suggestion?.let {
+                                    listOf(PivotRecommendation(it, "Closest GRID champion"))
+                                }.orEmpty()
+                            )
+                        )
+                        continue
+                    }
+
+                    // 2. Hard Fearless cross-game (and same-game) duplicate check (BOTH teams burn globally!)
+                    val prev = firstSeen[champ]
+                    if (prev != null) {
+                        val swaps = findSafeSwaps(gp, sideField, role, allPlanned, targetTeam)
+                        val dupMsg = if (prev.first == gp.gameNumber) {
+                            "Duplicate champion in Game ${gp.gameNumber}: '$champ' is already assigned " +
+                                "in Game ${gp.gameNumber} (${role.uppercase()})."
+                        } else {
+                            "Hard Fearless violation: '$champ' is already burned in Game ${prev.first} " +
+                                "and is illegal in Game ${gp.gameNumber} (${role.uppercase()})."
+                        }
+                        diagnostics.add(
+                            CoachPackDiagnostic(
+                                code = DiagnosticCode.DRIFT_FEARLESS_CONFLICT,
+                                severity = DiagnosticSeverity.ERROR,
+                                gameNumber = gp.gameNumber,
+                                sideField = sideField,
+                                role = role,
+                                champion = champ,
+                                message = dupMsg,
+                                suggestedSwaps = swaps
+                            )
+                        )
+                    } else {
+                        firstSeen[champ] = gp.gameNumber to sideField
+                    }
+
+                    // 3. Opponent Phase-1 Ban Risk & Target-Ban Risk on OUR picks
+                    if (sideField == "ourPicks") {
+                        val oppBanRate = oppP1Bans[champ] ?: 0.0
+                        val targetRate = ourProtect[champ] ?: 0.0
+                        if (oppBanRate >= OPP_P1_BAN_RISK_THRESHOLD || targetRate >= PROTECT_BAN_RISK_THRESHOLD) {
+                            val swaps = findSafeSwaps(gp, sideField, role, allPlanned, ourTeam)
+                            val oppPct = (oppBanRate * 100.0).roundToInt()
+                            val targetPct = (targetRate * 100.0).roundToInt()
+                            val detail = when {
+                                oppBanRate >= OPP_P1_BAN_RISK_THRESHOLD && targetRate >= 0.15 ->
+                                    "${pack.oppTeamName} Phase-1 bans '$champ' in $oppPct% of games ($targetPct% target-ban vs ${pack.ourTeamName})"
+                                oppBanRate >= OPP_P1_BAN_RISK_THRESHOLD ->
+                                    "${pack.oppTeamName} Phase-1 bans '$champ' in $oppPct% of games"
+                                else ->
+                                    "opponents target-ban '$champ' against ${pack.ourTeamName} in $targetPct% of games"
+                            }
+                            diagnostics.add(
+                                CoachPackDiagnostic(
+                                    code = DiagnosticCode.DRIFT_BAN_RISK,
+                                    severity = DiagnosticSeverity.WARNING,
+                                    gameNumber = gp.gameNumber,
+                                    sideField = sideField,
+                                    role = role,
+                                    champion = champ,
+                                    message = "High ban risk in Game ${gp.gameNumber} (${role.uppercase()}): $detail — prepare a safe backup.",
+                                    suggestedSwaps = swaps
+                                )
+                            )
+                        }
+                    }
+
+                    // 4. Off-role mismatch check (unproven champion in assigned role)
+                    if (model != null) {
+                        val cm = model.champions[champ]
+                        val roleProb = cm?.roleProbs?.get(role) ?: 0.0
+                        val starterEntry = targetTeam?.activeLineup?.get(role)?.pool?.find { it.champion == champ }
+                        val isProvenPocket = starterEntry != null && starterEntry.games >= 3 && starterEntry.rawWr >= 0.45
+                        if (cm != null && roleProb < MIN_ROLE_PROB_FOR_LEGAL_BO5 && !isProvenPocket) {
+                            val swaps = findSafeSwaps(gp, sideField, role, allPlanned, targetTeam)
+                            diagnostics.add(
+                                CoachPackDiagnostic(
+                                    code = DiagnosticCode.DRIFT_ROLE_MISMATCH,
+                                    severity = DiagnosticSeverity.WARNING,
+                                    gameNumber = gp.gameNumber,
+                                    sideField = sideField,
+                                    role = role,
+                                    champion = champ,
+                                    message = "Unproven off-role pick in Game ${gp.gameNumber}: '$champ' has only " +
+                                        "${(roleProb * 100).toInt()}% pro ${role.uppercase()} share and <3 starter games.",
+                                    suggestedSwaps = swaps
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5. Structural 5-Man Comp Profile & Draft-Flaw Linter (Damage, 0-Carry, Tank/Frontline, Engage, Waveclear, Tank-Shred)
+            if (model != null && gp.ourPicks.size == 5 && gp.ourPicks.values.all { it in model.champions }) {
+                var adCount = 0.0
+                var apCount = 0.0
+                var trueTankCount = 0
+                var frontlineSum = 0
+                var engageSum = 0
+                var peelSum = 0
+                var rangeSum = 0
+                var waveclearSum = 0
+                var tankShredSum = 0
+                var scalingSum = 0
+                val archCounts = mutableMapOf<String, Int>()
+
+                for ((r, ch) in gp.ourPicks) {
+                    val cm = model.champions[ch] ?: continue
+                    val roleDmgScale = if (r == "support") 0.25 else 1.0
+                    when (cm.damage) {
+                        "AD" -> adCount += 1.0 * roleDmgScale
+                        "AP" -> apCount += 1.0 * roleDmgScale
+                        "MIX" -> {
+                            adCount += 0.5 * roleDmgScale
+                            apCount += 0.5 * roleDmgScale
+                        }
+                    }
+                    if (cm.isTank || cm.damage == "TANK" || cm.frontline >= 3) trueTankCount++
+                    frontlineSum += cm.frontline
+                    engageSum += cm.engage
+                    peelSum += cm.peel
+                    rangeSum += cm.rangePoke
+                    waveclearSum += cm.waveclear
+                    tankShredSum += cm.tankShred
+                    scalingSum += cm.scaling
+                    archCounts[cm.archetype] = (archCounts[cm.archetype] ?: 0) + 1
+                }
+                val enemyTanksList = gp.oppExpected.values.filter { en ->
+                    val cm = model.champions[en]
+                    cm != null && (cm.isTank || cm.damage == "TANK" || cm.frontline >= 2)
+                }
+                val enemyEngageSum = gp.oppExpected.values.sumOf { model.champions[it]?.engage ?: 0 }
+                val domArch = archCounts.maxByOrNull { it.value }?.key ?: "front_to_back"
+
+                compProfiles.add(
+                    GameCompProfile(
+                        gameNumber = gp.gameNumber,
+                        adCount = adCount,
+                        apCount = apCount,
+                        frontline = frontlineSum,
+                        engage = engageSum,
+                        peel = peelSum,
+                        rangePoke = rangeSum,
+                        scaling = scalingSum,
+                        enemyTanks = enemyTanksList.size,
+                        enemyEngage = enemyEngageSum,
+                        dominantArchetype = domArch
+                    )
+                )
+
+                // 5a. Zero-Carry / Full-AD (including 3-tank + 1-AD!) / Full-AP warning
+                if (adCount < 0.5 && apCount < 0.5) {
+                    val pivotRole = "bot"
+                    val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
+                    val swaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam)
+                    diagnostics.add(
+                        CoachPackDiagnostic(
+                            code = DiagnosticCode.DRIFT_COMP_WEAKNESS,
+                            severity = DiagnosticSeverity.WARNING,
+                            gameNumber = gp.gameNumber,
+                            sideField = "ourPicks",
+                            role = pivotRole,
+                            champion = pivotChamp,
+                            message = "Zero-carry comp in Game ${gp.gameNumber} (0 AD/AP carries) — lacks sustained DPS to close teamfights.",
+                            suggestedSwaps = swaps
+                        )
+                    )
+                } else if (apCount < 0.5 && adCount >= 1.0) {
+                    val pivotRole = listOf("mid", "jungle", "top").firstOrNull { r ->
+                        val ch = gp.ourPicks[r]
+                        ch != null && model.champions[ch]?.damage == "AD"
+                    } ?: "mid"
+                    val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
+                    val directSwaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam, limit = 2)
+                    val crossSwaps = findCrossRoleDamagePivots(gp, pivotRole, pivotChamp, "AP", allPlanned, ourTeam)
+                    val swaps = (directSwaps + crossSwaps).take(4)
+                    val tankClause = if (enemyTanksList.size >= 2) {
+                        " into ${enemyTanksList.size} enemy tanks (${enemyTanksList.joinToString(", ")})"
+                    } else {
+                        ""
+                    }
+                    val crossClause = if (crossSwaps.isNotEmpty()) {
+                        val altText = crossSwaps.joinToString(" or ") {
+                            "${it.targetRole?.uppercase()}→${it.champion}"
+                        }
+                        " Or keep '$pivotChamp' & pair $altText."
+                    } else {
+                        ""
+                    }
+                    if (crossSwaps.isNotEmpty()) {
+                        crossRoleHints.add(
+                            CrossRoleBlueprintHint(
+                                gameNumber = gp.gameNumber,
+                                trigger = "AD ${pivotRole.uppercase()} ($pivotChamp) · Full-AD",
+                                suggestion = "Keep $pivotChamp → pair " + crossSwaps.joinToString(" / ") {
+                                    "${it.targetRole?.uppercase()} ${it.champion} (${it.reason.substringAfter("→ ")})"
+                                }
+                            )
+                        )
+                    }
+                    diagnostics.add(
+                        CoachPackDiagnostic(
+                            code = DiagnosticCode.DRIFT_DAMAGE_IMBALANCE,
+                            severity = DiagnosticSeverity.WARNING,
+                            gameNumber = gp.gameNumber,
+                            sideField = "ourPicks",
+                            role = pivotRole,
+                            champion = pivotChamp,
+                            message = "Full-AD comp in Game ${gp.gameNumber} (0 AP carries$tankClause) — enemy armor stacking punishes '$pivotChamp'; pivot to AP.$crossClause",
+                            suggestedSwaps = swaps
+                        )
+                    )
+                } else if (adCount < 0.5 && apCount >= 1.0) {
+                    val pivotRole = listOf("bot", "top", "jungle", "mid").firstOrNull { r ->
+                        val ch = gp.ourPicks[r]
+                        ch != null && model.champions[ch]?.damage == "AP"
+                    } ?: "bot"
+                    val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
+                    val directSwaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam, limit = 2)
+                    val crossSwaps = findCrossRoleDamagePivots(gp, pivotRole, pivotChamp, "AD", allPlanned, ourTeam)
+                    val swaps = (directSwaps + crossSwaps).take(4)
+                    if (crossSwaps.isNotEmpty()) {
+                        crossRoleHints.add(
+                            CrossRoleBlueprintHint(
+                                gameNumber = gp.gameNumber,
+                                trigger = "AP ${pivotRole.uppercase()} ($pivotChamp) · Full-AP",
+                                suggestion = "Keep $pivotChamp → pair " + crossSwaps.joinToString(" / ") {
+                                    "${it.targetRole?.uppercase()} ${it.champion} (${it.reason.substringAfter("→ ")})"
+                                }
+                            )
+                        )
+                    }
+                    diagnostics.add(
+                        CoachPackDiagnostic(
+                            code = DiagnosticCode.DRIFT_DAMAGE_IMBALANCE,
+                            severity = DiagnosticSeverity.WARNING,
+                            gameNumber = gp.gameNumber,
+                            sideField = "ourPicks",
+                            role = pivotRole,
+                            champion = pivotChamp,
+                            message = "Full-AP comp in Game ${gp.gameNumber} (0 AD carries) — enemy MR stacking punishes '$pivotChamp'; pivot to AD.",
+                            suggestedSwaps = swaps
+                        )
+                    )
+                } else {
+                    // Balanced comp: highlight positive pro cross-role pairings (AD Mid + AP Bot/Top, AP Bot + AD Mid, Carry Jgl + Tank)
+                    val midCh = gp.ourPicks["mid"]
+                    val botCh = gp.ourPicks["bot"]
+                    val topCh = gp.ourPicks["top"]
+                    val jglCh = gp.ourPicks["jungle"]
+                    val midCm = midCh?.let { model.champions[it] }
+                    val botCm = botCh?.let { model.champions[it] }
+                    val topCm = topCh?.let { model.champions[it] }
+                    val jglCm = jglCh?.let { model.champions[it] }
+                    if (midCm != null && midCm.damage == "AD" && apCount >= 0.5) {
+                        val apPartners = listOfNotNull(
+                            botCh?.takeIf { botCm?.damage == "AP" || botCm?.damage == "MIX" }?.let { "BOT $it (${botCm?.damage})" },
+                            topCh?.takeIf { topCm?.damage == "AP" }?.let { "TOP $it (AP)" },
+                            jglCh?.takeIf { jglCm?.damage == "AP" }?.let { "JGL $it (AP)" }
+                        )
+                        if (apPartners.isNotEmpty()) {
+                            crossRoleHints.add(
+                                CrossRoleBlueprintHint(
+                                    gameNumber = gp.gameNumber,
+                                    trigger = "AD MID ($midCh)",
+                                    suggestion = "Balanced by ${apPartners.joinToString(" + ")}"
+                                )
+                            )
+                        }
+                    } else if (botCm != null && botCm.damage == "AP" && adCount >= 0.5) {
+                        val adPartners = listOfNotNull(
+                            midCh?.takeIf { midCm?.damage == "AD" }?.let { "MID $it (AD)" },
+                            topCh?.takeIf { topCm?.damage == "AD" }?.let { "TOP $it (AD)" }
+                        )
+                        if (adPartners.isNotEmpty()) {
+                            crossRoleHints.add(
+                                CrossRoleBlueprintHint(
+                                    gameNumber = gp.gameNumber,
+                                    trigger = "AP BOT ($botCh)",
+                                    suggestion = "Balanced by ${adPartners.joinToString(" + ")}"
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // 5b. Independent Structural Comp Holes (Zero/Tankless Frontline, Low Engage, Low Waveclear, Low Tank-Shred)
+                if (frontlineSum <= 2 && trueTankCount == 0) {
+                    val pivotRole = listOf("support", "top", "jungle").firstOrNull { r ->
+                        (model.champions[gp.ourPicks[r]]?.frontline ?: 0) <= 1
+                    } ?: "support"
+                    val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
+                    val swaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam)
+                    val prefix = if (frontlineSum <= 1) "Zero-frontline" else "Tankless frontline"
+                    diagnostics.add(
+                        CoachPackDiagnostic(
+                            code = DiagnosticCode.DRIFT_COMP_WEAKNESS,
+                            severity = DiagnosticSeverity.WARNING,
+                            gameNumber = gp.gameNumber,
+                            sideField = "ourPicks",
+                            role = pivotRole,
+                            champion = pivotChamp,
+                            message = "$prefix comp in Game ${gp.gameNumber} (frontline $frontlineSum/15, 0 tanks vs enemy engage $enemyEngageSum) — cannot check objectives safely.",
+                            suggestedSwaps = swaps
+                        )
+                    )
+                }
+                if (engageSum <= 3) {
+                    val pivotRole = listOf("support", "jungle", "top").firstOrNull { r ->
+                        (model.champions[gp.ourPicks[r]]?.engage ?: 0) <= 1
+                    } ?: "support"
+                    val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
+                    val swaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam)
+                    diagnostics.add(
+                        CoachPackDiagnostic(
+                            code = DiagnosticCode.DRIFT_COMP_WEAKNESS,
+                            severity = DiagnosticSeverity.WARNING,
+                            gameNumber = gp.gameNumber,
+                            sideField = "ourPicks",
+                            role = pivotRole,
+                            champion = pivotChamp,
+                            message = "Low hard-engage comp in Game ${gp.gameNumber} (engage $engageSum/15) — struggles to force fights or punish flashes.",
+                            suggestedSwaps = swaps
+                        )
+                    )
+                }
+                if (waveclearSum <= 4 || rangeSum <= 2) {
+                    val pivotRole = listOf("mid", "bot").firstOrNull { r ->
+                        (model.champions[gp.ourPicks[r]]?.waveclear ?: 1) <= 1
+                    } ?: "mid"
+                    val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
+                    val swaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam)
+                    diagnostics.add(
+                        CoachPackDiagnostic(
+                            code = DiagnosticCode.DRIFT_COMP_WEAKNESS,
+                            severity = DiagnosticSeverity.WARNING,
+                            gameNumber = gp.gameNumber,
+                            sideField = "ourPicks",
+                            role = pivotRole,
+                            champion = pivotChamp,
+                            message = "Low waveclear / short-range comp in Game ${gp.gameNumber} (waveclear $waveclearSum/15, range $rangeSum/15) — vulnerable to siege and choke control.",
+                            suggestedSwaps = swaps
+                        )
+                    )
+                }
+                if (enemyTanksList.size >= 2 && tankShredSum <= 4 && adCount + apCount >= 0.5) {
+                    val pivotRole = listOf("bot", "mid", "top").firstOrNull { r ->
+                        (model.champions[gp.ourPicks[r]]?.tankShred ?: 1) <= 1
+                    } ?: "bot"
+                    val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
+                    val swaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam)
+                    diagnostics.add(
+                        CoachPackDiagnostic(
+                            code = DiagnosticCode.DRIFT_COMP_WEAKNESS,
+                            severity = DiagnosticSeverity.WARNING,
+                            gameNumber = gp.gameNumber,
+                            sideField = "ourPicks",
+                            role = pivotRole,
+                            champion = pivotChamp,
+                            message = "Low tank-shred DPS in Game ${gp.gameNumber} (shred $tankShredSum/15 vs ${enemyTanksList.size} enemy tanks) — struggles to kill frontline.",
+                            suggestedSwaps = swaps
+                        )
+                    )
+                }
+
+                // 5c. Bot-Sup 2v2 Synergy & Team-Sup / Core Jungle-Team Synergy Audits
+                val botCh = gp.ourPicks["bot"]
+                val supCh = gp.ourPicks["support"]
+                val botCm = botCh?.let { model.champions[it] }
+                val supCm = supCh?.let { model.champions[it] }
+                if (botCh != null && supCh != null && botCm != null && supCm != null) {
+                    var botSupIssue: String? = null
+                    val fixRole = "support"
+                    if (botCh == "Kalista" && supCh in setOf("Yuumi", "Sona", "Soraka")) {
+                        botSupIssue = "Bot–Sup synergy mismatch in Game ${gp.gameNumber}: '$supCh' cannot be thrown reliably by Kalista R — pair an engage/tank Support."
+                    } else if (botCh in ALLIN_CC_BOTS && supCh in AA_BUFF_ENCHANTERS && supCm.engage <= 1) {
+                        botSupIssue = "Weak Bot–Sup synergy in Game ${gp.gameNumber}: '$botCh' wants hard-CC engage to stack passive, not low-CC '$supCh'."
+                    } else if (botCm.damage == "AP" && supCh in AA_BUFF_ENCHANTERS) {
+                        botSupIssue = "Bot–Sup synergy mismatch in Game ${gp.gameNumber}: '$supCh' AS/on-hit buffs are wasted on AP Bot '$botCh' — pair Engage/CC or Poke Support."
+                    } else if (botCm.damage == "AP" && supCh == "Braum") {
+                        val melees = gp.ourPicks.values.count { it != botCh && it != supCh && it in MELEE_CHAMPS }
+                        if (melees < 2) {
+                            botSupIssue = "Weak Bot–Sup synergy in Game ${gp.gameNumber}: AP Bot '$botCh' stacks Braum passive too slowly (only $melees melee allies)."
+                        }
+                    } else if (botCh in HYPER_CARRY_BOTS && supCh in setOf("Pyke", "Elise") && enemyEngageSum >= 7) {
+                        botSupIssue = "Bot–Sup protection mismatch in Game ${gp.gameNumber}: hyper-carry '$botCh' left exposed by 0-peel '$supCh' into enemy engage $enemyEngageSum."
+                    }
+                    if (botSupIssue != null) {
+                        val swaps = findSafeSwaps(gp, "ourPicks", fixRole, allPlanned, ourTeam)
+                        diagnostics.add(
+                            CoachPackDiagnostic(
+                                code = DiagnosticCode.DRIFT_SYNERGY_MISMATCH,
+                                severity = DiagnosticSeverity.WARNING,
+                                gameNumber = gp.gameNumber,
+                                sideField = "ourPicks",
+                                role = fixRole,
+                                champion = gp.ourPicks[fixRole].orEmpty(),
+                                message = botSupIssue,
+                                suggestedSwaps = swaps
+                            )
+                        )
+                    }
+                }
+                if (gp.ourPicks["jungle"] == "Sejuani") {
+                    val melees = gp.ourPicks.values.count { it != "Sejuani" && it in MELEE_CHAMPS }
+                    if (melees < 2) {
+                        val swaps = findSafeSwaps(gp, "ourPicks", "jungle", allPlanned, ourTeam)
+                        diagnostics.add(
+                            CoachPackDiagnostic(
+                                code = DiagnosticCode.DRIFT_SYNERGY_MISMATCH,
+                                severity = DiagnosticSeverity.WARNING,
+                                gameNumber = gp.gameNumber,
+                                sideField = "ourPicks",
+                                role = "jungle",
+                                champion = "Sejuani",
+                                message = "Team synergy mismatch in Game ${gp.gameNumber}: Sejuani only has $melees melee ally for E Permafrost stacks.",
+                                suggestedSwaps = swaps
+                            )
+                        )
+                    }
+                }
+                if (gp.ourPicks["jungle"] == "Nidalee") {
+                    val ccCount = gp.ourPicks.values.count { it != "Nidalee" && it in RELIABLE_CC_SETUP }
+                    if (ccCount == 0) {
+                        val swaps = findSafeSwaps(gp, "ourPicks", "jungle", allPlanned, ourTeam)
+                        diagnostics.add(
+                            CoachPackDiagnostic(
+                                code = DiagnosticCode.DRIFT_SYNERGY_MISMATCH,
+                                severity = DiagnosticSeverity.WARNING,
+                                gameNumber = gp.gameNumber,
+                                sideField = "ourPicks",
+                                role = "jungle",
+                                champion = "Nidalee",
+                                message = "Team synergy mismatch in Game ${gp.gameNumber}: Nidalee has 0 reliable lane CC setups for guaranteed spears.",
+                                suggestedSwaps = swaps
+                            )
+                        )
+                    }
+                }
+
+                // 5c-2. Deep 5v5 Teamfight & Map-Economy Architecture (Hungry Carries, 3 Losing Lanes, Poke-Dive Split, Obj Zone/Burn, Sidelane, Combos)
+                val allOurChamps = gp.ourPicks.values.toList()
+                val highEconList = allOurChamps.filter { it in HIGH_ECON_CARRIES }
+                if (highEconList.size >= 4) {
+                    val weakRole = listOf("top", "jungle", "mid").firstOrNull { r -> gp.ourPicks[r] in HIGH_ECON_CARRIES } ?: "top"
+                    val swaps = findSafeSwaps(gp, "ourPicks", weakRole, allPlanned, ourTeam)
+                    diagnostics.add(
+                        CoachPackDiagnostic(
+                            code = DiagnosticCode.DRIFT_COMP_WEAKNESS,
+                            severity = DiagnosticSeverity.WARNING,
+                            gameNumber = gp.gameNumber,
+                            sideField = "ourPicks",
+                            role = weakRole,
+                            champion = gp.ourPicks[weakRole].orEmpty(),
+                            message = "Resource/Economy clash in Game ${gp.gameNumber}: ${highEconList.size} gold-hungry carries (${highEconList.joinToString(", ")}) leave 0 weakside/low-econ roles.",
+                            suggestedSwaps = swaps
+                        )
+                    )
+                }
+                val losingLaneRoles = listOf("top", "mid", "bot").filter { r ->
+                    (model.champions[gp.ourPicks[r]]?.earlyPrio ?: 2) <= 1
+                }
+                if (losingLaneRoles.size >= 3) {
+                    val prioRole = losingLaneRoles.first()
+                    val swaps = findSafeSwaps(gp, "ourPicks", prioRole, allPlanned, ourTeam)
+                    diagnostics.add(
+                        CoachPackDiagnostic(
+                            code = DiagnosticCode.DRIFT_COMP_WEAKNESS,
+                            severity = DiagnosticSeverity.WARNING,
+                            gameNumber = gp.gameNumber,
+                            sideField = "ourPicks",
+                            role = prioRole,
+                            champion = gp.ourPicks[prioRole].orEmpty(),
+                            message = "3 losing lanes in Game ${gp.gameNumber} (0 early prio across TOP/MID/BOT) — cannot contest 2:55 Scuttle or 8:00 Voidgrubs.",
+                            suggestedSwaps = swaps
+                        )
+                    )
+                }
+                val purePokeList = allOurChamps.filter { it in PURE_POKE_CHAMPS }
+                val hardDiveList = allOurChamps.filter { it in HARD_DIVE_COMMIT && it !in PURE_POKE_CHAMPS }
+                if (purePokeList.size >= 2 && hardDiveList.size >= 2) {
+                    val clashRole = listOf("mid", "top", "jungle", "support").firstOrNull { r -> gp.ourPicks[r] in hardDiveList } ?: "jungle"
+                    val swaps = findSafeSwaps(gp, "ourPicks", clashRole, allPlanned, ourTeam)
+                    diagnostics.add(
+                        CoachPackDiagnostic(
+                            code = DiagnosticCode.DRIFT_SYNERGY_MISMATCH,
+                            severity = DiagnosticSeverity.WARNING,
+                            gameNumber = gp.gameNumber,
+                            sideField = "ourPicks",
+                            role = clashRole,
+                            champion = gp.ourPicks[clashRole].orEmpty(),
+                            message = "Comp identity split in Game ${gp.gameNumber}: Poke (${purePokeList.joinToString("/")}) clashes with Hard-Dive (${hardDiveList.joinToString("/")}).",
+                            suggestedSwaps = swaps
+                        )
+                    )
+                }
+                val enemySplitChamp = gp.oppExpected.values.firstOrNull { en ->
+                    val cm = model.champions[en]
+                    cm != null && (cm.sidelane >= 3 || cm.archetype == "split_131")
+                }
+                if (enemySplitChamp != null) {
+                    val topSide = model.champions[gp.ourPicks["top"]]?.sidelane ?: 0
+                    val midSide = model.champions[gp.ourPicks["mid"]]?.sidelane ?: 0
+                    if (topSide <= 1 && midSide <= 1) {
+                        val swaps = findSafeSwaps(gp, "ourPicks", "top", allPlanned, ourTeam)
+                        diagnostics.add(
+                            CoachPackDiagnostic(
+                                code = DiagnosticCode.DRIFT_COMP_WEAKNESS,
+                                severity = DiagnosticSeverity.WARNING,
+                                gameNumber = gp.gameNumber,
+                                sideField = "ourPicks",
+                                role = "top",
+                                champion = gp.ourPicks["top"].orEmpty(),
+                                message = "Sidelane gap in Game ${gp.gameNumber}: 0 side-lane 1v1 answer in TOP/MID vs enemy split-pusher '$enemySplitChamp'.",
+                                suggestedSwaps = swaps
+                            )
+                        )
+                    }
+                }
+                // Highlight positive 5v5 Teamfight Combo Chains in Tool Window
+                val comboTags = mutableListOf<String>()
+                if ("Orianna" in allOurChamps) {
+                    allOurChamps.firstOrNull { it != "Orianna" && it in BALL_DELIVERY_PARTNERS }?.let {
+                        comboTags.add("Ball Delivery ($it + Orianna)")
+                    }
+                }
+                val inits = allOurChamps.filter { it in PRIMARY_INITIATORS }
+                val payoffs = allOurChamps.filter { it in AOE_WOMBO_PAYOFFS && it !in inits }
+                if (inits.isNotEmpty() && payoffs.isNotEmpty()) {
+                    comboTags.add("5v5 Wombo (${inits.first()} → ${payoffs.first()})")
+                }
+                val globals = allOurChamps.filter { it in GLOBAL_COLLAPSE_CHAMPS }
+                if (globals.size >= 2) {
+                    comboTags.add("Global Collapse (${globals.take(2).joinToString(" + ")})")
+                }
+                if (comboTags.isNotEmpty()) {
+                    crossRoleHints.add(
+                        CrossRoleBlueprintHint(
+                            gameNumber = gp.gameNumber,
+                            trigger = "5v5 Combos",
+                            suggestion = comboTags.joinToString(" · ")
+                        )
+                    )
+                }
+
+                // 5d. Coordinated Multi-Lane Packages (2, 3, and 4-slot atomic pivots!) for any game with >=1 issue
+                // CRITICAL: only exclude champions burned in OTHER games + THIS game's opponent (NEVER falsely burn THIS game's own cohesive picks like Braum!)
+                val gameHasIssue = diagnostics.any { it.gameNumber == gp.gameNumber && it.sideField == "ourPicks" }
+                if (gameHasIssue) {
+                    val burnedOutsideThisGame = mutableSetOf<String>()
+                    for (other in pack.bo5Plans) {
+                        if (other.gameNumber != gp.gameNumber) {
+                            burnedOutsideThisGame.addAll(other.ourPicks.values)
+                            burnedOutsideThisGame.addAll(other.oppExpected.values)
+                        }
+                    }
+                    burnedOutsideThisGame.addAll(gp.oppExpected.values)
+                    val pkgs = buildCoordinatedPackages(gp, burnedOutsideThisGame, ourTeam)
+                    coordinatedPackages.addAll(pkgs)
+                    // Attach coordinated multi-slot packages right into Alt+Enter on this game's primary diagnostic!
+                    val primaryIdx = diagnostics.indexOfFirst {
+                        it.gameNumber == gp.gameNumber &&
+                            it.sideField == "ourPicks" &&
+                            (it.severity == DiagnosticSeverity.ERROR || it.code == DiagnosticCode.DRIFT_DAMAGE_IMBALANCE || it.code == DiagnosticCode.DRIFT_SYNERGY_MISMATCH)
+                    }.takeIf { it >= 0 } ?: diagnostics.indexOfFirst { it.gameNumber == gp.gameNumber && it.sideField == "ourPicks" }
+                    if (primaryIdx >= 0 && pkgs.isNotEmpty()) {
+                        val orig = diagnostics[primaryIdx]
+                        val pkgFixes = pkgs.map { p ->
+                            PivotRecommendation(
+                                champion = p.changes.values.first(),
+                                reason = p.rationale,
+                                packageChanges = p.changes
+                            )
+                        }
+                        diagnostics[primaryIdx] = orig.copy(coordinatedFixes = pkgFixes)
+                    }
+                }
+            }
+        }
+
+        // Compute Opponent Role Pinch Cliff across Games 1..5
+        val burnedByG3 = mutableSetOf<String>()
+        val burnedByG4 = mutableSetOf<String>()
+        for (gp in pack.bo5Plans) {
+            if (gp.gameNumber <= 3) {
+                burnedByG3.addAll(gp.ourPicks.values)
+                burnedByG3.addAll(gp.oppExpected.values)
+            }
+            if (gp.gameNumber <= 4) {
+                burnedByG4.addAll(gp.ourPicks.values)
+                burnedByG4.addAll(gp.oppExpected.values)
+            }
+        }
+
+        // Standardized across Web (`brief-engine.ts`), Kotlin IDE Plugin, and MCP (`mcp_server.py`): comfort = games >= 3
+        val rolePinch = ROLES.mapNotNull { role ->
+            val pl = oppTeam?.activeLineup?.get(role) ?: return@mapNotNull null
+            val comfort = pl.pool.filter { it.games >= 3 }
+            RolePinchRow(
+                role = role,
+                playerName = pl.playerName,
+                totalComfort = comfort.size,
+                remainingAfterG3 = comfort.count { it.champion !in burnedByG3 },
+                remainingAfterG4 = comfort.count { it.champion !in burnedByG4 }
+            )
+        }.sortedWith(compareBy<RolePinchRow> { it.remainingAfterG3 }.thenBy { it.totalComfort })
+
+        val rofsCall = buildFirstSelectionCall(pack.oppTeamName, oppTeam)
+
+        return CoachPackAnalysisReport(
+            pack = pack,
+            ourTeam = ourTeam,
+            oppTeam = oppTeam,
+            uniqueChampionsBudgeted = allPlanned.size,
+            diagnostics = diagnostics,
+            oppRolePinch = rolePinch,
+            firstSelectionCall = rofsCall,
+            compProfiles = compProfiles,
+            crossRoleHints = crossRoleHints,
+            coordinatedPackages = coordinatedPackages
+        )
+    }
+
+    /**
+     * Exact 2026 First Selection (RoFS) single-axis denial call (matches `brief-engine.ts`!).
+     */
+    fun buildFirstSelectionCall(oppName: String, oppTeam: TeamDossierSummary?): String {
+        val cells = oppTeam?.sideOrderCells?.filter { it.games > 0 }.orEmpty()
+        if (cells.isEmpty()) {
+            return "2026 First Selection: Take Blue Side or 1st Pick per Game-state priority."
+        }
+        val highVol = cells.filter { it.games >= 6 }
+        val pool = if (highVol.isNotEmpty()) highVol else cells
+        val redFp = cells.find { it.key == "red_fp" }
+        val blueSp = cells.find { it.key == "blue_sp" }
+        val highlightRedFp = redFp != null &&
+            redFp.games >= 6 &&
+            redFp.wr >= 0.60 &&
+            ((oppTeam?.redSideFirstPickRate ?: 0.0) >= 0.45 || (blueSp != null && redFp.wr >= blueSp.wr + 0.05))
+        val best = if (highlightRedFp) {
+            redFp!!
+        } else {
+            pool.maxWithOrNull(compareBy<SideOrderCell> { it.wr }.thenBy { it.games }) ?: return ""
+        }
+        val bestLabel = when (best.key) {
+            "blue_fp" -> "Blue + 1st Pick"
+            "blue_sp" -> "Blue + 2nd Pick"
+            "red_fp" -> "Red + 1st Pick"
+            else -> "Red + 2nd Pick"
+        }
+        val pct = (best.wr * 100.0).toInt()
+        if (best.wr < 0.50) {
+            return "Claim Blue Side or 1st Pick vs $oppName (peak split $pct%, ${best.wins}-${best.games - best.wins} on $bestLabel)."
+        }
+        val action = when (best.key) {
+            "blue_fp", "red_fp" -> "Take 1st Pick"
+            "blue_sp" -> "Take Blue Side"
+            else -> "Take 2nd Pick (or Red Side)"
+        }
+        return "Deny $oppName $bestLabel (${best.wins}-${best.games - best.wins}, $pct%): $action when holding 2026 First Selection."
+    }
+
+    private fun findClosestChampion(query: String, candidates: Set<String>): String? {
+        val q = query.lowercase().replace(Regex("[^a-z0-9]"), "")
+        if (q.isEmpty()) return null
+        var best: String? = null
+        var bestDist = Int.MAX_VALUE
+        for (c in candidates) {
+            val norm = c.lowercase().replace(Regex("[^a-z0-9]"), "")
+            val d = levenshtein(q, norm)
+            if (d < bestDist) {
+                bestDist = d
+                best = c
+            }
+        }
+        return if (bestDist <= 3) best else null
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        val dp = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = dp[0]
+            dp[0] = i
+            for (j in 1..b.length) {
+                val temp = dp[j]
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                dp[j] = minOf(dp[j] + 1, dp[j - 1] + 1, prev + cost)
+                prev = temp
+            }
+        }
+        return dp[b.length]
+    }
+
+    private fun readRoleMap(el: JsonElement?): Map<String, String> {
+        if (el == null || !el.isJsonObject) return emptyMap()
+        val out = mutableMapOf<String, String>()
+        for ((k, v) in el.asJsonObject.entrySet()) {
+            if (k in ROLES && v.isJsonPrimitive && v.asJsonPrimitive.isString) {
+                val s = v.asString.trim()
+                if (s.isNotEmpty()) out[k] = s
+            }
+        }
+        return out
+    }
+
+    private fun readDoubleMap(el: JsonElement?): Map<String, Double> {
+        if (el == null || !el.isJsonObject) return emptyMap()
+        val out = mutableMapOf<String, Double>()
+        for ((k, v) in el.asJsonObject.entrySet()) {
+            if (v.isJsonPrimitive && v.asJsonPrimitive.isNumber) {
+                out[k] = v.asDouble
+            }
+        }
+        return out
+    }
+}

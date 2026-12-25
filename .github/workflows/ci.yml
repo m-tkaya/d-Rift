@@ -17,8 +17,8 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -35,14 +35,14 @@ jobs:
     name: Python ETL (Pytest + MCP) & Compliance Gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install d-Rift ETL + dev deps
         run: pip install -e "./etl[dev]"
       - name: Setup Node for full compliance gate
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -61,10 +61,27 @@ jobs:
       checks: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Run JetBrains Qodana (Python Community)
         uses: JetBrains/qodana-action@v2026.3
         with:
           args: --source-directory etl/src
+
+  jetbrains-plugin:
+    name: JetBrains Kotlin IDE Plugin (JUnit 5 + buildPlugin)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: jetbrains-plugin
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Run Kotlin JUnit 5 tests & build installable JetBrains plugin (.zip)
+        run: |
+          chmod +x gradlew
+          ./gradlew test buildPlugin --no-daemon

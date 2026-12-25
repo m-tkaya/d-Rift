@@ -248,6 +248,7 @@ def test_mcp_predict_draft_turn_exact_40_of_40_golden_parity(mcp_server: DRiftMc
                         "our_bans": vec["our_bans"],
                         "opp_bans": vec["opp_bans"],
                         "prior_series_bans": vec.get("prior_series_bans") or [],
+                        "prior_series_bans_opp": vec.get("prior_series_bans_opp") or [],
                         "acting_pids": vec["acting_pids"],
                         "opp_pids": vec["opp_pids"],
                         "top_k": 8,
