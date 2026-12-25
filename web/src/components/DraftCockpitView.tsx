@@ -44,6 +44,7 @@ import {
   applyCoachPickCompGuard,
   applyScrimIntelOverlay,
   buildOpponentLockInIntel,
+  computeBot2v2MatchupRead,
   computeCompWinCondition,
   computeCoordinatedCompPackages,
   computeCrossRoleCompBlueprints,
@@ -51,6 +52,7 @@ import {
   computeLaneMatchupReads,
   computePickStealRisk,
   computeRolePriorityAdvisor,
+  findDeniedOpponentFallbacks,
   formatDraftReviewMarkdown,
   getCoachFocusLabel,
   getTeamScrimIntel,
@@ -203,7 +205,6 @@ export function DraftCockpitView({
   empirical2026,
   locale,
 }: DraftCockpitViewProps) {
-  const isTr = locale === "tr";
   const [searchText, setSearchText] = useState("");
   const [roleFilter, setRoleFilter] = useState<Role | "all">("all");
   const [coachFilter, setCoachFilter] = useState<CoachGridFilter>("all");
@@ -211,7 +212,10 @@ export function DraftCockpitView({
   const [redoStack, setRedoStack] = useState<string[][]>([]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [timerOn, setTimerOn] = useState(false);
+  const [clockDuration, setClockDuration] = useState<30 | 60>(30);
   const [secondsLeft, setSecondsLeft] = useState(30);
+  const clockDurationRef = useRef<30 | 60>(30);
+  clockDurationRef.current = clockDuration;
   const [localBranches, setLocalBranches] = useState<
     Partial<Record<DraftBranchId, DraftBranchSnapshot>>
   >({});
@@ -304,9 +308,13 @@ export function DraftCockpitView({
   const filledCount = actions.filter(Boolean).length;
   const isDraftComplete = filledCount >= 20;
 
-  // Real 30s shot-clock
+  // Pauseable stage/scrim shot clock (preserves secondsLeft on pause; auto-resets on turn advance)
   useEffect(() => {
-    if (!timerOn || isDraftComplete || secondsLeft <= 0) return;
+    if (!timerOn || isDraftComplete) return;
+    if (secondsLeft <= 0) {
+      setTimerOn(false);
+      return;
+    }
     const id = window.setInterval(() => {
       setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
@@ -314,8 +322,8 @@ export function DraftCockpitView({
   }, [timerOn, isDraftComplete, secondsLeft]);
 
   useEffect(() => {
-    if (timerOn) setSecondsLeft(30);
-  }, [activeIdx, timerOn]);
+    setSecondsLeft(clockDurationRef.current);
+  }, [activeIdx, gameNumber, ourTeam.team_id, oppTeam.team_id]);
 
   const handleUndo = useCallback(() => {
     const next = actions.slice();
@@ -363,12 +371,9 @@ export function DraftCockpitView({
       setSelectedSlotIdx(idx);
       setLastAiMove(null);
       const label = schedule[idx]?.label ?? `#${idx + 1}`;
-      toast.info(
-        isTr ? `${label} (${ch}) temizlendi` : `Cleared ${label} (${ch})`,
-        { id: "slot-clear", duration: 1500 }
-      );
+      toast.info(`Cleared ${label} (${ch})`, { id: "slot-clear", duration: 1500 });
     },
-    [actions, schedule, setActions, isTr]
+    [actions, schedule, setActions]
   );
 
   // Partition current game bans & picks cleanly by team
@@ -495,16 +500,55 @@ export function DraftCockpitView({
 
       toast.info(
         nextRole
-          ? isTr
-            ? `Flex Testi: ${champion} → ${roleLabel(nextRole, locale)} (eşleşmeler güncellendi)`
-            : `Flex Override: ${champion} → ${roleLabel(nextRole, locale)} (matchups updated)`
-          : isTr
-            ? `Flex Sıfırlandı: ${champion} → Otomatik rol`
-            : `Flex Reset: ${champion} → Auto role`,
+          ? `Flex Override: ${champion} → ${roleLabel(nextRole, locale)} (matchups updated)`
+          : `Flex Reset: ${champion} → Auto role`,
         { id: "flex-override", duration: 1800 }
       );
     },
-    [ourRoleRes, oppRoleRes, activeOurRoleOverrides, activeOppRoleOverrides, isTr, locale]
+    [ourRoleRes, oppRoleRes, activeOurRoleOverrides, activeOppRoleOverrides, locale]
+  );
+
+  const handleSetFlexRole = useCallback(
+    (side: "our" | "opp", champion: string, role: Role | null) => {
+      const setter = side === "our" ? setOurRoleOverrides : setOppRoleOverrides;
+      const roleRes = side === "our" ? ourRoleRes : oppRoleRes;
+      const currentResolved = roleRes.resolvedPicks.find((r) => r.champion === champion);
+
+      setter((prev) => {
+        const copy: Partial<Record<string, Role>> = { ...prev };
+        if (role === null) {
+          delete copy[champion];
+          return copy;
+        }
+        const prevRole = copy[champion] ?? currentResolved?.primaryRole;
+        const collidingChamp = Object.keys(copy).find(
+          (c) => c !== champion && copy[c] === role
+        );
+        if (collidingChamp) {
+          if (
+            prevRole &&
+            prevRole !== role &&
+            !Object.entries(copy).some(
+              ([c, r]) => c !== champion && c !== collidingChamp && r === prevRole
+            )
+          ) {
+            copy[collidingChamp] = prevRole;
+          } else {
+            delete copy[collidingChamp];
+          }
+        }
+        copy[champion] = role;
+        return copy;
+      });
+
+      toast.info(
+        role
+          ? `Flex Lock: ${champion} → ${roleLabel(role, locale)} (all matchups updated)`
+          : `Flex Reset: ${champion} → Auto role`,
+        { id: "flex-override", duration: 1800 }
+      );
+    },
+    [ourRoleRes, oppRoleRes, locale]
   );
 
   const oppScrimIntel = useMemo(
@@ -560,6 +604,54 @@ export function DraftCockpitView({
     locale,
   ]);
 
+  // Pre-slice Focus/Scrim-overlaid pick pool so BOTH AiCallCard and Role Priority Advisor reflect Coach Focus & Scrim Intel
+  const pickBaseSuggestions: CoachFocusAwareSuggestion[] = useMemo(() => {
+    if (!activeSlot || isDraftComplete || activeSlot.type !== "pick") return [];
+    if (isOurTurn) {
+      return applyCoachFocusOverlay({
+        suggestions: slotSuggestions,
+        focus: coachFocus,
+        mode: "our_pick",
+        ourTeam,
+        oppTeam,
+        ourLineup,
+        oppLineup,
+        ourOpenRoleProbs: ourRoleRes.openRoleProbs,
+        oppOpenRoleProbs: oppRoleRes.openRoleProbs,
+        unavailable,
+        model,
+        locale,
+        limit: 24,
+      });
+    }
+    return applyScrimIntelOverlay({
+      suggestions: slotSuggestions,
+      targetTeamScrimIntel: oppScrimIntel,
+      mode: "opp_pick",
+      unavailable,
+      openRoleProbs: oppRoleRes.openRoleProbs,
+      model,
+      locale,
+      limit: 24,
+    });
+  }, [
+    activeSlot,
+    isDraftComplete,
+    isOurTurn,
+    slotSuggestions,
+    coachFocus,
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    oppScrimIntel,
+    ourRoleRes.openRoleProbs,
+    oppRoleRes.openRoleProbs,
+    unavailable,
+    model,
+    locale,
+  ]);
+
   // Display-layer self-ban guard + Private Scrim Intel + Structured Coach Tactical Focus (zero change to backtest / parity!)
   const displayedSuggestions: CoachFocusAwareSuggestion[] = useMemo(() => {
     if (!activeSlot || isDraftComplete) return [];
@@ -568,6 +660,9 @@ export function DraftCockpitView({
         suggestions: slotSuggestions,
         ourTeam,
         ourLineup,
+        oppOpenRoleProbs: oppRoleRes.openRoleProbs,
+        slotPhase: activeSlot.phase,
+        model,
         locale,
         limit: 10,
       });
@@ -598,23 +693,8 @@ export function DraftCockpitView({
       });
     }
     if (isOurTurn && activeSlot.type === "pick") {
-      const focused = applyCoachFocusOverlay({
-        suggestions: slotSuggestions,
-        focus: coachFocus,
-        mode: "our_pick",
-        ourTeam,
-        oppTeam,
-        ourLineup,
-        oppLineup,
-        ourOpenRoleProbs: ourRoleRes.openRoleProbs,
-        oppOpenRoleProbs: oppRoleRes.openRoleProbs,
-        unavailable,
-        model,
-        locale,
-        limit: 16,
-      });
       return applyCoachPickCompGuard({
-        suggestions: focused,
+        suggestions: pickBaseSuggestions,
         actingPicks: ourPicks,
         oppPicks,
         actingResolved: ourRoleRes.resolvedPicks,
@@ -629,18 +709,8 @@ export function DraftCockpitView({
       });
     }
     if (!isOurTurn && activeSlot.type === "pick") {
-      const withScrim = applyScrimIntelOverlay({
-        suggestions: slotSuggestions,
-        targetTeamScrimIntel: oppScrimIntel,
-        mode: "opp_pick",
-        unavailable,
-        openRoleProbs: oppRoleRes.openRoleProbs,
-        model,
-        locale,
-        limit: 16,
-      });
       return applyCoachPickCompGuard({
-        suggestions: withScrim,
+        suggestions: pickBaseSuggestions,
         actingPicks: oppPicks,
         oppPicks: ourPicks,
         actingResolved: oppRoleRes.resolvedPicks,
@@ -659,6 +729,9 @@ export function DraftCockpitView({
         suggestions: slotSuggestions,
         ourTeam: oppTeam,
         ourLineup: oppLineup,
+        oppOpenRoleProbs: ourRoleRes.openRoleProbs,
+        slotPhase: activeSlot.phase,
+        model,
         locale,
         limit: 6,
       });
@@ -669,6 +742,7 @@ export function DraftCockpitView({
     isDraftComplete,
     isOurTurn,
     slotSuggestions,
+    pickBaseSuggestions,
     ourTeam,
     oppTeam,
     ourLineup,
@@ -679,6 +753,8 @@ export function DraftCockpitView({
     coachFocus,
     comfortSlider,
     unavailable,
+    ourRoleRes.resolvedPicks,
+    oppRoleRes.resolvedPicks,
     ourRoleRes.openRoleProbs,
     oppRoleRes.openRoleProbs,
     model,
@@ -700,7 +776,7 @@ export function DraftCockpitView({
       waitingResolved: isOurTurn ? oppRoleRes.resolvedPicks : ourRoleRes.resolvedPicks,
       actingOpenRoleProbs: isOurTurn ? ourRoleRes.openRoleProbs : oppRoleRes.openRoleProbs,
       waitingOpenRoleProbs: isOurTurn ? oppRoleRes.openRoleProbs : ourRoleRes.openRoleProbs,
-      baseSuggestions: slotSuggestions,
+      baseSuggestions: pickBaseSuggestions,
       unavailable,
       comfortSlider,
       model,
@@ -720,7 +796,7 @@ export function DraftCockpitView({
     oppRoleRes.resolvedPicks,
     ourRoleRes.openRoleProbs,
     oppRoleRes.openRoleProbs,
-    slotSuggestions,
+    pickBaseSuggestions,
     unavailable,
     comfortSlider,
     model,
@@ -732,19 +808,27 @@ export function DraftCockpitView({
     return schedule.slice(activeIdx + 1).find((s) => s.teamId === oppTeam.team_id);
   }, [isOurTurn, activeSlot, isDraftComplete, schedule, activeIdx, oppTeam.team_id]);
 
-  const oppNextPreview: ScrimAwareSuggestion[] = useMemo(() => {
-    if (!nextOppSlot || isDraftComplete) return [];
+  const { oppNextPreview, aiSparringNext } = useMemo<{
+    oppNextPreview: ScrimAwareSuggestion[];
+    aiSparringNext: { champion: string; categoryLabel: string; reason: string } | null;
+  }>(() => {
+    if (!nextOppSlot || isDraftComplete) {
+      return { oppNextPreview: [], aiSparringNext: null };
+    }
     const nextUnavailable = new Set(unavailable);
     let ourPicksAfter = ourPicks;
+    let ourBansAfter = ourBans;
     if (isOurTurn && displayedSuggestions[0]) {
       nextUnavailable.add(displayedSuggestions[0].champion);
       if (activeSlot?.type === "pick") {
         ourPicksAfter = [...ourPicks, displayedSuggestions[0].champion];
+      } else if (activeSlot?.type === "ban") {
+        ourBansAfter = [...ourBans, displayedSuggestions[0].champion];
       }
     }
     const baseNext =
       !isOurTurn && activeSlot && nextOppSlot.seq === activeSlot.seq
-        ? slotSuggestions.slice(0, 12)
+        ? slotSuggestions.slice(0, 14)
         : recommendSlotActions({
             slot: nextOppSlot,
             actingTeam: oppTeam,
@@ -759,9 +843,11 @@ export function DraftCockpitView({
             unavailable: nextUnavailable,
             comfortSlider,
             model,
-            limit: nextOppSlot.type === "pick" ? 14 : 8,
+            limit: nextOppSlot.type === "pick" ? 14 : 10,
             locale,
           });
+
+    let forecastPool: ScrimAwareSuggestion[];
     if (nextOppSlot.type === "pick") {
       const withScrim =
         oppScrimIntel.length > 0
@@ -776,7 +862,7 @@ export function DraftCockpitView({
               limit: 12,
             })
           : baseNext;
-      return applyCoachPickCompGuard({
+      forecastPool = applyCoachPickCompGuard({
         suggestions: withScrim,
         actingPicks: oppPicks,
         oppPicks: ourPicksAfter,
@@ -788,16 +874,68 @@ export function DraftCockpitView({
         comfortSlider,
         model,
         locale,
-        limit: 3,
+        limit: 12,
+      });
+    } else {
+      forecastPool = applyCoachBanDisplayGuard({
+        suggestions: baseNext,
+        ourTeam: oppTeam,
+        ourLineup: oppLineup,
+        oppOpenRoleProbs: ourRoleRes.openRoleProbs,
+        slotPhase: nextOppSlot.phase,
+        model,
+        locale,
+        limit: 10,
       });
     }
-    return applyCoachBanDisplayGuard({
-      suggestions: baseNext,
-      ourTeam: oppTeam,
-      ourLineup: oppLineup,
-      locale,
-      limit: 3,
-    });
+
+    if (autoOpponent && !activeReplayGame) {
+      const aiMove = chooseContextualAiMove({
+        slot: nextOppSlot,
+        aiTeam: oppTeam,
+        userTeam: ourTeam,
+        aiLineup: oppLineup,
+        userLineup: ourLineup,
+        aiMapSide: ourMapSide === "blue" ? "red" : "blue",
+        aiIsFirstPick: !ourIsFirstPick,
+        gameNumber,
+        aiPicks: oppPicks,
+        userPicks: ourPicksAfter,
+        aiBans: oppBans,
+        userBans: ourBansAfter,
+        burnedFearless: burnedSet,
+        unavailable: nextUnavailable,
+        comfortSlider,
+        aiStrategy,
+        model,
+        locale,
+      });
+      if (aiMove && !nextUnavailable.has(aiMove.champion)) {
+        const matched = forecastPool.find((s) => s.champion === aiMove.champion);
+        const leadEntry: ScrimAwareSuggestion = matched ?? {
+          champion: aiMove.champion,
+          role: aiMove.role,
+          score: 0,
+          probability: 0,
+          reason: aiMove.reason,
+          tags: [aiMove.categoryLabel],
+        };
+        const rest = forecastPool.filter((s) => s.champion !== aiMove.champion).slice(0, 2);
+        return {
+          oppNextPreview: [leadEntry, ...rest],
+          aiSparringNext: {
+            champion: aiMove.champion,
+            categoryLabel: aiMove.categoryLabel,
+            reason: aiMove.reason,
+          },
+        };
+      }
+    }
+
+    return {
+      oppNextPreview: forecastPool.slice(0, 3),
+      aiSparringNext: null,
+    };
   }, [
     nextOppSlot,
     isDraftComplete,
@@ -812,12 +950,21 @@ export function DraftCockpitView({
     oppPicks,
     ourPicks,
     oppBans,
+    ourBans,
+    ourMapSide,
+    ourIsFirstPick,
+    gameNumber,
+    burnedSet,
+    autoOpponent,
+    activeReplayGame,
+    aiStrategy,
     priorSeriesBans,
     unavailable,
     comfortSlider,
     model,
     locale,
     oppScrimIntel,
+    ourRoleRes.openRoleProbs,
     oppRoleRes.openRoleProbs,
     oppRoleRes.resolvedPicks,
   ]);
@@ -902,6 +1049,8 @@ export function DraftCockpitView({
     ]
   );
 
+  const oppMapSide: MapSide = ourMapSide === "blue" ? "red" : "blue";
+
   const laneMatchups = useMemo(
     () =>
       computeLaneMatchupReads({
@@ -913,6 +1062,30 @@ export function DraftCockpitView({
         locale,
       }),
     [ourRoleRes.resolvedPicks, oppRoleRes.resolvedPicks, ourLineup, oppLineup, model, locale]
+  );
+
+  const bot2v2Read = useMemo(
+    () =>
+      computeBot2v2MatchupRead({
+        ourResolved: ourRoleRes.resolvedPicks,
+        oppResolved: oppRoleRes.resolvedPicks,
+        ourTeam,
+        oppTeam,
+        model,
+        locale,
+      }),
+    [ourRoleRes.resolvedPicks, oppRoleRes.resolvedPicks, ourTeam, oppTeam, model, locale]
+  );
+
+  const deniedFallbacks = useMemo(
+    () =>
+      findDeniedOpponentFallbacks({
+        oppTeam,
+        oppLineup,
+        bannedOrBurned: new Set([...ourBans, ...oppBans, ...burnedSet]),
+        unavailable,
+      }),
+    [oppTeam, oppLineup, ourBans, oppBans, burnedSet, unavailable]
   );
 
   const winCondition = useMemo(
@@ -958,19 +1131,13 @@ export function DraftCockpitView({
       locale,
     });
     if (!navigator.clipboard?.writeText) {
-      toast.error(
-        isTr
-          ? "Pano erişimi bu tarayıcıda desteklenmiyor."
-          : "Clipboard access is unavailable in this browser."
-      );
+      toast.error("Clipboard access is unavailable in this browser.");
       return;
     }
     navigator.clipboard
       .writeText(md)
       .then(() => toast.success(t(locale, "draft_review_copied")))
-      .catch(() =>
-        toast.error(isTr ? "Pano erişimi engellendi." : "Clipboard access blocked.")
-      );
+      .catch(() => toast.error("Clipboard access blocked."));
   }, [
     ourTeam,
     oppTeam,
@@ -985,7 +1152,6 @@ export function DraftCockpitView({
     winCondition,
     fiveAxis,
     locale,
-    isTr,
   ]);
 
   const oppBanDiagnoses = useMemo(() => {
@@ -1035,12 +1201,13 @@ export function DraftCockpitView({
         oppTeam,
         ourPicks,
         oppPicks,
+        oppMapSide,
         ourRoleOverrides: activeOurRoleOverrides,
         oppRoleOverrides: activeOppRoleOverrides,
         model,
         locale,
       }),
-    [ourTeam, oppTeam, ourPicks, oppPicks, activeOurRoleOverrides, activeOppRoleOverrides, model, locale]
+    [ourTeam, oppTeam, ourPicks, oppPicks, oppMapSide, activeOurRoleOverrides, activeOppRoleOverrides, model, locale]
   );
 
   // Auto-spotlight the newest opponent pick whenever a new opponent champion locks in
@@ -1089,24 +1256,24 @@ export function DraftCockpitView({
     (s: AiOpponentStrategy): string => {
       switch (s) {
         case "team_dna":
-          return isTr ? "Gerçek Takım DNA" : "Real Team DNA";
+          return "Real Team DNA";
         case "pinch_weakest":
-          return isTr ? "En Dar Rolümüzü Sıkıştır" : "Pinch Our Weakest";
+          return "Pinch Our Weakest";
         case "heavy_meta":
-          return isTr ? "Ağır Yama Metası" : "Heavy Patch Meta";
+          return "Heavy Patch Meta";
         case "target_top":
-          return isTr ? `Üst Hedef (${ourLineup.top?.player_name ?? "TOP"})` : `Target TOP (${ourLineup.top?.player_name ?? "TOP"})`;
+          return `Target TOP (${ourLineup.top?.player_name ?? "TOP"})`;
         case "target_jungle":
-          return isTr ? `Orman Hedef (${ourLineup.jungle?.player_name ?? "JGL"})` : `Target JGL (${ourLineup.jungle?.player_name ?? "JGL"})`;
+          return `Target JGL (${ourLineup.jungle?.player_name ?? "JGL"})`;
         case "target_mid":
-          return isTr ? `Orta Hedef (${ourLineup.mid?.player_name ?? "MID"})` : `Target MID (${ourLineup.mid?.player_name ?? "MID"})`;
+          return `Target MID (${ourLineup.mid?.player_name ?? "MID"})`;
         case "target_bot":
-          return isTr ? `ADC Hedef (${ourLineup.bot?.player_name ?? "BOT"})` : `Target ADC (${ourLineup.bot?.player_name ?? "BOT"})`;
+          return `Target ADC (${ourLineup.bot?.player_name ?? "BOT"})`;
         case "target_support":
-          return isTr ? `Destek Hedef (${ourLineup.support?.player_name ?? "SUP"})` : `Target SUP (${ourLineup.support?.player_name ?? "SUP"})`;
+          return `Target SUP (${ourLineup.support?.player_name ?? "SUP"})`;
       }
     },
-    [isTr, ourLineup]
+    [ourLineup]
   );
 
   const lockChampion = useCallback(
@@ -1260,12 +1427,9 @@ export function DraftCockpitView({
     });
     if (!aiMove || unavailable.has(aiMove.champion)) {
       onToggleAutoOpponent?.(false);
-      toast.info(
-        isTr
-          ? "AI Rakip için uygun havuz kalmadı — manuel seçime geçildi."
-          : "No legal AI pool move remaining — paused AI Opponent for manual pick.",
-        { duration: 2400 }
-      );
+      toast.info("No legal AI pool move remaining — paused AI Opponent for manual pick.", {
+        duration: 2400,
+      });
       return;
     }
     const timer = window.setTimeout(() => {
@@ -1308,7 +1472,6 @@ export function DraftCockpitView({
     aiStrategy,
     model,
     locale,
-    isTr,
     onToggleAutoOpponent,
     setActions,
   ]);
@@ -1375,17 +1538,13 @@ export function DraftCockpitView({
           : slotSuggestions[0]?.champion ?? ourPicks[0] ?? oppPicks[0] ?? "Orianna";
     onAddCoachNote(noteScope, noteTarget.trim() || defaultTarget, noteDraftText.trim());
     setNoteDraftText("");
-    toast.success(
-      isTr
-        ? "Koç notu sabitlendi (Sahne Kâğıdına da eklenir)."
-        : "Coach note pinned (also included on Printable Stage Sheet)."
-    );
+    toast.success("Coach note pinned (also included on Printable Stage Sheet).");
   };
 
   const handleSaveBranch = useCallback(
     (id: DraftBranchId) => {
       const custom = branchNames[id]?.trim() ?? "";
-      const displayLabel = custom || (isTr ? `Dal ${id}` : `Branch ${id}`);
+      const displayLabel = custom || `Branch ${id}`;
       const snap: DraftBranchSnapshot = {
         id,
         name: custom,
@@ -1409,15 +1568,12 @@ export function DraftCockpitView({
       setBranches((prev) => ({ ...prev, [id]: snap }));
       setBranchDrawerOpen(true);
       toast.success(
-        isTr
-          ? `${displayLabel} kaydedildi (${filledCount}/20) — şimdi alternatif dallanmaları test edebilirsin.`
-          : `Saved ${displayLabel} (${filledCount}/20) — branch freely and compare scenarios.`,
+        `Saved ${displayLabel} (${filledCount}/20) — branch freely and compare scenarios.`,
         { id: `branch-save-${id}`, duration: 2200 }
       );
     },
     [
       branchNames,
-      isTr,
       filledCount,
       ourMapSide,
       ourIsFirstPick,
@@ -1443,7 +1599,7 @@ export function DraftCockpitView({
       if (!snap) return;
       const capturedContext = draftContextRef.current;
       const displayLabel =
-        branchNames[id]?.trim() || snap.name?.trim() || (isTr ? `Dal ${id}` : `Branch ${id}`);
+        branchNames[id]?.trim() || snap.name?.trim() || `Branch ${id}`;
       const prevActions = actions.slice();
       const prevSide = ourMapSide;
       const prevFp = ourIsFirstPick;
@@ -1478,12 +1634,8 @@ export function DraftCockpitView({
 
       toast.info(
         pausedAi
-          ? isTr
-            ? `${displayLabel} yüklendi (AI Rakip dalı bozmaması için duraklatıldı).`
-            : `Loaded ${displayLabel} (AI Opponent paused to keep branch intact).`
-          : isTr
-            ? `${displayLabel} tahtaya yüklendi.`
-            : `Loaded ${displayLabel} onto the board.`,
+          ? `Loaded ${displayLabel} (AI Opponent paused to keep branch intact).`
+          : `Loaded ${displayLabel} onto the board.`,
         {
           id: "branch-load",
           duration: 7000,
@@ -1522,7 +1674,6 @@ export function DraftCockpitView({
       setActions,
       setOurMapSide,
       setOurIsFirstPick,
-      isTr,
       locale,
     ]
   );
@@ -1530,9 +1681,7 @@ export function DraftCockpitView({
   const handleDeleteBranch = useCallback(
     (id: DraftBranchId) => {
       const displayLabel =
-        branchNames[id]?.trim() ||
-        branches[id]?.name?.trim() ||
-        (isTr ? `Dal ${id}` : `Branch ${id}`);
+        branchNames[id]?.trim() || branches[id]?.name?.trim() || `Branch ${id}`;
       const remainingIds = (["A", "B", "C"] as const).filter(
         (bid) => bid !== id && Boolean(branches[bid])
       );
@@ -1547,12 +1696,12 @@ export function DraftCockpitView({
       if (compareRight === id) {
         setCompareRight("live");
       }
-      toast.info(isTr ? `${displayLabel} silindi.` : `Deleted ${displayLabel}.`, {
+      toast.info(`Deleted ${displayLabel}.`, {
         id: `branch-del-${id}`,
         duration: 1800,
       });
     },
-    [branchNames, branches, compareLeft, compareRight, isTr, setBranches]
+    [branchNames, branches, compareLeft, compareRight, setBranches]
   );
 
   const handleChangeBranchName = useCallback(
@@ -1586,7 +1735,7 @@ export function DraftCockpitView({
 
   const liveBoardSummary = useMemo(
     () => ({
-      name: isTr ? "Canlı Tahta" : "Live Board",
+      name: "Live Board",
       filledCount,
       ourMapSide,
       ourIsFirstPick,
@@ -1599,7 +1748,6 @@ export function DraftCockpitView({
       oppAxesWon: fiveAxis.oppAxesWon,
     }),
     [
-      isTr,
       filledCount,
       ourMapSide,
       ourIsFirstPick,
@@ -1616,22 +1764,55 @@ export function DraftCockpitView({
   const savedBranchCount = Object.keys(branches).length;
 
   const handleToggleTimer = useCallback(() => {
+    if (secondsLeft <= 0) {
+      setSecondsLeft(clockDurationRef.current);
+      setTimerOn(true);
+      toast.info(
+        `${clockDurationRef.current}s ${clockDurationRef.current === 30 ? "stage" : "scrim"} shot clock restarted`,
+        { id: "draft-clock", duration: 1400 }
+      );
+      return;
+    }
     setTimerOn((prev) => {
       const next = !prev;
-      if (next) setSecondsLeft(30);
       toast.info(
         next
-          ? isTr
-            ? "30 saniyelik sahne sayacı başlatıldı"
-            : "30s stage shot clock started"
-          : isTr
-            ? "Sahne sayacı duraklatıldı"
-            : "Stage shot clock paused",
-        { id: "draft-clock", duration: 1400 }
+          ? `${clockDurationRef.current}s ${clockDurationRef.current === 30 ? "stage" : "scrim"} shot clock running`
+          : "Shot clock paused (time preserved)",
+        {
+          id: "draft-clock",
+          duration: 1400,
+        }
       );
       return next;
     });
-  }, [isTr]);
+  }, [secondsLeft]);
+
+  const handleResetGameWithClock = useCallback(() => {
+    setTimerOn(false);
+    setSecondsLeft(clockDurationRef.current);
+    onResetGame();
+  }, [onResetGame]);
+
+  const handleResetTimer = useCallback(() => {
+    setSecondsLeft(clockDurationRef.current);
+    toast.info(`Shot clock reset to ${clockDurationRef.current}s`, {
+      id: "draft-clock",
+      duration: 1300,
+    });
+  }, []);
+
+  const handleToggleClockDuration = useCallback(() => {
+    setClockDuration((prev) => {
+      const next: 30 | 60 = prev === 30 ? 60 : 30;
+      setSecondsLeft(next);
+      toast.info(
+        next === 30 ? "Shot clock: 30s Stage mode" : "Shot clock: 60s Scrim mode",
+        { id: "draft-clock", duration: 1500 }
+      );
+      return next;
+    });
+  }, []);
 
   const roleScopedChampions = useMemo(() => {
     if (roleFilter === "all") return Object.values(model.champions);
@@ -1809,10 +1990,12 @@ export function DraftCockpitView({
     };
   }, [schedule, ourTeam.team_id, oppTeam.team_id]);
 
-  const oppMapSide: MapSide = ourMapSide === "blue" ? "red" : "blue";
-
   return (
     <div className="space-y-2.5">
+      <h1 className="sr-only">
+        Live Draft Cockpit — {ourTeam.team_name} vs {oppTeam.team_name} · Game {gameNumber}
+      </h1>
+
       {/* ================= 1. DECISION-FIRST SCOREBOARD (ENEMY NEXT MOVE + FEARLESS PRESSURE) ================= */}
       <Scoreboard
         ourTeam={ourTeam}
@@ -1826,6 +2009,7 @@ export function DraftCockpitView({
         draftEdge={draftEdge}
         oppNextSlot={nextOppSlot}
         oppNextMoves={oppNextPreview}
+        aiSparringNext={aiSparringNext}
         ourPressure={ourPressure}
         oppPressure={oppPressure}
         showcaseSeries={showcaseSeries}
@@ -1849,14 +2033,17 @@ export function DraftCockpitView({
         scrimIntelCount={oppScrimIntel.length}
         timerOn={timerOn}
         secondsLeft={secondsLeft}
+        clockDuration={clockDuration}
         onToggleTimer={handleToggleTimer}
+        onResetTimer={handleResetTimer}
+        onToggleClockDuration={handleToggleClockDuration}
         selectedSlotChamp={selectedSlotIdx !== null && actions[selectedSlotIdx] ? actions[selectedSlotIdx] : null}
         onClearSelectedSlot={handleClearSelectedSlot}
         canUndo={filledCount > 0}
         onUndo={handleUndo}
         canRedo={redoStack.length > 0}
         onRedo={handleRedo}
-        onResetGame={onResetGame}
+        onResetGame={handleResetGameWithClock}
         savedBranchCount={savedBranchCount}
         branchDrawerOpen={branchDrawerOpen}
         onToggleBranchDrawer={() => setBranchDrawerOpen((v) => !v)}
@@ -1871,9 +2058,7 @@ export function DraftCockpitView({
         >
           <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-300" />
           <span>
-            {isTr
-              ? `Sezonlar Arası Eşleşme: ${ourTeam.team_name} (${ourTeam.active_era_label}) vs ${oppTeam.team_name} (${oppTeam.active_era_label}) — 2025 verili takımda 2026 First Selection (Red+FP/Blue+SP) maçı yok.`
-              : `Cross-Season Matchup: ${ourTeam.team_name} (${ourTeam.active_era_label}) vs ${oppTeam.team_name} (${oppTeam.active_era_label}) — 2025-era team has 0 games under 2026 First Selection (Red+FP/Blue+SP).`}
+            Cross-Season Matchup: {ourTeam.team_name} ({ourTeam.active_era_label}) vs {oppTeam.team_name} ({oppTeam.active_era_label}) — 2025-era team has 0 games under 2026 First Selection (Red+FP/Blue+SP).
           </span>
         </div>
       )}
@@ -1887,21 +2072,13 @@ export function DraftCockpitView({
             {autoOpponent && !activeReplayGame && (
               <>
                 <span
-                  title={
-                    isTr
-                      ? "Rakibin canlı tahtaya tepki veren 2 adımlı (2-ply minimax) simülasyon motoru"
-                      : "Live 2-ply lookahead opponent simulator reacting to open roles, synergies & team DNA"
-                  }
+                  title="Live 2-ply lookahead opponent simulator reacting to open roles, synergies & team DNA"
                   className="inline-flex items-center gap-1 rounded-md bg-[#10B981]/20 border border-[#10B981]/30 px-2 py-0.5 text-[10.5px] font-bold text-[#34D399] shrink-0"
                 >
                   <Bot className="h-3 w-3" />
                   {aiThinking
-                    ? isTr
-                      ? `AI · ${oppTeam.team_name} tahtayı okuyor...`
-                      : `AI · ${oppTeam.team_name} reading board...`
-                    : isTr
-                      ? `AI · ${oppTeam.team_name} (Canlı Sim)`
-                      : `AI · ${oppTeam.team_name} (Live Sim)`}
+                    ? `AI · ${oppTeam.team_name} reading board...`
+                    : `AI · ${oppTeam.team_name} (Live Sim)`}
                 </span>
                 {lastAiMove ? (
                   <span className="inline-flex items-center gap-1.5 text-[#D4D4D8] min-w-0 truncate">
@@ -1915,9 +2092,7 @@ export function DraftCockpitView({
                   </span>
                 ) : (
                   <span className="text-[#A1A1AA] truncate">
-                    {isTr
-                      ? `Sen ${ourTeam.team_name}, AI ${oppTeam.team_name} (canlı tahtaya tepki verir)`
-                      : `You: ${ourTeam.team_name} · AI: ${oppTeam.team_name} (reacts to live board)`}
+                    You: {ourTeam.team_name} · AI: {oppTeam.team_name} (reacts to live board)
                   </span>
                 )}
               </>
@@ -1935,9 +2110,7 @@ export function DraftCockpitView({
                     className="inline-flex items-center gap-1 rounded-md bg-amber-500/18 border border-amber-400/35 px-2 py-0.5 text-[10.5px] font-semibold text-amber-200 hover:bg-amber-500/28 cursor-pointer"
                   >
                     <Crosshair className="h-3 w-3" />
-                    <span>
-                      {isTr ? "Odak:" : "Focus:"} {getCoachFocusLabel(coachFocus, locale)}
-                    </span>
+                    <span>Focus: {getCoachFocusLabel(coachFocus, locale)}</span>
                   </button>
                 )}
                 {aiStrategy !== "team_dna" && (
@@ -1947,9 +2120,7 @@ export function DraftCockpitView({
                     className="inline-flex items-center gap-1 rounded-md bg-[#38BDF8]/16 border border-[#38BDF8]/35 px-2 py-0.5 text-[10.5px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/25 cursor-pointer"
                   >
                     <Bot className="h-3 w-3" />
-                    <span>
-                      {isTr ? "AI Planı:" : "AI Scenario:"} {aiStrategyLabel(aiStrategy)}
-                    </span>
+                    <span>AI Scenario: {aiStrategyLabel(aiStrategy)}</span>
                   </button>
                 )}
                 <button
@@ -1960,7 +2131,7 @@ export function DraftCockpitView({
                   }}
                   className="text-[10.5px] font-medium text-[#A1A1AA] hover:text-white cursor-pointer"
                 >
-                  {isTr ? "Sıfırla" : "Reset"}
+                  Reset
                 </button>
               </div>
             )}
@@ -1976,9 +2147,7 @@ export function DraftCockpitView({
                   className="inline-flex items-center gap-1 rounded-md bg-[#FBBF24]/12 border border-[#FBBF24]/25 px-2 py-0.5 text-[10.5px] font-semibold text-[#FDE68A] hover:bg-[#FBBF24]/22 cursor-pointer shrink-0"
                 >
                   <StickyNote className="h-3 w-3" />
-                  <span>
-                    {isTr ? "Notlar" : "Notes"} ({relevantCoachNotes.length})
-                  </span>
+                  <span>Notes ({relevantCoachNotes.length})</span>
                 </button>
                 {relevantCoachNotes.slice(0, 2).map((n) => (
                   <span
@@ -2000,7 +2169,7 @@ export function DraftCockpitView({
                 onClick={() => onOpenTeamPicker("opp")}
                 className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] font-medium text-[#E4E4E7] hover:bg-white/12 cursor-pointer"
               >
-                {isTr ? "AI Takımı" : "Switch AI"}
+                Switch AI
               </button>
             )}
             {autoOpponent && !activeReplayGame && (
@@ -2009,7 +2178,7 @@ export function DraftCockpitView({
                 onClick={() => onToggleAutoOpponent?.(false)}
                 className="text-[10.5px] font-medium text-[#A1A1AA] hover:text-white cursor-pointer"
               >
-                {isTr ? "Durdur" : "Pause AI"}
+                Pause AI
               </button>
             )}
             {relevantCoachNotes.length > 0 && !notesPanelOpen && (
@@ -2018,7 +2187,7 @@ export function DraftCockpitView({
                 onClick={() => setNotesPanelOpen(true)}
                 className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] font-medium text-[#D4D4D8] hover:bg-white/12 cursor-pointer"
               >
-                {isTr ? "Not Yönet" : "Manage Notes"}
+                Manage Notes
               </button>
             )}
           </div>
@@ -2034,15 +2203,9 @@ export function DraftCockpitView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-amber-200">
               <Crosshair className="h-3.5 w-3.5 text-amber-300" />
-              <span>
-                {isTr
-                  ? "Taktik Draft Odağı & AI Senaryo Simülatörü"
-                  : "Tactical Draft Focus & AI Sparring Scenario"}
-              </span>
+              <span>Tactical Draft Focus & AI Sparring Scenario</span>
               <span className="hidden sm:inline text-[10.5px] font-normal text-[#94A3B8]">
-                {isTr
-                  ? "· Gerçek oyuncu havuzlarına ve aktif yamaya göre canlı hesaplanır ($0, sıfır gecikme)"
-                  : "· Deterministic live overlay over real player pools & active patch ($0, instant)"}
+                · Deterministic live overlay over real player pools & active patch ($0, instant)
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -2056,7 +2219,7 @@ export function DraftCockpitView({
                   className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.12] cursor-pointer"
                 >
                   <RotateCcw className="h-3 w-3" />
-                  <span>{isTr ? "Sıfırla" : "Reset"}</span>
+                  <span>Reset</span>
                 </button>
               )}
               <button
@@ -2064,7 +2227,7 @@ export function DraftCockpitView({
                 onClick={() => setScenarioBarOpen(false)}
                 className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] font-medium text-[#D4D4D8] hover:bg-white/[0.12] cursor-pointer"
               >
-                {isTr ? "Kapat" : "Close"}
+                Close
               </button>
             </div>
           </div>
@@ -2072,7 +2235,7 @@ export function DraftCockpitView({
           {/* Row 1: Our Draft Call Focus */}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="w-[116px] shrink-0 text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
-              {isTr ? "Bizim Odağımız:" : "Our Draft Focus:"}
+              Our Draft Focus:
             </span>
             {(
               [
@@ -2108,7 +2271,7 @@ export function DraftCockpitView({
           {/* Row 2: AI Opponent Sparring Scenario */}
           <div className="flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2">
             <span className="w-[116px] shrink-0 text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
-              {isTr ? "AI Rakip Planı:" : "AI Opp Scenario:"}
+              AI Opp Scenario:
             </span>
             {(
               [
@@ -2133,9 +2296,7 @@ export function DraftCockpitView({
                     if (st !== "team_dna" && !autoOpponent && !activeReplayGame && onToggleAutoOpponent) {
                       onToggleAutoOpponent(true);
                       toast.success(
-                        isTr
-                          ? `AI Rakip aktif: ${oppTeam.team_name} · ${aiStrategyLabel(st)}`
-                          : `AI Opponent enabled: ${oppTeam.team_name} · ${aiStrategyLabel(st)}`,
+                        `AI Opponent enabled: ${oppTeam.team_name} · ${aiStrategyLabel(st)}`,
                         { id: "ai-scenario-auto", duration: 2200 }
                       );
                     }
@@ -2174,14 +2335,14 @@ export function DraftCockpitView({
           <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#FDE68A]">
               <StickyNote className="h-3.5 w-3.5" />
-              {isTr ? "Koç Hazırlık Notları" : "Pinned Coach Notes"} ({relevantCoachNotes.length})
+              Pinned Coach Notes ({relevantCoachNotes.length})
             </span>
             <button
               type="button"
               onClick={() => setNotesPanelOpen(false)}
               className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-[#D4D4D8] hover:bg-white/12 cursor-pointer"
             >
-              {isTr ? "Daralt" : "Collapse"}
+              Collapse
             </button>
           </div>
 
@@ -2221,9 +2382,9 @@ export function DraftCockpitView({
                   <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px]">
                     {(
                       [
-                        ["team", isTr ? "Takım" : "Team"],
-                        ["player", isTr ? "Oyuncu" : "Player"],
-                        ["champion", isTr ? "Şampiyon" : "Champion"],
+                        ["team", "Team"],
+                        ["player", "Player"],
+                        ["champion", "Champion"],
                       ] as const
                     ).map(([sc, lbl]) => (
                       <button
@@ -2247,6 +2408,7 @@ export function DraftCockpitView({
                   </div>
                   <input
                     type="text"
+                    aria-label="Coach note target"
                     value={noteTarget}
                     onChange={(e) => setNoteTarget(e.target.value)}
                     placeholder={
@@ -2260,13 +2422,10 @@ export function DraftCockpitView({
                   />
                   <input
                     type="text"
+                    aria-label="Coach note text"
                     value={noteDraftText}
                     onChange={(e) => setNoteDraftText(e.target.value)}
-                    placeholder={
-                      isTr
-                        ? "Örn: Kırmızı 1. Seçimde Ryze bırakma..."
-                        : "e.g., Ban Ryze if they take Red + 1st Pick..."
-                    }
+                    placeholder="e.g., Ban Ryze if they take Red + 1st Pick..."
                     className="min-w-[200px] flex-1 rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-[#71717A] focus:border-[#3B82F6] focus:outline-none"
                   />
                   <button
@@ -2274,7 +2433,7 @@ export function DraftCockpitView({
                     className="tactical-btn inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-[11.5px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>{isTr ? "Sabitle" : "Pin Note"}</span>
+                    <span>Pin Note</span>
                   </button>
                 </form>
               )}
@@ -2289,19 +2448,17 @@ export function DraftCockpitView({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0B101C]/90 border border-white/[0.07] px-3.5 py-1.5 text-[12px]">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="rounded bg-[#3B82F6]/16 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#93C5FD]">
-                {isTr ? "TEKRAR" : "REPLAY"}
+                REPLAY
               </span>
               <span className="font-semibold text-white">
-                {activeReplayGame.series.score_summary} · {isTr ? `M${replayGameObj.game_number}` : `G${replayGameObj.game_number}`}
+                {activeReplayGame.series.score_summary} · Game {replayGameObj.game_number}
               </span>
               <span className="font-mono text-[11px] text-[#8E8E99]">
-                {isTr ? `Tur ${replayTurnCount}/20` : `Turn ${replayTurnCount}/20`}
+                Turn {replayTurnCount}/20
               </span>
               {replayActualNext && (
                 <span className="inline-flex items-center gap-1.5 text-[#D4D4D8]">
-                  <span className="text-[#71717A]">
-                    {isTr ? `Sıradaki (T${replayTurnCount + 1}):` : `Next (T${replayTurnCount + 1}):`}
-                  </span>
+                  <span className="text-[#71717A]">Next (T{replayTurnCount + 1}):</span>
                   <ChampAvatar
                     name={replayActualNext.champion}
                     ddKey={model.champions[replayActualNext.champion]?.dd_key}
@@ -2310,12 +2467,11 @@ export function DraftCockpitView({
                     className="!w-5 !h-5"
                   />
                   <strong className="text-white">
-                    {replayActualNext.type === "ban" ? "BAN" : isTr ? "SEÇİM" : "PICK"}{" "}
-                    {replayActualNext.champion}
+                    {replayActualNext.type === "ban" ? "BAN" : "PICK"} {replayActualNext.champion}
                   </strong>
                   {replayTop5Rank >= 0 && (
                     <span className="rounded bg-[#10B981]/16 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#34D399]">
-                      Top-5 {isTr ? "İSABET" : "HIT"} (#{replayTop5Rank + 1})
+                      Top-5 HIT (#{replayTop5Rank + 1})
                     </span>
                   )}
                 </span>
@@ -2333,12 +2489,13 @@ export function DraftCockpitView({
                 }`}
               >
                 <Sparkles className="h-3 w-3" />
-                <span>{isTr ? "20-Tur AI Denetimi" : "20-Turn AI Audit"}</span>
+                <span>20-Turn AI Audit</span>
               </button>
               <button
                 type="button"
                 disabled={replayTurnCount <= 0}
                 onClick={() => applyReplayTurn(replayTurnCount - 1)}
+                aria-label="Previous turn"
                 className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] text-white disabled:opacity-35 cursor-pointer"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
@@ -2356,6 +2513,7 @@ export function DraftCockpitView({
                 type="button"
                 disabled={replayTurnCount >= replayGameObj.draft_actions.length}
                 onClick={() => applyReplayTurn(replayTurnCount + 1)}
+                aria-label="Next turn"
                 className="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-[#09090B] disabled:opacity-35 cursor-pointer"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -2363,6 +2521,7 @@ export function DraftCockpitView({
               {onCloseReplay && (
                 <button
                   type="button"
+                  aria-label="Close replay"
                   onClick={() => {
                     setAuditOpen(false);
                     onCloseReplay();
@@ -2382,19 +2541,13 @@ export function DraftCockpitView({
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-4 w-4 text-[#60A5FA]" />
                     <h3 className="font-display text-[15px] font-bold text-white">
-                      {isTr
-                        ? "20-Tur Draft Denetimi — d-Rift AI vs Gerçek Pro Kararları"
-                        : "20-Turn Draft Audit — d-Rift AI vs. Pro Stage Reality"}
+                      20-Turn Draft Audit — d-Rift AI vs. Pro Stage Reality
                     </h3>
                   </div>
                   <p className="text-[11.5px] text-[#8E8E99]">
                     {proAudit.isCausalTrace
-                      ? isTr
-                        ? "Her tur yalnızca o ana kadarki geçmiş maç verileriyle nedensel olarak hesaplanır (sıfır gelecek sızıntısı). Herhangi bir tura tıklayarak tahtaya zıpla."
-                        : "Every turn is scored causally with zero future leakage (t_train < t_game). Click any turn or turning point to jump the board directly."
-                      : isTr
-                        ? "Arşiv tekrarı sezon sonu model anlık görüntüsüyle skorlanmıştır (nedensel olmayan özet görünüm). Herhangi bir tura tıklayarak tahtaya zıpla."
-                        : "Archive replay scored with the end-of-season model snapshot (non-causal archive view). Click any turn or turning point to jump the board directly."}
+                      ? "Every turn is scored causally with zero future leakage (t_train < t_game). Click any turn or turning point to jump the board directly."
+                      : "Archive replay scored with the end-of-season model snapshot (non-causal archive view). Click any turn or turning point to jump the board directly."}
                   </p>
                 </div>
 
@@ -2403,12 +2556,12 @@ export function DraftCockpitView({
                     Top-5: {proAudit.top5Hits}/{proAudit.totalTurns} ({proAudit.hitRateTop5Pct}%)
                   </div>
                   <div className="rounded-lg bg-white/[0.06] px-2.5 py-1 text-white">
-                    #1 {isTr ? "Tam" : "Exact"}: <strong>{proAudit.top1Hits}</strong> · Top-3:{" "}
+                    #1 Exact: <strong>{proAudit.top1Hits}</strong> · Top-3:{" "}
                     <strong>{proAudit.top3Hits}</strong>
                   </div>
                   <div className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[#D4D4D8]">
-                    {isTr ? "Ban" : "Bans"} {proAudit.banTop5Hits}/{proAudit.banTurns} ·{" "}
-                    {isTr ? "Seçim" : "Picks"} {proAudit.pickTop5Hits}/{proAudit.pickTurns}
+                    Bans {proAudit.banTop5Hits}/{proAudit.banTurns} · Picks {proAudit.pickTop5Hits}/
+                    {proAudit.pickTurns}
                   </div>
                 </div>
               </div>
@@ -2416,7 +2569,7 @@ export function DraftCockpitView({
               {proAudit.turningPoints.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-semibold text-[#8E8E99]">
-                    {isTr ? "Kırılma Anları:" : "Key Turning Points:"}
+                    Key Turning Points:
                   </span>
                   {proAudit.turningPoints.map((tp) => (
                     <button
@@ -2462,9 +2615,7 @@ export function DraftCockpitView({
                         ? `Top-5 (#${tr.aiRank})`
                         : tr.aiRank !== null
                           ? `#${tr.aiRank}`
-                          : isTr
-                            ? "Sürpriz"
-                            : "Pivot";
+                          : "Pivot";
                   return (
                     <button
                       key={tr.seq}
@@ -2512,49 +2663,83 @@ export function DraftCockpitView({
       )}
 
       {/* Optional Bo5 Blueprint Bar */}
-      {activeBlueprint && Object.keys(activeBlueprint).length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0B101C]/90 border border-[#3B82F6]/30 px-3.5 py-2 text-[12px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <Layers className="h-3.5 w-3.5 text-[#60A5FA]" />
-            <span className="font-semibold text-[#93C5FD]">
-              {isTr ? `Bo5 Planı (Maç ${gameNumber})` : `Bo5 Blueprint (Game ${gameNumber})`}
-            </span>
-            {ROLES.map((r) => {
-              const ch = activeBlueprint[r];
-              if (!ch) return null;
-              const locked = ourPicks.includes(ch);
-              const blocked = unavailable.has(ch) && !locked;
-              return (
-                <button
-                  key={r}
-                  type="button"
-                  disabled={blocked || locked || isDraftComplete}
-                  onClick={() => lockChampion(ch)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] cursor-pointer disabled:cursor-default ${
-                    locked
-                      ? "bg-[#10B981]/16 text-[#34D399]"
-                      : blocked
-                        ? "bg-[#EF4444]/14 text-[#FCA5A5] line-through opacity-65"
-                        : "bg-white/[0.06] text-white hover:bg-white/[0.12]"
+      {activeBlueprint && Object.keys(activeBlueprint).length > 0 && (() => {
+        const isOurPickTurn = isOurTurn && activeSlot?.type === "pick" && !isDraftComplete;
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0B101C]/90 border border-[#3B82F6]/30 px-3.5 py-2 text-[12px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <Layers className="h-3.5 w-3.5 text-[#60A5FA]" />
+              <span className="font-semibold text-[#93C5FD]">
+                Bo5 Blueprint (Game {gameNumber})
+              </span>
+              {!isDraftComplete && (
+                <span
+                  className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    isOurPickTurn
+                      ? "border-[#10B981]/45 bg-[#10B981]/18 text-[#6EE7B7]"
+                      : "border-white/[0.1] bg-white/[0.04] text-[#94A3B8]"
                   }`}
                 >
-                  <span className="text-[#8E8E99]">{roleLabel(r, locale)}</span>
-                  <span className="font-medium">{ch}</span>
-                </button>
-              );
-            })}
+                  {isOurPickTurn
+                    ? `Your Pick Turn (${activeSlot?.label}) · Click to lock`
+                    : "Available on your Pick turns"}
+                </span>
+              )}
+              {ROLES.map((r) => {
+                const ch = activeBlueprint[r];
+                if (!ch) return null;
+                const locked = ourPicks.includes(ch);
+                const blocked = unavailable.has(ch) && !locked;
+                const canPickPlanned =
+                  isOurTurn && activeSlot?.type === "pick" && !blocked && !locked && !isDraftComplete;
+                const pillTitle = locked
+                  ? `${ch} already locked for ${ourTeam.team_name}`
+                  : blocked
+                    ? `${ch} unavailable (banned, burned, or taken)`
+                    : canPickPlanned
+                      ? `Lock planned ${roleLabel(r, locale)} pick: ${ch} (${activeSlot?.label})`
+                      : "Available on your Pick turns";
+                return (
+                  <button
+                    key={r}
+                    type="button"
+                    disabled={!canPickPlanned}
+                    title={pillTitle}
+                    onClick={() => {
+                      if (!canPickPlanned) return;
+                      lockChampion(ch);
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
+                      locked
+                        ? "border-[#10B981]/35 bg-[#10B981]/16 text-[#34D399] cursor-default"
+                        : blocked
+                          ? "border-[#EF4444]/25 bg-[#EF4444]/14 text-[#FCA5A5] line-through opacity-65 cursor-not-allowed"
+                          : canPickPlanned
+                            ? "border-[#10B981]/55 bg-[#10B981]/16 text-[#D1FAE5] hover:bg-[#10B981]/30 hover:border-[#34D399] cursor-pointer"
+                            : "border-white/[0.08] bg-white/[0.04] text-[#CBD5E1] opacity-65 cursor-not-allowed"
+                    }`}
+                  >
+                    <span className={canPickPlanned ? "text-[#A7F3D0]" : "text-[#8E8E99]"}>
+                      {roleLabel(r, locale)}
+                    </span>
+                    <span className="font-medium">{ch}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {onClearBlueprint && (
+              <button
+                type="button"
+                onClick={onClearBlueprint}
+                aria-label="Clear Bo5 Blueprint"
+                className="rounded p-1 text-[#71717A] hover:text-white cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
-          {onClearBlueprint && (
-            <button
-              type="button"
-              onClick={onClearBlueprint}
-              className="rounded p-1 text-[#71717A] hover:text-white cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      )}
+        );
+      })()}
 
       {/* Multi-Branch Scenario Tree Drawer (A / B / C) — Hidden at 0/20 until toggled */}
       {branchDrawerOpen && (
@@ -2596,7 +2781,7 @@ export function DraftCockpitView({
                       : "border-white/12 bg-white/[0.06] text-[#CBD5E1]"
                 }`}
               >
-                {isTr ? "Sinerji" : "Synergy"}: {fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
+                Synergy: {fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
                 {fiveAxis.synergyAudit.opp.score.toFixed(1)}
               </span>
             )}
@@ -2628,7 +2813,7 @@ export function DraftCockpitView({
             }
             className="shrink-0 font-semibold text-[#7DD3FC] hover:text-white cursor-pointer"
           >
-            {isTr ? "Paketler & Sinerji ↓" : "Packages & Synergy ↓"}
+            Packages & Synergy ↓
           </button>
         </div>
       )}
@@ -2650,6 +2835,7 @@ export function DraftCockpitView({
           onSelectSlot={setSelectedSlotIdx}
           onClearSlot={handleClearSlot}
           onCycleFlexRole={(ch) => handleCycleFlexRole("our", ch)}
+          onSetFlexRole={(ch, role) => handleSetFlexRole("our", ch, role)}
           resolvedPicks={ourRoleRes.resolvedPicks}
           compFooter={
             <div className="flex items-center justify-between gap-1.5 rounded-xl bg-white/[0.035] border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
@@ -2660,9 +2846,9 @@ export function DraftCockpitView({
               </span>
               <span className="text-white font-semibold">
                 {fiveAxis.synergyAudit?.ready
-                  ? `${isTr ? "Sin" : "Syn"} ${fiveAxis.synergyAudit.ours.score.toFixed(1)} · `
+                  ? `Syn ${fiveAxis.synergyAudit.ours.score.toFixed(1)} · `
                   : ""}
-                {isTr ? "Ön" : "Frt"} {draftEdge.compDiagnostics.ourProfile.tankiness.toFixed(1)}
+                Frt {draftEdge.compDiagnostics.ourProfile.tankiness.toFixed(1)}
               </span>
             </div>
           }
@@ -2685,6 +2871,7 @@ export function DraftCockpitView({
             actingPicks={actingPicks}
             waitingPicks={waitingPicks}
             slotSuggestions={displayedSuggestions}
+            deniedFallbacks={deniedFallbacks}
             stealRisk={topPickStealRisk}
             comfortSlider={comfortSlider}
             onComfortSliderChange={setComfortSlider}
@@ -2766,6 +2953,7 @@ export function DraftCockpitView({
           onSelectSlot={setSelectedSlotIdx}
           onClearSlot={handleClearSlot}
           onCycleFlexRole={(ch) => handleCycleFlexRole("opp", ch)}
+          onSetFlexRole={(ch, role) => handleSetFlexRole("opp", ch, role)}
           resolvedPicks={oppRoleRes.resolvedPicks}
           compFooter={
             <div className="flex items-center justify-between gap-1.5 rounded-xl bg-white/[0.035] border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
@@ -2776,9 +2964,9 @@ export function DraftCockpitView({
               </span>
               <span className="text-white font-semibold">
                 {fiveAxis.synergyAudit?.ready
-                  ? `${isTr ? "Sin" : "Syn"} ${fiveAxis.synergyAudit.opp.score.toFixed(1)} · `
+                  ? `Syn ${fiveAxis.synergyAudit.opp.score.toFixed(1)} · `
                   : ""}
-                {isTr ? "Ön" : "Frt"} {draftEdge.compDiagnostics.oppProfile.tankiness.toFixed(1)}
+                Frt {draftEdge.compDiagnostics.oppProfile.tankiness.toFixed(1)}
               </span>
             </div>
           }
@@ -2792,6 +2980,7 @@ export function DraftCockpitView({
         ourTeam={ourTeam}
         oppTeam={oppTeam}
         laneMatchups={laneMatchups}
+        bot2v2Read={bot2v2Read}
         winCondition={winCondition}
         fiveAxis={fiveAxis}
         crossRoleBlueprints={computeCrossRoleCompBlueprints({
@@ -2804,7 +2993,7 @@ export function DraftCockpitView({
           locale,
         })}
         coordinatedPackages={
-          ourPicks.length >= 1 && ourPicks.length <= 3
+          ourPicks.length >= 1 && ourPicks.length <= 4
             ? computeCoordinatedCompPackages({
                 currentPicks: Object.fromEntries(
                   ourRoleRes.resolvedPicks.map((r) => [r.primaryRole, r.champion])
@@ -2814,21 +3003,8 @@ export function DraftCockpitView({
                 unavailable,
                 model,
                 locale,
-              })
-                .map((pkg) => {
-                  // Live Draft: only propose champions for currently OPEN lanes!
-                  const openOnly = Object.fromEntries(
-                    (Object.entries(pkg.changes) as Array<[Role, string]>).filter(
-                      ([r]) => (ourRoleRes.openRoleProbs[r] ?? 0) >= 0.35
-                    )
-                  ) as Partial<Record<Role, string>>;
-                  return {
-                    ...pkg,
-                    changes: openOnly,
-                    slotCount: Object.keys(openOnly).length,
-                  };
-                })
-                .filter((pkg) => pkg.slotCount >= 2)
+                preserveCurrentPicks: true,
+              }).filter((pkg) => pkg.slotCount >= 1 && Object.keys(pkg.changes).length === pkg.slotCount)
             : []
         }
         canQuickPick={Boolean(isOurTurn && !isDraftComplete && activeSlot?.type === "pick")}
@@ -2842,12 +3018,10 @@ export function DraftCockpitView({
                   merged[r] = ch;
                 }
                 onPinBlueprint(merged);
-                toast.success(
-                  isTr
-                    ? `Canlı Rehbere Sabitlendi: ${pkg.title}`
-                    : `Pinned to Live Blueprint: ${pkg.title}`,
-                  { id: "pin-pkg-blueprint", duration: 2400 }
-                );
+                toast.success(`Pinned to Live Blueprint: ${pkg.title}`, {
+                  id: "pin-pkg-blueprint",
+                  duration: 2400,
+                });
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }
             : undefined
@@ -2857,7 +3031,7 @@ export function DraftCockpitView({
         onResetFlexOverrides={() => {
           setOurRoleOverrides({});
           setOppRoleOverrides({});
-          toast.info(isTr ? "Tüm manuel Flex kilitleri sıfırlandı" : "Cleared all manual Flex overrides", {
+          toast.info("Cleared all manual Flex overrides", {
             id: "flex-override",
             duration: 1600,
           });
@@ -2871,6 +3045,8 @@ export function DraftCockpitView({
       <IntelTabs
         ourTeam={ourTeam}
         oppTeam={oppTeam}
+        ourLineup={ourLineup}
+        oppLineup={oppLineup}
         ourMapSide={ourMapSide}
         gameNumber={gameNumber}
         oppPicks={oppPicks}

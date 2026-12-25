@@ -2,7 +2,12 @@
 
 import React from "react";
 import type { CoachNote } from "@/lib/coach-notes";
-import type { CompWinConditionRead, ScrimIntelEntry, StageRule } from "@/lib/pro-coach";
+import type {
+  CompWinConditionRead,
+  RoFsMinimaxSolution,
+  ScrimIntelEntry,
+  StageRule,
+} from "@/lib/pro-coach";
 import type {
   ActionSuggestion,
   DraftEdgeBreakdown,
@@ -37,7 +42,8 @@ interface PrintableStageSheetProps {
   oppBans: string[];
   topSuggestions: ActionSuggestion[];
   duoThreats: DuoLockThreat[];
-  fsAdvice: FirstSelectionRecommendation;
+  rofsMinimax?: RoFsMinimaxSolution;
+  fsAdvice?: FirstSelectionRecommendation;
   macroBullets: string[];
   draftEdge: DraftEdgeBreakdown;
   coachNotes?: CoachNote[];
@@ -48,11 +54,12 @@ interface PrintableStageSheetProps {
 }
 
 /**
- * Riot-Compliant 1-Page Printable A4/Letter Stage Reference Sheet (V2: EN/TR + explicit BAN/PICK action labels).
+ * Riot-Compliant 1-Page Printable A4/Letter Stage Reference Sheet (synced with StageWhiteboardModal's RoFS Minimax).
  */
 export function PrintableStageSheet({
   ourTeam,
   oppTeam,
+  ourLineup,
   oppLineup,
   gameNumber,
   ourMapSide,
@@ -66,6 +73,7 @@ export function PrintableStageSheet({
   oppBans,
   topSuggestions,
   duoThreats,
+  rofsMinimax,
   fsAdvice,
   macroBullets,
   draftEdge,
@@ -77,122 +85,157 @@ export function PrintableStageSheet({
 }: PrintableStageSheetProps) {
   const burnedSet = new Set(burnedFearless.map((b) => b.champion));
   const reg = oppTeam.coach_dna.active_regime;
-  const isTr = locale === "tr";
 
   const fmtPct = (v: number | null | undefined) =>
     v !== null && v !== undefined ? `${Math.round(v * 100)}%` : "n/a";
 
-  const actionTag =
-    activeSlotType === "ban" ? (isTr ? "BAN" : "BAN") : isTr ? "SEÇ" : "PICK";
+  const actionTag = activeSlotType === "ban" ? "BAN" : "PICK";
+  const isDraftComplete = ourPicks.length >= 5 && oppPicks.length >= 5;
+
+  // Sub-swap propagation: filter Priority Denials & Target-Ban Protections by active starters
+  const activeOppNames = new Set(
+    Object.values(oppLineup)
+      .filter(Boolean)
+      .map((p) => p.player_name)
+  );
+  const filteredHowToWin = oppTeam.how_to_win.filter((c) => activeOppNames.has(c.player_name));
+  const printedHowToWin = (
+    filteredHowToWin.length > 0 ? filteredHowToWin : oppTeam.how_to_win
+  ).slice(0, 3);
+
+  const activeOurNames = new Set(
+    Object.values(ourLineup)
+      .filter(Boolean)
+      .map((p) => p.player_name)
+  );
+  const filteredProtects = ourTeam.protect_our_picks.filter((p) =>
+    activeOurNames.has(p.player_name)
+  );
+  const printedProtects = (
+    filteredProtects.length > 0 ? filteredProtects : ourTeam.protect_our_picks
+  ).slice(0, 3);
+
+  const printedRules = stageRules.slice(0, 3);
+  const printedScrim = scrimIntel.slice(0, 3);
+  const printedNotes = coachNotes.slice(0, 2);
+  const printedMacro = macroBullets.slice(0, 3);
+  const hasSection6 =
+    printedRules.length > 0 || printedScrim.length > 0 || printedNotes.length > 0;
 
   return (
-    <div className="hidden print:block print:w-full print:bg-white print:text-black print:p-4 print:text-[11px] print:leading-snug">
-      <div className="flex items-baseline justify-between border-b-2 border-black pb-2 mb-3">
+    <div className="hidden print:block print:w-full print:bg-white print:text-black print:p-2.5 print:text-[10px] print:leading-tight space-y-1.5">
+      <div className="flex items-baseline justify-between border-b-2 border-black pb-1 break-inside-avoid">
         <div>
-          <h2 className="text-[16px] font-bold tracking-tight">
-            {isTr
-              ? `D-RIFT SAHNE REFERANS KÂĞIDI — MAÇ ${gameNumber} (HARD FEARLESS)`
-              : `D-RIFT STAGE REFERENCE SHEET — GAME ${gameNumber} (HARD FEARLESS)`}
+          <h2 className="text-[14px] font-bold tracking-tight">
+            D-RIFT STAGE REFERENCE SHEET — GAME {gameNumber} (HARD FEARLESS)
           </h2>
-          <div className="font-mono text-[10.5px]">
+          <div className="font-mono text-[9.5px]">
             {ourTeam.team_name} ({ourMapSide.toUpperCase()} · {ourIsFirstPick ? "1ST PICK FP" : "2ND PICK SP"}) vs{" "}
-            {oppTeam.team_name} ({isTr ? "Koç" : "Coach"}: {reg.head_coach})
+            {oppTeam.team_name} (Coach: {reg.head_coach})
           </div>
         </div>
-        <div className="text-right font-mono text-[10px]">
-          <div>{isTr ? "Resmi Sahne Klasörü Kullanımı İçin" : "Printed for Official Stage Binder Use"}</div>
+        <div className="text-right font-mono text-[9.5px]">
+          <div>Printed for Official Stage Binder Use</div>
           <div>
-            {isTr ? "Draft Öncesi Taban" : "Pre-Draft Base"}: {Math.round(draftEdge.pregameBaseProb * 100)}% ·{" "}
-            {isTr ? "Canlı Draft Farkı" : "Draft Delta"}: {draftEdge.netDraftEdgePct >= 0 ? "+" : ""}
+            Pre-Draft Base: {Math.round(draftEdge.pregameBaseProb * 100)}% · Draft Delta:{" "}
+            {draftEdge.netDraftEdgePct >= 0 ? "+" : ""}
             {draftEdge.netDraftEdgePct}%
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 mb-3">
-        <div className="border border-black p-2">
-          <h2 className="font-bold uppercase text-[11px] border-b border-black pb-1 mb-1.5">
-            {isTr
-              ? `1. Öncelikli Ban & Engelleme Planı (${oppTeam.team_name})`
-              : `1. Priority Denials & Pinch Plan vs ${oppTeam.team_name}`}
+      <div className="grid grid-cols-2 gap-2 break-inside-avoid">
+        <div className="border border-black p-1.5 break-inside-avoid">
+          <h2 className="font-bold uppercase text-[10px] border-b border-black pb-0.5 mb-1">
+            1. Priority Denials & Pinch Plan vs {oppTeam.team_name}
           </h2>
-          <ul className="list-disc pl-4 space-y-1">
-            {oppTeam.how_to_win.slice(0, 4).map((c, i) => (
-              <li key={i}>
-                {c.type === "priority_denial" ? (
-                  <>
-                    <strong>
-                      {isTr ? "Kapat" : "Deny"} {c.champion} ({c.player_name})
-                    </strong>
-                    : {Math.round((c.with_wr ?? 0) * 100)}% WR ({c.with_k}/{c.with_n}g), −
-                    {Math.round((c.wr_drop_when_denied ?? 0) * 100)} pts.
-                    {c.when_burned_fallbacks && c.when_burned_fallbacks.length > 0 && (
-                      <span>
-                        {" "}
-                        [{isTr ? "Yedek" : "Fallback"}: {c.when_burned_fallbacks[0].champion}]
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <strong>
-                      {isTr ? "Sıkıştır" : "Pinch"} {c.player_name} ({roleLabel(c.role, locale)})
-                    </strong>
-                    : {c.comfort_count_ge3} {isTr ? "konfor şampiyonu" : "comfort picks"} ({c.key_champions?.join(", ")}).
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
+          {printedHowToWin.length > 0 ? (
+            <ul className="list-disc pl-3.5 space-y-0.5">
+              {printedHowToWin.map((c, i) => (
+                <li key={i}>
+                  {c.type === "priority_denial" ? (
+                    <>
+                      <strong>
+                        Deny {c.champion} ({c.player_name})
+                      </strong>
+                      : {Math.round((c.with_wr ?? 0) * 100)}% WR ({c.with_k}/{c.with_n}g), −
+                      {Math.round((c.wr_drop_when_denied ?? 0) * 100)} pts.
+                      {c.when_burned_fallbacks && c.when_burned_fallbacks.length > 0 && (
+                        <span>
+                          {" "}
+                          [Fallback: {c.when_burned_fallbacks[0].champion}]
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <strong>
+                        Pinch {c.player_name} ({roleLabel(c.role, locale)})
+                      </strong>
+                      : {c.comfort_count_ge3} comfort picks ({c.key_champions?.slice(0, 3).join(", ")}).
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="text-[9.5px] text-gray-700">
+              No outlier denial cards for active starters — focus on Phase-2 open-role pinches.
+            </div>
+          )}
         </div>
 
-        <div className="border border-black p-2">
-          <h2 className="font-bold uppercase text-[11px] border-b border-black pb-1 mb-1.5">
-            {isTr ? "2. Öz-Analiz (Koruma) & Rakip Koç DNA" : "2. Target-Ban Protection & Opponent Coach DNA"}
+        <div className="border border-black p-1.5 break-inside-avoid">
+          <h2 className="font-bold uppercase text-[10px] border-b border-black pb-0.5 mb-1">
+            2. Target-Ban Protection & Opponent Coach DNA
           </h2>
-          <div className="mb-1.5 font-mono text-[10px]">
+          <div className="mb-1 font-mono text-[9.5px]">
             P1 Target Ban {fmtPct(oppTeam.coach_dna.phase1_target_ban_rate)} · P2 Pinch{" "}
             {fmtPct(oppTeam.coach_dna.phase2_role_pinch_rate)} · Post-Loss FP{" "}
             {fmtPct(oppTeam.coach_dna.first_selection_2026.retained_first_pick_rate)}
           </div>
-          <ul className="list-disc pl-4 space-y-1">
-            {ourTeam.protect_our_picks.slice(0, 3).map((p) => (
-              <li key={p.champion}>
-                <strong>
-                  {isTr ? "Koru" : "Protect"} {p.champion} ({p.player_name})
-                </strong>{" "}
-                — {Math.round(p.ban_against_rate * 100)}% ({p.banned_against_k}/{p.games_n}g, +
-                {Math.round(p.excess_ban_rate * 100)}% vs meta).
-              </li>
-            ))}
-          </ul>
+          {printedProtects.length > 0 ? (
+            <ul className="list-disc pl-3.5 space-y-0.5">
+              {printedProtects.map((p) => (
+                <li key={p.champion}>
+                  <strong>
+                    Protect {p.champion} ({p.player_name})
+                  </strong>{" "}
+                  — {Math.round(p.ban_against_rate * 100)}% ({p.banned_against_k}/{p.games_n}g, +
+                  {Math.round(p.excess_ban_rate * 100)}% vs meta).
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="text-[9.5px] text-gray-700">
+              No extreme target-ban outliers against active starters.
+            </div>
+          )}
         </div>
       </div>
 
-      <div className="border border-black p-2 mb-3">
-        <h2 className="font-bold uppercase text-[11px] border-b border-black pb-1 mb-1.5">
-          {isTr
-            ? `3. ${oppTeam.team_name} Kalan Açık Havuzlar (Maç ${gameNumber} — ${burnedFearless.length} Şampiyon Kilitli)`
-            : `3. ${oppTeam.team_name} Remaining Unburned Pools (Game ${gameNumber} — ${burnedFearless.length} Champions Burned)`}
+      <div className="border border-black p-1.5 break-inside-avoid">
+        <h2 className="font-bold uppercase text-[10px] border-b border-black pb-0.5 mb-1">
+          3. {oppTeam.team_name} Remaining Unburned Pools (Game {gameNumber} — {burnedFearless.length} Champions Burned)
         </h2>
-        <table className="w-full border-collapse font-mono text-[10px]">
+        <table className="w-full border-collapse font-mono text-[9.5px]">
           <tbody>
             {ROLES.map((r) => {
               const pl = oppLineup[r];
               const poolList = pl?.pool ?? [];
-              const avail = poolList.filter((p) => !burnedSet.has(p.champion)).slice(0, 6);
+              const avail = poolList.filter((p) => !burnedSet.has(p.champion)).slice(0, 5);
               const burned = poolList.filter((p) => burnedSet.has(p.champion));
               return (
                 <tr key={r} className="border-b border-gray-300 last:border-b-0">
-                  <td className="py-1 font-bold uppercase w-28">
+                  <td className="py-0.5 pr-1 font-bold uppercase w-28">
                     {roleLabel(r, locale)} · {pl?.player_name ?? "—"}
                   </td>
-                  <td className="py-1">
-                    <strong>{isTr ? "AÇIK:" : "OPEN:"}</strong>{" "}
+                  <td className="py-0.5 pr-1">
+                    <strong>OPEN:</strong>{" "}
                     {avail.map((a) => `${a.champion}(${a.games}g/${Math.round(a.raw_wr * 100)}%)`).join(", ") || "—"}
                   </td>
-                  <td className="py-1 text-gray-600 w-48">
-                    {burned.length > 0 && `${isTr ? "KİLİTLİ" : "BURNED"}: ${burned.map((b) => b.champion).join(", ")}`}
+                  <td className="py-0.5 text-gray-600 w-44">
+                    {burned.length > 0 && `BURNED: ${burned.slice(0, 4).map((b) => b.champion).join(", ")}`}
                   </td>
                 </tr>
               );
@@ -201,98 +244,130 @@ export function PrintableStageSheet({
         </table>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 mb-2">
-        <div className="border border-black p-2">
-          <h2 className="font-bold uppercase text-[11px] border-b border-black pb-1 mb-1.5">
-            {isTr
-              ? `4. Aktif Tahta & ${activeSlotLabel} (${actionTag}) Önerileri`
+      <div className="grid grid-cols-2 gap-2 break-inside-avoid">
+        <div className="border border-black p-1.5 break-inside-avoid">
+          <h2 className="font-bold uppercase text-[10px] border-b border-black pb-0.5 mb-1">
+            {isDraftComplete
+              ? "4. Active Draft Board — Draft Complete (20/20 locked)"
               : `4. Active Draft Board & ${activeSlotLabel} (${actionTag}) Calls`}
           </h2>
-          <div className="font-mono text-[10px] mb-1.5">
+          <div className="font-mono text-[9.5px] mb-1">
             <div>
-              {isTr ? "Bizim Ban" : "Our Bans"}: {ourBans.join(", ") || "—"} | {isTr ? "Seçim" : "Picks"}:{" "}
-              {ourPicks.join(", ") || "—"}
+              Our Bans: {ourBans.join(", ") || "—"} | Picks: {ourPicks.join(", ") || "—"}
             </div>
             <div>
-              {isTr ? "Rakip Ban" : "Opp Bans"}: {oppBans.join(", ") || "—"} | {isTr ? "Seçim" : "Picks"}:{" "}
-              {oppPicks.join(", ") || "—"}
+              Opp Bans: {oppBans.join(", ") || "—"} | Picks: {oppPicks.join(", ") || "—"}
             </div>
           </div>
-          <ul className="list-disc pl-4 space-y-0.5">
-            {topSuggestions.slice(0, 3).map((s) => (
-              <li key={s.champion}>
-                <strong>
-                  [{actionTag}] {s.champion} ({roleLabel(s.role, locale)})
-                </strong>
-                : {s.reason}
-              </li>
-            ))}
-            {duoThreats.slice(0, 1).map((dt) => (
-              <li key={`${dt.champA}-${dt.champB}`}>
-                <strong>DUO-LOCK ({dt.turnWindow}):</strong> {dt.champA} + {dt.champB} ({dt.games}g,{" "}
-                {dt.lift.toFixed(1)}x).
-              </li>
-            ))}
-          </ul>
+          {isDraftComplete ? (
+            <div className="font-mono text-[9.5px] font-bold">
+              Draft Complete (20/20 locked) — all 10 bans and 10 picks finalized for Game {gameNumber}.
+            </div>
+          ) : (
+            <ul className="list-disc pl-3.5 space-y-0.5">
+              {topSuggestions.slice(0, 3).map((s) => (
+                <li key={s.champion}>
+                  <strong>
+                    [{actionTag}] {s.champion} ({roleLabel(s.role, locale)})
+                  </strong>
+                  : {s.reason}
+                </li>
+              ))}
+              {duoThreats.slice(0, 1).map((dt) => (
+                <li key={`${dt.champA}-${dt.champB}`}>
+                  <strong>DUO-LOCK ({dt.turnWindow}):</strong> {dt.champA} + {dt.champB} ({dt.games}g,{" "}
+                  {dt.lift.toFixed(1)}x).
+                </li>
+              ))}
+            </ul>
+          )}
           {winCondition?.ready && (
-            <div className="mt-1.5 border-t border-gray-400 pt-1 text-[10px]">
-              <strong>{isTr ? "Kazanma Şartı" : "Win Condition"}:</strong>{" "}
+            <div className="mt-1 border-t border-gray-400 pt-0.5 text-[9.5px]">
+              <strong>Win Condition:</strong>{" "}
               {winCondition.ourIdentity.label} vs {winCondition.oppIdentity.label} —{" "}
               {winCondition.headline}.
             </div>
           )}
         </div>
 
-        <div className="border border-black p-2">
-          <h2 className="font-bold uppercase text-[11px] border-b border-black pb-1 mb-1.5">
-            {isTr
-              ? "5. Sezon 16 Erken Makro (0:55 / 8:00 Grubs) & First Selection"
-              : "5. Season 16 Early Macro (0:55 / 8:00 Grubs) & First Selection"}
+        <div className="border border-black p-1.5 break-inside-avoid">
+          <h2 className="font-bold uppercase text-[10px] border-b border-black pb-0.5 mb-1">
+            {oppTeam.has_2026 === false
+              ? "5. Season 15 Early Macro (1:30 / 6:00 Grubs)"
+              : "5. Season 16 Early Macro (0:55 / 8:00 Grubs)"}
           </h2>
-          <ul className="list-disc pl-4 space-y-1 mb-1.5">
-            {macroBullets.map((b, idx) => (
+          <ul className="list-disc pl-3.5 space-y-0.5 mb-1">
+            {printedMacro.map((b, idx) => (
               <li key={idx}>{b}</li>
             ))}
           </ul>
-          <div className="border-t border-gray-400 pt-1 font-mono text-[10px]">
-            <strong>2026 First Selection:</strong> {fsAdvice.headline} — {fsAdvice.rationale}
+          <div className="border-t border-gray-400 pt-0.5 font-mono text-[9.5px]">
+            <strong>2026 First Selection (RoFS Minimax):</strong>{" "}
+            {rofsMinimax ? (
+              <>
+                {rofsMinimax.recommended.choiceLabel} (
+                {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% Worst-Case Win%) —{" "}
+                {rofsMinimax.recommended.oppCounterLabel} →{" "}
+                {rofsMinimax.recommended.resultingCellLabel}
+              </>
+            ) : fsAdvice ? (
+              <>
+                {fsAdvice.headline} — {fsAdvice.rationale}
+              </>
+            ) : (
+              "—"
+            )}
           </div>
         </div>
       </div>
 
-      {(coachNotes.length > 0 || scrimIntel.length > 0 || stageRules.length > 0) && (
-        <div className="border border-black p-2 mb-2">
-          <h2 className="font-bold uppercase text-[11px] border-b border-black pb-1 mb-1">
-            {isTr
-              ? "6. IF–THEN Karar Ağacı, Scrim İstihbaratı & Koç Notları"
-              : "6. IF–THEN Stage Tree, Private Scrim Intel & Pinned Coach Notes"}
+      {hasSection6 && (
+        <div className="border border-black p-1.5 break-inside-avoid">
+          <h2 className="font-bold uppercase text-[10px] border-b border-black pb-0.5 mb-1">
+            6. IF–THEN Stage Tree, Private Scrim Intel & Pinned Coach Notes
           </h2>
-          <ul className="list-disc pl-4 space-y-0.5 text-[10.5px]">
-            {stageRules.slice(0, 4).map((sr) => (
-              <li key={sr.id}>
-                <strong>[{isTr ? "EĞER" : "IF"}]</strong> {sr.ifCondition}{" "}
-                <strong>→ [{isTr ? "O ZAMAN" : "THEN"}]</strong> {sr.thenAction}
-              </li>
-            ))}
-            {scrimIntel.slice(0, 4).map((si) => (
-              <li key={si.id}>
-                <strong>
-                  [SCRIM {si.threat === "must_ban" ? (isTr ? "MUTLAK BAN" : "MUST-BAN") : isTr ? "RADAR" : "WATCH"}]{" "}
-                  {si.playerName} ({roleLabel(si.role, locale)}) — {si.champion}
-                </strong>
-                {si.note ? `: ${si.note}` : ""}
-              </li>
-            ))}
-            {coachNotes.slice(0, 4).map((n) => (
-              <li key={n.id}>
-                <strong>[{n.target}]</strong> {n.text}
-              </li>
-            ))}
-          </ul>
+          <div className="grid grid-cols-2 gap-2 text-[9.5px]">
+            <div>
+              {printedRules.length > 0 ? (
+                <ul className="list-disc pl-3.5 space-y-0.5">
+                  {printedRules.map((sr) => (
+                    <li key={sr.id}>
+                      <strong>[IF]</strong> {sr.ifCondition}{" "}
+                      <strong>→ [THEN]</strong> {sr.thenAction}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="text-gray-600">No IF–THEN stage rules set.</div>
+              )}
+            </div>
+            <div>
+              {printedScrim.length > 0 || printedNotes.length > 0 ? (
+                <ul className="list-disc pl-3.5 space-y-0.5">
+                  {printedScrim.map((si) => (
+                    <li key={si.id}>
+                      <strong>
+                        [SCRIM {si.threat === "must_ban" ? "MUST-BAN" : "WATCH"}]{" "}
+                        {si.playerName} ({roleLabel(si.role, locale)}) — {si.champion}
+                      </strong>
+                      {si.note ? `: ${si.note}` : ""}
+                    </li>
+                  ))}
+                  {printedNotes.map((n) => (
+                    <li key={n.id}>
+                      <strong>[{n.target}]</strong> {n.text}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="text-gray-600">No private scrim reads or pinned notes.</div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
-      <div className="text-[9px] text-gray-600 border-t border-gray-400 pt-1">
+      <div className="text-[8.5px] text-gray-600 border-t border-gray-400 pt-0.5 break-inside-avoid">
         Match data is provided by GRID. d-Rift is not endorsed by Riot Games and does not reflect
         the views or opinions of Riot Games or anyone officially involved in producing or managing
         Riot Games properties. Riot Games and all associated properties are trademarks or registered

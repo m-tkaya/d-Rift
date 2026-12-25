@@ -12,7 +12,7 @@
 - **COMP-03 (Open-Source License):** Repository root MUST contain a standard MIT `LICENSE` file.
 - **COMP-04 (Full Riot Legal Jibber Jabber & GRID Attribution):** Both `README.md` and the web application footer MUST include: *"Match data is provided by GRID. d-Rift is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc."*
 - **COMP-05 (Riot Esports Stage Integrity):** Zero LCU hooks or live OCR cheats; LAN stage usability is delivered via a **1-Page Printable A4/Letter Stage Sheet (`@media print`)**.
-- **COMP-06 (English-Only Public UI + Extensible i18n Engine):** Public web application renders cleanly in `en` (English) matching global pro LoL tools (no partial single-region switcher in the navbar), while retaining verified `i18n` dictionaries underneath for future multi-region expansion.
+- **COMP-06 (English-Only Public UI):** Public web application renders cleanly in global `en` (English) matching global pro LoL coaching tools (Turkish strings and region-specific toggles removed per final baseline approval).
 - **COMP-07 (JetBrains Tooling & Bonus Story):** Repository MUST retain clean `.idea/` project configuration (PyCharm/WebStorm) and `AI_SHOWCASE.md` documenting real JetBrains IDE / Junie / Air workflows.
 - **COMP-08 (Zero Paid Runtime):** Public live web app MUST run with **$0 runtime cost**, zero required login, and zero mandatory external LLM keys through February 3, 2027.
 
@@ -49,7 +49,7 @@
 
 ### C. Web Application — 3 Integrated Screens + Printable Stage Sheet (`web/`)
 - **FR-10 (Command Header, Active Lineup/Coach Selector, Guided Demo & URL State):**
-  - Opens directly into the tactical workspace (zero marketing fluff) defaulted to **Cloud9 Kia vs. LYON (2026 LCS Split 3 Playoffs)** with active 5-player lineups, substitute swap dropdowns, coaching regime selector, tournament/patch filter, **1-Click Guided Demo**, **Shareable Scenario URL (`Copy Link`)**, and English public UI (`COMP-06`) backed by verified `en`/`tr` i18n dictionaries.
+  - Opens directly into the tactical workspace (zero marketing fluff) defaulted to **Cloud9 Kia vs. LYON (2026 LCS Split 3 Playoffs)** with active 5-player lineups, substitute swap dropdowns, coaching regime selector, tournament/patch filter, **1-Click Guided Demo**, **Shareable Scenario URL (`Copy Link`)**, and clean English UI (`COMP-06`).
 - **FR-11 (Screen 1 — Matchup & Macro Dossier + C9 Self-Scout):**
   - **Coach Draft DNA Card:** Visualizes the 6 measured coaching tendencies vs. league baseline.
   - **Evidence-Graded "How to Win" & Draft Tells:** Ranked statistical tells (`z · log(1+n)`) and conditional drop-off insights with `k/n`, 90% Wilson CIs, and evidence grades.
@@ -64,21 +64,22 @@
     2. *Meta vs. Roster Flex & Constraint Propagation:* Flags *Fake Flex* vs. *Roster-Verified / Pocket Flex* and automatically narrows/locks lane assignments as subsequent picks constrain roles.
     3. *Elo-Deconfounded Draft Edge Waterfall & `Meta ↔ Player Comfort` Slider:* Live `±Δ%` breakdown + coaching philosophy slider re-ranking recommendations in `< 50 ms`.
     4. *Top-3 Recommendations, Predicted Enemy Responses, Phase-2 Open-Role Pinch Radar & Champion Burn Value:* Actionable coach-English explanations backed by `k/n` evidence.
-    5. *Mid–Jungle 2v2 Prio, Bot 2v2 Identity & Live Draft-Conditioned Macro Read:* Updates 5:00 Voidgrub/Dragon lane priority and expected enemy jungle start/first gank as soon as key champions lock.
+    5. *Mid–Jungle 2v2 Prio, Bot 2v2 Identity & Live Draft-Conditioned Macro Read:* Updates 8:00 Voidgrub / 5:00 Dragon lane priority and expected enemy jungle start/first gank as soon as key champions lock.
     6. *60-Second Between-Game Transition:* Marks game winner, locks 10 picks into the Fearless vault, runs the **First Selection Advisor** for Game `k+1`, and updates in-series tendencies.
 - **FR-13 (Riot-Compliant 1-Page Printable Stage Sheet):**
   - Dedicated `@media print` A4/Letter single-page high-contrast tactical sheet containing matchup Coach DNA summary, priority bans & picks to protect, IF–THEN decision tree / Duo-Lock warnings, cumulative Fearless lockout grid + pinched roles, First Selection note, and 3-bullet early macro plan.
 - **FR-14 (Screen 3 — Model & Backtest Lab):**
-  - Displays transparent data hygiene pipeline (`745 series → 1,697 valid games → 1,684 full 20-action drafts`), 2026 First Selection empirical breakdown (`67.5% Red-Side FP in LCS 2026`, `53.83%` across 2026 holdout), and full 2026 walk-forward backtest tables (Top-1/3/5 Hit Rate, Log-Loss, Game 3–5 Fearless subset, 95% bootstrap CIs).
+  - Displays transparent data hygiene pipeline (`745 series → 1,697 valid games → 1,684 full 20-action drafts`), 2026 First Selection empirical breakdown (`66.2% Red-Side FP in LCS 2026`, `53.83%` across 2026 holdout), and full 2026 walk-forward backtest tables (Top-1/3/5 Hit Rate, Log-Loss, Game 3–5 Fearless subset, 95% bootstrap CIs).
 
 ---
 
 ## 3. Non-Functional Requirements (`NFR`)
 
 - **NFR-01 (Sub-50ms Client Reactivity):** Every draft action, undo, slider drag, and branch toggle MUST recompute in **< 50 ms** client-side.
-- **NFR-02 (Lean Zero-Cold-Start Bundle):** Static/edge deployable Next.js build; public aggregate JSON bundle `< 4 MB` uncompressed (`< 900 KB` gzipped).
-- **NFR-03 (Fast Deterministic ETL):** Full Python ETL + 2026 backtest over all 745 `.jsonl.zst` series MUST finish in **< 120 s** with fixed random seeds and reproducible outputs.
+- **NFR-02 (Lean Zero-Cold-Start Bundle):** Static/edge deployable Next.js build; public aggregate JSON bundle `< 4.00 MiB` uncompressed (`< 900 KiB` gzipped).
+- **NFR-03 (Fast Deterministic ETL):** Full Python ETL + V4 FISTA + 2026 backtests over all 745 `.jsonl.zst` series MUST finish deterministically in **< 180 s** with fixed random seeds and reproducible outputs.
 - **NFR-04 (Automated Test Suites):**
-  - `etl/`: `pytest` verifying rollback `!`, `session_valid` & `2885343`, 2026 First Selection `mapSide != pickOrder`, role inference on C9 Kia & LYON, zero future leakage in backtest, and zero raw data leakage.
-  - `web/`: `vitest` verifying exact 20-step `FP/SP` sequence, decoupled Map Side vs. Pick Order, Hard Fearless cross-game lockouts, constraint-propagated flex locking, Duo-Lock trap trigger, Draft Edge decomposition consistency, URL state round-trip, and `en`/`tr` i18n completeness.
-- **NFR-05 (Anti-Slop Visual Precision & Responsive Integrity):** Architectural dark tactical UI (`Operate` standard), `tabular-nums` on every metric, WCAG AA contrast, zero horizontal overflow at `1440×900` and `390×844`, and clean 1-page `@media print` output.
+  - `etl/`: `pytest` verifying rollback `!`, `session_valid` & `2885343`, 2026 First Selection `mapSide != pickOrder`, role inference on C9 Kia & LYON, zero future leakage in backtest, MCP server hardening, and zero raw data leakage.
+  - `web/`: `vitest` verifying exact 20-step `FP/SP` sequence, decoupled Map Side vs. Pick Order, Hard Fearless cross-game lockouts, constraint-propagated flex locking, Duo-Lock trap trigger, Draft Edge decomposition consistency, URL state round-trip, and English copy integrity.
+  - `jetbrains-plugin/`: JUnit 5 verifying Coach Pack inspection, same-game duplicate prevention, synergy checks, and coordinated multi-lane packages.
+- **NFR-05 (Anti-Slop Visual Precision & Responsive Integrity):** Dual-theme **Studio Light (default) + Broadcast Obsidian Dark** tactical UI (`Operate` standard), `tabular-nums` on every metric, WCAG AA contrast, zero horizontal overflow at `1440×900` and `390×844`, and clean 1-page `@media print` output.

@@ -485,4 +485,408 @@ class DRiftCoachPackAnalyzerTest {
         assertTrue(archReport.diagnostics.any { it.gameNumber == 3 && it.message.contains("Comp identity split") }, "Expected Poke vs Dive split warning")
         assertTrue(archReport.crossRoleHints.any { it.gameNumber == 3 && it.suggestion.contains("Ball Delivery") }, "Expected Ball Delivery combo highlight")
     }
+
+    @Test
+    fun `same-game duplicate regression - top Yone and jungle Poppy NEVER produce mid Yone or any duplicate in coordinated packages`() {
+        val dataDir = findRepoDataDir()
+        val model = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
+        val packJson = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "K'Sante", "jungle": "Jarvan IV", "mid": "Orianna", "bot": "Ezreal", "support": "Karma" },
+                  "oppExpected": { "top": "Rumble", "jungle": "Vi", "mid": "Ryze", "bot": "Varus", "support": "Nautilus" }
+                },
+                {
+                  "gameNumber": 2,
+                  "ourPicks": { "top": "Yone", "jungle": "Poppy", "mid": "Orianna", "bot": "Lucian", "support": "Braum" },
+                  "oppExpected": { "top": "Sion", "jungle": "Maokai", "mid": "Ahri", "bot": "Kalista", "support": "Leona" }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val report = DRiftCoachPackAnalyzer.analyze(packJson, dataDir)!!
+        val g2Pkgs = report.coordinatedPackages.filter { it.gameNumber == 2 }
+        assertTrue(g2Pkgs.isNotEmpty(), "Expected coordinated packages for Game 2")
+
+        val g2Orig = mapOf("top" to "Yone", "jungle" to "Poppy", "mid" to "Orianna", "bot" to "Lucian", "support" to "Braum")
+        val burnedOutsideG2 = setOf(
+            "K'Sante", "Jarvan IV", "Orianna", "Ezreal", "Karma",
+            "Rumble", "Vi", "Ryze", "Varus", "Nautilus",
+            "Sion", "Maokai", "Ahri", "Kalista", "Leona"
+        )
+
+        val allPkgMaps = g2Pkgs.map { it.changes } +
+            report.diagnostics
+                .filter { it.gameNumber == 2 }
+                .flatMap { it.coordinatedFixes }
+                .map { it.packageChanges }
+        assertTrue(allPkgMaps.isNotEmpty())
+
+        for (changes in allPkgMaps) {
+            assertNotEquals("Yone", changes["mid"], "top: Yone MUST NEVER produce mid: Yone in any coordinated package! Got: $changes")
+            assertNotEquals("Poppy", changes["top"], "jungle: Poppy MUST NEVER duplicate into top! Got: $changes")
+            assertNotEquals("Poppy", changes["support"], "jungle: Poppy MUST NEVER duplicate into support! Got: $changes")
+            val merged = g2Orig + changes
+            assertEquals(5, merged.values.toSet().size, "Merged comp must contain 5 unique champions, got: $merged")
+            assertTrue(changes.values.none { it in burnedOutsideG2 }, "Package must not pick champions burned outside Game 2: $changes")
+            assertTrue(merged.values.any { DRiftCoachPackAnalyzer.isPrimaryTank(model.champions[it]) }, "Merged comp must retain a primary tank: $merged")
+        }
+    }
+
+    @Test
+    fun `Rakan is NOT a primary tank and NOT melee for Sejuani E while Lillia and Evelynn ARE melee`() {
+        val dataDir = findRepoDataDir()
+        val model = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
+
+        // Primary tank ontology: frontline >= 3 only (never Rakan [1] or Blitzcrank/Thresh/Taric [2])
+        assertFalse(model.champions["Rakan"]!!.isTank, "Rakan (frontline=1) must NOT be a primary tank")
+        assertFalse(DRiftCoachPackAnalyzer.isPrimaryTank(model.champions["Rakan"]))
+        for (nonPrimaryTank in listOf("Blitzcrank", "Thresh", "Taric")) {
+            assertFalse(model.champions[nonPrimaryTank]!!.isTank, "$nonPrimaryTank (frontline=2) must NOT be a primary tank")
+            assertFalse(DRiftCoachPackAnalyzer.isPrimaryTank(model.champions[nonPrimaryTank]))
+        }
+        for (primaryTank in listOf("Ornn", "Leona", "Braum", "Poppy", "Sejuani", "Sion", "Maokai")) {
+            assertTrue(DRiftCoachPackAnalyzer.isPrimaryTank(model.champions[primaryTank]), "$primaryTank must be a primary tank")
+        }
+
+        // Melee ontology: Rakan is ranged; Lillia and Evelynn are melee
+        assertFalse(DRiftCoachPackAnalyzer.isMeleeChampion("Rakan"), "Rakan is ranged and must NOT be in MELEE_CHAMPS")
+        assertTrue(DRiftCoachPackAnalyzer.isMeleeChampion("Lillia"), "Lillia must be in MELEE_CHAMPS")
+        assertTrue(DRiftCoachPackAnalyzer.isMeleeChampion("Evelynn"), "Evelynn must be in MELEE_CHAMPS")
+
+        val sejRakanPack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Jayce", "jungle": "Sejuani", "mid": "Orianna", "bot": "Xayah", "support": "Rakan" },
+                  "oppExpected": { "top": "Ornn", "jungle": "Vi", "mid": "Ahri", "bot": "Varus", "support": "Nautilus" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val sejRakanReport = DRiftCoachPackAnalyzer.analyze(sejRakanPack, dataDir)!!
+
+        // Rakan is ranged -> Sejuani has 0 melee allies and MUST warn!
+        val sejWarnG1 = sejRakanReport.diagnostics.find {
+            it.gameNumber == 1 && it.code == DiagnosticCode.DRIFT_SYNERGY_MISMATCH && it.message.contains("Sejuani")
+        }
+        assertNotNull(sejWarnG1, "Sejuani + Rakan with 3 ranged carries MUST emit Sejuani melee mismatch")
+        assertTrue(sejWarnG1!!.message.contains("0 melee"), sejWarnG1.message)
+
+        // Rakan (frontline=1) must NOT suppress zero-frontline / 0-tank warning
+        val rakanOnlyPack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Jayce", "jungle": "Nidalee", "mid": "Orianna", "bot": "Xayah", "support": "Rakan" },
+                  "oppExpected": { "top": "Sion", "jungle": "Maokai", "mid": "Ahri", "bot": "Kai'Sa", "support": "Leona" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val rakanOnlyReport = DRiftCoachPackAnalyzer.analyze(rakanOnlyPack, dataDir)!!
+        assertTrue(
+            rakanOnlyReport.diagnostics.any {
+                it.code == DiagnosticCode.DRIFT_COMP_WEAKNESS && it.message.contains("frontline") && it.message.contains("0 tanks")
+            },
+            "Rakan (frontline=1) must NOT suppress zero-frontline / 0-tank warning"
+        )
+
+        // Lillia + Evelynn = 2 melee allies for Sejuani -> ZERO Sejuani melee synergy warnings!
+        val sejLilliaEvePack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Lillia", "jungle": "Sejuani", "mid": "Evelynn", "bot": "Corki", "support": "Karma" },
+                  "oppExpected": { "top": "Ambessa", "jungle": "Lee Sin", "mid": "Syndra", "bot": "Jinx", "support": "Braum" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val sejLilliaEveReport = DRiftCoachPackAnalyzer.analyze(sejLilliaEvePack, dataDir)!!
+        assertFalse(
+            sejLilliaEveReport.diagnostics.any {
+                it.code == DiagnosticCode.DRIFT_SYNERGY_MISMATCH && it.message.contains("Sejuani")
+            },
+            "Lillia + Evelynn must count as 2 melee allies for Sejuani E"
+        )
+    }
+
+    @Test
+    fun `Xin Zhao, Aatrox, Renekton bruisers and Thresh are NOT counted as enemyTanks`() {
+        val dataDir = findRepoDataDir()
+        val packJson = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Ornn", "jungle": "Sejuani", "mid": "Orianna", "bot": "Jinx", "support": "Braum" },
+                  "oppExpected": { "top": "Aatrox", "jungle": "Xin Zhao", "mid": "Sylas", "bot": "Xayah", "support": "Thresh" }
+                },
+                {
+                  "gameNumber": 2,
+                  "ourPicks": { "top": "K'Sante", "jungle": "Jarvan IV", "mid": "Azir", "bot": "Corki", "support": "Alistar" },
+                  "oppExpected": { "top": "Renekton", "jungle": "Vi", "mid": "Ahri", "bot": "Kai'Sa", "support": "Leona" }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val report = DRiftCoachPackAnalyzer.analyze(packJson, dataDir)!!
+        val g1Profile = report.compProfiles.find { it.gameNumber == 1 }!!
+        val g2Profile = report.compProfiles.find { it.gameNumber == 2 }!!
+
+        assertEquals(0, g1Profile.enemyTanks, "Aatrox (front=2), Xin Zhao (front=2), Thresh (front=2) must NOT be counted as enemyTanks")
+        assertEquals(1, g2Profile.enemyTanks, "Only Leona (front=3) is a true primary tank; Renekton (front=2) must NOT count")
+    }
+
+    @Test
+    fun `coordinated packages pass full uniqueness, tank, mixed-damage, Kalista-engage, and 5v5 Wombo checks plus fragile-jungler prio`() {
+        val dataDir = findRepoDataDir()
+        val model = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
+
+        // Scenario A: Poke enemy comp + zero-frontline & fragile jungler with 2 losing lanes
+        val pokeVsSquishyPack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Kayle", "jungle": "Lillia", "mid": "Kassadin", "bot": "Ezreal", "support": "Karma" },
+                  "oppExpected": { "top": "Jayce", "jungle": "Nidalee", "mid": "Zoe", "bot": "Varus", "support": "Lux" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val report = DRiftCoachPackAnalyzer.analyze(pokeVsSquishyPack, dataDir)!!
+        assertTrue(
+            report.diagnostics.any { it.message.contains("River prio risk") && it.message.contains("Lillia") },
+            "Expected FARM_FRAGILE_JUNGLERS river prio warning for Lillia with 2 losing lanes"
+        )
+        assertTrue(report.coordinatedPackages.isNotEmpty(), "Expected validated coordinated packages for Game 1")
+        assertTrue(
+            report.coordinatedPackages.any { it.title.contains("5v5 Wombo") || it.title.contains("Ball Delivery") || it.title.contains("Protect-the-Carry") },
+            "Expected 5v5 Wombo / Protect-the-Carry archetype against poke comp, got: ${report.coordinatedPackages}"
+        )
+
+        val origG1 = mapOf("top" to "Kayle", "jungle" to "Lillia", "mid" to "Kassadin", "bot" to "Ezreal", "support" to "Karma")
+        val engageOrRenata = setOf(
+            "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum",
+            "Poppy", "Tahm Kench", "Thresh", "Blitzcrank", "Maokai", "Amumu", "Renata Glasc"
+        )
+        for (pkg in report.coordinatedPackages) {
+            val merged = origG1 + pkg.changes
+            assertEquals(5, merged.values.toSet().size, "Package must yield 5 unique champions: $merged")
+            assertTrue(merged.values.any { DRiftCoachPackAnalyzer.isPrimaryTank(model.champions[it]) }, "Package must include >=1 primary tank: $merged")
+            var ad = 0.0
+            var ap = 0.0
+            for ((r, ch) in merged) {
+                val cm = model.champions[ch]!!
+                val scale = if (r == "support") 0.25 else 1.0
+                when (cm.damage) {
+                    "AD" -> ad += scale
+                    "AP" -> ap += scale
+                    "MIX" -> { ad += 0.5 * scale; ap += 0.5 * scale }
+                }
+            }
+            assertTrue(ad >= 0.5 && ap >= 0.5, "Package must have mixed AD/AP damage (ad=$ad, ap=$ap): $merged")
+            if (merged["bot"] == "Kalista") {
+                assertTrue(merged["support"] in engageOrRenata, "Kalista must pair with engage/frontline support: $merged")
+            }
+        }
+    }
+
+    @Test
+    fun `Viego, Trundle, and Nocturne count as sustained objective DPS while Ornn-Sejuani-Ahri-Jhin-Rakan still triggers Slow Baron-Dragon burn`() {
+        val dataDir = findRepoDataDir()
+        val packJson = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Ornn", "jungle": "Viego", "mid": "Akali", "bot": "Jhin", "support": "Rakan" },
+                  "oppExpected": { "top": "Jayce", "jungle": "Lee Sin", "mid": "Sylas", "bot": "Xayah", "support": "Thresh" }
+                },
+                {
+                  "gameNumber": 2,
+                  "ourPicks": { "top": "Sion", "jungle": "Trundle", "mid": "LeBlanc", "bot": "Jhin", "support": "Nautilus" },
+                  "oppExpected": { "top": "Gnar", "jungle": "Vi", "mid": "Ahri", "bot": "Varus", "support": "Braum" }
+                },
+                {
+                  "gameNumber": 3,
+                  "ourPicks": { "top": "K'Sante", "jungle": "Nocturne", "mid": "Syndra", "bot": "Jhin", "support": "Alistar" },
+                  "oppExpected": { "top": "Ambessa", "jungle": "Xin Zhao", "mid": "Taliyah", "bot": "Kai'Sa", "support": "Rell" }
+                },
+                {
+                  "gameNumber": 4,
+                  "ourPicks": { "top": "Ornn", "jungle": "Sejuani", "mid": "Ahri", "bot": "Jhin", "support": "Rakan" },
+                  "oppExpected": { "top": "Jayce", "jungle": "Lee Sin", "mid": "Sylas", "bot": "Xayah", "support": "Thresh" }
+                },
+                {
+                  "gameNumber": 5,
+                  "ourPicks": { "top": "Ornn", "jungle": "Sejuani", "mid": "Syndra", "bot": "Ziggs", "support": "Nautilus" },
+                  "oppExpected": { "top": "Jayce", "jungle": "Lee Sin", "mid": "Sylas", "bot": "Xayah", "support": "Thresh" }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val report = DRiftCoachPackAnalyzer.analyze(packJson, dataDir)!!
+
+        // Games 1 (Viego), 2 (Trundle), 3 (Nocturne) all have premier objective burn DPS -> MUST NOT warn Slow Baron/Dragon burn
+        for (g in listOf(1, 2, 3)) {
+            assertFalse(
+                report.diagnostics.any { it.gameNumber == g && it.message.contains("Slow Baron/Dragon burn") },
+                "Game $g has Viego/Trundle/Nocturne objective burn DPS and must NOT trigger Slow Baron/Dragon burn: ${report.diagnostics.filter { it.gameNumber == g }}"
+            )
+        }
+
+        // Game 4 (Ornn/Sejuani/Ahri/Jhin/Rakan) genuinely has 0 sustained objective DPS -> MUST warn Slow Baron/Dragon burn
+        val g4SlowBurn = report.diagnostics.find {
+            it.gameNumber == 4 && it.code == DiagnosticCode.DRIFT_COMP_WEAKNESS && it.message.contains("Slow Baron/Dragon burn")
+        }
+        assertNotNull(g4SlowBurn, "Genuine slow-burn comp Ornn/Sejuani/Ahri/Jhin/Rakan MUST trigger Slow Baron/Dragon burn")
+
+        // Game 5 (Ornn/Sejuani/Syndra/Ziggs/Nautilus) mage bot + 3 tanks -> MUST warn Slow Baron/Dragon burn
+        val g5SlowBurn = report.diagnostics.find {
+            it.gameNumber == 5 && it.code == DiagnosticCode.DRIFT_COMP_WEAKNESS && it.message.contains("Slow Baron/Dragon burn")
+        }
+        assertNotNull(g5SlowBurn, "Mage-bot comp Ornn/Sejuani/Syndra/Ziggs/Nautilus MUST trigger Slow Baron/Dragon burn")
+    }
+
+    @Test
+    fun `2026 RoFS 2-stage Minimax matches Web compute2026RoFsMinimaxCore on C9 vs LYON (Claim Blue Map Side) and preserves symmetry`() {
+        val dataDir = findRepoDataDir()
+        val weights = DRiftCoachPackAnalyzer.loadRoFsLogisticWeights(dataDir)
+        val c9 = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "47351")!!
+        val lyon = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "54198")!!
+
+        // 1. Exact Web terminal matrix & recommendation parity on flagship C9 (47351) vs LYON (54198)
+        val c9VsLyon = DRiftCoachPackAnalyzer.analyzeFirstSelectionStrategy(c9, lyon, gameNumber = 1, weights = weights)
+        assertEquals("blue_map", c9VsLyon.recommendedChoiceId, "C9 vs LYON must recommend Claim Blue Map Side (matching Web)")
+        assertEquals("Claim Blue Map Side", c9VsLyon.recommended.choiceLabel)
+        assertEquals(0.4488, c9VsLyon.terminalMatrix["blue_fp"]!!, 1e-4)
+        assertEquals(0.4595, c9VsLyon.terminalMatrix["blue_sp"]!!, 1e-4)
+        assertEquals(0.3496, c9VsLyon.terminalMatrix["red_fp"]!!, 1e-4)
+        assertEquals(0.2874, c9VsLyon.terminalMatrix["red_sp"]!!, 1e-4)
+        assertEquals(0.4488, c9VsLyon.recommended.floorProb, 1e-4)
+        assertEquals("blue_fp", c9VsLyon.recommended.chosenCell)
+
+        // Formatted recommendation call matches Web headline ("Claim Blue Map Side vs LYON")
+        val recText = DRiftCoachPackAnalyzer.buildFirstSelectionRecommendation(c9, "LYON", lyon, weights)
+        assertTrue(recText.startsWith("Claim Blue Map Side vs LYON"), "Expected Claim Blue Map Side vs LYON, got: $recText")
+        assertTrue(recText.contains("44.9%"), "Expected 44.9% Minimax floor in call: $recText")
+        assertFalse(recText.startsWith("Deny LYON Red + 1st Pick"), "Must not override Minimax Blue Side call with legacy single-axis denial: $recText")
+
+        // 2. Strict mathematical symmetry P_us(side, fp) + P_opp(!side, !fp) == 1.0000 across Games 1 & 5
+        for (gameNum in listOf(1, 5)) {
+            val forward = DRiftCoachPackAnalyzer.analyzeFirstSelectionStrategy(c9, lyon, gameNumber = gameNum, weights = weights)
+            val reverse = DRiftCoachPackAnalyzer.analyzeFirstSelectionStrategy(lyon, c9, gameNumber = gameNum, weights = weights)
+            assertEquals(1.0, forward.terminalMatrix["blue_fp"]!! + reverse.terminalMatrix["red_sp"]!!, 1e-4)
+            assertEquals(1.0, forward.terminalMatrix["blue_sp"]!! + reverse.terminalMatrix["red_fp"]!!, 1e-4)
+            assertEquals(1.0, forward.terminalMatrix["red_fp"]!! + reverse.terminalMatrix["blue_sp"]!!, 1e-4)
+            assertEquals(1.0, forward.terminalMatrix["red_sp"]!! + reverse.terminalMatrix["blue_fp"]!!, 1e-4)
+        }
+
+        // 3. Cross-matchup parity across all 4 Stage-1 choices (second_pick, first_pick, red_map)
+        val rogue = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "106")!!
+        val kt = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "407")!!
+        val fnc = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "47376")!!
+        val lr = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "54398")!!
+        assertEquals("second_pick", DRiftCoachPackAnalyzer.analyzeFirstSelectionStrategy(rogue, kt, gameNumber = 1, weights = weights).recommendedChoiceId)
+        assertEquals("first_pick", DRiftCoachPackAnalyzer.analyzeFirstSelectionStrategy(rogue, fnc, gameNumber = 1, weights = weights).recommendedChoiceId)
+        assertEquals("red_map", DRiftCoachPackAnalyzer.analyzeFirstSelectionStrategy(rogue, lr, gameNumber = 1, weights = weights).recommendedChoiceId)
+    }
+
+    @Test
+    fun `examples c9-vs-lyon-bo5 catches intentional G3 Orianna ERROR and G2 Nocturne WARNING without slow-burn false positives or stacked G3 warnings`() {
+        val dataDir = findRepoDataDir()
+        val exampleFile = dataDir.parent.parent.parent.resolve("examples/c9-vs-lyon-bo5.drift.json")
+        val report = DRiftCoachPackAnalyzer.analyze(Files.readString(exampleFile), dataDir)!!
+
+        println("Example pack RoFS: ${report.firstSelectionCall}")
+        println("Example pack diagnostics (${report.errorCount} ERR / ${report.warningCount} WARN):")
+        for (d in report.diagnostics) {
+            println("  [${d.severity}] G${d.gameNumber} ${d.sideField}.${d.role} (${d.champion}) ${d.code}: ${d.message}")
+        }
+
+        // 1. RoFS call agrees 100% with Web ("Claim Blue Map Side vs LYON")
+        assertTrue(report.firstSelectionCall.startsWith("Claim Blue Map Side vs LYON"), "Got: ${report.firstSelectionCall}")
+
+        // 2. Intentional Game 3 Orianna Fearless ERROR & Game 2 Nocturne target-ban WARNING
+        assertEquals(1, report.errorCount, "Expected exactly 1 intentional Fearless ERROR on example pack")
+        assertTrue(
+            report.diagnostics.any {
+                it.severity == DiagnosticSeverity.ERROR &&
+                    it.code == DiagnosticCode.DRIFT_FEARLESS_CONFLICT &&
+                    it.gameNumber == 3 &&
+                    it.champion == "Orianna"
+            }
+        )
+        assertTrue(
+            report.diagnostics.any {
+                it.severity == DiagnosticSeverity.WARNING &&
+                    it.code == DiagnosticCode.DRIFT_BAN_RISK &&
+                    it.gameNumber == 2 &&
+                    it.champion == "Nocturne"
+            }
+        )
+
+        // 3. Game 1 (Ezreal + Orianna + J4) has ZERO noisy warnings
+        assertTrue(
+            report.diagnostics.none { it.gameNumber == 1 },
+            "Game 1 (K'Sante/J4/Orianna/Ezreal/Karma) must have 0 false warnings: ${report.diagnostics.filter { it.gameNumber == 1 }}"
+        )
+
+        // 4. Game 3 (Lucian vs 3 tanks) emits Low tank-shred ONCE without stacking Slow Baron/Dragon burn
+        val g3BotDiags = report.diagnostics.filter { it.gameNumber == 3 && it.sideField == "ourPicks" && it.role == "bot" }
+        assertEquals(1, g3BotDiags.size, "Game 3 BOT must not stack Low tank-shred + Slow Baron/Dragon burn: $g3BotDiags")
+        assertTrue(g3BotDiags.first().message.contains("Low tank-shred DPS"), g3BotDiags.first().message)
+
+        // 5. Game 5 (Viego) and entire example pack emit ZERO Slow Baron/Dragon burn false warnings
+        assertTrue(
+            report.diagnostics.none { it.message.contains("Slow Baron/Dragon burn") },
+            "Example pack must have 0 Slow Baron/Dragon burn false warnings: ${report.diagnostics}"
+        )
+    }
 }

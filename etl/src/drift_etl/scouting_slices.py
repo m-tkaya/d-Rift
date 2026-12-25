@@ -59,6 +59,8 @@ def _build_single_scenario_slice(
     game_idx_map: dict[str, int],
     compact: bool = False,
     is_primary_all: bool = True,
+    scenario_key: str = "all",
+    active_starter_pids: set[str] | None = None,
 ) -> dict[str, Any]:
     ng = len(sgames)
     if ng == 0:
@@ -169,33 +171,35 @@ def _build_single_scenario_slice(
     followup_turn_stats: dict[str, list[Any]] = {}
     closing_turn_stats: dict[str, list[Any]] = {}
 
-    c_picks: Counter[str] = Counter()
-    c_wins: Counter[str] = Counter()
-    c_p1_blind: Counter[str] = Counter()
-    c_p2_counter: Counter[str] = Counter()
-    c_role_votes: dict[str, Counter[str]] = defaultdict(Counter)
-    c_player_votes: dict[str, Counter[str]] = defaultdict(Counter)
-    c_gd14_vals: dict[str, list[float]] = defaultdict(list)
-    c_receipts: dict[str, list[int]] = defaultdict(list)
+    # Key champion picks and 2v2 duos by exact `(champ, player_id)` so departed players' games
+    # (e.g. C9 Zven / APA) NEVER get merged into or misattributed to current starters (Tactical / Loki)!
+    c_picks: Counter[tuple[str, str]] = Counter()
+    c_wins: Counter[tuple[str, str]] = Counter()
+    c_p1_blind: Counter[tuple[str, str]] = Counter()
+    c_p2_counter: Counter[tuple[str, str]] = Counter()
+    c_role_votes: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+    c_player_name: dict[tuple[str, str], str] = {}
+    c_gd14_vals: dict[tuple[str, str], list[float]] = defaultdict(list)
+    c_receipts: dict[tuple[str, str], list[int]] = defaultdict(list)
 
     arch_games: Counter[str] = Counter()
     arch_wins: Counter[str] = Counter()
     arch_champs: dict[str, Counter[str]] = defaultdict(Counter)
 
-    mj_games: Counter[tuple[str, str]] = Counter()
-    mj_wins: Counter[tuple[str, str]] = Counter()
-    mj_players: dict[tuple[str, str], tuple[str, str]] = {}
+    mj_games: Counter[tuple[str, str, str, str]] = Counter()
+    mj_wins: Counter[tuple[str, str, str, str]] = Counter()
+    mj_players: dict[tuple[str, str, str, str], tuple[str, str]] = {}
 
-    bs_games: Counter[tuple[str, str]] = Counter()
-    bs_wins: Counter[tuple[str, str]] = Counter()
-    bs_players: dict[tuple[str, str], tuple[str, str]] = {}
+    bs_games: Counter[tuple[str, str, str, str]] = Counter()
+    bs_wins: Counter[tuple[str, str, str, str]] = Counter()
+    bs_players: dict[tuple[str, str, str, str], tuple[str, str]] = {}
 
     rec_cap = 0 if compact else (2 if is_primary_all else 0)
     ban_cap = 2 if compact else (4 if is_primary_all else 3)
     champ_cap = 2 if compact else (7 if is_primary_all else 3)
     turn_cap = 2 if compact else (3 if is_primary_all else 2)
     duo_cap = 2 if compact else (3 if is_primary_all else 2)
-    kill_cap = 0 if (compact or not is_primary_all) else 20
+    kill_cap = 0 if compact else (20 if is_primary_all else (12 if scenario_key in ("blue", "red") else 0))
 
     for g in sgames:
         gidx = game_idx_map[g["game_id"]]
@@ -287,28 +291,36 @@ def _build_single_scenario_slice(
 
         char_to_role: dict[str, str] = {}
         char_to_player: dict[str, str] = {}
-        role_to_entry: dict[str, tuple[str, str]] = {}
+        char_to_pid: dict[str, str] = {}
+        role_to_entry: dict[str, tuple[str, str, str]] = {}
+        opp_role_to_char: dict[str, str] = {}
         archs_in_game: Counter[str] = Counter()
         gd14_by_role = m.get("gd14_by_role") or {}
 
         for r in g["roster"]:
+            cn_r = r["character_name"]
+            rl_r = r.get("role", "") or get_champ_trait(cn_r).prior_roles[0]
             if r["team_id"] != tid:
+                opp_role_to_char[rl_r] = cn_r
                 continue
-            cn = r["character_name"]
-            rl = r.get("role", "") or get_champ_trait(cn).prior_roles[0]
+            cn = cn_r
+            rl = rl_r
             pname = r["player_name"]
+            pid_r = str(r.get("player_id") or pname)
             char_to_role[cn] = rl
             char_to_player[cn] = pname
-            role_to_entry[rl] = (cn, pname)
+            char_to_pid[cn] = pid_r
+            role_to_entry[rl] = (cn, pname, pid_r)
 
-            c_picks[cn] += 1
+            ckey = (cn, pid_r)
+            c_picks[ckey] += 1
             if won:
-                c_wins[cn] += 1
-            c_role_votes[cn][rl] += 1
-            c_player_votes[cn][pname] += 1
+                c_wins[ckey] += 1
+            c_role_votes[ckey][rl] += 1
+            c_player_name[ckey] = pname
             if rl in gd14_by_role:
-                c_gd14_vals[cn].append(float(gd14_by_role[rl]))
-            c_receipts[cn].append(gidx)
+                c_gd14_vals[ckey].append(float(gd14_by_role[rl]))
+            c_receipts[ckey].append(gidx)
 
             tr = get_champ_trait(cn)
             archs_in_game[tr.archetype] += 1
@@ -322,25 +334,43 @@ def _build_single_scenario_slice(
                 arch_champs[dom_a][cn_used] += 1
 
         if "mid" in role_to_entry and "jungle" in role_to_entry:
-            mc, mp = role_to_entry["mid"]
-            jc, jp = role_to_entry["jungle"]
-            mj_games[(mc, jc)] += 1
+            mc, mp, mpid = role_to_entry["mid"]
+            jc, jp, jpid = role_to_entry["jungle"]
+            mj_key = (mc, mpid, jc, jpid)
+            mj_games[mj_key] += 1
             if won:
-                mj_wins[(mc, jc)] += 1
-            mj_players[(mc, jc)] = (mp, jp)
+                mj_wins[mj_key] += 1
+            mj_players[mj_key] = (mp, jp)
 
         if "bot" in role_to_entry and "support" in role_to_entry:
-            bc, bp = role_to_entry["bot"]
-            sc, sp = role_to_entry["support"]
-            bs_games[(bc, sc)] += 1
+            bc, bp, bpid = role_to_entry["bot"]
+            sc, sp, spid = role_to_entry["support"]
+            bs_key = (bc, bpid, sc, spid)
+            bs_games[bs_key] += 1
             if won:
-                bs_wins[(bc, sc)] += 1
-            bs_players[(bc, sc)] = (bp, sp)
+                bs_wins[bs_key] += 1
+            bs_players[bs_key] = (bp, sp)
 
         da = g["draft_actions"]
         if len(da) == 20:
             draft_20_n += 1
             is_fp = bool(m["is_first_pick"])
+
+            # True same-role Blind (`my_seq < opp_lane_seq`) vs Counter (`my_seq > opp_lane_seq`)
+            pick_seq_by_team_champ: dict[tuple[str, str], int] = {}
+            for s_idx, s_all in enumerate(da):
+                if s_all["type"] == "pick" and s_all["character_name"]:
+                    pick_seq_by_team_champ[(s_all["team_id"], s_all["character_name"])] = s_idx
+            opp_tid_g = g["team2_id"] if g["team1_id"] == tid else g["team1_id"]
+            for rl_k, (my_cn, _my_pn, my_pid) in role_to_entry.items():
+                my_seq = pick_seq_by_team_champ.get((tid, my_cn))
+                opp_cn = opp_role_to_char.get(rl_k)
+                opp_seq = pick_seq_by_team_champ.get((opp_tid_g, opp_cn)) if opp_cn else None
+                if my_seq is not None and opp_seq is not None:
+                    if my_seq < opp_seq:
+                        c_p1_blind[(my_cn, my_pid)] += 1
+                    else:
+                        c_p2_counter[(my_cn, my_pid)] += 1
 
             # GOL.gg Role Pick Priority: 1.0..5.0 average team-relative pick slot per role
             team_pick_idx = 0
@@ -371,7 +401,6 @@ def _build_single_scenario_slice(
                 rl = char_to_role.get(cn, get_champ_trait(cn).prior_roles[0])
                 pl = char_to_player.get(cn, "")
                 p1_roles[rl] += 1
-                c_p1_blind[cn] += 1
 
                 is_opening_turn = (is_fp and idx_s == 6) or ((not is_fp) and idx_s in (7, 8))
                 slot_lbl = (
@@ -405,7 +434,6 @@ def _build_single_scenario_slice(
                 rl = char_to_role.get(cn, get_champ_trait(cn).prior_roles[0])
                 pl = char_to_player.get(cn, "")
                 p2_roles[rl] += 1
-                c_p2_counter[cn] += 1
 
                 rec = closing_turn_stats.setdefault(cn, [0, 0, rl, pl, 0, []])
                 rec[0] += 1
@@ -472,27 +500,37 @@ def _build_single_scenario_slice(
             out.append(item)
         return out
 
+    # Prefer active starters on non-compact active-era slices so departed former_players
+    # (e.g. C9 Zven / APA) never displace active starters or inflate starter counts.
+    champ_items = list(c_picks.items())
+    if active_starter_pids and not compact:
+        active_champ_items = [kv for kv in champ_items if kv[0][1] in active_starter_pids]
+        if len(active_champ_items) >= min(3, len(champ_items)):
+            champ_items = active_champ_items
+    champ_items.sort(key=lambda kv: (kv[1], c_wins[kv[0]]), reverse=True)
+
     champ_rows = []
-    for cn, pk in c_picks.most_common(champ_cap):
-        w_c = c_wins[cn]
+    for ckey, pk in champ_items[:champ_cap]:
+        cn, _pid_k = ckey
+        w_c = c_wins[ckey]
         tr = get_champ_trait(cn)
-        gd_list = c_gd14_vals.get(cn, [])
+        gd_list = c_gd14_vals.get(ckey, [])
         champ_rows.append(
             {
                 "champion": cn,
-                "role": c_role_votes[cn].most_common(1)[0][0],
-                "player": c_player_votes[cn].most_common(1)[0][0],
+                "role": c_role_votes[ckey].most_common(1)[0][0],
+                "player": c_player_name[ckey],
                 "picks": pk,
                 "wins": w_c,
                 "wr": round(w_c / pk, 3),
                 "avg_gd14": int(round(sum(gd_list) / len(gd_list))) if gd_list else None,
                 "bans_by": b1_by[cn] + b2_by[cn],
                 "bans_against": b1_against[cn] + b2_against[cn],
-                "blind_p1": c_p1_blind[cn],
-                "counter_p2": c_p2_counter[cn],
+                "blind_p1": c_p1_blind[ckey],
+                "counter_p2": c_p2_counter[ckey],
                 "archetype": tr.archetype,
                 "damage": tr.damage,
-                "receipt_ids": c_receipts[cn][-rec_cap:][::-1] if rec_cap > 0 else [],
+                "receipt_ids": c_receipts[ckey][-rec_cap:][::-1] if rec_cap > 0 else [],
             }
         )
 
@@ -515,32 +553,50 @@ def _build_single_scenario_slice(
         )
     arch_rows.sort(key=lambda x: x["games"], reverse=True)
 
+    mj_items = [(k, cnt) for k, cnt in mj_games.items() if cnt >= 2]
+    if active_starter_pids and not compact:
+        mj_active = [
+            kv for kv in mj_items if kv[0][1] in active_starter_pids and kv[0][3] in active_starter_pids
+        ]
+        if mj_active:
+            mj_items = mj_active
+    mj_items.sort(key=lambda kv: (kv[1], mj_wins[kv[0]]), reverse=True)
+
     duos_mj = [
         {
             "champ_a": mc,
             "champ_b": jc,
-            "player_a": mj_players[(mc, jc)][0],
-            "player_b": mj_players[(mc, jc)][1],
+            "player_a": mj_players[mj_key][0],
+            "player_b": mj_players[mj_key][1],
             "games": cnt,
-            "wins": mj_wins[(mc, jc)],
-            "wr": round(mj_wins[(mc, jc)] / cnt, 3),
+            "wins": mj_wins[mj_key],
+            "wr": round(mj_wins[mj_key] / cnt, 3),
         }
-        for (mc, jc), cnt in mj_games.most_common(duo_cap)
-        if cnt >= 2
+        for mj_key, cnt in mj_items[:duo_cap]
+        for mc, _mpid, jc, _jpid in (mj_key,)
     ]
+
+    bs_items = [(k, cnt) for k, cnt in bs_games.items() if cnt >= 2]
+    if active_starter_pids and not compact:
+        bs_active = [
+            kv for kv in bs_items if kv[0][1] in active_starter_pids and kv[0][3] in active_starter_pids
+        ]
+        if bs_active:
+            bs_items = bs_active
+    bs_items.sort(key=lambda kv: (kv[1], bs_wins[kv[0]]), reverse=True)
 
     duos_bs = [
         {
             "champ_a": bc,
             "champ_b": sc,
-            "player_a": bs_players[(bc, sc)][0],
-            "player_b": bs_players[(bc, sc)][1],
+            "player_a": bs_players[bs_key][0],
+            "player_b": bs_players[bs_key][1],
             "games": cnt,
-            "wins": bs_wins[(bc, sc)],
-            "wr": round(bs_wins[(bc, sc)] / cnt, 3),
+            "wins": bs_wins[bs_key],
+            "wr": round(bs_wins[bs_key] / cnt, 3),
         }
-        for (bc, sc), cnt in bs_games.most_common(duo_cap)
-        if cnt >= 2
+        for bs_key, cnt in bs_items[:duo_cap]
+        for bc, _bpid, sc, _spid in (bs_key,)
     ]
 
     sparse_kill_cells = (
@@ -663,6 +719,7 @@ def build_team_scouting_explorer(
     active_champ_owner: dict[str, tuple[str, str, int, float]],
     game_idx_map: dict[str, int],
     compact: bool = False,
+    active_starter_pids: set[str] | None = None,
 ) -> dict[str, Any]:
     region = classify_team_region(events, team_name)
 
@@ -694,6 +751,8 @@ def build_team_scouting_explorer(
             game_idx_map,
             compact=compact,
             is_primary_all=(key == "all"),
+            scenario_key=key,
+            active_starter_pids=active_starter_pids,
         )
         for key, glist in scenario_buckets.items()
         if key == "all" or len(glist) > 0

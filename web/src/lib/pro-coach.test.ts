@@ -14,6 +14,7 @@ import {
 } from "./draft-engine";
 import {
   applyCoachFocusOverlay,
+  applyCoachPickCompGuard,
   applyScrimIntelOverlay,
   buildMatchupPoolMatrix,
   buildOfficialVodUrl,
@@ -53,6 +54,7 @@ import {
   summarizeBo5GameComps,
   summarizeScrimIntelLine,
 } from "./pro-coach";
+import { isTruePrimaryTank, MELEE_CHAMPS } from "./comp-synergy";
 import type { RolePinchStressResult } from "./pro-coach";
 import type { DraftModelBundle, PlayerDirectoryEntry, PlayerProfile, Role, ShowcaseSeries, TeamDossier, TeamsIndexBundle } from "./types";
 
@@ -146,11 +148,10 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     });
     expect(whenMidClosed.some((r) => r.scrimAlert?.champion === "Aurora")).toBe(false);
 
-    // Brief summary + Markdown export carry Scrim Intel in both EN and TR
+    // Brief summary + Markdown export carry Scrim Intel cleanly in EN
     const summaryEn = summarizeScrimIntelLine([auroraScrim], lyon.team_name, "en");
-    const summaryTr = summarizeScrimIntelLine([auroraScrim], lyon.team_name, "tr");
     expect(summaryEn?.headline).toContain("Aurora");
-    expect(summaryTr?.headline).toContain("Scrim İstihbaratı");
+    expect(summaryEn?.headline).toContain("Scrim Intel");
 
     const briefItems = buildOpponentBrief({
       ourTeam: c9,
@@ -276,18 +277,18 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     expect(winConEn.clockOwner).toBe("opp");
     expect(winConEn.callouts.some((c) => c.label.includes("4+ AD"))).toBe(true);
 
-    const winConTr = computeCompWinCondition({
+    const winConRev = computeCompWinCondition({
       ourPicks: ["Ornn", "Sejuani", "Azir", "Jinx", "Braum"],
       oppPicks: ["Renekton", "Lee Sin", "Jayce", "Lucian", "Pyke"],
       ourTeam: c9,
       oppTeam: lyon,
       model,
-      locale: "tr",
+      locale: "en",
     });
-    expect(winConTr.ready).toBe(true);
-    expect(winConTr.clockOwner).toBe("ours");
-    expect(winConTr.headline.length).toBeGreaterThan(10);
-    expect(winConTr.clashPlan.length).toBeGreaterThan(20);
+    expect(winConRev.ready).toBe(true);
+    expect(winConRev.clockOwner).toBe("ours");
+    expect(winConRev.headline.length).toBeGreaterThan(10);
+    expect(winConRev.clashPlan.length).toBeGreaterThan(20);
   });
 
   it("solves 2026 RoFS 2-Stage Minimax with exact symmetry, computes Draft-to-Macro causal deltas, and builds valid VOD URLs", () => {
@@ -340,7 +341,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
       gameNumber: 2,
       selector: "opp",
       model,
-      locale: "tr",
+      locale: "en",
     });
     expect(solOppSelects.branches[0].ourMinimaxProb).toBeLessThanOrEqual(
       solOppSelects.branches[1].ourMinimaxProb
@@ -378,9 +379,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     }
 
     const timelineEn = buildSeason16Whiteboard({ oppTeam: lyon, oppLineup: lyon.active_lineup, locale: "en" });
-    const timelineTr = buildSeason16Whiteboard({ oppTeam: lyon, oppLineup: lyon.active_lineup, locale: "tr" });
     expect(timelineEn.map((c) => c.timeLabel)).toEqual(["0:55", "2:55", "3:30", "8:00"]);
-    expect(timelineTr.map((c) => c.timeLabel)).toEqual(["0:55", "2:55", "3:30", "8:00"]);
 
     const rofs = solve2026RoFsMinimax({
       ourTeam: c9,
@@ -459,15 +458,15 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
       ourTeam: c9,
       oppTeam: lyon,
       model,
-      locale: "tr",
+      locale: "en",
     });
     const lanes = computeLaneMatchupReads({
-      ourResolved: resolveTeamRolesAndFlex(earlyAllAd, model, c9, c9.active_lineup, "tr").resolvedPicks,
-      oppResolved: resolveTeamRolesAndFlex(frontToBack, model, lyon, lyon.active_lineup, "tr").resolvedPicks,
+      ourResolved: resolveTeamRolesAndFlex(earlyAllAd, model, c9, c9.active_lineup, "en").resolvedPicks,
+      oppResolved: resolveTeamRolesAndFlex(frontToBack, model, lyon, lyon.active_lineup, "en").resolvedPicks,
       ourLineup: c9.active_lineup,
       oppLineup: lyon.active_lineup,
       model,
-      locale: "tr",
+      locale: "en",
     });
     const mdReview = formatDraftReviewMarkdown({
       ourTeam: c9,
@@ -482,9 +481,9 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
       laneMatchups: lanes,
       winCondition: winCon,
       fiveAxis: auditA,
-      locale: "tr",
+      locale: "en",
     });
-    expect(mdReview).toContain("5 Eksenli Kompozisyon Denetimi");
+    expect(mdReview).toContain("5-Axis Comp Audit");
     expect(mdReview).toContain("Cloud9 Kia");
     expect(mdReview).toContain("LYON");
 
@@ -538,14 +537,8 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     const poolMd = formatPoolMatrixMarkdown({ ourTeam: c9, oppTeam: lyon, rows: matrix, locale: "en" });
     expect(poolMd).toContain("5-Lane Champion Pool & Tier Sheet");
     expect(poolMd).not.toMatch(/\[(BAN|S|A|POCKET)\][A-Za-z]/);
-
-    const poolMdTr = formatPoolMatrixMarkdown({ ourTeam: c9, oppTeam: lyon, rows: matrix, locale: "tr" });
-    expect(poolMdTr).toContain("konfor");
-    expect(poolMdTr).not.toContain("comfort)");
-    expect(mdReview).toContain("Seçimler:");
-    expect(mdReview).toContain("Yasaklar:");
-    expect(mdReview).not.toContain("Picks:");
-    expect(mdReview).not.toContain("Bans:");
+    expect(mdReview).toContain("Picks:");
+    expect(mdReview).toContain("Bans:");
 
     const packWithOverrides = parseCoachPack(
       serializeCoachPack({
@@ -769,7 +762,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
       burnedFearless: burns,
       unavailable: new Set(burns.map((b) => b.champion)),
       model,
-      locale: "tr",
+      locale: "en",
     });
     expect(vaultBurned.uniqueBurned).toHaveLength(5);
     expect(
@@ -788,7 +781,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     expect(baseEngage.total).toBeGreaterThanOrEqual(8);
     expect(baseEngage.total).toBeLessThanOrEqual(20);
     expect(burnedFront.remaining).toBeLessThanOrEqual(baseFront.remaining);
-    expect(burnedFront.label).toBe("T1 Ön Saf");
+    expect(burnedFront.label).toBe("T1 Frontline");
 
     // Heavy burn triggers isLow cleanly on Hard Engage
     const allHardEngage = Object.values(model.champions)
@@ -842,7 +835,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     expect(compReads[3].ready).toBe(false);
     expect(compReads[3].warnings).toHaveLength(0);
 
-    // 3. Role Pinch Stress Test (G1 empty prior burns, G4 burns, zero overlap, empty lineup safety, TR verdicts)
+    // 3. Role Pinch Stress Test (G1 empty prior burns, G4 burns, zero overlap, empty lineup safety, EN verdicts)
     const pinchG1 = simulateRolePinchStressTest({
       team: lyon,
       plans: bo5,
@@ -861,7 +854,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
       role: "mid",
       banCount: 3,
       model,
-      locale: "tr",
+      locale: "en",
     });
     const priorSet = new Set(pinchG4.burnedPrior);
     const banSet = new Set(pinchG4.simulatedBans.map((b) => b.champion));
@@ -873,7 +866,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
       expect(banSet.has(s.champion)).toBe(false);
     }
     expect(["broken", "strained", "safe"]).toContain(pinchG4.severity);
-    expect(pinchG4.verdictLine).toContain("Maç 4'te");
+    expect(pinchG4.verdictLine).toContain("Game 4");
 
     const pinchEmpty = simulateRolePinchStressTest({
       team: lyon,
@@ -893,7 +886,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
       gameNumber: 4,
       banCount: 3,
       model,
-      locale: "tr",
+      locale: "en",
     });
     expect(Object.keys(allRolesPinch)).toHaveLength(5);
 
@@ -1028,7 +1021,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
         oppAxesWon: 1,
       },
       schedule: sched,
-      locale: "tr",
+      locale: "en",
     });
     expect(branchDiff.identical).toBe(false);
     expect(branchDiff.sharedMoves).toBe(2);
@@ -1039,12 +1032,12 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     expect(branchDiff.ourPicksOnlyB).toEqual(["Azir"]);
     expect(branchDiff.probDeltaPp).toBe(2.5);
     expect(branchDiff.axisNetDelta).toBe(1);
-    expect(branchDiff.summaryLine).toContain("Tur 7");
-    expect(branchDiff.summaryLine).toContain("+2.5p");
+    expect(branchDiff.summaryLine).toContain("Turn 7");
+    expect(branchDiff.summaryLine).toContain("+2.5pp");
   });
 
   it("exports Excel-safe RFC-4180 CSVs for Player Directory and Bo5 Series Plan with UTF-8 BOM and formula-injection protection", () => {
-    // 1. Escaping & CSV formula-injection neutralization
+    // 1. Escaping & CSV formula-injection neutralization (incl. bare leading tab/CR/LF and newline+formula!)
     expect(escapeCsvCell(null)).toBe("");
     expect(escapeCsvCell(-245)).toBe("-245");
     expect(escapeCsvCell("-120.5")).toBe("-120.5");
@@ -1052,8 +1045,12 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     expect(escapeCsvCell("+cmd|' /C calc'!A0")).toBe("'+cmd|' /C calc'!A0");
     expect(escapeCsvCell('=HYPERLINK("http://x","click")')).toBe('"\'=HYPERLINK(""http://x"",""click"")"');
     expect(escapeCsvCell('K\'Sante, "Top"')).toBe('"K\'Sante, ""Top"""');
+    expect(escapeCsvCell("\t=SUM(A1:A2)")).toBe("'\t=SUM(A1:A2)");
+    expect(escapeCsvCell("\tplain")).toBe("'\tplain");
+    expect(escapeCsvCell("\n=1+1")).toBe('"\'\n=1+1"');
+    expect(escapeCsvCell("\r\nplain")).toBe('"\'\r\nplain"');
 
-    // 2. Player Directory CSV (EN & TR)
+    // 2. Player Directory CSV (EN)
     const samplePlayers = teamsIndex.players_directory.slice(0, 10);
     const playersCsvEn = formatPlayerDirectoryCsv(samplePlayers, "en");
     expect(playersCsvEn.startsWith("\uFEFF")).toBe(true);
@@ -1061,10 +1058,6 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     expect(linesEn).toHaveLength(11); // 1 header + 10 players
     expect(linesEn[0]).toContain("Player,Team,Role,League");
     expect(linesEn[1]).toContain(samplePlayers[0].player_name);
-
-    const playersCsvTr = formatPlayerDirectoryCsv(samplePlayers, "tr");
-    expect(playersCsvTr.startsWith("\uFEFF")).toBe(true);
-    expect(playersCsvTr).toContain("Oyuncu,Takım,Rol,Lig");
 
     // 3. Bo5 Series Plan CSV (25 lane rows + 1 header = 26 lines)
     const bo5 = autoFillBo5Series("comfort_first", c9, lyon, model);
@@ -1080,16 +1073,6 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     expect(bo5LinesEn).toHaveLength(26);
     expect(bo5LinesEn[0]).toContain("Game,Lane");
     expect(bo5LinesEn[0]).toContain("Comp Identity,Structure Status");
-
-    const bo5CsvTr = formatBo5SeriesPlanCsv({
-      ourTeam: c9,
-      oppTeam: lyon,
-      plans: bo5,
-      model,
-      locale: "tr",
-    });
-    expect(bo5CsvTr).toContain("Maç,Koridor");
-    expect(bo5CsvTr).toContain("Kompozisyon Kimliği,Yapısal Kontrol");
   });
 
   it("calibrates AI Opponent with Team DNA (distinct drafts, 0g meta reach damped) and respects structured sparring scenarios", () => {
@@ -1250,7 +1233,6 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     expect((model.champions[pinchBot[0].champion]?.role_probs.bot ?? 0) >= 0.25 || lyon.active_lineup.bot.pool.some((p) => p.champion === pinchBot[0].champion)).toBe(true);
     expect(pinchBot[0].ownComfortWarning).toBeUndefined();
     expect(getCoachFocusLabel("pinch_bot", "en")).toBe("Pinch ADC");
-    expect(getCoachFocusLabel("pinch_bot", "tr")).toBe("ADC Sıkıştır");
 
     // Early tempo vs Late scaling re-ranks picks cleanly
     const fpP1 = sched[6];
@@ -1435,14 +1417,11 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     ...overrides,
   });
 
-  it("reports how prior burns and three targeted bans close the proven pool in English and Turkish", () => {
+  it("reports how prior burns and three targeted bans close the proven pool in English", () => {
     const closedPool = result();
 
     expect(formatRolePinchDirective(closedPool, "en")).toBe(
       "3 targeted bans close Saint (MID)'s proven 3+g pool by Game 4 — 0 proven picks left."
-    );
-    expect(formatRolePinchDirective(closedPool, "tr")).toBe(
-      "3 hedef ban, Saint (ORT) oyuncusunun Maç 4'e kadar 3+ maçlık kanıtlı havuzunu kapatıyor — 0 kanıtlı seçim kaldı."
     );
   });
 
@@ -1458,9 +1437,6 @@ describe("Fearless Game 4 targeted-ban directive", () => {
 
     expect(formatRolePinchDirective(smallPool, "en")).toBe(
       "1 targeted ban closes Saint (MID)'s proven 3+g pool by Game 4 — 0 proven picks left."
-    );
-    expect(formatRolePinchDirective(smallPool, "tr")).toBe(
-      "1 hedef ban, Saint (ORT) oyuncusunun Maç 4'e kadar 3+ maçlık kanıtlı havuzunu kapatıyor — 0 kanıtlı seçim kaldı."
     );
   });
 
@@ -1481,9 +1457,6 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     expect(formatRolePinchDirective(openPool, "en")).toBe(
       "3 targeted bans leave Saint (MID) with 2 proven picks by Game 4."
     );
-    expect(formatRolePinchDirective(openPool, "tr")).toBe(
-      "3 hedef ban sonrasında Maç 4'te Saint (ORT) için 2 kanıtlı seçim kalıyor."
-    );
   });
 
   it("does not recommend bans when prior burns already exhausted the proven pool", () => {
@@ -1495,9 +1468,6 @@ describe("Fearless Game 4 targeted-ban directive", () => {
 
     expect(formatRolePinchDirective(alreadyExhausted, "en")).toBe(
       "Saint (MID) enters Game 4 with no proven 3+g picks left — no targeted bans needed."
-    );
-    expect(formatRolePinchDirective(alreadyExhausted, "tr")).toBe(
-      "Saint (ORT), Maç 4'e 3+ maçlık kanıtlı seçim kalmadan giriyor — hedef ban gerekmiyor."
     );
   });
 });
@@ -2092,10 +2062,9 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       }
     }
 
-    // 3. Player Directory CSV drops 100%-empty XPD@14 column in both EN and TR
+    // 3. Player Directory CSV drops 100%-empty XPD@14 column
     const sample = teamsIndex.players_directory.slice(0, 5);
     expect(formatPlayerDirectoryCsv(sample, "en")).not.toContain("XPD@14");
-    expect(formatPlayerDirectoryCsv(sample, "tr")).not.toContain("XPD@14");
   });
 
   it("generates all 5 pro Cross-Role Comp Pairing Blueprints (AD Mid <-> AP Bot/Top/Jgl, AP Bot <-> AD Mid, Carry Jgl <-> Tank, Shred vs Tanks, Power-Window)", () => {
@@ -2493,5 +2462,210 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(oppAdv!.options.length).toBe(5);
     expect(oppAdv!.options.every((o) => !unavail2.has(o.champion))).toBe(true);
     expect(oppAdv!.options.some((o) => o.enemyReply !== null)).toBe(true);
+  });
+
+  it("P0/P1 Audit Regression: Rakan/Melee/Tankless cap, Coordinated Packages uniqueness & Jungle-completers, Pick Guard calibration & closed-role/Nunu gates, Role Priority dedup", () => {
+    // 1. Rakan NOT melee and NOT true primary tank; Lillia & Evelynn ARE melee; tankless 5-man synergy capped <= 7.2
+    expect(MELEE_CHAMPS.has("Rakan")).toBe(false);
+    expect(isTruePrimaryTank(model.champions["Rakan"])).toBe(false);
+    expect(MELEE_CHAMPS.has("Lillia")).toBe(true);
+    expect(MELEE_CHAMPS.has("Evelynn")).toBe(true);
+    const tanklessSyn = evaluateCompSynergySide(
+      ["Rumble", "Wukong", "Orianna", "Caitlyn", "Bard"],
+      ["Ornn", "Sejuani", "Azir", "Jinx", "Rell"],
+      model,
+      "en",
+      { top: "Rumble", jungle: "Wukong", mid: "Orianna", bot: "Caitlyn", support: "Bard" }
+    );
+    expect(tanklessSyn.score).toBeLessThanOrEqual(7.2);
+    expect(tanklessSyn.warnings.some((w) => w.toLowerCase().includes("primary tank"))).toBe(true);
+
+    // 2. computeCoordinatedCompPackages: ZERO same-game duplicates (Bo5 rewrite & Live Draft locked), ZERO phantom ghost titles, Jungle-completing support
+    const dupCheckPkgs = computeCoordinatedCompPackages({
+      currentPicks: { top: "Yone", jungle: "Poppy" },
+      oppPicks: ["Sion", "Maokai"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Sion", "Maokai"]),
+      model,
+      locale: "en",
+    });
+    for (const pkg of dupCheckPkgs) {
+      const merged = { top: "Yone", jungle: "Poppy", ...pkg.changes };
+      const vals = Object.values(merged).filter(Boolean);
+      expect(new Set(vals).size, `Duplicate in ${pkg.id}: ${vals.join(",")}`).toBe(vals.length);
+      if (!pkg.changes.top) {
+        expect(pkg.changes.mid).not.toBe("Yone");
+      }
+    }
+    // In Live Draft (Yone top & Poppy jungle locked), mid can NEVER pick Yone!
+    const dupCheckLocked = computeCoordinatedCompPackages({
+      currentPicks: { top: "Yone", jungle: "Poppy" },
+      oppPicks: ["Sion", "Maokai"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Yone", "Poppy", "Sion", "Maokai"]),
+      model,
+      locale: "en",
+    });
+    for (const pkg of dupCheckLocked) {
+      expect(pkg.changes.top).toBeUndefined();
+      expect(pkg.changes.jungle).toBeUndefined();
+      expect(pkg.changes.mid).not.toBe("Yone");
+      const merged = { top: "Yone", jungle: "Poppy", ...pkg.changes };
+      const vals = Object.values(merged).filter(Boolean);
+      expect(new Set(vals).size).toBe(vals.length);
+    }
+
+    // Live Draft with 3 non-jungle roles locked (top, mid, bot locked; jungle + support open):
+    // must preserve locked roles, emit accurate slotCount/title, and include Jungle-completing packages!
+    const locked3 = { top: "Gnar", mid: "Orianna", bot: "Varus" } as const;
+    const locked3Unavail = new Set(["Gnar", "Orianna", "Varus", "Rumble", "Azir", "Jinx"]);
+    const livePkgs3 = computeCoordinatedCompPackages({
+      currentPicks: locked3,
+      oppPicks: ["Rumble", "Azir", "Jinx"],
+      ourLineup: c9.active_lineup,
+      unavailable: locked3Unavail,
+      model,
+      locale: "en",
+      preserveCurrentPicks: true,
+    });
+    expect(livePkgs3.length).toBeGreaterThanOrEqual(1);
+    for (const pkg of livePkgs3) {
+      expect(pkg.changes.top).toBeUndefined();
+      expect(pkg.changes.mid).toBeUndefined();
+      expect(pkg.changes.bot).toBeUndefined();
+      expect(pkg.slotCount).toBe(Object.keys(pkg.changes).length);
+      expect(pkg.title).toContain(`${pkg.slotCount}-Slot`);
+      for (const ch of Object.values(pkg.changes)) {
+        expect(locked3Unavail.has(ch!)).toBe(false);
+      }
+      const merged = { ...locked3, ...pkg.changes };
+      expect(new Set(Object.values(merged)).size).toBe(Object.values(merged).length);
+    }
+    expect(livePkgs3.some((p) => Boolean(p.changes.jungle))).toBe(true);
+
+    // 4 non-jungle roles locked (only Jungle open) still returns valid Jungle-completing packages!
+    const locked4 = { top: "Gnar", mid: "Orianna", bot: "Varus", support: "Braum" } as const;
+    const livePkgs4 = computeCoordinatedCompPackages({
+      currentPicks: locked4,
+      oppPicks: ["Rumble", "Azir", "Jinx", "Nautilus"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Gnar", "Orianna", "Varus", "Braum", "Rumble", "Azir", "Jinx", "Nautilus"]),
+      model,
+      locale: "en",
+      preserveCurrentPicks: true,
+    });
+    expect(livePkgs4.length).toBeGreaterThanOrEqual(1);
+    expect(livePkgs4.every((p) => p.slotCount === 1 && Boolean(p.changes.jungle))).toBe(true);
+
+    // 3. applyCoachPickCompGuard: closed-role hard gate, 0-pro-game Nunu block, 2-bruiser tankless repair,
+    //    Rakan NOT treated as primary tank, and calibrated non-inflated probabilities (invariant to `limit`!)
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const openOnlyBotSup = { top: 0.001, jungle: 0.001, mid: 0.001, bot: 0.99, support: 0.99 };
+    const syntheticRaw = [
+      { champion: "Gnar", role: "top" as Role, score: 5.5, probability: 0.28, tags: [], reason: "Closed top leak" },
+      { champion: "Nunu & Willump", role: "jungle" as Role, score: 5.2, probability: 0.22, tags: [], reason: "0 pro games" },
+      { champion: "Rakan", role: "support" as Role, score: 4.1, probability: 0.14, tags: [], reason: "Fake tank" },
+      { champion: "Bard", role: "support" as Role, score: 4.0, probability: 0.12, tags: [], reason: "Squishy sup" },
+      { champion: "Nautilus", role: "support" as Role, score: 3.6, probability: 0.08, tags: [], reason: "True tank" },
+      { champion: "Varus", role: "bot" as Role, score: 3.5, probability: 0.07, tags: [], reason: "Open bot" },
+    ];
+    const guardedTankless = applyCoachPickCompGuard({
+      suggestions: syntheticRaw,
+      actingPicks: ["Rumble", "Wukong", "Orianna"],
+      oppPicks: ["Ornn", "Sejuani", "Azir"],
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: openOnlyBotSup,
+      slotPhase: 2,
+      unavailable: new Set(["Rumble", "Wukong", "Orianna", "Ornn", "Sejuani", "Azir"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    // Gnar (closed top) and Nunu & Willump (0 pro games) must NOT appear in Top-3!
+    expect(guardedTankless.slice(0, 3).map((s) => s.champion)).not.toContain("Gnar");
+    expect(guardedTankless.slice(0, 3).map((s) => s.champion)).not.toContain("Nunu & Willump");
+    // True tank Nautilus must outrank fake-tank Rakan & squishy Bard on 2-bruiser board!
+    const nautIdx = guardedTankless.findIndex((s) => s.champion === "Nautilus");
+    const rakanIdx = guardedTankless.findIndex((s) => s.champion === "Rakan");
+    const bardIdx = guardedTankless.findIndex((s) => s.champion === "Bard");
+    expect(nautIdx).toBeGreaterThanOrEqual(0);
+    if (rakanIdx >= 0) expect(nautIdx).toBeLessThan(rakanIdx);
+    if (bardIdx >= 0) expect(nautIdx).toBeLessThan(bardIdx);
+
+    // Calibrated Softmax check: Pick probabilities are NOT artificially forced to 100% Top-3 sum and are invariant to `limit`!
+    const rawOpen = recommendSlotActions({
+      slot: sched[6],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: new Set(["Ryze", "Nautilus", "Nocturne", "Rumble", "Azir", "Vi"]),
+      comfortSlider: 50,
+      model,
+      limit: 24,
+      locale: "en",
+    });
+    const gTop3 = applyCoachPickCompGuard({
+      suggestions: rawOpen,
+      actingPicks: [],
+      oppPicks: [],
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      slotPhase: 1,
+      unavailable: new Set(["Ryze", "Nautilus", "Nocturne", "Rumble", "Azir", "Vi"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 3,
+    });
+    const gTop6 = applyCoachPickCompGuard({
+      suggestions: rawOpen,
+      actingPicks: [],
+      oppPicks: [],
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      slotPhase: 1,
+      unavailable: new Set(["Ryze", "Nautilus", "Nocturne", "Rumble", "Azir", "Vi"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    const sumTop3 = gTop3.reduce((a, s) => a + s.probability, 0);
+    expect(sumTop3).toBeLessThan(0.85);
+    expect(gTop3[0].probability).toBeCloseTo(gTop6[0].probability, 4);
+
+    // 4. computeRolePriorityAdvisor: ZERO duplicate champions across open roles even with flex-heavy suggestions!
+    const flexSuggestions = [
+      { champion: "Aurora", role: "mid" as Role, score: 4.5, probability: 0.16, tags: [], reason: "Flex" },
+      { champion: "Ambessa", role: "top" as Role, score: 4.2, probability: 0.13, tags: [], reason: "Flex" },
+      { champion: "Ziggs", role: "bot" as Role, score: 4.0, probability: 0.11, tags: [], reason: "Flex" },
+      ...rawOpen,
+    ];
+    const rpa = computeRolePriorityAdvisor({
+      slot: sched[6],
+      isOurTurn: true,
+      actingTeam: c9,
+      waitingTeam: lyon,
+      actingLineup: c9.active_lineup,
+      waitingLineup: lyon.active_lineup,
+      actingPicks: [],
+      waitingPicks: [],
+      actingResolved: [],
+      waitingResolved: [],
+      actingOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      waitingOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      baseSuggestions: flexSuggestions,
+      unavailable: new Set(["Ryze", "Nautilus", "Nocturne", "Rumble", "Azir", "Vi"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    })!;
+    expect(rpa.options).toHaveLength(5);
+    const assignedChamps = rpa.options.map((o) => o.champion);
+    expect(new Set(assignedChamps).size).toBe(5);
   });
 });

@@ -50,7 +50,6 @@ export function ScrimIntelBar({
   locale,
   compact = false,
 }: ScrimIntelBarProps) {
-  const isTr = locale === "tr";
   const [formOpen, setFormOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<Role>("mid");
   const [champQuery, setChampQuery] = useState("");
@@ -99,7 +98,7 @@ export function ScrimIntelBar({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolvedChamp) {
-      toast.error(isTr ? "Lütfen geçerli bir şampiyon seçin." : "Please pick a valid champion.");
+      toast.error("Please pick a valid champion.");
       return;
     }
     const playerName = selectedPlayer?.player_name ?? roleLabel(selectedRole, locale);
@@ -118,9 +117,7 @@ export function ScrimIntelBar({
     setDropdownOpen(false);
     setFormOpen(false);
     toast.success(
-      isTr
-        ? `Scrim uyarısı eklendi: ${playerName} · ${resolvedChamp} (Canlı Draft & Sahne Kâğıdı güncellendi)`
-        : `Scrim intel flagged: ${playerName} · ${resolvedChamp} (Live Draft & Stage Sheet synced)`,
+      `Scrim intel flagged: ${playerName} · ${resolvedChamp} (Live Draft & Stage Sheet synced)`,
       { duration: 2400 }
     );
   };
@@ -190,7 +187,7 @@ export function ScrimIntelBar({
                   <button
                     type="button"
                     onClick={() => onDelete(entry.id)}
-                    aria-label={isTr ? "Scrim uyarısını sil" : "Remove scrim intel"}
+                    aria-label="Remove scrim intel"
                     className="ml-0.5 rounded p-0.5 text-white/60 hover:text-[#FB7185] cursor-pointer"
                   >
                     <Trash2 className="h-3 w-3" />
@@ -214,7 +211,7 @@ export function ScrimIntelBar({
           }`}
         >
           {formOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          <span>{formOpen ? (isTr ? "Kapat" : "Close") : t(locale, "scrim_add_btn")}</span>
+          <span>{formOpen ? "Close" : t(locale, "scrim_add_btn")}</span>
         </button>
       </div>
 
@@ -261,8 +258,8 @@ export function ScrimIntelBar({
                 setSelectedChamp("");
                 setDropdownOpen(true);
               }}
-              placeholder={isTr ? "Şampiyon (örn. Aurora)..." : "Champion (e.g. Aurora)..."}
-              aria-label={isTr ? "Scrim şampiyonu" : "Scrim champion"}
+              placeholder="Champion (e.g. Aurora)..."
+              aria-label="Scrim champion"
               className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[12px] text-white placeholder:text-[#64748B] focus:border-[#A78BFA] focus:outline-none"
             />
             {dropdownOpen && champMatches.length > 0 && (

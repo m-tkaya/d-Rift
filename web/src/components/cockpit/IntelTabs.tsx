@@ -1,7 +1,7 @@
 "use client";
 
 import React, { memo, useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, Layers, ShieldAlert, TrendingUp } from "lucide-react";
+import { AlertTriangle, ChevronDown, Clock, Layers, ShieldAlert, TrendingUp } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
 import { RiftMacroMap } from "../RiftMacroMap";
 import { Term } from "../Term";
@@ -27,7 +27,14 @@ import {
   computeDraftToMacroLinkages,
   solve2026RoFsMinimax,
 } from "@/lib/pro-coach";
-import type { DraftModelBundle, Locale, MapSide, TeamDossier } from "@/lib/types";
+import type {
+  DraftModelBundle,
+  Locale,
+  MapSide,
+  PlayerProfile,
+  Role,
+  TeamDossier,
+} from "@/lib/types";
 
 type LiveMacroPlanRead = ReturnType<typeof computeLiveMacroPlanRead>;
 type FirstSelectionAdvice = ReturnType<typeof advise2026FirstSelection>;
@@ -41,6 +48,8 @@ function fmtSignedPp(v: number): string {
 interface IntelTabsProps {
   ourTeam: TeamDossier;
   oppTeam: TeamDossier;
+  ourLineup?: Record<Role, PlayerProfile>;
+  oppLineup?: Record<Role, PlayerProfile>;
   ourMapSide: MapSide;
   gameNumber?: number;
   oppPicks?: string[];
@@ -61,6 +70,8 @@ interface IntelTabsProps {
 export const IntelTabs = memo(function IntelTabs({
   ourTeam,
   oppTeam,
+  ourLineup,
+  oppLineup,
   ourMapSide,
   gameNumber = 1,
   oppPicks = [],
@@ -73,7 +84,6 @@ export const IntelTabs = memo(function IntelTabs({
   model,
   locale,
 }: IntelTabsProps) {
-  const isTr = locale === "tr";
   const [expanded, setExpanded] = useState(false);
   const [lowerTab, setLowerTab] = useState<"comp" | "win" | "ban">("comp");
   const [rofsSelector, setRofsSelector] = useState<"us" | "opp">("us");
@@ -83,12 +93,14 @@ export const IntelTabs = memo(function IntelTabs({
       solve2026RoFsMinimax({
         ourTeam,
         oppTeam,
+        ourLineup,
+        oppLineup,
         gameNumber,
         selector: rofsSelector,
         model,
         locale,
       }),
-    [ourTeam, oppTeam, gameNumber, rofsSelector, model, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, model, locale]
   );
 
   const oppCausal = useMemo(
@@ -107,6 +119,10 @@ export const IntelTabs = memo(function IntelTabs({
 
   const ourSideColor = ourMapSide === "blue" ? "text-[#60A5FA]" : "text-[#F87171]";
   const oppSideColor = ourMapSide === "blue" ? "text-[#F87171]" : "text-[#60A5FA]";
+  const oppMapSide: MapSide = ourMapSide === "blue" ? "red" : "blue";
+  const oppSideSlice = oppTeam.explorer.scenarios[oppMapSide];
+  const useOppSideSlice = Boolean(oppSideSlice && oppSideSlice.summary.games >= 6);
+  const oppSideBadgeLabel = oppMapSide === "blue" ? "Blue Side Read" : "Red Side Read";
   const alertCount = duoThreats.length + oppBanDiagnoses.length;
 
   return (
@@ -124,28 +140,18 @@ export const IntelTabs = memo(function IntelTabs({
             {t(locale, "draft_deep_intel_accordion")}
           </span>
           <span className="text-[12px] text-[#94A3B8] hidden sm:inline">
-            {isTr
-              ? "Komp Profili · Vadi Makrosu · İlk Seçim · Ban Niyeti"
-              : "Comp Profile · Rift Macro · First Selection · Ban Intent"}
+            Comp Profile · Rift Macro · First Selection · Ban Intent
           </span>
           {alertCount > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/18 border border-amber-400/30 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-amber-200">
               <AlertTriangle className="h-3 w-3" />
-              {alertCount} {isTr ? "uyarı" : alertCount === 1 ? "alert" : "alerts"}
+              {alertCount} {alertCount === 1 ? "alert" : "alerts"}
             </span>
           )}
         </div>
 
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] border border-white/[0.09] px-3 py-1 text-[11.5px] font-medium text-[#CBD5E1]">
-          <span>
-            {expanded
-              ? isTr
-                ? "Gizle"
-                : "Hide"
-              : isTr
-                ? "Aç"
-                : "Expand"}
-          </span>
+          <span>{expanded ? "Hide" : "Expand"}</span>
           <ChevronDown
             className={`h-3.5 w-3.5 transition-transform duration-200 ${
               expanded ? "rotate-180 text-[#38BDF8]" : ""
@@ -166,15 +172,15 @@ export const IntelTabs = memo(function IntelTabs({
               options={[
                 {
                   id: "comp",
-                  label: isTr ? "Komp Profili & Vadi Makrosu" : "Comp Profile & Rift Macro",
+                  label: "Comp Profile & Rift Macro",
                 },
                 {
                   id: "win",
-                  label: isTr ? "Kazanma Formülü & 2026 İlk Seçim" : "Win Formula & 2026 First Selection",
+                  label: "Win Formula & 2026 First Selection",
                 },
                 {
                   id: "ban",
-                  label: isTr ? "Ban Niyeti & İkili Tuzak Radarı" : "Ban Intent & Duo-Lock Radar",
+                  label: "Ban Intent & Duo-Lock Radar",
                   badge: alertCount > 0 ? alertCount : undefined,
                 },
               ]}
@@ -198,11 +204,11 @@ export const IntelTabs = memo(function IntelTabs({
                     const ourBarBg = ourMapSide === "blue" ? "bg-[#38BDF8]" : "bg-[#F43F5E]";
                     const oppBarBg = ourMapSide === "blue" ? "bg-[#F43F5E]" : "bg-[#38BDF8]";
                     const rows: Array<{ label: string; ourVal: number; oppVal: number }> = [
-                      { label: isTr ? "Erken Oyun" : "Early Power", ourVal: ourP.earlyPower, oppVal: oppP.earlyPower },
-                      { label: isTr ? "Orta Oyun" : "Mid Power", ourVal: ourP.midPower, oppVal: oppP.midPower },
-                      { label: isTr ? "Geç Oyun" : "Late Scaling", ourVal: ourP.latePower, oppVal: oppP.latePower },
-                      { label: isTr ? "Ön Cephe / Tank" : "Tankiness", ourVal: ourP.tankiness, oppVal: oppP.tankiness },
-                      { label: isTr ? "Savaş Başlatma" : "Engage", ourVal: ourP.engage, oppVal: oppP.engage },
+                      { label: "Early Power", ourVal: ourP.earlyPower, oppVal: oppP.earlyPower },
+                      { label: "Mid Power", ourVal: ourP.midPower, oppVal: oppP.midPower },
+                      { label: "Late Scaling", ourVal: ourP.latePower, oppVal: oppP.latePower },
+                      { label: "Tankiness", ourVal: ourP.tankiness, oppVal: oppP.tankiness },
+                      { label: "Engage", ourVal: ourP.engage, oppVal: oppP.engage },
                     ];
                     return (
                       <div className="studio-tile rounded-2xl p-4 space-y-3 text-[12px]">
@@ -280,7 +286,16 @@ export const IntelTabs = memo(function IntelTabs({
                     );
                   })()}
 
-                  <Season16TimerStrip locale={locale} />
+                  {oppTeam.has_2026 === false ? (
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2 text-[12px] text-[#92400E]">
+                      <Clock className="h-3.5 w-3.5 shrink-0 text-[#D97706]" />
+                      <span>
+                        Season 15 Timers: 1:30 Camps · 5:00 Drake · 6:00 Grubs · 20:00 Atakhan
+                      </span>
+                    </div>
+                  ) : (
+                    <Season16TimerStrip locale={locale} />
+                  )}
                   <ul className="space-y-2 text-[12.5px] text-[#CBD5E1]">
                     {liveMacro.bullets.map((b, i) => (
                       <li key={i} className="studio-tile rounded-xl px-3.5 py-2.5 leading-relaxed">
@@ -300,13 +315,7 @@ export const IntelTabs = memo(function IntelTabs({
                           </span>
                         </span>
                         <span className="font-mono text-[10px] text-[#94A3B8]">
-                          {activeOppCausalHits.matchedBoard
-                            ? isTr
-                              ? "Canlı kilitli seçim"
-                              : "Live locked read"
-                            : isTr
-                              ? "En büyük kayma"
-                              : "Top causal shift"}
+                          {activeOppCausalHits.matchedBoard ? "Live locked read" : "Top causal shift"}
                         </span>
                       </div>
                       <div className="space-y-1.5 text-[11.5px] tabular-nums">
@@ -353,7 +362,7 @@ export const IntelTabs = memo(function IntelTabs({
                               }`}
                             >
                               GD@14 {g.gd14DeltaVsTeam >= 0 ? "+" : ""}
-                              {g.gd14DeltaVsTeam}g {isTr ? "vs ort." : "vs avg"}
+                              {g.gd14DeltaVsTeam}g vs avg
                             </span>
                           </div>
                         ))}
@@ -362,8 +371,53 @@ export const IntelTabs = memo(function IntelTabs({
                   )}
                 </div>
 
-                <div className="lg:col-span-6">
-                  <RiftMacroMap teamName={oppTeam.team_name} macro={oppTeam.macro} locale={locale} compact />
+                <div className="lg:col-span-6 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-display text-[13.5px] font-bold text-white">
+                      Macro &amp; Map · {oppTeam.team_name}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-bold ${
+                          oppMapSide === "blue"
+                            ? "border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#7DD3FC]"
+                            : "border-[#F43F5E]/40 bg-[#F43F5E]/15 text-[#FDA4AF]"
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            oppMapSide === "blue" ? "bg-[#38BDF8]" : "bg-[#FB7185]"
+                          }`}
+                        />
+                        <span>{oppSideBadgeLabel}</span>
+                        {useOppSideSlice && oppSideSlice ? (
+                          <span className="opacity-80">· n={oppSideSlice.summary.games}g</span>
+                        ) : (
+                          <span className="opacity-75">· All-side fallback</span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                  <RiftMacroMap
+                    teamName={oppTeam.team_name}
+                    macro={oppTeam.macro}
+                    scenarioSummary={useOppSideSlice ? oppSideSlice?.summary : undefined}
+                    scenarioLabel={useOppSideSlice ? oppSideBadgeLabel : undefined}
+                    conditionedJungler={liveMacro?.conditionedOnJungler ?? undefined}
+                    overrideStartTopProb={
+                      liveMacro?.conditionedOnJungler
+                        ? liveMacro.startTopProb
+                        : useOppSideSlice
+                          ? undefined
+                          : liveMacro?.startTopProb
+                    }
+                    overridePrimaryGank={
+                      liveMacro?.conditionedOnJungler ? liveMacro.primaryGankLane : undefined
+                    }
+                    season={oppTeam.has_2026 === false ? 15 : 16}
+                    locale={locale}
+                    compact
+                  />
                 </div>
               </div>
             )}
@@ -373,11 +427,7 @@ export const IntelTabs = memo(function IntelTabs({
                 <div className="studio-tile rounded-2xl p-5 space-y-4">
                   <SectionHeading
                     title={t(locale, "draft_edge_heading")}
-                    subtitle={
-                      isTr
-                        ? `Güven aralığı ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6491`
-                        : `Uncertainty band ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6491`
-                    }
+                    subtitle={`Uncertainty band ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6491`}
                   />
                   <div className="space-y-2 text-[13px] tabular-nums">
                     <div className="flex items-center justify-between text-[#94A3B8]">
@@ -428,9 +478,7 @@ export const IntelTabs = memo(function IntelTabs({
                       </div>
                     ))}
                     <p className="pt-2 text-[11.5px] text-[#64748B] leading-relaxed">
-                      {isTr
-                        ? "Şeffaflık: Kazanma modeli Elo+Taraf tabanını çok az geçtiği için karar yerine bağlam olarak gösterilir. %55,2 Top-5 V4 FISTA Softmax öneri motoru ise canlı draftta ana karar sinyali olarak çalışır."
-                        : "Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 55.2% Top-5 V4 FISTA Softmax predictor drives live decisions."}
+                      Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 55.05% Top-5 V4 FISTA Softmax predictor drives live decisions.
                     </p>
                   </div>
                 </div>
@@ -451,7 +499,7 @@ export const IntelTabs = memo(function IntelTabs({
                           rofsSelector === "us" ? "bg-white text-[#05070B]" : "text-[#94A3B8] hover:text-white"
                         }`}
                       >
-                        {isTr ? "Biz Seçiyoruz" : "We Select"}
+                        We Select
                       </button>
                       <button
                         type="button"
@@ -460,7 +508,7 @@ export const IntelTabs = memo(function IntelTabs({
                           rofsSelector === "opp" ? "bg-[#F43F5E] text-white" : "text-[#94A3B8] hover:text-white"
                         }`}
                       >
-                        {isTr ? "Rakip Seçiyor" : "Opp Selects"}
+                        Opp Selects
                       </button>
                     </div>
                   </div>
@@ -486,7 +534,7 @@ export const IntelTabs = memo(function IntelTabs({
                           <div className="flex items-center gap-1.5 font-semibold text-white">
                             {br.isOptimal && (
                               <span className="rounded bg-[#10B981]/25 px-1.5 py-0.2 font-mono text-[9px] font-bold text-[#6EE7B7]">
-                                {rofsSelector === "us" ? "OPTIMAL" : isTr ? "OLASI" : "LIKELY"}
+                                {rofsSelector === "us" ? "OPTIMAL" : "LIKELY"}
                               </span>
                             )}
                             <span className="truncate">{br.choiceLabel}</span>
@@ -539,9 +587,7 @@ export const IntelTabs = memo(function IntelTabs({
 
                   {oppBanDiagnoses.length === 0 ? (
                     <div className="studio-tile rounded-2xl p-5 text-[13px] text-[#94A3B8]">
-                      {isTr
-                        ? "Rakip ban yaptığında hedef ban, sıcak form veya setup ipucu tanısı burada görünür."
-                        : "Lock opponent bans to diagnose Target Bans, Hot-Form denials, or empirical Setup Tells."}
+                      Lock opponent bans to diagnose Target Bans, Hot-Form denials, or empirical Setup Tells.
                     </div>
                   ) : (
                     <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">

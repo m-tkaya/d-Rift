@@ -209,10 +209,10 @@ export function SectionHeading({
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h3 className="font-display text-[19px] font-extrabold tracking-[-0.025em] text-[#0F172A]">
+        <h3 className="font-display text-[19px] font-extrabold tracking-[-0.025em] text-[var(--ink-primary)]">
           {title}
         </h3>
-        {subtitle && <p className="mt-0.5 text-[13px] text-[#475569]">{subtitle}</p>}
+        {subtitle && <p className="mt-0.5 text-[13px] text-[var(--ink-secondary)]">{subtitle}</p>}
       </div>
       {right}
     </div>
@@ -231,21 +231,21 @@ export function KpiMetricTile({
   tone?: "neutral" | "gold" | "emerald" | "ruby" | "blue";
 }) {
   const colorMap = {
-    neutral: "text-[#0F172A]",
-    gold: "text-[#B45309]",
-    emerald: "text-[#047857]",
-    ruby: "text-[#DC2626]",
-    blue: "text-[#1D4ED8]",
+    neutral: "text-[var(--ink-primary)]",
+    gold: "text-[var(--accent-amber)]",
+    emerald: "text-[var(--accent-emerald)]",
+    ruby: "text-[var(--accent-red)]",
+    blue: "text-[var(--accent-blue)]",
   };
   return (
     <div key={value} className="tile-changed bento-card rounded-2xl px-4 py-3.5">
-      <div className="text-[11.5px] font-semibold text-[#64748B]">{label}</div>
+      <div className="text-[11.5px] font-semibold text-[var(--ink-muted)]">{label}</div>
       <div
         className={`value-flash mt-1 font-broadcast text-[30px] font-extrabold leading-none tracking-tight tabular-nums ${colorMap[tone]}`}
       >
         {value}
       </div>
-      {sub && <div className="mt-1.5 text-[11.5px] text-[#64748B] tabular-nums truncate">{sub}</div>}
+      {sub && <div className="mt-1.5 text-[11.5px] text-[var(--ink-muted)] tabular-nums truncate">{sub}</div>}
     </div>
   );
 }
@@ -340,7 +340,7 @@ export function SegmentedTabs<T extends string>({
         : "px-3 py-1.5 text-[12px]";
   return (
     <div
-      className={`inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-[#EEF0F4] p-1 border border-[#E2E5EC] ${className}`}
+      className={`inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--bg-hover)] p-1 border border-[var(--border-subtle)] ${className}`}
     >
       {options.map((opt) => {
         const active = value === opt.id;
@@ -351,20 +351,26 @@ export function SegmentedTabs<T extends string>({
             disabled={opt.disabled}
             onClick={() => onChange(opt.id)}
             className={`relative rounded-lg font-medium transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${pad} ${
-              active ? "text-[#0F172A] font-bold" : "text-[#475569] hover:text-[#0F172A]"
+              active
+                ? "text-[var(--ink-primary)] font-bold"
+                : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             }`}
           >
             {active && (
               <motion.span
                 layoutId={layoutId}
                 transition={{ type: "spring", duration: 0.24, bounce: 0.08 }}
-                className="absolute inset-0 rounded-lg bg-white shadow-[0_1px_3px_rgba(14,16,20,0.12)] border border-[#E2E5EC]"
+                className="absolute inset-0 rounded-lg bg-[var(--bg-surface)] shadow-[0_1px_3px_rgba(14,16,20,0.12)] border border-[var(--border-subtle)]"
               />
             )}
             <span className="relative z-10 inline-flex items-center gap-1.5">
               <span>{opt.label}</span>
               {opt.badge !== undefined && (
-                <span className={`font-mono text-[10.5px] ${active ? "text-[#1D4ED8] font-semibold" : "text-[#64748B]"}`}>
+                <span
+                  className={`font-mono text-[10.5px] ${
+                    active ? "text-[var(--accent-blue)] font-semibold" : "text-[var(--ink-muted)]"
+                  }`}
+                >
                   {opt.badge}
                 </span>
               )}
@@ -453,7 +459,7 @@ export function EvidenceGradeBadge({
   );
 }
 
-export function SideBadge({ side, locale }: { side: MapSide; locale: Locale }) {
+export function SideBadge({ side }: { side: MapSide; locale?: Locale }) {
   const isBlue = side === "blue";
   return (
     <span
@@ -461,7 +467,7 @@ export function SideBadge({ side, locale }: { side: MapSide; locale: Locale }) {
         isBlue ? "bg-[#1D4ED8]" : "bg-[#DC2626]"
       }`}
     >
-      {isBlue ? (locale === "tr" ? "Mavi" : "Blue") : locale === "tr" ? "Kırmızı" : "Red"}
+      {isBlue ? "Blue" : "Red"}
     </span>
   );
 }
@@ -535,14 +541,14 @@ export function CoachDnaBar({
       <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[#E2E5EC]">
         {pct !== null && (
           <div
-            className="h-full rounded-full bg-[#1D4ED8] transition-[width] duration-200"
+            className="h-full rounded-full bg-[#DC2626] transition-[width] duration-200"
             style={{ width: `${Math.max(2, Math.min(100, pct))}%` }}
           />
         )}
         {cmpPct !== null && (
           <div
-            className="absolute top-0 bottom-0 w-1 rounded-full bg-[#DC2626]"
-            style={{ left: `calc(${Math.max(1, Math.min(99, cmpPct))}% - 2px)` }}
+            className="absolute top-0 bottom-0 z-10 w-1.5 rounded-full bg-[#1D4ED8] ring-1 ring-white"
+            style={{ left: `calc(${Math.max(1, Math.min(99, cmpPct))}% - 3px)` }}
           />
         )}
         {basePct !== null && (

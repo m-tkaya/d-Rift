@@ -35,6 +35,11 @@ export interface IncrementalSynergyResult {
   driver?: "bot_sup" | "wombo" | "team_mech" | "cross_role" | "economy";
 }
 
+/** True primary frontline tank (strictly frontline >= 3; excludes Rakan=1, Blitzcrank/Thresh=2, bruisers=2). */
+export function isTruePrimaryTank(cm: ChampionModelEntry | undefined): boolean {
+  return Boolean(cm && cm.frontline >= 3);
+}
+
 export const AA_BUFF_ENCHANTERS = new Set(["Lulu", "Milio", "Yuumi", "Sona", "Soraka", "Janna"]);
 export const PASSIVE_ENCHANTERS = new Set(["Yuumi", "Sona", "Soraka", "Janna", "Nami", "Lulu", "Milio"]);
 export const ENGAGE_TANK_SUPS = new Set([
@@ -60,11 +65,11 @@ export const RELIABLE_CC_SETUP = new Set([
 ]);
 export const MELEE_CHAMPS = new Set([
   "Aatrox", "Akali", "Alistar", "Ambessa", "Amumu", "Bel'Veth", "Blitzcrank", "Braum", "Briar",
-  "Camille", "Cho'Gath", "Darius", "Diana", "Dr. Mundo", "Ekko", "Fiora", "Fizz", "Galio",
+  "Camille", "Cho'Gath", "Darius", "Diana", "Dr. Mundo", "Ekko", "Evelynn", "Fiora", "Fizz", "Galio",
   "Gangplank", "Garen", "Gnar", "Gragas", "Gwen", "Hecarim", "Illaoi", "Irelia", "Jarvan IV",
-  "Jax", "K'Sante", "Kassadin", "Katarina", "Kayn", "Kha'Zix", "Kled", "Lee Sin", "Leona",
+  "Jax", "K'Sante", "Kassadin", "Katarina", "Kayn", "Kha'Zix", "Kled", "Lee Sin", "Leona", "Lillia",
   "Malphite", "Maokai", "Master Yi", "Mordekaiser", "Naafiri", "Nasus", "Nautilus", "Nilah",
-  "Nocturne", "Nunu & Willump", "Olaf", "Ornn", "Pantheon", "Poppy", "Pyke", "Qiyana", "Rakan",
+  "Nocturne", "Nunu & Willump", "Olaf", "Ornn", "Pantheon", "Poppy", "Pyke", "Qiyana",
   "Rammus", "Rek'Sai", "Rell", "Renekton", "Rengar", "Riven", "Rumble", "Sejuani", "Sett",
   "Shaco", "Shen", "Shyvana", "Singed", "Sion", "Skarner", "Sylas", "Tahm Kench", "Talon",
   "Taric", "Trundle", "Tryndamere", "Udyr", "Vi", "Viego", "Volibear", "Warwick", "Wukong",
@@ -110,7 +115,8 @@ export const OBJECTIVE_BURN_DPS = new Set([
   "Azir", "Cassiopeia", "Kalista", "Kai'Sa", "Jinx", "Aphelios", "Kog'Maw", "Vayne", "Brand",
   "Zyra", "Lillia", "Vi", "Kindred", "Bel'Veth", "Master Yi", "Gwen", "Varus", "Sivir",
   "Tristana", "Xayah", "Smolder", "Yunara", "Karthus", "Heimerdinger", "Ryze", "Mordekaiser",
-  "Caitlyn", "Ashe", "Corki", "Zeri", "Yone", "Yasuo", "Xin Zhao",
+  "Caitlyn", "Ashe", "Corki", "Zeri", "Yone", "Yasuo", "Xin Zhao", "Miss Fortune",
+  "Viego", "Trundle", "Nocturne",
 ]);
 export const FARM_FRAGILE_JUNGLERS = new Set([
   "Lillia", "Karthus", "Viego", "Kindred", "Bel'Veth", "Shyvana", "Evelynn", "Master Yi", "Graves",
@@ -126,9 +132,8 @@ export function evaluateBotSupDuo(
   enemyEngage: number,
   allies: string[],
   model: DraftModelBundle,
-  locale: Locale
+  _locale: Locale = "en"
 ): { delta: number; tone: "strong" | "ok" | "warning"; label: string; warning?: string } {
-  const isTr = locale === "tr";
   const botCm = model.champions[botChamp];
   const supCm = model.champions[supChamp];
   if (!botCm || !supCm) {
@@ -152,70 +157,58 @@ export function evaluateBotSupDuo(
 
   if (botChamp === "Xayah" && supChamp === "Rakan") {
     delta += 1.6;
-    note = isTr ? "Xayah + Rakan pro ikilisi" : "Iconic Xayah + Rakan duo";
+    note = "Iconic Xayah + Rakan duo";
   } else if (botChamp === "Lucian") {
     if (LUCIAN_ENABLERS.has(supChamp)) {
       delta += 1.3;
-      note = isTr ? `Lucian + ${supChamp} pasif sinerjisi` : `Lucian + ${supChamp} passive synergy`;
+      note = `Lucian + ${supChamp} passive synergy`;
     } else if (supCm.peel === 0 && supCm.engage <= 1) {
       delta -= 0.7;
     }
   } else if (botChamp === "Kalista") {
     if (ENGAGE_TANK_SUPS.has(supChamp) || supChamp === "Renata Glasc") {
       delta += 1.3;
-      note = isTr ? `Kalista R + ${supChamp} başlatma` : `Kalista R + ${supChamp} engage combo`;
+      note = `Kalista R + ${supChamp} engage combo`;
     } else if (supChamp === "Yuumi" || supChamp === "Sona" || supChamp === "Soraka") {
       delta -= 1.8;
-      warning = isTr
-        ? `Alt–Destek uyumsuzluğu: Kalista R ile ${supChamp} fırlatılamaz`
-        : `Bot–Sup mismatch: ${supChamp} wastes Kalista R throw`;
+      warning = `Bot–Sup mismatch: ${supChamp} wastes Kalista R throw`;
     } else if (PASSIVE_ENCHANTERS.has(supChamp) && supCm.frontline === 0) {
       delta -= 0.95;
-      warning = isTr
-        ? `Alt–Destek zayıf: Kalista R için ${supChamp} yerine ön safa atılacak tank/engage destek gerekir`
-        : `Weak Bot–Sup: Kalista R wants an engage/frontline support instead of squishy ${supChamp}`;
+      warning = `Weak Bot–Sup: Kalista R wants an engage/frontline support instead of squishy ${supChamp}`;
     }
   } else if (ALLIN_CC_BOTS.has(botChamp)) {
     if (HARD_CC_ENGAGE_SUPS.has(supChamp)) {
       delta += 1.25;
-      note = isTr ? `${botChamp} + ${supChamp} sert CC dalışı` : `${botChamp} + ${supChamp} hard-CC all-in`;
+      note = `${botChamp} + ${supChamp} hard-CC all-in`;
     } else if (AA_BUFF_ENCHANTERS.has(supChamp) && supCm.engage <= 1) {
       delta -= 1.25;
-      warning = isTr
-        ? `Alt–Destek zayıf: ${botChamp} pasif/dalma için sert CC destek ister (${supChamp} 0 engage)`
-        : `Weak Bot–Sup: ${botChamp} wants hard-CC engage, not low-CC ${supChamp}`;
+      warning = `Weak Bot–Sup: ${botChamp} wants hard-CC engage, not low-CC ${supChamp}`;
     }
   } else if (botCm.damage === "AP") {
     if (AA_BUFF_ENCHANTERS.has(supChamp)) {
       delta -= 1.65;
-      warning = isTr
-        ? `Alt–Destek uyumsuzluğu: ${supChamp} saldırı hızı/on-hit güçlendirmesi AP Bot (${botChamp}) ile boşa gider`
-        : `Bot–Sup mismatch: ${supChamp} AS/on-hit buffs are wasted on AP Bot (${botChamp})`;
+      warning = `Bot–Sup mismatch: ${supChamp} AS/on-hit buffs are wasted on AP Bot (${botChamp})`;
     } else if (supChamp === "Braum") {
       const meleeCount = allies.filter((a) => a !== botChamp && a !== supChamp && MELEE_CHAMPS.has(a)).length;
       if (meleeCount < 2) {
         delta -= 1.05;
-        warning = isTr
-          ? `Alt–Destek zayıf: AP Bot (${botChamp}) Braum pasifini doldurmakta zorlanır`
-          : `Weak Bot–Sup: AP Bot (${botChamp}) stacks Braum passive too slowly`;
+        warning = `Weak Bot–Sup: AP Bot (${botChamp}) stacks Braum passive too slowly`;
       }
     } else if (HARD_CC_ENGAGE_SUPS.has(supChamp) || POKE_PUSH_SUPS.has(supChamp)) {
       delta += 1.1;
-      note = isTr ? `AP Bot (${botChamp}) + ${supChamp} baskı/CC uyumu` : `AP Bot (${botChamp}) + ${supChamp} CC/push synergy`;
+      note = `AP Bot (${botChamp}) + ${supChamp} CC/push synergy`;
     }
   } else if (HYPER_CARRY_BOTS.has(botChamp)) {
     if (PEEL_WARDEN_SUPS.has(supChamp)) {
       delta += 1.25;
-      note = isTr ? `${botChamp} + ${supChamp} taşıyıcı koruma (Peel)` : `${botChamp} + ${supChamp} protect-the-carry`;
+      note = `${botChamp} + ${supChamp} protect-the-carry`;
     } else if ((supChamp === "Pyke" || supChamp === "Elise") && enemyEngage >= 7) {
       delta -= 1.5;
-      warning = isTr
-        ? `Alt–Destek riski: ${botChamp} geç taşıyıcı ama ${supChamp} dalışa karşı koruma (Peel) veremez`
-        : `Bot–Sup risk: ${botChamp} hyper-carry left exposed by 0-peel ${supChamp} vs dive`;
+      warning = `Bot–Sup risk: ${botChamp} hyper-carry left exposed by 0-peel ${supChamp} vs dive`;
     }
   } else if (botCm.range_poke >= 3 && (POKE_PUSH_SUPS.has(supChamp) || supChamp === "Braum" || supChamp === "Poppy")) {
     delta += 0.85;
-    note = isTr ? `${botChamp} + ${supChamp} koridor prio / menzil` : `${botChamp} + ${supChamp} lane prio / siege`;
+    note = `${botChamp} + ${supChamp} lane prio / siege`;
   }
 
   const tone: "strong" | "ok" | "warning" = warning ? "warning" : delta >= 0.85 ? "strong" : "ok";
@@ -223,12 +216,8 @@ export function evaluateBotSupDuo(
     warning ??
     note ??
     (synHit
-      ? isTr
-        ? `${botChamp} + ${supChamp} (${synHit.lift.toFixed(1)}× pro sinerji)`
-        : `${botChamp} + ${supChamp} (${synHit.lift.toFixed(1)}× pro synergy)`
-      : isTr
-        ? `${botChamp} + ${supChamp} (Standart 2v2)`
-        : `${botChamp} + ${supChamp} (Standard 2v2)`);
+      ? `${botChamp} + ${supChamp} (${synHit.lift.toFixed(1)}× pro synergy)`
+      : `${botChamp} + ${supChamp} (Standard 2v2)`);
   return { delta, tone, label, warning };
 }
 
@@ -259,10 +248,9 @@ export function evaluateCompSynergySide(
   picks: string[],
   oppPicks: string[],
   model: DraftModelBundle,
-  locale: Locale,
+  _locale: Locale = "en",
   explicitRoles?: Partial<Record<Role, string>>
 ): CompSynergySideSummary {
-  const isTr = locale === "tr";
   const roleMap = explicitRoles ?? assignBestRoleMap(picks, model);
   const validPicks = picks.filter((p) => Boolean(model.champions[p]));
   const enemyEngage = oppPicks.reduce((a, ch) => a + (model.champions[ch]?.engage ?? 0), 0);
@@ -279,7 +267,7 @@ export function evaluateCompSynergySide(
   const botCh = roleMap.bot;
   const supCh = roleMap.support;
   if (botCh && supCh) {
-    const duo = evaluateBotSupDuo(botCh, supCh, enemyEngage, validPicks, model, locale);
+    const duo = evaluateBotSupDuo(botCh, supCh, enemyEngage, validPicks, model);
     score += duo.delta * 1.15;
     botSupLabel = duo.label;
     botSupTone = duo.tone;
@@ -299,35 +287,31 @@ export function evaluateCompSynergySide(
       if (diveCount >= 2 && (supCm.archetype === "dive" || HARD_CC_ENGAGE_SUPS.has(supCh))) {
         score += 1.05;
         teamSupTone = "strong";
-        teamSupLabel = isTr ? `${supCh} dalış kompuyla uyumlu` : `${supCh} enables team dive`;
+        teamSupLabel = `${supCh} enables team dive`;
         highlights.push(teamSupLabel);
       } else if (hyperCount >= 2 && PEEL_WARDEN_SUPS.has(supCh)) {
         score += 1.05;
         teamSupTone = "strong";
-        teamSupLabel = isTr ? `${supCh} geç taşıyıcıları korur` : `${supCh} peels late carries`;
+        teamSupLabel = `${supCh} peels late carries`;
         highlights.push(teamSupLabel);
       } else if (pokeCount >= 2 && (POKE_PUSH_SUPS.has(supCh) || supCm.peel >= 3)) {
         score += 0.9;
         teamSupTone = "strong";
-        teamSupLabel = isTr ? `${supCh} menzil/poke kompuna uyumlu` : `${supCh} fits poke/disengage`;
+        teamSupLabel = `${supCh} fits poke/disengage`;
         highlights.push(teamSupLabel);
       } else if (pokeCount >= 3 && supCm.peel <= 1 && supCm.range_poke === 0 && supCm.engage >= 3) {
         score -= 1.0;
         teamSupTone = "warning";
-        teamSupLabel = isTr
-          ? `Takım–Destek uyumsuzluğu: ${supCh} tek başına içeri dalarken 3 menzilli şampiyon arkada kalır`
-          : `Team–Sup clash: ${supCh} hard-dives alone while 3 poke carries want range`;
+        teamSupLabel = `Team–Sup clash: ${supCh} hard-dives alone while 3 poke carries want range`;
         warnings.push(teamSupLabel);
       } else if (diveCount >= 3 && supChampIsPassiveEnchanter(supCh)) {
         score -= 0.9;
         teamSupTone = "warning";
-        teamSupLabel = isTr
-          ? `Takım–Destek uyumsuzluğu: ${supCh} ağır dalış kompunu takip edemez`
-          : `Team–Sup clash: immobile ${supCh} cannot follow heavy dive comp`;
+        teamSupLabel = `Team–Sup clash: immobile ${supCh} cannot follow heavy dive comp`;
         warnings.push(teamSupLabel);
       } else {
         teamSupTone = "ok";
-        teamSupLabel = isTr ? `${supCh} takım kimliğiyle dengeli` : `${supCh} fits team structure`;
+        teamSupLabel = `${supCh} fits team structure`;
       }
     }
   }
@@ -337,16 +321,10 @@ export function evaluateCompSynergySide(
     const meleeAllies = validPicks.filter((c) => c !== "Sejuani" && MELEE_CHAMPS.has(c)).length;
     if (meleeAllies >= 2) {
       score += 0.95;
-      highlights.push(
-        isTr ? `Sejuani + ${meleeAllies} yakın dövüşçü (E pasif uyumu)` : `Sejuani + ${meleeAllies} melees (fast E stacks)`
-      );
+      highlights.push(`Sejuani + ${meleeAllies} melees (fast E stacks)`);
     } else {
       score -= 1.3;
-      warnings.push(
-        isTr
-          ? `Takım sinerjisi zayıf: Sejuani yanında sadece ${meleeAllies} yakın dövüşçü var`
-          : `Team synergy weak: Sejuani only has ${meleeAllies} melee ally for E stacks`
-      );
+      warnings.push(`Team synergy weak: Sejuani only has ${meleeAllies} melee ally for E stacks`);
     }
   }
   const windBro = validPicks.find((c) => c === "Yasuo" || c === "Yone");
@@ -354,28 +332,20 @@ export function evaluateCompSynergySide(
     const knockups = validPicks.filter((c) => c !== windBro && KNOCKUP_ENABLERS.has(c)).length;
     if (knockups >= 2) {
       score += 0.9;
-      highlights.push(
-        isTr ? `${windBro} + ${knockups} havaya savurma uyumu` : `${windBro} + ${knockups} knockup enablers`
-      );
+      highlights.push(`${windBro} + ${knockups} knockup enablers`);
     } else if (knockups === 0 && windBro === "Yasuo") {
       score -= 1.4;
-      warnings.push(
-        isTr ? "Yasuo için takımda hiç havaya savurma (knockup) yok" : "Yasuo has 0 knockup enablers on team"
-      );
+      warnings.push("Yasuo has 0 knockup enablers on team");
     }
   }
   if (validPicks.includes("Nidalee") && validPicks.length >= 4) {
     const ccAllies = validPicks.filter((c) => c !== "Nidalee" && RELIABLE_CC_SETUP.has(c)).length;
     if (ccAllies >= 2) {
       score += 0.85;
-      highlights.push(
-        isTr ? `Nidalee + ${ccAllies} güvenilir CC kurulumu` : `Nidalee + ${ccAllies} reliable CC setups`
-      );
+      highlights.push(`Nidalee + ${ccAllies} reliable CC setups`);
     } else if (ccAllies === 0) {
       score -= 1.35;
-      warnings.push(
-        isTr ? "Nidalee mızrak kurulumu için takımda güvenilir koridor CC yok" : "Nidalee has 0 reliable lane CC setups"
-      );
+      warnings.push("Nidalee has 0 reliable lane CC setups");
     }
   }
 
@@ -396,19 +366,13 @@ export function evaluateCompSynergySide(
   const globals = validPicks.filter((c) => GLOBAL_COLLAPSE_CHAMPS.has(c));
   if (globals.length >= 2) {
     score += 0.85;
-    highlights.push(
-      isTr
-        ? `Global Çökme: ${globals.slice(0, 2).join(" + ")}`
-        : `Global Collapse: ${globals.slice(0, 2).join(" + ")}`
-    );
+    highlights.push(`Global Collapse: ${globals.slice(0, 2).join(" + ")}`);
   }
   const resetCarry = validPicks.find((c) => RESET_CARRIES.has(c));
   const pickEnabler = validPicks.find((c) => c !== resetCarry && BURST_PICK_ENABLERS.has(c));
   if (resetCarry && pickEnabler && validPicks.length >= 3) {
     score += 0.6;
-    highlights.push(
-      isTr ? `Reset Zinciri: ${pickEnabler} → ${resetCarry}` : `Reset Chain: ${pickEnabler} → ${resetCarry}`
-    );
+    highlights.push(`Reset Chain: ${pickEnabler} → ${resetCarry}`);
   }
 
   // 5. Real GRID Empirical 2v2 Synergy Pairs across all locked teammates
@@ -430,16 +394,13 @@ export function evaluateCompSynergySide(
   }
   score += Math.min(1.5, pairBonus);
 
-  // 6. Pro Map-Economy, 3-Losing-Lanes, Poke/Dive Identity Clash, Objective Zone/Burn & Sidelane Answer
+  // 6. Pro Map-Economy, 3-Losing-Lanes, Poke/Dive Identity Clash, Objective Zone/Burn, Sidelane & Tankless Frontline Cap
+  let maxScoreCap = 10;
   if (validPicks.length >= 4) {
     const highEconCount = validPicks.filter((c) => HIGH_ECON_CARRIES.has(c)).length;
     if (highEconCount >= 4) {
       score -= 1.15;
-      warnings.push(
-        isTr
-          ? `Altın/Ekonomi çatışması: ${highEconCount} kaynak-aç taşıyıcı (0 weakside/düşük ekonomi rolü)`
-          : `Resource clash: ${highEconCount} gold-hungry carries (0 weakside / low-econ role)`
-      );
+      warnings.push(`Resource clash: ${highEconCount} gold-hungry carries (0 weakside / low-econ role)`);
     }
 
     const topPrio = roleMap.top ? (model.champions[roleMap.top]?.early_prio ?? 2) : 2;
@@ -453,9 +414,7 @@ export function evaluateCompSynergySide(
     if (losingLanes.length >= 3) {
       score -= 1.25;
       warnings.push(
-        isTr
-          ? `3 kaybeden koridor (${losingLanes.join("/")}) — 2:55 Yengeç ve 8:00 Voidgrubs prio'su yok`
-          : `3 losing lanes (${losingLanes.join("/")}) — zero river prio for 2:55 Scuttle & 8:00 Grubs`
+        `3 losing lanes (${losingLanes.join("/")}) — zero river prio for 2:55 Scuttle & 8:00 Grubs`
       );
     } else if (
       losingLanes.length >= 2 &&
@@ -464,9 +423,7 @@ export function evaluateCompSynergySide(
     ) {
       score -= 0.85;
       warnings.push(
-        isTr
-          ? `Nehir prio riski: ${losingLanes.join(" + ")} pasif koridor + ${roleMap.jungle} erken baskına açık`
-          : `River prio risk: ${losingLanes.join(" + ")} low-prio lanes expose ${roleMap.jungle} to early invades`
+        `River prio risk: ${losingLanes.join(" + ")} low-prio lanes expose ${roleMap.jungle} to early invades`
       );
     }
 
@@ -475,30 +432,97 @@ export function evaluateCompSynergySide(
     if (purePoke.length >= 2 && hardDive.length >= 2) {
       score -= 0.9;
       warnings.push(
-        isTr
-          ? `Komp kimlik bölünmesi: Poke (${purePoke.slice(0, 2).join("/")}) ile Hard-Dive (${hardDive.slice(0, 2).join("/")}) zıt yönde oynar`
-          : `Comp identity split: Poke (${purePoke.slice(0, 2).join("/")}) clashes with Hard-Dive (${hardDive.slice(0, 2).join("/")})`
+        `Comp identity split: Poke (${purePoke.slice(0, 2).join("/")}) clashes with Hard-Dive (${hardDive.slice(0, 2).join("/")})`
       );
     }
 
     if (validPicks.length >= 5) {
-      const zoneCtrlCount = validPicks.filter((c) => OBJECTIVE_ZONE_CONTROLLERS.has(c)).length;
-      const objBurnCount = validPicks.filter((c) => OBJECTIVE_BURN_DPS.has(c)).length;
-      if (zoneCtrlCount === 0) {
-        score -= 0.75;
+      const champToRole = new Map<string, Role>();
+      for (const r of ROLES) {
+        const ch = roleMap[r];
+        if (ch) champToRole.set(ch, r);
+      }
+
+      let trueCarries = 0;
+      let adCount = 0;
+      let apCount = 0;
+      for (const c of validPicks) {
+        const cm = model.champions[c];
+        if (!cm) continue;
+        const isSup = champToRole.get(c) === "support";
+        const dmgScale = isSup ? 0.25 : 1.0;
+        if (cm.damage === "AD") adCount += dmgScale;
+        else if (cm.damage === "AP") apCount += dmgScale;
+        else if (cm.damage === "MIX") {
+          adCount += 0.5 * dmgScale;
+          apCount += 0.5 * dmgScale;
+        }
+        if (
+          !isSup &&
+          !isTruePrimaryTank(cm) &&
+          (cm.damage === "AD" || cm.damage === "AP" || cm.damage === "MIX")
+        ) {
+          trueCarries++;
+        }
+      }
+
+      if (trueCarries === 0) {
+        score -= 2.4;
+        maxScoreCap = Math.min(maxScoreCap, 4.5);
         warnings.push(
-          isTr
-            ? "Baron/Ejder çukur kontrolü yok (0 alan kontrol şampiyonu)"
-            : "0 objective pit zone control around Dragon/Baron chokes"
+          "0-carry composition (no sustained AD/AP carry threat — cannot kill frontlines or close fights)"
         );
       }
-      if (objBurnCount === 0) {
-        score -= 0.75;
+
+      const trueTanks = validPicks.filter((c) => isTruePrimaryTank(model.champions[c])).length;
+      const maxFront = validPicks.reduce(
+        (mx, c) => Math.max(mx, model.champions[c]?.frontline ?? 0),
+        0
+      );
+      if (trueTanks === 0 && maxFront <= 2) {
+        score -= 2.0;
+        maxScoreCap = Math.min(maxScoreCap, 7.2);
         warnings.push(
-          isTr
-            ? "Yavaş Baron/Ejder eritme (0 sürekli objektif DPS)"
-            : "Slow Baron/Dragon burn (0 sustained objective DPS)"
+          "Tankless 5-man comp (0 primary tank with frontline ≥ 3) — fragile facechecks & objective setups"
         );
+      }
+
+      const zoneCtrlCount = validPicks.filter((c) => OBJECTIVE_ZONE_CONTROLLERS.has(c)).length;
+      const hasSustainedNonTankShred = validPicks.some((c) => {
+        const cm = model.champions[c];
+        const isSup = champToRole.get(c) === "support";
+        return Boolean(
+          !isSup &&
+            cm &&
+            !cm.is_tank &&
+            cm.damage !== "TANK" &&
+            cm.damage !== "UTIL" &&
+            (cm.tank_shred ?? 1) >= 2
+        );
+      });
+      const hasStandardAdMarksmanBurn =
+        adCount + apCount >= 2.0 &&
+        validPicks.some((c) => {
+          const cm = model.champions[c];
+          return Boolean(
+            cm &&
+              cm.damage === "AD" &&
+              (cm.role_probs.bot ?? 0) >= 0.2 &&
+              c !== "Jhin"
+          );
+        });
+      const hasObjectiveBurn =
+        validPicks.some((c) => OBJECTIVE_BURN_DPS.has(c)) ||
+        hasSustainedNonTankShred ||
+        hasStandardAdMarksmanBurn;
+
+      if (zoneCtrlCount === 0) {
+        score -= 0.75;
+        warnings.push("0 objective pit zone control around Dragon/Baron chokes");
+      }
+      if (!hasObjectiveBurn && trueCarries > 0) {
+        score -= 0.75;
+        warnings.push("Slow Baron/Dragon burn (0 sustained objective DPS)");
       }
     }
 
@@ -511,17 +535,13 @@ export function evaluateCompSynergySide(
       const midSide = model.champions[roleMap.mid]?.sidelane ?? 0;
       if (topSide <= 1 && midSide <= 1) {
         score -= 0.85;
-        warnings.push(
-          isTr
-            ? `Sidelane açığı: Rakip ${enemySplitter} 1-3-1 baskısına karşı Top/Mid 1v1 tutucu yok`
-            : `Sidelane gap: 0 side-lane answer in Top/Mid vs enemy ${enemySplitter}`
-        );
+        warnings.push(`Sidelane gap: 0 side-lane answer in Top/Mid vs enemy ${enemySplitter}`);
       }
     }
   }
 
   return {
-    score: Number(Math.min(10, Math.max(0, score)).toFixed(1)),
+    score: Number(Math.min(maxScoreCap, Math.max(0, score)).toFixed(1)),
     botSupLabel,
     botSupTone,
     teamSupLabel,
@@ -545,10 +565,9 @@ export function evaluateIncrementalPickSynergy(params: {
   oppPicks: string[];
   starterGames?: number;
   model: DraftModelBundle;
-  locale: Locale;
+  locale?: Locale;
 }): IncrementalSynergyResult {
-  const { candidate, role, lockedByRole, allyPicks, oppPicks, starterGames = 0, model, locale } = params;
-  const isTr = locale === "tr";
+  const { candidate, role, lockedByRole, allyPicks, oppPicks, starterGames = 0, model } = params;
   const cm = model.champions[candidate];
   if (!cm) return { delta: 0, badges: [] };
 
@@ -577,7 +596,7 @@ export function evaluateIncrementalPickSynergy(params: {
   const lockedBot = lockedByRole.bot;
   const lockedSup = lockedByRole.support;
   if (role === "support" && lockedBot) {
-    const duo = evaluateBotSupDuo(lockedBot, candidate, enemyEngage, allyPicks, model, locale);
+    const duo = evaluateBotSupDuo(lockedBot, candidate, enemyEngage, allyPicks, model);
     if (duo.delta > 0) {
       trackPos(duo.delta * 0.68, duo.tone === "strong" ? duo.label : undefined, "bot_sup");
     } else if (duo.delta < 0) {
@@ -585,7 +604,7 @@ export function evaluateIncrementalPickSynergy(params: {
       if (duo.warning) warning = warning ?? duo.warning;
     }
   } else if (role === "bot" && lockedSup) {
-    const duo = evaluateBotSupDuo(candidate, lockedSup, enemyEngage, allyPicks, model, locale);
+    const duo = evaluateBotSupDuo(candidate, lockedSup, enemyEngage, allyPicks, model);
     if (duo.delta > 0) {
       trackPos(duo.delta * 0.68, duo.tone === "strong" ? duo.label : undefined, "bot_sup");
     } else if (duo.delta < 0) {
@@ -601,9 +620,9 @@ export function evaluateIncrementalPickSynergy(params: {
     const pokeCnt = allyCms.filter((c) => c.archetype === "poke_siege" || c.range_poke >= 3).length;
     const hyperCnt = allyCms.filter((c) => c.scaling >= 3 && c.frontline === 0).length;
     if (diveCnt >= 2 && (cm.archetype === "dive" || HARD_CC_ENGAGE_SUPS.has(candidate))) {
-      trackPos(0.42, isTr ? `${candidate} dalış uyumu` : `${candidate} team dive fit`, "bot_sup");
+      trackPos(0.42, `${candidate} team dive fit`, "bot_sup");
     } else if (hyperCnt >= 2 && PEEL_WARDEN_SUPS.has(candidate)) {
-      trackPos(0.45, isTr ? `${candidate} taşıyıcı koruması` : `${candidate} hyper-carry peel`, "bot_sup");
+      trackPos(0.45, `${candidate} hyper-carry peel`, "bot_sup");
     } else if (pokeCnt >= 3 && cm.peel <= 1 && cm.range_poke === 0 && cm.engage >= 3) {
       negDelta -= 0.7;
     } else if (diveCnt >= 3 && supChampIsPassiveEnchanter(candidate)) {
@@ -618,34 +637,26 @@ export function evaluateIncrementalPickSynergy(params: {
   if (allyPicks.includes("Sejuani")) {
     const curMelees = allyPicks.filter((c) => c !== "Sejuani" && MELEE_CHAMPS.has(c)).length;
     if (MELEE_CHAMPS.has(candidate)) {
-      trackPos(curMelees < 2 ? 0.65 : 0.25, curMelees < 2 ? (isTr ? "Sejuani E yakın dövüşçü" : "Sejuani E melee ally") : undefined, "team_mech");
+      trackPos(curMelees < 2 ? 0.65 : 0.25, curMelees < 2 ? "Sejuani E melee ally" : undefined, "team_mech");
     } else if (allyPicks.length >= 4 && curMelees < 2) {
       negDelta -= 1.75;
-      warning =
-        warning ??
-        (isTr
-          ? "Uyarı: Sejuani yanında 2. yakın dövüşçü kalmıyor (E pasifi dolmaz)"
-          : "Warning: Leaves Sejuani with <2 melee allies for E Permafrost stacks");
+      warning = warning ?? "Warning: Leaves Sejuani with <2 melee allies for E Permafrost stacks";
     }
   } else if (candidate === "Sejuani" && allyPicks.length >= 2) {
     const curMelees = allyPicks.filter((c) => MELEE_CHAMPS.has(c)).length;
     const slotsLeftAfter = Math.max(0, 4 - allyPicks.length);
     if (curMelees + slotsLeftAfter < 2) {
       negDelta -= 1.65;
-      warning =
-        warning ??
-        (isTr
-          ? `Uyarı: Sejuani için yeterli yakın dövüşçü yok (${curMelees} melee)`
-          : `Warning: Not enough melee allies (${curMelees}) for Sejuani E stacks`);
+      warning = warning ?? `Warning: Not enough melee allies (${curMelees}) for Sejuani E stacks`;
     } else if (curMelees >= 2) {
-      trackPos(0.45, isTr ? `Sejuani + ${curMelees} melee` : `Sejuani + ${curMelees} melees`, "team_mech");
+      trackPos(0.45, `Sejuani + ${curMelees} melees`, "team_mech");
     }
   }
 
   if (allyPicks.includes("Yasuo") || allyPicks.includes("Yone")) {
     const wb = allyPicks.includes("Yasuo") ? "Yasuo" : "Yone";
     if (KNOCKUP_ENABLERS.has(candidate)) {
-      trackPos(0.45, isTr ? `${wb} Knockup kurulumu` : `${wb} knockup setup`, "team_mech");
+      trackPos(0.45, `${wb} knockup setup`, "team_mech");
     }
   } else if (candidate === "Yasuo" && allyPicks.length >= 3) {
     const knockups = allyPicks.filter((c) => KNOCKUP_ENABLERS.has(c)).length;
@@ -655,7 +666,7 @@ export function evaluateIncrementalPickSynergy(params: {
   if (allyPicks.includes("Nidalee")) {
     const curCc = allyPicks.filter((c) => c !== "Nidalee" && RELIABLE_CC_SETUP.has(c)).length;
     if (RELIABLE_CC_SETUP.has(candidate)) {
-      trackPos(curCc === 0 ? 0.55 : 0.3, isTr ? "Nidalee CC kurulumu" : "Nidalee CC setup", "team_mech");
+      trackPos(curCc === 0 ? 0.55 : 0.3, "Nidalee CC setup", "team_mech");
     }
   } else if (candidate === "Nidalee" && allyPicks.length >= 3) {
     const curCc = allyPicks.filter((c) => RELIABLE_CC_SETUP.has(c)).length;
@@ -680,67 +691,60 @@ export function evaluateIncrementalPickSynergy(params: {
 
   const lockedGlobal = allyPicks.find((c) => GLOBAL_COLLAPSE_CHAMPS.has(c));
   if (lockedGlobal && GLOBAL_COLLAPSE_CHAMPS.has(candidate)) {
-    trackPos(0.42, isTr ? `Global Çökme: ${lockedGlobal} + ${candidate}` : `Global Collapse: ${lockedGlobal} + ${candidate}`, "wombo");
+    trackPos(0.42, `Global Collapse: ${lockedGlobal} + ${candidate}`, "wombo");
   }
 
   const lockedReset = allyPicks.find((c) => RESET_CARRIES.has(c));
   const lockedPickEn = allyPicks.find((c) => BURST_PICK_ENABLERS.has(c));
   if (lockedReset && BURST_PICK_ENABLERS.has(candidate) && candidate !== lockedReset) {
-    trackPos(0.3, isTr ? `Reset: ${candidate} → ${lockedReset}` : `Reset: ${candidate} → ${lockedReset}`, "wombo");
+    trackPos(0.3, `Reset: ${candidate} → ${lockedReset}`, "wombo");
   } else if (lockedPickEn && RESET_CARRIES.has(candidate) && candidate !== lockedPickEn) {
-    trackPos(0.3, isTr ? `Reset: ${lockedPickEn} → ${candidate}` : `Reset: ${lockedPickEn} → ${candidate}`, "wombo");
+    trackPos(0.3, `Reset: ${lockedPickEn} → ${candidate}`, "wombo");
   }
 
   // 5. Cross-Role AD Mid <-> AP Bot/Top & Carry Jungle <-> Tank Frontline
   const allyApCount = allyPicks.filter((c) => model.champions[c]?.damage === "AP").length;
   const allyAdCount = allyPicks.filter((c) => model.champions[c]?.damage === "AD").length;
-  const allyTrueTanks = allyPicks.filter((c) => {
-    const m = model.champions[c];
-    return Boolean(m && (m.is_tank || m.damage === "TANK" || m.frontline >= 3));
-  }).length;
+  const allyTrueTanks = allyPicks.filter((c) => isTruePrimaryTank(model.champions[c])).length;
   const lockedMid = lockedByRole.mid;
   const lockedJgl = lockedByRole.jungle;
   if (lockedMid && model.champions[lockedMid]?.damage === "AD" && allyApCount === 0) {
     if (role === "bot" && (cm.damage === "AP" || cm.damage === "MIX")) {
       trackPos(
         cm.damage === "AP" ? 0.72 : 0.42,
-        isTr ? `${lockedMid} Mid + ${cm.damage} Bot` : `${lockedMid} Mid + ${cm.damage} Bot`,
+        `${lockedMid} Mid + ${cm.damage} Bot`,
         "cross_role"
       );
     } else if (role === "top" && cm.damage === "AP") {
-      trackPos(0.68, isTr ? `${lockedMid} Mid + AP Top` : `${lockedMid} Mid + AP Top`, "cross_role");
+      trackPos(0.68, `${lockedMid} Mid + AP Top`, "cross_role");
     } else if (role === "jungle" && cm.damage === "AP") {
-      trackPos(0.35, isTr ? `${lockedMid} Mid + AP Orman` : `${lockedMid} Mid + AP Jgl`, "cross_role");
+      trackPos(0.35, `${lockedMid} Mid + AP Jgl`, "cross_role");
     }
   }
   if (lockedBot && model.champions[lockedBot]?.damage === "AP" && allyAdCount === 0) {
     if (role === "mid" && cm.damage === "AD") {
-      trackPos(0.72, isTr ? `${lockedBot} AP Bot + AD Mid` : `${lockedBot} AP Bot + AD Mid`, "cross_role");
+      trackPos(0.72, `${lockedBot} AP Bot + AD Mid`, "cross_role");
     } else if (role === "top" && cm.damage === "AD") {
-      trackPos(0.48, isTr ? `${lockedBot} AP Bot + AD Top` : `${lockedBot} AP Bot + AD Top`, "cross_role");
+      trackPos(0.48, `${lockedBot} AP Bot + AD Top`, "cross_role");
     }
   }
   if (
     lockedJgl &&
     model.champions[lockedJgl] &&
-    !model.champions[lockedJgl].is_tank &&
+    !isTruePrimaryTank(model.champions[lockedJgl]) &&
     model.champions[lockedJgl].frontline <= 1 &&
     allyTrueTanks === 0 &&
     (role === "top" || role === "support") &&
-    (cm.is_tank || cm.damage === "TANK" || cm.frontline >= 3)
+    isTruePrimaryTank(cm)
   ) {
-    trackPos(0.62, isTr ? `${lockedJgl} için Tank Ön Cephe` : `Tank Frontline for ${lockedJgl}`, "cross_role");
+    trackPos(0.62, `Tank Frontline for ${lockedJgl}`, "cross_role");
   }
 
   // 6. Map-Economy (4 hungry carries), 3 Losing Lanes, Poke–Dive Split, Objective Zone/Burn & Sidelane
   const curHighEcon = allyPicks.filter((c) => HIGH_ECON_CARRIES.has(c)).length;
   if (curHighEcon >= 3 && HIGH_ECON_CARRIES.has(candidate)) {
     negDelta -= 0.85;
-    warning =
-      warning ??
-      (isTr
-        ? "Uyarı: 4. altın-aç taşıyıcı — weakside / düşük ekonomi rolü eksik"
-        : "Warning: 4th gold-hungry carry — no weakside / low-econ role");
+    warning = warning ?? "Warning: 4th gold-hungry carry — no weakside / low-econ role";
   }
 
   const losingLaneCount = (["top", "mid", "bot"] as const).filter(
@@ -748,11 +752,7 @@ export function evaluateIncrementalPickSynergy(params: {
   ).length;
   if (losingLaneCount >= 2 && cm.early_prio <= 1 && (role === "top" || role === "mid" || role === "bot")) {
     negDelta -= 0.8;
-    warning =
-      warning ??
-      (isTr
-        ? "Uyarı: 3 kaybeden koridor — nehir ve Yengeç/Voidgrubs prio'su kaybolur"
-        : "Warning: 3 losing lanes — loses 2:55 Scuttle & 8:00 Grubs river prio");
+    warning = warning ?? "Warning: 3 losing lanes — loses 2:55 Scuttle & 8:00 Grubs river prio";
   }
 
   const curPoke = allyPicks.filter((c) => PURE_POKE_CHAMPS.has(c)).length;
@@ -789,7 +789,7 @@ export function evaluateIncrementalPickSynergy(params: {
       (lockedByRole.top && (model.champions[lockedByRole.top]?.sidelane ?? 0) >= 2) ||
       (lockedByRole.mid && (model.champions[lockedByRole.mid]?.sidelane ?? 0) >= 2);
     if (!curSideOk && (cm.sidelane ?? 0) >= 2) {
-      trackPos(0.38, isTr ? `${enemySplitter} sidelane cevabı` : `Sidelane answer vs ${enemySplitter}`, "economy");
+      trackPos(0.38, `Sidelane answer vs ${enemySplitter}`, "economy");
     }
   }
 

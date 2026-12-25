@@ -115,11 +115,7 @@ export function TeamSwitcherModal({
                     : "bg-white/[0.04] text-[#A1A1AA] hover:bg-white/[0.08] hover:text-white"
                 }`}
               >
-                {reg === "ALL"
-                  ? locale === "tr"
-                    ? `Tümü (${teams.length})`
-                    : `All (${teams.length})`
-                  : reg}
+                {reg === "ALL" ? `All (${teams.length})` : reg}
               </button>
             ))}
           </div>
@@ -159,7 +155,7 @@ export function TeamSwitcherModal({
                       )}
                       {isOpposite && (
                         <span className="shrink-0 rounded bg-[#F59E0B]/20 px-1.5 py-[1px] text-[9.5px] font-semibold text-[#FDE68A]">
-                          {locale === "tr" ? "Taraf değişir" : "Swaps sides"}
+                          Swaps sides
                         </span>
                       )}
                     </div>

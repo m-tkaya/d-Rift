@@ -62,7 +62,6 @@ export const ChampionGrid = memo(function ChampionGrid({
   model,
   locale,
 }: ChampionGridProps) {
-  const isTr = locale === "tr";
   const [hoveredChamp, setHoveredChamp] = useState<string | null>(null);
   const [vaultRoleFilter, setVaultRoleFilter] = useState<Role | "all">("all");
 
@@ -119,14 +118,14 @@ export const ChampionGrid = memo(function ChampionGrid({
       burnedG,
       bestStarter: starterHits[0] ?? null,
     };
-  }, [hoveredChamp, model.champions, burnedGameByChamp, activeRoster]);
+  }, [hoveredChamp, model.champions, burnedGameByChamp, activeRoster, openRoleProbs]);
 
   return (
     <div className="bento-card rounded-2xl p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-2.5">
         <div
           role="group"
-          aria-label={isTr ? "Şampiyon rol filtresi" : "Champion role filter"}
+          aria-label="Champion role filter"
           className="inline-flex items-center gap-0.5 rounded-lg bg-[#EEF0F4] p-0.5 border border-[#E2E5EC]"
         >
           {(["all", ...ROLES] as const).map((rf) => {
@@ -143,7 +142,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                     : "text-[#475569] hover:text-[#0F172A]"
                 }`}
               >
-                {rf === "all" ? (isTr ? "Tümü" : "All") : roleLabel(rf, locale)}
+                {rf === "all" ? "All" : roleLabel(rf, locale)}
               </button>
             );
           })}
@@ -154,6 +153,7 @@ export const ChampionGrid = memo(function ChampionGrid({
           <input
             ref={searchInputRef}
             type="text"
+            aria-label="Search champions (press / to focus)"
             value={searchText}
             onChange={(e) => onSearchTextChange(e.target.value)}
             onKeyDown={(e) => {
@@ -167,7 +167,7 @@ export const ChampionGrid = memo(function ChampionGrid({
               }
             }}
             placeholder={t(locale, "search_placeholder")}
-            className="w-full rounded-lg border border-[#D8DCE6] bg-[#F8F9FB] pl-8 pr-8 py-1.5 text-[12px] text-[#0F172A] placeholder:text-[#64748B] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+            className="w-full rounded-lg border border-[#D8DCE6] bg-[#F8F9FB] pl-8 pr-8 py-1.5 text-[12px] text-[#0F172A] placeholder:text-[#64748B] focus:border-[#1D4ED8] focus:bg-[var(--bg-surface)] focus:outline-none"
           />
           {searchText ? (
             <button
@@ -176,7 +176,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                 onSearchTextChange("");
                 searchInputRef?.current?.focus();
               }}
-              aria-label={isTr ? "Aramayı temizle" : "Clear search"}
+              aria-label="Clear search"
               className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-[#64748B] hover:text-[#0F172A] cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
@@ -193,11 +193,7 @@ export const ChampionGrid = memo(function ChampionGrid({
 
         <div
           className="flex items-center gap-1.5 text-[11px] text-[#475569]"
-          title={
-            isTr
-              ? "0 = Saf Yama Metası, 50 = Dengeli (%55,05 Backtest), 100 = Kanıtlı Oyuncu Konforu. Hem AI önerisini hem aşağıdaki şampiyon sırasını anında değiştirir."
-              : "0 = Pure Patch Meta, 50 = Balanced (55.05% Backtest), 100 = Proven Player Comfort. Live-sorts both AI calls and the champion grid below."
-          }
+          title="0 = Pure Patch Meta, 50 = Balanced (55.05% Backtest), 100 = Proven Player Comfort. Live-sorts both AI calls and the champion grid below."
         >
           <button
             type="button"
@@ -224,7 +220,7 @@ export const ChampionGrid = memo(function ChampionGrid({
               comfortSlider > 65 ? "text-[#059669] font-bold" : "hover:text-[#0F172A]"
             }`}
           >
-            {isTr ? "Konfor" : "Comfort"}
+            Comfort
           </button>
           <button
             type="button"
@@ -298,9 +294,7 @@ export const ChampionGrid = memo(function ChampionGrid({
       {filteredChampions.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] py-8 px-4 text-center">
           <span className="text-[12.5px] text-[#475569]">
-            {isTr
-              ? "Bu filtre ve arama kombinasyonuna uyan şampiyon bulunamadı."
-              : "No champions match this filter & search combination."}
+            No champions match this filter & search combination.
           </span>
           <button
             type="button"
@@ -309,9 +303,9 @@ export const ChampionGrid = memo(function ChampionGrid({
               onCoachFilterChange?.("all");
               onSearchTextChange("");
             }}
-            className="tactical-btn rounded-lg bg-[#0E1014] px-3 py-1 text-[11.5px] font-bold text-white hover:bg-[#1F242E] cursor-pointer"
+            className="tactical-btn rounded-lg bg-[#0E1014] px-3 py-1 text-[11.5px] font-bold text-white hover:opacity-90 cursor-pointer"
           >
-            {isTr ? "Filtreleri Sıfırla" : "Reset Filters"}
+            Reset Filters
           </button>
         </div>
       ) : (
@@ -337,15 +331,11 @@ export const ChampionGrid = memo(function ChampionGrid({
           const isLowWrTrap = !isUnavail && Boolean(comfortMatch && comfortMatch.wr < 0.45);
           const presencePct = Math.round((cm.patch_presence ?? 0) * 100);
           const tipText = [
-            isTr
-              ? `${cm.name} (%${presencePct} varlık)`
-              : `${cm.name} (${presencePct}% presence)`,
+            `${cm.name} (${presencePct}% presence)`,
             comfortMatch
-              ? isTr
-                ? `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}${isBanTurn ? " · Rakip" : ""}): ${comfortMatch.games}m · %${Math.round(comfortMatch.wr * 100)} WR${isLowWrTrap ? " (Düşük WR)" : ""}`
-                : `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}${isBanTurn ? " · Opp" : ""}): ${comfortMatch.games}g · ${Math.round(comfortMatch.wr * 100)}% WR${isLowWrTrap ? " (Low WR)" : ""}`
+              ? `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}${isBanTurn ? " · Opp" : ""}): ${comfortMatch.games}g · ${Math.round(comfortMatch.wr * 100)}% WR${isLowWrTrap ? " (Low WR)" : ""}`
               : null,
-            burnedG ? (isTr ? `Hard Fearless Kilitli (Maç ${burnedG})` : `Hard Fearless Burned (Game ${burnedG})`) : null,
+            burnedG ? `Hard Fearless Burned (Game ${burnedG})` : null,
           ]
             .filter(Boolean)
             .join(" · ");
@@ -405,15 +395,13 @@ export const ChampionGrid = memo(function ChampionGrid({
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <strong className="text-[#0F172A]">{hoveredIntel.cm.name}</strong>
               <span className="rounded bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.2 font-mono text-[10px] font-semibold text-[#1D4ED8]">
-                {isTr
-                  ? `%${Math.round((hoveredIntel.cm.patch_presence ?? 0) * 100)} yama varlığı`
-                  : `${Math.round((hoveredIntel.cm.patch_presence ?? 0) * 100)}% patch presence`}
+                {Math.round((hoveredIntel.cm.patch_presence ?? 0) * 100)}% patch presence
               </span>
               {hoveredIntel.bestStarter ? (
                 <span className="text-[#334155] truncate">
                   <strong className="text-[#0F172A]">{hoveredIntel.bestStarter.player}</strong> (
                   {roleLabel(hoveredIntel.bestStarter.role, locale)}
-                  {!hoveredIntel.bestStarter.isOpen ? (isTr ? " · Kilitli" : " · Locked") : ""}):{" "}
+                  {!hoveredIntel.bestStarter.isOpen ? " · Locked" : ""}):{" "}
                   <span
                     className={`font-mono font-bold ${
                       hoveredIntel.bestStarter.wr >= 0.52
@@ -428,11 +416,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                       hoveredIntel.bestStarter.games - hoveredIntel.bestStarter.wins,
                       locale
                     )}{" "}
-                    (
-                    {isTr
-                      ? `%${Math.round(hoveredIntel.bestStarter.wr * 100)}`
-                      : `${Math.round(hoveredIntel.bestStarter.wr * 100)}%`}
-                    )
+                    ({Math.round(hoveredIntel.bestStarter.wr * 100)}%)
                   </span>
                   {hoveredIntel.bestStarter.gd14 !== null && (
                     <span className="ml-1.5 font-mono text-[#64748B]">
@@ -442,14 +426,12 @@ export const ChampionGrid = memo(function ChampionGrid({
                   )}
                 </span>
               ) : (
-                <span className="text-[#64748B]">
-                  {isTr ? "Aktif 5'lide kayıtlı maç yok" : "0 logged games on active starters"}
-                </span>
+                <span className="text-[#64748B]">0 logged games on active starters</span>
               )}
             </div>
             {hoveredIntel.burnedG && (
               <span className="rounded bg-[#FEF3C7] border border-[#FCD34D] px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#B45309]">
-                {isTr ? `Fearless Kilitli (Maç ${hoveredIntel.burnedG})` : `Burned Game ${hoveredIntel.burnedG}`}
+                Burned Game {hoveredIntel.burnedG}
               </span>
             )}
           </>
@@ -458,7 +440,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             <span className="truncate">{t(locale, "hover_intel_hint")}</span>
             <span className="hidden sm:inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-[#64748B]">
               <kbd className="rounded bg-white border border-[#D8DCE6] px-1 py-0.2">/</kbd>
-              <span>{isTr ? "Ara" : "Search"}</span>
+              <span>Search</span>
             </span>
           </div>
         )}
@@ -482,7 +464,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             ) : (
               <div
                 role="group"
-                aria-label={isTr ? "Fearless kasa rol filtresi" : "Fearless vault role filter"}
+                aria-label="Fearless vault role filter"
                 className="flex flex-wrap items-center gap-1"
               >
                 {(["all", ...ROLES] as const).map((rf) => {
@@ -503,7 +485,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                             : "border-transparent bg-transparent text-[#94A3B8]"
                       }`}
                     >
-                      {rf === "all" ? (isTr ? "Tümü" : "All") : roleLabel(rf, locale)} {cnt}
+                      {rf === "all" ? "All" : roleLabel(rf, locale)} {cnt}
                     </button>
                   );
                 })}
@@ -512,8 +494,15 @@ export const ChampionGrid = memo(function ChampionGrid({
           </div>
 
           <div className="hidden sm:inline-flex shrink-0 items-center gap-1.5 text-[11px] text-[#64748B]">
-            <span className="h-2 w-2 rounded-full bg-[#059669]" aria-hidden="true" />
-            <span>{isTr ? "Kanıtlı konfor (≥3m · ≥%50)" : "Proven comfort (≥3g · ≥50%)"}</span>
+            <span
+              className={`h-2 w-2 rounded-full ${isBanTurn ? "bg-[#E11D48]" : "bg-[#059669]"}`}
+              aria-hidden="true"
+            />
+            <span>
+              {isBanTurn
+                ? "Opponent comfort (≥3g · ≥50%)"
+                : "Proven comfort (≥3g · ≥50%)"}
+            </span>
           </div>
         </div>
 
@@ -525,11 +514,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             {vaultEconomy.classes.map((cls) => (
               <span
                 key={cls.key}
-                title={
-                  isTr
-                    ? `${cls.label}: ${cls.remaining}/${cls.total} açık (${cls.unavailableCount} kapalı/yanmış)`
-                    : `${cls.label}: ${cls.remaining}/${cls.total} open (${cls.unavailableCount} burned/used)`
-                }
+                title={`${cls.label}: ${cls.remaining}/${cls.total} open (${cls.unavailableCount} burned/used)`}
                 className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono font-semibold ${
                   cls.isLow
                     ? "border-[#FCD34D] bg-[#FFFBEB] text-[#B45309]"
@@ -543,9 +528,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                 <strong className={cls.isLow ? "text-[#92400E]" : "text-[#0F172A]"}>
                   {cls.remaining}/{cls.total}
                 </strong>
-                {cls.isLow && (
-                  <span className="sr-only">{isTr ? "(düşük havuz)" : "(low pool)"}</span>
-                )}
+                {cls.isLow && <span className="sr-only">(low pool)</span>}
               </span>
             ))}
           </div>
@@ -568,9 +551,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             </div>
           ) : (
             <div className="text-[11px] text-[#64748B]">
-              {isTr
-                ? "Bu rolde henüz yanmış şampiyon yok."
-                : "No burned champions in this role yet."}
+              No burned champions in this role yet.
             </div>
           )
         )}

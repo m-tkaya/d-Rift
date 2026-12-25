@@ -81,6 +81,56 @@ class DRiftDataStore:
             self._name_to_id[tname] = tid
             self._name_to_id[tid] = tid
 
+        # Standard esports org-tag aliases (matches Web `TEAM_ALIASES` in search-engine.ts)
+        org_aliases: dict[str, str] = {
+            "c9": "cloud9 kia",
+            "c9 kia": "cloud9 kia",
+            "cloud9": "cloud9 kia",
+            "lyon": "lyon",
+            "tl": "team liquid alienware",
+            "team liquid": "team liquid alienware",
+            "fly": "flyquest",
+            "sr": "shopify rebellion",
+            "dig": "dignitas",
+            "sen": "sentinels",
+            "dsg": "disguised",
+            "100t": "100 thieves",
+            "g2": "g2 esports",
+            "kc": "karmine corp",
+            "kcb": "karmine corp blue",
+            "fnc": "fnatic",
+            "koi": "movistar koi",
+            "mkoi": "movistar koi",
+            "vit": "team vitality",
+            "gx": "giantx",
+            "th": "team heretics",
+            "sk": "sk gaming",
+            "navi": "natus vincere",
+            "bds": "shifters",
+            "lr": "los ratones",
+            "rge": "rogue",
+            "geng": "gen.g esports",
+            "gen.g": "gen.g esports",
+            "t1": "t1",
+            "hle": "hanwha life esports",
+            "dk": "dplus kia",
+            "kt": "kt rolster",
+            "bfx": "bnk fearx",
+            "drx": "drx",
+            "bro": "oksavingsbank brion",
+            "ns": "nongshim red force",
+            "dnf": "dn freecs",
+            "vks": "vivo keyd stars",
+            "png": "pain gaming",
+            "fur": "furia",
+            "isg": "isurus",
+            "lev": "leviatán",
+            "zeu5": "zeu5 esports",
+        }
+        for alias, canon_name in org_aliases.items():
+            if canon_name in self._name_to_id and alias not in self._name_to_id:
+                self._name_to_id[alias] = self._name_to_id[canon_name]
+
     def _read_json(self, rel_path: str) -> dict[str, Any]:
         target = (self.data_dir / rel_path).resolve()
         if not target.is_relative_to(self.data_dir):
@@ -285,8 +335,9 @@ class DRiftMcpServer:
     # Exact Parity Draft Scorer (Matches models_and_backtest.py & TS)
     # ------------------------------------------------------------------
 
+    @staticmethod
     def _team_player_maps(
-        self, team_doc: dict[str, Any], explicit_pids: list[str] | None = None
+        team_doc: dict[str, Any], explicit_pids: list[str] | None = None
     ) -> tuple[dict[str, float], dict[str, float]]:
         by_pid: dict[str, dict[str, Any]] = {}
         active_lineup = team_doc.get("active_lineup") or {}
@@ -484,7 +535,10 @@ class DRiftMcpServer:
         region_q = str(args.get("region") or "").strip().lower()
         tier_q = str(args.get("tier") or "all").strip().lower()
         search_q = str(args.get("search") or "").strip().lower()
-        limit = max(1, min(50, _parse_int_arg(args.get("limit"), "limit", default=20)))
+        raw_limit = _parse_int_arg(args.get("limit"), "limit", default=20)
+        if raw_limit < 1 or raw_limit > 50:
+            raise ValueError("limit must be between 1 and 50.")
+        limit = raw_limit
 
         rows = []
         for item in self.store.teams_index.get("teams", []):
@@ -521,6 +575,8 @@ class DRiftMcpServer:
     def _tool_scout_matchup(self, args: dict[str, Any]) -> dict[str, Any]:
         our = self.store.get_team(str(args.get("our_team") or ""))
         opp = self.store.get_team(str(args.get("opponent_team") or ""))
+        if our["team_id"] == opp["team_id"]:
+            raise ValueError("Self-matchup is not allowed: our_team and opponent_team must be distinct teams.")
 
         def _pocket_picks(team_doc: dict[str, Any]) -> list[dict[str, Any]]:
             pockets = []
@@ -545,6 +601,16 @@ class DRiftMcpServer:
         def _team_summary(team_doc: dict[str, Any]) -> dict[str, Any]:
             m = team_doc.get("macro") or {}
             cdna = team_doc.get("coach_dna") or {}
+            scen = (team_doc.get("explorer") or {}).get("scenarios") or {}
+            blue_s = (scen.get("blue") or {}).get("summary") or {}
+            red_s = (scen.get("red") or {}).get("summary") or {}
+            blue_top = blue_s.get("jungle_start_top_rate")
+            red_top = red_s.get("jungle_start_top_rate")
+            side_delta_pp = (
+                round(abs(float(blue_top) - float(red_top)) * 100.0, 1)
+                if blue_top is not None and red_top is not None
+                else None
+            )
             return {
                 "team_id": team_doc["team_id"],
                 "team_name": team_doc["team_name"],
@@ -554,6 +620,9 @@ class DRiftMcpServer:
                 "win_rate": round(float(team_doc.get("base_win_rate", 0.0)), 3),
                 "avg_gd14": m.get("avg_gd14"),
                 "jungle_start_top_rate": (m.get("jungle_start_top") or {}).get("rate"),
+                "blue_jungle_start_top_rate": blue_top,
+                "red_jungle_start_top_rate": red_top,
+                "jungle_start_side_delta_pp": side_delta_pp,
                 "first_dragon_rate": (m.get("first_dragon") or {}).get("rate"),
                 "first_grubs_rate": (m.get("first_grubs") or {}).get("rate"),
                 "first_gank_shares": m.get("first_gank_shares"),
@@ -581,6 +650,20 @@ class DRiftMcpServer:
             }
 
         h2h = (our.get("h2h_by_opp") or {}).get(str(opp["team_id"]))
+        if h2h is None:
+            rev = (opp.get("h2h_by_opp") or {}).get(str(our["team_id"]))
+            if rev is not None:
+                h2h = {
+                    "opp_id": str(opp["team_id"]),
+                    "opp_name": opp["team_name"],
+                    "games": rev["games"],
+                    "wins": rev["games"] - rev["wins"],
+                    "series_wins": rev["series_losses"],
+                    "series_losses": rev["series_wins"],
+                    "bans_by_us": rev.get("bans_by_opp", []),
+                    "bans_by_opp": rev.get("bans_by_us", []),
+                    "recent": [],
+                }
         opp_p1_bans = (opp.get("frequent_bans_phase1") or [])[:5]
         opp_fp_favs = (opp.get("first_pick_favorites") or [])[:5]
         opp_how_to_win = (opp.get("how_to_win") or [])[:4]
@@ -596,7 +679,9 @@ class DRiftMcpServer:
             "our_picks_to_protect": our_protect,
         }
 
-    def _canon_champ_list(self, items: Any, field_name: str = "champions") -> list[str]:
+    def _canon_champ_list(
+        self, items: Any, field_name: str = "champions", *, strict: bool = False
+    ) -> list[str]:
         if items is None:
             return []
         if isinstance(items, (str, bytes)) or not isinstance(items, (list, tuple, set)):
@@ -609,13 +694,15 @@ class DRiftMcpServer:
             try:
                 out.append(self.store.resolve_champion(s))
             except ValueError:
+                if strict:
+                    raise
                 out.append(s)
         return out
 
     def _tool_fearless_role_pinch(self, args: dict[str, Any]) -> dict[str, Any]:
         opp = self.store.get_team(str(args.get("opponent_team") or ""))
-        burned = set(self._canon_champ_list(args.get("burned_champions"), "burned_champions"))
-        extra_bans = set(self._canon_champ_list(args.get("extra_bans"), "extra_bans"))
+        burned = set(self._canon_champ_list(args.get("burned_champions"), "burned_champions", strict=True))
+        extra_bans = set(self._canon_champ_list(args.get("extra_bans"), "extra_bans", strict=True))
         blocked = burned | extra_bans
 
         role_rows = []
@@ -664,9 +751,21 @@ class DRiftMcpServer:
         role_rows.sort(
             key=lambda item: (item["remaining_comfort_ge3"], item["remaining_proven"], -item["pool_collapse_risk"])
         )
-        weakest = role_rows[0] if role_rows else None
+        opp_games = int((opp.get("macro") or {}).get("games") or 0)
+        low_sample = opp_games < 10
+        all_zero_pool = bool(role_rows) and all(
+            r["remaining_comfort_ge3"] == 0 and r["remaining_proven"] == 0 for r in role_rows
+        )
+        weakest = None if all_zero_pool else (role_rows[0] if role_rows else None)
         return {
             "opponent_team": opp["team_name"],
+            "opponent_games": opp_games,
+            "low_sample": low_sample,
+            "low_sample_note": (
+                f"Low sample ({opp_games} games) — insufficient multi-game pool depth to isolate a single Fearless pinch lane."
+                if (low_sample and all_zero_pool)
+                else None
+            ),
             "burned_count": len(burned),
             "extra_bans_count": len(extra_bans),
             "priority_pinch_role": weakest["role"] if weakest else None,
@@ -677,6 +776,8 @@ class DRiftMcpServer:
     def _tool_predict_draft_turn(self, args: dict[str, Any]) -> dict[str, Any]:
         acting = self.store.get_team(str(args.get("acting_team") or ""))
         opp = self.store.get_team(str(args.get("opp_team") or ""))
+        if acting["team_id"] == opp["team_id"]:
+            raise ValueError("Self-matchup is not allowed: acting_team and opp_team must be distinct teams.")
         action_type = str(args.get("action_type") or "").strip().lower()
         if action_type not in ("ban", "pick"):
             raise ValueError("action_type must be 'ban' or 'pick'.")
@@ -695,12 +796,24 @@ class DRiftMcpServer:
         our_bans = self._canon_champ_list(args.get("our_bans"), "our_bans")
         opp_bans = self._canon_champ_list(args.get("opp_bans"), "opp_bans")
         burned = self._canon_champ_list(args.get("burned_fearless"), "burned_fearless")
+        if action_type == "pick" and len(our_picks) >= 5:
+            raise ValueError("Invalid draft state: our_picks already contains 5 locked champions on a pick turn.")
         prior_bans = set(self._canon_champ_list(args.get("prior_series_bans"), "prior_series_bans"))
         prior_bans_opp = set(
             self._canon_champ_list(args.get("prior_series_bans_opp"), "prior_series_bans_opp")
         )
-        acting_pids = [str(p) for p in args["acting_pids"]] if args.get("acting_pids") else None
-        opp_pids = [str(p) for p in args["opp_pids"]] if args.get("opp_pids") else None
+        raw_acting_pids = args.get("acting_pids")
+        if raw_acting_pids is not None and (
+            isinstance(raw_acting_pids, (str, bytes)) or not isinstance(raw_acting_pids, list)
+        ):
+            raise ValueError("'acting_pids' must be a JSON array of player ID strings.")
+        raw_opp_pids = args.get("opp_pids")
+        if raw_opp_pids is not None and (
+            isinstance(raw_opp_pids, (str, bytes)) or not isinstance(raw_opp_pids, list)
+        ):
+            raise ValueError("'opp_pids' must be a JSON array of player ID strings.")
+        acting_pids = [str(p) for p in raw_acting_pids] if raw_acting_pids else None
+        opp_pids = [str(p) for p in raw_opp_pids] if raw_opp_pids else None
         top_k = max(1, min(15, _parse_int_arg(args.get("top_k"), "top_k", default=5)))
 
         unavailable = set(our_picks + opp_picks + our_bans + opp_bans + burned)
@@ -788,6 +901,8 @@ class DRiftMcpServer:
     def _tool_lookup_champion_intel(self, args: dict[str, Any]) -> dict[str, Any]:
         cname = self.store.resolve_champion(str(args.get("champion") or ""))
         role_filter = str(args.get("role") or "all").strip().lower()
+        if role_filter not in ("all", *ROLES):
+            raise ValueError(f"Invalid role '{role_filter}'. Must be one of: all, {', '.join(ROLES)}.")
         mdl = self.store.draft_model
         cm = mdl["champions"][cname]
 

@@ -62,10 +62,9 @@ interface ScenarioBranchDrawerProps {
   locale: Locale;
 }
 
-function fmtSignedPp(v: number, isTr: boolean): string {
-  const unit = isTr ? "p" : "pp";
-  if (Math.abs(v) < 0.05) return `0.0${unit}`;
-  return `${v > 0 ? "+" : ""}${v.toFixed(1)}${unit}`;
+function fmtSignedPp(v: number): string {
+  if (Math.abs(v) < 0.05) return "0.0pp";
+  return `${v > 0 ? "+" : ""}${v.toFixed(1)}pp`;
 }
 
 export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
@@ -87,27 +86,18 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
   model,
   locale,
 }: ScenarioBranchDrawerProps) {
-  const isTr = locale === "tr";
-  const ourShort = shortTeamLabel(ourTeam, oppTeam, isTr ? "Biz" : "Us");
-  const oppShort = shortTeamLabel(oppTeam, ourTeam, isTr ? "Rakip" : "Opp");
+  const ourShort = shortTeamLabel(ourTeam, oppTeam, "Us");
+  const oppShort = shortTeamLabel(oppTeam, ourTeam, "Opp");
 
-  const defaultBranchLabel = (id: DraftBranchId) => (isTr ? `Dal ${id}` : `Branch ${id}`);
+  const defaultBranchLabel = (id: DraftBranchId) => `Branch ${id}`;
   const displayBranchLabel = (id: DraftBranchId) =>
     branchNames[id]?.trim() || branches[id]?.name?.trim() || defaultBranchLabel(id);
-  const trSaveDative = (id: DraftBranchId) =>
-    id === "A" ? "Dal A'ya" : id === "B" ? "Dal B'ye" : "Dal C'ye";
 
-  const placeholders: Record<DraftBranchId, string> = isTr
-    ? {
-        A: "Örn: Ana Plan (Mavi FP)",
-        B: "Örn: Ryze Banlıysa",
-        C: "Örn: Kırmızı Counter",
-      }
-    : {
-        A: "e.g., Main Plan (Blue FP)",
-        B: "e.g., If Ryze Banned",
-        C: "e.g., Red Counter Line",
-      };
+  const placeholders: Record<DraftBranchId, string> = {
+    A: "e.g., Main Plan (Blue FP)",
+    B: "e.g., If Ryze Banned",
+    C: "e.g., Red Counter Line",
+  };
 
   const savedIds = BRANCH_IDS.filter((id) => Boolean(branches[id]));
 
@@ -128,7 +118,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
     const label =
       branchNames[effectiveLeftKey]?.trim() ||
       snap.name?.trim() ||
-      (isTr ? `Dal ${effectiveLeftKey}` : `Branch ${effectiveLeftKey}`);
+      `Branch ${effectiveLeftKey}`;
     return {
       name: label,
       filledCount: snap.filledCount,
@@ -142,7 +132,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
       ourAxesWon: snap.ourAxesWon,
       oppAxesWon: snap.oppAxesWon,
     };
-  }, [effectiveLeftKey, liveBoard, branches, branchNames, isTr]);
+  }, [effectiveLeftKey, liveBoard, branches, branchNames]);
 
   const rightData = useMemo<LiveBoardSummary | null>(() => {
     if (effectiveRightKey === "live") return liveBoard;
@@ -151,7 +141,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
     const label =
       branchNames[effectiveRightKey]?.trim() ||
       snap.name?.trim() ||
-      (isTr ? `Dal ${effectiveRightKey}` : `Branch ${effectiveRightKey}`);
+      `Branch ${effectiveRightKey}`;
     return {
       name: label,
       filledCount: snap.filledCount,
@@ -165,7 +155,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
       ourAxesWon: snap.ourAxesWon,
       oppAxesWon: snap.oppAxesWon,
     };
-  }, [effectiveRightKey, liveBoard, branches, branchNames, isTr]);
+  }, [effectiveRightKey, liveBoard, branches, branchNames]);
 
   const comparison = useMemo(() => {
     if (!leftData || !rightData || effectiveLeftKey === effectiveRightKey) return null;
@@ -182,11 +172,11 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
       key: id,
       label: displayBranchLabel(id),
     })),
-    { key: "live", label: isTr ? "Canlı Tahta" : "Live Board" },
+    { key: "live", label: "Live Board" },
   ];
 
   const sideOrderTag = (side: MapSide, fp: boolean) => {
-    const s = side === "blue" ? (isTr ? "M" : "B") : isTr ? "K" : "R";
+    const s = side === "blue" ? "B" : "R";
     return `${s}/${fp ? "FP" : "SP"}`;
   };
 
@@ -212,7 +202,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
         <button
           type="button"
           onClick={onClose}
-          aria-label={isTr ? "Senaryo panelini kapat" : "Close scenario branches"}
+          aria-label="Close scenario branches"
           className="rounded-lg p-1 text-[#94A3B8] hover:bg-white/[0.08] hover:text-white cursor-pointer"
         >
           <X className="h-4 w-4" />
@@ -248,9 +238,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                   value={inputVal}
                   onChange={(e) => onChangeBranchName(id, e.target.value)}
                   maxLength={32}
-                  aria-label={
-                    isTr ? `Dal ${id} senaryo adı` : `Branch ${id} scenario label`
-                  }
+                  aria-label={`Branch ${id} scenario label`}
                   placeholder={placeholders[id]}
                   className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-black/35 px-2 py-1 text-[11.5px] font-medium text-white placeholder:text-[#64748B] focus:border-[#38BDF8] focus:outline-none"
                 />
@@ -258,7 +246,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                   <button
                     type="button"
                     onClick={() => onDeleteBranch(id)}
-                    aria-label={isTr ? `Dal ${id} senaryosunu sil` : `Delete Branch ${id}`}
+                    aria-label={`Delete Branch ${id}`}
                     className="shrink-0 rounded-md p-1 text-[#64748B] hover:text-[#FB7185] cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -277,15 +265,12 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                         {sideOrderTag(snap.ourMapSide, snap.ourIsFirstPick)}
                       </span>
                       <span className="text-[#94A3B8]">
-                        {isTr ? "Eksen" : "Axes"}{" "}
-                        <strong className="text-[#7DD3FC]">{snap.ourAxesWon}</strong>–
+                        Axes <strong className="text-[#7DD3FC]">{snap.ourAxesWon}</strong>–
                         <strong className="text-[#FDA4AF]">{snap.oppAxesWon}</strong>
                       </span>
                     </div>
                     <span className="font-semibold text-[#34D399]">
-                      {isTr
-                        ? `%${(snap.projectedProb * 100).toFixed(1)}`
-                        : `${(snap.projectedProb * 100).toFixed(1)}%`}
+                      {(snap.projectedProb * 100).toFixed(1)}%
                     </span>
                   </div>
 
@@ -336,7 +321,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                       className="tactical-btn flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#1D4ED8] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1E40AF] cursor-pointer"
                     >
                       <RotateCcw className="h-3 w-3" />
-                      <span>{isTr ? "Tahtaya Yükle" : "Load Board"}</span>
+                      <span>Load Board</span>
                     </button>
                     <button
                       type="button"
@@ -344,7 +329,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                       className="tactical-btn inline-flex items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/[0.05] px-2.5 py-1.5 text-[11px] font-medium text-[#CBD5E1] hover:bg-white/[0.12] hover:text-white cursor-pointer"
                     >
                       <BookmarkPlus className="h-3 w-3 text-[#38BDF8]" />
-                      <span>{isTr ? "Güncelle" : "Update"}</span>
+                      <span>Update</span>
                     </button>
                   </div>
                 </>
@@ -355,11 +340,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                   className="tactical-btn flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/18 bg-white/[0.03] px-3 py-3 text-[11.5px] font-semibold text-[#CBD5E1] hover:border-[#38BDF8]/50 hover:bg-[#38BDF8]/10 hover:text-white cursor-pointer"
                 >
                   <BookmarkPlus className="h-3.5 w-3.5 text-[#38BDF8]" />
-                  <span>
-                    {isTr
-                      ? `Mevcut Tahtayı ${trSaveDative(id)} Kaydet`
-                      : `Save Current Board to Branch ${id}`}
-                  </span>
+                  <span>Save Current Board to Branch {id}</span>
                 </button>
               )}
             </div>
@@ -374,11 +355,11 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="inline-flex items-center gap-1 font-semibold text-[#7DD3FC]">
                 <GitCompare className="h-3.5 w-3.5" />
-                <span>{isTr ? "Kıyasla:" : "Compare:"}</span>
+                <span>Compare:</span>
               </span>
               <div
                 role="group"
-                aria-label={isTr ? "Kıyaslama sol senaryo" : "Compare left branch"}
+                aria-label="Compare left branch"
                 className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] p-0.5"
               >
                 {compareChoices.map((ch) => {
@@ -401,7 +382,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
               <ArrowRight className="h-3 w-3 text-[#64748B]" />
               <div
                 role="group"
-                aria-label={isTr ? "Kıyaslama sağ senaryo" : "Compare right branch"}
+                aria-label="Compare right branch"
                 className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] p-0.5"
               >
                 {compareChoices.map((ch) => {
@@ -426,6 +407,25 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
 
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
               <span
+                title={`5-Axis Comp Edge: ${leftData.ourAxesWon}–${leftData.oppAxesWon} → ${rightData.ourAxesWon}–${rightData.oppAxesWon}`}
+                className={`rounded-md border px-2.5 py-0.5 font-bold ${
+                  comparison.axisNetDelta > 0
+                    ? "border-[#10B981]/45 bg-[#10B981]/20 text-[#6EE7B7]"
+                    : comparison.axisNetDelta < 0
+                      ? "border-[#F43F5E]/45 bg-[#F43F5E]/20 text-[#FDA4AF]"
+                      : "border-white/15 bg-white/[0.08] text-[#E2E8F0]"
+                }`}
+              >
+                5-Axis Comp Edge Δ{" "}
+                {comparison.axisNetDelta > 0
+                  ? `+${comparison.axisNetDelta}`
+                  : comparison.axisNetDelta}
+                <span className="ml-1.5 text-[10px] font-medium opacity-80">
+                  ({leftData.ourAxesWon}–{leftData.oppAxesWon} → {rightData.ourAxesWon}–
+                  {rightData.oppAxesWon})
+                </span>
+              </span>
+              <span
                 className={`rounded-md px-2 py-0.5 font-semibold ${
                   comparison.probDeltaPp >= 0.05
                     ? "bg-[#10B981]/18 text-[#6EE7B7]"
@@ -434,21 +434,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                       : "bg-white/[0.06] text-[#CBD5E1]"
                 }`}
               >
-                {isTr ? "Olasılık Δ" : "Prob Δ"} {fmtSignedPp(comparison.probDeltaPp, isTr)}
-              </span>
-              <span className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[#CBD5E1]">
-                {isTr ? "5 Eksen Δ" : "5-Axis Δ"}{" "}
-                <strong
-                  className={
-                    comparison.axisNetDelta > 0
-                      ? "text-[#6EE7B7]"
-                      : comparison.axisNetDelta < 0
-                        ? "text-[#FDA4AF]"
-                        : "text-white"
-                  }
-                >
-                  {comparison.axisNetDelta > 0 ? `+${comparison.axisNetDelta}` : comparison.axisNetDelta}
-                </strong>
+                Prob Δ {fmtSignedPp(comparison.probDeltaPp)}
               </span>
             </div>
           </div>
@@ -468,7 +454,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                 <div className="text-[#CBD5E1]">
                   {ourShort}:{" "}
                   <strong className="text-white">
-                    {comparison.ourPicksOnlyA.join(", ") || (isTr ? "Fark yok" : "No unique picks")}
+                    {comparison.ourPicksOnlyA.join(", ") || "No unique picks"}
                   </strong>
                 </div>
                 {comparison.oppPicksOnlyA.length > 0 && (
@@ -485,7 +471,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                 <div className="text-[#CBD5E1]">
                   {ourShort}:{" "}
                   <strong className="text-[#6EE7B7]">
-                    {comparison.ourPicksOnlyB.join(", ") || (isTr ? "Fark yok" : "No unique picks")}
+                    {comparison.ourPicksOnlyB.join(", ") || "No unique picks"}
                   </strong>
                 </div>
                 {comparison.oppPicksOnlyB.length > 0 && (

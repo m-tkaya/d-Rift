@@ -1005,23 +1005,23 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 global_flex_champs.add(cn)
         global_role_probs[cn] = probs
 
-    def _build_macro_baselines(ek: str) -> dict[str, float]:
-        lt = lg_totals_era[ek]
-        lh = lg_hits_era[ek]
-        vis = lg_vis_era[ek]
-        fwd = lg_fwd_era[ek]
+    def _build_macro_baselines(era_key: str) -> dict[str, float]:
+        tot_map = lg_totals_era[era_key]
+        hit_map = lg_hits_era[era_key]
+        vis = lg_vis_era[era_key]
+        fwd = lg_fwd_era[era_key]
         return {
-            "first_blood": round(lh["first_blood"] / max(1, lt["games"]), 4),
-            "first_grubs": round(lh["first_grubs"] / max(1, lt["games"]), 4),
-            "first_dragon": round(lh["first_dragon"] / max(1, lt["games"]), 4),
-            "first_turret": round(lh["first_turret"] / max(1, lt["games"]), 4),
-            "dragon_soul": round(lh["dragon_soul"] / max(1, lt["games"]), 4),
-            "herald": round(lh["herald"] / max(1, lt["games"]), 4),
-            "lane_swap": round(lh["lane_swap"] / max(1, lt["games"]), 4),
-            "jungle_start_top": round(lh["j_start_top"] / max(1, lt["j_start"]), 4),
-            "gank_top": round(lh["gank_top"] / max(1, lt["f_gank"]), 4),
-            "gank_mid": round(lh["gank_mid"] / max(1, lt["f_gank"]), 4),
-            "gank_bot": round(lh["gank_bot"] / max(1, lt["f_gank"]), 4),
+            "first_blood": round(hit_map["first_blood"] / max(1, tot_map["games"]), 4),
+            "first_grubs": round(hit_map["first_grubs"] / max(1, tot_map["games"]), 4),
+            "first_dragon": round(hit_map["first_dragon"] / max(1, tot_map["games"]), 4),
+            "first_turret": round(hit_map["first_turret"] / max(1, tot_map["games"]), 4),
+            "dragon_soul": round(hit_map["dragon_soul"] / max(1, tot_map["games"]), 4),
+            "herald": round(hit_map["herald"] / max(1, tot_map["games"]), 4),
+            "lane_swap": round(hit_map["lane_swap"] / max(1, tot_map["games"]), 4),
+            "jungle_start_top": round(hit_map["j_start_top"] / max(1, tot_map["j_start"]), 4),
+            "gank_top": round(hit_map["gank_top"] / max(1, tot_map["f_gank"]), 4),
+            "gank_mid": round(hit_map["gank_mid"] / max(1, tot_map["f_gank"]), 4),
+            "gank_bot": round(hit_map["gank_bot"] / max(1, tot_map["f_gank"]), 4),
             "vision_per_min": round(sum(vis) / max(1, len(vis)), 2),
             "forward_pct": round(sum(fwd) / max(1, len(fwd)), 1),
             "red_fp_2026": round(
@@ -1088,7 +1088,9 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         tier = classify_team_tier(team_events_list, tname)
 
         games_2026 = [g for g in tgames if g["started_at"] >= "2026-01-01"]
-        has_2026 = len(games_2026) >= 6
+        has_2026 = len(games_2026) >= 6 or (
+            len(games_2026) > 0 and len(games_2026) == len(tgames)
+        )
         active_era_games = games_2026 if has_2026 else tgames
         active_era_key = "2026" if has_2026 else "all"
         active_era_label = "2026" if has_2026 else "2025"
@@ -1170,16 +1172,35 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     else None
                 )
 
-                p1_champs_g: set[str] = set()
-                p2_champs_g: set[str] = set()
+                # True same-role Blind (`my_pick_seq < opp_lane_pick_seq`) vs Counter (`my_pick_seq > opp_lane_pick_seq`)
+                blind_roles_g: set[str] = set()
+                counter_roles_g: set[str] = set()
                 rg_da = rg.get("draft_actions") or ()
                 if len(rg_da) == 20:
-                    for act in rg_da[6:12]:
-                        if act["team_id"] == tid and act["type"] == "pick":
-                            p1_champs_g.add(act["character_name"])
-                    for act in rg_da[16:20]:
-                        if act["team_id"] == tid and act["type"] == "pick":
-                            p2_champs_g.add(act["character_name"])
+                    seq_by_tc: dict[tuple[str, str], int] = {}
+                    for da_idx, act in enumerate(rg_da):
+                        if act["type"] == "pick" and act.get("character_name"):
+                            seq_by_tc[(act["team_id"], act["character_name"])] = da_idx
+                    my_role_seq: dict[str, int] = {}
+                    opp_role_seq: dict[str, int] = {}
+                    for r_entry in rg["roster"]:
+                        rl_e = r_entry.get("role", "")
+                        if rl_e not in ROLES:
+                            continue
+                        sq = seq_by_tc.get((r_entry["team_id"], r_entry["character_name"]))
+                        if sq is None:
+                            continue
+                        if r_entry["team_id"] == tid:
+                            my_role_seq[rl_e] = sq
+                        else:
+                            opp_role_seq[rl_e] = sq
+                    for rl_e, my_sq in my_role_seq.items():
+                        opp_sq = opp_role_seq.get(rl_e)
+                        if opp_sq is not None:
+                            if my_sq < opp_sq:
+                                blind_roles_g.add(rl_e)
+                            else:
+                                counter_roles_g.add(rl_e)
 
                 fb_pids: set[str] = set()
                 ek_list = rg.get("early_kills") or ()
@@ -1260,10 +1281,10 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                         ph["fb_parts"] += 1
                     if len(rg_da) == 20:
                         ph["draft20_g"] += 1
-                        if r_cn in p1_champs_g:
+                        if r_role in blind_roles_g:
                             ph["p1_blind_g"] += 1
                             ph["champ_p1"][r_cn] += 1
-                        elif r_cn in p2_champs_g:
+                        elif r_role in counter_roles_g:
                             ph["p2_counter_g"] += 1
                             ph["champ_p2"][r_cn] += 1
                     if r_role in gd14_r:
@@ -1318,7 +1339,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 rc_g = p_cand["recent_counts"][p_cn]
                 rc_w = p_cand["recent_wins"][p_cn]
                 hot_streak = (rc_g >= 3 and rc_w / rc_g >= 0.66) or (
-                    2 <= rc_g == rc_w and p_cg <= 4
+                    rc_g >= 2 and rc_g == rc_w and p_cg <= 4
                 )
                 g_prob = global_role_probs.get(p_cn, {}).get(p_rl, 0.0)
                 pocket_flex = p_cg >= 2 and g_prob < 0.12
@@ -1454,17 +1475,28 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 ],
             }
 
+        # Pass 1: lock the 5 active starters first so a starter with 1–2 off-role games
+        # (e.g. Rogue Malrang 27g JGL + 2g SUP, DRX Andil 84g SUP + 1g BOT) never duplicates
+        # into `substitutes` or `former_players` on their own team.
+        role_sorted_cands: dict[str, list[dict[str, Any]]] = {}
         for rl in ROLES:
             cands = sorted(
                 role_players_active[rl].values(),
                 key=lambda x: (x["rec15_games"] >= 4, x["rec15_games"], x["games"], x["last_seen"]),
                 reverse=True,
             )
-            for idx_c, cand in enumerate(cands):
-                if idx_c == 0:
-                    active_lineup[rl] = _format_player(cand, rl, is_starter=True)
-                    active_pids.add(cand["player_id"])
-                elif cand["rec15_games"] >= 1:
+            role_sorted_cands[rl] = cands
+            if cands:
+                active_lineup[rl] = _format_player(cands[0], rl, is_starter=True)
+                active_pids.add(cands[0]["player_id"])
+
+        starter_pids: set[str] = {pl["player_id"] for pl in active_lineup.values()}
+
+        for rl in ROLES:
+            for cand in role_sorted_cands[rl][1:]:
+                if cand["player_id"] in starter_pids:
+                    continue
+                if cand["rec15_games"] >= 1:
                     active_substitutes.append(_format_player(cand, rl, is_starter=False))
                     active_pids.add(cand["player_id"])
                 else:
@@ -1472,7 +1504,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     former_players.append(_format_former_player(cand, rl))
 
             for pid_all, cand_all in role_players_all[rl].items():
-                if pid_all not in active_pids and not any(
+                if pid_all not in active_pids and pid_all not in starter_pids and not any(
                     fp["player_id"] == pid_all and fp["role"] == rl for fp in former_players
                 ):
                     former_players.append(_format_former_player(cand_all, rl))
@@ -1921,7 +1953,11 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             team_ban_rate = b_cnt / p_c20_n
             global_ban_rate = era_ban_against_counts[active_era_key][cn] / global_c20_sides
             excess_rate = team_ban_rate - global_ban_rate
-            if excess_rate < 0.04 and team_ban_rate < 0.28:
+            if excess_rate < 0.02 or (excess_rate < 0.04 and team_ban_rate < 0.28):
+                continue
+            # Never advise protecting a losing champion (<45% WR), except genuine high-volume
+            # signature target-bans (games >= 6, excess ban >= +8pp, WR >= 40% — e.g. Blaber Nocturne 4/9, 23% banned).
+            if pwr_o < 0.40 or (pwr_o < 0.45 and (pg_o < 6 or excess_rate < 0.08)):
                 continue
             protect_our_picks.append(
                 {
@@ -2031,6 +2067,9 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 without_k = sum(1 for g in without_games if g["winner_team_id"] == tid)
                 with_wr = with_k / with_n
                 without_wr = without_k / without_n
+                # Never emit a Priority Denial ban card for a champion the opponent loses more than half on
+                if with_wr < 0.50:
+                    continue
                 # Empirical Bayes shrinkage (kappa=4 pseudo-games centered on the player's own
                 # active-era baseline) prevents small 3/3 or 4/4 samples from claiming unrealistic
                 # -50pp team win-rate collapses while preserving true high-sample denial gaps.
@@ -2097,7 +2136,15 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                         }
                     )
 
-        eligible_pinch = [p for p in active_lineup.values() if p["games"] >= 8]
+        eligible_pinch = [
+            p
+            for p in active_lineup.values()
+            if p["games"] >= 8
+            and (
+                p["comfort_count_ge3"] <= 4
+                or (p["comfort_count_ge3"] <= 5 and p["played_distinct"] <= 10)
+            )
+        ]
         if eligible_pinch:
             shallowest = min(
                 eligible_pinch,
@@ -2112,7 +2159,11 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     "comfort_count_ge3": shallowest["comfort_count_ge3"],
                     "played_distinct": shallowest["played_distinct"],
                     "key_champions": top_comfort_names or [e["champion"] for e in shallowest["pool"][:3]],
-                    "grade": "strong" if shallowest["games"] >= 15 else "moderate",
+                    "grade": (
+                        "strong"
+                        if shallowest["games"] >= 15 and shallowest["comfort_count_ge3"] <= 3
+                        else "moderate"
+                    ),
                     "impact_score": round(0.95 / max(1, shallowest["comfort_count_ge3"]), 3),
                 }
             )
@@ -2161,7 +2212,17 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         for oid, ogames in sorted_opps:
             if len(ogames) < 2:
                 continue
-            oname = ogames[-1]["team2_name"] if ogames[-1]["team1_id"] == tid else ogames[-1]["team1_name"]
+            # Always use canonical latest org name for opponent (fixes stale "Team BDS" -> "Shifters",
+            # "Isurus Estral" -> "Isurus", "Team Liquid" -> "Team Liquid Alienware")
+            opp_meta_name = (corpus.teams.get(oid) or {}).get("name")
+            opp_all_games = team_games_map.get(oid)
+            if opp_meta_name:
+                oname = opp_meta_name
+            elif opp_all_games:
+                opp_last = opp_all_games[-1]
+                oname = opp_last["team1_name"] if opp_last["team1_id"] == oid else opp_last["team2_name"]
+            else:
+                oname = ogames[-1]["team2_name"] if ogames[-1]["team1_id"] == tid else ogames[-1]["team1_name"]
             ow_g = sum(1 for g in ogames if g["winner_team_id"] == tid)
             by_s: dict[str, list[dict[str, Any]]] = defaultdict(list)
             for g in ogames:
@@ -2223,6 +2284,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             active_champ_owner=owner_4,
             game_idx_map=game_idx_map,
             compact=False,
+            active_starter_pids=starter_pids,
         )
         has_dual_era = len(active_era_games) < len(tgames)
         explorer_all = (
@@ -2324,6 +2386,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         "avg_control_wards",
         "avg_wards_cleared_per_min",
         "avg_solo_kills",
+        "avg_solo_deaths",
         "avg_early_deaths_14m",
         "avg_kp",
         "avg_kda",

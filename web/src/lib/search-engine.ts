@@ -378,7 +378,6 @@ export interface SmartTeamActionIntent {
   subTab?: ScoutingSubTab;
   scenario?: ScenarioKey;
   actionLabelEn: string;
-  actionLabelTr: string;
 }
 
 export interface SmartEntityTournamentIntent {
@@ -501,38 +500,38 @@ export function detectSmartSearchIntent(params: {
   // Team + Coaching Action / Scenario Shortcut (`c9 ban`, `lyon red`, `t1 g3`, `c9 macro`, `lyon fp`)
   const parseTeamActionKeyword = (
     rawPart: string
-  ): { subTab?: ScoutingSubTab; scenario?: ScenarioKey; en: string; tr: string } | null => {
+  ): { subTab?: ScoutingSubTab; scenario?: ScenarioKey; en: string } | null => {
     const k = compactSearch(rawPart);
     if (!k) return null;
-    if (["ban", "bans", "draft", "flow", "banlar", "pick", "picks", "priority", "p1"].includes(k)) {
-      return { subTab: "flow", en: "Draft Flow & Phase-1/2 Bans", tr: "Draft Akışı & Faz-1/2 Banları" };
+    if (["ban", "bans", "draft", "flow", "pick", "picks", "priority", "p1"].includes(k)) {
+      return { subTab: "flow", en: "Draft Flow & Phase-1/2 Bans" };
     }
-    if (["macro", "map", "vision", "obj", "objectives", "baron", "grubs", "dragon", "makro"].includes(k)) {
-      return { subTab: "macro", en: "Macro Map, Vision & Objectives", tr: "Makro Harita, Görüş & Objektifler" };
+    if (["macro", "map", "vision", "obj", "objectives", "baron", "grubs", "dragon"].includes(k)) {
+      return { subTab: "macro", en: "Macro Map, Vision & Objectives" };
     }
-    if (["comp", "comps", "duo", "duos", "synergy", "archetype", "komp"].includes(k)) {
-      return { subTab: "comps", en: "Comp Archetypes & 2v2 Duos", tr: "Komp Arketipleri & 2v2 İkililer" };
+    if (["comp", "comps", "duo", "duos", "synergy", "archetype"].includes(k)) {
+      return { subTab: "comps", en: "Comp Archetypes & 2v2 Duos" };
     }
-    if (["roster", "pool", "pools", "players", "kadro", "havuz"].includes(k)) {
-      return { subTab: "roster", en: "Active Roster & Fearless Pool", tr: "Aktif Kadro & Fearless Havuzu" };
+    if (["roster", "pool", "pools", "players"].includes(k)) {
+      return { subTab: "roster", en: "Active Roster & Fearless Pool" };
     }
     if (["redfp", "redfirst", "redfirstpick"].includes(k)) {
-      return { subTab: "flow", scenario: "red_fp", en: "Red Side + First Pick DNA", tr: "Kırmızı Taraf + İlk Seçim DNA" };
+      return { subTab: "flow", scenario: "red_fp", en: "Red Side + First Pick DNA" };
     }
-    if (["red", "redside", "kirmizi"].includes(k)) {
-      return { subTab: "flow", scenario: "red", en: "Red Side Draft & Macro Split", tr: "Kırmızı Taraf Draft & Makro Kırılımı" };
+    if (["red", "redside"].includes(k)) {
+      return { subTab: "flow", scenario: "red", en: "Red Side Draft & Macro Split" };
     }
-    if (["blue", "blueside", "mavi"].includes(k)) {
-      return { subTab: "flow", scenario: "blue", en: "Blue Side Draft & Macro Split", tr: "Mavi Taraf Draft & Makro Kırılımı" };
+    if (["blue", "blueside"].includes(k)) {
+      return { subTab: "flow", scenario: "blue", en: "Blue Side Draft & Macro Split" };
     }
     if (["fp", "firstpick", "first", "fp1"].includes(k)) {
-      return { subTab: "flow", scenario: "first_pick", en: "First Pick (FP1) Priority Split", tr: "İlk Seçim (FP1) Öncelik Kırılımı" };
+      return { subTab: "flow", scenario: "first_pick", en: "First Pick (FP1) Priority Split" };
     }
     if (["sp", "secondpick", "second", "counter"].includes(k)) {
-      return { subTab: "flow", scenario: "second_pick", en: "Second Pick (SP) Counter Split", tr: "İkinci Seçim (SP) Karşı Seçim Kırılımı" };
+      return { subTab: "flow", scenario: "second_pick", en: "Second Pick (SP) Counter Split" };
     }
     if (["g3", "g4", "g5", "g35", "fearless", "deep"].includes(k)) {
-      return { subTab: "flow", scenario: "fearless_g3_plus", en: "Fearless Game 3–5 Deep Pool", tr: "Fearless Maç 3–5 Derin Havuz" };
+      return { subTab: "flow", scenario: "fearless_g3_plus", en: "Fearless Game 3–5 Deep Pool" };
     }
     return null;
   };
@@ -548,7 +547,6 @@ export function detectSmartSearchIntent(params: {
           subTab: actR.subTab,
           scenario: actR.scenario,
           actionLabelEn: actR.en,
-          actionLabelTr: actR.tr,
         };
       }
       const actL = parseTeamActionKeyword(left);
@@ -560,7 +558,6 @@ export function detectSmartSearchIntent(params: {
           subTab: actL.subTab,
           scenario: actL.scenario,
           actionLabelEn: actL.en,
-          actionLabelTr: actL.tr,
         };
       }
     }

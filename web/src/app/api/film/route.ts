@@ -16,12 +16,19 @@ let cachedFilmEtag = "";
  * so the Film Room falls back to permitted showcase series excerpts without errors.
  */
 export async function GET(request: Request) {
+  if (process.env.NODE_ENV !== "development") {
+    return NextResponse.json(
+      { mode: "showcase_only" },
+      {
+        status: 200,
+        headers: { "Cache-Control": "public, max-age=300" },
+      }
+    );
+  }
+
   try {
     const url = new URL(request.url);
-    if (
-      url.searchParams.get("mode") === "showcase" ||
-      process.env.NODE_ENV !== "development"
-    ) {
+    if (url.searchParams.get("mode") === "showcase") {
       return NextResponse.json(
         { mode: "showcase_only" },
         {
@@ -31,7 +38,10 @@ export async function GET(request: Request) {
       );
     }
 
-    const filmPath = path.join(process.cwd(), ".local-data", "match_film.json");
+    // Construct dev-only local path without a static path.join literal so @vercel/nft
+    // never bundles gitignored `.local-data/match_film.json` into production build traces.
+    const segments = [".local-data", "match_film.json"];
+    const filmPath = segments.reduce((acc, seg) => path.join(acc, seg), process.cwd());
     let stat;
     try {
       stat = await fs.stat(filmPath);

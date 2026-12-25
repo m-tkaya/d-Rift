@@ -19,8 +19,6 @@ export function KeyboardShortcutsModal({
   onClose,
   locale,
 }: KeyboardShortcutsModalProps) {
-  const isTr = locale === "tr";
-
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -33,23 +31,23 @@ export function KeyboardShortcutsModal({
   if (!open) return null;
 
   const navShortcuts: Array<[string[], string]> = [
-    [["1"], isTr ? "Hazırlık (60sn Brifing)" : "Go to Prep (60s Brief)"],
-    [["2"], isTr ? "Bo5 Seri Planı" : "Go to Bo5 Series Plan"],
-    [["3"], isTr ? "Canlı Draft Kokpiti" : "Go to Live Draft Cockpit"],
-    [["4"], isTr ? "Kanıt & 2026 Backtest" : "Go to Proof & 2026 Backtest"],
-    [["Ctrl", "K"], isTr ? "Küresel Arama (Takım / Oyuncu / Maç)" : "Global Omni-Search (Teams / Players / Matches)"],
-    [["Alt", "←"], isTr ? "Önceki ekrana geri dön (Tarayıcı Geri)" : "Go back to previous screen (Browser Back)"],
-    [["?"], isTr ? "Bu kısayol penceresini aç / kapat" : "Toggle this keyboard shortcuts sheet"],
-    [["Esc"], isTr ? "Açık pencere veya çekmeceyi kapat" : "Close open modal or drawer"],
+    [["1"], "Go to Prep (60s Brief)"],
+    [["2"], "Go to Bo5 Series Plan"],
+    [["3"], "Go to Live Draft Cockpit"],
+    [["4"], "Go to Proof & 2026 Backtest"],
+    [["Ctrl", "K"], "Global Omni-Search (Teams / Players / Matches)"],
+    [["Alt", "←"], "Go back to previous screen (Browser Back)"],
+    [["?"], "Toggle this keyboard shortcuts sheet"],
+    [["Esc"], "Close open modal or drawer"],
   ];
 
   const draftShortcuts: Array<[string[], string]> = [
-    [["/"], isTr ? "Canlı Draft şampiyon aramasına odaklan" : "Focus Live Draft champion search"],
-    [["Enter"], isTr ? "Aramadaki ilk açık şampiyonu kilitle" : "Lock first matching open champion"],
-    [["Ctrl", "Z"], isTr ? "Son hamleyi Geri Al (Undo)" : "Undo last draft action"],
-    [["Ctrl", "Y"], isTr ? "Geri alınan hamleyi İleri Al (Redo)" : "Redo undone draft action"],
-    [["Backspace"], isTr ? "Seçili dolu slotu temizle" : "Clear selected filled slot"],
-    [["←", "→"], isTr ? "Pro Maç Tekrarında tur değiştir" : "Step turns in Pro Match Replay / Proof"],
+    [["/"], "Focus Live Draft champion search"],
+    [["Enter"], "Lock first matching open champion"],
+    [["Ctrl", "Z"], "Undo last draft action"],
+    [["Ctrl", "Y"], "Redo undone draft action"],
+    [["Backspace"], "Clear selected filled slot"],
+    [["←", "→"], "Step turns in Pro Match Replay / Proof"],
   ];
 
   const renderGroup = (title: string, rows: Array<[string[], string]>) => (
@@ -115,8 +113,8 @@ export function KeyboardShortcutsModal({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {renderGroup(isTr ? "Gezinme & Arama" : "Navigation & Search", navShortcuts)}
-          {renderGroup(isTr ? "Canlı Draft & Maç Tekrarı" : "Live Draft & Match Replay", draftShortcuts)}
+          {renderGroup("Navigation & Search", navShortcuts)}
+          {renderGroup("Live Draft & Match Replay", draftShortcuts)}
         </div>
       </div>
     </div>

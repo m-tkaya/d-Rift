@@ -77,6 +77,7 @@ import {
   computeCompWinCondition,
   createScrimIntelEntry,
   createStageRule,
+  generateAutoStageRules,
   getTeamScrimIntel,
   loadPoolTierOverrides,
   loadScrimIntel,
@@ -85,6 +86,7 @@ import {
   savePoolTierOverrides,
   saveScrimIntel,
   saveStageRules,
+  solve2026RoFsMinimax,
   type CoachPackExport,
   type CoachTierOverride,
   type DraftBranchId,
@@ -684,6 +686,7 @@ export function DRiftApp({
             if (loadedOur && loadedOpp) {
               setOurTeamId(pack.ourTeamId);
               setOppTeamId(pack.oppTeamId);
+              bo5UserEditedRef.current = true;
               setBo5Plans(pack.bo5Plans);
               setActions(Array(20).fill(""));
               setBurnedFearless([]);
@@ -693,9 +696,7 @@ export function DRiftApp({
               setActiveBlueprint(null);
               persistMatchupUrlAndStorage(pack.ourTeamId, pack.oppTeamId);
               toast.info(
-                locale === "tr"
-                  ? `Eşleşme pakete göre güncellendi: ${pack.ourTeamName} vs ${pack.oppTeamName}.`
-                  : `Switched matchup to match Coach Pack: ${pack.ourTeamName} vs ${pack.oppTeamName}.`,
+                `Switched matchup to match Coach Pack: ${pack.ourTeamName} vs ${pack.oppTeamName}.`,
                 { duration: 2800 }
               );
             } else {
@@ -703,9 +704,11 @@ export function DRiftApp({
             }
           });
         } else {
+          bo5UserEditedRef.current = true;
           setBo5Plans(pack.bo5Plans);
         }
       } else {
+        bo5UserEditedRef.current = true;
         setBo5Plans(pack.bo5Plans);
       }
       if (pack.scrimIntel.length > 0) {
@@ -753,11 +756,26 @@ export function DRiftApp({
     (q: FilmRoomQuery) => {
       setEvidenceSelection(null);
       setPatchDrawer((prev) => (prev.open ? { ...prev, open: false } : prev));
-      setFilmRoomQuery(q);
-      if (q.teamId) void fetchTeamIfNeeded(q.teamId);
+      let resolvedTeamId = q.teamId;
+      if (!resolvedTeamId && q.teamName) {
+        const matched = teamsIndex.teams.find(
+          (tm) => tm.team_name.toLowerCase() === q.teamName!.toLowerCase()
+        );
+        if (matched) resolvedTeamId = matched.team_id;
+      }
+      setFilmRoomQuery(resolvedTeamId && !q.teamId ? { ...q, teamId: resolvedTeamId } : q);
+      if (resolvedTeamId) void fetchTeamIfNeeded(resolvedTeamId);
       void ensureFilmLoaded();
     },
-    [ensureFilmLoaded, fetchTeamIfNeeded]
+    [ensureFilmLoaded, fetchTeamIfNeeded, teamsIndex.teams]
+  );
+
+  const handleInspectEvidence = useCallback(
+    (sel: EvidenceSelection) => {
+      setEvidenceSelection(sel);
+      void ensureFilmLoaded();
+    },
+    [ensureFilmLoaded]
   );
 
   const allTeamIds = useMemo(
@@ -795,16 +813,12 @@ export function DRiftApp({
       persistMatchupUrlAndStorage(resolved.ourId, resolved.oppId);
       toast.success(
         resolved.swapped && loadedOpp
-          ? locale === "tr"
-            ? `Taraf otomatik değişti: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
-            : `Auto-swapped sides: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
-          : locale === "tr"
-            ? `Bizim takım: ${loadedOur.team_name}`
-            : `Our team set to ${loadedOur.team_name}`,
+          ? `Auto-swapped sides: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
+          : `Our team set to ${loadedOur.team_name}`,
         { id: "matchup-change", duration: 1800 }
       );
     },
-    [allTeamIds, fetchTeamIfNeeded, locale, persistMatchupUrlAndStorage]
+    [allTeamIds, fetchTeamIfNeeded, persistMatchupUrlAndStorage]
   );
 
   const handleSelectOppTeam = useCallback(
@@ -837,16 +851,12 @@ export function DRiftApp({
       persistMatchupUrlAndStorage(resolved.ourId, resolved.oppId);
       toast.success(
         resolved.swapped && loadedOur
-          ? locale === "tr"
-            ? `Taraf otomatik değişti: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
-            : `Auto-swapped sides: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
-          : locale === "tr"
-            ? `Rakip takım: ${loadedOpp.team_name}`
-            : `Opponent set to ${loadedOpp.team_name}`,
+          ? `Auto-swapped sides: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
+          : `Opponent set to ${loadedOpp.team_name}`,
         { id: "matchup-change", duration: 1800 }
       );
     },
-    [allTeamIds, fetchTeamIfNeeded, locale, persistMatchupUrlAndStorage]
+    [allTeamIds, fetchTeamIfNeeded, persistMatchupUrlAndStorage]
   );
 
   const handleSelectMatchupPair = useCallback(
@@ -871,13 +881,11 @@ export function DRiftApp({
       setActiveBlueprint(null);
       persistMatchupUrlAndStorage(clean.ourId, clean.oppId);
       toast.success(
-        locale === "tr"
-          ? `Eşleşme: ${loadedOur.team_name} vs ${loadedOpp.team_name}`
-          : `Matchup: ${loadedOur.team_name} vs ${loadedOpp.team_name}`,
+        `Matchup: ${loadedOur.team_name} vs ${loadedOpp.team_name}`,
         { id: "matchup-change", duration: 1800 }
       );
     },
-    [allTeamIds, fetchTeamIfNeeded, locale, persistMatchupUrlAndStorage]
+    [allTeamIds, fetchTeamIfNeeded, persistMatchupUrlAndStorage]
   );
 
   const ourTeam = teamCache[ourTeamId] ?? Object.values(teamCache)[0];
@@ -911,21 +919,43 @@ export function DRiftApp({
     }
   };
 
-  // Bo5 Series Planner State
+  // Bo5 Series Planner State (propagates active sub-swaps unless coach manually customized Bo5 plans)
+  const bo5PairKeyRef = useRef<string>(`${ourTeam.team_id}:${oppTeam.team_id}`);
+  const bo5UserEditedRef = useRef<boolean>(false);
   const [bo5Plans, setBo5Plans] = useState<Bo5GamePlan[]>(() =>
-    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model)
+    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup)
   );
+
+  const handleChangeBo5Plans = useCallback((next: Bo5GamePlan[]) => {
+    bo5UserEditedRef.current = true;
+    setBo5Plans(next);
+  }, []);
 
   useEffect(() => {
     const pairKey = `${ourTeam.team_id}:${oppTeam.team_id}`;
+    const matchupChanged = bo5PairKeyRef.current !== pairKey;
+    bo5PairKeyRef.current = pairKey;
+
     if (pendingImportedBo5Ref.current?.pairKey === pairKey) {
       const imported = pendingImportedBo5Ref.current.plans;
       pendingImportedBo5Ref.current = null;
+      bo5UserEditedRef.current = true;
       setBo5Plans(imported);
       return;
     }
-    setBo5Plans(autoFillBo5Series("comfort_first", ourTeam, oppTeam, model));
-  }, [ourTeam.team_id, oppTeam.team_id, model]);
+    if (matchupChanged) {
+      bo5UserEditedRef.current = false;
+      setBo5Plans(
+        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup)
+      );
+      return;
+    }
+    if (!bo5UserEditedRef.current) {
+      setBo5Plans(
+        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup)
+      );
+    }
+  }, [ourTeam, oppTeam, ourLineup, oppLineup, model]);
 
   // Live Fearless Draft Cockpit State
   const [gameNumber, setGameNumber] = useState<number>(1);
@@ -1098,9 +1128,7 @@ export function DRiftApp({
     setActiveBlueprint(null);
     persistMatchupUrlAndStorage(prevOpp, prevOur);
     toast.success(
-      locale === "tr"
-        ? `Taraf değişti: ${prevOppName} vs ${prevOurName}`
-        : `Swapped matchup: ${prevOppName} vs ${prevOurName}`,
+      `Swapped matchup: ${prevOppName} vs ${prevOurName}`,
       { id: "matchup-change", duration: 1800 }
     );
   };
@@ -1145,9 +1173,7 @@ export function DRiftApp({
       setOurIsFirstPick(nextConfig.nextIsFirstPick);
     }
     toast.success(
-      locale === "tr"
-        ? `Maç ${gameNumber} kilitlendi (${newBurns.length} şampiyon Fearless kasasına eklendi) → Maç ${gameNumber + 1}.`
-        : `Game ${gameNumber} locked (${newBurns.length} champions added to Hard Fearless Vault) → Game ${gameNumber + 1}.`
+      `Game ${gameNumber} locked (${newBurns.length} champions added to Hard Fearless Vault) → Game ${gameNumber + 1}.`
     );
   };
 
@@ -1158,25 +1184,22 @@ export function DRiftApp({
     setActions(Array(20).fill(""));
     setActiveReplayGame(null);
     if (hadAny) {
-      toast.info(
-        locale === "tr" ? `Maç ${gameNumber} draftı sıfırlandı` : `Game ${gameNumber} draft reset`,
-        {
-          id: "draft-reset",
-          duration: 7000,
-          action: {
-            label: t(locale, "undo_btn"),
-            onClick: () => {
-              setActions(snapshot);
-              if (prevReplay) setActiveReplayGame(prevReplay);
-            },
+      toast.info(`Game ${gameNumber} draft reset`, {
+        id: "draft-reset",
+        duration: 7000,
+        action: {
+          label: t(locale, "undo_btn"),
+          onClick: () => {
+            setActions(snapshot);
+            if (prevReplay) setActiveReplayGame(prevReplay);
           },
-        }
-      );
+        },
+      });
     } else {
-      toast.info(
-        locale === "tr" ? `Maç ${gameNumber} draftı zaten boş` : `Game ${gameNumber} draft is already empty`,
-        { id: "draft-reset", duration: 1800 }
-      );
+      toast.info(`Game ${gameNumber} draft is already empty`, {
+        id: "draft-reset",
+        duration: 1800,
+      });
     }
   }, [actions, activeReplayGame, gameNumber, locale]);
 
@@ -1226,8 +1249,8 @@ export function DRiftApp({
     navigateWorkspace("draft", { our: ourId, opp: oppId });
     toast.success(
       openAudit
-        ? `${series.score_summary} · G${gm.game_number} loaded with 20-Turn AI Audit`
-        : `${series.score_summary} · G${gm.game_number} loaded (20-Turn Replay Scrubber active)`
+        ? `${series.score_summary} · Game ${gm.game_number} loaded with 20-Turn AI Audit`
+        : `${series.score_summary} · Game ${gm.game_number} loaded (20-Turn Replay Scrubber active)`
     );
   };
 
@@ -1336,9 +1359,7 @@ export function DRiftApp({
     setActions(padded);
     navigateWorkspace("draft", { our: ourId, opp: oppId });
     toast.success(
-      locale === "tr"
-        ? `${match.team1Name} vs ${match.team2Name} (G${match.gameNumber}) Canlı Drafta yüklendi${priorBurns.length > 0 ? ` (${priorBurns.length} Fearless kilitli)` : ""}.`
-        : `Loaded ${match.team1Name} vs ${match.team2Name} (G${match.gameNumber}) in Live Draft${priorBurns.length > 0 ? ` (${priorBurns.length} Hard Fearless locked)` : ""}.`
+      `Loaded ${match.team1Name} vs ${match.team2Name} (Game ${match.gameNumber}) in Live Draft${priorBurns.length > 0 ? ` (${priorBurns.length} Hard Fearless locked)` : ""}.`
     );
   };
 
@@ -1355,9 +1376,7 @@ export function DRiftApp({
     setActiveBlueprint(plannedOurPicks ?? null);
     navigateWorkspace("draft");
     toast.success(
-      locale === "tr"
-        ? `Maç ${targetGameNum} Canlı Drafta aktarıldı (${priorBurns.length} şampiyon Fearless kilitli).`
-        : `Launched Game ${targetGameNum} in Live Draft (${priorBurns.length} prior champions burned).`
+      `Launched Game ${targetGameNum} in Live Draft (${priorBurns.length} prior champions burned).`
     );
   };
 
@@ -1433,6 +1452,9 @@ export function DRiftApp({
               suggestions: rawSuggestions,
               ourTeam,
               ourLineup,
+              oppOpenRoleProbs: oppOpen,
+              slotPhase: activeSlot.phase,
+              model,
               locale,
               limit: 10,
             }),
@@ -1444,6 +1466,17 @@ export function DRiftApp({
             locale,
             limit: 3,
           })
+        : !isOurAct && activeSlot.type === "ban"
+          ? applyCoachBanDisplayGuard({
+              suggestions: rawSuggestions,
+              ourTeam: oppTeam,
+              ourLineup: oppLineup,
+              oppOpenRoleProbs: ourOpen,
+              slotPhase: activeSlot.phase,
+              model,
+              locale,
+              limit: 3,
+            })
         : activeSlot.type === "pick"
           ? applyCoachPickCompGuard({
               suggestions:
@@ -1492,6 +1525,16 @@ export function DRiftApp({
       empirical2026: teamsIndex.empirical_2026_first_selection,
       locale,
     });
+    const rofsMinimax = solve2026RoFsMinimax({
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      gameNumber,
+      selector: "us",
+      model,
+      locale,
+    });
     const macroRead = computeLiveMacroPlanRead({
       ourTeam,
       oppTeam,
@@ -1525,6 +1568,25 @@ export function DRiftApp({
       locale,
     });
 
+    const autoStageRules = generateAutoStageRules({
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      rofsMinimax,
+      locale,
+    });
+    const customMatchupRules = stageRules.filter((r) => r.teamId === oppTeam.team_id);
+    const seenRuleKeys = new Set<string>();
+    const combinedStageRules: StageRule[] = [];
+    for (const r of [...customMatchupRules, ...autoStageRules]) {
+      const key = `${r.ifCondition.trim().toLowerCase()}=>${r.thenAction.trim().toLowerCase()}`;
+      if (seenRuleKeys.has(key)) continue;
+      seenRuleKeys.add(key);
+      combinedStageRules.push(r);
+      if (combinedStageRules.length >= 3) break;
+    }
+
     return {
       ourP,
       oppP,
@@ -1533,10 +1595,12 @@ export function DRiftApp({
       activeSlot,
       suggestions,
       duoThreats,
+      rofsMinimax,
       fsAdvice,
       macroBullets: macroRead.bullets,
       draftEdge,
       winCondition,
+      combinedStageRules,
     };
   }, [
     schedule,
@@ -1553,12 +1617,13 @@ export function DRiftApp({
     ourMapSide,
     ourIsFirstPick,
     scrimIntel,
+    stageRules,
     teamsIndex.empirical_2026_first_selection,
   ]);
 
   const top5Pct = (
     validationReport.backtest_2026.next_action_prediction.draftedge_full.top5 * 100
-  ).toFixed(1);
+  ).toFixed(2);
 
   const stepNavItems = [
     ["prep", 1, t(locale, "nav_prep"), FileText],
@@ -1619,8 +1684,8 @@ export function DRiftApp({
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("our")}
-                    aria-label={`${ourTeam.team_name} — ${locale === "tr" ? "Bizim takımı değiştir" : "Switch our team"}`}
-                    title={`${ourTeam.team_name} — ${locale === "tr" ? "Bizim takımı değiştir" : "Switch our team"}`}
+                    aria-label={`${ourTeam.team_name} — Switch our team`}
+                    title={`${ourTeam.team_name} — Switch our team`}
                     className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 bg-[#1D4ED8]/25 border border-[#3B82F6]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#1D4ED8]/45 cursor-pointer"
                   >
                     <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" bare />
@@ -1638,8 +1703,8 @@ export function DRiftApp({
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("opp")}
-                    aria-label={`${oppTeam.team_name} — ${locale === "tr" ? "Rakip takımı değiştir" : "Switch opponent"}`}
-                    title={`${oppTeam.team_name} — ${locale === "tr" ? "Rakip takımı değiştir" : "Switch opponent"}`}
+                    aria-label={`${oppTeam.team_name} — Switch opponent`}
+                    title={`${oppTeam.team_name} — Switch opponent`}
                     className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#DC2626]/45 cursor-pointer"
                   >
                     <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" bare />
@@ -1704,14 +1769,12 @@ export function DRiftApp({
                 <button
                   type="button"
                   onClick={handleOpenCommandSearch}
-                  aria-label={locale === "tr" ? "Genel Arama (Ctrl+K)" : "Global Search (Ctrl+K)"}
-                  title={locale === "tr" ? "Genel Arama (Ctrl+K)" : "Global Search (Ctrl+K)"}
+                  aria-label="Global Search (Ctrl+K)"
+                  title="Global Search (Ctrl+K)"
                   className="tactical-btn inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] px-2.5 py-1.5 text-[12px] text-[#94A3B8] hover:border-white/25 hover:text-white cursor-pointer"
                 >
                   <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
-                  <span className="hidden xl:inline">
-                    {locale === "tr" ? "Ara..." : "Search..."}
-                  </span>
+                  <span className="hidden xl:inline">Search...</span>
                   <kbd className="hidden sm:inline rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
                     ⌘K
                   </kbd>
@@ -1720,7 +1783,7 @@ export function DRiftApp({
                 <button
                   type="button"
                   onClick={handleStartTour}
-                  title={locale === "tr" ? "60 Saniyelik Rehberli Demo" : "60-Second Guided Demo"}
+                  title="60-Second Guided Demo"
                   className="tactical-btn inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[#CBD5E1] hover:bg-white/[0.08] hover:text-white cursor-pointer"
                 >
                   <Play className="h-3 w-3 shrink-0 fill-current text-white" />
@@ -1733,21 +1796,13 @@ export function DRiftApp({
                   onClick={handleToggleTheme}
                   aria-label={
                     theme === "light"
-                      ? locale === "tr"
-                        ? "Koyu moda geç"
-                        : "Switch to Obsidian Dark mode"
-                      : locale === "tr"
-                        ? "Açık stüdyo moduna geç"
-                        : "Switch to Studio Light mode"
+                      ? "Switch to Obsidian Dark mode"
+                      : "Switch to Studio Light mode"
                   }
                   title={
                     theme === "light"
-                      ? locale === "tr"
-                        ? "Koyu Mod (Broadcast Obsidian)"
-                        : "Switch to Obsidian Dark Mode"
-                      : locale === "tr"
-                        ? "Açık Mod (Studio Light)"
-                        : "Switch to Studio Light Mode"
+                      ? "Switch to Obsidian Dark Mode"
+                      : "Switch to Studio Light Mode"
                   }
                   className="tactical-btn inline-flex h-8 w-8 items-center justify-center shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] text-[#CBD5E1] hover:border-white/25 hover:text-white cursor-pointer"
                 >
@@ -1941,12 +1996,8 @@ export function DRiftApp({
                     <Play className="h-3 w-3 fill-current" />
                   </span>
                   <span className="text-[#334155]">
-                    <strong className="text-[#0F172A]">
-                      {locale === "tr" ? "60 Saniyelik Rehberli Tur:" : "60-Second Guided Demo:"}
-                    </strong>{" "}
-                    {locale === "tr"
-                      ? "Hazırlık → Seri Planı → Canlı Draft → Kanıt akışını 6 adımda gör."
-                      : "Walk through Prep → Series Plan → Live Draft → Proof in 6 steps."}
+                    <strong className="text-[#0F172A]">60-Second Guided Demo:</strong>{" "}
+                    Walk through Prep → Series Plan → Live Draft → Proof in 6 steps.
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -1956,7 +2007,7 @@ export function DRiftApp({
                     className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#0E1014] px-3 py-1.5 text-[11.5px] font-bold text-white hover:bg-[#1F242E] cursor-pointer"
                   >
                     <Play className="h-3 w-3 fill-current" />
-                    <span>{locale === "tr" ? "Turu Başlat" : "Start Demo"}</span>
+                    <span>Start Demo</span>
                   </button>
                   <button
                     type="button"
@@ -2136,7 +2187,7 @@ export function DRiftApp({
                   }
                   navigateWorkspace(targetWs);
                 }}
-                onInspectEvidence={(sel) => setEvidenceSelection(sel)}
+                onInspectEvidence={handleInspectEvidence}
                 onOpenPatchIntel={handleOpenPatchIntel}
                 onOpenFilmRoom={handleOpenFilmRoom}
                 onLoadShowcaseGame={handleLoadShowcaseGame}
@@ -2157,6 +2208,7 @@ export function DRiftApp({
                 showcaseSeries={showcaseSeries}
                 patchIntel={patchIntel}
                 model={model}
+                top5Pct={top5Pct}
                 locale={locale}
               />
             )}
@@ -2205,7 +2257,7 @@ export function DRiftApp({
                 onSwapSub={handleSwapSub}
                 model={model}
                 locale={locale}
-                onInspectEvidence={(sel) => setEvidenceSelection(sel)}
+                onInspectEvidence={handleInspectEvidence}
                 onOpenFilmRoom={handleOpenFilmRoom}
                 onNavigatePlayers={() => navigateWorkspace("players")}
                 onNavigateCockpit={() => navigateWorkspace("draft")}
@@ -2231,7 +2283,7 @@ export function DRiftApp({
                 onFetchTeam={fetchTeamIfNeeded}
                 model={model}
                 locale={locale}
-                onInspectEvidence={(sel) => setEvidenceSelection(sel)}
+                onInspectEvidence={handleInspectEvidence}
                 onOpenFilmRoom={handleOpenFilmRoom}
                 onOpenPatchIntel={handleOpenPatchIntel}
                 filmMatches={filmMatches}
@@ -2251,7 +2303,7 @@ export function DRiftApp({
                 onSelectOurTeam={handleSelectOurTeam}
                 onSelectOppTeam={handleSelectOppTeam}
                 plans={bo5Plans}
-                onChangePlans={setBo5Plans}
+                onChangePlans={handleChangeBo5Plans}
                 model={model}
                 locale={locale}
                 onLaunchGameInCockpit={handleLaunchFromPlanner}
@@ -2339,7 +2391,7 @@ export function DRiftApp({
                 >
                   <ShieldCheck className="h-3.5 w-3.5 text-[#059669]" />
                   {t(locale, "nav_methodology")} · {fmtInt(validationReport.hygiene.valid_finished_games, locale)}{" "}
-                  {locale === "tr" ? "GRID maçı" : "GRID games"}
+                  GRID games
                 </button>
               </div>
             </div>
@@ -2355,6 +2407,7 @@ export function DRiftApp({
         model={model}
         filmMatches={filmMatches}
         filmMode={filmMode}
+        teamCache={teamCache}
         locale={locale}
         onSelectTeamScouting={(tid) => {
           void handleSelectOppTeam(tid);
@@ -2416,6 +2469,8 @@ export function DRiftApp({
         locale={locale}
         onClose={() => setEvidenceSelection(null)}
         onOpenFilmRoom={handleOpenFilmRoom}
+        filmMode={filmMode}
+        filmMatches={filmMatches}
       />
 
       <ChampionFilmRoomModal
@@ -2431,30 +2486,92 @@ export function DRiftApp({
         onOpenPatchIntel={handleOpenPatchIntel}
         fallbackTeamDossier={(() => {
           const tid = filmRoomQuery?.teamId;
-          const td = tid ? teamCache[tid] : undefined;
+          const td =
+            (tid ? teamCache[tid] : undefined) ??
+            (filmRoomQuery?.teamName
+              ? Object.values(teamCache).find(
+                  (tItem) =>
+                    tItem.team_name.toLowerCase() ===
+                    filmRoomQuery.teamName!.toLowerCase()
+                )
+              : undefined);
           if (!td) return null;
+          const activeTeamLineup =
+            td.team_id === ourTeam.team_id
+              ? ourLineup
+              : td.team_id === oppTeam.team_id
+                ? oppLineup
+                : td.active_lineup;
+          const seenIds = new Set<string>();
           const allPlayers = [
+            ...Object.values(activeTeamLineup),
             ...Object.values(td.active_lineup),
             ...(td.substitutes ?? []),
             ...(td.former_players ?? []),
-          ];
+          ].filter((pl) => {
+            if (!pl || seenIds.has(pl.player_id)) return false;
+            seenIds.add(pl.player_id);
+            return true;
+          });
           const targetPlayers = filmRoomQuery?.playerId
             ? allPlayers.filter((pl) => pl.player_id === filmRoomQuery.playerId)
-            : Object.values(td.active_lineup);
-          const poolEntries = (targetPlayers.length > 0 ? targetPlayers : Object.values(td.active_lineup)).flatMap(
-            (pl) =>
-              pl.pool.map((p) => ({
-                champion: p.champion,
-                games: p.games,
-                wins: p.wins,
-                raw_wr: p.raw_wr,
-                avg_gd14: p.avg_gd14,
-                avg_kda: p.avg_kda,
-              }))
+            : filmRoomQuery?.playerName
+              ? allPlayers.filter(
+                  (pl) =>
+                    pl.player_name.toLowerCase() ===
+                    filmRoomQuery.playerName!.toLowerCase()
+                )
+              : Object.values(activeTeamLineup);
+          const resolvedPlayers =
+            targetPlayers.length > 0 ? targetPlayers : Object.values(activeTeamLineup);
+          const focusedPlayer =
+            (filmRoomQuery?.playerId || filmRoomQuery?.playerName) &&
+            targetPlayers.length === 1
+              ? targetPlayers[0]
+              : null;
+          const poolEntries = resolvedPlayers.flatMap((pl) =>
+            pl.pool.map((p) => ({
+              champion: p.champion,
+              playerName: pl.player_name,
+              role: pl.role,
+              games: p.games,
+              wins: p.wins,
+              raw_wr: p.raw_wr,
+              avg_gd14: p.avg_gd14,
+              avg_kda: p.avg_kda,
+              blind_p1: p.blind_p1,
+              counter_p2: p.counter_p2,
+            }))
           );
           return {
             teamName: td.team_name,
-            playerName: filmRoomQuery?.playerName,
+            playerName: focusedPlayer?.player_name ?? filmRoomQuery?.playerName,
+            teamGames: td.macro.games,
+            teamWins: td.macro.wins,
+            teamAvgGd14: td.macro.avg_gd14,
+            teamAvgDurationSec: td.macro.avg_duration_sec,
+            teamAvgControlWards: td.macro.avg_control_wards,
+            teamAvgVisionPerMin: td.macro.avg_vision_per_min,
+            teamBlueGames: td.macro.blue_side.games,
+            teamBlueWins: td.macro.blue_side.wins,
+            teamRedGames: td.macro.red_side.games,
+            teamRedWins: td.macro.red_side.wins,
+            playerSummary: focusedPlayer
+              ? {
+                  playerName: focusedPlayer.player_name,
+                  role: focusedPlayer.role,
+                  games: focusedPlayer.games,
+                  wins: focusedPlayer.wins,
+                  avgGd14: focusedPlayer.avg_gd14,
+                  avgKda: focusedPlayer.avg_kda ?? null,
+                  avgKills: focusedPlayer.avg_kills ?? null,
+                  avgDeaths: focusedPlayer.avg_deaths ?? null,
+                  avgAssists: focusedPlayer.avg_assists ?? null,
+                  avgCsm: focusedPlayer.avg_cs_per_min ?? null,
+                  avgControlWards: focusedPlayer.avg_control_wards ?? null,
+                  avgVisionPerMin: focusedPlayer.avg_vision_per_min ?? null,
+                }
+              : null,
             pool: poolEntries,
           };
         })()}
@@ -2553,11 +2670,12 @@ export function DRiftApp({
         oppBans={stageSheetData.oppB}
         topSuggestions={stageSheetData.suggestions}
         duoThreats={stageSheetData.duoThreats}
+        rofsMinimax={stageSheetData.rofsMinimax}
         fsAdvice={stageSheetData.fsAdvice}
         macroBullets={stageSheetData.macroBullets}
         draftEdge={stageSheetData.draftEdge}
         scrimIntel={getTeamScrimIntel(scrimIntel, oppTeam.team_id)}
-        stageRules={stageRules.filter((r) => r.teamId === oppTeam.team_id)}
+        stageRules={stageSheetData.combinedStageRules}
         winCondition={stageSheetData.winCondition}
         coachNotes={getRelevantCoachNotes(coachNotes, {
           ourTeamName: ourTeam.team_name,
@@ -2576,7 +2694,9 @@ export function DRiftApp({
         locale={locale}
       />
 
-      <Toaster theme={theme} position="bottom-right" richColors />
+      <div className="print:hidden">
+        <Toaster theme={theme} position="bottom-right" richColors />
+      </div>
     </>
   );
 }

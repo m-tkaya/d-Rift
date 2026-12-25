@@ -3,11 +3,20 @@ package com.drift.plugin.toolwindow
 import com.drift.plugin.engine.DRiftCoachPackAnalyzer
 import com.drift.plugin.model.CoachPackAnalysisReport
 import com.drift.plugin.model.DiagnosticSeverity
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.event.DocumentEvent
+import com.intellij.openapi.editor.event.DocumentListener
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
@@ -26,13 +35,14 @@ import javax.swing.*
 /**
  * Right-side `d-Rift Scout` Tool Window for PyCharm, IntelliJ IDEA, and WebStorm.
  * Live-inspects the currently focused `*.drift.json` Coach Pack (or the repo's example Coach Pack)
+ * directly from the open editor `Document` (no Ctrl+S needed after Alt+Enter quick-fixes)
  * and renders Matchup Intel, 2026 First Selection RoFS advice, Fearless Linter findings,
  * Per-Game Comp Profiles, and Opponent Role Pinch Cliffs using local official GRID bundles ($0 runtime).
  */
 class DRiftScoutToolWindowFactory : ToolWindowFactory, DumbAware {
 
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
-        val panel = DRiftScoutPanel(project)
+        val panel = DRiftScoutPanel(project, toolWindow.disposable)
         val content = ContentFactory.getInstance().createContent(panel, "", false)
         toolWindow.contentManager.addContent(content)
     }
@@ -40,7 +50,10 @@ class DRiftScoutToolWindowFactory : ToolWindowFactory, DumbAware {
     override fun shouldBeAvailable(project: Project): Boolean = true
 }
 
-private class DRiftScoutPanel(private val project: Project) : JPanel(BorderLayout()) {
+private class DRiftScoutPanel(
+    private val project: Project,
+    parentDisposable: Disposable
+) : JPanel(BorderLayout()) {
 
     private val bodyPanel = JPanel().apply {
         layout = BoxLayout(this, BoxLayout.Y_AXIS)
@@ -59,6 +72,21 @@ private class DRiftScoutPanel(private val project: Project) : JPanel(BorderLayou
     private val errColor = JBColor(Color(0xDC2626), Color(0xF87171))
     private val warnColor = JBColor(Color(0xB45309), Color(0xFBBF24))
     private val okColor = JBColor(Color(0x059669), Color(0x34D399))
+
+    @Volatile
+    private var lastTrackedFile: VirtualFile? = null
+
+    @Volatile
+    private var pendingRefreshFile: VirtualFile? = null
+
+    // Coalesces rapid typing and multi-slot Alt+Enter PSI rewrites into one crisp EDT refresh
+    private val refreshTimer = Timer(150) {
+        if (!project.isDisposed) {
+            refreshFromEditor(pendingRefreshFile)
+        }
+    }.apply {
+        isRepeats = false
+    }
 
     init {
         val header = JPanel(BorderLayout()).apply {
@@ -88,7 +116,11 @@ private class DRiftScoutPanel(private val project: Project) : JPanel(BorderLayou
         )
         add(footer, BorderLayout.SOUTH)
 
-        project.messageBus.connect().subscribe(
+        Disposer.register(parentDisposable) {
+            refreshTimer.stop()
+        }
+
+        project.messageBus.connect(parentDisposable).subscribe(
             FileEditorManagerListener.FILE_EDITOR_MANAGER,
             object : FileEditorManagerListener {
                 override fun selectionChanged(event: FileEditorManagerEvent) {
@@ -97,24 +129,72 @@ private class DRiftScoutPanel(private val project: Project) : JPanel(BorderLayou
             }
         )
 
+        EditorFactory.getInstance().eventMulticaster.addDocumentListener(
+            object : DocumentListener {
+                override fun documentChanged(event: DocumentEvent) {
+                    if (project.isDisposed) return
+                    val vf = FileDocumentManager.getInstance().getFile(event.document) ?: return
+                    if (DRiftCoachPackAnalyzer.isCoachPackFileName(vf.name) || vf == lastTrackedFile) {
+                        scheduleRefresh(vf)
+                    }
+                }
+            },
+            parentDisposable
+        )
+
         refreshFromEditor(null)
+    }
+
+    private fun scheduleRefresh(vf: VirtualFile) {
+        pendingRefreshFile = vf
+        ApplicationManager.getApplication().invokeLater({
+            if (!project.isDisposed) {
+                refreshTimer.restart()
+            }
+        }, project.disposed)
+    }
+
+    private fun readLiveDocumentText(vf: VirtualFile): String? {
+        return runCatching {
+            ReadAction.compute<String?, RuntimeException> {
+                FileDocumentManager.getInstance().getDocument(vf)?.text
+            }
+        }.getOrNull()
+    }
+
+    private fun isCoachPackVirtualFile(vf: VirtualFile): Boolean {
+        if (DRiftCoachPackAnalyzer.isCoachPackFileName(vf.name)) return true
+        if (!vf.name.endsWith(".json", ignoreCase = true)) return false
+        val text = readLiveDocumentText(vf) ?: return false
+        return DRiftCoachPackAnalyzer.looksLikeCoachPackJson(text)
     }
 
     private fun refreshFromEditor(explicitFile: VirtualFile?) {
         val activeFile = explicitFile ?: FileEditorManager.getInstance(project).selectedFiles.firstOrNull()
         val projectRoot = project.basePath?.let { Path.of(it) }
 
-        val targetPath: Path? = when {
-            activeFile != null && DRiftCoachPackAnalyzer.isCoachPackFileName(activeFile.name) ->
-                Path.of(activeFile.path)
-            projectRoot != null && Files.isRegularFile(projectRoot.resolve("examples/c9-vs-lyon-bo5.drift.json")) ->
-                projectRoot.resolve("examples/c9-vs-lyon-bo5.drift.json")
-            else -> null
+        val targetVf: VirtualFile?
+        val targetPath: Path?
+        when {
+            activeFile != null && isCoachPackVirtualFile(activeFile) -> {
+                targetVf = activeFile
+                targetPath = Path.of(activeFile.path)
+            }
+            projectRoot != null && Files.isRegularFile(projectRoot.resolve("examples/c9-vs-lyon-bo5.drift.json")) -> {
+                val examplePath = projectRoot.resolve("examples/c9-vs-lyon-bo5.drift.json")
+                targetPath = examplePath
+                targetVf = LocalFileSystem.getInstance().findFileByNioFile(examplePath)
+            }
+            else -> {
+                targetVf = null
+                targetPath = null
+            }
         }
+        lastTrackedFile = targetVf
 
         bodyPanel.removeAll()
 
-        if (targetPath == null || !Files.isRegularFile(targetPath)) {
+        if (targetPath == null || (targetVf == null && !Files.isRegularFile(targetPath))) {
             bodyPanel.add(JBLabel("No *.drift.json Coach Pack open in editor."))
             statusLabel.text = "Export a Coach Pack from d-Rift web studio or open examples/c9-vs-lyon-bo5.drift.json"
             bodyPanel.revalidate()
@@ -122,7 +202,9 @@ private class DRiftScoutPanel(private val project: Project) : JPanel(BorderLayou
             return
         }
 
-        val jsonText = runCatching { Files.readString(targetPath) }.getOrNull()
+        // Read live in-memory editor Document first so Alt+Enter quick-fixes update immediately without Ctrl+S
+        val jsonText = targetVf?.let { readLiveDocumentText(it) }
+            ?: runCatching { Files.readString(targetPath) }.getOrNull()
         val dataDir = DRiftCoachPackAnalyzer.findPublicDataDir(targetPath.parent ?: projectRoot)
         val report = jsonText?.let { DRiftCoachPackAnalyzer.analyze(it, dataDir) }
 

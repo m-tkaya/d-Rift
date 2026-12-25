@@ -333,7 +333,8 @@ class OnlineDraftHistory:
             self.team_elo[tid] = 1380.0 if self.team_tiers.get(tid) == "tier2" else 1500.0
         return self.team_elo[tid]
 
-    def _prior_role_weights(self, pri: tuple[str, ...]) -> dict[str, float]:
+    @staticmethod
+    def prior_role_weights(pri: tuple[str, ...]) -> dict[str, float]:
         if len(pri) == 1:
             return {pri[0]: 3.0}
         if len(pri) == 2:
@@ -351,7 +352,7 @@ class OnlineDraftHistory:
             pri = get_champ_trait(cn).prior_roles
             denom = tot + 3.0
             if tot == 0:
-                pri_w = self._prior_role_weights(pri)
+                pri_w = self.prior_role_weights(pri)
                 out[cn] = {r: pri_w.get(r, 0.0) / denom for r in ROLES}
             else:
                 pri_share = 3.0 / max(1, len(pri))
@@ -416,8 +417,8 @@ class OnlineDraftHistory:
             m_fp1[c] = fp_v
         return m_pick, m_ban, m_pres, m_fp1
 
-    def _recency_team_rates(
-        self,
+    @staticmethod
+    def recency_team_rates(
         log_entries: list[tuple[Any, str]],
         game_dts: list[Any],
         ref_dt: Any,
@@ -459,7 +460,7 @@ class OnlineDraftHistory:
                 hot[ch_h] = 0.35 + 0.15 * min(3, rec_win[ch_h])
         return aff, hot
 
-    def _synergy_log_lift(self, c1: str, c2: str) -> float:
+    def synergy_log_lift(self, c1: str, c2: str) -> float:
         """Exact co-pick log-lift (co_n >= 3, both champs >= 4 picks), shared with TS."""
         c1_tot = self.champ_total_picks[c1]
         c2_tot = self.champ_total_picks[c2]
@@ -474,7 +475,7 @@ class OnlineDraftHistory:
         ll = max(-0.5, min(1.8, math.log(lift)))
         return ll if abs(ll) >= 0.08 else 0.0
 
-    def _counter_log_lift(self, enemy: str, response: str) -> float:
+    def counter_log_lift(self, enemy: str, response: str) -> float:
         """Exact counter-pick response log-lift (resp_n >= 3), shared with TS."""
         r_tot = self.champ_total_picks[response]
         en_tot = self.champ_total_picks[enemy]
@@ -488,7 +489,7 @@ class OnlineDraftHistory:
         ll = max(-0.4, min(1.5, math.log(lift_c)))
         return ll if abs(ll) >= 0.08 else 0.0
 
-    def _setup_ban_log_lift(self, b_ch: str, p_ch: str, patch_major: int) -> float:
+    def setup_ban_log_lift(self, b_ch: str, p_ch: str, patch_major: int) -> float:
         """Patch-major stratified Phase-1 Ban -> Pick log-lift (btp_n >= 4), shared with TS."""
         gm = self.games_by_major.get(patch_major, 0)
         if gm < 30:
@@ -558,28 +559,28 @@ class OnlineDraftHistory:
 
         act_dts = self.team_game_dts.get(acting_team_id, [])
         opp_dts = self.team_game_dts.get(opp_team_id, [])
-        our_p1_picks = self._recency_team_rates(
+        our_p1_picks = self.recency_team_rates(
             self.team_p1_picks_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
         )
-        our_all_picks = self._recency_team_rates(
+        our_all_picks = self.recency_team_rates(
             self.team_all_picks_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
         )
-        opp_p1_picks = self._recency_team_rates(
+        opp_p1_picks = self.recency_team_rates(
             self.team_p1_picks_log.get(opp_team_id, []), opp_dts, game_dt, prior_denom=8.0
         )
-        opp_all_picks = self._recency_team_rates(
+        opp_all_picks = self.recency_team_rates(
             self.team_all_picks_log.get(opp_team_id, []), opp_dts, game_dt, prior_denom=8.0
         )
-        p1_ban_rates = self._recency_team_rates(
+        p1_ban_rates = self.recency_team_rates(
             self.team_p1_bans_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
         )
-        p2_ban_rates = self._recency_team_rates(
+        p2_ban_rates = self.recency_team_rates(
             self.team_p2_bans_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
         )
-        resp_opp_rates = self._recency_team_rates(
+        resp_opp_rates = self.recency_team_rates(
             self.bans_against_log.get(opp_team_id, []), opp_dts, game_dt, prior_denom=8.0
         )
-        resp_our_rates = self._recency_team_rates(
+        resp_our_rates = self.recency_team_rates(
             self.bans_against_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
         )
 
@@ -601,9 +602,9 @@ class OnlineDraftHistory:
                 mpr = meta_pres.get(cn, 0.0)
                 mfp = meta_fp1.get(cn, 0.0)
                 oa = our_aff.get(cn, 0.0)
-                syn_s = sum(self._synergy_log_lift(cn, ally) for ally in our_picks_so_far)
-                ctr_s = sum(self._counter_log_lift(enemy, cn) for enemy in opp_picks_so_far)
-                set_s = sum(self._setup_ban_log_lift(b_ch, cn, patch_major) for b_ch in our_bans_so_far)
+                syn_s = sum(self.synergy_log_lift(cn, ally) for ally in our_picks_so_far)
+                ctr_s = sum(self.counter_log_lift(enemy, cn) for enemy in opp_picks_so_far)
+                set_s = sum(self.setup_ban_log_lift(b_ch, cn, patch_major) for b_ch in our_bans_so_far)
                 c_dmg = 0.0
                 c_frt = 0.0
                 if len(our_picks_so_far) >= 3:
@@ -679,7 +680,7 @@ class OnlineDraftHistory:
                 cb2 = p2_ban_rates.get(cn, 0.0)
                 ro = resp_opp_rates.get(cn, 0.0)
                 duo_b = sum(
-                    min(1.6, max(0.0, self._synergy_log_lift(cn, el))) for el in opp_picks_so_far
+                    min(1.6, max(0.0, self.synergy_log_lift(cn, el))) for el in opp_picks_so_far
                 )
                 rows.append([
                     math.log(max(0.015, opp_role_fit)),
@@ -742,13 +743,13 @@ class OnlineDraftHistory:
             our_open_roles = infer_open_roles_distribution(our_picks_so_far, role_probs)
             opp_open_roles = infer_open_roles_distribution(opp_picks_so_far, role_probs)
             act_dts = self.team_game_dts.get(acting_team_id, [])
-            p1_pick_rates = self._recency_team_rates(
+            p1_pick_rates = self.recency_team_rates(
                 self.team_p1_picks_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
             )
-            p1_ban_rates = self._recency_team_rates(
+            p1_ban_rates = self.recency_team_rates(
                 self.team_p1_bans_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
             )
-            p2_ban_rates = self._recency_team_rates(
+            p2_ban_rates = self.recency_team_rates(
                 self.team_p2_bans_log.get(acting_team_id, []), act_dts, game_dt, prior_denom=8.0
             )
             our_aff: dict[str, float] = collections.defaultdict(float)
@@ -1005,24 +1006,24 @@ def _comp_structure_score(champs: list[str]) -> float:
 
 
 def _fit_nonneg_symmetric_l2_logistic(
-    X: np.ndarray, y: np.ndarray, l2_reg: float = 25.0, max_iter: int = 400
+    x_mat: np.ndarray, y: np.ndarray, l2_reg: float = 25.0, max_iter: int = 400
 ) -> np.ndarray:
     """
     Standardized, Strictly Symmetric, Non-Negative L2 Logistic Regression (NO intercept!).
-    Uses FISTA projected gradient descent (`w >= 0.0`) on symmetrized `(X_std, y) + (-X_std, 1-y)`.
+    Uses FISTA projected gradient descent (`w >= 0.0`) on symmetrized `(x_std, y) + (-x_std, 1-y)`.
     Guarantees:
       1. `intercept == 0.0` identically -> `P(A) + P(B) === 1.0000` (MaxSymErr = 0.0).
       2. `all(w >= 0.0)` identically -> ZERO inverted negative weights on monotonic features!
       3. Fair L2 regularization across different feature scales via z-score standardization.
     """
-    stds = np.maximum(np.std(X, axis=0), 1e-3)
-    X_std = X / stds
-    X_sym = np.vstack([X_std, -X_std])
+    stds = np.maximum(np.std(x_mat, axis=0), 1e-3)
+    x_std = x_mat / stds
+    x_sym = np.vstack([x_std, -x_std])
     y_sym = np.concatenate([y, 1.0 - y])
-    n_features = X_sym.shape[1]
+    n_features = x_sym.shape[1]
 
     # Lipschitz upper bound for 0.25 * X^T X + 2*l2*I
-    spec = float(np.linalg.norm(X_sym, ord=2) ** 2) * 0.25 + 2.0 * l2_reg
+    spec = float(np.linalg.norm(x_sym, ord=2) ** 2) * 0.25 + 2.0 * l2_reg
     lr = 1.0 / max(1.0, spec)
 
     w = np.zeros(n_features, dtype=np.float64)
@@ -1030,9 +1031,9 @@ def _fit_nonneg_symmetric_l2_logistic(
     t_k = 1.0
 
     for _ in range(max_iter):
-        z = np.clip(X_sym @ v, -20.0, 20.0)
+        z = np.clip(x_sym @ v, -20.0, 20.0)
         p = 1.0 / (1.0 + np.exp(-z))
-        grad = X_sym.T @ (p - y_sym) + (2.0 * l2_reg) * v
+        grad = x_sym.T @ (p - y_sym) + (2.0 * l2_reg) * v
         w_next = np.maximum(0.0, v - lr * grad)
         t_next = 0.5 * (1.0 + math.sqrt(1.0 + 4.0 * t_k * t_k))
         v = w_next + ((t_k - 1.0) / t_next) * (w_next - w)
@@ -1116,9 +1117,9 @@ def run_models_and_walkforward_backtest(
 
     # Symmetrized feature matrix (NO intercept col! intercept = 0.0 guaranteed!)
     # Columns: [elo_diff_400, is_blue, is_first_pick, comfort_diff, syn_diff, ctr_diff, gd14_diff, comp_diff, fearless_stress_diff]
-    X_train_rows: list[list[float]] = []
+    x_train_rows: list[list[float]] = []
     y_train_rows: list[float] = []
-    X_test_rows: list[list[float]] = []
+    x_test_rows: list[list[float]] = []
     y_test_rows: list[float] = []
 
     for g in games:
@@ -1378,7 +1379,7 @@ def run_models_and_walkforward_backtest(
                             gd14_sum += (hist.lane_matchup_gd14_sum[(rl, ca, cb)] / (gn + 6.0)) / 1000.0
 
                 comp_s = _comp_structure_score(champs_by_team[rtid])
-                return (c_sum, syn_sum, ctr_sum, gd14_sum, comp_s, -stress_pen)
+                return c_sum, syn_sum, ctr_sum, gd14_sum, comp_s, -stress_pen
 
             f1 = team_draft_features(t1, t2)
             f2 = team_draft_features(t2, t1)
@@ -1395,10 +1396,10 @@ def run_models_and_walkforward_backtest(
             ]
             label_y = 1.0 if g["winner_team_id"] == t1 else 0.0
             if not is_2026_eval:
-                X_train_rows.append(feat_row)
+                x_train_rows.append(feat_row)
                 y_train_rows.append(label_y)
             else:
-                X_test_rows.append(feat_row)
+                x_test_rows.append(feat_row)
                 y_test_rows.append(label_y)
 
         # 3. Record Fearless vault & same-series bans & strictly update online history AFTER scoring
@@ -1483,16 +1484,16 @@ def run_models_and_walkforward_backtest(
         weights_dict[fn] = 0.0
     outcome_eval: dict[str, Any] = {}
 
-    if len(X_train_rows) >= 100 and len(X_test_rows) >= 50:
-        X_tr = np.asarray(X_train_rows, dtype=np.float64)
+    if len(x_train_rows) >= 100 and len(x_test_rows) >= 50:
+        x_tr = np.asarray(x_train_rows, dtype=np.float64)
         y_tr = np.asarray(y_train_rows, dtype=np.float64)
-        X_te = np.asarray(X_test_rows, dtype=np.float64)
+        x_te = np.asarray(x_test_rows, dtype=np.float64)
         y_te = np.asarray(y_test_rows, dtype=np.float64)
 
         # 1. Pure pre-2026 holdout fit (strictly zero 2026 leakage for out-of-sample evaluation!)
-        w_pre26 = _fit_nonneg_symmetric_l2_logistic(X_tr, y_tr, l2_reg=25.0)
-        w_elo_side = _fit_nonneg_symmetric_l2_logistic(X_tr[:, :3], y_tr, l2_reg=25.0)
-        w_side_only = _fit_nonneg_symmetric_l2_logistic(X_tr[:, 1:2], y_tr, l2_reg=15.0)
+        w_pre26 = _fit_nonneg_symmetric_l2_logistic(x_tr, y_tr, l2_reg=25.0)
+        w_elo_side = _fit_nonneg_symmetric_l2_logistic(x_tr[:, :3], y_tr, l2_reg=25.0)
+        w_side_only = _fit_nonneg_symmetric_l2_logistic(x_tr[:, 1:2], y_tr, l2_reg=15.0)
 
         # Evaluate strictly out-of-sample on 2026 using IDENTICAL causal expanding-window
         # side/order decoupling on BOTH the full model AND the Elo+Side baseline (apples-to-apples!):
@@ -1516,18 +1517,18 @@ def run_models_and_walkforward_backtest(
                 w_cur[2] = w_joint_pre26 * (1.0 - share_b)
                 w_base_cur[1] = w_joint_elo_pre26 * share_b
                 w_base_cur[2] = w_joint_elo_pre26 * (1.0 - share_b)
-            z_i = float(np.clip(X_te[i_te] @ w_cur, -20.0, 20.0))
+            z_i = float(np.clip(x_te[i_te] @ w_cur, -20.0, 20.0))
             p_i = 1.0 / (1.0 + math.exp(-z_i))
             p_rev_i = 1.0 / (1.0 + math.exp(z_i))
             p_full_list.append(p_i)
             p_full_rev_list.append(p_rev_i)
 
-            z_base_i = float(np.clip(X_te[i_te, :3] @ w_base_cur, -20.0, 20.0))
+            z_base_i = float(np.clip(x_te[i_te, :3] @ w_base_cur, -20.0, 20.0))
             p_elo_side_list.append(1.0 / (1.0 + math.exp(-z_base_i)))
 
             # Update causal 2026 side/order tallies AFTER predicting game i
-            is_b_i = X_te[i_te, 1] > 0
-            is_f_i = X_te[i_te, 2] > 0
+            is_b_i = x_te[i_te, 1] > 0
+            is_f_i = x_te[i_te, 2] > 0
             y_i = y_te[i_te] > 0.5
             blue_n_run += 1
             blue_w_run += int(y_i if is_b_i else (not y_i))
@@ -1539,7 +1540,7 @@ def run_models_and_walkforward_backtest(
         max_sym_err = float(np.max(np.abs((p_full + p_full_rev) - 1.0)))
 
         p_elo_side = np.asarray(p_elo_side_list, dtype=np.float64)
-        p_side_only = 1.0 / (1.0 + np.exp(-np.clip(X_te[:, 1:2] @ w_side_only, -20.0, 20.0)))
+        p_side_only = 1.0 / (1.0 + np.exp(-np.clip(x_te[:, 1:2] @ w_side_only, -20.0, 20.0)))
         p_coin = np.full_like(y_te, 0.5)
 
         def ll(p_arr: np.ndarray) -> float:
@@ -1551,9 +1552,9 @@ def run_models_and_walkforward_backtest(
 
         # Final deployed weights: keep the unconfounded multivariate non-negative symmetric L2 fit
         # directly on ALL 2025+2026 games (444 decoupled 2026 games naturally separate Blue vs FP!).
-        X_all = np.vstack([X_tr, X_te])
+        x_all = np.vstack([x_tr, x_te])
         y_all = np.concatenate([y_tr, y_te])
-        w_deploy = _fit_nonneg_symmetric_l2_logistic(X_all, y_all, l2_reg=25.0)
+        w_deploy = _fit_nonneg_symmetric_l2_logistic(x_all, y_all, l2_reg=25.0)
         w_joint_dep = float(w_deploy[1] + w_deploy[2])
         share_b_fin = float(w_deploy[1]) / max(1e-6, w_joint_dep) if w_joint_dep > 0 else 0.5
 
@@ -1691,7 +1692,7 @@ def run_models_and_walkforward_backtest(
         if cn in champ_metrics:
             continue
         tr = CHAMP_TRAITS[cn]
-        pri_w = hist._prior_role_weights(tr.prior_roles)
+        pri_w = hist.prior_role_weights(tr.prior_roles)
         rp_zero = {r: round(pri_w.get(r, 0.0) / 3.0, 4) for r in ROLES}
         champ_metrics[cn] = {
             "name": cn,
@@ -1725,30 +1726,41 @@ def run_models_and_walkforward_backtest(
         }
 
     # 2. Export FULL non-trivial recency-weighted Team Habits (zero aggressive clipping!)
+    # Anchor teams whose last match is >90 days before ref_dt (e.g. 2025 LCK / LTA South / Feb-2026
+    # splits) to their own last_seen timestamp so live scouting & draft habits remain meaningful,
+    # while active Summer/Split-3 2026 teams keep exact global ref_dt parity (40/40).
     team_habits: dict[str, dict[str, dict[str, float]]] = {}
     for tid, dts in hist.team_game_dts.items():
         if len(dts) < 4:
             continue
-        p1b = hist._recency_team_rates(hist.team_p1_bans_log.get(tid, []), dts, ref_dt, prior_denom=8.0)
-        p2b = hist._recency_team_rates(hist.team_p2_bans_log.get(tid, []), dts, ref_dt, prior_denom=8.0)
-        p1p = hist._recency_team_rates(hist.team_p1_picks_log.get(tid, []), dts, ref_dt, prior_denom=8.0)
-        allp = hist._recency_team_rates(hist.team_all_picks_log.get(tid, []), dts, ref_dt, prior_denom=8.0)
-        bag = hist._recency_team_rates(hist.bans_against_log.get(tid, []), dts, ref_dt, prior_denom=8.0)
+        team_last_dt = max(dts)
+        team_ref_dt = team_last_dt if (ref_dt - team_last_dt).days > 90 else ref_dt
+        min_keep = 0.008 if team_ref_dt != ref_dt else 0.004
+        p1b = hist.recency_team_rates(hist.team_p1_bans_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
+        p2b = hist.recency_team_rates(hist.team_p2_bans_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
+        p1p = hist.recency_team_rates(hist.team_p1_picks_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
+        allp = hist.recency_team_rates(hist.team_all_picks_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
+        bag = hist.recency_team_rates(hist.bans_against_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
         team_habits[tid] = {
-            "p1_bans": {c: round(v, 4) for c, v in p1b.items() if v >= 0.004},
-            "p2_bans": {c: round(v, 4) for c, v in p2b.items() if v >= 0.004},
-            "p1_picks": {c: round(v, 4) for c, v in p1p.items() if v >= 0.004},
-            "all_picks": {c: round(v, 4) for c, v in allp.items() if v >= 0.004},
-            "bans_against": {c: round(v, 4) for c, v in bag.items() if v >= 0.004},
+            "p1_bans": {c: round(v, 4) for c, v in p1b.items() if v >= min_keep},
+            "p2_bans": {c: round(v, 4) for c, v in p2b.items() if v >= min_keep},
+            "p1_picks": {c: round(v, 4) for c, v in p1p.items() if v >= min_keep},
+            "all_picks": {c: round(v, 4) for c, v in allp.items() if v >= min_keep},
+            "bans_against": {c: round(v, 4) for c, v in bag.items() if v >= min_keep},
         }
 
-    # 3. Export EXACT pre-decayed player affinity & hot maps at `ref_dt` (for per-team injection!)
+    # 3. Export EXACT pre-decayed player affinity & hot maps (era-anchored for >90d inactive players!)
     player_live_affinity: dict[str, dict[str, float]] = {}
     player_live_hot: dict[str, dict[str, float]] = {}
-    for pid in hist.player_history:
-        p_aff, p_hot = hist.player_affinity_single(pid, ref_dt)
+    for pid, phist in hist.player_history.items():
+        if not phist:
+            continue
+        pl_last_dt = max(dt_p for dt_p, _, _ in phist)
+        pl_ref_dt = pl_last_dt if (ref_dt - pl_last_dt).days > 90 else ref_dt
+        min_aff = 0.010 if pl_ref_dt != ref_dt else 0.005
+        p_aff, p_hot = hist.player_affinity_single(pid, pl_ref_dt)
         if p_aff:
-            player_live_affinity[pid] = {c: round(v, 4) for c, v in p_aff.items() if v >= 0.005}
+            player_live_affinity[pid] = {c: round(v, 4) for c, v in p_aff.items() if v >= min_aff}
         if p_hot:
             player_live_hot[pid] = {c: round(v, 4) for c, v in p_hot.items()}
 
@@ -1760,7 +1772,7 @@ def run_models_and_walkforward_backtest(
     for (c1, c2), dn in hist.duo_games.items():
         if dn < 3:
             continue
-        ll_s = hist._synergy_log_lift(c1, c2)
+        ll_s = hist.synergy_log_lift(c1, c2)
         if ll_s != 0.0:
             synergy_lifts[f"{min(c1, c2)}|{max(c1, c2)}"] = round(ll_s, 4)
         if dn >= 5:
@@ -1788,7 +1800,7 @@ def run_models_and_walkforward_backtest(
     for (en_c, resp_c), rn in hist.counter_pick_after.items():
         if rn < 3:
             continue
-        ll_c = hist._counter_log_lift(en_c, resp_c)
+        ll_c = hist.counter_log_lift(en_c, resp_c)
         if ll_c != 0.0:
             counter_lifts[f"{en_c}|{resp_c}"] = round(ll_c, 4)
         if rn >= 5:
@@ -1809,7 +1821,7 @@ def run_models_and_walkforward_backtest(
     for (b_c, p_c), bn in hist.ban_then_pick_by_major[latest_patch_major].items():
         if bn < 4:
             continue
-        ll_b = hist._setup_ban_log_lift(b_c, p_c, latest_patch_major)
+        ll_b = hist.setup_ban_log_lift(b_c, p_c, latest_patch_major)
         if ll_b > 0.0:
             setup_lifts[f"{b_c}|{p_c}"] = round(ll_b, 4)
             b_tot = max(1, hist.p1_bans_by_major[latest_patch_major][b_c])

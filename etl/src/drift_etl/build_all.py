@@ -764,6 +764,7 @@ def build_all_bundles(
                     "avg_control_wards": pl.get("avg_control_wards"),
                     "avg_wards_cleared_per_min": pl.get("avg_wards_cleared_per_min"),
                     "avg_solo_kills": pl.get("avg_solo_kills"),
+                    "avg_solo_deaths": pl.get("avg_solo_deaths"),
                     "avg_early_deaths_14m": pl.get("avg_early_deaths_14m"),
                     "avg_kp": pl.get("avg_kp"),
                     "avg_kda": pl.get("avg_kda"),

@@ -67,7 +67,7 @@ jobs:
       - name: Run JetBrains Qodana (Python Community)
         uses: JetBrains/qodana-action@v2026.3
         with:
-          args: --source-directory etl/src
+          args: --only-directory etl/src
 
   jetbrains-plugin:
     name: JetBrains Kotlin IDE Plugin (JUnit 5 + buildPlugin)

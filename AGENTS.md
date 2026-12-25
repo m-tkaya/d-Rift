@@ -13,7 +13,7 @@ Every AI coding agent (Antigravity, JetBrains Junie, JetBrains Air, or any subag
    - Display Riot's full official legal boilerplate + GRID attribution in both `README.md` and the live app footer:
      *"Match data is provided by GRID. d-Rift is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc."*
    - NEVER add LCU hooks, memory readers, or live screen-OCR cheats. Stage support is delivered via a Riot-compliant **1-Page Printable Stage Sheet (`@media print`)**.
-3. **English-Only Public UI (`COMP-06`):** Public web application runs cleanly in global `en` (English) without a single-region navbar switcher; verified `i18n` architecture remains intact underneath for post-hackathon global localization.
+3. **English-Only Public UI (`COMP-06`):** Public web application runs cleanly in global `en` (English) matching global pro League of Legends coaching tools.
 4. **Zero Paid Runtime Dependencies (`COMP-08`):** Deployed web app MUST operate at **$0 runtime cost** with zero required API keys through February 3, 2027 (any LLM narrator feature MUST be strictly optional BYOK with full deterministic default).
 5. **JetBrains Tooling Evidence (`COMP-07`):** Maintain clean `.idea/` project config (excluding user-private `workspace.xml`) and accurate `AI_SHOWCASE.md`.
 

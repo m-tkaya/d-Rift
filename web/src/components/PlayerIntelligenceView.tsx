@@ -82,15 +82,23 @@ type SortKey =
   | "win_rate"
   | "comfort_count_ge3";
 
-function normRadarScore(val: number | null | undefined, base: number | undefined, isDiff = false): number {
+function normRadarScore(
+  val: number | null | undefined,
+  base: number | undefined,
+  opts?: { isDiff?: boolean; spreadFrac?: number; diffSpread?: number }
+): number {
   if (val === null || val === undefined) return 50;
-  if (isDiff) {
-    // Map GD@14 (-600..+600) cleanly to [10..95] centered uniformly at 50
-    return Math.round(Math.max(10, Math.min(98, 50 + (val / 600) * 42)));
+  if (opts?.isDiff) {
+    // Map GD@14 (-600..+600) cleanly to [15..92] centered uniformly at 50
+    const diffScale = opts.diffSpread ?? 600;
+    return Math.round(Math.max(15, Math.min(92, 50 + (val / diffScale) * 38)));
   }
   const b = base && base > 0 ? base : 1;
-  // Ratio vs Tier-1 role baseline -> 1.0x = 50 (uniform hexagon!), 1.4x = 90, 0.6x = 10
-  return Math.round(Math.max(10, Math.min(98, 50 + ((val - b) / b) * 100)));
+  const spread = opts?.spreadFrac ?? 0.25;
+  const relDelta = (val - b) / b;
+  // Normalize each metric by its typical role spread so low-variance stats (GPM, CS/m)
+  // and high-variance stats (KDA, Control Wards) span [15..92] fairly around 50.
+  return Math.round(Math.max(15, Math.min(92, 50 + (relDelta / spread) * 35)));
 }
 
 function fmtVal(v: number | null | undefined, suffix = "", signed = false): string {
@@ -313,13 +321,13 @@ export function PlayerIntelligenceView({
   const oppPl = oppLineup[selectedRole];
   const roleBase = teamsIndex.role_baselines?.[selectedRole] ?? {};
 
-  // Build uniform-baseline (50) 6-axis radar with REAL units for tooltip inspection
+  // Build uniform-baseline (50) 6-axis radar with metric-appropriate role spreads and REAL units for tooltip inspection
   const h2hRadarData = useMemo(() => {
     return [
       {
         axis: t(locale, "metric_gd14"),
-        our: normRadarScore(ourPl.avg_gd14, 0, true),
-        opp: normRadarScore(oppPl.avg_gd14, 0, true),
+        our: normRadarScore(ourPl.avg_gd14, 0, { isDiff: true, diffSpread: 600 }),
+        opp: normRadarScore(oppPl.avg_gd14, 0, { isDiff: true, diffSpread: 600 }),
         avg: 50,
         ourRaw: fmtVal(ourPl.avg_gd14, "g", true),
         oppRaw: fmtVal(oppPl.avg_gd14, "g", true),
@@ -327,8 +335,8 @@ export function PlayerIntelligenceView({
       },
       {
         axis: t(locale, "metric_gpm"),
-        our: normRadarScore(ourPl.avg_gpm, roleBase.avg_gpm),
-        opp: normRadarScore(oppPl.avg_gpm, roleBase.avg_gpm),
+        our: normRadarScore(ourPl.avg_gpm, roleBase.avg_gpm, { spreadFrac: 0.12 }),
+        opp: normRadarScore(oppPl.avg_gpm, roleBase.avg_gpm, { spreadFrac: 0.12 }),
         avg: 50,
         ourRaw: fmtVal(ourPl.avg_gpm, " g/m"),
         oppRaw: fmtVal(oppPl.avg_gpm, " g/m"),
@@ -336,8 +344,8 @@ export function PlayerIntelligenceView({
       },
       {
         axis: t(locale, "metric_ctrl_wards"),
-        our: normRadarScore(ourPl.avg_control_wards, roleBase.avg_control_wards),
-        opp: normRadarScore(oppPl.avg_control_wards, roleBase.avg_control_wards),
+        our: normRadarScore(ourPl.avg_control_wards, roleBase.avg_control_wards, { spreadFrac: 0.45 }),
+        opp: normRadarScore(oppPl.avg_control_wards, roleBase.avg_control_wards, { spreadFrac: 0.45 }),
         avg: 50,
         ourRaw: ourPl.avg_control_wards !== null && ourPl.avg_control_wards !== undefined ? `${ourPl.avg_control_wards.toFixed(1)}/g` : "—",
         oppRaw: oppPl.avg_control_wards !== null && oppPl.avg_control_wards !== undefined ? `${oppPl.avg_control_wards.toFixed(1)}/g` : "—",
@@ -345,8 +353,8 @@ export function PlayerIntelligenceView({
       },
       {
         axis: t(locale, "metric_kp"),
-        our: normRadarScore(ourPl.avg_kp, roleBase.avg_kp),
-        opp: normRadarScore(oppPl.avg_kp, roleBase.avg_kp),
+        our: normRadarScore(ourPl.avg_kp, roleBase.avg_kp, { spreadFrac: 0.15 }),
+        opp: normRadarScore(oppPl.avg_kp, roleBase.avg_kp, { spreadFrac: 0.15 }),
         avg: 50,
         ourRaw: fmtVal(ourPl.avg_kp, "%"),
         oppRaw: fmtVal(oppPl.avg_kp, "%"),
@@ -354,8 +362,8 @@ export function PlayerIntelligenceView({
       },
       {
         axis: t(locale, "metric_kda"),
-        our: normRadarScore(ourPl.avg_kda, roleBase.avg_kda),
-        opp: normRadarScore(oppPl.avg_kda, roleBase.avg_kda),
+        our: normRadarScore(ourPl.avg_kda, roleBase.avg_kda, { spreadFrac: 0.45 }),
+        opp: normRadarScore(oppPl.avg_kda, roleBase.avg_kda, { spreadFrac: 0.45 }),
         avg: 50,
         ourRaw: ourPl.avg_kda !== null && ourPl.avg_kda !== undefined ? ourPl.avg_kda.toFixed(2) : "—",
         oppRaw: oppPl.avg_kda !== null && oppPl.avg_kda !== undefined ? oppPl.avg_kda.toFixed(2) : "—",
@@ -363,8 +371,8 @@ export function PlayerIntelligenceView({
       },
       {
         axis: t(locale, "metric_vis_m"),
-        our: normRadarScore(ourPl.avg_vision_per_min, roleBase.avg_vision_per_min),
-        opp: normRadarScore(oppPl.avg_vision_per_min, roleBase.avg_vision_per_min),
+        our: normRadarScore(ourPl.avg_vision_per_min, roleBase.avg_vision_per_min, { spreadFrac: 0.25 }),
+        opp: normRadarScore(oppPl.avg_vision_per_min, roleBase.avg_vision_per_min, { spreadFrac: 0.25 }),
         avg: 50,
         ourRaw: ourPl.avg_vision_per_min !== null && ourPl.avg_vision_per_min !== undefined ? `${ourPl.avg_vision_per_min.toFixed(2)}/m` : "—",
         oppRaw: oppPl.avg_vision_per_min !== null && oppPl.avg_vision_per_min !== undefined ? `${oppPl.avg_vision_per_min.toFixed(2)}/m` : "—",
@@ -484,11 +492,28 @@ export function PlayerIntelligenceView({
     }
   };
 
+  const fmtSoloKD = (
+    k: number | null | undefined,
+    d: number | null | undefined
+  ): string => {
+    if (k === null || k === undefined) return "—";
+    const dStr = d !== null && d !== undefined ? d.toFixed(2) : "—";
+    const net = d !== null && d !== undefined ? k - d : null;
+    const netStr =
+      net !== null ? ` (Net ${net >= 0 ? "+" : ""}${net.toFixed(2)})` : "";
+    return `${k.toFixed(2)} / ${dStr}${netStr}`;
+  };
+
   const allStatRows: Array<{
     label: string;
+    tooltip?: string;
     ourVal: number | null | undefined;
     oppVal: number | null | undefined;
     baseVal?: number;
+    ourDisplay?: string;
+    oppDisplay?: string;
+    baseDisplay?: string;
+    skipCompare?: boolean;
     lowerIsBetter?: boolean;
     fmt: (v: number | null | undefined) => string;
   }> = [
@@ -542,10 +567,28 @@ export function PlayerIntelligenceView({
       fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(2)}/m` : "—"),
     },
     {
-      label: t(locale, "metric_solo_kills"),
-      ourVal: ourPl.avg_solo_kills,
-      oppVal: oppPl.avg_solo_kills,
-      baseVal: roleBase.avg_solo_kills,
+      label:
+        roleBase.avg_solo_deaths !== undefined
+          ? "Solo K / D · Net Solo K−D"
+          : "Solo K / D (vs Role Avg K · Net Solo K−D)",
+      tooltip:
+        "Solo Kills / Solo Deaths per game — highlighted leader compares Net Solo K−D.",
+      ourVal:
+        ourPl.avg_solo_kills !== null && ourPl.avg_solo_kills !== undefined
+          ? ourPl.avg_solo_kills - (ourPl.avg_solo_deaths ?? 0)
+          : null,
+      oppVal:
+        oppPl.avg_solo_kills !== null && oppPl.avg_solo_kills !== undefined
+          ? oppPl.avg_solo_kills - (oppPl.avg_solo_deaths ?? 0)
+          : null,
+      ourDisplay: fmtSoloKD(ourPl.avg_solo_kills, ourPl.avg_solo_deaths),
+      oppDisplay: fmtSoloKD(oppPl.avg_solo_kills, oppPl.avg_solo_deaths),
+      baseDisplay:
+        roleBase.avg_solo_kills !== undefined
+          ? roleBase.avg_solo_deaths !== undefined
+            ? `${roleBase.avg_solo_kills.toFixed(2)} / ${roleBase.avg_solo_deaths.toFixed(2)}`
+            : `Avg K ${roleBase.avg_solo_kills.toFixed(2)}`
+          : undefined,
       fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(2)}` : "—"),
     },
     {
@@ -585,13 +628,21 @@ export function PlayerIntelligenceView({
       fmt: (v) => fmtVal(v, "%"),
     },
     {
-      label: `${t(locale, "metric_p1_blind")} / ${t(locale, "metric_p2_counter")}`,
+      label: "Blind Pick % / Counter Pick %",
+      tooltip:
+        "True same-role draft order: % of games picked before (Blind) vs after (Counter) the opposing laner.",
       ourVal: ourPl.p1_blind_rate,
       oppVal: oppPl.p1_blind_rate,
-      fmt: () =>
+      skipCompare: true,
+      ourDisplay:
         ourPl.p1_blind_rate !== null && ourPl.p1_blind_rate !== undefined
           ? `${Math.round(ourPl.p1_blind_rate * 100)}% / ${Math.round((ourPl.p2_counter_rate ?? 0) * 100)}%`
           : "—",
+      oppDisplay:
+        oppPl.p1_blind_rate !== null && oppPl.p1_blind_rate !== undefined
+          ? `${Math.round(oppPl.p1_blind_rate * 100)}% / ${Math.round((oppPl.p2_counter_rate ?? 0) * 100)}%`
+          : "—",
+      fmt: () => "—",
     },
   ];
   const statRows = allStatRows.filter(
@@ -599,17 +650,22 @@ export function PlayerIntelligenceView({
   );
 
   const renderPoolTable = (team: TeamDossier, pl: PlayerProfile) => (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto max-w-full">
       <table className="w-full text-left font-mono text-[11px] tabular-nums">
         <thead className="border-b border-white/10 text-[9.5px] uppercase text-[#8E8E99]">
           <tr>
-            <th className="py-2 pr-2">{locale === "tr" ? "Şampiyon" : "Champion"}</th>
-            <th className="py-2 px-1.5">{locale === "tr" ? "G–M" : "W–L"}</th>
+            <th className="py-2 pr-2">Champion</th>
+            <th className="py-2 px-1.5">W–L</th>
             <th className="py-2 px-1.5">GD@14</th>
             <th className="py-2 px-1.5">KDA</th>
             <th className="py-2 px-1.5">KP%</th>
-            <th className="py-2 px-1.5">P1/P2</th>
-            <th className="py-2 pl-1.5 text-right">{locale === "tr" ? "Kanıt" : "Proof"}</th>
+            <th
+              className="py-2 px-1.5 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
+              title="Blind Pick count / Counter Pick count (same-role draft order vs opposing laner)"
+            >
+              Blind/Ctr
+            </th>
+            <th className="py-2 pl-1.5 text-right">Proof</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-white/[0.05]">
@@ -692,47 +748,47 @@ export function PlayerIntelligenceView({
   const oppTopChamp = oppPl.pool[0]?.champion;
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-7 min-w-0 max-w-full">
       {/* Header + Mode Switcher */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="max-w-2xl">
-          <h1 className="font-broadcast text-[36px] sm:text-[44px] font-extrabold uppercase tracking-[-0.015em] text-white leading-none">
+      <div className="flex flex-wrap items-end justify-between gap-4 min-w-0">
+        <div className="max-w-2xl min-w-0">
+          <h1 className="font-broadcast text-[32px] sm:text-[44px] font-extrabold uppercase tracking-[-0.015em] text-white leading-none break-words">
             {t(locale, "player_lab_title")}
           </h1>
           <p className="mt-1.5 text-[13.5px] text-[#94A3B8]">
-            {locale === "tr"
-              ? `13 koridor & ekonomi metriği · ${teamsIndex.players_directory?.length ?? 0} profesyonel oyuncu · Şampiyon Counter & 2v2 matrisi`
-              : `13 role-normalized laning & economy metrics · ${teamsIndex.players_directory?.length ?? 0} pro starters · Counter & 2v2 matrix`}
+            {statRows.length} role-normalized laning & economy metrics · {teamsIndex.players_directory?.length ?? 0} pro starters · Counter & 2v2 matrix
           </p>
         </div>
 
-        <SegmentedTabs
-          layoutId="player-lab-mode"
-          value={mode}
-          onChange={(nextMode) => {
-            setMode(nextMode);
-            if (nextMode !== "directory") setInspectedGlobal(null);
-          }}
-          size="md"
-          options={[
-            { id: "h2h", label: t(locale, "player_mode_h2h") },
-            {
-              id: "directory",
-              label: t(locale, "player_mode_directory"),
-              badge: `(${teamsIndex.players_directory?.length ?? 0})`,
-            },
-            { id: "matrix", label: t(locale, "player_mode_matrix") },
-          ]}
-        />
+        <div className="max-w-full overflow-x-auto">
+          <SegmentedTabs
+            layoutId="player-lab-mode"
+            value={mode}
+            onChange={(nextMode) => {
+              setMode(nextMode);
+              if (nextMode !== "directory") setInspectedGlobal(null);
+            }}
+            size="md"
+            options={[
+              { id: "h2h", label: t(locale, "player_mode_h2h") },
+              {
+                id: "directory",
+                label: t(locale, "player_mode_directory"),
+                badge: `(${teamsIndex.players_directory?.length ?? 0})`,
+              },
+              { id: "matrix", label: t(locale, "player_mode_matrix") },
+            ]}
+          />
+        </div>
       </div>
 
       {/* ================= MODE 1: 5-LANE CINEMATIC DUAL-SPLASH HEAD-TO-HEAD ================= */}
       {mode === "h2h" && (
-        <div className="space-y-6">
+        <div className="space-y-6 min-w-0">
           {/* 5-Lane Interactive Selector Strip (Stacked dual-row cards: full player names, zero ellipsis, aligned single-line headers) */}
           <div
             role="group"
-            aria-label={locale === "tr" ? "5 koridor 1v1 seçici" : "5-lane 1v1 selector"}
+            aria-label="5-lane 1v1 selector"
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
           >
             {ROLES.map((r) => {
@@ -740,15 +796,13 @@ export function PlayerIntelligenceView({
               const pB = oppLineup[r];
               const gdDiff = Math.round((pA.avg_gd14 ?? 0) - (pB.avg_gd14 ?? 0));
               const isAct = selectedRole === r;
-              const isTr = locale === "tr";
-              const poolUnit = isTr ? "k" : "c";
               return (
                 <button
                   key={r}
                   type="button"
                   aria-pressed={isAct}
                   onClick={() => setSelectedRole(r)}
-                  className={`interactive-card rounded-2xl p-3.5 text-left space-y-2.5 cursor-pointer ${
+                  className={`interactive-card rounded-2xl p-3.5 text-left space-y-2.5 cursor-pointer min-w-0 ${
                     isAct
                       ? "!border-[#38BDF8]/65 !bg-[#38BDF8]/14 shadow-[0_12px_32px_-12px_rgba(56,189,248,0.55)]"
                       : ""
@@ -784,11 +838,10 @@ export function PlayerIntelligenceView({
                         </span>
                       </span>
                       <span
-                        title={isTr ? "KDA · 3+ maç konfor havuzu" : "KDA · 3+g comfort pool"}
+                        title="KDA · 3+g comfort pool"
                         className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
                       >
-                        {pA.avg_kda?.toFixed(1) ?? "—"} · {pA.comfort_count_ge3}
-                        {poolUnit}
+                        {pA.avg_kda?.toFixed(1) ?? "—"} · {pA.comfort_count_ge3}c
                       </span>
                     </div>
 
@@ -803,11 +856,10 @@ export function PlayerIntelligenceView({
                         </span>
                       </span>
                       <span
-                        title={isTr ? "KDA · 3+ maç konfor havuzu" : "KDA · 3+g comfort pool"}
+                        title="KDA · 3+g comfort pool"
                         className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
                       >
-                        {pB.avg_kda?.toFixed(1) ?? "—"} · {pB.comfort_count_ge3}
-                        {poolUnit}
+                        {pB.avg_kda?.toFixed(1) ?? "—"} · {pB.comfort_count_ge3}c
                       </span>
                     </div>
                   </div>
@@ -841,33 +893,31 @@ export function PlayerIntelligenceView({
               </div>
             </div>
 
-            <div className="relative z-10 grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-5 p-6 sm:p-7">
+            <div className="relative z-10 grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-4 sm:gap-5 p-4 sm:p-7">
               {/* Left Player Spotlight */}
-              <div className="flex items-center gap-4 min-w-0">
+              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                 {ourTopChamp && (
                   <ChampAvatar
                     name={ourTopChamp}
                     ddKey={model.champions[ourTopChamp]?.dd_key}
                     size="xl"
-                    className="ring-2 ring-[#38BDF8]/50 shadow-xl"
+                    className="shrink-0 ring-2 ring-[#38BDF8]/50 shadow-xl"
                   />
                 )}
                 <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     {!isTeamTagRedundant(ourTeam.team_name) && (
                       <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
                     )}
-                    <span className="text-[12px] font-semibold text-[#7DD3FC]">{ourTeam.team_name}</span>
+                    <span className="truncate text-[12px] font-semibold text-[#7DD3FC]">{ourTeam.team_name}</span>
                   </div>
-                  <div className="font-broadcast text-[38px] sm:text-[46px] font-extrabold uppercase tracking-tight text-white leading-[0.92]">
+                  <div className="font-broadcast text-[30px] sm:text-[46px] font-extrabold uppercase tracking-tight text-white leading-[0.92] truncate">
                     {ourPl.player_name}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2.5 font-mono text-[12px] text-[#CBD5E1] tabular-nums">
-                    <span>{locale === "tr" ? `${ourPl.games}m` : `${ourPl.games}g`}</span>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11.5px] sm:text-[12px] text-[#CBD5E1] tabular-nums">
+                    <span>{ourPl.games}g</span>
                     <span className="text-[#34D399] font-semibold">
-                      {locale === "tr"
-                        ? `%${Math.round(ourPl.win_rate * 100)}`
-                        : `${Math.round(ourPl.win_rate * 100)}% WR`}
+                      {Math.round(ourPl.win_rate * 100)}% WR
                     </span>
                     <span>GD@14 {fmtVal(ourPl.avg_gd14, "g", true)}</span>
                     <span>KDA {ourPl.avg_kda?.toFixed(2) ?? "—"}</span>
@@ -892,26 +942,24 @@ export function PlayerIntelligenceView({
               </div>
 
               {/* Right Player Spotlight */}
-              <div className="flex items-center justify-end gap-4 min-w-0 text-right">
+              <div className="flex items-center justify-end gap-3 sm:gap-4 min-w-0 text-right">
                 <div className="min-w-0 space-y-1">
-                  <div className="flex items-center justify-end gap-2">
-                    <span className="text-[12px] font-semibold text-[#FDA4AF]">{oppTeam.team_name}</span>
+                  <div className="flex items-center justify-end gap-2 min-w-0">
+                    <span className="truncate text-[12px] font-semibold text-[#FDA4AF]">{oppTeam.team_name}</span>
                     {!isTeamTagRedundant(oppTeam.team_name) && (
                       <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
                     )}
                   </div>
-                  <div className="font-broadcast text-[38px] sm:text-[46px] font-extrabold uppercase tracking-tight text-white leading-[0.92]">
+                  <div className="font-broadcast text-[30px] sm:text-[46px] font-extrabold uppercase tracking-tight text-white leading-[0.92] truncate">
                     {oppPl.player_name}
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-2.5 font-mono text-[12px] text-[#CBD5E1] tabular-nums">
+                  <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-0.5 font-mono text-[11.5px] sm:text-[12px] text-[#CBD5E1] tabular-nums">
                     <span>KDA {oppPl.avg_kda?.toFixed(2) ?? "—"}</span>
                     <span>GD@14 {fmtVal(oppPl.avg_gd14, "g", true)}</span>
                     <span className="text-[#34D399] font-semibold">
-                      {locale === "tr"
-                        ? `%${Math.round(oppPl.win_rate * 100)}`
-                        : `${Math.round(oppPl.win_rate * 100)}% WR`}
+                      {Math.round(oppPl.win_rate * 100)}% WR
                     </span>
-                    <span>{locale === "tr" ? `${oppPl.games}m` : `${oppPl.games}g`}</span>
+                    <span>{oppPl.games}g</span>
                   </div>
                 </div>
                 {oppTopChamp && (
@@ -919,21 +967,21 @@ export function PlayerIntelligenceView({
                     name={oppTopChamp}
                     ddKey={model.champions[oppTopChamp]?.dd_key}
                     size="xl"
-                    className="ring-2 ring-[#F43F5E]/50 shadow-xl"
+                    className="shrink-0 ring-2 ring-[#F43F5E]/50 shadow-xl"
                   />
                 )}
               </div>
             </div>
           </section>
 
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 min-w-0">
             {/* Left 5 Cols: 6-Axis Role-Normalized Radar */}
-            <div className="xl:col-span-5 bento-card rounded-[26px] p-6 flex flex-col justify-between">
+            <div className="xl:col-span-5 bento-card rounded-[26px] p-5 sm:p-6 flex flex-col justify-between min-w-0 overflow-hidden">
               <SectionHeading
                 title={`${roleLabel(selectedRole, locale)}: ${ourPl.player_name} vs ${oppPl.player_name}`}
                 subtitle={t(locale, "role_baseline_note")}
               />
-              <div className="h-[290px] w-full">
+              <div className="h-[290px] w-full min-w-0">
                 <ResponsiveContainer width="100%" height={290}>
                   <RadarChart data={h2hRadarData} outerRadius="74%">
                     <PolarGrid stroke="rgba(255,255,255,0.11)" />
@@ -950,12 +998,12 @@ export function PlayerIntelligenceView({
                         };
                         if (!row) return null;
                         return (
-                          <div className="rounded-lg border border-white/15 bg-[#0D0D14]/95 px-3 py-2 font-mono text-[11px] shadow-xl space-y-1">
+                          <div className="obsidian-stage rounded-lg border border-white/15 bg-[#0D0D14]/95 px-3 py-2 font-mono text-[11px] shadow-xl space-y-1">
                             <div className="font-semibold text-[#F6F5F1]">{row.axis}</div>
-                            <div className="text-[#7DD3FC]">
+                            <div className="text-[#38BDF8]">
                               {ourPl.player_name}: <strong>{row.ourRaw}</strong>
                             </div>
-                            <div className="text-[#7DD3FC]">
+                            <div className="text-[#F43F5E]">
                               {oppPl.player_name}: <strong>{row.oppRaw}</strong>
                             </div>
                             <div className="text-[#8E8E99]">
@@ -1008,54 +1056,67 @@ export function PlayerIntelligenceView({
               </div>
             </div>
 
-            {/* Right 7 Cols: 11-Metric Exact Pro Box & Laning Comparison */}
-            <div className="xl:col-span-7 bento-card rounded-[26px] p-6">
+            {/* Right 7 Cols: 14-Metric Exact Pro Box & Laning Comparison */}
+            <div className="xl:col-span-7 bento-card rounded-[26px] p-5 sm:p-6 min-w-0 overflow-hidden">
               <SectionHeading
-                title={locale === "tr" ? "Detaylı Koridor & Ekonomi Metrikleri" : "Exact Laning, Economy & Combat Metrics"}
+                title="Exact Laning, Economy & Combat Metrics"
                 right={
                   <span className="font-mono text-[10.5px] text-[#8E8E99]">
                     {ourPl.games}g vs {oppPl.games}g
                   </span>
                 }
               />
-              <div className="divide-y divide-white/[0.05] font-mono text-[12px] tabular-nums">
-                {statRows.map((row, idx) => {
-                  const isDualBlindRow = idx === statRows.length - 1;
+              <div className="divide-y divide-white/[0.05] font-mono text-[11.5px] sm:text-[12px] tabular-nums">
+                {statRows.map((row) => {
                   const ourLeads =
-                    !isDualBlindRow &&
+                    !row.skipCompare &&
                     row.ourVal !== null &&
                     row.ourVal !== undefined &&
                     row.oppVal !== null &&
                     row.oppVal !== undefined &&
                     (row.lowerIsBetter ? row.ourVal < row.oppVal : row.ourVal > row.oppVal);
                   const oppLeads =
-                    !isDualBlindRow &&
+                    !row.skipCompare &&
                     row.ourVal !== null &&
                     row.ourVal !== undefined &&
                     row.oppVal !== null &&
                     row.oppVal !== undefined &&
                     (row.lowerIsBetter ? row.oppVal < row.ourVal : row.oppVal > row.ourVal);
 
-                  const oppDisplay = isDualBlindRow
-                    ? oppPl.p1_blind_rate !== null && oppPl.p1_blind_rate !== undefined
-                      ? `${Math.round(oppPl.p1_blind_rate * 100)}% / ${Math.round((oppPl.p2_counter_rate ?? 0) * 100)}%`
-                      : "—"
-                    : row.fmt(row.oppVal);
+                  const ourDisplay = row.ourDisplay ?? row.fmt(row.ourVal);
+                  const oppDisplay = row.oppDisplay ?? row.fmt(row.oppVal);
+                  const baseLabel =
+                    row.baseDisplay ??
+                    (row.baseVal !== undefined && !row.skipCompare && row.baseVal !== 0
+                      ? row.fmt(row.baseVal)
+                      : null);
 
                   return (
-                    <div key={row.label} className="grid grid-cols-3 items-center gap-2 py-2">
-                      <div className={`text-left ${ourLeads ? "font-bold text-[#60A5FA]" : "text-[#D4D4D8]"}`}>
-                        {row.fmt(row.ourVal)}
+                    <div
+                      key={row.label}
+                      className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)] items-center gap-1.5 sm:gap-2 py-2"
+                    >
+                      <div
+                        className={`text-left truncate ${ourLeads ? "font-bold text-[#38BDF8]" : "text-[#D4D4D8]"}`}
+                      >
+                        {ourDisplay}
                       </div>
-                      <div className="text-center font-sans text-[12px] text-[#8E8E99]">
+                      <div
+                        title={row.tooltip}
+                        className={`text-center font-sans text-[11.5px] sm:text-[12px] text-[#8E8E99] break-words ${
+                          row.tooltip ? "cursor-help" : ""
+                        }`}
+                      >
                         {row.label}
-                        {row.baseVal !== undefined && !isDualBlindRow && row.baseVal !== 0 && (
+                        {baseLabel && (
                           <span className="ml-1 font-mono text-[10px] text-[#52525B]">
-                            ({row.fmt(row.baseVal)})
+                            ({baseLabel})
                           </span>
                         )}
                       </div>
-                      <div className={`text-right ${oppLeads ? "font-bold text-[#F87171]" : "text-[#D4D4D8]"}`}>
+                      <div
+                        className={`text-right truncate ${oppLeads ? "font-bold text-[#F43F5E]" : "text-[#D4D4D8]"}`}
+                      >
                         {oppDisplay}
                       </div>
                     </div>
@@ -1066,7 +1127,7 @@ export function PlayerIntelligenceView({
           </div>
 
           {/* Contested Shared Champions */}
-          <div className="bento-card rounded-[26px] p-5">
+          <div className="bento-card rounded-[26px] p-5 min-w-0">
             <SectionHeading title={t(locale, "contested_picks_heading")} />
             {contestedChamps.length === 0 ? (
               <p className="text-[12.5px] text-[#8E8E99]">{t(locale, "no_contested_picks")}</p>
@@ -1083,25 +1144,25 @@ export function PlayerIntelligenceView({
                       })
                     }
                     title={t(locale, "film_inspect_champ_hint")}
-                    className="tactical-btn luxury-card rounded-xl p-3 space-y-2 text-left hover:border-[#38BDF8]/50 cursor-pointer"
+                    className="tactical-btn luxury-card rounded-xl p-3 space-y-2 text-left hover:border-[#38BDF8]/50 cursor-pointer min-w-0"
                   >
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <ChampAvatar name={champion} ddKey={model.champions[champion]?.dd_key} size="sm" />
-                      <div>
-                        <div className="font-display text-[17px] font-semibold uppercase text-[#F6F5F1]">
+                      <div className="min-w-0">
+                        <div className="truncate font-display text-[17px] font-semibold uppercase text-[#F6F5F1]">
                           {champion}
                         </div>
                         <div className="font-mono text-[10px] text-[#38BDF8]">
-                          {ourEntry.games + oppEntry.games} {locale === "tr" ? "toplam maç" : "combined games"}
+                          {ourEntry.games + oppEntry.games} combined games
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between font-mono text-[10.5px] tabular-nums border-t border-white/[0.06] pt-2">
-                      <span className="text-[#7DD3FC]">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[10.5px] tabular-nums border-t border-white/[0.06] pt-2">
+                      <span className="text-[#38BDF8]">
                         {ourPl.player_name}: {ourEntry.wins}–{ourEntry.games - ourEntry.wins} (
                         {Math.round(ourEntry.raw_wr * 100)}%)
                       </span>
-                      <span className="text-[#7DD3FC]">
+                      <span className="text-[#F43F5E]">
                         {oppPl.player_name}: {oppEntry.wins}–{oppEntry.games - oppEntry.wins} (
                         {Math.round(oppEntry.raw_wr * 100)}%)
                       </span>
@@ -1113,26 +1174,18 @@ export function PlayerIntelligenceView({
           </div>
 
           {/* Side-by-Side Full Champion Pool Tables */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <div className="bento-card rounded-[26px] p-5">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 min-w-0">
+            <div className="bento-card rounded-[26px] p-5 min-w-0 overflow-hidden">
               <SectionHeading
                 title={`${ourPl.player_name} (${ourTeam.team_name})`}
-                subtitle={
-                  locale === "tr"
-                    ? `${ourPl.comfort_count_ge3} konfor (3+m) · ${ourPl.played_distinct} farklı · K/D/A ${ourPl.avg_kills}/${ourPl.avg_deaths}/${ourPl.avg_assists}`
-                    : `${ourPl.comfort_count_ge3} comfort (3+g) · ${ourPl.played_distinct} distinct · K/D/A ${ourPl.avg_kills}/${ourPl.avg_deaths}/${ourPl.avg_assists}`
-                }
+                subtitle={`${ourPl.comfort_count_ge3} comfort (3+g) · ${ourPl.played_distinct} distinct · K/D/A ${ourPl.avg_kills}/${ourPl.avg_deaths}/${ourPl.avg_assists}`}
               />
               {renderPoolTable(ourTeam, ourPl)}
             </div>
-            <div className="bento-card rounded-[26px] p-5">
+            <div className="bento-card rounded-[26px] p-5 min-w-0 overflow-hidden">
               <SectionHeading
                 title={`${oppPl.player_name} (${oppTeam.team_name})`}
-                subtitle={
-                  locale === "tr"
-                    ? `${oppPl.comfort_count_ge3} konfor (3+m) · ${oppPl.played_distinct} farklı · K/D/A ${oppPl.avg_kills}/${oppPl.avg_deaths}/${oppPl.avg_assists}`
-                    : `${oppPl.comfort_count_ge3} comfort (3+g) · ${oppPl.played_distinct} distinct · K/D/A ${oppPl.avg_kills}/${oppPl.avg_deaths}/${oppPl.avg_assists}`
-                }
+                subtitle={`${oppPl.comfort_count_ge3} comfort (3+g) · ${oppPl.played_distinct} distinct · K/D/A ${oppPl.avg_kills}/${oppPl.avg_deaths}/${oppPl.avg_assists}`}
               />
               {renderPoolTable(oppTeam, oppPl)}
             </div>
@@ -1143,9 +1196,9 @@ export function PlayerIntelligenceView({
 
       {/* ================= MODE 2: GLOBAL PRO PLAYER DIRECTORY (220+ STARTERS) ================= */}
       {mode === "directory" && !inspectedGlobal && (
-        <div className="bento-card rounded-[26px] p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
+        <div className="bento-card rounded-[26px] p-4 sm:p-5 space-y-4 min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 max-w-full">
               {(["all", ...ROLES] as const).map((rf) => (
                 <button
                   key={rf}
@@ -1157,15 +1210,15 @@ export function PlayerIntelligenceView({
                       : "border-white/[0.08] bg-white/[0.02] text-[#8E8E99] hover:text-white"
                   }`}
                 >
-                  {rf === "all" ? (locale === "tr" ? "Tüm Roller" : "All Roles") : roleLabel(rf, locale)}
+                  {rf === "all" ? "All Roles" : roleLabel(rf, locale)}
                 </button>
               ))}
               <select
                 value={dirRegion}
                 onChange={(e) => setDirRegion(e.target.value)}
-                className="ml-1 rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1 font-mono text-[10.5px] text-[#E4E4E7]"
+                className="ml-0 sm:ml-1 rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1 font-mono text-[10.5px] text-[#E4E4E7] max-w-full"
               >
-                <option value="ALL">{locale === "tr" ? "Tüm Ligler" : "All Leagues"}</option>
+                <option value="ALL">All Leagues</option>
                 <option value="LCS / Americas">LCS / Americas</option>
                 <option value="LEC / EMEA">LEC / EMEA</option>
                 <option value="LCK">LCK</option>
@@ -1183,22 +1236,22 @@ export function PlayerIntelligenceView({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+              <div className="relative w-full sm:w-64 min-w-0">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717A]" />
                 <input
                   type="text"
                   value={dirQuery}
                   onChange={(e) => setDirQuery(e.target.value)}
                   placeholder={t(locale, "search_players_placeholder")}
-                  className="w-64 rounded-lg border border-white/10 bg-[#0A0A0E] pl-8 pr-3 py-1.5 text-[12px] text-[#F6F5F1] focus:border-[#38BDF8] focus:outline-none"
+                  className="w-full rounded-lg border border-white/10 bg-[#0A0A0E] pl-8 pr-3 py-1.5 text-[12px] text-[#F6F5F1] focus:border-[#38BDF8] focus:outline-none"
                 />
               </div>
               <select
                 aria-label={t(locale, "sort_by_label")}
                 value={dirSort}
                 onChange={(e) => setDirSort(e.target.value as SortKey)}
-                className="rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1.5 font-mono text-[11px] text-[#7DD3FC]"
+                className="rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1.5 font-mono text-[11px] text-[#7DD3FC] max-w-full"
               >
                 <option value="avg_gd14">{t(locale, "sort_by_label")}: GD@14</option>
                 <option value="avg_gpm">{t(locale, "sort_by_label")}: GPM</option>
@@ -1210,7 +1263,7 @@ export function PlayerIntelligenceView({
                 <option value="avg_vision_per_min">{t(locale, "sort_by_label")}: Vision/m</option>
                 <option value="win_rate">{t(locale, "sort_by_label")}: WR%</option>
                 <option value="comfort_count_ge3">
-                  {t(locale, "sort_by_label")}: {locale === "tr" ? "Konfor Havuzu" : "Comfort Pool"}
+                  {t(locale, "sort_by_label")}: Comfort Pool
                 </option>
               </select>
               <button
@@ -1221,9 +1274,7 @@ export function PlayerIntelligenceView({
                   const roleTag = dirRole === "all" ? "all-roles" : dirRole;
                   downloadCsvFile(csv, `d-rift-players-${roleTag}.csv`);
                   toast.success(
-                    locale === "tr"
-                      ? `${filteredDirectory.length} oyuncu Excel/CSV olarak indirildi.`
-                      : `Exported ${filteredDirectory.length} players to CSV (Excel-ready).`,
+                    `Exported ${filteredDirectory.length} players to CSV (Excel-ready).`,
                     { id: "players-csv", duration: 2200 }
                   );
                 }}
@@ -1241,61 +1292,93 @@ export function PlayerIntelligenceView({
             <div className="font-mono text-[11px] text-[#7DD3FC]">{t(locale, "loading_team")}</div>
           )}
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto max-w-full">
             <table className="w-full text-left font-mono text-[11.5px] tabular-nums">
               <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
                 <tr>
-                  <th className="py-2 pr-2">{locale === "tr" ? "Oyuncu" : "Player"}</th>
-                  <th className="py-2 px-2">{locale === "tr" ? "Takım" : "Team"}</th>
+                  <th className="py-2 pr-2">Player</th>
+                  <th className="py-2 px-2">Team</th>
                   <th
-                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
-                    title={locale === "tr" ? "Kazanma Oranı (Win Rate)" : "Win Rate"}
+                    className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
+                      dirSort === "win_rate" ? "text-[#7DD3FC]" : ""
+                    }`}
+                    title="Win Rate"
                   >
                     WR
                   </th>
                   <th
-                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
-                    title={locale === "tr" ? "14. Dakika Altın Farkı" : "Gold Difference at 14:00"}
+                    className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
+                      dirSort === "avg_gd14" ? "text-[#7DD3FC]" : ""
+                    }`}
+                    title="Gold Difference at 14:00"
                   >
                     GD@14
                   </th>
                   <th
-                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
-                    title={locale === "tr" ? "Dakika Başına Altın (Gold Per Minute)" : "Gold Per Minute"}
+                    className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
+                      dirSort === "avg_gpm" ? "text-[#7DD3FC]" : ""
+                    }`}
+                    title="Gold Per Minute"
                   >
                     GPM
                   </th>
                   <th
-                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
-                    title={locale === "tr" ? "Dakika Başına Minyon (Creep Score / min)" : "Creep Score per Minute"}
+                    className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
+                      dirSort === "avg_cs_per_min" ? "text-[#7DD3FC]" : ""
+                    }`}
+                    title="Creep Score per Minute"
                   >
                     CS/m
                   </th>
                   <th
-                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
-                    title={locale === "tr" ? "Maç Başına Kontrol Totemi (Control Wards / game)" : "Control Wards Purchased per Game"}
+                    className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
+                      dirSort === "avg_control_wards" ? "text-[#7DD3FC]" : ""
+                    }`}
+                    title="Control Wards Purchased per Game"
                   >
                     CW/g
                   </th>
                   <th
-                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
-                    title={locale === "tr" ? "Skor Katılım Oranı (Kill Participation %)" : "Kill Participation %"}
+                    className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
+                      dirSort === "avg_solo_kills" ? "text-[#7DD3FC]" : ""
+                    }`}
+                    title="Solo Kills per Game"
+                  >
+                    Solo K/g
+                  </th>
+                  <th
+                    className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
+                      dirSort === "avg_kp" ? "text-[#7DD3FC]" : ""
+                    }`}
+                    title="Kill Participation %"
                   >
                     KP%
                   </th>
                   <th
-                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
-                    title={locale === "tr" ? "(Skor + Asist) / Ölüm Oranı" : "(Kills + Assists) / Deaths"}
+                    className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
+                      dirSort === "avg_kda" ? "text-[#7DD3FC]" : ""
+                    }`}
+                    title="(Kills + Assists) / Deaths"
                   >
                     KDA
                   </th>
                   <th
-                    className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
-                    title={locale === "tr" ? "Dakika Başına Görüş Skoru (Vision Score / min)" : "Vision Score per Minute"}
+                    className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
+                      dirSort === "avg_vision_per_min" ? "text-[#7DD3FC]" : ""
+                    }`}
+                    title="Vision Score per Minute"
                   >
                     V/m
                   </th>
-                  <th className="py-2 pl-2">{locale === "tr" ? "Ana Havuz" : "Top Pool"}</th>
+                  <th
+                    className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
+                      dirSort === "comfort_count_ge3" ? "text-[#7DD3FC]" : ""
+                    }`}
+                    title="Comfort Pool (3+ games) / Distinct Champions Played"
+                  >
+                    Pool
+                  </th>
+                  <th className="py-2 pl-2">Top Pool</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.05]">
@@ -1342,9 +1425,18 @@ export function PlayerIntelligenceView({
                         ? p.avg_control_wards.toFixed(1)
                         : "—"}
                     </td>
+                    <td className="py-2 px-2 text-[#E4E4E7]">
+                      {p.avg_solo_kills !== null && p.avg_solo_kills !== undefined
+                        ? p.avg_solo_kills.toFixed(2)
+                        : "—"}
+                    </td>
                     <td className="py-2 px-2 text-[#D4D4D8]">{p.avg_kp !== null ? `${p.avg_kp}%` : "—"}</td>
                     <td className="py-2 px-2 text-[#7DD3FC]">{p.avg_kda?.toFixed(2) ?? "—"}</td>
                     <td className="py-2 px-2 text-[#7DD3FC]">{p.avg_vision_per_min?.toFixed(2) ?? "—"}</td>
+                    <td className="py-2 px-2 whitespace-nowrap">
+                      <span className="font-semibold text-[#F6F5F1]">{p.comfort_count_ge3}c</span>
+                      <span className="text-[10px] text-[#71717A]">/{p.played_distinct}</span>
+                    </td>
                     <td className="py-2 pl-2">
                       <div className="flex items-center gap-1">
                         {p.top_champs.slice(0, 3).map((ch) => (
@@ -1442,58 +1534,80 @@ export function PlayerIntelligenceView({
             <div className="space-y-4">
               {filmMode === "loading" && !inspectedPlayerFilm && (
                 <div className="rounded-xl bg-white/[0.03] px-4 py-2.5 text-[12px] text-[#93C5FD]">
-                  {locale === "tr"
-                    ? "Turnuva & maç bazlı şampiyon geçmişi yükleniyor..."
-                    : "Loading tournament & match-level champion splits..."}
+                  Loading tournament & match-level champion splits...
                 </div>
               )}
 
-              {/* Public Showcase Mode Tournament Context (clickable into PatchIntelDrawer so Vercel never feels empty!) */}
-              {filmMode === "showcase_only" && !inspectedPlayerFilm && inspectedGlobal.team.events.length > 0 && (
-                <div className="rounded-xl bg-white/[0.03] p-4 space-y-2.5">
+              {/* Public Showcase Mode Context — NEVER override full season pool with subset showcase replays! */}
+              {filmMode === "showcase_only" && (
+                <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-4 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#93C5FD]">
-                      <Trophy className="h-3.5 w-3.5" />
-                      {locale === "tr"
-                        ? "Oynadığı Resmi Turnuvalar (2025–2026 GRID)"
-                        : "Official Tournaments Played (2025–2026 GRID)"}
-                    </span>
-                    <span className="text-[11px] text-[#8E8E99]">
-                      {locale === "tr"
-                        ? "Vitrin modu: yama & meta özeti için turnuvaya tıkla"
-                        : "Public showcase: click any tournament for meta shift"}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {inspectedGlobal.team.events.map((evName) => (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#93C5FD]">
+                        <Trophy className="h-3.5 w-3.5" />
+                        Official Tournaments Played (2025–2026 GRID)
+                      </span>
+                      {inspectedPlayerFilm && inspectedPlayerFilm.totalGamesAll > 0 && (
+                        <span className="rounded-md border border-amber-400/35 bg-amber-500/14 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-amber-200 tabular-nums">
+                          Showcase Replays Only ({inspectedPlayerFilm.totalGamesAll}g of {inspectedGlobal.player.games}g) — Full season pool shown below
+                        </span>
+                      )}
+                    </div>
+                    {inspectedPlayerFilm && inspectedPlayerFilm.totalGamesAll > 0 ? (
                       <button
-                        key={evName}
                         type="button"
-                        onClick={() => onOpenPatchIntel?.({ mode: "tournament", tournament: evName })}
-                        className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11.5px] font-medium text-[#E4E4E7] hover:bg-white/12 hover:text-white cursor-pointer"
+                        onClick={() =>
+                          onOpenFilmRoom({
+                            playerId: inspectedGlobal.player.player_id,
+                            playerName: inspectedGlobal.player.player_name,
+                            teamId: inspectedGlobal.team.team_id,
+                            teamName: inspectedGlobal.team.team_name,
+                            role: inspectedGlobal.player.role,
+                          })
+                        }
+                        className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-white/12 cursor-pointer"
                       >
-                        {evName} →
+                        <Film className="h-3.5 w-3.5 text-[#60A5FA]" />
+                        <span>
+                          Open {inspectedPlayerFilm.totalGamesAll} Showcase Replays
+                        </span>
                       </button>
-                    ))}
+                    ) : (
+                      <span className="text-[11px] text-[#8E8E99]">
+                        Public showcase: click any tournament for meta shift
+                      </span>
+                    )}
                   </div>
+                  {inspectedGlobal.team.events.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {inspectedGlobal.team.events.map((evName) => (
+                        <button
+                          key={evName}
+                          type="button"
+                          onClick={() => onOpenPatchIntel?.({ mode: "tournament", tournament: evName })}
+                          className="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11.5px] font-medium text-[#E4E4E7] hover:bg-white/12 hover:text-white cursor-pointer"
+                        >
+                          {evName} →
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Inline Season & Tournament Selector directly on the Player Profile! */}
-              {inspectedPlayerFilm && (
+              {/* Inline Season & Tournament Selector (Full Corpus Mode Only — preserves full season pool on showcase_only!) */}
+              {filmMode === "full_corpus" && inspectedPlayerFilm && (
                 <div className="rounded-xl bg-white/[0.03] p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#93C5FD]">
                         <Trophy className="h-3.5 w-3.5" />
-                        {locale === "tr"
-                          ? "Turnuva & Sezon Bazlı Şampiyon Havuzu"
-                          : "Tournament & Season Champion Splits"}
+                        Tournament & Season Champion Splits
                       </span>
                       <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px] tabular-nums">
                         {(
                           [
-                            ["all", locale === "tr" ? "Tümü" : "All", inspectedPlayerFilm.totalGamesAll],
+                            ["all", "All", inspectedPlayerFilm.totalGamesAll],
                             ["2026", "2026", inspectedPlayerFilm.n2026],
                             ["2025", "2025", inspectedPlayerFilm.n2025],
                           ] as const
@@ -1533,9 +1647,7 @@ export function PlayerIntelligenceView({
                       className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-white/12 cursor-pointer"
                     >
                       <Film className="h-3.5 w-3.5 text-[#60A5FA]" />
-                      <span>
-                        {locale === "tr" ? "Tüm Maçları Film Odasında Aç" : "Open All Matches in Film Room"}
-                      </span>
+                      <span>Open All Matches in Film Room</span>
                     </button>
                   </div>
 
@@ -1550,7 +1662,7 @@ export function PlayerIntelligenceView({
                           : "bg-white/[0.04] text-[#A1A1AA] hover:bg-white/[0.08] hover:text-white"
                       }`}
                     >
-                      {locale === "tr" ? "Tüm Turnuvalar" : "All Tournaments"} (
+                      All Tournaments (
                       {playerSeasonFilter === "all"
                         ? inspectedPlayerFilm.totalGamesAll
                         : playerSeasonFilter === "2026"
@@ -1586,7 +1698,7 @@ export function PlayerIntelligenceView({
                       <span className="font-semibold text-white">
                         {playerEventFilter !== "ALL"
                           ? playerEventFilter
-                          : `${playerSeasonFilter} ${locale === "tr" ? "Sezonu" : "Season"}`}
+                          : `${playerSeasonFilter} Season`}
                       </span>
                       <span className="text-[#A1A1AA]">
                         {inspectedPlayerFilm.scopedWins}W–
@@ -1620,32 +1732,27 @@ export function PlayerIntelligenceView({
               <div>
                 <SectionHeading
                   title={
-                    playerEventFilter !== "ALL"
-                      ? `${playerEventFilter} — ${locale === "tr" ? "Şampiyon Havuzu" : "Champion Pool"}`
-                      : locale === "tr"
-                        ? "Tam Şampiyon Havuzu & Maç Kanıtları"
-                        : "Complete Champion Pool & Match Receipts"
+                    filmMode === "full_corpus" && playerEventFilter !== "ALL"
+                      ? `${playerEventFilter} — Champion Pool`
+                      : "Complete Champion Pool & Match Receipts"
                   }
-                  subtitle={
-                    locale === "tr"
-                      ? `${inspectedGlobal.player.comfort_count_ge3} konfor (3+m) · ${inspectedGlobal.player.played_distinct} farklı şampiyon · Herhangi bir şampiyona tıklayıp maç & turnuva detayını aç`
-                      : `${inspectedGlobal.player.comfort_count_ge3} comfort (3+g) · ${inspectedGlobal.player.played_distinct} distinct champions · Click any champion for full matches & draft order`
-                  }
+                  subtitle={`${inspectedGlobal.player.comfort_count_ge3} comfort (3+g) · ${inspectedGlobal.player.played_distinct} distinct champions · Click any champion for full matches & draft order`}
                 />
 
-                {inspectedPlayerFilm &&
+                {filmMode === "full_corpus" &&
+                inspectedPlayerFilm &&
                 (playerEventFilter !== "ALL" || playerSeasonFilter !== "all") ? (
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto max-w-full">
                     <table className="w-full text-left font-mono text-[11.5px] tabular-nums">
                       <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
                         <tr>
-                          <th className="py-2 pr-2">{locale === "tr" ? "Şampiyon" : "Champion"}</th>
-                          <th className="py-2 px-1.5">{locale === "tr" ? "G–M" : "W–L"}</th>
+                          <th className="py-2 pr-2">Champion</th>
+                          <th className="py-2 px-1.5">W–L</th>
                           <th className="py-2 px-1.5">GD@14</th>
                           <th className="py-2 px-1.5">KDA</th>
                           <th className="py-2 px-1.5">CS/m</th>
-                          <th className="py-2 px-1.5">{locale === "tr" ? "Kör/Ctr" : "Blind/Ctr"}</th>
-                          <th className="py-2 pl-1.5 text-right">{locale === "tr" ? "Maçlar" : "Film"}</th>
+                          <th className="py-2 px-1.5">Blind/Ctr</th>
+                          <th className="py-2 pl-1.5 text-right">Film</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/[0.05]">
@@ -1727,12 +1834,12 @@ export function PlayerIntelligenceView({
 
       {/* ================= MODE 3: CHAMPION COUNTER & 2V2 SYNERGY MATRIX ================= */}
       {mode === "matrix" && (
-        <div className="space-y-5">
-          <div className="bento-card rounded-[26px] p-5 space-y-4">
+        <div className="space-y-5 min-w-0">
+          <div className="bento-card rounded-[26px] p-5 space-y-4 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <ChampAvatar name={matrixChamp} ddKey={model.champions[matrixChamp]?.dd_key} size="md" />
-                <div>
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-display text-[24px] font-semibold uppercase text-[#F6F5F1] leading-none">
                       {matrixChamp}
@@ -1743,11 +1850,11 @@ export function PlayerIntelligenceView({
                       className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#38BDF8]/45 bg-[#38BDF8]/12 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
                     >
                       <Film className="h-3 w-3" />
-                      {locale === "tr" ? "Pro Maçlarını Aç (Film Odası)" : "Inspect Pro Matches (Film Room)"}
+                      Inspect Pro Matches (Film Room)
                     </button>
                   </div>
                   <div className="mt-1 font-mono text-[10.5px] text-[#8E8E99]">
-                    {locale === "tr" ? "2026 Tier-1 Varlık" : "2026 Tier-1 Presence"}:{" "}
+                    2026 Tier-1 Presence:{" "}
                     <strong className="text-[#7DD3FC]">
                       {Math.round((model.champions[matrixChamp]?.patch_presence ?? 0) * 100)}%
                     </strong>{" "}
@@ -1787,16 +1894,16 @@ export function PlayerIntelligenceView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 min-w-0">
             {/* Column 1: Best Lane Counters AGAINST matrixChamp */}
-            <div className="bento-card rounded-[26px] p-5 space-y-3">
+            <div className="bento-card rounded-[26px] p-5 space-y-3 min-w-0">
               <SectionHeading
                 title={`${t(locale, "matrix_best_counters")} ${matrixChamp}`}
-                subtitle={locale === "tr" ? "Elo-arındırılmış galibiyet & GD@14 (n≥3)" : "Elo-deconfounded win edge & lane GD@14 (n≥3)"}
+                subtitle="Elo-deconfounded win edge & lane GD@14 (n≥3)"
               />
               {matrixDetails.countersAgainstTarget.length === 0 ? (
                 <p className="text-[12px] text-[#71717A]">
-                  {locale === "tr" ? "3+ maçlık koridor counter kaydı yok." : "No 3+ game pro lane counter sample recorded."}
+                  No 3+ game pro lane counter sample recorded.
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1851,14 +1958,14 @@ export function PlayerIntelligenceView({
             </div>
 
             {/* Column 2: Matchups matrixChamp Beats */}
-            <div className="bento-card rounded-[26px] p-5 space-y-3">
+            <div className="bento-card rounded-[26px] p-5 space-y-3 min-w-0">
               <SectionHeading
-                title={`${matrixChamp} ${locale === "tr" ? "Üstün Eşleşmeleri" : "Favorable Lane Matchups"}`}
-                subtitle={locale === "tr" ? "Koridorda avantaj sağladığı rakipler" : "Lane matchups where this champion excels"}
+                title={`${matrixChamp} Favorable Lane Matchups`}
+                subtitle="Lane matchups where this champion excels"
               />
               {matrixDetails.targetGoodInto.length === 0 ? (
                 <p className="text-[12px] text-[#71717A]">
-                  {locale === "tr" ? "3+ maçlık koridor eşleşme verisi yok." : "No 3+ game pro matchup sample recorded."}
+                  No 3+ game pro matchup sample recorded.
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1913,14 +2020,14 @@ export function PlayerIntelligenceView({
             </div>
 
             {/* Column 3: Top 2v2 Co-Pick Synergies */}
-            <div className="bento-card rounded-[26px] p-5 space-y-3">
+            <div className="bento-card rounded-[26px] p-5 space-y-3 min-w-0">
               <SectionHeading
                 title={`${t(locale, "matrix_best_duos")} · ${matrixChamp}`}
-                subtitle={locale === "tr" ? "Pro draft birlikte seçim katsayısı (lift)" : "Pro co-pick synergy lift & Elo-adjusted WR"}
+                subtitle="Pro co-pick synergy lift & Elo-adjusted WR"
               />
               {matrixDetails.topDuos.length === 0 ? (
                 <p className="text-[12px] text-[#71717A]">
-                  {locale === "tr" ? "3+ maçlık 2v2 sinerji kaydı yok." : "No 3+ game pro co-pick pairs recorded."}
+                  No 3+ game pro co-pick pairs recorded.
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1936,7 +2043,7 @@ export function PlayerIntelligenceView({
                         <div className="min-w-0">
                           <div className="truncate text-[13px] font-medium text-[#F6F5F1]">+ {d.partner}</div>
                           <div className="font-mono text-[10px] text-[#8E8E99]">
-                            {d.games} {locale === "tr" ? "pro maç" : "pro games"}
+                            {d.games} pro games
                           </div>
                         </div>
                       </div>

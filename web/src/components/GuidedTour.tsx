@@ -9,9 +9,7 @@ export interface GuidedTourStep {
   workspace: ActiveWorkspace;
   selector: string;
   titleEn: string;
-  titleTr: string;
   bodyEn: string;
-  bodyTr: string;
 }
 
 export const GUIDED_TOUR_STEPS: GuidedTourStep[] = [
@@ -20,66 +18,48 @@ export const GUIDED_TOUR_STEPS: GuidedTourStep[] = [
     workspace: "prep",
     selector: '[data-tour="prep-gameplan"]',
     titleEn: "1. 60-Second Opponent Brief",
-    titleTr: "1. 60 Saniyelik Rakip Brifingi",
     bodyEn:
       "Start every match here: 5 plain-language coach calls (Ban, Protect, Side/Order, Early Game, Fearless) computed directly from 1,697 official GRID matches at $0 runtime cost.",
-    bodyTr:
-      "Her maça buradan başla: 1.697 resmi GRID maçından sıfır maliyetle üretilen 5 düz koç kararı (Yasakla, Koru, Taraf/Sıra, Erken Oyun, Fearless).",
   },
   {
     id: "prep-evidence",
     workspace: "prep",
     selector: '[data-tour="prep-evidence-chip"]',
     titleEn: "2. Click Any Evidence Chip for Match Receipts",
-    titleTr: "2. Her Kanıt Çipine Tıkla, Maç Kaydını Gör",
     bodyEn:
       "Zero black-box claims: every percentage links to its exact sample size (k/n), 90% Wilson confidence interval, and official match receipts drawer.",
-    bodyTr:
-      "Kara kutu yok: her oran kendi örneklem sayısı (k/n), %90 Wilson güven aralığı ve resmi maç kayıtları çekmecesine bağlıdır.",
   },
   {
     id: "plan-bo5",
     workspace: "plan",
     selector: '[data-tour="plan-autofill"]',
     titleEn: "3. Plan the Full Bo5 Fearless Series",
-    titleTr: "3. Tüm Bo5 Fearless Serisini Planla",
     bodyEn:
       "Auto-fill Games 1–5 with zero Fearless conflicts, spot which opponent lane hits a comfort pool cliff by Game 4, and launch any game directly into Live Draft.",
-    bodyTr:
-      "1–5. maçları sıfır Fearless çakışmasıyla otomatik doldur, rakibin hangi koridorda Maç 4'te havuzunun daraldığını gör ve doğrudan Canlı Drafta geç.",
   },
   {
     id: "draft-ai",
     workspace: "draft",
     selector: '[data-tour="draft-ai-call"]',
     titleEn: "4. Decision-First #1 AI Call & Own-Pool Guard",
-    titleTr: "4. Karar Odaklı #1 AI Çağrısı & Havuz Koruması",
     bodyEn:
       "Plain-language coaching rationale for your #1 Ban/Pick with 1-click lock, automatic protection against banning your own comfort pool, and collapsible factor details (with Enemy Next Move & Fearless Pressure right above).",
-    bodyTr:
-      "Tek tıkla kilitlenen düz koç dilinde #1 Ban/Seçim çağrısı, kendi konfor havuzunu yanlışlıkla yasaklamaya karşı koruma ve açılır model detayları (Rakibin Sıradaki Hamlesi & Fearless Baskısı hemen üst skorbordda).",
   },
   {
     id: "proof-replay",
     workspace: "proof",
     selector: '[data-tour="proof-replay"]',
     titleEn: "5. Replay a Real 2026 Pro Match Live",
-    titleTr: "5. Gerçek 2026 Pro Maçını Canlı Oynat",
     bodyEn:
       "Press Play to watch d-Rift predict all 20 turns of an official LCS Playoff match causally — with live Top-5 hit tracking and full transparency on our honest win-model baseline.",
-    bodyTr:
-      "Oynat'a bas ve d-Rift'in gerçek bir LCS Playoff maçının 20 turunu nedensel olarak tahmin edişini canlı Top-5 isabet sayacıyla izle.",
   },
   {
     id: "stage-sheet",
     workspace: "prep",
     selector: '[data-tour="prep-print"]',
     titleEn: "6. Riot-Legal 1-Page Printable Stage Sheet",
-    titleTr: "6. Riot Uyumlu 1 Sayfalık Sahne Kâğıdı",
     bodyEn:
       "Zero LCU hooks or screen-OCR cheats: print a crisp 1-page A4 coach brief with bans, protections, Fearless lockouts, and your pinned notes for LAN stage.",
-    bodyTr:
-      "LCU kancası veya ekran okuyucu yok: yasaklar, korumalar, Fearless kilitleri ve kendi notlarınla sahneye hazır 1 sayfalık A4 brifing yazdır.",
   },
 ];
 
@@ -107,9 +87,7 @@ export function GuidedTour({
   onClose,
   workspace,
   onNavigateWorkspace,
-  locale,
 }: GuidedTourProps) {
-  const isTr = locale === "tr";
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState<SpotlightRect | null>(null);
 
@@ -149,7 +127,8 @@ export function GuidedTour({
   useEffect(() => {
     if (!open || !step) return;
 
-    let rafId = 0;
+    let raf1 = 0;
+    let raf2 = 0;
     const timer = window.setTimeout(() => {
       const el = document.querySelector(step.selector) as HTMLElement | null;
       if (el) {
@@ -162,17 +141,21 @@ export function GuidedTour({
           window.scrollTo({ top: targetY, behavior: "instant" as ScrollBehavior });
         }
       }
-      rafId = window.requestAnimationFrame(() => {
+      raf1 = window.requestAnimationFrame(() => {
         measureTarget();
+        raf2 = window.requestAnimationFrame(() => {
+          measureTarget();
+        });
       });
-    }, 90);
+    }, 180);
 
     const onReflow = () => measureTarget();
     window.addEventListener("resize", onReflow);
     window.addEventListener("scroll", onReflow, true);
     return () => {
       window.clearTimeout(timer);
-      window.cancelAnimationFrame(rafId);
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
       window.removeEventListener("resize", onReflow);
       window.removeEventListener("scroll", onReflow, true);
     };
@@ -234,11 +217,11 @@ export function GuidedTour({
       className="fixed inset-0 z-[70] print:hidden"
       role="dialog"
       aria-modal="true"
-      aria-label={isTr ? "Rehberli Demo Turu" : "Guided Demo Tour"}
+      aria-label="Guided Demo Tour"
     >
-      {/* Dimmed backdrop click closes tour */}
+      {/* Dimmed backdrop click closes tour — avoid double-dimming when spotlight shadow is active */}
       <div
-        className="absolute inset-0 bg-black/65"
+        className={`absolute inset-0 ${rect ? "bg-transparent" : "bg-black/65"}`}
         onClick={onClose}
         aria-hidden="true"
       />
@@ -260,7 +243,7 @@ export function GuidedTour({
       {/* Floating Tour Explanation Card */}
       <div
         style={popoverStyle}
-        className="fixed z-[75] rounded-2xl border border-white/18 bg-[#090E1B]/98 p-5 shadow-[0_28px_72px_-12px_rgba(0,0,0,0.96)] backdrop-blur-2xl space-y-3.5"
+        className="obsidian-stage fixed z-[75] rounded-2xl !border-white/18 !bg-[#090E1B]/98 p-5 shadow-[0_28px_72px_-12px_rgba(0,0,0,0.96)] backdrop-blur-2xl space-y-3.5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -268,17 +251,17 @@ export function GuidedTour({
             <div className="flex items-center gap-2 font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
               <Play className="h-3 w-3" />
               <span>
-                {isTr ? `Adım ${stepIdx + 1} / ${GUIDED_TOUR_STEPS.length}` : `Step ${stepIdx + 1} of ${GUIDED_TOUR_STEPS.length}`}
+                Step {stepIdx + 1} of {GUIDED_TOUR_STEPS.length}
               </span>
             </div>
             <h3 className="font-display text-[16px] font-bold text-white leading-snug">
-              {isTr ? step.titleTr : step.titleEn}
+              {step.titleEn}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label={isTr ? "Turu kapat" : "Close tour"}
+            aria-label="Close tour"
             className="rounded-lg p-1 text-[#94A3B8] hover:bg-white/[0.08] hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -286,7 +269,7 @@ export function GuidedTour({
         </div>
 
         <p className="text-[13px] leading-relaxed text-[#CBD5E1]">
-          {isTr ? step.bodyTr : step.bodyEn}
+          {step.bodyEn}
         </p>
 
         {/* Progress dots + controls */}
@@ -313,7 +296,7 @@ export function GuidedTour({
                 className="tactical-btn inline-flex items-center gap-1 rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-1.5 text-[12px] font-medium text-[#E2E8F0] hover:bg-white/[0.1] cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span>{isTr ? "Geri" : "Back"}</span>
+                <span>Back</span>
               </button>
             )}
             {isLast ? (
@@ -323,7 +306,7 @@ export function GuidedTour({
                 className="tactical-btn inline-flex items-center gap-1 rounded-xl bg-[#10B981] px-3.5 py-1.5 text-[12px] font-bold text-[#05070B] hover:bg-[#34D399] cursor-pointer"
               >
                 <Check className="h-3.5 w-3.5" />
-                <span>{isTr ? "Bitir" : "Finish"}</span>
+                <span>Finish</span>
               </button>
             ) : (
               <button
@@ -331,7 +314,7 @@ export function GuidedTour({
                 onClick={() => setStepIdx((i) => Math.min(GUIDED_TOUR_STEPS.length - 1, i + 1))}
                 className="tactical-btn inline-flex items-center gap-1 rounded-xl bg-white px-3.5 py-1.5 text-[12px] font-bold text-[#05070B] hover:bg-[#F1F5F9] cursor-pointer"
               >
-                <span>{isTr ? "İleri" : "Next"}</span>
+                <span>Next</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             )}

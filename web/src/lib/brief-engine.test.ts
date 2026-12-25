@@ -6,6 +6,7 @@ import {
   computeFearlessRoleCliff,
   computeLiveFearlessPressure,
   formatBriefMarkdown,
+  gradeFromSample,
   normalizeWorkspace,
   resolveDistinctMatchup,
   sanitizeMatchupPair,
@@ -21,7 +22,6 @@ import {
   ROLES,
 } from "./draft-engine";
 import { GLOSSARY, type GlossaryTermId } from "./glossary";
-import { trAccusative, trDative, trGenitive, trPossessed } from "./tr-grammar";
 import type { DraftModelBundle, ShowcaseSeries, TeamDossier, TeamsIndexBundle } from "./types";
 
 const dataDir = path.resolve(__dirname, "../../public/data");
@@ -42,27 +42,25 @@ const flyquest: TeamDossier = JSON.parse(
 );
 
 describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
-  it("generates all 5 real evidence-backed brief items for Cloud9 Kia vs LYON in EN and TR", () => {
-    for (const locale of ["en", "tr"] as const) {
-      const items = buildOpponentBrief({
-        ourTeam: c9,
-        oppTeam: lyon,
-        model,
-        teamsIndex,
-        locale,
-      });
+  it("generates all 5 real evidence-backed brief items for Cloud9 Kia vs LYON in EN", () => {
+    const items = buildOpponentBrief({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      teamsIndex,
+      locale: "en",
+    });
 
-      expect(items).toHaveLength(5);
-      expect(items.map((i) => i.kind)).toEqual(["ban", "protect", "side", "macro", "fearless"]);
+    expect(items).toHaveLength(5);
+    expect(items.map((i) => i.kind)).toEqual(["ban", "protect", "side", "macro", "fearless"]);
 
-      for (const item of items) {
-        expect(item.headline.length).toBeGreaterThan(8);
-        expect(item.detail.length).toBeGreaterThan(20);
-        expect(item.evidence.n).toBeGreaterThan(0);
-        expect(item.evidence.k).toBeGreaterThanOrEqual(0);
-        expect(item.evidence.k).toBeLessThanOrEqual(item.evidence.n);
-        expect(item.evidence.gameLog.length).toBeGreaterThan(0);
-      }
+    for (const item of items) {
+      expect(item.headline.length).toBeGreaterThan(8);
+      expect(item.detail.length).toBeGreaterThan(20);
+      expect(item.evidence.n).toBeGreaterThan(0);
+      expect(item.evidence.k).toBeGreaterThanOrEqual(0);
+      expect(item.evidence.k).toBeLessThanOrEqual(item.evidence.n);
+      expect(item.evidence.gameLog.length).toBeGreaterThan(0);
     }
   });
 
@@ -120,7 +118,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       oppTeam: c9,
       model,
       teamsIndex,
-      locale: "tr",
+      locale: "en",
     });
     expect(lyonVsC9).toHaveLength(5);
     lyonVsC9.forEach((item) => expect(item.evidence.n).toBeGreaterThan(0));
@@ -202,15 +200,13 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(hitCount).toBe(audit.top5Hits);
   });
 
-  it("provides complete bilingual EN/TR definitions for every glossary term", () => {
+  it("provides complete English definitions for every glossary term", () => {
     const keys = Object.keys(GLOSSARY) as GlossaryTermId[];
     expect(keys.length).toBeGreaterThanOrEqual(12);
     for (const k of keys) {
       const entry = GLOSSARY[k];
       expect(entry.shortEn.trim().length).toBeGreaterThan(1);
-      expect(entry.shortTr.trim().length).toBeGreaterThan(1);
       expect(entry.descEn.trim().length).toBeGreaterThan(10);
-      expect(entry.descTr.trim().length).toBeGreaterThan(10);
     }
   });
 
@@ -307,28 +303,41 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(issues.some((is) => is.gameNumber === 5 && is.role === "top" && is.id.startsWith("empty-"))).toBe(true);
   });
 
-  it("P1-3: Turkish vowel-harmony suffix helpers and brief role wording pass exact grammar checks", () => {
-    expect(trGenitive("Dhokla")).toBe("Dhokla'nın");
-    expect(trGenitive("Thanatos")).toBe("Thanatos'un");
-    expect(trGenitive("Saint")).toBe("Saint'in");
-    expect(trPossessed("Ryze")).toBe("Ryze'ı");
-    expect(trAccusative("Ryze")).toBe("Ryze'ı");
-    expect(trDative("LYON")).toBe("LYON'a");
-    expect(trGenitive("LYON")).toBe("LYON'un");
+  it("P1-3: enforces unified evidence grading (>=16 strong, >=8 moderate, <8 low_sample) and guards low-sample 0%-WR opponents (Fuego/Zeu5)", () => {
+    expect(gradeFromSample(16)).toBe("strong");
+    expect(gradeFromSample(15)).toBe("moderate");
+    expect(gradeFromSample(8)).toBe("moderate");
+    expect(gradeFromSample(7)).toBe("low_sample");
 
-    const trItems = buildOpponentBrief({
-      ourTeam: c9,
-      oppTeam: lyon,
+    const fuegoMeta = teamsIndex.teams.find((tm) => tm.team_name === "Fuego");
+    expect(fuegoMeta).toBeDefined();
+    const fuego: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${fuegoMeta!.team_id}.json`), "utf-8")
+    );
+    const zeu5Meta = teamsIndex.teams.find((tm) => tm.team_name.includes("Zeu5"));
+    const ourTeamForFuego = zeu5Meta
+      ? (JSON.parse(
+          fs.readFileSync(path.join(dataDir, "teams", `${zeu5Meta.team_id}.json`), "utf-8")
+        ) as TeamDossier)
+      : c9;
+
+    const fuegoBrief = buildOpponentBrief({
+      ourTeam: ourTeamForFuego,
+      oppTeam: fuego,
       model,
       teamsIndex,
-      locale: "tr",
+      locale: "en",
     });
-    const fullTrText = trItems.map((i) => `${i.headline} ${i.detail}`).join(" ");
-    expect(fullTrText).toContain("Dhokla'nın");
-    expect(fullTrText).not.toContain("Dhokla'ın");
-    expect(fullTrText).not.toContain("Thanatos'ın");
-    expect(fullTrText).not.toContain("ort–des");
-    expect(fullTrText).toContain("orta–destek");
+    const banItem = fuegoBrief.find((i) => i.kind === "ban")!;
+    // Must NEVER recommend banning Grell's 0/2 (0% WR) Qiyana!
+    expect(banItem.champions).not.toContain("Qiyana");
+    expect(banItem.headline).not.toContain("Qiyana");
+
+    const fearlessItem = fuegoBrief.find((i) => i.kind === "fearless")!;
+    // Low-sample team (<10 games, 0 comfort picks) must be labeled honestly as low sample, NOT "pool thins by Game 1"
+    expect(fearlessItem.headline.toLowerCase()).toContain("low sample");
+    expect(fearlessItem.headline.toLowerCase()).not.toContain("thins by game 1");
+    expect(fearlessItem.evidence.grade).toBe("low_sample");
   });
 
   it("Faz 1 P0-1 & P2-2: prevents self-matchups via auto-swap and attaches secondary champion receipts on combined BAN cards", () => {
@@ -397,7 +406,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     }
   });
 
-  it("Prep Early Game card exposes 1-click 2D Rift Macro Map bridge in both EN and TR", () => {
+  it("Prep Early Game card exposes 1-click 2D Rift Macro Map bridge in EN", () => {
     const enMacro = buildOpponentBrief({
       ourTeam: c9,
       oppTeam: lyon,
@@ -405,18 +414,10 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       teamsIndex,
       locale: "en",
     }).find((i) => i.kind === "macro")!;
-    const trMacro = buildOpponentBrief({
-      ourTeam: c9,
-      oppTeam: lyon,
-      model,
-      teamsIndex,
-      locale: "tr",
-    }).find((i) => i.kind === "macro")!;
 
     expect(enMacro.drillDown.workspace).toBe("scouting");
     expect(enMacro.drillDown.subTab).toBe("macro");
     expect(enMacro.drillDown.label).toContain("2D Rift Macro Map");
-    expect(trMacro.drillDown.label).toContain("2D Vadi Makro Haritası");
   });
 
   it("buildOpponentBrief produces valid, grounded 5-item briefs with zero NaN across all 44 teams", () => {
@@ -442,7 +443,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     }
   });
 
-  it("buildOpponentBrief handles Turkish locale and non-mutating self-scout swaps cleanly across Tier-1 & Tier-2", () => {
+  it("buildOpponentBrief handles non-mutating self-scout swaps cleanly across Tier-1 & Tier-2", () => {
     const sampleNames = ["Cloud9 Kia", "LYON", "G2 Esports", "Gen.G Esports", "Maryville University"];
     const sampleTeams = sampleNames.map((nm) => {
       const card = teamsIndex.teams.find((t) => t.team_name === nm)!;
@@ -457,15 +458,15 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       const beforeOurName = our.team_name;
       const beforeOppName = opp.team_name;
 
-      const trBrief = buildOpponentBrief({
+      const enBrief = buildOpponentBrief({
         ourTeam: our,
         oppTeam: opp,
         model,
         teamsIndex,
-        locale: "tr",
+        locale: "en",
       });
-      expect(trBrief.length).toBeGreaterThanOrEqual(4);
-      for (const item of trBrief) {
+      expect(enBrief.length).toBeGreaterThanOrEqual(4);
+      for (const item of enBrief) {
         expect(item.headline).not.toContain("NaN");
         expect(item.headline).not.toContain("undefined");
         expect(item.detail).not.toContain("NaN");

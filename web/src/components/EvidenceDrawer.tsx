@@ -6,7 +6,13 @@ import { ChampAvatar } from "./ChampAvatar";
 import { OrderBadge, SideBadge } from "./TacticalPrimitives";
 import { t } from "@/lib/i18n";
 import { buildOfficialVodUrl } from "@/lib/pro-coach";
-import type { DraftModelBundle, EvidenceSelection, FilmRoomQuery, Locale } from "@/lib/types";
+import type {
+  DraftModelBundle,
+  EvidenceSelection,
+  FilmRoomQuery,
+  HydratedFilmMatch,
+  Locale,
+} from "@/lib/types";
 
 interface EvidenceDrawerProps {
   selection: EvidenceSelection | null;
@@ -14,6 +20,9 @@ interface EvidenceDrawerProps {
   locale: Locale;
   onClose: () => void;
   onOpenFilmRoom?: (q: FilmRoomQuery) => void;
+  availableMatchKeys?: Set<string>;
+  filmMode?: "full_corpus" | "showcase_only" | "loading";
+  filmMatches?: HydratedFilmMatch[];
 }
 
 /**
@@ -26,6 +35,9 @@ export function EvidenceDrawer({
   locale,
   onClose,
   onOpenFilmRoom,
+  availableMatchKeys,
+  filmMode,
+  filmMatches,
 }: EvidenceDrawerProps) {
   useEffect(() => {
     if (!selection) return;
@@ -51,6 +63,31 @@ export function EvidenceDrawer({
         .filter((row): row is NonNullable<typeof row> => Array.isArray(row))
     : [];
   const secondaryWins = secondaryEntries.filter((e) => e[5] === 1).length;
+
+  const hasLiveReplayForRow = (date: string, opp: string, gnum: number): boolean => {
+    if (filmMode === "full_corpus") return true;
+    const oppLow = opp.toLowerCase();
+    if (availableMatchKeys) {
+      const k1 = `${date}|${oppLow}|${gnum}`;
+      const k2 = `${selection.teamId ?? ""}|${date}|${oppLow}|${gnum}`;
+      if (availableMatchKeys.has(k1) || availableMatchKeys.has(k2)) return true;
+    }
+    if (filmMatches && filmMatches.length > 0) {
+      const selTid = selection.teamId;
+      const selNameLow = selection.teamName.toLowerCase();
+      return filmMatches.some((m) => {
+        if (m.date !== date || m.gameNumber !== gnum) return false;
+        const oppMatch =
+          m.team1Name.toLowerCase() === oppLow || m.team2Name.toLowerCase() === oppLow;
+        if (!oppMatch) return false;
+        if (selTid) return m.team1Id === selTid || m.team2Id === selTid;
+        return (
+          m.team1Name.toLowerCase() === selNameLow || m.team2Name.toLowerCase() === selNameLow
+        );
+      });
+    }
+    return filmMode !== "showcase_only";
+  };
 
   return (
     <div
@@ -99,10 +136,8 @@ export function EvidenceDrawer({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-white/[0.02] px-5 py-2.5 font-mono text-[11px] text-[#A1A1AA]">
           <span>
             {selection.totalN && selection.totalN > entries.length
-              ? locale === "tr"
-                ? `Son ${entries.length} maç makbuzu (${wins}G–${entries.length - wins}M) · Toplam: ${selection.totalLabel ?? `${selection.totalK}/${selection.totalN}`}`
-                : `Latest ${entries.length} receipts (${wins}W–${entries.length - wins}L) · Full sample: ${selection.totalLabel ?? `${selection.totalK}/${selection.totalN}`}`
-              : `${selection.teamName} · ${entries.length} ${locale === "tr" ? "kayıtlı maç" : "verified matches"}`}
+              ? `Latest ${entries.length} receipts (${wins}W–${entries.length - wins}L) · Full sample: ${selection.totalLabel ?? `${selection.totalK}/${selection.totalN}`}`
+              : `${selection.teamName} · ${entries.length} verified matches`}
           </span>
           {entries.length > 0 && !(selection.totalN && selection.totalN > entries.length) && (
             <span className="text-[#7DD3FC]">
@@ -116,7 +151,7 @@ export function EvidenceDrawer({
           {secondaryGroup && selection.champion && (
             <div className="flex items-center justify-between gap-2 pb-1 text-[11px] font-mono uppercase tracking-wider text-[#7DD3FC]">
               <span>
-                {locale === "tr" ? `1. Hedef · ${selection.champion}` : `Primary Target · ${selection.champion}`}
+                Primary Target · {selection.champion}
               </span>
               <span className="text-[#94A3B8]">
                 {selection.totalLabel ?? `${wins}W–${entries.length - wins}L`}
@@ -131,6 +166,7 @@ export function EvidenceDrawer({
             entries.map((row, idx) => {
               const [date, patch, opp, sideChar, fpBit, wonBit, gnum, gd14] = row;
               const won = wonBit === 1;
+              const liveReplayAvailable = hasLiveReplayForRow(date, opp, gnum);
               const vodUrl = buildOfficialVodUrl({
                 team1: selection.teamName,
                 team2: opp,
@@ -145,6 +181,7 @@ export function EvidenceDrawer({
                   onClick={() =>
                     onOpenFilmRoom?.({
                       champion: selection.champion,
+                      teamId: selection.teamId,
                       teamName: selection.teamName,
                       initialMatchHint: { date, oppName: opp, gameNumber: gnum },
                     })
@@ -154,6 +191,7 @@ export function EvidenceDrawer({
                       e.preventDefault();
                       onOpenFilmRoom?.({
                         champion: selection.champion,
+                        teamId: selection.teamId,
                         teamName: selection.teamName,
                         initialMatchHint: { date, oppName: opp, gameNumber: gnum },
                       });
@@ -176,7 +214,7 @@ export function EvidenceDrawer({
                         vs {opp}
                       </span>
                       <span className="font-mono text-[10.5px] text-[#8E8E99]">
-                        {locale === "tr" ? `M${gnum}` : `G${gnum}`}
+                        Game {gnum}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-[#8E8E99]">
@@ -194,7 +232,10 @@ export function EvidenceDrawer({
                       {onOpenFilmRoom && (
                         <span className="inline-flex items-center gap-0.5 text-[#38BDF8]">
                           <Film className="h-3 w-3" />
-                          {t(locale, "film_open_match_screen")} →
+                          {liveReplayAvailable
+                            ? t(locale, "film_open_match_screen")
+                            : "View Aggregate Stats"}{" "}
+                          →
                         </span>
                       )}
                       <a
@@ -202,11 +243,7 @@ export function EvidenceDrawer({
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
-                        title={
-                          locale === "tr"
-                            ? "YouTube'da resmi maç VOD kaydını aç"
-                            : "Search official YouTube match VOD"
-                        }
+                        title="Search official YouTube match VOD"
                         className="inline-flex items-center gap-0.5 rounded bg-[#F43F5E]/14 px-1.5 py-0.2 text-[#FDA4AF] hover:bg-[#F43F5E]/28 hover:text-white transition-colors"
                       >
                         <span>{t(locale, "watch_official_vod")}</span>
@@ -235,14 +272,12 @@ export function EvidenceDrawer({
                     />
                   )}
                   <span className="font-mono text-[11px] uppercase tracking-wider text-[#C4B5FD] break-words">
-                    {locale === "tr" ? `2. Hedef · ${secondaryGroup.title}` : `Secondary Target · ${secondaryGroup.title}`}
+                    Secondary Target · {secondaryGroup.title}
                   </span>
                 </div>
                 <span className="font-mono text-[10.5px] text-[#94A3B8] shrink-0">
                   {secondaryGroup.totalN && secondaryGroup.totalN > secondaryEntries.length
-                    ? locale === "tr"
-                      ? `Son ${secondaryEntries.length} (${secondaryWins}G–${secondaryEntries.length - secondaryWins}M) · Toplam ${secondaryGroup.totalLabel ?? `${secondaryGroup.totalK}/${secondaryGroup.totalN}`}`
-                      : `Latest ${secondaryEntries.length} (${secondaryWins}W–${secondaryEntries.length - secondaryWins}L) · Full ${secondaryGroup.totalLabel ?? `${secondaryGroup.totalK}/${secondaryGroup.totalN}`}`
+                    ? `Latest ${secondaryEntries.length} (${secondaryWins}W–${secondaryEntries.length - secondaryWins}L) · Full ${secondaryGroup.totalLabel ?? `${secondaryGroup.totalK}/${secondaryGroup.totalN}`}`
                     : secondaryGroup.totalLabel ?? `${secondaryWins}W–${secondaryEntries.length - secondaryWins}L`}
                 </span>
               </div>
@@ -250,6 +285,7 @@ export function EvidenceDrawer({
               {secondaryEntries.map((row, idx) => {
                 const [date, patch, opp, sideChar, fpBit, wonBit, gnum, gd14] = row;
                 const won = wonBit === 1;
+                const liveReplayAvailable = hasLiveReplayForRow(date, opp, gnum);
                 const vodUrl = buildOfficialVodUrl({
                   team1: selection.teamName,
                   team2: opp,
@@ -264,6 +300,7 @@ export function EvidenceDrawer({
                     onClick={() =>
                       onOpenFilmRoom?.({
                         champion: secondaryGroup.champion,
+                        teamId: selection.teamId,
                         teamName: selection.teamName,
                         initialMatchHint: { date, oppName: opp, gameNumber: gnum },
                       })
@@ -273,6 +310,7 @@ export function EvidenceDrawer({
                         e.preventDefault();
                         onOpenFilmRoom?.({
                           champion: secondaryGroup.champion,
+                          teamId: selection.teamId,
                           teamName: selection.teamName,
                           initialMatchHint: { date, oppName: opp, gameNumber: gnum },
                         });
@@ -295,7 +333,7 @@ export function EvidenceDrawer({
                           vs {opp}
                         </span>
                         <span className="font-mono text-[10.5px] text-[#8E8E99]">
-                          {locale === "tr" ? `M${gnum}` : `G${gnum}`}
+                          Game {gnum}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-[#8E8E99]">
@@ -313,7 +351,10 @@ export function EvidenceDrawer({
                         {onOpenFilmRoom && (
                           <span className="inline-flex items-center gap-0.5 text-[#38BDF8]">
                             <Film className="h-3 w-3" />
-                            {t(locale, "film_open_match_screen")} →
+                            {liveReplayAvailable
+                              ? t(locale, "film_open_match_screen")
+                              : "View Aggregate Stats"}{" "}
+                            →
                           </span>
                         )}
                         <a
@@ -341,9 +382,7 @@ export function EvidenceDrawer({
 
         {/* Footer */}
         <div className="border-t border-white/[0.06] px-5 py-3 font-mono text-[10px] text-[#71717A]">
-          {locale === "tr"
-            ? "Resmi GRID turnuva özet kayıtları · ham event feed içermez."
-            : "Official GRID aggregate match headers · zero raw telemetry feeds embedded."}
+          Official GRID aggregate match headers · zero raw telemetry feeds embedded.
         </div>
       </div>
     </div>

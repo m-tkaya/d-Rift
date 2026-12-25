@@ -61,14 +61,42 @@ interface ChampionFilmRoomModalProps {
   onOpenPatchIntel?: (opts: { mode: "patch" | "tournament"; patch?: string; tournament?: string }) => void;
   fallbackTeamDossier?: {
     teamName: string;
+    playerName?: string;
+    teamGames?: number;
+    teamWins?: number;
+    teamAvgGd14?: number | null;
+    teamAvgDurationSec?: number;
+    teamAvgControlWards?: number | null;
+    teamAvgVisionPerMin?: number | null;
+    teamBlueGames?: number;
+    teamBlueWins?: number;
+    teamRedGames?: number;
+    teamRedWins?: number;
+    playerSummary?: {
+      playerName: string;
+      role: Role;
+      games: number;
+      wins: number;
+      avgGd14: number | null;
+      avgKda: number | null;
+      avgKills: number | null;
+      avgDeaths: number | null;
+      avgAssists: number | null;
+      avgCsm: number | null;
+      avgControlWards: number | null;
+      avgVisionPerMin: number | null;
+    } | null;
     pool?: Array<{
       champion: string;
       playerName?: string;
+      role?: Role;
       games: number;
       wins: number;
       raw_wr: number;
       avg_gd14: number | null;
       avg_kda?: number | null;
+      blind_p1?: number;
+      counter_p2?: number;
     }>;
   } | null;
 }
@@ -129,7 +157,10 @@ export function ChampionFilmRoomModal({
           m.date === date &&
           m.gameNumber === gameNumber &&
           (m.team1Name === oppName || m.team2Name === oppName) &&
-          (!query.teamId || m.team1Id === query.teamId || m.team2Id === query.teamId)
+          (!query.teamId || m.team1Id === query.teamId || m.team2Id === query.teamId) &&
+          (!query.teamName ||
+            m.team1Name.toLowerCase() === query.teamName.toLowerCase() ||
+            m.team2Name.toLowerCase() === query.teamName.toLowerCase())
       );
       setSelectedMatch(hintHit ?? null);
     } else {
@@ -157,6 +188,7 @@ export function ChampionFilmRoomModal({
     return filterFilmPerspectiveRows(matches, {
       champion: query.champion,
       teamId: query.teamId,
+      teamName: query.teamName,
       playerId: query.playerId,
       playerName: query.playerId ? undefined : query.playerName,
       coachName: query.coachName,
@@ -206,11 +238,12 @@ export function ChampionFilmRoomModal({
 
   // Top played champions in this Player/Team/Coach scope (for quick 1-click champion switching!)
   const quickChampsInScope = useMemo(() => {
-    if (!query || (!query.playerId && !query.playerName && !query.teamId && !query.coachName)) {
+    if (!query || (!query.playerId && !query.playerName && !query.teamId && !query.teamName && !query.coachName)) {
       return [];
     }
     const baseNoChamp = filterFilmPerspectiveRows(matches, {
       teamId: query.teamId,
+      teamName: query.teamName,
       playerId: query.playerId,
       playerName: query.playerId ? undefined : query.playerName,
       coachName: query.coachName,
@@ -226,17 +259,33 @@ export function ChampionFilmRoomModal({
         counts.set(p.champion, cur);
       }
     }
+    if (counts.size === 0 && filmMode === "showcase_only" && fallbackTeamDossier?.pool?.length) {
+      for (const pe of fallbackTeamDossier.pool) {
+        if (
+          query.playerName &&
+          pe.playerName &&
+          pe.playerName.toLowerCase() !== query.playerName.toLowerCase()
+        ) {
+          continue;
+        }
+        const cur = counts.get(pe.champion) ?? { games: 0, wins: 0 };
+        cur.games += pe.games;
+        cur.wins += pe.wins;
+        counts.set(pe.champion, cur);
+      }
+    }
     return Array.from(counts.entries())
       .map(([name, v]) => ({ name, games: v.games, wins: v.wins }))
       .sort((a, b) => b.games - a.games || b.wins - a.wins)
       .slice(0, 10);
-  }, [matches, query]);
+  }, [matches, query, filmMode, fallbackTeamDossier]);
 
   const filteredRows = useMemo(() => {
     if (!query) return [];
     return filterFilmPerspectiveRows(matches, {
       champion: query.champion,
       teamId: query.teamId,
+      teamName: query.teamName,
       playerId: query.playerId,
       playerName: query.playerId ? undefined : query.playerName,
       coachName: query.coachName,
@@ -268,14 +317,362 @@ export function ChampionFilmRoomModal({
 
   const summary = useMemo(() => summarizeFilmRows(filteredRows), [filteredRows]);
 
+  // Verified GRID aggregate fallback KPIs when live showcase_only deploy has 0 replays for the requested slice
+  const verifiedAggFallback = useMemo(() => {
+    if (!query || filteredRows.length > 0 || filmMode !== "showcase_only") return null;
+
+    const champMeta = query.champion ? model.champions[query.champion] : undefined;
+
+    // 1. Specific champion inside a team/player dossier
+    if (query.champion && fallbackTeamDossier?.pool) {
+      const matched = fallbackTeamDossier.pool.filter(
+        (x) =>
+          x.champion === query.champion &&
+          (!query.playerName ||
+            x.playerName?.toLowerCase() === query.playerName.toLowerCase())
+      );
+      if (matched.length > 0) {
+        const totalGames = matched.reduce((acc, x) => acc + x.games, 0);
+        const totalWins = matched.reduce((acc, x) => acc + x.wins, 0);
+        const gdEntries = matched.filter((x) => x.avg_gd14 !== null);
+        const avgGd14 =
+          gdEntries.length > 0
+            ? Math.round(
+                gdEntries.reduce((acc, x) => acc + (x.avg_gd14 ?? 0) * x.games, 0) /
+                  Math.max(
+                    1,
+                    gdEntries.reduce((acc, x) => acc + x.games, 0)
+                  )
+              )
+            : null;
+        const kdaEntries = matched.filter(
+          (x) => x.avg_kda !== null && x.avg_kda !== undefined
+        );
+        const avgKda =
+          kdaEntries.length > 0
+            ? Number(
+                (
+                  kdaEntries.reduce((acc, x) => acc + (x.avg_kda ?? 0) * x.games, 0) /
+                  Math.max(
+                    1,
+                    kdaEntries.reduce((acc, x) => acc + x.games, 0)
+                  )
+                ).toFixed(2)
+              )
+            : null;
+        const blindP1 = matched.reduce((acc, x) => acc + (x.blind_p1 ?? 0), 0);
+        const counterP2 = matched.reduce((acc, x) => acc + (x.counter_p2 ?? 0), 0);
+        const playerLabel =
+          matched.length === 1
+            ? matched[0].playerName
+            : matched
+                .map((m) => m.playerName)
+                .filter(Boolean)
+                .join(", ");
+        const wr = totalGames > 0 ? totalWins / totalGames : 0;
+
+        return {
+          kind: "team_champ" as const,
+          kpis: [
+            {
+              label: t(locale, "win_rate"),
+              value: `${Math.round(wr * 100)}%`,
+              sub: `${totalWins}W–${totalGames - totalWins}L · ${totalGames}g GRID`,
+              valueCls:
+                wr >= 0.55
+                  ? "text-[#34D399]"
+                  : wr < 0.45
+                    ? "text-[#FB7185]"
+                    : "text-[#7DD3FC]",
+            },
+            {
+              label: "KDA",
+              value: avgKda !== null ? avgKda.toFixed(2) : "—",
+              sub: playerLabel
+                ? `${playerLabel} · ${fallbackTeamDossier.teamName}`
+                : fallbackTeamDossier.teamName,
+              valueCls: "text-[#7DD3FC]",
+            },
+            {
+              label: t(locale, "metric_gd14"),
+              value:
+                avgGd14 !== null
+                  ? `${avgGd14 >= 0 ? "+" : ""}${avgGd14}g`
+                  : "—",
+              sub: "±0s GRID sync",
+              valueCls:
+                (avgGd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]",
+            },
+            {
+              label: "Games",
+              value: `${totalGames}g`,
+              sub: `${totalWins}W–${totalGames - totalWins}L verified`,
+              valueCls: "text-[#F6F5F1]",
+            },
+            {
+              label: "Patch Presence",
+              value: champMeta
+                ? `${Math.round(champMeta.patch_presence * 100)}%`
+                : "—",
+              sub: champMeta
+                ? `Ban ${Math.round(champMeta.patch_ban_rate * 100)}% · Pick ${Math.round(champMeta.patch_pick_rate * 100)}%`
+                : "Active patch window",
+              valueCls: "text-[#7DD3FC]",
+            },
+            {
+              label: "Draft Priority",
+              value:
+                blindP1 > 0 || counterP2 > 0
+                  ? `P1:${blindP1} / P2:${counterP2}`
+                  : champMeta?.avg_pick_slot != null
+                    ? `Slot #${champMeta.avg_pick_slot.toFixed(1)}`
+                    : "—",
+              sub: champMeta
+                ? `${champMeta.pro_picks} pro picks · FP1 ${Math.round(champMeta.patch_fp1_rate * 100)}%`
+                : "GRID aggregate",
+              valueCls: "text-[#E4E4E7]",
+            },
+          ],
+          matchedAgg: {
+            champion: query.champion,
+            playerName: playerLabel,
+            games: totalGames,
+            wins: totalWins,
+            raw_wr: wr,
+            avg_gd14: avgGd14,
+            avg_kda: avgKda,
+          },
+        };
+      }
+    }
+
+    // 2. Global champion meta fallback (no team/player match or global champion view)
+    if (query.champion && champMeta) {
+      return {
+        kind: "global_champ" as const,
+        kpis: [
+          {
+            label: "Blind WR",
+            value:
+              champMeta.blind_wr !== null && champMeta.blind_wr !== undefined
+                ? `${Math.round(champMeta.blind_wr * 100)}%`
+                : `${champMeta.pro_picks}g`,
+            sub: `${champMeta.pro_picks} pro picks${champMeta.blind_games ? ` · ${champMeta.blind_games} blind` : ""}`,
+            valueCls:
+              (champMeta.blind_wr ?? 0.5) >= 0.55
+                ? "text-[#34D399]"
+                : (champMeta.blind_wr ?? 0.5) < 0.45
+                  ? "text-[#FB7185]"
+                  : "text-[#7DD3FC]",
+          },
+          {
+            label: "Patch Presence",
+            value: `${Math.round(champMeta.patch_presence * 100)}%`,
+            sub: `Pick ${Math.round(champMeta.patch_pick_rate * 100)}% · Ban ${Math.round(champMeta.patch_ban_rate * 100)}%`,
+            valueCls: "text-[#7DD3FC]",
+          },
+          {
+            label: "Ban Rate",
+            value: `${Math.round(champMeta.patch_ban_rate * 100)}%`,
+            sub: "Active patch window",
+            valueCls: "text-[#FB7185]",
+          },
+          {
+            label: "Elo-Adj Edge",
+            value: `${champMeta.elo_adj_edge >= 0 ? "+" : ""}${(champMeta.elo_adj_edge * 100).toFixed(1)}pp`,
+            sub: "Deconfounded pro WR Δ",
+            valueCls:
+              champMeta.elo_adj_edge >= 0 ? "text-[#34D399]" : "text-[#FB7185]",
+          },
+          {
+            label: "Avg Pick Slot",
+            value:
+              champMeta.avg_pick_slot !== null && champMeta.avg_pick_slot !== undefined
+                ? `#${champMeta.avg_pick_slot.toFixed(1)}`
+                : "—",
+            sub: `Blind safety ${Math.round(champMeta.blind_safety * 100)}%`,
+            valueCls: "text-[#F6F5F1]",
+          },
+          {
+            label: "Draft Priority",
+            value: `FP1 ${Math.round(champMeta.patch_fp1_rate * 100)}%`,
+            sub: `${champMeta.pro_p1_picks} Phase-1 picks · ${champMeta.damage}`,
+            valueCls: "text-[#E4E4E7]",
+          },
+        ],
+        matchedAgg: null,
+      };
+    }
+
+    // 3. Player scope without a specific champion (e.g. Faker / Chovy on Vercel)
+    if (!query.champion && fallbackTeamDossier?.playerSummary) {
+      const ps = fallbackTeamDossier.playerSummary;
+      const wr = ps.games > 0 ? ps.wins / ps.games : 0;
+      const poolLen = (fallbackTeamDossier.pool ?? []).filter(
+        (p) => p.playerName?.toLowerCase() === ps.playerName.toLowerCase()
+      ).length;
+      return {
+        kind: "player" as const,
+        kpis: [
+          {
+            label: t(locale, "win_rate"),
+            value: `${Math.round(wr * 100)}%`,
+            sub: `${ps.wins}W–${ps.games - ps.wins}L · ${ps.games}g GRID`,
+            valueCls:
+              wr >= 0.55
+                ? "text-[#34D399]"
+                : wr < 0.45
+                  ? "text-[#FB7185]"
+                  : "text-[#7DD3FC]",
+          },
+          {
+            label: "KDA",
+            value: ps.avgKda !== null ? ps.avgKda.toFixed(2) : "—",
+            sub:
+              ps.avgKills !== null && ps.avgDeaths !== null && ps.avgAssists !== null
+                ? `${ps.avgKills} / ${ps.avgDeaths} / ${ps.avgAssists}`
+                : `${ps.playerName} (${roleLabel(ps.role, locale)})`,
+            valueCls: "text-[#7DD3FC]",
+          },
+          {
+            label: t(locale, "metric_gd14"),
+            value:
+              ps.avgGd14 !== null
+                ? `${ps.avgGd14 >= 0 ? "+" : ""}${ps.avgGd14}g`
+                : "—",
+            sub: "±0s GRID sync",
+            valueCls: (ps.avgGd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]",
+          },
+          {
+            label: t(locale, "metric_csm"),
+            value: ps.avgCsm !== null ? ps.avgCsm.toFixed(1) : "—",
+            sub: "CS / min",
+            valueCls: "text-[#F6F5F1]",
+          },
+          {
+            label: t(locale, "metric_ctrl_wards"),
+            value: ps.avgControlWards !== null ? ps.avgControlWards.toFixed(1) : "—",
+            sub:
+              ps.avgVisionPerMin !== null
+                ? `Vision/m ${ps.avgVisionPerMin.toFixed(2)}`
+                : "Vision telemetry",
+            valueCls: "text-[#7DD3FC]",
+          },
+          {
+            label: "Verified Pool",
+            value: `${poolLen} champs`,
+            sub: `${fallbackTeamDossier.teamName} · ${roleLabel(ps.role, locale)}`,
+            valueCls: "text-[#E4E4E7]",
+          },
+        ],
+        matchedAgg: null,
+      };
+    }
+
+    // 4. Team / Coach scope without a specific champion (e.g. T1 / G2 on Vercel)
+    if (!query.champion && fallbackTeamDossier && (fallbackTeamDossier.teamGames ?? 0) > 0) {
+      const g = fallbackTeamDossier.teamGames ?? 0;
+      const w = fallbackTeamDossier.teamWins ?? 0;
+      const wr = g > 0 ? w / g : 0;
+      const distinctChamps = new Set((fallbackTeamDossier.pool ?? []).map((p) => p.champion)).size;
+      return {
+        kind: "team" as const,
+        kpis: [
+          {
+            label: t(locale, "win_rate"),
+            value: `${Math.round(wr * 100)}%`,
+            sub: `${w}W–${g - w}L · B:${fallbackTeamDossier.teamBlueWins ?? 0}/${fallbackTeamDossier.teamBlueGames ?? 0} R:${fallbackTeamDossier.teamRedWins ?? 0}/${fallbackTeamDossier.teamRedGames ?? 0}`,
+            valueCls:
+              wr >= 0.55
+                ? "text-[#34D399]"
+                : wr < 0.45
+                  ? "text-[#FB7185]"
+                  : "text-[#7DD3FC]",
+          },
+          {
+            label: "Games",
+            value: `${g}g`,
+            sub: `${fallbackTeamDossier.teamName} active era`,
+            valueCls: "text-[#7DD3FC]",
+          },
+          {
+            label: t(locale, "metric_gd14"),
+            value:
+              fallbackTeamDossier.teamAvgGd14 !== null &&
+              fallbackTeamDossier.teamAvgGd14 !== undefined
+                ? `${fallbackTeamDossier.teamAvgGd14 >= 0 ? "+" : ""}${fallbackTeamDossier.teamAvgGd14}g`
+                : "—",
+            sub: "Team avg @14:00",
+            valueCls:
+              (fallbackTeamDossier.teamAvgGd14 ?? 0) >= 0
+                ? "text-[#34D399]"
+                : "text-[#FB7185]",
+          },
+          {
+            label: "Avg Duration",
+            value: fmtDur(fallbackTeamDossier.teamAvgDurationSec ?? 0),
+            sub: "Official GRID games",
+            valueCls: "text-[#F6F5F1]",
+          },
+          {
+            label: t(locale, "metric_ctrl_wards"),
+            value:
+              fallbackTeamDossier.teamAvgControlWards !== null &&
+              fallbackTeamDossier.teamAvgControlWards !== undefined
+                ? fallbackTeamDossier.teamAvgControlWards.toFixed(1)
+                : "—",
+            sub:
+              fallbackTeamDossier.teamAvgVisionPerMin !== null &&
+              fallbackTeamDossier.teamAvgVisionPerMin !== undefined
+                ? `Vision/m ${fallbackTeamDossier.teamAvgVisionPerMin.toFixed(2)}`
+                : "Team vision",
+            valueCls: "text-[#7DD3FC]",
+          },
+          {
+            label: "Verified Pool",
+            value: `${distinctChamps} champs`,
+            sub: "Click any champion below",
+            valueCls: "text-[#E4E4E7]",
+          },
+        ],
+        matchedAgg: null,
+      };
+    }
+
+    return null;
+  }, [query, filteredRows.length, filmMode, fallbackTeamDossier, model.champions, locale]);
+
+  // Top verified pool entries for Team/Player scope when champion is omitted on showcase_only deploy
+  const verifiedTopPoolCards = useMemo(() => {
+    if (
+      !query ||
+      query.champion ||
+      filteredRows.length > 0 ||
+      filmMode !== "showcase_only" ||
+      !fallbackTeamDossier?.pool?.length
+    ) {
+      return [];
+    }
+    const filtered = query.playerName
+      ? fallbackTeamDossier.pool.filter(
+          (p) => p.playerName?.toLowerCase() === query.playerName!.toLowerCase()
+        )
+      : fallbackTeamDossier.pool;
+    return [...filtered]
+      .sort((a, b) => b.games - a.games || b.wins - a.wins)
+      .slice(0, 12);
+  }, [query, filteredRows.length, filmMode, fallbackTeamDossier]);
+
   if (!query) return null;
 
-  const isTr = locale === "tr";
   const champEntry = query.champion ? model.champions[query.champion] : undefined;
+  const hasEntityTelemetry = Boolean(
+    summary.games > 0 && (query.champion || query.playerId || query.playerName)
+  );
 
   const scopeTitle = [
     query.playerName,
-    query.coachName ? `${isTr ? "Koç" : "Coach"} ${query.coachName}` : undefined,
+    query.coachName ? `Coach ${query.coachName}` : undefined,
     query.teamName,
     query.champion,
   ]
@@ -300,7 +697,7 @@ export function ChampionFilmRoomModal({
       <div className="luxury-card rounded-xl p-3 space-y-2">
         <div className="font-mono text-[10px] uppercase tracking-wider text-[#8E8E99] flex items-center justify-between">
           <span>{title}</span>
-          <span>{items.length} {isBanPhase ? (isTr ? "ban" : "bans") : (isTr ? "seçim" : "picks")}</span>
+          <span>{items.length} {isBanPhase ? "bans" : "picks"}</span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
           {items.map((da) => {
@@ -419,7 +816,7 @@ export function ChampionFilmRoomModal({
                 <TrendingUp className="h-3 w-3" />
                 v{m.patch}
               </button>
-              <span>{isTr ? `Maç ${m.gameNumber}` : `Game ${m.gameNumber}`}</span>
+              <span>Game {m.gameNumber}</span>
               <span className="inline-flex items-center gap-1">
                 <Clock className="h-3 w-3" />
                 {fmtDur(m.durationSec)}
@@ -458,7 +855,7 @@ export function ChampionFilmRoomModal({
                   )}
                 </div>
                 <div className="mt-0.5 font-mono text-[10.5px] text-[#8E8E99]">
-                  {isTr ? "Koç" : "Coach"}: <strong className="text-[#D4D4D8]">{m.team1Coach}</strong>
+                  Coach: <strong className="text-[#D4D4D8]">{m.team1Coach}</strong>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -488,7 +885,7 @@ export function ChampionFilmRoomModal({
                   )}
                 </div>
                 <div className="mt-0.5 font-mono text-[10.5px] text-[#8E8E99]">
-                  {isTr ? "Koç" : "Coach"}: <strong className="text-[#D4D4D8]">{m.team2Coach}</strong>
+                  Coach: <strong className="text-[#D4D4D8]">{m.team2Coach}</strong>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -538,7 +935,7 @@ export function ChampionFilmRoomModal({
                       formatter={(val) => {
                         const n = Number(val);
                         const leader = n >= 0 ? m.team1Name : m.team2Name;
-                        return [`${n >= 0 ? "+" : ""}${n.toLocaleString(isTr ? "tr-TR" : "en-US")}g (${leader})`, isTr ? "Altın Farkı" : "Gold Diff"];
+                        return [`${n >= 0 ? "+" : ""}${n.toLocaleString("en-US")}g (${leader})`, "Gold Diff"];
                       }}
                     />
                     <Area
@@ -600,16 +997,14 @@ export function ChampionFilmRoomModal({
               {t(locale, "film_draft_timeline_heading")}
             </h3>
             <span className="font-mono text-[10px] text-[#8E8E99]">
-              {isTr
-                ? "Mavi çizgi = Mavi Taraf · Kırmızı çizgi = Kırmızı Taraf · Şampiyona tıklayıp derinleş"
-                : "Blue border = Blue Side · Red border = Red Side · Click any champion to pivot"}
+              Blue border = Blue Side · Red border = Red Side · Click any champion to pivot
             </span>
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {renderPhaseCards(isTr ? "1. Faz Banlar (#1–#6)" : "Phase 1 Bans (#1–#6)", p1Bans, true)}
-            {renderPhaseCards(isTr ? "1. Faz Seçimler (#7–#12)" : "Phase 1 Picks (#7–#12)", p1Picks, false)}
-            {renderPhaseCards(isTr ? "2. Faz Sıkıştırma Banları (#13–#16)" : "Phase 2 Pinch Bans (#13–#16)", p2Bans, true)}
-            {renderPhaseCards(isTr ? "2. Faz Kapanış Seçimleri (#17–#20)" : "Phase 2 Closing Picks (#17–#20)", p2Picks, false)}
+            {renderPhaseCards("Phase 1 Bans (#1–#6)", p1Bans, true)}
+            {renderPhaseCards("Phase 1 Picks (#7–#12)", p1Picks, false)}
+            {renderPhaseCards("Phase 2 Pinch Bans (#13–#16)", p2Bans, true)}
+            {renderPhaseCards("Phase 2 Closing Picks (#17–#20)", p2Picks, false)}
           </div>
         </div>
 
@@ -819,7 +1214,7 @@ export function ChampionFilmRoomModal({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h2 className="truncate font-display text-[22px] sm:text-[26px] font-bold tracking-[-0.025em] text-white leading-tight">
-                    {scopeTitle || (isTr ? "Pro Maç Arşivi" : "Pro Match Archive")}
+                    {scopeTitle || "Pro Match Archive"}
                   </h2>
                   <span
                     className={`rounded-md px-2 py-0.5 text-[10.5px] font-medium ${
@@ -829,14 +1224,10 @@ export function ChampionFilmRoomModal({
                     }`}
                   >
                     {filmMode === "loading"
-                      ? isTr
-                        ? "Yükleniyor..."
-                        : "Loading..."
+                      ? "Loading..."
                       : filmMode === "full_corpus"
                         ? `${t(locale, "film_full_corpus_badge")} (${matches.length})`
-                        : isTr
-                          ? `Genel Vitrin Modu (${matches.length} Bo5 Maçı)`
-                          : `Public Showcase Mode (${matches.length} Bo5 Games)`}
+                        : `Public Showcase Mode (${matches.length} Bo5 Games)`}
                   </span>
                 </div>
 
@@ -860,7 +1251,7 @@ export function ChampionFilmRoomModal({
                   )}
                   {query.coachName && (
                     <span className="inline-flex items-center gap-1 rounded border border-[#C4B5FD]/45 bg-[#C4B5FD]/12 px-2 py-0.5 text-[#DDD6FE]">
-                      {isTr ? "Koç:" : "Coach:"} {query.coachName}
+                      Coach: {query.coachName}
                       <button
                         type="button"
                         onClick={() => onUpdateQuery({ ...query, coachName: undefined })}
@@ -871,7 +1262,7 @@ export function ChampionFilmRoomModal({
                       </button>
                     </span>
                   )}
-                  {query.teamId && (
+                  {(query.teamId || query.teamName) && (
                     <span className="inline-flex items-center gap-1 rounded border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-0.5 text-[#7DD3FC]">
                       <Shield className="h-3 w-3" />
                       {query.teamName || query.teamId}
@@ -894,7 +1285,8 @@ export function ChampionFilmRoomModal({
                       </button>
                     </span>
                   )}
-                  {query.champion && (query.teamId || query.playerName || query.coachName) && (
+                  {query.champion &&
+                    (query.teamId || query.teamName || query.playerName || query.coachName) && (
                     <button
                       type="button"
                       onClick={() => {
@@ -938,7 +1330,7 @@ export function ChampionFilmRoomModal({
                       : "border-white/[0.08] bg-white/[0.035] text-[#8E8E99] hover:text-white"
                   }`}
                 >
-                  {isTr ? "Tüm Şampiyonlar" : "All Champs"}
+                  All Champs
                 </button>
                 {quickChampsInScope.map((qc) => (
                   <button
@@ -971,14 +1363,14 @@ export function ChampionFilmRoomModal({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#93C5FD]">
                     <Trophy className="h-3.5 w-3.5" />
-                    {isTr ? "Sezon & Turnuva" : "Season & Tournament"}
+                    Season & Tournament
                   </span>
 
                   {/* Season Quick Pills */}
                   <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px] tabular-nums">
                     {(
                       [
-                        ["all", isTr ? "Tümü" : "All", seasonCounts.all],
+                        ["all", "All", seasonCounts.all],
                         ["2026", "2026", seasonCounts["2026"]],
                         ["2025", "2025", seasonCounts["2025"]],
                       ] as const
@@ -1011,11 +1403,7 @@ export function ChampionFilmRoomModal({
                       type="text"
                       value={matchSearch}
                       onChange={(e) => setMatchSearch(e.target.value)}
-                      placeholder={
-                        isTr
-                          ? "Rakip, oyuncu veya maç ara (C9 vs LYON)..."
-                          : "Filter opponent, player or match..."
-                      }
+                      placeholder="Filter opponent, player or match..."
                       className="w-56 sm:w-64 rounded-lg border border-white/10 bg-black/45 pl-8 pr-2.5 py-1 text-[12px] text-white placeholder:text-[#71717A] focus:border-[#3B82F6] focus:outline-none"
                     />
                   </div>
@@ -1086,7 +1474,7 @@ export function ChampionFilmRoomModal({
                       onChange={(e) => setSelectedEvent(e.target.value)}
                       className="rounded-lg border border-white/10 bg-black/45 px-2 py-1 text-[11px] text-[#D4D4D8] focus:border-[#3B82F6] focus:outline-none"
                     >
-                      <option value="ALL">+{availableEvents.length - 12} {isTr ? "daha..." : "more..."}</option>
+                      <option value="ALL">+{availableEvents.length - 12} more...</option>
                       {availableEvents.map((ev) => (
                         <option key={ev.event} value={ev.event}>
                           {ev.event} ({ev.games}g)
@@ -1101,16 +1489,16 @@ export function ChampionFilmRoomModal({
               <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/[0.06]">
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#71717A]">
                   <Filter className="h-3 w-3" />
-                  {isTr ? "Dilim:" : "Slice:"}
+                  Slice:
                 </span>
 
                 {/* Side Filter */}
                 <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px]">
                   {(
                     [
-                      ["all", isTr ? "Tümü" : "All"],
-                      ["blue", isTr ? "Mavi" : "Blue"],
-                      ["red", isTr ? "Kırmızı" : "Red"],
+                      ["all", "All"],
+                      ["blue", "Blue"],
+                      ["red", "Red"],
                     ] as const
                   ).map(([val, lbl]) => (
                     <button
@@ -1136,7 +1524,7 @@ export function ChampionFilmRoomModal({
                 <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px]">
                   {(
                     [
-                      ["all", isTr ? "Sıra" : "Order"],
+                      ["all", "Order"],
                       ["fp", "FP"],
                       ["sp", "SP"],
                     ] as const
@@ -1161,8 +1549,8 @@ export function ChampionFilmRoomModal({
                   <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px]">
                     {(
                       [
-                        ["all", isTr ? "Kör/Counter" : "Blind/Ctr"],
-                        ["blind", isTr ? "Kör Seçim" : "Blind"],
+                        ["all", "Blind/Ctr"],
+                        ["blind", "Blind"],
                         ["counter", "Counter"],
                       ] as const
                     ).map(([val, lbl]) => (
@@ -1223,7 +1611,7 @@ export function ChampionFilmRoomModal({
                           : "text-[#8E8E99] hover:text-white"
                       }`}
                     >
-                      {rl === "all" ? (isTr ? "Rol" : "Role") : roleLabel(rl, locale)}
+                      {rl === "all" ? "Role" : roleLabel(rl, locale)}
                     </button>
                   ))}
                 </div>
@@ -1240,7 +1628,39 @@ export function ChampionFilmRoomModal({
               </div>
             </div>
 
+            {/* Verified Aggregate Telemetry Pill Banner when showcase_only deploy hydrates from full 1,697-game aggregates */}
+            {verifiedAggFallback && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-3.5 py-2 text-[11.5px] text-[#BAE6FD]">
+                <span className="inline-flex items-center gap-2 font-medium">
+                  <span className="inline-flex items-center rounded-md border border-amber-400/40 bg-amber-500/18 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide text-amber-200">
+                    Verified GRID Aggregate
+                  </span>
+                  <span>
+                    {verifiedAggFallback.kind === "global_champ" &&
+                    (query.teamId || query.teamName)
+                      ? `Global 1,697-game pro meta for ${query.champion} (0 active-pool picks for ${query.teamName || query.teamId}; live web hosts 4 showcase Bo5s = ${matches.length} replays).`
+                      : `Full 1,697-game replay cache runs locally; live web hosts 4 showcase Bo5s = ${matches.length} replays.`}
+                  </span>
+                </span>
+              </div>
+            )}
+
             {/* Live Recomputed Filtered KPI Strip */}
+            {verifiedAggFallback ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 font-mono tabular-nums">
+                {verifiedAggFallback.kpis.map((card) => (
+                  <div key={card.label} className="luxury-card rounded-xl p-3">
+                    <div className="text-[9.5px] uppercase text-[#8E8E99]">{card.label}</div>
+                    <div className={`mt-0.5 text-[18px] font-bold ${card.valueCls}`}>
+                      {card.value}
+                    </div>
+                    <div className="text-[9.5px] text-[#71717A] truncate" title={card.sub}>
+                      {card.sub}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 font-mono tabular-nums">
               <div className="luxury-card rounded-xl p-3">
                 <div className="text-[9.5px] uppercase text-[#8E8E99]">{t(locale, "win_rate")}</div>
@@ -1252,23 +1672,21 @@ export function ChampionFilmRoomModal({
                   {summary.games > 0 ? `${Math.round(summary.wr * 100)}%` : "—"}
                 </div>
                 <div className="text-[9.5px] text-[#71717A]">
-                  {summary.wins}W–{summary.games - summary.wins}L · B:{summary.blueWins}/{summary.blueGames} R:{summary.redWins}/{summary.redGames}
+                  {summary.games > 0
+                    ? `${summary.wins}W–${summary.games - summary.wins}L · B:${summary.blueWins}/${summary.blueGames} R:${summary.redWins}/${summary.redGames}`
+                    : "No matches in slice"}
                 </div>
               </div>
 
               <div className="luxury-card rounded-xl p-3">
                 <div className="text-[9.5px] uppercase text-[#8E8E99]">KDA</div>
                 <div className="mt-0.5 text-[19px] font-bold text-[#7DD3FC]">
-                  {summary.games > 0 && (query.champion || query.playerId || query.playerName)
-                    ? summary.kda.toFixed(2)
-                    : "—"}
+                  {hasEntityTelemetry ? summary.kda.toFixed(2) : "—"}
                 </div>
                 <div className="text-[9.5px] text-[#71717A]">
-                  {summary.games > 0 && (query.champion || query.playerId || query.playerName)
+                  {hasEntityTelemetry
                     ? `${summary.avgKills} / ${summary.avgDeaths} / ${summary.avgAssists}`
-                    : isTr
-                      ? "Şampiyon/oyuncu seç"
-                      : "Select champ/player"}
+                    : "Select a champion or player"}
                 </div>
               </div>
 
@@ -1289,43 +1707,46 @@ export function ChampionFilmRoomModal({
               <div className="luxury-card rounded-xl p-3">
                 <div className="text-[9.5px] uppercase text-[#8E8E99]">{t(locale, "metric_csm")}</div>
                 <div className="mt-0.5 text-[19px] font-bold text-[#F6F5F1]">
-                  {summary.games > 0 && (query.champion || query.playerId || query.playerName)
-                    ? summary.avgCsm.toFixed(1)
-                    : "—"}
+                  {hasEntityTelemetry ? summary.avgCsm.toFixed(1) : "—"}
                 </div>
-                <div className="text-[9.5px] text-[#71717A]">CS / min</div>
+                <div className="text-[9.5px] text-[#71717A]">
+                  {hasEntityTelemetry ? "CS / min" : "Select a champion or player"}
+                </div>
               </div>
 
               <div className="luxury-card rounded-xl p-3">
                 <div className="text-[9.5px] uppercase text-[#8E8E99]">{t(locale, "metric_ctrl_wards")}</div>
                 <div className="mt-0.5 text-[19px] font-bold text-[#7DD3FC]">
-                  {summary.games > 0 && (query.champion || query.playerId || query.playerName)
-                    ? summary.avgControlWards.toFixed(1)
-                    : "—"}
+                  {hasEntityTelemetry ? summary.avgControlWards.toFixed(1) : "—"}
                 </div>
                 <div
-                  title={isTr ? "Dakika başına görüş skoru" : "Average Vision Score per Minute"}
+                  title="Average Vision Score per Minute"
                   className="text-[9.5px] text-[#71717A] cursor-help"
                 >
-                  {isTr ? "Görüş/dk" : "Vision/m"} {summary.avgVisionPerMin.toFixed(2)}
+                  {hasEntityTelemetry
+                    ? `Vision/m ${summary.avgVisionPerMin.toFixed(2)}`
+                    : "Select a champion or player"}
                 </div>
               </div>
 
               <div className="luxury-card rounded-xl p-3">
-                <div className="text-[9.5px] uppercase text-[#8E8E99]">
-                  {isTr ? "Draft Önceliği" : "Draft Priority"}
-                </div>
+                <div className="text-[9.5px] uppercase text-[#8E8E99]">Draft Priority</div>
                 <div className="mt-0.5 text-[17px] font-bold text-[#E4E4E7]">
-                  P1:{summary.p1BlindGames} / P2:{summary.p2CounterGames}
+                  {hasEntityTelemetry
+                    ? `P1:${summary.p1BlindGames} / P2:${summary.p2CounterGames}`
+                    : "—"}
                 </div>
                 <div
-                  title={isTr ? "7. tur — draftın ilk seçimi (FP1)" : "Turn 7 — First Pick of the draft (FP1)"}
+                  title="Turn 7 — First Pick of the draft (FP1)"
                   className="text-[9.5px] text-[#38BDF8] cursor-help"
                 >
-                  {isTr ? "1. Seçim:" : "1st Pick:"} {summary.fp1Games}×
+                  {hasEntityTelemetry
+                    ? `1st Pick: ${summary.fp1Games}×`
+                    : "Select a champion or player"}
                 </div>
               </div>
             </div>
+            )}
 
             {/* Lane Matchup Breakdown & Ally Co-Picks (when inspecting a champion or player) */}
             {(summary.laneMatchups.length > 0 || summary.allyPartners.length > 0) && (
@@ -1337,7 +1758,7 @@ export function ChampionFilmRoomModal({
                       {t(locale, "film_lane_matchups")}
                     </span>
                     <span className="font-mono text-[10px] text-[#71717A]">
-                      {summary.laneMatchups.length} {isTr ? "rakip şampiyon" : "lane opponents"}
+                      {summary.laneMatchups.length} lane opponents
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1436,19 +1857,86 @@ export function ChampionFilmRoomModal({
 
             {/* Official Pro Match Cards List */}
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-display text-[17px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
-                  {t(locale, "film_match_list_heading")} ({filteredRows.length})
+                  {verifiedAggFallback && verifiedTopPoolCards.length > 0
+                    ? `Verified GRID Champion Pool (${verifiedTopPoolCards.length})`
+                    : verifiedAggFallback
+                      ? "Verified GRID Aggregate Telemetry"
+                      : `${t(locale, "film_match_list_heading")} (${filteredRows.length})`}
                 </h3>
                 <span className="font-mono text-[10px] text-[#8E8E99]">
-                  {isTr
-                    ? "Tam 20 turluk draft sırası, banlar & 5v5 skor tablosu için herhangi bir maça tıkla"
-                    : "Click any match to inspect full 20-turn draft order, bans & 5v5 box score"}
+                  {verifiedAggFallback && verifiedTopPoolCards.length > 0
+                    ? "Click any champion to inspect verified stats & patch meta"
+                    : verifiedAggFallback
+                      ? `Live web showcase hosts ${matches.length} Bo5 replays; full 1,697-game replay cache runs locally`
+                      : "Click any match to inspect full 20-turn draft order, bans & 5v5 box score"}
                 </span>
               </div>
 
               {filteredRows.length === 0 ? (
-                <div className="studio-surface rounded-2xl p-6 text-center space-y-3 text-[13px] text-[#A1A1AA]">
+                <div className="studio-surface rounded-2xl p-5 sm:p-6 space-y-4 text-[13px] text-[#A1A1AA]">
+                  {/* Team / Player Top Verified Champions Grid when champion is omitted on showcase_only deploy */}
+                  {verifiedTopPoolCards.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-left">
+                      {verifiedTopPoolCards.map((pe, idx) => {
+                        const wrPct = Math.round(pe.raw_wr * 100);
+                        return (
+                          <button
+                            key={`${pe.champion}-${pe.playerName ?? idx}`}
+                            type="button"
+                            onClick={() =>
+                              onUpdateQuery({
+                                ...query,
+                                champion: pe.champion,
+                                playerName: query.playerName ?? pe.playerName,
+                                role: pe.role ?? query.role,
+                              })
+                            }
+                            className="tactical-btn luxury-card flex items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-left hover:border-[#38BDF8]/50 cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <ChampAvatar
+                                name={pe.champion}
+                                ddKey={model.champions[pe.champion]?.dd_key}
+                                size="sm"
+                              />
+                              <div className="min-w-0">
+                                <div className="truncate text-[13px] font-semibold text-[#F6F5F1]">
+                                  {pe.champion}
+                                </div>
+                                <div className="truncate font-mono text-[10px] text-[#8E8E99]">
+                                  {pe.playerName ?? fallbackTeamDossier?.teamName}
+                                  {pe.role ? ` · ${roleLabel(pe.role, locale)}` : ""}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="shrink-0 text-right font-mono text-[11px] tabular-nums">
+                              <div
+                                className={
+                                  wrPct >= 55
+                                    ? "font-semibold text-[#34D399]"
+                                    : wrPct < 45
+                                      ? "font-semibold text-[#FB7185]"
+                                      : "font-semibold text-[#7DD3FC]"
+                                }
+                              >
+                                {pe.wins}–{pe.games - pe.wins} ({wrPct}%)
+                              </div>
+                              <div className="text-[9.5px] text-[#8E8E99]">
+                                {pe.avg_gd14 !== null
+                                  ? `${pe.avg_gd14 >= 0 ? "+" : ""}${pe.avg_gd14}g`
+                                  : ""}
+                                {pe.avg_gd14 !== null && pe.avg_kda ? " · " : ""}
+                                {pe.avg_kda ? `KDA ${pe.avg_kda.toFixed(1)}` : ""}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {/* Rich Public-Mode Tournament Aggregate Fallback (so Vercel never feels empty!) */}
                   {selectedEvent !== "ALL" &&
                     patchIntel?.tournaments.find((ev) => ev.event === selectedEvent) &&
@@ -1460,8 +1948,8 @@ export function ChampionFilmRoomModal({
                             <div>
                               <div className="text-[14.5px] font-bold text-white">{evRec.event}</div>
                               <div className="text-[11.5px] text-[#8E8E99] tabular-nums">
-                                {evRec.region} · {evRec.games}g · {evRec.teams_n} {isTr ? "takım" : "teams"} ·{" "}
-                                Blue {Math.round(evRec.blue_wr * 100)}% · Red+FP {Math.round(evRec.red_fp_share * 100)}%
+                                {evRec.region} · {evRec.games}g · {evRec.teams_n} teams · Blue{" "}
+                                {Math.round(evRec.blue_wr * 100)}% · Red+FP {Math.round(evRec.red_fp_share * 100)}%
                               </div>
                             </div>
                             {onOpenPatchIntel && (
@@ -1470,12 +1958,12 @@ export function ChampionFilmRoomModal({
                                 onClick={() => onOpenPatchIntel({ mode: "tournament", tournament: evRec.event })}
                                 className="tactical-btn rounded-lg bg-white px-3 py-1.5 text-[11.5px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
                               >
-                                {isTr ? "Tam Turnuva Yama Özeti →" : "Full Tournament Meta Shift →"}
+                                Full Tournament Meta Shift →
                               </button>
                             )}
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#D4D4D8]">
-                            <span className="text-[#8E8E99]">{isTr ? "En Çok Seçilenler:" : "Top Picks:"}</span>
+                            <span className="text-[#8E8E99]">Top Picks:</span>
                             {evRec.top_picks.slice(0, 5).map((tp) => (
                               <span key={tp.champion} className="rounded-md bg-white/[0.06] px-2 py-0.5 tabular-nums">
                                 {tp.champion} {Math.round(tp.rate * 100)}%
@@ -1486,16 +1974,19 @@ export function ChampionFilmRoomModal({
                       );
                     })()}
 
-                  {/* Rich Public-Mode Player/Team Champion Aggregate Fallback */}
-                  {filmMode === "showcase_only" && fallbackTeamDossier?.pool && query.champion && (
+                  {/* Rich Public-Mode Player/Team Champion Aggregate Fallback (strict playerName matching!) */}
+                  {filmMode === "showcase_only" &&
+                    fallbackTeamDossier?.pool &&
+                    query.champion &&
                     (() => {
-                      const agg = fallbackTeamDossier.pool.find(
-                        (x) =>
-                          x.champion === query.champion &&
-                          (!query.playerName ||
-                            !x.playerName ||
-                            x.playerName.toLowerCase() === query.playerName.toLowerCase())
-                      );
+                      const agg =
+                        verifiedAggFallback?.matchedAgg ??
+                        fallbackTeamDossier.pool.find(
+                          (x) =>
+                            x.champion === query.champion &&
+                            (!query.playerName ||
+                              x.playerName?.toLowerCase() === query.playerName.toLowerCase())
+                        );
                       if (!agg) return null;
                       return (
                         <div className="mx-auto max-w-lg rounded-xl bg-[#3B82F6]/10 border border-[#3B82F6]/25 px-4 py-3.5 text-left space-y-1.5">
@@ -1517,18 +2008,16 @@ export function ChampionFilmRoomModal({
                           </div>
                         </div>
                       );
-                    })()
-                  )}
+                    })()}
 
                   {/* Global Champion Pro Meta Summary Fallback */}
                   {filmMode === "showcase_only" && query.champion && model.champions[query.champion] && (
                     (() => {
                       const cm = model.champions[query.champion];
                       return (
-                        <div className="mx-auto max-w-lg rounded-xl bg-white/[0.03] px-4 py-3 text-[12px] text-[#D4D4D8] tabular-nums">
-                          <strong>{cm.name}</strong> ({isTr ? "1.697" : "1,697"} GRID): {cm.pro_picks}{" "}
-                          {isTr ? "pro seçim" : "pro picks"} · {Math.round(cm.patch_presence * 100)}%{" "}
-                          {isTr ? "yama varlığı" : "patch presence"}
+                        <div className="mx-auto max-w-lg rounded-xl bg-white/[0.03] px-4 py-3 text-center text-[12px] text-[#D4D4D8] tabular-nums">
+                          <strong>{cm.name}</strong> (1,697 GRID): {cm.pro_picks} pro picks ·{" "}
+                          {Math.round(cm.patch_presence * 100)}% patch presence
                           {cm.avg_pick_slot != null ? ` · Avg Slot #${cm.avg_pick_slot.toFixed(1)}` : ""}
                           {cm.blind_wr != null ? ` · Blind WR ${Math.round(cm.blind_wr * 100)}%` : ""}
                         </div>
@@ -1536,14 +2025,10 @@ export function ChampionFilmRoomModal({
                     })()
                   )}
 
-                  <div className="text-[12px] text-[#8E8E99] max-w-lg mx-auto leading-relaxed">
+                  <div className="text-center text-[12px] text-[#8E8E99] max-w-lg mx-auto leading-relaxed">
                     {filmMode === "showcase_only"
-                      ? isTr
-                        ? `GRID hackathon lisansı gereği genel web vitrininde ${matches.length} Cloud9 Kia 2026 Bo5 maç tekrarı gömülüdür; yukarıdaki istatistikler 1.697 resmi maçın tamamından hesaplanmıştır.`
-                        : `Per GRID licensing, the public web showcase embeds ${matches.length} Cloud9 Kia 2026 Bo5 match replays while all aggregate stats above cover the full 1,697-game corpus.`
-                      : isTr
-                        ? "Bu filtre kombinasyonunda bireysel maç kaydı bulunamadı."
-                        : "No individual match replays found for this filter slice."}
+                      ? `Per GRID licensing, the public web showcase embeds ${matches.length} Cloud9 Kia 2026 Bo5 match replays while all aggregate stats above cover the full 1,697-game corpus.`
+                      : "No individual match replays found for this filter slice."}
                   </div>
                 </div>
               ) : (
@@ -1595,11 +2080,9 @@ export function ChampionFilmRoomModal({
                                   {m.date}
                                 </span>
                                 <span>v{m.patch}</span>
-                                <span>G{m.gameNumber}</span>
+                                <span>Game {m.gameNumber}</span>
                                 <span>{fmtDur(m.durationSec)}</span>
-                                <span>
-                                  {isTr ? "Koç:" : "Coach:"} {row.ourCoach}
-                                </span>
+                                <span>Coach: {row.ourCoach}</span>
                               </div>
                             </div>
                           </div>

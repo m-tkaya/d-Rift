@@ -9,9 +9,9 @@ Every screenshot and change below comes from real engineering sessions run insid
 - **Environment:** PyCharm 2026.3.2 · JetBrains Air (`Agent Sessions`) · JetBrains AI (`Worked 6m 18s`)
 - **Constitution Followed:** `.junie/guidelines.md` (zero edits to `web/public/data/*.json`, strict Python===TS parity preserved)
 - **Files Changed:**
-  - `web/src/lib/pro-coach.ts` (`+22` lines): Added `formatRolePinchDirective` formatting exact Game 4 targeted-ban outcomes in English and Turkish (handling closed pools, fewer-than-3-ban small pools, surviving comfort picks, and already-exhausted prior burns).
+  - `web/src/lib/pro-coach.ts` (`+22` lines): Added `formatRolePinchDirective` formatting exact Game 4 targeted-ban outcomes (handling closed pools, fewer-than-3-ban small pools, surviving comfort picks, and already-exhausted prior burns; later streamlined to English-only public UI per `COMP-06`).
   - `web/src/components/Bo5SeriesPlanner.tsx` (`+68 / -34` lines): Surfaced the simulation-backed Game 4 coach directive right inside the top Fearless Pool Cliff callout, reusing `pinchSummaryByRole` when active or running the fixed Game 4 / 3-ban simulation independently.
-  - `web/src/lib/pro-coach.test.ts` (`+89` lines): Added 4 bilingual Vitest unit tests (`Fearless Game 4 targeted-ban directive`) covering closed, small-pool, partially surviving, and already-exhausted states.
+  - `web/src/lib/pro-coach.test.ts` (`+89` lines): Added 4 Vitest unit tests (`Fearless Game 4 targeted-ban directive`) covering closed, small-pool, partially surviving, and already-exhausted states.
 - **Verification:** `npx tsc --noEmit` PASS · `npx vitest run` **42 passed** (up from 38) · `npm run build` PASS · `python scripts/verify_compliance.py` PASS (`0 errors, 0 warnings`).
 
 ---
@@ -35,7 +35,7 @@ Every screenshot and change below comes from real engineering sessions run insid
 ## Session 3 — PyCharm `Inspect Code` (`etl/`) & One-Click Compliance Gate Run
 
 - **PyCharm Static Analysis (`Code → Inspect Code` on `etl/` with `.venv [3.15.1]`):**
-  - **Python (`etl/`):** **0 errors** (`5 warnings`, `83 weak warnings`, primarily type-annotation/style weak warnings & Proofreading dictionary flags on pro LoL player/champion names; 100% completed scan).
+  - **Python (`etl/`):** **0 errors** (live inspection snapshot below shows `3 warnings`, `79 Python weak warnings` mid-scan on `roles_and_dna.py`; all protected-member, PEP 8, static-method, chained-comparison, and redundant-paren findings were subsequently resolved alongside `qodana.yaml` `bootstrap` for `numpy`/`zstandard`).
   - **TypeScript / Web (`web/`):** Verified separately via `npx tsc --noEmit` (**0 errors**) and PyCharm JS/TS inspections (**0 JS/TS errors**; only 7 false-positive CSS flags on standard Tailwind CSS v4 `@theme`/`@custom-variant` at-rules).
 
 ![PyCharm Python Inspection Results on etl/](02-pycharm-inspections.png)
@@ -65,8 +65,9 @@ Every screenshot and change below comes from real engineering sessions run insid
 
 ## Session 5 — Native Kotlin JetBrains IDE Plugin (`jetbrains-plugin/`) Live Inspection & `Alt+Enter` Quick-Fixes
 
-- **Environment:** PyCharm 2026.3.2 (`DR d-rift`) · Native Kotlin IntelliJ Platform Plugin `d-rift-jetbrains-plugin-1.1.0.zip` (`14/14` Kotlin JUnit 5 tests green)
+- **Environment:** PyCharm 2026.3.2 (`DR d-rift`) · Native Kotlin IntelliJ Platform Plugin `d-rift-jetbrains-plugin-1.1.0.zip` (`21/21` Kotlin JUnit 5 tests green on JDK 21)
 - **Live Verification on `examples/c9-vs-lyon-bo5.drift.json`:**
-  - Confirmed live red/yellow editor squiggles (`1 Error · 2 Warnings`: `DRIFT_FEARLESS_CONFLICT` on Game 3 `Orianna`, `DRIFT_BAN_RISK` on Game 2 `Nocturne` with separate `18% P1 / 23% Target` ban rates, and `DRIFT_COMP_WEAKNESS` on Game 3 `Lucian` low tank-shred vs 3 tanks), 15-parameter ranked Top-3 **`Alt+Enter` safe pivot quick-fixes** (`Anivia` / `Aurora` / `Ziggs` with inline diff preview), plus `DRIFT_SYNERGY_MISMATCH` Bot–Sup/Team–Sup checks and atomic 2–4 slot Coordinated Multi-Lane Package PSI quick-fixes in the rebuilt `1.1.0` archive (`14/14` JUnit 5 tests).
+  - The PyCharm capture below shows live red/yellow editor squiggles (`1 Error · 1 Warning`: `DRIFT_FEARLESS_CONFLICT` on Game 3 `Orianna` and `DRIFT_BAN_RISK` on Game 2 `Nocturne` at `23%`), 15-parameter ranked Top-3 **`Alt+Enter` safe pivot quick-fixes** (`Anivia` / `Mel` / `Hwei` with inline diff preview), and the right-side **`d-Rift Scout`** Tool Window (`2026 RoFS`, diagnostics, and per-game comp profiles).
+  - Subsequent `1.1.0` hardening (verified by `21/21` JUnit 5 tests and rebuilt `.zip`) added `DRIFT_SYNERGY_MISMATCH`, atomic 2–4 slot Coordinated Multi-Lane Package PSI quick-fixes with same-game duplicate prevention, `Rakan`/`Lillia`/`Evelynn` ontology parity, true-tank (`frontline >= 3`) gating, Web-identical 2-stage 2026 RoFS Minimax parity, live in-memory `FileDocumentManager` Tool Window updates without `Ctrl+S`, and `Game 1–Game 5` labels.
 
 ![PyCharm 2026.3 Native Kotlin d-Rift Plugin — Live Squiggles, Alt+Enter Pivots & Scout Tool Window](05-pycharm-drift-plugin.png)

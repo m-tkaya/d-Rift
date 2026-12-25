@@ -59,19 +59,19 @@ export function MethodologyDrawer({
 
   const chartData = [
     {
-      name: locale === "tr" ? "Yama Metası" : "Patch Meta Only",
+      name: "Patch Meta Only",
       top5: Number((na.patch_meta_only.top5 * 100).toFixed(2)),
       color: "#52525B",
     },
     {
-      name: locale === "tr" ? "Takım Alışkanlığı" : "Team Habits Only",
+      name: "Team Habits Only",
       top5: Number((na.team_habit_only.top5 * 100).toFixed(2)),
       color: "#38BDF8",
     },
     ...(na25
       ? [
           {
-            name: locale === "tr" ? "d-Rift 2025-H2" : "d-Rift 2025-H2 Val",
+            name: "d-Rift 2025-H2 Val",
             top5: Number((na25.draftedge_full.top5 * 100).toFixed(2)),
             color: "#34D399",
           },
@@ -130,15 +130,11 @@ export function MethodologyDrawer({
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <div>
                 <h3 className="font-display text-[16px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
-                  {locale === "tr"
-                    ? "1. 2026 Holdout Sonraki Adım Tahmini (Backtest = Canlı Motor)"
-                    : "1. 2026 Walk-Forward Next-Action Prediction (Backtest = Live Engine)"}
+                  1. 2026 Walk-Forward Next-Action Prediction (Backtest = Live Engine)
                 </h3>
                 <p className="text-[12px] text-[#8E8E99]">
                   n = {fmtInt(na.draftedge_full.actions_n, locale)}{" "}
-                  {locale === "tr"
-                    ? "resmi 2026 draft adımı (1.000-tekrarlı %95 bootstrap güven aralığı)"
-                    : "official 2026 pro draft turns (1,000-resample 95% bootstrap CI)"}
+                  official 2026 pro draft turns (1,000-resample 95% bootstrap CI)
                 </p>
               </div>
               <div className="rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-3 py-1.5 text-right font-mono">
@@ -185,13 +181,13 @@ export function MethodologyDrawer({
               <table className="w-full text-left font-mono text-[11.5px] tabular-nums">
                 <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
                   <tr>
-                    <th className="py-2 pr-3">{locale === "tr" ? "Model" : "Policy"}</th>
+                    <th className="py-2 pr-3">Policy</th>
                     <th className="py-2 px-2">Top-1</th>
                     <th className="py-2 px-2">Top-3</th>
                     <th className="py-2 px-2">Top-5 (95% CI)</th>
-                    <th className="py-2 px-2">{locale === "tr" ? "Seçim T5" : "Picks T5"}</th>
-                    <th className="py-2 px-2">{locale === "tr" ? "Ban T5" : "Bans T5"}</th>
-                    <th className="py-2 px-2">G3–5 T5</th>
+                    <th className="py-2 px-2">Picks T5</th>
+                    <th className="py-2 px-2">Bans T5</th>
+                    <th className="py-2 px-2">Games 3–5 T5</th>
                     <th className="py-2 pl-2">LogLoss</th>
                   </tr>
                 </thead>
@@ -230,9 +226,7 @@ export function MethodologyDrawer({
             <div className="flex items-center gap-2 mb-3">
               <Scale className="h-4 w-4 text-[#38BDF8]" />
               <h3 className="font-display text-[16px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
-                {locale === "tr"
-                  ? "2. Simetrik Elo-Arındırılmış Draft Kazanma Modeli (Sıfır Kesişim)"
-                  : "2. Strictly Symmetric Elo-Deconfounded Draft Win-Impact (Zero Intercept)"}
+                2. Strictly Symmetric Elo-Deconfounded Draft Win-Impact (Zero Intercept)
               </h3>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4">
@@ -312,9 +306,7 @@ export function MethodologyDrawer({
             <div className="flex items-center gap-2 mb-3">
               <Activity className="h-4 w-4 text-[#38BDF8]" />
               <h3 className="font-display text-[16px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
-                {locale === "tr"
-                  ? `3. 2026 First Selection Ampirik Kanıtı (n=${empirical2026.total_2026_games} maç)`
-                  : `3. Empirical 2026 First Selection Breakdown (n=${empirical2026.total_2026_games} games)`}
+                3. Empirical 2026 First Selection Breakdown (n={empirical2026.total_2026_games} games)
               </h3>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono">
@@ -338,9 +330,7 @@ export function MethodologyDrawer({
               ))}
             </div>
             <p className="mt-3 text-[12px] text-[#9A9AA6]">
-              {locale === "tr"
-                ? `2026 verisinde Mavi harita tarafı (%${(empirical2026.blue.wr * 100).toFixed(1)}) Kırmızı tarafa (%${(empirical2026.red.wr * 100).toFixed(1)}) karşı +${((empirical2026.blue.wr - empirical2026.red.wr) * 100).toFixed(1)} puan avantaj sağlarken, 1. Seçim (%${(empirical2026.fp.wr * 100).toFixed(1)}) 2. Seçime (%${(empirical2026.sp.wr * 100).toFixed(1)}) karşı +${((empirical2026.fp.wr - empirical2026.sp.wr) * 100).toFixed(1)} puan fark yaratır.`
-                : `Across all ${empirical2026.total_2026_games} official Tier-1 2026 games, Blue map geometry (${(empirical2026.blue.wr * 100).toFixed(1)}% vs ${(empirical2026.red.wr * 100).toFixed(1)}%, +${((empirical2026.blue.wr - empirical2026.red.wr) * 100).toFixed(1)}pp) outstrips 1st-Pick priority (${(empirical2026.fp.wr * 100).toFixed(1)}% vs ${(empirical2026.sp.wr * 100).toFixed(1)}%, +${((empirical2026.fp.wr - empirical2026.sp.wr) * 100).toFixed(1)}pp).`}
+              Across all {empirical2026.total_2026_games} official Tier-1 2026 games, Blue map geometry ({(empirical2026.blue.wr * 100).toFixed(1)}% vs {(empirical2026.red.wr * 100).toFixed(1)}%, +{((empirical2026.blue.wr - empirical2026.red.wr) * 100).toFixed(1)}pp) outstrips 1st-Pick priority ({(empirical2026.fp.wr * 100).toFixed(1)}% vs {(empirical2026.sp.wr * 100).toFixed(1)}%, +{((empirical2026.fp.wr - empirical2026.sp.wr) * 100).toFixed(1)}pp).
             </p>
           </section>
 
@@ -349,9 +339,7 @@ export function MethodologyDrawer({
             <div className="flex items-center gap-2 mb-3">
               <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
               <h3 className="font-display text-[16px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
-                {locale === "tr"
-                  ? "4. GRID Veri Hijyeni & Sezon 16 Zamanlayıcı Doğrulaması"
-                  : "4. GRID Feed Hygiene & Season 16 Telemetry Verification"}
+                4. GRID Feed Hygiene & Season 16 Telemetry Verification
               </h3>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 font-mono text-[11.5px]">
@@ -391,62 +379,44 @@ export function MethodologyDrawer({
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-[#60A5FA]" />
               <h3 className="font-display text-[16px] font-semibold uppercase tracking-wider text-[#F6F5F1]">
-                {locale === "tr"
-                  ? "5. Bilimsel Şeffaflık — Fit Edilmiş Model vs Sezgisel Katmanlar"
-                  : "5. Scientific Honesty — Fitted ML vs. Heuristic Layers & Scope"}
+                5. Scientific Honesty — Fitted ML vs. Heuristic Layers & Scope
               </h3>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px] leading-relaxed">
               <div className="rounded-lg border border-[#10B981]/25 bg-[#10B981]/[0.05] p-3.5 space-y-1.5">
                 <div className="font-semibold text-[#34D399]">
-                  {locale === "tr"
-                    ? "Backtest ile Doğrulanmış (Fit Edilmiş)"
-                    : "Walk-Forward Fitted & Verified"}
+                  Walk-Forward Fitted & Verified
                 </div>
                 <ul className="list-disc pl-4 space-y-1 text-[#D4D4D8]">
                   <li>
-                    {locale === "tr"
-                      ? `Varsayılan %50 Sürgüdeki 20-Tur Öneri Motoru (2026 Top-5: %${(bt.next_action_prediction.draftedge_full.top5 * 100).toFixed(2)}, Python===TS ${(validationReport.parity_vectors?.length ?? 5) * 8}/${(validationReport.parity_vectors?.length ?? 5) * 8} birebir)`
-                      : `Default 50% 20-Turn Recommender (2026 Top-5: ${(bt.next_action_prediction.draftedge_full.top5 * 100).toFixed(2)}%, exact Python===TS ${(validationReport.parity_vectors?.length ?? 5) * 8}/${(validationReport.parity_vectors?.length ?? 5) * 8} parity)`}
+                    Default 50% 20-Turn Recommender (2026 Top-5: {(bt.next_action_prediction.draftedge_full.top5 * 100).toFixed(2)}%, exact Python===TS {(validationReport.parity_vectors?.length ?? 5) * 8}/{(validationReport.parity_vectors?.length ?? 5) * 8} parity)
                   </li>
                   <li>
-                    {locale === "tr"
-                      ? `Simetrik Kazanma Olasılığı (LogLoss ${bt.outcome_draft_edge_model.draftedge_full_logloss.toFixed(4)} vs ${bt.outcome_draft_edge_model.elo_plus_first_selection_logloss.toFixed(4)} Elo+Taraf): aktif fit edilen 4 terim Elo, Taraf, Konfor ve GD@14'tür; bağımsız Seçim Sırası dahil diğer 5 zayıf sinyal L2 NNLS tarafından dürüstçe 0.0'a indirilmiştir.`
-                      : `Symmetric Win Projection (LogLoss ${bt.outcome_draft_edge_model.draftedge_full_logloss.toFixed(4)} vs ${bt.outcome_draft_edge_model.elo_plus_first_selection_logloss.toFixed(4)} Elo+Side): 4 active fitted terms are Elo, Map Side, Comfort, and Lane GD@14; 5 weak-signal terms (including independent Pick Order) were shrunk honestly to 0.0 by L2 NNLS.`}
+                    Symmetric Win Projection (LogLoss {bt.outcome_draft_edge_model.draftedge_full_logloss.toFixed(4)} vs {bt.outcome_draft_edge_model.elo_plus_first_selection_logloss.toFixed(4)} Elo+Side): 4 active fitted terms are Elo, Map Side, Comfort, and Lane GD@14; 5 weak-signal terms (including independent Pick Order) were shrunk honestly to 0.0 by L2 NNLS.
                   </li>
                   {bt.early_macro_backtest && (
                     <li>
-                      {locale === "tr"
-                        ? `Draft Sonrası Erken Makro Backtest (2026 Holdout): Ormancı Başlangıç %${(bt.early_macro_backtest.jungle_start.accuracy * 100).toFixed(1)} (Yüksek Güven %${(bt.early_macro_backtest.jungle_start.high_conf_accuracy * 100).toFixed(1)}, LL ${bt.early_macro_backtest.jungle_start.logloss.toFixed(4)} vs ${bt.early_macro_backtest.jungle_start.baseline_side_logloss.toFixed(4)} taraf tabanı), GD@14 Liderliği %${(bt.early_macro_backtest.early_gold_lead_14m.accuracy * 100).toFixed(1)} (LL ${bt.early_macro_backtest.early_gold_lead_14m.logloss.toFixed(4)} vs ${(bt.early_macro_backtest.early_gold_lead_14m.baseline_elo_side_logloss ?? bt.early_macro_backtest.early_gold_lead_14m.baseline_side_logloss).toFixed(4)} Elo+Taraf), İlk Ejder %${(bt.early_macro_backtest.first_dragon.accuracy * 100).toFixed(1)} (taraf tabanına yakın — temkinli bağlam).`
-                        : `Post-Draft Early-Macro Backtest (2026 Holdout): Jungle Start ${(bt.early_macro_backtest.jungle_start.accuracy * 100).toFixed(1)}% (ties side majority; High-Conf ${(bt.early_macro_backtest.jungle_start.high_conf_accuracy * 100).toFixed(1)}%, LL ${bt.early_macro_backtest.jungle_start.logloss.toFixed(4)} vs ${bt.early_macro_backtest.jungle_start.baseline_side_logloss.toFixed(4)} side prior), GD@14 Lead ${(bt.early_macro_backtest.early_gold_lead_14m.accuracy * 100).toFixed(1)}% (LL ${bt.early_macro_backtest.early_gold_lead_14m.logloss.toFixed(4)} vs ${(bt.early_macro_backtest.early_gold_lead_14m.baseline_elo_side_logloss ?? bt.early_macro_backtest.early_gold_lead_14m.baseline_side_logloss).toFixed(4)} Elo+Side), First Dragon ${(bt.early_macro_backtest.first_dragon.accuracy * 100).toFixed(1)}% (near side prior — treat cautiously).`}
+                      Post-Draft Early-Macro Backtest (2026 Holdout): Jungle Start {(bt.early_macro_backtest.jungle_start.accuracy * 100).toFixed(1)}% (ties side majority; High-Conf {(bt.early_macro_backtest.jungle_start.high_conf_accuracy * 100).toFixed(1)}%, LL {bt.early_macro_backtest.jungle_start.logloss.toFixed(4)} vs {bt.early_macro_backtest.jungle_start.baseline_side_logloss.toFixed(4)} side prior), GD@14 Lead {(bt.early_macro_backtest.early_gold_lead_14m.accuracy * 100).toFixed(1)}% (LL {bt.early_macro_backtest.early_gold_lead_14m.logloss.toFixed(4)} vs {(bt.early_macro_backtest.early_gold_lead_14m.baseline_elo_side_logloss ?? bt.early_macro_backtest.early_gold_lead_14m.baseline_side_logloss).toFixed(4)} Elo+Side), First Dragon {(bt.early_macro_backtest.first_dragon.accuracy * 100).toFixed(1)}% (near side prior — treat cautiously).
                     </li>
                   )}
                 </ul>
               </div>
               <div className="rounded-lg border border-[#3B82F6]/25 bg-[#3B82F6]/[0.05] p-3.5 space-y-1.5">
                 <div className="font-semibold text-[#93C5FD]">
-                  {locale === "tr"
-                    ? "Sezgisel Taktik Katmanlar (Ayrı Etiketli)"
-                    : "Heuristic Tactical Layers (Clearly Separated)"}
+                  Heuristic Tactical Layers (Clearly Separated)
                 </div>
                 <ul className="list-disc pl-4 space-y-1 text-[#D4D4D8]">
                   <li>
-                    {locale === "tr"
-                      ? "2-Ply Bağlam Odaklı AI Rakip (açık rol kapısı, ban okuma, canlı 2v2 bozma, minimax)"
-                      : "2-Ply Context-Aware AI Opponent (open-role gate, setup-ban read, live 2v2 breaker, minimax)"}
+                    2-Ply Context-Aware AI Opponent (open-role gate, setup-ban read, live 2v2 breaker, minimax)
                   </li>
                   <li>
-                    {locale === "tr"
-                      ? "Özel Meta ↔ Konfor Sürgüsü (%50 dışı: WR kalitesi & eski yama freni) ve Simetrik Rol Dışı / Komp Koruması (yasal pro kompta 0.0pp)."
-                      : "Custom Meta ↔ Comfort overrides (≠50%: WR quality & stale-patch damping) and Symmetric Off-Role / Comp Guard (0.0pp on legal pro comps)."}
+                    Custom Meta ↔ Comfort overrides (≠50%: WR quality & stale-patch damping) and Symmetric Off-Role / Comp Guard (0.0pp on legal pro comps).
                   </li>
                 </ul>
               </div>
             </div>
             <p className="text-[11.5px] text-[#8E8E99] leading-relaxed">
-              {locale === "tr"
-                ? "Veri Kapsamı: Resmi GRID hackathon başlangıç setindeki 1.697 LoL maçı LCS / Americas (2025–2026), LEC / EMEA (2025–2026) ve LCK (2025) turnuvalarını kapsar; LPL ve uluslararası turnuva (MSI/Worlds) maçları bu resmi başlangıç setinde yer almaz."
-                : "Dataset Scope: The official GRID hackathon starter corpus (1,697 valid LoL games) covers LCS / Americas (2025–2026), LEC / EMEA (2025–2026), and LCK (2025); LPL and international events (MSI/Worlds) are not part of the starter corpus."}
+              Dataset Scope: The official GRID hackathon starter corpus (1,697 valid LoL games) covers LCS / Americas (2025–2026), LEC / EMEA (2025–2026), and LCK (2025); LPL and international events (MSI/Worlds) are not part of the starter corpus.
             </p>
           </section>
         </div>

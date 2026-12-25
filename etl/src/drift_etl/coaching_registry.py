@@ -56,7 +56,7 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
             "2026-07-01",
             "2026-12-31",
             "IWillDominate",
-            ("Veigar v2",),
+            ("Veigar v2", "YamatoCannon", "Arrow"),
             "2026 Split 3 Regime",
             "Mid-2026 promotion of IWillDominate to Head Coach for LCS Split 3",
         ),
@@ -394,7 +394,7 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
 }
 
 
-def resolve_coaching_regime(team_name: str, iso_date: str, event_name: str) -> CoachingRegime:
+def resolve_coaching_regime(team_name: str, iso_date: str, _event_name: str = "") -> CoachingRegime:
     """Resolve verified coaching staff regime or transparent split-based fallback."""
     day = (iso_date or "")[:10]
     rules = VERIFIED_REGIMES.get(team_name, [])

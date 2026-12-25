@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
 import { TeamCrest } from "./TacticalPrimitives";
+import { resolveSymmetricH2H } from "@/lib/brief-engine";
 import { roleLabel } from "@/lib/i18n";
 import {
   detectSmartSearchIntent,
@@ -38,6 +39,7 @@ import type {
   PatchIntelBundle,
   PlayerDirectoryEntry,
   ScenarioKey,
+  TeamDossier,
   TeamIndexCard,
   TeamsIndexBundle,
 } from "@/lib/types";
@@ -55,6 +57,7 @@ interface CommandSearchModalProps {
   model: DraftModelBundle;
   filmMatches: HydratedFilmMatch[];
   filmMode: "full_corpus" | "showcase_only" | "loading";
+  teamCache?: Record<string, TeamDossier>;
   locale: Locale;
   onSelectTeamScouting: (teamId: string) => void;
   onLaunchTeamAction?: (
@@ -77,6 +80,7 @@ export function CommandSearchModal({
   model,
   filmMatches,
   filmMode,
+  teamCache,
   locale,
   onSelectTeamScouting,
   onLaunchTeamAction,
@@ -92,7 +96,6 @@ export function CommandSearchModal({
   const [recentQueries, setRecentQueries] = useState<string[]>([]);
   const [activeFlatIdx, setActiveFlatIdx] = useState<number>(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const isTr = locale === "tr";
 
   const saveRecent = (q: string) => {
     const clean = q.trim();
@@ -117,7 +120,11 @@ export function CommandSearchModal({
       const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setRecentQueries(parsed.slice(0, 5));
+        if (Array.isArray(parsed)) {
+          setRecentQueries(
+            parsed.filter((x): x is string => typeof x === "string").slice(0, 5)
+          );
+        }
       }
     } catch {
       // ignore
@@ -483,7 +490,7 @@ export function CommandSearchModal({
     if (q === "fuzzy") {
       return (
         <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-300">
-          {isTr ? "~yakın" : "~fuzzy"}
+          ~fuzzy
         </span>
       );
     }
@@ -503,7 +510,7 @@ export function CommandSearchModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={isTr ? "Genel Arama" : "Global Omni-Search"}
+      aria-label="Global Omni-Search"
     >
       <div
         className="flex max-h-[84vh] w-full max-w-[800px] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0D0D11] shadow-2xl"
@@ -517,11 +524,7 @@ export function CommandSearchModal({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              isTr
-                ? "Kısaltma, eşleşme veya yazım hatasıyla ara (c9, g2 t1, g2 vs lyon, faker ryze, j4, fakre)..."
-                : "Search tags, matchups, or typos (c9, g2 t1, g2 vs lyon, faker ryze, j4, fakre)..."
-            }
+            placeholder="Search tags, matchups, or typos (c9, g2 t1, g2 vs lyon, faker ryze, j4, fakre)..."
             className="w-full bg-transparent text-[14.5px] text-white placeholder:text-[#71717A] focus:outline-none focus-visible:outline-none"
           />
           {query && (
@@ -530,13 +533,13 @@ export function CommandSearchModal({
               onClick={() => setQuery("")}
               className="rounded-md px-1.5 py-0.5 text-[11px] text-[#8E8E99] hover:bg-white/[0.06] hover:text-white cursor-pointer"
             >
-              {isTr ? "Temizle" : "Clear"}
+              Clear
             </button>
           )}
           <button
             type="button"
             onClick={onClose}
-            aria-label={isTr ? "Kapat" : "Close"}
+            aria-label="Close"
             className="rounded-lg bg-white/[0.05] p-1.5 text-[#A1A1AA] hover:bg-white/10 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -548,12 +551,12 @@ export function CommandSearchModal({
           <div className="flex flex-wrap items-center gap-1">
             {(
               [
-                ["all", isTr ? "Tümü" : "All", totalHits],
-                ["teams", isTr ? "Takımlar" : "Teams", teamHits.length],
-                ["players", isTr ? "Oyuncular" : "Players", playerHits.length],
-                ["champions", isTr ? "Şampiyonlar" : "Champions", champHits.length],
-                ["tournaments", isTr ? "Turnuvalar" : "Tournaments", tournamentHits.length],
-                ["matches", isTr ? "Maçlar" : "Matches", matchHits.length],
+                ["all", "All", totalHits],
+                ["teams", "Teams", teamHits.length],
+                ["players", "Players", playerHits.length],
+                ["champions", "Champions", champHits.length],
+                ["tournaments", "Tournaments", tournamentHits.length],
+                ["matches", "Matches", matchHits.length],
               ] as const
             ).map(([id, lbl, cnt]) => (
               <button
@@ -573,12 +576,10 @@ export function CommandSearchModal({
 
           <span className="text-[11px] text-[#71717A] tabular-nums">
             {filmMode === "loading"
-              ? isTr
-                ? "1.697 maç yükleniyor..."
-                : "Loading 1,697 matches..."
+              ? "Loading 1,697 matches..."
               : filmMode === "full_corpus"
-                ? `${filmMatches.length} ${isTr ? "GRID maçı" : "GRID games"} · ↑↓ Enter`
-                : `${filmMatches.length} ${isTr ? "vitrin maçı" : "showcase games"}`}
+                ? `${filmMatches.length} GRID games · ↑↓ Enter`
+                : `${filmMatches.length} showcase games`}
           </span>
         </div>
 
@@ -589,7 +590,7 @@ export function CommandSearchModal({
               <>
                 <span className="inline-flex items-center gap-1 text-[#71717A] mr-0.5">
                   <Clock className="h-3 w-3" />
-                  {isTr ? "Son:" : "Recent:"}
+                  Recent:
                 </span>
                 {recentQueries.map((rq) => (
                   <button
@@ -604,7 +605,7 @@ export function CommandSearchModal({
                 <span className="text-white/10 mx-1">|</span>
               </>
             )}
-            <span className="text-[#71717A]">{isTr ? "Dene:" : "Try:"}</span>
+            <span className="text-[#71717A]">Try:</span>
             {EXAMPLE_QUERIES.map((ex) => (
               <button
                 key={ex}
@@ -662,13 +663,32 @@ export function CommandSearchModal({
                   </div>
                 </div>
 
-                <span className="rounded-md bg-black/35 px-2 py-0.5 text-[11px] text-[#D4D4D8] tabular-nums">
-                  {smartIntent.h2hMatches.length > 0
-                    ? `${smartIntent.h2hMatches.length} ${isTr ? "resmi H2H maçı" : "official H2H games"}`
-                    : isTr
-                      ? "2025–2026 bölgesel GRID H2H yok — canlı simüle et"
-                      : "0 regional 2025–2026 H2H — simulate or scout live"}
-                </span>
+                {(() => {
+                  const cachedA = teamCache?.[smartIntent.teamA.team_id];
+                  const cachedB = teamCache?.[smartIntent.teamB.team_id];
+                  const cachedH2H =
+                    cachedA && cachedB
+                      ? resolveSymmetricH2H(cachedA, cachedB)
+                      : cachedA?.h2h_by_opp?.[smartIntent.teamB.team_id] ??
+                        cachedB?.h2h_by_opp?.[smartIntent.teamA.team_id];
+
+                  let badgeText: string;
+                  if (smartIntent.h2hMatches.length > 0) {
+                    badgeText = `${smartIntent.h2hMatches.length} official H2H games`;
+                  } else if (cachedH2H && cachedH2H.games > 0) {
+                    badgeText = `${cachedH2H.games} official 2025–2026 H2H games`;
+                  } else if (filmMode === "showcase_only") {
+                    badgeText = "Open Scouting / Live Draft for full 2025–2026 H2H & prep";
+                  } else {
+                    badgeText = "0 regional 2025–2026 H2H — simulate or scout live";
+                  }
+
+                  return (
+                    <span className="rounded-md bg-black/35 px-2 py-0.5 text-[11px] text-[#D4D4D8] tabular-nums">
+                      {badgeText}
+                    </span>
+                  );
+                })()}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -682,7 +702,7 @@ export function CommandSearchModal({
                   className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
                 >
                   <Swords className="h-3.5 w-3.5" />
-                  <span>{isTr ? "Canlı Draftta Aç" : "Open in Live Draft"}</span>
+                  <span>Open in Live Draft</span>
                 </button>
                 <button
                   type="button"
@@ -694,7 +714,7 @@ export function CommandSearchModal({
                   className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.08] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-white/15 cursor-pointer"
                 >
                   <Compass className="h-3.5 w-3.5 text-[#60A5FA]" />
-                  <span>{isTr ? "Takım Analizinde Kıyasla" : "Compare in Team Scouting"}</span>
+                  <span>Compare in Team Scouting</span>
                 </button>
                 <button
                   type="button"
@@ -706,7 +726,7 @@ export function CommandSearchModal({
                   className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white/[0.08] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-white/15 cursor-pointer"
                 >
                   <UserCheck className="h-3.5 w-3.5 text-[#34D399]" />
-                  <span>{isTr ? "5 Koridor Oyuncu H2H" : "5-Lane Player H2H"}</span>
+                  <span>5-Lane Player H2H</span>
                 </button>
               </div>
             </div>
@@ -730,13 +750,11 @@ export function CommandSearchModal({
                   <div className="flex flex-wrap items-center gap-1.5 text-[13.5px] font-bold text-white">
                     <span>{smartIntent.team.team_name}</span>
                     <span className="rounded bg-[#3B82F6]/20 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#93C5FD]">
-                      {isTr ? smartIntent.actionLabelTr : smartIntent.actionLabelEn}
+                      {smartIntent.actionLabelEn}
                     </span>
                   </div>
                   <div className="text-[11.5px] text-[#A1A1AA]">
-                    {isTr
-                      ? `Baş Koç ${smartIntent.team.head_coach} · Doğrudan bu scouting dilimine zıpla`
-                      : `Head Coach ${smartIntent.team.head_coach} · Jump directly into this scouting slice`}
+                    Head Coach {smartIntent.team.head_coach} · Jump directly into this scouting slice
                   </div>
                 </div>
               </div>
@@ -757,102 +775,132 @@ export function CommandSearchModal({
                 className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
               >
                 <Compass className="h-3.5 w-3.5" />
-                <span>{isTr ? "Dilimi Aç" : "Open Slice"}</span>
+                <span>Open Slice</span>
               </button>
             </div>
           )}
 
-          {smartIntent?.kind === "player_champion" && (
-            <div
-              className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 ${
-                activeId === "intent-player-champ"
-                  ? "border-[#10B981]/65 bg-[#10B981]/12"
-                  : "border-[#10B981]/35 bg-[#10B981]/[0.07]"
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <ChampAvatar
-                  name={smartIntent.champion.name}
-                  ddKey={smartIntent.champion.dd_key}
-                  size="sm"
-                />
-                <div className="min-w-0">
-                  <div className="text-[13.5px] font-bold text-white">
-                    {smartIntent.player.player_name} · {smartIntent.champion.name}
-                  </div>
-                  <div className="text-[11.5px] text-[#A1A1AA]">
-                    {smartIntent.player.team_name} ({roleLabel(smartIntent.player.role, locale)}) —{" "}
-                    {isTr
-                      ? "Tüm maçlar, turnuva kırılımı ve koridor eşleşmeleri"
-                      : "Full matches, tournament splits & lane matchups"}
+          {smartIntent?.kind === "player_champion" && (() => {
+            const hasReplays =
+              filmMode === "full_corpus" ||
+              filmMatches.some((m) =>
+                [...m.team1Roster, ...m.team2Roster].some(
+                  (p) =>
+                    p.champion === smartIntent.champion.name &&
+                    (p.playerId === smartIntent.player.player_id ||
+                      p.playerName.toLowerCase() ===
+                        smartIntent.player.player_name.toLowerCase())
+                )
+              );
+            const showcaseAggregateOnly = filmMode === "showcase_only" && !hasReplays;
+            return (
+              <div
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 ${
+                  activeId === "intent-player-champ"
+                    ? "border-[#10B981]/65 bg-[#10B981]/12"
+                    : "border-[#10B981]/35 bg-[#10B981]/[0.07]"
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <ChampAvatar
+                    name={smartIntent.champion.name}
+                    ddKey={smartIntent.champion.dd_key}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-bold text-white">
+                      {smartIntent.player.player_name} · {smartIntent.champion.name}
+                    </div>
+                    <div className="text-[11.5px] text-[#A1A1AA]">
+                      {smartIntent.player.team_name} ({roleLabel(smartIntent.player.role, locale)}) —{" "}
+                      {showcaseAggregateOnly
+                        ? "Verified GRID champion pool & aggregate stats"
+                        : "Full matches, tournament splits & lane matchups"}
+                    </div>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveRecent(trimmed);
+                    onOpenFilmRoom({
+                      playerId: smartIntent.player.player_id,
+                      playerName: smartIntent.player.player_name,
+                      teamId: smartIntent.player.team_id,
+                      teamName: smartIntent.player.team_name,
+                      champion: smartIntent.champion.name,
+                      role: smartIntent.player.role,
+                    });
+                    onClose();
+                  }}
+                  className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
+                >
+                  <Film className="h-3.5 w-3.5" />
+                  <span>
+                    {showcaseAggregateOnly ? "Inspect Verified Pool & Stats" : "Open Film Room"}
+                  </span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  saveRecent(trimmed);
-                  onOpenFilmRoom({
-                    playerId: smartIntent.player.player_id,
-                    playerName: smartIntent.player.player_name,
-                    teamId: smartIntent.player.team_id,
-                    teamName: smartIntent.player.team_name,
-                    champion: smartIntent.champion.name,
-                    role: smartIntent.player.role,
-                  });
-                  onClose();
-                }}
-                className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
-              >
-                <Film className="h-3.5 w-3.5" />
-                <span>{isTr ? "Film Odasını Aç" : "Open Film Room"}</span>
-              </button>
-            </div>
-          )}
+            );
+          })()}
 
-          {smartIntent?.kind === "team_champion" && (
-            <div
-              className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 ${
-                activeId === "intent-team-champ"
-                  ? "border-[#3B82F6]/65 bg-[#3B82F6]/12"
-                  : "border-[#3B82F6]/35 bg-[#3B82F6]/[0.07]"
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <ChampAvatar
-                  name={smartIntent.champion.name}
-                  ddKey={smartIntent.champion.dd_key}
-                  size="sm"
-                />
-                <div className="min-w-0">
-                  <div className="text-[13.5px] font-bold text-white">
-                    {smartIntent.team.team_name} · {smartIntent.champion.name}
-                  </div>
-                  <div className="text-[11.5px] text-[#A1A1AA]">
-                    {isTr
-                      ? "Takımın bu şampiyonla oynadığı resmi maçlar ve draft sırası"
-                      : "Official team matches & 20-turn draft order with this champion"}
+          {smartIntent?.kind === "team_champion" && (() => {
+            const hasReplays =
+              filmMode === "full_corpus" ||
+              filmMatches.some(
+                (m) =>
+                  (m.team1Id === smartIntent.team.team_id &&
+                    m.team1Roster.some((p) => p.champion === smartIntent.champion.name)) ||
+                  (m.team2Id === smartIntent.team.team_id &&
+                    m.team2Roster.some((p) => p.champion === smartIntent.champion.name))
+              );
+            const showcaseAggregateOnly = filmMode === "showcase_only" && !hasReplays;
+            return (
+              <div
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 ${
+                  activeId === "intent-team-champ"
+                    ? "border-[#3B82F6]/65 bg-[#3B82F6]/12"
+                    : "border-[#3B82F6]/35 bg-[#3B82F6]/[0.07]"
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <ChampAvatar
+                    name={smartIntent.champion.name}
+                    ddKey={smartIntent.champion.dd_key}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-bold text-white">
+                      {smartIntent.team.team_name} · {smartIntent.champion.name}
+                    </div>
+                    <div className="text-[11.5px] text-[#A1A1AA]">
+                      {showcaseAggregateOnly
+                        ? "Verified GRID team aggregate stats & champion priority"
+                        : "Official team matches & 20-turn draft order with this champion"}
+                    </div>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveRecent(trimmed);
+                    onOpenFilmRoom({
+                      teamId: smartIntent.team.team_id,
+                      teamName: smartIntent.team.team_name,
+                      champion: smartIntent.champion.name,
+                    });
+                    onClose();
+                  }}
+                  className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
+                >
+                  <Film className="h-3.5 w-3.5" />
+                  <span>
+                    {showcaseAggregateOnly ? "Inspect Verified Stats" : "Open Matches"}
+                  </span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  saveRecent(trimmed);
-                  onOpenFilmRoom({
-                    teamId: smartIntent.team.team_id,
-                    teamName: smartIntent.team.team_name,
-                    champion: smartIntent.champion.name,
-                  });
-                  onClose();
-                }}
-                className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
-              >
-                <Film className="h-3.5 w-3.5" />
-                <span>{isTr ? "Maçları Aç" : "Open Matches"}</span>
-              </button>
-            </div>
-          )}
+            );
+          })()}
 
           {smartIntent?.kind === "entity_tournament" && (
             <div
@@ -868,9 +916,7 @@ export function CommandSearchModal({
                   {smartIntent.tournament.event}
                 </div>
                 <div className="text-[11.5px] text-[#A1A1AA]">
-                  {isTr
-                    ? "Doğrudan bu turnuvaya filtrelenmiş maç arşivi"
-                    : "Match archive filtered directly to this tournament"}
+                  Match archive filtered directly to this tournament
                 </div>
               </div>
               <button
@@ -888,7 +934,7 @@ export function CommandSearchModal({
                 className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] cursor-pointer"
               >
                 <Trophy className="h-3.5 w-3.5" />
-                <span>{isTr ? "Turnuva Maçlarını Aç" : "Open Tournament Matches"}</span>
+                <span>Open Tournament Matches</span>
               </button>
             </div>
           )}
@@ -896,12 +942,10 @@ export function CommandSearchModal({
           {totalHits === 0 && (
             <div className="rounded-xl bg-white/[0.03] px-5 py-8 text-center space-y-2">
               <div className="text-[14px] font-semibold text-white">
-                {isTr ? `"${query}" için sonuç bulunamadı` : `No results found for "${query}"`}
+                No results found for &quot;{query}&quot;
               </div>
               <div className="text-[12px] text-[#8E8E99]">
-                {isTr
-                  ? "Kısaltmalar (c9, tl, g2, t1, geng, dk, j4, tf, ksante) veya eşleşmeler (g2 t1, c9 vs lyon, faker ryze) deneyebilirsin."
-                  : "Try org tags (c9, tl, g2, t1, geng, dk), champ slang (j4, tf, ksante), or matchups (g2 t1, c9 vs lyon, faker ryze)."}
+                Try org tags (c9, tl, g2, t1, geng, dk), champ slang (j4, tf, ksante), or matchups (g2 t1, c9 vs lyon, faker ryze).
               </div>
             </div>
           )}
@@ -911,7 +955,7 @@ export function CommandSearchModal({
             <section className="space-y-2">
               <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-[#8E8E99]">
                 <Compass className="h-3.5 w-3.5 text-[#60A5FA]" />
-                <span>{isTr ? "Takımlar" : "Teams"}</span>
+                <span>Teams</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {teamHits.map(({ item: tm, quality }) => {
@@ -955,7 +999,7 @@ export function CommandSearchModal({
                           onOpenFilmRoom({ teamId: tm.team_id, teamName: tm.team_name });
                           onClose();
                         }}
-                        title={isTr ? "Takım Maç Film Odası" : "Open Team Film Room"}
+                        title="Open Team Film Room"
                         className="shrink-0 rounded-lg bg-white/[0.05] p-1.5 text-[#A1A1AA] hover:bg-white/12 hover:text-white cursor-pointer"
                       >
                         <Film className="h-3.5 w-3.5" />
@@ -972,7 +1016,7 @@ export function CommandSearchModal({
             <section className="space-y-2">
               <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-[#8E8E99]">
                 <UserCheck className="h-3.5 w-3.5 text-[#34D399]" />
-                <span>{isTr ? "Pro Oyuncular" : "Pro Players"}</span>
+                <span>Pro Players</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {playerHits.map(({ item: pl, quality }) => {
@@ -1034,7 +1078,7 @@ export function CommandSearchModal({
                             });
                             onClose();
                           }}
-                          title={isTr ? "Oyuncu Maçları & Turnuva Filtresi" : "Open Player Matches & Tournaments"}
+                          title="Open Player Matches & Tournaments"
                           className="ml-1 rounded-lg bg-white/[0.05] p-1.5 text-[#A1A1AA] hover:bg-white/12 hover:text-white cursor-pointer"
                         >
                           <Film className="h-3.5 w-3.5" />
@@ -1052,7 +1096,7 @@ export function CommandSearchModal({
             <section className="space-y-2">
               <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-[#8E8E99]">
                 <Trophy className="h-3.5 w-3.5 text-[#FBBF24]" />
-                <span>{isTr ? "Resmi Turnuvalar (2025–2026)" : "Official Tournaments (2025–2026)"}</span>
+                <span>Official Tournaments (2025–2026)</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {tournamentHits.map(({ item: ev, quality }) => {
@@ -1094,11 +1138,11 @@ export function CommandSearchModal({
                           onOpenPatchIntel({ mode: "tournament", tournament: ev.event });
                           onClose();
                         }}
-                        title={isTr ? "Turnuva Yama Özeti" : "Inspect Tournament Meta Shift"}
+                        title="Inspect Tournament Meta Shift"
                         className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-white/[0.05] px-2 py-1 text-[11px] text-[#D4D4D8] hover:bg-white/12 hover:text-white cursor-pointer"
                       >
                         <Layers className="h-3 w-3" />
-                        <span>{isTr ? "Yama" : "Meta"}</span>
+                        <span>Meta</span>
                       </button>
                     </div>
                   );
@@ -1112,7 +1156,7 @@ export function CommandSearchModal({
             <section className="space-y-2">
               <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-[#8E8E99]">
                 <Sparkles className="h-3.5 w-3.5 text-[#A5B4FC]" />
-                <span>{isTr ? "Şampiyonlar" : "Champions"}</span>
+                <span>Champions</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {champHits.map(({ item: cm, quality }) => {
@@ -1155,7 +1199,7 @@ export function CommandSearchModal({
                           onSelectChampionMatrix(cm.name);
                           onClose();
                         }}
-                        title={isTr ? "Counter & 2v2 Matrisi" : "Open Counter & 2v2 Matrix"}
+                        title="Open Counter & 2v2 Matrix"
                         className="shrink-0 rounded-md bg-white/[0.05] p-1 text-[#A1A1AA] hover:bg-white/12 hover:text-white cursor-pointer"
                       >
                         <Swords className="h-3.5 w-3.5" />
@@ -1173,12 +1217,10 @@ export function CommandSearchModal({
               <div className="flex items-center justify-between px-1 text-[11px] font-semibold text-[#8E8E99]">
                 <span className="inline-flex items-center gap-1.5">
                   <Film className="h-3.5 w-3.5 text-[#60A5FA]" />
-                  <span>{isTr ? "Resmi Pro Karşılaşmalar" : "Official Pro Matches"}</span>
+                  <span>Official Pro Matches</span>
                 </span>
                 <span className="font-normal text-[10.5px] text-[#71717A]">
-                  {isTr
-                    ? 'İpucu: "c9 lyon", "t1 geng" veya "faker ryze" yazabilirsin'
-                    : 'Tip: Try "c9 lyon", "t1 geng", or "faker ryze"'}
+                  Tip: Try &quot;c9 lyon&quot;, &quot;t1 geng&quot;, or &quot;faker ryze&quot;
                 </span>
               </div>
               <div className="space-y-1.5">
@@ -1212,7 +1254,7 @@ export function CommandSearchModal({
                             {m.team2Name}
                           </span>
                           <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10.5px] text-[#A1A1AA] tabular-nums">
-                            G{m.gameNumber} · v{m.patch}
+                            Game {m.gameNumber} · v{m.patch}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#8E8E99] tabular-nums">
@@ -1246,7 +1288,7 @@ export function CommandSearchModal({
                           }}
                           className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2 py-1 text-[11px] font-medium text-white hover:bg-white/14 cursor-pointer"
                         >
-                          <span>{isTr ? "Maç" : "Match"}</span>
+                          <span>Match</span>
                           <ArrowUpRight className="h-3 w-3" />
                         </button>
                         <button
@@ -1256,7 +1298,7 @@ export function CommandSearchModal({
                             onSimulateMatch(m);
                             onClose();
                           }}
-                          title={isTr ? "Canlı Draftta Simüle Et" : "Simulate in Live Draft"}
+                          title="Simulate in Live Draft"
                           className="rounded-lg bg-[#3B82F6]/18 p-1.5 text-[#93C5FD] hover:bg-[#3B82F6]/30 cursor-pointer"
                         >
                           <Play className="h-3 w-3" />

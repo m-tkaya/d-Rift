@@ -284,6 +284,7 @@ export function hydrateShowcaseSeriesToFilm(seriesList: ShowcaseSeries[]): Hydra
 export interface FilmFilterParams {
   champion?: string;
   teamId?: string;
+  teamName?: string;
   playerId?: string;
   playerName?: string;
   coachName?: string;
@@ -308,6 +309,7 @@ export function filterFilmPerspectiveRows(
 ): FilmPerspectiveRow[] {
   const out: FilmPerspectiveRow[] = [];
   const qRaw = (params.searchQuery ?? "").trim();
+  const teamNameNeedle = params.teamName?.trim().toLowerCase() ?? "";
 
   for (const m of matches) {
     if (params.season && params.season !== "all" && !m.date.startsWith(params.season)) continue;
@@ -330,7 +332,11 @@ export function filterFilmPerspectiveRows(
       const teamGd14 =
         m.team1Gd14 === null ? null : sideIdx === 1 ? m.team1Gd14 : -m.team1Gd14;
 
-      if (params.teamId && ourTeamId !== params.teamId) continue;
+      if (params.teamId) {
+        if (ourTeamId !== params.teamId) continue;
+      } else if (teamNameNeedle) {
+        if (ourTeamName.trim().toLowerCase() !== teamNameNeedle) continue;
+      }
       if (params.coachName && ourCoach !== params.coachName) continue;
       if (params.side && params.side !== "all" && ourSide !== params.side) continue;
       if (params.order === "fp" && !ourIsFp) continue;
@@ -375,6 +381,7 @@ export function filterFilmPerspectiveRows(
       if (
         sideIdx === 2 &&
         !params.teamId &&
+        !teamNameNeedle &&
         !params.playerId &&
         !params.playerName &&
         !params.champion &&
@@ -497,8 +504,10 @@ export function summarizeFilmRows(rows: FilmPerspectiveRow[]): FilmSliceSummary 
       totVm += fp.visionScore / durMin;
       if (fp.gd14 !== null) gdVals.push(fp.gd14);
       if (fp.pickSeq === 7) fp1Games++;
-      if (fp.pickSeq >= 7 && fp.pickSeq <= 12) p1BlindGames++;
-      if (fp.pickSeq >= 17 && fp.pickSeq <= 20) p2CounterGames++;
+      if (r.laneOpponent && fp.pickSeq > 0 && r.laneOpponent.pickSeq > 0) {
+        if (fp.pickSeq < r.laneOpponent.pickSeq) p1BlindGames++;
+        else if (fp.pickSeq > r.laneOpponent.pickSeq) p2CounterGames++;
+      }
 
       if (r.laneOpponent && r.laneOpponent.champion) {
         const oppC = r.laneOpponent.champion;

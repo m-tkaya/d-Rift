@@ -12,6 +12,8 @@ import {
   Flame,
   GitBranch,
   Info,
+  Pause,
+  Play,
   Radar,
   Redo2,
   RotateCcw,
@@ -54,6 +56,11 @@ interface ScoreboardProps {
   draftEdge: DraftEdgeBreakdown;
   oppNextSlot: DraftTurnSlot | undefined;
   oppNextMoves: ScrimAwareSuggestion[];
+  aiSparringNext?: {
+    champion: string;
+    categoryLabel: string;
+    reason: string;
+  } | null;
   ourPressure: LiveRolePressure[];
   oppPressure: LiveRolePressure[];
   showcaseSeries: ShowcaseSeries[];
@@ -74,7 +81,10 @@ interface ScoreboardProps {
   scrimIntelCount?: number;
   timerOn: boolean;
   secondsLeft: number;
+  clockDuration?: 30 | 60;
   onToggleTimer: () => void;
+  onResetTimer?: () => void;
+  onToggleClockDuration?: () => void;
   selectedSlotChamp: string | null;
   onClearSelectedSlot: () => void;
   canUndo?: boolean;
@@ -101,6 +111,7 @@ export const Scoreboard = memo(function Scoreboard({
   draftEdge,
   oppNextSlot,
   oppNextMoves,
+  aiSparringNext = null,
   ourPressure,
   oppPressure,
   showcaseSeries,
@@ -121,7 +132,10 @@ export const Scoreboard = memo(function Scoreboard({
   scrimIntelCount = 0,
   timerOn,
   secondsLeft,
+  clockDuration = 30,
   onToggleTimer,
+  onResetTimer,
+  onToggleClockDuration,
   selectedSlotChamp,
   onClearSelectedSlot,
   canUndo = filledCount > 0,
@@ -135,7 +149,6 @@ export const Scoreboard = memo(function Scoreboard({
   model,
   locale,
 }: ScoreboardProps) {
-  const isTr = locale === "tr";
   const [replayMenuOpen, setReplayMenuOpen] = useState(false);
   const [winPopoverOpen, setWinPopoverOpen] = useState(false);
   const [winPopoverPinned, setWinPopoverPinned] = useState(false);
@@ -181,9 +194,7 @@ export const Scoreboard = memo(function Scoreboard({
                 const nextSide = ourMapSide === "blue" ? "red" : "blue";
                 setOurMapSide(nextSide);
                 toast.info(
-                  isTr
-                    ? `${ourTeam.team_name}: ${nextSide === "blue" ? "Mavi Taraf" : "Kırmızı Taraf"} · ${ourIsFirstPick ? "1. Seçim" : "2. Seçim"}`
-                    : `${ourTeam.team_name}: ${nextSide === "blue" ? "Blue Side" : "Red Side"} · ${ourIsFirstPick ? "1st Pick" : "2nd Pick"}`,
+                  `${ourTeam.team_name}: ${nextSide === "blue" ? "Blue Side" : "Red Side"} · ${ourIsFirstPick ? "1st Pick" : "2nd Pick"}`,
                   { id: "draft-side-order", duration: 1600 }
                 );
               }}
@@ -193,7 +204,7 @@ export const Scoreboard = memo(function Scoreboard({
                   : "bg-[#DC2626] text-white"
               }`}
             >
-              {ourMapSide === "blue" ? (isTr ? "Mavi" : "Blue") : isTr ? "Kırmızı" : "Red"}
+              {ourMapSide === "blue" ? "Blue" : "Red"}
             </button>
             <button
               type="button"
@@ -201,9 +212,7 @@ export const Scoreboard = memo(function Scoreboard({
                 const nextFp = !ourIsFirstPick;
                 setOurIsFirstPick(nextFp);
                 toast.info(
-                  isTr
-                    ? `${ourTeam.team_name}: ${ourMapSide === "blue" ? "Mavi Taraf" : "Kırmızı Taraf"} · ${nextFp ? "1. Seçim (FP)" : "2. Seçim (SP)"}`
-                    : `${ourTeam.team_name}: ${ourMapSide === "blue" ? "Blue Side" : "Red Side"} · ${nextFp ? "1st Pick (FP)" : "2nd Pick (SP)"}`,
+                  `${ourTeam.team_name}: ${ourMapSide === "blue" ? "Blue Side" : "Red Side"} · ${nextFp ? "1st Pick (FP)" : "2nd Pick (SP)"}`,
                   { id: "draft-side-order", duration: 1600 }
                 );
               }}
@@ -211,13 +220,7 @@ export const Scoreboard = memo(function Scoreboard({
                 ourIsFirstPick ? "bg-[#0E1014] text-white" : "text-[#475569] hover:text-[#0F172A]"
               }`}
             >
-              {ourIsFirstPick
-                ? isTr
-                  ? "1. Seçim (FP)"
-                  : "1st Pick (FP)"
-                : isTr
-                  ? "2. Seçim (SP)"
-                  : "2nd Pick (SP)"}
+              {ourIsFirstPick ? "1st Pick (FP)" : "2nd Pick (SP)"}
             </button>
           </div>
         </div>
@@ -225,7 +228,7 @@ export const Scoreboard = memo(function Scoreboard({
         {/* Center: Game Progress + Pre-Game Estimate + Replays */}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="rounded-lg bg-[#0E1014] px-2.5 py-1 font-mono text-[11px] font-bold text-white tabular-nums">
-            {isTr ? `Maç ${gameNumber}` : `Game ${gameNumber}`} · {filledCount}/20
+            Game {gameNumber} · {filledCount}/20
           </span>
 
           <div
@@ -266,13 +269,13 @@ export const Scoreboard = memo(function Scoreboard({
             {winPopoverOpen && (
               <div
                 role="dialog"
-                aria-label={isTr ? "Kazanma Olasılığı Hesaplaması" : "Win Projection Breakdown"}
+                aria-label="Win Projection Breakdown"
                 className="popover-enter origin-top absolute left-1/2 top-full z-50 mt-2 w-[340px] sm:w-[390px] -translate-x-1/2 rounded-2xl border border-[#CBD5E1] bg-white p-4 shadow-[0_24px_60px_-16px_rgba(14,16,20,0.28)] space-y-3 text-left text-[#0F172A]"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="font-display text-[14.5px] font-bold text-[#0F172A]">
-                      {isTr ? "Maç Öncesi & Draft Etkisi Formülü" : "Pre-Game & Draft Impact Formula"}
+                      Pre-Game & Draft Impact Formula
                     </div>
                     <div className="text-[11px] text-[#64748B] tabular-nums">
                       {ourTeam.team_name} ({ourWinPct.toFixed(1)}%) vs {oppTeam.team_name} (
@@ -281,7 +284,7 @@ export const Scoreboard = memo(function Scoreboard({
                   </div>
                   <button
                     type="button"
-                    aria-label={isTr ? "Kapat" : "Close"}
+                    aria-label="Close"
                     onClick={() => {
                       setWinPopoverPinned(false);
                       setWinPopoverOpen(false);
@@ -294,16 +297,14 @@ export const Scoreboard = memo(function Scoreboard({
 
                 <div className="rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] p-2.5 space-y-1.5 text-[11.5px] tabular-nums">
                   <div className="flex items-center justify-between font-bold text-[#0F172A]">
-                    <span>
-                      {isTr ? "1. Maç Öncesi Taban (Elo + Taraf + Sıra)" : "1. Pre-Game Baseline (Elo + Side + Order)"}
-                    </span>
+                    <span>1. Pre-Game Baseline (Elo + Side + Order)</span>
                     <span className="font-mono text-[#0F172A]">
                       {(draftEdge.pregameBaseProb * 100).toFixed(1)}%
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-[#475569]">
                     <span>
-                      {isTr ? "Takım Elo Farkı" : "Team Elo Gap"} ({draftEdge.pregameBreakdown.ourElo} vs{" "}
+                      Team Elo Gap ({draftEdge.pregameBreakdown.ourElo} vs{" "}
                       {draftEdge.pregameBreakdown.oppElo})
                     </span>
                     <span
@@ -315,10 +316,7 @@ export const Scoreboard = memo(function Scoreboard({
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-[#475569]">
-                    <span>
-                      {isTr ? "Harita Tarafı" : "Map Side"} (
-                      {ourMapSide === "blue" ? (isTr ? "Mavi" : "Blue") : isTr ? "Kırmızı" : "Red"})
-                    </span>
+                    <span>Map Side ({ourMapSide === "blue" ? "Blue" : "Red"})</span>
                     <span
                       className={`font-mono font-semibold ${
                         draftEdge.pregameBreakdown.sideDeltaPct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
@@ -329,15 +327,12 @@ export const Scoreboard = memo(function Scoreboard({
                   </div>
                   <div className="flex items-center justify-between text-[#475569]">
                     <span>
-                      {isTr ? "Seçim Sırası" : "Selection Order"} (
-                      {ourIsFirstPick ? (isTr ? "1. Seçim" : "1st Pick") : isTr ? "2. Seçim" : "2nd Pick"}
+                      Selection Order ({ourIsFirstPick ? "1st Pick" : "2nd Pick"}
                       {Math.abs(draftEdge.pregameBreakdown.orderDeltaPct) >= 0.05 &&
                       draftEdge.pregameBreakdown.fpDecayApplied
-                        ? " · G3–5 0.65×"
+                        ? " · Games 3–5 0.65×"
                         : Math.abs(draftEdge.pregameBreakdown.orderDeltaPct) < 0.05
-                          ? isTr
-                            ? " · 2026 nötr"
-                            : " · 2026 neutral"
+                          ? " · regularized to 0 in win model"
                           : ""}
                       )
                     </span>
@@ -353,7 +348,7 @@ export const Scoreboard = memo(function Scoreboard({
 
                 <div className="rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] p-2.5 space-y-1.5 text-[11.5px] tabular-nums">
                   <div className="flex items-center justify-between font-bold text-[#0F172A]">
-                    <span>{isTr ? "2. Canlı Draft Etkisi (Seçimler)" : "2. Live Draft Impact (Picks Only)"}</span>
+                    <span>2. Live Draft Impact (Picks Only)</span>
                     <span
                       className={`font-mono font-bold ${
                         draftEdge.netDraftEdgePct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
@@ -384,20 +379,15 @@ export const Scoreboard = memo(function Scoreboard({
                   )}
                 </div>
 
-                <div className="rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-2 text-[11px] leading-relaxed text-[#1E3A8A]">
-                  {isTr ? (
-                    <>
-                      <strong>Dürüstlük Notu:</strong> Kazanma olasılığı modeli Elo+Taraf tabanını çok az geçer
-                      (LogLoss <span className="font-mono">0.6491</span> vs <span className="font-mono">0.6516</span>).
-                      Bu yüzden vitrinde karar aracı değil, arka plan bağlamı olarak tutulur.
-                    </>
-                  ) : (
-                    <>
-                      <strong>Honest Model Note:</strong> Win probability beats the decoupled Elo+Side baseline only marginally
-                      (LogLoss <span className="font-mono">0.6491</span> vs <span className="font-mono">0.6516</span>),
-                      so we surface it as context rather than a headline call.
-                    </>
-                  )}
+                <div className="rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-2 text-[11px] leading-relaxed text-[#1E3A8A] space-y-1">
+                  <div>
+                    <strong>Honest Model Note:</strong> Win probability beats the decoupled Elo+Side baseline only marginally
+                    (LogLoss <span className="font-mono">0.6491</span> vs <span className="font-mono">0.6516</span>),
+                    so we surface it as context rather than a headline call.
+                  </div>
+                  <div className="border-t border-[#BFDBFE]/70 pt-1 text-[10.5px] text-[#1E40AF]/90">
+                    Synergy, lane counters &amp; comp structure are L2-regularized to 0 in the 0.6491 win model and audited in 5-Axis Comp Audit; Off-Role/Comp Guard is a live heuristic safety penalty.
+                  </div>
                 </div>
               </div>
             )}
@@ -410,14 +400,14 @@ export const Scoreboard = memo(function Scoreboard({
               className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#F8F9FB] border border-[#E2E5EC] px-2.5 py-1 text-[11.5px] font-semibold text-[#0F172A] hover:bg-[#EEF0F4] hover:border-[#CBD5E1] cursor-pointer"
             >
               <Film className="h-3.5 w-3.5 text-[#1D4ED8]" />
-              <span>{isTr ? "Pro Tekrar" : "Replays"}</span>
+              <span>Replays</span>
               <ChevronDown className="h-3 w-3 text-[#64748B]" />
             </button>
 
             {replayMenuOpen && (
               <div className="popover-enter origin-top-right absolute right-0 top-full z-50 mt-2 w-[300px] rounded-xl border border-[#CBD5E1] bg-white p-2.5 shadow-[0_20px_50px_-14px_rgba(14,16,20,0.28)] space-y-2">
                 <div className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                  {isTr ? "Resmi 2026 Bo5 Serisi Yükle" : "Load Official 2026 Bo5 Series"}
+                  Load Official 2026 Bo5 Series
                 </div>
                 {showcaseSeries.map((sr) => (
                   <div key={sr.series_id} className="rounded-lg bg-[#F8F9FB] border border-[#E2E5EC] px-2.5 py-2 space-y-1.5">
@@ -434,9 +424,9 @@ export const Scoreboard = memo(function Scoreboard({
                             onLoadShowcaseGame(sr, gIdx);
                             setReplayMenuOpen(false);
                           }}
-                          className="tactical-btn rounded-md bg-white border border-[#CBD5E1] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#0F172A] hover:bg-[#0E1014] hover:text-white hover:border-[#0E1014] cursor-pointer"
+                          className="tactical-btn rounded-md bg-white border border-[#CBD5E1] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#0F172A] hover:bg-[#1D4ED8] hover:text-white hover:border-[#1D4ED8] cursor-pointer"
                         >
-                          G{gm.game_number}
+                          Game {gm.game_number}
                         </button>
                       ))}
                     </div>
@@ -456,12 +446,8 @@ export const Scoreboard = memo(function Scoreboard({
               onToggleAutoOpponent?.(nextAi);
               toast.success(
                 nextAi
-                  ? isTr
-                    ? `Canlı AI Rakip aktif: ${oppTeam.team_name}`
-                    : `Live AI Opponent active for ${oppTeam.team_name}`
-                  : isTr
-                    ? "AI Rakip duraklatıldı"
-                    : "AI Opponent paused",
+                  ? `Live AI Opponent active for ${oppTeam.team_name}`
+                  : "AI Opponent paused",
                 { id: "draft-ai-toggle", duration: 1800 }
               );
             }}
@@ -473,7 +459,7 @@ export const Scoreboard = memo(function Scoreboard({
             }`}
           >
             <Bot className="h-3.5 w-3.5" />
-            <span>{isTr ? "AI Rakip" : "AI Opponent"}</span>
+            <span>AI Opponent</span>
           </button>
 
           {onToggleScenarioBar && (
@@ -481,11 +467,7 @@ export const Scoreboard = memo(function Scoreboard({
               type="button"
               onClick={onToggleScenarioBar}
               aria-expanded={scenarioBarOpen}
-              title={
-                isTr
-                  ? "Taktik Odak & AI Senaryo Ayarları"
-                  : "Tactical Draft Focus & AI Opponent Sparring Scenario"
-              }
+              title="Tactical Draft Focus & AI Opponent Sparring Scenario"
               className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                 scenarioBarOpen || activeScenarioCount > 0
                   ? "border-[#D97706] bg-[#FFFBEB] text-[#B45309]"
@@ -493,7 +475,7 @@ export const Scoreboard = memo(function Scoreboard({
               }`}
             >
               <Crosshair className="h-3.5 w-3.5" />
-              <span>{isTr ? "Odak / Senaryo" : "Focus / Scenario"}</span>
+              <span>Focus / Scenario</span>
               {activeScenarioCount > 0 && (
                 <span className="font-mono text-[10px] font-bold">{activeScenarioCount}</span>
               )}
@@ -503,8 +485,8 @@ export const Scoreboard = memo(function Scoreboard({
           <button
             type="button"
             onClick={onToggleNotesPanel}
-            aria-label={isTr ? "Koç Notları" : "Coach Prep Notes"}
-            title={isTr ? "Koç Notları" : "Coach Prep Notes"}
+            aria-label="Coach Prep Notes"
+            title="Coach Prep Notes"
             className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium cursor-pointer ${
               notesPanelOpen || relevantNotesCount > 0
                 ? "border-[#D97706]/50 bg-[#FFFBEB] text-[#B45309]"
@@ -546,22 +528,93 @@ export const Scoreboard = memo(function Scoreboard({
             <ArrowLeftRight className="h-3.5 w-3.5" />
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleTimer}
-            aria-label={isTr ? "30sn Draft Sayacı" : "30s Shot Clock"}
-            title="30s Shot Clock"
-            className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[11px] cursor-pointer ${
-              timerOn && secondsLeft === 0
-                ? "border-[#DC2626] bg-[#FEF2F2] text-[#DC2626] font-bold"
-                : timerOn
-                  ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] font-bold"
-                  : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:text-[#0F172A]"
-            }`}
+          <div
+            role="group"
+            aria-label="Pauseable Stage Shot Clock"
+            className="inline-flex items-center rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] p-0.5 gap-0.5"
           >
-            <Clock className="h-3.5 w-3.5" />
-            {timerOn ? `${secondsLeft}s` : "30s"}
-          </button>
+            <button
+              type="button"
+              onClick={onToggleTimer}
+              aria-label={
+                secondsLeft === 0
+                  ? "Shot clock time up — click to restart"
+                  : timerOn
+                    ? `Pause shot clock (${secondsLeft}s remaining)`
+                    : secondsLeft < clockDuration
+                      ? `Resume shot clock (${secondsLeft}s remaining)`
+                      : `Start ${clockDuration}s shot clock`
+              }
+              title={
+                secondsLeft === 0
+                  ? "Time up — click to restart shot clock"
+                  : timerOn
+                    ? `Pause shot clock (preserves ${secondsLeft}s)`
+                    : secondsLeft < clockDuration
+                      ? `Resume shot clock from ${secondsLeft}s`
+                      : `Start ${clockDuration}s ${clockDuration === 30 ? "Stage" : "Scrim"} shot clock`
+              }
+              className={`tactical-btn inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums cursor-pointer ${
+                secondsLeft === 0
+                  ? "border-[#DC2626] bg-[#DC2626] text-white font-bold"
+                  : timerOn && secondsLeft <= 5
+                    ? "border-[#DC2626] bg-[#FEF2F2] text-[#DC2626] font-bold animate-pulse"
+                    : timerOn && secondsLeft <= 10
+                      ? "border-[#D97706] bg-[#FFFBEB] text-[#B45309] font-bold"
+                      : timerOn
+                        ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] font-bold"
+                        : secondsLeft < clockDuration
+                          ? "border-[#D97706]/50 bg-[#FFFBEB] text-[#92400E] font-bold"
+                          : "border-transparent bg-transparent text-[#475569] hover:text-[#0F172A]"
+              }`}
+            >
+              {secondsLeft === 0 ? (
+                <>
+                  <Clock className="h-3 w-3 shrink-0" />
+                  <span>TIME UP</span>
+                </>
+              ) : timerOn ? (
+                <>
+                  <Pause className="h-3 w-3 shrink-0" />
+                  <span>{secondsLeft}s</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-3 w-3 shrink-0" />
+                  <span>{secondsLeft}s</span>
+                </>
+              )}
+            </button>
+
+            {onResetTimer && (
+              <button
+                type="button"
+                onClick={onResetTimer}
+                disabled={secondsLeft === clockDuration && !timerOn}
+                aria-label={`Reset shot clock to ${clockDuration}s`}
+                title={`Reset shot clock to ${clockDuration}s`}
+                className="tactical-btn rounded-md p-1 text-[#64748B] hover:bg-white hover:text-[#0F172A] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
+            )}
+
+            {onToggleClockDuration && (
+              <button
+                type="button"
+                onClick={onToggleClockDuration}
+                aria-label={`Shot clock mode: ${clockDuration === 30 ? "30s Stage" : "60s Scrim"} — click to toggle`}
+                title="Switch between 30s Stage and 60s Scrim shot clock"
+                className={`tactical-btn rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-tight cursor-pointer ${
+                  clockDuration === 60
+                    ? "bg-[#0E1014] text-white"
+                    : "bg-white border border-[#E2E5EC] text-[#475569] hover:text-[#0F172A]"
+                }`}
+              >
+                {clockDuration === 30 ? "30s Stage" : "60s Scrim"}
+              </button>
+            )}
+          </div>
 
           {selectedSlotChamp && (
             <button
@@ -650,7 +703,11 @@ export const Scoreboard = memo(function Scoreboard({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1.5 text-[12px] font-bold text-[#0F172A]">
-              <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" />
+              {autoOpponent && !activeReplayActive && aiSparringNext ? (
+                <Bot className="h-3.5 w-3.5 text-[#059669]" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" />
+              )}
               <span>{t(locale, "draft_enemy_next_title")}</span>
               {oppNextSlot && (
                 <span className="rounded bg-white border border-[#E2E5EC] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]">
@@ -658,49 +715,84 @@ export const Scoreboard = memo(function Scoreboard({
                 </span>
               )}
             </div>
-            <span className="text-[10.5px] text-[#059669] font-semibold">
-              {t(locale, "draft_enemy_next_proof_note")}
+            <span
+              className="text-[10.5px] text-[#059669] font-semibold"
+              title={
+                autoOpponent && !activeReplayActive && aiSparringNext
+                  ? "Live 2-ply lookahead AI sparring preview blended with calibrated full-pool FISTA pro forecast (55.05% Top-5)."
+                  : "Calibrated full-pool normalized FISTA pro forecast (55.05% Top-5 on 2026 pro moves)."
+              }
+            >
+              {autoOpponent && !activeReplayActive && aiSparringNext
+                ? "2-Ply AI Sparring · FISTA 55.05% Top-5"
+                : `Pro Forecast · ${t(locale, "draft_enemy_next_proof_note")}`}
             </span>
           </div>
 
           {oppNextMoves.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
-              {oppNextMoves.slice(0, 3).map((rec, idx) => (
-                <div
-                  key={rec.champion}
-                  title={
-                    rec.scrimAlert
-                      ? `${t(locale, "scrim_intel_badge")}: ${rec.scrimAlert.playerName} (${roleLabel(rec.scrimAlert.role, locale)})`
-                      : undefined
-                  }
-                  className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] bg-white ${
-                    rec.scrimAlert ? "border-[#7C3AED]/45 bg-[#F5F3FF]" : "border-[#E2E5EC]"
-                  }`}
-                >
-                  <span className="font-mono text-[10px] font-semibold text-[#64748B]">#{idx + 1}</span>
-                  <ChampAvatar
-                    name={rec.champion}
-                    ddKey={model.champions[rec.champion]?.dd_key}
-                    size="xs"
-                    banned={oppNextSlot?.type === "ban"}
-                    className="!w-5 !h-5"
-                  />
-                  <span className="font-bold text-[#0F172A]">{rec.champion}</span>
-                  {rec.scrimAlert ? (
-                    <span className="rounded bg-[#7C3AED] px-1 py-0.2 font-mono text-[9.5px] font-bold text-white">
-                      SCRIM
-                    </span>
-                  ) : (
-                    <span className="font-mono text-[11px] font-bold text-[#1D4ED8] tabular-nums">
-                      {Math.round(rec.probability * 100)}%
-                    </span>
-                  )}
-                </div>
-              ))}
+              {oppNextMoves.slice(0, 3).map((rec, idx) => {
+                const isAiPick = Boolean(
+                  autoOpponent &&
+                    !activeReplayActive &&
+                    aiSparringNext &&
+                    aiSparringNext.champion === rec.champion
+                );
+                const pct = Math.round(rec.probability * 100);
+                return (
+                  <div
+                    key={rec.champion}
+                    title={
+                      isAiPick && aiSparringNext
+                        ? `2-Ply AI Sparring (${aiSparringNext.categoryLabel}): ${aiSparringNext.reason}`
+                        : rec.scrimAlert
+                          ? `${t(locale, "scrim_intel_badge")}: ${rec.scrimAlert.playerName} (${roleLabel(rec.scrimAlert.role, locale)})`
+                          : undefined
+                    }
+                    className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] bg-white ${
+                      isAiPick
+                        ? "border-[#059669]/45 bg-[#ECFDF5]"
+                        : rec.scrimAlert
+                          ? "border-[#7C3AED]/45 bg-[#F5F3FF]"
+                          : "border-[#E2E5EC]"
+                    }`}
+                  >
+                    <span className="font-mono text-[10px] font-semibold text-[#64748B]">#{idx + 1}</span>
+                    <ChampAvatar
+                      name={rec.champion}
+                      ddKey={model.champions[rec.champion]?.dd_key}
+                      size="xs"
+                      banned={oppNextSlot?.type === "ban"}
+                      className="!w-5 !h-5"
+                    />
+                    <span className="font-bold text-[#0F172A]">{rec.champion}</span>
+                    {isAiPick ? (
+                      <span className="inline-flex items-center gap-1">
+                        <span className="rounded bg-[#059669] px-1 py-0.2 font-mono text-[9.5px] font-bold text-white">
+                          2-PLY
+                        </span>
+                        {pct > 0 && (
+                          <span className="font-mono text-[11px] font-bold text-[#047857] tabular-nums">
+                            {pct}%
+                          </span>
+                        )}
+                      </span>
+                    ) : rec.scrimAlert ? (
+                      <span className="rounded bg-[#7C3AED] px-1 py-0.2 font-mono text-[9.5px] font-bold text-white">
+                        SCRIM
+                      </span>
+                    ) : (
+                      <span className="font-mono text-[11px] font-bold text-[#1D4ED8] tabular-nums">
+                        {pct}%
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="text-[11.5px] text-[#64748B]">
-              {isTr ? "Draft tamamlandı — sıradaki rakip hamlesi yok." : "Draft complete — no remaining opponent turns."}
+              Draft complete — no remaining opponent turns.
             </div>
           )}
         </div>
@@ -715,7 +807,7 @@ export const Scoreboard = memo(function Scoreboard({
               </Term>
             </div>
             <span className="text-[10.5px] text-[#64748B] font-medium">
-              {isTr ? "Kalan 3+ maç konfor havuzu (Biz / Rakip)" : "Remaining 3+g comfort picks (Us / Opp)"}
+              Remaining 3+g comfort picks (Us / Opp)
             </span>
           </div>
 

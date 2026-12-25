@@ -60,7 +60,6 @@ export function BetweenGameModal({
   onClose,
   onConfirm,
 }: BetweenGameModalProps) {
-  const isTr = locale === "tr";
   const [ourWon, setOurWon] = useState(initialOurWon);
   const [nextMapSide, setNextMapSide] = useState<MapSide>("blue");
   const [nextIsFirstPick, setNextIsFirstPick] = useState<boolean>(true);
@@ -101,12 +100,15 @@ export function BetweenGameModal({
       solve2026RoFsMinimax({
         ourTeam,
         oppTeam,
+        ourLineup,
+        oppLineup,
+        burnedFearless: nextBurnedSet,
         gameNumber: nextGameNumber,
         selector: ourWon ? "opp" : "us",
         model,
         locale,
       }),
-    [ourTeam, oppTeam, nextGameNumber, ourWon, model, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, nextBurnedSet, nextGameNumber, ourWon, model, locale]
   );
 
   // Sync smart default side/order from 2-Stage RoFS Minimax Solver whenever winner/modal changes
@@ -135,7 +137,7 @@ export function BetweenGameModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={isTr ? "Oyun Arası 60 Saniye Geçişi" : "60-Second Between-Game Transition"}
+      aria-label="60-Second Between-Game Transition"
     >
       <div
         className="w-full max-w-[600px] rounded-[26px] border border-white/15 bg-[#090E1B] p-6 shadow-[0_32px_80px_-16px_rgba(0,0,0,0.96)] space-y-5"
@@ -147,15 +149,11 @@ export function BetweenGameModal({
             <div className="inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
               <Flame className="h-3 w-3" />
               <span>
-                {isTr
-                  ? `Oyun Arası 60 sn · ${fmtGameShort(gameNumber, locale)} → ${fmtGameShort(nextGameNumber, locale)}`
-                  : `60s Between-Game Transition · Game ${gameNumber} → Game ${nextGameNumber}`}
+                60s Between-Game Transition · Game {gameNumber} → Game {nextGameNumber}
               </span>
             </div>
             <h2 className="font-display text-[20px] font-bold text-white">
-              {isTr
-                ? `Maç ${gameNumber} Sonucunu Kilitle & Maç ${nextGameNumber} Hazırlığı`
-                : `Lock Game ${gameNumber} & Prep Game ${nextGameNumber}`}
+              Lock Game {gameNumber} & Prep Game {nextGameNumber}
             </h2>
           </div>
           <button
@@ -171,7 +169,7 @@ export function BetweenGameModal({
         {/* 1. Winner Selection */}
         <div className="space-y-2">
           <div className="text-[11.5px] font-semibold text-[#94A3B8]">
-            {isTr ? `1. Maç ${gameNumber} Kazananı` : `1. Game ${gameNumber} Winner`}
+            1. Game {gameNumber} Winner
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -184,7 +182,7 @@ export function BetweenGameModal({
               }`}
             >
               <Trophy className="h-4 w-4" />
-              <span>{ourTeam.team_name} {isTr ? "Kazandı" : "Won"}</span>
+              <span>{ourTeam.team_name} Won</span>
             </button>
             <button
               type="button"
@@ -196,7 +194,7 @@ export function BetweenGameModal({
               }`}
             >
               <Trophy className="h-4 w-4" />
-              <span>{oppTeam.team_name} {isTr ? "Kazandı" : "Won"}</span>
+              <span>{oppTeam.team_name} Won</span>
             </button>
           </div>
         </div>
@@ -206,12 +204,10 @@ export function BetweenGameModal({
           <div className="flex items-center justify-between text-[12px]">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#F5B963]">
               <Lock className="h-3.5 w-3.5" />
-              {isTr
-                ? `Hard Fearless Kasasına Eklenecek (${newBurnsCount} şampiyon)`
-                : `Entering Hard Fearless Vault (${newBurnsCount} picks)`}
+              Entering Hard Fearless Vault ({newBurnsCount} picks)
             </span>
             <span className="font-mono text-[11px] text-[#CBD5E1]">
-              {isTr ? `Toplam kilitli: ${nextBurnedSet.size}` : `Total locked: ${nextBurnedSet.size}`}
+              Total locked: {nextBurnedSet.size}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -236,12 +232,8 @@ export function BetweenGameModal({
             </span>
             <span className="text-[11px] text-[#CBD5E1]">
               {!ourWon
-                ? isTr
-                  ? "Seçim hakkı sende (mağlubiyet sonrası)"
-                  : "You hold First Selection (post-loss)"
-                : isTr
-                  ? "Rakip seçim hakkına sahip"
-                  : "Opponent holds First Selection"}
+                ? "You hold First Selection (post-loss)"
+                : "Opponent holds First Selection"}
             </span>
           </div>
 
@@ -275,9 +267,9 @@ export function BetweenGameModal({
                   }`}
                 >
                   <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[12px] font-semibold text-white">
+                    <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold text-white">
                       {br.isOptimal && (
-                        <span className="rounded bg-[#10B981]/25 px-1.5 py-0.2 font-mono text-[9.5px] font-bold text-[#6EE7B7]">
+                        <span className="shrink-0 rounded bg-[#10B981]/25 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#6EE7B7]">
                           OPTIMAL
                         </span>
                       )}
@@ -301,7 +293,7 @@ export function BetweenGameModal({
           {/* Configure Next Game Side & Pick Order */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.1]">
             <span className="text-[11.5px] font-medium text-[#94A3B8]">
-              {isTr ? `Maç ${nextGameNumber} Başlangıç Ayarı:` : `Game ${nextGameNumber} Setup:`}
+              Game {nextGameNumber} Setup:
             </span>
             <div className="flex items-center gap-2">
               <div className="inline-flex rounded-xl bg-black/45 p-0.5 border border-white/[0.09] text-[11.5px]">
@@ -312,7 +304,7 @@ export function BetweenGameModal({
                     nextMapSide === "blue" ? "bg-[#38BDF8] text-[#05070B]" : "text-[#94A3B8] hover:text-white"
                   }`}
                 >
-                  {isTr ? "Mavi Taraf" : "Blue Side"}
+                  Blue Side
                 </button>
                 <button
                   type="button"
@@ -321,7 +313,7 @@ export function BetweenGameModal({
                     nextMapSide === "red" ? "bg-[#F43F5E] text-white" : "text-[#94A3B8] hover:text-white"
                   }`}
                 >
-                  {isTr ? "Kırmızı Taraf" : "Red Side"}
+                  Red Side
                 </button>
               </div>
 
@@ -333,7 +325,7 @@ export function BetweenGameModal({
                     nextIsFirstPick ? "bg-white text-[#05070B]" : "text-[#94A3B8] hover:text-white"
                   }`}
                 >
-                  {isTr ? "1. Seçim" : "1st Pick"}
+                  1st Pick
                 </button>
                 <button
                   type="button"
@@ -342,7 +334,7 @@ export function BetweenGameModal({
                     !nextIsFirstPick ? "bg-white text-[#05070B]" : "text-[#94A3B8] hover:text-white"
                   }`}
                 >
-                  {isTr ? "2. Seçim" : "2nd Pick"}
+                  2nd Pick
                 </button>
               </div>
             </div>
@@ -356,7 +348,7 @@ export function BetweenGameModal({
             onClick={onClose}
             className="tactical-btn rounded-xl border border-white/[0.12] bg-white/[0.04] px-4 py-2 text-[12.5px] font-medium text-[#CBD5E1] hover:bg-white/[0.1] cursor-pointer"
           >
-            {isTr ? "Vazgeç" : "Cancel"}
+            Cancel
           </button>
           <button
             type="button"
@@ -365,9 +357,7 @@ export function BetweenGameModal({
           >
             <CheckCircle2 className="h-4 w-4 text-[#0284C7]" />
             <span>
-              {isTr
-                ? `Maç ${gameNumber}'i Kilitle & Maç ${nextGameNumber}'e Geç`
-                : `Lock Game ${gameNumber} & Start Game ${nextGameNumber}`}
+              Lock Game {gameNumber} & Start Game {nextGameNumber}
             </span>
             <ArrowRight className="h-4 w-4" />
           </button>

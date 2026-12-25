@@ -48,10 +48,12 @@ ELEMENTAL_DRAKE_TAGS = {
     "ChemtechDrake",
 }
 
-# Verified tournament-realm alias normalization:
-# G2 Esports Top Laner BrokenBlade (id 22523) played 1 LEC 2026 series on test account `LECTest1` (id 123346).
+# Verified tournament-realm alias & GRID metadata truncation normalization:
+# - G2 Esports Top Laner BrokenBlade (id 22523) played 1 LEC 2026 series on test account `LECTest1` (id 123346).
+# - NONGSHIM RED FORCE 2025 LCK Jungler GIDEON (id 25485) was truncated to `ON` in raw GRID meta/players.csv.
 PLAYER_ID_ALIASES: dict[str, tuple[str, str]] = {
     "123346": ("22523", "BrokenBlade"),
+    "25485": ("25485", "GIDEON"),
 }
 
 PLAYER_NAME_CANON: dict[str, str] = {
@@ -83,15 +85,15 @@ def normalize_xy(x: float, y: float, map_side: str) -> tuple[float, float]:
     u = max(0.0, min(1.0, (x - MAP_MIN_X) / (MAP_MAX_X - MAP_MIN_X)))
     v = max(0.0, min(1.0, (y - MAP_MIN_Y) / (MAP_MAX_Y - MAP_MIN_Y)))
     if map_side == "red":
-        return (round(1.0 - v, 4), round(1.0 - u, 4))
-    return (round(u, 4), round(v, 4))
+        return round(1.0 - v, 4), round(1.0 - u, 4)
+    return round(u, 4), round(v, 4)
 
 
 def raw_uv(x: float, y: float) -> tuple[float, float]:
     """Raw [0, 1] coordinates on Summoner's Rift without side mirroring."""
     u = max(0.0, min(1.0, (x - MAP_MIN_X) / (MAP_MAX_X - MAP_MIN_X)))
     v = max(0.0, min(1.0, (y - MAP_MIN_Y) / (MAP_MAX_Y - MAP_MIN_Y)))
-    return (round(u, 4), round(v, 4))
+    return round(u, 4), round(v, 4)
 
 
 def resolve_data_dir(explicit_dir: str | Path | None = None) -> Path:

@@ -21,7 +21,7 @@ import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
 import { SectionHeading, StageReveal, TeamCrest } from "./TacticalPrimitives";
 import { computeFearlessRoleCliff } from "@/lib/brief-engine";
-import { autoFillBo5Series, lintBo5Series, ROLES } from "@/lib/draft-engine";
+import { autoFillBo5Series, countSavedComfortForG45, lintBo5Series, ROLES } from "@/lib/draft-engine";
 import { fmtWL, roleLabel, t } from "@/lib/i18n";
 import {
   computeAllRolePinchSummary,
@@ -31,7 +31,6 @@ import {
   formatBo5SeriesPlanCsv,
   summarizeBo5GameComps,
 } from "@/lib/pro-coach";
-import { trGenitive } from "@/lib/tr-grammar";
 import type {
   Bo5GamePlan,
   DraftModelBundle,
@@ -91,10 +90,14 @@ export function Bo5SeriesPlanner({
   const [activeFillStrategy, setActiveFillStrategy] = useState<
     "comfort_first" | "save_comfort_g45" | null
   >("comfort_first");
-  const isTr = locale === "tr";
 
   const activeOurLineup = ourLineup ?? ourTeam.active_lineup;
   const activeOppLineup = oppLineup ?? oppTeam.active_lineup;
+
+  const savedComfortStats = useMemo(
+    () => countSavedComfortForG45(plans, ourTeam, model, activeOurLineup),
+    [plans, ourTeam, model, activeOurLineup]
+  );
 
   useEffect(() => {
     setPinchRole(null);
@@ -153,13 +156,22 @@ export function Bo5SeriesPlanner({
   const errorCount = issues.filter((i) => i.severity === "error").length;
   const warningCount = issues.filter((i) => i.severity === "warning").length;
 
-  // Track where every champion is currently budgeted across Games 1..5
+  // Track ALL game numbers where every champion is currently budgeted across Games 1..5
   const usedInGameMap = useMemo(() => {
-    const m = new Map<string, number>();
+    const m = new Map<string, Set<number>>();
+    const add = (champ: string | undefined, gn: number) => {
+      if (!champ) return;
+      let games = m.get(champ);
+      if (!games) {
+        games = new Set<number>();
+        m.set(champ, games);
+      }
+      games.add(gn);
+    };
     for (const gp of plans) {
       for (const r of ROLES) {
-        if (gp.ourPicks[r] && !m.has(gp.ourPicks[r]!)) m.set(gp.ourPicks[r]!, gp.gameNumber);
-        if (gp.oppExpected[r] && !m.has(gp.oppExpected[r]!)) m.set(gp.oppExpected[r]!, gp.gameNumber);
+        add(gp.ourPicks[r], gp.gameNumber);
+        add(gp.oppExpected[r], gp.gameNumber);
       }
     }
     return m;
@@ -294,12 +306,8 @@ export function Bo5SeriesPlanner({
     setActiveFillStrategy(strategy);
     toast.success(
       strategy === "comfort_first"
-        ? locale === "tr"
-          ? "Bo5 planı konfor öncelikli dolduruldu (0 çakışma)"
-          : "Bo5 blueprint filled: Comfort First (0 Fearless conflicts)"
-        : locale === "tr"
-          ? "Konfor havuzu Maç 4–5 için korundu (0 çakışma)"
-          : "Bo5 blueprint filled: Comfort reserved for Games 4–5"
+        ? "Bo5 blueprint filled: Comfort First (0 Fearless conflicts)"
+        : "Bo5 blueprint filled: Comfort reserved for Games 4–5"
     );
   };
 
@@ -323,17 +331,14 @@ export function Bo5SeriesPlanner({
     setEditingCell(null);
     setActiveFillStrategy(null);
     if (hadAny) {
-      toast.info(
-        locale === "tr" ? "5 maçlık Bo5 planı temizlendi" : "5-game Bo5 blueprint cleared",
-        {
-          id: "bo5-clear",
-          duration: 7000,
-          action: {
-            label: t(locale, "undo_btn"),
-            onClick: () => onChangePlans(prevPlans),
-          },
-        }
-      );
+      toast.info("5-game Bo5 blueprint cleared", {
+        id: "bo5-clear",
+        duration: 7000,
+        action: {
+          label: t(locale, "undo_btn"),
+          onClick: () => onChangePlans(prevPlans),
+        },
+      });
     }
   };
 
@@ -355,16 +360,13 @@ export function Bo5SeriesPlanner({
       return updated;
     });
     onChangePlans(next);
+    setActiveFillStrategy(null);
     setEditingCell(null);
     setPickerSearch("");
     toast.success(
       champ
-        ? locale === "tr"
-          ? `Maç ${gameIdx + 1} ${roleLabel(role, locale)} → ${champ} atandı`
-          : `Game ${gameIdx + 1} ${roleLabel(role, locale)} → ${champ} assigned`
-        : locale === "tr"
-          ? `Maç ${gameIdx + 1} ${roleLabel(role, locale)} temizlendi`
-          : `Game ${gameIdx + 1} ${roleLabel(role, locale)} cleared`,
+        ? `Game ${gameIdx + 1} ${roleLabel(role, locale)} → ${champ} assigned`
+        : `Game ${gameIdx + 1} ${roleLabel(role, locale)} cleared`,
       { id: "bo5-cell-update", duration: 1500 }
     );
   };
@@ -384,19 +386,15 @@ export function Bo5SeriesPlanner({
       return { ...gp, ourPicks: updatedOur };
     });
     onChangePlans(next);
-    toast.success(
-      locale === "tr"
-        ? `Maç ${gameIdx + 1} güncellendi: ${title}`
-        : `Game ${gameIdx + 1} updated: ${title}`,
-      {
-        id: "bo5-pkg-apply",
-        duration: 6000,
-        action: {
-          label: t(locale, "undo_btn"),
-          onClick: () => onChangePlans(prevPlans),
-        },
-      }
-    );
+    setActiveFillStrategy(null);
+    toast.success(`Game ${gameIdx + 1} updated: ${title}`, {
+      id: "bo5-pkg-apply",
+      duration: 6000,
+      action: {
+        label: t(locale, "undo_btn"),
+        onClick: () => onChangePlans(prevPlans),
+      },
+    });
   };
 
   // Multi-lane coordinated 2-4 slot comp packages for the first game with issues (or Game 3 default)
@@ -474,7 +472,7 @@ export function Bo5SeriesPlanner({
       .map((c) => ({
         champ: c,
         poolEntry: poolMap.get(c.name),
-        usedGame: usedInGameMap.get(c.name),
+        usedGames: usedInGameMap.get(c.name),
       }));
   }, [editingCell, activeOurLineup, activeOppLineup, model, pickerSearch, usedInGameMap]);
 
@@ -499,57 +497,33 @@ export function Bo5SeriesPlanner({
           </div>
         </div>
 
-        {/* Plain-Language Fearless Cliff & Save-for-G4-5 Strategic Banner (P1-2) */}
+        {/* Plain-Language Fearless Cliff & Save-for-Games-4-5 Strategic Banner (P1-2) */}
         {fearlessHeadlineCallout && (
           <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#A78BFA]/30 bg-[#A78BFA]/[0.09] px-4 py-3">
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
               <Flame className="h-4 w-4 shrink-0 text-[#C4B5FD] mt-0.5" />
               <div className="min-w-0">
                 <p className="text-[13px] text-[#F1F5F9] leading-snug">
-                  {locale === "tr" ? (
+                  <strong className="text-white">
+                    {fearlessHeadlineCallout.oppPlayer}&apos;s ({roleLabel(fearlessHeadlineCallout.role, locale)})
+                  </strong>{" "}
+                  comfort pool thins by Game {fearlessHeadlineCallout.hitGame} (
+                  {fearlessHeadlineCallout.totalComfort} comfort picks → {fearlessHeadlineCallout.remG4} left by Game 4).
+                  {fearlessHeadlineCallout.saveChamp && (
                     <>
-                      <strong className="text-white">
-                        {trGenitive(fearlessHeadlineCallout.oppPlayer)} ({roleLabel(fearlessHeadlineCallout.role, locale)})
-                      </strong>{" "}
-                      konfor havuzu Maç {fearlessHeadlineCallout.hitGame}
-                      {fearlessHeadlineCallout.hitGame === 1 || fearlessHeadlineCallout.hitGame === 2 ? "'de" : "'te"}{" "}
-                      daralıyor ({fearlessHeadlineCallout.totalComfort} konfor → Maç 4&apos;te{" "}
-                      {fearlessHeadlineCallout.remG4} açık).
-                      {fearlessHeadlineCallout.saveChamp && (
+                      {" "}
+                      {fearlessHeadlineCallout.savedInG45 ? (
                         <>
-                          {" "}
-                          {fearlessHeadlineCallout.savedInG45 ? (
-                            <>
-                              <strong className="text-[#6EE7B7]">{fearlessHeadlineCallout.saveChamp}</strong> kartı Maç 4–5 için korunmuş durumda.
-                            </>
-                          ) : (
-                            <>
-                              <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> kartını Maç 1&apos;de harcama, Maç 4–5&apos;e sakla.
-                            </>
-                          )}
+                          <strong className="text-[#6EE7B7]">{fearlessHeadlineCallout.saveChamp}</strong> is already reserved for Games 4–5
+                          {activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0
+                            ? ` (${savedComfortStats.savedCount}/${savedComfortStats.reservedTotal} top-2 comfort picks preserved)`
+                            : ""}
+                          .
                         </>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <strong className="text-white">
-                        {fearlessHeadlineCallout.oppPlayer}&apos;s ({roleLabel(fearlessHeadlineCallout.role, locale)})
-                      </strong>{" "}
-                      comfort pool thins by Game {fearlessHeadlineCallout.hitGame} (
-                      {fearlessHeadlineCallout.totalComfort} comfort picks → {fearlessHeadlineCallout.remG4} left by Game 4).
-                      {fearlessHeadlineCallout.saveChamp && (
+                      ) : (
                         <>
-                          {" "}
-                          {fearlessHeadlineCallout.savedInG45 ? (
-                            <>
-                              <strong className="text-[#6EE7B7]">{fearlessHeadlineCallout.saveChamp}</strong> is already reserved for Games 4–5.
-                            </>
-                          ) : (
-                            <>
-                              Don&apos;t burn{" "}
-                              <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> in Game 1 — save it for Games 4–5.
-                            </>
-                          )}
+                          Don&apos;t burn{" "}
+                          <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> in Game 1 — save it for Games 4–5.
                         </>
                       )}
                     </>
@@ -573,12 +547,10 @@ export function Bo5SeriesPlanner({
               }`}
             >
               {fearlessHeadlineCallout.savedInG45
-                ? locale === "tr"
-                  ? "M4–5 İçin Korundu ✓"
-                  : "Saved for G4–5 ✓"
-                : locale === "tr"
-                  ? "M4–5 İçin Sakla Uygula"
-                  : "Apply Save for G4–5"}
+                ? activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0
+                  ? `Saved for Games 4–5 (${savedComfortStats.savedCount}/${savedComfortStats.reservedTotal}) ✓`
+                  : "Saved for Games 4–5 ✓"
+                : "Apply Save for Games 4–5"}
             </button>
           </div>
         )}
@@ -618,7 +590,12 @@ export function Bo5SeriesPlanner({
                   activeFillStrategy === "save_comfort_g45" ? "text-[#7C3AED]" : "text-[#38BDF8]"
                 }`}
               />
-              {t(locale, "autofill_save_g45")}
+              <span>Save Comfort for Games 4–5</span>
+              {activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0 && (
+                <span className="rounded-full bg-[#7C3AED]/15 px-2 py-0.2 font-mono text-[10.5px] font-bold text-[#6D28D9] tabular-nums">
+                  {savedComfortStats.savedCount}/{savedComfortStats.reservedTotal}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -645,12 +622,10 @@ export function Bo5SeriesPlanner({
                   .replace(/[^a-z0-9]+/g, "-")
                   .replace(/^-|-$/g, "");
                 downloadCsvFile(csv, `d-rift-bo5-${slug}.csv`);
-                toast.success(
-                  isTr
-                    ? "5 maçlık Bo5 Seri Planı Excel/CSV olarak indirildi."
-                    : "5-game Bo5 Series Plan exported to CSV (Excel-ready).",
-                  { id: "bo5-csv", duration: 2200 }
-                );
+                toast.success("5-game Bo5 Series Plan exported to CSV (Excel-ready).", {
+                  id: "bo5-csv",
+                  duration: 2200,
+                });
               }}
               className="tactical-btn inline-flex items-center gap-1.5 rounded-2xl border border-white/[0.1] bg-white/[0.04] px-4 py-2.5 text-[12.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.1] hover:text-white cursor-pointer"
             >
@@ -669,16 +644,10 @@ export function Bo5SeriesPlanner({
                   : "border-white/[0.1] bg-white/[0.04] text-[#94A3B8] hover:text-white"
               }`}
             >
-              {showOppRows
-                ? locale === "tr"
-                  ? "Rakip Tahminlerini Gizle"
-                  : "Hide Opp Expected"
-                : locale === "tr"
-                  ? "Rakip Tahminlerini Göster"
-                  : "Show Opp Expected"}
+              {showOppRows ? "Hide Opp Expected" : "Show Opp Expected"}
             </button>
             <span className="bento-glass rounded-full px-3.5 py-1.5 text-[#CBD5E1]">
-              {t(locale, "unique_champions_budgeted")}:{" "}
+              {`${t(locale, "unique_champions_budgeted")}: `}
               <strong className="text-[#38BDF8] font-bold">{totalUniquePlanned}/50</strong>
             </span>
           </div>
@@ -691,19 +660,15 @@ export function Bo5SeriesPlanner({
         <div className="xl:col-span-8 space-y-6">
           <div className="bento-card rounded-[28px] p-6 overflow-x-auto">
             <SectionHeading
-              title={`${ourTeam.team_name} — ${locale === "tr" ? "5 Maçlık Şampiyon Bütçesi" : "5-Game Lane Budget"}`}
-              subtitle={
-                locale === "tr"
-                  ? "Herhangi bir hücreye tıklayıp şampiyon seçin; Maç k'yi doğrudan Canlı Draftta açın."
-                  : "Click any cell to assign or swap a champion, or jump straight into Game k with prior games auto-burned."
-              }
+              title={`${ourTeam.team_name} — 5-Game Lane Budget`}
+              subtitle="Click any cell to assign or swap a champion, or jump straight into Game k with prior games auto-burned."
             />
 
             <div className="min-w-[680px]">
               {/* Column Headers (Game 1..5) */}
               <div className="grid grid-cols-[126px_repeat(5,1fr)] gap-2.5 mb-3">
                 <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#64748B] self-end pb-1">
-                  {locale === "tr" ? "Koridor / Oyuncu" : "Lane / Starter"}
+                  Lane / Starter
                 </div>
                 {plans.map((gp, gi) => {
                   const gc = gameComps[gi];
@@ -721,7 +686,7 @@ export function Bo5SeriesPlanner({
                         className="tactical-btn inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/55 bg-[#38BDF8]/22 px-3 py-1 text-[10.5px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
                       >
                         <Play className="h-2.5 w-2.5 fill-current" />
-                        <span>{isTr ? "Canlı Draftta Aç →" : "Open Live Draft →"}</span>
+                        <span>Open Live Draft →</span>
                       </button>
                       {gc && gc.ready && (
                         <div className="flex flex-wrap items-center justify-center gap-1 pt-0.5">
@@ -744,10 +709,10 @@ export function Bo5SeriesPlanner({
                             </span>
                           ) : (
                             <span
-                              title={isTr ? "Ön saf, başlatma ve hasar dengeli" : "Frontline, engage & damage balanced"}
+                              title="Frontline, engage & damage balanced"
                               className="rounded-md border border-[#10B981]/35 bg-[#10B981]/14 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#6EE7B7]"
                             >
-                              {isTr ? "Dengeli" : "Balanced"}
+                              Balanced
                             </span>
                           )}
                         </div>
@@ -776,7 +741,7 @@ export function Bo5SeriesPlanner({
                           {ourPl?.player_name ?? "—"}
                         </span>
                         <span className="font-mono text-[10.5px] text-[#64748B]">
-                          {ourPl?.comfort_count_ge3 ?? 0} {locale === "tr" ? "konfor" : "comfort"}
+                          {ourPl?.comfort_count_ge3 ?? 0} comfort
                         </span>
                       </div>
 
@@ -832,13 +797,7 @@ export function Bo5SeriesPlanner({
                                           cellIssue.severity === "error" ? "text-[#FB7185]" : "text-amber-300"
                                         }`}
                                       >
-                                        {cellIssue.severity === "error"
-                                          ? locale === "tr"
-                                            ? "Çakışma!"
-                                            : "Conflict!"
-                                          : locale === "tr"
-                                            ? "Ban riski"
-                                            : "Ban risk"}
+                                        {cellIssue.severity === "error" ? "Conflict!" : "Ban risk"}
                                       </div>
                                     )}
                                   </div>
@@ -908,9 +867,10 @@ export function Bo5SeriesPlanner({
                       <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#64748B]" />
                       <input
                         type="text"
+                        aria-label="Filter champion"
                         value={pickerSearch}
                         onChange={(e) => setPickerSearch(e.target.value)}
-                        placeholder={locale === "tr" ? "Şampiyon ara..." : "Filter champion..."}
+                        placeholder="Filter champion..."
                         className="rounded-full border border-white/12 bg-black/45 pl-8 pr-3 py-1 text-[12px] text-white focus:border-[#38BDF8] focus:outline-none"
                         autoFocus
                       />
@@ -922,11 +882,11 @@ export function Bo5SeriesPlanner({
                       }
                       className="rounded-full border border-white/12 px-3 py-1 font-mono text-[10.5px] text-[#CBD5E1] hover:text-white cursor-pointer"
                     >
-                      {locale === "tr" ? "Boşalt" : "Clear"}
+                      Clear
                     </button>
                     <button
                       type="button"
-                      aria-label={locale === "tr" ? "Kapat" : "Close"}
+                      aria-label="Close"
                       onClick={() => setEditingCell(null)}
                       className="rounded-full border border-white/12 p-1 text-[#CBD5E1] hover:text-white cursor-pointer"
                     >
@@ -936,9 +896,14 @@ export function Bo5SeriesPlanner({
                 </div>
 
                 <div className="drawer-scroll grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2 max-h-[210px] overflow-y-auto pr-1">
-                  {pickerCandidates.map(({ champ, poolEntry, usedGame }) => {
-                    const isUsedElsewhere =
-                      usedGame !== undefined && usedGame !== editingCell.gameIdx + 1;
+                  {pickerCandidates.map(({ champ, poolEntry, usedGames }) => {
+                    const otherGames = usedGames
+                      ? Array.from(usedGames)
+                          .filter((g) => g !== editingCell.gameIdx + 1)
+                          .sort((a, b) => a - b)
+                      : [];
+                    const isUsedElsewhere = otherGames.length > 0;
+                    const firstOtherGame = otherGames[0];
                     return (
                       <button
                         key={champ.name}
@@ -956,7 +921,7 @@ export function Bo5SeriesPlanner({
                           name={champ.name}
                           ddKey={champ.dd_key}
                           size="xs"
-                          burnedGame={isUsedElsewhere ? usedGame : undefined}
+                          burnedGame={isUsedElsewhere ? firstOtherGame : undefined}
                           locale={locale}
                         />
                         <div className="min-w-0">
@@ -988,9 +953,7 @@ export function Bo5SeriesPlanner({
                   </h2>
                 </div>
                 <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-                  {isTr
-                    ? `Önceki Fearless yanıklarından sonra bir koridora ${pinchBanCount} hedef ban atıldığında kimin konfor havuzunun kuruduğunu test et.`
-                    : `Simulate spending ${pinchBanCount} target bans on a lane after prior Fearless burns — spot which starter runs out of comfort picks.`}
+                  Simulate spending {pinchBanCount} target bans on a lane after prior Fearless burns — spot which starter runs out of comfort picks.
                 </p>
               </div>
 
@@ -998,7 +961,7 @@ export function Bo5SeriesPlanner({
                 {/* Target Side Toggle */}
                 <div
                   role="group"
-                  aria-label={isTr ? "Stres testi hedef tarafı" : "Pinch stress-test target side"}
+                  aria-label="Pinch stress-test target side"
                   className="inline-flex rounded-full border border-white/[0.1] bg-black/40 p-0.5 text-[11px]"
                 >
                   <button
@@ -1033,10 +996,10 @@ export function Bo5SeriesPlanner({
                   </button>
                 </div>
 
-                {/* Game Selector (G1..G5) */}
+                {/* Game Selector (Game 1..Game 5) */}
                 <div
                   role="group"
-                  aria-label={isTr ? "Stres testi maç seçimi" : "Stress-test game number"}
+                  aria-label="Stress-test game number"
                   className="inline-flex rounded-full border border-white/[0.1] bg-black/40 p-0.5 font-mono text-[10.5px]"
                 >
                   {[1, 2, 3, 4, 5].map((gn) => {
@@ -1051,7 +1014,7 @@ export function Bo5SeriesPlanner({
                           active ? "bg-white text-[#05070B]" : "text-[#94A3B8] hover:text-white"
                         }`}
                       >
-                        {isTr ? `Maç ${gn}` : `Game ${gn}`}
+                        Game {gn}
                       </button>
                     );
                   })}
@@ -1060,7 +1023,7 @@ export function Bo5SeriesPlanner({
                 {/* Ban Count Selector (2 / 3 / 4) */}
                 <div
                   role="group"
-                  aria-label={isTr ? "Simüle hedef ban sayısı" : "Simulated target ban count"}
+                  aria-label="Simulated target ban count"
                   className="inline-flex rounded-full border border-white/[0.1] bg-black/40 p-0.5 font-mono text-[10.5px]"
                 >
                   {[2, 3, 4].map((bc) => {
@@ -1070,7 +1033,7 @@ export function Bo5SeriesPlanner({
                         key={`pbc-${bc}`}
                         type="button"
                         aria-pressed={active}
-                        aria-label={isTr ? `${bc} hedef ban` : `${bc} target bans`}
+                        aria-label={`${bc} target bans`}
                         onClick={() => setPinchBanCount(bc)}
                         className={`rounded-full px-2 py-0.5 font-semibold cursor-pointer ${
                           active ? "bg-[#F43F5E] text-white" : "text-[#94A3B8] hover:text-white"
@@ -1087,7 +1050,7 @@ export function Bo5SeriesPlanner({
             {/* 5-Lane Vulnerability Strip */}
             <div
               role="group"
-              aria-label={isTr ? "Koridor bazlı sıkıştırma dayanıklılığı" : "Lane-by-lane pinch vulnerability"}
+              aria-label="Lane-by-lane pinch vulnerability"
               className="grid grid-cols-2 sm:grid-cols-5 gap-2"
             >
               {ROLES.map((r) => {
@@ -1131,16 +1094,10 @@ export function Bo5SeriesPlanner({
                     </div>
                     <div className="text-[10px] text-[#94A3B8]">
                       {res.severity === "broken"
-                        ? isTr
-                          ? "Havuz kırılır"
-                          : "Pool breaks"
+                        ? "Pool breaks"
                         : res.severity === "strained"
-                          ? isTr
-                            ? "Son 1 konfor"
-                            : "1 comfort left"
-                          : isTr
-                            ? "Dayanıklı"
-                            : "Survives"}
+                          ? "1 comfort left"
+                          : "Survives"}
                     </div>
                   </button>
                 );
@@ -1166,16 +1123,10 @@ export function Bo5SeriesPlanner({
                 <div className="rounded-xl border border-white/[0.07] bg-black/35 p-3 space-y-2">
                   <div className="font-mono text-[10px] uppercase tracking-wider text-[#94A3B8]">
                     {pinchGame === 1
-                      ? isTr
-                        ? "Önceki Yanıklar (M1 — Yok)"
-                        : "Prior Burns (G1 — None)"
+                      ? "Prior Burns (Game 1 — None)"
                       : pinchGame === 2
-                        ? isTr
-                          ? `Önceki Yanıklar (M1) (${activePinch.burnedPrior.length})`
-                          : `Prior Burns (G1) (${activePinch.burnedPrior.length})`
-                        : isTr
-                          ? `Önceki Yanıklar (M1–M${pinchGame - 1}) (${activePinch.burnedPrior.length})`
-                          : `Prior Burns (G1–G${pinchGame - 1}) (${activePinch.burnedPrior.length})`}
+                        ? `Prior Burns (Game 1) (${activePinch.burnedPrior.length})`
+                        : `Prior Burns (Games 1–${pinchGame - 1}) (${activePinch.burnedPrior.length})`}
                   </div>
                   {activePinch.burnedPrior.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
@@ -1195,18 +1146,14 @@ export function Bo5SeriesPlanner({
                       ))}
                     </div>
                   ) : (
-                    <div className="text-[#64748B]">
-                      {isTr ? "Önceki maçlarda havuzundan yanık yok." : "No pool champions burned yet."}
-                    </div>
+                    <div className="text-[#64748B]">No pool champions burned yet.</div>
                   )}
                 </div>
 
                 {/* Col 2: Simulated Target Bans */}
                 <div className="rounded-xl border border-[#F43F5E]/25 bg-black/35 p-3 space-y-2">
                   <div className="font-mono text-[10px] uppercase tracking-wider text-[#FDA4AF]">
-                    {isTr
-                      ? `Simüle ${activePinch.simulatedBans.length} Hedef Ban`
-                      : `Simulated ${activePinch.simulatedBans.length} Target Bans`}
+                    Simulated {activePinch.simulatedBans.length} Target Bans
                   </div>
                   {activePinch.simulatedBans.length > 0 ? (
                     <div className="space-y-1.5">
@@ -1228,24 +1175,20 @@ export function Bo5SeriesPlanner({
                             </span>
                           </span>
                           <span className="font-mono text-[10px] text-[#94A3B8] shrink-0 tabular-nums">
-                            {fmtWL(b.wins, b.games - b.wins, locale)} (
-                            {isTr ? `%${b.wrPct}` : `${b.wrPct}%`})
+                            {fmtWL(b.wins, b.games - b.wins, locale)} ({b.wrPct}%)
                           </span>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <div className="text-[#64748B]">
-                      {isTr ? "Banlanacak açık şampiyon yok." : "No open pool champions left to ban."}
-                    </div>
+                    <div className="text-[#64748B]">No open pool champions left to ban.</div>
                   )}
                 </div>
 
                 {/* Col 3: Surviving Comfort & Fallbacks */}
                 <div className="rounded-xl border border-white/[0.07] bg-black/35 p-3 space-y-2">
                   <div className="font-mono text-[10px] uppercase tracking-wider text-[#6EE7B7]">
-                    {isTr ? "Kalan Konfor (≥3m)" : "Surviving Comfort (≥3g)"} (
-                    {activePinch.survivingComfort.length})
+                    Surviving Comfort (≥3g) ({activePinch.survivingComfort.length})
                   </div>
                   {activePinch.survivingComfort.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
@@ -1272,17 +1215,13 @@ export function Bo5SeriesPlanner({
                   ) : (
                     <div className="font-semibold text-[#FDA4AF]">
                       {activePinch.survivingFallback.length > 0
-                        ? isTr
-                          ? "0 konfor kaldı — 1–2 maçlık yedeklere düşüyor!"
-                          : "0 comfort left — forced onto 1–2g fallbacks!"
-                        : isTr
-                          ? "0 konfor ve 0 yedek kaldı — tamamen havuz dışı!"
-                          : "0 comfort & 0 fallbacks left — forced completely off-pool!"}
+                        ? "0 comfort left — forced onto 1–2g fallbacks!"
+                        : "0 comfort & 0 fallbacks left — forced completely off-pool!"}
                     </div>
                   )}
                   {activePinch.survivingFallback.length > 0 && (
                     <div className="pt-1 border-t border-white/[0.06] text-[10.5px] text-[#94A3B8]">
-                      <span>{isTr ? "Yedekler (1–2m): " : "Fallbacks (1–2g): "}</span>
+                      <span>Fallbacks (1–2g): </span>
                       <span className="text-[#CBD5E1]">
                         {activePinch.survivingFallback
                           .slice(0, 4)
@@ -1303,11 +1242,7 @@ export function Bo5SeriesPlanner({
           <div className="bento-card rounded-[28px] p-6">
             <SectionHeading
               title={`${oppTeam.team_name} — ${t(locale, "enemy_pool_cliff_heading")}`}
-              subtitle={
-                locale === "tr"
-                  ? "Planlanan maçlar ilerledikçe rakip oyuncuların kalan 3+ maçlık konfor şampiyonu sayısı."
-                  : "Remaining unburned 3+ game comfort champions for each opposing starter as your Bo5 plan progresses."
-              }
+              subtitle="Remaining unburned 3+ game comfort champions for each opposing starter as your Bo5 plan progresses."
             />
             <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
               {enemyPoolCliff.map((lane) => {
@@ -1325,7 +1260,7 @@ export function Bo5SeriesPlanner({
                     <div className="flex items-center justify-between font-mono text-[10px]">
                       <span className="uppercase font-semibold text-[#38BDF8]">{roleLabel(lane.role, locale)}</span>
                       <span className={danger ? "text-[#FB7185] font-semibold" : "text-[#94A3B8]"}>
-                        {locale === "tr" ? `M5: ${g5Left} açık` : `G5: ${g5Left} left`}
+                        Game 5: {g5Left} left
                       </span>
                     </div>
                     <div className="mt-1 truncate text-[13.5px] font-bold text-white">
@@ -1335,7 +1270,11 @@ export function Bo5SeriesPlanner({
                       {lane.byGameRemaining.map((rem, idx) => {
                         const hPct = Math.min(100, Math.max(14, (rem / Math.max(4, lane.totalComfort)) * 100));
                         return (
-                          <div key={idx} className="flex-1 flex flex-col items-center gap-1 min-w-0">
+                          <div
+                            key={idx}
+                            title={`Game ${idx + 1}: ${rem} comfort left`}
+                            className="flex-1 flex flex-col items-center gap-1 min-w-0"
+                          >
                             <span
                               className={`font-mono text-[9.5px] leading-none tabular-nums ${
                                 rem <= 1 ? "text-[#FB7185] font-semibold" : "text-[#CBD5E1]"
@@ -1352,7 +1291,7 @@ export function Bo5SeriesPlanner({
                               />
                             </div>
                             <span className="font-mono text-[8.5px] leading-none text-[#64748B]">
-                              {locale === "tr" ? `M${idx + 1}` : `G${idx + 1}`}
+                              G{idx + 1}
                             </span>
                           </div>
                         );
@@ -1368,11 +1307,7 @@ export function Bo5SeriesPlanner({
           <div className="bento-card rounded-[28px] p-6">
             <SectionHeading
               title={t(locale, "meta_role_cliff_heading")}
-              subtitle={
-                locale === "tr"
-                  ? "Aktif yamada ≥%14 varlığa sahip Tier-1 meta şampiyonlarının 1 → 5. maçta kalan sayısı."
-                  : "Unburned active-patch Tier-1 meta champions (≥14% presence) remaining per lane from Game 1 to Game 5."
-              }
+              subtitle="Unburned active-patch Tier-1 meta champions (≥14% presence) remaining per lane from Game 1 to Game 5."
             />
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-[10.5px] tabular-nums">
               {metaRoleCliff.map((mc) => {
@@ -1397,15 +1332,14 @@ export function Bo5SeriesPlanner({
                       {mc.byGameRemaining.map((v, i) => (
                         <div
                           key={i}
+                          title={`Game ${i + 1}: ${v} Tier-1 meta remaining`}
                           className={`rounded-lg py-1 px-0.5 ${
                             v <= 3
                               ? "bg-amber-400/18 text-amber-200 font-semibold"
                               : "bg-white/[0.05] text-[#E2E8F0]"
                           }`}
                         >
-                          <div className="text-[8px] leading-none text-[#64748B]">
-                            {locale === "tr" ? `M${i + 1}` : `G${i + 1}`}
-                          </div>
+                          <div className="text-[8px] leading-none text-[#64748B]">G{i + 1}</div>
                           <div className="mt-1 text-[10.5px] leading-none">{v}</div>
                         </div>
                       ))}
@@ -1431,10 +1365,10 @@ export function Bo5SeriesPlanner({
                         : "bg-[#10B981]/18 text-[#34D399] border border-[#10B981]/35"
                     }`}
                   >
-                    {errorCount} {locale === "tr" ? "Hata" : "Err"}
+                    {errorCount} Err
                   </span>
                   <span className="rounded-full border border-amber-400/35 bg-amber-400/12 px-2.5 py-0.5 font-semibold text-amber-300">
-                    {warningCount} {locale === "tr" ? "Uyarı" : "Warn"}
+                    {warningCount} Warn
                   </span>
                 </div>
               }
@@ -1473,9 +1407,7 @@ export function Bo5SeriesPlanner({
                         onClick={() => {
                           setCellChamp(issue.gameNumber - 1, "our", issue.role!, issue.suggestedSwap!);
                           toast.success(
-                            locale === "tr"
-                              ? `Maç ${issue.gameNumber} ${roleLabel(issue.role!, locale)} → ${issue.suggestedSwap} olarak güncellendi`
-                              : `Swapped Game ${issue.gameNumber} ${issue.role!.toUpperCase()} → ${issue.suggestedSwap}`
+                            `Swapped Game ${issue.gameNumber} ${roleLabel(issue.role!, locale)} → ${issue.suggestedSwap}`
                           );
                         }}
                         className="tactical-btn mt-1 inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/40 bg-[#38BDF8]/15 px-3 py-1 font-mono text-[11px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/28 cursor-pointer"
@@ -1504,9 +1436,7 @@ export function Bo5SeriesPlanner({
                   <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#C4B5FD]">
                     <Sparkles className="h-3.5 w-3.5 text-[#A78BFA]" />
                     <span>
-                      {isTr
-                        ? `Maç ${targetPackageGameIdx + 1} Çoklu-Slot Paketleri (2–4 Rol)`
-                        : `Game ${targetPackageGameIdx + 1} Multi-Lane Packages (2–4 Slots)`}
+                      Game {targetPackageGameIdx + 1} Multi-Lane Packages (2–4 Slots)
                     </span>
                   </span>
                 </div>
@@ -1521,7 +1451,7 @@ export function Bo5SeriesPlanner({
                           {pkg.title}
                         </span>
                         <span className="shrink-0 rounded bg-[#A78BFA]/20 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#EDE9FE]">
-                          {pkg.slotCount}-Slot
+                          {Object.keys(pkg.changes).length}-Slot
                         </span>
                       </div>
                       <p className="text-[11px] leading-snug text-[#CBD5E1]">{pkg.rationale}</p>
@@ -1544,7 +1474,7 @@ export function Bo5SeriesPlanner({
                           }
                           className="tactical-btn inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#05070B] hover:bg-[#EDE9FE] cursor-pointer"
                         >
-                          <span>{isTr ? "Paketi Uygula" : "Apply Package"}</span>
+                          <span>Apply Package</span>
                           <ArrowRight className="h-3 w-3" />
                         </button>
                       </div>
@@ -1560,9 +1490,7 @@ export function Bo5SeriesPlanner({
             <div className="flex items-center justify-between gap-2">
               <div className="inline-flex items-center gap-2">
                 <Layers className="h-4 w-4 text-[#38BDF8]" />
-                <h3 className="font-display text-[15px] font-bold text-white">
-                  {locale === "tr" ? "Seri Özeti" : "Series Summary"}
-                </h3>
+                <h3 className="font-display text-[15px] font-bold text-white">Series Summary</h3>
               </div>
               <span className="rounded-full bg-white/[0.06] border border-white/[0.09] px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#7DD3FC] tabular-nums">
                 {totalUniquePlanned}/50
@@ -1571,38 +1499,28 @@ export function Bo5SeriesPlanner({
 
             <div className="grid grid-cols-2 gap-2.5 text-[12px] tabular-nums">
               <div className="studio-tile rounded-xl p-3">
-                <div className="text-[10.5px] text-[#94A3B8]">
-                  {locale === "tr" ? "Planlanan Slot" : "Planned Slots"}
-                </div>
+                <div className="text-[10.5px] text-[#94A3B8]">Planned Slots</div>
                 <div className="mt-1 font-broadcast text-[22px] font-bold text-white leading-none">
                   {seriesSummary.filledOur}/25
                 </div>
                 <div className="mt-1 text-[10.5px] text-[#64748B]">
-                  {locale === "tr"
-                    ? `Rakip: ${seriesSummary.filledOpp}/25`
-                    : `Opp: ${seriesSummary.filledOpp}/25`}
+                  Opp: {seriesSummary.filledOpp}/25
                 </div>
               </div>
 
               <div className="studio-tile rounded-xl p-3">
-                <div className="text-[10.5px] text-[#94A3B8]">
-                  {isTr ? "Dengeli Maç" : "Balanced Comps"}
-                </div>
+                <div className="text-[10.5px] text-[#94A3B8]">Balanced Comps</div>
                 <div className="mt-1 font-broadcast text-[22px] font-bold text-[#34D399] leading-none">
                   {seriesSummary.balancedGames}/5
                 </div>
-                <div className="mt-1 text-[10.5px] text-[#64748B]">
-                  {isTr ? "Ön saf · Başlatma · AD/AP" : "Front · Engage · AD/AP"}
-                </div>
+                <div className="mt-1 text-[10.5px] text-[#64748B]">Front · Engage · AD/AP</div>
               </div>
             </div>
 
             <div className="space-y-2 rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5 text-[12px]">
               {seriesSummary.ourShallowest && (
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#94A3B8]">
-                    {locale === "tr" ? "En dar rolümüz" : "Our tightest pool"}
-                  </span>
+                  <span className="text-[#94A3B8]">Our tightest pool</span>
                   <span className="font-semibold text-white truncate">
                     {seriesSummary.ourShallowest.playerName} ({roleLabel(seriesSummary.ourShallowest.role, locale)}) ·{" "}
                     <span className="font-mono text-[#7DD3FC]">{seriesSummary.ourShallowest.totalComfort}</span>
@@ -1611,12 +1529,18 @@ export function Bo5SeriesPlanner({
               )}
               {fearlessHeadlineCallout && (
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#94A3B8]">
-                    {locale === "tr" ? "Rakibin en dar rolü" : "Opp tightest pool"}
-                  </span>
+                  <span className="text-[#94A3B8]">Opp tightest pool</span>
                   <span className="font-semibold text-[#FDA4AF] truncate">
                     {fearlessHeadlineCallout.oppPlayer} ({roleLabel(fearlessHeadlineCallout.role, locale)}) ·{" "}
                     <span className="font-mono">{fearlessHeadlineCallout.totalComfort}</span>
+                  </span>
+                </div>
+              )}
+              {activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0 && (
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+                  <span className="text-[#94A3B8]">Games 4–5 comfort saved</span>
+                  <span className="font-mono font-semibold text-[#6EE7B7] tabular-nums">
+                    {savedComfortStats.savedCount}/{savedComfortStats.reservedTotal} top-2
                   </span>
                 </div>
               )}
@@ -1628,9 +1552,7 @@ export function Bo5SeriesPlanner({
               className="tactical-btn flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-[13px] font-bold text-[#05070B] shadow-[0_8px_24px_-8px_rgba(56,189,248,0.45)] hover:bg-[#F1F5F9] cursor-pointer"
             >
               <Play className="h-3.5 w-3.5 fill-current text-[#0284C7]" />
-              <span>
-                {locale === "tr" ? "Maç 1 Canlı Draftı Başlat" : "Launch Game 1 Live Draft"}
-              </span>
+              <span>Launch Game 1 Live Draft</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>

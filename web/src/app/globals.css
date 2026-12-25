@@ -315,19 +315,19 @@ samp {
    Ensures deep secondary workspaces & drawers (Scouting, Players, Pool Matrix,
    Film Room, Whiteboard, Modals) automatically inherit crisp Studio Light contrast
    while leaving intentional `.obsidian-stage` spotlights untouched. */
-.studio-light-scope :where([class~="text-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#1D4ED8]"]):not([class~="bg-[#2563EB]"]):not([class~="bg-[#3B82F6]"]):not([class~="bg-[#DC2626]"]):not([class~="bg-[#E11D48]"]):not([class~="bg-[#F43F5E]"]):not([class~="bg-[#059669]"]):not([class~="bg-[#10B981]"]):not([class~="bg-[#D97706]"]):not([class~="bg-[#7C3AED]"]):not([class~="bg-[#A21CAF]"]):not([class~="bg-[#0E1014]"]):not([class~="bg-[#0F172A]"]):not([class~="bg-[#111827]"]):not([class~="bg-black"]):not([class*="bg-red-"]):not([class*="bg-blue-"]):not([class*="bg-emerald-"]):not([class*="from-[#38BDF8]"]):not([class*="from-[#F43F5E]"]) {
+.studio-light-scope :where([class~="text-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#1D4ED8]"]):not([class~="bg-[#1D4ED8]"] *):not([class~="bg-[#2563EB]"]):not([class~="bg-[#2563EB]"] *):not([class~="bg-[#3B82F6]"]):not([class~="bg-[#3B82F6]"] *):not([class~="bg-[#DC2626]"]):not([class~="bg-[#DC2626]"] *):not([class~="bg-[#E11D48]"]):not([class~="bg-[#E11D48]"] *):not([class~="bg-[#F43F5E]"]):not([class~="bg-[#F43F5E]"] *):not([class~="bg-[#059669]"]):not([class~="bg-[#059669]"] *):not([class~="bg-[#10B981]"]):not([class~="bg-[#10B981]"] *):not([class~="bg-[#D97706]"]):not([class~="bg-[#D97706]"] *):not([class~="bg-[#7C3AED]"]):not([class~="bg-[#7C3AED]"] *):not([class~="bg-[#A21CAF]"]):not([class~="bg-[#A21CAF]"] *):not([class~="bg-[#0E1014]"]):not([class~="bg-[#0E1014]"] *):not([class~="bg-[#0F172A]"]):not([class~="bg-[#0F172A]"] *):not([class~="bg-[#111827]"]):not([class~="bg-[#111827]"] *):not([class~="bg-black"]):not([class~="bg-black"] *):not([class*="bg-red-"]):not([class*="bg-red-"] *):not([class*="bg-blue-"]):not([class*="bg-blue-"] *):not([class*="bg-emerald-"]):not([class*="bg-emerald-"] *):not([class*="from-[#38BDF8]"]):not([class*="from-[#F43F5E]"]) {
   color: #0f172a;
 }
 
-.studio-light-scope :where([class*="text-[#F8FAFC]"], [class*="text-[#FAFAFA]"], [class*="text-[#F6F5F1]"], [class*="text-[#F4F5F7]"], [class*="text-[#F1F5F9]"], [class*="text-[#E5E7EB]"], [class*="text-[#E2E8F0]"], [class*="text-[#E4E4E7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.studio-light-scope :where([class*="text-[#F8FAFC]"], [class*="text-[#FAFAFA]"], [class*="text-[#F6F5F1]"], [class*="text-[#F4F5F7]"], [class*="text-[#F1F5F9]"], [class*="text-[#E5E7EB]"], [class*="text-[#E2E8F0]"], [class*="text-[#E4E4E7]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#0E1014]"]):not([class~="bg-[#0E1014]"] *):not([class~="bg-[#0F172A]"]):not([class~="bg-[#0F172A]"] *):not([class~="bg-[#111827]"]):not([class~="bg-[#111827]"] *) {
   color: #0f172a;
 }
 
-.studio-light-scope :where([class*="text-[#CBD5E1]"], [class*="text-[#D1D5DB]"], [class*="text-[#D4D4D8]"], [class*="text-[#C4C4CC]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.studio-light-scope :where([class*="text-[#CBD5E1]"], [class*="text-[#D1D5DB]"], [class*="text-[#D4D4D8]"], [class*="text-[#C4C4CC]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#0E1014]"]):not([class~="bg-[#0E1014]"] *):not([class~="bg-[#0F172A]"]):not([class~="bg-[#0F172A]"] *) {
   color: #334155;
 }
 
-.studio-light-scope :where([class*="text-[#94A3B8]"], [class*="text-[#A1A1AA]"], [class*="text-[#8E8E99]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.studio-light-scope :where([class*="text-[#94A3B8]"], [class*="text-[#A1A1AA]"], [class*="text-[#8E8E99]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#0E1014]"]):not([class~="bg-[#0E1014]"] *):not([class~="bg-[#0F172A]"]):not([class~="bg-[#0F172A]"] *) {
   color: #475569;
 }
 
@@ -339,7 +339,7 @@ samp {
   color: #dc2626;
 }
 
-.studio-light-scope :where([class*="text-[#D1FAE5]"], [class*="text-[#A7F3D0]"], [class*="text-[#6EE7B7]"], [class*="text-[#34D399]"], [class*="text-emerald-200"], [class*="text-emerald-300"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.studio-light-scope :where([class*="text-[#ECFDF5]"], [class*="text-[#D1FAE5]"], [class*="text-[#A7F3D0]"], [class*="text-[#6EE7B7]"], [class*="text-[#34D399]"], [class*="text-emerald-200"], [class*="text-emerald-300"]):not(.obsidian-stage):not(.obsidian-stage *) {
   color: #047857;
 }
 
@@ -361,6 +361,58 @@ samp {
 
 .studio-light-scope :where([class*="border-white/"]):not(.obsidian-stage):not(.obsidian-stage *) {
   border-color: #e2e5ec;
+}
+
+/* Active white-background dark-text buttons/pills outside Obsidian spotlights become crisp jet-black on Studio Light */
+.studio-light-scope :where(
+  [class~="bg-white"][class~="text-[#05070B]"],
+  [class~="bg-white"][class~="text-[#09090B]"],
+  [class~="bg-white"][class~="text-[#0E1014]"]
+):not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: #0e1014;
+  color: #ffffff;
+  border-color: #0e1014;
+}
+
+.studio-light-scope :where(
+  [class~="bg-white"][class~="text-[#05070B]"],
+  [class~="bg-white"][class~="text-[#09090B]"],
+  [class~="bg-white"][class~="text-[#0E1014]"]
+):not(.obsidian-stage):not(.obsidian-stage *):hover {
+  background-color: #1f242e;
+  color: #ffffff;
+  border-color: #1f242e;
+}
+
+.studio-light-scope :where(
+  [class~="bg-white"][class~="text-[#05070B]"],
+  [class~="bg-white"][class~="text-[#09090B]"],
+  [class~="bg-white"][class~="text-[#0E1014]"]
+):not(.obsidian-stage):not(.obsidian-stage *) [class*="text-[#0284C7]"] {
+  color: #7dd3fc;
+}
+
+/* Crisp Studio Light contrast for Recharts axes, polar radar labels, gridlines, and reference lines */
+.studio-light-scope .recharts-text,
+.studio-light-scope .recharts-polar-angle-axis-tick-value,
+.studio-light-scope .recharts-cartesian-axis-tick-value {
+  fill: #334155 !important;
+}
+
+.studio-light-scope .recharts-cartesian-grid line,
+.studio-light-scope .recharts-cartesian-axis-line,
+.studio-light-scope .recharts-polar-grid-concentric-polygon,
+.studio-light-scope .recharts-polar-grid-concentric-circle,
+.studio-light-scope .recharts-polar-grid-angle line {
+  stroke: rgba(15, 23, 42, 0.14) !important;
+}
+
+.studio-light-scope .recharts-reference-line line {
+  stroke: rgba(15, 23, 42, 0.35) !important;
+}
+
+.studio-light-scope .pip-empty-slot {
+  background-color: rgba(148, 163, 184, 0.45);
 }
 
 /* ================= BROADCAST OBSIDIAN DARK MODE HARMONY LAYER =================

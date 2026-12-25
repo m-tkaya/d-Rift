@@ -1,7 +1,7 @@
 export type Role = "top" | "jungle" | "mid" | "bot" | "support";
 export type MapSide = "blue" | "red";
 export type PickOrder = "first" | "second";
-export type Locale = "en" | "tr";
+export type Locale = "en";
 export type ActiveWorkspace = "prep" | "pool" | "plan" | "draft" | "proof" | "scouting" | "players";
 export type LegacyWorkspace = ActiveWorkspace | "home" | "planner" | "cockpit";
 export type EraScope = "active" | "all_time";
@@ -38,6 +38,7 @@ export interface EvidenceSecondaryGroup {
 export interface EvidenceSelection {
   title: string;
   subtitle: string;
+  teamId?: string;
   teamName: string;
   champion?: string;
   receiptIds: number[];

@@ -22,7 +22,6 @@ export const RolePriorityCard = memo(function RolePriorityCard({
   model,
   locale,
 }: RolePriorityCardProps) {
-  const isTr = locale === "tr";
   const [expanded, setExpanded] = useState(true);
   const [selectedRole, setSelectedRole] = useState<Role>(report.recommendedRole);
 
@@ -65,12 +64,8 @@ export const RolePriorityCard = memo(function RolePriorityCard({
             <Compass className="h-3 w-3" />
             <span>
               {isOurPerspective
-                ? isTr
-                  ? "Rol Önceliği & Karşı Hamle"
-                  : "Role Priority & Counter-Reply"
-                : isTr
-                  ? "Rakip Rol Önceliği & Cevabımız"
-                  : "Opp Role Priority & Our Answer"}
+                ? "Role Priority & Counter-Reply"
+                : "Opp Role Priority & Our Answer"}
             </span>
           </span>
           <span className="text-[#E2E8F0] font-medium truncate">{report.headline}</span>
@@ -81,7 +76,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
           aria-expanded={expanded}
           className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] font-semibold text-[#CBD5E1] hover:bg-white/[0.12] hover:text-white cursor-pointer shrink-0"
         >
-          <span>{expanded ? (isTr ? "Daralt" : "Hide") : isTr ? "Detay" : "Expand"}</span>
+          <span>{expanded ? "Hide" : "Expand"}</span>
           <ChevronDown
             className={`h-3 w-3 transition-transform duration-150 ${expanded ? "rotate-180" : ""}`}
           />
@@ -126,16 +121,10 @@ export const RolePriorityCard = memo(function RolePriorityCard({
                 className={`rounded border px-1 py-px font-mono text-[9px] font-bold ${verdictBadgeCls(opt.verdict)}`}
               >
                 {opt.verdict === "lock_now"
-                  ? isTr
-                    ? "ŞİMDİ"
-                    : "NOW"
+                  ? "NOW"
                   : opt.verdict === "delay_counter"
-                    ? isTr
-                      ? "ERTELE"
-                      : "DELAY"
-                    : isTr
-                      ? "İYİ"
-                      : "OK"}
+                    ? "DELAY"
+                    : "OK"}
               </span>
             </button>
           );
@@ -160,7 +149,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
                   onClick={() => onLockChampion(activeOpt.champion)}
                   className="tactical-btn shrink-0 rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-[#0E1014] hover:bg-[#E2E8F0] cursor-pointer"
                 >
-                  {isTr ? "Seç" : "Pick"}
+                  Pick
                 </button>
               )}
             </div>
@@ -168,21 +157,13 @@ export const RolePriorityCard = memo(function RolePriorityCard({
               <span>
                 {activeOpt.playerName}{" "}
                 {activeOpt.playerGames > 0
-                  ? `${activeOpt.playerGames}${isTr ? "m" : "g"}${
-                      activeOpt.playerWrPct !== null
-                        ? isTr
-                          ? ` (%${activeOpt.playerWrPct})`
-                          : ` (${activeOpt.playerWrPct}%)`
-                        : ""
+                  ? `${activeOpt.playerGames}g${
+                      activeOpt.playerWrPct !== null ? ` (${activeOpt.playerWrPct}%)` : ""
                     }`
-                  : isTr
-                    ? "0m · Meta"
-                    : "0g · Meta"}
+                  : "0g · Meta"}
               </span>
               <span>·</span>
-              <span>
-                {isTr ? `Kör %${activeOpt.blindSafetyPct}` : `Blind ${activeOpt.blindSafetyPct}%`}
-              </span>
+              <span>Blind {activeOpt.blindSafetyPct}%</span>
               {activeOpt.isFlex && (
                 <span className="rounded bg-[#A78BFA]/20 px-1 text-[9px] font-bold text-[#DDD6FE]">
                   FLEX
@@ -203,13 +184,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
             <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#FDA4AF]">
               <Swords className="h-3 w-3" />
               <span>
-                {isOurPerspective
-                  ? isTr
-                    ? "Bunu Alırsak Rakip Ne Yapar?"
-                    : "Likely Opponent Reply"
-                  : isTr
-                    ? "Alırsa Bizim En İyi Cevabımız"
-                    : "Our Best Immediate Counter"}
+                {isOurPerspective ? "Likely Opponent Reply" : "Our Best Immediate Counter"}
               </span>
             </div>
             {activeOpt.enemyReply ? (
@@ -232,9 +207,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
               </>
             ) : (
               <p className="text-[10.5px] text-[#94A3B8]">
-                {isTr
-                  ? "Doğrudan tehdit eden açık koridor counter'ı bulunmuyor — güvenli seçim."
-                  : "No open direct lane counter threat — clean lock."}
+                No open direct lane counter threat — clean lock.
               </p>
             )}
           </div>
@@ -244,13 +217,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
             <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#6EE7B7]">
               <Sparkles className="h-3 w-3" />
               <span>
-                {isOurPerspective
-                  ? isTr
-                    ? "Açtığı Kombo & Sonraki Hamle"
-                    : "Unlocked Combo & Follow-Up"
-                  : isTr
-                    ? "Rakibin Kuracağı Kombo"
-                    : "Combo It Unlocks For Them"}
+                {isOurPerspective ? "Unlocked Combo & Follow-Up" : "Combo It Unlocks For Them"}
               </span>
             </div>
             {activeOpt.comboPlan ? (
@@ -272,9 +239,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
               </div>
             ) : (
               <p className="text-[10.5px] text-[#94A3B8]">
-                {isTr
-                  ? "Komp dengesini koruyan bağımsız güçlü koridor seçimi."
-                  : "Standalone high-value lane anchor preserving draft balance."}
+                Standalone high-value lane anchor preserving draft balance.
               </p>
             )}
           </div>

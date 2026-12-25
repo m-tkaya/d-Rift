@@ -34,13 +34,13 @@ class ChampTrait:
 
     @property
     def is_tank(self) -> bool:
-        return self.damage == "TANK" or self.frontline >= 3
+        return self.frontline >= 3
 
     @property
     def power_window(self) -> str:
         if self.early_prio >= 3 and self.scaling <= 1:
             return "early"
-        if self.scaling >= 3 and self.early_prio <= 1:
+        if self.scaling >= 3:
             return "late"
         return "mid"
 
@@ -61,7 +61,7 @@ _RAW_TRAITS: dict[
     "Anivia": ("AP", 1, 0, 3, 2, 2, 3, 3, 2, 2, 0, "front_to_back", ("mid", "top"), "Anivia"),
     "Annie": ("AP", 3, 0, 1, 2, 2, 2, 2, 0, 3, 0, "pick_catch", ("mid", "support"), "Annie"),
     "Aphelios": ("AD", 1, 0, 0, 2, 1, 3, 2, 3, 1, 0, "front_to_back", ("bot",), "Aphelios"),
-    "Ashe": ("AD", 3, 0, 2, 3, 3, 2, 2, 1, 2, 0, "pick_catch", ("bot", "support"), "Ashe"),
+    "Ashe": ("AD", 3, 0, 2, 3, 3, 2, 2, 2, 2, 0, "pick_catch", ("bot", "support"), "Ashe"),
     "Aurelion Sol": ("AP", 2, 0, 1, 2, 0, 3, 3, 3, 1, 1, "front_to_back", ("mid",), "AurelionSol"),
     "Aurora": ("AP", 2, 0, 1, 2, 3, 2, 3, 2, 1, 2, "dive", ("mid", "top"), "Aurora"),
     "Azir": ("AP", 2, 0, 2, 3, 2, 3, 3, 3, 1, 2, "front_to_back", ("mid",), "Azir"),
@@ -71,7 +71,7 @@ _RAW_TRAITS: dict[
     "Brand": ("AP", 1, 0, 1, 2, 2, 2, 3, 3, 1, 0, "poke_siege", ("jungle", "support", "mid"), "Brand"),
     "Braum": ("TANK", 1, 3, 3, 0, 1, 2, 0, 0, 3, 0, "front_to_back", ("support",), "Braum"),
     "Briar": ("AD", 3, 1, 0, 0, 2, 2, 1, 2, 2, 1, "dive", ("jungle",), "Briar"),
-    "Caitlyn": ("AD", 0, 0, 1, 3, 3, 2, 2, 2, 1, 0, "poke_siege", ("bot",), "Caitlyn"),
+    "Caitlyn": ("AD", 0, 0, 1, 3, 3, 3, 2, 2, 1, 0, "poke_siege", ("bot",), "Caitlyn"),
     "Camille": ("AD", 3, 1, 0, 0, 2, 3, 1, 3, 2, 3, "split_131", ("top", "support"), "Camille"),
     "Cassiopeia": ("AP", 1, 0, 3, 2, 2, 3, 3, 3, 3, 2, "front_to_back", ("mid", "top"), "Cassiopeia"),
     "Cho'Gath": ("TANK", 1, 3, 2, 1, 1, 3, 2, 2, 2, 2, "front_to_back", ("top", "mid"), "Chogath"),
@@ -155,7 +155,7 @@ _RAW_TRAITS: dict[
     "Pyke": ("AD", 2, 0, 0, 1, 3, 1, 0, 0, 2, 0, "pick_catch", ("support",), "Pyke"),
     "Qiyana": ("AD", 3, 0, 0, 0, 2, 2, 2, 0, 2, 1, "dive", ("jungle", "mid"), "Qiyana"),
     "Quinn": ("AD", 1, 0, 1, 2, 3, 2, 2, 2, 0, 3, "split_131", ("top",), "Quinn"),
-    "Rakan": ("TANK", 3, 1, 2, 0, 2, 2, 0, 0, 2, 0, "dive", ("support",), "Rakan"),
+    "Rakan": ("UTIL", 3, 1, 2, 0, 2, 2, 0, 0, 2, 0, "dive", ("support",), "Rakan"),
     "Rammus": ("TANK", 3, 3, 1, 0, 1, 2, 1, 0, 3, 0, "dive", ("jungle",), "Rammus"),
     "Rek'Sai": ("AD", 2, 1, 0, 0, 3, 1, 1, 1, 2, 1, "skirmish", ("top", "jungle"), "RekSai"),
     "Rell": ("TANK", 3, 3, 2, 0, 2, 2, 1, 0, 3, 0, "dive", ("support", "jungle"), "Rell"),
@@ -163,7 +163,7 @@ _RAW_TRAITS: dict[
     "Renekton": ("AD", 2, 2, 0, 0, 3, 1, 2, 1, 3, 2, "skirmish", ("top",), "Renekton"),
     "Rengar": ("AD", 2, 1, 0, 0, 2, 2, 1, 1, 1, 2, "pick_catch", ("jungle", "top"), "Rengar"),
     "Riven": ("AD", 2, 1, 0, 0, 3, 2, 2, 2, 1, 3, "skirmish", ("top",), "Riven"),
-    "Rumble": ("AP", 2, 1, 0, 2, 3, 2, 3, 2, 0, 2, "dive", ("top", "support"), "Rumble"),
+    "Rumble": ("AP", 2, 1, 0, 2, 3, 2, 3, 2, 0, 2, "dive", ("top", "mid", "support"), "Rumble"),
     "Ryze": ("AP", 2, 0, 1, 1, 2, 3, 3, 2, 2, 3, "split_131", ("mid", "top"), "Ryze"),
     "Samira": ("AD", 2, 0, 0, 1, 2, 2, 1, 2, 0, 0, "dive", ("bot",), "Samira"),
     "Sejuani": ("TANK", 3, 3, 2, 0, 2, 2, 1, 1, 3, 0, "front_to_back", ("jungle",), "Sejuani"),
@@ -193,7 +193,7 @@ _RAW_TRAITS: dict[
     "Trundle": ("AD", 1, 2, 2, 0, 3, 2, 1, 3, 1, 3, "front_to_back", ("jungle", "top"), "Trundle"),
     "Tryndamere": ("AD", 0, 1, 0, 0, 2, 3, 2, 2, 0, 3, "split_131", ("top", "mid"), "Tryndamere"),
     "Twisted Fate": ("MIX", 2, 0, 1, 2, 3, 2, 3, 1, 3, 3, "split_131", ("mid", "top", "bot"), "TwistedFate"),
-    "Twitch": ("AD", 1, 0, 0, 2, 1, 3, 1, 2, 0, 0, "pick_catch", ("bot", "support"), "Twitch"),
+    "Twitch": ("AD", 1, 0, 0, 2, 1, 3, 1, 3, 0, 0, "pick_catch", ("bot", "support"), "Twitch"),
     "Udyr": ("TANK", 1, 3, 1, 0, 2, 2, 2, 2, 3, 2, "front_to_back", ("top", "jungle"), "Udyr"),
     "Urgot": ("AD", 1, 2, 1, 1, 2, 2, 2, 2, 1, 2, "front_to_back", ("top",), "Urgot"),
     "Varus": ("AD", 2, 0, 1, 3, 3, 2, 2, 3, 2, 0, "poke_siege", ("bot",), "Varus"),

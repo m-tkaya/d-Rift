@@ -16,6 +16,7 @@ interface RiftMacroMapProps {
   overrideStartTopProb?: number;
   overridePrimaryGank?: "top" | "mid" | "bot" | null;
   compact?: boolean;
+  season?: 15 | 16;
   locale: Locale;
 }
 
@@ -23,7 +24,7 @@ interface RiftMacroMapProps {
  * Quiet-Luxury Broadcast Analyst Desk Summoner's Rift Telestrator (V2).
  * 100% synchronized with the active scenario slice (`kill_cells`, `first_grubs_rate`,
  * `first_dragon_rate`, `plate_shares`, `first_gank_shares`, `jungle_start_top_rate`)
- * and calibrated to 2026 Season 16 timers (`0:55 camps / 2:55 Scuttle / 8:00 Voidgrubs`).
+ * and calibrated to Season 16 (`0:55 camps / 2:55 Scuttle / 8:00 Voidgrubs`) or Season 15 (`1:30 camps / 6:00 Voidgrubs`).
  */
 export function RiftMacroMap({
   teamName,
@@ -34,8 +35,11 @@ export function RiftMacroMap({
   overrideStartTopProb,
   overridePrimaryGank,
   compact = false,
+  season = 16,
   locale,
 }: RiftMacroMapProps) {
+  const campStartLabel = season === 15 ? "1:30" : "0:55";
+  const grubsTimerLabel = season === 15 ? "6:00" : "8:00";
   const [mapImgFailed, setMapImgFailed] = useState(false);
   const [activeZone, setActiveZone] = useState<InspectZone>("overview");
   const [showHeatmap, setShowHeatmap] = useState(true);
@@ -119,7 +123,7 @@ export function RiftMacroMap({
         return (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-[#E4E4E7]">
-              {locale === "tr" ? "İlk Voidgrubs (8:00 tek çıkış):" : "First Voidgrubs (8:00 spawn):"}{" "}
+              First Voidgrubs ({grubsTimerLabel} spawn):{" "}
               <strong className="font-mono text-[#C4B5FD]">{Math.round(grubRate * 100)}%</strong>
             </span>
             <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
@@ -131,7 +135,7 @@ export function RiftMacroMap({
         return (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-[#E4E4E7]">
-              {locale === "tr" ? "İlk Ejder Çukuru:" : "First Dragon Pit:"}{" "}
+              First Dragon Pit:{" "}
               <strong className="font-mono text-[#34D399]">{Math.round(drakeRate * 100)}%</strong>
             </span>
             <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
@@ -148,10 +152,10 @@ export function RiftMacroMap({
             <span className="font-medium text-[#E4E4E7]">
               {laneLbl}:{" "}
               <strong className="font-mono text-[#F0D59B]">{Math.round(plates[activeZone] * 100)}%</strong>{" "}
-              {locale === "tr" ? `dış plaka (n=${platesN})` : `outer plates (n=${platesN})`}
+              outer plates (n={platesN})
             </span>
             <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
-              {locale === "tr" ? "İlk Gank:" : "1st Gank:"}{" "}
+              1st Gank:{" "}
               {gankN >= 2 ? `${Math.round(gankShares[activeZone] * 100)}% (n=${gankN})` : t(locale, "insufficient_gank_data")}
             </span>
           </div>
@@ -163,14 +167,13 @@ export function RiftMacroMap({
             <span className="text-[#C4C4CC]">
               {conditionedJungler ? (
                 <>
-                  {locale === "tr" ? "Ormancı kilidi:" : "Conditioned on"}{" "}
+                  Conditioned on{" "}
                   <strong className="text-[#F0D59B]">{conditionedJungler}</strong>
                 </>
               ) : (
                 <>
                   <strong className="text-[#F6F5F1]">{teamName}</strong>{" "}
-                  {scenarioLabel ? `(${scenarioLabel})` : ""} ·{" "}
-                  {locale === "tr" ? "bölgelere tıklayın" : "inspect pit or lane"}
+                  {scenarioLabel ? `(${scenarioLabel})` : ""} · inspect pit or lane
                 </>
               )}
             </span>
@@ -190,9 +193,19 @@ export function RiftMacroMap({
           {(
             [
               [showHeatmap, () => setShowHeatmap((v) => !v), t(locale, "layer_heatmap"), "#E5485E"],
-              [showGanks, () => setShowGanks((v) => !v), t(locale, "layer_ganks"), "#D9B36C"],
+              [
+                showGanks,
+                () => setShowGanks((v) => !v),
+                `2D Jungle Path (${campStartLabel}–3:30)`,
+                "#D9B36C",
+              ],
               [showPlates, () => setShowPlates((v) => !v), t(locale, "layer_plates"), "#F0D59B"],
-              [showObjectives, () => setShowObjectives((v) => !v), t(locale, "layer_objectives"), "#10B981"],
+              [
+                showObjectives,
+                () => setShowObjectives((v) => !v),
+                `${grubsTimerLabel} Grubs / Drake`,
+                "#10B981",
+              ],
             ] as const
           ).map(([active, toggle, label, dot]) => (
             <button
@@ -202,15 +215,15 @@ export function RiftMacroMap({
               onClick={toggle}
               className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-wider cursor-pointer ${
                 active
-                  ? "border-white/25 bg-white/[0.11] text-white font-semibold shadow-sm"
-                  : "border-white/[0.06] bg-white/[0.015] text-[#71717A] opacity-70 hover:opacity-100 hover:border-white/15 hover:text-[#D4D4D8]"
+                  ? "border-[#0E1014] bg-[#0E1014] text-white font-semibold shadow-sm"
+                  : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:bg-[#EEF0F4] hover:text-[#0F172A]"
               }`}
             >
               <span
                 className="h-2 w-2 rounded-full shrink-0"
                 style={{
                   backgroundColor: active ? dot : "transparent",
-                  border: active ? "none" : `1.5px solid #71717A`,
+                  border: active ? "none" : `1.5px solid #94A3B8`,
                   boxShadow: active ? `0 0 6px ${dot}99` : "none",
                 }}
               />
@@ -233,12 +246,12 @@ export function RiftMacroMap({
             loading="lazy"
             referrerPolicy="no-referrer"
             onError={() => setMapImgFailed(true)}
-            className="pointer-events-none absolute inset-[12px] h-[calc(100%-24px)] w-[calc(100%-24px)] rounded-md object-cover brightness-[0.58] contrast-[1.16] saturate-[0.72] select-none"
+            className="pointer-events-none absolute inset-[4%] h-[92%] w-[92%] rounded-md object-cover brightness-[0.58] contrast-[1.16] saturate-[0.72] select-none"
           />
         )}
 
         <div
-          className="pointer-events-none absolute inset-[12px] rounded-md"
+          className="pointer-events-none absolute inset-[4%] rounded-md"
           style={{
             background:
               "radial-gradient(circle at 50% 50%, rgba(8,11,16,0.06) 44%, rgba(8,11,16,0.68) 100%)",
@@ -549,14 +562,18 @@ export function RiftMacroMap({
         </svg>
       </div>
 
+      <div className="text-center font-mono text-[9.5px] text-[#64748B]">
+        Team-perspective normalized (Own Base bottom-left)
+      </div>
+
       {/* Zone Telemetry Readout */}
       <div className="luxury-card rounded-lg px-3.5 py-2.5 text-[12px]">
         <div className="mb-2 flex flex-wrap items-center gap-1 border-b border-white/[0.06] pb-1.5 font-mono text-[10px]">
           {(
             [
-              ["overview", locale === "tr" ? "Tümü" : "All Map"],
-              ["grubs", "8:00 Grubs"],
-              ["dragon", locale === "tr" ? "Ejder" : "Dragon"],
+              ["overview", "All Map"],
+              ["grubs", `${grubsTimerLabel} Grubs`],
+              ["dragon", "Dragon"],
               ["top", roleLabel("top", locale)],
               ["mid", roleLabel("mid", locale)],
               ["bot", roleLabel("bot", locale)],
@@ -579,21 +596,19 @@ export function RiftMacroMap({
         {renderZoneDetail()}
       </div>
 
-      {/* Season 16 Legend */}
+      {/* Season Legend */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[10px] text-[#8E8E99] tabular-nums">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-full bg-[#D9B36C]" />
           <span className="h-2 w-2 -ml-1 rounded-full bg-[#E5485E]" />
-          {locale === "tr" ? "0–14dk Erken Skor Yoğunluğu" : "0–14m Skirmish Density"}
+          0–14m Skirmish Density
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-[2px] w-3.5 bg-[#F0D59B]" />
           {hasRealPath
-            ? locale === "tr"
-              ? `Gerçek 2B Orman Rotası (0:55→3:30) · ${computedPrimaryGank ? `1. Gank ${roleLabel(computedPrimaryGank, locale)}` : ""}`
-              : `Real 2D Jungle Path (0:55→3:30)${computedPrimaryGank ? ` · 1st Gank ${roleLabel(computedPrimaryGank, locale)}` : ""}`
+            ? `Real 2D Jungle Path (${campStartLabel}→3:30)${computedPrimaryGank ? ` · 1st Gank ${roleLabel(computedPrimaryGank, locale)}` : ""}`
             : computedPrimaryGank
-              ? `0:55 → 1st Gank (${roleLabel(computedPrimaryGank, locale)} ${Math.round(gankShares[computedPrimaryGank] * 100)}%)`
+              ? `${campStartLabel} → 1st Gank (${roleLabel(computedPrimaryGank, locale)} ${Math.round(gankShares[computedPrimaryGank] * 100)}%)`
               : t(locale, "insufficient_gank_data")}
         </span>
       </div>

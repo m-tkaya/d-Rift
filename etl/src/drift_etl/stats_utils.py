@@ -12,14 +12,14 @@ from datetime import datetime, timezone
 def wilson_interval_90(k: int, n: int) -> tuple[float, float]:
     """Return 90% Wilson score confidence interval (low, high) in [0.0, 1.0]."""
     if n <= 0:
-        return (0.0, 1.0)
+        return 0.0, 1.0
     z = 1.6448536269514722
     z2 = z * z
     p = max(0.0, min(1.0, k / n))
     denom = 1.0 + z2 / n
     center = (p + z2 / (2.0 * n)) / denom
     half = (z / denom) * math.sqrt((p * (1.0 - p) / n) + (z2 / (4.0 * n * n)))
-    return (round(max(0.0, center - half), 4), round(min(1.0, center + half), 4))
+    return round(max(0.0, center - half), 4), round(min(1.0, center + half), 4)
 
 
 def eb_shrink(successes: float, trials: float, prior: float, kappa: float = 8.0) -> float:
@@ -33,8 +33,12 @@ def z_score_vs_baseline(k: int, n: int, baseline_p: float) -> float:
     """Standardized z-statistic against a league baseline rate."""
     if n <= 0:
         return 0.0
-    p_base = max(0.02, min(0.98, baseline_p))
     p_obs = k / n
+    # Exact match with baseline (e.g. 0/78 vs 0.0% 2026 lane swaps) MUST be 0.0,
+    # never an artifact of clamping baseline_p into [0.02, 0.98].
+    if abs(p_obs - baseline_p) < 1e-9:
+        return 0.0
+    p_base = max(0.02, min(0.98, baseline_p))
     se = math.sqrt(p_base * (1.0 - p_base) / n)
     if se <= 1e-9:
         return 0.0
@@ -42,12 +46,12 @@ def z_score_vs_baseline(k: int, n: int, baseline_p: float) -> float:
 
 
 def evidence_grade(n: int, abs_z: float = 0.0) -> str:
-    """Classify sample reliability for coaching UI."""
+    """Classify sample reliability for coaching UI (aligned with TS brief-engine n < 8 -> low_sample)."""
     if n >= 12 and abs_z >= 1.9:
         return "strong"
     if n >= 18:
         return "strong"
-    if n >= 6 and (abs_z >= 1.25 or n >= 10):
+    if n >= 8 and (abs_z >= 1.25 or n >= 10):
         return "moderate"
     return "low_sample"
 
@@ -55,14 +59,14 @@ def evidence_grade(n: int, abs_z: float = 0.0) -> str:
 def parse_patch_tuple(patch_str: str) -> tuple[int, int]:
     """Parse '16.17' -> (16, 17) for chronological patch sorting."""
     if not patch_str:
-        return (0, 0)
+        return 0, 0
     parts = patch_str.strip().split(".")
     try:
         major = int(parts[0])
         minor = int(parts[1]) if len(parts) > 1 else 0
-        return (major, minor)
+        return major, minor
     except ValueError:
-        return (0, 0)
+        return 0, 0
 
 
 def parse_iso_utc(ts: str) -> datetime:

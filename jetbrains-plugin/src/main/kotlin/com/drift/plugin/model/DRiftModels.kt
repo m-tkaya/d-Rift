@@ -74,7 +74,7 @@ data class ChampionEntry(
     val tankShred: Int = if (damage == "AD" || damage == "MIX") 2 else 1,
     val lockdownCc: Int = engage,
     val sidelane: Int = if (archetype == "split_131") 3 else 0,
-    val isTank: Boolean = damage == "TANK" || frontline >= 3
+    val isTank: Boolean = frontline >= 3
 )
 
 data class LaneCounterEntry(

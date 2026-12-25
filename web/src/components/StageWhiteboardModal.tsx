@@ -92,7 +92,6 @@ export function StageWhiteboardModal({
   model,
   locale,
 }: StageWhiteboardModalProps) {
-  const isTr = locale === "tr";
   const [ifText, setIfText] = useState("");
   const [thenText, setThenText] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -126,12 +125,14 @@ export function StageWhiteboardModal({
       solve2026RoFsMinimax({
         ourTeam,
         oppTeam,
+        ourLineup,
+        oppLineup,
         gameNumber,
         selector: "us",
         model,
         locale,
       }),
-    [ourTeam, oppTeam, gameNumber, model, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, model, locale]
   );
 
   const autoRules = useMemo(
@@ -140,10 +141,11 @@ export function StageWhiteboardModal({
         ourTeam,
         oppTeam,
         ourLineup,
+        oppLineup,
         rofsMinimax,
         locale,
       }),
-    [ourTeam, oppTeam, ourLineup, rofsMinimax, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, rofsMinimax, locale]
   );
 
   const customMatchupRules = useMemo(
@@ -151,13 +153,56 @@ export function StageWhiteboardModal({
     [stageRules, oppTeam.team_id]
   );
 
+  // Surface Blue-side vs Red-side jungle start divergence whenever |Blue - Red| >= 22pp
+  const sideSplitJungleAlert = useMemo(() => {
+    const blueSum = oppTeam.explorer.scenarios.blue?.summary;
+    const redSum = oppTeam.explorer.scenarios.red?.summary;
+    const blueTop = blueSum?.jungle_start_top_rate;
+    const redTop = redSum?.jungle_start_top_rate;
+    if (
+      blueTop === null ||
+      blueTop === undefined ||
+      redTop === null ||
+      redTop === undefined
+    ) {
+      return null;
+    }
+    const blueN = blueSum?.jungle_start_n ?? blueSum?.games ?? 0;
+    const redN = redSum?.jungle_start_n ?? redSum?.games ?? 0;
+    if (blueN < 3 || redN < 3) return null;
+    const diffPp = Math.round(Math.abs(blueTop - redTop) * 100);
+    if (diffPp < 22) return null;
+    return {
+      blueTopPct: Math.round(blueTop * 100),
+      redTopPct: Math.round(redTop * 100),
+      blueN,
+      redN,
+      diffPp,
+    };
+  }, [oppTeam.explorer.scenarios.blue, oppTeam.explorer.scenarios.red]);
+
   if (!open) return null;
 
-  const priorityBans = oppTeam.how_to_win
-    .filter((c) => c.type === "priority_denial" && c.champion)
-    .slice(0, 4);
+  const activeOppStarterNames = new Set(
+    Object.values(oppLineup)
+      .filter(Boolean)
+      .map((p) => p.player_name)
+  );
+  const allPriorityBans = oppTeam.how_to_win.filter(
+    (c) => c.type === "priority_denial" && c.champion
+  );
+  const filteredPriorityBans = allPriorityBans.filter((c) =>
+    activeOppStarterNames.has(c.player_name)
+  );
+  const priorityBans = (
+    filteredPriorityBans.length > 0 ? filteredPriorityBans : allPriorityBans
+  ).slice(0, 4);
 
-  const activeStarterNames = new Set(Object.values(ourLineup).map((p) => p.player_name));
+  const activeStarterNames = new Set(
+    Object.values(ourLineup)
+      .filter(Boolean)
+      .map((p) => p.player_name)
+  );
   const filteredProtects = ourTeam.protect_our_picks.filter((p) =>
     activeStarterNames.has(p.player_name)
   );
@@ -170,9 +215,7 @@ export function StageWhiteboardModal({
     setIfText("");
     setThenText("");
     toast.success(
-      isTr
-        ? "IF → THEN sahne kuralı kaydedildi (A4 baskıya otomatik eklenir)."
-        : "IF → THEN stage rule saved (auto-included on A4 print).",
+      "IF → THEN stage rule saved (auto-included on A4 print).",
       { duration: 2000 }
     );
   };
@@ -211,21 +254,14 @@ export function StageWhiteboardModal({
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    toast.success(
-      isTr ? "Bo5 Koç Paketi (.json) indirildi." : "Bo5 Coach Pack (.json) downloaded.",
-      { duration: 2000 }
-    );
+    toast.success("Bo5 Coach Pack (.json) downloaded.", { duration: 2000 });
   };
 
   const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 512 * 1024) {
-      toast.error(
-        isTr
-          ? "Koç Paketi dosyası 512 KB sınırını aşıyor."
-          : "Coach Pack file exceeds the 512 KB safety limit."
-      );
+      toast.error("Coach Pack file exceeds the 512 KB safety limit.");
       e.target.value = "";
       return;
     }
@@ -233,24 +269,17 @@ export function StageWhiteboardModal({
       const text = await file.text();
       const parsed = parseCoachPack(text);
       if (!parsed) {
-        toast.error(
-          isTr
-            ? "Geçersiz Koç Paketi dosyası (.json şeması eşleşmedi)."
-            : "Invalid Coach Pack file (schema mismatch)."
-        );
+        toast.error("Invalid Coach Pack file (schema mismatch).");
         return;
       }
       onImportCoachPack(parsed);
       const importedPoolCount = parsed.poolOverrides ? Object.keys(parsed.poolOverrides).length : 0;
-      const poolSuffixTr = importedPoolCount > 0 ? `, ${importedPoolCount} havuz etiketi` : "";
-      const poolSuffixEn = importedPoolCount > 0 ? `, ${importedPoolCount} pool tags` : "";
+      const poolSuffix = importedPoolCount > 0 ? `, ${importedPoolCount} pool tags` : "";
       toast.success(
-        isTr
-          ? `Koç Paketi yüklendi: ${parsed.bo5Plans.length} maçlık Bo5 planı, ${parsed.scrimIntel.length} scrim uyarısı, ${parsed.stageRules.length} kural${poolSuffixTr}.`
-          : `Coach Pack imported: ${parsed.bo5Plans.length}-game Bo5 plan, ${parsed.scrimIntel.length} scrim reads, ${parsed.stageRules.length} rules${poolSuffixEn}.`
+        `Coach Pack imported: ${parsed.bo5Plans.length}-game Bo5 plan, ${parsed.scrimIntel.length} scrim reads, ${parsed.stageRules.length} rules${poolSuffix}.`
       );
     } catch {
-      toast.error(isTr ? "Dosya okunamadı." : "Failed to read JSON file.");
+      toast.error("Failed to read JSON file.");
     } finally {
       e.target.value = "";
     }
@@ -294,8 +323,8 @@ export function StageWhiteboardModal({
                 {t(locale, "whiteboard_title")}
               </h2>
               <p className="text-[11.5px] text-[#94A3B8] truncate">
-                {ourTeam.team_name} vs {oppTeam.team_name} · {isTr ? `Maç ${gameNumber}` : `Game ${gameNumber}`} ·{" "}
-                {isTr ? "Rakip Koç" : "Opp Coach"}: {oppTeam.coach_dna.active_regime.head_coach}
+                {ourTeam.team_name} vs {oppTeam.team_name} · Game {gameNumber} · Opp Coach:{" "}
+                {oppTeam.coach_dna.active_regime.head_coach}
               </p>
             </div>
           </div>
@@ -352,9 +381,7 @@ export function StageWhiteboardModal({
             >
               <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-300" />
               <span>
-                {isTr
-                  ? `Sezonlar Arası Eşleşme: ${ourTeam.team_name} (${ourTeam.active_era_label}) vs ${oppTeam.team_name} (${oppTeam.active_era_label}) — 2025 verili takımda 2026 First Selection maçı bulunmadığından 2026 RoFS matrisi lig prior'u kullanır.`
-                  : `Cross-Season Matchup: ${ourTeam.team_name} (${ourTeam.active_era_label}) vs ${oppTeam.team_name} (${oppTeam.active_era_label}) — 2025-era roster has 0 games under 2026 First Selection, so RoFS cells fall back to league priors.`}
+                Cross-Season Matchup: {ourTeam.team_name} ({ourTeam.active_era_label}) vs {oppTeam.team_name} ({oppTeam.active_era_label}) — 2025-era roster has 0 games under 2026 First Selection, so RoFS cells fall back to league priors.
               </span>
             </div>
           )}
@@ -366,7 +393,7 @@ export function StageWhiteboardModal({
               <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-[#FDA4AF]">
                 <span className="inline-flex items-center gap-1.5">
                   <Ban className="h-3.5 w-3.5" />
-                  <span>{isTr ? "1. Öncelikli Banlar" : "1. Ban Targets"}</span>
+                  <span>1. Ban Targets</span>
                 </span>
                 {oppScrimIntel.length > 0 && (
                   <span className="inline-flex items-center gap-1 rounded bg-[#A78BFA]/25 px-1.5 py-0.5 text-[9.5px] text-[#EDE9FE]">
@@ -401,6 +428,11 @@ export function StageWhiteboardModal({
                     </span>
                   </div>
                 ))}
+                {priorityBans.length === 0 && oppScrimIntel.length === 0 && (
+                  <p className="text-[11.5px] text-[#94A3B8] leading-relaxed">
+                    No standout priority denial cards for the active opponent starters.
+                  </p>
+                )}
                 {priorityBans.map((c) => (
                   <div
                     key={`${c.champion}-${c.player_name}`}
@@ -434,9 +466,14 @@ export function StageWhiteboardModal({
             <div className="rounded-2xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.04] p-4 space-y-2.5">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#7DD3FC]">
                 <Shield className="h-3.5 w-3.5" />
-                <span>{isTr ? "2. Kendi Yıldızını Koru" : "2. Protect Our Picks"}</span>
+                <span>2. Protect Our Picks</span>
               </div>
               <div className="space-y-1.5">
+                {protectPicks.length === 0 && (
+                  <p className="text-[11.5px] text-[#94A3B8] leading-relaxed">
+                    No extreme target-ban outliers detected against our active starters.
+                  </p>
+                )}
                 {protectPicks.map((p) => (
                   <div
                     key={`${p.champion}-${p.player_name}`}
@@ -473,9 +510,7 @@ export function StageWhiteboardModal({
               </div>
               {contestedPicks.length === 0 ? (
                 <p className="text-[11.5px] text-[#94A3B8] leading-relaxed">
-                  {isTr
-                    ? "Aynı koridorda iki oyuncunun da 2+ maç oynadığı ortak şampiyon yok."
-                    : "No same-lane champion overlap with 2+ games on both starters."}
+                  No same-lane champion overlap with 2+ games on both starters.
                 </p>
               ) : (
                 <div className="space-y-1.5">
@@ -512,7 +547,7 @@ export function StageWhiteboardModal({
             <div className="rounded-2xl border border-[#10B981]/25 bg-[#10B981]/[0.04] p-4 space-y-2.5">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6EE7B7]">
                 <Scale className="h-3.5 w-3.5" />
-                <span>{isTr ? "4. 2026 RoFS Minimax" : "4. 2026 RoFS Minimax"}</span>
+                <span>4. 2026 RoFS Minimax</span>
               </div>
               <div className="rounded-xl bg-black/35 border border-[#10B981]/30 p-3 space-y-1.5">
                 <div className="flex items-center justify-between font-mono text-[10px] text-[#6EE7B7]">
@@ -543,7 +578,7 @@ export function StageWhiteboardModal({
 
           {/* ROW 2: TIMESTAMPED SEASON 16 EARLY-GAME WHITEBOARD (0:55 -> 2:55 -> 3:30 -> 8:00) */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 font-display text-[14.5px] font-bold text-white">
                 <Clock className="h-4 w-4 text-[#38BDF8]" />
                 <span>
@@ -551,9 +586,37 @@ export function StageWhiteboardModal({
                 </span>
               </span>
               <span className="font-mono text-[10.5px] text-[#94A3B8]">
-                {oppTeam.macro.games} {isTr ? "resmi GRID maçı" : "official GRID games"}
+                {oppTeam.macro.games} official GRID games
               </span>
             </div>
+            {sideSplitJungleAlert && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-amber-500/[0.08] px-3.5 py-2 text-[12px]">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="rounded-md bg-amber-500/25 border border-amber-400/40 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                    Side-Split Pathing ({sideSplitJungleAlert.diffPp}pp)
+                  </span>
+                  <span className="text-[#F1F5F9]">
+                    <strong className="text-white">{oppTeam.team_name}</strong> flips 0:55 jungle start by map side:{" "}
+                    <strong className="font-mono text-[#7DD3FC]">
+                      {sideSplitJungleAlert.blueTopPct}% Top on Blue
+                    </strong>{" "}
+                    <span className="font-mono text-[10.5px] text-[#94A3B8]">
+                      (n={sideSplitJungleAlert.blueN})
+                    </span>{" "}
+                    vs{" "}
+                    <strong className="font-mono text-[#FDA4AF]">
+                      {sideSplitJungleAlert.redTopPct}% Top on Red
+                    </strong>{" "}
+                    <span className="font-mono text-[10.5px] text-[#94A3B8]">
+                      (n={sideSplitJungleAlert.redN})
+                    </span>
+                  </span>
+                </div>
+                <span className="font-mono text-[10.5px] text-amber-200/90 shrink-0">
+                  Adjust Lv1 ward by side
+                </span>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {timelineCards.map((card) => (
                 <div
@@ -587,9 +650,7 @@ export function StageWhiteboardModal({
                 <span>{t(locale, "whiteboard_ifthen")}</span>
               </span>
               <span className="text-[11px] text-[#94A3B8]">
-                {isTr
-                  ? "Eklediğin kurallar A4 Sahne Kâğıdına ve JSON Koç Paketine otomatik kaydedilir."
-                  : "Custom rules automatically print onto your A4 Stage Sheet and export in Coach Packs."}
+                Custom rules automatically print onto your A4 Stage Sheet and export in Coach Packs.
               </span>
             </div>
 
@@ -605,23 +666,23 @@ export function StageWhiteboardModal({
                 >
                   <div className="flex flex-wrap items-center gap-2 min-w-0 leading-snug">
                     <span className="rounded bg-[#38BDF8]/18 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#7DD3FC]">
-                      {isTr ? "EĞER" : "IF"}
+                      IF
                     </span>
                     <span className="text-white font-medium">{rule.ifCondition}</span>
                     <ArrowRight className="h-3.5 w-3.5 text-[#64748B] shrink-0" />
                     <span className="rounded bg-[#10B981]/18 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#6EE7B7]">
-                      {isTr ? "O ZAMAN" : "THEN"}
+                      THEN
                     </span>
                     <span className="text-[#E2E8F0]">{rule.thenAction}</span>
                     <span className="font-mono text-[9.5px] text-[#64748B]">
-                      [{rule.auto ? "GRID AUTO" : isTr ? "KOÇ" : "COACH"}]
+                      [{rule.auto ? "GRID AUTO" : "COACH"}]
                     </span>
                   </div>
                   {!rule.auto && (
                     <button
                       type="button"
                       onClick={() => onDeleteStageRule(rule.id)}
-                      aria-label={isTr ? "Kuralı sil" : "Delete rule"}
+                      aria-label="Delete rule"
                       className="shrink-0 rounded p-1 text-[#94A3B8] hover:text-[#FB7185] cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -636,22 +697,14 @@ export function StageWhiteboardModal({
                 type="text"
                 value={ifText}
                 onChange={(e) => setIfText(e.target.value)}
-                placeholder={
-                  isTr
-                    ? "EĞER: Örn. 1. turda Orianna banlarlarsa..."
-                    : "IF: e.g., They Phase-1 ban Orianna..."
-                }
+                placeholder="IF: e.g., They Phase-1 ban Orianna..."
                 className="rounded-xl border border-white/[0.11] bg-black/45 px-3 py-2 text-[12px] text-white placeholder:text-[#64748B] focus:border-[#A78BFA] focus:outline-none"
               />
               <input
                 type="text"
                 value={thenText}
                 onChange={(e) => setThenText(e.target.value)}
-                placeholder={
-                  isTr
-                    ? "O ZAMAN: Örn. FP1'de Azir + Vi ikilisine dön..."
-                    : "THEN: e.g., Pivot FP1 into Azir + Vi combo..."
-                }
+                placeholder="THEN: e.g., Pivot FP1 into Azir + Vi combo..."
                 className="rounded-xl border border-white/[0.11] bg-black/45 px-3 py-2 text-[12px] text-white placeholder:text-[#64748B] focus:border-[#A78BFA] focus:outline-none"
               />
               <button
@@ -660,7 +713,7 @@ export function StageWhiteboardModal({
                 className="tactical-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#A78BFA] px-3.5 py-2 text-[12px] font-bold text-[#05070B] hover:bg-[#C4B5FD] disabled:opacity-40 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>{isTr ? "Kural Ekle" : "Add Rule"}</span>
+                <span>Add Rule</span>
               </button>
             </form>
           </div>

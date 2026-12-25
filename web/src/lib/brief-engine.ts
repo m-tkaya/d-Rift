@@ -1,6 +1,5 @@
 import { autoFillBo5Series, ROLES } from "./draft-engine";
 import { roleLabel } from "./i18n";
-import { trAccusative, trDative, trGenitive, trPossessed } from "./tr-grammar";
 import type { ScoutingSubTab } from "./search-engine";
 import type { CoachNote } from "./coach-notes";
 import { solve2026RoFsMinimax, type ScrimIntelEntry } from "./pro-coach";
@@ -28,6 +27,7 @@ export interface BriefEvidence {
   wilson90?: [number, number];
   grade: "strong" | "moderate" | "low_sample";
   label: string;
+  teamId?: string;
   teamName: string;
   champion?: string;
   receiptIds: number[];
@@ -50,8 +50,52 @@ export interface BriefItem {
   headline: string;
   detail: string;
   champions: string[];
+  fallbacks?: Array<{
+    champion: string;
+    games: number;
+    wins: number;
+    wr: number;
+    forChampion: string;
+    playerName: string;
+  }>;
   evidence: BriefEvidence;
   drillDown: BriefDrillDown;
+}
+
+/**
+ * Symmetric Head-to-Head lookup: checks `ourTeam.h2h_by_opp[oppTeam.team_id]` first;
+ * if missing (e.g. one-sided top-K H2H export), checks `oppTeam.h2h_by_opp[ourTeam.team_id]`
+ * and returns an exact mirrored copy from `ourTeam`'s perspective.
+ */
+export function resolveSymmetricH2H(
+  ourTeam: TeamDossier,
+  oppTeam: TeamDossier
+): H2HOpponentRecord | undefined {
+  const direct = ourTeam.h2h_by_opp?.[oppTeam.team_id];
+  if (direct) return direct;
+  const reverse = oppTeam.h2h_by_opp?.[ourTeam.team_id];
+  if (!reverse) return undefined;
+  return {
+    opp_id: oppTeam.team_id,
+    opp_name: oppTeam.team_name,
+    games: reverse.games,
+    wins: Math.max(0, reverse.games - reverse.wins),
+    series_wins: reverse.series_losses,
+    series_losses: reverse.series_wins,
+    bans_by_us: [...(reverse.bans_by_opp ?? [])],
+    bans_by_opp: [...(reverse.bans_by_us ?? [])],
+    recent: (reverse.recent ?? []).map((g) => ({
+      date: g.date,
+      patch: g.patch,
+      gnum: g.gnum,
+      side: g.side === "B" ? "R" : "B",
+      fp: g.fp === 1 ? 0 : 1,
+      won: g.won === 1 ? 0 : 1,
+      gd14: g.gd14 === null ? null : -g.gd14,
+      our_picks: [...(g.opp_picks ?? [])],
+      opp_picks: [...(g.our_picks ?? [])],
+    })),
+  };
 }
 
 export interface RoleFearlessCliff {
@@ -162,7 +206,8 @@ export function wilsonInterval90(k: number, n: number): [number, number] {
   ];
 }
 
-function gradeFromSample(n: number): "strong" | "moderate" | "low_sample" {
+/** Unified evidence grade thresholds across all Prep Brief cards: strong >= 16, moderate >= 8, low_sample < 8. */
+export function gradeFromSample(n: number): "strong" | "moderate" | "low_sample" {
   if (n >= 16) return "strong";
   if (n >= 8) return "moderate";
   return "low_sample";
@@ -243,17 +288,7 @@ export function computeLiveFearlessPressure(
   });
 }
 
-function fullRoleName(role: Role, locale: Locale): string {
-  if (locale === "tr") {
-    const map: Record<Role, string> = {
-      top: "üst",
-      jungle: "orman",
-      mid: "orta",
-      bot: "alt",
-      support: "destek",
-    };
-    return map[role];
-  }
+function fullRoleName(role: Role): string {
   const map: Record<Role, string> = {
     top: "top",
     jungle: "jungle",
@@ -264,26 +299,11 @@ function fullRoleName(role: Role, locale: Locale): string {
   return map[role];
 }
 
-function lanePlainName(lane: "top" | "mid" | "bot", locale: Locale): string {
-  if (locale === "tr") {
-    return lane === "top" ? "üst koridora" : lane === "mid" ? "orta koridora" : "alt koridora";
-  }
+function lanePlainName(lane: "top" | "mid" | "bot"): string {
   return lane === "top" ? "top lane" : lane === "mid" ? "mid lane" : "bot lane";
 }
 
-function sideOrderLabel(
-  key: "blue_fp" | "blue_sp" | "red_fp" | "red_sp",
-  locale: Locale
-): string {
-  if (locale === "tr") {
-    const map = {
-      blue_fp: "Mavi + 1. Seçim",
-      blue_sp: "Mavi + 2. Seçim",
-      red_fp: "Kırmızı + 1. Seçim",
-      red_sp: "Kırmızı + 2. Seçim",
-    };
-    return map[key];
-  }
+function sideOrderLabel(key: "blue_fp" | "blue_sp" | "red_fp" | "red_sp"): string {
   const map = {
     blue_fp: "Blue + 1st Pick",
     blue_sp: "Blue + 2nd Pick",
@@ -319,7 +339,7 @@ export interface BuildOpponentBriefParams {
   oppLineup?: Record<Role, PlayerProfile>;
   model: DraftModelBundle;
   teamsIndex: TeamsIndexBundle;
-  locale: Locale;
+  locale?: Locale;
   bo5Plans?: Bo5GamePlan[];
 }
 
@@ -333,18 +353,57 @@ export function buildOpponentBrief({
   ourLineup: ourLineupIn,
   oppLineup: oppLineupIn,
   model,
-  locale,
+  locale = "en",
   bo5Plans,
 }: BuildOpponentBriefParams): BriefItem[] {
-  const isTr = locale === "tr";
   const ourLineup = ourLineupIn ?? ourTeam.active_lineup;
   const oppLineup = oppLineupIn ?? oppTeam.active_lineup;
   const items: BriefItem[] = [];
 
-  // ── 1. BAN — Priority Denials against opponent ─────────────────────────────
-  const allDenials = oppTeam.how_to_win.filter(
-    (c) => c.type === "priority_denial" && Boolean(c.champion) && (c.with_n ?? 0) > 0
-  );
+  // ── 1. BAN — Priority Denials against active opponent lineup (require rawWr >= 0.50 & proven wins!) ──
+  const activeOppNames = new Set(Object.values(oppLineup).map((p) => p.player_name));
+  const rawDenials = oppTeam.how_to_win.filter((c) => {
+    if (c.type !== "priority_denial" || !c.champion) return false;
+    if (!activeOppNames.has(c.player_name)) return false;
+    const wins = c.with_k ?? 0;
+    const games = c.with_n ?? 0;
+    const rawWr = c.with_wr ?? (games > 0 ? wins / games : 0);
+    return games > 0 && rawWr >= 0.5 && (wins >= 2 || games >= 3);
+  });
+
+  // If oppLineup has swapped-in subs with strong comfort (games >= 3 && raw_wr >= 0.50),
+  // include their proven winning picks so swapped-in subs get accurate ban targets instead of benched starters!
+  const subDenials: typeof rawDenials = [];
+  for (const r of ROLES) {
+    const activePl = oppLineup[r];
+    const defaultPl = oppTeam.active_lineup[r];
+    if (!activePl || activePl.player_name === defaultPl?.player_name) continue;
+    const bestSubPick = [...(activePl.pool ?? [])]
+      .filter((p) => p.games >= 3 && p.raw_wr >= 0.5)
+      .sort((a, b) => b.wins - a.wins || b.raw_wr - a.raw_wr || b.games - a.games)[0];
+    if (
+      bestSubPick &&
+      !rawDenials.some(
+        (d) => d.player_name === activePl.player_name && d.champion === bestSubPick.champion
+      )
+    ) {
+      subDenials.push({
+        type: "priority_denial",
+        player_name: activePl.player_name,
+        role: r,
+        champion: bestSubPick.champion,
+        with_k: bestSubPick.wins,
+        with_n: bestSubPick.games,
+        with_wr: bestSubPick.raw_wr,
+        wilson_90: bestSubPick.wilson_90 ?? wilsonInterval90(bestSubPick.wins, bestSubPick.games),
+        receipt_ids: bestSubPick.receipt_ids ?? [],
+        grade: gradeFromSample(bestSubPick.games),
+        impact_score: Number((bestSubPick.wins * bestSubPick.raw_wr).toFixed(3)),
+      });
+    }
+  }
+
+  const allDenials = [...rawDenials, ...subDenials];
   const qualifiedDenials = allDenials.filter((c) => (c.with_n ?? 0) >= 4);
   const denialPool = qualifiedDenials.length > 0 ? qualifiedDenials : allDenials;
 
@@ -360,7 +419,23 @@ export function buildOpponentBrief({
     const wr1 = Math.round((primaryDenial.with_wr ?? k1 / n1) * 100);
     const dropPp = Math.round((primaryDenial.wr_drop_when_denied ?? 0) * 100);
     const w90 = primaryDenial.wilson_90 ?? wilsonInterval90(k1, n1);
-    const grade = n1 < 4 ? "low_sample" : primaryDenial.grade;
+    const grade = gradeFromSample(n1);
+
+    const rawFallbacks = (primaryDenial.when_burned_fallbacks ?? [])
+      .filter((fb) => Boolean(fb.champion) && fb.games > 0)
+      .slice(0, 3)
+      .map((fb) => ({
+        champion: fb.champion,
+        games: fb.games,
+        wins: fb.wins,
+        wr: fb.wr,
+        forChampion: primaryDenial.champion!,
+        playerName: primaryDenial.player_name,
+      }));
+    const topFallback = rawFallbacks[0];
+    const fallbackNote = topFallback
+      ? ` When denied, ${primaryDenial.player_name} pivots to ${topFallback.champion} (${topFallback.wins}–${Math.max(0, topFallback.games - topFallback.wins)}).`
+      : "";
 
     const champs = [primaryDenial.champion];
     let headline: string;
@@ -371,53 +446,42 @@ export function buildOpponentBrief({
       const k2 = secondaryDenial.with_k ?? 0;
       const n2 = secondaryDenial.with_n ?? 1;
       const wr2 = Math.round((secondaryDenial.with_wr ?? k2 / n2) * 100);
-      const r1 = fullRoleName(primaryDenial.role, locale);
-      const r2 = fullRoleName(secondaryDenial.role, locale);
+      const r1 = fullRoleName(primaryDenial.role);
+      const r2 = fullRoleName(secondaryDenial.role);
 
-      headline = isTr
-        ? `${trGenitive(primaryDenial.player_name)} ${trPossessed(primaryDenial.champion)} ve ${trGenitive(secondaryDenial.player_name)} ${trAccusative(secondaryDenial.champion)} yasakla`
-        : `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} & ${secondaryDenial.player_name}'s ${secondaryDenial.champion}`;
-
-      detail = isTr
-        ? `${primaryDenial.player_name} ${primaryDenial.champion} ile ${k1}/${n1} (%${wr1}${dropPp >= 5 ? `, kapatılınca −${dropPp} puan` : ""}), ${secondaryDenial.player_name} ${secondaryDenial.champion} ile ${k2}/${n2} (%${wr2}) kazanıyor. İkisi kapanınca ${trGenitive(oppTeam.team_name)} ${r1}–${r2} konforu daralıyor.${n1 < 4 ? " (Düşük örneklem)" : ""}`
-        : `${primaryDenial.player_name} is ${k1}/${n1} (${wr1}% win rate${dropPp >= 5 ? `, team drops −${dropPp}pp when denied` : ""}) on ${primaryDenial.champion}, and ${secondaryDenial.player_name} is ${k2}/${n2} (${wr2}%) on ${secondaryDenial.champion}. Removing both immediately squeezes ${oppTeam.team_name}'s ${r1}–${r2} comfort.${n1 < 4 ? " (Low sample)" : ""}`;
+      headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} & ${secondaryDenial.player_name}'s ${secondaryDenial.champion}`;
+      detail = `${primaryDenial.player_name} is ${k1}/${n1} (${wr1}% win rate${dropPp >= 5 ? `, team drops −${dropPp}pp when denied` : ""}) on ${primaryDenial.champion}, and ${secondaryDenial.player_name} is ${k2}/${n2} (${wr2}%) on ${secondaryDenial.champion}. Removing both immediately squeezes ${oppTeam.team_name}'s ${r1}–${r2} comfort.${fallbackNote}${n1 < 8 ? " (Low sample)" : ""}`;
     } else {
-      headline = isTr
-        ? `${trGenitive(primaryDenial.player_name)} ${trAccusative(primaryDenial.champion)} ilk fazda kapat`
-        : `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} in Phase 1`;
-      detail = isTr
-        ? `${primaryDenial.player_name} bu şampiyonla ${k1}/${n1} (%${wr1}) kazanıyor${dropPp >= 5 ? ` ve kapatıldığında takımın kazanma oranı ${dropPp} puan düşüyor` : ""}.${n1 < 4 ? " (Düşük örneklem)" : ""}`
-        : `${primaryDenial.player_name} holds ${k1}/${n1} (${wr1}% win rate) on ${primaryDenial.champion}${dropPp >= 5 ? `, and ${oppTeam.team_name}'s win rate drops ${dropPp}pp when it is denied` : ""}.${n1 < 4 ? " (Low sample)" : ""}`;
+      headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} in Phase 1`;
+      detail = `${primaryDenial.player_name} holds ${k1}/${n1} (${wr1}% win rate) on ${primaryDenial.champion}${dropPp >= 5 ? `, and ${oppTeam.team_name}'s win rate drops ${dropPp}pp when it is denied` : ""}.${fallbackNote}${n1 < 8 ? " (Low sample)" : ""}`;
     }
 
     const secondaryGroup: EvidenceSecondaryGroup | undefined =
       secondaryDenial && secondaryDenial.champion
         ? {
-            title: isTr
-              ? `${secondaryDenial.player_name} · ${secondaryDenial.champion}`
-              : `${secondaryDenial.player_name}'s ${secondaryDenial.champion}`,
+            title: `${secondaryDenial.player_name}'s ${secondaryDenial.champion}`,
             champion: secondaryDenial.champion,
             receiptIds: secondaryDenial.receipt_ids ?? [],
             totalK: secondaryDenial.with_k ?? 0,
             totalN: secondaryDenial.with_n ?? 0,
-            totalLabel: isTr
-              ? `${secondaryDenial.with_k ?? 0}/${secondaryDenial.with_n ?? 0} galibiyet`
-              : `${secondaryDenial.with_k ?? 0}/${secondaryDenial.with_n ?? 0} wins`,
+            totalLabel: `${secondaryDenial.with_k ?? 0}/${secondaryDenial.with_n ?? 0} wins`,
           }
         : undefined;
 
     items.push({
       kind: "ban",
-      tag: isTr ? "YASAKLA" : "BAN",
+      tag: "BAN",
       headline,
       detail,
       champions: champs,
+      ...(rawFallbacks.length > 0 ? { fallbacks: rawFallbacks } : {}),
       evidence: {
         k: k1,
         n: n1,
         wilson90: w90,
         grade,
-        label: isTr ? `${k1}/${n1} galibiyet` : `${k1}/${n1} wins`,
+        label: `${k1}/${n1} wins`,
+        teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
         champion: primaryDenial.champion,
         receiptIds: primaryDenial.receipt_ids ?? [],
@@ -428,33 +492,53 @@ export function buildOpponentBrief({
         workspace: "scouting",
         subTab: "flow",
         champion: primaryDenial.champion,
-        label: isTr ? "Ban akışını gör →" : "See ban habits →",
+        label: "See ban habits →",
       },
     });
   } else {
-    // Safe fallback from scenario champion_picks (guarantees n > 0 for every team)
-    const fallbackPicks = [...(oppTeam.explorer.scenarios.all?.champion_picks ?? [])]
-      .filter((c) => c.picks > 0)
-      .sort((a, b) => b.picks * b.wr - a.picks * a.wr);
-    const topPick = fallbackPicks[0];
+    // Fallback from active oppLineup pools or scenario champion_picks — strictly active starters & rawWr >= 0.50!
+    // Never recommend target-banning a losing (<50% WR) or benched player's pick!
+    const lineupPoolPicks = ROLES.flatMap((r) => {
+      const pl = oppLineup[r];
+      if (!pl) return [];
+      return (pl.pool ?? [])
+        .filter((p) => p.games >= 3 && p.raw_wr >= 0.5)
+        .map((p) => ({
+          player: pl.player_name,
+          champion: p.champion,
+          wins: p.wins,
+          picks: p.games,
+          wr: p.raw_wr,
+          receipt_ids: p.receipt_ids ?? [],
+        }));
+    }).sort((a, b) => b.wins - a.wins || b.picks * b.wr - a.picks * a.wr);
+
+    const scenarioFallbackPicks = [...(oppTeam.explorer.scenarios.all?.champion_picks ?? [])]
+      .filter(
+        (c) =>
+          activeOppNames.has(c.player) &&
+          c.picks > 0 &&
+          c.wr >= 0.5 &&
+          (c.wins >= 2 || c.picks >= 3)
+      )
+      .sort((a, b) => b.wins - a.wins || b.picks * b.wr - a.picks * a.wr);
+
+    const topPick = lineupPoolPicks[0] ?? scenarioFallbackPicks[0];
     if (topPick) {
       const wr = Math.round(topPick.wr * 100);
       items.push({
         kind: "ban",
-        tag: isTr ? "YASAKLA" : "BAN",
-        headline: isTr
-          ? `${trGenitive(topPick.player)} ${topPick.champion} önceliğini kontrol et`
-          : `Contest ${topPick.player}'s ${topPick.champion} priority`,
-        detail: isTr
-          ? `${oppTeam.team_name} ${topPick.champion} ile ${topPick.wins}/${topPick.picks} (%${wr}) oynuyor. İlk fazda cevap planın yoksa yasakla.`
-          : `${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}. Ban it in Phase 1 unless you have a prepared lane answer.`,
+        tag: "BAN",
+        headline: `Contest ${topPick.player}'s ${topPick.champion} priority`,
+        detail: `${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}. Ban it in Phase 1 unless you have a prepared lane answer.${topPick.picks < 8 ? " (Low sample)" : ""}`,
         champions: [topPick.champion],
         evidence: {
           k: topPick.wins,
           n: topPick.picks,
           wilson90: wilsonInterval90(topPick.wins, topPick.picks),
           grade: gradeFromSample(topPick.picks),
-          label: isTr ? `${topPick.wins}/${topPick.picks} maç` : `${topPick.wins}/${topPick.picks} games`,
+          label: `${topPick.wins}/${topPick.picks} games`,
+          teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
           champion: topPick.champion,
           receiptIds: topPick.receipt_ids ?? [],
@@ -464,7 +548,40 @@ export function buildOpponentBrief({
           workspace: "scouting",
           subTab: "flow",
           champion: topPick.champion,
-          label: isTr ? "Ban akışını gör →" : "See ban habits →",
+          label: "See ban habits →",
+        },
+      });
+    } else {
+      // Low-sample / winless opponent with no proven 2+ win signature pick -> default honestly to active patch OPs
+      const patchOps = Object.values(model.champions)
+        .filter((cm) => cm.patch_presence >= 0.3)
+        .sort((a, b) => b.patch_presence - a.patch_presence)
+        .slice(0, 2);
+      const totalN = Math.max(1, oppTeam.macro.games);
+      const totalK = Math.min(totalN, Math.max(0, oppTeam.macro.wins));
+      const opNames = patchOps.map((c) => c.name);
+      items.push({
+        kind: "ban",
+        tag: "BAN",
+        headline: `Default to active patch OPs vs ${oppTeam.team_name} (low sample)`,
+        detail: `${oppTeam.team_name} has no proven winning signature pick (≥2 wins) in ${oppTeam.macro.games} official GRID games (${oppTeam.macro.wins}W–${Math.max(0, oppTeam.macro.games - oppTeam.macro.wins)}L). Default Phase-1 bans to top patch priorities${opNames.length > 0 ? ` (${opNames.join(" / ")})` : ""} or live Scrim Intel threats.`,
+        champions: opNames,
+        evidence: {
+          k: totalK,
+          n: totalN,
+          wilson90: wilsonInterval90(totalK, totalN),
+          grade: "low_sample",
+          label: `Low sample — ${oppTeam.macro.games}g total`,
+          teamId: oppTeam.team_id,
+          teamName: oppTeam.team_name,
+          champion: opNames[0],
+          receiptIds: matchingGameLogIndices(oppTeam.game_log, () => true, 6),
+          gameLog: oppTeam.game_log,
+        },
+        drillDown: {
+          workspace: "scouting",
+          subTab: "flow",
+          label: "See ban habits →",
         },
       });
     }
@@ -475,11 +592,9 @@ export function buildOpponentBrief({
   const activeProtects = ourTeam.protect_our_picks.filter(
     (p) => starterNames.has(p.player_name) && p.games_n > 0
   );
-  const protectCandidates = (activeProtects.length > 0 ? activeProtects : ourTeam.protect_our_picks)
-    .filter((p) => p.games_n > 0)
+  const protectCandidates = activeProtects
     .slice()
     .sort((a, b) => {
-      // Prioritize highest opponent ban-rate with solid sample size
       const scoreA = a.ban_against_rate + (a.games_n >= 40 ? 0.03 : 0);
       const scoreB = b.ban_against_rate + (b.games_n >= 40 ? 0.03 : 0);
       return scoreB - scoreA;
@@ -494,31 +609,23 @@ export function buildOpponentBrief({
     const protectChamps = [topProtect.champion];
     if (secondProtect) protectChamps.push(secondProtect.champion);
 
-    const secondNoteEn = secondProtect
+    const secondNote = secondProtect
       ? ` ${secondProtect.player_name}'s ${secondProtect.champion} (${Math.round(secondProtect.ban_against_rate * 100)}%) is your backup protection priority.`
-      : "";
-    const secondNoteTr = secondProtect
-      ? ` ${trGenitive(secondProtect.player_name)} ${trPossessed(secondProtect.champion)} (%${Math.round(secondProtect.ban_against_rate * 100)}) ikinci hedef ban mıknatısı.`
       : "";
 
     items.push({
       kind: "protect",
-      tag: isTr ? "KORU" : "PROTECT",
-      headline: isTr
-        ? `${trGenitive(topProtect.player_name)} ${topProtect.champion} seçimini erken koru`
-        : `Protect ${topProtect.player_name}'s ${topProtect.champion} early`,
-      detail: isTr
-        ? `Rakipler ${trAccusative(topProtect.champion)} maçların %${ratePct}'ünde hedef banlıyor (${topProtect.banned_against_k}/${topProtect.games_n}, genel metadan +${excessPp} puan fazla). 1. Seçim sende ise erken al ya da ilk rotasyonda koru.${secondNoteTr}`
-        : `Opponents target-ban ${topProtect.champion} in ${ratePct}% of games (${topProtect.banned_against_k}/${topProtect.games_n}, +${excessPp}pp above global meta). Take it on 1st Pick or lock it early if left open.${secondNoteEn}`,
+      tag: "PROTECT",
+      headline: `Protect ${topProtect.player_name}'s ${topProtect.champion} early`,
+      detail: `Opponents target-ban ${topProtect.champion} in ${ratePct}% of games (${topProtect.banned_against_k}/${topProtect.games_n}, +${excessPp}pp above global meta). Take it on 1st Pick or lock it early if left open.${secondNote}`,
       champions: protectChamps,
       evidence: {
         k: topProtect.banned_against_k,
         n: topProtect.games_n,
         wilson90: topProtect.wilson_90 ?? wilsonInterval90(topProtect.banned_against_k, topProtect.games_n),
         grade: gradeFromSample(topProtect.games_n),
-        label: isTr
-          ? `${topProtect.banned_against_k}/${topProtect.games_n} ban`
-          : `${topProtect.banned_against_k}/${topProtect.games_n} banned`,
+        label: `${topProtect.banned_against_k}/${topProtect.games_n} banned`,
+        teamId: ourTeam.team_id,
         teamName: ourTeam.team_name,
         champion: topProtect.champion,
         receiptIds: topProtect.receipt_ids ?? [],
@@ -528,11 +635,10 @@ export function buildOpponentBrief({
         workspace: "scouting",
         subTab: "overview",
         champion: topProtect.champion,
-        label: isTr ? "Korumayı incele →" : "See protection plan →",
+        label: "See protection plan →",
       },
     });
   } else {
-    // Fallback to our highest-volume winning comfort pick
     const bestStarterPick = Object.values(ourLineup)
       .flatMap((pl) => pl.pool.map((entry) => ({ pl, entry })))
       .filter(({ entry }) => entry.games >= 2)
@@ -542,20 +648,17 @@ export function buildOpponentBrief({
       const { pl, entry } = bestStarterPick;
       items.push({
         kind: "protect",
-        tag: isTr ? "KORU" : "PROTECT",
-        headline: isTr
-          ? `${trGenitive(pl.player_name)} ${entry.champion} konforunu koru`
-          : `Anchor early draft around ${pl.player_name}'s ${entry.champion}`,
-        detail: isTr
-          ? `${pl.player_name} ${entry.champion} ile ${entry.wins}/${entry.games} (%${Math.round(entry.raw_wr * 100)}) kazanıyor. İlk fazda güvenilir açılış kartın.`
-          : `${pl.player_name} is ${entry.wins}/${entry.games} (${Math.round(entry.raw_wr * 100)}%) on ${entry.champion} — your cleanest comfort anchor in Phase 1.`,
+        tag: "PROTECT",
+        headline: `Anchor early draft around ${pl.player_name}'s ${entry.champion}`,
+        detail: `${pl.player_name} is ${entry.wins}/${entry.games} (${Math.round(entry.raw_wr * 100)}%) on ${entry.champion} — your cleanest comfort anchor in Phase 1.`,
         champions: [entry.champion],
         evidence: {
           k: entry.wins,
           n: entry.games,
           wilson90: entry.wilson_90 ?? wilsonInterval90(entry.wins, entry.games),
           grade: gradeFromSample(entry.games),
-          label: isTr ? `${entry.wins}/${entry.games} maç` : `${entry.wins}/${entry.games} games`,
+          label: `${entry.wins}/${entry.games} games`,
+          teamId: ourTeam.team_id,
           teamName: ourTeam.team_name,
           champion: entry.champion,
           receiptIds: entry.receipt_ids ?? [],
@@ -565,7 +668,7 @@ export function buildOpponentBrief({
           workspace: "scouting",
           subTab: "roster",
           champion: entry.champion,
-          label: isTr ? "Kadroyu gör →" : "See roster pools →",
+          label: "See roster pools →",
         },
       });
     }
@@ -574,9 +677,7 @@ export function buildOpponentBrief({
   // ── 3. SIDE / ORDER — 2026 First Selection Matrix ──────────────────────────
   const mat = oppTeam.explorer.side_order_matrix;
   const fs = oppTeam.coach_dna.first_selection_2026;
-  const cells = (
-    ["red_fp", "blue_fp", "red_sp", "blue_sp"] as const
-  )
+  const cells = (["red_fp", "blue_fp", "red_sp", "blue_sp"] as const)
     .map((key) => ({ key, ...mat[key] }))
     .filter((c) => c.games > 0);
 
@@ -585,7 +686,6 @@ export function buildOpponentBrief({
     const highVolCells = cells.filter((c) => c.games >= 6);
     const pool = highVolCells.length > 0 ? highVolCells : cells;
 
-    // Prefer calling out dangerous Red + 1st Pick if opponent actually thrives there with real sample
     const highlightRedFp =
       redFp.games >= 6 &&
       redFp.wr >= 0.6 &&
@@ -601,7 +701,7 @@ export function buildOpponentBrief({
 
     const bestPct = Math.round(bestCell.wr * 100);
     const bestLosses = bestCell.games - bestCell.wins;
-    const bestLabel = sideOrderLabel(bestCell.key, locale);
+    const bestLabel = sideOrderLabel(bestCell.key);
 
     const sideChar: "B" | "R" = bestCell.key.startsWith("blue") ? "B" : "R";
     const fpBit: 0 | 1 = bestCell.key.endsWith("fp") ? 1 : 0;
@@ -611,21 +711,19 @@ export function buildOpponentBrief({
       10
     );
 
-    const postLossNoteEn =
+    const postLossNote =
       fs.post_loss_opportunities >= 4 && fs.retained_first_pick_rate !== null
         ? ` After a loss, they take 1st Pick ${Math.round(fs.retained_first_pick_rate * 100)}% of the time.`
         : "";
-    const postLossNoteTr =
-      fs.post_loss_opportunities >= 4 && fs.retained_first_pick_rate !== null
-        ? ` Mağlubiyet sonrası %${Math.round(fs.retained_first_pick_rate * 100)} oranla 1. Seçimi alıyorlar.`
-        : "";
 
-    const oppHasDangerousSide = bestCell.wr >= 0.5;
+    const oppHasDangerousSide = bestCell.wr >= 0.5 && bestCell.wins > 0;
     // Align Prep Brief directly with the exact symmetric 2026 RoFS 2-Stage Minimax solver
-    // so Prep Brief and Stage Whiteboard / Scouting RoFS Minimax NEVER give contradictory orders!
+    // so Prep Brief, Stage Whiteboard, Scouting RoFS Minimax, and Live Draft NEVER contradict!
     const rofsSolution = solve2026RoFsMinimax({
       ourTeam,
       oppTeam,
+      ourLineup,
+      oppLineup,
       gameNumber: 1,
       selector: "us",
       model,
@@ -634,60 +732,46 @@ export function buildOpponentBrief({
     const rec = rofsSolution.recommended;
     const recFloorPct = (rec.ourMinimaxProb * 100).toFixed(1);
     const denialMatchesMinimax =
-      (bestCell.key.endsWith("fp") && rec.choiceId === "first_pick") ||
-      (bestCell.key === "blue_sp" && rec.choiceId === "blue_map") ||
-      (bestCell.key === "red_sp" && (rec.choiceId === "second_pick" || rec.choiceId === "red_map"));
+      (bestCell.key === "blue_fp" && (rec.choiceId === "blue_map" || rec.choiceId === "first_pick")) ||
+      (bestCell.key === "red_fp" && (rec.choiceId === "red_map" || rec.choiceId === "first_pick")) ||
+      (bestCell.key === "blue_sp" && (rec.choiceId === "blue_map" || rec.choiceId === "second_pick")) ||
+      (bestCell.key === "red_sp" && (rec.choiceId === "red_map" || rec.choiceId === "second_pick"));
 
-    const minimaxDirectiveEn = denialMatchesMinimax
-      ? `${rec.choiceLabel} (Minimax optimal, ${recFloorPct}% floor) so they cannot open on ${bestLabel}.`
-      : `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${rec.oppCounterLabel}) while respecting their ${bestLabel} split.`;
-    const minimaxDirectiveTr = denialMatchesMinimax
-      ? `Seçim hakkı sende iken "${rec.choiceLabel}" al (Minimax optimal, %${recFloorPct} taban) — böylece ${bestLabel} düzenine giremezler.`
-      : `Minimax optimal 1. aşama hamlesi "${rec.choiceLabel}" (%${recFloorPct} taban → ${rec.resultingCellLabel}; ${rec.oppCounterLabel}) — ${bestLabel} güçlerine dikkat et.`;
+    const minimaxDirective = !oppHasDangerousSide
+      ? `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${rec.oppCounterLabel}) to lock in our strongest side/order edge.`
+      : denialMatchesMinimax
+        ? `${rec.choiceLabel} (Minimax optimal, ${recFloorPct}% floor) — denying their ${bestLabel} split.`
+        : `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${rec.oppCounterLabel}) while respecting their ${bestLabel} split.`;
 
-    const weakNoteEn =
-      weakestCell && weakestCell.games >= 5
-        ? ` Their softest split is ${sideOrderLabel(weakestCell.key, locale)} (${Math.round(weakestCell.wr * 100)}%, ${weakestCell.wins}–${weakestCell.games - weakestCell.wins}).`
-        : "";
-    const weakNoteTr =
-      weakestCell && weakestCell.games >= 5
-        ? ` En zayıf düzenleri ${sideOrderLabel(weakestCell.key, locale)} (%${Math.round(weakestCell.wr * 100)}, ${weakestCell.wins}–${weakestCell.games - weakestCell.wins}).`
+    const weakNote =
+      weakestCell && weakestCell.games >= 5 && weakestCell.wr <= bestCell.wr - 0.04
+        ? ` Their softest split is ${sideOrderLabel(weakestCell.key)} (${Math.round(weakestCell.wr * 100)}%, ${weakestCell.wins}–${weakestCell.games - weakestCell.wins}).`
         : "";
 
-    const headlineEn =
+    const headline =
       oppHasDangerousSide && denialMatchesMinimax
         ? `Deny ${oppTeam.team_name} ${bestLabel} → ${rec.choiceLabel}`
         : oppHasDangerousSide
           ? `${rec.choiceLabel} vs ${oppTeam.team_name} (Watch ${bestLabel})`
           : `${rec.choiceLabel} vs ${oppTeam.team_name}`;
-    const headlineTr =
-      oppHasDangerousSide && denialMatchesMinimax
-        ? `${trDative(oppTeam.team_name)} ${bestLabel} bırakma → ${rec.choiceLabel}`
-        : oppHasDangerousSide
-          ? `${oppTeam.team_name} karşısında ${rec.choiceLabel} (${bestLabel} dikkat)`
-          : `${oppTeam.team_name} karşısında ${rec.choiceLabel}`;
 
-    const detailEn = oppHasDangerousSide
-      ? `${oppTeam.team_name} is ${bestCell.wins}–${bestLosses} (${bestPct}%) on ${bestLabel}.${postLossNoteEn} ${minimaxDirectiveEn}${weakNoteEn}${bestCell.games < 4 ? " (Low sample)" : ""}`
-      : `${oppTeam.team_name} struggles across every side/order split (peak ${bestPct}%, ${bestCell.wins}–${bestLosses} on ${bestLabel}).${postLossNoteEn} ${minimaxDirectiveEn}${bestCell.games < 4 ? " (Low sample)" : ""}`;
-    const detailTr = oppHasDangerousSide
-      ? `${oppTeam.team_name} ${bestLabel} oynarken ${bestCell.wins}–${bestLosses} (%${bestPct}).${postLossNoteTr} ${minimaxDirectiveTr}${weakNoteTr}${bestCell.games < 4 ? " (Düşük örneklem)" : ""}`
-      : `${oppTeam.team_name} tüm taraf/sıra düzenlerinde %50 altında kalıyor (en iyi %${bestPct}, ${bestCell.wins}–${bestLosses} · ${bestLabel}).${postLossNoteTr} ${minimaxDirectiveTr}${bestCell.games < 4 ? " (Düşük örneklem)" : ""}`;
+    const detail = oppHasDangerousSide
+      ? `${oppTeam.team_name} is ${bestCell.wins}–${bestLosses} (${bestPct}%) on ${bestLabel}.${postLossNote} ${minimaxDirective}${weakNote}${bestCell.games < 8 ? " (Low sample)" : ""}`
+      : `${oppTeam.team_name} struggles across every side/order split (peak ${bestPct}%, ${bestCell.wins}–${bestLosses} on ${bestLabel}).${postLossNote} ${minimaxDirective}${weakNote}${bestCell.games < 8 ? " (Low sample)" : ""}`;
 
     items.push({
       kind: "side",
-      tag: isTr ? "TARAF / SIRA" : "SIDE / ORDER",
-      headline: isTr ? headlineTr : headlineEn,
-      detail: isTr ? detailTr : detailEn,
+      tag: "SIDE / ORDER",
+      headline,
+      detail,
       champions: [],
       evidence: {
         k: bestCell.wins,
         n: bestCell.games,
         wilson90: wilsonInterval90(bestCell.wins, bestCell.games),
         grade: gradeFromSample(bestCell.games),
-        label: isTr
-          ? `${bestCell.wins}–${bestLosses} (%${bestPct})`
-          : `${bestCell.wins}–${bestLosses} (${bestPct}%)`,
+        label: `${bestCell.wins}–${bestLosses} (${bestPct}%)`,
+        teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
         receiptIds: receipts,
         gameLog: oppTeam.game_log,
@@ -696,7 +780,7 @@ export function buildOpponentBrief({
         workspace: "scouting",
         subTab: "flow",
         scenario: scenarioForSideKey(bestCell.key),
-        label: isTr ? "Taraf matrisini gör →" : "See side matrix →",
+        label: "See side matrix →",
       },
     });
   }
@@ -705,10 +789,12 @@ export function buildOpponentBrief({
   const jgStart = oppTeam.macro.jungle_start_top;
   const ganks = oppTeam.macro.first_gank_shares;
   const gankN = oppTeam.macro.first_gank_n;
-  const junglerName = oppLineup.jungle?.player_name ?? (isTr ? `${oppTeam.team_name} ormancısı` : `${oppTeam.team_name}'s jungler`);
+  const junglerName = oppLineup.jungle?.player_name ?? `${oppTeam.team_name}'s jungler`;
 
   if (jgStart && jgStart.n > 0) {
-    const startsTop = jgStart.rate >= 0.5;
+    const topRate = jgStart.rate;
+    const isEvenSplit = topRate >= 0.43 && topRate <= 0.57;
+    const startsTop = topRate >= 0.5;
     const startK = startsTop ? jgStart.k : jgStart.n - jgStart.k;
     const startPct = Math.round((startK / jgStart.n) * 100);
     const startWilson = startsTop
@@ -723,30 +809,65 @@ export function buildOpponentBrief({
     gankPairs.sort((a, b) => b[1] - a[1]);
     const [topGankLane, topGankShare] = gankPairs[0];
     const gankPct = Math.round(topGankShare * 100);
+    const gankLaneText = lanePlainName(topGankLane);
 
     const recentReceipts = matchingGameLogIndices(oppTeam.game_log, () => true, 10);
+    const grubsTime = oppTeam.has_2026 !== false ? "8:00" : "6:00";
 
-    const headline =
-      gankN >= 5
-        ? isTr
-          ? `${junglerName} ${startsTop ? "üstten" : "alttan"} başlayıp %${gankPct} ${lanePlainName(topGankLane, locale)} iniyor`
-          : `Track ${junglerName} ${startsTop ? "top-start" : "bot-start"} into ${lanePlainName(topGankLane, locale)} (${gankPct}%)`
-        : isTr
-          ? `${junglerName} %${startPct} ${startsTop ? "üst" : "alt"} kampta başlıyor`
+    const blueSum = oppTeam.explorer?.scenarios?.blue?.summary;
+    const redSum = oppTeam.explorer?.scenarios?.red?.summary;
+    const blueTop = blueSum?.jungle_start_top_rate ?? null;
+    const redTop = redSum?.jungle_start_top_rate ?? null;
+    const hasSideSplitParadox = Boolean(
+      blueSum &&
+        redSum &&
+        blueSum.jungle_start_n >= 6 &&
+        redSum.jungle_start_n >= 6 &&
+        blueTop !== null &&
+        redTop !== null &&
+        Math.abs(blueTop - redTop) >= 0.22
+    );
+
+    let headline: string;
+    let detail: string;
+
+    if (hasSideSplitParadox && blueTop !== null && redTop !== null && blueSum && redSum) {
+      const blueTopPct = Math.round(blueTop * 100);
+      const blueBotPct = Math.round((1 - blueTop) * 100);
+      const redTopPct = Math.round(redTop * 100);
+      const isRedBuffBothSides = blueTop <= 0.35 && redTop >= 0.65;
+
+      headline = isRedBuffBothSides
+        ? `${junglerName} starts Red Buff on both sides (${blueBotPct}% Bot on Blue · ${redTopPct}% Top on Red)`
+        : `${junglerName} switches Lv1 start by side (${blueTopPct}% Top on Blue · ${redTopPct}% Top on Red)`;
+
+      const gankTail =
+        gankN >= 5
+          ? `; first gank leans ${gankLaneText} (${gankPct}%, n=${gankN}).`
+          : `. Early ${grubsTime} Voidgrubs control sits at ${Math.round(oppTeam.macro.first_grubs.rate * 100)}%.`;
+
+      detail = `Side-dependent Lv1 pathing: ${junglerName} starts Top ${blueTopPct}% (${blueBotPct}% Bot) on Blue side (n=${blueSum.jungle_start_n}) vs ${redTopPct}% Top on Red side (n=${redSum.jungle_start_n})${gankTail}`;
+    } else {
+      headline = isEvenSplit
+        ? gankN >= 5
+          ? `Scout ${junglerName} Lv1 — splits starts 50/50, ${gankPct}% first gank ${gankLaneText}`
+          : `Scout ${junglerName} Lv1 — splits top/bot starts 50/50`
+        : gankN >= 5
+          ? `Track ${junglerName} ${startsTop ? "top-start" : "bot-start"} into ${gankLaneText} (${gankPct}%)`
           : `${junglerName} starts ${startsTop ? "top-side" : "bot-side"} camps ${startPct}% of games`;
 
-    const detail =
-      gankN >= 5
-        ? isTr
-          ? `${junglerName} maçların %${startPct}'inde ${startsTop ? "üst" : "alt"} kampta başlıyor (${startK}/${jgStart.n}) ve ilk gankini %${gankPct} ${lanePlainName(topGankLane, locale)} atıyor (n=${gankN}). 3:00 öncesi ${lanePlainName(topGankLane, locale)} görüşünü hazır tut.`
-          : `${junglerName} opens ${startsTop ? "top" : "bot"} camps in ${startPct}% of games (${startK}/${jgStart.n}) and hits ${lanePlainName(topGankLane, locale)} on ${gankPct}% of first ganks (n=${gankN}). Have river vision set on ${lanePlainName(topGankLane, locale)} before 3:00.`
-        : isTr
-          ? `${junglerName} maçların %${startPct}'inde ${startsTop ? "üst" : "alt"} kampta başlıyor (${startK}/${jgStart.n}). İlk 8:00 Voidgrubs oranı %${Math.round(oppTeam.macro.first_grubs.rate * 100)}.`
-          : `${junglerName} starts ${startsTop ? "top" : "bot"} camps ${startPct}% of the time (${startK}/${jgStart.n}). Early 8:00 Voidgrubs control sits at ${Math.round(oppTeam.macro.first_grubs.rate * 100)}%.`;
+      detail = isEvenSplit
+        ? gankN >= 5
+          ? `${junglerName} splits top/bot camp starts evenly (${startK}/${jgStart.n}, ${startPct}%), so early ward tracking is essential; first gank leans ${gankLaneText} (${gankPct}%, n=${gankN}).`
+          : `${junglerName} splits top/bot camp starts evenly (${startK}/${jgStart.n}, ${startPct}%), so early ward tracking is essential. Early ${grubsTime} Voidgrubs control sits at ${Math.round(oppTeam.macro.first_grubs.rate * 100)}%.`
+        : gankN >= 5
+          ? `${junglerName} opens ${startsTop ? "top" : "bot"} camps in ${startPct}% of games (${startK}/${jgStart.n}) and hits ${gankLaneText} on ${gankPct}% of first ganks (n=${gankN}). Have river vision set on ${gankLaneText} before 3:00.`
+          : `${junglerName} starts ${startsTop ? "top" : "bot"} camps ${startPct}% of the time (${startK}/${jgStart.n}). Early ${grubsTime} Voidgrubs control sits at ${Math.round(oppTeam.macro.first_grubs.rate * 100)}%.`;
+    }
 
     items.push({
       kind: "macro",
-      tag: isTr ? "ERKEN OYUN" : "EARLY GAME",
+      tag: "EARLY GAME",
       headline,
       detail,
       champions: oppLineup.jungle?.pool?.[0]?.champion ? [oppLineup.jungle.pool[0].champion] : [],
@@ -755,7 +876,8 @@ export function buildOpponentBrief({
         n: jgStart.n,
         wilson90: startWilson,
         grade: gradeFromSample(jgStart.n),
-        label: isTr ? `${startK}/${jgStart.n} başlangıç` : `${startK}/${jgStart.n} starts`,
+        label: `${startK}/${jgStart.n} starts`,
+        teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
         receiptIds: recentReceipts,
         gameLog: oppTeam.game_log,
@@ -763,7 +885,7 @@ export function buildOpponentBrief({
       drillDown: {
         workspace: "scouting",
         subTab: "macro",
-        label: isTr ? "2D Vadi Makro Haritası →" : "2D Rift Macro Map →",
+        label: "2D Rift Macro Map →",
       },
     });
   }
@@ -772,7 +894,7 @@ export function buildOpponentBrief({
   const effectivePlans =
     bo5Plans && bo5Plans.length === 5
       ? bo5Plans
-      : autoFillBo5Series("comfort_first", ourTeam, oppTeam, model);
+      : autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup);
   const oppCliffs = computeFearlessRoleCliff(oppLineup, effectivePlans);
   const ourCliffs = computeFearlessRoleCliff(ourLineup, effectivePlans);
 
@@ -785,57 +907,83 @@ export function buildOpponentBrief({
   })[0];
 
   if (tightest) {
-    const ourSameRole = ourCliffs.find((c) => c.role === tightest.role);
-    const remG4 = tightest.byGameRemaining[3] ?? tightest.totalComfort;
-    const remG5 = tightest.byGameRemaining[4] ?? tightest.totalComfort;
     const roleName = roleLabel(tightest.role, locale);
-    const hitGame = tightest.cliffGame ?? (remG4 <= 3 ? 4 : 5);
-    const ourEdgeEn =
-      ourSameRole && ourSameRole.totalComfort > tightest.totalComfort
-        ? ` ${ourSameRole.playerName} holds ${ourSameRole.totalComfort} comfort picks in the same lane, so dragging the series deep favors you.`
-        : ` Pinching ${roleName} in Games 1–2 forces them onto off-comfort picks by Game ${hitGame}.`;
-    const ourEdgeTr =
-      ourSameRole && ourSameRole.totalComfort > tightest.totalComfort
-        ? ` Aynı koridorda ${trGenitive(ourSameRole.playerName)} ${ourSameRole.totalComfort} konfor seçimi var; seriyi uzatmak sana avantaj.`
-        : ` İlk 2 maçta ${fullRoleName(tightest.role, locale)} havuzunu sıkıştırmak onları Maç ${hitGame}'te konfor dışına iter.`;
+    const isLowSampleRoster = oppTeam.macro.games < 10 && tightest.totalComfort === 0;
 
-    const denom = Math.max(1, tightest.playedDistinct, tightest.totalComfort);
-    const kSafe = Math.min(tightest.totalComfort, denom);
+    if (isLowSampleRoster) {
+      const teamGamesN = Math.max(1, oppTeam.macro.games);
+      const playerGamesK = Math.min(teamGamesN, Math.max(0, tightest.playerGames));
+      items.push({
+        kind: "fearless",
+        tag: "FEARLESS",
+        headline: `Low sample (${oppTeam.macro.games} games total) — scout ${oppTeam.team_name}'s Fearless depth`,
+        detail: `${oppTeam.team_name} has only ${oppTeam.macro.games} official GRID games recorded (${tightest.playerName} has ${tightest.playerGames}g / ${tightest.playedDistinct} distinct picks in ${roleName}), so 3+ game comfort thresholds are not populated yet. Check Scrim Intel / SoloQ pools before committing to an early Fearless pinch.`,
+        champions: tightest.topChamps.slice(0, 2),
+        evidence: {
+          k: playerGamesK,
+          n: teamGamesN,
+          grade: "low_sample",
+          label: `Low sample — ${oppTeam.macro.games} games total`,
+          teamId: oppTeam.team_id,
+          teamName: oppTeam.team_name,
+          champion: tightest.topChamps[0],
+          receiptIds: tightest.receiptIds,
+          gameLog: oppTeam.game_log,
+        },
+        drillDown: {
+          workspace: "plan",
+          role: tightest.role,
+          label: "Open series plan →",
+        },
+      });
+    } else {
+      const ourSameRole = ourCliffs.find((c) => c.role === tightest.role);
+      const remG4 = tightest.byGameRemaining[3] ?? tightest.totalComfort;
+      const remG5 = tightest.byGameRemaining[4] ?? tightest.totalComfort;
+      const hitGame = tightest.cliffGame ?? (remG4 <= 3 ? 4 : 5);
+      const ourEdge =
+        ourSameRole && ourSameRole.totalComfort > tightest.totalComfort
+          ? ` ${ourSameRole.playerName} holds ${ourSameRole.totalComfort} comfort picks in the same lane, so dragging the series deep favors you.`
+          : ` Pinching ${roleName} in Games 1–2 forces them onto off-comfort picks by Game ${hitGame}.`;
 
-    const hasDrop = remG4 < tightest.totalComfort || remG5 < tightest.totalComfort;
-    const detailEn = hasDrop
-      ? `${tightest.playerName} has ${tightest.totalComfort} proven comfort picks (3+ games), dropping to ${remG4} left by Game 4 and ${remG5} by Game 5.${ourEdgeEn}`
-      : `${tightest.playerName} holds only ${tightest.totalComfort} proven comfort picks (3+ games) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses their Game 4–5 pool.${ourEdgeEn}`;
-    const detailTr = hasDrop
-      ? `${trGenitive(tightest.playerName)} 3+ maçlık ${tightest.totalComfort} konfor şampiyonu var; Bo5 planında Maç 4'e ${remG4}, Maç 5'e ${remG5} tane kalıyor.${ourEdgeTr}`
-      : `${trGenitive(tightest.playerName)} ${fullRoleName(tightest.role, locale)} havuzunda yalnızca ${tightest.totalComfort} kanıtlı (3+ maç) konfor şampiyonu var; Maç 1–3'te bu rolü hedeflemek Maç 4–5 havuzunu daraltır.${ourEdgeTr}`;
+      const denom = Math.max(1, tightest.playedDistinct, tightest.totalComfort);
+      const kSafe = Math.min(tightest.totalComfort, denom);
 
-    items.push({
-      kind: "fearless",
-      tag: isTr ? "FEARLESS" : "FEARLESS",
-      headline: isTr
-        ? `${trGenitive(tightest.playerName)} (${roleName}) konfor havuzu Maç ${hitGame}'te daralıyor`
-        : `Pinch ${tightest.playerName} (${roleName}) — pool thins by Game ${hitGame}`,
-      detail: isTr ? detailTr : detailEn,
-      champions: tightest.topChamps.slice(0, 2),
-      evidence: {
-        k: kSafe,
-        n: denom,
-        grade: gradeFromSample(Math.max(tightest.playerGames, denom)),
-        label: isTr
-          ? `${tightest.totalComfort} konfor · ${tightest.playerGames}m`
-          : `${tightest.totalComfort} comfort · ${tightest.playerGames}g`,
-        teamName: oppTeam.team_name,
-        champion: tightest.topChamps[0],
-        receiptIds: tightest.receiptIds,
-        gameLog: oppTeam.game_log,
-      },
-      drillDown: {
-        workspace: "plan",
-        role: tightest.role,
-        label: isTr ? "Seri planını aç →" : "Open series plan →",
-      },
-    });
+      const isDeepRoster = remG5 >= 4;
+      const hasDrop = remG4 < tightest.totalComfort || remG5 < tightest.totalComfort;
+      const headline = isDeepRoster
+        ? `Deep Fearless pools across all 5 lanes (narrowest: ${tightest.playerName}, ${roleName})`
+        : `Pinch ${tightest.playerName} (${roleName}) — pool thins by Game ${hitGame}`;
+      const detail = isDeepRoster
+        ? `Even ${oppTeam.team_name}'s narrowest role (${tightest.playerName}, ${tightest.totalComfort} comfort picks) keeps ${remG5} proven picks through Game 5 — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.`
+        : hasDrop
+          ? `${tightest.playerName} has ${tightest.totalComfort} proven comfort picks (3+ games), dropping to ${remG4} left by Game 4 and ${remG5} by Game 5.${ourEdge}`
+          : `${tightest.playerName} holds only ${tightest.totalComfort} proven comfort picks (3+ games) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses their Game 4–5 pool.${ourEdge}`;
+
+      items.push({
+        kind: "fearless",
+        tag: "FEARLESS",
+        headline,
+        detail,
+        champions: tightest.topChamps.slice(0, 2),
+        evidence: {
+          k: kSafe,
+          n: denom,
+          grade: gradeFromSample(tightest.playerGames),
+          label: `${tightest.totalComfort} comfort · ${tightest.playerGames}g`,
+          teamId: oppTeam.team_id,
+          teamName: oppTeam.team_name,
+          champion: tightest.topChamps[0],
+          receiptIds: tightest.receiptIds,
+          gameLog: oppTeam.game_log,
+        },
+        drillDown: {
+          workspace: "plan",
+          role: tightest.role,
+          label: "Open series plan →",
+        },
+      });
+    }
   }
 
   return items;
@@ -845,7 +993,7 @@ export function formatBriefMarkdown({
   ourTeam,
   oppTeam,
   items,
-  locale,
+  locale = "en",
   h2h,
   coachNotes,
   scrimIntel,
@@ -853,18 +1001,13 @@ export function formatBriefMarkdown({
   ourTeam: TeamDossier;
   oppTeam: TeamDossier;
   items: BriefItem[];
-  locale: Locale;
+  locale?: Locale;
   h2h?: H2HOpponentRecord;
   coachNotes?: CoachNote[];
   scrimIntel?: ScrimIntelEntry[];
 }): string {
-  const isTr = locale === "tr";
-  const header = isTr
-    ? `# d-Rift 60 Saniyelik Rakip Brifingi: ${ourTeam.team_name} vs ${oppTeam.team_name}`
-    : `# d-Rift 60-Second Matchup Brief: ${ourTeam.team_name} vs ${oppTeam.team_name}`;
-  const meta = isTr
-    ? `Rakip Koç: ${oppTeam.coach_dna.active_regime.head_coach} | Elo: ${Math.round(ourTeam.elo)} vs ${Math.round(oppTeam.elo)}${h2h ? ` | H2H: ${h2h.series_wins}–${h2h.series_losses} seri (${h2h.wins}G–${h2h.games - h2h.wins}M)` : ""}`
-    : `Opponent Coach: ${oppTeam.coach_dna.active_regime.head_coach} | Elo: ${Math.round(ourTeam.elo)} vs ${Math.round(oppTeam.elo)}${h2h ? ` | H2H: ${h2h.series_wins}–${h2h.series_losses} series (${h2h.wins}W–${h2h.games - h2h.wins}L)` : ""}`;
+  const header = `# d-Rift 60-Second Matchup Brief: ${ourTeam.team_name} vs ${oppTeam.team_name}`;
+  const meta = `Opponent Coach: ${oppTeam.coach_dna.active_regime.head_coach} | Elo: ${Math.round(ourTeam.elo)} vs ${Math.round(oppTeam.elo)}${h2h ? ` | H2H: ${h2h.series_wins}–${h2h.series_losses} series (${h2h.wins}W–${h2h.games - h2h.wins}L)` : ""}`;
 
   const lines = [
     header,
@@ -877,16 +1020,9 @@ export function formatBriefMarkdown({
   ];
 
   if (scrimIntel && scrimIntel.length > 0) {
-    lines.push("", isTr ? "## Scrim / Gizli Pick İstihbaratı" : "## Scrim / Pocket-Pick Intel");
+    lines.push("", "## Scrim / Pocket-Pick Intel");
     for (const entry of scrimIntel) {
-      const badge =
-        entry.threat === "must_ban"
-          ? isTr
-            ? "MUTLAK BAN"
-            : "MUST-BAN"
-          : isTr
-            ? "RADAR"
-            : "WATCH";
+      const badge = entry.threat === "must_ban" ? "MUST-BAN" : "WATCH";
       lines.push(
         `- [${badge}] ${entry.playerName} (${roleLabel(entry.role, locale)}) — ${entry.champion}${entry.note ? `: ${entry.note}` : ""}`
       );
@@ -894,7 +1030,7 @@ export function formatBriefMarkdown({
   }
 
   if (coachNotes && coachNotes.length > 0) {
-    lines.push("", isTr ? "## Koç Notları" : "## Coach Notes");
+    lines.push("", "## Coach Notes");
     for (const note of coachNotes.slice(0, 5)) {
       lines.push(`- [${note.target}] ${note.text}`);
     }

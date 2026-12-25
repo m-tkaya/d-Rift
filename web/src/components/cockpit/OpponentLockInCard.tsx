@@ -57,7 +57,6 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
   model,
   locale,
 }: OpponentLockInCardProps) {
-  const isTr = locale === "tr";
   const [expanded, setExpanded] = useState(true);
 
   const canPickCounter = Boolean(
@@ -87,7 +86,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#DC2626]">
-                {isTr ? `${oppTeam.team_name} SEÇİM OKUMASI` : `${oppTeam.team_name} PICK READ`}
+                {oppTeam.team_name} PICK READ
               </span>
               <span className="font-broadcast text-[17px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none">
                 {intel.champion}
@@ -131,10 +130,10 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
             type="button"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
-            aria-label={expanded ? (isTr ? "Daralt" : "Collapse") : isTr ? "Genişlet" : "Expand"}
+            aria-label={expanded ? "Collapse" : "Expand"}
             className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2 py-1 text-[10.5px] font-semibold text-[#334155] hover:bg-[#EEF0F4] hover:text-[#0F172A] cursor-pointer"
           >
-            <span>{expanded ? (isTr ? "Gizle" : "Hide") : isTr ? "Detay" : "Details"}</span>
+            <span>{expanded ? "Hide" : "Details"}</span>
             <ChevronDown
               className={`h-3 w-3 transition-transform duration-150 ${
                 expanded ? "rotate-180" : ""
@@ -164,14 +163,14 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                 </span>
               ))}
               <span className="font-mono text-[10px] text-[#64748B] tabular-nums">
-                ({intel.patchPresencePct}% {isTr ? "meta" : "meta"})
+                ({intel.patchPresencePct}% meta)
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-1">
               <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#64748B]">
                 <UserCheck className="h-3 w-3 text-[#DC2626]" />
-                <span>{isTr ? "Rakip Kadro:" : "Opp Roster:"}</span>
+                <span>Opp Roster:</span>
               </span>
               {intel.rosterMatches.length > 0 ? (
                 intel.rosterMatches.map((m) => (
@@ -190,7 +189,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                     </span>
                     {m.isOffMetaRole && (
                       <span className="rounded bg-[#A21CAF] px-1 text-[9px] font-bold uppercase text-white">
-                        {isTr ? "CEP" : "OFF-META"}
+                        OFF-META
                       </span>
                     )}
                   </span>
@@ -198,7 +197,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#DC2626]">
                   <ShieldAlert className="h-3 w-3" />
-                  {isTr ? "İlk 5'te 0 resmi maç (meta/scrim denemesi)" : "0 pro games on starters (meta/scrim pull)"}
+                  0 pro games on starters (meta/scrim pull)
                 </span>
               )}
             </div>
@@ -211,13 +210,11 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                 <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[10.5px] font-bold text-[#047857]">
                   <span className="inline-flex items-center gap-1">
                     <Swords className="h-3 w-3" />
-                    <span>
-                      {isTr ? "Açık Counter Seçeneklerimiz" : "Best Open Counters (Us)"}
-                    </span>
+                    <span>Best Open Counters (Us)</span>
                   </span>
                   {canPickCounter && (
                     <span className="text-[9.5px] font-mono uppercase text-[#059669]">
-                      {isTr ? "Tıkla · Seç" : "Click to Pick"}
+                      Click to Pick
                     </span>
                   )}
                 </div>
@@ -239,26 +236,18 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               <span className="break-words">{ctr.champion}</span>
                               {ctr.counterType === "scaling_counter" && (
                                 <span
-                                  title={
-                                    isTr
-                                      ? "Erken koridorda altın gerisinde kalır ancak oyun sonu ölçeklenmeyle maçı kazanır"
-                                      : "Concedes early lane gold (negative GD@14) but outscales to win the game"
-                                  }
+                                  title="Concedes early lane gold (negative GD@14) but outscales to win the game"
                                   className="rounded bg-[#EDE9FE] px-1 py-px font-mono text-[8.5px] font-bold uppercase text-[#6D28D9]"
                                 >
-                                  {isTr ? "Ölçeklenir" : "Outscales"}
+                                  Outscales
                                 </span>
                               )}
                               {showElo && (
                                 <span
-                                  title={
-                                    isTr
-                                      ? "Takım gücü (Elo) arındırılmış saf koridor kazanma üstünlüğü (Delta-2)"
-                                      : "Pure lane win-rate edge after adjusting for team Elo (LoLalytics Delta-2)"
-                                  }
+                                  title="Pure lane win-rate edge after adjusting for team Elo (LoLalytics Delta-2)"
                                   className="font-mono text-[9.5px] text-[#059669] tabular-nums"
                                 >
-                                  +{ctr.eloEdgePct}% {isTr ? "avantaj" : "edge"}
+                                  +{ctr.eloEdgePct}% edge
                                 </span>
                               )}
                               {showGd && ctr.avgGd14 !== null && (
@@ -273,9 +262,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               <span
                                 title={
                                   ctr.lowSample
-                                    ? isTr
-                                      ? `Düşük örneklem (${ctr.games} pro maç) — dikkatli yorumla`
-                                      : `Low pro sample (${ctr.games} games) — interpret cautiously`
+                                    ? `Low pro sample (${ctr.games} games) — interpret cautiously`
                                     : `${ctr.games} pro games`
                                 }
                                 className={`font-mono text-[8.5px] tabular-nums ${
@@ -291,9 +278,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               {ctr.ourPlayerName} ({roleLabel(ctr.role, locale)}) ·{" "}
                               {ctr.ourPlayerGames > 0
                                 ? `${ctr.ourPlayerGames}g ${ctr.ourPlayerWrPct}%`
-                                : isTr
-                                  ? "Meta counter (0g)"
-                                  : "Meta counter (0g)"}
+                                : "Meta counter (0g)"}
                             </div>
                           </div>
                         </>
@@ -319,9 +304,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                   </div>
                 ) : (
                   <div className="text-[10.5px] text-[#64748B]">
-                    {isTr
-                      ? "Açık rollerimizde ≥4 maçlık doğrulanmış lane counter yok."
-                      : "No ≥4g verified open-role lane counters available."}
+                    No ≥4g verified open-role lane counters available.
                   </div>
                 )}
               </div>
@@ -330,13 +313,11 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                 <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[10.5px] font-bold text-[#B45309]">
                   <span className="inline-flex items-center gap-1">
                     <Link2 className="h-3 w-3" />
-                    <span>
-                      {isTr ? "Açılan 2v2 Sinerji Tehditleri" : "Unlocked 2v2 Threats (Opp)"}
-                    </span>
+                    <span>Unlocked 2v2 Threats (Opp)</span>
                   </span>
                   {canBanThreat && (
                     <span className="text-[9.5px] font-mono uppercase text-[#D97706]">
-                      {isTr ? "Tıkla · Banla" : "Click to Ban"}
+                      Click to Ban
                     </span>
                   )}
                 </div>
@@ -389,9 +370,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                   </div>
                 ) : (
                   <div className="text-[10.5px] text-[#64748B]">
-                    {isTr
-                      ? "Rakibin açık rollerinde yüksek sinerjili ikili tehdit yok."
-                      : "No open-role high-lift 2v2 synergy threats remaining."}
+                    No open-role high-lift 2v2 synergy threats remaining.
                   </div>
                 )}
               </div>
@@ -404,36 +383,34 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
               <div className="inline-flex min-w-0 flex-wrap items-center gap-1 font-bold text-[#1D4ED8]">
                 <Compass className="h-3.5 w-3.5 shrink-0" />
                 <span className="break-words">
-                  {isTr ? "0–14dk Ormancı Planı" : "0–14m Jungler Plan"} (
+                  0–14m Jungler Plan (
                   {intel.junglerMacro.isChampionSpecific
                     ? `${intel.junglerMacro.junglerName}${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""}`
-                    : isTr
-                      ? `Takım Tabanı${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.junglerName} ${intel.junglerMacro.rosterGames} maç`
-                      : `Team Baseline${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.rosterGames}g on ${intel.junglerMacro.junglerName}`}
+                    : `Team Baseline${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.rosterGames}g on ${intel.junglerMacro.junglerName}`}
                   )
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10.5px] text-[#334155] tabular-nums">
                 <span>
-                  {isTr ? "Üst Başl." : "Top Start"}{" "}
+                  Top Start{" "}
                   <strong className="text-[#0F172A]">{intel.junglerMacro.startTopPct}%</strong>
                 </span>
                 {intel.junglerMacro.primaryGankLane && (
                   <span>
-                    {isTr ? "İlk Gank" : "1st Gank"}{" "}
+                    1st Gank{" "}
                     <strong className="text-[#B45309]">
                       {roleLabel(intel.junglerMacro.primaryGankLane, locale)}
                     </strong>
                   </span>
                 )}
                 <span>
-                  {isTr ? "Grubs/Ejder" : "Grubs/Drake"}{" "}
+                  Grubs/Drake{" "}
                   <strong className="text-[#1D4ED8]">
                     {intel.junglerMacro.grubsPct}% / {intel.junglerMacro.drakePct}%
                   </strong>
                 </span>
                 <span>
-                  {isTr ? "Plaka" : "Plates"}{" "}
+                  Plates{" "}
                   <strong className="text-[#0F172A]">
                     {roleLabel(intel.junglerMacro.strongPlateLane, locale)}
                   </strong>

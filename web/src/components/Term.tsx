@@ -15,12 +15,12 @@ interface TermProps {
  * Accessible inline glossary term with crisp hover + keyboard-focus tooltip.
  * Eliminates unexplained LoL / analytics jargon across primary coaching screens.
  */
-export function Term({ id, locale, children, className = "" }: TermProps) {
+export function Term({ id, children, className = "" }: TermProps) {
   const [open, setOpen] = useState(false);
   const tooltipId = useId();
   const entry = getGlossaryEntry(id);
-  const title = locale === "tr" ? entry.shortTr : entry.shortEn;
-  const desc = locale === "tr" ? entry.descTr : entry.descEn;
+  const title = entry.shortEn;
+  const desc = entry.descEn;
 
   return (
     <span

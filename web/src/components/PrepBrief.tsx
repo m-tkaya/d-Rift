@@ -29,6 +29,7 @@ import { Term } from "./Term";
 import {
   buildOpponentBrief,
   formatBriefMarkdown,
+  resolveSymmetricH2H,
   type BriefItem,
   type BriefItemKind,
 } from "@/lib/brief-engine";
@@ -39,7 +40,7 @@ import {
   type ScrimIntelEntry,
   type ScrimThreatLevel,
 } from "@/lib/pro-coach";
-import { fmtGameShort, fmtWL, t } from "@/lib/i18n";
+import { fmtWL, t } from "@/lib/i18n";
 import type { ScoutingSubTab } from "@/lib/search-engine";
 import type {
   ActiveWorkspace,
@@ -99,6 +100,7 @@ interface PrepBriefProps {
   showcaseSeries: ShowcaseSeries[];
   patchIntel: PatchIntelBundle;
   model: DraftModelBundle;
+  top5Pct?: string;
   locale: Locale;
 }
 
@@ -171,9 +173,9 @@ export function PrepBrief({
   showcaseSeries,
   patchIntel,
   model,
+  top5Pct,
   locale,
 }: PrepBriefProps) {
-  const isTr = locale === "tr";
   const [noteInput, setNoteInput] = useState("");
   const [noteFormOpen, setNoteFormOpen] = useState(false);
   const [briefPerspective, setBriefPerspective] = useState<"attack" | "self_scout">("attack");
@@ -183,7 +185,6 @@ export function PrepBrief({
   }, [ourTeam.team_id, oppTeam.team_id]);
 
   const isSelfScout = briefPerspective === "self_scout";
-  const ourShort = ourTeam.team_name.split(" ")[0];
   const oppShort = oppTeam.team_name.split(" ")[0];
 
   const featuredMatchups = useMemo(() => {
@@ -234,7 +235,9 @@ export function PrepBrief({
     return Object.values(model.champions).sort((a, b) => b.patch_presence - a.patch_presence)[0];
   }, [briefItems, oppTeam, model.champions]);
 
-  const h2h = ourTeam.h2h_by_opp?.[oppTeam.team_id];
+  const h2h = useMemo(() => resolveSymmetricH2H(ourTeam, oppTeam), [ourTeam, oppTeam]);
+  const briefOurTeam = isSelfScout ? oppTeam : ourTeam;
+  const briefOppTeam = isSelfScout ? ourTeam : oppTeam;
 
   const oppScrimIntel = useMemo(
     () => getTeamScrimIntel(scrimIntel, oppTeam.team_id),
@@ -296,11 +299,11 @@ export function PrepBrief({
 
   const handleCopyBrief = () => {
     const md = formatBriefMarkdown({
-      ourTeam: isSelfScout ? oppTeam : ourTeam,
-      oppTeam: isSelfScout ? ourTeam : oppTeam,
+      ourTeam: briefOurTeam,
+      oppTeam: briefOppTeam,
       items: briefItems,
       locale,
-      h2h: isSelfScout ? oppTeam.h2h_by_opp?.[ourTeam.team_id] : h2h,
+      h2h: isSelfScout ? resolveSymmetricH2H(oppTeam, ourTeam) : h2h,
       coachNotes: matchupNotes,
       scrimIntel: isSelfScout ? [] : oppScrimIntel,
     });
@@ -314,9 +317,13 @@ export function PrepBrief({
     const wilsonText = item.evidence.wilson90
       ? ` · 90% CI ${Math.round(item.evidence.wilson90[0] * 100)}–${Math.round(item.evidence.wilson90[1] * 100)}%`
       : "";
+    const resolvedTeamId =
+      item.evidence.teamId ??
+      (item.kind === "protect" ? briefOurTeam.team_id : briefOppTeam.team_id);
     onInspectEvidence({
       title: item.headline,
       subtitle: `${item.evidence.label}${wilsonText}`,
+      teamId: resolvedTeamId,
       teamName: item.evidence.teamName,
       champion: item.evidence.champion,
       receiptIds: item.evidence.receiptIds,
@@ -335,7 +342,7 @@ export function PrepBrief({
     onAddCoachNote("team", oppTeam.team_name, trimmed);
     setNoteInput("");
     toast.success(
-      isTr ? "Koç notu kaydedildi (Sahne Kâğıdına eklendi)." : "Coach note saved (synced to Stage Sheet).",
+      "Coach note saved (synced to Stage Sheet).",
       { duration: 1800 }
     );
   };
@@ -401,7 +408,9 @@ export function PrepBrief({
 
           {/* One-Sentence Product Value Proposition (P1-1) */}
           <p className="text-[12.5px] sm:text-[13px] text-[#CBD5E1]/95 leading-snug">
-            {t(locale, "prep_value_tagline")}
+            {top5Pct
+              ? `60-second Fearless Bo5 prep: opponent brief, series plan, and a live draft assistant predicting ${top5Pct}% of pro moves — backed by 1,697 official GRID matches.`
+              : t(locale, "prep_value_tagline")}
           </p>
 
           {/* Matchup Headline + Team Picker Capsule in One Tight Row */}
@@ -434,12 +443,12 @@ export function PrepBrief({
                   </span>
                 ) : (
                   <span className="text-[#94A3B8]">
-                    {isTr ? "İlk 2026 karşılaşması" : "First 2026 meeting"}
+                    First 2026 meeting
                   </span>
                 )}
                 <span className="text-white/25">·</span>
                 <span>
-                  {isTr ? "Rakip Koç:" : "Opp Coach:"}{" "}
+                  Opp Coach:{" "}
                   <strong className="text-white font-semibold">
                     {oppTeam.coach_dna.active_regime.head_coach}
                   </strong>
@@ -504,19 +513,9 @@ export function PrepBrief({
         >
           <ShieldAlert className="h-4 w-4 shrink-0 text-[#D97706]" />
           <span>
-            {isTr ? (
-              <>
-                <strong>Sezonlar Arası Karşılaştırma:</strong>{" "}
-                {ourTeam.team_name} ({ourTeam.active_era_label}) vs {oppTeam.team_name} ({oppTeam.active_era_label}).{" "}
-                2025 dönemli takımlarda 2026 <em>First Selection</em> (Red+FP / Blue+SP) maçı bulunmadığından taraf/sıra ve yama farklarını bu bağlamda yorumlayın.
-              </>
-            ) : (
-              <>
-                <strong>Cross-Season Matchup:</strong>{" "}
-                {ourTeam.team_name} ({ourTeam.active_era_label}) vs {oppTeam.team_name} ({oppTeam.active_era_label}).{" "}
-                2025-only rosters have 0 games under 2026 <em>First Selection</em> (Red+FP / Blue+SP) — interpret side/order & patch-meta gaps accordingly.
-              </>
-            )}
+            <strong>Cross-Season Matchup:</strong>{" "}
+            {ourTeam.team_name} ({ourTeam.active_era_label}) vs {oppTeam.team_name} ({oppTeam.active_era_label}).{" "}
+            2025-only rosters have 0 games under 2026 <em>First Selection</em> (Red+FP / Blue+SP) — interpret side/order & patch-meta gaps accordingly.
           </span>
         </div>
       )}
@@ -539,7 +538,7 @@ export function PrepBrief({
             {/* Local Perspective Toggle */}
             <div
               role="group"
-              aria-label={isTr ? "Brifing bakış açısı" : "Brief perspective"}
+              aria-label="Brief perspective"
               className="inline-flex items-center rounded-lg border border-[#E2E5EC] bg-[#EEF0F4] p-0.5 text-[11.5px]"
             >
               <button
@@ -553,7 +552,7 @@ export function PrepBrief({
                 }`}
               >
                 <span>
-                  {isTr ? `${t(locale, "brief_mode_attack")}: ${oppShort}` : `${t(locale, "brief_mode_attack")} ${oppShort}`}
+                  {t(locale, "brief_mode_attack")} {oppShort}
                 </span>
               </button>
               <button
@@ -600,9 +599,7 @@ export function PrepBrief({
               <ShieldAlert className="h-4 w-4 shrink-0 text-[#D97706]" />
               <span>
                 <strong className="text-[#0F172A]">{t(locale, "brief_self_scout_banner_title")}</strong>{" "}
-                {isTr
-                  ? `${oppTeam.team_name} koçunun ${ourTeam.team_name} aleyhine vurabileceği 5 zayıf nokta. Seri Planı ve Canlı Draftta takımın ${ourShort} olarak sabit kalır.`
-                  : `How ${oppTeam.team_name} can attack ${ourTeam.team_name} — your active team stays locked as ${ourTeam.team_name} across Bo5 Plan & Live Draft.`}
+                How {oppTeam.team_name} can attack {ourTeam.team_name} — your active team stays locked as {ourTeam.team_name} across Bo5 Plan & Live Draft.
               </span>
             </div>
             <button
@@ -623,7 +620,7 @@ export function PrepBrief({
                 <div className="flex flex-col items-start gap-2 shrink-0 w-[108px] sm:w-[116px]">
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-[#DDD6FE] bg-white px-2 py-0.5 text-[10.5px] font-bold tracking-wide text-[#6D28D9]">
                     <Radar className="h-3 w-3 shrink-0 text-[#7C3AED]" />
-                    <span>{isTr ? "SCRIM" : "SCRIM INTEL"}</span>
+                    <span>SCRIM INTEL</span>
                   </span>
                   <div className="flex items-center gap-1.5">
                     {oppScrimIntel.slice(0, 2).map((entry) => (
@@ -647,14 +644,14 @@ export function PrepBrief({
               </div>
               <div className="flex flex-wrap md:flex-col md:items-end items-center justify-between gap-2 shrink-0 pl-0 md:pl-4">
                 <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-white px-2.5 py-1 text-[11px] font-bold text-[#6D28D9]">
-                  {isTr ? "Koç Scrim Okuması · Lokal" : "Coach Scrim Read · Local"}
+                  Coach Scrim Read · Local
                 </span>
                 <button
                   type="button"
                   onClick={() => onNavigate("draft")}
                   className="text-[11.5px] font-semibold text-[#6D28D9] hover:text-[#4C1D95] transition-colors cursor-pointer"
                 >
-                  {isTr ? "Canlı Draftta test et →" : "Test in Live Draft →"}
+                  Test in Live Draft →
                 </button>
               </div>
             </div>
@@ -682,22 +679,40 @@ export function PrepBrief({
                     </span>
                     {item.champions.length > 0 && (
                       <div className="flex items-center gap-1.5">
-                        {item.champions.slice(0, 2).map((champ) => (
-                          <button
-                            key={champ}
-                            type="button"
-                            onClick={() => onOpenFilmRoom({ champion: champ })}
-                            aria-label={`${champ} — ${t(locale, "film_inspect_champ_hint")}`}
-                            title={`${champ} — ${t(locale, "film_inspect_champ_hint")}`}
-                            className="tactical-btn rounded-lg cursor-pointer hover:ring-2 hover:ring-[#1D4ED8]/50"
-                          >
-                            <ChampAvatar
-                              name={champ}
-                              ddKey={model.champions[champ]?.dd_key}
-                              size="sm"
-                            />
-                          </button>
-                        ))}
+                        {item.champions.slice(0, 2).map((champ) => {
+                          const avatarTeamId =
+                            item.evidence.teamId ??
+                            (item.kind === "protect"
+                              ? briefOurTeam.team_id
+                              : briefOppTeam.team_id);
+                          const avatarTeamName =
+                            item.evidence.teamName ||
+                            (item.kind === "protect"
+                              ? briefOurTeam.team_name
+                              : briefOppTeam.team_name);
+                          return (
+                            <button
+                              key={champ}
+                              type="button"
+                              onClick={() =>
+                                onOpenFilmRoom({
+                                  champion: champ,
+                                  teamId: avatarTeamId,
+                                  teamName: avatarTeamName,
+                                })
+                              }
+                              aria-label={`${champ} — ${t(locale, "film_inspect_champ_hint")}`}
+                              title={`${champ} — ${t(locale, "film_inspect_champ_hint")}`}
+                              className="tactical-btn rounded-lg cursor-pointer hover:ring-2 hover:ring-[#1D4ED8]/50"
+                            >
+                              <ChampAvatar
+                                name={champ}
+                                ddKey={model.champions[champ]?.dd_key}
+                                size="sm"
+                              />
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -710,6 +725,52 @@ export function PrepBrief({
                     <p className="mt-1 text-[13px] text-[#475569] leading-relaxed">
                       {item.detail}
                     </p>
+                    {item.kind === "ban" && item.fallbacks && item.fallbacks.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wide text-[#64748B]">
+                          If banned → pivots to:
+                        </span>
+                        {item.fallbacks.slice(0, 3).map((fb) => {
+                          const wrPct = Math.round(fb.wr * 100);
+                          const losses = Math.max(0, fb.games - fb.wins);
+                          return (
+                            <button
+                              key={`${fb.playerName}-${fb.champion}`}
+                              type="button"
+                              onClick={() =>
+                                onOpenFilmRoom({
+                                  champion: fb.champion,
+                                  playerName: fb.playerName,
+                                  teamId: item.evidence.teamId ?? briefOppTeam.team_id,
+                                  teamName: item.evidence.teamName || briefOppTeam.team_name,
+                                })
+                              }
+                              title={`${fb.playerName} fallback when ${fb.forChampion} is banned (${fb.wins}–${losses}, ${wrPct}%)`}
+                              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D8DCE6] bg-[#F8F9FB] px-2 py-0.5 text-[11px] font-medium text-[#0F172A] hover:border-[#1D4ED8]/60 hover:bg-[#EFF6FF] cursor-pointer tabular-nums"
+                            >
+                              <ChampAvatar
+                                name={fb.champion}
+                                ddKey={model.champions[fb.champion]?.dd_key}
+                                size="xs"
+                                className="!h-4 !w-4"
+                              />
+                              <span className="font-semibold">{fb.champion}</span>
+                              <span
+                                className={`font-mono text-[10.5px] ${
+                                  wrPct >= 60
+                                    ? "text-[#059669] font-semibold"
+                                    : wrPct < 45
+                                      ? "text-[#DC2626]"
+                                      : "text-[#475569]"
+                                }`}
+                              >
+                                {fb.wins}–{losses} ({wrPct}%)
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -775,9 +836,7 @@ export function PrepBrief({
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               {matchupNotes.length === 0 ? (
                 <span className="text-[11.5px] text-[#64748B]">
-                  {isTr
-                    ? "Maç öncesi notlar Sahne Beyaz Tahtasına ve A4 çıktısına aktarılır."
-                    : "Pre-match coach notes sync to your Stage Whiteboard & A4 print sheet."}
+                  Pre-match coach notes sync to your Stage Whiteboard & A4 print sheet.
                 </span>
               ) : (
                 matchupNotes.slice(0, 4).map((note) => (
@@ -805,7 +864,7 @@ export function PrepBrief({
               className="tactical-btn inline-flex items-center gap-1 rounded-xl border border-white/[0.11] bg-white/[0.05] px-2.5 py-1 text-[11.5px] font-medium text-[#CBD5E1] hover:bg-white/[0.11] hover:text-white cursor-pointer shrink-0"
             >
               <Plus className="h-3.5 w-3.5 text-[#38BDF8]" />
-              <span>{noteFormOpen ? (isTr ? "Kapat" : "Close") : t(locale, "prep_add_note")}</span>
+              <span>{noteFormOpen ? "Close" : t(locale, "prep_add_note")}</span>
             </button>
           </div>
           {noteFormOpen && (
@@ -848,7 +907,7 @@ export function PrepBrief({
             </span>
             <div className="min-w-0">
               <div className="text-[11px] font-semibold text-[#0284C7]">
-                {isTr ? "Adım 2" : "Step 2"}
+                Step 2
               </div>
               <div className="text-[15px] font-bold truncate">{t(locale, "prep_cta_plan")}</div>
             </div>
@@ -867,7 +926,7 @@ export function PrepBrief({
             </span>
             <div className="min-w-0">
               <div className="text-[11px] font-semibold text-[#7DD3FC]">
-                {isTr ? "Adım 3" : "Step 3"}
+                Step 3
               </div>
               <div className="text-[15px] font-bold truncate">{t(locale, "prep_cta_draft")}</div>
             </div>
@@ -886,7 +945,7 @@ export function PrepBrief({
             </span>
             <div className="min-w-0">
               <div className="text-[11px] font-medium text-[#94A3B8]">
-                {isTr ? "IF–THEN · A4 · .json Paket" : "IF–THEN · 1-Page A4 · .json"}
+                IF–THEN · 1-Page A4 · .json
               </div>
               <div className="text-[15px] font-bold truncate">{t(locale, "whiteboard_btn")}</div>
             </div>
@@ -908,7 +967,7 @@ export function PrepBrief({
               className="tactical-btn inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/30 bg-[#10B981]/12 px-3 py-1 text-[11.5px] font-semibold text-[#6EE7B7] hover:bg-[#10B981]/20 cursor-pointer"
             >
               <Bot className="h-3.5 w-3.5" />
-              <span>{isTr ? "AI'ya Karşı Prova" : "Spar vs Live AI"}</span>
+              <span>Spar vs Live AI</span>
             </button>
             <button
               type="button"
@@ -916,7 +975,7 @@ export function PrepBrief({
               className="tactical-btn inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-3 py-1 text-[11.5px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/20 cursor-pointer"
             >
               <Play className="h-3.5 w-3.5" />
-              <span>{isTr ? "Gerçek 2026 Maçını Oynat" : "Replay Real 2026 Match"}</span>
+              <span>Replay Real 2026 Match</span>
             </button>
           </div>
         </div>
@@ -935,7 +994,7 @@ export function PrepBrief({
                   <span className="text-[#64748B]">vs</span>
                   <span className="font-semibold text-[#FDA4AF] truncate">{g.redName}</span>
                   <span className="font-mono text-[10.5px] text-[#94A3B8]">
-                    {fmtGameShort(g.gameNumber, locale)} · v{g.patch}
+                    Game {g.gameNumber} · v{g.patch}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">

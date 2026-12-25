@@ -7,11 +7,11 @@ Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 (Category 2:
 ![Top-5 Accuracy](https://img.shields.io/badge/2026%20Holdout%20Top--5-55.05%25-059669?style=flat-square)
 ![Fearless G3-5](https://img.shields.io/badge/Ban--Sheet%20Rerank%20Top--5-81.9%25-1D4ED8?style=flat-square)
 ![GRID Matches](https://img.shields.io/badge/Official%20GRID%20Games-1%2C697%20(44%20Teams)-0E1014?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-80%20Vitest%20%2B%2030%20Pytest%20%2B%2014%20Kotlin%20(124)-059669?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-86%20Vitest%20%2B%2033%20Pytest%20%2B%2021%20Kotlin%20(140)-059669?style=flat-square)
 ![Runtime Cost](https://img.shields.io/badge/Runtime%20Cost-%240%20%C2%B7%20Zero%20API%20Keys-0E1014?style=flat-square)
 ![JetBrains](https://img.shields.io/badge/JetBrains-Kotlin%20IDE%20Plugin%20%2B%20MCP%20%2B%20Qodana%20%2B%20Air-000000?style=flat-square)
 
-> **Product Thesis:** d-Rift finishes a pro LoL coach's opponent prep in 60 seconds, blueprints the full 5-game Hard Fearless series upfront across all **173 legal Patch 16.24.1 champions**, and predicts the opponent's next live draft move with **55.05% Top-5 accuracy** out of 156 pro-seen champions (`+16.89 pp` over patch meta; **62.6% Top-3 / 81.9% Top-5** on pre-match Ban-Sheet Reranking; verified on `8,860` held-out 2026 pro draft turns with zero future leakage) — paired with a native **Kotlin JetBrains IDE Plugin (`jetbrains-plugin/`)** and **6-tool read-only MCP server** at **\$0 runtime cost**.
+> **Product Thesis:** d-Rift finishes a pro LoL coach's opponent prep in 60 seconds, blueprints the full 5-game Hard Fearless series upfront across all **173 legal Patch 16.24.1 champions**, and predicts the opponent's next live draft move with **55.05% Top-5 accuracy** out of 156 pro-seen champions (**GRID-only, zero external Oracle's Elixir/web scraping**; `+16.89 pp` over patch meta; **62.6% Top-3 / 81.9% Top-5** on pre-match Ban-Sheet Reranking; verified on `8,860` held-out 2026 pro draft turns with zero future leakage) — paired with a native **Kotlin JetBrains IDE Plugin (`jetbrains-plugin/`)** and **6-tool read-only MCP server** at **\$0 runtime cost**.
 
 > **Judge Fast-Path:** See [`docs/JUDGING_MAP.md`](docs/JUDGING_MAP.md) for a 90-second walkthrough across all 5 official judging criteria, [`DESIGN.md`](DESIGN.md) for the bespoke Studio Contrast & Broadcast Obsidian design system, and [`docs/jetbrains/junie-sessions.md`](docs/jetbrains/junie-sessions.md) + [`AI_SHOWCASE.md`](AI_SHOWCASE.md) for verified PyCharm 2026.3 + JetBrains Air + Qodana evidence.
 
@@ -52,8 +52,8 @@ All models and statistics are computed directly from the official GRID starter c
 | **Symmetric Pre-Game + Draft Win Model** (`all w ≥ 0`, `intercept = 0.0`) | `0.6906` (Side) / `0.6516` (Elo+Side, `Acc 66.0%`) | **`LogLoss 0.6491`** (`Brier 0.2259`, `Acc 65.5%`, **`MaxSymErr = 0.0`**) |
 | **Post-Draft / Pre-Game Early-Macro Holdout (`n = 885 / 443 / 444`)** | Fair Side / Elo+Side Priors | **GD@14 Lead `61.4%` vs `60.7%` Elo+Side (LL `0.6634` vs `0.6735`) · Jungle Start `75.6%` (ties Side majority; High-Conf `79.05%` vs `76.65%`, LL `0.5538` vs `0.5626`) · First Dragon `60.4%` vs `60.1%` Side (pre-game)** |
 | **Python Backtest === Live TS === MCP Parity** (`5` golden slots / `40` ranks) | — | **40/40 Exact Rank Match · Max Prob Diff `≤ 0.0005`** |
-| **GRID Telemetry Sync & Public Bundle Budget (`NFR-02`)** | `< 4.00 MB` limit | **Median GD@14 Delta `±0s` · Public Split JSONs `3.95 MB` (`173` champions)** |
-| **Automated Verification Suite (3 Languages)** | — | **`30/30 pytest` · `80/80 vitest` · `14/14 Kotlin JUnit 5` (**`124` tests**) · `verify_compliance.py` PASS (`0/0`)** |
+| **GRID Telemetry Sync & Public Bundle Budget (`NFR-02`)** | `< 4.00 MiB` raw / `< 900 KiB` gz | **Median GD@14 Delta `±0s` · Public Split JSONs `3.96 MiB` raw / `678 KiB` gzipped (`173` champions)** |
+| **Automated Verification Suite (3 Languages)** | — | **`33/33 pytest` · `86/86 vitest` · `21/21 Kotlin JUnit 5` (**`140` tests**) · `verify_compliance.py` PASS (`0/0`)** |
 
 ### Scientific Honesty: Why Win Probability Is Context, Not the Headline
 
@@ -99,7 +99,7 @@ Per the official Cloud9 × GRID starter repository license, raw GRID event feeds
 
 ```text
 d-rift/
-├── .github/workflows/ci.yml     # Automated 30 pytest, 80 vitest, 14 Kotlin JUnit 5, Next.js build, plugin build, compliance & Qodana CI
+├── .github/workflows/ci.yml     # Automated 33 pytest, 86 vitest, 21 Kotlin JUnit 5, Next.js build, plugin build, compliance & Qodana CI
 ├── jetbrains-plugin/            # Native Kotlin IntelliJ/PyCharm IDE plugin (*.drift.json linter, Alt+Enter pivots & d-Rift Scout Tool Window)
 ├── examples/                    # Ready-to-inspect sample Coach Pack (`c9-vs-lyon-bo5.drift.json`) for IDE quick-fix demo
 ├── .idea/                       # JetBrains PyCharm & WebStorm project & 6 runConfigurations (incl. MCP)
@@ -135,18 +135,21 @@ git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hacka
 cd ../stl-hackathon-2026-grid-starter && git sparse-checkout set lol meta && cd ../d-Rift
 ```
 
-Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the full compliance & test gate (`30/30 pytest`, `80/80 vitest`, `14/14 Kotlin`, `< 4.00 MB`, zero raw GRID leakage, non-negative symmetric weights):
+Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the automated compliance & test gates (`33/33 pytest` + `86/86 vitest` via `verify_compliance.py`, plus `21/21 Kotlin` via Gradle on JDK 21 — `140` total tests, `< 4.00 MiB` raw / `< 900 KiB` gzipped, zero raw GRID leakage, non-negative symmetric weights):
 
 ```bash
 python -m venv etl/.venv
 # Windows PowerShell: etl\.venv\Scripts\Activate.ps1  |  macOS/Linux: source etl/.venv/bin/activate
 pip install -e "./etl[dev]"
 
-# Optional: rebuild public aggregates + gitignored local Film Room cache (~80s)
+# Optional: rebuild public aggregates + gitignored local Film Room cache (~2-3 min)
 PYTHONPATH=etl/src python -m drift_etl.build_all --data-dir ../stl-hackathon-2026-grid-starter
 
-# Run automated compliance & test verification gate
+# Run automated compliance & Python + Web test gate
 python scripts/verify_compliance.py
+
+# Run native Kotlin JetBrains IDE plugin tests & build .zip (requires JDK 21)
+cd jetbrains-plugin && ./gradlew test buildPlugin --no-daemon
 ```
 
 ### Connect d-Rift to JetBrains PyCharm AI Assistant / Junie via Read-Only MCP (`$0`)

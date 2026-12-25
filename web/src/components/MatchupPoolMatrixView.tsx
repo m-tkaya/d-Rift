@@ -56,32 +56,31 @@ interface MatchupPoolMatrixViewProps {
 type MatrixFilter = "all" | "contested" | "flex" | "blind" | "tagged";
 
 function badgeMeta(
-  item: PoolMatrixChampItem,
-  isTr: boolean
+  item: PoolMatrixChampItem
 ): { label: string; cls: string; isOverride: boolean } {
   if (item.coachOverride) {
     switch (item.coachOverride) {
       case "ban":
         return {
-          label: isTr ? "KOÇ: BAN" : "COACH: BAN",
+          label: "COACH: BAN",
           cls: "border-[#F43F5E]/60 bg-[#F43F5E]/25 text-[#FECDD3]",
           isOverride: true,
         };
       case "S":
         return {
-          label: isTr ? "KOÇ: S-PRIO" : "COACH: S",
+          label: "COACH: S",
           cls: "border-[#F59E0B]/60 bg-[#F59E0B]/25 text-[#FEF3C7]",
           isOverride: true,
         };
       case "A":
         return {
-          label: isTr ? "KOÇ: A-KONFOR" : "COACH: A",
+          label: "COACH: A",
           cls: "border-[#38BDF8]/60 bg-[#38BDF8]/25 text-[#E0F2FE]",
           isOverride: true,
         };
       case "pocket":
         return {
-          label: isTr ? "KOÇ: POCKET" : "COACH: POCKET",
+          label: "COACH: POCKET",
           cls: "border-[#A78BFA]/60 bg-[#A78BFA]/25 text-[#EDE9FE]",
           isOverride: true,
         };
@@ -97,13 +96,13 @@ function badgeMeta(
   switch (item.autoBadge) {
     case "ban":
       return {
-        label: isTr ? "HEDEF BAN" : "TARGET BAN",
+        label: "TARGET BAN",
         cls: "border-[#F43F5E]/40 bg-[#F43F5E]/16 text-[#FDA4AF]",
         isOverride: false,
       };
     case "priority":
       return {
-        label: isTr ? "S · ÖNCELİK" : "S · PRIO",
+        label: "S · PRIO",
         cls: "border-[#F59E0B]/40 bg-[#F59E0B]/16 text-[#FDE68A]",
         isOverride: false,
       };
@@ -115,7 +114,7 @@ function badgeMeta(
       };
     case "blind":
       return {
-        label: isTr ? "KÖR SEÇİM" : "BLIND",
+        label: "BLIND",
         cls: "border-[#38BDF8]/35 bg-[#38BDF8]/14 text-[#BAE6FD]",
         isOverride: false,
       };
@@ -127,7 +126,7 @@ function badgeMeta(
       };
     default:
       return {
-        label: isTr ? "KONFOR" : "COMFORT",
+        label: "COMFORT",
         cls: "border-white/12 bg-white/[0.06] text-[#CBD5E1]",
         isOverride: false,
       };
@@ -153,7 +152,6 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
   model,
   locale,
 }: MatchupPoolMatrixViewProps) {
-  const isTr = locale === "tr";
   const [filter, setFilter] = useState<MatrixFilter>("all");
   const [editingKey, setEditingKey] = useState<string | null>(null);
 
@@ -214,30 +212,19 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
   const handleCopyPoolSheet = () => {
     const md = formatPoolMatrixMarkdown({ ourTeam, oppTeam, rows, locale });
     if (!navigator.clipboard?.writeText) {
-      toast.error(
-        isTr
-          ? "Pano erişimi bu tarayıcıda desteklenmiyor."
-          : "Clipboard access is unavailable in this browser."
-      );
+      toast.error("Clipboard access is unavailable in this browser.");
       return;
     }
     navigator.clipboard
       .writeText(md)
-      .then(() =>
-        toast.success(
-          isTr
-            ? "5 koridor Havuz & Tier panosu panoya kopyalandı."
-            : "5-lane Champion Pool & Tier sheet copied."
-        )
-      )
-      .catch(() =>
-        toast.error(isTr ? "Pano erişimi engellendi." : "Clipboard access blocked.")
-      );
+      .then(() => toast.success("5-lane Champion Pool & Tier sheet copied."))
+      .catch(() => toast.error("Clipboard access blocked."));
   };
 
   const renderChampCard = (
     teamId: string,
     teamName: string,
+    playerId: string,
     playerName: string,
     role: Role,
     side: "our" | "opp",
@@ -246,7 +233,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
     const key = poolOverrideKey(teamId, role, item.champion);
     const editId = `${side}:${key}`;
     const isEditing = editingKey === editId;
-    const badge = badgeMeta(item, isTr);
+    const badge = badgeMeta(item);
     const gd = item.avgGd14;
 
     return (
@@ -288,7 +275,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                 )}
                 {item.contested && (
                   <span
-                    title={isTr ? "İki oyuncu da oynuyor (Ortak Çekişmeli)" : "Played by both laners (Contested)"}
+                    title="Played by both laners (Contested)"
                     className="rounded bg-amber-500/22 px-1 py-0.2 font-mono text-[8.5px] font-bold text-amber-200 shrink-0"
                   >
                     2×
@@ -307,8 +294,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                             : "text-[#CBD5E1]"
                       }
                     >
-                      {fmtWL(item.wins, item.games - item.wins, locale)} (
-                      {isTr ? `%${item.wrPct}` : `${item.wrPct}%`})
+                      {fmtWL(item.wins, item.games - item.wins, locale)} ({item.wrPct}%)
                     </span>
                     {gd !== null && Math.abs(gd) >= 120 && (
                       <span className={gd >= 0 ? "text-[#7DD3FC]" : "text-[#FB7185]"}>
@@ -318,9 +304,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                     )}
                   </>
                 ) : (
-                  <span className="text-[#C4B5FD]">
-                    {isTr ? "Scrim Kaydı" : "Scrim Read"}
-                  </span>
+                  <span className="text-[#C4B5FD]">Scrim Read</span>
                 )}
               </div>
             </div>
@@ -375,7 +359,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                   }}
                   className="rounded-md px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8] hover:text-white cursor-pointer"
                 >
-                  {isTr ? "Oto" : "Auto"}
+                  Auto
                 </button>
               )}
             </div>
@@ -387,13 +371,15 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                   champion: item.champion,
                   teamId,
                   teamName,
+                  playerId,
                   playerName,
+                  role,
                 })
               }
               className="inline-flex items-center gap-1 rounded-md border border-[#A78BFA]/35 bg-[#A78BFA]/15 px-2 py-0.5 text-[10px] font-semibold text-[#DDD6FE] hover:bg-[#A78BFA]/28 cursor-pointer"
             >
               <Film className="h-2.5 w-2.5" />
-              <span>{isTr ? "Maçlar" : "Film"}</span>
+              <span>Film</span>
             </button>
           </div>
         )}
@@ -410,20 +396,16 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
                 <Layers className="h-3 w-3" />
-                <span>{isTr ? "KOÇ ŞAMPİYON HAVUZU" : "COACH POOL SHEET"}</span>
+                <span>COACH POOL SHEET</span>
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/12 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-amber-200">
                 <Swords className="h-3 w-3" />
-                <span>
-                  {totalContested} {isTr ? "ortak çekişmeli" : "contested picks"}
-                </span>
+                <span>{totalContested} contested picks</span>
               </span>
               {customCount > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/35 bg-[#A78BFA]/15 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#DDD6FE]">
                   <Tag className="h-3 w-3" />
-                  <span>
-                    {customCount} {isTr ? "özel koç etiketi" : "custom tags"}
-                  </span>
+                  <span>{customCount} custom tags</span>
                 </span>
               )}
             </div>
@@ -442,16 +424,12 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                 onClick={() => {
                   onClearMatchupOverrides([ourTeam.team_id, oppTeam.team_id]);
                   setEditingKey(null);
-                  toast.info(
-                    isTr
-                      ? "Bu eşleşmedeki özel koç etiketleri sıfırlandı."
-                      : "Cleared custom coach tier tags for this matchup."
-                  );
+                  toast.info("Cleared custom coach tier tags for this matchup.");
                 }}
                 className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.11] bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#CBD5E1] hover:bg-white/[0.1] hover:text-white cursor-pointer"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>{isTr ? "Etiketleri Sıfırla" : "Reset Tags"}</span>
+                <span>Reset Tags</span>
               </button>
             )}
             <button
@@ -460,14 +438,14 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
               className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.11] bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E2E8F0] hover:bg-white/[0.1] hover:text-white cursor-pointer"
             >
               <ClipboardCopy className="h-3.5 w-3.5 text-[#38BDF8]" />
-              <span>{isTr ? "Panoyu Kopyala" : "Copy Sheet"}</span>
+              <span>Copy Sheet</span>
             </button>
             <button
               type="button"
               onClick={onNavigateDraft}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-1.5 text-[12px] font-bold text-[#05070B] hover:bg-[#F1F5F9] cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/80 bg-white px-3.5 py-1.5 text-[12px] font-bold text-[#05070B] shadow-sm hover:bg-[#F1F5F9] cursor-pointer"
             >
-              <span>{isTr ? "Canlı Drafta Geç" : "Live Draft"}</span>
+              <span>Live Draft</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -478,11 +456,11 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                ["all", isTr ? "Tüm Havuz" : "All Pools"],
-                ["contested", isTr ? `Ortak Çekişmeli (${totalContested})` : `Contested (${totalContested})`],
-                ["flex", isTr ? "Flex (2+ Rol)" : "Flex (2+ Roles)"],
-                ["blind", isTr ? "Kör Seçime Güvenli" : "Blind-Safe"],
-                ["tagged", isTr ? `Koç / Scrim (${taggedCount})` : `Coach / Scrim (${taggedCount})`],
+                ["all", "All Pools"],
+                ["contested", `Contested (${totalContested})`],
+                ["flex", "Flex (2+ Roles)"],
+                ["blind", "Blind-Safe"],
+                ["tagged", `Coach / Scrim (${taggedCount})`],
               ] as const
             ).map(([id, lbl]) => {
               const active = filter === id;
@@ -507,19 +485,19 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
           <div className="hidden xl:flex items-center gap-3 text-[11px] text-[#94A3B8]">
             <span className="inline-flex items-center gap-1">
               <Ban className="h-3 w-3 text-[#FB7185]" />
-              {isTr ? "Hedef Ban" : "Target Ban"}
+              Target Ban
             </span>
             <span className="inline-flex items-center gap-1">
               <Sparkles className="h-3 w-3 text-[#FDE68A]" />
-              {isTr ? "S · Öncelik" : "S · Priority"}
+              S · Priority
             </span>
             <span className="inline-flex items-center gap-1">
               <Shield className="h-3 w-3 text-[#7DD3FC]" />
-              {isTr ? "Kör Seçim" : "Blind-Safe"}
+              Blind-Safe
             </span>
             <span className="inline-flex items-center gap-1">
               <Radar className="h-3 w-3 text-[#C4B5FD]" />
-              {isTr ? "Flex / Scrim" : "Flex / Scrim"}
+              Flex / Scrim
             </span>
           </div>
         </div>
@@ -562,7 +540,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                   {row.contestedChamps.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1">
                       <span className="text-amber-200/90 font-semibold">
-                        {isTr ? "Çekişmeli:" : "Contested:"}
+                        Contested:
                       </span>
                       {row.contestedChamps.slice(0, 3).map((ch) => (
                         <span
@@ -583,7 +561,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                           : "bg-white/[0.06] text-[#94A3B8]"
                     }`}
                   >
-                    {isTr ? "3+m Havuz:" : "3+g Depth:"} {depthDelta > 0 ? `+${depthDelta}` : depthDelta}
+                    3+g Depth: {depthDelta > 0 ? `+${depthDelta}` : depthDelta}
                   </span>
                 </div>
               </div>
@@ -598,7 +576,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                     </span>
                     <span className="font-mono text-[#94A3B8] tabular-nums">
                       {fmtWL(row.ourPlayer.wins, row.ourPlayer.games - row.ourPlayer.wins, locale)} ·{" "}
-                      {row.ourPlayer.played_distinct} {isTr ? "şamp." : "unique"}
+                      {row.ourPlayer.played_distinct} unique
                     </span>
                   </div>
                   {ourVisible.length > 0 ? (
@@ -607,6 +585,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                         renderChampCard(
                           ourTeam.team_id,
                           ourTeam.team_name,
+                          row.ourPlayer.player_id,
                           row.ourPlayer.player_name,
                           row.role,
                           "our",
@@ -616,9 +595,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                     </div>
                   ) : (
                     <div className="rounded-xl border border-white/[0.05] bg-white/[0.015] px-3 py-4 text-center text-[11.5px] text-[#64748B]">
-                      {isTr
-                        ? "Bu filtreye uyan şampiyon yok."
-                        : "No champions match this filter."}
+                      No champions match this filter.
                     </div>
                   )}
                 </div>
@@ -631,7 +608,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                     </span>
                     <span className="font-mono text-[#94A3B8] tabular-nums">
                       {fmtWL(row.oppPlayer.wins, row.oppPlayer.games - row.oppPlayer.wins, locale)} ·{" "}
-                      {row.oppPlayer.played_distinct} {isTr ? "şamp." : "unique"}
+                      {row.oppPlayer.played_distinct} unique
                     </span>
                   </div>
                   {oppVisible.length > 0 ? (
@@ -640,6 +617,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                         renderChampCard(
                           oppTeam.team_id,
                           oppTeam.team_name,
+                          row.oppPlayer.player_id,
                           row.oppPlayer.player_name,
                           row.role,
                           "opp",
@@ -649,9 +627,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                     </div>
                   ) : (
                     <div className="rounded-xl border border-white/[0.05] bg-white/[0.015] px-3 py-4 text-center text-[11.5px] text-[#64748B]">
-                      {isTr
-                        ? "Bu filtreye uyan şampiyon yok."
-                        : "No champions match this filter."}
+                      No champions match this filter.
                     </div>
                   )}
                 </div>

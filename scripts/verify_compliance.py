@@ -8,6 +8,7 @@ automated test suites. Exit code 0 = PASS, non-zero = FAIL.
 
 from __future__ import annotations
 
+import gzip
 import json
 import subprocess
 import sys
@@ -131,23 +132,27 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
         warnings.append("[DATA] web/public/data not created yet (expected before Phase 2).")
         return
     total_bytes = 0
+    total_gzip_bytes = 0
     for jf in data_dir.rglob("*.json"):
-        size = jf.stat().st_size
-        total_bytes += size
+        raw_bytes = jf.read_bytes()
+        total_bytes += len(raw_bytes)
+        total_gzip_bytes += len(gzip.compress(raw_bytes, compresslevel=6))
         try:
-            with jf.open("r", encoding="utf-8") as f:
-                head = f.read(4096)
-                if '"sequenceNumber"' in head and '"seriesState"' in head:
-                    errors.append(
-                        f"[COMP-01] Raw GRID event envelope detected inside {jf.relative_to(data_dir)}!"
-                    )
-                f.seek(0)
-                json.load(f)
+            head = raw_bytes[:4096].decode("utf-8", errors="ignore")
+            if '"sequenceNumber"' in head and '"seriesState"' in head:
+                errors.append(
+                    f"[COMP-01] Raw GRID event envelope detected inside {jf.relative_to(data_dir)}!"
+                )
+            json.loads(raw_bytes.decode("utf-8"))
         except Exception as exc:
             errors.append(f"[DATA] Invalid JSON in {jf.relative_to(data_dir)}: {exc}")
     if total_bytes >= 4 * 1024 * 1024:
         errors.append(
-            f"[NFR-02] Uncompressed web/public/data size is {total_bytes / (1024*1024):.2f} MB >= 4.00 MB limit."
+            f"[NFR-02] Uncompressed web/public/data size is {total_bytes / (1024*1024):.2f} MiB >= 4.00 MiB limit."
+        )
+    if total_gzip_bytes >= 900 * 1024:
+        errors.append(
+            f"[NFR-02] Gzipped web/public/data size is {total_gzip_bytes / 1024:.1f} KiB >= 900 KiB limit."
         )
 
     model_file = data_dir / "draft_model.json"
@@ -180,6 +185,15 @@ def check_attributions(errors: list[str], warnings: list[str]) -> None:
     else:
         warnings.append("[COMP-04] README.md not created yet.")
 
+    web_src = REPO_ROOT / "web" / "src"
+    if web_src.is_dir():
+        has_web_disclaimer = any(
+            RIOT_DISCLAIMER_FRAGMENT in p.read_text(encoding="utf-8", errors="ignore").lower()
+            for p in web_src.rglob("*.ts*")
+        )
+        if not has_web_disclaimer:
+            errors.append("[COMP-04] web/src/ is missing Riot Games / GRID attribution disclaimer.")
+
     if not (REPO_ROOT / ".idea" / "modules.xml").is_file():
         warnings.append("[COMP-07] .idea/modules.xml not present yet.")
     if not (REPO_ROOT / ".junie" / "guidelines.md").is_file():
@@ -202,6 +216,10 @@ def check_tests(errors: list[str], warnings: list[str]) -> None:
         )
         if res.returncode != 0:
             errors.append(f"[NFR-04] Python pytest failed:\n{res.stdout}\n{res.stderr}")
+        else:
+            summary_lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
+            if summary_lines:
+                print(f"  [pytest] {summary_lines[-1]}")
     else:
         warnings.append("[NFR-04] etl/tests not populated yet.")
 
@@ -219,6 +237,10 @@ def check_tests(errors: list[str], warnings: list[str]) -> None:
             )
             if res.returncode != 0:
                 errors.append(f"[NFR-04] Web tests failed:\n{res.stdout}\n{res.stderr}")
+            else:
+                v_lines = [ln.strip() for ln in res.stdout.splitlines() if "Tests" in ln or "passed" in ln]
+                if v_lines:
+                    print(f"  [vitest] {v_lines[-1]}")
     else:
         warnings.append("[NFR-04] web/ not scaffolded yet.")
 

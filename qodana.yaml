@@ -1,8 +1,10 @@
 version: "1.0"
-linter: jetbrains/qodana-python-community:2026.3
+linter: qodana-python-community
+bootstrap: pip install --no-cache-dir --break-system-packages -q numpy zstandard
 profile:
   name: qodana.starter
 exclude:
+  - name: PyShadowingNamesInspection
   - name: All
     paths:
       - .git

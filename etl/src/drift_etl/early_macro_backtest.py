@@ -335,10 +335,10 @@ def _summarize_binary_task(
 ) -> dict[str, Any]:
     if not rows:
         return {}
-    X = np.asarray([row["x"] for row in rows], dtype=np.float64)
+    x_mat = np.asarray([row["x"] for row in rows], dtype=np.float64)
     y = np.asarray([row["y"] for row in rows], dtype=np.float64)
     p_side = np.asarray([_clip_prob(row["p_side"]) for row in rows], dtype=np.float64)
-    z = np.clip(X @ weights, -20.0, 20.0)
+    z = np.clip(x_mat @ weights, -20.0, 20.0)
     p_mod = np.clip(1.0 / (1.0 + np.exp(-z)), 1e-6, 1.0 - 1e-6)
     p_coin = np.full_like(y, 0.5)
 
@@ -384,8 +384,8 @@ def _summarize_binary_task(
         },
         "non_negative_monotonic": bool(np.all(weights >= 0.0)),
     }
-    if elo_side_weights is not None and X.shape[1] >= 2:
-        z_es = np.clip(X[:, :2] @ elo_side_weights, -20.0, 20.0)
+    if elo_side_weights is not None and x_mat.shape[1] >= 2:
+        z_es = np.clip(x_mat[:, :2] @ elo_side_weights, -20.0, 20.0)
         p_es = np.clip(1.0 / (1.0 + np.exp(-z_es)), 1e-6, 1.0 - 1e-6)
         hits_es = ((p_es >= 0.5) == (y >= 0.5)).astype(np.float64)
         out["baseline_elo_side_accuracy"] = round(float(np.mean(hits_es)), 4)
@@ -456,11 +456,11 @@ def run_early_macro_walkforward_backtest(
     ) -> dict[str, Any]:
         if len(train_rows) < 40 or len(eval_rows) < 20:
             return {}
-        X_tr = np.asarray([row["x"] for row in train_rows], dtype=np.float64)
+        x_tr = np.asarray([row["x"] for row in train_rows], dtype=np.float64)
         y_tr = np.asarray([row["y"] for row in train_rows], dtype=np.float64)
-        w = _fit_nonneg_symmetric_l2_logistic(X_tr, y_tr, l2_reg=l2_reg)
+        w = _fit_nonneg_symmetric_l2_logistic(x_tr, y_tr, l2_reg=l2_reg)
         w_es = (
-            _fit_nonneg_symmetric_l2_logistic(X_tr[:, :2], y_tr, l2_reg=l2_reg)
+            _fit_nonneg_symmetric_l2_logistic(x_tr[:, :2], y_tr, l2_reg=l2_reg)
             if task_key in ("early_gold_lead_14m", "first_dragon")
             else None
         )

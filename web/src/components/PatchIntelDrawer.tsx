@@ -120,8 +120,6 @@ export function PatchIntelDrawer({
 
   if (!open) return null;
 
-  const isTr = locale === "tr";
-
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-black/72 backdrop-blur-[3px]"
@@ -141,8 +139,8 @@ export function PatchIntelDrawer({
               {t(locale, "patch_intel_title")}
             </h2>
             <p className="mt-1 text-[12.5px] text-[#8E8E99]">
-              {patchIntel.patches.length} {isTr ? "yama" : "patches"} · {patchIntel.tournaments.length}{" "}
-              {isTr ? "resmi turnuva" : "official tournaments"} · {t(locale, "patch_intel_subtitle")}
+              {patchIntel.patches.length} patches · {patchIntel.tournaments.length} official tournaments ·{" "}
+              {t(locale, "patch_intel_subtitle")}
             </p>
           </div>
           <button
@@ -232,6 +230,18 @@ export function PatchIntelDrawer({
           {/* ================= MODE 1: BY PATCH ================= */}
           {mode === "patch" && activePatchRec && (
             <>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8E8E99]">
+                <span>Tier-1 Pro Meta (400 games in 2026)</span>
+                {activePatchRec.games < 8 && (
+                  <span
+                    title="Fewer than 8 pro games on this patch — win rates and presence figures have wide confidence intervals."
+                    className="inline-flex items-center rounded-full border border-amber-400/45 bg-amber-500/18 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200"
+                  >
+                    Low sample ({activePatchRec.games}g)
+                  </span>
+                )}
+              </div>
+
               {/* Quick Recent Patch Pills */}
               <div className="flex flex-wrap gap-1.5">
                 {patchIntel.patches.slice(0, 12).map((p) => (
@@ -239,6 +249,7 @@ export function PatchIntelDrawer({
                     key={p.patch}
                     type="button"
                     onClick={() => setSelectedPatch(p.patch)}
+                    title={p.games < 8 ? `v${p.patch} — Low sample (${p.games}g)` : `v${p.patch} (${p.games}g)`}
                     className={`rounded-md border px-2 py-1 font-mono text-[10.5px] cursor-pointer ${
                       activePatchRec.patch === p.patch
                         ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 font-semibold text-[#7DD3FC]"
@@ -246,6 +257,9 @@ export function PatchIntelDrawer({
                     }`}
                   >
                     v{p.patch} <span className="opacity-60">({p.games})</span>
+                    {p.games < 8 && (
+                      <span className="ml-1 text-[9px] font-semibold text-amber-300">Low</span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -258,12 +272,8 @@ export function PatchIntelDrawer({
                     <span>
                       v{activePatchRec.patch} ·{" "}
                       {activePatchRec.season >= 16
-                        ? isTr
-                          ? "Sezon 16 (2026) Kuralları: First Selection + 0:55 Kamp + 2:55 Yengeç + 8:00 Voidgrubs + Rol Görevleri"
-                          : "Season 16 (2026) Ruleset: First Selection Decoupled · 0:55 Camps · 2:55 Scuttle · 8:00 Voidgrubs · Role Quests"
-                        : isTr
-                          ? "Sezon 15 (2025) Kuralları: Klasik Mavi=FP1 · 1:30 Kamp · 6:00 Voidgrubs · Hard Fearless"
-                          : "Season 15 (2025) Ruleset: Classic Blue=FP1 · 1:30 Camps · 6:00 Voidgrubs · Hard Fearless"}
+                        ? "Season 16 (2026) Ruleset: First Selection Decoupled · 0:55 Camps · 2:55 Scuttle · 8:00 Voidgrubs · Role Quests"
+                        : "Season 15 (2025) Ruleset: Classic Blue=FP1 · 1:30 Camps · 6:00 Voidgrubs · Hard Fearless"}
                     </span>
                   </div>
                   <span className="font-mono text-[10px] text-[#A1A1AA]">
@@ -273,7 +283,7 @@ export function PatchIntelDrawer({
                 {activePatchRec.tournaments.length > 0 && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
                     <span className="text-[#8E8E99]">
-                      {isTr ? "Oynanan Turnuvalar:" : "Tournaments on v" + activePatchRec.patch + ":"}
+                      Tournaments on v{activePatchRec.patch}:
                     </span>
                     {activePatchRec.tournaments.map((evName) => (
                       <button
@@ -295,8 +305,13 @@ export function PatchIntelDrawer({
               {/* 4 Patch Tempo KPIs */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono tabular-nums">
                 <div className="luxury-card rounded-xl p-3">
-                  <div className="text-[9.5px] uppercase text-[#8E8E99]">
-                    {isTr ? "Yama Maç Sayısı" : "Pro Games"}
+                  <div className="flex items-center justify-between gap-1 text-[9.5px] uppercase text-[#8E8E99]">
+                    <span>Pro Games</span>
+                    {activePatchRec.games < 8 && (
+                      <span className="rounded bg-amber-500/20 px-1.5 py-0.2 text-[8.5px] font-bold text-amber-300">
+                        Low sample
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 text-[19px] font-bold text-[#F6F5F1]">{activePatchRec.games}</div>
                   <div className="text-[9.5px] text-[#71717A]">
@@ -305,8 +320,13 @@ export function PatchIntelDrawer({
                   </div>
                 </div>
                 <div className="luxury-card rounded-xl p-3">
-                  <div className="text-[9.5px] uppercase text-[#8E8E99]">
-                    {isTr ? "Mavi Taraf WR" : "Blue Side WR"}
+                  <div className="flex items-center justify-between gap-1 text-[9.5px] uppercase text-[#8E8E99]">
+                    <span>Blue Side WR</span>
+                    {activePatchRec.games < 8 && (
+                      <span className="rounded bg-amber-500/20 px-1.5 py-0.2 text-[8.5px] font-bold text-amber-300">
+                        Low sample
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 text-[19px] font-bold text-[#7DD3FC]">
                     {Math.round(activePatchRec.blue_wr * 100)}%
@@ -317,7 +337,7 @@ export function PatchIntelDrawer({
                 </div>
                 <div className="luxury-card rounded-xl p-3">
                   <div className="text-[9.5px] uppercase text-[#8E8E99]">
-                    {isTr ? "1. Seçim (FP) WR" : "1st Pick (FP) WR"}
+                    1st Pick (FP) WR
                   </div>
                   <div className="mt-0.5 text-[19px] font-bold text-[#7DD3FC]">
                     {Math.round(activePatchRec.fp_wr * 100)}%
@@ -348,13 +368,12 @@ export function PatchIntelDrawer({
                   </div>
                   {activePatchRec.prev_baseline_patches.length > 0 && (
                     <div className="font-mono text-[9.5px] text-[#71717A]">
-                      {isTr ? "Kıyas tabanı:" : "Compared vs:"}{" "}
-                      {activePatchRec.prev_baseline_patches.map((p) => `v${p}`).join(", ")}
+                      Compared vs: {activePatchRec.prev_baseline_patches.map((p) => `v${p}`).join(", ")}
                     </div>
                   )}
                   {activePatchRec.rising.length === 0 ? (
                     <p className="text-[12px] text-[#71717A]">
-                      {isTr ? "Bu yamada ≥+8pp yükseliş veya yeterli örneklem yok." : "No ≥+8pp surge or too few games on this patch."}
+                      No ≥+8pp surge or too few games on this patch.
                     </p>
                   ) : (
                     <div className="space-y-1.5">
@@ -401,13 +420,12 @@ export function PatchIntelDrawer({
                   </div>
                   {activePatchRec.prev_baseline_patches.length > 0 && (
                     <div className="font-mono text-[9.5px] text-[#71717A]">
-                      {isTr ? "Kıyas tabanı:" : "Compared vs:"}{" "}
-                      {activePatchRec.prev_baseline_patches.map((p) => `v${p}`).join(", ")}
+                      Compared vs: {activePatchRec.prev_baseline_patches.map((p) => `v${p}`).join(", ")}
                     </div>
                   )}
                   {activePatchRec.falling.length === 0 ? (
                     <p className="text-[12px] text-[#71717A]">
-                      {isTr ? "Bu yamada ≥-8pp düşüş veya yeterli örneklem yok." : "No ≥-8pp drop or too few games on this patch."}
+                      No ≥-8pp drop or too few games on this patch.
                     </p>
                   ) : (
                     <div className="space-y-1.5">
@@ -453,7 +471,7 @@ export function PatchIntelDrawer({
                     {t(locale, "patch_top_priority_heading")} (v{activePatchRec.patch})
                   </span>
                   <span className="font-mono text-[9.5px] text-[#8E8E99]">
-                    {isTr ? "Maçlarını görmek için şampiyona tıkla" : "Click champion to inspect patch matches"}
+                    Click champion to inspect patch matches
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -496,6 +514,9 @@ export function PatchIntelDrawer({
           {/* ================= MODE 2: BY TOURNAMENT ================= */}
           {mode === "tournament" && activeTournamentRec && (
             <>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8E8E99]">
+                <span>All Corpus incl. Tier-2/Promo (444 in 2026)</span>
+              </div>
               <div className="bento-card rounded-[26px] p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -511,7 +532,7 @@ export function PatchIntelDrawer({
                         {activeTournamentRec.date_min} → {activeTournamentRec.date_max}
                       </span>
                       <span>· {activeTournamentRec.games}g</span>
-                      <span>· {activeTournamentRec.teams_n} {isTr ? "takım" : "teams"}</span>
+                      <span>· {activeTournamentRec.teams_n} teams</span>
                       <span>· {fmtDur(activeTournamentRec.avg_dur_sec)}</span>
                     </div>
                   </div>
@@ -524,7 +545,7 @@ export function PatchIntelDrawer({
                     className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#38BDF8] px-3.5 py-2 text-[12px] font-semibold text-[#09090D] hover:bg-[#7DD3FC] cursor-pointer"
                   >
                     <Film className="h-3.5 w-3.5" />
-                    {isTr ? "Turnuva Maçlarını Aç" : "Open Tournament Film"}
+                    Open Tournament Film
                   </button>
                 </div>
 
@@ -546,16 +567,23 @@ export function PatchIntelDrawer({
                       >
                         <div className="flex items-center justify-between font-mono">
                           <span className="text-[15px] font-bold text-[#7DD3FC]">v{ps.patch}</span>
-                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#E4E4E7]">
-                            {ps.games}g
-                          </span>
+                          <div className="flex items-center gap-1">
+                            {ps.games < 8 && (
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                                Low sample
+                              </span>
+                            )}
+                            <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#E4E4E7]">
+                              {ps.games}g
+                            </span>
+                          </div>
                         </div>
                         <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[#8E8E99]">
                           <span>Blue {Math.round(ps.blue_wr * 100)}%</span>
                           <span>Red+FP {Math.round(ps.red_fp_share * 100)}%</span>
                         </div>
                         <div className="mt-1 font-mono text-[9.5px] text-[#38BDF8]">
-                          {isTr ? "Yama değişimini gör →" : "Inspect patch shift →"}
+                          Inspect patch shift →
                         </div>
                       </button>
                     ))}
@@ -567,7 +595,7 @@ export function PatchIntelDrawer({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bento-card rounded-[26px] p-4 space-y-2.5">
                   <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#7DD3FC]">
-                    {isTr ? "Turnuvada En Çok Seçilenler" : "Most Picked in Tournament"}
+                    Most Picked in Tournament
                   </div>
                   <div className="space-y-1.5">
                     {activeTournamentRec.top_picks.map((tp) => (
@@ -601,7 +629,7 @@ export function PatchIntelDrawer({
 
                 <div className="bento-card rounded-[26px] p-4 space-y-2.5">
                   <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#FB7185]">
-                    {isTr ? "Turnuvada En Çok Banlananlar" : "Most Banned in Tournament"}
+                    Most Banned in Tournament
                   </div>
                   <div className="space-y-1.5">
                     {activeTournamentRec.top_bans.map((tb) => (
@@ -654,14 +682,12 @@ export function PatchIntelDrawer({
                           : "text-[#8E8E99] hover:text-white"
                       }`}
                     >
-                      {rf === "all" ? (isTr ? "Tüm Roller" : "All Roles") : roleLabel(rf, locale)}
+                      {rf === "all" ? "All Roles" : roleLabel(rf, locale)}
                     </button>
                   ))}
                 </div>
                 <span className="font-mono text-[10.5px] text-[#8E8E99]">
-                  {isTr
-                    ? "1.684 resmi GRID 20-turluk pro maç · ≥12 seçim"
-                    : "1,684 official GRID 20-turn pro games · ≥12 picks"}
+                  2025–2026 All-Corpus (1,684g) · 20-turn pro drafts · ≥12 picks
                 </span>
               </div>
 
@@ -669,15 +695,15 @@ export function PatchIntelDrawer({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {[
                   {
-                    title: isTr ? "Öncelikli Seçimler (En Erken)" : "Priority Picks (Picked Earliest)",
-                    sub: isTr ? "1. Turda hemen kilitlenen çekirdek şampiyonlar" : "Locked earliest in Phase 1 (Avg Slot 1 → 10)",
+                    title: "Priority Picks (Picked Earliest)",
+                    sub: "Locked earliest in Phase 1 (Avg Slot 1 → 10)",
                     rows: draftOrderStats.priorityPicks,
                     dotColor: "bg-[#3B82F6]",
                     textColor: "text-[#60A5FA]",
                   },
                   {
-                    title: isTr ? "Sona Saklananlar (Counter / Cepler)" : "Saved for Last (Counters & Pockets)",
-                    sub: isTr ? "2. Faz & R5 counter sırasına saklananlar" : "Held back for Phase 2 & R5 counter slots",
+                    title: "Saved for Last (Counters & Pockets)",
+                    sub: "Held back for Phase 2 & R5 counter slots",
                     rows: draftOrderStats.savedForLast,
                     dotColor: "bg-[#10B981]",
                     textColor: "text-[#34D399]",
@@ -733,14 +759,10 @@ export function PatchIntelDrawer({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-[13.5px] font-semibold text-white">
-                      {isTr
-                        ? "Gerçek Kör Seçim Güvenilirliği (Prolytics Standardı)"
-                        : "True Same-Role Blind Pick Reliability (Prolytics Standard)"}
+                      True Same-Role Blind Pick Reliability (Prolytics Standard)
                     </div>
                     <div className="text-[11px] text-[#8E8E99]">
-                      {isTr
-                        ? "Rakip aynı koridoru seçmeden ÖNCE kilitlenen maçlardaki Kör Seçim % ve Kör Kazanma Oranı (≥8 kör maç)"
-                        : "Measured strictly when locked BEFORE the opponent reveals the same lane (≥8 blind games)"}
+                      Measured strictly when locked BEFORE the opponent reveals the same lane (≥8 blind games)
                     </div>
                   </div>
                 </div>
@@ -763,7 +785,7 @@ export function PatchIntelDrawer({
                           <div className="min-w-0">
                             <div className="truncate text-[12.5px] font-semibold text-white">{cm.name}</div>
                             <div className="font-mono text-[10px] text-[#8E8E99]">
-                              {isTr ? "Kör" : "Blind"} {br}% · {cm.blind_games}g
+                              Blind {br}% · {cm.blind_games}g
                             </div>
                           </div>
                         </div>

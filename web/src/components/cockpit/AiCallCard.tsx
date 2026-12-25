@@ -18,6 +18,7 @@ import {
   shortTeamLabel,
   type CoachFocusAwareSuggestion,
   type CompWinConditionRead,
+  type DeniedFallbackAlert,
   type FiveAxisCompAudit,
   type PickStealRisk,
 } from "@/lib/pro-coach";
@@ -44,6 +45,7 @@ interface AiCallCardProps {
   actingPicks: string[];
   waitingPicks: string[];
   slotSuggestions: CoachFocusAwareSuggestion[];
+  deniedFallbacks?: DeniedFallbackAlert[];
   stealRisk?: PickStealRisk | null;
   comfortSlider: number;
   onComfortSliderChange?: (v: number) => void;
@@ -92,7 +94,6 @@ function buildPlainCoachSentences(params: {
     model,
     locale,
   } = params;
-  const isTr = locale === "tr";
   const sentences: string[] = [];
   const champEntry = model.champions[rec.champion];
   const presencePct = Math.round((champEntry?.patch_presence ?? 0) * 100);
@@ -101,79 +102,93 @@ function buildPlainCoachSentences(params: {
     const a = rec.scrimAlert;
     const noteSuffix = a.note ? ` — "${a.note}"` : "";
     sentences.push(
-      isTr
-        ? `Özel Scrim İstihbaratı: ${a.playerName} (${roleLabel(a.role, locale)}) için ${a.champion} ${a.threat === "must_ban" ? "Mutlak Ban" : "Radar"} olarak işaretlendi${noteSuffix}.`
-        : `Private Scrim Intel: ${a.playerName} (${a.role.toUpperCase()}) is flagged on ${a.champion} as ${a.threat === "must_ban" ? "Must-Ban" : "Watch"}${noteSuffix}.`
+      `Private Scrim Intel: ${a.playerName} (${roleLabel(a.role, locale)}) is flagged on ${a.champion} as ${a.threat === "must_ban" ? "Must-Ban" : "Watch"}${noteSuffix}.`
     );
   }
   if (rec.focusNote) {
-    sentences.push(rec.focusNote);
+    const trimmed = rec.focusNote.trim();
+    sentences.push(/[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`);
   }
   if (rec.compGuardNote) {
-    sentences.push(rec.compGuardNote);
+    const trimmed = rec.compGuardNote.trim();
+    sentences.push(/[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`);
   }
+
+  const isPositiveSynergy = (sp: DraftModelBundle["synergy_pairs"][number]) =>
+    (sp.lift >= 1.2 && sp.elo_edge >= 0.0) ||
+    (sp.duo_lock_threat === true && sp.lift >= 1.15 && sp.elo_edge >= -0.01);
 
   if (isBan) {
     // 1. Check ONLY the target team (`waitingTeam` / `waitingLineup`) player pool & priority denial drop-off
     const targetPlayer = waitingLineup[rec.role];
     const targetPoolHit = targetPlayer?.pool?.find((p) => p.champion === rec.champion);
+    const activeWaitingNames = new Set(
+      Object.values(waitingLineup)
+        .filter(Boolean)
+        .map((p) => p.player_name)
+    );
     const denialCard =
       waitingTeam.how_to_win.find(
-        (c) => c.type === "priority_denial" && c.champion === rec.champion && c.role === rec.role
+        (c) =>
+          c.type === "priority_denial" &&
+          c.champion === rec.champion &&
+          c.role === rec.role &&
+          targetPlayer !== undefined &&
+          c.player_name === targetPlayer.player_name
       ) ??
       waitingTeam.how_to_win.find(
-        (c) => c.type === "priority_denial" && c.champion === rec.champion
+        (c) =>
+          c.type === "priority_denial" &&
+          c.champion === rec.champion &&
+          c.role === rec.role &&
+          activeWaitingNames.has(c.player_name)
       );
 
-    if (denialCard && (denialCard.with_n ?? 0) >= 3) {
+    if (denialCard && (denialCard.with_n ?? 0) >= 3 && (denialCard.with_wr ?? 0) >= 0.5) {
       const k = denialCard.with_k ?? 0;
       const n = denialCard.with_n ?? 0;
       const wr = Math.round((denialCard.with_wr ?? 0) * 100);
       const drop = Math.round((denialCard.wr_drop_when_denied ?? 0) * 100);
       sentences.push(
-        isTr
-          ? `${waitingTeam.team_name} oyuncusu ${denialCard.player_name} ${rec.champion} ile ${n} maçta %${wr} kazandı (${k}/${n})${drop >= 5 ? `; kapatılınca ${waitingTeam.team_name} kazanma oranı ${drop} puan düşüyor` : ""}.`
-          : `${waitingTeam.team_name}'s ${denialCard.player_name} has won ${wr}% on ${rec.champion} across ${n} games (${k}/${n})${drop >= 5 ? `, and denying it drops ${waitingTeam.team_name}'s win rate by ${drop}pp` : ""}.`
+        `${waitingTeam.team_name}'s ${denialCard.player_name} has won ${wr}% on ${rec.champion} across ${n} games (${k}/${n})${drop >= 5 ? `, and denying it drops ${waitingTeam.team_name}'s win rate by ${drop}pp` : ""}.`
       );
-    } else if (targetPoolHit && targetPoolHit.games >= 2) {
+    } else if (targetPoolHit && targetPoolHit.games >= 2 && targetPoolHit.raw_wr >= 0.45) {
       const wr = Math.round(targetPoolHit.raw_wr * 100);
       sentences.push(
-        isTr
-          ? `${waitingTeam.team_name} oyuncusu ${targetPlayer.player_name} bu şampiyonu ${targetPoolHit.games} maçta %${wr} kazanma oranıyla oynuyor${targetPoolHit.hot_streak ? " ve son serilerde sıcak formda" : ""}.`
-          : `${waitingTeam.team_name}'s ${targetPlayer.player_name} plays ${rec.champion} at ${wr}% win rate across ${targetPoolHit.games} games${targetPoolHit.hot_streak ? " and enters on a hot streak" : ""}.`
+        `${waitingTeam.team_name}'s ${targetPlayer.player_name} plays ${rec.champion} at ${wr}% win rate across ${targetPoolHit.games} games${targetPoolHit.hot_streak ? " and enters on a hot streak" : ""}.`
+      );
+    } else if (targetPoolHit && targetPoolHit.games >= 3) {
+      sentences.push(
+        `${waitingTeam.team_name}'s ${targetPlayer.player_name} has ${targetPoolHit.games} pro games of comfort volume on ${rec.champion}.`
       );
     }
 
-    // 2. Check active 2v2 synergy threat with already-locked target-team picks
-    const synergyThreat = model.synergy_pairs.find(
-      (sp) =>
-        (sp.a === rec.champion && waitingPicks.includes(sp.b)) ||
-        (sp.b === rec.champion && waitingPicks.includes(sp.a))
-    );
+    // 2. Check active positive 2v2 synergy threat with already-locked target-team picks
+    const synergyThreat = model.synergy_pairs
+      .filter(
+        (sp) =>
+          isPositiveSynergy(sp) &&
+          ((sp.a === rec.champion && waitingPicks.includes(sp.b)) ||
+            (sp.b === rec.champion && waitingPicks.includes(sp.a)))
+      )
+      .sort((a, b) => b.lift - a.lift)[0];
     if (synergyThreat) {
       const partner = synergyThreat.a === rec.champion ? synergyThreat.b : synergyThreat.a;
       sentences.push(
-        isTr
-          ? `${waitingTeam.team_name} tarafının kilitlediği ${partner} ile güçlü 2v2 ikilisi kurmasını engeller (${synergyThreat.games} pro maç).`
-          : `Breaks a high-synergy 2v2 pairing with ${waitingTeam.team_name}'s locked ${partner} (${synergyThreat.games} pro games).`
+        `Breaks a high-synergy 2v2 pairing with ${waitingTeam.team_name}'s locked ${partner} (${synergyThreat.games} pro games).`
       );
     }
 
     // 3. Patch priority / safety context (ONLY say safe-to-ban if truly safe & NOT in acting team's own comfort pool!)
     const trulySafe = Boolean(rec.safeToBan) && !rec.ownComfortWarning;
     if (presencePct >= 25) {
-      const safeClauseEn = trulySafe
+      const safeClause = trulySafe
         ? isOurTurn
           ? ` without touching ${actingTeam.team_name}'s comfort pool`
           : ` without hurting ${actingTeam.team_name}'s own lineup`
         : "";
-      const safeClauseTr = trulySafe
-        ? ` ve ${actingTeam.team_name} konfor havuzunu zedelemeden kapatılabilir`
-        : "";
       sentences.push(
-        isTr
-          ? `Aktif yamada %${presencePct} varlık oranıyla yüksek öncelikli tehdit${safeClauseTr}.`
-          : `Sits at ${presencePct}% presence on the current patch${safeClauseEn}.`
+        `Sits at ${presencePct}% presence on the current patch${safeClause}.`
       );
     }
   } else {
@@ -185,15 +200,17 @@ function buildPlainCoachSentences(params: {
       const gdRounded = poolHit.avg_gd14 !== null ? Math.round(poolHit.avg_gd14) : null;
       const gd14Note =
         gdRounded !== null && Math.abs(gdRounded) >= 120
-          ? isTr
-            ? ` (14. dakikada ${gdRounded >= 0 ? "+" : ""}${gdRounded} altın farkı)`
-            : ` (${gdRounded >= 0 ? `+${gdRounded} gold lead` : `${gdRounded} gold deficit`} at 14 min)`
+          ? ` (${gdRounded >= 0 ? `+${gdRounded} gold lead` : `${gdRounded} gold deficit`} at 14 min)`
           : "";
-      sentences.push(
-        isTr
-          ? `${ourPlayer.player_name} bunu ${poolHit.games} maçta %${wr} kazandı${gd14Note}.`
-          : `${ourPlayer.player_name} has won ${wr}% on ${rec.champion} across ${poolHit.games} games${gd14Note}.`
-      );
+      if (poolHit.games === 2 && poolHit.raw_wr === 0) {
+        sentences.push(
+          `${ourPlayer.player_name} has a small 2-game sample (0–2) on ${rec.champion}${gd14Note}.`
+        );
+      } else {
+        sentences.push(
+          `${ourPlayer.player_name} has won ${wr}% on ${rec.champion} across ${poolHit.games} games${gd14Note}.`
+        );
+      }
 
       // Transparent coaching trade-off when active patch priority outweighs a low historical WR
       if (rec.rosterFit?.status === "low_wr_comfort") {
@@ -207,19 +224,19 @@ function buildPlainCoachSentences(params: {
         const altWr = altPool ? Math.round(altPool.raw_wr * 100) : null;
         sentences.push(
           comfortAlt && altWr !== null
-            ? isTr
-              ? `Aktif yama önceliği (%${presencePct} varlık) düşük geçmiş WR'nin önüne geçiyor — yüksek konfor istersen aşağıda ${comfortAlt.champion} (%${altWr} WR) hazır.`
-              : `Ranked #1 on active patch priority (${presencePct}% presence) despite ${wr}% player WR — pivot to proven comfort (${comfortAlt.champion}, ${altWr}% WR) below if you prefer comfort.`
-            : isTr
-              ? `Aktif yama önceliği (%${presencePct} varlık) ve rol baskısı nedeniyle düşük geçmiş WR'ye rağmen #1 sırada.`
-              : `Ranked #1 on active patch priority (${presencePct}% presence) and role pressure despite ${wr}% historical WR.`
+            ? `Ranked #1 on active patch priority (${presencePct}% presence) despite ${wr}% player WR — pivot to proven comfort (${comfortAlt.champion}, ${altWr}% WR) below if you prefer comfort.`
+            : `Ranked #1 on active patch priority (${presencePct}% presence) and role pressure despite ${wr}% historical WR.`
         );
       }
     } else if (ourPlayer) {
+      const metaTierLabel =
+        presencePct >= 25
+          ? `High-priority patch pick (${presencePct}% presence)`
+          : presencePct >= 10
+            ? `Active meta option (${presencePct}% presence)`
+            : `Situational / pocket option (${presencePct}% presence)`;
       sentences.push(
-        isTr
-          ? `${ourPlayer.player_name} için güçlü yama önceliği (%${presencePct} varlık) — açık ${roleLabel(rec.role, locale)} slotunu doldurur.`
-          : `High-priority patch pick (${presencePct}% presence) filling ${ourPlayer.player_name}'s open ${roleLabel(rec.role, locale)} slot.`
+        `${metaTierLabel} filling ${ourPlayer.player_name}'s open ${roleLabel(rec.role, locale)} slot.`
       );
     }
 
@@ -230,29 +247,26 @@ function buildPlainCoachSentences(params: {
         waitingPicks.includes(lc.vs) &&
         lc.games >= 3
     );
-    if (laneCounter && laneCounter.avg_gd14 !== null && laneCounter.avg_gd14 > 0) {
+    if (laneCounter && laneCounter.avg_gd14 !== null && laneCounter.avg_gd14 >= 100) {
       sentences.push(
-        isTr
-          ? `${laneCounter.vs} karşısında koridorda 14. dakikada ortalama +${Math.round(laneCounter.avg_gd14)} altın önde bitiriyor (${laneCounter.games} maç).`
-          : `Averages +${Math.round(laneCounter.avg_gd14)} gold ahead at 14 min in lane against ${laneCounter.vs} (${laneCounter.games} pro games).`
+        `Averages +${Math.round(laneCounter.avg_gd14)} gold ahead at 14 min in lane against ${laneCounter.vs} (${laneCounter.games} pro games).`
       );
     }
 
-    const allySynergy = model.synergy_pairs.find(
-      (sp) =>
-        (sp.a === rec.champion && actingPicks.includes(sp.b)) ||
-        (sp.b === rec.champion && actingPicks.includes(sp.a))
-    );
+    const allySynergy = model.synergy_pairs
+      .filter(
+        (sp) =>
+          isPositiveSynergy(sp) &&
+          ((sp.a === rec.champion && actingPicks.includes(sp.b)) ||
+            (sp.b === rec.champion && actingPicks.includes(sp.a)))
+      )
+      .sort((a, b) => b.lift - a.lift)[0];
     if (allySynergy) {
       const ally = allySynergy.a === rec.champion ? allySynergy.b : allySynergy.a;
       sentences.push(
-        isTr
-          ? isOurTurn
-            ? `Kilitlediğin ${ally} ile kanıtlanmış 2v2 sinerjisi oluşturur (${allySynergy.games} pro maç).`
-            : `${actingTeam.team_name} tarafının kilitlediği ${ally} ile kanıtlanmış 2v2 sinerjisi oluşturur (${allySynergy.games} pro maç).`
-          : isOurTurn
-            ? `Pairs cleanly with your locked ${ally} in 2v2 skirmishes (${allySynergy.games} pro games).`
-            : `Pairs cleanly with ${actingTeam.team_name}'s locked ${ally} in 2v2 skirmishes (${allySynergy.games} pro games).`
+        isOurTurn
+          ? `Pairs cleanly with your locked ${ally} in 2v2 skirmishes (${allySynergy.games} pro games).`
+          : `Pairs cleanly with ${actingTeam.team_name}'s locked ${ally} in 2v2 skirmishes (${allySynergy.games} pro games).`
       );
     }
   }
@@ -276,6 +290,7 @@ export const AiCallCard = memo(function AiCallCard({
   actingPicks,
   waitingPicks,
   slotSuggestions,
+  deniedFallbacks,
   stealRisk,
   comfortSlider,
   onComfortSliderChange,
@@ -290,13 +305,19 @@ export const AiCallCard = memo(function AiCallCard({
   model,
   locale,
 }: AiCallCardProps) {
-  const isTr = locale === "tr";
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const topRec = slotSuggestions[0];
   const isBanTurn = activeSlot?.type === "ban";
   const actingIsFpBan =
     isBanTurn && (activeSlot.seq === 1 || activeSlot.seq === 3 || activeSlot.seq === 5);
+  const topRecPresence = topRec ? (model.champions[topRec.champion]?.patch_presence ?? 0) : 0;
+  const showFpOpenOpBadge =
+    actingIsFpBan &&
+    Boolean(topRec) &&
+    !topRec?.scrimAlert &&
+    !topRec?.focusNote &&
+    topRecPresence <= 0.55;
 
   const plainSentences = useMemo(() => {
     if (!topRec || !activeSlot) return [];
@@ -332,22 +353,23 @@ export const AiCallCard = memo(function AiCallCard({
 
   if (!isDraftComplete && (!activeSlot || !topRec)) {
     return (
-      <div className="bento-card rounded-[24px] p-5 border-white/[0.1] text-center space-y-1.5">
+      <div
+        data-tour="draft-ai-call"
+        className="scroll-mt-24 bento-card rounded-[24px] p-5 border-white/[0.1] text-center space-y-1.5"
+      >
         <div className="font-display text-[15px] font-bold text-white">
-          {isTr ? "Bu slot için açık şampiyon önerisi yok" : "No open champion suggestions for this slot"}
+          No open champion suggestions for this slot
         </div>
         <p className="text-[12px] text-[#94A3B8]">
-          {isTr
-            ? "Aşağıdaki şampiyon ızgarasından manuel seçim yapabilir veya bir önceki adımı geri alabilirsin."
-            : "Pick manually from the champion grid below or undo the last action."}
+          Pick manually from the champion grid below or undo the last action.
         </p>
       </div>
     );
   }
 
   if (isDraftComplete || !activeSlot || !topRec) {
-    const ourLabel = shortTeamLabel(ourTeam, oppTeam, isTr ? "Biz" : "Us");
-    const oppLabel = shortTeamLabel(oppTeam, ourTeam, isTr ? "Rakip" : "Opp");
+    const ourLabel = shortTeamLabel(ourTeam, oppTeam, "Us");
+    const oppLabel = shortTeamLabel(oppTeam, ourTeam, "Opp");
     const verdictToneCls =
       fiveAxis?.verdictTone === "our"
         ? "border-[#10B981]/35 bg-[#10B981]/12 text-[#6EE7B7]"
@@ -356,15 +378,16 @@ export const AiCallCard = memo(function AiCallCard({
           : "border-[#38BDF8]/30 bg-[#38BDF8]/12 text-[#7DD3FC]";
 
     return (
-      <div className="bento-card rounded-[24px] p-5 space-y-4 border-[#38BDF8]/30">
+      <div
+        data-tour="draft-ai-call"
+        className="scroll-mt-24 bento-card rounded-[24px] p-5 space-y-4 border-[#38BDF8]/30"
+      >
         {/* Top Verdict & Action Row */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="inline-flex items-center gap-2 font-broadcast text-[24px] font-bold uppercase text-white leading-none">
               <Trophy className="h-5 w-5 text-[#38BDF8]" />
-              <span>
-                {isTr ? `Maç ${gameNumber} Draft Karnesi` : `Game ${gameNumber} Post-Draft Verdict`}
-              </span>
+              <span>Game {gameNumber} Post-Draft Verdict</span>
             </div>
             {fiveAxis && (
               <div
@@ -481,7 +504,7 @@ export const AiCallCard = memo(function AiCallCard({
                 </span>
                 {fiveAxis.synergyAudit?.ready && (
                   <span className="rounded-lg bg-[#10B981]/12 border border-[#10B981]/30 px-2 py-0.5 font-mono text-[11px] text-[#6EE7B7] tabular-nums">
-                    {isTr ? "5v5 Sinerji" : "5v5 Synergy"}: {fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
+                    5v5 Synergy: {fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
                     {fiveAxis.synergyAudit.opp.score.toFixed(1)}
                   </span>
                 )}
@@ -547,14 +570,10 @@ export const AiCallCard = memo(function AiCallCard({
                 {isBanTurn
                   ? isOurTurn
                     ? t(locale, "top_ban_call")
-                    : isTr
-                      ? "RAKİP BAN TAHMİNİ"
-                      : "OPPONENT LIKELY BAN"
+                    : "OPPONENT LIKELY BAN"
                   : isOurTurn
                     ? t(locale, "top_pick_call")
-                    : isTr
-                      ? "RAKİP SEÇİM TAHMİNİ"
-                      : "OPPONENT LIKELY PICK"}
+                    : "OPPONENT LIKELY PICK"}
               </span>
               <span className="text-[12px] font-medium text-[#CBD5E1]">
                 {roleLabel(topRec.role, locale)} · {actingTeam.team_name} ({activeSlot.label})
@@ -587,7 +606,7 @@ export const AiCallCard = memo(function AiCallCard({
                 {topRec.champion}
               </span>
               <span className="font-mono text-[16px] font-bold text-[#CBD5E1] tabular-nums">
-                {isTr ? `%${Math.round(topRec.probability * 100)}` : `${Math.round(topRec.probability * 100)}%`}
+                {Math.round(topRec.probability * 100)}%
               </span>
               {isBanTurn && topRec.safeToBan && !topRec.ownComfortWarning && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#059669]/22 border border-[#10B981]/30 px-2 py-0.5 text-[10px] font-semibold text-[#6EE7B7]">
@@ -629,7 +648,7 @@ export const AiCallCard = memo(function AiCallCard({
               {topRec.focusNote && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
                   <Crosshair className="h-3 w-3 text-amber-300" />
-                  <span>{isTr ? "Koç Odağı" : "Coach Focus"}</span>
+                  <span>Coach Focus</span>
                 </span>
               )}
               {!isBanTurn &&
@@ -649,9 +668,9 @@ export const AiCallCard = memo(function AiCallCard({
                   <span>{topRec.compGuardWarning}</span>
                 </span>
               )}
-              {actingIsFpBan && (
+              {showFpOpenOpBadge && (
                 <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-[#E2E8F0]">
-                  {isTr ? "1. Seçim Koruması" : "1st Pick Protected"}
+                  FP1 Open-OP Preserved
                 </span>
               )}
             </div>
@@ -685,14 +704,14 @@ export const AiCallCard = memo(function AiCallCard({
               {onComfortSliderChange && (
                 <div
                   role="group"
-                  aria-label={isTr ? "Öneri ağırlığı" : "Recommendation bias"}
+                  aria-label="Recommendation bias"
                   className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[10px] font-semibold"
                 >
                   {(
                     [
                       [10, "Meta", comfortSlider < 35],
-                      [50, isTr ? "Dengeli" : "Balanced", comfortSlider >= 35 && comfortSlider <= 65],
-                      [90, isTr ? "Konfor" : "Comfort", comfortSlider > 65],
+                      [50, "Balanced", comfortSlider >= 35 && comfortSlider <= 65],
+                      [90, "Comfort", comfortSlider > 65],
                     ] as const
                   ).map(([val, lbl, active]) => (
                     <button
@@ -790,7 +809,7 @@ export const AiCallCard = memo(function AiCallCard({
               <div className="flex items-center gap-1 font-mono text-[10px] text-[#94A3B8] truncate">
                 {rec.ownComfortWarning ? (
                   <span className="truncate text-amber-300 font-semibold">
-                    {isTr ? "Kendi havuzun, koru" : "Own pool — protect"}
+                    Own pool — protect
                   </span>
                 ) : rec.scrimAlert ? (
                   <span className="truncate text-[#C4B5FD] font-semibold">
@@ -798,13 +817,12 @@ export const AiCallCard = memo(function AiCallCard({
                   </span>
                 ) : rec.focusNote ? (
                   <span className="truncate text-amber-300 font-semibold">
-                    {roleLabel(rec.role, locale)} · {isTr ? "Odak" : "Focus"}
+                    {roleLabel(rec.role, locale)} · Focus
                   </span>
                 ) : (
                   <>
                     <span>
-                      {roleLabel(rec.role, locale)} ·{" "}
-                      {isTr ? `%${Math.round(rec.probability * 100)}` : `${Math.round(rec.probability * 100)}%`}
+                      {roleLabel(rec.role, locale)} · {Math.round(rec.probability * 100)}%
                     </span>
                     {!isBanTurn && rec.rosterFit && (
                       <span
@@ -821,16 +839,10 @@ export const AiCallCard = memo(function AiCallCard({
                         {rec.rosterFit.status === "meta_reach"
                           ? "0g"
                           : rec.rosterFit.status === "low_wr_comfort"
-                            ? isTr
-                              ? "Düş"
-                              : "LoWR"
+                            ? "LoWR"
                             : rec.rosterFit.status === "off_meta_comfort"
-                              ? isTr
-                                ? "Eski"
-                                : "Off"
-                              : isTr
-                                ? "Konfor"
-                                : "Fit"}
+                              ? "Off"
+                              : "Fit"}
                       </span>
                     )}
                   </>
@@ -840,6 +852,86 @@ export const AiCallCard = memo(function AiCallCard({
           </button>
         ))}
       </div>
+
+      {/* Enemy Pivot Watch: Denied Priority Pick Fallbacks (Goldmine #2) */}
+      {deniedFallbacks && deniedFallbacks.length > 0 && (
+        <div className="relative z-10 space-y-1.5 pt-2.5 border-t border-white/[0.1]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+              <Radar className="h-3 w-3 shrink-0" />
+              <span>Enemy Pivot Watch</span>
+            </span>
+            <span className="font-mono text-[9.5px] text-[#94A3B8]">
+              {isBanTurn
+                ? "Click pivot to follow-up ban"
+                : isOurTurn
+                  ? "Click to steal / deny pivot"
+                  : "Click to lock enemy pivot"}
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {deniedFallbacks.map((alert) => (
+              <div
+                key={`${alert.role}-${alert.deniedChampion}`}
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-400/25 bg-amber-500/[0.08] px-2.5 py-1.5 text-[11.5px]"
+              >
+                <span className="inline-flex items-center gap-1.5 text-[#FDE68A] shrink-0">
+                  <ChampAvatar
+                    name={alert.deniedChampion}
+                    ddKey={model.champions[alert.deniedChampion]?.dd_key}
+                    size="xs"
+                    banned
+                    className="!h-4 !w-4"
+                  />
+                  <strong className="text-white">{alert.deniedChampion}</strong>
+                  <span className="text-[#CBD5E1]">denied →</span>
+                  <strong className="text-amber-200">{alert.playerName}</strong>
+                  <span className="font-mono text-[9.5px] uppercase text-[#94A3B8]">
+                    ({roleLabel(alert.role, locale)})
+                  </span>
+                  <span className="text-[#CBD5E1]">pivots to</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {alert.pivots.map((pv) => {
+                    const losses = Math.max(0, pv.games - pv.wins);
+                    const wrPct = Math.round(pv.wr * 100);
+                    return (
+                      <button
+                        key={`${alert.deniedChampion}-${pv.champion}`}
+                        type="button"
+                        onClick={() => onLockChampion(pv.champion)}
+                        title={
+                          isBanTurn
+                            ? `Ban ${alert.playerName}'s fallback ${pv.champion} (${pv.wins}–${losses}, ${wrPct}%)`
+                            : isOurTurn
+                              ? `Steal / pick ${pv.champion} (${alert.playerName} fallback: ${pv.wins}–${losses}, ${wrPct}%)`
+                              : `Lock enemy pivot ${pv.champion} (${alert.playerName}: ${pv.wins}–${losses}, ${wrPct}%)`
+                        }
+                        className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/[0.14] bg-black/40 px-2 py-0.5 text-[11px] text-white hover:border-amber-400/60 hover:bg-amber-500/20 cursor-pointer tabular-nums"
+                      >
+                        <ChampAvatar
+                          name={pv.champion}
+                          ddKey={model.champions[pv.champion]?.dd_key}
+                          size="xs"
+                          className="!h-4 !w-4"
+                        />
+                        <span className="font-semibold">{pv.champion}</span>
+                        <span
+                          className={`font-mono text-[10px] font-bold ${
+                            wrPct >= 60 ? "text-[#6EE7B7]" : "text-[#CBD5E1]"
+                          }`}
+                        >
+                          ({pv.wins}–{losses}, {wrPct}%)
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 });

@@ -1,10 +1,10 @@
 "use client";
 
-import React, { memo } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, Lock, X } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
 import { OrderBadge, RoleIcon, SideBadge, TeamCrest } from "../TacticalPrimitives";
-import { assignPickSlotRoles, type ResolvedPickRole } from "@/lib/draft-engine";
+import { assignPickSlotRoles, ROLES, type ResolvedPickRole } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
@@ -30,6 +30,7 @@ interface PickColumnProps {
   onSelectSlot: (idx: number) => void;
   onClearSlot?: (idx: number) => void;
   onCycleFlexRole?: (champion: string) => void;
+  onSetFlexRole?: (champion: string, role: Role | null) => void;
   resolvedPicks: ResolvedPickRole[];
   compFooter?: React.ReactNode;
   model: DraftModelBundle;
@@ -50,12 +51,39 @@ export const PickColumn = memo(function PickColumn({
   onSelectSlot,
   onClearSlot,
   onCycleFlexRole,
+  onSetFlexRole,
   resolvedPicks,
   compFooter,
   model,
   locale,
 }: PickColumnProps) {
-  const isTr = locale === "tr";
+  const [openFlexChamp, setOpenFlexChamp] = useState<string | null>(null);
+  const columnRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!openFlexChamp) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (columnRef.current && !columnRef.current.contains(e.target as Node)) {
+        setOpenFlexChamp(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenFlexChamp(null);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [openFlexChamp]);
+
+  useEffect(() => {
+    if (openFlexChamp && !pickSlots.some(({ i }) => actions[i] === openFlexChamp)) {
+      setOpenFlexChamp(null);
+    }
+  }, [openFlexChamp, pickSlots, actions]);
+
   const isOpp = side === "opp";
   const isBlue = mapSide === "blue";
   const sideText = isBlue ? "text-[#1D4ED8]" : "text-[#DC2626]";
@@ -80,6 +108,8 @@ export const PickColumn = memo(function PickColumn({
         key={s.seq}
         role="button"
         tabIndex={0}
+        aria-label={ch ? `${s.label}: ${ch}` : `Select ${s.label}`}
+        aria-current={isAct ? "step" : undefined}
         onClick={() => onSelectSlot(i)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -93,14 +123,14 @@ export const PickColumn = memo(function PickColumn({
             ? "active-slot-ruby border-[#DC2626] bg-[#FEF2F2]"
             : ch
               ? "border-[#E2E5EC] bg-white hover:border-[#CBD5E1]"
-              : "border-[#E2E5EC] bg-[#F8F9FB] hover:border-[#CBD5E1] hover:bg-white"
+              : "border-[#E2E5EC] bg-[#F8F9FB] hover:border-[#CBD5E1] hover:bg-[var(--bg-surface)]"
         }`}
       >
         {ch && onClearSlot && (
           <button
             type="button"
-            aria-label={isTr ? `${s.label} (${ch}) temizle` : `Clear ${s.label} (${ch})`}
-            title={isTr ? "Slotu temizle" : "Clear slot"}
+            aria-label={`Clear ${s.label} (${ch})`}
+            title="Clear slot"
             onClick={(e) => {
               e.stopPropagation();
               onClearSlot(i);
@@ -125,9 +155,9 @@ export const PickColumn = memo(function PickColumn({
   };
 
   return (
-    <div className="lg:col-span-3 bento-card rounded-2xl overflow-hidden flex flex-col">
+    <div ref={columnRef} className="lg:col-span-3 bento-card rounded-2xl flex flex-col">
       {/* Bold 4px Royal Cobalt (Blue) or Broadcast Crimson (Red) Top Side Accent Bar */}
-      <div className={`h-1 w-full ${isBlue ? "bg-[#1D4ED8]" : "bg-[#DC2626]"}`} />
+      <div className={`h-1 w-full rounded-t-2xl ${isBlue ? "bg-[#1D4ED8]" : "bg-[#DC2626]"}`} />
 
       <div className="p-3.5 space-y-2.5 flex-1 flex flex-col">
         {/* Header */}
@@ -158,11 +188,65 @@ export const PickColumn = memo(function PickColumn({
             const displayRole: Role = slotRoles[slotOrderIdx];
             const starterForRole = ch ? activeLineup?.[displayRole] : undefined;
 
-            const canFlexSwap = Boolean(
+            const hasFreeRolePicker = Boolean(ch && onSetFlexRole);
+            const canLegacyFlexSwap = Boolean(
               ch &&
                 resolved &&
                 onCycleFlexRole &&
                 (resolved.viableRoles.length >= 2 || resolved.manualOverride)
+            );
+            const showFlexButton = hasFreeRolePicker || canLegacyFlexSwap;
+            const isFlexMenuOpen = Boolean(hasFreeRolePicker && ch && openFlexChamp === ch);
+
+            const handleRoleBadgeClick = (e: React.MouseEvent) => {
+              e.stopPropagation();
+              if (!ch) return;
+              if (onSetFlexRole) {
+                setOpenFlexChamp((prev) => (prev === ch ? null : ch));
+              } else if (canLegacyFlexSwap) {
+                onCycleFlexRole?.(ch);
+              }
+            };
+
+            const flexButtonTitle = hasFreeRolePicker
+              ? `Assign any of 5 roles for ${ch}${
+                  resolved && resolved.viableRoles.length >= 2
+                    ? ` (standard: ${resolved.viableRoles.map((r) => roleLabel(r, locale)).join(" / ")})`
+                    : ""
+                }`
+              : `${t(locale, "flex_swap_hint")} (${(resolved?.viableRoles ?? [displayRole])
+                  .map((r) => roleLabel(r, locale))
+                  .join(" / ")})`;
+
+            const renderFlexPill = () => (
+              <button
+                type="button"
+                aria-haspopup={hasFreeRolePicker ? "menu" : undefined}
+                aria-expanded={hasFreeRolePicker ? isFlexMenuOpen : undefined}
+                onClick={handleRoleBadgeClick}
+                title={flexButtonTitle}
+                className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.2 text-[9px] font-bold cursor-pointer transition-colors ${
+                  resolved?.manualOverride || isFlexMenuOpen
+                    ? "border-[#6D28D9]/55 bg-[#F5F3FF] text-[#6D28D9]"
+                    : resolved && resolved.viableRoles.length >= 2
+                      ? "border-[#CBD5E1] bg-[#F8F9FB] text-[#334155] hover:border-[#6D28D9] hover:text-[#6D28D9]"
+                      : "border-[#E2E5EC] bg-[#F8F9FB] text-[#64748B] hover:border-[#6D28D9] hover:text-[#6D28D9]"
+                }`}
+              >
+                {isOpp &&
+                  (resolved?.manualOverride ? (
+                    <Lock className="h-2.5 w-2.5" />
+                  ) : (
+                    <ArrowLeftRight className="h-2.5 w-2.5" />
+                  ))}
+                <span>{roleLabel(displayRole, locale)}</span>
+                {!isOpp &&
+                  (resolved?.manualOverride ? (
+                    <Lock className="h-2.5 w-2.5" />
+                  ) : (
+                    <ArrowLeftRight className="h-2.5 w-2.5" />
+                  ))}
+              </button>
             );
 
             return (
@@ -170,6 +254,8 @@ export const PickColumn = memo(function PickColumn({
                 key={`${s.seq}-${ch || "empty"}`}
                 role="button"
                 tabIndex={0}
+                aria-label={ch ? `${s.label}: ${ch} (${roleLabel(displayRole, locale)})` : `Select ${s.label}`}
+                aria-current={isAct ? "step" : undefined}
                 onClick={() => onSelectSlot(i)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -178,22 +264,24 @@ export const PickColumn = memo(function PickColumn({
                   }
                 }}
                 className={`group relative h-[66px] w-full rounded-xl border px-3 transition-[border-color,background-color,box-shadow,transform] duration-150 cursor-pointer flex items-center ${
-                  isOpp ? "text-right justify-end" : "text-left"
-                } ${ch ? "slot-lock-flash " : ""}${
+                  isFlexMenuOpen ? "z-30" : ""
+                } ${isOpp ? "text-right justify-end" : "text-left"} ${
+                  ch ? "slot-lock-flash " : ""
+                }${
                   isAct
                     ? isBlue
                       ? "active-slot-blue border-[#1D4ED8] bg-[#EFF6FF]"
                       : "active-slot-ruby border-[#DC2626] bg-[#FEF2F2]"
                     : ch
                       ? "border-[#D8DCE6] bg-white hover:border-[#94A3B8] shadow-[0_1px_2px_rgba(14,16,20,0.04)]"
-                      : "border-[#E6E9F0] bg-[#F8F9FB] hover:border-[#CBD5E1] hover:bg-white"
+                      : "border-[#E6E9F0] bg-[#F8F9FB] hover:border-[#CBD5E1] hover:bg-[var(--bg-surface)]"
                 }`}
               >
                 {ch && onClearSlot && (
                   <button
                     type="button"
-                    aria-label={isTr ? `${s.label} (${ch}) temizle` : `Clear ${s.label} (${ch})`}
-                    title={isTr ? "Slotu temizle (Backspace)" : "Clear slot (Backspace)"}
+                    aria-label={`Clear ${s.label} (${ch})`}
+                    title="Clear slot (Backspace)"
                     onClick={(e) => {
                       e.stopPropagation();
                       onClearSlot(i);
@@ -211,22 +299,50 @@ export const PickColumn = memo(function PickColumn({
                     isOpp ? "flex-row-reverse justify-start" : ""
                   }`}
                 >
-                  {/* Crisp Lane Glyph Indicator (locked picks only; open slots are role-agnostic in pro draft!) */}
+                  {/* Crisp Lane Glyph Indicator (locked picks click to assign ANY of 5 roles!) */}
                   <div className="flex flex-col items-center justify-center w-7 shrink-0">
                     {ch ? (
-                      <>
-                        <RoleIcon role={displayRole} className="h-4 w-4 text-[#0F172A]" />
-                        <span className="mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#64748B]">
-                          {roleLabel(displayRole, locale)}
-                        </span>
-                      </>
+                      showFlexButton ? (
+                        <button
+                          type="button"
+                          onClick={handleRoleBadgeClick}
+                          title={flexButtonTitle}
+                          aria-label={`Change role for ${ch} (${roleLabel(displayRole, locale)})`}
+                          className={`flex flex-col items-center justify-center rounded-lg px-1 py-0.5 transition-colors cursor-pointer ${
+                            resolved?.manualOverride || isFlexMenuOpen
+                              ? "bg-[#F5F3FF] text-[#6D28D9]"
+                              : "hover:bg-[#F1F5F9]"
+                          }`}
+                        >
+                          <RoleIcon
+                            role={displayRole}
+                            className={`h-4 w-4 ${
+                              resolved?.manualOverride ? "text-[#6D28D9]" : "text-[#0F172A]"
+                            }`}
+                          />
+                          <span
+                            className={`mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider ${
+                              resolved?.manualOverride ? "text-[#6D28D9]" : "text-[#64748B]"
+                            }`}
+                          >
+                            {roleLabel(displayRole, locale)}
+                          </span>
+                        </button>
+                      ) : (
+                        <>
+                          <RoleIcon role={displayRole} className="h-4 w-4 text-[#0F172A]" />
+                          <span className="mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#64748B]">
+                            {roleLabel(displayRole, locale)}
+                          </span>
+                        </>
+                      )
                     ) : (
                       <span
                         className={`font-mono text-[9px] font-bold uppercase tracking-wider ${
                           isAct ? sideText : "text-[#94A3B8]"
                         }`}
                       >
-                        {isTr ? "AÇIK" : "OPEN"}
+                        OPEN
                       </span>
                     )}
                   </div>
@@ -267,57 +383,9 @@ export const PickColumn = memo(function PickColumn({
                           }`}
                         />
                       )}
-                      {isOpp && resolved && canFlexSwap && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onCycleFlexRole?.(ch);
-                          }}
-                          title={`${t(locale, "flex_swap_hint")} (${resolved.viableRoles.map((r) => roleLabel(r, locale)).join(" / ")})`}
-                          className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.2 text-[9px] font-bold cursor-pointer transition-colors ${
-                            resolved.manualOverride
-                              ? "border-[#6D28D9]/45 bg-[#F5F3FF] text-[#6D28D9]"
-                              : "border-[#CBD5E1] bg-[#F8F9FB] text-[#334155] hover:border-[#6D28D9] hover:text-[#6D28D9]"
-                          }`}
-                        >
-                          {resolved.manualOverride ? (
-                            <Lock className="h-2.5 w-2.5" />
-                          ) : (
-                            <ArrowLeftRight className="h-2.5 w-2.5" />
-                          )}
-                          <span>{roleLabel(resolved.primaryRole, locale)}</span>
-                        </button>
-                      )}
-                      <span>
-                        {isAct
-                          ? isTr
-                            ? "AKTİF SEÇİM"
-                            : "ACTIVE PICK"
-                          : s.label}
-                      </span>
-                      {!isOpp && resolved && canFlexSwap && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onCycleFlexRole?.(ch);
-                          }}
-                          title={`${t(locale, "flex_swap_hint")} (${resolved.viableRoles.map((r) => roleLabel(r, locale)).join(" / ")})`}
-                          className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.2 text-[9px] font-bold cursor-pointer transition-colors ${
-                            resolved.manualOverride
-                              ? "border-[#6D28D9]/45 bg-[#F5F3FF] text-[#6D28D9]"
-                              : "border-[#CBD5E1] bg-[#F8F9FB] text-[#334155] hover:border-[#6D28D9] hover:text-[#6D28D9]"
-                          }`}
-                        >
-                          <span>{roleLabel(resolved.primaryRole, locale)}</span>
-                          {resolved.manualOverride ? (
-                            <Lock className="h-2.5 w-2.5" />
-                          ) : (
-                            <ArrowLeftRight className="h-2.5 w-2.5" />
-                          )}
-                        </button>
-                      )}
+                      {isOpp && showFlexButton && renderFlexPill()}
+                      <span>{isAct ? "ACTIVE PICK" : s.label}</span>
+                      {!isOpp && showFlexButton && renderFlexPill()}
                       {isOpp && isAct && (
                         <span
                           className={`h-1.5 w-1.5 rounded-full animate-pulse ${
@@ -328,14 +396,7 @@ export const PickColumn = memo(function PickColumn({
                     </div>
 
                     <div className="truncate font-broadcast text-[17px] font-extrabold tracking-tight text-[#0F172A] leading-tight">
-                      {ch ||
-                        (isAct
-                          ? isTr
-                            ? "Sıradaki Seçim"
-                            : "Any Open Role"
-                          : isTr
-                            ? "Açık Seçim Slotu"
-                            : "Open Pick Slot")}
+                      {ch || (isAct ? "Any Open Role" : "Open Pick Slot")}
                     </div>
                     {ch && starterForRole ? (
                       <div className="truncate text-[11px] font-medium text-[#64748B] leading-tight">
@@ -348,6 +409,75 @@ export const PickColumn = memo(function PickColumn({
                     ) : null}
                   </div>
                 </div>
+
+                {/* Free 5-Role Manual Flex Selector Inline Popover */}
+                {isFlexMenuOpen && ch && onSetFlexRole && (
+                  <div
+                    role="menu"
+                    aria-label={`Assign role for ${ch}`}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === "Escape") setOpenFlexChamp(null);
+                    }}
+                    className={`popover-enter absolute ${
+                      isOpp ? "right-0" : "left-0"
+                    } top-[calc(100%+4px)] z-40 w-max max-w-[290px] rounded-xl border border-[#CBD5E1] bg-white p-2 shadow-[0_18px_44px_-12px_rgba(14,16,20,0.32)] text-left`}
+                  >
+                    <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5 text-[9.5px] font-bold uppercase tracking-wider text-[#64748B]">
+                      <span className="truncate">Flex Role · {ch}</span>
+                      {resolved?.manualOverride && (
+                        <span className="inline-flex items-center gap-0.5 text-[#6D28D9] shrink-0">
+                          <Lock className="h-2.5 w-2.5" />
+                          <span>Locked</span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {ROLES.map((r) => {
+                        const isActive = displayRole === r;
+                        const isViable = Boolean(resolved?.viableRoles.includes(r));
+                        return (
+                          <button
+                            key={r}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={isActive}
+                            onClick={() => {
+                              onSetFlexRole(ch, r);
+                              setOpenFlexChamp(null);
+                            }}
+                            className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold uppercase cursor-pointer ${
+                              isActive
+                                ? "border-[#6D28D9] bg-[#6D28D9] text-white"
+                                : isViable
+                                  ? "border-[#CBD5E1] bg-[#F8F9FB] text-[#0F172A] hover:border-[#6D28D9] hover:bg-[#F5F3FF] hover:text-[#6D28D9]"
+                                  : "border-[#E2E5EC] bg-white text-[#64748B] hover:border-[#6D28D9] hover:bg-[#F5F3FF] hover:text-[#6D28D9]"
+                            }`}
+                          >
+                            {roleLabel(r, locale)}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onSetFlexRole(ch, null);
+                          setOpenFlexChamp(null);
+                        }}
+                        title="Reset to automatic role solver"
+                        className={`tactical-btn rounded-lg border px-2 py-1 font-mono text-[10px] font-bold cursor-pointer ${
+                          !resolved?.manualOverride
+                            ? "border-[#CBD5E1] bg-[#EEF0F4] text-[#475569]"
+                            : "border-[#E2E5EC] bg-white text-[#475569] hover:border-[#0F172A] hover:text-[#0F172A]"
+                        }`}
+                      >
+                        Auto
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -356,7 +486,7 @@ export const PickColumn = memo(function PickColumn({
         {/* Grouped [B1-B3] | [B4-B5] Bans */}
         <div className="pt-2 border-t border-[#EEF0F4] space-y-1.5">
           <div className={`text-[10px] font-bold uppercase tracking-wider text-[#64748B] ${isOpp ? "text-right" : ""}`}>
-            {isTr ? "BANLAR" : "BANS"}
+            BANS
           </div>
           <div className="flex items-center gap-1.5">
             {isOpp ? (

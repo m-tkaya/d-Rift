@@ -444,3 +444,143 @@ def test_mcp_hardening_non_dict_params_string_lists_bool_and_ddragon_keys(
     assert by_p["16.2"]["games"] == 41
     assert by_p["16.3"]["games"] == 60
     assert by_p["16.17"]["games"] == 22
+
+    # 6. Strict input validation: reject self-matchups, string acting_pids, bad role, unknown fearless champ, limit < 1
+    self_scout = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 73,
+            "method": "tools/call",
+            "params": {
+                "name": "scout_matchup",
+                "arguments": {"our_team": "Cloud9 Kia", "opponent_team": "Cloud9 Kia"},
+            },
+        }
+    )
+    assert self_scout is not None and self_scout["result"]["isError"] is True
+
+    str_pids = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 74,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {
+                    "acting_team": "Cloud9 Kia",
+                    "opp_team": "LYON",
+                    "action_type": "ban",
+                    "seq_num": 1,
+                    "acting_pids": "12345",
+                },
+            },
+        }
+    )
+    assert str_pids is not None and str_pids["result"]["isError"] is True
+
+    bad_role = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 75,
+            "method": "tools/call",
+            "params": {
+                "name": "lookup_champion_intel",
+                "arguments": {"champion": "Ambessa", "role": "invalid_role"},
+            },
+        }
+    )
+    assert bad_role is not None and bad_role["result"]["isError"] is True
+
+    bad_pinch = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 76,
+            "method": "tools/call",
+            "params": {
+                "name": "fearless_role_pinch",
+                "arguments": {"opponent_team": "LYON", "burned_champions": ["NotAChampXYZ"]},
+            },
+        }
+    )
+    assert bad_pinch is not None and bad_pinch["result"]["isError"] is True
+
+    bad_lim = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 77,
+            "method": "tools/call",
+            "params": {"name": "list_teams", "arguments": {"limit": -5}},
+        }
+    )
+    assert bad_lim is not None and bad_lim["result"]["isError"] is True
+
+
+def test_mcp_pass3_org_aliases_symmetric_h2h_side_jungle_and_low_sample_pinch(
+    mcp_server: DRiftMcpServer,
+) -> None:
+    # 1. Esports org tag aliases resolve cleanly without throwing
+    expected_aliases = {
+        "c9": "Cloud9 Kia",
+        "kc": "Karmine Corp",
+        "ns": "NONGSHIM RED FORCE",
+        "hle": "Hanwha Life Esports",
+        "tl": "Team Liquid Alienware",
+        "100t": "100 Thieves",
+        "th": "Team Heretics",
+    }
+    for alias, expected_name in expected_aliases.items():
+        resolved = mcp_server.store.get_team(alias)
+        assert resolved["team_name"] == expected_name, (alias, resolved["team_name"])
+
+    # 2. Symmetric H2H fallback guarantees non-null records regardless of matchup ordering
+    for our_q, opp_q in (("ns", "hle"), ("th", "g2")):
+        resp = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 80,
+                "method": "tools/call",
+                "params": {"name": "scout_matchup", "arguments": {"our_team": our_q, "opponent_team": opp_q}},
+            }
+        )
+        assert resp is not None and resp["result"]["isError"] is False
+        h2h = resp["result"]["structuredContent"]["head_to_head"]
+        assert h2h is not None and h2h["games"] >= 1, (our_q, opp_q, h2h)
+
+    # 3. Side-specific Blue vs Red jungle start split exposes 100 Thieves Simpson's Paradox (>40pp swing)
+    t100_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 81,
+            "method": "tools/call",
+            "params": {"name": "scout_matchup", "arguments": {"our_team": "c9", "opponent_team": "100t"}},
+        }
+    )
+    assert t100_resp is not None and t100_resp["result"]["isError"] is False
+    opp_sum = t100_resp["result"]["structuredContent"]["opponent_team"]
+    assert opp_sum["blue_jungle_start_top_rate"] is not None
+    assert opp_sum["red_jungle_start_top_rate"] is not None
+    assert opp_sum["jungle_start_side_delta_pp"] >= 40.0, opp_sum
+
+    # 4. Ultra-low-sample teams (0 comfort & 0 proven across all 5 roles) must not hallucinate a pinch role
+    for tiny in ("Zeu5", "Fuego"):
+        pinch_resp = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 82,
+                "method": "tools/call",
+                "params": {"name": "fearless_role_pinch", "arguments": {"opponent_team": tiny}},
+            }
+        )
+        assert pinch_resp is not None and pinch_resp["result"]["isError"] is False
+        sc = pinch_resp["result"]["structuredContent"]
+        assert sc["low_sample"] is True
+        assert sc["opponent_games"] < 10
+        all_zero = all(
+            r["remaining_comfort_ge3"] == 0 and r["remaining_proven"] == 0
+            for r in sc["roles_ranked_by_vulnerability"]
+        )
+        if all_zero:
+            assert sc["priority_pinch_role"] is None
+            assert sc["priority_pinch_player"] is None
+            assert sc["low_sample_note"] is not None
+

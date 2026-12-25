@@ -34,8 +34,10 @@ from drift_etl.ontology import CHAMP_TRAITS, ROLES, get_champ_trait
 from drift_etl.roles_and_dna import _assign_team_roles_pass1
 from drift_etl.stats_utils import (
     eb_shrink,
+    evidence_grade,
     parse_patch_tuple,
     wilson_interval_90,
+    z_score_vs_baseline,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -594,11 +596,17 @@ def test_complete_173_patch_16_24_1_roster_and_pro_tactical_ontology() -> None:
     assert len(CHAMP_TRAITS) == 173
     for champ in ("Kayle", "Samira", "Bel'Veth", "Vel'Koz", "Heimerdinger", "Nunu & Willump", "Locke", "Graves"):
         assert champ in CHAMP_TRAITS, f"Missing legal Patch 16.24.1 champ {champ}"
-    # True tanks vs fragile AP/AD divers
+    # True tanks vs fragile AP/AD divers & catchers (Rakan/Thresh/Blitzcrank are NOT primary tanks)
     assert get_champ_trait("Ornn").is_tank is True and get_champ_trait("Ornn").frontline == 3
+    assert get_champ_trait("Rakan").is_tank is False and get_champ_trait("Rakan").damage == "UTIL"
+    assert get_champ_trait("Thresh").is_tank is False
+    assert get_champ_trait("Blitzcrank").is_tank is False
     assert get_champ_trait("Rumble").is_tank is False and get_champ_trait("Rumble").frontline == 1
     assert get_champ_trait("Lee Sin").frontline == 1
     assert get_champ_trait("Bard").frontline == 0
+    # Late-game power_window includes Azir/Viktor/Orianna/Sivir/Xayah/Caitlyn
+    for late_ch in ("Azir", "Viktor", "Orianna", "Sivir", "Xayah", "Caitlyn"):
+        assert get_champ_trait(late_ch).power_window == "late", late_ch
     # True waveclear separates Ezreal from Sivir/Ryze/Azir
     assert get_champ_trait("Ezreal").waveclear == 1 and get_champ_trait("Ezreal").range_poke == 3
     assert get_champ_trait("Sivir").waveclear == 3
@@ -650,6 +658,115 @@ def test_how_to_win_priority_denial_uses_empirical_bayes_shrinkage() -> None:
             if td["team_name"] == "LYON" and card.get("champion") == "Ryze":
                 assert 0.10 <= card["wr_drop_when_denied"] <= 0.25
     assert checked >= 20
+
+
+def test_pro_data_truth_invariants_across_all_44_teams() -> None:
+    """Strict pro-coaching truth guards: GIDEON alias, C9 staff, zero 0%-vs-0% tells, no losing bans/protects, no false pinches."""
+    # Unit-level checks
+    assert canon_player("25485", "ON") == ("25485", "GIDEON")
+    assert z_score_vs_baseline(0, 78, 0.0) == 0.0
+    assert evidence_grade(6, 1.5) == "low_sample"
+    c9_split3 = resolve_coaching_regime("Cloud9 Kia", "2026-09-19T20:00:00Z", "LCS - Split 3 2026")
+    assert c9_split3.head_coach == "IWillDominate"
+    for asst in ("Veigar v2", "YamatoCannon", "Arrow"):
+        assert asst in c9_split3.assistants
+
+    teams_dir = REPO_ROOT / "web" / "public" / "data" / "teams"
+    if not teams_dir.is_dir():
+        return
+    team_files = list(teams_dir.glob("*.json"))
+    assert len(team_files) == 44
+
+    for tf in team_files:
+        td = json.loads(tf.read_text(encoding="utf-8"))
+        tname = td["team_name"]
+
+        # Nongshim RedForce jungler must be GIDEON (never truncated "ON")
+        if tname == "NONGSHIM RED FORCE":
+            assert td["active_lineup"]["jungle"]["player_name"] == "GIDEON"
+
+        # No starter may simultaneously appear in substitutes or former_players
+        starter_pids = {p["player_id"] for p in td["active_lineup"].values()}
+        for sub in td.get("substitutes", []):
+            assert sub["player_id"] not in starter_pids, (tname, sub["player_name"])
+        for fp in td.get("former_players", []):
+            assert fp["player_id"] not in starter_pids, (tname, fp["player_name"])
+
+        # Zero hallucinated 0%-vs-0% tells (e.g. C9 2026 Early Lane-Swap Frequency)
+        for tell in td.get("tells", []):
+            assert abs(tell["rate"] - tell["league_rate"]) > 1e-6, (tname, tell)
+
+        # Protect Our Picks must have proven WR >= 45% (or high-volume signature target-ban >= 40% WR, >=6g, >=+8pp excess)
+        # and strictly positive excess ban rate >= +2pp
+        for prot in td.get("protect_our_picks", []):
+            is_sig_target = (
+                prot["player_wr"] >= 0.40
+                and prot["player_games"] >= 6
+                and prot["excess_ban_rate"] >= 0.08
+            )
+            assert prot["player_wr"] >= 0.45 or is_sig_target, (tname, prot)
+            assert prot["excess_ban_rate"] >= 0.02, (tname, prot)
+
+        # How to Win cards: no losing-WR priority denials (<50% WR) and no deep-pool fearless pinches
+        for card in td.get("how_to_win", []):
+            if card["type"] == "priority_denial":
+                assert card["with_wr"] >= 0.50, (tname, card)
+            elif card["type"] == "fearless_role_pinch":
+                assert card["comfort_count_ge3"] <= 5, (tname, card)
+                assert card["comfort_count_ge3"] <= 4 or card["played_distinct"] <= 10, (tname, card)
+
+
+def test_pass3_starter_attribution_canonical_h2h_and_side_kill_heatmaps() -> None:
+    """Pass-3 truth invariants: active-starter-scoped picks/duos, canonical H2H names, Blue/Red kill heatmaps, avg_solo_deaths."""
+    data_dir = REPO_ROOT / "web" / "public" / "data"
+    idx_file = data_dir / "teams_index.json"
+    c9_file = data_dir / "teams" / "47351.json"
+    if not idx_file.is_file() or not c9_file.is_file():
+        pytest.skip("V3 public data bundles not generated yet")
+
+    idx = json.loads(idx_file.read_text(encoding="utf-8"))
+    for role in ROLES:
+        assert "avg_solo_deaths" in idx["role_baselines"][role], role
+        assert idx["role_baselines"][role]["avg_solo_deaths"] > 0.0
+    assert any(p.get("avg_solo_deaths") is not None for p in idx["players_directory"])
+
+    c9 = json.loads(c9_file.read_text(encoding="utf-8"))
+    active_names = {pl["player_name"] for pl in c9["active_lineup"].values()}
+    tactical_pool = {p["champion"]: p["games"] for p in c9["active_lineup"]["bot"]["pool"]}
+    scen_all = c9["explorer"]["scenarios"]["all"]
+
+    # Departed players (Zven, APA) must NEVER leak into or inflate active starters' champion_picks or duos
+    for row in scen_all.get("champion_picks", []):
+        assert row["player"] in active_names, row
+        assert row["player"] not in ("Zven", "APA"), row
+        assert row["blind_p1"] >= 0 and row["counter_p2"] >= 0
+        assert row["blind_p1"] + row["counter_p2"] <= row["picks"], row
+        if row["player"] == "Tactical" and row["champion"] in tactical_pool:
+            assert row["picks"] <= tactical_pool[row["champion"]], (row, tactical_pool)
+        if row["player"] == "Tactical" and row["champion"] == "Ashe":
+            assert row["picks"] <= 2, f"Departed Zven Ashe games leaked into Tactical: {row}"
+
+    comps_all = scen_all.get("compositions") or {}
+    for duo_key in ("duos_bot_support", "duos_mid_jungle"):
+        duos = comps_all.get(duo_key) or []
+        assert len(duos) > 0, f"Cloud9 Kia all {duo_key} unexpectedly empty"
+        for duo in duos:
+            assert duo["player_a"] in active_names and duo["player_b"] in active_names, (duo_key, duo)
+            assert "Zven" not in (duo["player_a"], duo["player_b"]) and "APA" not in (duo["player_a"], duo["player_b"])
+
+    # Blue and Red side scenarios must preserve compact kill_cells for RiftMacroMap heatmaps
+    for side in ("blue", "red"):
+        side_scen = c9["explorer"]["scenarios"][side]
+        assert len((side_scen.get("summary") or {}).get("kill_cells") or []) > 0, f"Cloud9 Kia {side} kill_cells missing"
+
+    # Canonical H2H opp_name across all 44 teams (zero stale org aliases)
+    stale_names = {"Team BDS", "Isurus Estral", "Team Liquid"}
+    for tf in (data_dir / "teams").glob("*.json"):
+        td = json.loads(tf.read_text(encoding="utf-8"))
+        for opp_id, h2h in (td.get("h2h_by_opp") or {}).items():
+            assert h2h.get("opp_name") not in stale_names, (td["team_name"], opp_id, h2h)
+
+
 
 
 

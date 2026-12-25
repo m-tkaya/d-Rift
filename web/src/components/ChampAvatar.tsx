@@ -41,10 +41,8 @@ export const ChampAvatar = memo(function ChampAvatar({
   size = "sm",
   burnedGame,
   banned = false,
-  locale = "en",
   className = "",
 }: ChampAvatarProps) {
-  const isTr = locale === "tr";
   const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
@@ -57,49 +55,49 @@ export const ChampAvatar = memo(function ChampAvatar({
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden bg-[#141820] ring-1 ring-inset ring-black/15 select-none ${SIZE_MAP[size]} ${className}`}
+      className={`relative shrink-0 overflow-hidden bg-[#172033] ring-1 ring-inset ring-black/15 select-none ${SIZE_MAP[size]} ${className}`}
       title={
         burnedGame
-          ? isTr
-            ? `${name} — Fearless Kilitli (Maç ${burnedGame})`
-            : `${name} — Fearless Locked (Game ${burnedGame})`
+          ? `${name} — Fearless Locked (Game ${burnedGame})`
           : name
       }
     >
-      {url ? (
+      {/* Always-mounted monogram layer behind the sprite so icons never flash as solid black squares */}
+      <div
+        aria-hidden="true"
+        className={`absolute inset-0 flex h-full w-full items-center justify-center bg-[#172033] font-display font-bold text-[#E2E8F0] ${
+          burnedGame || banned ? "opacity-35" : ""
+        }`}
+      >
+        <span>{initials}</span>
+      </div>
+
+      {url && (
         <img
           src={url}
           alt={name}
-          loading="lazy"
+          loading="eager"
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className={`h-full w-full object-cover scale-[1.08] transition-transform duration-300 ${
+          className={`relative z-[1] h-full w-full object-cover scale-[1.08] transition-transform duration-300 ${
             burnedGame
-              ? "grayscale contrast-75 opacity-30"
+              ? "grayscale-[55%] brightness-90 opacity-85"
               : banned
                 ? "grayscale-[65%] brightness-75 opacity-80"
                 : ""
           }`}
         />
-      ) : (
-        <div
-          className={`relative flex h-full w-full items-center justify-center bg-[#172033] font-display font-bold text-[#E2E8F0] ${
-            burnedGame || banned ? "opacity-35" : ""
-          }`}
-        >
-          <span>{initials}</span>
-        </div>
       )}
 
       {burnedGame !== undefined && (
         <div
           data-avatar-overlay="1"
-          style={{ backgroundColor: "rgba(14, 16, 20, 0.56)" }}
-          className="absolute inset-0 flex items-end justify-end p-[2px]"
+          style={{ backgroundColor: "rgba(14, 16, 20, 0.22)" }}
+          className="absolute inset-0 z-[2] flex items-end justify-end p-[2px]"
         >
           <span className="rounded bg-[#F59E0B] px-1 py-[0.5px] font-mono text-[8.5px] font-bold leading-none text-[#0E1014]">
-            {isTr ? `M${burnedGame}` : `G${burnedGame}`}
+            {`G${burnedGame}`}
           </span>
         </div>
       )}
@@ -108,7 +106,7 @@ export const ChampAvatar = memo(function ChampAvatar({
         <div
           data-avatar-overlay="1"
           style={{ backgroundColor: "rgba(14, 16, 20, 0.28)" }}
-          className="pointer-events-none absolute inset-0 flex items-center justify-center ring-1 ring-inset ring-[#DC2626]/90"
+          className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center ring-1 ring-inset ring-[#DC2626]/90"
         >
           <div className="h-[2px] w-[135%] -rotate-45 bg-[#DC2626]" />
         </div>
