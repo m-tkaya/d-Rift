@@ -5475,6 +5475,478 @@ export function computePickStealRisk(params: {
   };
 }
 
+// ============================================================================
+// 13. LIVE ROLE-ORDER PRIORITY, COUNTER-REPLY & COMBO ADVISOR ($0, <10ms)
+// ============================================================================
+
+export interface RolePriorityOption {
+  role: Role;
+  champion: string;
+  ddKey?: string;
+  playerName: string;
+  playerGames: number;
+  playerWrPct: number | null;
+  verdict: "lock_now" | "strong" | "delay_counter";
+  verdictLabel: string;
+  priorityScore: number;
+  blindSafetyPct: number;
+  isFlex: boolean;
+  enemyLaneChamp: string | null;
+  whyNow: string;
+  /** Predicted opponent counter/response if acting side locks this champion. */
+  enemyReply: {
+    champion: string;
+    role: Role;
+    playerName: string;
+    playerGames: number;
+    detail: string;
+  } | null;
+  /** Immediate combo unlocked OR strongest next-turn open-role combo partner. */
+  comboPlan: string | null;
+  /** Direct next-turn follow-up partner champion if applicable. */
+  comboPartnerChamp?: string;
+  synergyBadges: string[];
+  warning?: string;
+}
+
+export interface RolePriorityAdvisorReport {
+  perspective: "our" | "opp";
+  slotLabel: string;
+  headline: string;
+  recommendedRole: Role;
+  options: RolePriorityOption[];
+}
+
+/**
+ * Evaluates EVERY currently open role on a Pick turn (symmetrically for BOTH Our Pick turns and
+ * Opponent Pick turns!) to answer a pro coach's exact stage question:
+ *   1) Right now, is it more advantageous to lock JGL, SUP, BOT, MID, or TOP (vs saving R4/R5 counter)?
+ *   2) What is the #1 comp-guarded pick in each open role?
+ *   3) If locked, what counter or follow-up will the opposing team likely play next?
+ *   4) What 5v5 teamfight combo or Bot–Sup / Cross-Role synergy does it unlock for our next turn?
+ */
+export function computeRolePriorityAdvisor(params: {
+  slot: DraftTurnSlot;
+  isOurTurn: boolean;
+  actingTeam: TeamDossier;
+  waitingTeam: TeamDossier;
+  actingLineup: Record<Role, PlayerProfile>;
+  waitingLineup: Record<Role, PlayerProfile>;
+  actingPicks: string[];
+  waitingPicks: string[];
+  actingResolved: ResolvedPickRole[];
+  waitingResolved: ResolvedPickRole[];
+  actingOpenRoleProbs: Record<Role, number>;
+  waitingOpenRoleProbs: Record<Role, number>;
+  baseSuggestions: CoachFocusAwareSuggestion[];
+  unavailable: Set<string>;
+  comfortSlider: number;
+  model: DraftModelBundle;
+  locale: Locale;
+}): RolePriorityAdvisorReport | null {
+  const {
+    slot,
+    isOurTurn,
+    actingTeam,
+    waitingTeam,
+    actingLineup,
+    waitingLineup,
+    actingPicks,
+    waitingPicks,
+    actingResolved,
+    waitingResolved,
+    actingOpenRoleProbs,
+    waitingOpenRoleProbs,
+    baseSuggestions,
+    unavailable,
+    comfortSlider,
+    model,
+    locale,
+  } = params;
+
+  if (slot.type !== "pick") return null;
+  const isTr = locale === "tr";
+  const openRoles = ROLES.filter((r) => (actingOpenRoleProbs[r] ?? 0) >= 0.35);
+  if (openRoles.length === 0) return null;
+
+  // Ensure we have comp-guarded scoring over all 24 base candidates + any missing open-role backups
+  const guardedPool = applyCoachPickCompGuard({
+    suggestions: baseSuggestions,
+    actingPicks,
+    oppPicks: waitingPicks,
+    actingResolved,
+    actingLineup,
+    actingOpenRoleProbs,
+    slotPhase: slot.phase,
+    unavailable,
+    comfortSlider,
+    model,
+    locale,
+    limit: Math.max(24, baseSuggestions.length),
+  });
+
+  const actingLockedByRole: Partial<Record<Role, string>> = {};
+  for (const r of actingResolved) actingLockedByRole[r.primaryRole] = r.champion;
+
+  const waitingByRole = new Map<Role, string>();
+  for (const r of waitingResolved) {
+    if (r.confidence >= 0.55) waitingByRole.set(r.primaryRole, r.champion);
+  }
+
+  const options: RolePriorityOption[] = [];
+
+  for (const role of openRoles) {
+    const starter = actingLineup[role];
+    const starterPoolMap = new Map((starter?.pool ?? []).map((p) => [p.champion, p]));
+
+    // Pick best legal comp-guarded candidate for THIS specific open role
+    let picked = guardedPool.find((s) => {
+      if (unavailable.has(s.champion)) return false;
+      const cm = model.champions[s.champion];
+      if (!cm) return false;
+      const rp = cm.role_probs[role] ?? 0;
+      const pe = starterPoolMap.get(s.champion);
+      return s.role === role || rp >= 0.28 || Boolean(pe && pe.games >= 3 && pe.raw_wr >= 0.48);
+    });
+
+    if (!picked) {
+      // Fallback: pick strongest available starter/meta champion for this open role
+      const bestCm = Object.values(model.champions)
+        .filter((cm) => {
+          if (unavailable.has(cm.name)) return false;
+          const rp = cm.role_probs[role] ?? 0;
+          const pe = starterPoolMap.get(cm.name);
+          return rp >= 0.28 || Boolean(pe && pe.games >= 3 && pe.raw_wr >= 0.48);
+        })
+        .map((cm) => {
+          const pe = starterPoolMap.get(cm.name);
+          const ebWr = pe ? (pe.eb_wr ?? (pe.wins + 2) / (pe.games + 4)) : 0.5;
+          const stSc = pe ? Math.log1p(pe.games) * (0.4 + 1.5 * Math.max(0, ebWr - 0.38)) : 0;
+          const inc = evaluateIncrementalPickSynergy({
+            candidate: cm.name,
+            role,
+            lockedByRole: actingLockedByRole,
+            allyPicks: actingPicks,
+            oppPicks: waitingPicks,
+            starterGames: pe?.games ?? 0,
+            model,
+            locale,
+          });
+          return { cm, sc: cm.patch_presence * 2.4 + stSc + inc.delta, inc };
+        })
+        .sort((a, b) => b.sc - a.sc)[0];
+      if (!bestCm) continue;
+      picked = {
+        champion: bestCm.cm.name,
+        role,
+        score: bestCm.sc,
+        probability: 0.1,
+        tags: [],
+        reason: "",
+        synergyBadges: bestCm.inc.badges,
+        compGuardWarning: bestCm.inc.warning,
+      };
+    }
+
+    const champ = picked.champion;
+    const cm = model.champions[champ];
+    if (!cm) continue;
+
+    const pe = starterPoolMap.get(champ);
+    const playerGames = pe?.games ?? 0;
+    const playerWrPct = pe ? Math.round(pe.raw_wr * 100) : null;
+    const blindSafetyPct = Math.round((cm.blind_safety ?? 0.55) * 100);
+    const isFlex = ROLES.filter((r) => (cm.role_probs[r] ?? 0) >= 0.2).length >= 2;
+    const enemyLaneChamp = waitingByRole.get(role) ?? null;
+    const enemyRoleStillOpen = (waitingOpenRoleProbs[role] ?? 0) >= 0.35;
+
+    // 1. Check direct lane counter advantage if enemy already showed this lane!
+    let directCounterEdge = 0;
+    let directCounterGd14: number | null = null;
+    if (enemyLaneChamp) {
+      const lc = model.lane_counters.find(
+        (x) => x.role === role && x.champ === champ && x.vs === enemyLaneChamp && x.games >= 4
+      );
+      if (lc) {
+        directCounterEdge = lc.elo_edge;
+        directCounterGd14 = lc.avg_gd14;
+      }
+    }
+
+    // 2. Check steal / contest pressure (enemy also has this role open AND plays or high-meta contests it)
+    const enemyStarterSameRole = waitingLineup[role];
+    const enemyStarterHit = enemyStarterSameRole?.pool?.find((p) => p.champion === champ);
+    const highStealContest =
+      enemyRoleStillOpen &&
+      ((enemyStarterHit && enemyStarterHit.games >= 3 && enemyStarterHit.raw_wr >= 0.45) ||
+        cm.patch_presence >= 0.38);
+
+    // 3. Compute Role-Order Advantage Score (`priorityScore`)
+    let priorityScore = picked.score * 0.42;
+    const whyParts: string[] = [];
+
+    if (enemyLaneChamp && (directCounterEdge >= 0.015 || (directCounterGd14 ?? 0) >= 150)) {
+      priorityScore += 1.45;
+      whyParts.push(
+        isTr
+          ? `${enemyLaneChamp} göründü → counter fırsatı (+${(directCounterEdge * 100).toFixed(1)}% Δ₂)`
+          : `${enemyLaneChamp} shown → counter window (+${(directCounterEdge * 100).toFixed(1)}% Δ₂)`
+      );
+    } else if (enemyLaneChamp) {
+      priorityScore += 0.45;
+      whyParts.push(
+        isTr ? `Rakip ${enemyLaneChamp} gösterdi — eşleşme net` : `Enemy showed ${enemyLaneChamp} — known matchup`
+      );
+    }
+
+    if (highStealContest) {
+      priorityScore += 0.9;
+      whyParts.push(
+        enemyStarterHit && enemyStarterHit.games >= 3
+          ? isTr
+            ? `${enemyStarterSameRole?.player_name} havuzunda (${enemyStarterHit.games}m) — çalınma riski`
+            : `Contested by ${enemyStarterSameRole?.player_name} (${enemyStarterHit.games}g)`
+          : isTr
+            ? `Yüksek yama önceliği (%${Math.round(cm.patch_presence * 100)}) — açık kalmayabilir`
+            : `High patch contest (${Math.round(cm.patch_presence * 100)}%) — likely taken`
+      );
+    }
+
+    if (slot.phase === 1 && !enemyLaneChamp) {
+      if (isFlex) {
+        priorityScore += 0.72;
+        whyParts.push(isTr ? "Çoklu rol Flex — koridoru gizler" : "Multi-role Flex — disguises draft");
+      }
+      if (blindSafetyPct >= 66) {
+        priorityScore += 0.55;
+        whyParts.push(isTr ? `Güvenli kör seçim (%${blindSafetyPct})` : `Safe blind (${blindSafetyPct}%)`);
+      } else if ((role === "top" || role === "mid") && blindSafetyPct < 56) {
+        priorityScore -= 0.95;
+        whyParts.push(
+          isTr
+            ? `Kör riski (%${blindSafetyPct}) — R4/R5 counter için ertelemek daha güvenli`
+            : `Counterable blind (${blindSafetyPct}%) — better saved for R4/R5 counter`
+        );
+      }
+      // Classic pro pick-order tempo: JGL/SUP/BOT are safer Phase-1 anchors than pure melee Top
+      if (role === "jungle" || role === "support") priorityScore += 0.35;
+      else if (role === "bot") priorityScore += 0.2;
+      else if (role === "top" && !isFlex && blindSafetyPct < 64) priorityScore -= 0.3;
+    }
+
+    if (picked.synergyBadges && picked.synergyBadges.length > 0) {
+      priorityScore += 0.55;
+    }
+    if (picked.compGuardWarning) {
+      priorityScore -= 0.9;
+    }
+
+    // 4. Predict Opponent's Most Likely Counter / Response if Acting Side Locks `champ`
+    let enemyReply: RolePriorityOption["enemyReply"] = null;
+    if (enemyRoleStillOpen) {
+      const directReply = model.lane_counters
+        .filter((lc) => lc.role === role && lc.vs === champ && lc.games >= 4 && !unavailable.has(lc.champ) && lc.champ !== champ)
+        .map((lc) => {
+          const eHit = enemyStarterSameRole?.pool?.find((p) => p.champion === lc.champ);
+          const conf = Math.min(1, lc.games / 12);
+          const sc =
+            conf * (lc.elo_edge * 22 + Math.max(0, (lc.avg_gd14 ?? 0) / 260)) +
+            (eHit ? Math.log1p(eHit.games) * 0.55 + (eHit.raw_wr - 0.45) * 1.4 : 0) +
+            (model.champions[lc.champ]?.patch_presence ?? 0) * 1.2;
+          return { lc, eHit, sc };
+        })
+        .sort((a, b) => b.sc - a.sc)[0];
+      if (directReply && (directReply.lc.elo_edge > 0.005 || (directReply.lc.avg_gd14 ?? 0) >= 120)) {
+        const gdStr =
+          directReply.lc.avg_gd14 !== null
+            ? `, ${directReply.lc.avg_gd14 >= 0 ? "+" : ""}${Math.round(directReply.lc.avg_gd14)} GD@14`
+            : "";
+        enemyReply = {
+          champion: directReply.lc.champ,
+          role,
+          playerName: enemyStarterSameRole?.player_name ?? roleLabel(role, locale),
+          playerGames: directReply.eHit?.games ?? 0,
+          detail: isTr
+            ? `Koridor counter'ı (+${(directReply.lc.elo_edge * 100).toFixed(1)}% Δ₂${gdStr}${directReply.eHit ? ` · ${directReply.eHit.games}m` : ""})`
+            : `Lane counter (+${(directReply.lc.elo_edge * 100).toFixed(1)}% Δ₂${gdStr}${directReply.eHit ? ` · ${directReply.eHit.games}g` : ""})`,
+        };
+      }
+    }
+    if (!enemyReply) {
+      // Otherwise predict opponent's strongest available open-role response (counter-lift or synergy with waitingPicks)
+      const waitingOpenRoles = ROLES.filter((r) => (waitingOpenRoleProbs[r] ?? 0) >= 0.35);
+      let bestResp: { champ: string; r: Role; plName: string; games: number; sc: number; reason: string } | null = null;
+      for (const wr of waitingOpenRoles) {
+        const wPl = waitingLineup[wr];
+        const wPool = new Map((wPl?.pool ?? []).map((p) => [p.champion, p]));
+        for (const wCm of Object.values(model.champions)) {
+          if (unavailable.has(wCm.name) || wCm.name === champ) continue;
+          if ((wCm.role_probs[wr] ?? 0) < 0.32 && !(wPool.get(wCm.name)?.games ?? 0 >= 3)) continue;
+          if (wCm.patch_presence < 0.06 && !(wPool.get(wCm.name)?.games ?? 0 >= 2)) continue;
+          const wHit = wPool.get(wCm.name);
+          const ctrLift = model.counter_lifts?.[`${champ}|${wCm.name}`] ?? 0;
+          let synLift = 0;
+          let synAlly = "";
+          for (const wp of waitingPicks) {
+            const k = wCm.name < wp ? `${wCm.name}|${wp}` : `${wp}|${wCm.name}`;
+            const sl = model.synergy_lifts?.[k] ?? 0;
+            if (sl > synLift) {
+              synLift = sl;
+              synAlly = wp;
+            }
+          }
+          const sc =
+            wCm.patch_presence * 1.9 +
+            (wHit ? Math.log1p(wHit.games) * 0.5 + (wHit.raw_wr - 0.45) * 1.5 : 0) +
+            ctrLift * 0.85 +
+            synLift * 0.9;
+          if (!bestResp || sc > bestResp.sc) {
+            const reason =
+              synAlly && synLift >= 0.3
+                ? isTr
+                  ? `${synAlly} ile 2v2 sinerji kurar`
+                  : `Pairs with ${synAlly} (2v2 synergy)`
+                : ctrLift >= 0.25
+                  ? isTr
+                    ? `${champ} karşısında 5v5 yanıt`
+                    : `5v5 answer into ${champ}`
+                  : isTr
+                    ? `${wPl?.player_name ?? roleLabel(wr, locale)} öncelikli hamle (%${Math.round(wCm.patch_presence * 100)} yama)`
+                    : `${wPl?.player_name ?? wr.toUpperCase()} priority pick (${Math.round(wCm.patch_presence * 100)}% meta)`;
+            bestResp = { champ: wCm.name, r: wr, plName: wPl?.player_name ?? roleLabel(wr, locale), games: wHit?.games ?? 0, sc, reason };
+          }
+        }
+      }
+      if (bestResp) {
+        enemyReply = {
+          champion: bestResp.champ,
+          role: bestResp.r,
+          playerName: bestResp.plName,
+          playerGames: bestResp.games,
+          detail: bestResp.reason,
+        };
+      }
+    }
+
+    // 5. Combo Plan: immediate unlocked combo OR best next-turn open-role combo partner!
+    let comboPlan: string | null = null;
+    let comboPartnerChamp: string | undefined;
+    const immediateBadges = picked.synergyBadges ?? [];
+    if (immediateBadges.length > 0) {
+      comboPlan = immediateBadges.join(" · ");
+    } else {
+      const otherOpenRoles = openRoles.filter((r) => r !== role);
+      const nextLocked: Partial<Record<Role, string>> = { ...actingLockedByRole, [role]: champ };
+      const nextPicks = [...actingPicks, champ];
+      let bestNext: { partner: string; pRole: Role; label: string; sc: number } | null = null;
+      for (const or of otherOpenRoles) {
+        const oPl = actingLineup[or];
+        const oPool = new Map((oPl?.pool ?? []).map((p) => [p.champion, p]));
+        for (const oCm of Object.values(model.champions)) {
+          if (unavailable.has(oCm.name) || oCm.name === champ) continue;
+          if ((oCm.role_probs[or] ?? 0) < 0.3 && !(oPool.get(oCm.name)?.games ?? 0 >= 3)) continue;
+          if (oCm.patch_presence < 0.05 && !(oPool.get(oCm.name)?.games ?? 0 >= 2)) continue;
+          const oHit = oPool.get(oCm.name);
+          const inc = evaluateIncrementalPickSynergy({
+            candidate: oCm.name,
+            role: or,
+            lockedByRole: nextLocked,
+            allyPicks: nextPicks,
+            oppPicks: waitingPicks,
+            starterGames: oHit?.games ?? 0,
+            model,
+            locale,
+          });
+          if (inc.badges.length === 0) continue;
+          const sc = inc.delta * 1.4 + oCm.patch_presence * 1.4 + (oHit ? Math.log1p(oHit.games) * 0.45 : 0);
+          if (!bestNext || sc > bestNext.sc) {
+            bestNext = { partner: oCm.name, pRole: or, label: inc.badges[0], sc };
+          }
+        }
+      }
+      if (bestNext) {
+        comboPartnerChamp = bestNext.partner;
+        comboPlan = isTr
+          ? `Sonraki tur açar: ${bestNext.partner} (${roleLabel(bestNext.pRole, locale)}) — ${bestNext.label}`
+          : `Unlocks next turn: ${bestNext.partner} (${bestNext.pRole.toUpperCase()}) — ${bestNext.label}`;
+      }
+    }
+
+    const isDelayRecommended =
+      slot.phase === 1 &&
+      !enemyLaneChamp &&
+      !highStealContest &&
+      !isFlex &&
+      (role === "top" || role === "mid") &&
+      blindSafetyPct < 56;
+
+    const verdict: RolePriorityOption["verdict"] = isDelayRecommended
+      ? "delay_counter"
+      : highStealContest || (enemyLaneChamp && directCounterEdge >= 0.015) || immediateBadges.length > 0
+        ? "lock_now"
+        : "strong";
+
+    const verdictLabel =
+      verdict === "lock_now"
+        ? isTr
+          ? "ŞİMDİ AVANTAJLI"
+          : "LOCK NOW"
+        : verdict === "delay_counter"
+          ? isTr
+            ? "ERTELE (R4/R5)"
+            : "DELAY (R4/R5)"
+          : isTr
+            ? "GÜÇLÜ OPSİYON"
+            : "SOLID LOCK";
+
+    options.push({
+      role,
+      champion: champ,
+      ddKey: cm.dd_key,
+      playerName: starter?.player_name ?? roleLabel(role, locale),
+      playerGames,
+      playerWrPct,
+      verdict,
+      verdictLabel,
+      priorityScore: Number(priorityScore.toFixed(2)),
+      blindSafetyPct,
+      isFlex,
+      enemyLaneChamp,
+      whyNow:
+        whyParts.slice(0, 2).join(" · ") ||
+        (isTr
+          ? `${roleLabel(role, locale)} açık — %${Math.round(cm.patch_presence * 100)} yama varlığı`
+          : `${role.toUpperCase()} open — ${Math.round(cm.patch_presence * 100)}% patch presence`),
+      enemyReply,
+      comboPlan,
+      comboPartnerChamp,
+      synergyBadges: immediateBadges,
+      warning: picked.compGuardWarning,
+    });
+  }
+
+  if (options.length === 0) return null;
+  options.sort((a, b) => b.priorityScore - a.priorityScore);
+  const top = options[0];
+
+  const headline = isOurTurn
+    ? isTr
+      ? `Şimdi en avantajlı rol: ${roleLabel(top.role, locale)} (${top.champion}) — ${top.whyNow}`
+      : `Best role to lock now: ${top.role.toUpperCase()} (${top.champion}) — ${top.whyNow}`
+    : isTr
+      ? `${actingTeam.team_name} önceliği: ${roleLabel(top.role, locale)} (${top.champion}) — ${top.whyNow}`
+      : `${actingTeam.team_name} likely prioritizes: ${top.role.toUpperCase()} (${top.champion}) — ${top.whyNow}`;
+
+  return {
+    perspective: isOurTurn ? "our" : "opp",
+    slotLabel: slot.label,
+    headline,
+    recommendedRole: top.role,
+    options,
+  };
+}
+
+
 
 
 

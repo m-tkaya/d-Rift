@@ -46,6 +46,7 @@ interface AiCallCardProps {
   slotSuggestions: CoachFocusAwareSuggestion[];
   stealRisk?: PickStealRisk | null;
   comfortSlider: number;
+  onComfortSliderChange?: (v: number) => void;
   onLockChampion: (champ: string) => void;
   onCompleteGame: (ourWon: boolean) => void;
   onOpenTransitionModal?: (ourWon: boolean) => void;
@@ -277,6 +278,7 @@ export const AiCallCard = memo(function AiCallCard({
   slotSuggestions,
   stealRisk,
   comfortSlider,
+  onComfortSliderChange,
   onLockChampion,
   onCompleteGame,
   onOpenTransitionModal,
@@ -661,9 +663,9 @@ export const AiCallCard = memo(function AiCallCard({
               ))}
             </div>
 
-            {/* Collapsible Model Factor Details */}
-            {topRec.factors && topRec.factors.length > 0 && (
-              <div className="pt-0.5">
+            {/* Collapsible Model Factor Details + Synced Meta/Balanced/Comfort Quick Mode */}
+            <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2">
+              {topRec.factors && topRec.factors.length > 0 ? (
                 <button
                   type="button"
                   onClick={() => setDetailsOpen((o) => !o)}
@@ -677,23 +679,58 @@ export const AiCallCard = memo(function AiCallCard({
                     }`}
                   />
                 </button>
-                {detailsOpen && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
-                    {topRec.factors.map((f) => (
-                      <span
-                        key={f.label}
-                        className={`rounded px-1.5 py-0.5 ${
-                          f.value >= 0
-                            ? "bg-[#059669]/25 text-[#6EE7B7]"
-                            : "bg-[#DC2626]/25 text-[#FCA5A5]"
-                        }`}
-                      >
-                        {f.label} {f.value >= 0 ? "+" : ""}
-                        {f.value.toFixed(2)}
-                      </span>
-                    ))}
-                  </div>
-                )}
+              ) : (
+                <span />
+              )}
+              {onComfortSliderChange && (
+                <div
+                  role="group"
+                  aria-label={isTr ? "Öneri ağırlığı" : "Recommendation bias"}
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[10px] font-semibold"
+                >
+                  {(
+                    [
+                      [10, "Meta", comfortSlider < 35],
+                      [50, isTr ? "Dengeli" : "Balanced", comfortSlider >= 35 && comfortSlider <= 65],
+                      [90, isTr ? "Konfor" : "Comfort", comfortSlider > 65],
+                    ] as const
+                  ).map(([val, lbl, active]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onComfortSliderChange(val)}
+                      className={`tactical-btn rounded-md px-2 py-0.5 cursor-pointer ${
+                        active
+                          ? val === 10
+                            ? "bg-[#2563EB] text-white"
+                            : val === 90
+                              ? "bg-[#059669] text-white"
+                              : "bg-white/18 text-white"
+                          : "text-[#94A3B8] hover:text-white"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {topRec.factors && topRec.factors.length > 0 && detailsOpen && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
+                {topRec.factors.map((f) => (
+                  <span
+                    key={f.label}
+                    className={`rounded px-1.5 py-0.5 ${
+                      f.value >= 0
+                        ? "bg-[#059669]/25 text-[#6EE7B7]"
+                        : "bg-[#DC2626]/25 text-[#FCA5A5]"
+                    }`}
+                  >
+                    {f.label} {f.value >= 0 ? "+" : ""}
+                    {f.value.toFixed(2)}
+                  </span>
+                ))}
               </div>
             )}
           </div>

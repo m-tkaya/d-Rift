@@ -30,6 +30,7 @@ import {
   computeFiveAxisCompAudit,
   computeLaneMatchupReads,
   computePickStealRisk,
+  computeRolePriorityAdvisor,
   evaluateCompSynergySide,
   createScrimIntelEntry,
   createStageRule,
@@ -2402,5 +2403,95 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(aiPick).not.toBeNull();
     // Must NEVER pair Kalista + Sejuani with Yuumi/Sona/Soraka/Nami/Lulu!
     expect(["Yuumi", "Sona", "Soraka", "Nami", "Lulu", "Milio"]).not.toContain(aiPick!.champion);
+  });
+
+  it("computes symmetric Role Priority, Counter-Reply & Combo Advisor for both Our Pick and Opponent Pick turns", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const unavail = new Set(["Varus", "Lucian", "Ryze", "Azir", "Maokai", "Rumble"]);
+
+    // 1. Our Pick Turn (FP P1, all 5 roles open)
+    const fp1 = sched[6];
+    const ourBase = recommendSlotActions({
+      slot: fp1,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: unavail,
+      comfortSlider: 50,
+      model,
+      limit: 24,
+      locale: "en",
+    });
+    const ourAdv = computeRolePriorityAdvisor({
+      slot: fp1,
+      isOurTurn: true,
+      actingTeam: c9,
+      waitingTeam: lyon,
+      actingLineup: c9.active_lineup,
+      waitingLineup: lyon.active_lineup,
+      actingPicks: [],
+      waitingPicks: [],
+      actingResolved: [],
+      waitingResolved: [],
+      actingOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      waitingOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      baseSuggestions: ourBase,
+      unavailable: unavail,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+    expect(ourAdv).not.toBeNull();
+    expect(ourAdv!.perspective).toBe("our");
+    expect(ourAdv!.options.length).toBe(5);
+    expect(ourAdv!.options.every((o) => !unavail.has(o.champion))).toBe(true);
+    expect(ourAdv!.options.some((o) => o.enemyReply !== null)).toBe(true);
+    expect(ourAdv!.options.some((o) => o.comboPlan !== null)).toBe(true);
+
+    // 2. Opponent Pick Turn (SP P1 after C9 locked Jarvan IV JGL -> only open roles evaluated, symmetric opp perspective!)
+    const sp1 = sched[7];
+    const unavail2 = new Set([...unavail, "Jarvan IV"]);
+    const ourRes = resolveTeamRolesAndFlex(["Jarvan IV"], model, c9, c9.active_lineup, "en");
+    const oppBase = recommendSlotActions({
+      slot: sp1,
+      actingTeam: lyon,
+      oppTeam: c9,
+      actingLineup: lyon.active_lineup,
+      oppLineup: c9.active_lineup,
+      actingPicks: [],
+      oppPicks: ["Jarvan IV"],
+      unavailable: unavail2,
+      comfortSlider: 50,
+      model,
+      limit: 24,
+      locale: "en",
+    });
+    const oppAdv = computeRolePriorityAdvisor({
+      slot: sp1,
+      isOurTurn: false,
+      actingTeam: lyon,
+      waitingTeam: c9,
+      actingLineup: lyon.active_lineup,
+      waitingLineup: c9.active_lineup,
+      actingPicks: [],
+      waitingPicks: ["Jarvan IV"],
+      actingResolved: [],
+      waitingResolved: ourRes.resolvedPicks,
+      actingOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      waitingOpenRoleProbs: ourRes.openRoleProbs,
+      baseSuggestions: oppBase,
+      unavailable: unavail2,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+    expect(oppAdv).not.toBeNull();
+    expect(oppAdv!.perspective).toBe("opp");
+    expect(oppAdv!.options.length).toBe(5);
+    expect(oppAdv!.options.every((o) => !unavail2.has(o.champion))).toBe(true);
+    expect(oppAdv!.options.some((o) => o.enemyReply !== null)).toBe(true);
   });
 });

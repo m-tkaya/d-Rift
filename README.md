@@ -7,7 +7,7 @@ Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 (Category 2:
 ![Top-5 Accuracy](https://img.shields.io/badge/2026%20Holdout%20Top--5-55.05%25-059669?style=flat-square)
 ![Fearless G3-5](https://img.shields.io/badge/Ban--Sheet%20Rerank%20Top--5-81.9%25-1D4ED8?style=flat-square)
 ![GRID Matches](https://img.shields.io/badge/Official%20GRID%20Games-1%2C697%20(44%20Teams)-0E1014?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-79%20Vitest%20%2B%2030%20Pytest%20%2B%2014%20Kotlin%20(123)-059669?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-80%20Vitest%20%2B%2030%20Pytest%20%2B%2014%20Kotlin%20(124)-059669?style=flat-square)
 ![Runtime Cost](https://img.shields.io/badge/Runtime%20Cost-%240%20%C2%B7%20Zero%20API%20Keys-0E1014?style=flat-square)
 ![JetBrains](https://img.shields.io/badge/JetBrains-Kotlin%20IDE%20Plugin%20%2B%20MCP%20%2B%20Qodana%20%2B%20Air-000000?style=flat-square)
 
@@ -53,7 +53,7 @@ All models and statistics are computed directly from the official GRID starter c
 | **Post-Draft / Pre-Game Early-Macro Holdout (`n = 885 / 443 / 444`)** | Fair Side / Elo+Side Priors | **GD@14 Lead `61.4%` vs `60.7%` Elo+Side (LL `0.6634` vs `0.6735`) · Jungle Start `75.6%` (ties Side majority; High-Conf `79.05%` vs `76.65%`, LL `0.5538` vs `0.5626`) · First Dragon `60.4%` vs `60.1%` Side (pre-game)** |
 | **Python Backtest === Live TS === MCP Parity** (`5` golden slots / `40` ranks) | — | **40/40 Exact Rank Match · Max Prob Diff `≤ 0.0005`** |
 | **GRID Telemetry Sync & Public Bundle Budget (`NFR-02`)** | `< 4.00 MB` limit | **Median GD@14 Delta `±0s` · Public Split JSONs `3.95 MB` (`173` champions)** |
-| **Automated Verification Suite (3 Languages)** | — | **`30/30 pytest` · `79/79 vitest` · `14/14 Kotlin JUnit 5` (**`123` tests**) · `verify_compliance.py` PASS (`0/0`)** |
+| **Automated Verification Suite (3 Languages)** | — | **`30/30 pytest` · `80/80 vitest` · `14/14 Kotlin JUnit 5` (**`124` tests**) · `verify_compliance.py` PASS (`0/0`)** |
 
 ### Scientific Honesty: Why Win Probability Is Context, Not the Headline
 
@@ -99,7 +99,7 @@ Per the official Cloud9 × GRID starter repository license, raw GRID event feeds
 
 ```text
 d-rift/
-├── .github/workflows/ci.yml     # Automated 30 pytest, 79 vitest, 14 Kotlin JUnit 5, Next.js build, plugin build, compliance & Qodana CI
+├── .github/workflows/ci.yml     # Automated 30 pytest, 80 vitest, 14 Kotlin JUnit 5, Next.js build, plugin build, compliance & Qodana CI
 ├── jetbrains-plugin/            # Native Kotlin IntelliJ/PyCharm IDE plugin (*.drift.json linter, Alt+Enter pivots & d-Rift Scout Tool Window)
 ├── examples/                    # Ready-to-inspect sample Coach Pack (`c9-vs-lyon-bo5.drift.json`) for IDE quick-fix demo
 ├── .idea/                       # JetBrains PyCharm & WebStorm project & 6 runConfigurations (incl. MCP)
@@ -135,7 +135,7 @@ git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hacka
 cd ../stl-hackathon-2026-grid-starter && git sparse-checkout set lol meta && cd ../d-Rift
 ```
 
-Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the full compliance & test gate (`30/30 pytest`, `79/79 vitest`, `14/14 Kotlin`, `< 4.00 MB`, zero raw GRID leakage, non-negative symmetric weights):
+Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the full compliance & test gate (`30/30 pytest`, `80/80 vitest`, `14/14 Kotlin`, `< 4.00 MB`, zero raw GRID leakage, non-negative symmetric weights):
 
 ```bash
 python -m venv etl/.venv

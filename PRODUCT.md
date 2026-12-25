@@ -32,7 +32,7 @@ d-Rift is a pro League of Legends macro scouting, Bo5 Hard Fearless series plann
 
 ## Capabilities and Constraints
 
-- **Must preserve 100% of existing product logic and tests:** `tsc --noEmit` (0 errors), `vitest` (`79/79` including `40/40` Python===TS parity), `pytest` (`30/30` including early-macro zero-leakage, 173-champ ontology, EB shrinkage & MCP parity), Kotlin JUnit 5 (`14/14` JetBrains IDE plugin tests), `next build`, and `python scripts/verify_compliance.py` (`PASS`) — **123 automated tests**.
+- **Must preserve 100% of existing product logic and tests:** `tsc --noEmit` (0 errors), `vitest` (`80/80` including `40/40` Python===TS parity), `pytest` (`30/30` including early-macro zero-leakage, 173-champ ontology, EB shrinkage & MCP parity), Kotlin JUnit 5 (`14/14` JetBrains IDE plugin tests), `next build`, and `python scripts/verify_compliance.py` (`PASS`) — **124 automated tests**.
 - **Bundle & compliance constraints:** Do not modify `web/public/data/*.json` beyond `< 4.00 MB` (`3.95 MB` verified). Zero raw GRID files. Zero occurrences of the legacy brand name anywhere in rendered UI. Public UI defaults to English (`COMP-06`) while maintaining EN/TR key parity in `i18n.ts`.
 - **Responsive breakpoints:** Must hold clean layout with zero horizontal overflow at `1440×900`, `1272×800` (3-column Live Draft intact), and `390×844` mobile.
 - **Interaction craft:** Apply Emil Kowalski design-engineering discipline (tactile `:active` scale feedback, custom `ease-out` curves, origin-aware popovers, zero animation on high-frequency keyboard actions, interruptible transitions, `prefers-reduced-motion` support).
@@ -47,7 +47,7 @@ d-Rift is a pro League of Legends macro scouting, Bo5 Hard Fearless series plann
 
 - `web/public/data/*.json` — 1,697 official 2025–2026 GRID matches (444 in 2026 + 1,253 in 2025; `44` teams, `173` legal Patch 16.24.1 champions, `validation_report.json`, `draft_model.json`, `patch_intel.json`, `showcase_series.json`).
 - `docs/jetbrains/` — 5 verified PyCharm 2026.3 + JetBrains Air + Live MCP + Inspect Code + Compliance gate + Native Kotlin Plugin screenshots.
-- Automated verification suite (`79/79` Vitest, `30/30` Pytest, `14/14` Kotlin JUnit 5 = **123 tests**, `verify_compliance.py`).
+- Automated verification suite (`80/80` Vitest, `30/30` Pytest, `14/14` Kotlin JUnit 5 = **124 tests**, `verify_compliance.py`).
 
 ## Product Principles
 

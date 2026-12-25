@@ -31,6 +31,8 @@ interface ChampionGridProps {
   burnedGameByChamp: Map<string, number>;
   burnedFearless: FearlessBurnRecord[];
   activeRoster: Record<Role, PlayerProfile>;
+  openRoleProbs?: Record<Role, number>;
+  isBanTurn?: boolean;
   isDraftComplete: boolean;
   onLockChampion: (champ: string) => void;
   model: DraftModelBundle;
@@ -53,6 +55,8 @@ export const ChampionGrid = memo(function ChampionGrid({
   burnedGameByChamp,
   burnedFearless,
   activeRoster,
+  openRoleProbs,
+  isBanTurn = false,
   isDraftComplete,
   onLockChampion,
   model,
@@ -95,6 +99,7 @@ export const ChampionGrid = memo(function ChampionGrid({
     const starterHits = ROLES.map((r) => {
       const pl = activeRoster[r];
       const hit = pl?.pool?.find((p) => p.champion === cm.name);
+      const isOpen = openRoleProbs ? (openRoleProbs[r] ?? 0) >= 0.35 : true;
       return hit
         ? {
             player: pl.player_name,
@@ -103,11 +108,12 @@ export const ChampionGrid = memo(function ChampionGrid({
             wins: hit.wins,
             wr: hit.raw_wr,
             gd14: hit.avg_gd14,
+            isOpen,
           }
         : null;
     })
       .filter((x): x is NonNullable<typeof x> => x !== null)
-      .sort((a, b) => b.games - a.games);
+      .sort((a, b) => Number(b.isOpen) - Number(a.isOpen) || b.games - a.games);
     return {
       cm,
       burnedG,
@@ -189,8 +195,8 @@ export const ChampionGrid = memo(function ChampionGrid({
           className="flex items-center gap-1.5 text-[11px] text-[#475569]"
           title={
             isTr
-              ? "0 = Saf Yama Metası, 50 = Dengeli (%55,2 Backtest), 100 = Kanıtlı Oyuncu Konforu."
-              : "0 = Pure Patch Meta, 50 = Balanced (55.2% Backtest), 100 = Proven Player Comfort."
+              ? "0 = Saf Yama Metası, 50 = Dengeli (%55,05 Backtest), 100 = Kanıtlı Oyuncu Konforu. Hem AI önerisini hem aşağıdaki şampiyon sırasını anında değiştirir."
+              : "0 = Pure Patch Meta, 50 = Balanced (55.05% Backtest), 100 = Proven Player Comfort. Live-sorts both AI calls and the champion grid below."
           }
         >
           <button
@@ -313,12 +319,22 @@ export const ChampionGrid = memo(function ChampionGrid({
         {filteredChampions.map((cm) => {
           const isUnavail = unavailable.has(cm.name);
           const burnedG = burnedGameByChamp.get(cm.name);
-          const comfortMatch = ROLES.map((r) => {
-            const pl = activeRoster[r];
-            const hit = pl?.pool?.find((p) => p.champion === cm.name && p.games >= 3);
-            return hit ? { player: pl.player_name, role: r, games: hit.games, wr: hit.raw_wr } : null;
-          }).find((x) => x !== null);
-          const isProvenComfort = !isUnavail && comfortMatch && comfortMatch.wr >= 0.5;
+          const candidateRoles: readonly Role[] =
+            roleFilter !== "all"
+              ? [roleFilter]
+              : openRoleProbs
+                ? ROLES.filter((r) => (openRoleProbs[r] ?? 0) >= 0.35)
+                : ROLES;
+          const comfortMatch = candidateRoles
+            .map((r) => {
+              const pl = activeRoster[r];
+              const hit = pl?.pool?.find((p) => p.champion === cm.name && p.games >= 3);
+              return hit ? { player: pl.player_name, role: r, games: hit.games, wr: hit.raw_wr } : null;
+            })
+            .filter((x): x is NonNullable<typeof x> => x !== null)
+            .sort((a, b) => b.games - a.games)[0];
+          const isProvenComfort = !isUnavail && Boolean(comfortMatch && comfortMatch.wr >= 0.5);
+          const isLowWrTrap = !isUnavail && Boolean(comfortMatch && comfortMatch.wr < 0.45);
           const presencePct = Math.round((cm.patch_presence ?? 0) * 100);
           const tipText = [
             isTr
@@ -326,8 +342,8 @@ export const ChampionGrid = memo(function ChampionGrid({
               : `${cm.name} (${presencePct}% presence)`,
             comfortMatch
               ? isTr
-                ? `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}): ${comfortMatch.games}m · %${Math.round(comfortMatch.wr * 100)} kazanma`
-                : `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}): ${comfortMatch.games}g · ${Math.round(comfortMatch.wr * 100)}% win rate`
+                ? `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}${isBanTurn ? " · Rakip" : ""}): ${comfortMatch.games}m · %${Math.round(comfortMatch.wr * 100)} WR${isLowWrTrap ? " (Düşük WR)" : ""}`
+                : `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}${isBanTurn ? " · Opp" : ""}): ${comfortMatch.games}g · ${Math.round(comfortMatch.wr * 100)}% WR${isLowWrTrap ? " (Low WR)" : ""}`
               : null,
             burnedG ? (isTr ? `Hard Fearless Kilitli (Maç ${burnedG})` : `Hard Fearless Burned (Game ${burnedG})`) : null,
           ]
@@ -361,7 +377,15 @@ export const ChampionGrid = memo(function ChampionGrid({
                 {isProvenComfort && (
                   <span
                     aria-hidden="true"
-                    className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#059669] ring-2 ring-white"
+                    className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${
+                      isBanTurn ? "bg-[#E11D48]" : "bg-[#059669]"
+                    }`}
+                  />
+                )}
+                {isLowWrTrap && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-white"
                   />
                 )}
               </div>
@@ -388,8 +412,17 @@ export const ChampionGrid = memo(function ChampionGrid({
               {hoveredIntel.bestStarter ? (
                 <span className="text-[#334155] truncate">
                   <strong className="text-[#0F172A]">{hoveredIntel.bestStarter.player}</strong> (
-                  {roleLabel(hoveredIntel.bestStarter.role, locale)}):{" "}
-                  <span className="font-mono text-[#047857] font-bold">
+                  {roleLabel(hoveredIntel.bestStarter.role, locale)}
+                  {!hoveredIntel.bestStarter.isOpen ? (isTr ? " · Kilitli" : " · Locked") : ""}):{" "}
+                  <span
+                    className={`font-mono font-bold ${
+                      hoveredIntel.bestStarter.wr >= 0.52
+                        ? "text-[#047857]"
+                        : hoveredIntel.bestStarter.wr < 0.45
+                          ? "text-[#B45309]"
+                          : "text-[#334155]"
+                    }`}
+                  >
                     {fmtWL(
                       hoveredIntel.bestStarter.wins,
                       hoveredIntel.bestStarter.games - hoveredIntel.bestStarter.wins,
