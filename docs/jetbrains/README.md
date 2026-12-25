@@ -6,7 +6,7 @@ This folder stores **real, verifiable JetBrains workflow evidence** captured ins
 
 | File | Description |
 |---|---|
-| [`junie-sessions.md`](junie-sessions.md) | Full factual log of our PyCharm + JetBrains Air / JetBrains AI engineering sessions, exact prompts, modified files, Qodana notes, and verification results (`33/33 pytest`, `86/86 vitest`, `21/21 Kotlin JUnit 5` = `140` automated tests, `verify_compliance.py PASS`). |
+| [`junie-sessions.md`](junie-sessions.md) | Full factual log of our PyCharm + JetBrains Air / JetBrains AI engineering sessions, exact prompts, modified files, Qodana notes, and verification results (`34/34 pytest`, `87/87 vitest`, `21/21 Kotlin JUnit 5` = `142` automated tests, `verify_compliance.py PASS`). |
 | [`01-pycharm-air-opponent-card.jpg`](01-pycharm-air-opponent-card.jpg) | Real PyCharm 2026.3.2 + JetBrains Air session compacting `OpponentLockInCard.tsx`, cleaning unused web imports, running Qodana on `etl/`, and passing automated tests + `verify_compliance.py`. *(Note: the "Since last turn" IDE change tree includes local untracked PyCharm index files outside Git; `verify_compliance.py` enforces 0 external/raw files in Git.)* |
 | [`02-pycharm-inspections.png`](02-pycharm-inspections.png) | Live PyCharm `Code → Inspect Code` capture on `etl/` with `.venv [3.15.1]` bound showing **0 Python errors** during inspection (`3 warnings`, `79 Python weak warnings` at snapshot moment; subsequently resolved alongside Qodana's `bootstrap` config for `numpy`/`zstandard`). |
 | [`03-pycharm-compliance-pass.jpg`](03-pycharm-compliance-pass.jpg) | PyCharm one-click Run Configuration (`d-Rift: Compliance & Test Gatekeeper`) passing with `0 errors, 0 warning(s)` and exit code `0`. |
@@ -22,4 +22,4 @@ This folder stores **real, verifiable JetBrains workflow evidence** captured ins
 - `.idea/runConfigurations/dRift_Build_ETL.xml` — 1-click GRID ETL rebuild
 - `.idea/runConfigurations/dRift_MCP_Server.xml` — 1-click read-only stdio MCP server (`scripts/drift_mcp.py`) for JetBrains AI Assistant / Junie (6 deterministic scouting & exact-parity draft tools, `$0` runtime)
 - `.junie/guidelines.md` — Spec-driven safety constitution enforced during JetBrains Air / Junie sessions
-- `qodana.yaml` + `.github/workflows/ci.yml` + `jetbrains-plugin/` — Automated JetBrains Qodana (`2026.3`) static analysis + native Kotlin IntelliJ/PyCharm IDE plugin (`21/21` JUnit 5 + `buildPlugin`) + GitHub Actions CI (`33/33 pytest` + `86/86 vitest` + `21/21 Kotlin` = `140` automated tests)
+- `qodana.yaml` + `.github/workflows/ci.yml` + `jetbrains-plugin/` — Automated JetBrains Qodana (`2026.3`) static analysis + native Kotlin IntelliJ/PyCharm IDE plugin (`21/21` JUnit 5 + `buildPlugin`) + GitHub Actions CI (`34/34 pytest` + `87/87 vitest` + `21/21 Kotlin` = `142` automated tests)

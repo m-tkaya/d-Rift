@@ -166,15 +166,20 @@ export function evaluateBotSupDuo(
       delta -= 0.7;
     }
   } else if (botChamp === "Kalista") {
-    if (ENGAGE_TANK_SUPS.has(supChamp) || supChamp === "Renata Glasc") {
+    if (
+      ENGAGE_TANK_SUPS.has(supChamp) ||
+      supChamp === "Renata Glasc" ||
+      supChamp === "Neeko" ||
+      supChamp === "Taric"
+    ) {
       delta += 1.3;
       note = `Kalista R + ${supChamp} engage combo`;
     } else if (supChamp === "Yuumi" || supChamp === "Sona" || supChamp === "Soraka") {
       delta -= 1.8;
       warning = `Bot–Sup mismatch: ${supChamp} wastes Kalista R throw`;
-    } else if (PASSIVE_ENCHANTERS.has(supChamp) && supCm.frontline === 0) {
-      delta -= 0.95;
-      warning = `Weak Bot–Sup: Kalista R wants an engage/frontline support instead of squishy ${supChamp}`;
+    } else if (supCm.frontline === 0) {
+      delta -= 1.25;
+      warning = `Weak Bot–Sup: Kalista R wants an engage/frontline or Renata support instead of squishy ${supChamp}`;
     }
   } else if (ALLIN_CC_BOTS.has(botChamp)) {
     if (HARD_CC_ENGAGE_SUPS.has(supChamp)) {

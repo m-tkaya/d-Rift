@@ -470,6 +470,49 @@ export function ProofLab({
               </div>
             </div>
           </div>
+
+          {validationReport.backtest_2026.feature_ablation &&
+            validationReport.backtest_2026.feature_ablation.length > 0 && (
+              <div className="mt-3 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3 font-mono text-[11px] tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <span className="font-semibold text-white">
+                    Causal Leave-One-Feature-Group-Out Ablation (2026 Holdout, refitted pre-2026 · n=
+                    {fmtInt(na.draftedge_full.actions_n, locale)})
+                  </span>
+                  <span className="text-[#94A3B8]">
+                    Full Model: {(na.draftedge_full.top5 * 100).toFixed(2)}% Top-5 · LL{" "}
+                    {na.draftedge_full.logloss.toFixed(4)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                  {validationReport.backtest_2026.feature_ablation.map((row) => (
+                    <div
+                      key={row.id}
+                      className="rounded-md border border-white/[0.06] bg-black/25 px-2.5 py-2 space-y-0.5"
+                    >
+                      <div className="text-[10.5px] font-semibold text-[#E2E8F0] leading-tight">
+                        − {row.label}
+                      </div>
+                      <div className="text-[#CBD5E1]">
+                        Top-5{" "}
+                        <strong>{(row.top5 * 100).toFixed(2)}%</strong>{" "}
+                        <span
+                          className={
+                            row.delta_top5_pp > 0 ? "text-[#FCA5A5]" : "text-[#94A3B8]"
+                          }
+                        >
+                          ({row.delta_top5_pp > 0 ? `−${row.delta_top5_pp.toFixed(2)}` : `+${Math.abs(row.delta_top5_pp).toFixed(2)}`}pp)
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[#94A3B8]">
+                        LL {row.logloss.toFixed(4)} ({row.delta_logloss >= 0 ? "+" : ""}
+                        {row.delta_logloss.toFixed(4)})
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
         </details>
       </section>
 

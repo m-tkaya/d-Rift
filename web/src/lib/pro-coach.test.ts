@@ -2668,4 +2668,103 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     const assignedChamps = rpa.options.map((o) => o.champion);
     expect(new Set(assignedChamps).size).toBe(5);
   });
+
+  it("Paket 1 Comp-Design Guards: blocks Kalista squishy ranged supports, Nidalee 2nd-jungler leaks, boosts Yasuo knockups & Jhin tank-shred", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+
+    // 1. Kalista + K'Sante + Orianna (Pick #4): ZERO squishy Karma/Seraphine/Bard in Top-5
+    const kalOur = ["K'Sante", "Orianna", "Kalista"];
+    const kalOpp = ["Rumble", "Vi", "Varus", "Nautilus"];
+    const kalUn = new Set([...kalOur, ...kalOpp, "Varus", "Lucian", "Ryze", "Nocturne", "Azir"]);
+    const kalRes = resolveTeamRolesAndFlex(kalOur, model, c9);
+    const kalRaw = recommendSlotActions({
+      slot: sched[17],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: kalOur,
+      oppPicks: kalOpp,
+      actingBans: ["Varus", "Lucian", "Ryze"],
+      unavailable: kalUn,
+      comfortSlider: 50,
+      model,
+      limit: 60,
+      locale: "en",
+    });
+    const kalGuarded = applyCoachPickCompGuard({
+      suggestions: kalRaw,
+      actingPicks: kalOur,
+      oppPicks: kalOpp,
+      actingResolved: kalRes.resolvedPicks,
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: kalRes.openRoleProbs,
+      slotPhase: 2,
+      unavailable: kalUn,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    const top5Kal = kalGuarded.slice(0, 5).map((s) => s.champion);
+    for (const badSup of ["Karma", "Seraphine", "Bard", "Lulu", "Milio", "Sona", "Soraka", "Yuumi"]) {
+      expect(top5Kal).not.toContain(badSup);
+    }
+
+    // 2. FP1 Nidalee (C9, 0g Nidalee Top): full 5-man build NEVER drafts a 2nd jungler (Sejuani)
+    const nidSim = ["Nidalee"];
+    const nidOpp = ["Rumble", "Xin Zhao"];
+    const nidBans = ["Aurora", "Varus", "Vi", "Azir", "Kalista", "K'Sante"];
+    for (const seq of [10, 11, 18, 19]) {
+      const slot = sched.find((s) => s.seq === seq)!;
+      const un = new Set([...nidSim, ...nidOpp, ...nidBans]);
+      const res = resolveTeamRolesAndFlex(nidSim, model, c9);
+      const raw = recommendSlotActions({
+        slot,
+        actingTeam: c9,
+        oppTeam: lyon,
+        actingLineup: c9.active_lineup,
+        oppLineup: lyon.active_lineup,
+        actingPicks: nidSim,
+        oppPicks: nidOpp,
+        actingBans: nidBans.slice(0, 3),
+        unavailable: un,
+        comfortSlider: 50,
+        model,
+        limit: 60,
+        locale: "en",
+      });
+      const g = applyCoachPickCompGuard({
+        suggestions: raw,
+        actingPicks: nidSim,
+        oppPicks: nidOpp,
+        actingResolved: res.resolvedPicks,
+        actingLineup: c9.active_lineup,
+        actingOpenRoleProbs: res.openRoleProbs,
+        slotPhase: slot.phase,
+        unavailable: un,
+        comfortSlider: 50,
+        model,
+        locale: "en",
+        limit: 6,
+      });
+      nidSim.push(g[0].champion);
+    }
+    const nidFinalRes = resolveTeamRolesAndFlex(nidSim, model, c9);
+    expect(nidFinalRes.resolvedPicks.find((r) => r.champion === "Nidalee")?.primaryRole).toBe("jungle");
+    expect(nidSim).not.toContain("Sejuani");
+
+    // 3. Yasuo locked triggers yasuo_knockup_pair Cross-Role Blueprint
+    const yasRes = resolveTeamRolesAndFlex(["Yasuo"], model, c9);
+    const yasBps = computeCrossRoleCompBlueprints({
+      ourResolved: yasRes.resolvedPicks,
+      ourOpenRoleProbs: yasRes.openRoleProbs,
+      oppPicks: ["Rumble", "Xin Zhao"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Yasuo", "Rumble", "Xin Zhao"]),
+      model,
+      locale: "en",
+    });
+    expect(yasBps.some((b) => b.ruleId === "yasuo_knockup_pair")).toBe(true);
+  });
 });

@@ -767,6 +767,39 @@ def test_pass3_starter_attribution_canonical_h2h_and_side_kill_heatmaps() -> Non
             assert h2h.get("opp_name") not in stale_names, (td["team_name"], opp_id, h2h)
 
 
+def test_causal_feature_group_ablation_2026_holdout() -> None:
+    """Verify refitted pre-2026 leave-one-feature-group-out ablation table in validation_report.json."""
+    val_file = REPO_ROOT / "web" / "public" / "data" / "validation_report.json"
+    if not val_file.is_file():
+        pytest.skip("V3 public data bundles not generated yet")
+    val = json.loads(val_file.read_text(encoding="utf-8"))
+    ab = val["backtest_2026"].get("feature_ablation")
+    assert isinstance(ab, list) and len(ab) == 5, ab
+    full_t5 = float(val["backtest_2026"]["next_action_prediction"]["draftedge_full"]["top5"])
+    full_ll = float(val["backtest_2026"]["next_action_prediction"]["draftedge_full"]["logloss"])
+    by_id = {row["id"]: row for row in ab}
+    expected_ids = {
+        "open_role_propagation",
+        "player_comfort_form",
+        "patch_meta_window",
+        "team_coach_habits",
+        "synergy_counter_comp",
+    }
+    assert set(by_id.keys()) == expected_ids
+    for row in ab:
+        assert 0.0 < row["top5"] < 1.0
+        assert abs(row["delta_top5_pp"] - round((full_t5 - row["top5"]) * 100.0, 2)) <= 0.02
+        assert abs(row["delta_logloss"] - round(row["logloss"] - full_ll, 4)) <= 0.001
+    # Every single one of the 5 feature groups must strictly improve BOTH Top-5 and LogLoss
+    # even after refitting the remaining 4 groups on pre-2026 data!
+    for key in expected_ids:
+        assert by_id[key]["delta_top5_pp"] > 0.0, (key, by_id[key])
+        assert by_id[key]["delta_logloss"] > 0.01, (key, by_id[key])
+    for core_key in ("open_role_propagation", "patch_meta_window"):
+        assert by_id[core_key]["delta_logloss"] > 0.20, (core_key, by_id[core_key])
+
+
+
 
 
 

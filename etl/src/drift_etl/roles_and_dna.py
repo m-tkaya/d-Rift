@@ -212,7 +212,7 @@ def _assign_team_roles_pass1(
                 s -= 1.6
 
             if r == "jungle":
-                if max_camps >= 2 and ck == max_camps:
+                if ck == max_camps >= 2:
                     s += 4.5
                 elif ck >= 3:
                     s += 2.2

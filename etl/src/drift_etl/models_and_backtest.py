@@ -176,6 +176,7 @@ def _fit_softmax_nonneg_fista(
     samples: list[tuple[np.ndarray, int]],
     l2_reg: float = 6.0,
     steps: int = 180,
+    keep_mask: np.ndarray | None = None,
 ) -> np.ndarray:
     """
     Vectorized padded-3D FISTA projected-gradient non-negative L2 multinomial logistic regression
@@ -192,6 +193,9 @@ def _fit_softmax_nonneg_fista(
         x_pad[row_i, :k_len, :] = mat
         mask_pad[row_i, :k_len] = 0.0
         y_feats[row_i] = mat[y_idx]
+    if keep_mask is not None:
+        x_pad *= keep_mask[None, None, :]
+        y_feats *= keep_mask[None, :]
     mean_y = np.mean(y_feats, axis=0)
 
     row_norms = float(np.mean(np.sum(x_pad * x_pad, axis=2) * (mask_pad == 0.0)))
@@ -208,6 +212,8 @@ def _fit_softmax_nonneg_fista(
         exp_f = np.einsum("nk,nkd->d", probs, x_pad) / n_samp
         grad = (exp_f - mean_y) + (2.0 * l2_reg / n_samp) * v_cur
         w_next = np.maximum(0.0, v_cur - lr * grad)
+        if keep_mask is not None:
+            w_next *= keep_mask
         t_next = 0.5 * (1.0 + math.sqrt(1.0 + 4.0 * t_k * t_k))
         v_cur = w_next + ((t_k - 1.0) / t_next) * (w_next - w_cur)
         if np.max(np.abs(w_next - w_cur)) < 1e-5:
@@ -613,7 +619,7 @@ class OnlineDraftHistory:
                     needs_ad = ap_count >= 3 or (ap_count >= 2 and ad_count == 0 and mix_count == 0)
                     if (needs_ap and tr.damage == "AP") or (needs_ad and tr.damage == "AD"):
                         c_dmg = 1.0
-                    if front_sum <= 2 and tr.frontline >= 2:
+                    if front_sum <= 2 <= tr.frontline:
                         c_frt = 1.0
                 rows.append([
                     math.log(max(0.015, role_fit)),
@@ -1462,6 +1468,149 @@ def run_models_and_walkforward_backtest(
     ban_rerank_benchmark_2026 = summarize_ban_rerank(ban_rerank_2026)
     ban_rerank_validation_2025_h2 = summarize_ban_rerank(ban_rerank_2025_h2)
 
+    # Strictly Causal Refitted Leave-One-Feature-Group-Out Ablation on 2026 Holdout (n=8,860):
+    # Each group is removed and FISTA Softmax (L2=6.0) is refitted strictly on pre-2026 data so
+    # remaining collinear signals can compensate — measuring true marginal out-of-sample lift.
+    ablation_groups: tuple[tuple[str, str, set[str]], ...] = (
+        (
+            "open_role_propagation",
+            "Open-Role Constraint Propagation",
+            {"pick_role_log_w", "ban2_role_log_w"},
+        ),
+        (
+            "player_comfort_form",
+            "Player Comfort & Hot Form",
+            {
+                "pick_comfort_lin_w",
+                "pick_comfort_log_w",
+                "pick_comfort_x_meta_w",
+                "pick_hot_w",
+                "ban1_target_lin_w",
+                "ban1_target_log_w",
+                "ban1_target_x_meta_w",
+                "ban1_target_hot_w",
+                "ban1_fp_self_protect_w",
+                "ban2_target_lin_w",
+                "ban2_target_log_w",
+                "ban2_target_x_meta_w",
+                "ban2_target_hot_w",
+            },
+        ),
+        (
+            "patch_meta_window",
+            "Active Patch-Window Meta",
+            {
+                "pick_meta_pick_lin_w",
+                "pick_meta_pick_log_w",
+                "pick_meta_pres_lin_w",
+                "pick_meta_pres_log_w",
+                "pick_fp1_meta_log_w",
+                "pick_early_fp1_log_w",
+                "ban1_meta_ban_lin_w",
+                "ban1_meta_ban_log_w",
+                "ban1_meta_pres_lin_w",
+                "ban1_meta_pres_log_w",
+                "ban1_sp_fp1_op_w",
+                "ban1_sp_fp1_log_w",
+                "ban2_meta_pick_lin_w",
+                "ban2_meta_pick_log_w",
+                "ban2_meta_ban_lin_w",
+                "ban2_meta_ban_log_w",
+                "ban2_meta_pres_log_w",
+            },
+        ),
+        (
+            "team_coach_habits",
+            "Team / Coach Habits & Series Memory",
+            {
+                "pick_team_p1_habit_w",
+                "pick_team_all_habit_w",
+                "pick_resp_our_w",
+                "pick_series_opp_banned_w",
+                "ban1_coach_hab_lin_w",
+                "ban1_coach_hab_log_w",
+                "ban1_respect_opp_lin_w",
+                "ban1_respect_opp_log_w",
+                "ban1_opp_p1_pick_w",
+                "ban1_opp_all_pick_w",
+                "ban1_series_repeat_w",
+                "ban2_coach_hab_lin_w",
+                "ban2_coach_hab_log_w",
+                "ban2_respect_opp_log_w",
+                "ban2_opp_all_pick_w",
+                "ban2_series_repeat_w",
+            },
+        ),
+        (
+            "synergy_counter_comp",
+            "2v2 Synergy, Lane Counters & Comp",
+            {
+                "pick_syn_w",
+                "pick_ctr_w",
+                "pick_setup_tell_w",
+                "pick_comp_dmg_w",
+                "pick_comp_front_w",
+                "ban2_duo_block_w",
+            },
+        ),
+    )
+    feature_ablation_2026: list[dict[str, Any]] = []
+    full_2026_top5 = float((next_action_benchmark_2026.get("draftedge_full") or {}).get("top5") or 0.0)
+    full_2026_ll = float((next_action_benchmark_2026.get("draftedge_full") or {}).get("logloss") or 0.0)
+    if sum(len(fit_pool_2026[k]) for k in ("pick", "ban1", "ban2")) >= 100:
+        bucket_spec_ab = (
+            ("pick", PICK_V4_FEATURES),
+            ("ban1", BAN1_V4_FEATURES),
+            ("ban2", BAN2_V4_FEATURES),
+        )
+        for grp_id, grp_label, drop_feats in ablation_groups:
+            t5_hits = 0
+            ll_sum = 0.0
+            n_tot = 0
+            for bkey, fnames in bucket_spec_ab:
+                eval_rows = fit_pool_2026[bkey]
+                if not eval_rows:
+                    continue
+                keep_m = np.asarray(
+                    [0.0 if fn_k in drop_feats else 1.0 for fn_k in fnames], dtype=np.float64
+                )
+                tr_comb = fit_pool_pre_val[bkey] + fit_pool_val_h2[bkey]
+                if len(tr_comb) >= 120:
+                    w_ab = _fit_softmax_nonneg_fista(tr_comb, l2_reg=6.0, steps=120, keep_mask=keep_m)
+                else:
+                    w_ab = np.asarray(
+                        [
+                            0.0 if fn_k in drop_feats else float((weights_holdout_2026 or POLICY_WEIGHTS).get(fn_k, 0.0))
+                            for fn_k in fnames
+                        ],
+                        dtype=np.float64,
+                    )
+                for f_mat_e, y_idx_e in eval_rows:
+                    logits_e = f_mat_e.astype(np.float64) @ w_ab
+                    l_max = float(np.max(logits_e))
+                    ex_e = np.exp(logits_e - l_max)
+                    p_true_e = max(1e-6, float(ex_e[y_idx_e] / np.sum(ex_e)))
+                    # Strict count of strictly greater logits (tie-safe Top-5 check)
+                    higher_cnt = int(np.sum(logits_e > logits_e[y_idx_e]))
+                    if higher_cnt < 5:
+                        t5_hits += 1
+                    ll_sum += -math.log(p_true_e)
+                    n_tot += 1
+            if n_tot > 0:
+                ab_t5 = round(t5_hits / n_tot, 4)
+                ab_ll = round(ll_sum / n_tot, 4)
+                feature_ablation_2026.append(
+                    {
+                        "id": grp_id,
+                        "label": grp_label,
+                        "top5": ab_t5,
+                        "delta_top5_pp": round((full_2026_top5 - ab_t5) * 100.0, 2),
+                        "logloss": ab_ll,
+                        "delta_logloss": round(ab_ll - full_2026_ll, 4),
+                    }
+                )
+        feature_ablation_2026.sort(key=lambda row: row["delta_top5_pp"], reverse=True)
+
     # Fit final production V4 policy weights across all official games (strictly non-negative, 4-dec rounded)
     prod_policy_weights = _fit_v4_policy_dict(
         [fit_pool_pre_val, fit_pool_val_h2, fit_pool_2026], l2_val=6.0
@@ -1986,6 +2135,7 @@ def run_models_and_walkforward_backtest(
             "eval_start_date": eval_start_date,
             "next_action_prediction": next_action_benchmark_2026,
             "ban_rerank_benchmark": ban_rerank_benchmark_2026,
+            "feature_ablation": feature_ablation_2026,
             "outcome_draft_edge_model": outcome_eval,
         },
     }

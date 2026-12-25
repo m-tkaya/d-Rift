@@ -446,7 +446,7 @@ class DRiftMcpServer:
                     needs_ad = ap_count >= 3 or (ap_count >= 2 and ad_count == 0 and mix_count == 0)
                     if (needs_ap and tr.damage == "AP") or (needs_ad and tr.damage == "AD"):
                         c_dmg = 1.0
-                    if front_sum <= 2 and tr.frontline >= 2:
+                    if front_sum <= 2 <= tr.frontline:
                         c_frt = 1.0
                 raw_scores[cn] = (
                     _w("pick_role_log_w") * math.log(max(0.015, role_fit))

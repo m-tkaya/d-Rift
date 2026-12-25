@@ -1062,6 +1062,15 @@ export interface EarlyMacroTaskMetrics {
   red_top_start_rate?: number;
 }
 
+export interface FeatureAblationEntry {
+  id: string;
+  label: string;
+  top5: number;
+  delta_top5_pp: number;
+  logloss: number;
+  delta_logloss: number;
+}
+
 export interface EarlyMacroBacktestBundle {
   jungle_start: EarlyMacroTaskMetrics;
   early_gold_lead_14m: EarlyMacroTaskMetrics;
@@ -1106,6 +1115,7 @@ export interface ValidationReportBundle {
       draftedge_full: PolicyMetrics;
     };
     ban_rerank_benchmark?: BanRerankBenchmark;
+    feature_ablation?: FeatureAblationEntry[];
     early_macro_backtest?: EarlyMacroBacktestBundle;
     outcome_draft_edge_model: {
       train_games_pre2026: number;

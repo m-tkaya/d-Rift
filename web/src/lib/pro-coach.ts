@@ -3852,6 +3852,8 @@ export function applyCoachPickCompGuard(params: {
   let enemyTanks = 0;
   let enemyEngage = 0;
   let enemyMobility = 0;
+  let enemyHasSplitPusher = false;
+  const SPLIT_PUSH_THREATS = new Set(["Fiora", "Jax", "Camille", "Tryndamere", "Gwen", "Yorick"]);
   const oppByRole = new Map<Role, string>();
   for (const ch of oppPicks) {
     const cm = model.champions[ch];
@@ -3859,15 +3861,49 @@ export function applyCoachPickCompGuard(params: {
     if (isTruePrimaryTank(cm)) enemyTanks++;
     enemyEngage += cm.engage;
     if (HIGH_MOBILITY_POOL.has(ch)) enemyMobility++;
+    if (SPLIT_PUSH_THREATS.has(ch)) enemyHasSplitPusher = true;
     const oppRole = primaryRoleOfChampion(cm);
     if (!oppByRole.has(oppRole) && (cm.role_probs[oppRole] ?? 0) >= 0.45) {
       oppByRole.set(oppRole, ch);
     }
   }
 
+  // Occupied-Role Flex Guard: if a role already holds a locked pick (`openRoleProb < 0.35`)
+  // whose champion is NOT a real flex on this team (0 starter games in another open role AND
+  // minor alt role prob < 0.38, e.g. Nidalee 75% JGL / 25% TOP on a 0g-Nidalee-Top roster),
+  // prevent Comp Guard from injecting or boosting a duplicate champion into that occupied role!
   const openRoles = ROLES.filter((r) => (actingOpenRoleProbs[r] ?? 0) >= 0.35);
+  const softLockedRoles = new Set<Role>();
+  for (const r of ROLES) {
+    const lockedCh = lockedByRole[r];
+    if (!lockedCh) continue;
+    const openP = actingOpenRoleProbs[r] ?? 0;
+    if (openP >= 0.35) continue;
+    const cmLocked = model.champions[lockedCh];
+    const hasLegitAltOpenRole = openRoles.some((altR) => {
+      if (altR === r) return false;
+      const altRp = cmLocked?.role_probs[altR] ?? 0;
+      const altRosterG = actingLineup?.[altR]?.pool.find((p) => p.champion === lockedCh)?.games ?? 0;
+      return altRosterG >= 1 || altRp >= 0.38;
+    });
+    if (!hasLegitAltOpenRole) {
+      softLockedRoles.add(r);
+    }
+  }
   const openFrontRoles = openRoles.filter((r) => r === "top" || r === "jungle" || r === "support");
   const openCarryRoles = openRoles.filter((r) => r !== "support");
+
+  const allyHasKalista = lockedBotChamp === "Kalista" || actingPicks.includes("Kalista");
+  const allyHasYasuo = actingPicks.includes("Yasuo");
+  const allyKnockupCount = actingPicks.filter((c) => c !== "Yasuo" && KNOCKUP_ENABLERS.has(c)).length;
+  const allyHasImmobileHyper = actingPicks.some(
+    (c) => HYPER_CARRY_BOTS.has(c) || c === "Viktor" || c === "Orianna"
+  );
+  const allySidelaneAnswers = actingPicks.filter((c) => {
+    const cmA = model.champions[c];
+    const rA = actingResolved?.find((x) => x.champion === c)?.primaryRole ?? (cmA ? primaryRoleOfChampion(cmA) : "mid");
+    return (rA === "top" || rA === "mid") && (cmA?.sidelane ?? 1) >= 2;
+  }).length;
 
   // Proactive Cross-Role Pairing Flags (fire early on Picks 1..3 before comp breaks!)
   const lockedMidCm = lockedMidChamp ? model.champions[lockedMidChamp] : undefined;
@@ -3948,7 +3984,7 @@ export function applyCoachPickCompGuard(params: {
           (cm.role_probs[a] ?? 0) * (actingOpenRoleProbs[a] ?? 0)
       )[0];
       const openProb = actingOpenRoleProbs[bestRole] ?? 0;
-      if (openProb < 0.2) continue;
+      if (openProb < 0.2 || softLockedRoles.has(bestRole)) continue;
       const pe = actingLineup?.[bestRole]?.pool.find((p) => p.champion === cm.name);
       const starterGames = pe?.games ?? 0;
       // 0-pro-game floor (blocks Nunu & Willump, Rammus, etc. with 0 starter games)
@@ -4030,11 +4066,12 @@ export function applyCoachPickCompGuard(params: {
     const notes: string[] = [];
     let warn: string | undefined;
 
-    // 0. Closed-Role Hard Gate: never surface picks for already-locked lanes (openRoleProb < 0.20)
+    // 0. Closed-Role & Occupied-Role Hard Gate: never surface picks for locked lanes
+    // (or non-flex occupied roles like Nidalee Jungle when Top has 0 Nidalee games)
     const initialOpenProb = actingOpenRoleProbs[resolvedRole] ?? 0;
-    if (initialOpenProb < 0.2) {
+    if (initialOpenProb < 0.2 || softLockedRoles.has(resolvedRole)) {
       const viableAltRoles = ROLES.filter((r) => {
-        if ((actingOpenRoleProbs[r] ?? 0) < 0.2) return false;
+        if ((actingOpenRoleProbs[r] ?? 0) < 0.2 || softLockedRoles.has(r)) return false;
         const rp = cm.role_probs[r] ?? 0;
         const peAlt = actingLineup?.[r]?.pool.find((p) => p.champion === item.champion);
         return rp >= 0.2 || Boolean(peAlt && peAlt.games >= 2);
@@ -4045,9 +4082,12 @@ export function applyCoachPickCompGuard(params: {
       );
       if (viableAltRoles.length > 0) {
         resolvedRole = viableAltRoles[0];
-      } else {
+      } else if (initialOpenProb < 0.2) {
         hardDelta -= 6.0;
         warn = "Closed role — lane already locked";
+      } else {
+        hardDelta -= 3.2;
+        warn = `Role already occupied by ${lockedByRole[resolvedRole] ?? resolvedRole.toUpperCase()}`;
       }
     }
 
@@ -4210,12 +4250,12 @@ export function applyCoachPickCompGuard(params: {
 
     if ((needsTankShred || hasLowShredBotVsTanks) && isCarryRole) {
       if (shred >= 3) {
-        softDelta += (hasLowShredBotVsTanks ? 1.05 : 0.85) * nichePosScale;
+        softDelta += (hasLowShredBotVsTanks ? 1.35 : 0.95) * nichePosScale;
         notes.push(`High tank-shred vs ${enemyTanks} tanks`);
       } else if (shred === 2) {
-        softDelta += 0.45 * nichePosScale;
+        softDelta += (hasLowShredBotVsTanks ? 0.7 : 0.45) * nichePosScale;
       } else if (enemyTanks >= 2 && shred <= 1) {
-        softDelta -= 0.4;
+        softDelta -= hasLowShredBotVsTanks ? 0.65 : 0.4;
       }
     }
     if (needsWaveclear && (resolvedRole === "mid" || resolvedRole === "bot")) {
@@ -4230,8 +4270,35 @@ export function applyCoachPickCompGuard(params: {
       softDelta += 0.55 * nichePosScale;
       notes.push("Point-and-click lockdown vs mobility");
     }
-    if (needsAntiDivePeel && cm.peel >= 2) {
+    // Anti-Dive Disengage / Peel Tank preference when protecting an immobile scaling carry vs heavy dive
+    if (
+      allyHasImmobileHyper &&
+      enemyEngage >= 6 &&
+      allyPeel <= 3 &&
+      (resolvedRole === "support" || resolvedRole === "top")
+    ) {
+      if (PEEL_WARDEN_SUPS.has(item.champion) || (cm.peel >= 3 && isTank)) {
+        softDelta += 1.05 * nichePosScale;
+        notes.push("Anti-dive peel vs heavy engage");
+      } else if ((item.champion === "Nautilus" || item.champion === "Leona") && allyEng <= 2) {
+        softDelta -= 0.45;
+      }
+    } else if (needsAntiDivePeel && cm.peel >= 2) {
       softDelta += 0.48 * nichePosScale;
+    }
+    // Mechanical Yasuo Knockup Enabler & Enemy Split-Pusher Side-Lane Answer
+    if (allyHasYasuo && allyKnockupCount < 2 && KNOCKUP_ENABLERS.has(item.champion)) {
+      softDelta += 0.85 * nichePosScale;
+      notes.push("Yasuo R knockup enabler");
+    }
+    if (
+      enemyHasSplitPusher &&
+      allySidelaneAnswers === 0 &&
+      (resolvedRole === "top" || resolvedRole === "mid") &&
+      (cm.sidelane ?? 1) >= 2
+    ) {
+      softDelta += 0.65 * nichePosScale;
+      notes.push("Side-lane answer vs enemy split-push");
     }
     if (allyEarlyOnly >= 2 && cm.scaling >= 3 && cm.early_prio <= 1) {
       softDelta -= 0.65;
@@ -4283,7 +4350,23 @@ export function applyCoachPickCompGuard(params: {
       warn = `Warning: Leaves Sejuani with ${allyMeleesTotal} melee ally (<2 needed for E Permafrost stacks)`;
     }
 
-    const clampedSoft = Math.max(-1.8, Math.min(1.55, softDelta));
+    // 4d. Any-Turn Kalista Support Hard Gate (blocks squishy ranged Karma/Seraphine/Bard/enchanters on Picks #2-#5!)
+    if (allyHasKalista && resolvedRole === "support") {
+      if (
+        ENGAGE_TANK_SUPS.has(item.champion) ||
+        item.champion === "Renata Glasc" ||
+        item.champion === "Neeko" ||
+        item.champion === "Taric"
+      ) {
+        hardDelta += 1.25;
+        notes.push("Kalista R engage/save duo");
+      } else if (cm.frontline === 0) {
+        hardDelta -= 2.4;
+        warn = `Warning: Squishy ranged ${item.champion} wastes Kalista R throw`;
+      }
+    }
+
+    const clampedSoft = Math.max(-1.8, Math.min(1.65, softDelta));
     const delta = hardDelta + clampedSoft;
 
     const nextScore = Number((item.score + delta).toFixed(5));
@@ -4348,7 +4431,8 @@ export type CrossRoleRuleId =
   | "ap_bot_ad_pair"
   | "carry_jungle_tank_pair"
   | "low_shred_bot_dps_pair"
-  | "power_window_sync";
+  | "power_window_sync"
+  | "yasuo_knockup_pair";
 
 export interface CrossRolePairingOption {
   champion: string;
@@ -4689,6 +4773,37 @@ export function computeCrossRoleCompBlueprints(params: {
         headline: `Comp spikes early (${allyEarlyOnly} early picks) — avoid passive late scalers; pair with prio/mid-game tempo:`,
         options: tempoOpts.slice(0, 3),
       });
+    }
+  }
+
+  // Rule 6: Yasuo Locked with <2 Knockup Enablers -> Reliable Knockup Jungle / Top / Support
+  const hasYasuoLocked = ourResolved.some((r) => r.champion === "Yasuo");
+  if (hasYasuoLocked) {
+    const existingKnockups = ourResolved.filter(
+      (r) => r.champion !== "Yasuo" && KNOCKUP_ENABLERS.has(r.champion)
+    ).length;
+    if (existingKnockups < 2) {
+      const knockOpts: CrossRolePairingOption[] = [];
+      for (const r of ["jungle", "support", "top"] as const) {
+        if (!isRoleOpen(r)) continue;
+        knockOpts.push(
+          ...pickBestForRole(
+            r,
+            (cm) => KNOCKUP_ENABLERS.has(cm.name),
+            () => "Knockup R",
+            2
+          )
+        );
+      }
+      if (knockOpts.length > 0) {
+        out.push({
+          ruleId: "yasuo_knockup_pair",
+          tone: "info",
+          triggerLabel: "Yasuo Knockup Setup",
+          headline: "Yasuo needs reliable knockup enablers for R access — pair in Jungle, Support, or Top:",
+          options: knockOpts.slice(0, 4),
+        });
+      }
     }
   }
 
