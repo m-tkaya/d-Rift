@@ -70,6 +70,7 @@ jobs:
       - name: Run JetBrains Qodana (Python Community)
         uses: JetBrains/qodana-action@v2026.3
         with:
+          use-caches: false
           args: --only-directory etl/src
 
   jetbrains-plugin:
