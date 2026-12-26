@@ -744,32 +744,32 @@ def _fit_outcome_win_model(
         fp_n_run += 1
         fp_w_run += int(y_i if is_f_i else (not y_i))
 
-    p_full = np.asarray(p_full_list, dtype=np.float64)
-    p_full_rev = np.asarray(p_full_rev_list, dtype=np.float64)
+    p_full: Any = np.asarray(p_full_list, dtype=np.float64)
+    p_full_rev: Any = np.asarray(p_full_rev_list, dtype=np.float64)
     max_sym_err = float(np.max(np.abs((p_full + p_full_rev) - 1.0)))
 
-    p_elo_side = np.asarray(p_elo_side_list, dtype=np.float64)
-    p_side_only = 1.0 / (1.0 + np.exp(-np.clip(x_te[:, 1:2] @ w_side_only, -20.0, 20.0)))
-    p_coin = np.full_like(y_te, 0.5)
+    p_elo_side: Any = np.asarray(p_elo_side_list, dtype=np.float64)
+    p_side_only: Any = 1.0 / (1.0 + np.exp(-np.clip(x_te[:, 1:2] @ w_side_only, -20.0, 20.0)))
+    p_coin: Any = np.full_like(y_te, 0.5)
 
-    def ll(p_arr: np.ndarray) -> float:
-        pc = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
+    def ll(p_arr: Any) -> float:
+        pc: Any = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
         return float(-np.mean(y_te * np.log(pc) + (1.0 - y_te) * np.log(1.0 - pc)))
 
-    def brier(p_arr: np.ndarray) -> float:
+    def brier(p_arr: Any) -> float:
         return float(np.mean((p_arr - y_te) ** 2))
 
-    x_all = np.vstack([x_tr, x_te])
-    y_all = np.concatenate([y_tr, y_te])
-    w_deploy = _fit_nonneg_symmetric_l2_logistic(x_all, y_all, l2_reg=25.0)
+    x_all: Any = np.vstack([x_tr, x_te])
+    y_all: Any = np.concatenate([y_tr, y_te])
+    w_deploy: Any = _fit_nonneg_symmetric_l2_logistic(x_all, y_all, l2_reg=25.0)
     w_joint_dep = float(w_deploy[1] + w_deploy[2])
     share_b_fin = float(w_deploy[1]) / max(1e-6, w_joint_dep) if w_joint_dep > 0 else 0.5
 
     for idx_n, nm in enumerate(feature_names):
         weights_dict[nm] = round(max(0.0, float(w_deploy[idx_n])), 4)
 
-    def ll_per_game(p_arr: np.ndarray) -> np.ndarray:
-        pc = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
+    def ll_per_game(p_arr: Any) -> Any:
+        pc: Any = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
         return -(y_te * np.log(pc) + (1.0 - y_te) * np.log(1.0 - pc))
 
     paired_ll_diffs = (ll_per_game(p_full) - ll_per_game(p_elo_side)).tolist()

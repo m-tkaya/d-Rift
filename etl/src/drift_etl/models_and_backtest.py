@@ -743,11 +743,12 @@ def run_models_and_walkforward_backtest(
                 if is_2025_val or is_2026_eval:
                     for pol in policies:
                         if pol == "draftedge_full":
-                            w_vec = np.asarray(
+                            w_vec: Any = np.asarray(
                                 [float((active_w or POLICY_WEIGHTS).get(fn_k, 0.0)) for fn_k in f_names],
                                 dtype=np.float64,
                             )
-                            logits_v4 = f_mat.astype(np.float64) @ w_vec
+                            f_mat_a: Any = f_mat
+                            logits_v4: Any = f_mat_a.astype(np.float64) @ w_vec
                             raw_map = {avail[ci]: float(logits_v4[ci]) for ci in range(len(avail))}
                             step_temp = float((active_w or POLICY_WEIGHTS).get("policy_temperature", 1.0))
                             probs = _softmax(raw_map, temp=step_temp)

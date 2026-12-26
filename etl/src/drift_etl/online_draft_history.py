@@ -627,8 +627,9 @@ class OnlineDraftHistory:
             meta_pres=meta_pres,
             meta_fp1=meta_fp1,
         )
-        w_vec = np.asarray([float(pw.get(fn, 0.0)) for fn in f_names], dtype=np.float64)
-        logits = f_mat.astype(np.float64) @ w_vec
+        w_vec: Any = np.asarray([float(pw.get(fn, 0.0)) for fn in f_names], dtype=np.float64)
+        f_mat_a: Any = f_mat
+        logits: Any = f_mat_a.astype(np.float64) @ w_vec
         return {cn: float(logits[idx_c]) for idx_c, cn in enumerate(available_champs)}
 
     def score_candidates_for_step(self, **kwargs: Any) -> dict[str, float]:
