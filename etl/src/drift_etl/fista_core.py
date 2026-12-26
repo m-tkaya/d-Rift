@@ -16,10 +16,6 @@ from .policy_core import (
     BAN2_V4_FEATURES,
     PICK_V4_FEATURES,
     POLICY_WEIGHTS,
-    _softmax,
-    elo_expected,
-    infer_open_roles_distribution,
-    log_sub,
 )
 
 

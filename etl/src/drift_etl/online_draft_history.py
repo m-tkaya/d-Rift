@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 
 from .coaching_registry import is_promotion_event
-from .fista_core import (
+from .policy_core import (
     BAN1_V4_FEATURES,
     BAN2_V4_FEATURES,
     PICK_V4_FEATURES,

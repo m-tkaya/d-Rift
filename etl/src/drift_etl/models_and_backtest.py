@@ -40,10 +40,6 @@ from .stats_utils import parse_iso_utc, parse_patch_tuple
 # Exact V4 policy feature schema & fallback defaults (production weights are strictly
 # fitted via non-negative FISTA Softmax L2 and exported to `draft_model.json["policy_weights"]`).
 from .fista_core import (
-    BAN1_V4_FEATURES,
-    BAN2_V4_FEATURES,
-    PICK_V4_FEATURES,
-    POLICY_WEIGHTS,
     _bootstrap_ci_95,
     _comp_structure_score,
     _compute_ece,
@@ -54,14 +50,20 @@ from .fista_core import (
     _fit_temperature_scale,
     _pack_fista_batch,
     _run_causal_feature_ablation,
-    _softmax,
     _summarize_ban_rerank_records,
     _summarize_policy_records,
+)
+from .online_draft_history import OnlineDraftHistory
+from .policy_core import (
+    BAN1_V4_FEATURES,
+    BAN2_V4_FEATURES,
+    PICK_V4_FEATURES,
+    POLICY_WEIGHTS,
+    _softmax,
     elo_expected,
     infer_open_roles_distribution,
     log_sub,
 )
-from .online_draft_history import OnlineDraftHistory
 
 __all__ = [
     "BAN1_V4_FEATURES",
