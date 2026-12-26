@@ -1,0 +1,12 @@
+version: "1.0"
+linter: qodana-python-community
+bootstrap: pip install --no-cache-dir --break-system-packages -q "numpy<2" zstandard
+profile:
+  name: qodana.starter
+exclude:
+  - name: PyShadowingNamesInspection
+  - name: All
+    paths:
+      - .venv
+      - .pytest_cache
+      - tests
