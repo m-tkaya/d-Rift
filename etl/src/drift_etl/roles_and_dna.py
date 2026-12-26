@@ -1076,6 +1076,21 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         "2026": defaultdict(list),
         "all": defaultdict(list),
     }
+    # Canonical latest organization name map across all teams (eliminates stale aliases like
+    # "Team BDS", "Isurus Estral", "Team Liquid", "HANJIN BRION", "Leviatán Esports")
+    team_name_by_id: dict[str, str] = {}
+    for tid_k, tg_k in team_games_map.items():
+        meta_nm = (corpus.teams.get(tid_k) or {}).get("name")
+        if meta_nm:
+            team_name_by_id[tid_k] = meta_nm
+        elif tg_k:
+            last_g = tg_k[-1]
+            team_name_by_id[tid_k] = (
+                last_g["team1_name"] if last_g["team1_id"] == tid_k else last_g["team2_name"]
+            )
+    for tid_m, meta_m in corpus.teams.items():
+        if tid_m not in team_name_by_id and meta_m.get("name"):
+            team_name_by_id[tid_m] = meta_m["name"]
 
     for tid, tgames in team_games_map.items():
         if len(tgames) < 4:
@@ -1125,13 +1140,15 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
 
         latest_regime_id = game_regime_ids[-1]
 
-        # Compact deduplicated game_log
+        # Compact deduplicated game_log (always canonical latest org names)
         game_idx_map: dict[str, int] = {}
         game_log: list[list[Any]] = []
         for idx_gl, g in enumerate(tgames):
             game_idx_map[g["game_id"]] = idx_gl
             m_gl = g["macro"][tid]
-            opp_nm = g["team2_name"] if g["team1_id"] == tid else g["team1_name"]
+            oid_gl = g["team2_id"] if g["team1_id"] == tid else g["team1_id"]
+            raw_opp_nm = g["team2_name"] if g["team1_id"] == tid else g["team1_name"]
+            opp_nm = team_name_by_id.get(oid_gl) or raw_opp_nm
             game_log.append(
                 [
                     g["started_at"][:10],
@@ -1145,11 +1162,15 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 ]
             )
 
-        # Smart Roster Tracking (last-15-games recency protects against 2-3g emergency subs AND separates APA/Zven!)
+        # Smart Roster Tracking (last-5 + last-15 recency + inactivity gap catches real mid-split transfers
+        # like TH Daglas, Shifters Sheo, SR Zeyzal, DIG Denathor, ISG Zamudo while protecting against
+        # 2-3 game emergency subs like Rogue Trick vs JeongHoon AND separating departed APA/Zven!)
         role_players_active: dict[str, dict[str, dict[str, Any]]] = {r: {} for r in ROLES}
         role_players_all: dict[str, dict[str, dict[str, Any]]] = {r: {} for r in ROLES}
+        recent_5_gids = {g["game_id"] for g in active_era_games[-5:]}
         recent_10_gids = {g["game_id"] for g in active_era_games[-10:]}
         recent_15_gids = {g["game_id"] for g in active_era_games[-15:]}
+        era_last_dt = parse_iso_utc(active_era_games[-1]["started_at"]) if active_era_games else parse_iso_utc("2025-01-01T00:00:00Z")
         team_champ_roles: dict[str, Counter[str]] = defaultdict(Counter)
 
         def _accum_roster(
@@ -1160,6 +1181,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             for rg in glist:
                 rg_idx = game_idx_map[rg["game_id"]]
                 rg_won = rg["winner_team_id"] == tid
+                in_rec5 = rg["game_id"] in recent_5_gids
                 in_rec10 = rg["game_id"] in recent_10_gids
                 in_rec15 = rg["game_id"] in recent_15_gids
                 rg_macro = rg["macro"][tid]
@@ -1229,6 +1251,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                             "player_name": pname,
                             "role": r_role,
                             "games": 0,
+                            "rec5_games": 0,
                             "rec15_games": 0,
                             "wins": 0,
                             "kills": 0,
@@ -1268,6 +1291,8 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                         }
                         target_map[r_role][r_pid] = ph
                     ph["games"] += 1
+                    if in_rec5:
+                        ph["rec5_games"] += 1
                     if in_rec15:
                         ph["rec15_games"] += 1
                     if rg_won:
@@ -1478,11 +1503,24 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         # Pass 1: lock the 5 active starters first so a starter with 1–2 off-role games
         # (e.g. Rogue Malrang 27g JGL + 2g SUP, DRX Andil 84g SUP + 1g BOT) never duplicates
         # into `substitutes` or `former_players` on their own team.
+        def _days_stale(cand_item: dict[str, Any]) -> int:
+            ls = cand_item.get("last_seen") or "2025-01-01"
+            return max(0, (era_last_dt - parse_iso_utc(ls + "T00:00:00Z")).days)
+
         role_sorted_cands: dict[str, list[dict[str, Any]]] = {}
         for rl in ROLES:
             cands = sorted(
                 role_players_active[rl].values(),
-                key=lambda x: (x["rec15_games"] >= 4, x["rec15_games"], x["games"], x["last_seen"]),
+                key=lambda x: (
+                    x["rec5_games"] >= 4,
+                    _days_stale(x) <= 21 and x["rec15_games"] >= 6,
+                    _days_stale(x) <= 21 and x["rec5_games"] >= 3,
+                    x["rec15_games"] >= 4,
+                    x["rec5_games"],
+                    x["rec15_games"],
+                    x["games"],
+                    x["last_seen"],
+                ),
                 reverse=True,
             )
             role_sorted_cands[rl] = cands
@@ -2215,21 +2253,15 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             h2h_games_by_opp[oid].append(g)
 
         h2h_by_opp: dict[str, dict[str, Any]] = {}
-        sorted_opps = sorted(h2h_games_by_opp.items(), key=lambda kv: len(kv[1]), reverse=True)[:5]
-        for oid, ogames in sorted_opps:
+        # Export ALL >=2-game opponents (100% symmetric H2H across all 44 teams!); keep 2 recent games
+        # for top-5 frequent rivals and 1 latest game for secondary rivals to stay comfortably under NFR-02.
+        sorted_opps = sorted(h2h_games_by_opp.items(), key=lambda kv: len(kv[1]), reverse=True)
+        for opp_rank, (oid, ogames) in enumerate(sorted_opps):
             if len(ogames) < 2:
                 continue
-            # Always use canonical latest org name for opponent (fixes stale "Team BDS" -> "Shifters",
-            # "Isurus Estral" -> "Isurus", "Team Liquid" -> "Team Liquid Alienware")
-            opp_meta_name = (corpus.teams.get(oid) or {}).get("name")
-            opp_all_games = team_games_map.get(oid)
-            if opp_meta_name:
-                oname = opp_meta_name
-            elif opp_all_games:
-                opp_last = opp_all_games[-1]
-                oname = opp_last["team1_name"] if opp_last["team1_id"] == oid else opp_last["team2_name"]
-            else:
-                oname = ogames[-1]["team2_name"] if ogames[-1]["team1_id"] == tid else ogames[-1]["team1_name"]
+            oname = team_name_by_id.get(oid) or (
+                ogames[-1]["team2_name"] if ogames[-1]["team1_id"] == tid else ogames[-1]["team1_name"]
+            )
             ow_g = sum(1 for g in ogames if g["winner_team_id"] == tid)
             by_s: dict[str, list[dict[str, Any]]] = defaultdict(list)
             for g in ogames:
@@ -2250,8 +2282,9 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                             b_us[da["character_name"]] += 1
                         else:
                             b_them[da["character_name"]] += 1
+            recent_cap = 2 if opp_rank < 5 else 1
             recent_h2h = []
-            for g in reversed(ogames[-2:]):
+            for g in reversed(ogames[-recent_cap:]):
                 m_h = g["macro"][tid]
                 our_p = [r["character_name"] for r in g["roster"] if r["team_id"] == tid]
                 opp_p = [r["character_name"] for r in g["roster"] if r["team_id"] != tid]
@@ -2292,6 +2325,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             game_idx_map=game_idx_map,
             compact=False,
             active_starter_pids=starter_pids,
+            team_name_by_id=team_name_by_id,
         )
         has_dual_era = len(active_era_games) < len(tgames)
         explorer_all = (
@@ -2303,6 +2337,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 active_champ_owner=owner_4,
                 game_idx_map=game_idx_map,
                 compact=True,
+                team_name_by_id=team_name_by_id,
             )
             if has_dual_era
             else None

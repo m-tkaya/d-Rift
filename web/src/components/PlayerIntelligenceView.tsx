@@ -396,14 +396,17 @@ export function PlayerIntelligenceView({
 
   const matrixDetails = useMemo(() => {
     const target = matrixChamp;
-    const weightedCounterScore = (lc: DraftModelBundle["lane_counters"][number]) =>
-      Math.min(1, lc.games / 12) * (lc.elo_edge * 100 + (lc.avg_gd14 ?? 0) / 60);
+    const weightedCounterScore = (lc: DraftModelBundle["lane_counters"][number]) => {
+      const sampleW = lc.games / (lc.games + 8);
+      const gdTerm = Math.max(-250, Math.min(500, lc.avg_gd14 ?? 0)) / 80;
+      return sampleW * (lc.elo_edge * 100 + gdTerm);
+    };
     const countersAgainstTarget = (model.lane_counters ?? [])
-      .filter((lc) => lc.vs === target && lc.games >= 3)
+      .filter((lc) => lc.vs === target && lc.games >= 4 && weightedCounterScore(lc) > 0)
       .sort((a, b) => weightedCounterScore(b) - weightedCounterScore(a))
       .slice(0, 8);
     const targetGoodInto = (model.lane_counters ?? [])
-      .filter((lc) => lc.champ === target && lc.games >= 3)
+      .filter((lc) => lc.champ === target && lc.games >= 4 && weightedCounterScore(lc) > 0)
       .sort((a, b) => weightedCounterScore(b) - weightedCounterScore(a))
       .slice(0, 8);
     const topDuos = (model.synergy_pairs ?? [])

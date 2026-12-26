@@ -184,6 +184,7 @@ export function TeamCrest({
   return (
     <span
       data-team-crest="1"
+      aria-hidden="true"
       title={name}
       className={`relative inline-flex shrink-0 items-center justify-center rounded-md font-broadcast font-extrabold tracking-tight leading-none select-none shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ${dims.box} ${dims.font}`}
       style={{
@@ -201,17 +202,20 @@ export function SectionHeading({
   title,
   subtitle,
   right,
+  as = "h2",
 }: {
   title: string;
   subtitle?: string;
   right?: React.ReactNode;
+  as?: "h2" | "h3";
 }) {
+  const HeadingTag = as;
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h3 className="font-display text-[19px] font-extrabold tracking-[-0.025em] text-[var(--ink-primary)]">
+        <HeadingTag className="font-display text-[19px] font-extrabold tracking-[-0.025em] text-[var(--ink-primary)]">
           {title}
-        </h3>
+        </HeadingTag>
         {subtitle && <p className="mt-0.5 text-[13px] text-[var(--ink-secondary)]">{subtitle}</p>}
       </div>
       {right}

@@ -13,6 +13,7 @@ jobs:
   web-typecheck-test-build:
     name: Web (TypeScript + Vitest + Next.js Build)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
@@ -34,6 +35,7 @@ jobs:
   python-etl-and-compliance:
     name: Python ETL (Pytest + MCP) & Compliance Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -56,6 +58,7 @@ jobs:
   qodana:
     name: JetBrains Qodana Static Analysis
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       checks: write
@@ -72,6 +75,7 @@ jobs:
   jetbrains-plugin:
     name: JetBrains Kotlin IDE Plugin (JUnit 5 + buildPlugin)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: jetbrains-plugin

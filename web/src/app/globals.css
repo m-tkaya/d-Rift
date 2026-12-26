@@ -319,6 +319,10 @@ samp {
   color: #0f172a;
 }
 
+.studio-light-scope :where([class~="hover:text-white"]):hover:not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#0E1014]"]):not([class~="bg-[#0F172A]"]):not([class~="hover:bg-[#1D4ED8]"]):not([class~="hover:bg-[#DC2626]"]):not([class~="hover:bg-[#0E1014]"]):not([class~="hover:bg-[#059669]"]) {
+  color: #0f172a;
+}
+
 .studio-light-scope :where([class*="text-[#F8FAFC]"], [class*="text-[#FAFAFA]"], [class*="text-[#F6F5F1]"], [class*="text-[#F4F5F7]"], [class*="text-[#F1F5F9]"], [class*="text-[#E5E7EB]"], [class*="text-[#E2E8F0]"], [class*="text-[#E4E4E7]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#0E1014]"]):not([class~="bg-[#0E1014]"] *):not([class~="bg-[#0F172A]"]):not([class~="bg-[#0F172A]"] *):not([class~="bg-[#111827]"]):not([class~="bg-[#111827]"] *) {
   color: #0f172a;
 }
@@ -388,7 +392,7 @@ samp {
   [class~="bg-white"][class~="text-[#05070B]"],
   [class~="bg-white"][class~="text-[#09090B]"],
   [class~="bg-white"][class~="text-[#0E1014]"]
-):not(.obsidian-stage):not(.obsidian-stage *) [class*="text-[#0284C7]"] {
+):not(.obsidian-stage):not(.obsidian-stage *) :where([class*="text-[#0284C7]"], [class*="text-[#0369A1]"]) {
   color: #7dd3fc;
 }
 
@@ -495,6 +499,10 @@ samp {
   color: #f4f5f7;
 }
 
+.obsidian-dark-scope :where([class~="hover:text-[#0F172A]"]):hover:not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#0E1014]"]):not([class~="bg-white"][class~="text-[#05070B]"]) {
+  color: #f4f5f7;
+}
+
 .obsidian-dark-scope :where([class~="text-[#334155]"], [class~="text-[#475569]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#0E1014]"]) {
   color: #cbd5e1;
 }
@@ -595,6 +603,11 @@ samp {
 ::selection {
   background-color: rgba(29, 78, 216, 0.18);
   color: #0f172a;
+}
+
+:root[data-theme="dark"] ::selection {
+  background-color: rgba(59, 130, 246, 0.42);
+  color: #f8fafc;
 }
 
 :focus-visible {

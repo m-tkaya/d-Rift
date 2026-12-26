@@ -193,7 +193,7 @@ export const ChampionGrid = memo(function ChampionGrid({
 
         <div
           className="flex items-center gap-1.5 text-[11px] text-[#475569]"
-          title="0 = Pure Patch Meta, 50 = Balanced (55.01% V4.1 Backtest), 100 = Proven Player Comfort. Live-sorts both AI calls and the champion grid below."
+          title="0 = Pure Patch Meta, 50 = Balanced (54.94% V4.1 Backtest), 100 = Proven Player Comfort. Live-sorts both AI calls and the champion grid below."
         >
           <button
             type="button"

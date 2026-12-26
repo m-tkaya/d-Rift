@@ -606,7 +606,7 @@ class DRiftMcpServer:
         for item in self.store.teams_index.get("teams", []):
             if tier_q in ("tier1", "tier2") and item.get("tier") != tier_q:
                 continue
-            if region_q and region_q not in str(item.get("region", "")).lower():
+            if region_q and region_q not in ("all", "*") and region_q not in str(item.get("region", "")).lower():
                 continue
             if search_q:
                 hay = f"{item.get('team_name', '')} {item.get('head_coach', '')}".lower()
@@ -968,16 +968,35 @@ class DRiftMcpServer:
         mdl = self.store.draft_model
         cm = mdl["champions"][cname]
 
-        counters_against = [
-            lc
-            for lc in mdl.get("lane_counters", [])
-            if lc["vs"] == cname and (role_filter == "all" or lc["role"] == role_filter)
-        ][:6]
-        favorable_into = [
-            lc
-            for lc in mdl.get("lane_counters", [])
-            if lc["champ"] == cname and (role_filter == "all" or lc["role"] == role_filter)
-        ][:6]
+        def _counter_quality(lc: dict[str, Any]) -> float:
+            g_n = float(lc.get("games") or 0)
+            sample_w = g_n / (g_n + 8.0) if g_n > 0 else 0.0
+            gd_val = float(lc.get("avg_gd14") or 0.0)
+            gd_term = max(-250.0, min(500.0, gd_val)) / 80.0
+            return sample_w * (float(lc.get("elo_edge") or 0.0) * 100.0 + gd_term)
+
+        counters_against = sorted(
+            (
+                lc
+                for lc in mdl.get("lane_counters", [])
+                if lc["vs"] == cname
+                and (role_filter == "all" or lc["role"] == role_filter)
+                and _counter_quality(lc) > 0.0
+            ),
+            key=_counter_quality,
+            reverse=True,
+        )[:6]
+        favorable_into = sorted(
+            (
+                lc
+                for lc in mdl.get("lane_counters", [])
+                if lc["champ"] == cname
+                and (role_filter == "all" or lc["role"] == role_filter)
+                and _counter_quality(lc) > 0.0
+            ),
+            key=_counter_quality,
+            reverse=True,
+        )[:6]
         synergies = [
             sp
             for sp in mdl.get("synergy_pairs", [])

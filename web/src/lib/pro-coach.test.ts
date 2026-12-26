@@ -22,6 +22,7 @@ import {
   buildSeason16Whiteboard,
   compareDraftBranches,
   computeAllRolePinchSummary,
+  computeBot2v2MatchupRead,
   computeCompWinCondition,
   computeContestedPicks,
   computeCoordinatedCompPackages,
@@ -2928,5 +2929,197 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       locale: "en",
     });
     expect(smolderBps.some((b) => b.ruleId === "power_window_sync")).toBe(true);
+  });
+
+  it("Phase-1 Red-Team regression: canonical 44/44 shortTeamLabel (0 sponsor prefixes, 0 collisions), Wilson(0,0) parity, and Counter Matrix weighting", () => {
+    // 1. Canonical pro esports short labels across all 44 teams
+    expect(shortTeamLabel({ team_name: "Natus Vincere" }, undefined, "X")).toBe("NAVI");
+    expect(shortTeamLabel({ team_name: "OKSavingsBank BRION" }, undefined, "X")).toBe("BRION");
+    expect(shortTeamLabel({ team_name: "BNK FearX" }, undefined, "X")).toBe("FearX");
+    expect(shortTeamLabel({ team_name: "DN FREECS" }, undefined, "X")).toBe("FREECS");
+    expect(shortTeamLabel({ team_name: "Movistar KOI" }, undefined, "X")).toBe("KOI");
+    expect(shortTeamLabel({ team_name: "Vivo Keyd Stars" }, undefined, "X")).toBe("Keyd");
+    expect(shortTeamLabel({ team_name: "Los Ratones" }, undefined, "X")).toBe("Los Ratones");
+    expect(shortTeamLabel({ team_name: "RED Kalunga" }, undefined, "X")).toBe("RED Kalunga");
+
+    const forbiddenTruncations = new Set([
+      "Los",
+      "Natus",
+      "OKSavingsBank",
+      "BNK",
+      "DN",
+      "Movistar",
+      "Vivo",
+      "RED",
+    ]);
+    for (const t of teamsIndex.teams) {
+      const lbl = shortTeamLabel(t, undefined, "Fallback");
+      expect(forbiddenTruncations.has(lbl), `Sponsor/truncated label for ${t.team_name}: ${lbl}`).toBe(false);
+    }
+    for (const a of teamsIndex.teams) {
+      for (const b of teamsIndex.teams) {
+        if (a.team_id === b.team_id) continue;
+        expect(
+          shortTeamLabel(a, b, "A").toLowerCase(),
+          `Collision between ${a.team_name} and ${b.team_name}`
+        ).not.toBe(shortTeamLabel(b, a, "B").toLowerCase());
+      }
+    }
+
+    // 2. Counter Matrix weighting matches PlayerIntelligenceView.tsx: 0 negative scores & sample-weighted
+    const weightedCounterScore = (lc: DraftModelBundle["lane_counters"][number]) => {
+      const sampleW = lc.games / (lc.games + 8);
+      const gdTerm = Math.max(-250, Math.min(500, lc.avg_gd14 ?? 0)) / 80;
+      return sampleW * (lc.elo_edge * 100 + gdTerm);
+    };
+    const jayceCounters = model.lane_counters
+      .filter((lc) => lc.vs === "Jayce" && lc.games >= 4 && weightedCounterScore(lc) > 0)
+      .sort((a, b) => weightedCounterScore(b) - weightedCounterScore(a));
+    expect(jayceCounters.length).toBeGreaterThan(0);
+    // High-volume pro counters (Gwen 21g / K'Sante 34g) must outrank 5g Nidalee outlier
+    expect(["Gwen", "K'Sante"]).toContain(jayceCounters[0].champ);
+  });
+
+  it("Phase-2 Red-Team regression: 0 <50% WR PoolMatrix priority badges, CompGuard closed-primary/sidelane/note transparency, Bot 2v2 calibration & Troll Comp audits", () => {
+    // 1. PoolMatrix: 0 <50% WR champions may ever receive autoBadge === "priority" across all 44 teams
+    let sub50PriorityCount = 0;
+    for (const tm of teamsIndex.teams) {
+      const td: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${tm.team_id}.json`), "utf-8")
+      );
+      const matrix = buildMatchupPoolMatrix({
+        ourTeam: td,
+        oppTeam: td.team_id === lyon.team_id ? c9 : lyon,
+        ourLineup: td.active_lineup,
+        oppLineup: (td.team_id === lyon.team_id ? c9 : lyon).active_lineup,
+        model,
+        overrides: {},
+        scrimIntel: [],
+      });
+      for (const row of matrix) {
+        for (const item of [...row.ourChamps, ...row.oppChamps]) {
+          if (item.autoBadge === "priority" && item.wrPct < 50) {
+            sub50PriorityCount++;
+          }
+        }
+      }
+    }
+    expect(sub50PriorityCount).toBe(0);
+
+    // 2. CompGuard closed-primary 0g fringe-flex guard + vs Fiora sidelane duelist + 100% override note transparency
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const runGuard = (ourPicks: string[], oppPicks: string[], slotIdx: number) => {
+      const slot = sched[slotIdx];
+      const unavail = new Set([...ourPicks, ...oppPicks]);
+      const res = resolveTeamRolesAndFlex(ourPicks, model, c9, c9.active_lineup, "en");
+      const raw = recommendSlotActions({
+        slot,
+        actingTeam: c9,
+        oppTeam: lyon,
+        actingLineup: c9.active_lineup,
+        oppLineup: lyon.active_lineup,
+        actingPicks: ourPicks,
+        oppPicks,
+        unavailable: unavail,
+        comfortSlider: 50,
+        model,
+        limit: 60,
+      });
+      const grd = applyCoachPickCompGuard({
+        suggestions: raw,
+        actingPicks: ourPicks,
+        oppPicks,
+        actingResolved: res.resolvedPicks,
+        actingLineup: c9.active_lineup,
+        actingOpenRoleProbs: res.openRoleProbs,
+        slotPhase: slot.phase,
+        unavailable: unavail,
+        comfortSlider: 50,
+        model,
+        locale: "en",
+        limit: 5,
+      });
+      if (grd[0].champion !== raw[0].champion) {
+        expect(grd[0].compGuardApplied).toBe(true);
+        expect(grd[0].compGuardNote && grd[0].compGuardNote.length > 0).toBe(true);
+      }
+      return grd;
+    };
+
+    // No 0g Galio Top when Mid is locked; no 0g Smolder Mid when Bot is locked
+    const viegoAzir = runGuard(["Viego", "Azir"], ["Sejuani", "Orianna"], 10);
+    expect(viegoAzir.slice(0, 3).map((x) => x.champion)).not.toContain("Galio");
+    const luluEzSyndra = runGuard(["Lulu", "Ezreal", "Syndra"], ["K'Sante", "Vi", "Orianna", "Varus"], 17);
+    expect(luluEzSyndra.slice(0, 3).map((x) => x.champion)).not.toContain("Galio");
+    expect(isTruePrimaryTank(model.champions[luluEzSyndra[0].champion])).toBe(true);
+    const jhinVsTanks = runGuard(["Jhin", "Karma"], ["Ornn", "Sejuani", "Alistar"], 10);
+    expect(jhinVsTanks.slice(0, 3).map((x) => x.champion)).not.toContain("Smolder");
+    // True sidelane=3 duelist (K'Sante/Gnar) outranks low-WR Rumble vs Fiora
+    const vsFiora = runGuard(["Orianna", "Xin Zhao", "Varus", "Alistar"], ["Fiora", "Vi", "Taliyah", "Kai'Sa", "Rell"], 18);
+    expect(["K'Sante", "Gnar", "Ambessa", "Jax"]).toContain(vsFiora[0].champion);
+
+    // 3. Bot 2v2 trait-driven style & prio calibration
+    const read2v2 = (ourBot: string, ourSup: string, oppBot: string, oppSup: string) =>
+      computeBot2v2MatchupRead({
+        ourResolved: resolveTeamRolesAndFlex([ourBot, ourSup], model, c9).resolvedPicks,
+        oppResolved: resolveTeamRolesAndFlex([oppBot, oppSup], model, lyon).resolvedPicks,
+        ourTeam: c9,
+        oppTeam: lyon,
+        model,
+        locale: "en",
+      })!;
+
+    const smolderVsAshe = read2v2("Smolder", "Milio", "Ashe", "Braum");
+    expect(smolderVsAshe.ourStyle).toBe("Hyper-Scale / Peel");
+    expect(smolderVsAshe.prioOwner).toBe("opp");
+
+    const smolderVsKalista = read2v2("Smolder", "Milio", "Kalista", "Alistar");
+    expect(smolderVsKalista.prioOwner).toBe("opp");
+
+    expect(read2v2("Nilah", "Taric", "Kai'Sa", "Rell").ourStyle).toBe("Hard Engage / All-In");
+    expect(read2v2("Yunara", "Lulu", "Kai'Sa", "Rell").ourStyle).toBe("Hyper-Scale / Peel");
+    expect(read2v2("Varus", "Poppy", "Kai'Sa", "Rell").ourStyle).toBe("Poke / Push");
+    expect(read2v2("Jhin", "Bard", "Kai'Sa", "Rell").ourStyle).toBe("Skirmish / Pick");
+    expect(read2v2("Jinx", "Pyke", "Kai'Sa", "Rell").ourStyle).toBe("Skirmish / Pick");
+
+    // 4. Troll Comp Win-Condition & 5-Axis Accuracy
+    const stdOpp = ["Rumble", "Vi", "Taliyah", "Varus", "Rell"];
+    const fiveApWc = computeCompWinCondition({
+      ourPicks: ["Rumble", "Lillia", "Orianna", "Ziggs", "Lux"],
+      oppPicks: stdOpp,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+    });
+    expect(fiveApWc.clockOwner).toBe("opp");
+
+    const fourCarryWc = computeCompWinCondition({
+      ourPicks: ["Gwen", "Viego", "Azir", "Jinx", "Pyke"],
+      oppPicks: stdOpp,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+    });
+    expect(fourCarryWc.clockOwner).toBe("opp");
+
+    const splitWc = computeCompWinCondition({
+      ourPicks: ["Fiora", "Xin Zhao", "Ryze", "Ezreal", "Karma"],
+      oppPicks: ["Ornn", "Sejuani", "Orianna", "Jinx", "Braum"],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+    });
+    expect(splitWc.ourIdentity.key).toBe("split_131");
+
+    const heavyAdAudit = computeFiveAxisCompAudit({
+      ourPicks: ["Renekton", "Lee Sin", "LeBlanc", "Kalista", "Pyke"],
+      oppPicks: ["Ornn", "Kindred", "Azir", "Smolder", "Milio"],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+    });
+    const adFlag = heavyAdAudit.redFlags.find((f) => f.label.includes("AD"));
+    expect(adFlag?.label).toContain("Heavy AD (4+ AD)");
+    expect(adFlag?.label).not.toContain("0 AP");
   });
 });

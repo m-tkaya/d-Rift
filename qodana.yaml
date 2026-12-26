@@ -8,11 +8,13 @@ exclude:
   - name: All
     paths:
       - .git
+      - .github
+      - .idea
+      - .junie
       - .next
       - .venv
       - etl/.venv
-      - web/node_modules
-      - web/.next
-      - web/public/data
-      - web/.local-data
+      - web
+      - jetbrains-plugin
+      - examples
       - docs

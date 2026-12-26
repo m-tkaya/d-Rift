@@ -61,8 +61,9 @@ object DRiftCoachPackAnalyzer {
         "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Blitzcrank", "Poppy", "Thresh", "Maokai", "Amumu"
     )
     private val POKE_PUSH_SUPS: Set<String> = setOf("Karma", "Lux", "Bard", "Elise", "Neeko", "Heimerdinger", "Zyra", "Vel'Koz")
-    private val HYPER_CARRY_BOTS: Set<String> = setOf("Jinx", "Aphelios", "Kog'Maw", "Zeri", "Twitch", "Smolder", "Vayne", "Sivir")
+    private val HYPER_CARRY_BOTS: Set<String> = setOf("Jinx", "Aphelios", "Kog'Maw", "Zeri", "Twitch", "Smolder", "Vayne", "Sivir", "Yunara")
     private val ALLIN_CC_BOTS: Set<String> = setOf("Kai'Sa", "Samira", "Nilah")
+    private val LUCIAN_ENABLERS: Set<String> = setOf("Nami", "Milio", "Braum", "Sona", "Karma", "Yuumi")
     private val PEEL_WARDEN_SUPS: Set<String> = setOf("Braum", "Tahm Kench", "Renata Glasc", "Milio", "Lulu", "Poppy", "Janna", "Thresh", "Taric", "Yuumi")
     private val KNOCKUP_ENABLERS: Set<String> = setOf(
         "Alistar", "Rakan", "Ornn", "Gragas", "Wukong", "Jarvan IV", "Vi", "Diana", "Malphite",
@@ -98,6 +99,12 @@ object DRiftCoachPackAnalyzer {
     )
     private val GLOBAL_COLLAPSE_CHAMPS: Set<String> = setOf(
         "Nocturne", "Twisted Fate", "Galio", "Shen", "Pantheon", "Taliyah", "Kai'Sa", "Gangplank", "Karthus"
+    )
+    private val RESET_CARRIES: Set<String> = setOf(
+        "Viego", "Jinx", "Tristana", "Kai'Sa", "Pyke", "Bel'Veth", "Katarina", "Master Yi", "Samira"
+    )
+    private val BURST_PICK_ENABLERS: Set<String> = setOf(
+        "Vi", "Pantheon", "Nautilus", "Lissandra", "Ahri", "Syndra", "LeBlanc", "Annie", "Maokai", "Blitzcrank", "Thresh", "Elise", "Leona"
     )
     private val HIGH_ECON_CARRIES: Set<String> = setOf(
         "Gwen", "Fiora", "Jax", "Camille", "Jayce", "Ambessa", "Gangplank", "Kayle", "Vladimir", "Yorick", "Rumble", "Aurora",
@@ -356,6 +363,8 @@ object DRiftCoachPackAnalyzer {
                     if (!pe.isJsonObject) continue
                     val po = pe.asJsonObject
                     val ch = po.get("champion")?.asString ?: continue
+                    val playerWr = po.get("player_wr")?.asDouble ?: 1.0
+                    if (playerWr < 0.50) continue
                     val rate = po.get("ban_against_rate")?.asDouble ?: 0.0
                     protectRates[ch] = maxOf(protectRates[ch] ?: 0.0, rate)
                 }
@@ -1207,7 +1216,9 @@ object DRiftCoachPackAnalyzer {
                     { cm ->
                         cm.tankShred * 0.35 +
                             (if (cm.name in OBJECTIVE_BURN_DPS) 0.25 else 0.0) +
-                            (if (cm.name in ALLIN_CC_BOTS && engageSup in HARD_CC_ENGAGE_SUPS) 0.55 else 0.0) +
+                            (if (cm.name in ALLIN_CC_BOTS && (engageSup in HARD_CC_ENGAGE_SUPS || ((model.champions[engageSup]?.frontline ?: 0) >= 2 && engageSup in PEEL_WARDEN_SUPS))) 0.55 else 0.0) +
+                            (if (cm.name == "Lucian" && engageSup in LUCIAN_ENABLERS) 0.55 else 0.0) +
+                            (if (cm.name in RESET_CARRIES && (initTop in BURST_PICK_ENABLERS || womboMid in BURST_PICK_ENABLERS || engageSup in BURST_PICK_ENABLERS)) 0.30 else 0.0) +
                             (if (cm.name == "Xayah" && engageSup == "Rakan") 0.85 else 0.0)
                     }
                 )

@@ -126,6 +126,7 @@ export function GuidedTour({
   // Scroll with sticky top-dock clearance so highlighted cards never tuck under the header
   useEffect(() => {
     if (!open || !step) return;
+    setRect(null);
 
     let raf1 = 0;
     let raf2 = 0;
@@ -197,19 +198,30 @@ export function GuidedTour({
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const cardW = Math.min(380, vw - 24);
+    const estCardH = vw < 480 ? 290 : 225;
     const spaceBelow = vh - (rect.top + rect.height);
     const spaceAbove = rect.top;
 
     let left = rect.left + rect.width / 2 - cardW / 2;
     left = Math.max(12, Math.min(vw - cardW - 12, left));
 
-    if (spaceBelow >= 210) {
-      return { top: rect.top + rect.height + 14, left, width: cardW };
+    if (spaceBelow >= estCardH + 20) {
+      return {
+        top: Math.min(vh - estCardH - 12, rect.top + rect.height + 14),
+        left,
+        width: cardW,
+        maxHeight: vh - 24,
+      };
     }
-    if (spaceAbove >= 210) {
-      return { bottom: vh - rect.top + 14, left, width: cardW };
+    if (spaceAbove >= estCardH + 20) {
+      return {
+        bottom: Math.min(vh - 12, vh - rect.top + 14),
+        left,
+        width: cardW,
+        maxHeight: vh - 24,
+      };
     }
-    return { bottom: 18, left, width: cardW };
+    return { bottom: 14, left, width: cardW, maxHeight: vh - 28 };
   })();
 
   return (

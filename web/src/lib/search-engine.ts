@@ -161,7 +161,7 @@ export const CHAMPION_ALIASES: Record<string, string[]> = {
   renata: ["renata"],
   "master yi": ["yi"],
   "nunu & willump": ["nunu"],
-  wukong: ["wu", "monkey"],
+  wukong: ["wu", "monkey", "monkeyking"],
   "miss fortune ": ["mf"],
 };
 

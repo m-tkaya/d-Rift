@@ -723,8 +723,10 @@ def build_team_scouting_explorer(
     game_idx_map: dict[str, int],
     compact: bool = False,
     active_starter_pids: set[str] | None = None,
+    team_name_by_id: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     region = classify_team_region(events, team_name)
+    canon_names = team_name_by_id or {}
 
     if compact:
         # Lean historical all-time scenario (`all` + full 2x2 side matrix & game_number_splits!)
@@ -832,7 +834,9 @@ def build_team_scouting_explorer(
                 role_map[rl] = r["character_name"]
                 ac[get_champ_trait(r["character_name"]).archetype] += 1
         if len(role_map) == 5:
-            opp_name = g["team2_name"] if g["team1_id"] == tid else g["team1_name"]
+            opp_id = g["team2_id"] if g["team1_id"] == tid else g["team1_id"]
+            raw_opp_name = g["team2_name"] if g["team1_id"] == tid else g["team1_name"]
+            opp_name = canon_names.get(opp_id) or raw_opp_name
             signature_comps.append(
                 {
                     "patch": g["patch"],
@@ -863,7 +867,9 @@ def build_team_scouting_explorer(
     for sid in reversed(sid_order[-5:]):
         sg = sorted(by_sid[sid], key=lambda x: x["game_number"])
         g0 = sg[0]
-        opp_name = g0["team2_name"] if g0["team1_id"] == tid else g0["team1_name"]
+        opp_id = g0["team2_id"] if g0["team1_id"] == tid else g0["team1_id"]
+        raw_opp_name = g0["team2_name"] if g0["team1_id"] == tid else g0["team1_name"]
+        opp_name = canon_names.get(opp_id) or raw_opp_name
         ow = sum(1 for x in sg if x["winner_team_id"] == tid)
         ew = len(sg) - ow
         recent_series.append(

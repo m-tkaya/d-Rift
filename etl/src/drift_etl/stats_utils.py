@@ -23,26 +23,31 @@ def wilson_interval_90(k: int, n: int) -> tuple[float, float]:
 
 
 def eb_shrink(successes: float, trials: float, prior: float, kappa: float = 8.0) -> float:
-    """Empirical Bayes posterior mean shrinking small samples toward prior."""
+    """Empirical Bayes posterior mean shrinking small samples toward prior (clamped to [0, 1])."""
+    pr = max(0.0, min(1.0, prior))
     if trials <= 0:
-        return round(prior, 4)
-    return round((successes + kappa * prior) / (trials + kappa), 4)
+        return round(pr, 4)
+    k = max(0.0, min(trials, successes))
+    kap = max(0.0, kappa)
+    return round(max(0.0, min(1.0, (k + kap * pr) / (trials + kap))), 4)
 
 
 def z_score_vs_baseline(k: int, n: int, baseline_p: float) -> float:
-    """Standardized z-statistic against a league baseline rate."""
+    """Standardized z-statistic against a league baseline rate (zero sign-inversion on extreme baselines)."""
     if n <= 0:
         return 0.0
-    p_obs = k / n
-    # Exact match with baseline (e.g. 0/78 vs 0.0% 2026 lane swaps) MUST be 0.0,
-    # never an artifact of clamping baseline_p into [0.02, 0.98].
-    if abs(p_obs - baseline_p) < 1e-9:
+    p_obs = max(0.0, min(1.0, k / n))
+    p_base_raw = max(0.0, min(1.0, baseline_p))
+    # Exact match with baseline (e.g. 0/78 vs 0.0% 2026 lane swaps) MUST be 0.0.
+    if abs(p_obs - p_base_raw) < 1e-9:
         return 0.0
-    p_base = max(0.02, min(0.98, baseline_p))
-    se = math.sqrt(p_base * (1.0 - p_base) / n)
+    # Clamp ONLY the variance/SE denominator to avoid division by zero at p=0 or p=1,
+    # while keeping unclamped p_base_raw in the numerator so the sign is ALWAYS exact!
+    p_se = max(0.02, min(0.98, p_base_raw))
+    se = math.sqrt(p_se * (1.0 - p_se) / n)
     if se <= 1e-9:
         return 0.0
-    return (p_obs - p_base) / se
+    return (p_obs - p_base_raw) / se
 
 
 def evidence_grade(n: int, abs_z: float = 0.0) -> str:

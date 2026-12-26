@@ -235,7 +235,11 @@ export function CommandSearchModal({
     }
     return allChampsList
       .map((cm) => {
-        const res = scoreEntityMatch(trimmed, cm.name, getChampionAliases(cm.name));
+        const aliases =
+          cm.dd_key && cm.dd_key.toLowerCase() !== cm.name.toLowerCase()
+            ? [...getChampionAliases(cm.name), cm.dd_key]
+            : getChampionAliases(cm.name);
+        const res = scoreEntityMatch(trimmed, cm.name, aliases);
         return { item: cm, score: res.score, quality: res.quality };
       })
       .filter((x) => x.score >= 54)
@@ -666,11 +670,23 @@ export function CommandSearchModal({
                 {(() => {
                   const cachedA = teamCache?.[smartIntent.teamA.team_id];
                   const cachedB = teamCache?.[smartIntent.teamB.team_id];
+                  const reverseFromB = cachedB?.h2h_by_opp?.[smartIntent.teamA.team_id];
+                  const mirroredFromB = reverseFromB
+                    ? {
+                        ...reverseFromB,
+                        opp_id: smartIntent.teamB.team_id,
+                        opp_name: smartIntent.teamB.team_name,
+                        wins: Math.max(0, reverseFromB.games - reverseFromB.wins),
+                        series_wins: reverseFromB.series_losses,
+                        series_losses: reverseFromB.series_wins,
+                        bans_by_us: reverseFromB.bans_by_opp,
+                        bans_by_opp: reverseFromB.bans_by_us,
+                      }
+                    : undefined;
                   const cachedH2H =
                     cachedA && cachedB
                       ? resolveSymmetricH2H(cachedA, cachedB)
-                      : cachedA?.h2h_by_opp?.[smartIntent.teamB.team_id] ??
-                        cachedB?.h2h_by_opp?.[smartIntent.teamA.team_id];
+                      : cachedA?.h2h_by_opp?.[smartIntent.teamB.team_id] ?? mirroredFromB;
 
                   let badgeText: string;
                   if (smartIntent.h2hMatches.length > 0) {

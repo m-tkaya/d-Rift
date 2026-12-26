@@ -11,5 +11,5 @@ Always read `AGENTS.md` and `docs/REQUIREMENTS.md` before modifying ETL, ML, or 
    - `logistic_weights` MUST remain strictly non-negative (`all(w >= 0)`), symmetric (`intercept === 0.0`, `P(A) + P(B) === 1.0000`), with `map_side_blue > first_pick_order`.
 4. **Honest GRID Telemetry Only**: Never expose PvE `damagePerMinute` or `damagePercentage` as champion damage. Use verified GRID metrics (`Control Wards/g`, `Wards Cleared/m`, `Oracle Lens`, `Solo Kills/Deaths`, synchronized `±0s` `GD@14`, `Baron Power Play`, `Closeout%/Comeback%`, `killAssistsReceivedFromPlayer`, real 2D `0:55–3:30` jungle pathing).
 5. **Verification Before Sign-Off**:
-   - Run `python scripts/verify_compliance.py` (`0 errors, 0 warnings` — runs `34/34` pytest, `87/87` vitest, `< 4.00 MiB` raw / `< 900 KiB` gzipped budget, license & Riot/GRID checks).
-   - Run `cd etl && pytest -v` (`34/34` green), `cd web && npx tsc --noEmit && npx vitest run && npm run build` (`87/87` green), and `cd jetbrains-plugin && ./gradlew test buildPlugin` on JDK 21 (`21/21` Kotlin JUnit 5 green) — **142 automated tests**.
+   - Run `python scripts/verify_compliance.py` (`0 errors, 0 warnings` — runs `36/36` pytest, `94/94` vitest, `< 4.00 MiB` raw / `< 900 KiB` gzipped budget, license & Riot/GRID checks).
+   - Run `cd etl && pytest -v` (`36/36` green), `cd web && npx tsc --noEmit && npx vitest run && npm run build` (`94/94` green), and `cd jetbrains-plugin && ./gradlew test buildPlugin` on JDK 21 (`22/22` Kotlin JUnit 5 green) — **152 automated tests**.

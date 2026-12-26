@@ -86,6 +86,14 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
             "2026 LCS Regime",
             "2026 LCS Splits 1–3 coaching staff",
         ),
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Khynm",
+            (),
+            "2025 LTA North Regime",
+            "LYON 2025 LTA North coaching staff",
+        ),
     ],
     "FlyQuest": [
         (
@@ -142,6 +150,24 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
             "2026 LCS Regime",
             "Dignitas 2026 LCS coaching staff",
         ),
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Mabrey",
+            (),
+            "2025 LTA North Regime",
+            "Dignitas 2025 LTA North coaching staff",
+        ),
+    ],
+    "100 Thieves": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Goldenglue",
+            (),
+            "2025 LTA North Regime",
+            "100 Thieves 2025 LTA North coaching staff",
+        ),
     ],
     "Sentinels": [
         (
@@ -155,12 +181,12 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
     ],
     "Disguised": [
         (
-            "2026-01-01",
+            "2025-01-01",
             "2026-12-31",
             "Ido",
             (),
-            "2026 LCS Regime",
-            "Disguised 2026 LCS coaching staff",
+            "2025–2026 LCS Regime",
+            "Disguised 2025–2026 LTA North & LCS coaching staff",
         ),
     ],
     # === LEC / EMEA 2026 ===
@@ -221,6 +247,14 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
             "2026 LEC Regime",
             "Team Vitality 2026 LEC coaching staff",
         ),
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Mac",
+            (),
+            "2025 LEC Regime",
+            "Team Vitality 2025 LEC coaching staff",
+        ),
     ],
     "GIANTX": [
         (
@@ -249,15 +283,33 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
             "2026 Spring Regime",
             "Team Heretics 2026 Spring LEC staff",
         ),
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Machuki",
+            (),
+            "2025 LEC Regime",
+            "Team Heretics 2025 LEC coaching staff",
+        ),
     ],
     "SK Gaming": [
         (
-            "2026-01-01",
+            "2025-01-01",
             "2026-12-31",
             "OWN3R",
             (),
-            "2026 LEC Regime",
-            "SK Gaming 2026 LEC coaching staff",
+            "2025–2026 LEC Regime",
+            "SK Gaming 2025–2026 LEC coaching staff",
+        ),
+    ],
+    "Rogue": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "fredy122",
+            (),
+            "2025 LEC Regime",
+            "Rogue 2025 LEC Winter–Spring coaching staff",
         ),
     ],
     "Natus Vincere": [
@@ -269,15 +321,102 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
             "2026 LEC Regime",
             "Natus Vincere 2026 LEC coaching staff",
         ),
+        (
+            "2025-06-01",
+            "2025-12-31",
+            "fredy122",
+            (),
+            "2025 LEC Summer Regime",
+            "Natus Vincere 2025 LEC Summer staff after acquiring Rogue's slot",
+        ),
     ],
     "Shifters": [
         (
-            "2026-01-01",
+            "2025-01-01",
             "2026-12-31",
             "Striker",
             (),
-            "2026 LEC Regime",
-            "Shifters 2026 LEC coaching staff",
+            "2025–2026 LEC Regime",
+            "Team BDS / Shifters 2025–2026 LEC coaching staff",
+        ),
+    ],
+    # === LTA South 2025 ===
+    "FURIA": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Thinkcard",
+            (),
+            "2025 LTA South Regime",
+            "FURIA 2025 LTA South coaching staff",
+        ),
+    ],
+    "Pain Gaming": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Xero",
+            (),
+            "2025 LTA South Regime",
+            "paiN Gaming 2025 LTA South coaching staff",
+        ),
+    ],
+    "Vivo Keyd Stars": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "SeeEl",
+            (),
+            "2025 LTA South Regime",
+            "Vivo Keyd Stars 2025 LTA South coaching staff",
+        ),
+    ],
+    "RED Kalunga": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "tockers",
+            (),
+            "2025 LTA South Regime",
+            "RED Canids Kalunga 2025 LTA South coaching staff",
+        ),
+    ],
+    "LEVIATÁN": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Von",
+            (),
+            "2025 LTA South Regime",
+            "Leviatán 2025 LTA South coaching staff",
+        ),
+    ],
+    "LOUD": [
+        (
+            "2025-07-01",
+            "2025-12-31",
+            "Raise",
+            (),
+            "2025 LTA South Split 3 Regime",
+            "LOUD 2025 Split 3 coaching staff",
+        ),
+        (
+            "2025-01-01",
+            "2025-06-30",
+            "Jaden",
+            (),
+            "2025 LTA South Splits 1–2 Regime",
+            "LOUD 2025 Splits 1–2 coaching staff",
+        ),
+    ],
+    "Isurus": [
+        (
+            "2025-01-01",
+            "2025-12-31",
+            "Snok",
+            ("Yang", "Solid"),
+            "2025 LTA South Regime",
+            "Isurus Estral / Isurus 2025 LTA South coaching staff",
         ),
     ],
     "Los Ratones": [

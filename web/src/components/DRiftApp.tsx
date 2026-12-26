@@ -290,10 +290,17 @@ export function DRiftApp({
       if (!seen) setShowTourInvite(true);
       const savedTheme = window.localStorage.getItem("drift_theme_v1");
       if (savedTheme === "dark" || savedTheme === "light") {
+        document.documentElement.classList.add("theme-switching");
         setTheme(savedTheme);
         document.documentElement.dataset.theme = savedTheme;
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            document.documentElement.classList.remove("theme-switching");
+          });
+        });
       } else {
         document.documentElement.dataset.theme = "light";
+        document.documentElement.classList.remove("theme-switching");
       }
     } catch {
       // ignore storage restrictions
@@ -1051,14 +1058,24 @@ export function DRiftApp({
           setGameNumber(decoded.g || 1);
           setOurMapSide(decoded.side || "blue");
           setOurIsFirstPick(decoded.fp === 1);
+          const cleanBurnSet = new Set<string>();
+          const cleanBurn = (decoded.burn || []).filter((b) => {
+            if (!b.champion || !model.champions[b.champion] || cleanBurnSet.has(b.champion)) {
+              return false;
+            }
+            cleanBurnSet.add(b.champion);
+            return true;
+          });
+          const seenUrlActs = new Set<string>();
           const padded = Array(20).fill("");
           decoded.acts.slice(0, 20).forEach((c, i) => {
-            padded[i] = c && model.champions[c] ? c : "";
+            if (c && model.champions[c] && !cleanBurnSet.has(c) && !seenUrlActs.has(c)) {
+              seenUrlActs.add(c);
+              padded[i] = c;
+            }
           });
           setActions(padded);
-          setBurnedFearless(
-            (decoded.burn || []).filter((b) => Boolean(b.champion && model.champions[b.champion]))
-          );
+          setBurnedFearless(cleanBurn);
           setComfortSlider(decoded.cw ?? 50);
           setWorkspace("draft");
           window.history.replaceState(
@@ -1589,6 +1606,7 @@ export function DRiftApp({
       oppTeam,
       ourPicks: ourP,
       oppPicks: oppP,
+      oppMapSide: ourMapSide === "blue" ? "red" : "blue",
       model,
       locale,
     });
@@ -1754,31 +1772,29 @@ export function DRiftApp({
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("our")}
-                    aria-label={`${ourTeam.team_name} — Switch our team`}
+                    aria-label={`${getTeamTag(ourTeam.team_name)} — ${ourTeam.team_name} (Switch our team)`}
                     title={`${ourTeam.team_name} — Switch our team`}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 bg-[#1D4ED8]/25 border border-[#3B82F6]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#1D4ED8]/45 cursor-pointer"
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 bg-[#1D4ED8]/25 border border-[#3B82F6]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#1D4ED8]/45 cursor-pointer"
                   >
                     <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" bare />
-                    <span>{getTeamTag(ourTeam.team_name)}</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleSwapTeams}
-                    aria-label={t(locale, "swap_teams")}
+                    aria-label={`VS — ${t(locale, "swap_teams")}`}
                     title={t(locale, "swap_teams")}
-                    className="tactical-btn rounded px-1 py-0.5 text-[10px] font-bold text-[#64748B] hover:text-white cursor-pointer"
+                    className="tactical-btn rounded px-1 py-0.5 text-[10px] font-bold text-[#94A3B8] hover:text-white cursor-pointer"
                   >
                     VS
                   </button>
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("opp")}
-                    aria-label={`${oppTeam.team_name} — Switch opponent`}
+                    aria-label={`${getTeamTag(oppTeam.team_name)} — ${oppTeam.team_name} (Switch opponent)`}
                     title={`${oppTeam.team_name} — Switch opponent`}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#DC2626]/45 cursor-pointer"
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#DC2626]/45 cursor-pointer"
                   >
                     <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" bare />
-                    <span>{getTeamTag(oppTeam.team_name)}</span>
                   </button>
                 </div>
               </div>
@@ -1839,13 +1855,16 @@ export function DRiftApp({
                 <button
                   type="button"
                   onClick={handleOpenCommandSearch}
-                  aria-label="Global Search (Ctrl+K)"
                   title="Global Search (Ctrl+K)"
                   className="tactical-btn inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] px-2.5 py-1.5 text-[12px] text-[#94A3B8] hover:border-white/25 hover:text-white cursor-pointer"
                 >
-                  <Search className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
-                  <span className="hidden xl:inline">Search...</span>
-                  <kbd className="hidden sm:inline rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
+                  <Search className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                  <span className="sr-only">Global Search (Ctrl+K)</span>
+                  <span aria-hidden="true" className="hidden xl:inline">Search...</span>
+                  <kbd
+                    aria-hidden="true"
+                    className="hidden sm:inline rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-[#CBD5E1]"
+                  >
                     ⌘K
                   </kbd>
                 </button>

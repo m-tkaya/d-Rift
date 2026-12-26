@@ -30,6 +30,7 @@ import collections
 import itertools
 import math
 from collections import Counter, deque
+from datetime import timedelta
 from typing import Any
 
 import numpy as np
@@ -404,6 +405,7 @@ class OnlineDraftHistory:
         self.champ_pick_slot_n: Counter[str] = Counter()
         self.champ_blind_games: Counter[str] = Counter()
         self.champ_blind_wins: Counter[str] = Counter()
+        self.champ_blind_resid_sum: dict[str, float] = collections.defaultdict(float)
         self.counter_pick_after: Counter[tuple[str, str]] = Counter()
 
         # Patch-major stratified setup ban -> pick (prevents 2025 era co-occurrence artifacts!)
@@ -419,6 +421,7 @@ class OnlineDraftHistory:
         self.duo_games: Counter[tuple[str, str]] = Counter()
         self.lane_matchup_resid: dict[tuple[str, str, str], float] = collections.defaultdict(float)
         self.lane_matchup_games: Counter[tuple[str, str, str]] = Counter()
+        self.lane_matchup_wins: Counter[tuple[str, str, str]] = Counter()
         self.lane_matchup_gd14_sum: dict[tuple[str, str, str], float] = collections.defaultdict(float)
         self.lane_matchup_gd14_n: Counter[tuple[str, str, str]] = Counter()
 
@@ -1087,10 +1090,12 @@ class OnlineDraftHistory:
                     if s1 is not None and s2 is not None and s1 != s2:
                         if s1 < s2:
                             self.champ_blind_games[c1_r] += 1
+                            self.champ_blind_resid_sum[c1_r] += resid1
                             if winner == t1:
                                 self.champ_blind_wins[c1_r] += 1
                         else:
                             self.champ_blind_games[c2_r] += 1
+                            self.champ_blind_resid_sum[c2_r] += resid2
                             if winner == t2:
                                 self.champ_blind_wins[c2_r] += 1
 
@@ -1114,6 +1119,10 @@ class OnlineDraftHistory:
                 self.lane_matchup_resid[(rl, c1, c2)] += resid1
                 self.lane_matchup_games[(rl, c2, c1)] += 1
                 self.lane_matchup_resid[(rl, c2, c1)] += resid2
+                if winner == t1:
+                    self.lane_matchup_wins[(rl, c1, c2)] += 1
+                elif winner == t2:
+                    self.lane_matchup_wins[(rl, c2, c1)] += 1
                 if rl in gd14_r1:
                     gd = float(gd14_r1[rl])
                     self.lane_matchup_gd14_sum[(rl, c1, c2)] += gd
@@ -1211,6 +1220,375 @@ def _bootstrap_ci_95(values: list[float], n_boot: int = 1000, seed: int = 42) ->
     means = arr[idx].mean(axis=1)
     lo, hi = np.percentile(means, [2.5, 97.5])
     return [round(float(lo), 4), round(float(hi), 4)]
+
+
+def _compute_ece(pairs: list[tuple[float, float]], edges: tuple[float, ...]) -> float:
+    n_e = len(pairs)
+    if n_e == 0:
+        return 0.0
+    tot_e = 0.0
+    for bi in range(len(edges) - 1):
+        lo, hi = edges[bi], edges[bi + 1]
+        grp = [
+            (p, y)
+            for p, y in pairs
+            if (lo <= p < hi) or (bi == len(edges) - 2 and p >= lo)
+        ]
+        if grp:
+            avg_p = sum(p for p, _ in grp) / len(grp)
+            avg_y = sum(y for _, y in grp) / len(grp)
+            tot_e += (len(grp) / n_e) * abs(avg_p - avg_y)
+    return round(tot_e, 4)
+
+
+def _summarize_policy_records(recs: list[dict[str, Any]]) -> dict[str, Any]:
+    if not recs:
+        return {}
+    picks_r = [r for r in recs if r["type"] == "pick"]
+    bans_r = [r for r in recs if r["type"] == "ban"]
+    g3p_r = [r for r in recs if r["is_g3_plus"]]
+    ece_t1 = _compute_ece(
+        [(r.get("p_top1", 0.0), r["top1"]) for r in recs],
+        (0.0, 0.10, 0.20, 0.30, 0.50, 1.01),
+    )
+    ece_t5 = _compute_ece(
+        [(r.get("p_top5", 0.0), r["top5"]) for r in recs],
+        (0.0, 0.30, 0.45, 0.60, 0.75, 1.01),
+    )
+    return {
+        "actions_n": len(recs),
+        "top1": round(sum(r["top1"] for r in recs) / len(recs), 4),
+        "top3": round(sum(r["top3"] for r in recs) / len(recs), 4),
+        "top5": round(sum(r["top5"] for r in recs) / len(recs), 4),
+        "top5_ci95": _bootstrap_ci_95([r["top5"] for r in recs]),
+        "logloss": round(sum(r["logloss"] for r in recs) / len(recs), 4),
+        "logloss_ci95": _bootstrap_ci_95([r["logloss"] for r in recs]),
+        "ece_top1": ece_t1,
+        "ece_top5": ece_t5,
+        "picks_top5": round(sum(r["top5"] for r in picks_r) / max(1, len(picks_r)), 4),
+        "bans_top5": round(sum(r["top5"] for r in bans_r) / max(1, len(bans_r)), 4),
+        "fearless_g3_plus_actions_n": len(g3p_r),
+        "fearless_g3_plus_top5": round(sum(r["top5"] for r in g3p_r) / max(1, len(g3p_r)), 4),
+    }
+
+
+def _summarize_ban_rerank_records(recs: list[dict[str, Any]]) -> dict[str, Any]:
+    if not recs:
+        return {}
+    n_all = len(recs)
+    p1 = [r for r in recs if r["phase"] == 1]
+    p2 = [r for r in recs if r["phase"] == 2]
+    in12 = [r for r in recs if r["in_top12"]]
+    n12 = max(1, len(in12))
+    diffs_t3 = [r["v4_in12_t3"] - r["sheet_in12_t3"] for r in in12]
+    diffs_t5 = [r["v4_in12_t5"] - r["sheet_in12_t5"] for r in in12]
+    return {
+        "bans_n": n_all,
+        "static_sheet_all156_top5": round(sum(r["sheet_all_t5"] for r in recs) / n_all, 4),
+        "v4_all156_top5": round(sum(r["v4_all_t5"] for r in recs) / n_all, 4),
+        "phase1_top5": round(sum(r["v4_all_t5"] for r in p1) / max(1, len(p1)), 4),
+        "phase2_top5": round(sum(r["v4_all_t5"] for r in p2) / max(1, len(p2)), 4),
+        "top12_sheet_n": len(in12),
+        "top12_sheet_coverage": round(len(in12) / n_all, 4),
+        "sheet_rerank_baseline_top3": round(sum(r["sheet_in12_t3"] for r in in12) / n12, 4),
+        "sheet_rerank_v4_top3": round(sum(r["v4_in12_t3"] for r in in12) / n12, 4),
+        "sheet_rerank_lift_top3_ci95": _bootstrap_ci_95(diffs_t3),
+        "sheet_rerank_baseline_top5": round(sum(r["sheet_in12_t5"] for r in in12) / n12, 4),
+        "sheet_rerank_v4_top5": round(sum(r["v4_in12_t5"] for r in in12) / n12, 4),
+        "sheet_rerank_lift_top5_ci95": _bootstrap_ci_95(diffs_t5),
+    }
+
+
+def _run_causal_feature_ablation(
+    fit_pool_pre_val: dict[str, list[tuple[np.ndarray, int]]],
+    fit_pool_val_h2: dict[str, list[tuple[np.ndarray, int]]],
+    fit_pool_2026: dict[str, list[tuple[np.ndarray, int]]],
+    weights_holdout_2026: dict[str, float] | None,
+    full_2026_top5: float,
+    full_2026_ll: float,
+    temp_2026_eval: float,
+) -> list[dict[str, Any]]:
+    ablation_groups: tuple[tuple[str, str, set[str]], ...] = (
+        (
+            "open_role_propagation",
+            "Open-Role Constraint Propagation",
+            {"pick_role_log_w", "ban2_role_log_w"},
+        ),
+        (
+            "player_comfort_form",
+            "Player Comfort & Hot Form",
+            {
+                "pick_comfort_lin_w",
+                "pick_comfort_log_w",
+                "pick_comfort_x_meta_w",
+                "pick_hot_w",
+                "ban1_target_lin_w",
+                "ban1_target_log_w",
+                "ban1_target_x_meta_w",
+                "ban1_target_hot_w",
+                "ban1_fp_self_protect_w",
+                "ban2_target_lin_w",
+                "ban2_target_log_w",
+                "ban2_target_x_meta_w",
+                "ban2_target_hot_w",
+            },
+        ),
+        (
+            "patch_meta_window",
+            "Active Patch-Window Meta",
+            {
+                "pick_meta_pick_lin_w",
+                "pick_meta_pick_log_w",
+                "pick_meta_pres_lin_w",
+                "pick_meta_pres_log_w",
+                "pick_fp1_meta_log_w",
+                "pick_early_fp1_log_w",
+                "ban1_meta_ban_lin_w",
+                "ban1_meta_ban_log_w",
+                "ban1_meta_pres_lin_w",
+                "ban1_meta_pres_log_w",
+                "ban1_sp_fp1_op_w",
+                "ban1_sp_fp1_log_w",
+                "ban2_meta_pick_lin_w",
+                "ban2_meta_pick_log_w",
+                "ban2_meta_ban_lin_w",
+                "ban2_meta_ban_log_w",
+                "ban2_meta_pres_log_w",
+            },
+        ),
+        (
+            "team_coach_habits",
+            "Team / Coach Habits & Series Memory",
+            {
+                "pick_team_p1_habit_w",
+                "pick_team_all_habit_w",
+                "pick_resp_our_w",
+                "pick_series_opp_banned_w",
+                "ban1_coach_hab_lin_w",
+                "ban1_coach_hab_log_w",
+                "ban1_respect_opp_lin_w",
+                "ban1_respect_opp_log_w",
+                "ban1_opp_p1_pick_w",
+                "ban1_opp_all_pick_w",
+                "ban1_series_repeat_w",
+                "ban2_coach_hab_lin_w",
+                "ban2_coach_hab_log_w",
+                "ban2_respect_opp_log_w",
+                "ban2_opp_all_pick_w",
+                "ban2_series_repeat_w",
+            },
+        ),
+        (
+            "synergy_counter_comp",
+            "2v2 Synergy, Lane Counters & Trait-Cross Comp",
+            {
+                "pick_syn_w",
+                "pick_ctr_w",
+                "pick_setup_tell_w",
+                "pick_comp_dmg_w",
+                "pick_comp_front_w",
+                "pick_anti_tank_shred_w",
+                "pick_anti_dive_peel_w",
+                "pick_anti_poke_engage_w",
+                "pick_true_tank_need_w",
+                "pick_carry_dmg_balance_w",
+                "pick_anti_sidelane_w",
+                "ban2_duo_block_w",
+            },
+        ),
+    )
+    feature_ablation_2026: list[dict[str, Any]] = []
+    if sum(len(fit_pool_2026[k]) for k in ("pick", "ban1", "ban2")) < 100:
+        return feature_ablation_2026
+
+    bucket_spec_ab = (
+        ("pick", PICK_V4_FEATURES),
+        ("ban1", BAN1_V4_FEATURES),
+        ("ban2", BAN2_V4_FEATURES),
+    )
+    packed_ab_train: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, int, int, int]] = {}
+    for bkey, _fnames in bucket_spec_ab:
+        tr_comb = fit_pool_pre_val[bkey] + fit_pool_val_h2[bkey]
+        if len(tr_comb) >= 120:
+            packed_ab_train[bkey] = _pack_fista_batch(tr_comb)
+
+    inv_t_ab = 1.0 / max(1e-6, temp_2026_eval)
+    for grp_id, grp_label, drop_feats in ablation_groups:
+        t5_hits = 0
+        ll_sum = 0.0
+        n_tot = 0
+        for bkey, fnames in bucket_spec_ab:
+            eval_rows = fit_pool_2026[bkey]
+            if not eval_rows:
+                continue
+            keep_m = np.asarray(
+                [0.0 if fn_k in drop_feats else 1.0 for fn_k in fnames], dtype=np.float64
+            )
+            if bkey in packed_ab_train:
+                w_ab = _fit_softmax_nonneg_fista_packed(
+                    packed_ab_train[bkey], l2_reg=6.0, steps=120, keep_mask=keep_m
+                )
+            else:
+                w_ab = np.asarray(
+                    [
+                        0.0
+                        if fn_k in drop_feats
+                        else float((weights_holdout_2026 or POLICY_WEIGHTS).get(fn_k, 0.0))
+                        for fn_k in fnames
+                    ],
+                    dtype=np.float64,
+                )
+            for f_mat_e, y_idx_e in eval_rows:
+                logits_e = (f_mat_e.astype(np.float64) @ w_ab) * inv_t_ab
+                l_max = float(np.max(logits_e))
+                ex_e = np.exp(logits_e - l_max)
+                p_true_e = max(1e-6, float(ex_e[y_idx_e] / np.sum(ex_e)))
+                higher_cnt = int(np.sum(logits_e > logits_e[y_idx_e]))
+                if higher_cnt < 5:
+                    t5_hits += 1
+                ll_sum += -math.log(p_true_e)
+                n_tot += 1
+        if n_tot > 0:
+            ab_t5 = round(t5_hits / n_tot, 4)
+            ab_ll = round(ll_sum / n_tot, 4)
+            feature_ablation_2026.append(
+                {
+                    "id": grp_id,
+                    "label": grp_label,
+                    "top5": ab_t5,
+                    "delta_top5_pp": round((full_2026_top5 - ab_t5) * 100.0, 2),
+                    "logloss": ab_ll,
+                    "delta_logloss": round(ab_ll - full_2026_ll, 4),
+                }
+            )
+    feature_ablation_2026.sort(key=lambda row: row["delta_top5_pp"], reverse=True)
+    return feature_ablation_2026
+
+
+def _fit_outcome_win_model(
+    x_train_rows: list[list[float]],
+    y_train_rows: list[float],
+    x_test_rows: list[list[float]],
+    y_test_rows: list[float],
+) -> tuple[dict[str, float], dict[str, Any]]:
+    feature_names = [
+        "elo_diff_400",
+        "map_side_blue",
+        "first_pick_order",
+        "comfort_form",
+        "duo_synergy",
+        "lane_counter",
+        "lane_gd14",
+        "comp_structure",
+        "fearless_pool_health",
+    ]
+    weights_dict: dict[str, float] = {"intercept": 0.0}
+    for fn in feature_names:
+        weights_dict[fn] = 0.0
+    outcome_eval: dict[str, Any] = {}
+    if len(x_train_rows) < 100 or len(x_test_rows) < 50:
+        return weights_dict, outcome_eval
+
+    x_tr = np.asarray(x_train_rows, dtype=np.float64)
+    y_tr = np.asarray(y_train_rows, dtype=np.float64)
+    x_te = np.asarray(x_test_rows, dtype=np.float64)
+    y_te = np.asarray(y_test_rows, dtype=np.float64)
+
+    w_pre26 = _fit_nonneg_symmetric_l2_logistic(x_tr, y_tr, l2_reg=25.0)
+    w_elo_side = _fit_nonneg_symmetric_l2_logistic(x_tr[:, :3], y_tr, l2_reg=25.0)
+    w_side_only = _fit_nonneg_symmetric_l2_logistic(x_tr[:, 1:2], y_tr, l2_reg=15.0)
+
+    p_full_list: list[float] = []
+    p_full_rev_list: list[float] = []
+    p_elo_side_list: list[float] = []
+    blue_w_run = blue_n_run = fp_w_run = fp_n_run = 0
+    w_joint_pre26 = float(w_pre26[1] + w_pre26[2])
+    w_joint_elo_pre26 = float(w_elo_side[1] + w_elo_side[2])
+    for i_te in range(len(y_te)):
+        w_cur = w_pre26.copy()
+        w_base_cur = w_elo_side.copy()
+        if blue_n_run >= 40:
+            p_b = (blue_w_run + 10.0) / (blue_n_run + 20.0)
+            p_f = (fp_w_run + 10.0) / (fp_n_run + 20.0)
+            l_b = max(0.01, math.log(p_b / (1.0 - p_b)))
+            l_f = max(0.0, math.log(p_f / (1.0 - p_f)))
+            share_b = l_b / max(1e-6, l_b + l_f)
+            w_cur[1] = w_joint_pre26 * share_b
+            w_cur[2] = w_joint_pre26 * (1.0 - share_b)
+            w_base_cur[1] = w_joint_elo_pre26 * share_b
+            w_base_cur[2] = w_joint_elo_pre26 * (1.0 - share_b)
+        z_i = float(np.clip(x_te[i_te] @ w_cur, -20.0, 20.0))
+        p_full_list.append(1.0 / (1.0 + math.exp(-z_i)))
+        p_full_rev_list.append(1.0 / (1.0 + math.exp(z_i)))
+
+        z_base_i = float(np.clip(x_te[i_te, :3] @ w_base_cur, -20.0, 20.0))
+        p_elo_side_list.append(1.0 / (1.0 + math.exp(-z_base_i)))
+
+        is_b_i = x_te[i_te, 1] > 0
+        is_f_i = x_te[i_te, 2] > 0
+        y_i = y_te[i_te] > 0.5
+        blue_n_run += 1
+        blue_w_run += int(y_i if is_b_i else (not y_i))
+        fp_n_run += 1
+        fp_w_run += int(y_i if is_f_i else (not y_i))
+
+    p_full = np.asarray(p_full_list, dtype=np.float64)
+    p_full_rev = np.asarray(p_full_rev_list, dtype=np.float64)
+    max_sym_err = float(np.max(np.abs((p_full + p_full_rev) - 1.0)))
+
+    p_elo_side = np.asarray(p_elo_side_list, dtype=np.float64)
+    p_side_only = 1.0 / (1.0 + np.exp(-np.clip(x_te[:, 1:2] @ w_side_only, -20.0, 20.0)))
+    p_coin = np.full_like(y_te, 0.5)
+
+    def ll(p_arr: np.ndarray) -> float:
+        pc = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
+        return float(-np.mean(y_te * np.log(pc) + (1.0 - y_te) * np.log(1.0 - pc)))
+
+    def brier(p_arr: np.ndarray) -> float:
+        return float(np.mean((p_arr - y_te) ** 2))
+
+    x_all = np.vstack([x_tr, x_te])
+    y_all = np.concatenate([y_tr, y_te])
+    w_deploy = _fit_nonneg_symmetric_l2_logistic(x_all, y_all, l2_reg=25.0)
+    w_joint_dep = float(w_deploy[1] + w_deploy[2])
+    share_b_fin = float(w_deploy[1]) / max(1e-6, w_joint_dep) if w_joint_dep > 0 else 0.5
+
+    for idx_n, nm in enumerate(feature_names):
+        weights_dict[nm] = round(max(0.0, float(w_deploy[idx_n])), 4)
+
+    def ll_per_game(p_arr: np.ndarray) -> np.ndarray:
+        pc = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
+        return -(y_te * np.log(pc) + (1.0 - y_te) * np.log(1.0 - pc))
+
+    paired_ll_diffs = (ll_per_game(p_full) - ll_per_game(p_elo_side)).tolist()
+    outcome_eval = {
+        "train_games_pre2026": int(len(y_tr)),
+        "holdout_games_2026": int(len(y_te)),
+        "coinflip_50_logloss": round(ll(p_coin), 4),
+        "coinflip_50_brier": round(brier(p_coin), 4),
+        "map_side_only_logloss": round(ll(p_side_only), 4),
+        "map_side_only_brier": round(brier(p_side_only), 4),
+        "elo_plus_first_selection_logloss": round(ll(p_elo_side), 4),
+        "elo_plus_first_selection_brier": round(brier(p_elo_side), 4),
+        "elo_plus_first_selection_accuracy": round(
+            float(np.mean((p_elo_side >= 0.5) == (y_te >= 0.5))), 4
+        ),
+        "draftedge_full_logloss": round(ll(p_full), 4),
+        "draftedge_full_brier": round(brier(p_full), 4),
+        "draftedge_holdout_accuracy": round(float(np.mean((p_full >= 0.5) == (y_te >= 0.5))), 4),
+        "paired_logloss_diff_ci95": _bootstrap_ci_95(paired_ll_diffs),
+        "max_symmetry_error": round(max_sym_err, 8),
+        "symmetric_zero_intercept": True,
+        "non_negative_monotonic": all(v >= 0.0 for v in weights_dict.values()),
+        "decoupled_blue_share_2026": round(share_b_fin, 3),
+        "note_collinearity": (
+            "Standardized non-negative L2 logistic regression guarantees all weights >= 0 and "
+            "P(A)+P(B)=1.0000; 2026 causal expanding-window calibration decouples Blue map geometry "
+            "from First Pick order. 5 of 9 draft features shrunk cleanly to 0.0 because pro game "
+            "outcomes are dominated by Elo, map side, player comfort, and lane GD@14."
+        ),
+    }
+    return weights_dict, outcome_eval
 
 
 def run_models_and_walkforward_backtest(
@@ -1526,8 +1904,8 @@ def run_models_and_walkforward_backtest(
                         if dn >= 2:
                             base_i = hist.champ_resid_sum[cl[i]] / (hist.champ_total_picks[cl[i]] + 12.0)
                             base_j = hist.champ_resid_sum[cl[j]] / (hist.champ_total_picks[cl[j]] + 12.0)
-                            # Pure Delta2 synergy: removes independent champion strength inflation
-                            syn_sum += (hist.duo_resid_sum[pk] / (dn + 8.0)) - 0.5 * (base_i + base_j)
+                            # Unbiased EB-shrunk Delta2 synergy (shrinks excess over baseline toward 0)
+                            syn_sum += (hist.duo_resid_sum[pk] - dn * 0.5 * (base_i + base_j)) / (dn + 8.0)
 
                 ctr_sum = 0.0
                 gd14_sum = 0.0
@@ -1539,8 +1917,8 @@ def run_models_and_walkforward_backtest(
                         if mn >= 2:
                             base_a = hist.champ_resid_sum[ca] / (hist.champ_total_picks[ca] + 12.0)
                             base_b = hist.champ_resid_sum[cb] / (hist.champ_total_picks[cb] + 12.0)
-                            # Pure LoLalytics Delta2 counter: strictly antisymmetric delta2(A,B) == -delta2(B,A)
-                            ctr_sum += (hist.lane_matchup_resid[(rl, ca, cb)] / (mn + 6.0)) - (base_a - base_b)
+                            # Unbiased EB-shrunk LoLalytics Delta2 counter: strictly antisymmetric delta2(A,B) == -delta2(B,A)
+                            ctr_sum += (hist.lane_matchup_resid[(rl, ca, cb)] - mn * (base_a - base_b)) / (mn + 6.0)
                         gn = hist.lane_matchup_gd14_n[(rl, ca, cb)]
                         if gn >= 2:
                             gd14_sum += (hist.lane_matchup_gd14_sum[(rl, ca, cb)] / (gn + 6.0)) / 1000.0
@@ -1578,237 +1956,25 @@ def run_models_and_walkforward_backtest(
                 series_prior_bans[sid][step["team_id"]].add(step["character_name"])
         hist.update_with_finished_game(g)
 
-    def summarize_policy(recs: list[dict[str, Any]]) -> dict[str, Any]:
-        if not recs:
-            return {}
-        picks_r = [r for r in recs if r["type"] == "pick"]
-        bans_r = [r for r in recs if r["type"] == "ban"]
-        g3p_r = [r for r in recs if r["is_g3_plus"]]
+    next_action_benchmark_2026 = {pol: _summarize_policy_records(bt_records_2026[pol]) for pol in policies}
+    next_action_validation_2025_h2 = {
+        pol: _summarize_policy_records(bt_records_2025_h2[pol]) for pol in policies
+    }
+    ban_rerank_benchmark_2026 = _summarize_ban_rerank_records(ban_rerank_2026)
+    ban_rerank_validation_2025_h2 = _summarize_ban_rerank_records(ban_rerank_2025_h2)
 
-        def _ece(pairs: list[tuple[float, float]], edges: tuple[float, ...]) -> float:
-            n_e = len(pairs)
-            if n_e == 0:
-                return 0.0
-            tot_e = 0.0
-            for bi in range(len(edges) - 1):
-                lo, hi = edges[bi], edges[bi + 1]
-                grp = [
-                    (p, y)
-                    for p, y in pairs
-                    if (lo <= p < hi) or (bi == len(edges) - 2 and p >= lo)
-                ]
-                if grp:
-                    avg_p = sum(p for p, _ in grp) / len(grp)
-                    avg_y = sum(y for _, y in grp) / len(grp)
-                    tot_e += (len(grp) / n_e) * abs(avg_p - avg_y)
-            return round(tot_e, 4)
-
-        ece_t1 = _ece([(r.get("p_top1", 0.0), r["top1"]) for r in recs], (0.0, 0.10, 0.20, 0.30, 0.50, 1.01))
-        ece_t5 = _ece([(r.get("p_top5", 0.0), r["top5"]) for r in recs], (0.0, 0.30, 0.45, 0.60, 0.75, 1.01))
-        return {
-            "actions_n": len(recs),
-            "top1": round(sum(r["top1"] for r in recs) / len(recs), 4),
-            "top3": round(sum(r["top3"] for r in recs) / len(recs), 4),
-            "top5": round(sum(r["top5"] for r in recs) / len(recs), 4),
-            "top5_ci95": _bootstrap_ci_95([r["top5"] for r in recs]),
-            "logloss": round(sum(r["logloss"] for r in recs) / len(recs), 4),
-            "logloss_ci95": _bootstrap_ci_95([r["logloss"] for r in recs]),
-            "ece_top1": ece_t1,
-            "ece_top5": ece_t5,
-            "picks_top5": round(sum(r["top5"] for r in picks_r) / max(1, len(picks_r)), 4),
-            "bans_top5": round(sum(r["top5"] for r in bans_r) / max(1, len(bans_r)), 4),
-            "fearless_g3_plus_actions_n": len(g3p_r),
-            "fearless_g3_plus_top5": round(sum(r["top5"] for r in g3p_r) / max(1, len(g3p_r)), 4),
-        }
-
-    def summarize_ban_rerank(recs: list[dict[str, Any]]) -> dict[str, Any]:
-        if not recs:
-            return {}
-        n_all = len(recs)
-        p1 = [r for r in recs if r["phase"] == 1]
-        p2 = [r for r in recs if r["phase"] == 2]
-        in12 = [r for r in recs if r["in_top12"]]
-        n12 = max(1, len(in12))
-        diffs_t3 = [r["v4_in12_t3"] - r["sheet_in12_t3"] for r in in12]
-        diffs_t5 = [r["v4_in12_t5"] - r["sheet_in12_t5"] for r in in12]
-        return {
-            "bans_n": n_all,
-            "static_sheet_all156_top5": round(sum(r["sheet_all_t5"] for r in recs) / n_all, 4),
-            "v4_all156_top5": round(sum(r["v4_all_t5"] for r in recs) / n_all, 4),
-            "phase1_top5": round(sum(r["v4_all_t5"] for r in p1) / max(1, len(p1)), 4),
-            "phase2_top5": round(sum(r["v4_all_t5"] for r in p2) / max(1, len(p2)), 4),
-            "top12_sheet_n": len(in12),
-            "top12_sheet_coverage": round(len(in12) / n_all, 4),
-            "sheet_rerank_baseline_top3": round(sum(r["sheet_in12_t3"] for r in in12) / n12, 4),
-            "sheet_rerank_v4_top3": round(sum(r["v4_in12_t3"] for r in in12) / n12, 4),
-            "sheet_rerank_lift_top3_ci95": _bootstrap_ci_95(diffs_t3),
-            "sheet_rerank_baseline_top5": round(sum(r["sheet_in12_t5"] for r in in12) / n12, 4),
-            "sheet_rerank_v4_top5": round(sum(r["v4_in12_t5"] for r in in12) / n12, 4),
-            "sheet_rerank_lift_top5_ci95": _bootstrap_ci_95(diffs_t5),
-        }
-
-    next_action_benchmark_2026 = {pol: summarize_policy(bt_records_2026[pol]) for pol in policies}
-    next_action_validation_2025_h2 = {pol: summarize_policy(bt_records_2025_h2[pol]) for pol in policies}
-    ban_rerank_benchmark_2026 = summarize_ban_rerank(ban_rerank_2026)
-    ban_rerank_validation_2025_h2 = summarize_ban_rerank(ban_rerank_2025_h2)
-
-    # Strictly Causal Refitted Leave-One-Feature-Group-Out Ablation on 2026 Holdout (n=8,860):
-    # Each group is removed and FISTA Softmax (L2=6.0) is refitted strictly on pre-2026 data so
-    # remaining collinear signals can compensate — measuring true marginal out-of-sample lift.
-    ablation_groups: tuple[tuple[str, str, set[str]], ...] = (
-        (
-            "open_role_propagation",
-            "Open-Role Constraint Propagation",
-            {"pick_role_log_w", "ban2_role_log_w"},
-        ),
-        (
-            "player_comfort_form",
-            "Player Comfort & Hot Form",
-            {
-                "pick_comfort_lin_w",
-                "pick_comfort_log_w",
-                "pick_comfort_x_meta_w",
-                "pick_hot_w",
-                "ban1_target_lin_w",
-                "ban1_target_log_w",
-                "ban1_target_x_meta_w",
-                "ban1_target_hot_w",
-                "ban1_fp_self_protect_w",
-                "ban2_target_lin_w",
-                "ban2_target_log_w",
-                "ban2_target_x_meta_w",
-                "ban2_target_hot_w",
-            },
-        ),
-        (
-            "patch_meta_window",
-            "Active Patch-Window Meta",
-            {
-                "pick_meta_pick_lin_w",
-                "pick_meta_pick_log_w",
-                "pick_meta_pres_lin_w",
-                "pick_meta_pres_log_w",
-                "pick_fp1_meta_log_w",
-                "pick_early_fp1_log_w",
-                "ban1_meta_ban_lin_w",
-                "ban1_meta_ban_log_w",
-                "ban1_meta_pres_lin_w",
-                "ban1_meta_pres_log_w",
-                "ban1_sp_fp1_op_w",
-                "ban1_sp_fp1_log_w",
-                "ban2_meta_pick_lin_w",
-                "ban2_meta_pick_log_w",
-                "ban2_meta_ban_lin_w",
-                "ban2_meta_ban_log_w",
-                "ban2_meta_pres_log_w",
-            },
-        ),
-        (
-            "team_coach_habits",
-            "Team / Coach Habits & Series Memory",
-            {
-                "pick_team_p1_habit_w",
-                "pick_team_all_habit_w",
-                "pick_resp_our_w",
-                "pick_series_opp_banned_w",
-                "ban1_coach_hab_lin_w",
-                "ban1_coach_hab_log_w",
-                "ban1_respect_opp_lin_w",
-                "ban1_respect_opp_log_w",
-                "ban1_opp_p1_pick_w",
-                "ban1_opp_all_pick_w",
-                "ban1_series_repeat_w",
-                "ban2_coach_hab_lin_w",
-                "ban2_coach_hab_log_w",
-                "ban2_respect_opp_log_w",
-                "ban2_opp_all_pick_w",
-                "ban2_series_repeat_w",
-            },
-        ),
-        (
-            "synergy_counter_comp",
-            "2v2 Synergy, Lane Counters & Trait-Cross Comp",
-            {
-                "pick_syn_w",
-                "pick_ctr_w",
-                "pick_setup_tell_w",
-                "pick_comp_dmg_w",
-                "pick_comp_front_w",
-                "pick_anti_tank_shred_w",
-                "pick_anti_dive_peel_w",
-                "pick_anti_poke_engage_w",
-                "pick_true_tank_need_w",
-                "pick_carry_dmg_balance_w",
-                "pick_anti_sidelane_w",
-                "ban2_duo_block_w",
-            },
-        ),
-    )
-    feature_ablation_2026: list[dict[str, Any]] = []
     full_2026_top5 = float((next_action_benchmark_2026.get("draftedge_full") or {}).get("top5") or 0.0)
     full_2026_ll = float((next_action_benchmark_2026.get("draftedge_full") or {}).get("logloss") or 0.0)
     temp_2026_eval = float((weights_holdout_2026 or POLICY_WEIGHTS).get("policy_temperature", 1.0))
-    if sum(len(fit_pool_2026[k]) for k in ("pick", "ban1", "ban2")) >= 100:
-        bucket_spec_ab = (
-            ("pick", PICK_V4_FEATURES),
-            ("ban1", BAN1_V4_FEATURES),
-            ("ban2", BAN2_V4_FEATURES),
-        )
-        # Pre-pack pre-2026 training pools ONCE across all 5 ablation groups (eliminates 5x redundant padding!)
-        packed_ab_train: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, int, int, int]] = {}
-        for bkey, _fnames in bucket_spec_ab:
-            tr_comb = fit_pool_pre_val[bkey] + fit_pool_val_h2[bkey]
-            if len(tr_comb) >= 120:
-                packed_ab_train[bkey] = _pack_fista_batch(tr_comb)
-        for grp_id, grp_label, drop_feats in ablation_groups:
-            t5_hits = 0
-            ll_sum = 0.0
-            n_tot = 0
-            for bkey, fnames in bucket_spec_ab:
-                eval_rows = fit_pool_2026[bkey]
-                if not eval_rows:
-                    continue
-                keep_m = np.asarray(
-                    [0.0 if fn_k in drop_feats else 1.0 for fn_k in fnames], dtype=np.float64
-                )
-                if bkey in packed_ab_train:
-                    w_ab = _fit_softmax_nonneg_fista_packed(
-                        packed_ab_train[bkey], l2_reg=6.0, steps=120, keep_mask=keep_m
-                    )
-                else:
-                    w_ab = np.asarray(
-                        [
-                            0.0 if fn_k in drop_feats else float((weights_holdout_2026 or POLICY_WEIGHTS).get(fn_k, 0.0))
-                            for fn_k in fnames
-                        ],
-                        dtype=np.float64,
-                    )
-                inv_t_ab = 1.0 / max(1e-6, temp_2026_eval)
-                for f_mat_e, y_idx_e in eval_rows:
-                    logits_e = (f_mat_e.astype(np.float64) @ w_ab) * inv_t_ab
-                    l_max = float(np.max(logits_e))
-                    ex_e = np.exp(logits_e - l_max)
-                    p_true_e = max(1e-6, float(ex_e[y_idx_e] / np.sum(ex_e)))
-                    # Strict count of strictly greater logits (tie-safe Top-5 check)
-                    higher_cnt = int(np.sum(logits_e > logits_e[y_idx_e]))
-                    if higher_cnt < 5:
-                        t5_hits += 1
-                    ll_sum += -math.log(p_true_e)
-                    n_tot += 1
-            if n_tot > 0:
-                ab_t5 = round(t5_hits / n_tot, 4)
-                ab_ll = round(ll_sum / n_tot, 4)
-                feature_ablation_2026.append(
-                    {
-                        "id": grp_id,
-                        "label": grp_label,
-                        "top5": ab_t5,
-                        "delta_top5_pp": round((full_2026_top5 - ab_t5) * 100.0, 2),
-                        "logloss": ab_ll,
-                        "delta_logloss": round(ab_ll - full_2026_ll, 4),
-                    }
-                )
-        feature_ablation_2026.sort(key=lambda row: row["delta_top5_pp"], reverse=True)
+    feature_ablation_2026 = _run_causal_feature_ablation(
+        fit_pool_pre_val,
+        fit_pool_val_h2,
+        fit_pool_2026,
+        weights_holdout_2026,
+        full_2026_top5,
+        full_2026_ll,
+        temp_2026_eval,
+    )
 
     # Fit final production V4.1 policy weights across all official games (strictly non-negative, 4-dec rounded)
     prod_policy_weights = _fit_v4_policy_dict(
@@ -1817,131 +1983,9 @@ def run_models_and_walkforward_backtest(
     prod_policy_weights["policy_temperature"] = temp_2026_eval
 
     # Fit STRICTLY SYMMETRIC NON-NEGATIVE Elo-Deconfounded Draft Win-Impact Model!
-    feature_names = [
-        "elo_diff_400",
-        "map_side_blue",
-        "first_pick_order",
-        "comfort_form",
-        "duo_synergy",
-        "lane_counter",
-        "lane_gd14",
-        "comp_structure",
-        "fearless_pool_health",
-    ]
-    weights_dict: dict[str, float] = {"intercept": 0.0}
-    for fn in feature_names:
-        weights_dict[fn] = 0.0
-    outcome_eval: dict[str, Any] = {}
-
-    if len(x_train_rows) >= 100 and len(x_test_rows) >= 50:
-        x_tr = np.asarray(x_train_rows, dtype=np.float64)
-        y_tr = np.asarray(y_train_rows, dtype=np.float64)
-        x_te = np.asarray(x_test_rows, dtype=np.float64)
-        y_te = np.asarray(y_test_rows, dtype=np.float64)
-
-        # 1. Pure pre-2026 holdout fit (strictly zero 2026 leakage for out-of-sample evaluation!)
-        w_pre26 = _fit_nonneg_symmetric_l2_logistic(x_tr, y_tr, l2_reg=25.0)
-        w_elo_side = _fit_nonneg_symmetric_l2_logistic(x_tr[:, :3], y_tr, l2_reg=25.0)
-        w_side_only = _fit_nonneg_symmetric_l2_logistic(x_tr[:, 1:2], y_tr, l2_reg=15.0)
-
-        # Evaluate strictly out-of-sample on 2026 using IDENTICAL causal expanding-window
-        # side/order decoupling on BOTH the full model AND the Elo+Side baseline (apples-to-apples!):
-        p_full_list: list[float] = []
-        p_full_rev_list: list[float] = []
-        p_elo_side_list: list[float] = []
-        blue_w_run = blue_n_run = fp_w_run = fp_n_run = 0
-        w_joint_pre26 = float(w_pre26[1] + w_pre26[2])
-        w_joint_elo_pre26 = float(w_elo_side[1] + w_elo_side[2])
-        for i_te in range(len(y_te)):
-            w_cur = w_pre26.copy()
-            w_base_cur = w_elo_side.copy()
-            if blue_n_run >= 40:
-                # Causal 2026 empirical logit ratio between Blue map side and First Pick order
-                p_b = (blue_w_run + 10.0) / (blue_n_run + 20.0)
-                p_f = (fp_w_run + 10.0) / (fp_n_run + 20.0)
-                l_b = max(0.01, math.log(p_b / (1.0 - p_b)))
-                l_f = max(0.0, math.log(p_f / (1.0 - p_f)))
-                share_b = l_b / max(1e-6, l_b + l_f)
-                w_cur[1] = w_joint_pre26 * share_b
-                w_cur[2] = w_joint_pre26 * (1.0 - share_b)
-                w_base_cur[1] = w_joint_elo_pre26 * share_b
-                w_base_cur[2] = w_joint_elo_pre26 * (1.0 - share_b)
-            z_i = float(np.clip(x_te[i_te] @ w_cur, -20.0, 20.0))
-            p_i = 1.0 / (1.0 + math.exp(-z_i))
-            p_rev_i = 1.0 / (1.0 + math.exp(z_i))
-            p_full_list.append(p_i)
-            p_full_rev_list.append(p_rev_i)
-
-            z_base_i = float(np.clip(x_te[i_te, :3] @ w_base_cur, -20.0, 20.0))
-            p_elo_side_list.append(1.0 / (1.0 + math.exp(-z_base_i)))
-
-            # Update causal 2026 side/order tallies AFTER predicting game i
-            is_b_i = x_te[i_te, 1] > 0
-            is_f_i = x_te[i_te, 2] > 0
-            y_i = y_te[i_te] > 0.5
-            blue_n_run += 1
-            blue_w_run += int(y_i if is_b_i else (not y_i))
-            fp_n_run += 1
-            fp_w_run += int(y_i if is_f_i else (not y_i))
-
-        p_full = np.asarray(p_full_list, dtype=np.float64)
-        p_full_rev = np.asarray(p_full_rev_list, dtype=np.float64)
-        max_sym_err = float(np.max(np.abs((p_full + p_full_rev) - 1.0)))
-
-        p_elo_side = np.asarray(p_elo_side_list, dtype=np.float64)
-        p_side_only = 1.0 / (1.0 + np.exp(-np.clip(x_te[:, 1:2] @ w_side_only, -20.0, 20.0)))
-        p_coin = np.full_like(y_te, 0.5)
-
-        def ll(p_arr: np.ndarray) -> float:
-            pc = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
-            return float(-np.mean(y_te * np.log(pc) + (1.0 - y_te) * np.log(1.0 - pc)))
-
-        def brier(p_arr: np.ndarray) -> float:
-            return float(np.mean((p_arr - y_te) ** 2))
-
-        # Final deployed weights: keep the unconfounded multivariate non-negative symmetric L2 fit
-        # directly on ALL 2025+2026 games (444 decoupled 2026 games naturally separate Blue vs FP!).
-        x_all = np.vstack([x_tr, x_te])
-        y_all = np.concatenate([y_tr, y_te])
-        w_deploy = _fit_nonneg_symmetric_l2_logistic(x_all, y_all, l2_reg=25.0)
-        w_joint_dep = float(w_deploy[1] + w_deploy[2])
-        share_b_fin = float(w_deploy[1]) / max(1e-6, w_joint_dep) if w_joint_dep > 0 else 0.5
-
-        for idx_n, nm in enumerate(feature_names):
-            weights_dict[nm] = round(max(0.0, float(w_deploy[idx_n])), 4)
-
-        def ll_per_game(p_arr: np.ndarray) -> np.ndarray:
-            pc = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
-            return -(y_te * np.log(pc) + (1.0 - y_te) * np.log(1.0 - pc))
-
-        paired_ll_diffs = (ll_per_game(p_full) - ll_per_game(p_elo_side)).tolist()
-        outcome_eval = {
-            "train_games_pre2026": int(len(y_tr)),
-            "holdout_games_2026": int(len(y_te)),
-            "coinflip_50_logloss": round(ll(p_coin), 4),
-            "coinflip_50_brier": round(brier(p_coin), 4),
-            "map_side_only_logloss": round(ll(p_side_only), 4),
-            "map_side_only_brier": round(brier(p_side_only), 4),
-            "elo_plus_first_selection_logloss": round(ll(p_elo_side), 4),
-            "elo_plus_first_selection_brier": round(brier(p_elo_side), 4),
-            "elo_plus_first_selection_accuracy": round(
-                float(np.mean((p_elo_side >= 0.5) == (y_te >= 0.5))), 4
-            ),
-            "draftedge_full_logloss": round(ll(p_full), 4),
-            "draftedge_full_brier": round(brier(p_full), 4),
-            "draftedge_holdout_accuracy": round(float(np.mean((p_full >= 0.5) == (y_te >= 0.5))), 4),
-            "paired_logloss_diff_ci95": _bootstrap_ci_95(paired_ll_diffs),
-            "max_symmetry_error": round(max_sym_err, 8),
-            "symmetric_zero_intercept": True,
-            "non_negative_monotonic": all(v >= 0.0 for v in weights_dict.values()),
-            "decoupled_blue_share_2026": round(share_b_fin, 3),
-            "note_collinearity": (
-                "Standardized non-negative L2 logistic regression guarantees all weights >= 0 and "
-                "P(A)+P(B)=1.0000; 2026 causal expanding-window calibration decouples Blue map geometry "
-                "from First Pick order. 5 of 9 draft features shrunk cleanly to 0.0 because pro game "
-                "outcomes are dominated by Elo, map side, player comfort, and lane GD@14."
-            ),
-        }
+    weights_dict, outcome_eval = _fit_outcome_win_model(
+        x_train_rows, y_train_rows, x_test_rows, y_test_rows
+    )
 
     # Export Final Trained Matrices for Bit-for-Bit Backtest === Live Parity in TypeScript!
     final_meta_pick, final_meta_ban, final_meta_pres, final_meta_fp1 = hist.patch_meta_scores("")
@@ -1963,15 +2007,39 @@ def run_models_and_walkforward_backtest(
     ref_dt = parse_iso_utc(games[-1]["started_at"]) if games else parse_iso_utc("2026-09-01T00:00:00Z")
     latest_patch_major = parse_patch_tuple(games[-1].get("patch", ""))[0] if games else 16
 
-    # 1. Empirical Champion Metrics & Honest Blind-Pick Safety
+    # 1. Empirical Champion Metrics & Role-Normalized Elo-Deconfounded Blind-Pick Safety
+    role_slot_tot: dict[str, float] = {r: 0.0 for r in ROLES}
+    role_blind_tot: dict[str, float] = {r: 0.0 for r in ROLES}
+    role_p1_tot: dict[str, float] = {r: 0.0 for r in ROLES}
+    role_picks_tot: dict[str, float] = {r: 0.0 for r in ROLES}
+    for cn_b in hist.all_champions:
+        sn_b = hist.champ_pick_slot_n[cn_b]
+        tp_b = hist.champ_total_picks[cn_b]
+        if sn_b <= 0 and tp_b <= 0:
+            continue
+        rp_b = final_role_probs[cn_b]
+        for r in ROLES:
+            w_r = rp_b.get(r, 0.0)
+            role_slot_tot[r] += w_r * sn_b
+            role_blind_tot[r] += w_r * hist.champ_blind_games[cn_b]
+            role_picks_tot[r] += w_r * tp_b
+            role_p1_tot[r] += w_r * hist.champ_p1_picks[cn_b]
+    role_avg_blind = {
+        r: role_blind_tot[r] / max(1.0, role_slot_tot[r]) for r in ROLES
+    }
+    role_avg_p1 = {
+        r: role_p1_tot[r] / max(1.0, role_picks_tot[r]) for r in ROLES
+    }
+
     champ_metrics: dict[str, dict[str, Any]] = {}
     for cn in hist.all_champions:
         tot_p = hist.champ_total_picks[cn]
-        eb_resid = hist.champ_resid_sum[cn] / (tot_p + 12.0)
+        # Stronger EB shrinkage (kappa=24) prevents 2-3 game samples from hijacking Top-10 elo_adj_edge
+        eb_resid = hist.champ_resid_sum[cn] / (tot_p + 24.0)
+        base_cn_ctr = hist.champ_resid_sum[cn] / (tot_p + 12.0)
         p1_n = hist.champ_p1_picks[cn]
-        p1_rate_eb = (p1_n + 2.0) / (tot_p + 8.0)
-        p1_resid = hist.champ_p1_resid_sum[cn] / (p1_n + 10.0)
         tr = get_champ_trait(cn)
+        rp_cn = final_role_probs[cn]
 
         slot_n = hist.champ_pick_slot_n[cn]
         avg_pick_slot = round(hist.champ_pick_slot_sum[cn] / slot_n, 2) if slot_n >= 3 else None
@@ -1979,33 +2047,73 @@ def run_models_and_walkforward_backtest(
         blind_rate = round(blind_g / slot_n, 3) if slot_n >= 3 else None
         blind_wr = round(hist.champ_blind_wins[cn] / blind_g, 3) if blind_g >= 3 else None
 
-        # Empirical pro blind-pick safety anchored on true same-role blind rate & blind WR
-        # (prevents conditional poke/flex picks like Nidalee/Ziggs from outranking blind-staple tanks/supports)
-        blind_rate_eb = (blind_g + 2.5) / (slot_n + 6.0)
-        blind_wr_eb = (hist.champ_blind_wins[cn] + 5.0) / (blind_g + 10.0)
+        # Role-normalized, Elo-deconfounded pro blind-pick safety:
+        # - Normalizes P1 & blind rate against role draft-slot norms (supports/weakside tanks aren't penalized for P2 slots)
+        # - Uses Elo-adjusted blind_resid_eb instead of raw blind WR
+        # - Evaluates worst counter using unbiased EB-shrunk Delta2
+        exp_blind = sum(rp_cn.get(r, 0.0) * role_avg_blind[r] for r in ROLES) or 0.50
+        exp_p1 = sum(rp_cn.get(r, 0.0) * role_avg_p1[r] for r in ROLES) or 0.50
+        blind_rate_eb = (blind_g + 8.0 * exp_blind) / (slot_n + 8.0)
+        p1_rate_eb = (p1_n + 8.0 * exp_p1) / (tot_p + 8.0)
+        blind_rate_rel = blind_rate_eb - exp_blind
+        p1_rate_rel = p1_rate_eb - exp_p1
+        blind_resid_eb = hist.champ_blind_resid_sum[cn] / (blind_g + 12.0)
+        p1_resid_eb = hist.champ_p1_resid_sum[cn] / (p1_n + 12.0)
+
         worst_ctr = 0.0
         for rl in ROLES:
             for en_c in hist.all_champions:
                 mn = hist.lane_matchup_games[(rl, cn, en_c)]
-                if mn >= 8:
-                    edge = hist.lane_matchup_resid[(rl, cn, en_c)] / (mn + 12.0)
+                if mn >= 6:
+                    base_en_ctr = hist.champ_resid_sum[en_c] / (hist.champ_total_picks[en_c] + 12.0)
+                    edge = (
+                        hist.lane_matchup_resid[(rl, cn, en_c)] - mn * (base_cn_ctr - base_en_ctr)
+                    ) / (mn + 10.0)
                     worst_ctr = min(worst_ctr, edge)
 
-        is_flex = sum(1 for r, p in final_role_probs[cn].items() if p >= 0.18) >= 2
-        raw_blind = (
-            0.20
-            + 0.48 * blind_rate_eb
-            + 0.22 * p1_rate_eb
-            + 0.60 * (blind_wr_eb - 0.50)
-            + 0.45 * p1_resid
-            + (0.06 if is_flex else 0.0)
-            + 0.35 * max(-0.12, worst_ctr)
-        )
-        sample_conf = min(1.0, tot_p / 16.0)
-        blind_safety = round(
-            max(0.18, min(0.92, 0.44 * (1.0 - sample_conf) + raw_blind * sample_conf)),
-            3,
-        )
+        is_flex = sum(1 for r, p in rp_cn.items() if p >= 0.18) >= 2
+        is_frontline_tank = tr.is_tank or tr.frontline >= 3
+        struct_resilience = 0.0
+        if is_frontline_tank or (tr.peel >= 3 and tr.damage in ("UTIL", "TANK")):
+            struct_resilience += 0.085
+        elif tr.range_poke >= 2 and tr.waveclear >= 2 and tr.early_prio >= 2:
+            struct_resilience += 0.045
+        elif tr.frontline <= 1 and tr.range_poke == 0 and tr.peel <= 1 and not is_flex:
+            struct_resilience -= 0.065
+        elif tr.frontline <= 1 and tr.range_poke <= 1 and tr.peel == 0 and tr.early_prio <= 1:
+            # Fragile low-prio melee solo-laners (e.g. Yone/Kassadin) carry real blind counter risk
+            struct_resilience -= 0.055
+        elif tr.early_prio == 0 and tr.frontline <= 1:
+            # Extreme weak-early hyper-scalers (Kayle/Aurelion Sol/Smolder-like) punished in blind
+            struct_resilience -= 0.055
+
+        # Proven stage blind volume bonus (pros repeatedly lock this champ blind across 20-80+ games)
+        stage_blind_trust = 0.055 * min(1.0, blind_g / 60.0)
+        # Weakside tanks are often held for Phase 2 to conceal comp shape rather than due to lane fragility;
+        # similarly, high-volume pro blind staples (>=40 blind games like Skarner/Nautilus) shouldn't be
+        # branded "Volatile blind" solely from patch-level negative win residuals.
+        blind_rate_w = 0.28 if is_frontline_tank else 0.45
+        eff_blind_resid = max(-0.04, blind_resid_eb) if blind_g >= 40 else blind_resid_eb
+
+        if tot_p == 0:
+            blind_safety = 0.40
+        else:
+            raw_blind = (
+                0.545
+                + blind_rate_w * blind_rate_rel
+                + 0.20 * p1_rate_rel
+                + 0.80 * eff_blind_resid
+                + 0.38 * p1_resid_eb
+                + (0.055 if is_flex else 0.0)
+                + struct_resilience
+                + stage_blind_trust
+                + 0.45 * max(-0.14, worst_ctr)
+            )
+            sample_conf = min(1.0, tot_p / 14.0)
+            blind_safety = round(
+                max(0.18, min(0.92, 0.50 * (1.0 - sample_conf) + raw_blind * sample_conf)),
+                3,
+            )
 
         champ_metrics[cn] = {
             "name": cn,
@@ -2022,8 +2130,9 @@ def run_models_and_walkforward_backtest(
             "lockdown_cc": tr.lockdown_cc,
             "sidelane": tr.sidelane,
             "is_tank": tr.is_tank,
+            "power_window": tr.power_window,
             "archetype": tr.archetype,
-            "role_probs": {r: round(p, 4) for r, p in final_role_probs[cn].items()},
+            "role_probs": {r: round(p, 4) for r, p in rp_cn.items()},
             "pro_picks": tot_p,
             "pro_p1_picks": p1_n,
             "patch_pick_rate": round(final_meta_pick.get(cn, 0.0), 4),
@@ -2062,6 +2171,7 @@ def run_models_and_walkforward_backtest(
             "lockdown_cc": tr.lockdown_cc,
             "sidelane": tr.sidelane,
             "is_tank": tr.is_tank,
+            "power_window": tr.power_window,
             "archetype": tr.archetype,
             "role_probs": rp_zero,
             "pro_picks": 0,
@@ -2071,7 +2181,7 @@ def run_models_and_walkforward_backtest(
             "patch_presence": 0.0,
             "patch_fp1_rate": 0.0,
             "elo_adj_edge": 0.0,
-            "blind_safety": 0.38,
+            "blind_safety": 0.40,
             "avg_pick_slot": None,
             "blind_rate": None,
             "blind_wr": None,
@@ -2079,16 +2189,17 @@ def run_models_and_walkforward_backtest(
         }
 
     # 2. Export FULL non-trivial recency-weighted Team Habits (zero aggressive clipping!)
-    # Anchor teams whose last match is >90 days before ref_dt (e.g. 2025 LCK / LTA South / Feb-2026
-    # splits) to their own last_seen timestamp so live scouting & draft habits remain meaningful,
-    # while active Summer/Split-3 2026 teams keep exact global ref_dt parity (40/40).
+    # Smooth continuous 30-day era-anchoring cap (`min(ref_dt, team_last_dt + 30d)`):
+    # - Active teams within 30 days of ref_dt (e.g. C9, LYON, TL, SR, DSG) keep exact global ref_dt (40/40 parity!)
+    # - Older splits (FlyQuest 58d, Dignitas 73d, LEC 128-164d, LCK 380d+) cap smoothly at 30d with zero day-91 cliff!
     team_habits: dict[str, dict[str, dict[str, float]]] = {}
     for tid, dts in hist.team_game_dts.items():
         if len(dts) < 4:
             continue
         team_last_dt = max(dts)
-        team_ref_dt = team_last_dt if (ref_dt - team_last_dt).days > 90 else ref_dt
-        min_keep = 0.008 if team_ref_dt != ref_dt else 0.004
+        is_recent_active = (ref_dt - team_last_dt).days <= 30
+        team_ref_dt = ref_dt if is_recent_active else min(ref_dt, team_last_dt + timedelta(days=30))
+        min_keep = 0.004 if is_recent_active else 0.008
         p1b = hist.recency_team_rates(hist.team_p1_bans_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
         p2b = hist.recency_team_rates(hist.team_p2_bans_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
         p1p = hist.recency_team_rates(hist.team_p1_picks_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
@@ -2102,15 +2213,16 @@ def run_models_and_walkforward_backtest(
             "bans_against": {c: round(v, 4) for c, v in bag.items() if v >= min_keep},
         }
 
-    # 3. Export EXACT pre-decayed player affinity & hot maps (era-anchored for >90d inactive players!)
+    # 3. Export EXACT pre-decayed player affinity & hot maps (smooth 30-day era cap — zero cliff!)
     player_live_affinity: dict[str, dict[str, float]] = {}
     player_live_hot: dict[str, dict[str, float]] = {}
     for pid, phist in hist.player_history.items():
         if not phist:
             continue
         pl_last_dt = max(dt_p for dt_p, _, _ in phist)
-        pl_ref_dt = pl_last_dt if (ref_dt - pl_last_dt).days > 90 else ref_dt
-        min_aff = 0.010 if pl_ref_dt != ref_dt else 0.005
+        pl_is_recent = (ref_dt - pl_last_dt).days <= 30
+        pl_ref_dt = ref_dt if pl_is_recent else min(ref_dt, pl_last_dt + timedelta(days=30))
+        min_aff = 0.005 if pl_is_recent else 0.010
         p_aff, p_hot = hist.player_affinity_single(pid, pl_ref_dt)
         if p_aff:
             player_live_affinity[pid] = {c: round(v, 4) for c, v in p_aff.items() if v >= min_aff}
@@ -2133,8 +2245,8 @@ def run_models_and_walkforward_backtest(
             lift = round((dn + 1.0) / (exp_co + 2.0), 3)
             base_c1 = hist.champ_resid_sum[c1] / (hist.champ_total_picks[c1] + 12.0)
             base_c2 = hist.champ_resid_sum[c2] / (hist.champ_total_picks[c2] + 12.0)
-            # Pure Delta2 synergy edge (removes Elo AND both champions' independent base strength)
-            edge = round((hist.duo_resid_sum[(c1, c2)] / (dn + 8.0)) - 0.5 * (base_c1 + base_c2), 4)
+            # Unbiased EB-shrunk Delta2 synergy edge (removes Elo AND both champions' independent base strength)
+            edge = round((hist.duo_resid_sum[(c1, c2)] - dn * 0.5 * (base_c1 + base_c2)) / (dn + 8.0), 4)
             if lift >= 1.35 or abs(edge) >= 0.03:
                 synergy_pairs.append(
                     {
@@ -2188,7 +2300,7 @@ def run_models_and_walkforward_backtest(
         for b_c, items in emp_setup_tells.items()
     }
 
-    # 6. Empirical Same-Role Lane Matchup Counters WITH LoLalytics Delta2 Normalization + synchronized `avg_gd14`!
+    # 6. Empirical Same-Role Lane Matchup Counters WITH Unbiased EB-Shrunk Delta2 + Raw WR Guard!
     lane_counters: list[dict[str, Any]] = []
     seen_matchups: set[tuple[str, str, str]] = set()
     for (rl, c1, c2), mn in hist.lane_matchup_games.items():
@@ -2200,33 +2312,53 @@ def run_models_and_walkforward_backtest(
         seen_matchups.add(canon)
         base_c1 = hist.champ_resid_sum[c1] / (hist.champ_total_picks[c1] + 12.0)
         base_c2 = hist.champ_resid_sum[c2] / (hist.champ_total_picks[c2] + 12.0)
-        edge_c1 = round((hist.lane_matchup_resid[(rl, c1, c2)] / (mn + 6.0)) - (base_c1 - base_c2), 4)
+        # Unbiased EB-shrunk Delta2: shrinks excess over expected baseline cleanly toward 0 (zero sign inversion!)
+        edge_c1 = round(
+            (hist.lane_matchup_resid[(rl, c1, c2)] - mn * (base_c1 - base_c2)) / (mn + 6.0),
+            4,
+        )
         gn = hist.lane_matchup_gd14_n[(rl, c1, c2)]
         gd14_c1 = int(round(hist.lane_matchup_gd14_sum[(rl, c1, c2)] / gn)) if gn >= 3 else None
-        if abs(edge_c1) >= 0.02 or mn >= 7 or (gd14_c1 is not None and abs(gd14_c1) >= 300):
-            if edge_c1 >= 0:
-                lane_counters.append(
-                    {
-                        "role": rl,
-                        "champ": c1,
-                        "vs": c2,
-                        "games": mn,
-                        "elo_edge": edge_c1,
-                        "avg_gd14": gd14_c1,
-                    }
-                )
-            else:
-                lane_counters.append(
-                    {
-                        "role": rl,
-                        "champ": c2,
-                        "vs": c1,
-                        "games": mn,
-                        "elo_edge": round(-edge_c1, 4),
-                        "avg_gd14": -gd14_c1 if gd14_c1 is not None else None,
-                    }
-                )
-    lane_counters.sort(key=lambda x: (abs(x["elo_edge"]) * math.log1p(x["games"])), reverse=True)
+        wr_c1 = hist.lane_matchup_wins[(rl, c1, c2)] / mn
+        if edge_c1 >= 0:
+            win_c, lose_c, edge_v, gd_v, raw_wr = c1, c2, edge_c1, gd14_c1, wr_c1
+        else:
+            win_c, lose_c = c2, c1
+            edge_v = round(-edge_c1, 4)
+            gd_v = -gd14_c1 if gd14_c1 is not None else None
+            raw_wr = 1.0 - wr_c1
+
+        # Pro-coach counter sanity gates:
+        # 1. Never recommend a losing-WR champion (<45% raw WR in the matchup) as a counter!
+        # 2. If a champion concedes heavy lane gold (<= -150g @14), only classify as a genuine
+        #    scaling counter when Elo-adjusted edge >= +3.5pp AND raw WR >= 50% (e.g. Gwen vs Jayce).
+        if raw_wr < 0.45:
+            continue
+        if gd_v is not None and gd_v <= -150 and (edge_v < 0.035 or raw_wr < 0.50):
+            continue
+        has_signal = (
+            edge_v >= 0.025
+            or (mn >= 7 and edge_v >= 0.015)
+            or (gd_v is not None and gd_v >= 300 and edge_v >= 0.0)
+        )
+        if has_signal:
+            lane_counters.append(
+                {
+                    "role": rl,
+                    "champ": win_c,
+                    "vs": lose_c,
+                    "games": mn,
+                    "elo_edge": edge_v,
+                    "avg_gd14": gd_v,
+                }
+            )
+    lane_counters.sort(
+        key=lambda x: (
+            (x["games"] / (x["games"] + 8.0))
+            * (x["elo_edge"] * 100.0 + max(-250.0, min(500.0, float(x["avg_gd14"] or 0))) / 80.0)
+        ),
+        reverse=True,
+    )
 
     # 7. Generate Golden Parity Test Vectors (Python exact scores vs TypeScript live engine!)
     parity_vectors: list[dict[str, Any]] = []

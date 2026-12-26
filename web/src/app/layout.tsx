@@ -14,14 +14,17 @@ export const viewport: Viewport = {
   themeColor: "#0E1014",
 };
 
+const PRE_PAINT_THEME_SCRIPT = `(function(){try{var t=window.localStorage.getItem("drift_theme_v1");if(t==="dark"){var d=document.documentElement;d.dataset.theme="dark";d.classList.add("theme-switching");}}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_THEME_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="preconnect"

@@ -1,4 +1,4 @@
-import { autoFillBo5Series, ROLES } from "./draft-engine";
+import { autoFillBo5Series, detectJungleSideSplitParadox, ROLES } from "./draft-engine";
 import { roleLabel } from "./i18n";
 import type { ScoutingSubTab } from "./search-engine";
 import type { CoachNote } from "./coach-notes";
@@ -192,7 +192,7 @@ export function sanitizeMatchupPair(
 
 /** Exact 90% Wilson score confidence interval for binomial proportion k/n (z = 1.6448536). */
 export function wilsonInterval90(k: number, n: number): [number, number] {
-  if (n <= 0) return [0, 0];
+  if (n <= 0) return [0, 1];
   const clampedK = Math.max(0, Math.min(n, k));
   const p = clampedK / n;
   const z = 1.6448536;
@@ -814,28 +814,14 @@ export function buildOpponentBrief({
     const recentReceipts = matchingGameLogIndices(oppTeam.game_log, () => true, 10);
     const grubsTime = oppTeam.has_2026 !== false ? "8:00" : "6:00";
 
-    const blueSum = oppTeam.explorer?.scenarios?.blue?.summary;
-    const redSum = oppTeam.explorer?.scenarios?.red?.summary;
-    const blueTop = blueSum?.jungle_start_top_rate ?? null;
-    const redTop = redSum?.jungle_start_top_rate ?? null;
-    const hasSideSplitParadox = Boolean(
-      blueSum &&
-        redSum &&
-        blueSum.jungle_start_n >= 6 &&
-        redSum.jungle_start_n >= 6 &&
-        blueTop !== null &&
-        redTop !== null &&
-        Math.abs(blueTop - redTop) >= 0.2
-    );
+    const sideSplit = detectJungleSideSplitParadox(oppTeam);
 
     let headline: string;
     let detail: string;
 
-    if (hasSideSplitParadox && blueTop !== null && redTop !== null && blueSum && redSum) {
-      const blueTopPct = Math.round(blueTop * 100);
-      const blueBotPct = Math.round((1 - blueTop) * 100);
-      const redTopPct = Math.round(redTop * 100);
-      const isRedBuffBothSides = blueTop <= 0.35 && redTop >= 0.65;
+    if (sideSplit) {
+      const { blueTopPct, blueBotPct, redTopPct, blueN, redN } = sideSplit;
+      const isRedBuffBothSides = sideSplit.blueTopRate <= 0.35 && sideSplit.redTopRate >= 0.65;
 
       headline = isRedBuffBothSides
         ? `${junglerName} starts Red Buff on both sides (${blueBotPct}% Bot on Blue · ${redTopPct}% Top on Red)`
@@ -846,7 +832,7 @@ export function buildOpponentBrief({
           ? `; first gank leans ${gankLaneText} (${gankPct}%, n=${gankN}).`
           : `. Early ${grubsTime} Voidgrubs control sits at ${Math.round(oppTeam.macro.first_grubs.rate * 100)}%.`;
 
-      detail = `Side-dependent Lv1 pathing: ${junglerName} starts Top ${blueTopPct}% (${blueBotPct}% Bot) on Blue side (n=${blueSum.jungle_start_n}) vs ${redTopPct}% Top on Red side (n=${redSum.jungle_start_n})${gankTail}`;
+      detail = `Side-dependent Lv1 pathing: ${junglerName} starts Top ${blueTopPct}% (${blueBotPct}% Bot) on Blue side (n=${blueN}) vs ${redTopPct}% Top on Red side (n=${redN})${gankTail}`;
     } else {
       headline = isEvenSplit
         ? gankN >= 5

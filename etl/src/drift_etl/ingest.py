@@ -146,6 +146,7 @@ def _parse_single_series_file(
     best_delta_8m: dict[tuple[int, str], int] = defaultdict(lambda: 999)
     best_delta_10m: dict[tuple[int, str], int] = defaultdict(lambda: 999)
     best_delta_14m: dict[tuple[int, str], int] = defaultdict(lambda: 999)
+    best_xp_delta_14m: dict[tuple[int, str], int] = defaultdict(lambda: 999)
     snap_clock_14m: dict[tuple[int, str], int] = {}
 
     camp_kills: dict[tuple[int, str], Counter[str]] = defaultdict(Counter)
@@ -243,8 +244,14 @@ def _parse_single_series_file(
                                 best_delta_14m[key_s] = d14
                                 gold_at_14m[key_s] = dict(frame_nw)
                                 snap_clock_14m[key_s] = cur_clock
-                                if len(frame_xp) >= 8:
-                                    xp_at_14m[key_s] = dict(frame_xp)
+
+                        # Independent closest-frame XP@14 capture (experiencePoints is emitted on
+                        # npcRespawnClock/level/kill frames rather than every gold frame in 2026 feeds!)
+                        if len(frame_xp) >= 8:
+                            d14_xp = abs(cur_clock - 840)
+                            if d14_xp <= 90 and d14_xp < best_xp_delta_14m[key_s]:
+                                best_xp_delta_14m[key_s] = d14_xp
+                                xp_at_14m[key_s] = dict(frame_xp)
 
                 if etype == "series-started-game":
                     delta_games = ((ev.get("actor") or {}).get("stateDelta") or {}).get("games") or ()

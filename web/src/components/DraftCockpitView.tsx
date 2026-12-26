@@ -1332,13 +1332,18 @@ export function DraftCockpitView({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        tag === "SELECT" ||
-        target?.isContentEditable
-      ) {
+      const activeEl =
+        typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+      const isEditable = (el: HTMLElement | null) => {
+        const tag = el?.tagName;
+        return (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          Boolean(el?.isContentEditable)
+        );
+      };
+      if (isEditable(target) || isEditable(activeEl)) {
         return;
       }
 
@@ -1361,8 +1366,11 @@ export function DraftCockpitView({
 
       if (e.key === "/") {
         e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
+        e.stopPropagation();
+        window.requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        });
       } else if (
         (e.key === "Backspace" || e.key === "Delete") &&
         selectedSlotIdx !== null &&

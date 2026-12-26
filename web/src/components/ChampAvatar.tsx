@@ -62,15 +62,17 @@ export const ChampAvatar = memo(function ChampAvatar({
           : name
       }
     >
-      {/* Always-mounted monogram layer behind the sprite so icons never flash as solid black squares */}
-      <div
-        aria-hidden="true"
-        className={`absolute inset-0 flex h-full w-full items-center justify-center bg-[#172033] font-display font-bold text-[#E2E8F0] ${
-          burnedGame || banned ? "opacity-35" : ""
-        }`}
-      >
-        <span>{initials}</span>
-      </div>
+      {/* Fallback monogram rendered only when portrait URL is unavailable or fails to load */}
+      {!url && (
+        <div
+          aria-hidden="true"
+          className={`absolute inset-0 flex h-full w-full items-center justify-center bg-[#172033] font-display font-bold text-[#E2E8F0] ${
+            burnedGame || banned ? "opacity-35" : ""
+          }`}
+        >
+          <span>{initials}</span>
+        </div>
+      )}
 
       {url && (
         <img

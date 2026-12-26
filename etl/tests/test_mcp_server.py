@@ -124,6 +124,18 @@ def test_mcp_list_teams_and_path_traversal_blocked(mcp_server: DRiftMcpServer) -
     assert data["total_teams_in_corpus"] == 44
     assert len(data["teams"]) == 44
 
+    # Region wildcard "all" must behave identically to omitting region (not return 0)
+    resp_all = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 1001,
+            "method": "tools/call",
+            "params": {"name": "list_teams", "arguments": {"region": "all", "limit": 50}},
+        }
+    )
+    assert resp_all is not None and resp_all["result"]["isError"] is False
+    assert resp_all["result"]["structuredContent"]["matched_count"] == 44
+
     # Malicious path traversal attempts MUST be rejected cleanly
     for evil in ("../../LICENSE", "../draft_model", "teams/47351", "/etc/passwd"):
         err_resp = mcp_server.handle_request(

@@ -17,10 +17,13 @@ import {
   auditProDraftReplay,
   autoFillBo5Series,
   build20TurnSchedule,
+  computeLiveMacroPlanRead,
+  detectJungleSideSplitParadox,
   lintBo5Series,
   recommendSlotActions,
   ROLES,
 } from "./draft-engine";
+import { buildSeason16Whiteboard } from "./pro-coach";
 import { GLOSSARY, type GlossaryTermId } from "./glossary";
 import type { DraftModelBundle, ShowcaseSeries, TeamDossier, TeamsIndexBundle } from "./types";
 
@@ -147,6 +150,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     const [lo, hi] = wilsonInterval90(7, 8);
     expect(lo).toBeGreaterThan(0.55);
     expect(hi).toBeLessThan(0.99);
+    expect(wilsonInterval90(0, 0)).toEqual([0, 1]);
 
     expect(normalizeWorkspace("home")).toBe("prep");
     expect(normalizeWorkspace("planner")).toBe("plan");
@@ -571,5 +575,53 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     }).find((i) => i.kind === "macro")!;
     expect(tlMacro.headline).toContain("switches Lv1 start by side");
     expect(tlMacro.headline).not.toContain("50/50");
+  });
+
+  it("Phase-2 Red-Team regression: 44/44 unified Simpson paradox parity across Prep Brief, Whiteboard & Live Macro (incl. Vivo Keyd Stars)", () => {
+    for (const tm of teamsIndex.teams) {
+      const opp: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${tm.team_id}.json`), "utf-8")
+      );
+      const our = tm.team_id === c9.team_id ? lyon : c9;
+      const paradox = detectJungleSideSplitParadox(opp);
+      const briefMacro = buildOpponentBrief({
+        ourTeam: our,
+        oppTeam: opp,
+        model,
+        teamsIndex,
+        locale: "en",
+      }).find((i) => i.kind === "macro")!;
+      const wb = buildSeason16Whiteboard({ oppTeam: opp, oppLineup: opp.active_lineup, locale: "en" });
+      const liveNoSide = computeLiveMacroPlanRead({
+        oppTeam: opp,
+        ourPicks: [],
+        oppPicks: [],
+        model,
+        locale: "en",
+      });
+
+      if (paradox) {
+        expect(briefMacro.headline, `Brief missed Simpson split for ${opp.team_name}`).not.toContain("50/50");
+        expect(wb[0].headline, `Whiteboard Card 1 missed Simpson split for ${opp.team_name}`).toContain("Side-Split");
+        expect(
+          liveNoSide.bullets.join(" "),
+          `LiveMacro(noSide) hid Simpson split for ${opp.team_name}`
+        ).toContain("Side-Split");
+      } else {
+        expect(wb[0].headline, `Whiteboard Card 1 false Simpson split for ${opp.team_name}`).not.toContain("Side-Split");
+      }
+    }
+
+    const vksMeta = teamsIndex.teams.find((t) => t.team_name === "Vivo Keyd Stars");
+    expect(vksMeta).toBeDefined();
+    const vks: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${vksMeta!.team_id}.json`), "utf-8")
+    );
+    expect(detectJungleSideSplitParadox(vks)?.diffPp).toBeGreaterThanOrEqual(20);
+    const vksMacro = buildOpponentBrief({ ourTeam: c9, oppTeam: vks, model, teamsIndex, locale: "en" }).find(
+      (i) => i.kind === "macro"
+    )!;
+    expect(vksMacro.headline).toContain("switches Lv1 start by side");
+    expect(vksMacro.headline).not.toContain("50/50");
   });
 });

@@ -11,6 +11,7 @@ import {
   evaluateIncrementalPickSynergy,
   FARM_FRAGILE_JUNGLERS,
   HARD_CC_ENGAGE_SUPS,
+  HIGH_ECON_CARRIES,
   HYPER_CARRY_BOTS,
   isTruePrimaryTank,
   KNOCKUP_ENABLERS,
@@ -26,6 +27,7 @@ import {
 import type { CoachGuardedSuggestion, ResolvedPickRole } from "./draft-engine";
 import {
   compute2026RoFsMinimaxCore,
+  detectJungleSideSplitParadox,
   evalRoleScopedRosterFit,
   recommendSlotActions,
   ROLES,
@@ -704,14 +706,19 @@ function classifySideIdentity(
   }
 
   let key: CompIdentityKey = "balanced_skirmish";
+  const sidelaneDuelists = entries.filter((c) => (c.sidelane ?? 0) >= 3).length;
   if (entries.length === 0) {
     key = "balanced_skirmish";
   } else if (entries.length >= 4 && trueCarries === 0) {
     key = avgFrontline >= 1.5 ? "tank_stall" : "utility_stall";
+  } else if (
+    ((archCounts.split_131 ?? 0) >= 2 ||
+      ((archCounts.split_131 ?? 0) >= 1 && sidelaneDuelists >= 2)) &&
+    avgFrontline < 1.5
+  ) {
+    key = "split_131";
   } else if ((archCounts.poke_siege ?? 0) >= 2 || avgPoke >= 2.2) {
     key = "poke_siege";
-  } else if ((archCounts.split_131 ?? 0) >= 2 && avgFrontline < 1.5) {
-    key = "split_131";
   } else if (avgEarly >= 2.25 && avgEarly - avgScaling >= 0.45) {
     key = "early_snowball";
   } else if ((archCounts.dive ?? 0) >= 2 || (avgEngage >= 1.9 && avgEarly >= 1.9)) {
@@ -788,10 +795,27 @@ export function computeCompWinCondition(params: {
   const oppOffRoleCnt = countSevereOffRole(oppPicks);
   const ourSumFront = ourPicks.reduce((a, c) => a + (model.champions[c]?.frontline ?? 0), 0);
   const oppSumFront = oppPicks.reduce((a, c) => a + (model.champions[c]?.frontline ?? 0), 0);
-  const ourTanklessGlass = ourPicks.length >= 4 && ourSumFront === 0;
-  const oppTanklessGlass = oppPicks.length >= 4 && oppSumFront === 0;
-  const ourStructuralCollapse = ourZeroCarry || ourTanklessGlass || ourOffRoleCnt >= 2;
-  const oppStructuralCollapse = oppZeroCarry || oppTanklessGlass || oppOffRoleCnt >= 2;
+  const hasStructuralCollapse = (picks: string[], sumFront: number, zeroCarry: boolean, offRoleCnt: number) => {
+    if (zeroCarry || offRoleCnt >= 2) return true;
+    if (picks.length < 4) return false;
+    if (sumFront === 0) return true;
+    if (picks.length >= 5) {
+      const trueTanks = picks.filter((c) => isTruePrimaryTank(model.champions[c])).length;
+      if (trueTanks === 0 && sumFront <= 2) {
+        const adCnt = picks.filter((c) => model.champions[c]?.damage === "AD").length;
+        const apCnt = picks.filter((c) => model.champions[c]?.damage === "AP").length;
+        const mixCnt = picks.filter((c) => model.champions[c]?.damage === "MIX").length;
+        const singleDmg =
+          (adCnt === 0 && mixCnt === 0 && apCnt >= 4) ||
+          (apCnt === 0 && mixCnt === 0 && adCnt >= 4);
+        const highEconCnt = picks.filter((c) => HIGH_ECON_CARRIES.has(c)).length;
+        if (singleDmg || highEconCnt >= 4) return true;
+      }
+    }
+    return false;
+  };
+  const ourStructuralCollapse = hasStructuralCollapse(ourPicks, ourSumFront, ourZeroCarry, ourOffRoleCnt);
+  const oppStructuralCollapse = hasStructuralCollapse(oppPicks, oppSumFront, oppZeroCarry, oppOffRoleCnt);
 
   const ourLateScore = computeCarryWeightedLateScore(ourPicks, model);
   const oppLateScore = computeCarryWeightedLateScore(oppPicks, model);
@@ -1409,28 +1433,8 @@ export function buildSeason16Whiteboard(params: {
   const startK = prefersTop ? startTop.k : startTop.n - startTop.k;
   const isEvenStart = startTop.n > 0 && startTop.rate >= 0.43 && startTop.rate <= 0.57;
 
-  // Simpson's Paradox guard: match StageWhiteboardModal & PrepBrief (>=20pp Blue vs Red divergence)
-  const blueSum = oppTeam.explorer?.scenarios?.blue?.summary;
-  const redSum = oppTeam.explorer?.scenarios?.red?.summary;
-  const blueTopRate = blueSum?.jungle_start_top_rate;
-  const redTopRate = redSum?.jungle_start_top_rate;
-  const blueStartN = blueSum?.jungle_start_n ?? blueSum?.games ?? 0;
-  const redStartN = redSum?.jungle_start_n ?? redSum?.games ?? 0;
-  const sideSplitStart =
-    blueTopRate !== null &&
-    blueTopRate !== undefined &&
-    redTopRate !== null &&
-    redTopRate !== undefined &&
-    blueStartN >= 3 &&
-    redStartN >= 3 &&
-    Math.round(Math.abs(blueTopRate - redTopRate) * 100) >= 20
-      ? {
-          blueTopPct: Math.round(blueTopRate * 100),
-          redTopPct: Math.round(redTopRate * 100),
-          blueN: blueStartN,
-          redN: redStartN,
-        }
-      : null;
+  // Simpson's Paradox guard: single shared detector across Prep Brief, Whiteboard & Live Macro
+  const sideSplitStart = detectJungleSideSplitParadox(oppTeam);
 
   const gankOrder: Array<["top" | "mid" | "bot", number]> = [
     ["top", m.first_gank_shares.top],
@@ -1849,9 +1853,39 @@ export function parseCoachPack(rawJson: string): CoachPackExport | null {
   }
 }
 
+const CANONICAL_SHORT_TEAM_LABELS: Record<string, string> = {
+  "cloud9 kia": "Cloud9",
+  "team liquid alienware": "Liquid",
+  "team vitality": "Vitality",
+  "team heretics": "Heretics",
+  "100 thieves": "100T",
+  "natus vincere": "NAVI",
+  "oksavingsbank brion": "BRION",
+  "bnk fearx": "FearX",
+  "dn freecs": "FREECS",
+  "movistar koi": "KOI",
+  "vivo keyd stars": "Keyd",
+  "los ratones": "Los Ratones",
+  "red kalunga": "RED Kalunga",
+  "nongshim red force": "Nongshim",
+  "hanwha life esports": "HLE",
+  "gen.g esports": "Gen.G",
+  "dplus kia": "Dplus KIA",
+  "kt rolster": "KT",
+  "g2 esports": "G2",
+  "sk gaming": "SK",
+  "shopify rebellion": "Shopify",
+  "pain gaming": "paiN",
+  "fluxo w7m": "Fluxo",
+  "maryville university": "Maryville",
+  "cupid esports": "Cupid",
+  "zeu5 esports": "Zeu5",
+};
+
 /**
- * Produces a concise, collision-free team label (e.g., "Cloud9", "LYON", "Liquid", "Vitality",
- * or full name if sibling orgs like "Karmine Corp" vs "Karmine Corp Blue" collide).
+ * Produces a concise, collision-free pro esports team label (e.g., "Cloud9", "LYON", "Liquid",
+ * "NAVI", "BRION", "FearX", "KOI", "Keyd", "Los Ratones", or full name if sibling orgs like
+ * "Karmine Corp" vs "Karmine Corp Blue" collide).
  */
 export function shortTeamLabel(
   team: Pick<TeamDossier, "team_name"> | undefined,
@@ -1861,6 +1895,8 @@ export function shortTeamLabel(
   const raw = team?.team_name?.trim();
   if (!raw) return fallback;
   const compact = (name: string): string => {
+    const canon = CANONICAL_SHORT_TEAM_LABELS[name.trim().toLowerCase()];
+    if (canon) return canon;
     const tokens = name.trim().split(/\s+/);
     if (tokens.length === 1) return tokens[0];
     if (tokens[0].toLowerCase() === "team" && tokens.length >= 2) {
@@ -2145,25 +2181,35 @@ export function computeFiveAxisCompAudit(params: {
         label: `${teamLabel}: Out-ranged vs poke — must flank`,
       });
     }
-    const isFullAd =
+    const isZeroAp =
       self.carryCount > 0 &&
-      ((self.n >= 4 && self.dmg.ad >= 4) ||
-        (self.n >= 5 && self.dmg.ad >= 1 && self.dmg.ap === 0 && self.dmg.mix === 0) ||
+      ((self.n >= 5 && self.dmg.ad >= 1 && self.dmg.ap === 0 && self.dmg.mix === 0) ||
         (self.n === 4 && self.dmg.ad >= 3 && self.dmg.ap === 0 && self.dmg.mix === 0));
-    const isFullAp =
+    const isHeavyAd = self.carryCount > 0 && !isZeroAp && self.n >= 4 && self.dmg.ad >= 4;
+    const isZeroAd =
       self.carryCount > 0 &&
-      ((self.n >= 4 && self.dmg.ap >= 4) ||
-        (self.n >= 5 && self.dmg.ap >= 1 && self.dmg.ad === 0 && self.dmg.mix === 0) ||
+      ((self.n >= 5 && self.dmg.ap >= 1 && self.dmg.ad === 0 && self.dmg.mix === 0) ||
         (self.n === 4 && self.dmg.ap >= 3 && self.dmg.ad === 0 && self.dmg.mix === 0));
-    if (isFullAd) {
+    const isHeavyAp = self.carryCount > 0 && !isZeroAd && self.n >= 4 && self.dmg.ap >= 4;
+    if (isZeroAp) {
       redFlags.push({
         side,
         label: `${teamLabel}: Full AD (0 AP) — enemy stacks armor`,
       });
-    } else if (isFullAp) {
+    } else if (isHeavyAd) {
+      redFlags.push({
+        side,
+        label: `${teamLabel}: Heavy AD (4+ AD) — enemy stacks armor`,
+      });
+    } else if (isZeroAd) {
       redFlags.push({
         side,
         label: `${teamLabel}: Heavy AP (0 AD) — enemy stacks MR`,
+      });
+    } else if (isHeavyAp) {
+      redFlags.push({
+        side,
+        label: `${teamLabel}: Heavy AP (4+ AP) — enemy stacks MR`,
       });
     }
   };
@@ -2607,8 +2653,9 @@ export function buildMatchupPoolMatrix(params: {
       ) {
         autoBadge = "ban";
       } else if (
-        (side === "our" && ourProtectRoleChamps.has(roleChampKey)) ||
-        (presence >= 0.3 && entry.games >= 3)
+        entry.raw_wr >= 0.5 &&
+        ((side === "our" && ourProtectRoleChamps.has(roleChampKey)) ||
+          (presence >= 0.3 && entry.games >= 3))
       ) {
         autoBadge = "priority";
       } else if (flex && entry.games >= 2) {
@@ -4066,6 +4113,17 @@ export function applyCoachPickCompGuard(params: {
       if (openProb < 0.2 || softLockedRoles.has(bestRole)) continue;
       const pe = actingLineup?.[bestRole]?.pool.find((p) => p.champion === cm.name);
       const starterGames = pe?.games ?? 0;
+      // Closed-Primary Fringe-Flex Guard: never inject 0g secondary-role flexes (e.g. Galio Top 23%
+      // when Mid is locked, Smolder Mid 37% when Bot is locked) ahead of true primary-role picks.
+      const primRole = primaryRoleOfChampion(cm);
+      const primProb = cm.role_probs[primRole] ?? 0;
+      const targetProb = cm.role_probs[bestRole] ?? 0;
+      const primRoleClosed =
+        primRole !== bestRole &&
+        (softLockedRoles.has(primRole) || (actingOpenRoleProbs[primRole] ?? 0) < 0.25);
+      if (primRoleClosed && starterGames === 0 && (targetProb < 0.38 || primProb - targetProb >= 0.2)) {
+        continue;
+      }
       // 0-pro-game floor (blocks Nunu & Willump, Rammus, etc. with 0 starter games)
       if (cm.pro_picks < 5 && cm.patch_presence < 0.01 && starterGames === 0) continue;
       if (cm.patch_presence < 0.02 && cm.pro_picks < 10 && starterGames < 2) continue;
@@ -4192,10 +4250,24 @@ export function applyCoachPickCompGuard(params: {
       isBanContext: false,
     });
 
-    // Off-role legality gate
+    // Off-role legality gate & Closed-Primary Fringe-Flex Guard
+    const primRole = primaryRoleOfChampion(cm);
+    const primProb = cm.role_probs[primRole] ?? 0;
+    const targetProb = cm.role_probs[resolvedRole] ?? 0;
+    const primRoleClosed =
+      primRole !== resolvedRole &&
+      (softLockedRoles.has(primRole) || (actingOpenRoleProbs[primRole] ?? 0) < 0.25);
+    const isUnprovenSecondaryFlex =
+      primRoleClosed &&
+      roleEval.games === 0 &&
+      (targetProb < 0.38 || primProb - targetProb >= 0.2);
+
     if ((cm.role_probs[resolvedRole] ?? 0) < 0.15 && roleEval.games < 2) {
       hardDelta -= 3.5;
       warn = warn ?? "Off-role — low pro role fit";
+    } else if (isUnprovenSecondaryFlex) {
+      hardDelta -= 1.45;
+      warn = warn ?? `Unproven secondary ${resolvedRole.toUpperCase()} flex (0g on starter)`;
     }
 
     // 0b. 0-Pro-Game Floor (blocks 0-pro-game Nunu & Willump, etc. from leaking into Top-5)
@@ -4234,7 +4306,7 @@ export function applyCoachPickCompGuard(params: {
 
     // 2. Hard Primary Tank / Frontline Floor (closes 2-bruiser bypass & Rakan fake-tank)
     if (criticalTankless && isFrontRole) {
-      if (isTank) {
+      if (isTank && !isUnprovenSecondaryFlex) {
         hardDelta +=
           nPicked >= 4
             ? 3.4
@@ -4255,11 +4327,11 @@ export function applyCoachPickCompGuard(params: {
       } else if (cm.frontline === 1) {
         hardDelta -= nPicked >= 4 ? 2.4 : isLastFrontSlot ? 1.8 : 0.75;
         warn = warn ?? "Warning: Leaves team without a primary tank frontline";
-      } else {
+      } else if (!isTank) {
         hardDelta -= nPicked >= 4 ? 3.8 : isLastFrontSlot ? 2.6 : 1.25;
         warn = warn ?? "Warning: 0 frontline — leaves team completely tankless";
       }
-    } else if (softNeedsFront && isFrontRole && isTank && hasCarryJglNeedsTankPair) {
+    } else if (softNeedsFront && isFrontRole && isTank && hasCarryJglNeedsTankPair && !isUnprovenSecondaryFlex) {
       softDelta += 0.75;
       notes.push("Adds 5v5 primary tank frontline");
     }
@@ -4267,29 +4339,29 @@ export function applyCoachPickCompGuard(params: {
     // 3. Hard Damage Split (support weighted 0.25) & 0-Carry Protection
     // (Soft early AD/AP pairing is now learned directly by V4.1 `pick_carry_dmg_balance_w`!)
     if (criticalZeroCarry && isCarryRole) {
-      if (cm.damage === "AD" || cm.damage === "AP" || cm.damage === "MIX") {
+      if ((cm.damage === "AD" || cm.damage === "AP" || cm.damage === "MIX") && !isUnprovenSecondaryFlex) {
         hardDelta += 2.6;
         notes.push("Supplies missing carry DPS");
-      } else {
+      } else if (cm.damage === "TANK" || cm.damage === "UTIL") {
         hardDelta -= 3.2;
         warn = warn ?? "Warning: Leaves team with 0 primary carries";
       }
     } else if (needsAp && isCarryRole) {
-      if (cm.damage === "AP") {
+      if (cm.damage === "AP" && !isUnprovenSecondaryFlex) {
         hardDelta += 2.3 + (enemyTanks >= 2 ? 0.7 : 0);
         notes.push("Prevents Full-AD comp");
         item.tags = ["Fixes AP Gap", ...item.tags.filter((x) => x !== "Fixes AP Gap")].slice(0, 3);
-      } else if (cm.damage === "MIX") {
+      } else if (cm.damage === "MIX" && !isUnprovenSecondaryFlex) {
         hardDelta += 1.0;
       } else if (cm.damage === "AD") {
         hardDelta -= 2.8 + (enemyTanks >= 2 ? 0.9 : 0);
         warn = warn ?? "Warning: Leaves comp Full-AD (0 AP) into armor stacking";
       }
     } else if (needsAd && isCarryRole) {
-      if (cm.damage === "AD") {
+      if (cm.damage === "AD" && !isUnprovenSecondaryFlex) {
         hardDelta += 2.3 + (enemyTanks >= 2 ? 0.7 : 0);
         notes.push("Fixes AD damage gap");
-      } else if (cm.damage === "MIX") {
+      } else if (cm.damage === "MIX" && !isUnprovenSecondaryFlex) {
         hardDelta += 1.0;
       } else if (cm.damage === "AP") {
         hardDelta -= 2.6;
@@ -4333,7 +4405,7 @@ export function applyCoachPickCompGuard(params: {
       }
     }
 
-    if ((needsTankShred || hasLowShredBotVsTanks) && isCarryRole) {
+    if ((needsTankShred || hasLowShredBotVsTanks) && isCarryRole && !isUnprovenSecondaryFlex) {
       if (shred >= 3) {
         if (hasLowShredBotVsTanks) {
           hardDelta += 1.65 * nichePosScale;
@@ -4394,14 +4466,22 @@ export function applyCoachPickCompGuard(params: {
       softDelta += 0.85 * nichePosScale;
       notes.push("Yasuo R knockup enabler");
     }
+    const isLowWrTrap = roleEval.games >= 3 && roleEval.rawWr < 0.4;
     if (
       enemyHasSplitPusher &&
       allySidelaneAnswers === 0 &&
       (resolvedRole === "top" || resolvedRole === "mid") &&
-      (cm.sidelane ?? 1) >= 2
+      (cm.sidelane ?? 1) >= 2 &&
+      !isLowWrTrap &&
+      !isUnprovenSecondaryFlex
     ) {
-      softDelta += 0.4 * nichePosScale;
-      notes.push("Side-lane answer vs enemy split-push");
+      if ((cm.sidelane ?? 1) >= 3) {
+        softDelta += 0.95 * nichePosScale;
+        notes.push("True sidelane duelist vs enemy split-push");
+      } else {
+        softDelta += 0.15 * nichePosScale;
+        notes.push("Side-lane answer vs enemy split-push");
+      }
     }
     if (allyEarlyOnly >= 2 && cm.scaling >= 3 && cm.early_prio <= 1) {
       softDelta -= 0.55;
@@ -4516,13 +4596,26 @@ export function applyCoachPickCompGuard(params: {
     }
   }
 
+  const rawTop1Guarded = rawTop1Champion
+    ? guarded.find((g) => g.champion === rawTop1Champion)
+    : undefined;
   const totalZ = sumGuardedExp + tailExp;
-  return guarded.slice(0, limit).map((x, idx) => ({
-    ...x,
-    compGuardApplied:
-      x.compGuardApplied || (idx === 0 && Boolean(rawTop1Champion) && x.champion !== rawTop1Champion),
-    probability: Number(Math.min(0.85, Math.max(0.005, expsAll[idx] / totalZ)).toFixed(5)),
-  }));
+  return guarded.slice(0, limit).map((x, idx) => {
+    const isTop1Override =
+      idx === 0 && Boolean(rawTop1Champion) && x.champion !== rawTop1Champion;
+    const fallbackOverrideNote =
+      isTop1Override && !x.compGuardNote
+        ? rawTop1Guarded?.compGuardWarning
+          ? `Promoted over ${rawTop1Champion} (${rawTop1Guarded.compGuardWarning.replace(/^Warning:\s*/i, "")})`
+          : `Promoted over ${rawTop1Champion} on role-fit & comp balance`
+        : undefined;
+    return {
+      ...x,
+      compGuardNote: x.compGuardNote ?? fallbackOverrideNote,
+      compGuardApplied: x.compGuardApplied || isTop1Override,
+      probability: Number(Math.min(0.85, Math.max(0.005, expsAll[idx] / totalZ)).toFixed(5)),
+    };
+  });
 }
 
 // ============================================================================
@@ -6755,34 +6848,51 @@ function classifyBot2v2Style(
     const sumEarly = botCm.early_prio + supCm.early_prio;
     const sumScale = botCm.scaling + supCm.scaling;
     const sumPeel = botCm.peel + supCm.peel;
-    // 1. Hyper-Scale / Peel takes precedence for scaling ADCs paired with wardens/enchanters
-    //    (e.g. Smolder+Milio, Jinx+Lulu, Zeri+Lulu, Aphelios+Thresh)
+    // 1. All-In CC Bots paired with Engage or Melee-Warden Supports (e.g. Kai'Sa+Nautilus, Nilah+Taric)
     if (
-      (HYPER_CARRY_BOTS.has(bot!) && PEEL_WARDEN_SUPS.has(sup!)) ||
+      ALLIN_CC_BOTS.has(bot!) &&
+      (HARD_CC_ENGAGE_SUPS.has(sup!) || (supCm.frontline >= 2 && PEEL_WARDEN_SUPS.has(sup!)))
+    ) {
+      return "Hard Engage / All-In";
+    }
+    // 2. Hyper-Scale / Peel takes precedence for scaling ADCs paired with wardens/enchanters
+    //    (e.g. Smolder+Milio, Jinx+Lulu, Zeri+Lulu, Aphelios+Thresh, Yunara+Lulu)
+    if (
+      ((HYPER_CARRY_BOTS.has(bot!) ||
+        (botCm.scaling >= 3 && (botCm.tank_shred ?? 0) >= 2 && botCm.early_prio <= 2)) &&
+        PEEL_WARDEN_SUPS.has(sup!)) ||
       (sumScale >= 5 && sumPeel >= 3 && sumEarly <= 3)
     ) {
       return "Hyper-Scale / Peel";
     }
-    // 2. Poke / Push (high range-poke duos or pure poke mage/marksman bots like Ziggs/Caitlyn/Ezreal)
+    // 3. Double Pick-Catch duos (e.g. Jhin+Bard) play for long-range catch & roam tempo
+    if (botCm.archetype === "pick_catch" && supCm.archetype === "pick_catch") {
+      return "Skirmish / Pick";
+    }
+    const isEngageSup = HARD_CC_ENGAGE_SUPS.has(sup!) && !PEEL_WARDEN_SUPS.has(sup!);
+    // 4. Poke / Push (high range-poke duos, or poke-siege bots like Ziggs/Caitlyn/Ezreal/Varus+Poppy;
+    //    excludes hard-engage bot+sup kill lanes like Varus R + Nautilus where bot also has engage >= 2)
     if (
       sumPoke >= 5 ||
-      (botCm.range_poke >= 3 && botCm.engage === 0 && sumPoke >= 3) ||
+      (botCm.archetype === "poke_siege" &&
+        botCm.range_poke >= 3 &&
+        sumPoke >= 3 &&
+        !(isEngageSup && botCm.engage >= 2 && sumEng >= 4)) ||
       (sumPoke >= 4 && sumEng <= 2 && POKE_PUSH_SUPS.has(sup!))
     ) {
       return "Poke / Push";
     }
-    // 3. Hard Engage / All-In requires actual engage support commitment (not Peel Wardens like Braum)
-    const isEngageSup = HARD_CC_ENGAGE_SUPS.has(sup!) && !PEEL_WARDEN_SUPS.has(sup!);
+    // 5. Hard Engage / All-In requires actual engage support commitment (not Peel Wardens like Braum/Poppy)
     if (
       (isEngageSup && sumEng >= 3 && sumPoke <= 3) ||
-      (ALLIN_CC_BOTS.has(bot!) && HARD_CC_ENGAGE_SUPS.has(sup!)) ||
-      (supCm.engage >= 2 && sumEng >= 4)
+      (supCm.engage >= 2 && sumEng >= 4 && !PEEL_WARDEN_SUPS.has(sup!))
     ) {
       return "Hard Engage / All-In";
     }
     if (
       botCm.archetype === "skirmish" ||
       botCm.archetype === "pick_catch" ||
+      (supCm.archetype === "pick_catch" && supCm.engage >= 2) ||
       (sumEarly >= 5 && sumScale <= 3)
     ) {
       return "Skirmish / Pick";
@@ -6830,7 +6940,15 @@ export function computeBot2v2MatchupRead(params: {
       sup ? model.champions[sup] : undefined,
     ].filter((x): x is ChampionModelEntry => Boolean(x));
     if (cms.length === 0) return null;
-    const raw = cms.reduce((acc, cm) => acc + cm.early_prio + cm.range_poke * 0.35, 0);
+    const raw = cms.reduce((acc, cm) => {
+      // Weak-early hyper-scalers (early_prio <= 1, e.g. Smolder/Jinx) and pure defensive peel-scaling
+      // enchanters (peel >= 3, scaling >= 3, engage === 0, e.g. Milio/Lulu/Yuumi) do not convert
+      // late range_poke into Lv1-5 push priority like Karma/Lux/Varus/Ashe do.
+      const isDefensiveScaler =
+        cm.early_prio <= 1 || (cm.peel >= 3 && cm.scaling >= 3 && cm.engage === 0);
+      const pokeWeight = isDefensiveScaler ? 0.1 : 0.35;
+      return acc + cm.early_prio + cm.range_poke * pokeWeight;
+    }, 0);
     return cms.length === 1 ? raw * 2 : raw;
   };
 

@@ -247,7 +247,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(dupErrorsBroken[0].suggestedSwap).toBeTruthy();
   });
 
-  it("round-trips shareable URL state and validates clean English-only dictionary (55.01% calibrated)", () => {
+  it("round-trips shareable URL state and validates clean English-only dictionary synced with live validation_report.json", () => {
     const sample = {
       our: "47351",
       opp: "54198",
@@ -268,7 +268,11 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       expect(val.length).toBeGreaterThan(0);
       expect(val).not.toContain("55.2%");
     }
-    expect(DICTIONARY.en.prep_value_tagline).toContain("55.01%");
+    const liveTop5 = validationReport.backtest_2026.next_action_prediction.draftedge_full.top5;
+    expect(liveTop5).toBeGreaterThanOrEqual(0.545);
+    const liveTop5Pct = `${(liveTop5 * 100).toFixed(2)}%`;
+    expect(DICTIONARY.en.prep_value_tagline).toContain(liveTop5Pct);
+    expect(DICTIONARY.en.draft_enemy_next_proof_note).toContain(liveTop5Pct);
   });
 
   it("enforces non-negative monotonic weights, map_side_blue > first_pick_order, and G3-5 FP1 decay", () => {
@@ -2765,5 +2769,37 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     });
     const top2Counters = (lockIntel?.bestCounters ?? []).slice(0, 2).map((x) => x.champion);
     expect(top2Counters).not.toContain("Skarner");
+  });
+
+  it("Phase-3 Red-Team regression: decodeScenarioFromQuery blocks duplicate & Fearless-burned acts and ⌘K resolves Riot dd_key aliases (MonkeyKing -> Wukong)", () => {
+    // 1. Crafted ?s= URL with duplicate Orianna + Fearless-burned Azir must be sanitized cleanly
+    const poisoned = encodeScenarioToQuery({
+      our: c9.team_id,
+      opp: lyon.team_id,
+      g: 2,
+      side: "blue",
+      fp: 1,
+      acts: ["Orianna", "Orianna", "Azir", "Orianna", "Ahri"],
+      burn: [
+        { champion: "Azir", gameNumber: 1, teamId: c9.team_id },
+        { champion: "Azir", gameNumber: 1, teamId: c9.team_id },
+      ],
+      cw: 50,
+    });
+    const decoded = decodeScenarioFromQuery(poisoned);
+    expect(decoded).not.toBeNull();
+    expect(decoded!.burn).toHaveLength(1);
+    expect(decoded!.burn[0].champion).toBe("Azir");
+    // Orianna kept once; duplicate Orianna slots and burned Azir stripped to ""
+    expect(decoded!.acts.filter((a) => a === "Orianna")).toHaveLength(1);
+    expect(decoded!.acts).not.toContain("Azir");
+    expect(decoded!.acts).toContain("Ahri");
+
+    // 2. Riot internal DDragon dd_key aliases (e.g. MonkeyKing -> Wukong) resolve with >= 90 score
+    const wukong = model.champions["Wukong"];
+    expect(wukong).toBeDefined();
+    const mkAliases = [...getChampionAliases(wukong.name), ...(wukong.dd_key ? [wukong.dd_key] : [])];
+    expect(scoreEntityMatch("MonkeyKing", wukong.name, mkAliases).score).toBeGreaterThanOrEqual(90);
+    expect(scoreEntityMatch("monkeyking", wukong.name, getChampionAliases(wukong.name)).score).toBeGreaterThanOrEqual(90);
   });
 });

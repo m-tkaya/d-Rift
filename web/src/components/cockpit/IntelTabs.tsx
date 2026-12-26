@@ -196,7 +196,11 @@ export const IntelTabs = memo(function IntelTabs({
                 <div className="lg:col-span-6 space-y-4">
                   <SectionHeading
                     title={t(locale, "comp_profile_heading")}
-                    subtitle={t(locale, "live_macro_read_heading")}
+                    subtitle={
+                      oppTeam.has_2026 === false
+                        ? "Live Season 15 Macro & Comp Balance"
+                        : t(locale, "live_macro_read_heading")
+                    }
                   />
                   {(() => {
                     const ourP = draftEdge.compDiagnostics.ourProfile;
@@ -478,7 +482,7 @@ export const IntelTabs = memo(function IntelTabs({
                       </div>
                     ))}
                     <p className="pt-2 text-[11.5px] text-[#64748B] leading-relaxed">
-                      Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 55.01% Top-5 V4.1 FISTA Softmax predictor drives live decisions.
+                      Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 54.94% Top-5 V4.1 FISTA Softmax predictor drives live decisions.
                     </p>
                   </div>
                 </div>

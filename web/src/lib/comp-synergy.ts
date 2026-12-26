@@ -49,7 +49,7 @@ export const HARD_CC_ENGAGE_SUPS = new Set([
   "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Blitzcrank", "Poppy", "Thresh", "Maokai", "Amumu",
 ]);
 export const POKE_PUSH_SUPS = new Set(["Karma", "Lux", "Bard", "Elise", "Neeko", "Heimerdinger", "Zyra", "Vel'Koz"]);
-export const HYPER_CARRY_BOTS = new Set(["Jinx", "Aphelios", "Kog'Maw", "Zeri", "Twitch", "Smolder", "Vayne", "Sivir"]);
+export const HYPER_CARRY_BOTS = new Set(["Jinx", "Aphelios", "Kog'Maw", "Zeri", "Twitch", "Smolder", "Vayne", "Sivir", "Yunara"]);
 export const ALLIN_CC_BOTS = new Set(["Kai'Sa", "Samira", "Nilah"]);
 export const LUCIAN_ENABLERS = new Set(["Nami", "Milio", "Braum", "Sona", "Karma", "Yuumi"]);
 export const PEEL_WARDEN_SUPS = new Set([
@@ -185,6 +185,9 @@ export function evaluateBotSupDuo(
     if (HARD_CC_ENGAGE_SUPS.has(supChamp)) {
       delta += 1.25;
       note = `${botChamp} + ${supChamp} hard-CC all-in`;
+    } else if (supCm.frontline >= 2 && PEEL_WARDEN_SUPS.has(supChamp)) {
+      delta += 1.05;
+      note = `${botChamp} + ${supChamp} melee-warden all-in`;
     } else if (AA_BUFF_ENCHANTERS.has(supChamp) && supCm.engage <= 1) {
       delta -= 1.25;
       warning = `Weak Bot–Sup: ${botChamp} wants hard-CC engage, not low-CC ${supChamp}`;

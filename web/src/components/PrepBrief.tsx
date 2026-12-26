@@ -115,8 +115,8 @@ const KIND_STYLE: Record<
 > = {
   ban: {
     Icon: Ban,
-    pillCls: "bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]",
-    iconCls: "text-[#DC2626]",
+    pillCls: "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]",
+    iconCls: "text-[#B91C1C]",
   },
   protect: {
     Icon: Shield,
@@ -387,7 +387,7 @@ export function PrepBrief({
                     }`}
                   >
                     <span>{m.label}</span>
-                    <span className={`text-[10px] ${isSelected ? "text-[#0284C7] font-semibold" : "text-[#94A3B8]"}`}>
+                    <span className={`text-[10px] ${isSelected ? "text-[#0369A1] font-semibold" : "text-[#94A3B8]"}`}>
                       {m.tag}
                     </span>
                   </button>
@@ -759,9 +759,9 @@ export function PrepBrief({
                               <span
                                 className={`font-mono text-[10.5px] ${
                                   wrPct >= 60
-                                    ? "text-[#059669] font-semibold"
+                                    ? "text-[#047857] font-semibold"
                                     : wrPct < 45
-                                      ? "text-[#DC2626]"
+                                      ? "text-[#B91C1C]"
                                       : "text-[#475569]"
                                 }`}
                               >
@@ -836,7 +836,7 @@ export function PrepBrief({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               {matchupNotes.length === 0 ? (
-                <span className="text-[11.5px] text-[#64748B]">
+                <span className="text-[11.5px] text-[#475569]">
                   Pre-match coach notes sync to your Stage Whiteboard & A4 print sheet.
                 </span>
               ) : (
@@ -903,11 +903,11 @@ export function PrepBrief({
           className="tactical-btn flex items-center justify-between gap-3 rounded-2xl bg-white px-5 py-4 text-left text-[#05070B] shadow-[0_10px_32px_-8px_rgba(56,189,248,0.5)] hover:bg-[#F1F5F9] cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0284C7]/12 text-[#0284C7]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0369A1]/12 text-[#0369A1]">
               <Layers className="h-4.5 w-4.5" />
             </span>
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-[#0284C7]">
+              <div className="text-[11px] font-semibold text-[#0369A1]">
                 Step 2
               </div>
               <div className="text-[15px] font-bold truncate">{t(locale, "prep_cta_plan")}</div>

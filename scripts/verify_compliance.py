@@ -164,6 +164,24 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
             errors.append(f"[ML] Negative inverted logistic weights detected: {neg}")
         if float(lw.get("intercept", 1.0)) != 0.0:
             errors.append(f"[ML] Symmetric zero-intercept violated: intercept={lw.get('intercept')}")
+        pw = mdl.get("policy_weights", {})
+        neg_pw = {k: v for k, v in pw.items() if float(v) < 0}
+        if neg_pw:
+            errors.append(f"[ML] Negative inverted V4.1 policy weights detected: {neg_pw}")
+        emw = mdl.get("early_macro_weights", {})
+        if isinstance(emw, dict):
+            for model_key, wmap in emw.items():
+                if isinstance(wmap, dict):
+                    neg_em = {k: v for k, v in wmap.items() if float(v) < 0}
+                    if neg_em:
+                        errors.append(f"[ML] Negative early_macro_weights in {model_key}: {neg_em}")
+
+    # Verify Next.js server trace does not bundle gitignored .local-data film cache when built
+    nft_path = REPO_ROOT / "web" / ".next" / "server" / "app" / "api" / "film" / "route.js.nft.json"
+    if nft_path.is_file():
+        nft_text = nft_path.read_text(encoding="utf-8", errors="ignore")
+        if ".local-data" in nft_text:
+            errors.append("[COMP-01] .local-data leaked into Next.js /api/film NFT server trace!")
 
 
 def check_attributions(errors: list[str], warnings: list[str]) -> None:
@@ -172,8 +190,20 @@ def check_attributions(errors: list[str], warnings: list[str]) -> None:
         errors.append("[BRAND] Root LICENSE still references legacy name 'DraftEdge'.")
 
     for src in (REPO_ROOT / "web" / "src").rglob("*.ts*"):
-        if "static.lolesports.com" in src.read_text(encoding="utf-8", errors="ignore"):
+        text_src = src.read_text(encoding="utf-8", errors="ignore")
+        if "static.lolesports.com" in text_src:
             errors.append(f"[LEGAL] Third-party team logo hotlink found in {src.relative_to(REPO_ROOT)}")
+        if not src.name.endswith(".test.ts") and not src.name.endswith(".test.tsx"):
+            if "console.log(" in text_src:
+                errors.append(f"[HYGIENE] console.log found in production source {src.relative_to(REPO_ROOT)}")
+            if src.name != "search-engine.ts":
+                tr_chars = set("çğıöşüÇĞİÖŞÜ")
+                if any(ch in text_src for ch in tr_chars):
+                    errors.append(f"[COMP-06] Non-English Turkish character found in {src.relative_to(REPO_ROOT)}")
+
+    gradlew = REPO_ROOT / "jetbrains-plugin" / "gradlew"
+    if gradlew.is_file() and b"\r\n" in gradlew.read_bytes():
+        errors.append("[CROSS-PLATFORM] jetbrains-plugin/gradlew must use LF (Unix) line endings, not CRLF.")
 
     readme = REPO_ROOT / "README.md"
     if readme.is_file():
@@ -205,8 +235,12 @@ def check_attributions(errors: list[str], warnings: list[str]) -> None:
 def check_tests(errors: list[str], warnings: list[str]) -> None:
     etl_tests = REPO_ROOT / "etl" / "tests"
     if etl_tests.is_dir() and any(etl_tests.glob("test_*.py")):
-        venv_py = REPO_ROOT / "etl" / ".venv" / "Scripts" / "python.exe"
-        py_cmd = str(venv_py) if venv_py.is_file() else sys.executable
+        venv_candidates = [
+            REPO_ROOT / "etl" / ".venv" / "Scripts" / "python.exe",
+            REPO_ROOT / "etl" / ".venv" / "bin" / "python",
+        ]
+        venv_py = next((c for c in venv_candidates if c.is_file()), None)
+        py_cmd = str(venv_py) if venv_py is not None else sys.executable
         res = subprocess.run(
             [py_cmd, "-m", "pytest", "-q"],
             cwd=REPO_ROOT / "etl",

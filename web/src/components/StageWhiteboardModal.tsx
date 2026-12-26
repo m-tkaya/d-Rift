@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
 import { TeamCrest } from "./TacticalPrimitives";
 import type { CoachNote } from "@/lib/coach-notes";
+import { detectJungleSideSplitParadox } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import {
   buildSeason16Whiteboard,
@@ -155,33 +156,11 @@ export function StageWhiteboardModal({
     [stageRules, oppTeam.team_id]
   );
 
-  // Surface Blue-side vs Red-side jungle start divergence whenever |Blue - Red| >= 20pp (matches Prep Brief)
-  const sideSplitJungleAlert = useMemo(() => {
-    const blueSum = oppTeam.explorer.scenarios.blue?.summary;
-    const redSum = oppTeam.explorer.scenarios.red?.summary;
-    const blueTop = blueSum?.jungle_start_top_rate;
-    const redTop = redSum?.jungle_start_top_rate;
-    if (
-      blueTop === null ||
-      blueTop === undefined ||
-      redTop === null ||
-      redTop === undefined
-    ) {
-      return null;
-    }
-    const blueN = blueSum?.jungle_start_n ?? blueSum?.games ?? 0;
-    const redN = redSum?.jungle_start_n ?? redSum?.games ?? 0;
-    if (blueN < 3 || redN < 3) return null;
-    const diffPp = Math.round(Math.abs(blueTop - redTop) * 100);
-    if (diffPp < 20) return null;
-    return {
-      blueTopPct: Math.round(blueTop * 100),
-      redTopPct: Math.round(redTop * 100),
-      blueN,
-      redN,
-      diffPp,
-    };
-  }, [oppTeam.explorer.scenarios.blue, oppTeam.explorer.scenarios.red]);
+  // Surface Blue-side vs Red-side jungle start divergence via single shared Simpson detector
+  const sideSplitJungleAlert = useMemo(
+    () => detectJungleSideSplitParadox(oppTeam),
+    [oppTeam]
+  );
 
   if (!open) return null;
 

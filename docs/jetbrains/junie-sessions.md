@@ -57,7 +57,7 @@ Every screenshot and change below comes from real engineering sessions run insid
 - **Verified Live MCP Tool Calls Executed by JetBrains Air:**
   - `Called d-rift-scouting/get_validation_proof`
   - `Called d-rift-scouting/scout_matchup`
-- **Verified Grounded Output Returned Inside PyCharm:** Surfaced exact official GRID aggregate numbers directly from our MCP tools (`LYON +567 GD@14 vs Cloud9 Kia +394`, `Cloud9 Kia 16–14 H2H`, `Saint Ryze 7–1`, `Dhokla Rumble 8–2`, `Thanatos Gnar 9–1`, `Cloud9 75.6% topside jungle start across 78 games`, `Berserker +358 GD@14`, `52.0%` V3 baseline holdout Top-5 at capture time — later upgraded to **`55.01%`** 2026 Holdout / **`60.40%`** 2025-H2 Val under V4.1 causal FISTA Softmax — and honest `60.4%` First Dragon caution matching side baseline).
+- **Verified Grounded Output Returned Inside PyCharm:** Surfaced exact official GRID aggregate numbers directly from our MCP tools (`LYON +567 GD@14 vs Cloud9 Kia +394`, `Cloud9 Kia 16–14 H2H`, `Saint Ryze 7–1`, `Dhokla Rumble 8–2`, `Thanatos Gnar 9–1`, `Cloud9 75.6% topside jungle start across 78 games`, `Berserker +358 GD@14`, `52.0%` V3 baseline holdout Top-5 at chronological capture time — later upgraded to **`54.94%`** 2026 Holdout / **`60.38%`** 2025-H2 Val under V4.1 causal FISTA Softmax — and honest `60.4%` First Dragon caution matching side baseline).
 
 ![PyCharm 2026.3 + JetBrains Air Live MCP Scouting Session](04-pycharm-air-mcp-scouting.jpg)
 
@@ -65,9 +65,9 @@ Every screenshot and change below comes from real engineering sessions run insid
 
 ## Session 5 — Native Kotlin JetBrains IDE Plugin (`jetbrains-plugin/`) Live Inspection & `Alt+Enter` Quick-Fixes
 
-- **Environment:** PyCharm 2026.3.2 (`DR d-rift`) · Native Kotlin IntelliJ Platform Plugin `d-rift-jetbrains-plugin-1.1.0.zip` (`21/21` Kotlin JUnit 5 tests green on JDK 21)
+- **Environment:** PyCharm 2026.3.2 (`DR d-rift`) · Native Kotlin IntelliJ Platform Plugin `d-rift-jetbrains-plugin-1.1.0.zip` (`22/22` Kotlin JUnit 5 tests green on JDK 21)
 - **Live Verification on `examples/c9-vs-lyon-bo5.drift.json`:**
-  - The PyCharm capture below shows live red/yellow editor squiggles (`1 Error · 1 Warning`: `DRIFT_FEARLESS_CONFLICT` on Game 3 `Orianna` and `DRIFT_BAN_RISK` on Game 2 `Nocturne` at `23%`), 15-parameter ranked Top-3 **`Alt+Enter` safe pivot quick-fixes** (`Anivia` / `Mel` / `Hwei` with inline diff preview), and the right-side **`d-Rift Scout`** Tool Window (`2026 RoFS`, diagnostics, and per-game comp profiles).
-  - Subsequent `1.1.0` hardening (verified by `21/21` JUnit 5 tests and rebuilt `.zip`) added `DRIFT_SYNERGY_MISMATCH`, atomic 2–4 slot Coordinated Multi-Lane Package PSI quick-fixes with same-game duplicate prevention, `Rakan`/`Lillia`/`Evelynn` ontology parity, true-tank (`frontline >= 3`) gating, Web-identical 2-stage 2026 RoFS Minimax parity, live in-memory `FileDocumentManager` Tool Window updates without `Ctrl+S`, and `Game 1–Game 5` labels.
+  - The chronological `1.0` PyCharm capture below (at `Elo 1591 vs 1673`, updated to `1674` after final ETL hardening) shows live red/yellow editor squiggles (`1 Error · 1 Warning`: `DRIFT_FEARLESS_CONFLICT` on Game 3 `Orianna` and `DRIFT_BAN_RISK` on Game 2 `Nocturne` at `23%`), 15-parameter ranked Top-3 **`Alt+Enter` safe pivot quick-fixes** (`Anivia` / `Mel` / `Hwei` with inline diff preview), and the right-side **`d-Rift Scout`** Tool Window (`2026 RoFS`, diagnostics, and per-game comp profiles).
+  - Subsequent `1.1.0` hardening (verified by `22/22` JUnit 5 tests and rebuilt `.zip`) added `DRIFT_SYNERGY_MISMATCH`, atomic 2–4 slot Coordinated Multi-Lane Package PSI quick-fixes with same-game duplicate prevention, `24/24` TS===Kotlin set parity, true-tank (`frontline >= 3`) gating, Web-identical 2-stage 2026 RoFS Minimax parity, mtime JSON caching + off-EDT pooled analysis, live in-memory `FileDocumentManager` Tool Window updates without `Ctrl+S`, and `Game 1–Game 5` labels.
 
 ![PyCharm 2026.3 Native Kotlin d-Rift Plugin — Live Squiggles, Alt+Enter Pivots & Scout Tool Window](05-pycharm-drift-plugin.png)

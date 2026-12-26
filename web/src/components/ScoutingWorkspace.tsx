@@ -1503,7 +1503,7 @@ export function ScoutingWorkspace({
                       <div className={`mt-0.5 text-[18px] font-semibold ${cls}`}>
                         {cell.games > 0 ? `${Math.round(cell.wr * 100)}%` : "—"}
                       </div>
-                      <div className="text-[10px] text-[#71717A]">
+                      <div className="text-[10px] text-[#94A3B8]">
                         {cell.wins}W–{cell.games - cell.wins}L (n={cell.games})
                       </div>
                     </div>
@@ -1540,7 +1540,7 @@ export function ScoutingWorkspace({
                       className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.02] px-3 py-1.5 text-[12px]"
                     >
                       <div className="min-w-0 truncate">
-                        <span className="font-mono text-[10px] text-[#71717A] mr-2">{sr.date}</span>
+                        <span className="font-mono text-[10px] text-[#94A3B8] mr-2">{sr.date}</span>
                         <span className="text-[#F6F5F1]">vs {sr.opponent}</span>
                       </div>
                       <span

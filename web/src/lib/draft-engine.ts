@@ -2349,6 +2349,53 @@ export function advise2026FirstSelection(params: {
   };
 }
 
+export interface JungleSideSplitParadox {
+  blueTopRate: number;
+  redTopRate: number;
+  blueTopPct: number;
+  blueBotPct: number;
+  redTopPct: number;
+  blueN: number;
+  redN: number;
+  diffPp: number;
+}
+
+/**
+ * Single source of truth for Simpson's Paradox jungle start divergence across Prep Brief,
+ * Stage Whiteboard, Live Macro Read, and Printable Stage Sheet (|Blue - Red| >= 20pp, n >= 4/side).
+ */
+export function detectJungleSideSplitParadox(
+  oppTeam: TeamDossier | undefined
+): JungleSideSplitParadox | null {
+  const blueSum = oppTeam?.explorer?.scenarios?.blue?.summary;
+  const redSum = oppTeam?.explorer?.scenarios?.red?.summary;
+  const blueTop = blueSum?.jungle_start_top_rate;
+  const redTop = redSum?.jungle_start_top_rate;
+  if (
+    blueTop === null ||
+    blueTop === undefined ||
+    redTop === null ||
+    redTop === undefined
+  ) {
+    return null;
+  }
+  const blueN = blueSum?.jungle_start_n ?? blueSum?.games ?? 0;
+  const redN = redSum?.jungle_start_n ?? redSum?.games ?? 0;
+  if (blueN < 4 || redN < 4) return null;
+  const diffPp = Math.round(Math.abs(blueTop - redTop) * 100);
+  if (diffPp < 20) return null;
+  return {
+    blueTopRate: blueTop,
+    redTopRate: redTop,
+    blueTopPct: Math.round(blueTop * 100),
+    blueBotPct: Math.round((1 - blueTop) * 100),
+    redTopPct: Math.round(redTop * 100),
+    blueN,
+    redN,
+    diffPp,
+  };
+}
+
 /**
  * Draft-Conditioned Early Macro Plan Read (2026 Season 16 Timers: 0:55 camps / 2:55 Scuttle / 8:00 Voidgrubs!).
  */
@@ -2391,18 +2438,20 @@ export function computeLiveMacroPlanRead(params: {
     ourRoleOverrides
   ).resolvedPicks;
 
+  const sideSplitParadox = detectJungleSideSplitParadox(oppTeam);
   const sideSlice = oppMapSide ? oppTeam?.explorer?.scenarios?.[oppMapSide]?.summary : undefined;
+  const minSideSample = sideSplitParadox ? 4 : 6;
   const useSideBaseline = Boolean(
     oppMapSide &&
       sideSlice &&
-      (sideSlice.jungle_start_n >= 6 || sideSlice.games >= 6)
+      (sideSlice.jungle_start_n >= minSideSample || sideSlice.games >= minSideSample)
   );
   const mapSideConditioned: MapSide | undefined = useSideBaseline ? oppMapSide : undefined;
 
   const oppJungler = oppResolved.find((r) => r.primaryRole === "jungle" && r.confidence >= 0.55)?.champion;
   const baseTopStart =
     useSideBaseline &&
-    sideSlice!.jungle_start_n >= 6 &&
+    sideSlice!.jungle_start_n >= minSideSample &&
     sideSlice!.jungle_start_top_rate !== null
       ? sideSlice!.jungle_start_top_rate
       : (oppTeam?.macro.jungle_start_top.rate ?? 0.5);
@@ -2424,18 +2473,7 @@ export function computeLiveMacroPlanRead(params: {
   const rawJRead = oppJungler ? oppTeam?.macro.jungler_plan_reads?.[oppJungler] : undefined;
   const jRead = rawJRead && rawJRead.games >= 2 ? rawJRead : undefined;
 
-  const blueSum = oppTeam?.explorer?.scenarios?.blue?.summary;
-  const redSum = oppTeam?.explorer?.scenarios?.red?.summary;
-  const hasStrongSideSplit = Boolean(
-    useSideBaseline &&
-      blueSum &&
-      redSum &&
-      blueSum.jungle_start_n >= 6 &&
-      redSum.jungle_start_n >= 6 &&
-      blueSum.jungle_start_top_rate !== null &&
-      redSum.jungle_start_top_rate !== null &&
-      Math.abs(blueSum.jungle_start_top_rate - redSum.jungle_start_top_rate) >= 0.2
-  );
+  const hasStrongSideSplit = Boolean(useSideBaseline && sideSplitParadox);
 
   let startTopProb = baseTopStart;
   if (jRead) {
@@ -2473,7 +2511,9 @@ export function computeLiveMacroPlanRead(params: {
   const bullets: string[] = [
     oppJungler && jRead
       ? `Jungler Lock (${oppJungler}, n=${jRead.games}${hasStrongSideSplit && sideTag ? ` · ${sideTag} adj.` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → primary first gank ${gankLabel}.`
-      : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → primary first gank ${gankLabel}.`,
+      : !mapSideConditioned && sideSplitParadox
+        ? `Team Baseline (${oppTeam?.team_name ?? "Opponent"} · Side-Split): Blue ${sideSplitParadox.blueTopPct}% Top (n=${sideSplitParadox.blueN}) vs Red ${sideSplitParadox.redTopPct}% Top (n=${sideSplitParadox.redN}, ${campTime} camps) → primary first gank ${gankLabel}.`
+        : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → primary first gank ${gankLabel}.`,
     !hasFullMidJgl
       ? `${grubsTime} Objective Call: Awaiting full Mid–Jungle lock — opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}%.`
       : our2v2Prio >= 5
@@ -3362,10 +3402,7 @@ export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null 
     const rawCw = Number(obj.cw);
     const safeCw = Number.isFinite(rawCw) ? Math.max(0, Math.min(100, Math.round(rawCw))) : 50;
 
-    const safeActs = obj.acts
-      .slice(0, 20)
-      .map((a: unknown) => (typeof a === "string" ? a.trim().slice(0, 64) : ""));
-
+    const seenBurn = new Set<string>();
     const safeBurn: FearlessBurnRecord[] = Array.isArray(obj.burn)
       ? (obj.burn as unknown[])
           .filter(
@@ -3383,7 +3420,23 @@ export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null 
               teamId: typeof b.teamId === "string" ? b.teamId.slice(0, 40) : "",
             };
           })
+          .filter((b) => {
+            if (!b.champion || seenBurn.has(b.champion)) return false;
+            seenBurn.add(b.champion);
+            return true;
+          })
       : [];
+
+    // Deduplicate acts and strip any champion already burned in prior Hard Fearless games
+    const seenAct = new Set<string>();
+    const safeActs = obj.acts
+      .slice(0, 20)
+      .map((a: unknown) => {
+        const clean = typeof a === "string" ? a.trim().slice(0, 64) : "";
+        if (!clean || seenBurn.has(clean) || seenAct.has(clean)) return "";
+        seenAct.add(clean);
+        return clean;
+      });
 
     return {
       our: obj.our.trim().slice(0, 40),

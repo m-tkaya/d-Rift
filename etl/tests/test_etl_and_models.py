@@ -897,6 +897,123 @@ def test_v41_trait_cross_weights_calibration_and_starter_hygiene() -> None:
                 assert leaked not in ((td.get("macro") or {}).get("jungler_plan_reads") or {})
 
 
+def test_phase1_redteam_forensic_invariants() -> None:
+    """Permanent regression lock for all Phase-1 Red-Team P0 & P1 forensic findings across 44 teams / 173 champs."""
+    # P1-2: stats_utils boundary & sign-preservation math
+    assert z_score_vs_baseline(1, 100, 0.0) > 0.0
+    assert z_score_vs_baseline(99, 100, 1.0) < 0.0
+    assert 0.0 <= eb_shrink(15, 10, 0.5, kappa=8.0) <= 1.0
+    assert 0.0 <= eb_shrink(-3, 10, 0.5, kappa=8.0) <= 1.0
+
+    data_dir = REPO_ROOT / "web" / "public" / "data"
+    mdl_file = data_dir / "draft_model.json"
+    idx_file = data_dir / "teams_index.json"
+    if not mdl_file.is_file() or not idx_file.is_file():
+        pytest.skip("V3 public data bundles not generated yet")
+
+    mdl = json.loads(mdl_file.read_text(encoding="utf-8"))
+    idx = json.loads(idx_file.read_text(encoding="utf-8"))
+
+    # P1-8: Dead empty JSON fields removed
+    assert "global_role_probs" not in idx
+    assert "counter_responses" not in mdl
+
+    # P1-6: Verified pro-LoL ontology + 173/173 power_window export
+    champs = mdl["champions"]
+    assert len(champs) == 173
+    assert champs["Shyvana"]["damage"] == "AD" and champs["Shyvana"]["archetype"] == "skirmish"
+    assert champs["Twisted Fate"]["damage"] == "AP"
+    assert champs["Rumble"]["archetype"] == "front_to_back"
+    assert champs["Vex"]["archetype"] == "pick_catch"
+    for util_sup in ("Blitzcrank", "Taric", "Thresh"):
+        assert champs[util_sup]["damage"] == "UTIL"
+        assert champs[util_sup]["is_tank"] is False
+    for cn, cm in champs.items():
+        assert cm.get("power_window") in ("early", "mid", "late"), cn
+
+    # P0-3: blind_safety calibration across pro staple tanks/supports & uniform zero-pick baseline
+    for staple in (
+        "Alistar", "Rell", "Rakan", "Nautilus", "Braum", "Leona",
+        "K'Sante", "Ornn", "Galio", "Skarner", "Poppy", "Sejuani",
+    ):
+        assert float(champs[staple]["blind_safety"]) >= 0.48, (staple, champs[staple]["blind_safety"])
+    zero_bs = {float(cm["blind_safety"]) for cm in champs.values() if int(cm["pro_picks"]) == 0}
+    assert zero_bs == {0.4}, zero_bs
+
+    # P0-2: lane_counters unbiased Delta2 & scaling-counter sanity (zero inverted losing-WR traps)
+    for lc in mdl["lane_counters"]:
+        assert float(lc["elo_edge"]) >= 0.0, lc
+        if lc.get("avg_gd14") is not None and lc["avg_gd14"] <= -150:
+            assert float(lc["elo_edge"]) >= 0.035, lc
+    assert not any(
+        lc["role"] == "top" and lc["champ"] == "Jayce" and lc["vs"] == "Nidalee"
+        for lc in mdl["lane_counters"]
+    )
+    assert any(
+        lc["role"] == "top" and lc["champ"] == "Gwen" and lc["vs"] == "Jayce"
+        for lc in mdl["lane_counters"]
+    )
+
+    # Load all 44 team dossiers for roster, XP@14, H2H symmetry, stale-org, and coaching checks
+    dossiers: dict[str, dict] = {}
+    by_name: dict[str, dict] = {}
+    for tf in (data_dir / "teams").glob("*.json"):
+        td = json.loads(tf.read_text(encoding="utf-8"))
+        dossiers[td["team_id"]] = td
+        by_name[td["team_name"]] = td
+    assert len(dossiers) == 44
+
+    # P0-1: Active starter truth on all 5 mid-split transfer/benching teams + Rogue emergency-sub guard
+    assert by_name["Team Heretics"]["active_lineup"]["jungle"]["player_name"] == "Daglas"
+    assert by_name["Shifters"]["active_lineup"]["jungle"]["player_name"] == "Sheo"
+    assert by_name["Shopify Rebellion"]["active_lineup"]["support"]["player_name"] == "Zeyzal"
+    assert by_name["Dignitas"]["active_lineup"]["top"]["player_name"] == "Denathor"
+    assert by_name["Isurus"]["active_lineup"]["top"]["player_name"] == "Zamudo"
+    assert by_name["Rogue"]["active_lineup"]["support"]["player_name"] == "JeongHoon"
+    assert any(s["player_name"] == "Mireu" for s in by_name["Isurus"].get("substitutes", []))
+
+    # P1-1: Real synchronized avg_xpd14 populated across all 220 active starters
+    xpd_non_null = sum(
+        1
+        for td in dossiers.values()
+        for pl in td["active_lineup"].values()
+        if pl.get("avg_xpd14") is not None and -3000 <= int(pl["avg_xpd14"]) <= 3000
+    )
+    assert xpd_non_null == 220, xpd_non_null
+
+    # P1-4: 100% symmetric H2H across all 44 teams
+    for tid_a, td_a in dossiers.items():
+        for tid_b, rec_ab in (td_a.get("h2h_by_opp") or {}).items():
+            if tid_b not in dossiers:
+                continue
+            rec_ba = (dossiers[tid_b].get("h2h_by_opp") or {}).get(tid_a)
+            assert rec_ba is not None, (td_a["team_name"], dossiers[tid_b]["team_name"])
+            assert rec_ab["games"] == rec_ba["games"], (tid_a, tid_b)
+            assert rec_ab["wins"] + rec_ba["wins"] == rec_ab["games"], (tid_a, tid_b)
+
+    # P1-5: Zero stale organization names across game_log, h2h_by_opp, signature_comps, recent_series
+    stale_orgs = {"Team BDS", "Isurus Estral", "Team Liquid", "HANJIN BRION", "Leviatán Esports"}
+    for td in dossiers.values():
+        for gl in td.get("game_log") or []:
+            assert gl[2] not in stale_orgs, (td["team_name"], gl)
+        for sc in (td.get("explorer") or {}).get("signature_comps") or []:
+            assert sc.get("opponent") not in stale_orgs, (td["team_name"], sc)
+        for rs in (td.get("explorer") or {}).get("recent_series") or []:
+            assert rs.get("opponent") not in stale_orgs, (td["team_name"], rs)
+
+    # P1-7: Verified coaching coverage (>=38/44 active regimes, 0 date-gap fallbacks on verified teams)
+    verified_active = sum(
+        1 for td in dossiers.values() if ((td.get("coach_dna") or {}).get("active_regime") or {}).get("verified")
+    )
+    assert verified_active >= 38, verified_active
+    assert by_name["100 Thieves"]["coach_dna"]["active_regime"]["head_coach"] == "Goldenglue"
+    assert by_name["Rogue"]["coach_dna"]["active_regime"]["head_coach"] == "fredy122"
+    assert by_name["FURIA"]["coach_dna"]["active_regime"]["head_coach"] == "Thinkcard"
+    assert by_name["Pain Gaming"]["coach_dna"]["active_regime"]["head_coach"] == "Xero"
+    assert by_name["Vivo Keyd Stars"]["coach_dna"]["active_regime"]["head_coach"] == "SeeEl"
+
+
+
 
 
 

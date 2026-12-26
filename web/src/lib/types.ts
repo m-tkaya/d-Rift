@@ -612,6 +612,7 @@ export interface PlayerDirectoryEntry {
   avg_control_wards: number | null;
   avg_wards_cleared_per_min: number | null;
   avg_solo_kills: number | null;
+  avg_solo_deaths?: number | null;
   avg_early_deaths_14m?: number | null;
   avg_kp: number | null;
   avg_kda: number | null;
@@ -628,7 +629,7 @@ export interface TeamsIndexBundle {
   active_patch_window: string[];
   patch_window_games?: number;
   all_patches: string[];
-  global_role_probs: Record<string, Record<Role, number>>;
+  global_role_probs?: Record<string, Record<Role, number>>;
   global_flex_champions: string[];
   patch_presence: Record<string, number>;
   league_baselines: Record<string, number>;
@@ -657,6 +658,7 @@ export interface ChampionModelEntry {
   lockdown_cc?: number;
   sidelane?: number;
   is_tank?: boolean;
+  power_window?: "early" | "mid" | "late";
   archetype: "dive" | "front_to_back" | "poke_siege" | "split_131" | "pick_catch" | "skirmish";
   role_probs: Record<Role, number>;
   pro_picks: number;
@@ -739,7 +741,7 @@ export interface DraftModelBundle {
   counter_lifts?: Record<string, number>;
   setup_lifts?: Record<string, number>;
   synergy_pairs: SynergyPair[];
-  counter_responses: CounterResponsePair[];
+  counter_responses?: CounterResponsePair[];
   lane_counters: LaneCounter[];
   setup_ban_tells: Record<string, SetupBanTell>;
   empirical_setup_ban_tells: Record<string, EmpiricalSetupBanTell[]>;

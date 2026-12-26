@@ -719,12 +719,12 @@ export const Scoreboard = memo(function Scoreboard({
               className="text-[10.5px] text-[#059669] font-semibold"
               title={
                 autoOpponent && !activeReplayActive && aiSparringNext
-                  ? "Live 2-ply lookahead AI sparring preview blended with calibrated full-pool V4.1 FISTA pro forecast (55.01% Top-5)."
-                  : "Calibrated full-pool normalized V4.1 FISTA pro forecast (55.01% Top-5 on 2026 pro moves)."
+                  ? "Live 2-ply lookahead AI sparring preview blended with calibrated full-pool V4.1 FISTA pro forecast (54.94% Top-5)."
+                  : "Calibrated full-pool normalized V4.1 FISTA pro forecast (54.94% Top-5 on 2026 pro moves)."
               }
             >
               {autoOpponent && !activeReplayActive && aiSparringNext
-                ? "2-Ply AI Sparring · V4.1 FISTA 55.01% Top-5"
+                ? "2-Ply AI Sparring · V4.1 FISTA 54.94% Top-5"
                 : `Pro Forecast · ${t(locale, "draft_enemy_next_proof_note")}`}
             </span>
           </div>
