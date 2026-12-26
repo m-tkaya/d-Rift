@@ -161,16 +161,16 @@ def log_sub(x: float, k: float = 20.0) -> float:
 
 def _pack_fista_batch(
     samples: list[tuple[np.ndarray, int]],
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, int, int]:
+) -> tuple[Any, Any, Any, int, int, int]:
     """Pack ragged candidate feature matrices once into contiguous float32 BLAS buffers."""
     n_samp = len(samples)
-    dim = samples[0][0].shape[1]
-    max_k = max(mat.shape[0] for mat, _ in samples)
-    x_pad = np.zeros((n_samp, max_k, dim), dtype=np.float32)
-    mask_pad = np.full((n_samp, max_k), -1e9, dtype=np.float32)
-    y_feats = np.zeros((n_samp, dim), dtype=np.float64)
+    dim = int(samples[0][0].shape[1])
+    max_k = max(int(mat.shape[0]) for mat, _ in samples)
+    x_pad: Any = np.zeros((n_samp, max_k, dim), dtype=np.float32)
+    mask_pad: Any = np.full((n_samp, max_k), -1e9, dtype=np.float32)
+    y_feats: Any = np.zeros((n_samp, dim), dtype=np.float64)
     for row_i, (mat, y_idx) in enumerate(samples):
-        k_len = mat.shape[0]
+        k_len = int(mat.shape[0])
         x_pad[row_i, :k_len, :] = mat
         mask_pad[row_i, :k_len] = 0.0
         y_feats[row_i] = mat[y_idx]
@@ -178,49 +178,52 @@ def _pack_fista_batch(
 
 
 def _fit_softmax_nonneg_fista_packed(
-    packed: tuple[np.ndarray, np.ndarray, np.ndarray, int, int, int],
+    packed: tuple[Any, Any, Any, int, int, int],
     l2_reg: float = 6.0,
     steps: int = 180,
-    keep_mask: np.ndarray | None = None,
+    keep_mask: Any = None,
 ) -> np.ndarray:
     """
     BLAS-accelerated FISTA projected-gradient non-negative L2 multinomial logistic regression
     (`all w >= 0.0`) reusing pre-packed float32 buffers across ablations (~6x faster).
     """
+    x_flat: Any
+    mask_pad: Any
+    y_feats: Any
     x_flat, mask_pad, y_feats, n_samp, max_k, dim = packed
-    km_f64 = np.ones(dim, dtype=np.float64) if keep_mask is None else keep_mask.astype(np.float64)
-    km_f32 = km_f64.astype(np.float32)
-    mean_y = np.mean(y_feats, axis=0) * km_f64
+    km_f64: Any = np.ones(dim, dtype=np.float64) if keep_mask is None else keep_mask.astype(np.float64)
+    km_f32: Any = km_f64.astype(np.float32)
+    mean_y: Any = np.mean(y_feats, axis=0) * km_f64
 
     # Estimate Lipschitz constant from masked feature norms (matches np.mean over n_samp * max_k!)
     denom_norm = float(max(1, n_samp * max_k))
     if keep_mask is None:
         row_norms = float(np.sum(x_flat * x_flat, dtype=np.float64) / denom_norm)
     else:
-        x_sub = x_flat * km_f32[None, :]
+        x_sub: Any = x_flat * km_f32[None, :]
         row_norms = float(np.sum(x_sub * x_sub, dtype=np.float64) / denom_norm)
     lr = min(1.2, max(0.05, 1.5 / (0.25 * max(1.0, row_norms) + 2.0 * l2_reg / n_samp + 0.5)))
 
-    w_cur = np.zeros(dim, dtype=np.float64)
-    v_cur = np.zeros(dim, dtype=np.float64)
+    w_cur: Any = np.zeros(dim, dtype=np.float64)
+    v_cur: Any = np.zeros(dim, dtype=np.float64)
     t_k = 1.0
     inv_n = 1.0 / float(n_samp)
     reg_coeff = 2.0 * l2_reg * inv_n
 
     for _ in range(steps):
-        v_eff = (v_cur * km_f64).astype(np.float32)
-        logits = (x_flat @ v_eff).reshape(n_samp, max_k) + mask_pad
-        logits -= np.max(logits, axis=1, keepdims=True)
-        ex = np.exp(logits, dtype=np.float32)
-        probs = ex / np.sum(ex, axis=1, keepdims=True)
-        exp_f = (probs.reshape(-1) @ x_flat).astype(np.float64) * inv_n
-        grad = (exp_f - mean_y) + reg_coeff * v_cur
-        w_next = np.maximum(0.0, v_cur - lr * grad)
+        v_eff: Any = (v_cur * km_f64).astype(np.float32)
+        logits: Any = (x_flat @ v_eff).reshape(n_samp, max_k) + mask_pad
+        logits = logits - np.max(logits, axis=1, keepdims=True)
+        ex: Any = np.exp(logits, dtype=np.float32)
+        probs: Any = ex / np.sum(ex, axis=1, keepdims=True)
+        exp_f: Any = (probs.reshape(-1) @ x_flat).astype(np.float64) * inv_n
+        grad: Any = (exp_f - mean_y) + reg_coeff * v_cur
+        w_next: Any = np.maximum(0.0, v_cur - lr * grad)
         if keep_mask is not None:
-            w_next *= km_f64
+            w_next = w_next * km_f64
         t_next = 0.5 * (1.0 + math.sqrt(1.0 + 4.0 * t_k * t_k))
         v_cur = w_next + ((t_k - 1.0) / t_next) * (w_next - w_cur)
-        if np.max(np.abs(w_next - w_cur)) < 1e-5:
+        if float(np.max(np.abs(w_next - w_cur))) < 1e-5:
             w_cur = w_next
             break
         w_cur = w_next
@@ -232,7 +235,7 @@ def _fit_softmax_nonneg_fista(
     samples: list[tuple[np.ndarray, int]],
     l2_reg: float = 6.0,
     steps: int = 180,
-    keep_mask: np.ndarray | None = None,
+    keep_mask: Any = None,
 ) -> np.ndarray:
     """
     Vectorized BLAS-backed FISTA projected-gradient non-negative L2 multinomial logistic regression
@@ -257,14 +260,15 @@ def _fit_temperature_scale(
         ("ban1", BAN1_V4_FEATURES),
         ("ban2", BAN2_V4_FEATURES),
     )
-    logit_samples: list[tuple[np.ndarray, int]] = []
+    logit_samples: list[tuple[Any, int]] = []
     for bkey, fnames in bucket_spec:
         rows = val_pools.get(bkey) or []
         if not rows:
             continue
-        w_vec = np.asarray([float(val_weights.get(fn_k, 0.0)) for fn_k in fnames], dtype=np.float64)
+        w_vec: Any = np.asarray([float(val_weights.get(fn_k, 0.0)) for fn_k in fnames], dtype=np.float64)
         for f_mat, y_idx in rows:
-            logit_samples.append((f_mat.astype(np.float64) @ w_vec, y_idx))
+            f_mat_a: Any = f_mat
+            logit_samples.append((f_mat_a.astype(np.float64) @ w_vec, y_idx))
     if len(logit_samples) < 200:
         return 1.0
 
@@ -275,7 +279,7 @@ def _fit_temperature_scale(
         inv_t = 1.0 / t_cand
         nll = 0.0
         for lg, y_i in logit_samples:
-            sc = lg * inv_t
+            sc: Any = lg * inv_t
             m = float(np.max(sc))
             z = float(np.sum(np.exp(sc - m)))
             nll += -(float(sc[y_i]) - m - math.log(max(1e-12, z)))
@@ -377,7 +381,7 @@ def _comp_structure_score(champs: list[str]) -> float:
 
 
 def _fit_nonneg_symmetric_l2_logistic(
-    x_mat: np.ndarray, y: np.ndarray, l2_reg: float = 25.0, max_iter: int = 400
+    x_mat: Any, y: Any, l2_reg: float = 25.0, max_iter: int = 400
 ) -> np.ndarray:
     """
     Standardized, Strictly Symmetric, Non-Negative L2 Logistic Regression (NO intercept!).
@@ -387,28 +391,28 @@ def _fit_nonneg_symmetric_l2_logistic(
       2. `all(w >= 0.0)` identically -> ZERO inverted negative weights on monotonic features!
       3. Fair L2 regularization across different feature scales via z-score standardization.
     """
-    stds = np.maximum(np.std(x_mat, axis=0), 1e-3)
-    x_std = x_mat / stds
-    x_sym = np.vstack([x_std, -x_std])
-    y_sym = np.concatenate([y, 1.0 - y])
-    n_features = x_sym.shape[1]
+    stds: Any = np.maximum(np.std(x_mat, axis=0), 1e-3)
+    x_std: Any = x_mat / stds
+    x_sym: Any = np.vstack([x_std, -x_std])
+    y_sym: Any = np.concatenate([y, 1.0 - y])
+    n_features = int(x_sym.shape[1])
 
     # Lipschitz upper bound for 0.25 * X^T X + 2*l2*I
     spec = float(np.linalg.norm(x_sym, ord=2) ** 2) * 0.25 + 2.0 * l2_reg
     lr = 1.0 / max(1.0, spec)
 
-    w = np.zeros(n_features, dtype=np.float64)
-    v = np.zeros(n_features, dtype=np.float64)
+    w: Any = np.zeros(n_features, dtype=np.float64)
+    v: Any = np.zeros(n_features, dtype=np.float64)
     t_k = 1.0
 
     for _ in range(max_iter):
-        z = np.clip(x_sym @ v, -20.0, 20.0)
-        p = 1.0 / (1.0 + np.exp(-z))
-        grad = x_sym.T @ (p - y_sym) + (2.0 * l2_reg) * v
-        w_next = np.maximum(0.0, v - lr * grad)
+        z: Any = np.clip(x_sym @ v, -20.0, 20.0)
+        p: Any = 1.0 / (1.0 + np.exp(-z))
+        grad: Any = x_sym.T @ (p - y_sym) + (2.0 * l2_reg) * v
+        w_next: Any = np.maximum(0.0, v - lr * grad)
         t_next = 0.5 * (1.0 + math.sqrt(1.0 + 4.0 * t_k * t_k))
         v = w_next + ((t_k - 1.0) / t_next) * (w_next - w)
-        if np.max(np.abs(w_next - w)) < 1e-8:
+        if float(np.max(np.abs(w_next - w))) < 1e-8:
             w = w_next
             break
         w = w_next
@@ -613,7 +617,7 @@ def _run_causal_feature_ablation(
         ("ban1", BAN1_V4_FEATURES),
         ("ban2", BAN2_V4_FEATURES),
     )
-    packed_ab_train: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, int, int, int]] = {}
+    packed_ab_train: dict[str, tuple[Any, Any, Any, int, int, int]] = {}
     for bkey, _fnames in bucket_spec_ab:
         tr_comb = fit_pool_pre_val[bkey] + fit_pool_val_h2[bkey]
         if len(tr_comb) >= 120:
@@ -628,11 +632,11 @@ def _run_causal_feature_ablation(
             eval_rows = fit_pool_2026[bkey]
             if not eval_rows:
                 continue
-            keep_m = np.asarray(
+            keep_m: Any = np.asarray(
                 [0.0 if fn_k in drop_feats else 1.0 for fn_k in fnames], dtype=np.float64
             )
             if bkey in packed_ab_train:
-                w_ab = _fit_softmax_nonneg_fista_packed(
+                w_ab: Any = _fit_softmax_nonneg_fista_packed(
                     packed_ab_train[bkey], l2_reg=6.0, steps=120, keep_mask=keep_m
                 )
             else:
@@ -646,9 +650,10 @@ def _run_causal_feature_ablation(
                     dtype=np.float64,
                 )
             for f_mat_e, y_idx_e in eval_rows:
-                logits_e = (f_mat_e.astype(np.float64) @ w_ab) * inv_t_ab
+                f_e_any: Any = f_mat_e
+                logits_e: Any = (f_e_any.astype(np.float64) @ w_ab) * inv_t_ab
                 l_max = float(np.max(logits_e))
-                ex_e = np.exp(logits_e - l_max)
+                ex_e: Any = np.exp(logits_e - l_max)
                 p_true_e = max(1e-6, float(ex_e[y_idx_e] / np.sum(ex_e)))
                 higher_cnt = int(np.sum(logits_e > logits_e[y_idx_e]))
                 if higher_cnt < 5:
@@ -696,14 +701,14 @@ def _fit_outcome_win_model(
     if len(x_train_rows) < 100 or len(x_test_rows) < 50:
         return weights_dict, outcome_eval
 
-    x_tr = np.asarray(x_train_rows, dtype=np.float64)
-    y_tr = np.asarray(y_train_rows, dtype=np.float64)
-    x_te = np.asarray(x_test_rows, dtype=np.float64)
-    y_te = np.asarray(y_test_rows, dtype=np.float64)
+    x_tr: Any = np.asarray(x_train_rows, dtype=np.float64)
+    y_tr: Any = np.asarray(y_train_rows, dtype=np.float64)
+    x_te: Any = np.asarray(x_test_rows, dtype=np.float64)
+    y_te: Any = np.asarray(y_test_rows, dtype=np.float64)
 
-    w_pre26 = _fit_nonneg_symmetric_l2_logistic(x_tr, y_tr, l2_reg=25.0)
-    w_elo_side = _fit_nonneg_symmetric_l2_logistic(x_tr[:, :3], y_tr, l2_reg=25.0)
-    w_side_only = _fit_nonneg_symmetric_l2_logistic(x_tr[:, 1:2], y_tr, l2_reg=15.0)
+    w_pre26: Any = _fit_nonneg_symmetric_l2_logistic(x_tr, y_tr, l2_reg=25.0)
+    w_elo_side: Any = _fit_nonneg_symmetric_l2_logistic(x_tr[:, :3], y_tr, l2_reg=25.0)
+    w_side_only: Any = _fit_nonneg_symmetric_l2_logistic(x_tr[:, 1:2], y_tr, l2_reg=15.0)
 
     p_full_list: list[float] = []
     p_full_rev_list: list[float] = []
@@ -712,8 +717,8 @@ def _fit_outcome_win_model(
     w_joint_pre26 = float(w_pre26[1] + w_pre26[2])
     w_joint_elo_pre26 = float(w_elo_side[1] + w_elo_side[2])
     for i_te in range(len(y_te)):
-        w_cur = w_pre26.copy()
-        w_base_cur = w_elo_side.copy()
+        w_cur: Any = w_pre26.copy()
+        w_base_cur: Any = w_elo_side.copy()
         if blue_n_run >= 40:
             p_b = (blue_w_run + 10.0) / (blue_n_run + 20.0)
             p_f = (fp_w_run + 10.0) / (fp_n_run + 20.0)
