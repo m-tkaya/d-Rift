@@ -5,6 +5,8 @@ profile:
   name: qodana.starter
 exclude:
   - name: PyShadowingNamesInspection
+  - name: PyTypeHintsInspection
+  - name: PyClassHasNoInitInspection
   - name: All
     paths:
       - .git

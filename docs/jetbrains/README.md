@@ -22,4 +22,4 @@ This folder stores **real, verifiable JetBrains workflow evidence** captured ins
 - `.idea/runConfigurations/dRift_Build_ETL.xml` — 1-click GRID ETL rebuild
 - `.idea/runConfigurations/dRift_MCP_Server.xml` — 1-click read-only stdio MCP server (`scripts/drift_mcp.py`) for JetBrains AI Assistant / Junie (6 deterministic scouting & exact-parity draft tools, `$0` runtime)
 - `.junie/guidelines.md` — Spec-driven safety constitution enforced during JetBrains Air / Junie sessions
-- `qodana.yaml` + `.github/workflows/ci.yml` + `jetbrains-plugin/` — Automated JetBrains Qodana (`2026.3`) static analysis + native Kotlin IntelliJ/PyCharm IDE plugin (`22/22` JUnit 5 + `buildPlugin`) + GitHub Actions CI (`36/36 pytest` + `94/94 vitest` + `22/22 Kotlin` = `152` automated tests)
+- `qodana.yaml` + `etl/qodana.yaml` + `.github/workflows/ci.yml` + `jetbrains-plugin/` — Automated JetBrains Qodana (`v2026.2` GA) static analysis + native Kotlin IntelliJ/PyCharm IDE plugin (`22/22` JUnit 5 + `buildPlugin`) + GitHub Actions CI (`36/36 pytest` + `94/94 vitest` + `22/22 Kotlin` = `152` automated tests)
