@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { TeamCrest } from "./TacticalPrimitives";
 import { t } from "@/lib/i18n";
 import { getTeamAliases, scoreEntityMatch } from "@/lib/search-engine";
+import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type { Locale, TeamIndexCard } from "@/lib/types";
 
 const REGIONS = ["ALL", "LCS / Americas", "LEC / EMEA", "LCK"] as const;
@@ -35,6 +36,8 @@ export function TeamSwitcherModal({
 }: TeamSwitcherModalProps) {
   const [region, setRegion] = useState<string>("ALL");
   const [query, setQuery] = useState("");
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(open, dialogRef);
 
   useEffect(() => {
     if (!open) return;
@@ -74,6 +77,7 @@ export function TeamSwitcherModal({
       aria-label={title}
     >
       <div
+        ref={dialogRef}
         className="flex max-h-[80vh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0B101C]/90 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -95,6 +99,9 @@ export function TeamSwitcherModal({
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#71717A]" />
             <input
+              id="team-switcher-search"
+              name="team-switcher-search"
+              aria-label={t(locale, "search_teams")}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}

@@ -429,10 +429,15 @@ export function computeLaneMatchupReads(params: {
   oppResolved: ResolvedPickRole[];
   ourLineup: Record<Role, PlayerProfile>;
   oppLineup: Record<Role, PlayerProfile>;
+  ourTeam?: TeamDossier;
+  oppTeam?: TeamDossier;
   model: DraftModelBundle;
   locale?: Locale;
 }): LaneMatchupRead[] {
-  const { ourResolved, oppResolved, ourLineup, oppLineup, model } = params;
+  const { ourResolved, oppResolved, ourLineup, oppLineup, ourTeam, oppTeam, model } = params;
+  const isSeason16 =
+    (ourTeam ? ourTeam.has_2026 !== false : true) ||
+    (oppTeam ? oppTeam.has_2026 !== false : true);
 
   const counterLookup = new Map<
     string,
@@ -502,8 +507,21 @@ export function computeLaneMatchupReads(params: {
     );
 
     if (ourChamp && oppChamp) {
+      const ourRoleProb = ourMeta?.role_probs[role] ?? 0;
+      const oppRoleProb = oppMeta?.role_probs[role] ?? 0;
+      const ourRosterGames = ourLineup[role]?.pool.find((p) => p.champion === ourChamp)?.games ?? 0;
+      const oppRosterGames = oppLineup[role]?.pool.find((p) => p.champion === oppChamp)?.games ?? 0;
+      const ourSevereOffRole = ourRoleProb < 0.05 && ourRosterGames === 0;
+      const oppSevereOffRole = oppRoleProb < 0.05 && oppRosterGames === 0;
+
       const gd = directPro?.avgGd14 ?? null;
-      if (weOutscale && directPro && gd !== null) {
+      if (ourSevereOffRole && !oppSevereOffRole) {
+        verdictTone = "opp";
+        verdictBadge = "Off-Role Mismatch ↓";
+      } else if (oppSevereOffRole && !ourSevereOffRole) {
+        verdictTone = "our";
+        verdictBadge = "Opp Off-Role ↑";
+      } else if (weOutscale && directPro && gd !== null) {
         verdictTone = "even";
         verdictBadge = `Outscales (${gd}g · +${directPro.eloEdgePp}pp)`;
       } else if (oppOutscales && directPro && gd !== null) {
@@ -530,7 +548,18 @@ export function computeLaneMatchupReads(params: {
     let objectiveNote = "";
 
     if (ourChamp && oppChamp) {
-      if (directPro && directPro.games >= 3) {
+      const ourRoleProb = ourMeta?.role_probs[role] ?? 0;
+      const oppRoleProb = oppMeta?.role_probs[role] ?? 0;
+      const ourRosterGames = ourLineup[role]?.pool.find((p) => p.champion === ourChamp)?.games ?? 0;
+      const oppRosterGames = oppLineup[role]?.pool.find((p) => p.champion === oppChamp)?.games ?? 0;
+      const ourSevereOffRole = ourRoleProb < 0.05 && ourRosterGames === 0;
+      const oppSevereOffRole = oppRoleProb < 0.05 && oppRosterGames === 0;
+
+      if (ourSevereOffRole && !oppSevereOffRole) {
+        summaryLine = `Severe off-role lane alert: ${ourChamp} has 0% pro ${role.toUpperCase()} share (0 starter games) into standard ${oppChamp}.`;
+      } else if (oppSevereOffRole && !ourSevereOffRole) {
+        summaryLine = `Punish off-role ${oppChamp} (0% pro ${role.toUpperCase()} share) with ${ourChamp}'s standard lane/jungle kit.`;
+      } else if (directPro && directPro.games >= 3) {
         const gdStr =
           directPro.avgGd14 !== null
             ? `${directPro.avgGd14 >= 0 ? "+" : ""}${directPro.avgGd14}g`
@@ -548,10 +577,12 @@ export function computeLaneMatchupReads(params: {
         summaryLine = `No 3+ game direct pro sample for ${ourChamp} vs ${oppChamp} — reading lane from early prio (${ourEarlyPrio}/3 vs ${oppEarlyPrio}/3) and scaling (${ourScaling}/3 vs ${oppScaling}/3).`;
       }
 
+      const scuttleTime = isSeason16 ? "2:55" : "3:30";
+      const grubsTime = isSeason16 ? "8:00" : "6:00";
       const timingTarget =
         role === "top" || role === "mid" || role === "jungle"
-          ? "2:55 Scuttle & 8:00 Voidgrubs"
-          : "2:55 Bot Scuttle & First Dragon";
+          ? `${scuttleTime} Scuttle & ${grubsTime} Voidgrubs`
+          : `${scuttleTime} Bot Scuttle & First Dragon`;
 
       if (earlyPrioAdvantage === "ours") {
         objectiveNote = `Wave-shove priority favors you — ${ourChamp} gets first move to ${timingTarget}.`;
@@ -877,6 +908,10 @@ export function computeCompWinCondition(params: {
   let headline = "";
   let clashPlan = "";
   const oppName = oppTeam?.team_name ?? "Opponent";
+  const isSeason16 =
+    (params.ourTeam ? params.ourTeam.has_2026 !== false : true) ||
+    (oppTeam ? oppTeam.has_2026 !== false : true);
+  const grubsClock = isSeason16 ? "8:00" : "6:00";
 
   if (!ready) {
     headline = "Win Condition: Activates once both sides lock 2+ champions";
@@ -884,7 +919,7 @@ export function computeCompWinCondition(params: {
       "As picks lock in, d-Rift classifies both comps' win conditions and identifies who owns the late-game clock.";
   } else if (clockOwner === "opp") {
     headline = `Clock favors ${oppName} — build a lead before 25 minutes`;
-    clashPlan = `Press early tempo with ${ourIdentity.label} through 8:00 Voidgrubs, plates, and river skirmishes; letting ${oppName} (${oppIdentity.label}) reach 3 items hands them 5v5 fights.`;
+    clashPlan = `Press early tempo with ${ourIdentity.label} through ${grubsClock} Voidgrubs, plates, and river skirmishes; letting ${oppName} (${oppIdentity.label}) reach 3 items hands them 5v5 fights.`;
   } else if (clockOwner === "ours") {
     headline = "Late-game clock is yours — stabilize early and win 25m+ fights";
     clashPlan = `${oppName} (${oppIdentity.label}) must snowball early. Avoid coin-flip 0–14m skirmishes and trade cross-map; your ${ourIdentity.label} takes over Baron and 3rd+ Dragon fights.`;
@@ -1631,9 +1666,10 @@ export function generateAutoStageRules(params: {
       (c.when_burned_fallbacks?.length ?? 0) > 0
   );
   if (denial && denial.champion && denial.when_burned_fallbacks) {
-    const topFallbacks = denial.when_burned_fallbacks.slice(0, 2);
-    const hasWinningFallback =
-      topFallbacks.length > 0 && topFallbacks[0].games >= 2 && topFallbacks[0].wr >= 0.5;
+    const rawSlice = denial.when_burned_fallbacks.slice(0, 2);
+    const winningOnly = rawSlice.filter((f) => f.games >= 2 && f.wr >= 0.5);
+    const topFallbacks = winningOnly.length > 0 ? winningOnly : rawSlice;
+    const allProven = topFallbacks.length > 0 && topFallbacks.every((f) => f.games >= 2 && f.wr >= 0.5);
     const fb = topFallbacks
       .map((f) => `${f.champion} (${f.games}g, ${Math.round(f.wr * 100)}%)`)
       .join(" / ");
@@ -1641,7 +1677,7 @@ export function generateAutoStageRules(params: {
       id: `auto-denial-${oppTeam.team_id}`,
       teamId: oppTeam.team_id,
       ifCondition: `${denial.champion} is banned or burned vs ${oppTeam.team_name}`,
-      thenAction: `Prep for ${denial.player_name}'s ${hasWinningFallback ? "proven" : "most frequent"} fallback: ${fb}`,
+      thenAction: `Prep for ${denial.player_name}'s ${allProven ? "proven" : "most frequent"} fallback: ${fb}`,
       createdAt: "GRID",
       auto: true,
     });
@@ -1652,7 +1688,9 @@ export function generateAutoStageRules(params: {
   );
   if (protect) {
     const ourPl = Object.values(effOurLineup).find((p) => p.player_name === protect.player_name);
-    const backup = ourPl?.pool.find((p) => p.champion !== protect.champion && p.games >= 2);
+    const backup = ourPl?.pool.find(
+      (p) => p.champion !== protect.champion && p.games >= 2 && p.raw_wr >= 0.5
+    );
     rules.push({
       id: `auto-protect-${ourTeam.team_id}`,
       teamId: oppTeam.team_id,
@@ -1665,10 +1703,13 @@ export function generateAutoStageRules(params: {
     });
   }
 
+  const isPureSeason15 = ourTeam.has_2026 === false && oppTeam.has_2026 === false;
   rules.push({
     id: `auto-rofs-${oppTeam.team_id}`,
     teamId: oppTeam.team_id,
-    ifCondition: "We hold 2026 First Selection after a loss",
+    ifCondition: isPureSeason15
+      ? "We hold post-loss Side Selection (or First Selection sim)"
+      : "We hold 2026 First Selection after a loss",
     thenAction: `${rofsMinimax.recommended.choiceLabel} → ${rofsMinimax.recommended.resultingCellLabel} (${(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% Minimax floor)`,
     createdAt: "GRID",
     auto: true,
@@ -4048,13 +4089,14 @@ export function applyCoachPickCompGuard(params: {
   );
 
   const nPicked = actingPicks.length;
-  // Tightened primary tank guard: 2 bruisers (frontline <= 2) can NO LONGER bypass tankless protection!
+  const isLastFrontSlot = openFrontRoles.length === 1;
+  // Tightened primary tank guard: 2 bruisers (frontline <= 2) can NO LONGER bypass tankless protection,
+  // including when Top+Jungle already locked 2 bruisers leaving Support as the final open frontline slot!
   const criticalTankless =
     allyTrueTanks === 0 &&
     maxAllyFront <= 2 &&
     openFrontRoles.length > 0 &&
-    (nPicked >= 3 || (nPicked >= 2 && maxAllyFront <= 1));
-  const isLastFrontSlot = openFrontRoles.length === 1;
+    (nPicked >= 3 || (nPicked >= 2 && (maxAllyFront <= 1 || isLastFrontSlot)));
   const softNeedsFront =
     !criticalTankless &&
     nPicked >= 2 &&
@@ -4613,6 +4655,19 @@ export function applyCoachPickCompGuard(params: {
       ...x,
       compGuardNote: x.compGuardNote ?? fallbackOverrideNote,
       compGuardApplied: x.compGuardApplied || isTop1Override,
+      // Guarantee visible Comp Guard factor row whenever CompGuard promotes a candidate to #1
+      factors:
+        isTop1Override && !(x.factors ?? []).some((f) => f.label === "Comp Guard")
+          ? [
+              ...(x.factors ?? []).slice(0, 3),
+              {
+                label: "Comp Guard",
+                value: Number(
+                  Math.max(0.15, x.score - (rawTop1Guarded?.score ?? x.score - 0.35)).toFixed(2)
+                ),
+              },
+            ]
+          : x.factors,
       probability: Number(Math.min(0.85, Math.max(0.005, expsAll[idx] / totalZ)).toFixed(5)),
     };
   });
@@ -5174,8 +5229,19 @@ export function computeCoordinatedCompPackages(params: {
   const rawCandidates: ScoredCandidatePkg[] = [];
 
   const registerPkg = (pkg: CoordinatedCompPackage, archetypeBonus: number) => {
-    const entries = Object.entries(pkg.changes) as Array<[Role, string]>;
+    let entries = Object.entries(pkg.changes) as Array<[Role, string]>;
     if (entries.length < minOpenSlotCount) return;
+    // Clamp coordinated packages strictly to 2..4 slots (never a 5-slot full-team overwrite)
+    if (entries.length > 4) {
+      entries = entries.slice(0, 4);
+      const trimmedChanges = Object.fromEntries(entries) as Partial<Record<Role, string>>;
+      pkg = {
+        ...pkg,
+        slotCount: 4,
+        changes: trimmedChanges,
+        title: pkg.title.replace(/^5-Slot/, "4-Slot"),
+      };
+    }
     const comfortAvg =
       entries.reduce((acc, [r, ch]) => acc + starterScoreOf(r, ch), 0) / entries.length;
     rawCandidates.push({ pkg, archetypeBonus, comfortAvg });
@@ -6985,11 +7051,29 @@ export function computeBot2v2MatchupRead(params: {
 
   const ourPairStr = [ourBot, ourSup].filter(Boolean).join(" + ") || "Open Bot";
   const oppPairStr = [oppBot, oppSup].filter(Boolean).join(" + ") || "Open Bot";
+  const ourAllies = ourResolved.map((r) => r.champion);
+  const oppAllies = oppResolved.map((r) => r.champion);
+  const oppEngageTotal = oppAllies.reduce((acc, ch) => acc + (model.champions[ch]?.engage ?? 0), 0);
+  const ourEngageTotal = ourAllies.reduce((acc, ch) => acc + (model.champions[ch]?.engage ?? 0), 0);
+  const ourDuoEval =
+    ourBot && ourSup
+      ? evaluateBotSupDuo(ourBot, ourSup, oppEngageTotal, ourAllies, model)
+      : null;
+  const oppDuoEval =
+    oppBot && oppSup
+      ? evaluateBotSupDuo(oppBot, oppSup, ourEngageTotal, oppAllies, model)
+      : null;
 
   let verdictBadge: string;
   let summaryLine: string;
 
-  if (oppCount === 0) {
+  if (ourDuoEval?.warning) {
+    verdictBadge = "2v2 Synergy Clash";
+    summaryLine =
+      oppCount === 0
+        ? `${ourPairStr}: ${ourDuoEval.warning} — opponent bot lane still open.`
+        : `${ourPairStr} vs ${oppPairStr}: ${ourDuoEval.warning}.`;
+  } else if (oppCount === 0) {
     verdictBadge =
       ourStyle === "Poke / Push"
         ? "2v2 Push Prio"
@@ -7000,8 +7084,8 @@ export function computeBot2v2MatchupRead(params: {
             : "2v2 Locked";
     summaryLine = `${ourPairStr} (${ourStyle}) locked${ourPairSynergy ? ` · ${ourPairSynergy.lift.toFixed(1)}× pro duo (${ourPairSynergy.games}g)` : ""} — opponent bot lane still open.`;
   } else if (ourCount === 0) {
-    verdictBadge = "Opp 2v2 Shown";
-    summaryLine = `${oppTeam?.team_name ?? "Opponent"} showed ${oppPairStr} (${oppStyle})${oppPairSynergy ? ` · ${oppPairSynergy.lift.toFixed(1)}× pro duo (${oppPairSynergy.games}g)` : ""} — answer with lane counter or 2v2 match.`;
+    verdictBadge = oppDuoEval?.warning ? "Opp 2v2 Clash" : "Opp 2v2 Shown";
+    summaryLine = `${oppTeam?.team_name ?? "Opponent"} showed ${oppPairStr} (${oppStyle})${oppDuoEval?.warning ? ` · ${oppDuoEval.warning}` : oppPairSynergy ? ` · ${oppPairSynergy.lift.toFixed(1)}× pro duo (${oppPairSynergy.games}g)` : ""} — answer with lane counter or 2v2 match.`;
   } else if (prioOwner === "ours") {
     verdictBadge =
       ourStyle === "Poke / Push"
@@ -7009,7 +7093,7 @@ export function computeBot2v2MatchupRead(params: {
         : ourStyle === "Hard Engage / All-In"
           ? "All-In Kill Threat"
           : "2v2 Push Prio";
-    summaryLine = `${ourPairStr} (${ourStyle}) holds Lv2 wave & First Drake prio over ${oppPairStr} (${oppStyle})${oppStyle === "Hard Engage / All-In" ? " — respect Lv2/Lv6 all-in windows" : ""}${ourPairSynergy ? ` · ${ourPairSynergy.lift.toFixed(1)}× pro duo (${ourPairSynergy.games}g)` : ""}.`;
+    summaryLine = `${ourPairStr} (${ourStyle}) holds Lv2 wave & First Drake prio over ${oppPairStr} (${oppStyle})${oppDuoEval?.warning ? ` (punish enemy ${oppDuoEval.warning.replace(/^Bot–Sup mismatch:\s*|^Weak Bot–Sup:\s*/i, "")})` : oppStyle === "Hard Engage / All-In" ? " — respect Lv2/Lv6 all-in windows" : ""}${ourPairSynergy ? ` · ${ourPairSynergy.lift.toFixed(1)}× pro duo (${ourPairSynergy.games}g)` : ""}.`;
   } else if (prioOwner === "opp") {
     verdictBadge = ourStyle === "Hyper-Scale / Peel" ? "Scale 2v2" : "Opp 2v2 Prio ↓";
     summaryLine = `${oppPairStr} (${oppStyle}) holds early Lv2 & Drake push prio over ${ourPairStr} (${ourStyle})${ourStyle === "Hyper-Scale / Peel" ? " — absorb waves and scale to 2+ items" : " — track jungle proximity before contesting wave"}${oppPairSynergy ? ` · opp ${oppPairSynergy.lift.toFixed(1)}× duo (${oppPairSynergy.games}g)` : ""}.`;

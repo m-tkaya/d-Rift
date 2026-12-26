@@ -234,6 +234,8 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                   {id}
                 </span>
                 <input
+                  id={`branch-label-${id}`}
+                  name={`branch-label-${id}`}
                   type="text"
                   value={inputVal}
                   onChange={(e) => onChangeBranchName(id, e.target.value)}

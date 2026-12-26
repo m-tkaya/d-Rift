@@ -210,7 +210,7 @@ def _parse_single_series_file(
                                 kag = pl.get("killAssistsGiven")
                                 if isinstance(kag, (int, float)):
                                     cur_assists_snapshot[pid_s] = int(kag)
-                                nw = pl.get("netWorth") or pl.get("totalMoneyEarned") or pl.get("money")
+                                nw = pl.get("totalMoneyEarned") or pl.get("netWorth") or pl.get("money")
                                 xp = pl.get("experiencePoints")
                                 if isinstance(nw, (int, float)) and nw > 0:
                                     frame_nw[pid_s] = int(nw)
@@ -218,11 +218,14 @@ def _parse_single_series_file(
                                     frame_xp[pid_s] = int(xp)
 
                         # Synchronized closest-frame snapshot capture across >=8 players
+                        # Prefer full 10-player frames and allow same-second settled updates (`d == best_delta`).
                         if len(frame_nw) >= 8:
                             # Record 3-minute Team Gold Diff curve checkpoints (0..End)
                             if cur_clock >= 60:
                                 min_b = (cur_clock // 180) * 3
-                                if min_b not in team_gold_buckets[key_s]:
+                                if min_b not in team_gold_buckets[key_s] or (
+                                    cur_clock == min_b and len(frame_nw) == 10
+                                ):
                                     t_sums: dict[str, int] = defaultdict(int)
                                     for p_k, nw_v in frame_nw.items():
                                         p_tid = player_team_hint[key_s].get(p_k, "")
@@ -232,15 +235,27 @@ def _parse_single_series_file(
                                         team_gold_buckets[key_s][min_b] = dict(t_sums)
 
                             d8 = abs(cur_clock - 480)
-                            if d8 <= 45 and d8 < best_delta_8m[key_s]:
+                            prev_8_len = len(gold_at_8m.get(key_s, ()))
+                            if d8 <= 45 and (
+                                d8 < best_delta_8m[key_s]
+                                or (d8 == best_delta_8m[key_s] and len(frame_nw) >= prev_8_len)
+                            ):
                                 best_delta_8m[key_s] = d8
                                 gold_at_8m[key_s] = dict(frame_nw)
                             d10 = abs(cur_clock - 600)
-                            if d10 <= 45 and d10 < best_delta_10m[key_s]:
+                            prev_10_len = len(gold_at_10m.get(key_s, ()))
+                            if d10 <= 45 and (
+                                d10 < best_delta_10m[key_s]
+                                or (d10 == best_delta_10m[key_s] and len(frame_nw) >= prev_10_len)
+                            ):
                                 best_delta_10m[key_s] = d10
                                 gold_at_10m[key_s] = dict(frame_nw)
                             d14 = abs(cur_clock - 840)
-                            if d14 <= 45 and d14 < best_delta_14m[key_s]:
+                            prev_14_len = len(gold_at_14m.get(key_s, ()))
+                            if d14 <= 45 and (
+                                d14 < best_delta_14m[key_s]
+                                or (d14 == best_delta_14m[key_s] and len(frame_nw) >= prev_14_len)
+                            ):
                                 best_delta_14m[key_s] = d14
                                 gold_at_14m[key_s] = dict(frame_nw)
                                 snap_clock_14m[key_s] = cur_clock
@@ -249,7 +264,11 @@ def _parse_single_series_file(
                         # npcRespawnClock/level/kill frames rather than every gold frame in 2026 feeds!)
                         if len(frame_xp) >= 8:
                             d14_xp = abs(cur_clock - 840)
-                            if d14_xp <= 90 and d14_xp < best_xp_delta_14m[key_s]:
+                            prev_xp_len = len(xp_at_14m.get(key_s, ()))
+                            if d14_xp <= 90 and (
+                                d14_xp < best_xp_delta_14m[key_s]
+                                or (d14_xp == best_xp_delta_14m[key_s] and len(frame_xp) >= prev_xp_len)
+                            ):
                                 best_xp_delta_14m[key_s] = d14_xp
                                 xp_at_14m[key_s] = dict(frame_xp)
 
@@ -562,7 +581,7 @@ def _parse_single_series_file(
                         "wards_cleared": wards_cleared,
                         "control_wards": int(control_wards.get(key, {}).get(pid_s, 0)),
                         "oracle_lens_sec": min(ol_clks) if ol_clks else None,
-                        "net_worth": int(pl.get("netWorth") or pl.get("totalMoneyEarned") or 0),
+                        "net_worth": int(pl.get("totalMoneyEarned") or pl.get("netWorth") or 0),
                         "gpm": round(float(pl.get("moneyPerMinute") or 0.0), 1),
                         "gold_pct": round(float(pl.get("moneyPercentage") or 0.0), 2),
                         "vision_score": round(float(pl.get("visionScore") or 0.0), 1),

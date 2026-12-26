@@ -2417,6 +2417,8 @@ export function DraftCockpitView({
                     ))}
                   </div>
                   <input
+                    id="draft-coach-note-target"
+                    name="draft-coach-note-target"
                     type="text"
                     aria-label="Coach note target"
                     value={noteTarget}
@@ -2431,6 +2433,8 @@ export function DraftCockpitView({
                     className="w-36 rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-[#71717A] focus:border-[#3B82F6] focus:outline-none"
                   />
                   <input
+                    id="draft-coach-note-text"
+                    name="draft-coach-note-text"
                     type="text"
                     aria-label="Coach note text"
                     value={noteDraftText}
@@ -2511,6 +2515,8 @@ export function DraftCockpitView({
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
               <input
+                id="pro-replay-turn-scrubber"
+                name="pro-replay-turn-scrubber"
                 type="range"
                 min={0}
                 max={replayGameObj.draft_actions.length}

@@ -20,6 +20,7 @@ import { ChampAvatar } from "./ChampAvatar";
 import { TeamCrest } from "./TacticalPrimitives";
 import { resolveSymmetricH2H } from "@/lib/brief-engine";
 import { roleLabel } from "@/lib/i18n";
+import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import {
   detectSmartSearchIntent,
   getChampionAliases,
@@ -93,6 +94,8 @@ export function CommandSearchModal({
 }: CommandSearchModalProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<SearchCategory>("all");
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(open, dialogRef);
   const [recentQueries, setRecentQueries] = useState<string[]>([]);
   const [activeFlatIdx, setActiveFlatIdx] = useState<number>(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -517,6 +520,7 @@ export function CommandSearchModal({
       aria-label="Global Omni-Search"
     >
       <div
+        ref={dialogRef}
         className="flex max-h-[84vh] w-full max-w-[800px] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0D0D11] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -525,6 +529,9 @@ export function CommandSearchModal({
           <Search className="h-4.5 w-4.5 shrink-0 text-[#60A5FA]" />
           <input
             ref={inputRef}
+            id="command-omni-search"
+            name="command-omni-search"
+            aria-label="Global Omni-Search query"
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

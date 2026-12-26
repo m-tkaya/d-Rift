@@ -183,27 +183,37 @@ def _export_live_model_tables(
 
         is_flex = sum(1 for r, p in rp_cn.items() if p >= 0.18) >= 2
         is_frontline_tank = tr.is_tank or tr.frontline >= 3
+        is_fragile_low_prio = tr.frontline <= 1 and tr.early_prio <= 1 and tr.peel == 0
+        emp_blind_share = (blind_g / slot_n) if slot_n >= 8 else exp_blind
         struct_resilience = 0.0
-        if is_frontline_tank or (tr.peel >= 3 and tr.damage in ("UTIL", "TANK")):
+        if is_fragile_low_prio:
+            # Fragile low-prio melee/scaling solo-laners (Yone, Kassadin, Kayle) carry real blind counter risk
+            struct_resilience -= 0.075
+        elif is_frontline_tank:
+            # Weakside/frontline tanks (Ornn, Galio, K'Sante, Sejuani, Skarner, Braum) retain full
+            # structural resilience even when drafted in Phase 2 to conceal comp shape.
             struct_resilience += 0.085
+        elif tr.peel >= 3 and tr.damage == "UTIL" and emp_blind_share >= 0.42 and tot_p >= 120:
+            struct_resilience += 0.055
         elif tr.range_poke >= 2 and tr.waveclear >= 2 and tr.early_prio >= 2:
-            struct_resilience += 0.045
+            struct_resilience += 0.048
         elif tr.frontline <= 1 and tr.range_poke == 0 and tr.peel <= 1 and not is_flex:
             struct_resilience -= 0.065
-        elif tr.frontline <= 1 and tr.range_poke <= 1 and tr.peel == 0 and tr.early_prio <= 1:
-            # Fragile low-prio melee solo-laners (e.g. Yone/Kassadin) carry real blind counter risk
-            struct_resilience -= 0.055
         elif tr.early_prio == 0 and tr.frontline <= 1:
-            # Extreme weak-early hyper-scalers (Kayle/Aurelion Sol/Smolder-like) punished in blind
             struct_resilience -= 0.055
 
         # Proven stage blind volume bonus (pros repeatedly lock this champ blind across 20-80+ games)
-        stage_blind_trust = 0.055 * min(1.0, blind_g / 60.0)
+        stage_blind_trust = 0.065 * min(1.0, blind_g / 55.0)
         # Weakside tanks are often held for Phase 2 to conceal comp shape rather than due to lane fragility;
         # similarly, high-volume pro blind staples (>=40 blind games like Skarner/Nautilus) shouldn't be
         # branded "Volatile blind" solely from patch-level negative win residuals.
-        blind_rate_w = 0.28 if is_frontline_tank else 0.45
+        blind_rate_w = 0.30 if is_frontline_tank else 0.46
         eff_blind_resid = max(-0.04, blind_resid_eb) if blind_g >= 40 else blind_resid_eb
+        flex_bonus = (
+            0.050 * min(1.0, emp_blind_share / 0.42)
+            if (is_flex and not is_fragile_low_prio)
+            else 0.0
+        )
 
         if tot_p == 0:
             blind_safety = 0.40
@@ -212,16 +222,16 @@ def _export_live_model_tables(
                 0.545
                 + blind_rate_w * blind_rate_rel
                 + 0.20 * p1_rate_rel
-                + 0.80 * eff_blind_resid
-                + 0.38 * p1_resid_eb
-                + (0.055 if is_flex else 0.0)
+                + 0.72 * eff_blind_resid
+                + 0.34 * p1_resid_eb
+                + flex_bonus
                 + struct_resilience
                 + stage_blind_trust
                 + 0.45 * max(-0.14, worst_ctr)
             )
-            sample_conf = min(1.0, tot_p / 14.0)
+            sample_conf = min(1.0, tot_p / 18.0)
             blind_safety = round(
-                max(0.18, min(0.92, 0.50 * (1.0 - sample_conf) + raw_blind * sample_conf)),
+                max(0.18, min(0.92, 0.43 * (1.0 - sample_conf) + raw_blind * sample_conf)),
                 3,
             )
 
@@ -356,8 +366,9 @@ def _export_live_model_tables(
             base_c1 = hist.champ_resid_sum[c1] / (hist.champ_total_picks[c1] + 12.0)
             base_c2 = hist.champ_resid_sum[c2] / (hist.champ_total_picks[c2] + 12.0)
             # Unbiased EB-shrunk Delta2 synergy edge (removes Elo AND both champions' independent base strength)
+            # Exclude negative anti-synergies (`edge < -0.012`) from positive "Top 2v2 Synergies" display table.
             edge = round((hist.duo_resid_sum[(c1, c2)] - dn * 0.5 * (base_c1 + base_c2)) / (dn + 8.0), 4)
-            if lift >= 1.35 or abs(edge) >= 0.03:
+            if (lift >= 1.35 and edge >= -0.012) or edge >= 0.03:
                 synergy_pairs.append(
                     {
                         "a": c1,
@@ -368,7 +379,7 @@ def _export_live_model_tables(
                         "duo_lock_threat": bool(dn >= 7 and lift >= 1.75 and edge >= -0.01),
                     }
                 )
-    synergy_pairs.sort(key=lambda x: (x["duo_lock_threat"], x["games"] * x["lift"]), reverse=True)
+    synergy_pairs.sort(key=lambda x: (-int(x["duo_lock_threat"]), -(x["games"] * x["lift"]), x["a"], x["b"]))
 
     counter_lifts: dict[str, float] = {}
     counter_responses: list[dict[str, Any]] = []

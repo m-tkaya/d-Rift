@@ -423,10 +423,10 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
         (
             "2026-01-01",
             "2026-12-31",
-            "Caedrel",
-            ("Molecule",),
+            "YamatoCannon",
+            ("Caedrel", "Shaves", "Molecule"),
             "2026 LEC Versus Regime",
-            "Los Ratones coaching & analytical desk",
+            "Los Ratones LEC Versus 2026 head coach YamatoCannon with Caedrel, Shaves & Molecule",
         ),
     ],
     # === LCK 2025 ===
@@ -522,12 +522,20 @@ VERIFIED_REGIMES: dict[str, list[tuple[str, str, str, tuple[str, ...], str, str]
     ],
     "DN FREECS": [
         (
-            "2025-01-01",
+            "2025-07-01",
             "2025-12-31",
+            "oDin",
+            ("RapidStar",),
+            "2025 LCK Split 3 Regime",
+            "DN Freecs 2025 LCK Split 3 head coach transition to oDin",
+        ),
+        (
+            "2025-01-01",
+            "2025-06-30",
             "RapidStar",
             ("oDin",),
-            "2025 LCK Regime",
-            "DN Freecs 2025 LCK staff",
+            "2025 LCK Splits 1–2 Regime",
+            "DN Freecs 2025 LCK Cup & Rounds 1–2 staff",
         ),
     ],
 }

@@ -14,7 +14,7 @@ export const viewport: Viewport = {
   themeColor: "#0E1014",
 };
 
-const PRE_PAINT_THEME_SCRIPT = `(function(){try{var t=window.localStorage.getItem("drift_theme_v1");if(t==="dark"){var d=document.documentElement;d.dataset.theme="dark";d.classList.add("theme-switching");}}catch(e){}})();`;
+const PRE_PAINT_THEME_SCRIPT = `(function(){try{var d=document.documentElement;var t=window.localStorage.getItem("drift_theme_v1");if(t==="dark"){d.dataset.theme="dark";d.classList.add("theme-switching");}if(window.localStorage.getItem("drift_tour_seen_v6")){d.dataset.tourSeen="1";}}catch(e){}})();`;
 
 export default function RootLayout({
   children,

@@ -36,6 +36,7 @@ dependencies {
         }
 
         bundledPlugin("com.intellij.modules.json")
+        pluginVerifier()
         testFramework(TestFrameworkType.Platform)
     }
 }
@@ -43,7 +44,7 @@ dependencies {
 intellijPlatform {
     pluginConfiguration {
         id = "com.drift.esports.jetbrains"
-        name = "d-Rift — Pro LoL Fearless Draft Coach & Linter"
+        name = "d-Rift - Pro LoL Fearless Draft Coach & Linter"
         version = project.version.toString()
         description = """
             Native JetBrains IDE companion for d-Rift (Cloud9 x JetBrains Sky's The Limit Hackathon 2026).
@@ -59,7 +60,12 @@ intellijPlatform {
 
         ideaVersion {
             sinceBuild = "251"
-            untilBuild = "263.*"
+        }
+    }
+
+    pluginVerification {
+        ides {
+            recommended()
         }
     }
 

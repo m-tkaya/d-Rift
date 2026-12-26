@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -16,6 +16,7 @@ import {
 import { ChampAvatar } from "./ChampAvatar";
 import { ROLES } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
+import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type {
   DraftModelBundle,
   FilmRoomQuery,
@@ -67,6 +68,8 @@ export function PatchIntelDrawer({
   const [selectedEvent, setSelectedEvent] = useState<string>(
     initialTournament || patchIntel.tournaments[0]?.event || ""
   );
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(open, dialogRef);
 
   useEffect(() => {
     if (!open) return;
@@ -129,6 +132,7 @@ export function PatchIntelDrawer({
       aria-label={t(locale, "patch_intel_title")}
     >
       <div
+        ref={dialogRef}
         className="flex h-full w-full max-w-[820px] flex-col border-l border-white/[0.08] bg-[#0D0D10] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -196,6 +200,8 @@ export function PatchIntelDrawer({
 
           {mode === "patch" && activePatchRec && (
             <select
+              id="patch-intel-select-patch"
+              name="patch-intel-select-patch"
               aria-label="Select Patch"
               value={activePatchRec.patch}
               onChange={(e) => setSelectedPatch(e.target.value)}
@@ -211,6 +217,8 @@ export function PatchIntelDrawer({
 
           {mode === "tournament" && activeTournamentRec && (
             <select
+              id="patch-intel-select-tournament"
+              name="patch-intel-select-tournament"
               aria-label="Select Tournament"
               value={activeTournamentRec.event}
               onChange={(e) => setSelectedEvent(e.target.value)}

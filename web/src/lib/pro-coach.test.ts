@@ -3122,4 +3122,142 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(adFlag?.label).toContain("Heavy AD (4+ AD)");
     expect(adFlag?.label).not.toContain("0 AP");
   });
+
+  it("enforces Phase 4 audit invariants: linear comfortSlider log-odds, Bot 2v2 anti-synergy clash warning, 0/1892 losing [PROTECT] picks, severe off-role lane alerts, and 2..4 slot packages", () => {
+    // 1. Monotonic & kink-free comfortSlider (0 -> 50 -> 100) pairwise log-odds
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const fpP1 = sched[6];
+    const runAtSlider = (slider: number) =>
+      recommendSlotActions({
+        slot: fpP1,
+        actingTeam: c9,
+        oppTeam: lyon,
+        actingLineup: c9.active_lineup,
+        oppLineup: lyon.active_lineup,
+        actingPicks: [],
+        oppPicks: [],
+        unavailable: new Set(["Yone", "Ambessa", "Aurora", "Vi", "Varus", "Rell"]),
+        comfortSlider: slider,
+        model,
+        limit: 180,
+      });
+    const r0 = runAtSlider(0);
+    const r50 = runAtSlider(50);
+    const r100 = runAtSlider(100);
+    const comfortChamp =
+      c9.active_lineup.mid.pool
+        .slice()
+        .filter((p) => p.games >= 4 && (model.champions[p.champion]?.patch_presence ?? 1) < 0.35)
+        .sort((a, b) => b.games - a.games)[0]?.champion ??
+      c9.active_lineup.mid.pool[0].champion;
+    const zeroGameHighMeta =
+      Object.values(model.champions)
+        .filter(
+          (ch) =>
+            ch.name !== comfortChamp &&
+            !["Yone", "Ambessa", "Aurora", "Vi", "Varus", "Rell"].includes(ch.name) &&
+            (ch.role_probs.mid ?? 0) >= 0.35 &&
+            !Object.values(c9.active_lineup).some((pl) => pl.pool.some((p) => p.champion === ch.name))
+        )
+        .sort((a, b) => b.patch_presence - a.patch_presence)[0]?.name ?? "Hwei";
+    const scoreDiff = (arr: typeof r0) =>
+      arr.find((x) => x.champion === comfortChamp)!.score -
+      arr.find((x) => x.champion === zeroGameHighMeta)!.score;
+    const sd0 = scoreDiff(r0);
+    const sd50 = scoreDiff(r50);
+    const sd100 = scoreDiff(r100);
+    expect(sd50).toBeGreaterThan(sd0);
+    expect(sd100).toBeGreaterThan(sd50);
+    expect(Math.abs((sd50 - sd0) - (sd100 - sd50))).toBeLessThan(1e-4);
+
+    // 2. Bot 2v2 anti-synergy clash surfaced cleanly on Ziggs+Lulu and Kalista+Lulu
+    const ziggsLulu = computeBot2v2MatchupRead({
+      ourResolved: resolveTeamRolesAndFlex(["Ziggs", "Lulu"], model, c9).resolvedPicks,
+      oppResolved: resolveTeamRolesAndFlex(["Kai'Sa", "Rell"], model, lyon).resolvedPicks,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    })!;
+    expect(ziggsLulu.verdictBadge).toBe("2v2 Synergy Clash");
+
+    const kalistaLulu = computeBot2v2MatchupRead({
+      ourResolved: resolveTeamRolesAndFlex(["Kalista", "Lulu"], model, c9).resolvedPicks,
+      oppResolved: resolveTeamRolesAndFlex(["Kai'Sa", "Rell"], model, lyon).resolvedPicks,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    })!;
+    expect(kalistaLulu.verdictBadge).toBe("2v2 Synergy Clash");
+
+    // 3. Severe <5% off-role lane mismatch alert
+    const sorakaTopResolved = resolveTeamRolesAndFlex(
+      ["Soraka"],
+      model,
+      c9,
+      c9.active_lineup,
+      "en",
+      { Soraka: "top" }
+    ).resolvedPicks;
+    const ornnTopResolved = resolveTeamRolesAndFlex(["Ornn"], model, lyon).resolvedPicks;
+    const offRoleLanes = computeLaneMatchupReads({
+      ourResolved: sorakaTopResolved,
+      oppResolved: ornnTopResolved,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      model,
+      locale: "en",
+    });
+    const topLane = offRoleLanes.find((l) => l.role === "top")!;
+    expect(topLane.verdictBadge).toBe("Off-Role Mismatch ↓");
+    expect(topLane.verdictTone).toBe("opp");
+
+    // 4. Coordinated comp packages strictly bounded to 2..4 slots
+    const pkgs = computeCoordinatedCompPackages({
+      currentPicks: {},
+      oppPicks: ["Ornn", "Sejuani"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(),
+      model,
+      locale: "en",
+    });
+    expect(pkgs.length).toBeGreaterThan(0);
+    for (const pkg of pkgs) {
+      const changedCount = Object.keys(pkg.changes).length;
+      expect(pkg.slotCount).toBe(changedCount);
+      expect(changedCount).toBeGreaterThanOrEqual(2);
+      expect(changedCount).toBeLessThanOrEqual(4);
+    }
+
+    // 5. All 44 teams across representative matchups emit zero <50% WR [PROTECT] picks
+    const allTeams: TeamDossier[] = teamsIndex.teams.map((tc) =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${tc.team_id}.json`), "utf-8"))
+    );
+    let losingProtectCount = 0;
+    for (const ourT of allTeams) {
+      const oppT = ourT.team_id === c9.team_id ? lyon : c9;
+      const briefItems = buildOpponentBrief({
+        ourTeam: ourT,
+        oppTeam: oppT,
+        model,
+        teamsIndex,
+        locale: "en",
+      });
+      for (const item of briefItems) {
+        if (item.kind !== "protect") continue;
+        for (const ch of item.champions) {
+          const starterEntries = Object.values(ourT.active_lineup)
+            .map((pl) => pl.pool.find((x) => x.champion === ch))
+            .filter((x): x is NonNullable<typeof x> => Boolean(x && x.games > 0));
+          if (starterEntries.length > 0 && !starterEntries.some((x) => x.raw_wr >= 0.5)) {
+            losingProtectCount += 1;
+          }
+        }
+      }
+    }
+    expect(losingProtectCount).toBe(0);
+  });
 });

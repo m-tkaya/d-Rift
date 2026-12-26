@@ -1,0 +1,210 @@
+"""
+Pure-Python Stdlib Draft Policy Feature Schema, Weights & Role Constraint Propagation.
+
+Zero third-party dependencies (no numpy!) so `scripts/drift_mcp.py` runs out-of-the-box
+in any clean-room Python 3.12+ installation without `pip install`.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+
+from .ontology import ROLES, get_champ_trait
+
+PICK_V4_FEATURES: tuple[str, ...] = (
+    "pick_role_log_w",
+    "pick_meta_pick_lin_w",
+    "pick_meta_pick_log_w",
+    "pick_meta_pres_lin_w",
+    "pick_meta_pres_log_w",
+    "pick_fp1_meta_log_w",
+    "pick_early_fp1_log_w",
+    "pick_comfort_lin_w",
+    "pick_comfort_log_w",
+    "pick_comfort_x_meta_w",
+    "pick_hot_w",
+    "pick_team_p1_habit_w",
+    "pick_team_all_habit_w",
+    "pick_resp_our_w",
+    "pick_syn_w",
+    "pick_ctr_w",
+    "pick_setup_tell_w",
+    "pick_comp_dmg_w",
+    "pick_comp_front_w",
+    "pick_series_opp_banned_w",
+    # V4.1 Learned Factorized Trait-Cross Features (zero champion names hardcoded!)
+    "pick_anti_tank_shred_w",
+    "pick_anti_dive_peel_w",
+    "pick_anti_poke_engage_w",
+    "pick_true_tank_need_w",
+    "pick_carry_dmg_balance_w",
+    "pick_anti_sidelane_w",
+)
+
+BAN1_V4_FEATURES: tuple[str, ...] = (
+    "ban1_meta_ban_lin_w",
+    "ban1_meta_ban_log_w",
+    "ban1_meta_pres_lin_w",
+    "ban1_meta_pres_log_w",
+    "ban1_sp_fp1_op_w",
+    "ban1_sp_fp1_log_w",
+    "ban1_target_lin_w",
+    "ban1_target_log_w",
+    "ban1_target_x_meta_w",
+    "ban1_target_hot_w",
+    "ban1_coach_hab_lin_w",
+    "ban1_coach_hab_log_w",
+    "ban1_respect_opp_lin_w",
+    "ban1_respect_opp_log_w",
+    "ban1_opp_p1_pick_w",
+    "ban1_opp_all_pick_w",
+    "ban1_fp_self_protect_w",
+    "ban1_series_repeat_w",
+)
+
+BAN2_V4_FEATURES: tuple[str, ...] = (
+    "ban2_role_log_w",
+    "ban2_meta_pick_lin_w",
+    "ban2_meta_pick_log_w",
+    "ban2_meta_ban_lin_w",
+    "ban2_meta_ban_log_w",
+    "ban2_meta_pres_log_w",
+    "ban2_target_lin_w",
+    "ban2_target_log_w",
+    "ban2_target_x_meta_w",
+    "ban2_target_hot_w",
+    "ban2_coach_hab_lin_w",
+    "ban2_coach_hab_log_w",
+    "ban2_respect_opp_log_w",
+    "ban2_opp_all_pick_w",
+    "ban2_duo_block_w",
+    "ban2_series_repeat_w",
+)
+
+POLICY_WEIGHTS: dict[str, float] = {
+    "player_half_life_days": 72.0,
+    "team_half_life_days": 85.0,
+    "meta_window_games": 80.0,
+    "policy_temperature": 1.0,
+    # V4.1 Pick fallback defaults (overwritten by causal FISTA Softmax L2 fit)
+    "pick_role_log_w": 1.25,
+    "pick_meta_pick_lin_w": 0.35,
+    "pick_meta_pick_log_w": 1.75,
+    "pick_meta_pres_lin_w": 1.45,
+    "pick_meta_pres_log_w": 2.50,
+    "pick_fp1_meta_log_w": 0.60,
+    "pick_early_fp1_log_w": 0.65,
+    "pick_comfort_lin_w": 0.35,
+    "pick_comfort_log_w": 1.40,
+    "pick_comfort_x_meta_w": 0.20,
+    "pick_hot_w": 0.40,
+    "pick_team_p1_habit_w": 1.30,
+    "pick_team_all_habit_w": 0.30,
+    "pick_resp_our_w": 1.15,
+    "pick_syn_w": 0.80,
+    "pick_ctr_w": 0.35,
+    "pick_setup_tell_w": 0.35,
+    "pick_comp_dmg_w": 0.15,
+    "pick_comp_front_w": 0.30,
+    "pick_series_opp_banned_w": 0.25,
+    "pick_anti_tank_shred_w": 0.20,
+    "pick_anti_dive_peel_w": 0.20,
+    "pick_anti_poke_engage_w": 0.20,
+    "pick_true_tank_need_w": 0.35,
+    "pick_carry_dmg_balance_w": 0.25,
+    "pick_anti_sidelane_w": 0.15,
+    # V4 Phase-1 Ban fallback defaults
+    "ban1_meta_ban_lin_w": 0.30,
+    "ban1_meta_ban_log_w": 1.35,
+    "ban1_meta_pres_lin_w": 0.60,
+    "ban1_meta_pres_log_w": 1.60,
+    "ban1_sp_fp1_op_w": 0.35,
+    "ban1_sp_fp1_log_w": 1.50,
+    "ban1_target_lin_w": 0.45,
+    "ban1_target_log_w": 1.40,
+    "ban1_target_x_meta_w": 0.40,
+    "ban1_target_hot_w": 0.60,
+    "ban1_coach_hab_lin_w": 0.50,
+    "ban1_coach_hab_log_w": 1.80,
+    "ban1_respect_opp_lin_w": 0.65,
+    "ban1_respect_opp_log_w": 1.45,
+    "ban1_opp_p1_pick_w": 0.50,
+    "ban1_opp_all_pick_w": 0.35,
+    "ban1_fp_self_protect_w": 0.30,
+    "ban1_series_repeat_w": 0.75,
+    # V4 Phase-2 Ban fallback defaults
+    "ban2_role_log_w": 1.25,
+    "ban2_meta_pick_lin_w": 0.20,
+    "ban2_meta_pick_log_w": 1.15,
+    "ban2_meta_ban_lin_w": 0.35,
+    "ban2_meta_ban_log_w": 1.15,
+    "ban2_meta_pres_log_w": 1.70,
+    "ban2_target_lin_w": 0.35,
+    "ban2_target_log_w": 1.30,
+    "ban2_target_x_meta_w": 0.20,
+    "ban2_target_hot_w": 0.30,
+    "ban2_coach_hab_lin_w": 0.25,
+    "ban2_coach_hab_log_w": 0.85,
+    "ban2_respect_opp_log_w": 0.55,
+    "ban2_opp_all_pick_w": 0.30,
+    "ban2_duo_block_w": 1.05,
+    "ban2_series_repeat_w": 0.45,
+}
+
+
+def log_sub(x: float, k: float = 20.0) -> float:
+    """Bounded sublinear log transform in [0, 1] for x in [0, 1]; identical in Python, TS & MCP."""
+    return math.log1p(k * max(0.0, x)) / math.log1p(k)
+
+
+def elo_expected(elo_a: float, elo_b: float) -> float:
+    return 1.0 / (1.0 + 10.0 ** ((elo_b - elo_a) / 400.0))
+
+
+def _softmax(scores: dict[str, float], temp: float = 1.0) -> dict[str, float]:
+    if not scores:
+        return {}
+    m = max(scores.values())
+    exps = {k: math.exp((v - m) / max(1e-6, temp)) for k, v in scores.items()}
+    s = sum(exps.values())
+    return {k: v / s for k, v in exps.items()}
+
+
+def infer_open_roles_distribution(
+    picked_champs: list[str],
+    role_probs_table: dict[str, dict[str, float]],
+) -> dict[str, float]:
+    """
+    Constraint-propagated probability that each of the 5 roles is STILL OPEN
+    given the team's `k` (`0..4`) picks so far. Identical formula in Python & TypeScript.
+    """
+    k = len(picked_champs)
+    if k == 0:
+        return {r: 1.0 for r in ROLES}
+    if k >= 5:
+        return {r: 0.0 for r in ROLES}
+
+    c_weights: list[dict[str, float]] = []
+    for cn in picked_champs:
+        rp = role_probs_table.get(cn)
+        if not rp:
+            pri = get_champ_trait(cn).prior_roles
+            rp = {r: (0.85 / len(pri) if r in pri else 0.03) for r in ROLES}
+        c_weights.append({r: (0.001 if rp.get(r, 0.0) < 0.04 else rp.get(r, 0.0)) for r in ROLES})
+
+    open_mass = {r: 0.0 for r in ROLES}
+    total_mass = 0.0
+    for assigned_roles in itertools.permutations(ROLES, k):
+        w = 1.0
+        for i in range(k):
+            w *= c_weights[i][assigned_roles[i]]
+        total_mass += w
+        assigned_set = set(assigned_roles)
+        for r in ROLES:
+            if r not in assigned_set:
+                open_mass[r] += w
+
+    if total_mass <= 1e-12:
+        return {r: 1.0 for r in ROLES}
+    return {r: open_mass[r] / total_mass for r in ROLES}

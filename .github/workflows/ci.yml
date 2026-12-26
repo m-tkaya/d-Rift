@@ -31,6 +31,16 @@ jobs:
         run: npx vitest run
       - name: Production Next.js build
         run: npm run build
+      - name: Verify /api/film NFT trace never bundles .local-data (COMP-01)
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = ".next/server/app/api/film/route.js.nft.json";
+            if (!fs.existsSync(p)) { console.error("Missing NFT trace:", p); process.exit(1); }
+            const txt = fs.readFileSync(p, "utf8");
+            if (txt.includes(".local-data")) { console.error(".local-data leaked into NFT trace!"); process.exit(1); }
+            console.log("NFT_CLEAN: 0 .local-data references in /api/film server trace");
+          '
 
   python-etl-and-compliance:
     name: Python ETL (Pytest + MCP) & Compliance Gate
@@ -85,7 +95,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - name: Run Kotlin JUnit 5 tests & build installable JetBrains plugin (.zip)
+      - name: Run Kotlin JUnit 5 tests, structure checks & build installable JetBrains plugin (.zip)
         run: |
           chmod +x gradlew
-          ./gradlew test buildPlugin --no-daemon
+          ./gradlew test buildPlugin verifyPluginProjectConfiguration verifyPluginStructure --no-daemon

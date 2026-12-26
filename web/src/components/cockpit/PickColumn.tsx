@@ -143,7 +143,7 @@ export const PickColumn = memo(function PickColumn({
         {ch ? (
           <ChampAvatar name={ch} ddKey={model.champions[ch]?.dd_key} size="sm" banned />
         ) : (
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EEF0F4] font-mono text-[10px] font-semibold text-[#64748B]">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EEF0F4] font-mono text-[10px] font-semibold text-[#475569]">
             {s.label.split(" ")[1]}
           </div>
         )}

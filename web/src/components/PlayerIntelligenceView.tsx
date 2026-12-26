@@ -22,6 +22,7 @@ import {
 } from "recharts";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { isTeamTagRedundant, SectionHeading, SegmentedTabs, StageReveal, TeamCrest } from "./TacticalPrimitives";
+import { Term } from "./Term";
 import { ROLES } from "@/lib/draft-engine";
 import { filterFilmPerspectiveRows } from "@/lib/film-room";
 import { roleLabel, t } from "@/lib/i18n";
@@ -1107,7 +1108,11 @@ export function PlayerIntelligenceView({
                           row.tooltip ? "cursor-help" : ""
                         }`}
                       >
-                        {row.label}
+                        {row.label === t(locale, "metric_xpd14") ? (
+                          <Term id="xpd14" locale={locale}>{row.label}</Term>
+                        ) : (
+                          row.label
+                        )}
                         {baseLabel && (
                           <span className="ml-1 font-mono text-[10px] text-[#52525B]">
                             ({baseLabel})
@@ -1214,6 +1219,9 @@ export function PlayerIntelligenceView({
                 </button>
               ))}
               <select
+                id="players-directory-region"
+                name="players-directory-region"
+                aria-label="Filter league region"
                 value={dirRegion}
                 onChange={(e) => setDirRegion(e.target.value)}
                 className="ml-0 sm:ml-1 rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1 font-mono text-[10.5px] text-[#E4E4E7] max-w-full"
@@ -1240,6 +1248,9 @@ export function PlayerIntelligenceView({
               <div className="relative w-full sm:w-64 min-w-0">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717A]" />
                 <input
+                  id="players-directory-search"
+                  name="players-directory-search"
+                  aria-label={t(locale, "search_players_placeholder")}
                   type="text"
                   value={dirQuery}
                   onChange={(e) => setDirQuery(e.target.value)}
@@ -1248,6 +1259,8 @@ export function PlayerIntelligenceView({
                 />
               </div>
               <select
+                id="players-directory-sort"
+                name="players-directory-sort"
                 aria-label={t(locale, "sort_by_label")}
                 value={dirSort}
                 onChange={(e) => setDirSort(e.target.value as SortKey)}
@@ -1352,7 +1365,7 @@ export function PlayerIntelligenceView({
                     }`}
                     title="Kill Participation %"
                   >
-                    KP%
+                    <Term id="kp" locale={locale}>KP%</Term>
                   </th>
                   <th
                     className="py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4"
@@ -1865,7 +1878,7 @@ export function PlayerIntelligenceView({
                     </button>
                   </div>
                   <div className="mt-1 font-mono text-[10.5px] text-[#8E8E99]">
-                    2026 Tier-1 Presence:{" "}
+                    <Term id="presence" locale={locale}>2026 Tier-1 Presence</Term>:{" "}
                     <strong className="text-[#7DD3FC]">
                       {Math.round((model.champions[matrixChamp]?.patch_presence ?? 0) * 100)}%
                     </strong>{" "}
@@ -1877,6 +1890,9 @@ export function PlayerIntelligenceView({
               <div className="relative w-full sm:w-72">
                 <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717A]" />
                 <input
+                  id="counter-matrix-champion-search"
+                  name="counter-matrix-champion-search"
+                  aria-label={t(locale, "matrix_search_placeholder")}
                   type="text"
                   value={matrixQuery}
                   onChange={(e) => setMatrixQuery(e.target.value)}

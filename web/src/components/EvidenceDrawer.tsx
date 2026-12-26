@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { X, Calendar, ExternalLink, Film, ShieldCheck } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
 import { OrderBadge, SideBadge } from "./TacticalPrimitives";
 import { t } from "@/lib/i18n";
 import { buildOfficialVodUrl } from "@/lib/pro-coach";
+import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type {
   DraftModelBundle,
   EvidenceSelection,
@@ -39,6 +40,9 @@ export function EvidenceDrawer({
   filmMode,
   filmMatches,
 }: EvidenceDrawerProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(Boolean(selection), dialogRef);
+
   useEffect(() => {
     if (!selection) return;
     const onKey = (e: KeyboardEvent) => {
@@ -98,6 +102,7 @@ export function EvidenceDrawer({
       aria-label={t(locale, "evidence_drawer_title")}
     >
       <div
+        ref={dialogRef}
         className="flex h-full w-full max-w-[460px] flex-col border-l border-white/10 bg-[#0B0B0F] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >

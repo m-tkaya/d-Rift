@@ -877,6 +877,9 @@ export function PrepBrief({
               className="flex items-center gap-2 pt-1"
             >
               <input
+                id="prep-brief-coach-note"
+                name="prep-brief-coach-note"
+                aria-label={t(locale, "prep_note_placeholder")}
                 type="text"
                 value={noteInput}
                 onChange={(e) => setNoteInput(e.target.value)}

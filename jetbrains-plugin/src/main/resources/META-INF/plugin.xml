@@ -1,6 +1,6 @@
 <idea-plugin>
     <id>com.drift.esports.jetbrains</id>
-    <name>d-Rift — Pro LoL Fearless Draft Coach &amp; Linter</name>
+    <name>d-Rift - Pro LoL Fearless Draft Coach &amp; Linter</name>
     <vendor url="https://github.com/m-tkaya/d-Rift">d-Rift Esports</vendor>
 
     <description><![CDATA[
@@ -8,7 +8,7 @@
         <ul>
             <li><b>Live Hard Fearless Inspection</b> on <code>*.drift.json</code> Bo5 Coach Packs (duplicate burns, unknown champions, opponent Phase-1 ban risk, off-role alerts).</li>
             <li><b>Alt+Enter Safe Pivot Quick-Fixes</b> backed by real official GRID starter pools &amp; Tier-1 patch presence.</li>
-            <li><b>d-Rift Scout Tool Window</b> surfacing matchup summary, 2026 First Selection (RoFS) single-axis calls, and Opponent Role Pinch cliffs directly inside PyCharm, WebStorm, and IntelliJ IDEA.</li>
+            <li><b>d-Rift Scout Tool Window</b> surfacing matchup summary, 2026 First Selection (RoFS) 2-stage Minimax calls, and Opponent Role Pinch cliffs directly inside PyCharm, WebStorm, and IntelliJ IDEA.</li>
         </ul>
     ]]></description>
 

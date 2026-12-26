@@ -56,6 +56,8 @@ export function RiftMacroMap({
     (scenarioSummary ? scenarioSummary.jungle_start_top_rate : macro.jungle_start_top.rate) ??
     0.5;
   const startBot = Math.max(0, 1 - startTop);
+  const startTopPct = Math.round(startTop * 100);
+  const startBotPct = Math.max(0, 100 - startTopPct);
 
   const gankShares = scenarioSummary ? scenarioSummary.first_gank_shares : macro.first_gank_shares;
   const gankN = scenarioSummary ? scenarioSummary.first_gank_n : macro.first_gank_n;
@@ -68,6 +70,21 @@ export function RiftMacroMap({
 
   const plates = scenarioSummary ? scenarioSummary.plate_shares : macro.plate_shares_0_14m;
   const platesN = scenarioSummary ? scenarioSummary.plates_total_n : macro.plates_total_n;
+  // Largest-remainder rounding guarantees Top% + Mid% + Bot% === 100% whenever platesN > 0
+  const platePcts: Record<"top" | "mid" | "bot", number> = (() => {
+    const rawSum = plates.top + plates.mid + plates.bot;
+    if (platesN <= 0 || rawSum <= 0) return { top: 0, mid: 0, bot: 0 };
+    const lanes = ["top", "mid", "bot"] as const;
+    const exact = lanes.map((ln) => (plates[ln] / rawSum) * 100);
+    const floors = exact.map((v) => Math.floor(v));
+    let rem = 100 - floors.reduce((a, b) => a + b, 0);
+    const order = [0, 1, 2].sort((i, j) => exact[j] - floors[j] - (exact[i] - floors[i]));
+    for (let k = 0; k < order.length && rem > 0; k++, rem--) {
+      floors[order[k]] += 1;
+    }
+    return { top: floors[0], mid: floors[1], bot: floors[2] };
+  })();
+  const isRedPerspectiveSlice = Boolean(scenarioLabel && /\bred\b/i.test(scenarioLabel));
   const grubRate = scenarioSummary ? scenarioSummary.first_grubs_rate : macro.first_grubs.rate;
   const drakeRate = scenarioSummary ? scenarioSummary.first_dragon_rate : macro.first_dragon.rate;
   const fbRate = scenarioSummary ? scenarioSummary.first_blood_rate : macro.first_blood.rate;
@@ -151,7 +168,7 @@ export function RiftMacroMap({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-[#E4E4E7]">
               {laneLbl}:{" "}
-              <strong className="font-mono text-[#F0D59B]">{Math.round(plates[activeZone] * 100)}%</strong>{" "}
+              <strong className="font-mono text-[#F0D59B]">{platePcts[activeZone]}%</strong>{" "}
               outer plates (n={platesN})
             </span>
             <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
@@ -431,7 +448,7 @@ export function RiftMacroMap({
                   fontFamily="var(--font-mono), monospace"
                   fontWeight="700"
                 >
-                  TOP {Math.round(startTop * 100)}%
+                  TOP {startTopPct}%
                 </text>
               </g>
               <g transform="translate(164, 214)">
@@ -454,7 +471,7 @@ export function RiftMacroMap({
                   fontFamily="var(--font-mono), monospace"
                   fontWeight="700"
                 >
-                  BOT {Math.round(startBot * 100)}%
+                  BOT {startBotPct}%
                 </text>
               </g>
             </>
@@ -554,7 +571,7 @@ export function RiftMacroMap({
                     fontFamily="var(--font-mono), monospace"
                     fontWeight="700"
                   >
-                    {roleLabel(lane, locale)} {Math.round(plates[lane] * 100)}%
+                    {roleLabel(lane, locale)} {platePcts[lane]}%
                   </text>
                 </g>
               );
@@ -563,7 +580,9 @@ export function RiftMacroMap({
       </div>
 
       <div className="text-center font-mono text-[9.5px] text-[#64748B]">
-        Team-perspective normalized (Own Base bottom-left)
+        {isRedPerspectiveSlice
+          ? "Team-perspective normalized (Red Nexus mirrored to bottom-left; Top/Bot lanes preserved)"
+          : "Team-perspective normalized (Own Base bottom-left)"}
       </div>
 
       {/* Zone Telemetry Readout */}

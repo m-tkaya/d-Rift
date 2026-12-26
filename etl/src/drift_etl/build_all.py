@@ -12,6 +12,7 @@ Reads external `STL_DATA_DIR`, builds split-JSON lean aggregate bundles strictly
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import time
 from collections import Counter, defaultdict
@@ -186,14 +187,19 @@ def _build_patch_and_tournament_intel(
             if m1.get("first_dragon") or ((g.get("macro") or {}).get(g["team2_id"]) or {}).get("first_dragon"):
                 drake_n += 1
 
-        # Prior baseline: up to 3 immediately preceding patches in the same season with >= 4 filtered games
+        # Prior baseline: up to 3 immediately preceding patches in the SAME major season
+        # (never diff Season 16 opening patches against Season 15 patches across map/rule resets!).
         prev_patches = [
             p_prev
             for p_prev in patches_sorted[max(0, idx_p - 4) : idx_p]
             if (parse_patch_tuple(p_prev)[0] or 16) == major and len(filtered_by_patch[p_prev]) >= 4
         ][-3:]
         if not prev_patches and idx_p > 0:
-            prev_patches = patches_sorted[max(0, idx_p - 2) : idx_p]
+            prev_patches = [
+                p_prev
+                for p_prev in patches_sorted[max(0, idx_p - 3) : idx_p]
+                if (parse_patch_tuple(p_prev)[0] or 16) == major
+            ][-2:]
 
         prev_pres_avg: dict[str, float] = {}
         if prev_patches:
@@ -201,7 +207,7 @@ def _build_patch_and_tournament_intel(
             all_prev_c = set()
             for pp in prev_patches:
                 all_prev_c.update(patch_pres_rates[pp].keys())
-            for cn in all_prev_c:
+            for cn in sorted(all_prev_c):
                 w_sum = sum(
                     patch_pres_rates[pp].get(cn, 0.0) * len(filtered_by_patch[pp])
                     for pp in prev_patches
@@ -211,7 +217,7 @@ def _build_patch_and_tournament_intel(
         cur_pres = patch_pres_rates[pch]
         deltas: list[tuple[float, str, float, float]] = []
         if prev_patches and n >= 4:
-            for cn in set(cur_pres.keys()) | set(prev_pres_avg.keys()):
+            for cn in sorted(set(cur_pres.keys()) | set(prev_pres_avg.keys())):
                 c_r = cur_pres.get(cn, 0.0)
                 p_r = prev_pres_avg.get(cn, 0.0)
                 d = round(c_r - p_r, 3)
@@ -219,17 +225,17 @@ def _build_patch_and_tournament_intel(
                     deltas.append((d, cn, p_r, c_r))
         risers = [
             {"champion": cn, "prev": round(pr, 3), "curr": round(cr, 3), "delta": d}
-            for d, cn, pr, cr in sorted(deltas, key=lambda x: x[0], reverse=True)
+            for d, cn, pr, cr in sorted(deltas, key=lambda x: (-x[0], x[1]))
             if d > 0
         ][:4]
         fallers = [
             {"champion": cn, "prev": round(pr, 3), "curr": round(cr, 3), "delta": d}
-            for d, cn, pr, cr in sorted(deltas, key=lambda x: x[0])
+            for d, cn, pr, cr in sorted(deltas, key=lambda x: (x[0], x[1]))
             if d < 0
         ][:4]
 
         top_meta = []
-        for cn, pres_r in sorted(cur_pres.items(), key=lambda kv: kv[1], reverse=True)[:5]:
+        for cn, pres_r in sorted(cur_pres.items(), key=lambda kv: (-kv[1], kv[0]))[:5]:
             wk, wn = patch_champ_wr[pch].get(cn, (0, 0))
             top_meta.append(
                 {
@@ -250,7 +256,9 @@ def _build_patch_and_tournament_intel(
                 "games": n,
                 "date_min": dates[0],
                 "date_max": dates[-1],
-                "tournaments": [ev for ev, _ in evs_c.most_common(4) if ev],
+                "tournaments": [
+                    ev for ev, _ in sorted(evs_c.items(), key=lambda kv: (-kv[1], kv[0]))[:4] if ev
+                ],
                 "blue_wr": round(blue_w / n, 3),
                 "fp_wr": round(fp_w / n, 3),
                 "red_fp_share": round(red_fp_n / n, 3),
@@ -335,11 +343,11 @@ def _build_patch_and_tournament_intel(
                 "patches": patch_timeline,
                 "top_picks": [
                     {"champion": cn, "rate": round(c / n, 3), "count": c}
-                    for cn, c in pick_c.most_common(5)
+                    for cn, c in sorted(pick_c.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
                 ],
                 "top_bans": [
                     {"champion": cn, "rate": round(c / n, 3), "count": c}
-                    for cn, c in ban_c.most_common(5)
+                    for cn, c in sorted(ban_c.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
                 ],
             }
         )
@@ -354,6 +362,7 @@ def _build_patch_and_tournament_intel(
 def _extract_showcase_series_excerpts(
     games: list[dict[str, Any]],
     causal_replay_traces: dict[str, list[dict[str, Any]]] | None = None,
+    team_name_by_id: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     by_sid: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for g in games:
@@ -369,8 +378,10 @@ def _extract_showcase_series_excerpts(
         t1_id, t2_id = g0["team1_id"], g0["team2_id"]
         t1_w = sum(1 for g in sgames if g["winner_team_id"] == t1_id)
         t2_w = len(sgames) - t1_w
-        c1_reg = resolve_coaching_regime(g0["team1_name"], g0["started_at"], g0.get("event", ""))
-        c2_reg = resolve_coaching_regime(g0["team2_name"], g0["started_at"], g0.get("event", ""))
+        t1_canon = (team_name_by_id or {}).get(t1_id) or g0["team1_name"]
+        t2_canon = (team_name_by_id or {}).get(t2_id) or g0["team2_name"]
+        c1_reg = resolve_coaching_regime(t1_canon, g0["started_at"], g0.get("event", ""))
+        c2_reg = resolve_coaching_regime(t2_canon, g0["started_at"], g0.get("event", ""))
         out.append(
             {
                 "series_id": sid,
@@ -379,12 +390,12 @@ def _extract_showcase_series_excerpts(
                 "date": g0["started_at"][:10],
                 "patch": g0["patch"],
                 "team1_id": t1_id,
-                "team1_name": g0["team1_name"],
+                "team1_name": t1_canon,
                 "team1_coach": c1_reg.head_coach,
                 "team2_id": t2_id,
-                "team2_name": g0["team2_name"],
+                "team2_name": t2_canon,
                 "team2_coach": c2_reg.head_coach,
-                "score_summary": f"{g0['team1_name']} {t1_w}–{t2_w} {g0['team2_name']}",
+                "score_summary": f"{t1_canon} {t1_w}–{t2_w} {t2_canon}",
                 "games": [
                     {
                         "game_id": g["game_id"],
@@ -459,7 +470,10 @@ def _extract_showcase_series_excerpts(
     return out
 
 
-def _build_local_match_film_cache(games: list[dict[str, Any]]) -> dict[str, Any]:
+def _build_local_match_film_cache(
+    games: list[dict[str, Any]],
+    team_name_by_id: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """
     Build integer-indexed full-corpus Match Film Room cache for gitignored `web/.local-data/match_film.json`.
     NEVER written to `web/public/data/` (`COMP-01` compliant per AGENTS.md line 10!).
@@ -533,13 +547,15 @@ def _build_local_match_film_cache(games: list[dict[str, Any]]) -> dict[str, Any]
     matches_out: list[dict[str, Any]] = []
     for g in games:
         t1_id, t2_id = g["team1_id"], g["team2_id"]
-        t1_i = _get_team(t1_id, g["team1_name"])
-        t2_i = _get_team(t2_id, g["team2_name"])
+        t1_nm = (team_name_by_id or {}).get(t1_id) or g["team1_name"]
+        t2_nm = (team_name_by_id or {}).get(t2_id) or g["team2_name"]
+        t1_i = _get_team(t1_id, t1_nm)
+        t2_i = _get_team(t2_id, t2_nm)
         ev_str = g.get("event", "")
         date_str = g["started_at"][:10]
         ev_i = _get_event(ev_str)
-        c1_i = _get_coach(resolve_coaching_regime(g["team1_name"], g["started_at"], ev_str).head_coach)
-        c2_i = _get_coach(resolve_coaching_regime(g["team2_name"], g["started_at"], ev_str).head_coach)
+        c1_i = _get_coach(resolve_coaching_regime(t1_nm, g["started_at"], ev_str).head_coach)
+        c2_i = _get_coach(resolve_coaching_regime(t2_nm, g["started_at"], ev_str).head_coach)
 
         pick_seq_map: dict[tuple[str, str], int] = {}
         da_compact: list[int] = []
@@ -777,22 +793,26 @@ def build_all_bundles(
             )
 
         t_path = teams_dir / f"{tid}.json"
-        t_text = json.dumps(td, ensure_ascii=False, separators=(",", ":"))
+        t_text = json.dumps(td, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         t_path.write_text(t_text, encoding="utf-8")
         written_sizes[f"teams/{tid}.json"] = t_path.stat().st_size
 
     team_index_cards.sort(
-        key=lambda x: (x["tier"] == "tier1", x["has_2026"], x["elo"], x["active_games"]),
+        key=lambda x: (x["tier"] == "tier1", x["has_2026"], x["elo"], x["active_games"], x["team_name"]),
         reverse=True,
     )
     players_directory.sort(
-        key=lambda x: (x["tier"] == "tier1", x["era_label"] == "2026", x["games"], x["win_rate"]),
+        key=lambda x: (x["tier"] == "tier1", x["era_label"] == "2026", x["games"], x["win_rate"], x["player_name"]),
         reverse=True,
     )
 
+    canonical_team_names = {
+        tid: td["team_name"] for tid, td in dossiers_bundle["teams"].items()
+    }
     showcase_excerpts = _extract_showcase_series_excerpts(
         corpus.games,
         causal_replay_traces=model_bundle.get("causal_replay_traces"),
+        team_name_by_id=canonical_team_names,
     )
     team_tiers_map = {
         tid: td.get("tier", "tier1") for tid, td in dossiers_bundle["teams"].items()
@@ -845,18 +865,41 @@ def build_all_bundles(
         },
     }
 
+    raw_total_bytes = 0
+    gz_total_bytes = 0
     for fname, payload in root_files.items():
         fpath = public_data_dir / fname
-        text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        text = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         fpath.write_text(text, encoding="utf-8")
         written_sizes[fname] = fpath.stat().st_size
 
+    for jpath in sorted(public_data_dir.rglob("*.json")):
+        jbytes = jpath.read_bytes()
+        raw_total_bytes += len(jbytes)
+        gz_total_bytes += len(gzip.compress(jbytes, compresslevel=6))
+
+    assert raw_total_bytes < 4 * 1024 * 1024, (
+        f"NFR-02 raw budget exceeded: {raw_total_bytes} bytes >= 4,194,304 bytes"
+    )
+    assert gz_total_bytes < 900 * 1024, (
+        f"NFR-02 gzip budget exceeded: {gz_total_bytes} bytes >= 921,600 bytes"
+    )
+
     # Write gitignored local full-corpus Match Film Room cache (`web/.local-data/match_film.json`, COMP-01 safe!)
-    local_data_dir = repo_root / "web" / ".local-data"
+    # When a custom `--out-dir` is passed (e.g. clean rebuild diff tests), isolate `.local-data` beside `out_dir`
+    # so read-only verification never mutates the repo's `web/.local-data` folder.
+    local_data_dir = (
+        (public_data_dir.parent / ".local-data")
+        if out_dir is not None
+        else (repo_root / "web" / ".local-data")
+    )
     local_data_dir.mkdir(parents=True, exist_ok=True)
-    film_payload = _build_local_match_film_cache(corpus.games)
+    film_payload = _build_local_match_film_cache(corpus.games, team_name_by_id=canonical_team_names)
     film_path = local_data_dir / "match_film.json"
-    film_path.write_text(json.dumps(film_payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    film_path.write_text(
+        json.dumps(film_payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
     film_kb = film_path.stat().st_size / 1024.0
     print(f"      Local gitignored Film Room cache: web/.local-data/match_film.json ({film_kb:.1f} KB, {len(corpus.games)} games)")
 

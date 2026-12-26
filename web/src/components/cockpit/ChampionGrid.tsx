@@ -152,6 +152,8 @@ export const ChampionGrid = memo(function ChampionGrid({
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#64748B]" />
           <input
             ref={searchInputRef}
+            id="champion-grid-search"
+            name="champion-grid-search"
             type="text"
             aria-label="Search champions (press / to focus)"
             value={searchText}
@@ -205,6 +207,8 @@ export const ChampionGrid = memo(function ChampionGrid({
             Meta
           </button>
           <input
+            id="meta-comfort-slider"
+            name="meta-comfort-slider"
             type="range"
             min={0}
             max={100}

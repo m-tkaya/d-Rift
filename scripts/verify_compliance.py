@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -61,7 +62,30 @@ FORBIDDEN_REPO_PATHS = {
 }
 
 RIOT_DISCLAIMER_FRAGMENT = "does not reflect the views or opinions of riot games"
-GRID_DISCLAIMER_FRAGMENT = "grid"
+GRID_DISCLAIMER_FRAGMENT = "match data is provided by grid"
+
+FORBIDDEN_LOGO_CDNS = (
+    "static.lolesports.com",
+    "am-a.akamaihd.net/image",
+    "liquipedia.net/commons/images",
+    "static.wikia.nocookie.net",
+)
+
+PERSONAL_PATH_PATTERNS = (
+    re.compile(r"(?i)[a-z]:\\users\\[a-z0-9_.-]+"),
+    re.compile(r"(?i)[a-z]:/users/[a-z0-9_.-]+"),
+    re.compile(r"/Users/[A-Za-z0-9_.-]+/"),
+    re.compile(r"/home/taha\b", re.IGNORECASE),
+)
+
+SECRET_KEY_PATTERNS = (
+    re.compile(r"\bsk-(?:proj|live)-[A-Za-z0-9_-]{16,}"),
+    re.compile(r"\bAIzaSy[A-Za-z0-9_-]{30,}"),
+    re.compile(r"\bghp_[A-Za-z0-9]{28,}"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{20,}"),
+)
+
+JETBRAINS_PLUGIN_NAME_RE = re.compile(r"^[A-Za-z0-9 .,+\-_/:()#'&\[\]|]+$")
 
 
 def iter_repo_files(root: Path):
@@ -88,11 +112,7 @@ def check_forbidden_grid_data(errors: list[str]) -> None:
             errors.append(
                 f"[COMP-01] Forbidden raw GRID file extension found in repo: {rel}"
             )
-        if name_lower in FORBIDDEN_GRID_FILENAMES and (
-            "meta" in [p.lower() for p in rel.parts]
-            or "lol" in [p.lower() for p in rel.parts]
-            or "val" in [p.lower() for p in rel.parts]
-        ):
+        if name_lower in FORBIDDEN_GRID_FILENAMES:
             errors.append(
                 f"[COMP-01] Forbidden GRID metadata CSV copy found in repo: {rel}"
             )
@@ -124,6 +144,24 @@ def check_git_tracked_forbidden(errors: list[str]) -> None:
             errors.append(f"[COMP-01] Gitignored local film cache MUST NOT be tracked by git: {line}")
         if p.suffix.lower() in FORBIDDEN_EXTENSIONS or p.name.lower().endswith(".jsonl.zst"):
             errors.append(f"[COMP-01] Forbidden file tracked by git: {line}")
+        if p.name.lower() in FORBIDDEN_GRID_FILENAMES:
+            errors.append(f"[COMP-01] Forbidden GRID CSV tracked by git: {line}")
+
+    # Also verify git commit history never contained raw GRID archives or CSV dumps
+    hist = subprocess.run(
+        ["git", "log", "--all", "--pretty=format:", "--name-only"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if hist.returncode == 0:
+        for hline in {ln.strip() for ln in hist.stdout.splitlines() if ln.strip()}:
+            hp = Path(hline.replace("\\", "/"))
+            if hp.suffix.lower() in FORBIDDEN_EXTENSIONS or hp.name.lower().endswith(".jsonl.zst"):
+                errors.append(f"[COMP-01] Forbidden raw GRID file detected in git history: {hline}")
+            if hp.name.lower() in FORBIDDEN_GRID_FILENAMES:
+                errors.append(f"[COMP-01] Forbidden GRID CSV detected in git history: {hline}")
 
 
 def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None:
@@ -138,12 +176,17 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
         total_bytes += len(raw_bytes)
         total_gzip_bytes += len(gzip.compress(raw_bytes, compresslevel=6))
         try:
-            head = raw_bytes[:4096].decode("utf-8", errors="ignore")
-            if '"sequenceNumber"' in head and '"seriesState"' in head:
+            full_text = raw_bytes.decode("utf-8")
+            if '"sequenceNumber"' in full_text and '"seriesState"' in full_text:
                 errors.append(
                     f"[COMP-01] Raw GRID event envelope detected inside {jf.relative_to(data_dir)}!"
                 )
-            json.loads(raw_bytes.decode("utf-8"))
+            json.loads(
+                full_text,
+                parse_constant=lambda c: (_ for _ in ()).throw(
+                    ValueError(f"Non-standard JSON constant {c}")
+                ),
+            )
         except Exception as exc:
             errors.append(f"[DATA] Invalid JSON in {jf.relative_to(data_dir)}: {exc}")
     if total_bytes >= 4 * 1024 * 1024:
@@ -176,6 +219,19 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
                     if neg_em:
                         errors.append(f"[ML] Negative early_macro_weights in {model_key}: {neg_em}")
 
+    val_file = data_dir / "validation_report.json"
+    if val_file.is_file():
+        val = json.loads(val_file.read_text(encoding="utf-8"))
+        if float(val.get("build_seconds", 999.0)) >= 180.0:
+            errors.append(f"[NFR-03] ETL build_seconds={val.get('build_seconds')} >= 180s limit!")
+        sym_err = (
+            ((val.get("backtest_2026") or {}).get("outcome_draft_edge_model") or {}).get(
+                "max_symmetry_error"
+            )
+        )
+        if sym_err is None or float(sym_err) != 0.0:
+            errors.append(f"[ML] Outcome model max_symmetry_error={sym_err} != 0.0!")
+
     # Verify Next.js server trace does not bundle gitignored .local-data film cache when built
     nft_path = REPO_ROOT / "web" / ".next" / "server" / "app" / "api" / "film" / "route.js.nft.json"
     if nft_path.is_file():
@@ -191,8 +247,11 @@ def check_attributions(errors: list[str], warnings: list[str]) -> None:
 
     for src in (REPO_ROOT / "web" / "src").rglob("*.ts*"):
         text_src = src.read_text(encoding="utf-8", errors="ignore")
-        if "static.lolesports.com" in text_src:
-            errors.append(f"[LEGAL] Third-party team logo hotlink found in {src.relative_to(REPO_ROOT)}")
+        for cdn in FORBIDDEN_LOGO_CDNS:
+            if cdn in text_src:
+                errors.append(
+                    f"[LEGAL] Third-party team logo hotlink ({cdn}) found in {src.relative_to(REPO_ROOT)}"
+                )
         if not src.name.endswith(".test.ts") and not src.name.endswith(".test.tsx"):
             if "console.log(" in text_src:
                 errors.append(f"[HYGIENE] console.log found in production source {src.relative_to(REPO_ROOT)}")
@@ -200,6 +259,48 @@ def check_attributions(errors: list[str], warnings: list[str]) -> None:
                 tr_chars = set("çğıöşüÇĞİÖŞÜ")
                 if any(ch in text_src for ch in tr_chars):
                     errors.append(f"[COMP-06] Non-English Turkish character found in {src.relative_to(REPO_ROOT)}")
+
+    # Scan tracked text files for leaked personal filesystem paths or API keys
+    text_exts = {".py", ".ts", ".tsx", ".js", ".mjs", ".kt", ".kts", ".md", ".json", ".xml", ".yml", ".yaml", ".css"}
+    for path in iter_repo_files(REPO_ROOT):
+        if path.suffix.lower() not in text_exts:
+            continue
+        if path.resolve() == Path(__file__).resolve():
+            continue
+        if "build" in path.parts and "jetbrains-plugin" in path.parts:
+            continue
+        rel = path.relative_to(REPO_ROOT)
+        txt = path.read_text(encoding="utf-8", errors="ignore")
+        for pat in PERSONAL_PATH_PATTERNS:
+            m = pat.search(txt)
+            if m:
+                errors.append(f"[HYGIENE] Personal filesystem path '{m.group(0)}' leaked in {rel}")
+                break
+        for sk_pat in SECRET_KEY_PATTERNS:
+            sm = sk_pat.search(txt)
+            if sm:
+                errors.append(f"[SECURITY] Potential secret token '{sm.group(0)[:10]}...' leaked in {rel}")
+                break
+
+    # Enforce JetBrains Plugin Verifier ASCII <name> rule on plugin.xml
+    plugin_xml = REPO_ROOT / "jetbrains-plugin" / "src" / "main" / "resources" / "META-INF" / "plugin.xml"
+    if plugin_xml.is_file():
+        px_text = plugin_xml.read_text(encoding="utf-8", errors="ignore")
+        nm_match = re.search(r"<name>(.*?)</name>", px_text, flags=re.DOTALL)
+        if not nm_match:
+            errors.append("[JETBRAINS] plugin.xml missing <name> tag.")
+        else:
+            raw_nm = nm_match.group(1).replace("&amp;", "&").strip()
+            if not JETBRAINS_PLUGIN_NAME_RE.fullmatch(raw_nm):
+                errors.append(
+                    f"[JETBRAINS] plugin.xml <name> '{raw_nm}' contains non-ASCII/disallowed symbols (breaks JetBrains Plugin Verifier)."
+                )
+
+    notice_md = REPO_ROOT / "web" / "public" / "data" / "NOTICE.md"
+    if notice_md.is_file():
+        ntext = notice_md.read_text(encoding="utf-8", errors="ignore").lower()
+        if RIOT_DISCLAIMER_FRAGMENT not in ntext or GRID_DISCLAIMER_FRAGMENT not in ntext:
+            errors.append("[COMP-04] web/public/data/NOTICE.md is missing Riot Games / GRID attribution disclaimer.")
 
     gradlew = REPO_ROOT / "jetbrains-plugin" / "gradlew"
     if gradlew.is_file() and b"\r\n" in gradlew.read_bytes():
@@ -218,8 +319,9 @@ def check_attributions(errors: list[str], warnings: list[str]) -> None:
     web_src = REPO_ROOT / "web" / "src"
     if web_src.is_dir():
         has_web_disclaimer = any(
-            RIOT_DISCLAIMER_FRAGMENT in p.read_text(encoding="utf-8", errors="ignore").lower()
+            (RIOT_DISCLAIMER_FRAGMENT in t_low and GRID_DISCLAIMER_FRAGMENT in t_low)
             for p in web_src.rglob("*.ts*")
+            for t_low in [p.read_text(encoding="utf-8", errors="ignore").lower()]
         )
         if not has_web_disclaimer:
             errors.append("[COMP-04] web/src/ is missing Riot Games / GRID attribution disclaimer.")
@@ -254,6 +356,26 @@ def check_tests(errors: list[str], warnings: list[str]) -> None:
             summary_lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
             if summary_lines:
                 print(f"  [pytest] {summary_lines[-1]}")
+        # Verify pure-stdlib MCP server boots with zero numpy dependency
+        mcp_check_code = (
+            "import builtins, pathlib, sys; "
+            "real_imp = builtins.__import__; "
+            "builtins.__import__ = lambda n, *a, **k: (_ for _ in ()).throw(ModuleNotFoundError('No numpy')) "
+            "if n == 'numpy' or n.startswith('numpy.') else real_imp(n, *a, **k); "
+            f"sys.path.insert(0, r'{REPO_ROOT / 'etl' / 'src'}'); "
+            "from drift_etl.mcp_server import DRiftMcpServer; "
+            f"srv = DRiftMcpServer(data_dir=pathlib.Path(r'{REPO_ROOT / 'web' / 'public' / 'data'}')); "
+            "assert len(srv.handle_request({'jsonrpc':'2.0','id':1,'method':'tools/list','params':{}})['result']['tools']) == 6"
+        )
+        mcp_res = subprocess.run(
+            [py_cmd, "-c", mcp_check_code],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if mcp_res.returncode != 0:
+            errors.append(f"[MCP] Pure-stdlib zero-numpy MCP boot check failed:\n{mcp_res.stderr}")
     else:
         warnings.append("[NFR-04] etl/tests not populated yet.")
 

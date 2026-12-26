@@ -212,7 +212,7 @@ function buildPlainCoachSentences(params: {
         );
       }
 
-      // Transparent coaching trade-off when active patch priority outweighs a low historical WR
+      // Transparent coaching trade-off when active patch priority or Comp Guard outweighs a low historical WR
       if (rec.rosterFit?.status === "low_wr_comfort") {
         const comfortAlt = alternatives.find(
           (alt) => alt.rosterFit?.status === "proven_comfort"
@@ -222,10 +222,13 @@ function buildPlainCoachSentences(params: {
           ? altPlayer?.pool?.find((p) => p.champion === comfortAlt.champion)
           : undefined;
         const altWr = altPool ? Math.round(altPool.raw_wr * 100) : null;
+        const rankLead = rec.compGuardApplied
+          ? `Promoted to #1 by Comp Guard (${presencePct}% patch presence)`
+          : `Ranked #1 on active patch priority (${presencePct}% presence)`;
         sentences.push(
           comfortAlt && altWr !== null
-            ? `Ranked #1 on active patch priority (${presencePct}% presence) despite ${wr}% player WR — pivot to proven comfort (${comfortAlt.champion}, ${altWr}% WR) below if you prefer comfort.`
-            : `Ranked #1 on active patch priority (${presencePct}% presence) and role pressure despite ${wr}% historical WR.`
+            ? `${rankLead} despite ${wr}% player WR — pivot to proven comfort (${comfortAlt.champion}, ${altWr}% WR) below if you prefer comfort.`
+            : `${rankLead} and role pressure despite ${wr}% historical WR.`
         );
       }
     } else if (ourPlayer) {

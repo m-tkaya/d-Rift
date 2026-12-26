@@ -421,7 +421,7 @@ export function buildOpponentBrief({
     const w90 = primaryDenial.wilson_90 ?? wilsonInterval90(k1, n1);
     const grade = gradeFromSample(n1);
 
-    const rawFallbacks = (primaryDenial.when_burned_fallbacks ?? [])
+    const allValidFallbacks = (primaryDenial.when_burned_fallbacks ?? [])
       .filter((fb) => Boolean(fb.champion) && fb.games > 0)
       .slice(0, 3)
       .map((fb) => ({
@@ -432,10 +432,20 @@ export function buildOpponentBrief({
         forChampion: primaryDenial.champion!,
         playerName: primaryDenial.player_name,
       }));
+    const winningFallbacks = allValidFallbacks.filter((fb) => fb.wr >= 0.5);
+    const rawFallbacks = winningFallbacks.length > 0 ? winningFallbacks : allValidFallbacks.filter((fb) => fb.games >= 2);
     const topFallback = rawFallbacks[0];
+    const topFbLosses = topFallback ? Math.max(0, topFallback.games - topFallback.wins) : 0;
     const fallbackNote = topFallback
-      ? ` When denied, ${primaryDenial.player_name} pivots to ${topFallback.champion} (${topFallback.wins}–${Math.max(0, topFallback.games - topFallback.wins)}).`
+      ? topFallback.wr >= 0.5
+        ? ` When denied, ${primaryDenial.player_name} pivots to ${topFallback.champion} (${topFallback.wins}–${topFbLosses}, ${Math.round(topFallback.wr * 100)}% WR).`
+        : ` When denied, ${primaryDenial.player_name} drops onto ${topFallback.champion} (${topFallback.wins}–${topFbLosses}, ${Math.round(topFallback.wr * 100)}% WR).`
       : "";
+    const primaryPres = model.champions[primaryDenial.champion]?.patch_presence ?? 0;
+    const metaBridgeNote =
+      primaryPres < 0.15
+        ? " (Off-meta target denial — prioritize active-patch OPs first on Turn 1 unless opponent shows this look.)"
+        : "";
 
     const champs = [primaryDenial.champion];
     let headline: string;
@@ -450,10 +460,10 @@ export function buildOpponentBrief({
       const r2 = fullRoleName(secondaryDenial.role);
 
       headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} & ${secondaryDenial.player_name}'s ${secondaryDenial.champion}`;
-      detail = `${primaryDenial.player_name} is ${k1}/${n1} (${wr1}% win rate${dropPp >= 5 ? `, team drops −${dropPp}pp when denied` : ""}) on ${primaryDenial.champion}, and ${secondaryDenial.player_name} is ${k2}/${n2} (${wr2}%) on ${secondaryDenial.champion}. Removing both immediately squeezes ${oppTeam.team_name}'s ${r1}–${r2} comfort.${fallbackNote}${n1 < 8 ? " (Low sample)" : ""}`;
+      detail = `${primaryDenial.player_name} is ${k1}/${n1} (${wr1}% win rate${dropPp >= 5 ? `, team drops −${dropPp}pp when denied` : ""}) on ${primaryDenial.champion}, and ${secondaryDenial.player_name} is ${k2}/${n2} (${wr2}%) on ${secondaryDenial.champion}. Removing both immediately squeezes ${oppTeam.team_name}'s ${r1}–${r2} comfort.${fallbackNote}${metaBridgeNote}${n1 < 8 ? " (Low sample)" : ""}`;
     } else {
       headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} in Phase 1`;
-      detail = `${primaryDenial.player_name} holds ${k1}/${n1} (${wr1}% win rate) on ${primaryDenial.champion}${dropPp >= 5 ? `, and ${oppTeam.team_name}'s win rate drops ${dropPp}pp when it is denied` : ""}.${fallbackNote}${n1 < 8 ? " (Low sample)" : ""}`;
+      detail = `${primaryDenial.player_name} holds ${k1}/${n1} (${wr1}% win rate) on ${primaryDenial.champion}${dropPp >= 5 ? `, and ${oppTeam.team_name}'s win rate drops ${dropPp}pp when it is denied` : ""}.${fallbackNote}${metaBridgeNote}${n1 < 8 ? " (Low sample)" : ""}`;
     }
 
     const secondaryGroup: EvidenceSecondaryGroup | undefined =
@@ -639,10 +649,16 @@ export function buildOpponentBrief({
       },
     });
   } else {
+    // Never recommend "protecting" a sub-50% WR losing pick in Phase 1!
     const bestStarterPick = Object.values(ourLineup)
       .flatMap((pl) => pl.pool.map((entry) => ({ pl, entry })))
-      .filter(({ entry }) => entry.games >= 2)
-      .sort((a, b) => b.entry.wins - a.entry.wins || b.entry.games - a.entry.games)[0];
+      .filter(({ entry }) => entry.games >= 2 && entry.raw_wr >= 0.5 && entry.wins >= 1)
+      .sort(
+        (a, b) =>
+          b.entry.wins - a.entry.wins ||
+          b.entry.raw_wr - a.entry.raw_wr ||
+          b.entry.games - a.entry.games
+      )[0];
 
     if (bestStarterPick) {
       const { pl, entry } = bestStarterPick;
@@ -650,7 +666,7 @@ export function buildOpponentBrief({
         kind: "protect",
         tag: "PROTECT",
         headline: `Anchor early draft around ${pl.player_name}'s ${entry.champion}`,
-        detail: `${pl.player_name} is ${entry.wins}/${entry.games} (${Math.round(entry.raw_wr * 100)}%) on ${entry.champion} — your cleanest comfort anchor in Phase 1.`,
+        detail: `${pl.player_name} is ${entry.wins}/${entry.games} (${Math.round(entry.raw_wr * 100)}%) on ${entry.champion} — your cleanest winning comfort anchor in Phase 1.${entry.games < 8 ? " (Low sample)" : ""}`,
         champions: [entry.champion],
         evidence: {
           k: entry.wins,
@@ -668,6 +684,46 @@ export function buildOpponentBrief({
           workspace: "scouting",
           subTab: "roster",
           champion: entry.champion,
+          label: "See roster pools →",
+        },
+      });
+    } else {
+      const starterLosingChamps = new Set(
+        Object.values(ourLineup)
+          .flatMap((pl) => pl.pool)
+          .filter((entry) => entry.games > 0 && entry.raw_wr < 0.5)
+          .map((entry) => entry.champion)
+      );
+      const patchPool = Object.values(model.champions)
+        .filter((cm) => cm.patch_presence >= 0.25 && cm.blind_safety >= 0.52)
+        .sort((a, b) => b.patch_presence - a.patch_presence);
+      const cleanPatchAnchors = patchPool.filter((cm) => !starterLosingChamps.has(cm.name));
+      const patchAnchors = (cleanPatchAnchors.length >= 2 ? cleanPatchAnchors : patchPool)
+        .slice(0, 2)
+        .map((cm) => cm.name);
+      const ourN = Math.max(1, ourTeam.macro.games);
+      const ourK = Math.min(ourN, Math.max(0, ourTeam.macro.wins));
+      items.push({
+        kind: "protect",
+        tag: "PROTECT",
+        headline: `No target-ban liability on ${ourTeam.team_name} — claim S-tier patch priority`,
+        detail: `${ourTeam.team_name} has no 2+ game starter pick at ≥50% WR in ${ourTeam.macro.games} official GRID games (${ourTeam.macro.wins}W–${Math.max(0, ourTeam.macro.games - ourTeam.macro.wins)}L), so do not burn 1st Pick protecting a losing comfort pick. Anchor Phase 1 on safe patch staples${patchAnchors.length > 0 ? ` (${patchAnchors.join(" / ")})` : ""}.`,
+        champions: patchAnchors,
+        evidence: {
+          k: ourK,
+          n: ourN,
+          wilson90: wilsonInterval90(ourK, ourN),
+          grade: "low_sample",
+          label: `Low sample — ${ourTeam.macro.games}g total`,
+          teamId: ourTeam.team_id,
+          teamName: ourTeam.team_name,
+          champion: patchAnchors[0],
+          receiptIds: matchingGameLogIndices(ourTeam.game_log, () => true, 6),
+          gameLog: ourTeam.game_log,
+        },
+        drillDown: {
+          workspace: "scouting",
+          subTab: "roster",
           label: "See roster pools →",
         },
       });
@@ -813,6 +869,7 @@ export function buildOpponentBrief({
 
     const recentReceipts = matchingGameLogIndices(oppTeam.game_log, () => true, 10);
     const grubsTime = oppTeam.has_2026 !== false ? "8:00" : "6:00";
+    const wardDeadline = oppTeam.has_2026 !== false ? "3:00" : "3:25";
 
     const sideSplit = detectJungleSideSplitParadox(oppTeam);
 
@@ -847,7 +904,7 @@ export function buildOpponentBrief({
           ? `${junglerName} splits top/bot camp starts evenly (${startK}/${jgStart.n}, ${startPct}%), so early ward tracking is essential; first gank leans ${gankLaneText} (${gankPct}%, n=${gankN}).`
           : `${junglerName} splits top/bot camp starts evenly (${startK}/${jgStart.n}, ${startPct}%), so early ward tracking is essential. Early ${grubsTime} Voidgrubs control sits at ${Math.round(oppTeam.macro.first_grubs.rate * 100)}%.`
         : gankN >= 5
-          ? `${junglerName} opens ${startsTop ? "top" : "bot"} camps in ${startPct}% of games (${startK}/${jgStart.n}) and hits ${gankLaneText} on ${gankPct}% of first ganks (n=${gankN}). Have river vision set on ${gankLaneText} before 3:00.`
+          ? `${junglerName} opens ${startsTop ? "top" : "bot"} camps in ${startPct}% of games (${startK}/${jgStart.n}) and hits ${gankLaneText} on ${gankPct}% of first ganks (n=${gankN}). Have river vision set on ${gankLaneText} before ${wardDeadline}.`
           : `${junglerName} starts ${startsTop ? "top" : "bot"} camps ${startPct}% of the time (${startK}/${jgStart.n}). Early ${grubsTime} Voidgrubs control sits at ${Math.round(oppTeam.macro.first_grubs.rate * 100)}%.`;
     }
 

@@ -249,6 +249,8 @@ export function ScrimIntelBar({
           <div className="relative w-44">
             <input
               ref={inputRef}
+              id="scrim-intel-champion"
+              name="scrim-intel-champion"
               type="text"
               value={champQuery}
               onFocus={() => setDropdownOpen(true)}
@@ -317,6 +319,9 @@ export function ScrimIntelBar({
 
           {/* 4. Optional Scrim Context Note */}
           <input
+            id="scrim-intel-note"
+            name="scrim-intel-note"
+            aria-label={t(locale, "scrim_note_placeholder")}
             type="text"
             value={note}
             onChange={(e) => setNote(e.target.value)}

@@ -35,6 +35,7 @@ import {
 } from "recharts";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { RiftMacroMap } from "./RiftMacroMap";
+import { Term } from "./Term";
 import { TeamSwitcherModal } from "./TeamSwitcherModal";
 import {
   ArchetypeBadge,
@@ -52,7 +53,7 @@ import {
   TeamCrest,
 } from "./TacticalPrimitives";
 import { resolveSymmetricH2H } from "@/lib/brief-engine";
-import { ROLES } from "@/lib/draft-engine";
+import { detectJungleSideSplitParadox, ROLES } from "@/lib/draft-engine";
 import { archetypeLabel, fmtWL, localizeTellLabel, roleLabel, t } from "@/lib/i18n";
 import {
   computeDraftToMacroLinkages,
@@ -254,26 +255,51 @@ export function ScoutingWorkspace({
   );
 
   const handleCopyExecBrief = () => {
+    const activeOppStarterNames = new Set(
+      Object.values(oppLineup)
+        .filter(Boolean)
+        .map((p) => p.player_name)
+    );
+    const activeOurStarterNames = new Set(
+      Object.values(ourLineup)
+        .filter(Boolean)
+        .map((p) => p.player_name)
+    );
     const denials = oppTeam.how_to_win
-      .filter((c) => c.type === "priority_denial" && c.champion)
+      .filter(
+        (c) =>
+          c.type === "priority_denial" &&
+          c.champion &&
+          activeOppStarterNames.has(c.player_name) &&
+          (c.with_wr ?? 0) >= 0.5
+      )
       .slice(0, 3)
       .map(
         (c) =>
           `- Deny ${c.champion} (${c.player_name} ${c.role.toUpperCase()}): ${Math.round((c.with_wr ?? 0) * 100)}% WR (${c.with_k}/${c.with_n}g), -${Math.round((c.wr_drop_when_denied ?? 0) * 100)}pp when denied`
       );
     const protects = ourTeam.protect_our_picks
-      .filter((p) => p.player_wr >= 0.5)
+      .filter((p) => activeOurStarterNames.has(p.player_name) && p.player_wr >= 0.5)
       .slice(0, 3)
       .map(
         (p) =>
           `- Protect ${p.champion} (${p.player_name}): ${Math.round(p.ban_against_rate * 100)}% banned (${p.banned_against_k}/${p.games_n}g, +${Math.round(p.excess_ban_rate * 100)}pp vs meta)`
       );
+    const oppSideSplit = detectJungleSideSplitParadox(oppTeam);
+    const rec = rofsMinimax.recommended;
+    const rofsLine = `- 2026 First Selection (Minimax): ${rec.choiceLabel} → ${rec.resultingCellLabel} (${(rec.ourMinimaxProb * 100).toFixed(1)}% floor; ${rec.oppCounterLabel})`;
+    const simpsonLine = oppSideSplit
+      ? `- Side-Split Pathing Alert: ${oppLineup.jungle?.player_name ?? oppTeam.team_name} starts Top ${oppSideSplit.blueTopPct}% (${oppSideSplit.blueBotPct}% Bot) on Blue (n=${oppSideSplit.blueN}) vs ${oppSideSplit.redTopPct}% Top on Red (n=${oppSideSplit.redN})`
+      : null;
     const md = [
       `# d-Rift Executive Scouting Brief: ${ourTeam.team_name} vs ${oppTeam.team_name}`,
-      `Opponent Coach: ${oppTeam.coach_dna.active_regime.head_coach} | Scenario: ${scenarioLabel(scenario, locale)} (n=${summ.games})`,
+      `Opponent Coach: ${oppTeam.coach_dna.active_regime.head_coach} | Elo: ${Math.round(ourTeam.elo)} vs ${Math.round(oppTeam.elo)} | Scenario: ${scenarioLabel(scenario, locale)} (n=${summ.games})`,
       h2hRecord
         ? `Head-to-Head: ${h2hRecord.series_wins}–${h2hRecord.series_losses} series (${h2hRecord.wins}W–${h2hRecord.games - h2hRecord.wins}L)`
         : `Head-to-Head: No prior 2025–2026 series`,
+      "",
+      "## Side & First-Selection Strategy",
+      rofsLine,
       "",
       "## Priority Denials",
       ...(denials.length > 0 ? denials : ["- Focus on Fearless role pinch and open-role Phase-2 bans."]),
@@ -282,6 +308,7 @@ export function ScoutingWorkspace({
       ...(protects.length > 0 ? protects : ["- No extreme outlier target bans."]),
       "",
       "## Macro & Vision Discipline",
+      ...(simpsonLine ? [simpsonLine] : []),
       `- GD@14: ${summ.avg_gd14 !== null ? `${summ.avg_gd14 >= 0 ? "+" : ""}${summ.avg_gd14}g` : "n/a"} | First Grubs (${focusedTeam.has_2026 ? "8:00" : "6:00"}): ${Math.round(summ.first_grubs_rate * 100)}% | First Dragon: ${Math.round(summ.first_dragon_rate * 100)}%`,
       `- Control Wards/g: ${summ.avg_control_wards ?? "n/a"} | Wards Cleared/m: ${summ.avg_wards_cleared_per_min ?? "n/a"} | Baron Power Play: ${summ.avg_baron_power_play !== null && summ.avg_baron_power_play !== undefined ? `${summ.avg_baron_power_play >= 0 ? "+" : ""}${summ.avg_baron_power_play}g` : "n/a"}`,
     ].join("\n");
@@ -312,7 +339,7 @@ export function ScoutingWorkspace({
       ? teamsIndex.league_baselines_by_era.all
       : focusedTeam.has_2026
         ? teamsIndex.league_baselines_by_era["2026"]
-        : teamsIndex.league_baselines_by_era.all;
+        : eraBaselinesMap["2025"] ?? teamsIndex.league_baselines_by_era.all;
 
   const coachDnaBaselines = isHistorical2025Regime
     ? eraBaselinesMap["2025"] ?? teamsIndex.league_baselines_by_era.all
@@ -665,6 +692,9 @@ export function ScoutingWorkspace({
             {notesOpen && onAddCoachNote && (
               <form onSubmit={handleAddFocusedTeamNote} className="flex flex-wrap items-center gap-2 pt-1">
                 <input
+                  id="scouting-team-coach-note"
+                  name="scouting-team-coach-note"
+                  aria-label={`Coaching cue for ${focusedTeam.team_name}`}
                   type="text"
                   value={teamNoteText}
                   onChange={(e) => setTeamNoteText(e.target.value)}
@@ -1644,9 +1674,9 @@ export function ScoutingWorkspace({
                             )}
                           </div>
                           <div className="flex justify-between font-mono text-[9px] text-[#71717A]">
-                            <span>P1</span>
-                            <span>P3</span>
-                            <span>P5</span>
+                            <span><Term id="p1" locale={locale}>P1</Term></span>
+                            <span><Term id="blind_counter" locale={locale}>Blind / Counter</Term></span>
+                            <span><Term id="p2" locale={locale}>P5</Term></span>
                           </div>
                         </div>
                       </div>

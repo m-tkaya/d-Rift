@@ -327,7 +327,12 @@ export const Scoreboard = memo(function Scoreboard({
                   </div>
                   <div className="flex items-center justify-between text-[#475569]">
                     <span>
-                      Selection Order ({ourIsFirstPick ? "1st Pick" : "2nd Pick"}
+                      Selection Order (
+                      {ourIsFirstPick ? (
+                        <Term id="fp" locale={locale}>1st Pick</Term>
+                      ) : (
+                        <Term id="sp" locale={locale}>2nd Pick</Term>
+                      )}
                       {Math.abs(draftEdge.pregameBreakdown.orderDeltaPct) >= 0.05 &&
                       draftEdge.pregameBreakdown.fpDecayApplied
                         ? " · Games 3–5 0.65×"
@@ -362,6 +367,15 @@ export const Scoreboard = memo(function Scoreboard({
                     <span className="font-mono">{fmtSignedPp(draftEdge.factorsPct.comfortForm)}</span>
                   </div>
                   <div className="flex items-center justify-between text-[#475569]">
+                    <span>
+                      <Term id="wilson90" locale={locale}>90% Uncertainty Band</Term>
+                    </span>
+                    <span className="font-mono">
+                      {(draftEdge.probBand[0] * 100).toFixed(1)}%–
+                      {(draftEdge.probBand[1] * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[#475569]">
                     <span>{t(locale, "factor_gd14")}</span>
                     <span className="font-mono">{fmtSignedPp(draftEdge.factorsPct.laneGd14)}</span>
                   </div>
@@ -386,7 +400,7 @@ export const Scoreboard = memo(function Scoreboard({
                     so we surface it as context rather than a headline call.
                   </div>
                   <div className="border-t border-[#BFDBFE]/70 pt-1 text-[10.5px] text-[#1E40AF]/90">
-                    Synergy, lane counters &amp; comp structure are L2-regularized to 0 in the 0.6491 win model and audited in 5-Axis Comp Audit; Off-Role/Comp Guard is a live heuristic safety penalty.
+                    Synergy, <Term id="delta2" locale={locale}>Δ₂ lane counters</Term> &amp; comp structure are L2-regularized to 0 in the 0.6491 win model and audited in 5-Axis Comp Audit; Off-Role/Comp Guard is a live heuristic safety penalty.
                   </div>
                 </div>
               </div>
@@ -716,7 +730,7 @@ export const Scoreboard = memo(function Scoreboard({
               )}
             </div>
             <span
-              className="text-[10.5px] text-[#059669] font-semibold"
+              className="text-[10.5px] text-[#047857] font-semibold"
               title={
                 autoOpponent && !activeReplayActive && aiSparringNext
                   ? "Live 2-ply lookahead AI sparring preview blended with calibrated full-pool V4.1 FISTA pro forecast (54.94% Top-5)."

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Calendar,
@@ -39,6 +39,7 @@ import {
   summarizeFilmRows,
 } from "@/lib/film-room";
 import { roleLabel, t } from "@/lib/i18n";
+import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type {
   DraftModelBundle,
   FilmRoomQuery,
@@ -132,6 +133,8 @@ export function ChampionFilmRoomModal({
   const [vsChampFilter, setVsChampFilter] = useState<string>("ALL");
   const [matchSearch, setMatchSearch] = useState<string>("");
   const [selectedMatch, setSelectedMatch] = useState<HydratedFilmMatch | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(Boolean(query), dialogRef);
 
   // Sync local filter state when a new FilmRoomQuery arrives
   useEffect(() => {
@@ -1194,6 +1197,7 @@ export function ChampionFilmRoomModal({
       aria-label={t(locale, "film_room_eyebrow")}
     >
       <div
+        ref={dialogRef}
         className="flex h-[92vh] w-full max-w-[1160px] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0A0A0F] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -1406,6 +1410,9 @@ export function ChampionFilmRoomModal({
                   <div className="relative">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717A]" />
                     <input
+                      id="film-room-match-search"
+                      name="film-room-match-search"
+                      aria-label="Filter opponent, player or match"
                       type="text"
                       value={matchSearch}
                       onChange={(e) => setMatchSearch(e.target.value)}
@@ -1416,6 +1423,8 @@ export function ChampionFilmRoomModal({
 
                   {/* Patch Dropdown */}
                   <select
+                    id="film-room-patch-select"
+                    name="film-room-patch-select"
                     aria-label={t(locale, "film_filter_patch")}
                     value={selectedPatch}
                     onChange={(e) => setSelectedPatch(e.target.value)}
@@ -1475,6 +1484,8 @@ export function ChampionFilmRoomModal({
                   })}
                   {availableEvents.length > 12 && (
                     <select
+                      id="film-room-tournament-overflow"
+                      name="film-room-tournament-overflow"
                       aria-label={t(locale, "film_filter_tournament")}
                       value={selectedEvent}
                       onChange={(e) => setSelectedEvent(e.target.value)}

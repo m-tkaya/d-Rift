@@ -24,6 +24,7 @@ import { TeamCrest } from "./TacticalPrimitives";
 import type { CoachNote } from "@/lib/coach-notes";
 import { detectJungleSideSplitParadox } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
+import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import {
   buildSeason16Whiteboard,
   computeContestedPicks,
@@ -98,6 +99,8 @@ export function StageWhiteboardModal({
   const [ifText, setIfText] = useState("");
   const [thenText, setThenText] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(open, dialogRef);
 
   useEffect(() => {
     if (!open) return;
@@ -288,6 +291,7 @@ export function StageWhiteboardModal({
       aria-label={t(locale, "whiteboard_title")}
     >
       <div
+        ref={dialogRef}
         className="flex max-h-[92vh] w-full max-w-[1140px] flex-col overflow-hidden rounded-[28px] border border-white/14 bg-[#070B14] shadow-[0_32px_90px_-16px_rgba(0,0,0,0.96)]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -313,6 +317,9 @@ export function StageWhiteboardModal({
           <div className="flex flex-wrap items-center gap-2">
             <input
               ref={fileInputRef}
+              id="whiteboard-coach-pack-import"
+              name="whiteboard-coach-pack-import"
+              aria-label={t(locale, "whiteboard_import_json")}
               type="file"
               accept="application/json,.json"
               onChange={handleFileImport}
@@ -679,6 +686,9 @@ export function StageWhiteboardModal({
 
             <form onSubmit={handleAddRule} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 pt-1">
               <input
+                id="stage-rule-if-input"
+                name="stage-rule-if-input"
+                aria-label="Stage rule IF condition"
                 type="text"
                 value={ifText}
                 onChange={(e) => setIfText(e.target.value)}
@@ -686,6 +696,9 @@ export function StageWhiteboardModal({
                 className="rounded-xl border border-white/[0.11] bg-black/45 px-3 py-2 text-[12px] text-white placeholder:text-[#64748B] focus:border-[#A78BFA] focus:outline-none"
               />
               <input
+                id="stage-rule-then-input"
+                name="stage-rule-then-input"
+                aria-label="Stage rule THEN action"
                 type="text"
                 value={thenText}
                 onChange={(e) => setThenText(e.target.value)}

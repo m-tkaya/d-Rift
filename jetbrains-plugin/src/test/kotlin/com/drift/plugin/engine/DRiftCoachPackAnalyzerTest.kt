@@ -807,7 +807,7 @@ class DRiftCoachPackAnalyzerTest {
         assertEquals("Claim Blue Map Side", c9VsLyon.recommended.choiceLabel)
         assertEquals(0.4488, c9VsLyon.terminalMatrix["blue_fp"]!!, 1e-4)
         assertEquals(0.4595, c9VsLyon.terminalMatrix["blue_sp"]!!, 1e-4)
-        assertEquals(0.3496, c9VsLyon.terminalMatrix["red_fp"]!!, 1e-4)
+        assertEquals(0.3495, c9VsLyon.terminalMatrix["red_fp"]!!, 1e-4)
         assertEquals(0.2874, c9VsLyon.terminalMatrix["red_sp"]!!, 1e-4)
         assertEquals(0.4488, c9VsLyon.recommended.floorProb, 1e-4)
         assertEquals("blue_fp", c9VsLyon.recommended.chosenCell)

@@ -249,7 +249,7 @@ export function DRiftApp({
   const [whiteboardOpen, setWhiteboardOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
-  const [showTourInvite, setShowTourInvite] = useState(false);
+  const [showTourInvite, setShowTourInvite] = useState(true);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<ActiveWorkspace>(workspace);
@@ -287,7 +287,10 @@ export function DRiftApp({
     if (typeof window === "undefined") return;
     try {
       const seen = window.localStorage.getItem("drift_tour_seen_v6");
-      if (!seen) setShowTourInvite(true);
+      if (seen) {
+        document.documentElement.dataset.tourSeen = "1";
+        setShowTourInvite(false);
+      }
       const savedTheme = window.localStorage.getItem("drift_theme_v1");
       if (savedTheme === "dark" || savedTheme === "light") {
         document.documentElement.classList.add("theme-switching");
@@ -337,6 +340,9 @@ export function DRiftApp({
     setShowTourInvite(false);
     setToolsMenuOpen(false);
     setTourOpen(true);
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.tourSeen = "1";
+    }
     try {
       window.localStorage.setItem("drift_tour_seen_v6", "1");
     } catch {
@@ -346,6 +352,9 @@ export function DRiftApp({
 
   const handleDismissTourInvite = useCallback(() => {
     setShowTourInvite(false);
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.tourSeen = "1";
+    }
     try {
       window.localStorage.setItem("drift_tour_seen_v6", "1");
     } catch {
@@ -1751,16 +1760,16 @@ export function DRiftApp({
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("our")}
-                    aria-label={`${ourTeam.team_name} — Switch our team`}
+                    aria-label={`${getTeamTag(ourTeam.team_name)} — ${ourTeam.team_name} (Switch our team)`}
                     className="inline-flex items-center rounded px-1.5 py-0.5 bg-[#1D4ED8]/25 text-[10px] font-extrabold text-white cursor-pointer"
                   >
                     <span>{getTeamTag(ourTeam.team_name)}</span>
                   </button>
-                  <span className="text-[9px] font-bold text-[#64748B]">vs</span>
+                  <span className="text-[9px] font-bold text-[#94A3B8]">vs</span>
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("opp")}
-                    aria-label={`${oppTeam.team_name} — Switch opponent`}
+                    aria-label={`${getTeamTag(oppTeam.team_name)} — ${oppTeam.team_name} (Switch opponent)`}
                     className="inline-flex items-center rounded px-1.5 py-0.5 bg-[#DC2626]/25 text-[10px] font-extrabold text-white cursor-pointer"
                   >
                     <span>{getTeamTag(oppTeam.team_name)}</span>
@@ -1906,6 +1915,7 @@ export function DRiftApp({
                 <div ref={toolsMenuRef} className="relative">
                   <button
                     type="button"
+                    aria-haspopup="menu"
                     aria-expanded={toolsMenuOpen}
                     aria-label={t(locale, "nav_tools_menu")}
                     onClick={() => setToolsMenuOpen((o) => !o)}
@@ -2080,7 +2090,7 @@ export function DRiftApp({
           >
             {/* One-Time First-Visit Guided Demo Inline Ribbon (Prep landing only) */}
             {showTourInvite && !tourOpen && workspace === "prep" && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#CBD5E1] bg-white px-4 py-2.5 text-[12.5px] shadow-[0_1px_2px_rgba(14,16,20,0.04)]">
+              <div className="tour-invite-ribbon mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#CBD5E1] bg-white px-4 py-2.5 text-[12.5px] shadow-[0_1px_2px_rgba(14,16,20,0.04)]">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#0E1014] text-white">
                     <Play className="h-3 w-3 fill-current" />

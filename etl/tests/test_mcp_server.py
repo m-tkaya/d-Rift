@@ -596,3 +596,70 @@ def test_mcp_pass3_org_aliases_symmetric_h2h_side_jungle_and_low_sample_pinch(
             assert sc["priority_pinch_player"] is None
             assert sc["low_sample_note"] is not None
 
+
+def test_mcp_pure_stdlib_zero_numpy_shorthands_and_strict_board_validation(
+    mcp_server: DRiftMcpServer,
+) -> None:
+    # 1. Pure-stdlib clean-room execution: drift_mcp.py must run even when numpy is completely absent!
+    script = REPO_ROOT / "scripts" / "drift_mcp.py"
+    code = (
+        "import builtins, json, subprocess, sys; "
+        "real_imp = builtins.__import__; "
+        "builtins.__import__ = lambda name, *a, **kw: (_ for _ in ()).throw(ModuleNotFoundError('No numpy')) "
+        "if name == 'numpy' or name.startswith('numpy.') else real_imp(name, *a, **kw); "
+        f"sys.path.insert(0, r'{REPO_ROOT / 'etl' / 'src'}'); "
+        "from drift_etl.mcp_server import DRiftMcpServer; "
+        f"srv = DRiftMcpServer(data_dir=__import__('pathlib').Path(r'{PUBLIC_DATA_DIR}')); "
+        "res = srv.handle_request({'jsonrpc':'2.0','id':1,'method':'tools/list','params':{}}); "
+        "assert len(res['result']['tools']) == 6; "
+        "print('PURE_STDLIB_OK')"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=15, check=False)
+    assert proc.returncode == 0 and "PURE_STDLIB_OK" in proc.stdout, proc.stderr
+
+    # 2. Pro shorthand champion aliases resolve cleanly
+    for alias, canon in (
+        ("j4", "Jarvan IV"),
+        ("tf", "Twisted Fate"),
+        ("mf", "Miss Fortune"),
+        ("lb", "LeBlanc"),
+        ("tk", "Tahm Kench"),
+    ):
+        assert mcp_server.store.resolve_champion(alias) == canon
+
+    # 3. Strict validation in predict_draft_turn rejects unknown champs, duplicate board champs, and P1 ban-turn picks
+    for bad_args in (
+        {
+            "acting_team": "c9",
+            "opp_team": "lyon",
+            "action_type": "pick",
+            "seq_num": 7,
+            "our_bans": ["FakeChampion999"],
+        },
+        {
+            "acting_team": "c9",
+            "opp_team": "lyon",
+            "action_type": "pick",
+            "seq_num": 10,
+            "our_picks": ["Orianna"],
+            "opp_picks": ["Orianna"],
+        },
+        {
+            "acting_team": "c9",
+            "opp_team": "lyon",
+            "action_type": "ban",
+            "seq_num": 2,
+            "our_picks": ["Orianna"],
+        },
+    ):
+        resp = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 990,
+                "method": "tools/call",
+                "params": {"name": "predict_draft_turn", "arguments": bad_args},
+            }
+        )
+        assert resp is not None and resp["result"]["isError"] is True, bad_args
+
+

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { X, CheckCircle2, ShieldCheck, Activity, Scale } from "lucide-react";
 import {
   Bar,
@@ -13,6 +13,7 @@ import {
   YAxis,
 } from "recharts";
 import { fmtInt, t } from "@/lib/i18n";
+import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type {
   DraftModelBundle,
   Empirical2026FirstSelection,
@@ -41,6 +42,9 @@ export function MethodologyDrawer({
   model,
   locale,
 }: MethodologyDrawerProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(open, dialogRef);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -95,6 +99,7 @@ export function MethodologyDrawer({
       aria-label={t(locale, "validation_heading")}
     >
       <div
+        ref={dialogRef}
         className="flex h-full w-full max-w-[760px] flex-col border-l border-white/10 bg-[#0A0A0E] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >

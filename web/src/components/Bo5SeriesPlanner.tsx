@@ -866,6 +866,8 @@ export function Bo5SeriesPlanner({
                     <div className="relative">
                       <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#64748B]" />
                       <input
+                        id="bo5-cell-champion-filter"
+                        name="bo5-cell-champion-filter"
                         type="text"
                         aria-label="Filter champion"
                         value={pickerSearch}

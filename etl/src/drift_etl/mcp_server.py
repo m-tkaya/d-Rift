@@ -22,8 +22,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .models_and_backtest import POLICY_WEIGHTS, infer_open_roles_distribution, log_sub
 from .ontology import ROLES, get_champ_trait
+from .policy_core import POLICY_WEIGHTS, infer_open_roles_distribution, log_sub
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 SUPPORTED_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18"}
@@ -171,6 +171,26 @@ class DRiftDataStore:
             self._team_cache[tid] = self._read_json(f"teams/{tid}.json")
         return self._team_cache[tid]
 
+    _CHAMP_SHORTHANDS: dict[str, str] = {
+        "j4": "Jarvan IV",
+        "jarvan": "Jarvan IV",
+        "tf": "Twisted Fate",
+        "mf": "Miss Fortune",
+        "lb": "LeBlanc",
+        "tk": "Tahm Kench",
+        "tahm": "Tahm Kench",
+        "asol": "Aurelion Sol",
+        "mundo": "Dr. Mundo",
+        "drmundo": "Dr. Mundo",
+        "nunu": "Nunu & Willump",
+        "gp": "Gangplank",
+        "ww": "Warwick",
+        "yi": "Master Yi",
+        "xin": "Xin Zhao",
+        "wukong": "Wukong",
+        "monkeyking": "Wukong",
+    }
+
     def resolve_champion(self, query: str) -> str:
         raw = (query or "").strip()
         if not raw:
@@ -179,10 +199,13 @@ class DRiftDataStore:
         if raw in champs:
             return raw
         q = raw.lower()
+        q_norm = re.sub(r"[^a-z0-9]", "", q)
+        alias_hit = self._CHAMP_SHORTHANDS.get(q) or self._CHAMP_SHORTHANDS.get(q_norm)
+        if alias_hit and alias_hit in champs:
+            return alias_hit
         for cname in champs:
             if cname.lower() == q:
                 return cname
-        q_norm = re.sub(r"[^a-z0-9]", "", q)
         for cname, cdata in champs.items():
             dd_key = str((cdata or {}).get("dd_key") or "").lower()
             if dd_key and dd_key == q:
@@ -853,16 +876,38 @@ class DRiftMcpServer:
                 f"requires action_type='{expected_action}', got '{action_type}'."
             )
 
-        our_picks = self._canon_champ_list(args.get("our_picks"), "our_picks")
-        opp_picks = self._canon_champ_list(args.get("opp_picks"), "opp_picks")
-        our_bans = self._canon_champ_list(args.get("our_bans"), "our_bans")
-        opp_bans = self._canon_champ_list(args.get("opp_bans"), "opp_bans")
-        burned = self._canon_champ_list(args.get("burned_fearless"), "burned_fearless")
+        our_picks = self._canon_champ_list(args.get("our_picks"), "our_picks", strict=True)
+        opp_picks = self._canon_champ_list(args.get("opp_picks"), "opp_picks", strict=True)
+        our_bans = self._canon_champ_list(args.get("our_bans"), "our_bans", strict=True)
+        opp_bans = self._canon_champ_list(args.get("opp_bans"), "opp_bans", strict=True)
+        burned = self._canon_champ_list(args.get("burned_fearless"), "burned_fearless", strict=True)
+        if len(our_picks) > 5 or len(opp_picks) > 5:
+            raise ValueError("Invalid draft state: a team cannot have more than 5 locked picks.")
+        if len(our_bans) > 5 or len(opp_bans) > 5:
+            raise ValueError("Invalid draft state: a team cannot have more than 5 bans.")
         if action_type == "pick" and len(our_picks) >= 5:
             raise ValueError("Invalid draft state: our_picks already contains 5 locked champions on a pick turn.")
-        prior_bans = set(self._canon_champ_list(args.get("prior_series_bans"), "prior_series_bans"))
+        if action_type == "ban" and len(our_bans) >= 5:
+            raise ValueError("Invalid draft state: our_bans already contains 5 bans on a ban turn.")
+        if seq_num <= 6 and (our_picks or opp_picks):
+            raise ValueError(
+                f"Invalid draft state: seq_num {seq_num} is in Phase-1 Ban rotation (turns 1-6), so locked picks cannot exist yet."
+            )
+        board_all = our_picks + opp_picks + our_bans + opp_bans + burned
+        seen_board: set[str] = set()
+        for b_ch in board_all:
+            if b_ch in seen_board:
+                raise ValueError(
+                    f"Duplicate or overlapping champion '{b_ch}' across picks, bans, or burned_fearless."
+                )
+            seen_board.add(b_ch)
+        prior_bans = set(
+            self._canon_champ_list(args.get("prior_series_bans"), "prior_series_bans", strict=True)
+        )
         prior_bans_opp = set(
-            self._canon_champ_list(args.get("prior_series_bans_opp"), "prior_series_bans_opp")
+            self._canon_champ_list(
+                args.get("prior_series_bans_opp"), "prior_series_bans_opp", strict=True
+            )
         )
         raw_acting_pids = args.get("acting_pids")
         if raw_acting_pids is not None and (
@@ -893,7 +938,7 @@ class DRiftMcpServer:
             acting_pids=acting_pids,
             opp_pids=opp_pids,
         )
-        ranked = sorted(raw_scores.items(), key=lambda kv: kv[1], reverse=True)[:top_k]
+        ranked = sorted(raw_scores.items(), key=lambda kv: (-kv[1], kv[0]))[:top_k]
 
         # Compute Pick Steal Risk when acting on a pick turn with intervening enemy slots
         steal_risk = None

@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, Flame, Lock, ShieldCheck, Trophy, X } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
 import { advise2026FirstSelection } from "@/lib/draft-engine";
 import { fmtGameShort, t } from "@/lib/i18n";
 import { solve2026RoFsMinimax } from "@/lib/pro-coach";
+import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type {
   DraftModelBundle,
   Empirical2026FirstSelection,
@@ -63,6 +64,8 @@ export function BetweenGameModal({
   const [ourWon, setOurWon] = useState(initialOurWon);
   const [nextMapSide, setNextMapSide] = useState<MapSide>("blue");
   const [nextIsFirstPick, setNextIsFirstPick] = useState<boolean>(true);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(open, dialogRef);
 
   useEffect(() => {
     if (!open) return;
@@ -133,14 +136,15 @@ export function BetweenGameModal({
 
   return (
     <div
-      className="fixed inset-0 z-[65] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[65] flex items-start sm:items-center justify-center overflow-y-auto bg-black/75 p-3 sm:p-4 backdrop-blur-sm"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="60-Second Between-Game Transition"
     >
       <div
-        className="w-full max-w-[600px] rounded-[26px] border border-white/15 bg-[#090E1B] p-6 shadow-[0_32px_80px_-16px_rgba(0,0,0,0.96)] space-y-5"
+        ref={dialogRef}
+        className="my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto w-full max-w-[600px] rounded-[26px] border border-white/15 bg-[#090E1B] p-4 sm:p-6 shadow-[0_32px_80px_-16px_rgba(0,0,0,0.96)] space-y-4 sm:space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

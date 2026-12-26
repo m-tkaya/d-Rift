@@ -5,7 +5,6 @@ import com.drift.plugin.model.CoachPackAnalysisReport
 import com.drift.plugin.model.DiagnosticSeverity
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
@@ -15,6 +14,7 @@ import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Computable
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
@@ -158,9 +158,11 @@ private class DRiftScoutPanel(
 
     private fun readLiveDocumentText(vf: VirtualFile): String? {
         return runCatching {
-            ReadAction.compute<String?, RuntimeException> {
-                FileDocumentManager.getInstance().getDocument(vf)?.text
-            }
+            ApplicationManager.getApplication().runReadAction(
+                Computable<String?> {
+                    FileDocumentManager.getInstance().getDocument(vf)?.text
+                }
+            )
         }.getOrNull()
     }
 

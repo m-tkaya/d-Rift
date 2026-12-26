@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { Keyboard, X } from "lucide-react";
 import { t } from "@/lib/i18n";
+import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type { Locale } from "@/lib/types";
 
 interface KeyboardShortcutsModalProps {
@@ -19,6 +20,9 @@ export function KeyboardShortcutsModal({
   onClose,
   locale,
 }: KeyboardShortcutsModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(open, dialogRef);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -87,6 +91,7 @@ export function KeyboardShortcutsModal({
       aria-label={t(locale, "shortcuts_title")}
     >
       <div
+        ref={dialogRef}
         className="w-full max-w-[740px] rounded-[26px] border border-white/15 bg-[#080D1A] p-5 sm:p-6 shadow-[0_32px_84px_-16px_rgba(0,0,0,0.96)] space-y-5"
         onClick={(e) => e.stopPropagation()}
       >

@@ -1617,19 +1617,16 @@ export function recommendSlotActions(params: {
         );
       }
 
-      // When coach actively moves Meta<->Comfort slider away from 50, also modulate by WR-quality & role-scoped fit
-      // (while keeping slider=50 100% bit-for-bit identical to Python walk-forward backtest!).
+      // Smooth linear tilt in [-1, +1] (zero kink at slider=50!) guarantees strictly monotonic
+      // pairwise log-odds across 0 -> 50 -> 100 while preserving exact bit-for-bit parity at slider=50.
       let sliderQualityAdj = 0;
       if (isCustomSlider) {
         const tilt = (comfortSlider - 50) / 50; // -1 (Pure Meta) .. +1 (Pure Comfort)
-        if (tilt > 0) {
-          // Leaning Comfort: boost winning role-scoped comfort, penalize 0g Meta Reach & losing comfort traps!
-          sliderQualityAdj =
-            tilt * (roleEval.qualityComfort * 1.45 + (roleEval.isMetaReach ? -0.65 : 0));
-        } else {
-          // Leaning Meta: dampen dead-patch off-meta comfort (<5% presence)
-          sliderQualityAdj = Math.abs(tilt) * roleEval.stalePatchPenalty;
-        }
+        const linearQualitySignal =
+          roleEval.qualityComfort * 0.95 +
+          (roleEval.isMetaReach ? -0.45 : 0) -
+          roleEval.stalePatchPenalty * 0.55;
+        sliderQualityAdj = tilt * linearQualitySignal;
       }
 
       const totalLogit =
@@ -1886,7 +1883,8 @@ export function recommendSlotActions(params: {
     }
   }
 
-  rawItems.sort((a, b) => b.rawLogit - a.rawLogit);
+  // Secondary alphabetical tie-break matches Python `sorted(champs_map.keys())` stable sort order!
+  rawItems.sort((a, b) => b.rawLogit - a.rawLogit || a.champion.localeCompare(b.champion));
   const maxL = rawItems[0]?.rawLogit ?? 0;
   const policyTemp = Math.max(0.1, pw.policy_temperature ?? 1.0);
   const exps = rawItems.map((x) => Math.exp(Math.max(-30, (x.rawLogit - maxL) / policyTemp)));
@@ -2919,29 +2917,40 @@ export function autoFillBo5Series(
 
   // Interleave Games 1 -> 5 chronologically (alternating who opens first each game!) so opponent
   // never drains all 5 games of meta before our Game 1 starts.
+  let sharedReservedBurned = 0;
+  const maxSharedReservedBurns = Math.max(
+    0,
+    reservedComfort.size - Math.ceil(reservedComfort.size * 0.7)
+  );
+  const perRoleSharedBurned: Partial<Record<Role, number>> = {};
   for (let gi = 0; gi < 5; gi++) {
     const reserveActive = strategy === "save_comfort_g45" && gi < 3 ? reservedComfort : undefined;
     const deployReserved = strategy === "save_comfort_g45" && gi >= 3 ? reservedComfort : undefined;
     const ourOpens = gi % 2 === 0;
     for (const r of draftRoleOrder) {
-      // In Games 1–3 of `save_comfort_g45`, prevent `oppExpected` from arbitrarily burning our
-      // reserved Game 4–5 comfort picks UNLESS that champion is ALSO a top-2 comfort pick for opp's starter!
+      // In Games 1–3 of `save_comfort_g45`, guarantee >=70% of our reserved comfort stays saved
+      // (<=1 shared burn per role, <=30% total) while letting opponent starters play their own 3+g comfort!
       let oppAvoidOurReserved: Set<string> | undefined;
       if (reserveActive && reserveActive.size > 0) {
         const oppPool = oppLineupOverride?.[r]?.pool ?? oppTeam?.active_lineup[r]?.pool ?? [];
-        const oppTop2 = new Set(
-          oppPool
-            .filter(
-              (p) =>
-                p.games >= 3 &&
-                ((model.champions[p.champion]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN ||
-                  p.raw_wr >= 0.5)
+        const canShareRole =
+          sharedReservedBurned < maxSharedReservedBurns && (perRoleSharedBurned[r] ?? 0) < 2;
+        const oppOwnComfort = canShareRole
+          ? new Set(
+              oppPool
+                .filter(
+                  (p, idx) =>
+                    p.games >= 3 &&
+                    (idx < 2 || (p.games >= 6 && p.raw_wr >= 0.5)) &&
+                    ((model.champions[p.champion]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN ||
+                      p.raw_wr >= 0.5)
+                )
+                .slice(0, 5)
+                .map((p) => p.champion)
             )
-            .slice(0, 2)
-            .map((p) => p.champion)
-        );
+          : new Set<string>();
         oppAvoidOurReserved = new Set(
-          Array.from(reserveActive).filter((ch) => !oppTop2.has(ch))
+          Array.from(reserveActive).filter((ch) => !oppOwnComfort.has(ch))
         );
       }
 
@@ -2981,6 +2990,10 @@ export function autoFillBo5Series(
           if (chosenOpp) {
             plans[gi].oppExpected[r] = chosenOpp;
             usedGlobal.add(chosenOpp);
+            if (reserveActive?.has(chosenOpp)) {
+              sharedReservedBurned++;
+              perRoleSharedBurned[r] = (perRoleSharedBurned[r] ?? 0) + 1;
+            }
           }
         }
       }

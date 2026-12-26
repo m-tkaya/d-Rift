@@ -17,7 +17,7 @@ Pro LoL head coaches plan visually in the **d-Rift Web Studio** (Studio Light / 
 2. **15-Parameter Ranked Top-3 `Alt+Enter` Safe Pivot, Cross-Role & Atomic 2–4 Slot Package PSI Quick-Fixes (`ReplaceChampionQuickFix`):**
    - One-keystroke PSI JSON rewrites scoring legal unburned pivots across **15 pro-LoL parameters** (including calibrated pro scaling, tank-shred vs enemy tanks, and active Tier-1 presence), PLUS **Cross-Role Damage Balancing Quick-Fixes** AND **Atomic 2–4 Slot Coordinated Multi-Lane Package Rewrites** (e.g., `MID→Yone · BOT→Ziggs · SUP→Poppy/Nautilus` in one `Alt+Enter` click)!
 3. **`d-Rift Scout` Tool Window (`DRiftScoutToolWindowFactory`):**
-   - Compact right-side IDE panel showing the active Coach Pack's matchup Elo, active Head Coach, **2026 First Selection (RoFS)** single-axis denial call, color-coded Fearless & Synergy diagnostics (`Game 1`–`Game 5`, avoiding `G2` team-tag ambiguity) with `#1 Alt+Enter` & Cross-Lane previews, **Cross-Role Comp Blueprints**, **Coordinated Multi-Lane Packages (2–4 Slots)**, **Per-Game Comp Profile (`Game 1–Game 5`)**, and **Opponent Role Pinch Cliff** (Games 1 → 5).
+   - Compact right-side IDE panel showing the active Coach Pack's matchup Elo, active Head Coach, **2026 First Selection (RoFS)** 2-stage Minimax call, color-coded Fearless & Synergy diagnostics (`Game 1`–`Game 5`, avoiding `G2` team-tag ambiguity) with `#1 Alt+Enter` & Cross-Lane previews, **Cross-Role Comp Blueprints**, **Coordinated Multi-Lane Packages (2–4 Slots)**, **Per-Game Comp Profile (`Game 1–Game 5`)**, and **Opponent Role Pinch Cliff** (Games 1 → 5).
 
 ## Quick Verification (Tests & Build — Requires JDK 21)
 
