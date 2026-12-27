@@ -72,6 +72,15 @@ export function MethodologyDrawer({
       top5: Number((na.team_habit_only.top5 * 100).toFixed(2)),
       color: "#38BDF8",
     },
+    ...(na.patch_meta_open_role
+      ? [
+          {
+            name: "Meta + Open Role",
+            top5: Number((na.patch_meta_open_role.top5 * 100).toFixed(2)),
+            color: "#94A3B8",
+          },
+        ]
+      : []),
     ...(na25
       ? [
           {
@@ -156,7 +165,7 @@ export function MethodologyDrawer({
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" horizontal={false} />
                   <XAxis
                     type="number"
-                    domain={[0, 60]}
+                    domain={[0, 70]}
                     tick={{ fill: "#8E8E99", fontSize: 11 }}
                     tickFormatter={(v) => `${v}%`}
                   />
@@ -201,6 +210,9 @@ export function MethodologyDrawer({
                     [
                       ["Patch Meta Only (2026)", na.patch_meta_only, false],
                       ["Team Habits Only (2026)", na.team_habit_only, false],
+                      ...(na.patch_meta_open_role
+                        ? ([["Meta + Open Role (2026)", na.patch_meta_open_role, false]] as const)
+                        : []),
                       ...(na25 ? ([["d-Rift Full (2025-H2 Val)", na25.draftedge_full, false]] as const) : []),
                       ["d-Rift Full (2026 Holdout)", na.draftedge_full, true],
                     ] as const
@@ -209,8 +221,8 @@ export function MethodologyDrawer({
                       <td className="py-2 pr-3 font-medium">{lbl}</td>
                       <td className="py-2 px-2">{(m.top1 * 100).toFixed(1)}%</td>
                       <td className="py-2 px-2">{(m.top3 * 100).toFixed(1)}%</td>
-                      <td className={`py-2 px-2 ${hi ? "font-semibold text-[#7DD3FC]" : ""}`}>
-                        {(m.top5 * 100).toFixed(2)}%{" "}
+                      <td className={`py-2 px-2 whitespace-nowrap ${hi ? "font-semibold text-[#7DD3FC]" : ""}`}>
+                        {(m.top5 * 100).toFixed(2)}%{"\u00A0"}
                         <span className="text-[10px] text-[#71717A]">
                           [{(m.top5_ci95[0] * 100).toFixed(1)}–{(m.top5_ci95[1] * 100).toFixed(1)}%]
                         </span>
@@ -293,8 +305,30 @@ export function MethodologyDrawer({
               <strong className="font-mono text-[#6EE7B7]">
                 Non-Negative Monotonic (all w ≥ 0): {String(out.non_negative_monotonic ?? true)}
               </strong>{" "}
-              · Max symmetry error (n={out.holdout_games_2026}):{" "}
+              · Max symmetry error (All 2026 n={out.holdout_games_2026}):{" "}
               <strong className="font-mono text-[#34D399]">{out.max_symmetry_error}</strong>
+              {out.tier1_2026 && (
+                <>
+                  {" "}
+                  · Tier-1 2026 (n={out.tier1_2026.holdout_games}): LL{" "}
+                  <strong className="font-mono text-[#7DD3FC]">
+                    {out.tier1_2026.draftedge_full_logloss.toFixed(4)}
+                  </strong>{" "}
+                  vs {out.tier1_2026.elo_plus_first_selection_logloss.toFixed(4)} (Brier{" "}
+                  {out.tier1_2026.draftedge_full_brier.toFixed(4)}, Acc{" "}
+                  {(out.tier1_2026.draftedge_holdout_accuracy * 100).toFixed(1)}%)
+                </>
+              )}
+              {out.bootstrap_b && (
+                <>
+                  {" "}
+                  · B={out.bootstrap_b} Series Block-Bootstrap 90% CI mean width{" "}
+                  <strong className="font-mono text-[#E4E4E7]">
+                    {(out.bootstrap_mean_ci90_width_pp ?? 0).toFixed(2)}pp
+                  </strong>{" "}
+                  (SymErr={out.bootstrap_max_symmetry_error ?? 0})
+                </>
+              )}
               {parityVecs && parityVecs.length > 0 && (
                 <>
                   {" "}
@@ -397,7 +431,9 @@ export function MethodologyDrawer({
                     Default 50% 20-Turn Recommender (2026 Top-5: {(bt.next_action_prediction.draftedge_full.top5 * 100).toFixed(2)}%, exact Python===TS {(validationReport.parity_vectors?.length ?? 5) * 8}/{(validationReport.parity_vectors?.length ?? 5) * 8} parity)
                   </li>
                   <li>
-                    Symmetric Win Projection (LogLoss {bt.outcome_draft_edge_model.draftedge_full_logloss.toFixed(4)} vs {bt.outcome_draft_edge_model.elo_plus_first_selection_logloss.toFixed(4)} Elo+Side): 4 active fitted terms are Elo, Map Side, Comfort, and Lane GD@14; 5 weak-signal terms (including independent Pick Order) were shrunk honestly to 0.0 by L2 NNLS.
+                    Symmetric Win Projection (All 2026 n={out.holdout_games_2026}: LogLoss {out.draftedge_full_logloss.toFixed(4)} vs {out.elo_plus_first_selection_logloss.toFixed(4)} Elo+Side
+                    {out.tier1_2026 ? `; Tier-1 n=${out.tier1_2026.holdout_games}: ${out.tier1_2026.draftedge_full_logloss.toFixed(4)} vs ${out.tier1_2026.elo_plus_first_selection_logloss.toFixed(4)}` : ""}
+                    ): {weightEntries.filter(([, v]) => Math.abs(v) >= 1e-6).length} active non-negative terms ({weightEntries.filter(([, v]) => Math.abs(v) >= 1e-6).map(([k]) => k).join(", ")}); {weightEntries.filter(([, v]) => Math.abs(v) < 1e-6).length} weak-signal terms were shrunk honestly to 0.0 by L2 NNLS, with B={out.bootstrap_b ?? 24} series-block bootstrap 90% CI.
                   </li>
                   {bt.early_macro_backtest && (
                     <li>
@@ -415,7 +451,7 @@ export function MethodologyDrawer({
                     2-Ply Context-Aware AI Opponent (open-role gate, setup-ban read, live 2v2 breaker, minimax)
                   </li>
                   <li>
-                    Custom Meta ↔ Comfort overrides (≠50%: WR quality & stale-patch damping) and Symmetric Off-Role / Comp Guard (0.0pp on legal pro comps).
+                    Custom Meta ↔ Comfort overrides (≠50%: WR quality & stale-patch damping) and Symmetric Off-Role / Extreme-Comp Guard (0.0pp on all 34/34 showcase pro drafts; triggers only on 0-frontline, 4+AD/AP, or unproven off-role comps).
                   </li>
                 </ul>
               </div>

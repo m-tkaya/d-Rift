@@ -99,9 +99,8 @@ export function PrintableStageSheet({
       .map((p) => p.player_name)
   );
   const filteredHowToWin = oppTeam.how_to_win.filter((c) => activeOppNames.has(c.player_name));
-  const printedHowToWin = (
-    filteredHowToWin.length > 0 ? filteredHowToWin : oppTeam.how_to_win
-  ).slice(0, 3);
+  // Never leak benched/swapped-out starters onto the printed stage sheet
+  const printedHowToWin = filteredHowToWin.slice(0, 3);
 
   const activeOurNames = new Set(
     Object.values(ourLineup)
@@ -290,7 +289,7 @@ export function PrintableStageSheet({
         <div className="border border-black p-1.5 break-inside-avoid">
           <h2 className="font-bold uppercase text-[10px] border-b border-black pb-0.5 mb-1">
             {oppTeam.has_2026 === false
-              ? "5. Season 15 Early Macro (1:30 / 6:00 Grubs)"
+              ? "5. Season 15 Early Macro (1:30 / 6:00–8:00 Grubs)"
               : "5. Season 16 Early Macro (0:55 / 8:00 Grubs)"}
           </h2>
           <ul className="list-disc pl-3.5 space-y-0.5 mb-1">

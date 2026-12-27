@@ -291,7 +291,7 @@ def test_mcp_predict_draft_turn_exact_40_of_40_golden_parity(mcp_server: DRiftMc
                     "acting_team": "LYON",
                     "opp_team": "Cloud9 Kia",
                     "action_type": "ban",
-                    "seq_num": 3,
+                    "seq_num": 4,
                     "our_bans": ["orianna", "nocturne"],
                     "opp_bans": ["vi"],
                     "top_k": 8,
@@ -651,6 +651,14 @@ def test_mcp_pure_stdlib_zero_numpy_shorthands_and_strict_board_validation(
             "seq_num": 2,
             "our_picks": ["Orianna"],
         },
+        # Impossible pick count: seq_num 7 (FP1) cannot already have 2 locked picks!
+        {
+            "acting_team": "c9",
+            "opp_team": "lyon",
+            "action_type": "pick",
+            "seq_num": 7,
+            "our_picks": ["Orianna", "Vi"],
+        },
     ):
         resp = mcp_server.handle_request(
             {
@@ -661,5 +669,132 @@ def test_mcp_pure_stdlib_zero_numpy_shorthands_and_strict_board_validation(
             }
         )
         assert resp is not None and resp["result"]["isError"] is True, bad_args
+
+
+def test_mcp_sprint4_jsonrpc_conformance_diacritics_and_data_dir(
+    mcp_server: DRiftMcpServer,
+) -> None:
+    # 1. Diacritic folding: "leviatan" resolves cleanly to "LEVIATÁN"
+    lev = mcp_server.store.get_team("leviatan")
+    assert lev["team_name"] == "LEVIATÁN"
+
+    # 2. Any JSON-RPC 2.0 request without 'id' is a notification and returns None
+    assert mcp_server.handle_request({"jsonrpc": "2.0", "method": "ping"}) is None
+
+    # 3. Missing/invalid jsonrpc version returns -32600 Invalid Request
+    bad_ver = mcp_server.handle_request({"jsonrpc": "1.0", "id": 500, "method": "ping"})
+    assert bad_ver is not None and bad_ver["error"]["code"] == -32600
+
+    # 4. Non-object JSON over stdio returns -32600 (while malformed syntax returns -32700)
+    script = REPO_ROOT / "scripts" / "drift_mcp.py"
+    stdin_payload = "[]\n{bad\n"
+    proc = subprocess.run(
+        [sys.executable, str(script), "--data-dir", str(PUBLIC_DATA_DIR)],
+        input=stdin_payload,
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        timeout=15,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    out_lines = [json.loads(ln) for ln in proc.stdout.strip().splitlines() if ln.strip()]
+    assert len(out_lines) == 2
+    assert out_lines[0]["error"]["code"] == -32600
+    assert out_lines[1]["error"]["code"] == -32700
+
+
+def test_mcp_round2_reverse_h2h_ban_bounds_jsonrpc_and_annotations(
+    mcp_server: DRiftMcpServer,
+) -> None:
+    # 1. All 6 tools expose readOnlyHint / idempotentHint annotations
+    tools = mcp_server.handle_request({"jsonrpc": "2.0", "id": 601, "method": "tools/list"})["result"]["tools"]
+    assert len(tools) == 6
+    for td in tools:
+        assert td.get("annotations", {}).get("readOnlyHint") is True
+        assert td.get("annotations", {}).get("idempotentHint") is True
+
+    # 2. Invalid JSON-RPC id (bool) rejected with -32600; missing tools/call name rejected with -32602
+    bad_id = mcp_server.handle_request({"jsonrpc": "2.0", "id": True, "method": "ping"})
+    assert bad_id is not None and bad_id["error"]["code"] == -32600
+    no_name = mcp_server.handle_request({"jsonrpc": "2.0", "id": 602, "method": "tools/call", "params": {}})
+    assert no_name is not None and no_name["error"]["code"] == -32602
+
+    # 3. seq_num=1 cannot already have 8 prior bans; invalid tier & top_k rejected cleanly
+    bad_bans = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 603,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {
+                    "acting_team": "c9",
+                    "opp_team": "lyon",
+                    "action_type": "ban",
+                    "seq_num": 1,
+                    "our_bans": ["Orianna", "Azir", "Rumble", "Vi"],
+                    "opp_bans": ["Ryze", "Varus", "Kalista", "Poppy"],
+                },
+            },
+        }
+    )
+    assert bad_bans is not None and bad_bans["result"]["isError"] is True
+
+    bad_tier = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 604,
+            "method": "tools/call",
+            "params": {"name": "list_teams", "arguments": {"tier": "challenger"}},
+        }
+    )
+    assert bad_tier is not None and bad_tier["result"]["isError"] is True
+
+    bad_topk = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 605,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {"acting_team": "c9", "opp_team": "lyon", "action_type": "ban", "seq_num": 1, "top_k": 99},
+            },
+        }
+    )
+    assert bad_topk is not None and bad_topk["result"]["isError"] is True
+
+    # 4. Reverse H2H fallback mirrors side, fp, won (int 0/1), negated gd14, AND swapped our_picks/opp_picks!
+    c9 = mcp_server.store.get_team("47351")
+    lyon = mcp_server.store.get_team("54198")
+    saved_h2h = c9["h2h_by_opp"].pop("54198", None)
+    try:
+        resp = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 606,
+                "method": "tools/call",
+                "params": {"name": "scout_matchup", "arguments": {"our_team": "47351", "opponent_team": "54198"}},
+            }
+        )
+        assert resp is not None and resp["result"]["isError"] is False
+        mirrored = resp["result"]["structuredContent"]["head_to_head"]
+        orig_rev = lyon["h2h_by_opp"]["47351"]
+        assert mirrored["wins"] == orig_rev["games"] - orig_rev["wins"]
+        if mirrored.get("recent") and orig_rev.get("recent"):
+            m0 = mirrored["recent"][0]
+            r0 = orig_rev["recent"][0]
+            assert m0["side"] == ("R" if r0["side"] == "B" else "B")
+            assert m0["fp"] == (0 if int(r0["fp"]) == 1 else 1)
+            assert m0["won"] in (0, 1) and m0["won"] == (0 if bool(r0["won"]) else 1)
+            if r0.get("gd14") is not None:
+                assert m0["gd14"] == -r0["gd14"]
+            # COMP-01 hygiene: public h2h_by_opp.recent ships compact match headers only (NO 10-champ full drafts!)
+            assert "our_picks" not in m0 and "opp_picks" not in m0
+            assert "our_picks" not in r0 and "opp_picks" not in r0
+    finally:
+        if saved_h2h is not None:
+            c9["h2h_by_opp"]["54198"] = saved_h2h
+
 
 

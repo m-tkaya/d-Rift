@@ -1,7 +1,7 @@
 "use client";
 
 import React, { memo, useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Lock, X } from "lucide-react";
+import { ArrowLeftRight, Ban, Lock, X } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
 import { OrderBadge, RoleIcon, SideBadge, TeamCrest } from "../TacticalPrimitives";
 import { assignPickSlotRoles, ROLES, type ResolvedPickRole } from "@/lib/draft-engine";
@@ -143,11 +143,17 @@ export const PickColumn = memo(function PickColumn({
         {ch ? (
           <ChampAvatar name={ch} ddKey={model.champions[ch]?.dd_key} size="sm" banned />
         ) : (
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EEF0F4] font-mono text-[10px] font-semibold text-[#475569]">
-            {s.label.split(" ")[1]}
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-dashed border-[#CBD5E1] bg-[#EEF0F4] text-[#94A3B8]">
+            <Ban className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
           </div>
         )}
-        <span className="max-w-full truncate text-[9.5px] font-semibold text-[#475569] leading-tight">
+        <span
+          className={`max-w-full truncate leading-tight ${
+            ch
+              ? "text-[9.5px] font-semibold text-[#475569]"
+              : "font-mono text-[9.5px] font-bold text-[#475569]"
+          }`}
+        >
           {ch || s.label.split(" ")[1]}
         </span>
       </div>
@@ -422,7 +428,9 @@ export const PickColumn = memo(function PickColumn({
                     }}
                     className={`popover-enter absolute ${
                       isOpp ? "right-0" : "left-0"
-                    } top-[calc(100%+4px)] z-40 w-max max-w-[290px] rounded-xl border border-[#CBD5E1] bg-white p-2 shadow-[0_18px_44px_-12px_rgba(14,16,20,0.32)] text-left`}
+                    } ${
+                      slotOrderIdx >= 3 ? "bottom-[calc(100%+4px)]" : "top-[calc(100%+4px)]"
+                    } z-40 w-max max-w-[290px] rounded-xl border border-[#CBD5E1] bg-white p-2 shadow-[0_18px_44px_-12px_rgba(14,16,20,0.32)] text-left`}
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5 text-[9.5px] font-bold uppercase tracking-wider text-[#64748B]">
                       <span className="truncate">Flex Role · {ch}</span>

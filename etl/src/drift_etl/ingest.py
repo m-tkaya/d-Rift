@@ -224,7 +224,7 @@ def _parse_single_series_file(
                             if cur_clock >= 60:
                                 min_b = (cur_clock // 180) * 3
                                 if min_b not in team_gold_buckets[key_s] or (
-                                    cur_clock == min_b and len(frame_nw) == 10
+                                    cur_clock == min_b * 60 and len(frame_nw) == 10
                                 ):
                                     t_sums: dict[str, int] = defaultdict(int)
                                     for p_k, nw_v in frame_nw.items():
@@ -412,7 +412,7 @@ def _parse_single_series_file(
                                 early_item_counts[key][pid][iname] += 1
                             if iname == "Control Ward":
                                 control_wards[key][pid] += 1
-                            elif iname == "Oracle Lens" and cur_clock >= 60:
+                            elif iname == "Oracle Lens":
                                 oracle_lens_clocks[key][pid].append(cur_clock)
                     elif etype == "player-!purchased-item" and pid:
                         iname = str(
@@ -423,7 +423,7 @@ def _parse_single_series_file(
                                 early_item_counts[key][pid][iname] -= 1
                             if iname == "Control Ward" and control_wards[key][pid] > 0:
                                 control_wards[key][pid] -= 1
-                            elif iname == "Oracle Lens" and cur_clock >= 60 and oracle_lens_clocks[key][pid]:
+                            elif iname == "Oracle Lens" and oracle_lens_clocks[key][pid]:
                                 oracle_lens_clocks[key][pid].pop()
 
                     # Jungle camp kills
@@ -515,27 +515,53 @@ def _parse_single_series_file(
 
         if fg:
             duration_sec = int(((fg.get("clock") or {}).get("currentSeconds")) or 0)
+            dur_min = (duration_sec / 60.0) if duration_sec > 0 else None
             for tm in fg.get("teams") or ():
                 tid_s = str(tm.get("id", ""))
                 if tm.get("side"):
                     teams_side_map[tid_s] = str(tm["side"]).lower()
+                tm_players = list(tm.get("players") or ())
+                team_kills_tot = sum(int(p_i.get("kills") or 0) for p_i in tm_players)
+                team_money_tot = sum(
+                    float(p_i.get("totalMoneyEarned") or p_i.get("netWorth") or 0.0)
+                    for p_i in tm_players
+                )
+                team_vision_tot = sum(float(p_i.get("visionScore") or 0.0) for p_i in tm_players)
+
+                raw_tm_vspm = tm.get("visionScorePerMinute")
+                raw_tm_vs = tm.get("visionScore")
+                tm_vs_val = float(raw_tm_vs) if raw_tm_vs is not None else (
+                    team_vision_tot if team_vision_tot > 0 else None
+                )
+                # Early-2025 GRID feeds emit literal 0.0 sentinels for visionScorePerMinute/killParticipation
+                # even when visionScore and kills/assists are non-zero — always guard against 0.0 sentinels!
+                if raw_tm_vspm is not None and (float(raw_tm_vspm) > 0.0 or (tm_vs_val or 0.0) <= 0.0):
+                    tm_vspm_out: float | None = round(float(raw_tm_vspm), 3)
+                elif tm_vs_val is not None and dur_min:
+                    tm_vspm_out = round(tm_vs_val / dur_min, 3)
+                else:
+                    tm_vspm_out = None
+
+                raw_tm_fwd = tm.get("forwardPercentage")
+                raw_tm_mml = tm.get("majorMoneyLead")
+                raw_tm_mmd = tm.get("majorMoneyDeficit")
                 bpp_list = [
                     float(bp.get("value"))
                     for bp in (tm.get("baronPowerPlays") or ())
                     if isinstance(bp, dict) and isinstance(bp.get("value"), (int, float))
                 ]
                 team_box[tid_s] = {
-                    "vision_per_min": round(float(tm.get("visionScorePerMinute") or 0.0), 3),
-                    "vision_score": round(float(tm.get("visionScore") or 0.0), 1),
-                    "forward_pct": round(float(tm.get("forwardPercentage") or 0.0), 2),
+                    "vision_per_min": tm_vspm_out,
+                    "vision_score": round(tm_vs_val, 1) if tm_vs_val is not None else None,
+                    "forward_pct": round(float(raw_tm_fwd), 2) if (raw_tm_fwd is not None and float(raw_tm_fwd) > 0.0) else None,
                     "baron_power_plays_n": len(bpp_list),
                     "baron_power_play_avg": int(round(sum(bpp_list) / len(bpp_list))) if bpp_list else None,
                     "baron_power_plays_raw": [int(round(v)) for v in bpp_list],
                     "money_diff_end": int(tm.get("moneyDifference") or 0),
-                    "major_money_lead": round(float(tm.get("majorMoneyLead") or 0.0), 1),
-                    "major_money_deficit": round(float(tm.get("majorMoneyDeficit") or 0.0), 1),
+                    "major_money_lead": round(float(raw_tm_mml), 1) if raw_tm_mml is not None else None,
+                    "major_money_deficit": round(float(raw_tm_mmd), 1) if raw_tm_mmd is not None else None,
                 }
-                for pl in tm.get("players") or ():
+                for pl in tm_players:
                     raw_pid = str(pl.get("id", ""))
                     pid_s, pname_s = canon_player(raw_pid, str(pl.get("name", "")))
                     ch = pl.get("character") or {}
@@ -564,15 +590,69 @@ def _parse_single_series_file(
                         if isinstance(uk, dict) and str(uk.get("unitName", "")).lower() == "ward"
                     )
                     ol_clks = oracle_lens_clocks.get(key, {}).get(pid_s, [])
+                    p_kills = int(pl.get("kills") or 0)
+                    p_deaths = int(pl.get("deaths") or 0)
+                    p_assists = int(pl.get("killAssistsGiven") or 0)
+                    p_money = float(pl.get("totalMoneyEarned") or pl.get("netWorth") or 0.0)
+
+                    raw_gpm = pl.get("moneyPerMinute")
+                    if raw_gpm is not None and float(raw_gpm) > 0.0:
+                        p_gpm: float | None = round(float(raw_gpm), 1)
+                    elif p_money > 0 and dur_min:
+                        p_gpm = round(p_money / dur_min, 1)
+                    else:
+                        p_gpm = None
+
+                    raw_gpct = pl.get("moneyPercentage")
+                    if raw_gpct is not None and float(raw_gpct) > 0.0:
+                        p_gpct: float | None = round(float(raw_gpct), 2)
+                    elif p_money > 0 and team_money_tot > 0:
+                        p_gpct = round((p_money / team_money_tot) * 100.0, 2)
+                    else:
+                        p_gpct = None
+
+                    raw_vs = pl.get("visionScore")
+                    p_vs: float | None = round(float(raw_vs), 1) if raw_vs is not None else None
+                    raw_vspm = pl.get("visionScorePerMinute")
+                    if raw_vspm is not None and (float(raw_vspm) > 0.0 or float(raw_vs or 0.0) <= 0.0):
+                        p_vspm: float | None = round(float(raw_vspm), 3)
+                    elif raw_vs is not None and dur_min:
+                        p_vspm = round(float(raw_vs) / dur_min, 3)
+                    else:
+                        p_vspm = None
+
+                    raw_kp = pl.get("killParticipation")
+                    if raw_kp is not None and (float(raw_kp) > 0.0 or (p_kills + p_assists) == 0):
+                        p_kp: float | None = round(float(raw_kp), 2)
+                    elif team_kills_tot > 0:
+                        p_kp = round(min(100.0, ((p_kills + p_assists) / team_kills_tot) * 100.0), 2)
+                    else:
+                        p_kp = None
+
+                    raw_kda = pl.get("kdaRatio")
+                    if raw_kda is not None and (float(raw_kda) > 0.0 or (p_kills + p_assists) == 0):
+                        p_kda: float | None = round(float(raw_kda), 2)
+                    elif (p_kills + p_deaths + p_assists) > 0:
+                        p_kda = round((p_kills + p_assists) / max(1, p_deaths), 2)
+                    else:
+                        p_kda = None
+
+                    raw_fwd = pl.get("forwardPercentage")
+                    p_fwd: float | None = (
+                        round(float(raw_fwd), 2)
+                        if (raw_fwd is not None and float(raw_fwd) > 0.0)
+                        else None
+                    )
+
                     player_box[pid_s] = {
                         "player_id": pid_s,
                         "player_name": pname_s,
                         "team_id": tid_s,
                         "character_id": str(ch.get("id", "")),
                         "character_name": str(ch.get("name", "")).strip(),
-                        "kills": int(pl.get("kills") or 0),
-                        "deaths": int(pl.get("deaths") or 0),
-                        "assists": int(pl.get("killAssistsGiven") or 0),
+                        "kills": p_kills,
+                        "deaths": p_deaths,
+                        "assists": p_assists,
                         "solo_kills": int(solo_kills.get(key, {}).get(pid_s, 0)),
                         "solo_deaths": int(solo_deaths.get(key, {}).get(pid_s, 0)),
                         "early_deaths_14m": int(early_deaths_14m.get(key, {}).get(pid_s, 0)),
@@ -581,14 +661,14 @@ def _parse_single_series_file(
                         "wards_cleared": wards_cleared,
                         "control_wards": int(control_wards.get(key, {}).get(pid_s, 0)),
                         "oracle_lens_sec": min(ol_clks) if ol_clks else None,
-                        "net_worth": int(pl.get("totalMoneyEarned") or pl.get("netWorth") or 0),
-                        "gpm": round(float(pl.get("moneyPerMinute") or 0.0), 1),
-                        "gold_pct": round(float(pl.get("moneyPercentage") or 0.0), 2),
-                        "vision_score": round(float(pl.get("visionScore") or 0.0), 1),
-                        "vision_per_min": round(float(pl.get("visionScorePerMinute") or 0.0), 3),
-                        "kp": round(float(pl.get("killParticipation") or 0.0), 2),
-                        "kda": round(float(pl.get("kdaRatio") or 0.0), 2),
-                        "forward_pct": round(float(pl.get("forwardPercentage") or 0.0), 2),
+                        "net_worth": int(round(p_money)),
+                        "gpm": p_gpm,
+                        "gold_pct": p_gpct,
+                        "vision_score": p_vs,
+                        "vision_per_min": p_vspm,
+                        "kp": p_kp,
+                        "kda": p_kda,
+                        "forward_pct": p_fwd,
                         "items": inv_items,
                         "assists_from": assists_from,
                     }

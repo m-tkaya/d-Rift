@@ -1,12 +1,18 @@
 "use client";
 
 import React, { useMemo, useRef, useState } from "react";
-import { Plus, Radar, ShieldAlert, Trash2, X } from "lucide-react";
+import { Download, FileUp, Plus, Radar, ShieldAlert, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
 import { ROLES } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
-import type { ScrimIntelEntry, ScrimThreatLevel } from "@/lib/pro-coach";
+import {
+  downloadCsvFile,
+  getScrimIntelCsvTemplate,
+  parseScrimIntelCsv,
+  type ScrimIntelEntry,
+  type ScrimThreatLevel,
+} from "@/lib/pro-coach";
 import { getChampionAliases, scoreEntityMatch } from "@/lib/search-engine";
 import type {
   DraftModelBundle,
@@ -16,19 +22,22 @@ import type {
   TeamDossier,
 } from "@/lib/types";
 
+export interface NewScrimIntelInput {
+  teamId: string;
+  teamName: string;
+  playerName: string;
+  role: Role;
+  champion: string;
+  threat: ScrimThreatLevel;
+  note?: string;
+}
+
 interface ScrimIntelBarProps {
   oppTeam: TeamDossier;
   oppLineup: Record<Role, PlayerProfile>;
   entries: ScrimIntelEntry[];
-  onAdd: (entry: {
-    teamId: string;
-    teamName: string;
-    playerName: string;
-    role: Role;
-    champion: string;
-    threat: ScrimThreatLevel;
-    note?: string;
-  }) => void;
+  onAdd: (entry: NewScrimIntelInput) => void;
+  onAddBatch?: (entries: NewScrimIntelInput[]) => void;
   onDelete: (id: string) => void;
   model: DraftModelBundle;
   locale: Locale;
@@ -45,12 +54,15 @@ export function ScrimIntelBar({
   oppLineup,
   entries,
   onAdd,
+  onAddBatch,
   onDelete,
   model,
   locale,
   compact = false,
 }: ScrimIntelBarProps) {
   const [formOpen, setFormOpen] = useState(false);
+  const [csvOpen, setCsvOpen] = useState(false);
+  const [csvText, setCsvText] = useState("");
   const [selectedRole, setSelectedRole] = useState<Role>("mid");
   const [champQuery, setChampQuery] = useState("");
   const [selectedChamp, setSelectedChamp] = useState("");
@@ -58,6 +70,61 @@ export function ScrimIntelBar({
   const [threat, setThreat] = useState<ScrimThreatLevel>("must_ban");
   const [note, setNote] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const csvFileInputRef = useRef<HTMLInputElement>(null);
+
+  const csvPreview = useMemo(() => {
+    if (!csvOpen || !csvText.trim()) return null;
+    return parseScrimIntelCsv({ csvText, model, oppLineup, locale });
+  }, [csvOpen, csvText, model, oppLineup, locale]);
+
+  const handleImportCsv = () => {
+    const parsed = parseScrimIntelCsv({ csvText, model, oppLineup, locale });
+    if (parsed.rows.length === 0) {
+      toast.error(parsed.errors[0] ?? "No valid scrim rows found in CSV.");
+      return;
+    }
+    const batch: NewScrimIntelInput[] = parsed.rows.map((r) => ({
+      teamId: oppTeam.team_id,
+      teamName: oppTeam.team_name,
+      playerName: r.playerName,
+      role: r.role,
+      champion: r.champion,
+      threat: r.threat,
+      note: r.note,
+    }));
+    if (onAddBatch) {
+      onAddBatch(batch);
+    } else {
+      for (const item of batch) onAdd(item);
+    }
+    setCsvText("");
+    setCsvOpen(false);
+    const errSuffix = parsed.errors.length > 0 ? ` (${parsed.errors.length} row(s) skipped)` : "";
+    toast.success(
+      `Imported ${batch.length} scrim read${batch.length === 1 ? "" : "s"} for ${oppTeam.team_name}${errSuffix} — Live Draft synced`,
+      { duration: 2800 }
+    );
+  };
+
+  const handleCsvFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 256 * 1024) {
+      toast.error("CSV file exceeds 256 KB safety limit.");
+      e.target.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === "string" ? reader.result : "";
+      setCsvText(content);
+    };
+    reader.onerror = () => {
+      toast.error("Could not read CSV file.");
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
 
   const selectedPlayer = oppLineup[selectedRole];
 
@@ -198,22 +265,156 @@ export function ScrimIntelBar({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setFormOpen((v) => !v);
-            window.setTimeout(() => inputRef.current?.focus(), 40);
-          }}
-          className={`tactical-btn inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer shrink-0 ${
-            formOpen
-              ? "border-white/25 bg-white/12 text-white"
-              : "border-[#A78BFA]/35 bg-[#A78BFA]/14 text-[#DDD6FE] hover:bg-[#A78BFA]/24 hover:text-white"
-          }`}
-        >
-          {formOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          <span>{formOpen ? "Close" : t(locale, "scrim_add_btn")}</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="scrim-csv-import-toggle"
+            onClick={() => {
+              setCsvOpen((v) => {
+                const next = !v;
+                if (next) setFormOpen(false);
+                return next;
+              });
+            }}
+            className={`tactical-btn inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer shrink-0 ${
+              csvOpen
+                ? "border-white/25 bg-white/12 text-white"
+                : "border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#BAE6FD] hover:bg-[#38BDF8]/22 hover:text-white"
+            }`}
+          >
+            {csvOpen ? <X className="h-3.5 w-3.5" /> : <FileUp className="h-3.5 w-3.5" />}
+            <span>{csvOpen ? "Close CSV" : "Import Scrim CSV"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFormOpen((v) => {
+                const next = !v;
+                if (next) setCsvOpen(false);
+                return next;
+              });
+              window.setTimeout(() => inputRef.current?.focus(), 40);
+            }}
+            className={`tactical-btn inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer shrink-0 ${
+              formOpen
+                ? "border-white/25 bg-white/12 text-white"
+                : "border-[#A78BFA]/35 bg-[#A78BFA]/14 text-[#DDD6FE] hover:bg-[#A78BFA]/24 hover:text-white"
+            }`}
+          >
+            {formOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+            <span>{formOpen ? "Close" : t(locale, "scrim_add_btn")}</span>
+          </button>
+        </div>
       </div>
+
+      {csvOpen && (
+        <div
+          data-testid="scrim-csv-import-panel"
+          className="space-y-2.5 pt-2 border-t border-white/[0.08]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11.5px] text-[#CBD5E1]">
+              Supports{" "}
+              <code className="rounded bg-white/10 px-1 py-px font-mono text-[10.5px] text-[#7DD3FC]">
+                champion,role,player,threat,note
+              </code>{" "}
+              or{" "}
+              <code className="rounded bg-white/10 px-1 py-px font-mono text-[10.5px] text-[#7DD3FC]">
+                role,player,champion,games,wins
+              </code>{" "}
+              (max 200 rows · formula-safe · alias &amp; typo aware)
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                ref={csvFileInputRef}
+                type="file"
+                accept=".csv,text/csv,.txt"
+                onChange={handleCsvFileChange}
+                className="hidden"
+                aria-label="Upload scrim CSV file"
+              />
+              <button
+                type="button"
+                onClick={() => csvFileInputRef.current?.click()}
+                className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:bg-white/[0.12] cursor-pointer"
+              >
+                <Upload className="h-3 w-3" />
+                <span>Upload .csv</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const tpl = getScrimIntelCsvTemplate(oppLineup);
+                  setCsvText(tpl);
+                  downloadCsvFile(tpl, `drift-scrim-template-${oppTeam.team_id}.csv`);
+                  toast.info("Downloaded & loaded sample Scrim CSV template", { duration: 1800 });
+                }}
+                className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] hover:bg-white/[0.12] cursor-pointer"
+              >
+                <Download className="h-3 w-3" />
+                <span>Sample Template</span>
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            data-testid="scrim-csv-textarea"
+            rows={4}
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            aria-label="Paste Scrim CSV rows"
+            placeholder={"champion,role,player,threat,note\nAurora,mid,Saint,must_ban,4-1 scrim block\nMonkeyKing,jungle,Inspired,watch,paired with Orianna"}
+            className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 font-mono text-[11.5px] text-white placeholder:text-[#64748B] focus:border-[#38BDF8] focus:outline-none"
+          />
+
+          {csvPreview && (
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums">
+                  <span className="rounded bg-[#10B981]/15 border border-[#10B981]/35 px-2 py-0.5 font-bold text-[#6EE7B7]">
+                    {csvPreview.rows.length} ready
+                  </span>
+                  {csvPreview.warnings.length > 0 && (
+                    <span className="rounded bg-[#F59E0B]/15 border border-[#F59E0B]/35 px-2 py-0.5 font-semibold text-[#FDE68A]">
+                      {csvPreview.warnings.length} warning{csvPreview.warnings.length === 1 ? "" : "s"}
+                    </span>
+                  )}
+                  {csvPreview.errors.length > 0 && (
+                    <span className="rounded bg-[#F43F5E]/15 border border-[#F43F5E]/35 px-2 py-0.5 font-semibold text-[#FDA4AF]">
+                      {csvPreview.errors.length} skipped
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="scrim-csv-import-submit"
+                  disabled={csvPreview.rows.length === 0}
+                  onClick={handleImportCsv}
+                  className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#38BDF8] px-3 py-1.5 text-[11.5px] font-bold text-[#05070B] hover:bg-[#7DD3FC] disabled:opacity-40 cursor-pointer"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  <span>
+                    Import {csvPreview.rows.length} {csvPreview.rows.length === 1 ? "Entry" : "Entries"}
+                  </span>
+                </button>
+              </div>
+
+              {csvPreview.warnings.slice(0, 3).map((w, wi) => (
+                <div key={`csv-warn-${wi}`} className="text-[#FDE68A]">
+                  Warning: {w}
+                </div>
+              ))}
+              {csvPreview.errors.slice(0, 3).map((err, ei) => (
+                <div key={`csv-err-${ei}`} className="text-[#FDA4AF]">
+                  Error: {err}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {formOpen && (
         <form

@@ -341,6 +341,12 @@ class DRiftCoachPackAnalyzerTest {
         assertNotNull(g1Dmg)
         assertEquals("AP", model.champions[g1Dmg!!.suggestedSwaps.first().champion]?.damage)
 
+        // Game 2 (F-05): Ornn/Amumu/Galio/Tahm Kench/Lulu MUST trigger Zero-carry (Galio is NOT a true DPS carry!)
+        val g2ZeroCarry = report.diagnostics.find {
+            it.gameNumber == 2 && it.code == DiagnosticCode.DRIFT_COMP_WEAKNESS && it.message.contains("Zero-carry")
+        }
+        assertNotNull(g2ZeroCarry, "Game 2 0-carry Galio 5-tank comp MUST fire Zero-carry DRIFT_COMP_WEAKNESS: ${report.diagnostics.filter { it.gameNumber == 2 }}")
+
         // Game 3: Tankless comp MUST fire even when enemy engage < 8!
         val g3Front = report.diagnostics.find {
             it.gameNumber == 3 && it.code == DiagnosticCode.DRIFT_COMP_WEAKNESS && it.message.contains("frontline")
@@ -801,21 +807,31 @@ class DRiftCoachPackAnalyzerTest {
         val c9 = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "47351")!!
         val lyon = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "54198")!!
 
-        // 1. Exact Web terminal matrix & recommendation parity on flagship C9 (47351) vs LYON (54198)
+        // 1. Exact centered Web terminal matrix & recommendation parity on flagship C9 (47351) vs LYON (54198)
         val c9VsLyon = DRiftCoachPackAnalyzer.analyzeFirstSelectionStrategy(c9, lyon, gameNumber = 1, weights = weights)
         assertEquals("blue_map", c9VsLyon.recommendedChoiceId, "C9 vs LYON must recommend Claim Blue Map Side (matching Web)")
         assertEquals("Claim Blue Map Side", c9VsLyon.recommended.choiceLabel)
-        assertEquals(0.4488, c9VsLyon.terminalMatrix["blue_fp"]!!, 1e-4)
-        assertEquals(0.4595, c9VsLyon.terminalMatrix["blue_sp"]!!, 1e-4)
-        assertEquals(0.3495, c9VsLyon.terminalMatrix["red_fp"]!!, 1e-4)
-        assertEquals(0.2874, c9VsLyon.terminalMatrix["red_sp"]!!, 1e-4)
-        assertEquals(0.4488, c9VsLyon.recommended.floorProb, 1e-4)
+        assertEquals(0.4869, c9VsLyon.terminalMatrix["blue_fp"]!!, 1e-4)
+        assertEquals(0.4924, c9VsLyon.terminalMatrix["blue_sp"]!!, 1e-4)
+        assertEquals(0.4373, c9VsLyon.terminalMatrix["red_fp"]!!, 1e-4)
+        assertEquals(0.3621, c9VsLyon.terminalMatrix["red_sp"]!!, 1e-4)
+        assertEquals(0.4869, c9VsLyon.recommended.floorProb, 1e-4)
         assertEquals("blue_fp", c9VsLyon.recommended.chosenCell)
+
+        // Also preserve exact formula regression lock against the prior 9-feature snapshot weights
+        val legacyC9VsLyon = DRiftCoachPackAnalyzer.analyzeFirstSelectionStrategy(
+            c9, lyon, gameNumber = 1, weights = com.drift.plugin.model.RoFsLogisticWeights(2.1407, 0.1293, 0.0, 0.0, 0.0, 0.0)
+        )
+        assertEquals(0.4264, legacyC9VsLyon.terminalMatrix["blue_fp"]!!, 1e-4)
+        assertEquals(0.4320, legacyC9VsLyon.terminalMatrix["blue_sp"]!!, 1e-4)
+        assertEquals(0.3788, legacyC9VsLyon.terminalMatrix["red_fp"]!!, 1e-4)
+        assertEquals(0.3083, legacyC9VsLyon.terminalMatrix["red_sp"]!!, 1e-4)
+        assertEquals(0.4264, legacyC9VsLyon.recommended.floorProb, 1e-4)
 
         // Formatted recommendation call matches Web headline ("Claim Blue Map Side vs LYON")
         val recText = DRiftCoachPackAnalyzer.buildFirstSelectionRecommendation(c9, "LYON", lyon, weights)
         assertTrue(recText.startsWith("Claim Blue Map Side vs LYON"), "Expected Claim Blue Map Side vs LYON, got: $recText")
-        assertTrue(recText.contains("44.9%"), "Expected 44.9% Minimax floor in call: $recText")
+        assertTrue(recText.contains("48.7%"), "Expected 48.7% Minimax floor in call: $recText")
         assertFalse(recText.startsWith("Deny LYON Red + 1st Pick"), "Must not override Minimax Blue Side call with legacy single-axis denial: $recText")
 
         // 2. Strict mathematical symmetry P_us(side, fp) + P_opp(!side, !fp) == 1.0000 across Games 1 & 5
@@ -919,5 +935,151 @@ class DRiftCoachPackAnalyzerTest {
             mfReport.diagnostics.none { it.message.contains("Slow Baron/Dragon burn") },
             "Miss Fortune comp must NOT emit Slow Baron/Dragon burn warning: ${mfReport.diagnostics}"
         )
+    }
+
+    @Test
+    fun `Sprint 4 hardening - Turkish locale safety, bundled standalone model fallback, cached RoFs weights, and 4-pick comp checks`() {
+        // 1. Standalone classpath fallback works even when dataDir is null (outside the d-Rift repo!)
+        val bundled = DRiftCoachPackAnalyzer.loadBundledDraftModel()
+        assertNotNull(bundled, "Expected bundled drift-data/draft_model.json on plugin classpath")
+        assertEquals(173, bundled!!.champions.size)
+        val lw = bundled!!.logisticWeights
+        val totalStrengthWeight = lw.eloDiff400 + lw.playerEloDiff + lw.whrTeamDiff + lw.srsGd14Diff
+        assertTrue(totalStrengthWeight > 1.5, "Expected cached 15-feature RoFs strength weights (>1.5), got $totalStrengthWeight")
+        assertTrue(lw.mapSideBlue > 0.10, "Expected cached mapSideBlue > 0.10, got ${lw.mapSideBlue}")
+        assertEquals(44, lw.outcomePriors.whrTeam.size, "Expected 44 bundled WHR team priors")
+        assertEquals(44, lw.outcomePriors.srsGd14.size, "Expected 44 bundled GD@14 SRS team priors")
+        assertTrue(lw.outcomePriors.playerElo.size >= 250, "Expected >=250 bundled player Elo priors")
+
+        val standalonePack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351", "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198", "oppTeamName": "LYON",
+              "bo5Plans": [{
+                "gameNumber": 1,
+                "ourPicks": { "top": "Jayce", "jungle": "Lee Sin", "mid": "Yone", "bot": "Jhin" },
+                "oppExpected": { "top": "Ornn", "jungle": "Sejuani", "mid": "Azir", "bot": "Varus", "support": "Braum" }
+              }]
+            }
+        """.trimIndent()
+
+        // 2. Analyze with dataDir = null AND 4 picks only -> still detects Full-AD imbalance using bundled model!
+        val partialReport = DRiftCoachPackAnalyzer.analyze(standalonePack, null)
+        assertNotNull(partialReport)
+        assertTrue(
+            partialReport!!.diagnostics.any { it.code == DiagnosticCode.DRIFT_DAMAGE_IMBALANCE },
+            "4-pick Full-AD comp must trigger DRIFT_DAMAGE_IMBALANCE even with dataDir=null: ${partialReport.diagnostics}"
+        )
+
+        // 3. Turkish locale invariance: Locale("tr", "TR") must NEVER turn "mid" into "MİD" or break "Irelia"
+        val origLocale = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
+            val trReport = DRiftCoachPackAnalyzer.analyze(standalonePack, null)!!
+            for (d in trReport.diagnostics) {
+                assertFalse(d.message.contains('İ'), "Turkish dotted I leaked into diagnostic: ${d.message}")
+                assertFalse(d.message.contains('ı'), "Turkish dotless i leaked into diagnostic: ${d.message}")
+            }
+            assertTrue(DRiftCoachPackAnalyzer.isCoachPackFileName("C9-VS-LYON.DRIFT.JSON"))
+        } finally {
+            java.util.Locale.setDefault(origLocale)
+        }
+    }
+
+    @Test
+    fun `Forensic Audit Regressions - 4-pick non-null roles, 2-bruiser tankless, weakside HIGH_ECON parity, Ezreal+Lulu, Kalista+Karma, scrim must_ban, and Lucid comfortCountGe3`() {
+        val dataDir = findRepoDataDir()
+
+        // 1. F-04: 4-pick partial comp missing 'support' & 'bot' MUST NEVER attach diagnostics to missing roles (champion == "")
+        val partialNoSup = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351", "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198", "oppTeamName": "LYON",
+              "bo5Plans": [{
+                "gameNumber": 1,
+                "ourPicks": { "top": "Kennen", "jungle": "Nidalee", "mid": "Akali", "bot": "Jhin" },
+                "oppExpected": { "top": "Ornn", "jungle": "Sejuani", "mid": "Orianna", "bot": "Varus", "support": "Braum" }
+              }]
+            }
+        """.trimIndent()
+        val rPartial = DRiftCoachPackAnalyzer.analyze(partialNoSup, dataDir)!!
+        assertTrue(rPartial.diagnostics.isNotEmpty())
+        for (d in rPartial.diagnostics) {
+            if (d.sideField == "ourPicks") {
+                assertTrue(d.champion.isNotEmpty(), "Diagnostic attached to missing null role: $d")
+                assertTrue(d.role != "support", "Diagnostic must not target absent 'support' slot: $d")
+            }
+        }
+
+        // 2. F-06: 2-bruiser tankless frontline (Renekton[2] + Xin Zhao[2], frontlineSum=4, trueTanks=0) MUST fire tankless warning!
+        val twoBruiser = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351", "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198", "oppTeamName": "LYON",
+              "bo5Plans": [{
+                "gameNumber": 1,
+                "ourPicks": { "top": "Renekton", "jungle": "Xin Zhao", "mid": "Orianna", "bot": "Ezreal", "support": "Karma" },
+                "oppExpected": { "top": "Ornn", "jungle": "Sejuani", "mid": "Azir", "bot": "Varus", "support": "Rell" }
+              }]
+            }
+        """.trimIndent()
+        val rBruiser = DRiftCoachPackAnalyzer.analyze(twoBruiser, dataDir)!!
+        assertTrue(
+            rBruiser.diagnostics.any { it.code == DiagnosticCode.DRIFT_COMP_WEAKNESS && it.message.contains("frontline") },
+            "2-bruiser tankless comp MUST warn Tankless frontline: ${rBruiser.diagnostics}"
+        )
+
+        // 3. F-03: Weakside Rumble/Orianna/Ezreal MUST NOT emit 4-carry economy clash; Ezreal+Lulu & Kalista+Karma MUST warn!
+        val parityPack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351", "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198", "oppTeamName": "LYON",
+              "scrimIntel": [{ "champion": "Azir", "threat": "must_ban" }],
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "Rumble", "jungle": "Viego", "mid": "Orianna", "bot": "Ezreal", "support": "Nautilus" },
+                  "oppExpected": { "top": "Gnar", "jungle": "Vi", "mid": "Syndra", "bot": "Varus", "support": "Rell" }
+                },
+                {
+                  "gameNumber": 2,
+                  "ourPicks": { "top": "Ornn", "jungle": "Jarvan IV", "mid": "Azir", "bot": "Ezreal", "support": "Lulu" },
+                  "oppExpected": { "top": "K'Sante", "jungle": "Xin Zhao", "mid": "Viktor", "bot": "Jinx", "support": "Braum" }
+                },
+                {
+                  "gameNumber": 3,
+                  "ourPicks": { "top": "Sion", "jungle": "Maokai", "mid": "Taliyah", "bot": "Kalista", "support": "Karma" },
+                  "oppExpected": { "top": "Ambessa", "jungle": "Nocturne", "mid": "Ahri", "bot": "Kai'Sa", "support": "Alistar" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val rPar = DRiftCoachPackAnalyzer.analyze(parityPack, dataDir)!!
+        assertTrue(
+            rPar.diagnostics.none { it.gameNumber == 1 && it.message.contains("4-carry") },
+            "Weakside Rumble/Orianna/Ezreal must NOT trigger 4-carry clash: ${rPar.diagnostics.filter { it.gameNumber == 1 }}"
+        )
+        assertTrue(
+            rPar.diagnostics.any { it.gameNumber == 2 && it.code == DiagnosticCode.DRIFT_SYNERGY_MISMATCH && it.message.contains("Ezreal") },
+            "Ezreal + Lulu MUST trigger Bot-Sup synergy mismatch: ${rPar.diagnostics.filter { it.gameNumber == 2 }}"
+        )
+        assertTrue(
+            rPar.diagnostics.any { it.gameNumber == 2 && it.code == DiagnosticCode.DRIFT_BAN_RISK && it.champion == "Azir" },
+            "Scrim must_ban Azir MUST trigger DRIFT_BAN_RISK: ${rPar.diagnostics.filter { it.gameNumber == 2 }}"
+        )
+        assertTrue(
+            rPar.diagnostics.any { it.gameNumber == 3 && it.code == DiagnosticCode.DRIFT_SYNERGY_MISMATCH && it.message.contains("Kalista") },
+            "Kalista + Karma MUST trigger Bot-Sup synergy mismatch: ${rPar.diagnostics.filter { it.gameNumber == 3 }}"
+        )
+
+        // 4. F-15b: Dplus KIA Lucid loads exact comfort_count_ge3 (17) and untruncated pool
+        val dk = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "48179")!!
+        val lucid = dk.activeLineup["jungle"]!!
+        assertTrue(lucid.comfortCountGe3 >= 17, "Expected Lucid comfortCountGe3 >= 17, got ${lucid.comfortCountGe3}")
+        assertTrue(lucid.pool.size >= lucid.comfortCountGe3)
     }
 }

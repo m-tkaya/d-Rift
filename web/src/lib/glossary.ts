@@ -8,6 +8,7 @@ export type GlossaryTermId =
   | "p1"
   | "p2"
   | "wilson90"
+  | "draft_band"
   | "fearless"
   | "elo"
   | "logloss"
@@ -51,6 +52,10 @@ export const GLOSSARY: Record<GlossaryTermId, GlossaryEntry> = {
     shortEn: "90% Wilson CI",
     descEn: "Honest statistical range showing where the true win rate likely sits given the sample size.",
   },
+  draft_band: {
+    shortEn: "B=24 Block-Bootstrap 90% CI",
+    descEn: "Real 90% confidence interval (P5–P95) across a B=24 series-block bootstrap ensemble of non-negative symmetric L2 win models — quantifies parameter and series-level uncertainty (not a binomial Wilson CI).",
+  },
   fearless: {
     shortEn: "Hard Fearless Draft",
     descEn: "Every champion picked in earlier games of a Bo3/Bo5 series is locked out for both teams in remaining games (bans do not carry over).",
@@ -81,7 +86,7 @@ export const GLOSSARY: Record<GlossaryTermId, GlossaryEntry> = {
   },
   blind_counter: {
     shortEn: "Blind vs. Counter Picks",
-    descEn: "How many times the champion was picked blind in Phase 1 versus held as a counter pick in Phase 2.",
+    descEn: "How many times the champion was picked before (Blind) versus after (Counter) the opposing laner in the same role.",
   },
 };
 

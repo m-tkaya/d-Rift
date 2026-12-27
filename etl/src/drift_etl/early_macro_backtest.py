@@ -495,7 +495,122 @@ def run_early_macro_walkforward_backtest(
     )
     pre26_fd = buckets["train_h1"]["first_dragon"] + buckets["val_2025_h2"]["first_dragon"]
 
+    # Export exact live early-macro priors matching CausalMacroState's recency-weighted logit features
+    # so TypeScript `computeLiveMacroPlanRead` achieves 100% formula parity (zero hardcoded 2026 constants!).
+    ref_dt_2026 = parse_iso_utc(ordered[-1]["started_at"]) if ordered else parse_iso_utc("2026-10-01T00:00:00Z")
+    games_2025_only = [g for g in ordered if g["started_at"] < eval_start_date]
+    ref_dt_2025 = (
+        parse_iso_utc(games_2025_only[-1]["started_at"])
+        if games_2025_only
+        else parse_iso_utc("2025-09-30T00:00:00Z")
+    )
+
+    def _side_top_rate_at(logs: dict[str, list[tuple[Any, float]]], mside: str, ref_t: Any, cutoff: Any | None = None) -> float:
+        rows_f = [(dt_e, val) for dt_e, val in logs.get(mside, []) if cutoff is None or dt_e <= cutoff]
+        p_bot = _recency_rate(rows_f, ref_t, half_life_days=45.0, prior=0.5, prior_strength=8.0)
+        return round(1.0 - p_bot, 4)
+
+    side_top_2026 = {
+        "blue": _side_top_rate_at(state.side_js_log, "blue", ref_dt_2026),
+        "red": _side_top_rate_at(state.side_js_log, "red", ref_dt_2026),
+    }
+    side_top_2025 = {
+        "blue": _side_top_rate_at(state.side_js_log, "blue", ref_dt_2025, cutoff=ref_dt_2025),
+        "red": _side_top_rate_at(state.side_js_log, "red", ref_dt_2025, cutoff=ref_dt_2025),
+    }
+
+    # Team, jungler-player, and jungler-champion side-conditioned Top-start probabilities
+    # anchored to each entity's own last game era (2025 vs 2026) with exact CausalMacroState half-lives & priors.
+    def _export_entity_side_top(
+        store: dict[tuple[str, str], list[tuple[Any, float]]],
+        *,
+        half_life_days: float,
+        prior_strength: float,
+        min_games: int,
+    ) -> dict[str, dict[str, float]]:
+        by_ent: dict[str, dict[str, list[tuple[Any, float]]]] = collections.defaultdict(
+            lambda: {"blue": [], "red": []}
+        )
+        for (ent_id, mside), entries in store.items():
+            if ent_id and mside in ("blue", "red") and entries:
+                by_ent[ent_id][mside].extend(entries)
+        out_map: dict[str, dict[str, float]] = {}
+        for ent_id, sides in by_ent.items():
+            tot_n = len(sides["blue"]) + len(sides["red"])
+            if tot_n < min_games:
+                continue
+            all_dts = [dt_e for lst in sides.values() for dt_e, _ in lst]
+            ent_last = max(all_dts)
+            is_26_ent = ent_last.year >= 2026
+            ent_ref = ref_dt_2026 if is_26_ent else min(ref_dt_2025, ent_last)
+            era_side = side_top_2026 if is_26_ent else side_top_2025
+            pair: dict[str, float] = {}
+            for mside in ("blue", "red"):
+                p_bot_prior = 1.0 - era_side[mside]
+                p_bot = _recency_rate(
+                    sides[mside],
+                    ent_ref,
+                    half_life_days=half_life_days,
+                    prior=p_bot_prior,
+                    prior_strength=prior_strength,
+                )
+                pair[mside] = round(1.0 - p_bot, 4)
+            out_map[ent_id] = pair
+        return out_map
+
+    champ_side_top_prob = _export_entity_side_top(
+        state.champ_side_js, half_life_days=90.0, prior_strength=9.0, min_games=3
+    )
+    # Era-invariant champion logit delta (`logit(p_ch_in_own_era) - logit(own_era_side)`)
+    # so champions active in 2026 (e.g. Sejuani) never inject 2026 baseline drift onto 2025 teams!
+    champ_side_delta_logit: dict[str, dict[str, float]] = {}
+    for ch_nm, pair in champ_side_top_prob.items():
+        ch_dts = [
+            dt_e
+            for ms in ("blue", "red")
+            for dt_e, _ in state.champ_side_js.get((ch_nm, ms), ())
+        ]
+        ch_is_26 = bool(ch_dts) and max(ch_dts).year >= 2026
+        ch_era_side = side_top_2026 if ch_is_26 else side_top_2025
+        champ_side_delta_logit[ch_nm] = {
+            ms: round(_logit(pair[ms]) - _logit(ch_era_side[ms]), 4)
+            for ms in ("blue", "red")
+        }
+    jungler_side_top_prob = _export_entity_side_top(
+        state.plr_side_js, half_life_days=55.0, prior_strength=6.0, min_games=4
+    )
+    team_side_top_prob = _export_entity_side_top(
+        state.team_side_js, half_life_days=55.0, prior_strength=6.0, min_games=4
+    )
+
+    blue_gd14_rate = round(
+        _recency_rate(
+            state.blue_gd14_pos_log, ref_dt_2026, half_life_days=120.0, prior=0.5, prior_strength=16.0
+        ),
+        4,
+    )
+    blue_fd_rate = round(
+        _recency_rate(
+            state.blue_fd_log, ref_dt_2026, half_life_days=120.0, prior=0.5, prior_strength=16.0
+        ),
+        4,
+    )
+
+    live_priors = {
+        "jungle_start": {
+            "side_top_rate_2026": side_top_2026,
+            "side_top_rate_2025": side_top_2025,
+            "champ_side_top_prob": champ_side_top_prob,
+            "champ_side_delta_logit": champ_side_delta_logit,
+            "jungler_side_top_prob": jungler_side_top_prob,
+            "team_side_top_prob": team_side_top_prob,
+        },
+        "early_gold_lead_14m": {"blue_lead_rate": blue_gd14_rate},
+        "first_dragon": {"blue_fd_rate": blue_fd_rate},
+    }
+
     return {
+        "live_priors": live_priors,
         "val_2025_h2": {
             "jungle_start": _fit_and_eval(
                 "jungle_start",

@@ -51,7 +51,8 @@ data class CoachPack(
     val ourTeamName: String,
     val oppTeamId: String,
     val oppTeamName: String,
-    val bo5Plans: List<Bo5GamePlan>
+    val bo5Plans: List<Bo5GamePlan>,
+    val scrimMustBans: Set<String> = emptySet()
 )
 
 data class ChampionEntry(
@@ -94,13 +95,30 @@ data class TeamHabits(
     val bansAgainst: Map<String, Double>
 )
 
+data class OutcomePriors(
+    val whrTeam: Map<String, Double> = emptyMap(),
+    val srsGd14: Map<String, Double> = emptyMap(),
+    val playerElo: Map<String, Double> = emptyMap()
+)
+
+data class RoFsLogisticWeights(
+    val eloDiff400: Double = 0.0,
+    val mapSideBlue: Double = 0.1337,
+    val firstPickOrder: Double = 0.0,
+    val playerEloDiff: Double = 1.1568,
+    val whrTeamDiff: Double = 0.2839,
+    val srsGd14Diff: Double = 0.4274,
+    val outcomePriors: OutcomePriors = OutcomePriors()
+)
+
 data class DraftModelSummary(
     val modelVersion: String,
     val champions: Map<String, ChampionEntry>,
     val teamHabits: Map<String, TeamHabits>,
     val synergyLifts: Map<String, Double> = emptyMap(),
     val counterLifts: Map<String, Double> = emptyMap(),
-    val laneCounters: Map<String, LaneCounterEntry> = emptyMap()
+    val laneCounters: Map<String, LaneCounterEntry> = emptyMap(),
+    val logisticWeights: RoFsLogisticWeights = RoFsLogisticWeights()
 )
 
 data class PoolEntry(
@@ -118,7 +136,9 @@ data class PlayerSummary(
     val role: String,
     val games: Int,
     val winRate: Double,
-    val pool: List<PoolEntry>
+    val pool: List<PoolEntry>,
+    val comfortCountGe3: Int = pool.count { it.games >= 3 },
+    val playerId: String = ""
 )
 
 data class SideOrderCell(
@@ -137,7 +157,8 @@ data class TeamDossierSummary(
     val protectBanRates: Map<String, Double>,
     val sideOrderCells: List<SideOrderCell>,
     val redSideFirstPickRate: Double = 0.0,
-    val activeHighVolumeBanRates: Map<String, Double> = emptyMap()
+    val activeHighVolumeBanRates: Map<String, Double> = emptyMap(),
+    val tier: String = "tier1"
 )
 
 data class GameCompProfile(

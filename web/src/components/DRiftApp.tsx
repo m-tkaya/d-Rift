@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -30,6 +31,7 @@ import { Toaster, toast } from "sonner";
 import { DRiftLogo } from "./DRiftLogo";
 import { DraftCockpitView } from "./DraftCockpitView";
 import { EvidenceDrawer } from "./EvidenceDrawer";
+import { PanelErrorBoundary } from "./PanelErrorBoundary";
 import type { PlayerLabExternalFocus } from "./PlayerIntelligenceView";
 import { PrepBrief } from "./PrepBrief";
 import { PrintableStageSheet } from "./PrintableStageSheet";
@@ -281,7 +283,21 @@ export function DRiftApp({
     [defaultOurTeamId, defaultOppTeamId]
   );
 
-  const themeReadyRef = useRef(false);
+  const [printReady, setPrintReady] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onBeforePrint = () => {
+      flushSync(() => setPrintReady(true));
+    };
+    const onAfterPrint = () => setPrintReady(false);
+    window.addEventListener("beforeprint", onBeforePrint);
+    window.addEventListener("afterprint", onAfterPrint);
+    return () => {
+      window.removeEventListener("beforeprint", onBeforePrint);
+      window.removeEventListener("afterprint", onAfterPrint);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -307,22 +323,8 @@ export function DRiftApp({
       }
     } catch {
       // ignore storage restrictions
-    } finally {
-      themeReadyRef.current = true;
     }
   }, []);
-
-  useEffect(() => {
-    if (typeof document !== "undefined") {
-      document.documentElement.dataset.theme = theme;
-    }
-    if (!themeReadyRef.current) return;
-    try {
-      window.localStorage.setItem("drift_theme_v1", theme);
-    } catch {
-      // ignore storage restrictions
-    }
-  }, [theme]);
 
   const handleToggleTheme = useCallback(() => {
     if (typeof document !== "undefined") {
@@ -333,25 +335,24 @@ export function DRiftApp({
         });
       });
     }
-    setTheme((prev) => (prev === "light" ? "dark" : "light"));
+    setTheme((prev) => {
+      const next = prev === "light" ? "dark" : "light";
+      if (typeof document !== "undefined") {
+        document.documentElement.dataset.theme = next;
+      }
+      try {
+        window.localStorage.setItem("drift_theme_v1", next);
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
   }, []);
 
   const handleStartTour = useCallback(() => {
     setShowTourInvite(false);
     setToolsMenuOpen(false);
     setTourOpen(true);
-    if (typeof document !== "undefined") {
-      document.documentElement.dataset.tourSeen = "1";
-    }
-    try {
-      window.localStorage.setItem("drift_tour_seen_v6", "1");
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const handleDismissTourInvite = useCallback(() => {
-    setShowTourInvite(false);
     if (typeof document !== "undefined") {
       document.documentElement.dataset.tourSeen = "1";
     }
@@ -526,7 +527,34 @@ export function DRiftApp({
         const filtered = prev.filter(
           (e) => !(e.teamId === entry.teamId && e.champion === entry.champion && e.role === entry.role)
         );
-        const next = [createScrimIntelEntry(entry), ...filtered].slice(0, 40);
+        const next = [createScrimIntelEntry(entry), ...filtered].slice(0, 60);
+        saveScrimIntel(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleAddScrimIntelBatch = useCallback(
+    (
+      batch: Array<{
+        teamId: string;
+        teamName: string;
+        playerName: string;
+        role: Role;
+        champion: string;
+        threat: ScrimThreatLevel;
+        note?: string;
+      }>
+    ) => {
+      if (batch.length === 0) return;
+      setScrimIntel((prev) => {
+        const keyOf = (x: { teamId: string; champion: string; role: Role }) =>
+          `${x.teamId}|${x.role}|${x.champion.toLowerCase()}`;
+        const incomingKeys = new Set(batch.map(keyOf));
+        const kept = prev.filter((e) => !incomingKeys.has(keyOf(e)));
+        const created = batch.map((item) => createScrimIntelEntry(item));
+        const next = [...created, ...kept].slice(0, 60);
         saveScrimIntel(next);
         return next;
       });
@@ -703,8 +731,8 @@ export function DRiftApp({
   const [oppTeamId, setOppTeamId] = useState<string>(defaultOppTeamId);
   ourTeamIdRef.current = ourTeamId;
   oppTeamIdRef.current = oppTeamId;
-  const ourReqRef = useRef(0);
-  const oppReqRef = useRef(0);
+  const matchupEpochRef = useRef(0);
+  const gameNumberRef = useRef(1);
   const [activeReplayGame, setActiveReplayGame] = useState<{
     series: ShowcaseSeries;
     gameIdx: number;
@@ -738,6 +766,7 @@ export function DRiftApp({
         const hasOur = teamsIndex.teams.some((tm) => tm.team_id === pack.ourTeamId);
         const hasOpp = teamsIndex.teams.some((tm) => tm.team_id === pack.oppTeamId);
         if (hasOur && hasOpp && pack.ourTeamId !== pack.oppTeamId) {
+          const reqEpoch = ++matchupEpochRef.current;
           pendingImportedBo5Ref.current = {
             pairKey: `${pack.ourTeamId}:${pack.oppTeamId}`,
             plans: pack.bo5Plans,
@@ -746,6 +775,10 @@ export function DRiftApp({
             fetchTeamIfNeeded(pack.ourTeamId),
             fetchTeamIfNeeded(pack.oppTeamId),
           ]).then(([loadedOur, loadedOpp]) => {
+            if (reqEpoch !== matchupEpochRef.current) {
+              pendingImportedBo5Ref.current = null;
+              return;
+            }
             if (loadedOur && loadedOpp) {
               setOurTeamId(pack.ourTeamId);
               setOppTeamId(pack.oppTeamId);
@@ -848,7 +881,7 @@ export function DRiftApp({
 
   const handleSelectOurTeam = useCallback(
     async (tid: string) => {
-      const reqId = ++ourReqRef.current;
+      const reqEpoch = ++matchupEpochRef.current;
       const resolved = resolveDistinctMatchup({
         side: "our",
         nextId: tid,
@@ -862,7 +895,7 @@ export function DRiftApp({
           ? fetchTeamIfNeeded(resolved.oppId)
           : Promise.resolve(cacheRef.current[resolved.oppId] ?? null),
       ]);
-      if (reqId !== ourReqRef.current || !loadedOur) return;
+      if (reqEpoch !== matchupEpochRef.current || !loadedOur) return;
       setOurTeamId(resolved.ourId);
       if (resolved.oppId !== oppTeamIdRef.current && loadedOpp) {
         setOppTeamId(resolved.oppId);
@@ -886,7 +919,7 @@ export function DRiftApp({
 
   const handleSelectOppTeam = useCallback(
     async (tid: string) => {
-      const reqId = ++oppReqRef.current;
+      const reqEpoch = ++matchupEpochRef.current;
       const resolved = resolveDistinctMatchup({
         side: "opp",
         nextId: tid,
@@ -900,7 +933,7 @@ export function DRiftApp({
           ? fetchTeamIfNeeded(resolved.ourId)
           : Promise.resolve(cacheRef.current[resolved.ourId] ?? null),
       ]);
-      if (reqId !== oppReqRef.current || !loadedOpp) return;
+      if (reqEpoch !== matchupEpochRef.current || !loadedOpp) return;
       if (resolved.ourId !== ourTeamIdRef.current && loadedOur) {
         setOurTeamId(resolved.ourId);
       }
@@ -925,13 +958,12 @@ export function DRiftApp({
   const handleSelectMatchupPair = useCallback(
     async (nextOurId: string, nextOppId: string) => {
       const clean = sanitizeMatchupPair(nextOurId, nextOppId, allTeamIds);
-      const ourReq = ++ourReqRef.current;
-      const oppReq = ++oppReqRef.current;
+      const reqEpoch = ++matchupEpochRef.current;
       const [loadedOur, loadedOpp] = await Promise.all([
         fetchTeamIfNeeded(clean.ourId),
         fetchTeamIfNeeded(clean.oppId),
       ]);
-      if (ourReq !== ourReqRef.current || oppReq !== oppReqRef.current || !loadedOur || !loadedOpp) {
+      if (reqEpoch !== matchupEpochRef.current || !loadedOur || !loadedOpp) {
         return;
       }
       setOurTeamId(clean.ourId);
@@ -1022,6 +1054,7 @@ export function DRiftApp({
 
   // Live Fearless Draft Cockpit State
   const [gameNumber, setGameNumber] = useState<number>(1);
+  gameNumberRef.current = gameNumber;
   const [lastGameWinner, setLastGameWinner] = useState<"us" | "opp" | null>(null);
   const [ourMapSide, setOurMapSide] = useState<MapSide>("blue");
   const [ourIsFirstPick, setOurIsFirstPick] = useState<boolean>(true);
@@ -1055,13 +1088,21 @@ export function DRiftApp({
       setWorkspace(initialWs);
     }
 
+    const validTeamIds = new Set(teamsIndex.teams.map((tm) => tm.team_id));
     const raw = params.get("s");
     if (raw) {
       const decoded = decodeScenarioFromQuery(raw);
       if (decoded) {
         (async () => {
-          const clean = sanitizeMatchupPair(decoded.our, decoded.opp, allTeamIds);
-          await Promise.all([fetchTeamIfNeeded(clean.ourId), fetchTeamIfNeeded(clean.oppId)]);
+          const reqEpoch = ++matchupEpochRef.current;
+          const safeOur = validTeamIds.has(decoded.our) ? decoded.our : defaultOurTeamId;
+          const safeOpp = validTeamIds.has(decoded.opp) ? decoded.opp : defaultOppTeamId;
+          const clean = sanitizeMatchupPair(safeOur, safeOpp, allTeamIds);
+          const [loadedOur, loadedOpp] = await Promise.all([
+            fetchTeamIfNeeded(clean.ourId),
+            fetchTeamIfNeeded(clean.oppId),
+          ]);
+          if (reqEpoch !== matchupEpochRef.current || !loadedOur || !loadedOpp) return;
           setOurTeamId(clean.ourId);
           setOppTeamId(clean.oppId);
           setGameNumber(decoded.g || 1);
@@ -1097,7 +1138,6 @@ export function DRiftApp({
       }
     }
 
-    const validTeamIds = new Set(teamsIndex.teams.map((tm) => tm.team_id));
     let targetOur = defaultOurTeamId;
     let targetOpp = defaultOppTeamId;
     const urlOur = params.get("our");
@@ -1171,14 +1211,23 @@ export function DRiftApp({
       setHistoryTrail((trail) => (trail.length > 0 ? trail.slice(0, -1) : []));
       setWorkspace(targetWs);
 
-      const fetches: Promise<TeamDossier | null>[] = [];
-      if (targetOur !== ourTeamIdRef.current) fetches.push(fetchTeamIfNeeded(targetOur));
-      if (targetOpp !== oppTeamIdRef.current) fetches.push(fetchTeamIfNeeded(targetOpp));
-      void Promise.all(fetches).finally(() => {
-        if (targetOur !== ourTeamIdRef.current) setOurTeamId(targetOur);
-        if (targetOpp !== oppTeamIdRef.current) setOppTeamId(targetOpp);
-        isRestoringPopRef.current = false;
-      });
+      const reqEpoch = ++matchupEpochRef.current;
+      void Promise.all([
+        targetOur !== ourTeamIdRef.current
+          ? fetchTeamIfNeeded(targetOur)
+          : Promise.resolve(cacheRef.current[targetOur] ?? null),
+        targetOpp !== oppTeamIdRef.current
+          ? fetchTeamIfNeeded(targetOpp)
+          : Promise.resolve(cacheRef.current[targetOpp] ?? null),
+      ])
+        .then(([loadedOur, loadedOpp]) => {
+          if (reqEpoch !== matchupEpochRef.current) return;
+          if (targetOur !== ourTeamIdRef.current && loadedOur) setOurTeamId(targetOur);
+          if (targetOpp !== oppTeamIdRef.current && loadedOpp) setOppTeamId(targetOpp);
+        })
+        .finally(() => {
+          isRestoringPopRef.current = false;
+        });
       window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
     };
     window.addEventListener("popstate", onPopState);
@@ -1192,6 +1241,7 @@ export function DRiftApp({
   }, [ourIsFirstPick, ourTeam.team_id, oppTeam.team_id]);
 
   const handleSwapTeams = () => {
+    ++matchupEpochRef.current;
     const prevOur = ourTeamId;
     const prevOpp = oppTeamId;
     const prevOurName = ourTeam.team_name;
@@ -1233,12 +1283,58 @@ export function DRiftApp({
       }
     });
 
+    const nextGameNum = Math.min(5, gameNumber + 1);
+    const completedOurPicks = schedule
+      .map((s, idx) => (s.type === "pick" && s.teamId === ourTeam.team_id ? actions[idx] : ""))
+      .filter(Boolean);
+    const completedOppPicks = schedule
+      .map((s, idx) => (s.type === "pick" && s.teamId === oppTeam.team_id ? actions[idx] : ""))
+      .filter(Boolean);
+    const ourRoleMap: Partial<Record<Role, string>> = {};
+    for (const r of resolveTeamRolesAndFlex(completedOurPicks, model, ourTeam, ourLineup, locale).resolvedPicks) {
+      ourRoleMap[r.primaryRole] = r.champion;
+    }
+    const oppRoleMap: Partial<Record<Role, string>> = {};
+    for (const r of resolveTeamRolesAndFlex(completedOppPicks, model, oppTeam, oppLineup, locale).resolvedPicks) {
+      oppRoleMap[r.primaryRole] = r.champion;
+    }
+    const newlyBurnedSet = new Set(newBurns.map((b) => b.champion));
+    const syncedBo5Plans = bo5Plans.map((gp) => {
+      if (gp.gameNumber === gameNumber) {
+        return {
+          ...gp,
+          ourPicks: { ...gp.ourPicks, ...ourRoleMap },
+          oppExpected: { ...gp.oppExpected, ...oppRoleMap },
+        };
+      }
+      if (gp.gameNumber > gameNumber) {
+        const cleanedOur: Partial<Record<Role, string>> = {};
+        const cleanedOpp: Partial<Record<Role, string>> = {};
+        for (const [r, ch] of Object.entries(gp.ourPicks) as Array<[Role, string | undefined]>) {
+          if (ch && !newlyBurnedSet.has(ch)) cleanedOur[r] = ch;
+        }
+        for (const [r, ch] of Object.entries(gp.oppExpected) as Array<[Role, string | undefined]>) {
+          if (ch && !newlyBurnedSet.has(ch)) cleanedOpp[r] = ch;
+        }
+        return { ...gp, ourPicks: cleanedOur, oppExpected: cleanedOpp };
+      }
+      return gp;
+    });
+    bo5UserEditedRef.current = true;
+    setBo5Plans(syncedBo5Plans);
+
     setBurnedFearless((prev) => [...prev, ...newBurns]);
     setPriorSeriesBans(nextPriorBans);
     setLastGameWinner(ourWon ? "us" : "opp");
-    setGameNumber((g) => Math.min(5, g + 1));
+    setGameNumber(nextGameNum);
     setActions(Array(20).fill(""));
     setActiveReplayGame(null);
+    // Advance Bo5 Blueprint cleanly to Game k+1's synced planned picks (never leave Game 1 picks pinned in Game 2!)
+    if (activeBlueprint) {
+      const nextPlanPicks = syncedBo5Plans[nextGameNum - 1]?.ourPicks;
+      const hasAnyNextPick = Boolean(nextPlanPicks && Object.values(nextPlanPicks).some(Boolean));
+      setActiveBlueprint(hasAnyNextPick && nextPlanPicks ? nextPlanPicks : null);
+    }
     if (nextConfig?.nextMapSide) {
       setOurMapSide(nextConfig.nextMapSide);
     } else if (!ourWon) {
@@ -1248,7 +1344,7 @@ export function DRiftApp({
       setOurIsFirstPick(nextConfig.nextIsFirstPick);
     }
     toast.success(
-      `Game ${gameNumber} locked (${newBurns.length} champions added to Hard Fearless Vault) → Game ${gameNumber + 1}.`
+      `Game ${gameNumber} locked (${newBurns.length} champions added to Hard Fearless Vault) → Game ${nextGameNum}.`
     );
   };
 
@@ -1256,6 +1352,7 @@ export function DRiftApp({
     const snapshot = actions.slice();
     const prevReplay = activeReplayGame;
     const hadAny = snapshot.some(Boolean);
+    const capturedCtx = `${ourTeamIdRef.current}:${oppTeamIdRef.current}:${gameNumberRef.current}`;
     setActions(Array(20).fill(""));
     setActiveReplayGame(null);
     if (hadAny) {
@@ -1265,6 +1362,8 @@ export function DRiftApp({
         action: {
           label: t(locale, "undo_btn"),
           onClick: () => {
+            const curCtx = `${ourTeamIdRef.current}:${oppTeamIdRef.current}:${gameNumberRef.current}`;
+            if (curCtx !== capturedCtx) return;
             setActions(snapshot);
             if (prevReplay) setActiveReplayGame(prevReplay);
           },
@@ -1285,7 +1384,12 @@ export function DRiftApp({
   ) => {
     const gm = series.games[gameIdx];
     if (!gm) return;
-    await Promise.all([fetchTeamIfNeeded(series.team1_id), fetchTeamIfNeeded(series.team2_id)]);
+    const reqEpoch = ++matchupEpochRef.current;
+    const [loadedT1, loadedT2] = await Promise.all([
+      fetchTeamIfNeeded(series.team1_id),
+      fetchTeamIfNeeded(series.team2_id),
+    ]);
+    if (reqEpoch !== matchupEpochRef.current || !loadedT1 || !loadedT2) return;
     const c9IsT1 = series.team1_id === "47351";
     const ourId = c9IsT1 ? series.team1_id : series.team2_id;
     const oppId = c9IsT1 ? series.team2_id : series.team1_id;
@@ -1330,7 +1434,12 @@ export function DRiftApp({
   };
 
   const handleSimulateFilmMatch = async (match: HydratedFilmMatch, focusTeamId?: string) => {
-    await Promise.all([fetchTeamIfNeeded(match.team1Id), fetchTeamIfNeeded(match.team2Id)]);
+    const reqEpoch = ++matchupEpochRef.current;
+    const [loadedT1, loadedT2] = await Promise.all([
+      fetchTeamIfNeeded(match.team1Id),
+      fetchTeamIfNeeded(match.team2Id),
+    ]);
+    if (reqEpoch !== matchupEpochRef.current || !loadedT1 || !loadedT2) return;
     const ourId =
       focusTeamId && (focusTeamId === match.team1Id || focusTeamId === match.team2Id)
         ? focusTeamId
@@ -1477,8 +1586,10 @@ export function DRiftApp({
     }
   };
 
-  // Compute Print Stage Sheet Props
+  // Compute Print Stage Sheet Props LAZILY only when Stage Whiteboard or Print is active
+  // (eliminates 2x ML recommendation execution on every interactive draft click!)
   const stageSheetData = useMemo(() => {
+    if (!whiteboardOpen && !printReady) return null;
     const ourP: string[] = [];
     const oppP: string[] = [];
     const ourB: string[] = [];
@@ -1510,6 +1621,12 @@ export function DRiftApp({
       actingPicks: isOurAct ? ourP : oppP,
       oppPicks: isOurAct ? oppP : ourP,
       actingBans: isOurAct ? ourB : oppB,
+      priorSeriesBansByActing: new Set(
+        priorSeriesBans[isOurAct ? ourTeam.team_id : oppTeam.team_id] ?? []
+      ),
+      priorSeriesBansByOpp: new Set(
+        priorSeriesBans[isOurAct ? oppTeam.team_id : ourTeam.team_id] ?? []
+      ),
       unavailable: used,
       comfortSlider,
       model,
@@ -1527,7 +1644,12 @@ export function DRiftApp({
               suggestions: rawSuggestions,
               ourTeam,
               ourLineup,
+              oppTeam,
+              oppLineup,
               oppOpenRoleProbs: oppOpen,
+              ourPicks: ourP,
+              oppPicks: oppP,
+              unavailable: used,
               slotPhase: activeSlot.phase,
               model,
               locale,
@@ -1546,8 +1668,14 @@ export function DRiftApp({
               suggestions: rawSuggestions,
               ourTeam: oppTeam,
               ourLineup: oppLineup,
+              oppTeam: ourTeam,
+              oppLineup: ourLineup,
               oppOpenRoleProbs: ourOpen,
+              ourPicks: oppP,
+              oppPicks: ourP,
+              unavailable: used,
               slotPhase: activeSlot.phase,
+              skipOwnPoolProtect: true,
               model,
               locale,
               limit: 3,
@@ -1600,19 +1728,24 @@ export function DRiftApp({
       empirical2026: teamsIndex.empirical_2026_first_selection,
       locale,
     });
+    const rofsSelector: "us" | "opp" =
+      gameNumber === 1 ? "us" : lastGameWinner === "us" ? "opp" : "us";
     const rofsMinimax = solve2026RoFsMinimax({
       ourTeam,
       oppTeam,
       ourLineup,
       oppLineup,
       gameNumber,
-      selector: "us",
+      selector: rofsSelector,
+      burnedFearless: burnedSet,
       model,
       locale,
     });
     const macroRead = computeLiveMacroPlanRead({
       ourTeam,
       oppTeam,
+      ourLineup,
+      oppLineup,
       ourPicks: ourP,
       oppPicks: oppP,
       oppMapSide: ourMapSide === "blue" ? "red" : "blue",
@@ -1690,16 +1823,24 @@ export function DRiftApp({
     model,
     locale,
     gameNumber,
+    lastGameWinner,
+    priorSeriesBans,
     ourMapSide,
     ourIsFirstPick,
     scrimIntel,
     stageRules,
     teamsIndex.empirical_2026_first_selection,
+    whiteboardOpen,
+    printReady,
   ]);
 
   const top5Pct = (
     validationReport.backtest_2026.next_action_prediction.draftedge_full.top5 * 100
   ).toFixed(2);
+  const winLogLoss =
+    validationReport.backtest_2026.outcome_draft_edge_model.draftedge_full_logloss.toFixed(4);
+  const eloSideLogLoss =
+    validationReport.backtest_2026.outcome_draft_edge_model.elo_plus_first_selection_logloss.toFixed(4);
 
   const stepNavItems = [
     ["prep", 1, t(locale, "nav_prep"), FileText],
@@ -1728,7 +1869,7 @@ export function DRiftApp({
           theme === "dark"
             ? "obsidian-dark-scope bg-[#0A0B0E] text-[#F4F5F7]"
             : "studio-light-scope bg-[#F4F5F7] text-[#0F172A]"
-        } min-h-screen flex flex-col print:hidden`}
+        } min-h-screen flex flex-col overflow-x-clip print:hidden`}
       >
         {/* ================= DIRECTION C: JET-BLACK ARCHITECTURAL TOP BAR ================= */}
         <header className="obsidian-stage sticky top-0 z-50 !rounded-none !border-x-0 !border-t-0 border-b border-[#1E232D] !bg-[#0E1014] !shadow-none">
@@ -1882,10 +2023,14 @@ export function DRiftApp({
                   type="button"
                   onClick={handleStartTour}
                   aria-label="60-Second Guided Demo"
-                  title="60-Second Guided Demo"
-                  className="tactical-btn inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2 sm:px-2.5 py-1.5 text-[12px] font-medium text-[#CBD5E1] hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                  title="60-Second Guided Demo (Walk through Prep -> Series Plan -> Live Draft -> Proof)"
+                  className={`tactical-btn relative inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2 sm:px-2.5 py-1.5 text-[12px] font-medium cursor-pointer ${
+                    showTourInvite
+                      ? "border border-[#38BDF8]/40 bg-[#38BDF8]/12 text-white hover:bg-[#38BDF8]/22"
+                      : "text-[#CBD5E1] hover:bg-white/[0.08] hover:text-white"
+                  }`}
                 >
-                  <Play className="h-3 w-3 shrink-0 fill-current text-white" />
+                  <Play className="h-3 w-3 shrink-0 fill-current text-[#38BDF8]" />
                   <span className="hidden sm:inline">{t(locale, "nav_demo_btn")}</span>
                 </button>
 
@@ -2044,7 +2189,7 @@ export function DRiftApp({
             {/* Mobile & Tablet Horizontal Navigation Tab Bar */}
             <nav
               aria-label="Mobile workflow"
-              className="no-scrollbar flex lg:hidden items-center gap-1 overflow-x-auto border-t border-white/[0.08] py-1.5"
+              className="no-scrollbar flex lg:hidden items-center gap-1.5 overflow-x-auto border-t border-white/[0.08] py-1.5"
             >
               {stepNavItems.map(([id, , label]) => {
                 const active = id === "prep" ? isPrepHub : workspace === id;
@@ -2053,7 +2198,7 @@ export function DRiftApp({
                     key={id}
                     type="button"
                     onClick={() => navigateWorkspace(id)}
-                    className={`shrink-0 inline-flex items-center rounded-md px-2.5 py-1 text-[11.5px] font-medium cursor-pointer ${
+                    className={`shrink-0 inline-flex items-center rounded-lg px-3 py-2 min-h-[36px] text-[12px] font-medium cursor-pointer ${
                       active
                         ? "bg-white text-[#0E1014] font-bold"
                         : "text-[#94A3B8] hover:text-white"
@@ -2066,13 +2211,13 @@ export function DRiftApp({
               <button
                 type="button"
                 onClick={() => navigateWorkspace("proof")}
-                className={`shrink-0 inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11.5px] font-medium cursor-pointer ${
+                className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-3 py-2 min-h-[36px] text-[12px] font-medium cursor-pointer ${
                   workspace === "proof"
                     ? "bg-[#059669] text-white font-bold"
                     : "text-[#34D399] hover:text-white"
                 }`}
               >
-                <ShieldCheck className="h-3 w-3" />
+                <ShieldCheck className="h-3.5 w-3.5" />
                 <span>{t(locale, "nav_proof")}</span>
               </button>
             </nav>
@@ -2084,51 +2229,22 @@ export function DRiftApp({
           <main
             className={`mx-auto w-full flex-1 ${
               isFullStage
-                ? "max-w-[1560px] px-3.5 sm:px-5 lg:px-6 py-3"
-                : "max-w-[1400px] px-4 sm:px-6 lg:px-8 py-5"
+                ? "max-w-[1560px] px-3.5 sm:px-5 lg:px-6 py-2"
+                : "max-w-[1400px] px-4 sm:px-6 lg:px-8 py-3"
             }`}
           >
-            {/* One-Time First-Visit Guided Demo Inline Ribbon (Prep landing only) */}
-            {showTourInvite && !tourOpen && workspace === "prep" && (
-              <div className="tour-invite-ribbon mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#CBD5E1] bg-white px-4 py-2.5 text-[12.5px] shadow-[0_1px_2px_rgba(14,16,20,0.04)]">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#0E1014] text-white">
-                    <Play className="h-3 w-3 fill-current" />
-                  </span>
-                  <span className="text-[#334155]">
-                    <strong className="text-[#0F172A]">60-Second Guided Demo:</strong>{" "}
-                    Walk through Prep → Series Plan → Live Draft → Proof in 6 steps.
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleStartTour}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#0E1014] px-3 py-1.5 text-[11.5px] font-bold text-white hover:bg-[#1F242E] cursor-pointer"
-                  >
-                    <Play className="h-3 w-3 fill-current" />
-                    <span>Start Demo</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDismissTourInvite}
-                    aria-label="Dismiss"
-                    className="rounded-lg p-1 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Contextual Back & Breadcrumb Bar */}
+            {/* Contextual Back & Breadcrumb Micro-Bar (quiet hairline on Live Draft to minimize chrome) */}
             {(historyTrail.length > 0 || workspace !== "prep") && (
-              <div className={`${isFullStage ? "mb-2" : "mb-3.5"} flex flex-wrap items-center justify-between gap-2`}>
+              <div className={`${isFullStage ? "mb-1.5" : "mb-2.5"} flex flex-wrap items-center justify-between gap-2`}>
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={handleGoBack}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D8DCE6] bg-white px-2.5 py-1 text-[11.5px] font-semibold text-[#0F172A] hover:border-[#94A3B8] hover:bg-[#F8F9FB] cursor-pointer shadow-[0_1px_2px_rgba(14,16,20,0.04)]"
+                    className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-[11.5px] font-semibold cursor-pointer ${
+                      isFullStage
+                        ? "border border-transparent bg-transparent text-[#475569] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A]"
+                        : "border border-[#D8DCE6] bg-white px-2.5 py-1 text-[#0F172A] hover:border-[#94A3B8] hover:bg-[#F8F9FB] shadow-[0_1px_2px_rgba(14,16,20,0.04)]"
+                    }`}
                   >
                     <ArrowLeft className="h-3.5 w-3.5 text-[#1D4ED8]" />
                     <span>
@@ -2146,7 +2262,7 @@ export function DRiftApp({
 
                   <nav
                     aria-label="Breadcrumb"
-                    className="hidden sm:flex items-center gap-1.5 text-[12px] text-[#64748B]"
+                    className="hidden sm:flex items-center gap-1.5 text-[11.5px] text-[#64748B]"
                   >
                     <button
                       type="button"
@@ -2170,7 +2286,11 @@ export function DRiftApp({
                   type="button"
                   onClick={() => setShortcutsOpen(true)}
                   title={`${t(locale, "shortcuts_btn")} (?)`}
-                  className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D8DCE6] bg-white px-2.5 py-1 text-[11px] font-medium text-[#475569] hover:border-[#94A3B8] hover:text-[#0F172A] cursor-pointer"
+                  className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                    isFullStage
+                      ? "border border-transparent bg-transparent text-[#64748B] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A]"
+                      : "border border-[#D8DCE6] bg-white px-2.5 py-1 text-[#475569] hover:border-[#94A3B8] hover:text-[#0F172A]"
+                  }`}
                 >
                   <Keyboard className="h-3 w-3 text-[#1D4ED8]" />
                   <span className="hidden sm:inline">{t(locale, "shortcuts_btn")}</span>
@@ -2181,13 +2301,13 @@ export function DRiftApp({
               </div>
             )}
 
-            {/* Unified Prep & Research Sub-Navigation Strip */}
+            {/* Quiet Hairline Prep & Research Sub-Navigation (zero heavy box chrome so eye hits Hero + 5 Cards first) */}
             {isPrepHub && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#E2E5EC] bg-white px-2.5 py-2 shadow-[0_1px_2px_rgba(14,16,20,0.04)]">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5EC] pb-2">
                 <div
                   role="tablist"
                   aria-label={t(locale, "nav_prep")}
-                  className="no-scrollbar flex items-center gap-1 overflow-x-auto"
+                  className="flex flex-wrap items-center gap-1"
                 >
                   {(
                     [
@@ -2207,15 +2327,15 @@ export function DRiftApp({
                         aria-selected={active}
                         aria-controls={`prep-panel-${tabId}`}
                         onClick={() => navigateWorkspace(tabId)}
-                        className={`tactical-btn shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium cursor-pointer ${
+                        className={`tactical-btn shrink-0 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
                           active
-                            ? "bg-[#0E1014] text-white font-semibold shadow-sm"
-                            : "text-[#475569] hover:bg-[#F4F5F7] hover:text-[#0F172A]"
+                            ? "bg-[#0E1014] text-white font-semibold"
+                            : "text-[#64748B] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A]"
                         }`}
                       >
                         <Icon
                           className={`h-3.5 w-3.5 shrink-0 ${
-                            active ? "text-white" : "text-[#64748B]"
+                            active ? "text-white" : "text-[#94A3B8]"
                           }`}
                         />
                         <span className="whitespace-nowrap">{label}</span>
@@ -2224,7 +2344,7 @@ export function DRiftApp({
                             className={`rounded px-1.5 py-px font-mono text-[10px] ${
                               active
                                 ? "bg-[#2563EB] text-white font-semibold"
-                                : "bg-[#EEF0F4] text-[#475569]"
+                                : "bg-[#EEF0F4] text-[#64748B]"
                             }`}
                           >
                             {countBadge}
@@ -2235,13 +2355,13 @@ export function DRiftApp({
                   })}
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={() =>
                       handleOpenPatchIntel({ mode: "patch", patch: patchIntel.latest_patch })
                     }
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#0F172A] hover:border-[#CBD5E1] hover:bg-[#EEF0F4] cursor-pointer"
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] font-medium text-[#475569] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A] cursor-pointer"
                   >
                     <TrendingUp className="h-3.5 w-3.5 text-[#1D4ED8]" />
                     <span>{t(locale, "prep_tab_patch")}</span>
@@ -2252,7 +2372,7 @@ export function DRiftApp({
                   <button
                     type="button"
                     onClick={() => handleOpenFilmRoom({})}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#0F172A] hover:border-[#CBD5E1] hover:bg-[#EEF0F4] cursor-pointer"
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] font-medium text-[#475569] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A] cursor-pointer"
                   >
                     <Film className="h-3.5 w-3.5 text-[#6D28D9]" />
                     <span>{t(locale, "prep_tab_film")}</span>
@@ -2269,6 +2389,10 @@ export function DRiftApp({
             )}
 
             <StageReveal transitionKey={workspace}>
+            <PanelErrorBoundary
+              panelName={workspace.toUpperCase()}
+              resetKey={`${workspace}:${ourTeam.team_id}:${oppTeam.team_id}`}
+            >
             <div
               id={isPrepHub ? `prep-panel-${workspace}` : undefined}
               role={isPrepHub ? "tabpanel" : undefined}
@@ -2311,6 +2435,7 @@ export function DRiftApp({
                 onDeleteCoachNote={handleDeleteCoachNote}
                 scrimIntel={scrimIntel}
                 onAddScrimIntel={handleAddScrimIntel}
+                onAddScrimIntelBatch={handleAddScrimIntelBatch}
                 onDeleteScrimIntel={handleDeleteScrimIntel}
                 showcaseSeries={showcaseSeries}
                 patchIntel={patchIntel}
@@ -2411,6 +2536,8 @@ export function DRiftApp({
                 onSelectOppTeam={handleSelectOppTeam}
                 plans={bo5Plans}
                 onChangePlans={handleChangeBo5Plans}
+                liveGameNumber={gameNumber}
+                liveBurnedCount={burnedFearless.length}
                 model={model}
                 locale={locale}
                 onLaunchGameInCockpit={handleLaunchFromPlanner}
@@ -2454,6 +2581,7 @@ export function DRiftApp({
                 onDeleteCoachNote={handleDeleteCoachNote}
                 scrimIntel={scrimIntel}
                 onAddScrimIntel={handleAddScrimIntel}
+                onAddScrimIntelBatch={handleAddScrimIntelBatch}
                 onDeleteScrimIntel={handleDeleteScrimIntel}
                 activeBlueprint={activeBlueprint}
                 onPinBlueprint={(bp) => setActiveBlueprint(bp)}
@@ -2466,11 +2594,16 @@ export function DRiftApp({
                 comfortSlider={comfortSlider}
                 setComfortSlider={setComfortSlider}
                 model={model}
+                validation={validationReport}
                 empirical2026={teamsIndex.empirical_2026_first_selection}
+                top5Pct={top5Pct}
+                winLogLoss={winLogLoss}
+                eloSideLogLoss={eloSideLogLoss}
                 locale={locale}
               />
             )}
             </div>
+            </PanelErrorBoundary>
             </StageReveal>
           </main>
 
@@ -2724,6 +2857,7 @@ export function DRiftApp({
         ourLineup={ourLineup}
         oppLineup={oppLineup}
         gameNumber={gameNumber}
+        burnedFearless={new Set(burnedFearless.map((b) => b.champion))}
         rofsSelector={
           gameNumber === 1 || lastGameWinner === null
             ? "us"
@@ -2740,12 +2874,14 @@ export function DRiftApp({
             ...Object.values(ourLineup).map((p) => p.player_name),
             ...Object.values(oppLineup).map((p) => p.player_name),
           ],
-          champions: [
-            ...stageSheetData.ourP,
-            ...stageSheetData.oppP,
-            ...stageSheetData.ourB,
-            ...stageSheetData.oppB,
-          ],
+          champions: stageSheetData
+            ? [
+                ...stageSheetData.ourP,
+                ...stageSheetData.oppP,
+                ...stageSheetData.ourB,
+                ...stageSheetData.oppB,
+              ]
+            : actions.filter(Boolean),
         })}
         stageRules={stageRules}
         poolOverrides={poolOverrides}
@@ -2753,8 +2889,9 @@ export function DRiftApp({
         onDeleteStageRule={handleDeleteStageRule}
         onImportCoachPack={handleImportCoachPack}
         onPrintA4={() => {
+          setPrintReady(true);
           setWhiteboardOpen(false);
-          window.setTimeout(() => window.print(), 120);
+          window.setTimeout(() => window.print(), 140);
         }}
         model={model}
         locale={locale}
@@ -2767,47 +2904,49 @@ export function DRiftApp({
       />
       </div>
 
-      {/* Riot-Compliant 1-Page Printable Stage Reference Sheet */}
-      <PrintableStageSheet
-        ourTeam={ourTeam}
-        oppTeam={oppTeam}
-        ourLineup={ourLineup}
-        oppLineup={oppLineup}
-        gameNumber={gameNumber}
-        ourMapSide={ourMapSide}
-        ourIsFirstPick={ourIsFirstPick}
-        activeSlotType={stageSheetData.activeSlot.type}
-        activeSlotLabel={stageSheetData.activeSlot.label}
-        burnedFearless={burnedFearless}
-        ourPicks={stageSheetData.ourP}
-        oppPicks={stageSheetData.oppP}
-        ourBans={stageSheetData.ourB}
-        oppBans={stageSheetData.oppB}
-        topSuggestions={stageSheetData.suggestions}
-        duoThreats={stageSheetData.duoThreats}
-        rofsMinimax={stageSheetData.rofsMinimax}
-        fsAdvice={stageSheetData.fsAdvice}
-        macroBullets={stageSheetData.macroBullets}
-        draftEdge={stageSheetData.draftEdge}
-        scrimIntel={getTeamScrimIntel(scrimIntel, oppTeam.team_id)}
-        stageRules={stageSheetData.combinedStageRules}
-        winCondition={stageSheetData.winCondition}
-        coachNotes={getRelevantCoachNotes(coachNotes, {
-          ourTeamName: ourTeam.team_name,
-          oppTeamName: oppTeam.team_name,
-          playerNames: [
-            ...Object.values(ourLineup).map((p) => p.player_name),
-            ...Object.values(oppLineup).map((p) => p.player_name),
-          ],
-          champions: [
-            ...stageSheetData.ourP,
-            ...stageSheetData.oppP,
-            ...stageSheetData.ourB,
-            ...stageSheetData.oppB,
-          ],
-        })}
-        locale={locale}
-      />
+      {/* Riot-Compliant 1-Page Printable Stage Reference Sheet (mounted lazily when printing/whiteboard open) */}
+      {stageSheetData && (
+        <PrintableStageSheet
+          ourTeam={ourTeam}
+          oppTeam={oppTeam}
+          ourLineup={ourLineup}
+          oppLineup={oppLineup}
+          gameNumber={gameNumber}
+          ourMapSide={ourMapSide}
+          ourIsFirstPick={ourIsFirstPick}
+          activeSlotType={stageSheetData.activeSlot.type}
+          activeSlotLabel={stageSheetData.activeSlot.label}
+          burnedFearless={burnedFearless}
+          ourPicks={stageSheetData.ourP}
+          oppPicks={stageSheetData.oppP}
+          ourBans={stageSheetData.ourB}
+          oppBans={stageSheetData.oppB}
+          topSuggestions={stageSheetData.suggestions}
+          duoThreats={stageSheetData.duoThreats}
+          rofsMinimax={stageSheetData.rofsMinimax}
+          fsAdvice={stageSheetData.fsAdvice}
+          macroBullets={stageSheetData.macroBullets}
+          draftEdge={stageSheetData.draftEdge}
+          scrimIntel={getTeamScrimIntel(scrimIntel, oppTeam.team_id)}
+          stageRules={stageSheetData.combinedStageRules}
+          winCondition={stageSheetData.winCondition}
+          coachNotes={getRelevantCoachNotes(coachNotes, {
+            ourTeamName: ourTeam.team_name,
+            oppTeamName: oppTeam.team_name,
+            playerNames: [
+              ...Object.values(ourLineup).map((p) => p.player_name),
+              ...Object.values(oppLineup).map((p) => p.player_name),
+            ],
+            champions: [
+              ...stageSheetData.ourP,
+              ...stageSheetData.oppP,
+              ...stageSheetData.ourB,
+              ...stageSheetData.oppB,
+            ],
+          })}
+          locale={locale}
+        />
+      )}
 
       <div className="print:hidden">
         <Toaster theme={theme} position="bottom-right" richColors />

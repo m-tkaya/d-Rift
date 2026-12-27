@@ -46,6 +46,9 @@ export async function GET(request: Request) {
     try {
       stat = await fs.stat(filmPath);
     } catch {
+      cachedFilmRaw = null;
+      cachedFilmMtimeMs = -1;
+      cachedFilmEtag = "";
       return NextResponse.json(
         { mode: "showcase_only" },
         {

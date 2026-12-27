@@ -76,6 +76,7 @@ PERSONAL_PATH_PATTERNS = (
     re.compile(r"(?i)[a-z]:/users/[a-z0-9_.-]+"),
     re.compile(r"/Users/[A-Za-z0-9_.-]+/"),
     re.compile(r"/home/taha\b", re.IGNORECASE),
+    re.compile(r"~[\\/]\.(?:gemini|claude|cursor|ssh|aws)\b", re.IGNORECASE),
 )
 
 SECRET_KEY_PATTERNS = (
@@ -103,6 +104,11 @@ def check_required_files(errors: list[str]) -> None:
 
 
 def check_forbidden_grid_data(errors: list[str]) -> None:
+    public_local_leak = REPO_ROOT / "web" / "public" / ".local-data"
+    if public_local_leak.exists():
+        errors.append(
+            "[COMP-01] Forbidden .local-data directory found inside web/public/ — must live strictly in gitignored web/.local-data/!"
+        )
     for path in iter_repo_files(REPO_ROOT):
         rel = path.relative_to(REPO_ROOT)
         suffix_lower = path.suffix.lower()
@@ -207,6 +213,20 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
             errors.append(f"[ML] Negative inverted logistic weights detected: {neg}")
         if float(lw.get("intercept", 1.0)) != 0.0:
             errors.append(f"[ML] Symmetric zero-intercept violated: intercept={lw.get('intercept')}")
+        ob = mdl.get("outcome_bootstrap")
+        if not isinstance(ob, dict):
+            errors.append("[ML] Missing outcome_bootstrap B=24 block-bootstrap ensemble in draft_model.json")
+        else:
+            ob_weights = ob.get("weights", [])
+            if len(ob_weights) != 24:
+                errors.append(f"[ML] outcome_bootstrap expected 24 resamples, got {len(ob_weights)}")
+            ob_bytes = len(json.dumps(ob, separators=(",", ":")).encode("utf-8"))
+            if ob_bytes >= 6144:
+                errors.append(f"[NFR-02] outcome_bootstrap payload is {ob_bytes} B >= 6144 B (6 KB) budget")
+            for b_idx, row in enumerate(ob_weights):
+                if any(float(x) < 0.0 for x in row):
+                    errors.append(f"[ML] Negative weight in outcome_bootstrap[{b_idx}]")
+                    break
         pw = mdl.get("policy_weights", {})
         neg_pw = {k: v for k, v in pw.items() if float(v) < 0}
         if neg_pw:
@@ -356,6 +376,9 @@ def check_tests(errors: list[str], warnings: list[str]) -> None:
             summary_lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
             if summary_lines:
                 print(f"  [pytest] {summary_lines[-1]}")
+                pm = re.search(r"(\d+)\s+passed", summary_lines[-1])
+                if pm and int(pm.group(1)) < 40:
+                    errors.append(f"[NFR-04] Pytest passed count dropped unexpectedly: {pm.group(1)} < 40")
         # Verify pure-stdlib MCP server boots with zero numpy dependency
         mcp_check_code = (
             "import builtins, pathlib, sys; "
@@ -383,6 +406,17 @@ def check_tests(errors: list[str], warnings: list[str]) -> None:
     if web_pkg.is_file():
         pkg = json.loads(web_pkg.read_text(encoding="utf-8"))
         if "test" in pkg.get("scripts", {}):
+            # Enforce strict TypeScript typechecking before running Vitest
+            tsc_res = subprocess.run(
+                ["npx", "tsc", "--noEmit"],
+                cwd=REPO_ROOT / "web",
+                capture_output=True,
+                text=True,
+                shell=(sys.platform == "win32"),
+                check=False,
+            )
+            if tsc_res.returncode != 0:
+                errors.append(f"[NFR-04] TypeScript tsc --noEmit failed:\n{tsc_res.stdout}\n{tsc_res.stderr}")
             res = subprocess.run(
                 ["npm", "test", "--", "--run"],
                 cwd=REPO_ROOT / "web",
@@ -397,6 +431,9 @@ def check_tests(errors: list[str], warnings: list[str]) -> None:
                 v_lines = [ln.strip() for ln in res.stdout.splitlines() if "Tests" in ln or "passed" in ln]
                 if v_lines:
                     print(f"  [vitest] {v_lines[-1]}")
+                    vm = re.search(r"(\d+)\s+passed", v_lines[-1])
+                    if vm and int(vm.group(1)) < 103:
+                        errors.append(f"[NFR-04] Vitest passed count dropped unexpectedly: {vm.group(1)} < 103")
     else:
         warnings.append("[NFR-04] web/ not scaffolded yet.")
 

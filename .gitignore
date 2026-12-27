@@ -43,6 +43,8 @@ node_modules/
 web/.next/
 web/out/
 web/.local-data/
+web/playwright-report/
+web/test-results/
 etl/.venv/
 .vercel/
 *.tsbuildinfo

@@ -43,14 +43,18 @@ export const ChampAvatar = memo(function ChampAvatar({
   banned = false,
   className = "",
 }: ChampAvatarProps) {
-  const [imgError, setImgError] = useState(false);
+  const [imgState, setImgState] = useState<"primary" | "retry" | "failed">("primary");
 
   useEffect(() => {
-    setImgError(false);
+    setImgState("primary");
   }, [name, ddKey]);
 
-  const rawUrl = !imgError ? getChampionPortraitUrl(name, ddKey) : null;
-  const url = rawUrl && rawUrl.trim().length > 0 ? rawUrl : null;
+  const rawUrl = imgState !== "failed" ? getChampionPortraitUrl(name, ddKey) : null;
+  const baseUrl = rawUrl && rawUrl.trim().length > 0 ? rawUrl : null;
+  const url =
+    baseUrl && imgState === "retry"
+      ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}r=1`
+      : baseUrl;
   const initials = getChampMonogram(name);
 
   return (
@@ -78,10 +82,12 @@ export const ChampAvatar = memo(function ChampAvatar({
         <img
           src={url}
           alt={name}
-          loading="eager"
+          loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
+          onError={() =>
+            setImgState((cur) => (cur === "primary" ? "retry" : "failed"))
+          }
           className={`relative z-[1] h-full w-full object-cover scale-[1.08] transition-transform duration-300 ${
             burnedGame
               ? "grayscale-[55%] brightness-90 opacity-85"

@@ -13,6 +13,7 @@ import {
   HARD_CC_ENGAGE_SUPS,
   HIGH_ECON_CARRIES,
   HYPER_CARRY_BOTS,
+  isTrueCarryThreat,
   isTruePrimaryTank,
   KNOCKUP_ENABLERS,
   MELEE_CHAMPS,
@@ -24,7 +25,12 @@ import {
   type CompSynergyComparison,
   type CompSynergySideSummary,
 } from "./comp-synergy";
-import type { CoachGuardedSuggestion, ResolvedPickRole } from "./draft-engine";
+import type {
+  CoachGuardedSuggestion,
+  DynamicBo5ReachProbs,
+  ResolvedPickRole,
+  ScrimPrescriptionReport,
+} from "./draft-engine";
 import {
   compute2026RoFsMinimaxCore,
   detectJungleSideSplitParadox,
@@ -33,6 +39,7 @@ import {
   ROLES,
 } from "./draft-engine";
 import { roleLabel } from "./i18n";
+import { compactSearch, damerauLevenshtein, getChampionAliases } from "./search-engine";
 
 export { evaluateCompSynergySide, type CompSynergyComparison, type CompSynergySideSummary };
 import type {
@@ -47,6 +54,7 @@ import type {
   PlayerProfile,
   Role,
   TeamDossier,
+  ValidationReportBundle,
 } from "./types";
 
 // ============================================================================
@@ -96,7 +104,7 @@ export function loadScrimIntel(): ScrimIntelEntry[] {
 export function saveScrimIntel(entries: ScrimIntelEntry[]): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(SCRIM_STORAGE_KEY, JSON.stringify(entries.slice(0, 40)));
+    window.localStorage.setItem(SCRIM_STORAGE_KEY, JSON.stringify(entries.slice(0, 60)));
   } catch {
     // ignore storage quota restrictions
   }
@@ -155,14 +163,23 @@ function recalibrateOverlayProbabilities<
   unavailableCount: number;
   totalChampions: number;
   injectedCount: number;
+  policyTemp?: number;
 }): T[] {
-  const { ranked, origSuggestions, unavailableCount, totalChampions, injectedCount } = params;
+  const {
+    ranked,
+    origSuggestions,
+    unavailableCount,
+    totalChampions,
+    injectedCount,
+    policyTemp = 1.0,
+  } = params;
   if (ranked.length === 0) return [];
+  const temp = Math.max(0.5, policyTemp);
 
   const sumOrigProb = origSuggestions.reduce((acc, s) => acc + Math.max(0, s.probability), 0);
   const logZEstimates = origSuggestions
     .filter((s) => s.probability > 1e-5 && s.probability < 0.99 && Number.isFinite(s.score))
-    .map((s) => s.score - Math.log(s.probability))
+    .map((s) => s.score / temp - Math.log(s.probability))
     .sort((a, b) => a - b);
   const logZOrig =
     logZEstimates.length > 0
@@ -201,8 +218,8 @@ function recalibrateOverlayProbabilities<
     }
   }
 
-  const maxS = effScores[0];
-  const exps = effScores.map((s) => Math.exp(Math.max(-20, s - maxS)));
+  const maxS = effScores[0] / temp;
+  const exps = effScores.map((s) => Math.exp(Math.max(-20, s / temp - maxS)));
   const sumExp = exps.reduce((a, b) => a + b, 0) || 1;
   const availCount = Math.max(ranked.length, totalChampions - unavailableCount);
 
@@ -360,6 +377,7 @@ export function applyScrimIntelOverlay(params: {
     unavailableCount: unavailable.size,
     totalChampions: Object.keys(model.champions).length,
     injectedCount,
+    policyTemp: model.policy_weights?.policy_temperature ?? 1.0,
   }).slice(0, limit);
 }
 
@@ -578,7 +596,7 @@ export function computeLaneMatchupReads(params: {
       }
 
       const scuttleTime = isSeason16 ? "2:55" : "3:30";
-      const grubsTime = isSeason16 ? "8:00" : "6:00";
+      const grubsTime = isSeason16 ? "8:00" : "6:00/8:00";
       const timingTarget =
         role === "top" || role === "mid" || role === "jungle"
           ? `${scuttleTime} Scuttle & ${grubsTime} Voidgrubs`
@@ -664,11 +682,7 @@ function countTrueCarries(picks: string[], model: DraftModelBundle): number {
   for (const ch of picks) {
     const c = model.champions[ch];
     if (!c) continue;
-    if (
-      ch !== supChamp &&
-      !isTruePrimaryTank(c) &&
-      (c.damage === "AD" || c.damage === "AP" || c.damage === "MIX")
-    ) {
+    if (ch !== supChamp && isTrueCarryThreat(c)) {
       trueCarries++;
     }
   }
@@ -911,7 +925,7 @@ export function computeCompWinCondition(params: {
   const isSeason16 =
     (params.ourTeam ? params.ourTeam.has_2026 !== false : true) ||
     (oppTeam ? oppTeam.has_2026 !== false : true);
-  const grubsClock = isSeason16 ? "8:00" : "6:00";
+  const grubsClock = isSeason16 ? "8:00" : "6:00/8:00";
 
   if (!ready) {
     headline = "Win Condition: Activates once both sides lock 2+ champions";
@@ -1529,10 +1543,10 @@ export function buildSeason16Whiteboard(params: {
         tone: "amber",
       },
       {
-        timeLabel: "6:00",
-        title: "First Voidgrubs",
+        timeLabel: "6:00 / 8:00",
+        title: "Voidgrubs Control",
         headline: `Grubs ${grubsPct}% · Drake ${drakePct}%`,
-        detail: `Season 15 First Voidgrubs spawn at 6:00; prepare top/mid wave push and river vision before timer.`,
+        detail: `Season 15 Voidgrubs spawn at 6:00 (Patch 15.1–15.8) or 8:00 (Patch 15.9+, single spawn); prepare top/mid wave push and river vision before timer.`,
         tone: "emerald",
       },
     ];
@@ -3130,17 +3144,22 @@ export function simulateRolePinchStressTest(params: {
         : "safe";
 
   const roleStr = roleLabel(role, locale);
+  const actualBans = simulatedBans.length;
+  const banPhrase =
+    actualBans === 0
+      ? `Prior Fearless burns alone in Game ${safeGame}`
+      : `${actualBans} ${roleStr} ${actualBans === 1 ? "ban" : "bans"} in Game ${safeGame}`;
   let verdictLine = "";
   if (severity === "broken") {
     const fallbackClause =
       survivingFallback.length > 0
         ? "forced onto 1–2g fallbacks or off-pool."
         : "zero logged fallbacks remain — forced completely off-pool.";
-    verdictLine = `${safeBans} ${roleStr} bans in Game ${safeGame} exhaust all of ${player.player_name}'s 3+g comfort picks — ${fallbackClause}`;
+    verdictLine = `${banPhrase} exhaust all of ${player.player_name}'s 3+g comfort picks — ${fallbackClause}`;
   } else if (severity === "strained") {
-    verdictLine = `${safeBans} ${roleStr} bans in Game ${safeGame} squeeze ${player.player_name} down to 1 comfort pick (${survivingComfort[0].champion}) — prime Rotation 1 deny/steal target.`;
+    verdictLine = `${banPhrase} squeeze ${player.player_name} down to 1 comfort pick (${survivingComfort[0].champion}) — prime Rotation 1 deny/steal target.`;
   } else {
-    verdictLine = `${player.player_name} survives a ${safeBans}-ban ${roleStr} pinch in Game ${safeGame} with ${survivingComfort.length} proven comfort picks still open.`;
+    verdictLine = `${player.player_name} survives a ${actualBans}-ban ${roleStr} pinch in Game ${safeGame} with ${survivingComfort.length} proven comfort picks still open.`;
   }
 
   return {
@@ -3539,6 +3558,59 @@ export function downloadCsvFile(csvContent: string, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Formats a 5-game Hard Fearless Bo5 series plan as a native JetBrains `.drift` DSL file
+ * compatible with the offline `d-Rift` IntelliJ/PyCharm/WebStorm custom language plugin.
+ */
+export function formatBo5SeriesPlanDriftDsl(params: {
+  ourTeam: TeamDossier;
+  oppTeam: TeamDossier;
+  plans: Bo5GamePlan[];
+}): string {
+  const { ourTeam, oppTeam, plans } = params;
+  const roleAlias: Record<Role, string> = {
+    top: "top",
+    jungle: "jgl",
+    mid: "mid",
+    bot: "bot",
+    support: "sup",
+  };
+  const lines: string[] = [
+    "# d-Rift Bo5 Hard Fearless Series Plan (.drift DSL)",
+    `# Exported from d-Rift Web Studio — open directly in PyCharm / IntelliJ IDEA / WebStorm`,
+    `match ${ourTeam.team_name} vs ${oppTeam.team_name}`,
+  ];
+  for (const gp of plans) {
+    const ourParts = ROLES.filter((r) => Boolean(gp.ourPicks[r])).map(
+      (r) => `${roleAlias[r]} ${gp.ourPicks[r]}`
+    );
+    if (ourParts.length > 0) {
+      lines.push(`game ${gp.gameNumber}: ${ourParts.join(" | ")}`);
+    }
+    const oppParts = ROLES.filter((r) => Boolean(gp.oppExpected[r])).map(
+      (r) => `${roleAlias[r]} ${gp.oppExpected[r]}`
+    );
+    if (oppParts.length > 0) {
+      lines.push(`opp  ${gp.gameNumber}: ${oppParts.join(" | ")}`);
+    }
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+
+export function downloadTextFile(content: string, filename: string, mime = "text/plain;charset=utf-8;"): void {
+  if (typeof window === "undefined") return;
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 // ============================================================================
 // 11. FAZ 2 — STRUCTURED COACH DRAFT SCENARIO FOCUS OVERLAY ($0, ZERO PARITY DRIFT)
 // ============================================================================
@@ -3634,6 +3706,7 @@ export function applyCoachFocusOverlay(params: {
       unavailableCount: unavailable.size,
       totalChampions: Object.keys(model.champions).length,
       injectedCount: 0,
+      policyTemp: model.policy_weights?.policy_temperature ?? 1.0,
     }).slice(0, limit);
   }
 
@@ -3906,6 +3979,7 @@ export function applyCoachFocusOverlay(params: {
     unavailableCount: unavailable.size,
     totalChampions: Object.keys(model.champions).length,
     injectedCount,
+    policyTemp: model.policy_weights?.policy_temperature ?? 1.0,
   }).slice(0, limit);
 }
 
@@ -3999,9 +4073,11 @@ export function applyCoachPickCompGuard(params: {
     else if (resRole === "bot") lockedBotChamp = ch;
     else if (resRole === "jungle") lockedJglChamp = ch;
 
-    // Support damage contributes 0.25 carry weight (matching Bo5 Planner & Comp Audit)
+    // Support damage contributes 0.25 carry weight (matching Bo5 Planner & Comp Audit).
+    // Seraphine locked in BOT (APC) counts as full AP damage rather than 0-damage UTIL!
     const dmgScale = resRole === "support" ? 0.25 : 1.0;
-    if (cm.damage === "AD") allyAd += dmgScale;
+    if (ch === "Seraphine" && resRole === "bot") allyAp += 1.0;
+    else if (cm.damage === "AD") allyAd += dmgScale;
     else if (cm.damage === "AP") allyAp += dmgScale;
     else if (cm.damage === "MIX") allyMix += dmgScale;
     if (isTruePrimaryTank(cm)) allyTrueTanks++;
@@ -4019,21 +4095,31 @@ export function applyCoachPickCompGuard(params: {
   let enemyTanks = 0;
   let enemyEngage = 0;
   let enemyMobility = 0;
+  let enemyAd = 0;
+  let enemyAp = 0;
+  let enemyMix = 0;
   let enemyHasSplitPusher = false;
   const SPLIT_PUSH_THREATS = new Set(["Fiora", "Jax", "Camille", "Tryndamere", "Gwen", "Yorick"]);
   const oppByRole = new Map<Role, string>();
   for (const ch of oppPicks) {
     const cm = model.champions[ch];
     if (!cm) continue;
+    const oppRole = primaryRoleOfChampion(cm);
+    const eScale = oppRole === "support" ? 0.25 : 1.0;
+    if (ch === "Seraphine" && oppRole === "bot") enemyAp += 1.0;
+    else if (cm.damage === "AD") enemyAd += eScale;
+    else if (cm.damage === "AP") enemyAp += eScale;
+    else if (cm.damage === "MIX") enemyMix += eScale;
     if (isTruePrimaryTank(cm)) enemyTanks++;
     enemyEngage += cm.engage;
     if (HIGH_MOBILITY_POOL.has(ch)) enemyMobility++;
     if (SPLIT_PUSH_THREATS.has(ch)) enemyHasSplitPusher = true;
-    const oppRole = primaryRoleOfChampion(cm);
     if (!oppByRole.has(oppRole) && (cm.role_probs[oppRole] ?? 0) >= 0.45) {
       oppByRole.set(oppRole, ch);
     }
   }
+  const enemyHeavyAd = enemyAd >= 2.75 && enemyAp < 0.5 && enemyMix < 0.5;
+  const enemyHeavyAp = enemyAp >= 2.75 && enemyAd < 0.5 && enemyMix < 0.5;
 
   // Occupied-Role Flex Guard: if a role already holds a locked pick (`openRoleProb < 0.35`)
   // whose champion is NOT a real flex on this team (0 starter games in another open role AND
@@ -4066,6 +4152,7 @@ export function applyCoachPickCompGuard(params: {
   const allyHasImmobileHyper = actingPicks.some(
     (c) => HYPER_CARRY_BOTS.has(c) || c === "Viktor" || c === "Orianna"
   );
+  const allyHasPeelSupport = actingPicks.some((c) => PEEL_WARDEN_SUPS.has(c));
   const allySidelaneAnswers = actingPicks.filter((c) => {
     const cmA = model.champions[c];
     const rA = actingResolved?.find((x) => x.champion === c)?.primaryRole ?? (cmA ? primaryRoleOfChampion(cmA) : "mid");
@@ -4221,13 +4308,24 @@ export function applyCoachPickCompGuard(params: {
         (cm.name !== "Sejuani" || sejFeasible)
     );
   }
-  if (needsAp) {
+  if (needsAp || (hasAdMidNeedsApPair && nPicked === 2 && allyAp < 0.5 && allyMix < 0.5)) {
     injectStructuralCandidates((cm, r) => r !== "support" && cm.damage === "AP");
-  } else if (needsAd) {
+  } else if (needsAd || (hasApBotNeedsAdPair && nPicked === 2 && allyAd < 0.5 && allyMix < 0.5)) {
     injectStructuralCandidates((cm, r) => r !== "support" && cm.damage === "AD");
   } else if (criticalZeroCarry) {
     injectStructuralCandidates(
       (cm, r) => r !== "support" && (cm.damage === "AD" || cm.damage === "AP" || cm.damage === "MIX")
+    );
+  }
+  if (enemyHeavyAd && openFrontRoles.length > 0) {
+    injectStructuralCandidates(
+      (cm, r) => (r === "top" || r === "jungle" || r === "support") && (isTruePrimaryTank(cm) || cm.name === "Malphite" || cm.name === "Rammus")
+    );
+  } else if (enemyHeavyAp && (openFrontRoles.length > 0 || openRoles.includes("mid"))) {
+    injectStructuralCandidates(
+      (cm, r) =>
+        (r === "top" || r === "jungle" || r === "mid" || r === "support") &&
+        (cm.name === "Galio" || cm.name === "Dr. Mundo" || isTruePrimaryTank(cm))
     );
   }
   if (hasLowShredBotVsTanks) {
@@ -4235,9 +4333,18 @@ export function applyCoachPickCompGuard(params: {
       (cm, r) => r !== "support" && cm.damage !== "TANK" && (cm.tank_shred ?? 1) >= 2
     );
   }
-  if (allyHasImmobileHyper && enemyEngage >= 7 && allyPeel <= 4 && openRoles.includes("support")) {
+  if (
+    allyHasImmobileHyper &&
+    enemyEngage >= 7 &&
+    !allyHasPeelSupport &&
+    !criticalTankless &&
+    openRoles.includes("support")
+  ) {
     injectStructuralCandidates(
-      (cm, r) => r === "support" && (PEEL_WARDEN_SUPS.has(cm.name) || cm.peel >= 3)
+      (cm, r) =>
+        r === "support" &&
+        PEEL_WARDEN_SUPS.has(cm.name) &&
+        (cm.role_probs.support ?? 0) >= 0.45
     );
   }
 
@@ -4328,7 +4435,7 @@ export function applyCoachPickCompGuard(params: {
       }
     }
     if (roleEval.games >= 3 && roleEval.rawWr < 0.4) {
-      hardDelta -= roleEval.rawWr < 0.34 ? 1.45 : 1.1;
+      hardDelta -= roleEval.rawWr < 0.34 ? 2.15 : 1.75;
       warn =
         warn ??
         `Low-WR trap (${Math.round(roleEval.rawWr * 100)}% WR across ${roleEval.games}g)`;
@@ -4368,10 +4475,14 @@ export function applyCoachPickCompGuard(params: {
         }
       } else if (cm.frontline === 1) {
         hardDelta -= nPicked >= 4 ? 2.4 : isLastFrontSlot ? 1.8 : 0.75;
-        warn = warn ?? "Warning: Leaves team without a primary tank frontline";
+        if (nPicked >= 4 || isLastFrontSlot) {
+          warn = warn ?? "Warning: Leaves team without a primary tank frontline";
+        }
       } else if (!isTank) {
         hardDelta -= nPicked >= 4 ? 3.8 : isLastFrontSlot ? 2.6 : 1.25;
-        warn = warn ?? "Warning: 0 frontline — leaves team completely tankless";
+        if (nPicked >= 4 || isLastFrontSlot) {
+          warn = warn ?? "Warning: 0 frontline — leaves team completely tankless";
+        }
       }
     } else if (softNeedsFront && isFrontRole && isTank && hasCarryJglNeedsTankPair && !isUnprovenSecondaryFlex) {
       softDelta += 0.75;
@@ -4389,12 +4500,13 @@ export function applyCoachPickCompGuard(params: {
         warn = warn ?? "Warning: Leaves team with 0 primary carries";
       }
     } else if (needsAp && isCarryRole) {
-      if (cm.damage === "AP" && !isUnprovenSecondaryFlex) {
+      if ((cm.damage === "AP" || (item.champion === "Seraphine" && resolvedRole === "bot")) && !isUnprovenSecondaryFlex) {
         hardDelta += 2.3 + (enemyTanks >= 2 ? 0.7 : 0);
         notes.push("Prevents Full-AD comp");
         item.tags = ["Fixes AP Gap", ...item.tags.filter((x) => x !== "Fixes AP Gap")].slice(0, 3);
       } else if (cm.damage === "MIX" && !isUnprovenSecondaryFlex) {
-        hardDelta += 1.0;
+        hardDelta += 1.75;
+        notes.push("Adds mixed magic threat vs armor");
       } else if (cm.damage === "AD") {
         hardDelta -= 2.8 + (enemyTanks >= 2 ? 0.9 : 0);
         warn = warn ?? "Warning: Leaves comp Full-AD (0 AP) into armor stacking";
@@ -4404,10 +4516,46 @@ export function applyCoachPickCompGuard(params: {
         hardDelta += 2.3 + (enemyTanks >= 2 ? 0.7 : 0);
         notes.push("Fixes AD damage gap");
       } else if (cm.damage === "MIX" && !isUnprovenSecondaryFlex) {
-        hardDelta += 1.0;
+        hardDelta += 1.75;
+        notes.push("Adds mixed physical threat vs MR");
       } else if (cm.damage === "AP") {
         hardDelta -= 2.6;
         warn = warn ?? "Warning: Leaves comp Full-AP (0 AD)";
+      }
+    } else if (hasAdMidNeedsApPair && nPicked === 2 && allyAp < 0.5 && allyMix < 0.5 && isCarryRole) {
+      // Early Pick #3 proactive AD-Mid -> AP Top/Jgl/Bot pairing!
+      if ((cm.damage === "AP" || (item.champion === "Seraphine" && resolvedRole === "bot")) && !isUnprovenSecondaryFlex) {
+        hardDelta += 1.45;
+        notes.push("AD Mid + AP damage balance");
+        item.tags = ["AP Pair", ...item.tags.filter((x) => x !== "AP Pair")].slice(0, 3);
+      } else if (allyAd >= 1.75 && cm.damage === "AD") {
+        hardDelta -= 1.25;
+      }
+    } else if (hasApBotNeedsAdPair && nPicked === 2 && allyAd < 0.5 && allyMix < 0.5 && isCarryRole) {
+      if (cm.damage === "AD" && !isUnprovenSecondaryFlex) {
+        hardDelta += 1.45;
+        notes.push("AP Bot + AD damage balance");
+      } else if (allyAp >= 1.75 && cm.damage === "AP") {
+        hardDelta -= 1.25;
+      }
+    }
+
+    // 3b. Enemy Damage-Skew Armor/MR Countering (punish Full-AD / Full-AP enemy comps!)
+    if (enemyHeavyAd && isFrontRole && !isUnprovenSecondaryFlex) {
+      if (item.champion === "Malphite" || item.champion === "Rammus") {
+        hardDelta += 2.4;
+        notes.push("Punishes Full-AD comp (armor stack)");
+      } else if (isTank) {
+        hardDelta += 1.55;
+        notes.push("Armor tank vs Full-AD comp");
+      }
+    } else if (enemyHeavyAp && (isFrontRole || resolvedRole === "mid") && !isUnprovenSecondaryFlex) {
+      if (item.champion === "Galio") {
+        hardDelta += 2.4;
+        notes.push("Punishes Full-AP comp (anti-magic Galio)");
+      } else if (isTank || item.champion === "Dr. Mundo" || item.champion === "Mordekaiser") {
+        hardDelta += 1.35;
+        notes.push("MR frontline vs Full-AP comp");
       }
     }
 
@@ -4481,24 +4629,32 @@ export function applyCoachPickCompGuard(params: {
       softDelta += 0.45 * nichePosScale;
       notes.push("Point-and-click lockdown vs mobility");
     }
-    // Anti-Dive Disengage / Peel Tank preference when protecting an immobile scaling carry vs heavy dive
+    // Anti-Dive Disengage / Peel preference when protecting an immobile scaling carry vs heavy dive
+    // Gate on `!allyHasPeelSupport` (not `allyPeel <= 4`) so K'Sante+Orianna cannot silence Support peel for Jinx!
+    // When `criticalTankless` is active, only reward true-tank wardens (Braum/Poppy/Tahm Kench) and NEVER penalize tank engage supports!
     if (
       allyHasImmobileHyper &&
       enemyEngage >= 7 &&
-      allyPeel <= 4 &&
+      !allyHasPeelSupport &&
       (resolvedRole === "support" || resolvedRole === "top")
     ) {
-      if (PEEL_WARDEN_SUPS.has(item.champion) || (cm.peel >= 3 && isTank)) {
-        hardDelta += 1.35 * nichePosScale;
+      const isPeelGuard =
+        resolvedRole === "support"
+          ? PEEL_WARDEN_SUPS.has(item.champion) && (!criticalTankless || isTank)
+          : cm.peel >= 3 && isTank;
+      if (isPeelGuard) {
+        hardDelta += (criticalTankless ? 1.15 : 2.15) * nichePosScale;
         notes.push("Anti-dive peel vs heavy engage");
       } else if (
+        !criticalTankless &&
         resolvedRole === "support" &&
-        (item.champion === "Nautilus" ||
+        (item.champion === "Bard" ||
+          item.champion === "Nautilus" ||
           item.champion === "Leona" ||
           item.champion === "Alistar" ||
           item.champion === "Rell")
       ) {
-        hardDelta -= 0.75;
+        hardDelta -= item.champion === "Bard" && enemyEngage >= 8 ? 1.25 : 0.75;
       }
     } else if (needsAntiDivePeel && cm.peel >= 2) {
       softDelta += 0.4 * nichePosScale;
@@ -4614,6 +4770,24 @@ export function applyCoachPickCompGuard(params: {
 
   guarded.sort((a, b) => b.score - a.score);
 
+  // Never headline a Low-WR Trap at #1 if a clean, non-warned legal candidate sits within 1.25 score points!
+  if (
+    guarded.length >= 2 &&
+    guarded[0].compGuardWarning?.startsWith("Low-WR trap")
+  ) {
+    const cleanIdx = guarded.findIndex(
+      (g, idx) =>
+        idx > 0 &&
+        !g.compGuardWarning &&
+        guarded[0].score - g.score <= 1.25
+    );
+    if (cleanIdx > 0) {
+      const [cleanBest] = guarded.splice(cleanIdx, 1);
+      cleanBest.score = Number((guarded[0].score + 0.05).toFixed(5));
+      guarded.unshift(cleanBest);
+    }
+  }
+
   // Calibrated Full-Pool Softmax BEFORE slicing `.slice(0, limit)`:
   // Preserves the unranked champion tail partition mass so Top-3 never artificially inflates to 100%,
   // and Pick probabilities remain invariant to `limit` and comparable to Ban probabilities.
@@ -4645,12 +4819,17 @@ export function applyCoachPickCompGuard(params: {
   return guarded.slice(0, limit).map((x, idx) => {
     const isTop1Override =
       idx === 0 && Boolean(rawTop1Champion) && x.champion !== rawTop1Champion;
-    const fallbackOverrideNote =
-      isTop1Override && !x.compGuardNote
-        ? rawTop1Guarded?.compGuardWarning
-          ? `Promoted over ${rawTop1Champion} (${rawTop1Guarded.compGuardWarning.replace(/^Warning:\s*/i, "")})`
-          : `Promoted over ${rawTop1Champion} on role-fit & comp balance`
-        : undefined;
+      const cm = model.champions[x.champion];
+      const warningMismatch =
+        Boolean(rawTop1Guarded?.compGuardWarning?.includes("Full-AD")) &&
+        cm?.damage !== "AP" &&
+        cm?.damage !== "MIX";
+      const fallbackOverrideNote =
+        isTop1Override && !x.compGuardNote
+          ? rawTop1Guarded?.compGuardWarning && !warningMismatch
+            ? `Promoted over ${rawTop1Champion} (${rawTop1Guarded.compGuardWarning.replace(/^Warning:\s*/i, "")})`
+            : `Promoted over ${rawTop1Champion} on role-fit & comp balance`
+          : undefined;
     return {
       ...x,
       compGuardNote: x.compGuardNote ?? fallbackOverrideNote,
@@ -4984,18 +5163,38 @@ export function computeCrossRoleCompBlueprints(params: {
     (allyPeel <= 3 || (enemyEngage >= 8 && allyPeel <= 4)) &&
     isRoleOpen("support")
   ) {
-    const peelOpts = pickBestForRole(
+    const tankPeelOpts =
+      allyTrueTanks === 0
+        ? pickBestForRole(
+            "support",
+            (cm) => isTruePrimaryTank(cm) && PEEL_WARDEN_SUPS.has(cm.name),
+            () => "Tank Peel Warden",
+            3
+          )
+        : [];
+    const wardenOpts = pickBestForRole(
       "support",
-      (cm) => cm.peel >= 3,
-      () => "Anti-Dive Peel",
+      (cm) => PEEL_WARDEN_SUPS.has(cm.name),
+      (cm) => (isTruePrimaryTank(cm) ? "Tank Peel Warden" : "Anti-Dive Peel"),
       3
     );
+    const seenPeel = new Set<string>();
+    const peelOpts = [...tankPeelOpts, ...wardenOpts]
+      .filter((o) => {
+        if (seenPeel.has(o.champion)) return false;
+        seenPeel.add(o.champion);
+        return true;
+      })
+      .slice(0, 3);
     if (peelOpts.length > 0) {
       out.push({
         ruleId: "power_window_sync",
         tone: "info",
         triggerLabel: `Hyper-Carry (${allyLateHyper})`,
-        headline: `${allyLateHyper} outscales vs heavy enemy engage (${enemyEngage}) — pair with anti-dive Peel Support:`,
+        headline:
+          allyTrueTanks === 0
+            ? `${allyLateHyper} outscales vs heavy enemy engage (${enemyEngage}) with 0 primary tanks — pair with Tank/Warden Peel Support:`
+            : `${allyLateHyper} outscales vs heavy enemy engage (${enemyEngage}) — pair with anti-dive Peel Support:`,
         options: peelOpts,
       });
     }
@@ -5173,10 +5372,9 @@ export function computeCoordinatedCompPackages(params: {
       if (exclude.has(cm.name)) continue;
       const pe = poolMap.get(cm.name);
       const rp = cm.role_probs[role] ?? 0;
-      const minRp = role === "bot" && cm.damage === "AP" ? 0.16 : role === "jungle" ? 0.35 : 0.2;
+      const minRp = role === "bot" && cm.damage === "AP" ? 0.16 : role === "jungle" ? 0.35 : 0.3;
       if (rp < minRp && (!pe || pe.games < 2)) continue;
-      if (cm.pro_picks < 5 && cm.patch_presence < 0.01 && (!pe || pe.games === 0)) continue;
-      if (cm.patch_presence < 0.015 && cm.pro_picks < 12 && (!pe || pe.games < 2)) continue;
+      if ((cm.pro_picks < 15 || (cm.patch_presence < 0.02 && cm.pro_picks < 25)) && (!pe || pe.games < 2)) continue;
       if (!predicate(cm)) continue;
       const isFringeNoPool = !pe && cm.patch_presence < 0.06 && cm.pro_picks < 55;
       const starter = starterScoreOf(role, cm.name);
@@ -5531,7 +5729,8 @@ export function computeCoordinatedCompPackages(params: {
       (cm) =>
         (jglIsTank ? isTruePrimaryTank(cm) || PEEL_WARDEN_SUPS.has(cm.name) : isTruePrimaryTank(cm)) &&
         (!needMeleeSup || MELEE_CHAMPS.has(cm.name)) &&
-        (shredBot !== "Kalista" || ENGAGE_TANK_SUPS.has(cm.name) || cm.name === "Renata Glasc"),
+        (shredBot !== "Kalista" || ENGAGE_TANK_SUPS.has(cm.name) || cm.name === "Renata Glasc" || cm.name === "Neeko" || cm.name === "Taric") &&
+        !((shredBot === "Ezreal" || shredBot === "Jhin") && AA_BUFF_ENCHANTERS.has(cm.name)),
       (cm) =>
         (isTruePrimaryTank(cm) ? 0.65 : 0) +
         (shredBot
@@ -6375,7 +6574,7 @@ export function computePickStealRisk(params: {
       unavailable,
       comfortSlider,
       model,
-      limit: 25,
+      limit: 60,
       locale,
     });
     const hit = oppRecs.find((r) => r.champion === champion);
@@ -6390,6 +6589,7 @@ export function computePickStealRisk(params: {
   const maxThreatSlotLabel = peakSlot.label;
   const riskKind = peakSlot.type === "ban" ? "ban risk" : "steal risk";
   const stealProbPct = Math.round((1 - survivalProb) * 100);
+  const survDisplayPct = stealProbPct === 0 ? 99 : 100 - stealProbPct;
   const level: PickStealRisk["level"] =
     stealProbPct >= 22 ? "lock_now" : stealProbPct >= 10 ? "contested" : "delayable";
 
@@ -6398,7 +6598,7 @@ export function computePickStealRisk(params: {
       ? `LOCK NOW · ${stealProbPct}% ${riskKind}`
       : level === "contested"
         ? `CONTESTED · ${stealProbPct}% ${riskKind}`
-        : `DELAYABLE · ${100 - stealProbPct}% survives`;
+        : `DELAYABLE · ${stealProbPct === 0 ? "~99" : String(survDisplayPct)}% survives`;
 
   const actionVerb = peakSlot.type === "ban" ? "ban or steal" : "steal or ban";
   const detail =
@@ -6406,7 +6606,7 @@ export function computePickStealRisk(params: {
       ? `${oppTeam.team_name} has a ${stealProbPct}% chance to ${actionVerb} ${champion} across their next ${interveningOppSlots.length} turn(s) (peak at ${maxThreatSlotLabel}).`
       : level === "contested"
         ? `Moderate ${stealProbPct}% chance ${oppTeam.team_name} ${peakSlot.type === "ban" ? "bans" : "contests"} ${champion} across ${interveningOppSlots.length} intervening turn(s) (peak at ${maxThreatSlotLabel}).`
-        : `High survival (${100 - stealProbPct}%) until our next pick — safe to delay if prioritizing a higher-contest lane.`;
+        : `High survival (${stealProbPct === 0 ? "~99" : String(survDisplayPct)}%) until our next pick — safe to delay if prioritizing a higher-contest lane.`;
 
   return {
     champion,
@@ -6482,6 +6682,7 @@ export function computeRolePriorityAdvisor(params: {
   actingOpenRoleProbs: Record<Role, number>;
   waitingOpenRoleProbs: Record<Role, number>;
   baseSuggestions: CoachFocusAwareSuggestion[];
+  topPickStealRisk?: PickStealRisk | null;
   unavailable: Set<string>;
   comfortSlider: number;
   model: DraftModelBundle;
@@ -6500,6 +6701,7 @@ export function computeRolePriorityAdvisor(params: {
     actingOpenRoleProbs,
     waitingOpenRoleProbs,
     baseSuggestions,
+    topPickStealRisk,
     unavailable,
     comfortSlider,
     model,
@@ -6639,10 +6841,17 @@ export function computeRolePriorityAdvisor(params: {
       }
     }
 
-    // 2. Check steal / contest pressure (enemy also has this role open AND plays or high-meta contests it)
+    // 2. Check steal / contest pressure (aligned with live PickStealRisk when evaluating the #1 Coach Call!)
     const enemyStarterSameRole = waitingLineup[role];
     const enemyStarterHit = enemyStarterSameRole?.pool?.find((p) => p.champion === champ);
+    const stealRiskSaysDelayable = Boolean(
+      isTopCoachCall &&
+        topPickStealRisk &&
+        topPickStealRisk.champion === champ &&
+        topPickStealRisk.level === "delayable"
+    );
     const highStealContest =
+      !stealRiskSaysDelayable &&
       enemyRoleStillOpen &&
       ((enemyStarterHit && enemyStarterHit.games >= 3 && enemyStarterHit.raw_wr >= 0.45) ||
         cm.patch_presence >= 0.38);
@@ -7172,6 +7381,696 @@ export function findDeniedOpponentFallbacks(params: {
 
   return alerts;
 }
+
+export interface TwoPlyReplyRead {
+  severity: "pinch_alert" | "watch" | "clean";
+  ourAction: "ban" | "pick";
+  ourChampion: string;
+  replyAction: "ban" | "pick";
+  replyChampion: string;
+  replySlotLabel: string;
+  replyProbPct: number;
+  affectedOurRole: Role | null;
+  affectedPlayerName: string | null;
+  ourReserveAfter: number | null;
+  counterLaneGd14: number | null;
+  headline: string;
+}
+
+/**
+ * Translates our already-computed next-opponent V4.1 FISTA reply (conditioned on us locking/banning
+ * our #1 call) into a concrete 1-sentence 2-ply coach warning grounded strictly in untruncated
+ * GRID starter comfort pools (`>= 3g`) and verified 1v1 lane counter matchups (`>= 3g`).
+ */
+export function computeTwoPlyCounterReply(params: {
+  ourActionType: "ban" | "pick";
+  ourChampion: string;
+  ourRole: Role;
+  oppTeam: TeamDossier;
+  ourLineup: Record<Role, PlayerProfile>;
+  nextOppSlot: DraftTurnSlot | undefined;
+  topOppReply: ScrimAwareSuggestion | undefined;
+  unavailableAfterOurMove: Set<string>;
+  ourOpenRoleProbs: Record<Role, number>;
+  model: DraftModelBundle;
+  locale?: Locale;
+}): TwoPlyReplyRead | null {
+  const {
+    ourActionType,
+    ourChampion,
+    ourRole,
+    oppTeam,
+    ourLineup,
+    nextOppSlot,
+    topOppReply,
+    unavailableAfterOurMove,
+    ourOpenRoleProbs,
+    model,
+    locale = "en",
+  } = params;
+  if (!nextOppSlot || !topOppReply || !ourChampion) return null;
+
+  const replyChampion = topOppReply.champion;
+  const replyAction: "ban" | "pick" = nextOppSlot.type === "ban" ? "ban" : "pick";
+  const replyProbPct = Math.round(Math.max(0, Math.min(1, topOppReply.probability)) * 100);
+  const replySlotLabel = nextOppSlot.label;
+  const oppShort = oppTeam.team_name;
+  const ourVerb = ourActionType === "ban" ? "ban" : "pick";
+  const replyVerb = replyAction === "ban" ? "bans" : "picks";
+
+  const unavailableAfterBoth = new Set<string>(unavailableAfterOurMove);
+  unavailableAfterBoth.add(ourChampion);
+  unavailableAfterBoth.add(replyChampion);
+
+  // 1. Check whether the opponent's likely reply removes one of OUR still-open starter comfort picks (>=3g)
+  let worstRole: Role | null = null;
+  let worstPlayer: string | null = null;
+  let worstReserveAfter: number | null = null;
+  let worstHitGames = 0;
+
+  for (const r of ROLES) {
+    if (ourActionType === "pick" && r === ourRole) continue;
+    if ((ourOpenRoleProbs[r] ?? 0) < 0.35) continue;
+    const starter = ourLineup[r];
+    if (!starter) continue;
+    const hit = starter.pool.find((p) => p.champion === replyChampion);
+    if (!hit || hit.games < 2) continue;
+
+    const reserveAfter = starter.pool.filter(
+      (p) => p.games >= 3 && !unavailableAfterBoth.has(p.champion)
+    ).length;
+
+    if (
+      worstRole === null ||
+      reserveAfter < (worstReserveAfter ?? 99) ||
+      (reserveAfter === worstReserveAfter && hit.games > worstHitGames)
+    ) {
+      worstRole = r;
+      worstPlayer = starter.player_name;
+      worstReserveAfter = reserveAfter;
+      worstHitGames = hit.games;
+    }
+  }
+
+  // 2. If we PICK and opponent's immediate reply is also a PICK, check verified 1v1 lane counter threat
+  let counterLaneGd14: number | null = null;
+  if (ourActionType === "pick" && replyAction === "pick") {
+    const lc = model.lane_counters.find(
+      (row) =>
+        row.role === ourRole &&
+        row.champ === replyChampion &&
+        row.vs === ourChampion &&
+        row.games >= 3 &&
+        row.avg_gd14 !== null &&
+        row.avg_gd14 >= 80
+    );
+    if (lc && lc.avg_gd14 !== null) {
+      counterLaneGd14 = Math.round(lc.avg_gd14);
+    }
+  }
+
+  const probSuffix = replyProbPct > 0 ? ` (${replyProbPct}%)` : "";
+
+  // Priority 1: Tight reserve pinch (our open starter drops to <= 2 comfort picks!)
+  if (worstRole && worstPlayer && worstReserveAfter !== null && worstReserveAfter <= 2 && worstHitGames >= 3) {
+    return {
+      severity: "pinch_alert",
+      ourAction: ourActionType,
+      ourChampion,
+      replyAction,
+      replyChampion,
+      replySlotLabel,
+      replyProbPct,
+      affectedOurRole: worstRole,
+      affectedPlayerName: worstPlayer,
+      ourReserveAfter: worstReserveAfter,
+      counterLaneGd14,
+      headline: `If we ${ourVerb} ${ourChampion} → ${oppShort} likely ${replyVerb} ${replyChampion}${probSuffix} at ${replySlotLabel}, pinching ${worstPlayer}'s ${roleLabel(worstRole, locale)} comfort down to ${worstReserveAfter} pick${worstReserveAfter === 1 ? "" : "s"}.`,
+    };
+  }
+
+  // Priority 2: Direct verified 1v1 lane counter reply
+  if (counterLaneGd14 !== null && counterLaneGd14 >= 120) {
+    return {
+      severity: "pinch_alert",
+      ourAction: ourActionType,
+      ourChampion,
+      replyAction,
+      replyChampion,
+      replySlotLabel,
+      replyProbPct,
+      affectedOurRole: ourRole,
+      affectedPlayerName: ourLineup[ourRole]?.player_name ?? null,
+      ourReserveAfter: worstReserveAfter,
+      counterLaneGd14,
+      headline: `If we pick ${ourChampion} → ${oppShort} likely answers ${replyChampion}${probSuffix} at ${replySlotLabel} (+${counterLaneGd14}g @14 lane counter).`,
+    };
+  }
+
+  // Priority 3: Moderate pool pressure (opponent hits a >=3g comfort pick, though >=3 backups remain)
+  if (worstRole && worstPlayer && worstReserveAfter !== null && worstHitGames >= 3) {
+    return {
+      severity: "watch",
+      ourAction: ourActionType,
+      ourChampion,
+      replyAction,
+      replyChampion,
+      replySlotLabel,
+      replyProbPct,
+      affectedOurRole: worstRole,
+      affectedPlayerName: worstPlayer,
+      ourReserveAfter: worstReserveAfter,
+      counterLaneGd14,
+      headline: `If we ${ourVerb} ${ourChampion} → ${oppShort} likely ${replyVerb} ${replyChampion}${probSuffix} at ${replySlotLabel} (${worstPlayer} still holds ${worstReserveAfter} ${roleLabel(worstRole, locale)} comfort backups).`,
+    };
+  }
+
+  // Clean 2-ply reply: opponent's most likely follow-up leaves our open-role comfort reserves intact
+  return {
+    severity: "clean",
+    ourAction: ourActionType,
+    ourChampion,
+    replyAction,
+    replyChampion,
+    replySlotLabel,
+    replyProbPct,
+    affectedOurRole: worstRole,
+    affectedPlayerName: worstPlayer,
+    ourReserveAfter: worstReserveAfter,
+    counterLaneGd14,
+    headline: `If we ${ourVerb} ${ourChampion} → ${oppShort} likely ${replyVerb} ${replyChampion}${probSuffix} at ${replySlotLabel}; your open-role comfort reserves stay intact.`,
+  };
+}
+
+export interface TurnCalibrationReceipt {
+  turnKindLabel: string;
+  top5Pct: number;
+  sampleN: number;
+  eceTop5Pct: number;
+  fearlessG3PlusPct: number | null;
+  overlayActive: boolean;
+  compactBadge: string;
+  fullReceipt: string;
+  tooltip: string;
+}
+
+/**
+ * Builds an honest, turn-type-specific empirical calibration receipt strictly from live
+ * `validation_report.json` 2026 holdout benchmarks — never hardcoded, and explicitly discloses
+ * whenever a heuristic overlay or Comp Guard modified the calibrated V4.1 FISTA rank.
+ */
+export function buildTurnCalibrationReceipt(params: {
+  slot: DraftTurnSlot | undefined;
+  gameNumber: number;
+  validation: ValidationReportBundle | undefined;
+  overlayActive?: boolean;
+}): TurnCalibrationReceipt | null {
+  const { slot, gameNumber, validation, overlayActive = false } = params;
+  const full = validation?.backtest_2026?.next_action_prediction?.draftedge_full;
+  if (!slot || !full) return null;
+
+  const banBench = validation.backtest_2026.ban_rerank_benchmark;
+  const eceTop5Pct = Number(((full.ece_top5 ?? 0.052) * 100).toFixed(1));
+  const g3PlusPct =
+    gameNumber >= 3 && typeof full.fearless_g3_plus_top5 === "number"
+      ? Number((full.fearless_g3_plus_top5 * 100).toFixed(1))
+      : null;
+
+  let turnKindLabel = "Picks";
+  let top5Pct = Number((full.picks_top5 * 100).toFixed(1));
+  let sampleN = Math.round(full.actions_n / 2);
+  let caveat = "";
+
+  if (slot.type === "ban") {
+    const totalBans = banBench?.bans_n ?? Math.round(full.actions_n / 2);
+    if (slot.phase === 1 && typeof banBench?.phase1_top5 === "number") {
+      turnKindLabel = "P1 Bans";
+      top5Pct = Number((banBench.phase1_top5 * 100).toFixed(1));
+      sampleN = Math.round(totalBans * 0.6); // 6 of 10 bans per game are Phase 1
+    } else if (slot.phase === 2 && typeof banBench?.phase2_top5 === "number") {
+      turnKindLabel = "P2 Bans";
+      top5Pct = Number((banBench.phase2_top5 * 100).toFixed(1));
+      sampleN = Math.round(totalBans * 0.4); // 4 of 10 bans per game are Phase 2
+      caveat = " · tighter late-ban spread";
+    } else {
+      turnKindLabel = "Bans";
+      top5Pct = Number((full.bans_top5 * 100).toFixed(1));
+      sampleN = totalBans;
+    }
+  } else {
+    turnKindLabel = "Picks";
+    top5Pct = Number((full.picks_top5 * 100).toFixed(1));
+    sampleN = Math.round(full.actions_n / 2);
+  }
+
+  const g3Part = g3PlusPct !== null ? ` · G3–5 Fearless ${g3PlusPct.toFixed(1)}%` : "";
+  const overlayPart = overlayActive ? " · Heuristic overlay active" : "";
+  const compactBadge = `${turnKindLabel} · ${top5Pct.toFixed(1)}% Top-5 (2026)`;
+  const fullReceipt = `2026 holdout · ${turnKindLabel}: ${top5Pct.toFixed(1)}% Top-5 (n=${sampleN.toLocaleString("en-US")})${g3Part} · ECE\u00A0${eceTop5Pct.toFixed(1)}%${caveat}${overlayPart}`;
+  const tooltip = `Chronological 2026 out-of-sample V4.1 FISTA accuracy on ${turnKindLabel} (${top5Pct.toFixed(1)}% Top-5 across ${sampleN.toLocaleString("en-US")} held-out pro turns; overall Top-5 ${(full.top5 * 100).toFixed(2)}%, Top-5 ECE ${eceTop5Pct.toFixed(1)}%).${overlayActive ? " Note: live display rank includes a heuristic Comp Guard, Coach Focus, Scrim Intel, or slider override." : ""}`;
+
+  return {
+    turnKindLabel,
+    top5Pct,
+    sampleN,
+    eceTop5Pct,
+    fearlessG3PlusPct: g3PlusPct,
+    overlayActive,
+    compactBadge,
+    fullReceipt,
+    tooltip,
+  };
+}
+
+// ============================================================================
+// SCRIM / CUSTOM ROSTER CSV IMPORTER & 1-CLICK SCRIM PLAN MARKDOWN SHARE
+// ============================================================================
+
+export const MAX_SCRIM_CSV_ROWS = 200;
+
+export interface ScrimCsvParsedRow {
+  champion: string;
+  role: Role;
+  playerName: string;
+  threat: ScrimThreatLevel;
+  note: string;
+  resolvedVia: "exact" | "dd_key" | "alias" | "fuzzy";
+}
+
+export interface ScrimCsvImportResult {
+  rows: ScrimCsvParsedRow[];
+  errors: string[];
+  warnings: string[];
+  totalDataRows: number;
+  truncatedRows: number;
+  dedupedCount: number;
+  sanitizedFormulaCount: number;
+}
+
+function sanitizeScrimCsvCell(raw: string, maxLen = 140): { value: string; formulaSanitized: boolean } {
+  // Strip ASCII control characters (except spaces) and outer whitespace
+  const cleaned = raw.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "").trim();
+  // Neutralize OWASP CSV formula injection prefixes (`=`, `+`, `-`, `@`) iteratively
+  let cur = cleaned;
+  let formulaSanitized = false;
+  while (cur.length > 0 && /^[=+\-@\t\r]/.test(cur)) {
+    formulaSanitized = true;
+    cur = cur.replace(/^[=+\-@\t\r]+/, "").trimStart();
+  }
+  return {
+    value: cur.slice(0, maxLen).trim(),
+    formulaSanitized,
+  };
+}
+
+function parseSingleCsvLine(line: string): string[] {
+  const fields: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (i + 1 < line.length && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      fields.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  fields.push(cur);
+  return fields;
+}
+
+function normalizeCsvRole(raw: string): Role | null {
+  const norm = raw.trim().toLowerCase().replace(/[^a-z]/g, "");
+  if (!norm) return null;
+  if (norm === "top" || norm === "toplane") return "top";
+  if (norm === "jungle" || norm === "jgl" || norm === "jg" || norm === "jungler") return "jungle";
+  if (norm === "mid" || norm === "middle" || norm === "midlane") return "mid";
+  if (norm === "bot" || norm === "adc" || norm === "ad" || norm === "bottom" || norm === "adcarry") return "bot";
+  if (norm === "support" || norm === "sup" || norm === "supp") return "support";
+  return null;
+}
+
+function normalizeCsvThreat(raw: string): ScrimThreatLevel | null {
+  const norm = raw.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (!norm) return null;
+  if (
+    norm === "mustban" ||
+    norm === "ban" ||
+    norm === "high" ||
+    norm === "p1" ||
+    norm === "critical" ||
+    norm === "urgent" ||
+    norm === "1"
+  ) {
+    return "must_ban";
+  }
+  if (
+    norm === "watch" ||
+    norm === "monitor" ||
+    norm === "medium" ||
+    norm === "low" ||
+    norm === "pocket" ||
+    norm === "flex" ||
+    norm === "0"
+  ) {
+    return "watch";
+  }
+  return null;
+}
+
+function resolveChampionFromCsv(
+  rawChamp: string,
+  model: DraftModelBundle
+): { name: string; via: "exact" | "dd_key" | "alias" | "fuzzy" } | null {
+  const trimmed = rawChamp.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  const comp = compactSearch(trimmed);
+  if (!comp) return null;
+
+  const entries = Object.values(model.champions);
+  // 1. Exact case-insensitive name match
+  for (const cm of entries) {
+    if (cm.name.toLowerCase() === lower) {
+      return { name: cm.name, via: "exact" };
+    }
+  }
+  // 2. Exact Riot Data Dragon key match (e.g. `MonkeyKing` -> `Wukong`, `TwistedFate` -> `Twisted Fate`)
+  for (const cm of entries) {
+    if (cm.dd_key && cm.dd_key.toLowerCase() === lower) {
+      return { name: cm.name, via: "dd_key" };
+    }
+  }
+  // 3. Compact alphanumeric match on name or dd_key (`ksante` -> `K'Sante`, `reksai` -> `Rek'Sai`)
+  for (const cm of entries) {
+    if (compactSearch(cm.name) === comp) {
+      return { name: cm.name, via: "exact" };
+    }
+    if (cm.dd_key && compactSearch(cm.dd_key) === comp) {
+      return { name: cm.name, via: "dd_key" };
+    }
+  }
+  // 4. Exact esports alias match (`j4` -> `Jarvan IV`, `tf` -> `Twisted Fate`, `ori` -> `Orianna`)
+  for (const cm of entries) {
+    const aliases = getChampionAliases(cm.name);
+    if (aliases.some((a) => compactSearch(a) === comp)) {
+      return { name: cm.name, via: "alias" };
+    }
+  }
+  // 5. Bounded Damerau-Levenshtein fuzzy match (guards short strings against false collisions)
+  const maxDist = comp.length >= 6 ? 2 : comp.length >= 4 ? 1 : 0;
+  if (maxDist > 0) {
+    let bestName: string | null = null;
+    let bestDist = maxDist + 1;
+    let tied = false;
+    for (const cm of entries) {
+      const cComp = compactSearch(cm.name);
+      const d1 = damerauLevenshtein(comp, cComp, maxDist);
+      const d2 = cm.dd_key ? damerauLevenshtein(comp, compactSearch(cm.dd_key), maxDist) : maxDist + 1;
+      const d = Math.min(d1, d2);
+      if (d < bestDist) {
+        bestDist = d;
+        bestName = cm.name;
+        tied = false;
+      } else if (d === bestDist && bestDist <= maxDist) {
+        tied = true;
+      }
+    }
+    if (bestName && bestDist <= maxDist && !tied) {
+      return { name: bestName, via: "fuzzy" };
+    }
+  }
+  return null;
+}
+
+/**
+ * Generates a ready-to-import CSV template supporting both Scrim Intel and Roster Scrim Log schemas.
+ */
+export function getScrimIntelCsvTemplate(oppLineup?: Record<Role, PlayerProfile>): string {
+  const midPl = oppLineup?.mid?.player_name ?? "MidStarter";
+  const topPl = oppLineup?.top?.player_name ?? "TopStarter";
+  const jglPl = oppLineup?.jungle?.player_name ?? "JungleStarter";
+  return [
+    "champion,role,player,threat,note",
+    `Aurora,mid,${midPl},must_ban,Dominated scrim block 4-1 with flex pressure`,
+    `Ambessa,top,${topPl},watch,Practicing weakside blind into tanks`,
+    `Wukong,jungle,${jglPl},must_ban,Pair ban with Orianna/Ahri dive comps`,
+  ].join("\n");
+}
+
+/**
+ * Hardened client-side ($0) Scrim / Custom Roster CSV importer.
+ * Auto-detects headers (`champion,role,player,threat,note` OR `role,player,champion,games,wins`),
+ * resolves Riot `dd_key` (`MonkeyKing` -> `Wukong`), esports aliases (`j4`, `ksante`) and typos via
+ * Damerau-Levenshtein, strips CSV formula injection prefixes (`=`, `+`, `-`, `@`), enforces a hard
+ * 200-row ceiling, and deduplicates `(role, champion)` records cleanly.
+ */
+export function parseScrimIntelCsv(params: {
+  csvText: string;
+  model: DraftModelBundle;
+  oppLineup?: Record<Role, PlayerProfile>;
+  locale?: Locale;
+}): ScrimCsvImportResult {
+  const { csvText, model, oppLineup, locale = "en" } = params;
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  let sanitizedFormulaCount = 0;
+  let dedupedCount = 0;
+
+  const strippedBom = csvText.replace(/^\uFEFF/, "");
+  const rawLines = strippedBom
+    .split(/\r?\n/)
+    .map((ln) => ln.trim())
+    .filter((ln) => ln.length > 0 && !ln.startsWith("#"));
+
+  if (rawLines.length === 0) {
+    return {
+      rows: [],
+      errors: ["CSV input is empty. Paste or upload rows like: champion,role,player,threat,note"],
+      warnings: [],
+      totalDataRows: 0,
+      truncatedRows: 0,
+      dedupedCount: 0,
+      sanitizedFormulaCount: 0,
+    };
+  }
+
+  // Detect optional header row and map column indices flexibly
+  const headerKeys = {
+    champion: new Set(["champion", "champ", "pick", "character", "hero"]),
+    role: new Set(["role", "lane", "pos", "position"]),
+    player: new Set(["player", "playername", "name", "starter", "ign"]),
+    threat: new Set(["threat", "priority", "level", "severity", "action"]),
+    note: new Set(["note", "notes", "comment", "context", "scrimnote"]),
+    games: new Set(["games", "played", "g", "matches", "scrims"]),
+    wins: new Set(["wins", "win", "w"]),
+  };
+
+  const firstCells = parseSingleCsvLine(rawLines[0]).map((c) =>
+    c.trim().toLowerCase().replace(/[^a-z0-9]/g, "")
+  );
+  const colMap: Partial<Record<keyof typeof headerKeys, number>> = {};
+  firstCells.forEach((cell, idx) => {
+    for (const [field, aliases] of Object.entries(headerKeys) as Array<
+      [keyof typeof headerKeys, Set<string>]
+    >) {
+      if (aliases.has(cell) && colMap[field] === undefined) {
+        colMap[field] = idx;
+      }
+    }
+  });
+
+  const hasHeader = colMap.champion !== undefined && Object.keys(colMap).length >= 2;
+  const dataLinesAll = hasHeader ? rawLines.slice(1) : rawLines;
+  const totalDataRows = dataLinesAll.length;
+  const truncatedRows = Math.max(0, totalDataRows - MAX_SCRIM_CSV_ROWS);
+  if (truncatedRows > 0) {
+    warnings.push(
+      `Row limit (${MAX_SCRIM_CSV_ROWS}) reached: processed first ${MAX_SCRIM_CSV_ROWS} rows and skipped ${truncatedRows} extra row(s).`
+    );
+  }
+  const dataLines = dataLinesAll.slice(0, MAX_SCRIM_CSV_ROWS);
+
+  if (!hasHeader) {
+    colMap.champion = 0;
+    colMap.role = 1;
+    colMap.player = 2;
+    colMap.threat = 3;
+    colMap.note = 4;
+  }
+
+  const dedupMap = new Map<string, ScrimCsvParsedRow>();
+  const rowOrder: string[] = [];
+
+  dataLines.forEach((line, idx) => {
+    const lineNum = idx + (hasHeader ? 2 : 1);
+    const cells = parseSingleCsvLine(line);
+    if (cells.every((c) => c.trim() === "")) return;
+
+    const getField = (key: keyof typeof headerKeys, maxLen = 140): string => {
+      const ci = colMap[key];
+      if (ci === undefined || ci >= cells.length) return "";
+      const { value, formulaSanitized } = sanitizeScrimCsvCell(cells[ci], maxLen);
+      if (formulaSanitized) sanitizedFormulaCount++;
+      return value;
+    };
+
+    const rawChamp = getField("champion", 48);
+    if (!rawChamp) {
+      errors.push(`Row ${lineNum}: missing champion name.`);
+      return;
+    }
+
+    const resolved = resolveChampionFromCsv(rawChamp, model);
+    if (!resolved) {
+      errors.push(`Row ${lineNum}: unknown champion "${rawChamp}".`);
+      return;
+    }
+    if (resolved.via === "fuzzy") {
+      warnings.push(`Row ${lineNum}: fuzzy-matched "${rawChamp}" to "${resolved.name}".`);
+    }
+
+    const rawRole = getField("role", 24);
+    let role: Role;
+    if (rawRole) {
+      const parsedRole = normalizeCsvRole(rawRole);
+      if (!parsedRole) {
+        errors.push(`Row ${lineNum}: invalid role "${rawRole}" (use top, jungle, mid, bot, or support).`);
+        return;
+      }
+      role = parsedRole;
+    } else {
+      role = primaryRoleOfChampion(model.champions[resolved.name]);
+    }
+
+    const rawPlayer = getField("player", 40);
+    const playerName = rawPlayer || oppLineup?.[role]?.player_name || roleLabel(role, locale);
+
+    const rawGames = getField("games", 16);
+    const rawWins = getField("wins", 16);
+    const gamesNum = rawGames ? Number.parseInt(rawGames, 10) : Number.NaN;
+    const winsNum = rawWins ? Number.parseInt(rawWins, 10) : Number.NaN;
+    const hasValidRecord = Number.isFinite(gamesNum) && gamesNum > 0;
+    const clampedWins =
+      hasValidRecord && Number.isFinite(winsNum)
+        ? Math.max(0, Math.min(gamesNum, winsNum))
+        : null;
+
+    const rawThreat = getField("threat", 24);
+    let threat: ScrimThreatLevel;
+    if (rawThreat) {
+      const parsedThreat = normalizeCsvThreat(rawThreat);
+      if (!parsedThreat) {
+        warnings.push(`Row ${lineNum}: unrecognized threat "${rawThreat}" defaulted to "watch".`);
+        threat = "watch";
+      } else {
+        threat = parsedThreat;
+      }
+    } else if (hasValidRecord && clampedWins !== null) {
+      const wr = clampedWins / gamesNum;
+      threat = (gamesNum >= 3 && wr >= 0.6) || (gamesNum >= 4 && wr >= 0.5) ? "must_ban" : "watch";
+    } else {
+      threat = "watch";
+    }
+
+    const rawNote = getField("note", 140);
+    let note = rawNote;
+    if (hasValidRecord && clampedWins !== null) {
+      const recStr = `${clampedWins}-${gamesNum - clampedWins} (${Math.round((clampedWins / gamesNum) * 100)}% WR, ${gamesNum}g scrims)`;
+      note = note ? `${recStr} · ${note}` : recStr;
+    } else if (hasValidRecord) {
+      const recStr = `${gamesNum}g in scrims`;
+      note = note ? `${recStr} · ${note}` : recStr;
+    }
+
+    const dedupKey = `${role}|${resolved.name.toLowerCase()}`;
+    const existing = dedupMap.get(dedupKey);
+    if (existing) {
+      dedupedCount++;
+      existing.threat =
+        existing.threat === "must_ban" || threat === "must_ban" ? "must_ban" : "watch";
+      if (rawPlayer) existing.playerName = playerName;
+      if (note) existing.note = note;
+    } else {
+      dedupMap.set(dedupKey, {
+        champion: resolved.name,
+        role,
+        playerName,
+        threat,
+        note: note.slice(0, 140),
+        resolvedVia: resolved.via,
+      });
+      rowOrder.push(dedupKey);
+    }
+  });
+
+  if (sanitizedFormulaCount > 0) {
+    warnings.push(
+      `Sanitized ${sanitizedFormulaCount} spreadsheet formula prefix(es) (=, +, -, @) for CSV safety.`
+    );
+  }
+  if (dedupedCount > 0) {
+    warnings.push(`Merged ${dedupedCount} duplicate (role, champion) row(s).`);
+  }
+
+  return {
+    rows: rowOrder.map((k) => dedupMap.get(k)!),
+    errors,
+    warnings,
+    totalDataRows,
+    truncatedRows,
+    dedupedCount,
+    sanitizedFormulaCount,
+  };
+}
+
+/**
+ * Formats the Weekly 4-Champion Pro-Synergy Scrim Prescription into concise,
+ * Discord/Slack-ready Markdown with exact Monte Carlo risk reductions and synergy receipts.
+ */
+export function formatScrimPrescriptionMarkdown(params: {
+  ourTeamName: string;
+  oppTeamName: string;
+  prescription: ScrimPrescriptionReport;
+  reach?: DynamicBo5ReachProbs;
+  locale?: Locale;
+}): string {
+  const { ourTeamName, oppTeamName, prescription, reach, locale = "en" } = params;
+  const lines: string[] = [
+    `**d-Rift Weekly 4-Champion Scrim Plan — ${ourTeamName} vs ${oppTeamName}**`,
+    `G4–5 Thin-Pick Risk: ${prescription.baselineTeamG45RiskPct.toFixed(1)}% → **${prescription.projectedTeamG45RiskPct.toFixed(1)}%** (**−${prescription.totalTeamRiskReductionPp.toFixed(1)}pp**)` +
+      (reach
+        ? ` | Bo5 Reach: P(G4) ${(reach.reachProbs[3] * 100).toFixed(1)}%, P(G5) ${(reach.reachProbs[4] * 100).toFixed(1)}%, E[G] ${reach.expectedGames.toFixed(2)}`
+        : ""),
+    "",
+  ];
+
+  for (const item of prescription.items) {
+    const synText = item.synergyPartner
+      ? ` | Synergy: ${item.synergyPartner.teammateName}'s ${item.synergyPartner.partnerChampion} (${item.synergyPartner.synergyGames}g, ${item.synergyPartner.synergyLift.toFixed(1)}× pro lift)`
+      : "";
+    lines.push(
+      `${item.rank}. **${item.champion}** (${roleLabel(item.role, locale)} · ${item.playerName}) — **−${item.riskReductionPp.toFixed(1)}pp risk** | ${item.currentGames}g logged | ${item.patchPresencePct.toFixed(0)}% pro meta${synText}`
+    );
+  }
+
+  return lines.join("\n");
+}
+
 
 
 

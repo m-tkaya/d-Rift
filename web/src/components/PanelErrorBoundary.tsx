@@ -1,0 +1,66 @@
+"use client";
+
+import React from "react";
+import { AlertTriangle, RotateCcw } from "lucide-react";
+
+interface PanelErrorBoundaryProps {
+  panelName: string;
+  resetKey?: string;
+  children: React.ReactNode;
+}
+
+interface PanelErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+export class PanelErrorBoundary extends React.Component<
+  PanelErrorBoundaryProps,
+  PanelErrorBoundaryState
+> {
+  constructor(props: PanelErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+
+  static getDerivedStateFromError(error: Error): PanelErrorBoundaryState {
+    return {
+      hasError: true,
+      message: error?.message || "Unexpected rendering error",
+    };
+  }
+
+  componentDidUpdate(prevProps: PanelErrorBoundaryProps) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, message: "" });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          role="alert"
+          className="bento-card rounded-2xl border border-amber-400/35 bg-amber-500/[0.08] p-6 text-center space-y-3"
+        >
+          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-[11.5px] font-semibold text-amber-200">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            <span>{this.props.panelName} encountered a rendering issue</span>
+          </div>
+          <p className="mx-auto max-w-md text-[12.5px] text-[#94A3B8]">
+            {this.state.message}
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: "" })}
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-white/20 cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Retry Panel</span>
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}

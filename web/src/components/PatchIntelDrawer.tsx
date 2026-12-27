@@ -239,7 +239,11 @@ export function PatchIntelDrawer({
           {mode === "patch" && activePatchRec && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8E8E99]">
-                <span>Tier-1 Pro Meta (400 games in 2026)</span>
+                <span>
+                  {activePatchRec.season >= 16
+                    ? `Season 16 Tier-1 Patch Meta · v${activePatchRec.patch} (${activePatchRec.games}g)`
+                    : `Season 15 Tier-1 Patch Meta · v${activePatchRec.patch} (${activePatchRec.games}g)`}
+                </span>
                 {activePatchRec.games < 8 && (
                   <span
                     title="Fewer than 8 pro games on this patch — win rates and presence figures have wide confidence intervals."
@@ -281,7 +285,9 @@ export function PatchIntelDrawer({
                       v{activePatchRec.patch} ·{" "}
                       {activePatchRec.season >= 16
                         ? "Season 16 (2026) Ruleset: First Selection Decoupled · 0:55 Camps · 2:55 Scuttle · 8:00 Voidgrubs · Role Quests"
-                        : "Season 15 (2025) Ruleset: Classic Blue=FP1 · 1:30 Camps · 6:00 Voidgrubs · Hard Fearless"}
+                        : Number(activePatchRec.patch.split(".")[1] ?? 0) >= 9
+                          ? "Season 15 (Patch 15.9+) Ruleset: Classic Blue=FP1 · 1:30 Camps · 8:00 Voidgrubs · Hard Fearless"
+                          : "Season 15 (2025) Ruleset: Classic Blue=FP1 · 1:30 Camps · 6:00 Voidgrubs · Hard Fearless"}
                     </span>
                   </div>
                   <span className="font-mono text-[10px] text-[#A1A1AA]">
@@ -523,7 +529,11 @@ export function PatchIntelDrawer({
           {mode === "tournament" && activeTournamentRec && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8E8E99]">
-                <span>All Corpus incl. Tier-2/Promo (444 in 2026)</span>
+                <span>
+                  {activeTournamentRec.season >= 16
+                    ? `Season 16 Corpus · ${activeTournamentRec.games}g in ${activeTournamentRec.event}`
+                    : `Season 15 Corpus · ${activeTournamentRec.games}g in ${activeTournamentRec.event}`}
+                </span>
               </div>
               <div className="bento-card rounded-[26px] p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -711,7 +721,7 @@ export function PatchIntelDrawer({
                   },
                   {
                     title: "Saved for Last (Counters & Pockets)",
-                    sub: "Held back for Phase 2 & R5 counter slots",
+                    sub: "Held back for Phase 2 & P5 last-pick counter slots",
                     rows: draftOrderStats.savedForLast,
                     dotColor: "bg-[#10B981]",
                     textColor: "text-[#34D399]",

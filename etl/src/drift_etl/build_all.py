@@ -14,10 +14,18 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import sys
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
+
+# Support both `python -m drift_etl.build_all` AND direct script execution (`python etl/src/drift_etl/build_all.py`)
+if __package__ in (None, ""):
+    _src_root = str(Path(__file__).resolve().parents[1])
+    if _src_root not in sys.path:
+        sys.path.insert(0, _src_root)
+    __package__ = "drift_etl"
 
 from .coaching_registry import is_promotion_event, resolve_coaching_regime
 from .early_macro_backtest import run_early_macro_walkforward_backtest
@@ -558,9 +566,11 @@ def _build_local_match_film_cache(
         c2_i = _get_coach(resolve_coaching_regime(t2_nm, g["started_at"], ev_str).head_coach)
 
         pick_seq_map: dict[tuple[str, str], int] = {}
-        da_compact: list[int] = []
+        da_compact: list[list[int]] = []
         for da in g.get("draft_actions") or ():
-            da_compact.append(_get_champ(da.get("character_name", "")))
+            da_type_flag = 0 if da.get("type") == "ban" else 1
+            da_team_flag = 0 if da.get("team_id") == t1_id else 1
+            da_compact.append([_get_champ(da.get("character_name", "")), da_type_flag, da_team_flag])
             if da.get("type") == "pick" and da.get("character_name"):
                 pick_seq_map[(da["team_id"], da["character_name"])] = int(da["seq"])
 
@@ -701,8 +711,52 @@ def build_all_bundles(
     model_bundle["backtest_2026"]["early_macro_backtest"] = early_macro_bt["holdout_2026"]
 
     # Inject exact pre-decayed `affinity_live` & `hot_live` onto every active starter & sub!
+    # For 2025-only teams, compute team-era-scoped affinity strictly from that team's games
+    # so 2026 post-transfer picks (e.g. Berserker's 2026 LYON Yunara) NEVER leak onto 2025 teams (DN FREECS)!
     pl_aff_all = model_bundle["player_live_affinity"]
     pl_hot_all = model_bundle["player_live_hot"]
+
+    def _compute_team_scoped_affinity(team_id: str, player_id: str, team_last_seen: str) -> tuple[dict[str, float], dict[str, float]]:
+        import math as _math
+        from collections import Counter as _Counter
+        from datetime import datetime as _dt, timedelta as _td
+        team_p_games = [
+            g for g in corpus.games
+            if team_id in (g["team1_id"], g["team2_id"])
+            and any(r["team_id"] == team_id and r["player_id"] == player_id for r in g.get("roster") or ())
+        ]
+        if not team_p_games:
+            return {}, {}
+        # Match OnlineDraftHistory.player_affinity_single 1:1 (72d half-life, 1.15/0.90 win weighting,
+        # +4.0 Bayesian prior, and strict rec_win >= 2 hot-form gate so 0%-WR picks are never marked Hot!).
+        ref_t = _dt.fromisoformat(team_last_seen[:10] + "T00:00:00") + _td(days=30)
+        aff_w: dict[str, float] = {}
+        tot_w = 0.0
+        recent_hist: list[tuple[str, bool]] = []
+        for g in team_p_games:
+            g_dt = _dt.fromisoformat(g["started_at"][:10] + "T00:00:00")
+            age_d = max(0.0, (ref_t - g_dt).days)
+            dec = _math.exp(-_math.log(2.0) * age_d / 72.0)
+            won_g = g.get("winner_team_id") == team_id
+            for r in g.get("roster") or ():
+                if r["team_id"] == team_id and r["player_id"] == player_id and r.get("character_name"):
+                    cn = r["character_name"]
+                    aff_w[cn] = aff_w.get(cn, 0.0) + dec * (1.15 if won_g else 0.90)
+                    tot_w += dec
+                    recent_hist.append((cn, won_g))
+        if tot_w <= 0:
+            return {}, {}
+        denom = tot_w + 4.0
+        aff_out = {c: round(v / denom, 4) for c, v in aff_w.items() if (v / denom) >= 0.010}
+        tail8 = recent_hist[-8:]
+        hot_out: dict[str, float] = {}
+        if tail8:
+            rec_cnt = _Counter(c for c, _ in tail8)
+            rec_win = _Counter(c for c, w in tail8 if w)
+            for c, rc in rec_cnt.items():
+                if rc >= 2 and rec_win[c] >= 2:
+                    hot_out[c] = round(0.35 + 0.15 * min(3, rec_win[c]), 4)
+        return aff_out, hot_out
 
     team_index_cards: list[dict[str, Any]] = []
     players_directory: list[dict[str, Any]] = []
@@ -711,17 +765,29 @@ def build_all_bundles(
     for tid, td in dossiers_bundle["teams"].items():
         elo_val = model_bundle["team_elos"].get(tid, 1380.0 if td.get("tier") == "tier2" else 1500.0)
         td["elo"] = elo_val
+        is_legacy_2025_team = not bool(td.get("has_2026"))
+        t_last_seen = str(td.get("last_seen") or "2025-09-28")
 
         for rl in ROLES:
             pl = td["active_lineup"].get(rl)
             if pl:
                 pid = pl["player_id"]
-                pl["affinity_live"] = pl_aff_all.get(pid, {})
-                pl["hot_live"] = pl_hot_all.get(pid, {})
+                if is_legacy_2025_team:
+                    sc_aff, sc_hot = _compute_team_scoped_affinity(tid, pid, t_last_seen)
+                    pl["affinity_live"] = sc_aff
+                    pl["hot_live"] = sc_hot
+                else:
+                    pl["affinity_live"] = pl_aff_all.get(pid, {})
+                    pl["hot_live"] = pl_hot_all.get(pid, {})
         for sub in td.get("substitutes", []):
             pid = sub["player_id"]
-            sub["affinity_live"] = pl_aff_all.get(pid, {})
-            sub["hot_live"] = pl_hot_all.get(pid, {})
+            if is_legacy_2025_team:
+                sc_aff, sc_hot = _compute_team_scoped_affinity(tid, pid, t_last_seen)
+                sub["affinity_live"] = sc_aff
+                sub["hot_live"] = sc_hot
+            else:
+                sub["affinity_live"] = pl_aff_all.get(pid, {})
+                sub["hot_live"] = pl_hot_all.get(pid, {})
 
         arch_list = td["coach_dna"].get("preferred_archetypes") or []
         top_arch = arch_list[0]["archetype"] if arch_list else "skirmish"
@@ -773,6 +839,8 @@ def build_all_bundles(
                     "wins": pl["wins"],
                     "win_rate": pl["win_rate"],
                     "avg_gd14": pl.get("avg_gd14"),
+                    "avg_xpd14": pl.get("avg_xpd14"),
+                    "xpd14_n": pl.get("xpd14_n", 0),
                     "avg_gpm": pl.get("avg_gpm"),
                     "avg_gold_pct": pl.get("avg_gold_pct"),
                     "avg_cs_per_min": pl.get("avg_cs_per_min"),
@@ -824,6 +892,9 @@ def build_all_bundles(
         "ref_date": dossiers_bundle["ref_date"],
         "active_patch_window": dossiers_bundle["active_patch_window"],
         "patch_window_games": dossiers_bundle["patch_window_games"],
+        "latest_3_patches": dossiers_bundle.get("latest_3_patches", []),
+        "latest_3_patch_games": dossiers_bundle.get("latest_3_patch_games", 0),
+        "meta_window_note": dossiers_bundle.get("meta_window_note", ""),
         "all_patches": dossiers_bundle["all_patches"],
         "global_flex_champions": dossiers_bundle["global_flex_champions"],
         "patch_presence": dossiers_bundle["patch_presence"],
@@ -841,6 +912,14 @@ def build_all_bundles(
             "model_version": model_bundle["model_version"],
             "policy_weights": model_bundle["policy_weights"],
             "logistic_weights": model_bundle["logistic_weights"],
+            "outcome_bootstrap": model_bundle["outcome_bootstrap"],
+            "outcome_priors": model_bundle["outcome_priors"],
+            "early_macro_weights": {
+                m_key: m_val.get("weights", {})
+                for m_key, m_val in (early_macro_bt.get("holdout_2026") or {}).items()
+                if isinstance(m_val, dict) and isinstance(m_val.get("weights"), dict)
+            },
+            "early_macro_priors": early_macro_bt.get("live_priors", {}),
             "champions": model_bundle["champions"],
             "team_habits": model_bundle["team_habits"],
             "synergy_lifts": model_bundle["synergy_lifts"],
@@ -886,12 +965,13 @@ def build_all_bundles(
     )
 
     # Write gitignored local full-corpus Match Film Room cache (`web/.local-data/match_film.json`, COMP-01 safe!)
-    # When a custom `--out-dir` is passed (e.g. clean rebuild diff tests), isolate `.local-data` beside `out_dir`
-    # so read-only verification never mutates the repo's `web/.local-data` folder.
+    # Only isolate beside `out_dir` when `--out-dir` targets a non-default scratch directory outside `web/public/data`,
+    # NEVER inside `web/public/` (which would expose full-corpus film cache statically & violate COMP-01!).
+    default_public_dir = (repo_root / "web" / "public" / "data").resolve()
     local_data_dir = (
-        (public_data_dir.parent / ".local-data")
-        if out_dir is not None
-        else (repo_root / "web" / ".local-data")
+        (repo_root / "web" / ".local-data")
+        if (out_dir is None or public_data_dir == default_public_dir)
+        else (public_data_dir.parent / ".local-data")
     )
     local_data_dir.mkdir(parents=True, exist_ok=True)
     film_payload = _build_local_match_film_cache(corpus.games, team_name_by_id=canonical_team_names)

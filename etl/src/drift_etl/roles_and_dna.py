@@ -20,7 +20,7 @@ from .coaching_registry import (
     resolve_coaching_regime,
 )
 from .ingest import IngestedCorpus, normalize_xy
-from .ontology import ROLES, get_champ_trait
+from .ontology import ROLES, SETUP_BAN_TELLS, get_champ_trait
 from .scouting_slices import _avg_path_buckets, build_team_scouting_explorer
 from .stats_utils import (
     eb_shrink,
@@ -500,6 +500,18 @@ def extract_per_game_macro_facts(corpus: IngestedCorpus) -> None:
             tb = tbox.get(tid) or {}
             mml = float(tb.get("major_money_lead") or 0.0)
             mmd = float(tb.get("major_money_deficit") or 0.0)
+            raw_gc = g.get("gold_curve") or ()
+            # Exclude the final post-Nexus explosion endpoint (`raw_gc[-1]`) so close games that only
+            # cross ±3000g during the Nexus push are NOT falsely inflated into mid-game closeout/comebacks.
+            mid_gc = raw_gc[:-1] if len(raw_gc) >= 3 else ()
+            if mid_gc:
+                gc_sign = 1 if tid == t1 else -1
+                gc_diffs = [int(pt[1]) * gc_sign for pt in mid_gc if len(pt) >= 2]
+                had_major_lead = max(gc_diffs) >= 3000 if gc_diffs else (mml >= 60.0 if tb.get("major_money_lead") is not None else False)
+                had_major_deficit = min(gc_diffs) <= -3000 if gc_diffs else (mmd >= 60.0 if tb.get("major_money_deficit") is not None else False)
+            else:
+                had_major_lead = (mml >= 60.0) if tb.get("major_money_lead") is not None else False
+                had_major_deficit = (mmd >= 60.0) if tb.get("major_money_deficit") is not None else False
 
             m_out[tid] = {
                 "map_side": mside,
@@ -533,8 +545,9 @@ def extract_per_game_macro_facts(corpus: IngestedCorpus) -> None:
                 "oracle_lens_sec": int(round(sum(ol_times) / len(ol_times))) if ol_times else None,
                 "baron_power_play_avg": tb.get("baron_power_play_avg"),
                 "baron_power_plays_n": int(tb.get("baron_power_plays_n") or 0),
-                "had_major_lead": mml >= 60.0,
-                "had_major_deficit": mmd >= 60.0,
+                "baron_power_plays_raw": list(tb.get("baron_power_plays_raw") or ()),
+                "had_major_lead": had_major_lead,
+                "had_major_deficit": had_major_deficit,
                 "forward_pct": tb.get("forward_pct"),
                 "early_kill_uvs": [],
             }
@@ -590,6 +603,18 @@ def extract_per_game_macro_facts(corpus: IngestedCorpus) -> None:
         for tid in tids:
             if m_out[tid]["dragons_count"] >= 4:
                 m_out[tid]["dragon_soul"] = True
+
+        # Voidgrubs control (`first_grubs`): award to the team that won the majority of grubs
+        # (`grubs_count > opp_grubs_count`), using first-grub tie-breaker only on exact ties (>0).
+        if len(tids) == 2:
+            gc1 = m_out[tids[0]]["grubs_count"]
+            gc2 = m_out[tids[1]]["grubs_count"]
+            if gc1 > gc2:
+                m_out[tids[0]]["first_grubs"] = True
+                m_out[tids[1]]["first_grubs"] = False
+            elif gc2 > gc1:
+                m_out[tids[1]]["first_grubs"] = True
+                m_out[tids[0]]["first_grubs"] = False
 
         for pl in g.get("plates", []):
             ptid = pl.get("team_id") or pid_to_team.get(pl.get("player_id", ""), "")
@@ -658,8 +683,10 @@ def _compute_dna_metrics_for_slice(
 
         if len(da) == 20:
             t_targets = g.get("pregame_target_sets", {}).get(tid, set())
-            for step in da[:6]:
-                if step["team_id"] == tid and step["type"] == "ban":
+            bans_da = [s for s in da if s["type"] == "ban"]
+            picks_da = [s for s in da if s["type"] == "pick"]
+            for step in bans_da[:6]:
+                if step["team_id"] == tid:
                     p1_bans_total += 1
                     b_ch = step["character_name"]
                     if b_ch in t_targets:
@@ -667,30 +694,51 @@ def _compute_dna_metrics_for_slice(
                     if b_ch in patch_ops:
                         p1_meta_bans += 1
 
-            our_p1_picks = [s for s in da[6:12] if s["team_id"] == tid and s["type"] == "pick"]
+            our_p1_picks = [s for s in picks_da[:6] if s["team_id"] == tid]
             for s in our_p1_picks[:2]:
                 rl = our_char_role.get(s["character_name"], "")
                 if rl:
                     early_blind_roles[rl] += 1
 
+            our_p1_champs = [s["character_name"] for s in our_p1_picks]
+            our_p1_roles = {our_char_role.get(c, "") for c in our_p1_champs} - {""}
+            our_p1_dive = sum(1 for c in our_p1_champs if get_champ_trait(c).engage >= 2 or get_champ_trait(c).archetype == "dive")
+            our_p1_poke_immobile = sum(
+                1 for c in our_p1_champs if get_champ_trait(c).range_poke >= 2 and get_champ_trait(c).frontline == 0
+            )
             opp_locked_p1_roles = {
                 opp_char_role.get(s["character_name"], "")
-                for s in da[6:12]
-                if s["team_id"] != tid and s["type"] == "pick"
+                for s in picks_da[:6]
+                if s["team_id"] != tid
             } - {""}
             opp_open_p2_roles = set(ROLES) - opp_locked_p1_roles
 
-            for step in da[12:16]:
-                if step["team_id"] == tid and step["type"] == "ban":
+            for step in bans_da[6:10]:
+                if step["team_id"] == tid:
                     p2_bans_total += 1
                     b_ch = step["character_name"]
-                    b_pri_roles = set(get_champ_trait(b_ch).prior_roles[:2])
-                    if b_pri_roles & opp_open_p2_roles:
+                    b_tr = get_champ_trait(b_ch)
+                    b_pri_roles = set(b_tr.prior_roles[:2])
+                    # True Self-Protect ban: removes a counter-threat to our ALREADY-LOCKED Phase-1
+                    # champions (via setup-ban tell, direct open-lane counter to our locked P1 role,
+                    # anti-dive peel check vs our dive P1, or hard-engage threat vs our poke/immobile P1).
+                    tell = SETUP_BAN_TELLS.get(b_ch)
+                    protects_via_tell = bool(
+                        tell and any(c in (tell.get("watch_picks") or ()) for c in our_p1_champs)
+                    )
+                    mirrors_locked_p1_role = bool(b_pri_roles & opp_open_p2_roles & our_p1_roles)
+                    protects_comp_shape = (
+                        (our_p1_dive >= 2 and b_tr.peel >= 2)
+                        or (our_p1_poke_immobile >= 2 and b_tr.engage >= 3)
+                    )
+                    if protects_via_tell or protects_comp_shape or (mirrors_locked_p1_role and not (b_pri_roles & (opp_open_p2_roles - our_p1_roles))):
+                        p2_self_protect_bans += 1
+                    elif b_pri_roles & opp_open_p2_roles:
                         p2_role_pinch_bans += 1
                     else:
                         p2_self_protect_bans += 1
 
-            our_p2_picks = [s for s in da[16:20] if s["team_id"] == tid and s["type"] == "pick"]
+            our_p2_picks = [s for s in picks_da[6:10] if s["team_id"] == tid]
             if our_p2_picks:
                 last_rl = our_char_role.get(our_p2_picks[-1]["character_name"], "")
                 if last_rl:
@@ -815,7 +863,9 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     seen_g.add(cn)
         contemp_patch_ops[pch] = {cn for cn, _ in pres_c.most_common(15)}
 
-    # 2. Team-Capped Tier-1 2026 Active Patch Meta Window (~140 latest Tier-1 2026 games, max 15% per team!)
+    # 2. Team-Capped Tier-1 2026 Active Patch Meta Window (80 latest Tier-1 2026 games — matching
+    # OnlineDraftHistory.meta_window_games = 80 — max 15% per team! Also expose exact latest 3 patches
+    # honestly so UI never misrepresents a rolling multi-patch window as single-patch v16.17.)
     tier1_2026_games = [
         g
         for g in all_games
@@ -824,8 +874,19 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         and team_tier_map.get(g["team1_id"], "tier1") == "tier1"
         and team_tier_map.get(g["team2_id"], "tier1") == "tier1"
     ]
-    meta_pool = tier1_2026_games[-140:] if len(tier1_2026_games) >= 40 else all_games[-140:]
+    meta_pool = tier1_2026_games[-80:] if len(tier1_2026_games) >= 40 else all_games[-80:]
     active_patch_window = sorted({g["patch"] for g in meta_pool if g["patch"]}, key=parse_patch_tuple)
+    tier1_2026_patches = sorted(
+        {g["patch"] for g in tier1_2026_games if g["patch"]}, key=parse_patch_tuple
+    )
+    latest_3_patches = tier1_2026_patches[-3:] if tier1_2026_patches else active_patch_window[-3:]
+    latest_3_patch_games = sum(1 for g in tier1_2026_games if g.get("patch") in latest_3_patches)
+    meta_window_note = (
+        f"Rolling {len(meta_pool)}-game Tier-1 window (v{active_patch_window[0]}–v{active_patch_window[-1]}); "
+        f"latest 3 patches (v{latest_3_patches[0]}–v{latest_3_patches[-1]}) contain {latest_3_patch_games} Tier-1 games."
+        if active_patch_window and latest_3_patches
+        else ""
+    )
 
     team_app_in_pool: Counter[str] = Counter()
     for g in meta_pool:
@@ -908,12 +969,14 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             era_keys = ("all", "2026") if is_26 else ("all", "2025")
             for ek in era_keys:
                 era_clean20_team_sides[ek] += 2
-            for s in g["draft_actions"][6:12]:
-                if s["type"] == "pick" and s["character_name"]:
+            bans_g = [s for s in g["draft_actions"] if s["type"] == "ban"]
+            picks_g = [s for s in g["draft_actions"] if s["type"] == "pick"]
+            for s in picks_g[:6]:
+                if s["character_name"]:
                     for ek in era_keys:
                         era_p1_pick_counts[ek][s["character_name"]] += 1
-            for s in g["draft_actions"][:6]:
-                if s["type"] == "ban" and s["character_name"]:
+            for s in bans_g[:6]:
+                if s["character_name"]:
                     for ek in era_keys:
                         era_ban_against_counts[ek][s["character_name"]] += 1
 
@@ -1277,6 +1340,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                             "draft20_g": 0,
                             "first_seen": rg["started_at"][:10],
                             "last_seen": rg["started_at"][:10],
+                            "events": set(),
                             "champ_counts": Counter(),
                             "champ_wins": Counter(),
                             "champ_kills": Counter(),
@@ -1309,6 +1373,8 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     if rg_won:
                         ph["wins"] += 1
                     ph["last_seen"] = max(ph["last_seen"], rg["started_at"][:10])
+                    if rg.get("event"):
+                        ph["events"].add(rg["event"])
                     ph["champ_counts"][r_cn] += 1
                     if rg_won:
                         ph["champ_wins"][r_cn] += 1
@@ -1340,16 +1406,16 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                         ph["champ_deaths"][r_cn] += int(pb.get("deaths") or 0)
                         ph["champ_assists"][r_cn] += int(pb.get("assists") or 0)
                     if pb:
-                        has_box_stats = (pb.get("gpm") or 0) > 0 or (pb.get("net_worth") or 0) > 0
-                        if pb.get("gpm"):
+                        has_box_stats = (pb.get("gpm") is not None and pb["gpm"] > 0) or (pb.get("net_worth") or 0) > 0
+                        if pb.get("gpm") is not None and pb["gpm"] > 0:
                             ph["gpm_list"].append(float(pb["gpm"]))
-                        if pb.get("gold_pct"):
+                        if pb.get("gold_pct") is not None and pb["gold_pct"] > 0:
                             ph["gold_pct_list"].append(float(pb["gold_pct"]))
                         if has_box_stats and pb.get("cs") is not None and dur_min:
                             ph["cs_m_list"].append(float(pb["cs"]) / dur_min)
-                        if pb.get("control_wards") is not None:
+                        if has_box_stats and pb.get("control_wards") is not None:
                             ph["cw_list"].append(float(pb["control_wards"]))
-                        if pb.get("wards_cleared") is not None and dur_min:
+                        if has_box_stats and pb.get("wards_cleared") is not None and dur_min:
                             ph["wc_m_list"].append(float(pb["wards_cleared"]) / dur_min)
                         if has_box_stats and pb.get("vision_per_min") is not None:
                             ph["vis_list"].append(float(pb["vision_per_min"]))
@@ -1368,10 +1434,10 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
 
         def _format_player(p_cand: dict[str, Any], p_rl: str, is_starter: bool) -> dict[str, Any]:
             pool_entries = []
-            pool_limit = 16 if is_starter else 3
-            for p_idx, (p_cn, p_cg) in enumerate(p_cand["champ_counts"].most_common(pool_limit)):
-                if is_starter and p_idx >= 7 and p_cg < 3:
-                    break
+            # Export 100% of every starter's and substitute's played champions (games >= 1)
+            # with zero silent truncation so Live Draft, MCP, and Fearless Cliff never mislabel
+            # real 2-0 stage picks as "0g · Meta Reach" or undercount comfort pools!
+            for p_idx, (p_cn, p_cg) in enumerate(p_cand["champ_counts"].most_common()):
                 rec_limit = 2 if (is_starter and p_idx < 5) else 0
                 cw = p_cand["champ_wins"][p_cn]
                 rc_g = p_cand["recent_counts"][p_cn]
@@ -1387,27 +1453,31 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 cd_tot = p_cand["champ_deaths"][p_cn]
                 ca_tot = p_cand["champ_assists"][p_cn]
                 c_kda = round((ck_tot + ca_tot) / max(1, cd_tot), 2) if (ck_tot + cd_tot + ca_tot) > 0 else None
-                pool_entries.append(
-                    {
-                        "champion": p_cn,
-                        "games": p_cg,
-                        "wins": cw,
-                        "raw_wr": round(cw / p_cg, 3),
-                        "eb_wr": eb_shrink(cw, p_cg, 0.50, kappa=5.0),
-                        "wilson_90": list(wilson_interval_90(cw, p_cg)),
-                        "avg_gd14": int(round(sum(cgd) / len(cgd))) if cgd else None,
-                        "avg_kda": c_kda,
-                        "avg_kp": round(sum(ckp) / len(ckp), 1) if ckp else None,
-                        "blind_p1": p_cand["champ_p1"][p_cn],
-                        "counter_p2": p_cand["champ_p2"][p_cn],
-                        "recent_games": rc_g,
-                        "recent_wins": rc_w,
-                        "hot_streak": hot_streak,
-                        "pocket_flex": pocket_flex,
-                        "tier": "comfort" if p_cg >= 3 else ("familiar" if p_cg == 2 else "pocket"),
-                        "receipt_ids": p_cand["champ_receipts"][p_cn][-rec_limit:][::-1] if rec_limit > 0 else [],
-                    }
-                )
+                entry_obj: dict[str, Any] = {
+                    "champion": p_cn,
+                    "games": p_cg,
+                    "wins": cw,
+                    "raw_wr": round(cw / p_cg, 3),
+                    "eb_wr": eb_shrink(cw, p_cg, 0.50, kappa=5.0),
+                    "wilson_90": list(wilson_interval_90(cw, p_cg)),
+                    "avg_gd14": int(round(sum(cgd) / len(cgd))) if cgd else None,
+                    "recent_games": rc_g,
+                    "recent_wins": rc_w,
+                    "hot_streak": hot_streak,
+                    "pocket_flex": pocket_flex,
+                    "tier": "comfort" if p_cg >= 3 else ("familiar" if p_cg == 2 else "pocket"),
+                }
+                if c_kda is not None:
+                    entry_obj["avg_kda"] = c_kda
+                if ckp:
+                    entry_obj["avg_kp"] = round(sum(ckp) / len(ckp), 1)
+                if p_cand["champ_p1"][p_cn] > 0:
+                    entry_obj["blind_p1"] = p_cand["champ_p1"][p_cn]
+                if p_cand["champ_p2"][p_cn] > 0:
+                    entry_obj["counter_p2"] = p_cand["champ_p2"][p_cn]
+                if rec_limit > 0 and p_cand["champ_receipts"][p_cn]:
+                    entry_obj["receipt_ids"] = p_cand["champ_receipts"][p_cn][-rec_limit:][::-1]
+                pool_entries.append(entry_obj)
             gn = max(1, p_cand["games"])
             d20 = p_cand["draft20_g"]
             kda_career = (
@@ -1431,6 +1501,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 "avg_xpd14": int(round(sum(p_cand["xpd14_list"]) / len(p_cand["xpd14_list"])))
                 if p_cand["xpd14_list"]
                 else None,
+                "xpd14_n": len(p_cand["xpd14_list"]),
                 "avg_gpm": int(round(sum(p_cand["gpm_list"]) / len(p_cand["gpm_list"])))
                 if p_cand["gpm_list"]
                 else None,
@@ -1551,6 +1622,16 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     continue
                 cand_pid = cand["player_id"]
                 cand_last = cand.get("last_seen") or "2025-01-01"
+                cand_events = cand.get("events") or set()
+                # Mid-split transfer: played for another team in the EXACT same tournament/split
+                # after leaving this team (e.g. Sheo TH -> Shifters in LEC Spring 2026) — always former!
+                transferred_same_split = any(
+                    app_tid != tid
+                    and cand_last < app_day <= era_last_day
+                    and app_ev
+                    and app_ev in cand_events
+                    for app_day, app_tid, app_ev in player_team_appearances.get(cand_pid, ())
+                )
                 transferred_in_split = any(
                     app_tid != tid
                     and cand_last < app_day <= era_last_day
@@ -1562,14 +1643,13 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     and cand["games"] >= 0.70 * len(active_era_games)
                     and _days_stale(cand) <= 75
                 )
-                if cand["rec15_games"] >= 1 and (
-                    (_days_stale(cand) <= 45 and not transferred_in_split)
-                    or is_franchise_majority
+                if cand["rec15_games"] >= 1 and not transferred_same_split and not transferred_in_split and (
+                    _days_stale(cand) <= 45 or is_franchise_majority
                 ):
                     active_substitutes.append(_format_player(cand, rl, is_starter=False))
                     active_pids.add(cand_pid)
                 else:
-                    # Departed earlier-split starters (e.g., C9 APA/Zven, DIG Photon, SR Ceos, TH Sheo) belong in former_players!
+                    # Departed earlier-split / transferred starters (e.g., C9 APA/Zven, TH Sheo, Isurus Mireu -> VKS) belong in former_players!
                     former_players.append(_format_former_player(cand, rl))
 
             for pid_all, cand_all in role_players_all[rl].items():
@@ -1700,7 +1780,11 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 wc_m_list.append(float(m["wards_cleared_per_min"]))
             if m.get("oracle_lens_sec") is not None:
                 ol_list.append(float(m["oracle_lens_sec"]))
-            if m.get("baron_power_play_avg") is not None:
+            raw_bpps = m.get("baron_power_plays_raw") or ()
+            if raw_bpps:
+                bpp_list.extend(float(v) for v in raw_bpps)
+                bpp_n_tot += len(raw_bpps)
+            elif m.get("baron_power_play_avg") is not None:
                 bpp_list.append(float(m["baron_power_play_avg"]))
                 bpp_n_tot += int(m.get("baron_power_plays_n") or 1)
             if m.get("had_major_lead"):
@@ -1760,6 +1844,10 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 else:
                     macro_neg_receipts[flag].append(gidx)
 
+            if m.get("first_scuttle") in ("top", "bot"):
+                m_counts["scuttle_known"] += 1
+                if m["first_scuttle"] == "top":
+                    m_counts["scuttle_top"] += 1
             if m["jungle_start"] in ("top", "bot"):
                 m_counts["j_known"] += 1
                 m_counts[f"j_start_{m['jungle_start']}"] += 1
@@ -1841,9 +1929,12 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 continue
             gank_counts = {lane_k: jm[f"gank_{lane_k}"] for lane_k in ("top", "mid", "bot")}
             gank_total = sum(gank_counts.values())
+            ranked_ganks = sorted(
+                ("top", "mid", "bot"), key=lambda lane_k: gank_counts[lane_k], reverse=True
+            )
             primary_gank = (
-                max(("top", "mid", "bot"), key=lambda lane_k: gank_counts[lane_k])
-                if gank_total >= 2
+                ranked_ganks[0]
+                if gank_total >= 2 and gank_counts[ranked_ganks[0]] > gank_counts[ranked_ganks[1]]
                 else None
             )
             jungler_plan_reads[jc] = {
@@ -1951,6 +2042,13 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 "rate": round(m_counts["j_start_top"] / max(1, m_counts["j_known"]), 3),
                 "wilson_90": list(wilson_interval_90(m_counts["j_start_top"], m_counts["j_known"])),
             },
+            "first_scuttle_top": {
+                "k": m_counts["scuttle_top"],
+                "n": m_counts["scuttle_known"],
+                "rate": round(m_counts["scuttle_top"] / max(1, m_counts["scuttle_known"]), 3)
+                if m_counts["scuttle_known"] > 0
+                else None,
+            },
             "jungle_path_top": _avg_path_buckets(jpath_top_all),
             "jungle_path_bot": _avg_path_buckets(jpath_bot_all),
             "first_gank_shares": {
@@ -1975,6 +2073,7 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         first_rot_receipts: dict[str, list[int]] = defaultdict(list)
         bans_by_team_p1: Counter[str] = Counter()
         clean20_era_n = 0
+        fp1_eligible_g = 0
 
         # Track per-player clean20 games & opponent Phase-1 bans while that starter was in the lineup
         starter_clean20_n: Counter[str] = Counter()
@@ -1996,8 +2095,10 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                     if pl_s["player_id"] in g_pids:
                         starter_clean20_n[pl_s["player_id"]] += 1
 
-                for s in da[:6]:
-                    if s["type"] == "ban" and s["character_name"]:
+                bans_era = [s for s in da if s["type"] == "ban"]
+                picks_era = [s for s in da if s["type"] == "pick"]
+                for s in bans_era[:6]:
+                    if s["character_name"]:
                         bch = s["character_name"]
                         if s["team_id"] == tid:
                             bans_by_team_p1[bch] += 1
@@ -2007,12 +2108,13 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                                 if pid_s in g_pids:
                                     starter_bans_against[(pid_s, bch)] += 1
                                     starter_bans_rec[(pid_s, bch)].append(gidx)
-                if da[6]["team_id"] == tid and da[6]["type"] == "pick":
-                    fp_ch = da[6]["character_name"]
+                if picks_era and picks_era[0]["team_id"] == tid:
+                    fp_ch = picks_era[0]["character_name"]
                     if fp_ch and g_champ_to_pid.get(fp_ch) in starter_pids:
                         fp1_picks[fp_ch] += 1
-                for s in da[6:12]:
-                    if s["team_id"] == tid and s["type"] == "pick" and s["character_name"]:
+                        fp1_eligible_g += 1
+                for s in picks_era[:6]:
+                    if s["team_id"] == tid and s["character_name"]:
                         r1_ch = s["character_name"]
                         if g_champ_to_pid.get(r1_ch) in starter_pids:
                             first_rot_picks[r1_ch] += 1
@@ -2145,18 +2247,29 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 rank_score = abs(z_v) * math.log1p(n_v)
                 tell_label = pos_label if z_v >= 0 else neg_label
                 rec_source = macro_receipts[rec_key] if z_v >= 0 else macro_neg_receipts[rec_key]
+                # For bidirectional polarity tells (`j_start_top` -> `Bot-Quadrant Jungle Start`),
+                # invert k, rate, league_rate, z_score & Wilson CI when reporting the Bot quadrant
+                # so numbers match the label and the attached Bot-start receipts!
+                if rec_key == "j_start_top" and z_v < 0:
+                    eff_k = n_v - k_v
+                    eff_base = 1.0 - base_p
+                    eff_z = -z_v
+                else:
+                    eff_k = k_v
+                    eff_base = base_p
+                    eff_z = z_v
                 candidate_tells.append(
                     {
                         "family": "macro",
                         "label": tell_label,
-                        "k": k_v,
+                        "k": eff_k,
                         "n": n_v,
-                        "rate": round(k_v / n_v, 3),
-                        "league_rate": round(base_p, 3),
-                        "z_score": round(z_v, 2),
+                        "rate": round(eff_k / n_v, 3),
+                        "league_rate": round(eff_base, 3),
+                        "z_score": round(eff_z, 2),
                         "rank_score": round(rank_score, 3),
-                        "wilson_90": list(wilson_interval_90(k_v, n_v)),
-                        "grade": evidence_grade(n_v, abs(z_v)),
+                        "wilson_90": list(wilson_interval_90(eff_k, n_v)),
+                        "grade": evidence_grade(n_v, abs(eff_z)),
                         "receipt_ids": rec_source[-3:][::-1],
                     }
                 )
@@ -2387,10 +2500,9 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                             b_them[da["character_name"]] += 1
             recent_cap = 2 if opp_rank < 5 else 1
             recent_h2h = []
+            # COMP-01 hygiene: compact header-only match receipts (NO 10-champion full drafts!)
             for g in reversed(ogames[-recent_cap:]):
                 m_h = g["macro"][tid]
-                our_p = [r["character_name"] for r in g["roster"] if r["team_id"] == tid]
-                opp_p = [r["character_name"] for r in g["roster"] if r["team_id"] != tid]
                 recent_h2h.append(
                     {
                         "date": g["started_at"][:10],
@@ -2400,8 +2512,6 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                         "fp": 1 if m_h["is_first_pick"] else 0,
                         "won": 1 if m_h["won"] else 0,
                         "gd14": m_h.get("gd14"),
-                        "our_picks": our_p[:5],
-                        "opp_picks": opp_p[:5],
                     }
                 )
             h2h_by_opp[oid] = {
@@ -2473,9 +2583,9 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
                 for cn, cnt in bans_by_team_p1.most_common(8)
             ],
             "first_pick_favorites": [
-                {"champion": cn, "k": cnt, "n": fp_g, "rate": round(cnt / max(1, fp_g), 3)}
+                {"champion": cn, "k": cnt, "n": fp1_eligible_g, "rate": round(cnt / max(1, fp1_eligible_g), 3)}
                 for cn, cnt in fp1_picks.most_common(6)
-                if fp_g > 0
+                if fp1_eligible_g > 0
             ],
             "base_win_rate": round(base_team_wr, 3),
             "all_time_win_rate": round(all_wins / max(1, len(tgames)), 3),
@@ -2558,6 +2668,9 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         "ref_date": ref_dt.strftime("%Y-%m-%d"),
         "active_patch_window": active_patch_window,
         "patch_window_games": len(meta_pool),
+        "latest_3_patches": latest_3_patches,
+        "latest_3_patch_games": latest_3_patch_games,
+        "meta_window_note": meta_window_note,
         "all_patches": all_patches_sorted,
         "global_role_probs": global_role_probs,
         "global_flex_champions": sorted(global_flex_champs),

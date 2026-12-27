@@ -155,6 +155,14 @@ export function TeamSwitcherModal({
                       <span className="truncate text-[13.5px] font-semibold text-[#FAFAFA]">
                         {tm.team_name}
                       </span>
+                      {tm.has_2026 === false && (
+                        <span
+                          title="2025 Season roster (0 games in 2026 GRID corpus)"
+                          className="shrink-0 rounded bg-amber-500/18 border border-amber-400/35 px-1.5 py-[1px] font-mono text-[9px] font-bold text-amber-200"
+                        >
+                          2025
+                        </span>
+                      )}
                       {tm.tier === "tier2" && (
                         <span className="rounded bg-white/10 px-1 py-[1px] text-[9.5px] font-medium text-[#A1A1AA]">
                           T2

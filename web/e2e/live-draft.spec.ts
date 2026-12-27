@@ -1,0 +1,329 @@
+import { test, expect, gotoWorkspace } from "./fixtures";
+import type { Page } from "@playwright/test";
+
+async function lockTopCall(page: Page) {
+  const lockBtn = page.getByRole("button", { name: /Click to Ban|Click to Pick/i }).first();
+  await expect(lockBtn).toBeVisible();
+  await lockBtn.click();
+}
+
+test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, Dark Mode & Fearless (1440x900)", () => {
+  test("13. renders #1 Call with 2-Ply + Calibration Receipt AND ChampionGrid above the 1440x900 fold", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    await expect(page.locator("main")).toContainText("Game 1 · 0/20");
+
+    const lockBtn = page.getByRole("button", { name: /Click to Ban|Click to Pick/i }).first();
+    await expect(lockBtn).toBeVisible();
+    const lockBox = await lockBtn.boundingBox();
+    expect(lockBox).not.toBeNull();
+    expect(lockBox!.y).toBeLessThan(900);
+
+    // 2-Ply read and empirical calibration receipt must render inside AiCallCard
+    await expect(page.locator("main")).toContainText("2-Ply");
+    await expect(page.locator("main")).toContainText(/2026 Backtest|Top-5|Hit/i);
+
+    // ChampionGrid search input and All (173) filter bar must appear above the 900px desktop fold
+    const gridSearch = page.locator('main input[type="text"]').first();
+    await expect(gridSearch).toBeVisible();
+    const gridBox = await gridSearch.boundingBox();
+    expect(gridBox).not.toBeNull();
+    expect(gridBox!.y).toBeLessThan(900);
+    await expect(page.locator("main")).toContainText(/All\s*\(173\)/);
+  });
+
+  test("14. renders Pick Steal Risk, RolePriorityCard, and OpponentLockInCard during live pick phase", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    // Lock 6 Phase-1 bans -> Turn 7 (FP1 Pick)
+    for (let i = 0; i < 6; i++) {
+      await lockTopCall(page);
+    }
+    await expect(page.locator("main")).toContainText("Game 1 · 6/20");
+
+    // Pick turn must display Pick Steal Risk badge & RolePriorityCard
+    await expect(page.locator("main")).toContainText(/Lock Now|Contested|Safe to Wait/i);
+    await expect(page.locator("#live-role-priority-card")).toBeVisible();
+
+    // Lock our FP1 (turn 7) + Opponent SP1 (turn 8) -> OpponentLockInCard activates
+    await lockTopCall(page);
+    await lockTopCall(page);
+    await expect(page.locator("main")).toContainText("Game 1 · 8/20");
+    await expect(page.locator("#live-opp-lockin-card")).toBeVisible();
+  });
+
+  test("15. completes a full 20-turn draft end-to-end with 5-Axis Comp Audit & Win Condition", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    for (let turn = 0; turn < 20; turn++) {
+      await lockTopCall(page);
+    }
+
+    await expect(page.locator("main")).toContainText("Game 1 · 20/20");
+    await expect(page.locator("main")).toContainText(/Draft Complete|5-Axis|Win Condition/i);
+  });
+
+  test("16. transitions Game 1 -> Game 2 locking all 10 Game 1 picks under Hard Fearless rules", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    for (let turn = 0; turn < 20; turn++) {
+      await lockTopCall(page);
+    }
+    await expect(page.locator("main")).toContainText("Game 1 · 20/20");
+
+    // Open BetweenGameModal via Win button in Draft Complete card
+    await page.getByRole("button", { name: /Won|Win/i }).first().click();
+    const confirmBtn = page.getByRole("button", { name: /Lock Game 1 & Start Game 2/i });
+    await expect(confirmBtn).toBeVisible();
+    await confirmBtn.click();
+
+    await expect(page.locator("main")).toContainText("Game 2 · 0/20");
+    await expect(page.locator("main")).toContainText("Hard Fearless Vault (10)");
+  });
+
+  test("17. supports Ctrl+Z Undo and Ctrl+Y Redo restoring exact turn count", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    await lockTopCall(page);
+    await lockTopCall(page);
+    await expect(page.locator("main")).toContainText("Game 1 · 2/20");
+
+    await page.keyboard.press("Control+z");
+    await expect(page.locator("main")).toContainText("Game 1 · 1/20");
+
+    await page.keyboard.press("Control+y");
+    await expect(page.locator("main")).toContainText("Game 1 · 2/20");
+  });
+
+  test("18. saves Branch A and Branch B in ScenarioBranchDrawer and compares them side-by-side", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    await lockTopCall(page);
+    await lockTopCall(page);
+    await expect(page.locator("main")).toContainText("Game 1 · 2/20");
+
+    await page.getByRole("button", { name: /Branch|Branches/i }).first().click();
+    const saveABtn = page.getByRole("button", { name: /Save.*A|Snapshot A/i }).first();
+    await expect(saveABtn).toBeVisible();
+    await saveABtn.click();
+
+    // Advance 2 more turns and save Branch B
+    await lockTopCall(page);
+    await lockTopCall(page);
+    await expect(page.locator("main")).toContainText("Game 1 · 4/20");
+
+    const saveBBtn = page.getByRole("button", { name: /Save.*B|Snapshot B/i }).first();
+    await expect(saveBBtn).toBeVisible();
+    await saveBBtn.click();
+
+    await expect(page.locator("main")).toContainText(/Branch A/i);
+    await expect(page.locator("main")).toContainText(/Branch B/i);
+  });
+
+  test("19. toggles Broadcast Obsidian Dark Mode and styles Quick-Peek Jump Strip cleanly for dark theme", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    // Advance to turn 8 so BOTH Opp Read & Role Priority pills render in the Quick-Peek Jump Strip
+    for (let i = 0; i < 8; i++) {
+      await lockTopCall(page);
+    }
+    const strip = page.locator('[data-quick-peek-strip="true"]');
+    await expect(strip).toBeVisible();
+
+    // Switch to Broadcast Obsidian Dark Mode
+    await page.getByRole("button", { name: /Switch to Obsidian Dark mode/i }).click();
+    await expect(page.locator(".obsidian-dark-scope")).toBeVisible();
+
+    // Verify neither Quick-Peek pill retains raw light-mode pastel backgrounds (#FFF1F2 or #EFF6FF)
+    const pillBgs = await strip.locator("button").evaluateAll((btns) =>
+      btns.map((b) => ({
+        bg: window.getComputedStyle(b).backgroundColor,
+        color: window.getComputedStyle(b).color,
+      }))
+    );
+    expect(pillBgs.length).toBeGreaterThanOrEqual(2);
+    for (const st of pillBgs) {
+      expect(st.bg).not.toBe("rgb(255, 241, 242)");
+      expect(st.bg).not.toBe("rgb(239, 246, 255)");
+    }
+  });
+
+  test("20. displays B=24 Block-Bootstrap 90% CI inside Scoreboard Win Projection popover", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    const estBtn = page.getByRole("button", { name: /Pre-Game|Est/i }).first();
+    await estBtn.click();
+
+    const pop = page.getByRole("dialog", { name: "Win Projection Breakdown" });
+    await expect(pop).toBeVisible();
+    await expect(pop).toContainText("B=24 Block-Bootstrap 90% CI");
+    await expect(pop).toContainText("P(A)+P(B)=100%");
+    await expect(pop).toContainText(/\d+\.\d+%–\d+\.\d+%/);
+  });
+
+  test("30. toggles Stage Focus mode collapsing secondary scoreboard row to 1 compact line and restores cleanly", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    const toggleBtn = page.getByTestId("stage-focus-toggle");
+    await expect(toggleBtn).toBeVisible();
+    await expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator('[data-tour="draft-opp-next"]')).toBeVisible();
+
+    await toggleBtn.click();
+    await expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("stage-focus-summary")).toBeVisible();
+    await expect(page.locator('[data-tour="draft-opp-next"]')).toBeHidden();
+
+    await toggleBtn.click();
+    await expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator('[data-tour="draft-opp-next"]')).toBeVisible();
+  });
+
+  test("31. aligns opponent SP B1 #1 Call with Scoreboard Enemy Next Move (0 self-protect contradictions) and enforces Dark Mode badge/button contrast", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    // Lock our FP B1 -> Turn 2 is LYON SP B1
+    await lockTopCall(page);
+    await expect(page.locator("main")).toContainText("Game 1 · 1/20");
+
+    // Scoreboard Enemy Next Move #1 must match the #1 Call button champion, with zero "Own pool — protect" contradiction
+    const oppNextStrip = page.locator('[data-tour="draft-opp-next"]');
+    await expect(oppNextStrip).toBeVisible();
+    const firstLockBtn = page.getByRole("button", { name: /Click to Ban/i }).first();
+    await expect(firstLockBtn).toBeVisible();
+    const aiCallCard = firstLockBtn.locator("xpath=ancestor::div[contains(@class,'obsidian-stage')]").first();
+    const cardText = (await aiCallCard.innerText()).toLowerCase();
+    const oppStripText = await oppNextStrip.innerText();
+    const oppTopChampMatch = oppStripText.match(/#1\s+([A-Za-z' .&-]+?)\s+\d+%/);
+    expect(oppTopChampMatch, `Could not parse #1 Enemy Next Move from: ${oppStripText}`).not.toBeNull();
+    expect(cardText).toContain(oppTopChampMatch![1].trim().toLowerCase());
+    await expect(page.locator("main")).not.toContainText("Own pool — protect");
+    await expect(page.locator("main")).not.toContainText("Own comfort — protect");
+
+    // Toggle Broadcast Obsidian Dark Mode and verify AI Opponent button & Prep sub-nav count badges have dark-mapped colors
+    await page.getByRole("button", { name: /Switch to Obsidian Dark mode/i }).click();
+    await expect(page.locator(".obsidian-dark-scope")).toBeVisible();
+
+    const aiOppBtn = page.getByRole("button", { name: /AI Opponent/i }).first();
+    await expect(aiOppBtn).toBeVisible();
+    const aiOppColors = await aiOppBtn.evaluate((el) => ({
+      bg: window.getComputedStyle(el).backgroundColor,
+      fg: window.getComputedStyle(el).color,
+    }));
+    expect(aiOppColors.fg).not.toBe("rgb(6, 95, 70)");
+    expect(aiOppColors.bg).not.toBe("rgba(236, 253, 245, 0.45)");
+
+    // Open Prep tab in Dark Mode and confirm Team Scouting (44) badge maps to dark surface (#191c24) instead of light gray
+    await page.getByRole("button", { name: /^Prep$/i }).first().click();
+    const badge44 = page.locator("main button", { hasText: "Team Scouting" }).locator("span", { hasText: "44" }).first();
+    await expect(badge44).toBeVisible();
+    const badgeBg = await badge44.evaluate((el) => window.getComputedStyle(el).backgroundColor);
+    expect(badgeBg).toBe("rgb(25, 28, 36)");
+  });
+
+  test("32. renders ChampionGrid status dot legend, single-label empty ban slots, and xl Notes/Scrim labels without wrapping", async ({
+    strictPage: page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoWorkspace(page, "draft");
+
+    // 1. ChampionGrid dot legend visible above the grid explaining both primary and low-WR dots
+    const dotLegend = page.getByTestId("champion-grid-dot-legend");
+    await expect(dotLegend).toBeVisible();
+    await expect(dotLegend).toContainText("Opp Threat");
+    await expect(dotLegend).toContainText("Low-WR");
+
+    // 2. Empty ban tiles must NOT duplicate "B2 / B2" text
+    const b2Tile = page.getByRole("button", { name: /^Select .*B2$/i }).first();
+    await expect(b2Tile).toBeVisible();
+    const b2Text = (await b2Tile.innerText()).trim();
+    expect(b2Text).toBe("B2");
+
+    // 3. Scoreboard Notes & Scrim labels visible at 1440px (xl+)
+    const notesBtn = page.getByRole("button", { name: "Coach Prep Notes" });
+    const scrimBtn = page.getByRole("button", { name: "Scrim Intel" });
+    await expect(notesBtn).toContainText("Notes");
+    await expect(scrimBtn).toContainText("Scrim");
+  });
+
+  test("33. imports Scrim CSV (including MonkeyKing dd_key & formula sanitization) and surfaces Private Scrim Intel on Live Draft #1 Call", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    // Open Scrim Intel bar from Scoreboard toolbar
+    await page.getByRole("button", { name: "Scrim Intel" }).click();
+    await page.getByTestId("scrim-csv-import-toggle").click();
+    const textarea = page.getByTestId("scrim-csv-textarea");
+    await expect(textarea).toBeVisible();
+
+    await textarea.fill(
+      [
+        "champion,role,player,threat,note",
+        "MonkeyKing,jungle,Inspired,must_ban,=CMD|' /C calc'!A0 scrim pocket",
+        "BadChampXYZ,mid,Saint,watch,ignored malformed row",
+      ].join("\n")
+    );
+
+    const submitBtn = page.getByTestId("scrim-csv-import-submit");
+    await expect(submitBtn).toContainText("Import 1 Entry");
+    await submitBtn.click();
+
+    // Wukong should appear as a Scrim Intel chip and boost into Live Draft ban suggestions
+    await expect(page.locator("main")).toContainText("Wukong");
+    await expect(page.locator("main")).toContainText("Private Scrim Intel");
+    await expect(page.locator("main")).not.toContainText("=CMD");
+  });
+
+  test("34. surfaces Phase-2 Comp Deny AP ban after opponent locks 3-AD Phase-1 core", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    // Fast-forward Phase-1 (6 bans + 6 picks) with opponent locking 3-AD core (Ambessa, Vi, Varus)
+    const searchInput = page.locator("#champion-grid-search");
+    const lockNamed = async (name: string) => {
+      await searchInput.fill(name);
+      await page.keyboard.press("Enter");
+      await searchInput.fill("");
+    };
+    // 6 Phase-1 bans
+    for (const b of ["Rumble", "Nocturne", "Ezreal", "Xayah", "Kalista", "Corki"]) {
+      await lockNamed(b);
+    }
+    // Phase-1 Picks: FP1 (us), SP1 (opp), SP2 (opp), FP2 (us), FP3 (us), SP3 (opp)
+    await lockNamed("Gnar"); // Us P1
+    await lockNamed("Ambessa"); // Opp P1 (AD Top)
+    await lockNamed("Vi"); // Opp P2 (AD Jgl)
+    await lockNamed("Sejuani"); // Us P2
+    await lockNamed("Orianna"); // Us P3
+    await lockNamed("Varus"); // Opp P3 (AD Bot)
+
+    // Turn 13 is Phase-2 Ban (opponent B4) -> skip to Turn 14 (our B4) so we inspect our Comp Deny ban!
+    await lockTopCall(page);
+    await expect(page.locator("main")).toContainText("Game 1 · 13/20");
+
+    // On our Phase-2 Ban turn against 3-AD Ambessa/Vi/Varus, Comp Deny tag must surface on an open-lane AP threat
+    await expect(page.locator("main")).toContainText("Comp Deny");
+  });
+});

@@ -326,7 +326,9 @@ export function ProofLab({
                   All 2026 Pro Drafts
                 </h2>
                 <span className="font-mono text-[10.5px] font-semibold text-[#34D399] tabular-nums">
-                  +{((na.draftedge_full.top5 - na.patch_meta_only.top5) * 100).toFixed(1)}pp vs meta
+                  {na.patch_meta_open_role
+                    ? `+${((na.draftedge_full.top5 - na.patch_meta_open_role.top5) * 100).toFixed(1)}pp vs Meta+Role`
+                    : `+${((na.draftedge_full.top5 - na.patch_meta_only.top5) * 100).toFixed(1)}pp vs meta`}
                 </span>
               </div>
               <HorizontalComparisonBar
@@ -336,6 +338,13 @@ export function ProofLab({
                 highlight
                 decimals={2}
               />
+              {na.patch_meta_open_role && (
+                <HorizontalComparisonBar
+                  label="Meta + Open Role"
+                  pct={na.patch_meta_open_role.top5 * 100}
+                  accent="#38BDF8"
+                />
+              )}
               <HorizontalComparisonBar
                 label="Team Habits"
                 pct={na.team_habit_only.top5 * 100}
@@ -355,7 +364,9 @@ export function ProofLab({
                   Fearless Games 3–5
                 </h2>
                 <span className="font-mono text-[10.5px] font-semibold text-[#34D399] tabular-nums">
-                  +{((na.draftedge_full.fearless_g3_plus_top5 - na.patch_meta_only.fearless_g3_plus_top5) * 100).toFixed(1)}pp vs meta
+                  {na.patch_meta_open_role
+                    ? `+${((na.draftedge_full.fearless_g3_plus_top5 - na.patch_meta_open_role.fearless_g3_plus_top5) * 100).toFixed(1)}pp vs Meta+Role`
+                    : `+${((na.draftedge_full.fearless_g3_plus_top5 - na.patch_meta_only.fearless_g3_plus_top5) * 100).toFixed(1)}pp vs meta`}
                 </span>
               </div>
               <HorizontalComparisonBar
@@ -365,6 +376,13 @@ export function ProofLab({
                 highlight
                 decimals={2}
               />
+              {na.patch_meta_open_role && (
+                <HorizontalComparisonBar
+                  label="Meta + Open Role"
+                  pct={na.patch_meta_open_role.fearless_g3_plus_top5 * 100}
+                  accent="#38BDF8"
+                />
+              )}
               <HorizontalComparisonBar
                 label="Team Habits"
                 pct={na.team_habit_only.fearless_g3_plus_top5 * 100}
@@ -382,14 +400,19 @@ export function ProofLab({
               const br = validationReport.backtest_2026.ban_rerank_benchmark!;
               const liftT3 = (br.sheet_rerank_v4_top3 - br.sheet_rerank_baseline_top3) * 100;
               const liftT5 = (br.sheet_rerank_v4_top5 - br.sheet_rerank_baseline_top5) * 100;
+              const sheetCovPct =
+                br.bans_n > 0 ? ((br.top12_sheet_n / br.bans_n) * 100).toFixed(1) : "—";
               return (
                 <div className="md:col-span-2 rounded-2xl border border-[#10B981]/25 bg-[#11151E] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="text-[12.5px] font-bold text-white">
-                      Pre-Match Ban Sheet Re-Ranking
+                      Pre-Match Ban Sheet Re-Ranking{" "}
+                      <span className="font-mono text-[10.5px] font-medium text-[#94A3B8]">
+                        ({sheetCovPct}% Top-12 coverage · {fmtInt(br.top12_sheet_n, locale)}/{fmtInt(br.bans_n, locale)} bans)
+                      </span>
                     </div>
                     <p className="text-[11.5px] text-[#94A3B8]">
-                      Live turn-state lift over static pre-match team ban sheets
+                      Live turn-state lift over static pre-match team ban sheets (all-156 Top-5: {(br.v4_all156_top5 * 100).toFixed(1)}%)
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11.5px] tabular-nums">
@@ -429,7 +452,12 @@ export function ProofLab({
                   : ""}
               </div>
               <div className="text-[#94A3B8]">
-                Team Habits: {(na.team_habit_only.top5 * 100).toFixed(1)}% [{(na.team_habit_only.top5_ci95[0] * 100).toFixed(1)}–{(na.team_habit_only.top5_ci95[1] * 100).toFixed(1)}%] · Meta: {(na.patch_meta_only.top5 * 100).toFixed(1)}% [{(na.patch_meta_only.top5_ci95[0] * 100).toFixed(1)}–{(na.patch_meta_only.top5_ci95[1] * 100).toFixed(1)}%]
+                {na.patch_meta_open_role && (
+                  <>
+                    Fitted Meta+Open-Role: {(na.patch_meta_open_role.top5 * 100).toFixed(2)}% (LL {na.patch_meta_open_role.logloss.toFixed(4)}) ·{" "}
+                  </>
+                )}
+                Team Habits: {(na.team_habit_only.top5 * 100).toFixed(1)}% [{(na.team_habit_only.top5_ci95[0] * 100).toFixed(1)}–{(na.team_habit_only.top5_ci95[1] * 100).toFixed(1)}%] · Raw Meta: {(na.patch_meta_only.top5 * 100).toFixed(1)}% [{(na.patch_meta_only.top5_ci95[0] * 100).toFixed(1)}–{(na.patch_meta_only.top5_ci95[1] * 100).toFixed(1)}%]
               </div>
             </div>
 
@@ -904,9 +932,10 @@ export function ProofLab({
       </section>
 
       {/* ================= 3. HONEST WIN-MODEL DISCLOSURE + GRID HYGIENE FUNNEL ================= */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <section className="grid grid-cols-1 lg:grid-cols-12 items-stretch gap-5">
         {/* Honest Win-Model Disclosure Card */}
-        <div className="lg:col-span-7 bento-card rounded-[24px] p-5 sm:p-6 space-y-4">
+        <div className="lg:col-span-7 h-full bento-card rounded-[24px] p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Scale className="h-4.5 w-4.5 text-[#38BDF8]" />
@@ -923,16 +952,24 @@ export function ProofLab({
           </div>
 
           <p className="text-[13.5px] text-[#CBD5E1] leading-relaxed">
-            The win-probability model beats the <Term id="elo" locale={locale}>Elo</Term> + side baseline only marginally (
-            <Term id="logloss" locale={locale}>LogLoss</Term>{" "}
+            With causal 5-player Elo, time-decayed Team WHR, and schedule-adjusted GD@14 SRS selected strictly on 2025-H2, the symmetric zero-intercept win model improves blind 2026 <Term id="logloss" locale={locale}>LogLoss</Term> to{" "}
             <span className="font-mono text-white">{out.draftedge_full_logloss.toFixed(4)}</span> vs{" "}
-            <span className="font-mono text-white">{out.elo_plus_first_selection_logloss.toFixed(4)}</span>, n=
-            {out.holdout_games_2026} held-out 2026 games). That is why Live Draft shows win probability as quiet context rather than a headline decision metric.
+            <span className="font-mono text-white">{out.elo_plus_first_selection_logloss.toFixed(4)}</span> Elo+Side (n=
+            {out.holdout_games_2026}
+            {out.paired_logloss_diff_ci95 && (
+              <>
+                , paired 95% CI{" "}
+                <span className="font-mono text-[#6EE7B7]">
+                  [{out.paired_logloss_diff_ci95[0].toFixed(4)}, {out.paired_logloss_diff_ci95[1].toFixed(4)}]
+                </span>
+              </>
+            )}
+            ). Because in-game execution still drives most match variance, Live Draft surfaces win probability with a real B={out.bootstrap_b ?? 24} block-bootstrap 90% CI as quiet context rather than a headline call.
           </p>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
-              <span>Prediction error comparison (LogLoss)</span>
+              <span>Prediction error comparison (LogLoss · All 2026 n={out.holdout_games_2026})</span>
               <span className="font-mono text-[10.5px] text-[#6EE7B7]">
                 Lower is better
               </span>
@@ -943,21 +980,21 @@ export function ProofLab({
                 <div className="mt-1 text-[16px] font-bold text-[#CBD5E1]">
                   {out.coinflip_50_logloss.toFixed(4)}
                 </div>
-                <div className="text-[10px] text-[#64748B]">LogLoss</div>
+                <div className="text-[10px] text-[#64748B]">Brier {out.coinflip_50_brier.toFixed(4)}</div>
               </div>
               <div className="studio-tile rounded-xl p-3">
                 <div className="text-[10px] text-[#94A3B8]">Side Only</div>
                 <div className="mt-1 text-[16px] font-bold text-[#CBD5E1]">
                   {out.map_side_only_logloss.toFixed(4)}
                 </div>
-                <div className="text-[10px] text-[#64748B]">LogLoss</div>
+                <div className="text-[10px] text-[#64748B]">Brier {out.map_side_only_brier.toFixed(4)}</div>
               </div>
               <div className="studio-tile rounded-xl p-3">
                 <div className="text-[10px] text-[#94A3B8]">Elo + Side</div>
                 <div className="mt-1 text-[16px] font-bold text-[#7DD3FC]">
                   {out.elo_plus_first_selection_logloss.toFixed(4)}
                 </div>
-                <div className="text-[10px] text-[#64748B]">LogLoss</div>
+                <div className="text-[10px] text-[#64748B]">Brier {out.elo_plus_first_selection_brier.toFixed(4)}</div>
               </div>
               <div className="rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/10 p-3">
                 <div className="text-[10px] text-[#7DD3FC]">d-Rift Full</div>
@@ -965,13 +1002,65 @@ export function ProofLab({
                   {out.draftedge_full_logloss.toFixed(4)}
                 </div>
                 <div className="text-[10px] text-[#6EE7B7]">
-                  Correct {(out.draftedge_holdout_accuracy * 100).toFixed(1)}%
+                  Brier {out.draftedge_full_brier.toFixed(4)} · {(out.draftedge_holdout_accuracy * 100).toFixed(1)}%
+                </div>
+              </div>
+            </div>
+
+            {/* Dual-Slice Honest Holdout Matrix (Tier-1 n=400 vs All 2026 n=444 + B=24 Block-Bootstrap CI) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 font-mono text-[11px] tabular-nums">
+              {out.tier1_2026 && (
+                <div className="studio-tile rounded-xl px-3 py-2.5 space-y-0.5">
+                  <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-[#94A3B8]">
+                    <span>Tier-1 2026 Blind Holdout</span>
+                    <span className="text-[#7DD3FC]">n={out.tier1_2026.holdout_games}</span>
+                  </div>
+                  <div className="text-[#E2E8F0]">
+                    d-Rift <strong className="text-white">{out.tier1_2026.draftedge_full_logloss.toFixed(4)}</strong>{" "}
+                    vs Elo+Side <span className="text-[#94A3B8]">{out.tier1_2026.elo_plus_first_selection_logloss.toFixed(4)}</span>
+                  </div>
+                  <div className="text-[10px] text-[#94A3B8]">
+                    Brier {out.tier1_2026.draftedge_full_brier.toFixed(4)} (vs {out.tier1_2026.elo_plus_first_selection_brier.toFixed(4)}) · Acc{" "}
+                    {(out.tier1_2026.draftedge_holdout_accuracy * 100).toFixed(1)}%
+                    {out.tier1_2026.bootstrap_ensemble_logloss !== undefined
+                      ? ` · Ens LL ${out.tier1_2026.bootstrap_ensemble_logloss.toFixed(4)}`
+                      : ""}
+                  </div>
+                </div>
+              )}
+              <div className="studio-tile rounded-xl px-3 py-2.5 space-y-0.5">
+                <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-[#94A3B8]">
+                  <span>B={out.bootstrap_b ?? 24} Series Block-Bootstrap 90% CI</span>
+                  <span className="text-[#6EE7B7]">SymErr {out.bootstrap_max_symmetry_error ?? 0}</span>
+                </div>
+                <div className="text-[#E2E8F0]">
+                  Mean 90% CI width{" "}
+                  <strong className="text-white">
+                    {(out.bootstrap_mean_ci90_width_pp ?? 0).toFixed(2)}pp
+                  </strong>{" "}
+                  {out.bootstrap_ensemble_logloss !== undefined && (
+                    <span className="text-[#94A3B8]">
+                      · Ens LL {out.bootstrap_ensemble_logloss.toFixed(4)}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px] text-[#94A3B8]">
+                  {validationReport.backtest_2025_h2?.outcome_draft_edge_model ? (
+                    <>
+                      2025-H2 Val (feature selection only, n={validationReport.backtest_2025_h2.outcome_draft_edge_model.holdout_games}):{" "}
+                      {validationReport.backtest_2025_h2.outcome_draft_edge_model.draftedge_full_logloss.toFixed(4)} vs{" "}
+                      {validationReport.backtest_2025_h2.outcome_draft_edge_model.elo_plus_first_selection_logloss.toFixed(4)}
+                    </>
+                  ) : (
+                    <>Series-block resampled pre-2026 (all w ≥ 0, intercept = 0.0)</>
+                  )}
                 </div>
               </div>
             </div>
           </div>
+          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#94A3B8]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-[11.5px] text-[#94A3B8]">
             <span
               title={`Python === TypeScript golden parity: ${parityVecs.length}/${parityVecs.length} (<0.0005) · Max symmetry error: ${out.max_symmetry_error}`}
             >
@@ -993,7 +1082,8 @@ export function ProofLab({
         </div>
 
         {/* Data Hygiene Funnel + 2026 First Selection Matrix */}
-        <div className="lg:col-span-5 bento-card rounded-[24px] p-5 sm:p-6 space-y-4">
+        <div className="lg:col-span-5 h-full bento-card rounded-[24px] p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-4">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4.5 w-4.5 text-[#34D399]" />
             <h2 className="font-display text-[17px] font-bold text-white">
@@ -1028,17 +1118,20 @@ export function ProofLab({
               </div>
             </div>
           </div>
+          </div>
 
           {/* 2026 First Selection Empirical 2x2 Breakdown */}
           <div className="space-y-2 pt-1 border-t border-white/[0.07]">
-            <div className="flex items-center justify-between text-[12px]">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12px]">
               <span className="inline-flex items-center gap-1.5 font-semibold text-white">
                 <Activity className="h-3.5 w-3.5 text-[#38BDF8]" />
                 2026 First Selection Empirical
               </span>
               <span className="font-mono text-[10.5px] text-[#94A3B8]">
-                n={empirical2026.total_2026_games} · Red+FP Share{" "}
-                {(empirical2026.red_fp_share * 100).toFixed(1)}%
+                n={empirical2026.total_2026_games} Tier-1 2026 · Red+FP chosen{" "}
+                {(empirical2026.red_fp_share * 100).toFixed(1)}% (All 2026 incl. Promotion: n=
+                {hygiene.games_2026} · {(hygiene.red_side_first_pick_rate_2026 * 100).toFixed(1)}%
+                chosen) · cards show win rate
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-center tabular-nums">

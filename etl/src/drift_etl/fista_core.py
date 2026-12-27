@@ -167,6 +167,20 @@ def _fit_temperature_scale(
 
 
 
+def _comp_tempo_harmony_score(champs: list[str]) -> float:
+    """Evaluate composition early-tempo + scaling harmony (strictly 2025-H2 selected feature)."""
+    if not champs:
+        return 0.0
+    traits = [get_champ_trait(c) for c in champs]
+    n_c = float(len(traits))
+    early_avg = sum(tr.early_prio for tr in traits) / n_c
+    scale_avg = sum(tr.scaling for tr in traits) / n_c
+    early_only = sum(1 for tr in traits if tr.early_prio >= 3 and tr.scaling <= 1)
+    late_only = sum(1 for tr in traits if tr.scaling >= 3 and tr.early_prio <= 1)
+    clash_pen = 0.35 if (early_only >= 2 and late_only >= 2) else 0.0
+    return round((early_avg * 0.25 + scale_avg * 0.25) - clash_pen, 4)
+
+
 def _comp_structure_score(champs: list[str]) -> float:
     """Evaluate structural health of a 5-champion composition in [-0.5, +0.5]."""
     if not champs:
@@ -222,8 +236,8 @@ def _fit_nonneg_symmetric_l2_logistic(
     y_sym: Any = np.concatenate([y, 1.0 - y])
     n_features = int(x_sym.shape[1])
 
-    # Lipschitz upper bound for 0.25 * X^T X + 2*l2*I
-    spec = float(np.linalg.norm(x_sym, ord=2) ** 2) * 0.25 + 2.0 * l2_reg
+    # Lipschitz upper bound for 0.25 * X^T X + 2*l2*I (eigvalsh(X^T X) === ||X||_2^2 identically, ~20x faster than SVD)
+    spec = float(np.linalg.eigvalsh(x_sym.T @ x_sym)[-1]) * 0.25 + 2.0 * l2_reg
     lr = 1.0 / max(1.0, spec)
 
     w: Any = np.zeros(n_features, dtype=np.float64)
@@ -502,48 +516,293 @@ def _run_causal_feature_ablation(
     return feature_ablation_2026
 
 
+OUTCOME_FEATURE_NAMES: tuple[str, ...] = (
+    "elo_diff_400",
+    "map_side_blue",
+    "first_pick_order",
+    "comfort_form",
+    "duo_synergy",
+    "lane_counter",
+    "lane_gd14",
+    "comp_structure",
+    "fearless_pool_health",
+    "recent_form_wr",
+    "comp_tempo_harmony",
+    "champ_elo_resid",
+    "player_elo_diff",
+    "whr_team_diff",
+    "srs_gd14_diff",
+)
+
+
+def _solve_causal_team_whr_and_srs(
+    past_games: list[tuple[Any, str, str, float, float, float]],
+    cur_dt: Any,
+    team_tiers: dict[str, str] | None = None,
+    *,
+    half_life_days: float = 270.0,
+    l2_whr: float = 4.0,
+    l2_srs: float = 8.0,
+) -> tuple[dict[str, float], dict[str, float]]:
+    """
+    Strictly causal (`t < cur_dt`) exact time-decayed rating solvers over finished games:
+      1. Exact Newton-IRLS Team Whole-History Rating (Bradley-Terry) with Tier-2 soft prior (-0.60)
+      2. Exact Closed-Form Ridge Schedule-Adjusted GD@14 Simple Rating System (SRS)
+    Solves an `(N_teams + 1) x (N_teams + 1)` system (~45x45, <0.1ms per call).
+    """
+    ng = len(past_games)
+    if ng < 20:
+        return {}, {}
+
+    t_to_i: dict[str, int] = {}
+    for _gdt, a_id, b_id, _yi, _g14, _bi in past_games:
+        if a_id not in t_to_i:
+            t_to_i[a_id] = len(t_to_i)
+        if b_id not in t_to_i:
+            t_to_i[b_id] = len(t_to_i)
+    n_teams = len(t_to_i)
+    dim = n_teams + 1
+
+    t1: Any = np.empty(ng, dtype=np.int32)
+    t2: Any = np.empty(ng, dtype=np.int32)
+    y_arr: Any = np.empty(ng, dtype=np.float64)
+    gd14: Any = np.empty(ng, dtype=np.float64)
+    isb: Any = np.empty(ng, dtype=np.float64)
+    sw: Any = np.empty(ng, dtype=np.float64)
+    ln2 = math.log(2.0)
+
+    for i, (gdt, a_id, b_id, yi, g14_v, bi) in enumerate(past_games):
+        age_d = max(0.0, float((cur_dt - gdt).days))
+        sw[i] = math.exp(-ln2 * age_d / half_life_days) if half_life_days < 5000.0 else 1.0
+        t1[i] = t_to_i[a_id]
+        t2[i] = t_to_i[b_id]
+        y_arr[i] = yi
+        gd14[i] = max(-6000.0, min(6000.0, g14_v)) / 1000.0
+        isb[i] = bi
+
+    tiers_map = team_tiers or {}
+    prior: Any = np.zeros(dim, dtype=np.float64)
+    for tid, idx_t in t_to_i.items():
+        if tiers_map.get(tid) == "tier2":
+            prior[idx_t] = -0.60
+    reg: Any = np.full(dim, l2_whr, dtype=np.float64)
+    reg[n_teams] = 2.0
+
+    # 1. Exact Newton-IRLS Team WHR (Bradley-Terry)
+    theta: Any = prior.copy()
+    for _ in range(7):
+        z: Any = np.clip(theta[t1] - theta[t2] + theta[n_teams] * isb, -12.0, 12.0)
+        p: Any = 1.0 / (1.0 + np.exp(-z))
+        r: Any = sw * (p - y_arr)
+        grad: Any = reg * (theta - prior)
+        np.add.at(grad, t1, r)
+        np.add.at(grad, t2, -r)
+        grad[n_teams] += float(np.dot(r, isb))
+
+        wd: Any = sw * p * (1.0 - p)
+        hess: Any = np.zeros((dim, dim), dtype=np.float64)
+        np.add.at(hess, (t1, t1), wd)
+        np.add.at(hess, (t2, t2), wd)
+        np.add.at(hess, (t1, t2), -wd)
+        np.add.at(hess, (t2, t1), -wd)
+        wb: Any = wd * isb
+        np.add.at(hess, (t1, n_teams), wb)
+        np.add.at(hess, (n_teams, t1), wb)
+        np.add.at(hess, (t2, n_teams), -wb)
+        np.add.at(hess, (n_teams, t2), -wb)
+        hess[n_teams, n_teams] += float(np.sum(wd))
+        hess[np.diag_indices(dim)] += reg + 1e-6
+        step: Any = np.linalg.solve(hess, grad)
+        theta -= step
+        if float(np.max(np.abs(step))) < 1e-6:
+            break
+
+    # 2. Closed-form Ridge Schedule-Adjusted GD@14 SRS
+    a_s: Any = np.zeros((dim, dim), dtype=np.float64)
+    np.add.at(a_s, (t1, t1), sw)
+    np.add.at(a_s, (t2, t2), sw)
+    np.add.at(a_s, (t1, t2), -sw)
+    np.add.at(a_s, (t2, t1), -sw)
+    sb: Any = sw * isb
+    np.add.at(a_s, (t1, n_teams), sb)
+    np.add.at(a_s, (n_teams, t1), sb)
+    np.add.at(a_s, (t2, n_teams), -sb)
+    np.add.at(a_s, (n_teams, t2), -sb)
+    a_s[n_teams, n_teams] += float(np.sum(sw))
+    a_s[np.diag_indices(n_teams)] += l2_srs
+    a_s[n_teams, n_teams] += 1.0
+
+    b_gd: Any = np.zeros(dim, dtype=np.float64)
+    sg: Any = sw * gd14
+    np.add.at(b_gd, t1, sg)
+    np.add.at(b_gd, t2, -sg)
+    b_gd[n_teams] = float(np.dot(sg, isb))
+    theta_srs: Any = np.linalg.solve(a_s, b_gd)
+
+    whr_map = {tid: float(theta[idx_t]) for tid, idx_t in t_to_i.items()}
+    srs_map = {tid: float(theta_srs[idx_t]) for tid, idx_t in t_to_i.items()}
+    return whr_map, srs_map
+
+
+def _fit_block_bootstrap_outcome_ensemble(
+    x_mat: Any,
+    y: Any,
+    series_ids: list[str],
+    n_boot: int = 24,
+    l2_reg: float = 25.0,
+    seed: int = 2026,
+) -> np.ndarray:
+    """
+    Fit a B=24 series-block bootstrap ensemble of non-negative symmetric zero-intercept
+    L2 logistic models. Each replicate samples whole series blocks with replacement so
+    within-series correlation is preserved and every member b=1..B satisfies:
+      intercept_b == 0.0, all(w_b >= 0.0), P_b(A, B) + P_b(B, A) === 1.0.
+    """
+    n_rows = int(x_mat.shape[0])
+    dim = int(x_mat.shape[1])
+    if n_rows < 20 or len(series_ids) != n_rows:
+        w_single = _fit_nonneg_symmetric_l2_logistic(x_mat, y, l2_reg=l2_reg)
+        return np.tile(w_single, (n_boot, 1))
+
+    by_series: dict[str, list[int]] = {}
+    for idx_r, sid in enumerate(series_ids):
+        by_series.setdefault(str(sid), []).append(idx_r)
+    uniq_series = sorted(by_series.keys())
+    n_series = len(uniq_series)
+    rng = np.random.default_rng(seed)
+
+    weights_mat = np.zeros((n_boot, dim), dtype=np.float64)
+    for b_i in range(n_boot):
+        picked_idx = rng.integers(0, n_series, size=n_series)
+        row_indices: list[int] = []
+        for s_pos in picked_idx:
+            row_indices.extend(by_series[uniq_series[int(s_pos)]])
+        idx_arr = np.asarray(row_indices, dtype=np.int64)
+        w_b = _fit_nonneg_symmetric_l2_logistic(x_mat[idx_arr], y[idx_arr], l2_reg=l2_reg)
+        weights_mat[b_i] = np.maximum(0.0, w_b)
+    return weights_mat
+
+
+def _summarize_outcome_slice(
+    y_slice: Any,
+    p_full_s: Any,
+    p_elo_side_s: Any,
+    p_side_only_s: Any,
+    p_boot_mean_s: Any | None = None,
+) -> dict[str, Any]:
+    p_coin_s: Any = np.full_like(y_slice, 0.5)
+
+    def _ll(p_arr: Any) -> float:
+        pc: Any = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
+        return float(-np.mean(y_slice * np.log(pc) + (1.0 - y_slice) * np.log(1.0 - pc)))
+
+    def _brier(p_arr: Any) -> float:
+        return float(np.mean((p_arr - y_slice) ** 2))
+
+    def _ll_per_game(p_arr: Any) -> Any:
+        pc: Any = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
+        return -(y_slice * np.log(pc) + (1.0 - y_slice) * np.log(1.0 - pc))
+
+    paired_diffs = (_ll_per_game(p_full_s) - _ll_per_game(p_elo_side_s)).tolist()
+    res: dict[str, Any] = {
+        "holdout_games": int(len(y_slice)),
+        "coinflip_50_logloss": round(_ll(p_coin_s), 4),
+        "coinflip_50_brier": round(_brier(p_coin_s), 4),
+        "map_side_only_logloss": round(_ll(p_side_only_s), 4),
+        "map_side_only_brier": round(_brier(p_side_only_s), 4),
+        "elo_plus_first_selection_logloss": round(_ll(p_elo_side_s), 4),
+        "elo_plus_first_selection_brier": round(_brier(p_elo_side_s), 4),
+        "elo_plus_first_selection_accuracy": round(
+            float(np.mean((p_elo_side_s >= 0.5) == (y_slice >= 0.5))), 4
+        ),
+        "draftedge_full_logloss": round(_ll(p_full_s), 4),
+        "draftedge_full_brier": round(_brier(p_full_s), 4),
+        "draftedge_holdout_accuracy": round(
+            float(np.mean((p_full_s >= 0.5) == (y_slice >= 0.5))), 4
+        ),
+        "paired_logloss_diff_ci95": _bootstrap_ci_95(paired_diffs),
+    }
+    if p_boot_mean_s is not None:
+        res["bootstrap_ensemble_logloss"] = round(_ll(p_boot_mean_s), 4)
+        res["bootstrap_ensemble_brier"] = round(_brier(p_boot_mean_s), 4)
+    return res
+
+
 def _fit_outcome_win_model(
     x_train_rows: list[list[float]],
     y_train_rows: list[float],
     x_test_rows: list[list[float]],
     y_test_rows: list[float],
-) -> tuple[dict[str, float], dict[str, Any]]:
-    feature_names = [
-        "elo_diff_400",
-        "map_side_blue",
-        "first_pick_order",
-        "comfort_form",
-        "duo_synergy",
-        "lane_counter",
-        "lane_gd14",
-        "comp_structure",
-        "fearless_pool_health",
-    ]
+    *,
+    series_train: list[str] | None = None,
+    series_test: list[str] | None = None,
+    is_tier1_test: list[bool] | None = None,
+    x_train_h1: list[list[float]] | None = None,
+    y_train_h1: list[float] | None = None,
+    x_val_h2: list[list[float]] | None = None,
+    y_val_h2: list[float] | None = None,
+    n_boot: int = 24,
+) -> tuple[dict[str, float], dict[str, Any], dict[str, Any], dict[str, Any]]:
+    feature_names = list(OUTCOME_FEATURE_NAMES)
     weights_dict: dict[str, float] = {"intercept": 0.0}
     for fn in feature_names:
         weights_dict[fn] = 0.0
     outcome_eval: dict[str, Any] = {}
+    outcome_bootstrap: dict[str, Any] = {
+        "b": n_boot,
+        "method": "series_block_bootstrap_nonneg_symmetric_l2",
+        "feature_order": feature_names,
+        "weights": [],
+    }
+    val_2025_h2_eval: dict[str, Any] = {}
     if len(x_train_rows) < 100 or len(x_test_rows) < 50:
-        return weights_dict, outcome_eval
+        return weights_dict, outcome_eval, outcome_bootstrap, val_2025_h2_eval
 
     x_tr: Any = np.asarray(x_train_rows, dtype=np.float64)
     y_tr: Any = np.asarray(y_train_rows, dtype=np.float64)
     x_te: Any = np.asarray(x_test_rows, dtype=np.float64)
     y_te: Any = np.asarray(y_test_rows, dtype=np.float64)
+    s_tr = series_train if (series_train and len(series_train) == len(y_tr)) else [f"tr_{i}" for i in range(len(y_tr))]
+    s_te = series_test if (series_test and len(series_test) == len(y_te)) else [f"te_{i}" for i in range(len(y_te))]
 
+    # Strictly causal 2025-H2 validation readout (fitted ONLY on 2025-H1, zero 2026 data)
+    if x_train_h1 and y_train_h1 and x_val_h2 and y_val_h2 and len(y_train_h1) >= 100 and len(y_val_h2) >= 50:
+        xh1: Any = np.asarray(x_train_h1, dtype=np.float64)
+        yh1: Any = np.asarray(y_train_h1, dtype=np.float64)
+        xh2: Any = np.asarray(x_val_h2, dtype=np.float64)
+        yh2: Any = np.asarray(y_val_h2, dtype=np.float64)
+        w_h1_full: Any = _fit_nonneg_symmetric_l2_logistic(xh1, yh1, l2_reg=25.0)
+        w_h1_es: Any = _fit_nonneg_symmetric_l2_logistic(xh1[:, :3], yh1, l2_reg=25.0)
+        w_h1_side: Any = _fit_nonneg_symmetric_l2_logistic(xh1[:, 1:2], yh1, l2_reg=15.0)
+        p_h2_full: Any = 1.0 / (1.0 + np.exp(-np.clip(xh2 @ w_h1_full, -20.0, 20.0)))
+        p_h2_es: Any = 1.0 / (1.0 + np.exp(-np.clip(xh2[:, :3] @ w_h1_es, -20.0, 20.0)))
+        p_h2_side: Any = 1.0 / (1.0 + np.exp(-np.clip(xh2[:, 1:2] @ w_h1_side, -20.0, 20.0)))
+        val_2025_h2_eval = _summarize_outcome_slice(yh2, p_h2_full, p_h2_es, p_h2_side)
+        val_2025_h2_eval["train_games_2025_h1"] = int(len(yh1))
+        val_2025_h2_eval["val_games_2025_h2"] = int(len(yh2))
+
+    # Blind 2026 holdout evaluation (strictly fitted on pre-2026 training set only!)
     w_pre26: Any = _fit_nonneg_symmetric_l2_logistic(x_tr, y_tr, l2_reg=25.0)
     w_elo_side: Any = _fit_nonneg_symmetric_l2_logistic(x_tr[:, :3], y_tr, l2_reg=25.0)
     w_side_only: Any = _fit_nonneg_symmetric_l2_logistic(x_tr[:, 1:2], y_tr, l2_reg=15.0)
+    w_boot_pre26: Any = _fit_block_bootstrap_outcome_ensemble(
+        x_tr, y_tr, s_tr, n_boot=n_boot, l2_reg=25.0, seed=2026
+    )
 
     p_full_list: list[float] = []
     p_full_rev_list: list[float] = []
     p_elo_side_list: list[float] = []
+    p_boot_fwd_rows: list[np.ndarray] = []
+    p_boot_rev_rows: list[np.ndarray] = []
     blue_w_run = blue_n_run = fp_w_run = fp_n_run = 0
     w_joint_pre26 = float(w_pre26[1] + w_pre26[2])
     w_joint_elo_pre26 = float(w_elo_side[1] + w_elo_side[2])
+    w_boot_joint_pre26: Any = w_boot_pre26[:, 1] + w_boot_pre26[:, 2]
+
     for i_te in range(len(y_te)):
         w_cur: Any = w_pre26.copy()
         w_base_cur: Any = w_elo_side.copy()
+        w_boot_cur: Any = w_boot_pre26.copy()
         if blue_n_run >= 40:
             p_b = (blue_w_run + 10.0) / (blue_n_run + 20.0)
             p_f = (fp_w_run + 10.0) / (fp_n_run + 20.0)
@@ -554,12 +813,19 @@ def _fit_outcome_win_model(
             w_cur[2] = w_joint_pre26 * (1.0 - share_b)
             w_base_cur[1] = w_joint_elo_pre26 * share_b
             w_base_cur[2] = w_joint_elo_pre26 * (1.0 - share_b)
+            w_boot_cur[:, 1] = w_boot_joint_pre26 * share_b
+            w_boot_cur[:, 2] = w_boot_joint_pre26 * (1.0 - share_b)
+
         z_i = float(np.clip(x_te[i_te] @ w_cur, -20.0, 20.0))
         p_full_list.append(1.0 / (1.0 + math.exp(-z_i)))
         p_full_rev_list.append(1.0 / (1.0 + math.exp(z_i)))
 
         z_base_i = float(np.clip(x_te[i_te, :3] @ w_base_cur, -20.0, 20.0))
         p_elo_side_list.append(1.0 / (1.0 + math.exp(-z_base_i)))
+
+        z_boot_i: Any = np.clip(w_boot_cur @ x_te[i_te], -20.0, 20.0)
+        p_boot_fwd_rows.append(1.0 / (1.0 + np.exp(-z_boot_i)))
+        p_boot_rev_rows.append(1.0 / (1.0 + np.exp(z_boot_i)))
 
         is_b_i = x_te[i_te, 1] > 0
         is_f_i = x_te[i_te, 2] > 0
@@ -573,58 +839,90 @@ def _fit_outcome_win_model(
     p_full_rev: Any = np.asarray(p_full_rev_list, dtype=np.float64)
     max_sym_err = float(np.max(np.abs((p_full + p_full_rev) - 1.0)))
 
+    p_boot_fwd: Any = np.asarray(p_boot_fwd_rows, dtype=np.float64)
+    p_boot_rev: Any = np.asarray(p_boot_rev_rows, dtype=np.float64)
+    boot_max_sym_err = float(np.max(np.abs((p_boot_fwd + p_boot_rev) - 1.0)))
+    p_boot_mean: Any = np.mean(p_boot_fwd, axis=1)
+    p_boot_lo: Any = np.percentile(p_boot_fwd, 5.0, axis=1)
+    p_boot_hi: Any = np.percentile(p_boot_fwd, 95.0, axis=1)
+    boot_mean_width_pp = round(float(np.mean(p_boot_hi - p_boot_lo)) * 100.0, 2)
+
     p_elo_side: Any = np.asarray(p_elo_side_list, dtype=np.float64)
     p_side_only: Any = 1.0 / (1.0 + np.exp(-np.clip(x_te[:, 1:2] @ w_side_only, -20.0, 20.0)))
-    p_coin: Any = np.full_like(y_te, 0.5)
 
-    def ll(p_arr: Any) -> float:
-        pc: Any = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
-        return float(-np.mean(y_te * np.log(pc) + (1.0 - y_te) * np.log(1.0 - pc)))
+    all_slice = _summarize_outcome_slice(y_te, p_full, p_elo_side, p_side_only, p_boot_mean)
 
-    def brier(p_arr: Any) -> float:
-        return float(np.mean((p_arr - y_te) ** 2))
+    tier1_slice: dict[str, Any] = {}
+    if is_tier1_test and len(is_tier1_test) == len(y_te):
+        t1_mask: Any = np.asarray(is_tier1_test, dtype=bool)
+        if int(np.sum(t1_mask)) >= 50:
+            tier1_slice = _summarize_outcome_slice(
+                y_te[t1_mask],
+                p_full[t1_mask],
+                p_elo_side[t1_mask],
+                p_side_only[t1_mask],
+                p_boot_mean[t1_mask],
+            )
 
-    x_all: Any = np.vstack([x_tr, x_te])
+    # Fit deployed production weights & deployed B=24 series-block bootstrap ensemble on all games.
+    # Zero col 2 (`first_pick_order`) on pre-2026 rows where Season 15 coupled Blue==FP (no decoupled
+    # First Selection existed), so `first_pick_order` is identified strictly from decoupled 2026 games.
+    x_tr_dep: Any = x_tr.copy()
+    x_tr_dep[:, 2] = 0.0
+    x_all: Any = np.vstack([x_tr_dep, x_te])
     y_all: Any = np.concatenate([y_tr, y_te])
+    s_all = list(s_tr) + list(s_te)
     w_deploy: Any = _fit_nonneg_symmetric_l2_logistic(x_all, y_all, l2_reg=25.0)
+    w_boot_deploy: Any = _fit_block_bootstrap_outcome_ensemble(
+        x_all, y_all, s_all, n_boot=n_boot, l2_reg=25.0, seed=2026
+    )
     w_joint_dep = float(w_deploy[1] + w_deploy[2])
     share_b_fin = float(w_deploy[1]) / max(1e-6, w_joint_dep) if w_joint_dep > 0 else 0.5
 
     for idx_n, nm in enumerate(feature_names):
         weights_dict[nm] = round(max(0.0, float(w_deploy[idx_n])), 4)
 
-    def ll_per_game(p_arr: Any) -> Any:
-        pc: Any = np.clip(p_arr, 1e-6, 1.0 - 1e-6)
-        return -(y_te * np.log(pc) + (1.0 - y_te) * np.log(1.0 - pc))
+    outcome_bootstrap["weights"] = [
+        [round(max(0.0, float(val)), 4) for val in row]
+        for row in w_boot_deploy.tolist()
+    ]
 
-    paired_ll_diffs = (ll_per_game(p_full) - ll_per_game(p_elo_side)).tolist()
+    active_feats_n = sum(1 for k, v in weights_dict.items() if k != "intercept" and v > 0.0)
+    zero_feats_n = len(feature_names) - active_feats_n
     outcome_eval = {
         "train_games_pre2026": int(len(y_tr)),
         "holdout_games_2026": int(len(y_te)),
-        "coinflip_50_logloss": round(ll(p_coin), 4),
-        "coinflip_50_brier": round(brier(p_coin), 4),
-        "map_side_only_logloss": round(ll(p_side_only), 4),
-        "map_side_only_brier": round(brier(p_side_only), 4),
-        "elo_plus_first_selection_logloss": round(ll(p_elo_side), 4),
-        "elo_plus_first_selection_brier": round(brier(p_elo_side), 4),
-        "elo_plus_first_selection_accuracy": round(
-            float(np.mean((p_elo_side >= 0.5) == (y_te >= 0.5))), 4
-        ),
-        "draftedge_full_logloss": round(ll(p_full), 4),
-        "draftedge_full_brier": round(brier(p_full), 4),
-        "draftedge_holdout_accuracy": round(float(np.mean((p_full >= 0.5) == (y_te >= 0.5))), 4),
-        "paired_logloss_diff_ci95": _bootstrap_ci_95(paired_ll_diffs),
+        "coinflip_50_logloss": all_slice["coinflip_50_logloss"],
+        "coinflip_50_brier": all_slice["coinflip_50_brier"],
+        "map_side_only_logloss": all_slice["map_side_only_logloss"],
+        "map_side_only_brier": all_slice["map_side_only_brier"],
+        "elo_plus_first_selection_logloss": all_slice["elo_plus_first_selection_logloss"],
+        "elo_plus_first_selection_brier": all_slice["elo_plus_first_selection_brier"],
+        "elo_plus_first_selection_accuracy": all_slice["elo_plus_first_selection_accuracy"],
+        "draftedge_full_logloss": all_slice["draftedge_full_logloss"],
+        "draftedge_full_brier": all_slice["draftedge_full_brier"],
+        "draftedge_holdout_accuracy": all_slice["draftedge_holdout_accuracy"],
+        "paired_logloss_diff_ci95": all_slice["paired_logloss_diff_ci95"],
+        "bootstrap_b": n_boot,
+        "bootstrap_ensemble_logloss": all_slice.get("bootstrap_ensemble_logloss"),
+        "bootstrap_ensemble_brier": all_slice.get("bootstrap_ensemble_brier"),
+        "bootstrap_mean_ci90_width_pp": boot_mean_width_pp,
+        "bootstrap_max_symmetry_error": round(boot_max_sym_err, 8),
         "max_symmetry_error": round(max_sym_err, 8),
         "symmetric_zero_intercept": True,
-        "non_negative_monotonic": all(v >= 0.0 for v in weights_dict.values()),
+        "non_negative_monotonic": all(v >= 0.0 for v in weights_dict.values())
+        and all(v >= 0.0 for row in outcome_bootstrap["weights"] for v in row),
         "decoupled_blue_share_2026": round(share_b_fin, 3),
+        "tier1_2026": tier1_slice,
         "note_collinearity": (
-            "Standardized non-negative L2 logistic regression guarantees all weights >= 0 and "
-            "P(A)+P(B)=1.0000; 2026 causal expanding-window calibration decouples Blue map geometry "
-            "from First Pick order. 5 of 9 draft features shrunk cleanly to 0.0 because pro game "
-            "outcomes are dominated by Elo, map side, player comfort, and lane GD@14."
+            "Standardized non-negative L2 logistic regression + B=24 series-block bootstrap guarantees "
+            "all weights >= 0 and P_b(A)+P_b(B)=1.0000 for every replicate; 6 causal features "
+            "(recent_form_wr, comp_tempo_harmony, champ_elo_resid, player_elo_diff, whr_team_diff, "
+            "srs_gd14_diff) were selected strictly on 2025-H2 validation before blind 2026 evaluation. "
+            f"{zero_feats_n} of {len(feature_names)} features shrunk cleanly to 0.0 by L2 NNLS "
+            f"({active_feats_n} active)."
         ),
     }
-    return weights_dict, outcome_eval
+    return weights_dict, outcome_eval, outcome_bootstrap, val_2025_h2_eval
 
 

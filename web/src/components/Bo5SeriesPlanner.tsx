@@ -1,11 +1,16 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
+  ArrowDown,
   ArrowRight,
   Ban,
+  Check,
   CheckCircle2,
+  ClipboardCopy,
+  Code2,
   Download,
   Eraser,
   Flame,
@@ -15,20 +20,36 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
+  Target,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
 import { SectionHeading, StageReveal, TeamCrest } from "./TacticalPrimitives";
 import { computeFearlessRoleCliff } from "@/lib/brief-engine";
-import { autoFillBo5Series, countSavedComfortForG45, lintBo5Series, ROLES } from "@/lib/draft-engine";
+import {
+  autoFillBo5Series,
+  classifyBo5SpendSaveDeny,
+  computeScrimPrescription,
+  countSavedComfortForG45,
+  lintBo5Series,
+  ROLES,
+  simulateBo5PoolErosion,
+  solveOptimalBo5SpendSaveDeny,
+  type Bo5PoolErosionReport,
+  type ScrimPrescriptionReport,
+} from "@/lib/draft-engine";
+import type { Bo5ErosionWorkerResponse } from "@/lib/bo5-erosion.worker";
 import { fmtWL, roleLabel, t } from "@/lib/i18n";
 import {
   computeAllRolePinchSummary,
   computeCoordinatedCompPackages,
   downloadCsvFile,
+  downloadTextFile,
   formatRolePinchDirective,
   formatBo5SeriesPlanCsv,
+  formatBo5SeriesPlanDriftDsl,
+  formatScrimPrescriptionMarkdown,
   summarizeBo5GameComps,
 } from "@/lib/pro-coach";
 import type {
@@ -51,6 +72,8 @@ interface Bo5SeriesPlannerProps {
   onSelectOppTeam: (id: string) => void;
   plans: Bo5GamePlan[];
   onChangePlans: (next: Bo5GamePlan[]) => void;
+  liveGameNumber?: number;
+  liveBurnedCount?: number;
   model: DraftModelBundle;
   locale: Locale;
   onLaunchGameInCockpit: (
@@ -72,6 +95,8 @@ export function Bo5SeriesPlanner({
   oppLineup,
   plans,
   onChangePlans,
+  liveGameNumber = 1,
+  liveBurnedCount = 0,
   model,
   locale,
   onLaunchGameInCockpit,
@@ -88,16 +113,178 @@ export function Bo5SeriesPlanner({
   const [pinchRole, setPinchRole] = useState<Role | null>(null);
   const [pinchBanCount, setPinchBanCount] = useState<number>(3);
   const [activeFillStrategy, setActiveFillStrategy] = useState<
-    "comfort_first" | "save_comfort_g45" | null
+    "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
   >("comfort_first");
+  const [copiedScrimPlan, setCopiedScrimPlan] = useState(false);
 
   const activeOurLineup = ourLineup ?? ourTeam.active_lineup;
   const activeOppLineup = oppLineup ?? oppTeam.active_lineup;
+
+  const cellAllocationTags = useMemo(
+    () =>
+      classifyBo5SpendSaveDeny({
+        plans,
+        ourTeam,
+        oppTeam,
+        model,
+        ourLineupOverride: activeOurLineup,
+        oppLineupOverride: activeOppLineup,
+      }),
+    [plans, ourTeam, oppTeam, model, activeOurLineup, activeOppLineup]
+  );
 
   const savedComfortStats = useMemo(
     () => countSavedComfortForG45(plans, ourTeam, model, activeOurLineup),
     [plans, ourTeam, model, activeOurLineup]
   );
+
+  // Paket 2 + Package C: Deterministic N=2,000 Monte Carlo Pool Erosion + Weekly 4-Champ Scrim Rx
+  // Uses a fast (<8ms) deterministic N=160 sync preview for SSR/first-paint parity so tab switches
+  // never freeze the main thread, then upgrades off-thread to exact N=2,000 via Web Worker.
+  const SYNC_PREVIEW_SIMS = 160;
+  const syncMonteCarloErosion = useMemo(
+    () =>
+      simulateBo5PoolErosion({
+        ourTeam,
+        oppTeam,
+        ourLineupOverride: activeOurLineup,
+        oppLineupOverride: activeOppLineup,
+        model,
+        simulations: SYNC_PREVIEW_SIMS,
+      }),
+    [ourTeam, oppTeam, activeOurLineup, activeOppLineup, model]
+  );
+
+  const syncScrimPrescription = useMemo(
+    () =>
+      computeScrimPrescription({
+        ourTeam,
+        oppTeam,
+        ourLineupOverride: activeOurLineup,
+        oppLineupOverride: activeOppLineup,
+        model,
+        simulations: SYNC_PREVIEW_SIMS,
+      }),
+    [ourTeam, oppTeam, activeOurLineup, activeOppLineup, model]
+  );
+
+  const [workerMcState, setWorkerMcState] = useState<{
+    key: string;
+    runtime: "worker" | "sync";
+    erosion: Bo5PoolErosionReport;
+    prescription: ScrimPrescriptionReport;
+  } | null>(null);
+  const mcWorkerRef = useRef<Worker | null>(null);
+  const mcReqIdRef = useRef(0);
+  const mcKey = `${ourTeam.team_id}:${oppTeam.team_id}:${ROLES.map((r) => activeOurLineup[r]?.player_id ?? "").join(",")}:${ROLES.map((r) => activeOppLineup[r]?.player_id ?? "").join(",")}`;
+
+  useEffect(() => {
+    const reqId = ++mcReqIdRef.current;
+    const targetKey = mcKey;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleSyncUpgrade = () => {
+      if (fallbackTimer !== null) return;
+      fallbackTimer = setTimeout(() => {
+        if (mcReqIdRef.current !== reqId) return;
+        setWorkerMcState({
+          key: targetKey,
+          runtime: "sync",
+          erosion: simulateBo5PoolErosion({
+            ourTeam,
+            oppTeam,
+            ourLineupOverride: activeOurLineup,
+            oppLineupOverride: activeOppLineup,
+            model,
+            simulations: 2000,
+          }),
+          prescription: computeScrimPrescription({
+            ourTeam,
+            oppTeam,
+            ourLineupOverride: activeOurLineup,
+            oppLineupOverride: activeOppLineup,
+            model,
+            simulations: 2000,
+          }),
+        });
+      }, 0);
+    };
+
+    if (typeof Worker === "undefined") {
+      scheduleSyncUpgrade();
+      return () => {
+        if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+      };
+    }
+
+    let worker = mcWorkerRef.current;
+    if (!worker) {
+      try {
+        worker = new Worker(new URL("../lib/bo5-erosion.worker.ts", import.meta.url), {
+          type: "module",
+        });
+        mcWorkerRef.current = worker;
+      } catch {
+        scheduleSyncUpgrade();
+        return () => {
+          if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+        };
+      }
+    }
+
+    const handleMessage = (event: MessageEvent<Bo5ErosionWorkerResponse>) => {
+      if (event.data?.id !== reqId) return;
+      setWorkerMcState({
+        key: targetKey,
+        runtime: "worker",
+        erosion: event.data.erosion,
+        prescription: event.data.prescription,
+      });
+    };
+    const handleError = () => {
+      mcWorkerRef.current?.terminate();
+      mcWorkerRef.current = null;
+      scheduleSyncUpgrade();
+    };
+    worker.addEventListener("message", handleMessage);
+    worker.addEventListener("error", handleError);
+    worker.postMessage({
+      id: reqId,
+      ourTeam,
+      oppTeam,
+      ourLineupOverride: activeOurLineup,
+      oppLineupOverride: activeOppLineup,
+      model,
+      simulations: 2000,
+    });
+    return () => {
+      if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+      worker?.removeEventListener("message", handleMessage);
+      worker?.removeEventListener("error", handleError);
+    };
+  }, [mcKey, ourTeam, oppTeam, activeOurLineup, activeOppLineup, model]);
+
+  useEffect(() => {
+    return () => {
+      mcWorkerRef.current?.terminate();
+      mcWorkerRef.current = null;
+    };
+  }, []);
+
+  const mcStateReady = workerMcState?.key === mcKey;
+  const mcWorkerActive = mcStateReady && workerMcState?.runtime === "worker";
+  const monteCarloErosion = mcStateReady ? workerMcState.erosion : syncMonteCarloErosion;
+  const scrimPrescription = mcStateReady ? workerMcState.prescription : syncScrimPrescription;
+
+  const topThinIceRole = useMemo(() => {
+    return [...ROLES]
+      .map((r) => ({
+        role: r,
+        playerName: monteCarloErosion.games[0]?.byRole[r]?.playerName ?? r.toUpperCase(),
+        thinPickRiskPct: monteCarloErosion.g45ByRoleThinPickRiskPct[r] ?? 0,
+      }))
+      .sort((a, b) => b.thinPickRiskPct - a.thinPickRiskPct)[0];
+  }, [monteCarloErosion]);
 
   useEffect(() => {
     setPinchRole(null);
@@ -293,7 +480,24 @@ export function Bo5SeriesPlanner({
     });
   }, [model.champions, plans]);
 
-  const handleAutoFill = (strategy: "comfort_first" | "save_comfort_g45") => {
+  const handleAutoFill = (
+    strategy: "comfort_first" | "save_comfort_g45" | "optimal_hungarian"
+  ) => {
+    if (strategy === "optimal_hungarian") {
+      const solved = solveOptimalBo5SpendSaveDeny({
+        ourTeam,
+        oppTeam,
+        model,
+        ourLineupOverride: activeOurLineup,
+        oppLineupOverride: activeOppLineup,
+      });
+      onChangePlans(solved.plans);
+      setActiveFillStrategy("optimal_hungarian");
+      toast.success(
+        `Optimal 25-slot Hungarian Spend/Save/Deny solved (${solved.denyCount} early DENY · ${solved.savedG45Count} SAVE G4–5 · 0 conflicts)`
+      );
+      return;
+    }
     const generated = autoFillBo5Series(
       strategy,
       ourTeam,
@@ -477,99 +681,119 @@ export function Bo5SeriesPlanner({
   }, [editingCell, activeOurLineup, activeOppLineup, model, pickerSearch, usedInGameMap]);
 
   return (
-    <div className="space-y-7">
-      {/* Dramatic Obsidian Blueprint Stage Header */}
-      <div className="obsidian-stage relative overflow-hidden rounded-2xl p-5 sm:p-7 space-y-5">
-        <div className="relative z-10 flex flex-wrap items-end justify-between gap-4">
-          <div className="max-w-2xl">
-            <h1 className="font-broadcast text-[26px] sm:text-[44px] font-extrabold uppercase tracking-[-0.015em] text-white leading-tight sm:leading-none">
+    <div className="space-y-4">
+      {/* Compact High-Signal Obsidian Blueprint Stage Header (fits 5 lanes cleanly above the fold!) */}
+      <div className="obsidian-stage relative overflow-hidden rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 space-y-2.5">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
+            <h1 className="font-broadcast text-[22px] sm:text-[28px] font-extrabold uppercase tracking-[-0.015em] text-white leading-none">
               {t(locale, "planner_title")}
             </h1>
-            <p className="mt-2 text-[13.5px] text-[#94A3B8]">{t(locale, "planner_subtitle")}</p>
+            <p className="text-[12px] text-[#94A3B8] hidden md:inline">{t(locale, "planner_subtitle")}</p>
           </div>
 
-          <div className="bento-glass inline-flex items-center gap-2.5 rounded-full px-4 py-2 text-[13px]">
-            <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
-            <span className="font-semibold text-[#7DD3FC]">{ourTeam.team_name}</span>
-            <span className="text-[#64748B]">vs</span>
-            <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
-            <span className="font-semibold text-[#FDA4AF]">{oppTeam.team_name}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="bento-glass inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px]">
+              <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
+              <span className="font-semibold text-[#7DD3FC]">{ourTeam.team_name}</span>
+              <span className="text-[#64748B]">vs</span>
+              <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
+              <span className="font-semibold text-[#FDA4AF]">{oppTeam.team_name}</span>
+            </div>
+            <span className="bento-glass rounded-full px-3 py-1 font-mono text-[11px] text-[#CBD5E1] tabular-nums">
+              {`${t(locale, "unique_champions_budgeted")}: `}
+              <strong className="text-[#38BDF8] font-bold">{totalUniquePlanned}/50</strong>
+            </span>
           </div>
         </div>
 
-        {/* Plain-Language Fearless Cliff & Save-for-Games-4-5 Strategic Banner (P1-2) */}
+        {/* Plain-Language Fearless Cliff Strategic Strip (single unified CTA in action bar below — zero duplication!) */}
         {fearlessHeadlineCallout && (
-          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#A78BFA]/30 bg-[#A78BFA]/[0.09] px-4 py-3">
-            <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <Flame className="h-4 w-4 shrink-0 text-[#C4B5FD] mt-0.5" />
-              <div className="min-w-0">
-                <p className="text-[13px] text-[#F1F5F9] leading-snug">
-                  <strong className="text-white">
-                    {fearlessHeadlineCallout.oppPlayer}&apos;s ({roleLabel(fearlessHeadlineCallout.role, locale)})
-                  </strong>{" "}
-                  comfort pool thins by Game {fearlessHeadlineCallout.hitGame} (
-                  {fearlessHeadlineCallout.totalComfort} comfort picks → {fearlessHeadlineCallout.remG4} left by Game 4).
-                  {fearlessHeadlineCallout.saveChamp && (
-                    <>
-                      {" "}
-                      {fearlessHeadlineCallout.savedInG45 ? (
-                        <>
-                          <strong className="text-[#6EE7B7]">{fearlessHeadlineCallout.saveChamp}</strong> is already reserved for Games 4–5
-                          {activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0
-                            ? ` (${savedComfortStats.savedCount}/${savedComfortStats.reservedTotal} top-2 comfort picks preserved)`
-                            : ""}
-                          .
-                        </>
-                      ) : (
-                        <>
-                          Don&apos;t burn{" "}
-                          <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> in Game 1 — save it for Games 4–5.
-                        </>
-                      )}
-                    </>
-                  )}
-                </p>
-                <p className="mt-1 font-mono text-[11px] tabular-nums text-[#C4B5FD]">
-                  {formatRolePinchDirective(
-                    fearlessDirectivePinchByRole[fearlessHeadlineCallout.role],
-                    locale
-                  )}
-                </p>
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 rounded-xl border border-[#A78BFA]/30 bg-[#A78BFA]/[0.09] px-3 py-2">
+            <div data-testid="bo5-fearless-callout-text" className="flex items-start gap-2 min-w-0 flex-1">
+              <Flame className="h-3.5 w-3.5 shrink-0 text-[#C4B5FD] mt-0.5" />
+              <div className="min-w-0 text-[12px] text-[#F1F5F9] leading-snug">
+                <strong className="text-white">
+                  {fearlessHeadlineCallout.oppPlayer}&apos;s ({roleLabel(fearlessHeadlineCallout.role, locale)})
+                </strong>{" "}
+                {fearlessHeadlineCallout.totalComfort === 0 ? (
+                  <>
+                    has 0 proven 3+g picks in this dataset — prioritize flexible comfort comps.
+                  </>
+                ) : (
+                  <>
+                    comfort thins by Game {fearlessHeadlineCallout.hitGame} (
+                    {fearlessHeadlineCallout.totalComfort} → {fearlessHeadlineCallout.remG4} left by G4).
+                    {fearlessHeadlineCallout.saveChamp && (
+                      <>
+                        {" "}
+                        {fearlessHeadlineCallout.savedInG45 ? (
+                          <>
+                            <strong className="text-[#6EE7B7]">{fearlessHeadlineCallout.saveChamp}</strong> reserved for G4–5
+                            {activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0
+                              ? ` (${savedComfortStats.savedCount}/${savedComfortStats.reservedTotal})`
+                              : ""}
+                            .
+                          </>
+                        ) : (
+                          <>
+                            Save <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> for G4–5.
+                          </>
+                        )}
+                      </>
+                    )}
+                  </>
+                )}
+                <span className="ml-2 font-mono text-[10.5px] tabular-nums text-[#C4B5FD]">
+                  · {formatRolePinchDirective(fearlessDirectivePinchByRole[fearlessHeadlineCallout.role], locale)}
+                </span>
               </div>
             </div>
+
             <button
               type="button"
-              onClick={() => handleAutoFill("save_comfort_g45")}
-              className={`tactical-btn w-full sm:w-auto text-center shrink-0 rounded-xl border px-3.5 py-2 sm:py-1.5 text-[12px] font-semibold cursor-pointer ${
-                fearlessHeadlineCallout.savedInG45
-                  ? "border-[#10B981]/45 bg-[#10B981]/20 text-[#6EE7B7] hover:bg-[#10B981]/30"
-                  : "border-[#C4B5FD]/40 bg-[#A78BFA]/20 text-white hover:bg-[#A78BFA]/35"
-              }`}
+              data-testid="bo5-exec-strip"
+              onClick={() => {
+                document
+                  .querySelector('[data-testid="bo5-monte-carlo-scrim-section"]')
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+              title="Jump to N=2,000 Monte Carlo Pool Erosion curve & 4-Champion Scrim Prescription below"
+              className="tactical-btn inline-flex w-full lg:w-auto flex-wrap items-center justify-center gap-1.5 rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#E0F2FE] hover:bg-[#38BDF8]/22 cursor-pointer shrink-0 tabular-nums"
             >
-              {fearlessHeadlineCallout.savedInG45
-                ? activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0
-                  ? `Saved for Games 4–5 (${savedComfortStats.savedCount}/${savedComfortStats.reservedTotal}) ✓`
-                  : "Saved for Games 4–5 ✓"
-                : "Apply Save for Games 4–5"}
+              <Activity className="h-3 w-3 text-[#38BDF8]" />
+              <span>
+                MC {monteCarloErosion.games[0]?.totalComfortMedian ?? 0}→
+                {monteCarloErosion.games[4]?.totalComfortMedian ?? 0}
+              </span>
+              {topThinIceRole && (
+                <span className="text-[#FCA5A5]">
+                  · {topThinIceRole.playerName} {Math.round(topThinIceRole.thinPickRiskPct)}% &lt;5g
+                </span>
+              )}
+              <span className="text-[#6EE7B7]">
+                · 4 Rx −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}pp
+              </span>
+              <ArrowDown className="h-3 w-3 text-[#7DD3FC]" />
             </button>
           </div>
         )}
 
-        {/* Clean Action & Live Status Ribbon */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.09] pt-5">
-          <div data-tour="plan-autofill" className="scroll-mt-24 flex flex-wrap items-center gap-2.5">
+        {/* Unified Action & Strategy Bar */}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2.5">
+          <div data-tour="plan-autofill" className="scroll-mt-24 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               aria-pressed={activeFillStrategy === "comfort_first"}
               onClick={() => handleAutoFill("comfort_first")}
-              className={`tactical-btn inline-flex items-center gap-2 rounded-2xl px-5 py-2.5 text-[13px] cursor-pointer ${
+              className={`tactical-btn inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[12px] cursor-pointer ${
                 activeFillStrategy === "comfort_first"
-                  ? "bg-white font-bold text-[#05070B] shadow-[0_8px_28px_-6px_rgba(56,189,248,0.5)] hover:bg-[#F1F5F9]"
+                  ? "bg-white font-bold text-[#05070B] shadow-sm hover:bg-[#F1F5F9]"
                   : "bento-glass font-semibold text-white hover:bg-white/[0.14]"
               }`}
             >
               <Sparkles
-                className={`h-4 w-4 ${
+                className={`h-3.5 w-3.5 ${
                   activeFillStrategy === "comfort_first" ? "text-[#0284C7]" : "text-[#38BDF8]"
                 }`}
               />
@@ -579,9 +803,9 @@ export function Bo5SeriesPlanner({
               type="button"
               aria-pressed={activeFillStrategy === "save_comfort_g45"}
               onClick={() => handleAutoFill("save_comfort_g45")}
-              className={`tactical-btn inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-[13px] cursor-pointer ${
+              className={`tactical-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] cursor-pointer ${
                 activeFillStrategy === "save_comfort_g45"
-                  ? "bg-white font-bold text-[#05070B] shadow-[0_8px_28px_-6px_rgba(167,139,250,0.5)] hover:bg-[#F1F5F9]"
+                  ? "bg-white font-bold text-[#05070B] shadow-sm hover:bg-[#F1F5F9]"
                   : "bento-glass font-semibold text-white hover:bg-white/[0.14]"
               }`}
             >
@@ -590,17 +814,31 @@ export function Bo5SeriesPlanner({
                   activeFillStrategy === "save_comfort_g45" ? "text-[#7C3AED]" : "text-[#38BDF8]"
                 }`}
               />
-              <span>Save Comfort for Games 4–5</span>
+              <span>Save for Games 4–5</span>
               {activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0 && (
-                <span className="rounded-full bg-[#7C3AED]/15 px-2 py-px font-mono text-[10.5px] font-bold text-[#6D28D9] tabular-nums">
+                <span className="rounded-full bg-[#7C3AED]/15 px-1.5 py-px font-mono text-[10px] font-bold text-[#6D28D9] tabular-nums">
                   {savedComfortStats.savedCount}/{savedComfortStats.reservedTotal}
                 </span>
               )}
             </button>
             <button
               type="button"
+              aria-pressed={activeFillStrategy === "optimal_hungarian"}
+              onClick={() => handleAutoFill("optimal_hungarian")}
+              title="Exact 25-slot Kuhn-Munkres (Hungarian) linear assignment balancing early DENY burns against Game 4–5 comfort insurance."
+              className={`tactical-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] cursor-pointer ${
+                activeFillStrategy === "optimal_hungarian"
+                  ? "bg-[#10B981] font-bold text-[#05070B] shadow-sm hover:bg-[#34D399]"
+                  : "border border-[#10B981]/40 bg-[#10B981]/14 font-semibold text-[#6EE7B7] hover:bg-[#10B981]/24"
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>Optimal Spend / Save / Deny</span>
+            </button>
+            <button
+              type="button"
               onClick={handleClear}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-2xl border border-white/[0.1] bg-white/[0.04] px-4 py-2.5 text-[12.5px] font-medium text-[#CBD5E1] hover:bg-white/[0.1] hover:text-white cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/[0.08] px-3 py-1.5 text-[12px] font-medium text-[#E2E8F0] hover:bg-white/[0.16] hover:text-white cursor-pointer"
             >
               <Eraser className="h-3.5 w-3.5" />
               {t(locale, "clear_series_plan")}
@@ -627,47 +865,80 @@ export function Bo5SeriesPlanner({
                   duration: 2200,
                 });
               }}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-2xl border border-white/[0.1] bg-white/[0.04] px-4 py-2.5 text-[12.5px] font-medium text-[#E2E8F0] hover:bg-white/[0.1] hover:text-white cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.15] bg-white/[0.06] px-3 py-1.5 text-[12px] font-medium text-[#E2E8F0] hover:bg-white/[0.12] hover:text-white cursor-pointer"
             >
               <Download className="h-3.5 w-3.5 text-[#38BDF8]" />
               <span>{t(locale, "export_csv_btn")}</span>
             </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 font-mono text-[11.5px]">
             <button
               type="button"
-              onClick={() => setShowOppRows((v) => !v)}
-              className={`tactical-btn rounded-full border px-3.5 py-1.5 text-[11.5px] font-medium cursor-pointer ${
-                showOppRows
-                  ? "border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#7DD3FC]"
-                  : "border-white/[0.1] bg-white/[0.04] text-[#94A3B8] hover:text-white"
-              }`}
+              data-testid="export-drift-dsl-btn"
+              onClick={() => {
+                const dsl = formatBo5SeriesPlanDriftDsl({
+                  ourTeam,
+                  oppTeam,
+                  plans,
+                });
+                const slug = `${ourTeam.team_name}-vs-${oppTeam.team_name}`
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "-")
+                  .replace(/^-|-$/g, "");
+                downloadTextFile(dsl, `${slug}-bo5.drift`, "text/plain;charset=utf-8;");
+                toast.success("Exported .drift DSL — open in JetBrains IDE for live PSI linting & Alt+Enter fixes.", {
+                  id: "bo5-drift-dsl",
+                  duration: 2400,
+                });
+              }}
+              title="Export 5-game Hard Fearless plan as custom .drift DSL for JetBrains PyCharm / IntelliJ / WebStorm"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-3 py-1.5 text-[12px] font-medium text-[#DDD6FE] hover:bg-[#A78BFA]/22 hover:text-white cursor-pointer"
             >
-              {showOppRows ? "Hide Opp Expected" : "Show Opp Expected"}
+              <Code2 className="h-3.5 w-3.5 text-[#C4B5FD]" />
+              <span>Export .drift</span>
             </button>
-            <span className="bento-glass rounded-full px-3.5 py-1.5 text-[#CBD5E1]">
-              {`${t(locale, "unique_champions_budgeted")}: `}
-              <strong className="text-[#38BDF8] font-bold">{totalUniquePlanned}/50</strong>
-            </span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowOppRows((v) => !v)}
+            className={`tactical-btn rounded-full border px-3 py-1 font-mono text-[11px] font-medium cursor-pointer ${
+              showOppRows
+                ? "border-[#38BDF8]/45 bg-[#38BDF8]/18 text-[#E0F2FE]"
+                : "border-white/[0.15] bg-white/[0.05] text-[#CBD5E1] hover:text-white"
+            }`}
+          >
+            {showOppRows ? "Hide Opp Expected" : "Show Opp Expected"}
+          </button>
         </div>
       </div>
 
       {/* Main 2-Column Bento Layout: 5-Game Matrix + Live Fearless Linter */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 min-w-0">
         {/* Left 8 Cols: 5-Game Hard Fearless Role Matrix */}
-        <div className="xl:col-span-8 space-y-6">
-          <div className="bento-card rounded-[28px] p-6 overflow-x-auto">
-            <SectionHeading
-              title={`${ourTeam.team_name} — 5-Game Lane Budget`}
-              subtitle="Click any cell to assign or swap a champion, or jump straight into Game k with prior games auto-burned."
-            />
+        <div className="xl:col-span-8 space-y-5 min-w-0">
+          <div className="bento-card rounded-2xl p-3.5 sm:p-4 max-w-full overflow-x-auto">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div>
+                <h2 className="font-display text-[15px] font-bold text-[#0F172A]">
+                  {ourTeam.team_name} — 5-Game Lane Budget
+                </h2>
+                <p className="text-[11.5px] text-[#64748B]">
+                  Click any cell to swap, or jump into Game k with prior games burned ·{" "}
+                  <span className="font-mono text-[10.5px]">
+                    <strong className="text-[#B45309]">DENY</strong> = early burn ·{" "}
+                    <strong className="text-[#6D28D9]">SAVE</strong> = G4–5 anchor ·{" "}
+                    <strong className="text-[#475569]">SPEND</strong> = early meta
+                  </span>
+                </p>
+              </div>
+              <span className="lg:hidden font-mono text-[10px] font-semibold text-[#64748B]">
+                Swipe → Games 3–5
+              </span>
+            </div>
 
-            <div className="min-w-[680px]">
-              {/* Column Headers (Game 1..5) */}
-              <div className="grid grid-cols-[126px_repeat(5,1fr)] gap-2.5 mb-3">
-                <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#64748B] self-end pb-1">
+            <div className="min-w-[640px]">
+              {/* Compact Single-Row Column Headers (Game 1..5) */}
+              <div className="grid grid-cols-[118px_repeat(5,1fr)] gap-2 mb-2">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-[#64748B] self-end pb-1">
                   Lane / Starter
                 </div>
                 {plans.map((gp, gi) => {
@@ -675,44 +946,44 @@ export function Bo5SeriesPlanner({
                   return (
                     <div
                       key={gp.gameNumber}
-                      className="studio-tile flex flex-col items-center gap-1.5 rounded-2xl px-2.5 py-2.5"
+                      className="studio-tile flex flex-col gap-1 rounded-xl px-2 py-1.5"
                     >
-                      <span className="font-broadcast text-[18px] font-bold uppercase tracking-wide text-white leading-none">
-                        {t(locale, "game_label")} {gp.gameNumber}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchGame(gp.gameNumber)}
-                        className="tactical-btn inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/55 bg-[#38BDF8]/22 px-3 py-1 text-[10.5px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
-                      >
-                        <Play className="h-2.5 w-2.5 fill-current" />
-                        <span>Open Live Draft →</span>
-                      </button>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-broadcast text-[15px] font-bold uppercase tracking-wide text-white leading-none">
+                          G{gp.gameNumber}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleLaunchGame(gp.gameNumber)}
+                          title={`Open Game ${gp.gameNumber} in Live Draft with Games 1–${gp.gameNumber - 1} auto-burned`}
+                          className="tactical-btn inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#38BDF8]/55 bg-[#38BDF8]/22 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
+                        >
+                          <Play className="h-2.5 w-2.5 fill-current shrink-0" />
+                          <span>Draft</span>
+                        </button>
+                      </div>
                       {gc && gc.ready && (
-                        <div className="flex flex-wrap items-center justify-center gap-1 pt-0.5">
+                        <div className="flex items-center justify-between gap-1">
                           <span
                             title={gc.fullLabel}
-                            className="rounded-md border border-white/[0.1] bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#E2E8F0]"
+                            className="truncate rounded bg-white/[0.06] px-1 py-px font-mono text-[9px] font-semibold text-[#E2E8F0]"
                           >
                             {gc.shortLabel}
                           </span>
                           {gc.warnings.length > 0 ? (
                             <span
                               title={gc.warnings.map((w) => w.label).join(" · ")}
-                              className="inline-flex items-center gap-0.5 rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200"
+                              className="inline-flex items-center gap-0.5 shrink-0 rounded border border-amber-400/40 bg-amber-500/15 px-1 py-px font-mono text-[8.5px] font-bold text-amber-200"
                             >
                               <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
-                              <span>
-                                {gc.warnings[0].label}
-                                {gc.warnings.length > 1 ? ` +${gc.warnings.length - 1}` : ""}
-                              </span>
+                              <span>{gc.warnings.length}</span>
                             </span>
                           ) : (
                             <span
                               title="Frontline, engage & damage balanced"
-                              className="rounded-md border border-[#10B981]/35 bg-[#10B981]/14 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#6EE7B7]"
+                              className="shrink-0 rounded border border-[#10B981]/35 bg-[#10B981]/14 px-1 py-px font-mono text-[8.5px] font-bold text-[#6EE7B7]"
                             >
-                              Balanced
+                              OK
                             </span>
                           )}
                         </div>
@@ -722,26 +993,28 @@ export function Bo5SeriesPlanner({
                 })}
               </div>
 
-              {/* 5 Lane Rows */}
-              <div className="space-y-2.5">
+              {/* 5 Compact Lane Rows (ALL 5 Lanes fit above the fold on 1440×900!) */}
+              <div className="space-y-1.5">
                 {ROLES.map((r) => {
                   const ourPl = activeOurLineup[r];
                   const oppPl = activeOppLineup[r];
                   return (
                     <div
                       key={r}
-                      className="grid grid-cols-[126px_repeat(5,1fr)] gap-2.5 items-stretch"
+                      className="grid grid-cols-[118px_repeat(5,1fr)] gap-2 items-stretch"
                     >
                       {/* Lane Label */}
-                      <div className="studio-tile rounded-2xl px-3 py-2.5 flex flex-col justify-center">
-                        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#38BDF8]">
-                          {roleLabel(r, locale)}
-                        </span>
-                        <span className="truncate text-[13.5px] font-bold text-white">
+                      <div className="studio-tile rounded-xl px-2.5 py-1.5 flex flex-col justify-center">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#38BDF8]">
+                            {roleLabel(r, locale)}
+                          </span>
+                          <span className="font-mono text-[9.5px] text-[#94A3B8]">
+                            {ourPl?.comfort_count_ge3 ?? 0}g
+                          </span>
+                        </div>
+                        <span className="truncate text-[12.5px] font-bold text-white leading-tight">
                           {ourPl?.player_name ?? "—"}
-                        </span>
-                        <span className="font-mono text-[10.5px] text-[#64748B]">
-                          {ourPl?.comfort_count_ge3 ?? 0} comfort
                         </span>
                       </div>
 
@@ -752,6 +1025,7 @@ export function Bo5SeriesPlanner({
                         const cellIssue = issues.find(
                           (is) => is.gameNumber === gp.gameNumber && is.role === r && is.champion === chOur
                         );
+                        const allocTag = cellAllocationTags[gp.gameNumber]?.[r];
                         const isEditingOur =
                           editingCell?.gameIdx === gi &&
                           editingCell.side === "our" &&
@@ -762,15 +1036,16 @@ export function Bo5SeriesPlanner({
                           editingCell.role === r;
 
                         return (
-                          <div key={gp.gameNumber} className="flex flex-col gap-1.5">
+                          <div key={gp.gameNumber} className="flex flex-col gap-1">
                             {/* Our Pick Slot */}
                             <button
                               type="button"
+                              title={allocTag?.rationale}
                               onClick={() => {
                                 setEditingCell({ gameIdx: gi, side: "our", role: r });
                                 setPickerSearch("");
                               }}
-                              className={`tactical-btn flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left cursor-pointer ${
+                              className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left cursor-pointer ${
                                 isEditingOur
                                   ? "border-[#38BDF8] bg-[#38BDF8]/18 shadow-[0_0_20px_-6px_rgba(56,189,248,0.6)]"
                                   : cellIssue?.severity === "error"
@@ -786,24 +1061,39 @@ export function Bo5SeriesPlanner({
                                     name={chOur}
                                     ddKey={model.champions[chOur]?.dd_key}
                                     size="xs"
+                                    className="!h-6 !w-6 shrink-0"
                                   />
                                   <div className="min-w-0 flex-1">
-                                    <div className="truncate text-[12px] font-semibold text-white">
+                                    <div className="truncate text-[11.5px] font-semibold text-white leading-tight">
                                       {chOur}
                                     </div>
-                                    {cellIssue && (
-                                      <div
-                                        className={`truncate font-mono text-[9.5px] font-semibold ${
-                                          cellIssue.severity === "error" ? "text-[#FB7185]" : "text-amber-300"
-                                        }`}
-                                      >
-                                        {cellIssue.severity === "error" ? "Conflict!" : "Ban risk"}
-                                      </div>
-                                    )}
+                                    <div className="flex items-center gap-1 mt-0.5">
+                                      {cellIssue ? (
+                                        <span
+                                          className={`truncate font-mono text-[8.5px] font-bold ${
+                                            cellIssue.severity === "error" ? "text-[#FB7185]" : "text-amber-300"
+                                          }`}
+                                        >
+                                          {cellIssue.severity === "error" ? "Conflict!" : "Ban risk"}
+                                        </span>
+                                      ) : allocTag ? (
+                                        <span
+                                          className={`rounded px-1 py-px font-mono text-[8px] font-bold uppercase tracking-tight ${
+                                            allocTag.tag === "deny"
+                                              ? "bg-amber-500/22 text-amber-200"
+                                              : allocTag.tag === "save_g45"
+                                                ? "bg-[#A78BFA]/25 text-[#DDD6FE]"
+                                                : "bg-white/[0.08] text-[#94A3B8]"
+                                          }`}
+                                        >
+                                          {allocTag.tag === "save_g45" ? "SAVE" : allocTag.label}
+                                        </span>
+                                      ) : null}
+                                    </div>
                                   </div>
                                 </>
                               ) : (
-                                <span className="w-full text-center font-mono text-[10.5px] text-[#64748B]">
+                                <span className="w-full text-center font-mono text-[10px] text-[#64748B]">
                                   + {roleLabel(r, locale)}
                                 </span>
                               )}
@@ -942,6 +1232,362 @@ export function Bo5SeriesPlanner({
                 </div>
               </StageReveal>
             )}
+          </div>
+
+          {/* Paket 2 + Package C: Deterministic N=2,000 Web Worker Monte Carlo Pool Erosion (G1->G5) + Weekly 4-Champ Scrim Rx */}
+          <div
+            className="bento-card rounded-[28px] p-6 space-y-5"
+            data-testid="bo5-monte-carlo-scrim-section"
+            data-mc-runtime={mcWorkerActive ? "worker" : "sync"}
+          >
+            {/* Part A: Monte Carlo Pool Erosion Curve (G1 -> G5) + Dynamic Elo Reach Probs */}
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Activity className="h-4 w-4 text-[#38BDF8]" />
+                    <h2 className="font-display text-[17px] font-bold text-white">
+                      Monte Carlo Pool Erosion (G1 → G5)
+                    </h2>
+                    <span className="rounded-full border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums">
+                      N={monteCarloErosion.simulations.toLocaleString("en-US")} · {mcWorkerActive ? "Web Worker" : "Seeded"}
+                    </span>
+                  </div>
+                  <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
+                    Deterministic Mulberry32 Hard Fearless simulation of {ourTeam.team_name}&apos;s remaining 3+g comfort pool (median + P10–P90 band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
+                  </p>
+                </div>
+
+                {/* Elo-Derived Dynamic Bo5 Series Reach Probs */}
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
+                  <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
+                    P(G4) <strong className="text-white">{(monteCarloErosion.reach.reachProbs[3] * 100).toFixed(1)}%</strong>
+                  </span>
+                  <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
+                    P(G5) <strong className="text-[#7DD3FC]">{(monteCarloErosion.reach.reachProbs[4] * 100).toFixed(1)}%</strong>
+                  </span>
+                  <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#94A3B8]">
+                    E[G] <strong className="text-white">{monteCarloErosion.reach.expectedGames.toFixed(2)}</strong>
+                  </span>
+                </div>
+              </div>
+
+              {/* Clean SVG Curve: Total Team Remaining Comfort (Median + P10-P90 Shaded Band) */}
+              {(() => {
+                const W = 620;
+                const H = 172;
+                const padL = 38;
+                const padR = 26;
+                const padT = 18;
+                const padB = 34;
+                const plotW = W - padL - padR;
+                const plotH = H - padT - padB;
+                const maxVal = Math.max(
+                  10,
+                  ...monteCarloErosion.games.map((g) => g.totalComfortP90)
+                );
+                const xFor = (i: number) => padL + (i / 4) * plotW;
+                const yFor = (v: number) => padT + plotH - (v / maxVal) * plotH;
+
+                const medPts = monteCarloErosion.games.map((g, i) => `${xFor(i).toFixed(1)},${yFor(g.totalComfortMedian).toFixed(1)}`);
+                const upperPts = monteCarloErosion.games.map((g, i) => `${xFor(i).toFixed(1)},${yFor(g.totalComfortP90).toFixed(1)}`);
+                const lowerPts = [...monteCarloErosion.games]
+                  .reverse()
+                  .map((g, revIdx) => {
+                    const i = 4 - revIdx;
+                    return `${xFor(i).toFixed(1)},${yFor(g.totalComfortP10).toFixed(1)}`;
+                  });
+                const bandPolygon = [...upperPts, ...lowerPts].join(" ");
+                const yTicks = [0, Math.round(maxVal / 2), maxVal];
+
+                return (
+                  <div className="obsidian-stage rounded-2xl border border-white/[0.08] !bg-[#080C14] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2 font-mono text-[10.5px]">
+                      <span className="text-[#94A3B8]">
+                        {ourTeam.team_name} Total Surviving Comfort Pool (5 Roles Combined)
+                      </span>
+                      <div className="flex items-center gap-3 text-[10px] text-[#94A3B8]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="inline-block h-2 w-4 rounded-sm bg-[#38BDF8]/25 border border-[#38BDF8]/50" />
+                          <span>P10–P90 Band</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="inline-block h-0.5 w-4 bg-[#38BDF8]" />
+                          <span className="text-[#E2E8F0]">Median</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <svg
+                      viewBox={`0 0 ${W} ${H}`}
+                      role="img"
+                      aria-label={`${ourTeam.team_name} Monte Carlo Pool Erosion G1 to G5 curve`}
+                      className="w-full h-auto max-h-[190px] overflow-visible"
+                      data-testid="bo5-erosion-svg"
+                    >
+                      {yTicks.map((tv) => {
+                        const y = yFor(tv);
+                        return (
+                          <g key={`yt-${tv}`}>
+                            <line
+                              x1={padL}
+                              x2={W - padR}
+                              y1={y}
+                              y2={y}
+                              stroke="rgba(148,163,184,0.16)"
+                              strokeDasharray="3 3"
+                            />
+                            <text
+                              x={padL - 8}
+                              y={y + 3.5}
+                              textAnchor="end"
+                              fill="#94A3B8"
+                              fontSize="10"
+                              fontFamily="monospace"
+                            >
+                              {tv}
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                      <polygon
+                        points={bandPolygon}
+                        fill="rgba(56,189,248,0.16)"
+                        stroke="rgba(56,189,248,0.35)"
+                        strokeWidth="1"
+                      />
+                      <polyline
+                        fill="none"
+                        stroke="#38BDF8"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        points={medPts.join(" ")}
+                      />
+
+                      {monteCarloErosion.games.map((g, i) => {
+                        const cx = xFor(i);
+                        const cy = yFor(g.totalComfortMedian);
+                        const reachPct = Math.round(g.reachProb * 100);
+                        return (
+                          <g key={`pt-${g.gameNumber}`}>
+                            <circle cx={cx} cy={cy} r="4.5" fill="#0E1014" stroke="#38BDF8" strokeWidth="2.2" />
+                            <text
+                              x={cx}
+                              y={cy - 10}
+                              textAnchor="middle"
+                              fill="#F8FAFC"
+                              fontSize="11"
+                              fontWeight="700"
+                              fontFamily="monospace"
+                            >
+                              {g.totalComfortMedian}
+                            </text>
+                            <text
+                              x={cx}
+                              y={H - 16}
+                              textAnchor="middle"
+                              fill="#E2E8F0"
+                              fontSize="10.5"
+                              fontWeight="700"
+                              fontFamily="monospace"
+                            >
+                              G{g.gameNumber}
+                            </text>
+                            <text
+                              x={cx}
+                              y={H - 4}
+                              textAnchor="middle"
+                              fill="#64748B"
+                              fontSize="9"
+                              fontFamily="monospace"
+                            >
+                              {reachPct}% reach
+                            </text>
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
+                );
+              })()}
+
+              {/* Per-Role Game 4-5 Thin-Pick Risk (<5g) Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono tabular-nums">
+                {ROLES.map((r) => {
+                  const g1 = monteCarloErosion.games[0].byRole[r];
+                  const g5 = monteCarloErosion.games[4].byRole[r];
+                  const g45Risk = monteCarloErosion.g45ByRoleThinPickRiskPct[r];
+                  const highRisk = g45Risk >= 55;
+                  const medRisk = g45Risk >= 30 && g45Risk < 55;
+                  return (
+                    <div
+                      key={`mc-role-${r}`}
+                      className={`rounded-xl border p-2.5 space-y-1 ${
+                        highRisk
+                          ? "border-[#F43F5E]/40 bg-[#F43F5E]/[0.08]"
+                          : medRisk
+                            ? "border-amber-400/35 bg-amber-500/[0.06]"
+                            : "border-white/[0.08] bg-white/[0.03]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="uppercase font-bold text-[#38BDF8]">{roleLabel(r, locale)}</span>
+                        <span
+                          className={`font-bold ${
+                            highRisk ? "text-[#FB7185]" : medRisk ? "text-amber-300" : "text-[#34D399]"
+                          }`}
+                        >
+                          {g45Risk.toFixed(0)}% &lt;5g
+                        </span>
+                      </div>
+                      <div className="truncate font-sans text-[12px] font-bold text-white">
+                        {g1.playerName}
+                      </div>
+                      <div className="text-[10px] text-[#94A3B8]">
+                        G1 {g1.median} → G5 {g5.median}{" "}
+                        <span className="text-[#64748B]">({g5.p10}–{g5.p90})</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Part B: Weekly 4-Champion Pro-Synergy Scrim Prescription */}
+            <div className="border-t border-white/[0.08] pt-5 space-y-3.5" data-testid="bo5-scrim-prescription">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Target className="h-4 w-4 text-[#34D399]" />
+                    <h3 className="font-display text-[16px] font-bold text-white">
+                      Weekly 4-Champion Scrim Prescription
+                    </h3>
+                  </div>
+                  <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
+                    4 strictly role-legal (&ge;25% lane share), under-5g pro-meta champions paired with verified teammate pro synergies that cut {ourTeam.team_name}&apos;s Game 4–5 Thin-Pick Risk the most.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-3 py-1.5 font-mono text-[11px] tabular-nums">
+                    <span className="text-[#94A3B8]">G4–5 Thin-Pick Risk:</span>
+                    <span className="text-[#CBD5E1]">{scrimPrescription.baselineTeamG45RiskPct.toFixed(1)}%</span>
+                    <span className="text-[#64748B]">→</span>
+                    <strong className="text-[#34D399]">{scrimPrescription.projectedTeamG45RiskPct.toFixed(1)}%</strong>
+                    <span className="rounded bg-[#10B981]/25 px-1.5 py-0.5 font-bold text-[#6EE7B7]">
+                      −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}pp
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="copy-scrim-plan-btn"
+                    onClick={async () => {
+                      const md = formatScrimPrescriptionMarkdown({
+                        ourTeamName: ourTeam.team_name,
+                        oppTeamName: oppTeam.team_name,
+                        prescription: scrimPrescription,
+                        reach: monteCarloErosion.reach,
+                        locale,
+                      });
+                      try {
+                        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                          await navigator.clipboard.writeText(md);
+                        } else {
+                          const ta = document.createElement("textarea");
+                          ta.value = md;
+                          ta.setAttribute("readonly", "");
+                          ta.style.position = "fixed";
+                          ta.style.opacity = "0";
+                          document.body.appendChild(ta);
+                          ta.select();
+                          document.execCommand("copy");
+                          document.body.removeChild(ta);
+                        }
+                        setCopiedScrimPlan(true);
+                        window.setTimeout(() => setCopiedScrimPlan(false), 2200);
+                        toast.success("Copied Weekly 4-Champion Scrim Plan (Markdown) for team chat", {
+                          id: "copy-scrim-plan",
+                          duration: 2200,
+                        });
+                      } catch {
+                        toast.error("Clipboard blocked by browser — copy from Export CSV instead.");
+                      }
+                    }}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-3 py-1.5 text-[11.5px] font-semibold text-[#BAE6FD] hover:bg-[#38BDF8]/22 hover:text-white cursor-pointer"
+                  >
+                    {copiedScrimPlan ? (
+                      <Check className="h-3.5 w-3.5 text-[#34D399]" />
+                    ) : (
+                      <ClipboardCopy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{copiedScrimPlan ? "Copied Plan" : "Copy Scrim Plan"}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {scrimPrescription.items.map((item) => (
+                  <div
+                    key={`scrim-rx-${item.role}-${item.champion}`}
+                    className="rounded-2xl border border-white/[0.09] bg-white/[0.03] p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ChampAvatar
+                          name={item.champion}
+                          ddKey={model.champions[item.champion]?.dd_key}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[10px] font-bold uppercase text-[#38BDF8]">
+                              #{item.rank} {roleLabel(item.role, locale)}
+                            </span>
+                            <span className="truncate text-[11.5px] font-medium text-[#CBD5E1]">
+                              {item.playerName}
+                            </span>
+                          </div>
+                          <div className="truncate text-[14.5px] font-bold text-white leading-tight">
+                            {item.champion}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right font-mono tabular-nums shrink-0">
+                        <div className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 text-[11px] font-bold text-[#34D399]">
+                          −{item.riskReductionPp.toFixed(1)}pp risk
+                        </div>
+                        <div className="mt-0.5 text-[9.5px] text-[#94A3B8]">
+                          lane · {item.currentGames}g now · {item.patchPresencePct.toFixed(0)}% meta
+                        </div>
+                      </div>
+                    </div>
+
+                    {item.synergyPartner && (
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.07] px-2.5 py-1.5 text-[11px]">
+                        <span className="text-[#E0F2FE] truncate">
+                          Pro Synergy:{" "}
+                          <strong>
+                            {item.synergyPartner.teammateName}&apos;s {item.synergyPartner.partnerChampion}
+                          </strong>{" "}
+                          <span className="text-[#94A3B8]">
+                            ({item.synergyPartner.partnerGames}g {item.synergyPartner.partnerGames >= 3 ? "comfort" : "stage"})
+                          </span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] font-bold text-[#7DD3FC] tabular-nums">
+                          {item.synergyPartner.synergyGames}g · {item.synergyPartner.synergyLift.toFixed(1)}×
+                        </span>
+                      </div>
+                    )}
+
+                    <p className="text-[11.5px] leading-snug text-[#CBD5E1]">{item.rationale}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Interactive 3-Ban Role Pinch Stress Test (V7.1 Phase 2) */}
@@ -1548,13 +2194,26 @@ export function Bo5SeriesPlanner({
               )}
             </div>
 
+            {liveBurnedCount > 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#A78BFA]/30 bg-[#A78BFA]/10 px-3 py-2 text-[11.5px] text-[#E9D5FF]">
+                <span>Live Draft Synced</span>
+                <span className="font-mono font-semibold tabular-nums">
+                  Game {liveGameNumber} active · {liveBurnedCount} Fearless burned
+                </span>
+              </div>
+            )}
+
             <button
               type="button"
-              onClick={() => handleLaunchGame(1)}
+              onClick={() => handleLaunchGame(liveGameNumber > 1 ? liveGameNumber : 1)}
               className="tactical-btn flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-[13px] font-bold text-[#05070B] shadow-[0_8px_24px_-8px_rgba(56,189,248,0.45)] hover:bg-[#F1F5F9] cursor-pointer"
             >
               <Play className="h-3.5 w-3.5 fill-current text-[#0284C7]" />
-              <span>Launch Game 1 Live Draft</span>
+              <span>
+                {liveGameNumber > 1
+                  ? `Continue Game ${liveGameNumber} Live Draft`
+                  : "Launch Game 1 Live Draft"}
+              </span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>

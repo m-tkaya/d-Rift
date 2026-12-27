@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +55,11 @@ DRAFT_SCHEDULE_2026: tuple[tuple[int, int, str, str, str], ...] = (
 )
 
 
+def _fold_diacritics(text: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+
 def _softmax(scores: dict[str, float], temp: float = 1.0) -> dict[str, float]:
     if not scores:
         return {}
@@ -80,6 +87,9 @@ class DRiftDataStore:
             tid = str(item["team_id"])
             tname = str(item["team_name"]).strip().lower()
             self._name_to_id[tname] = tid
+            folded = _fold_diacritics(tname)
+            if folded != tname:
+                self._name_to_id[folded] = tid
             self._name_to_id[tid] = tid
 
         # Standard esports org-tag aliases (matches Web `TEAM_ALIASES` in search-engine.ts)
@@ -144,12 +154,16 @@ class DRiftDataStore:
         raw = (query or "").strip()
         if not raw:
             raise ValueError("Team identifier or name is required.")
-        q = raw.lower()
+        q = _fold_diacritics(raw.lower())
         if q in self._name_to_id:
             return self._name_to_id[q]
-        # Substring fallback (e.g. "cloud9", "lyon", "g2", "t1", "gen.g")
+        if raw.lower() in self._name_to_id:
+            return self._name_to_id[raw.lower()]
+        # Substring fallback (e.g. "cloud9", "lyon", "g2", "t1", "gen.g", "leviatan")
         matches = [
-            tid for name_l, tid in self._name_to_id.items() if name_l != tid and q in name_l
+            tid
+            for name_l, tid in self._name_to_id.items()
+            if name_l != tid and q in _fold_diacritics(name_l)
         ]
         unique = list(dict.fromkeys(matches))
         if len(unique) == 1:
@@ -237,9 +251,16 @@ class DRiftMcpServer:
         t5_pct = f"{float(na26.get('top5', 0.517)) * 100:.2f}%"
         g35_pct = f"{float(na26.get('fearless_g3_plus_top5', 0.5406)) * 100:.2f}%"
         ll_str = f"{float(om26.get('draftedge_full_logloss', 0.6491)):.4f}"
+        read_only_ann = {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        }
         self._tool_defs: list[dict[str, Any]] = [
             {
                 "name": "list_teams",
+                "annotations": read_only_ann,
                 "description": (
                     "List and filter the 44 pro LoL teams in d-Rift's official GRID aggregate index "
                     "by region (LCS/Americas, LEC/EMEA, LCK, etc.), tier (tier1/tier2), or search query."
@@ -354,6 +375,8 @@ class DRiftMcpServer:
                 "inputSchema": {"type": "object", "properties": {}},
             },
         ]
+        for _td in self._tool_defs:
+            _td.setdefault("annotations", read_only_ann)
 
     # ------------------------------------------------------------------
     # Exact Parity Draft Scorer (Matches models_and_backtest.py & TS)
@@ -619,6 +642,8 @@ class DRiftMcpServer:
     def _tool_list_teams(self, args: dict[str, Any]) -> dict[str, Any]:
         region_q = str(args.get("region") or "").strip().lower()
         tier_q = str(args.get("tier") or "all").strip().lower()
+        if tier_q not in ("all", "tier1", "tier2"):
+            raise ValueError(f"Invalid tier '{tier_q}': expected 'all', 'tier1', or 'tier2'.")
         search_q = str(args.get("search") or "").strip().lower()
         raw_limit = _parse_int_arg(args.get("limit"), "limit", default=20)
         if raw_limit < 1 or raw_limit > 50:
@@ -738,6 +763,24 @@ class DRiftMcpServer:
         if h2h is None:
             rev = (opp.get("h2h_by_opp") or {}).get(str(our["team_id"]))
             if rev is not None:
+                def _flip_recent_entry(rec: Any) -> Any:
+                    if not isinstance(rec, dict):
+                        return rec
+                    out_r = dict(rec)
+                    if "side" in rec:
+                        out_r["side"] = "R" if rec["side"] == "B" else "B"
+                    if "fp" in rec and rec["fp"] is not None:
+                        out_r["fp"] = 0 if int(rec["fp"]) == 1 else 1
+                    if "won" in rec and rec["won"] is not None:
+                        out_r["won"] = 0 if bool(rec["won"]) else 1
+                    if "gd14" in rec and rec["gd14"] is not None:
+                        out_r["gd14"] = -rec["gd14"]
+                    if "our_picks" in rec or "opp_picks" in rec:
+                        out_r["our_picks"] = list(rec.get("opp_picks") or [])
+                        out_r["opp_picks"] = list(rec.get("our_picks") or [])
+                    return out_r
+
+                flipped_recent = [_flip_recent_entry(rec) for rec in (rev.get("recent") or [])]
                 h2h = {
                     "opp_id": str(opp["team_id"]),
                     "opp_name": opp["team_name"],
@@ -747,7 +790,7 @@ class DRiftMcpServer:
                     "series_losses": rev["series_wins"],
                     "bans_by_us": rev.get("bans_by_opp", []),
                     "bans_by_opp": rev.get("bans_by_us", []),
-                    "recent": [],
+                    "recent": flipped_recent,
                 }
         opp_p1_bans = (opp.get("frequent_bans_phase1") or [])[:5]
         opp_fp_favs = (opp.get("first_pick_favorites") or [])[:5]
@@ -893,6 +936,38 @@ class DRiftMcpServer:
             raise ValueError(
                 f"Invalid draft state: seq_num {seq_num} is in Phase-1 Ban rotation (turns 1-6), so locked picks cannot exist yet."
             )
+        # Validate seq_num vs total picks AND bans already locked before seq_num
+        slot_order = DRAFT_SCHEDULE_2026[seq_num - 1][3]
+        max_our_prior_picks = sum(
+            1 for s in DRAFT_SCHEDULE_2026[: seq_num - 1] if s[2] == "pick" and s[3] == slot_order
+        )
+        max_opp_prior_picks = sum(
+            1 for s in DRAFT_SCHEDULE_2026[: seq_num - 1] if s[2] == "pick" and s[3] != slot_order
+        )
+        max_our_prior_bans = sum(
+            1 for s in DRAFT_SCHEDULE_2026[: seq_num - 1] if s[2] == "ban" and s[3] == slot_order
+        )
+        max_opp_prior_bans = sum(
+            1 for s in DRAFT_SCHEDULE_2026[: seq_num - 1] if s[2] == "ban" and s[3] != slot_order
+        )
+        max_total_prior_bans = max_our_prior_bans + max_opp_prior_bans
+        max_side_prior_bans = max(max_our_prior_bans, max_opp_prior_bans)
+        if len(our_picks) > max_our_prior_picks or len(opp_picks) > max_opp_prior_picks:
+            raise ValueError(
+                f"Invalid draft state: at seq_num {seq_num} ({DRAFT_SCHEDULE_2026[seq_num - 1][4]}), "
+                f"at most {max_our_prior_picks} our_picks and {max_opp_prior_picks} opp_picks can exist "
+                f"(got {len(our_picks)} and {len(opp_picks)})."
+            )
+        if (
+            len(our_bans) + len(opp_bans) > max_total_prior_bans
+            or len(our_bans) > max_side_prior_bans
+            or len(opp_bans) > max_side_prior_bans
+        ):
+            raise ValueError(
+                f"Invalid draft state: at seq_num {seq_num} ({DRAFT_SCHEDULE_2026[seq_num - 1][4]}), "
+                f"at most {max_total_prior_bans} total bans (<= {max_side_prior_bans} per side) can exist "
+                f"(got {len(our_bans)} and {len(opp_bans)})."
+            )
         board_all = our_picks + opp_picks + our_bans + opp_bans + burned
         seen_board: set[str] = set()
         for b_ch in board_all:
@@ -921,7 +996,10 @@ class DRiftMcpServer:
             raise ValueError("'opp_pids' must be a JSON array of player ID strings.")
         acting_pids = [str(p) for p in raw_acting_pids] if raw_acting_pids else None
         opp_pids = [str(p) for p in raw_opp_pids] if raw_opp_pids else None
-        top_k = max(1, min(15, _parse_int_arg(args.get("top_k"), "top_k", default=5)))
+        raw_top_k = _parse_int_arg(args.get("top_k"), "top_k", default=5)
+        if raw_top_k < 1 or raw_top_k > 15:
+            raise ValueError("top_k must be between 1 and 15.")
+        top_k = raw_top_k
 
         unavailable = set(our_picks + opp_picks + our_bans + opp_bans + burned)
         raw_scores, probs, our_open, opp_open = self._score_slot_exact(
@@ -970,7 +1048,8 @@ class DRiftMcpServer:
                         opp_picks=our_picks,
                         our_bans=opp_bans,
                         unavailable=unavailable,
-                        prior_series_bans=set(),
+                        prior_series_bans=prior_bans_opp,
+                        prior_series_bans_opp=prior_bans,
                         acting_pids=opp_pids,
                         opp_pids=acting_pids,
                     )
@@ -1095,12 +1174,30 @@ class DRiftMcpServer:
     # ------------------------------------------------------------------
 
     def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:
-        method = req.get("method")
+        raw_id = req.get("id")
+        valid_id = raw_id is None or isinstance(raw_id, str) or (isinstance(raw_id, int) and not isinstance(raw_id, bool))
+        if (
+            req.get("jsonrpc") != "2.0"
+            or not isinstance(req.get("method"), str)
+            or not req.get("method")
+            or ("id" in req and not valid_id)
+        ):
+            return {
+                "jsonrpc": "2.0",
+                "id": raw_id if valid_id else None,
+                "error": {
+                    "code": -32600,
+                    "message": "Invalid Request: expected JSON-RPC 2.0 object with string 'method' and valid string/int/null 'id'.",
+                },
+            }
+
+        method = req["method"]
+        is_notification = "id" not in req
         req_id = req.get("id")
         raw_params = req.get("params")
 
-        # Notifications (no id) must not receive a response
-        if req_id is None and isinstance(method, str) and method.startswith("notifications/"):
+        # JSON-RPC 2.0: any request without an 'id' member is a Notification and MUST NOT receive a response
+        if is_notification:
             return None
 
         if raw_params is None:
@@ -1137,7 +1234,17 @@ class DRiftMcpServer:
             return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": self._tool_defs}}
 
         if method == "tools/call":
-            tool_name = str(params.get("name") or "")
+            raw_tool_name = params.get("name")
+            if not isinstance(raw_tool_name, str) or not raw_tool_name.strip():
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {
+                        "code": -32602,
+                        "message": "Invalid params: tool 'name' must be a non-empty string.",
+                    },
+                }
+            tool_name = raw_tool_name.strip()
             raw_tool_args = params.get("arguments")
             if raw_tool_args is None:
                 tool_args: dict[str, Any] = {}
@@ -1206,20 +1313,45 @@ class DRiftMcpServer:
         if hasattr(sys.stdin, "reconfigure"):
             sys.stdin.reconfigure(encoding="utf-8")
         if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8")
-        for raw_line in sys.stdin:
+            sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+        max_line_bytes = 262_144  # 256 KiB line cap to guard stdio memory usage
+        while True:
+            raw_line = sys.stdin.readline(max_line_bytes + 1)
+            if not raw_line:
+                break
+            if len(raw_line) > max_line_bytes and not raw_line.endswith("\n"):
+                # Drain remainder of oversized line safely
+                while True:
+                    chunk = sys.stdin.readline(max_line_bytes)
+                    if not chunk or chunk.endswith("\n"):
+                        break
+                err = {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": "Invalid Request: message exceeds 256 KiB limit."},
+                }
+                sys.stdout.write(json.dumps(err) + "\n")
+                sys.stdout.flush()
+                continue
             line = raw_line.strip()
             if not line:
                 continue
             try:
                 req = json.loads(line)
-                if not isinstance(req, dict):
-                    raise ValueError("JSON-RPC payload must be an object.")
-            except Exception as exc:
+            except json.JSONDecodeError as exc:
                 err = {
                     "jsonrpc": "2.0",
                     "id": None,
                     "error": {"code": -32700, "message": f"Parse error: {exc}"},
+                }
+                sys.stdout.write(json.dumps(err) + "\n")
+                sys.stdout.flush()
+                continue
+            if not isinstance(req, dict):
+                err = {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": "Invalid Request: JSON-RPC payload must be an object."},
                 }
                 sys.stdout.write(json.dumps(err) + "\n")
                 sys.stdout.flush()
@@ -1240,11 +1372,19 @@ class DRiftMcpServer:
 
 
 def default_public_data_dir() -> Path:
+    env_dir = os.environ.get("DRIFT_DATA_DIR")
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
     return Path(__file__).resolve().parents[3] / "web" / "public" / "data"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = argv if argv is not None else sys.argv[1:]
     data_dir = default_public_data_dir()
+    if "--data-dir" in args:
+        idx = args.index("--data-dir")
+        if idx + 1 < len(args):
+            data_dir = Path(args[idx + 1]).expanduser().resolve()
     server = DRiftMcpServer(data_dir=data_dir)
     return server.serve_stdio()
 

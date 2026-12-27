@@ -121,6 +121,7 @@ export interface ScenarioSlice {
     avg_duration_sec: number;
     first_blood_rate: number;
     first_scuttle_rate?: number;
+  first_scuttle_top_rate?: number | null;
     first_grubs_rate: number;
     first_dragon_rate: number;
     first_turret_rate: number;
@@ -252,6 +253,7 @@ export interface PlayerProfile {
   win_rate: number;
   avg_gd14: number | null;
   avg_xpd14?: number | null;
+  xpd14_n?: number;
   avg_gpm?: number | null;
   avg_gold_pct?: number | null;
   avg_cs_per_min?: number | null;
@@ -394,6 +396,7 @@ export interface TeamMacroProfile {
   herald: RateStat;
   baron: RateStat;
   jungle_start_top: RateStat;
+  first_scuttle_top?: { k: number; n: number; rate: number | null };
   jungle_path_top: Array<[number, number]>;
   jungle_path_bot: Array<[number, number]>;
   first_gank_shares: { top: number; mid: number; bot: number };
@@ -501,8 +504,8 @@ export interface H2HRecentGame {
   fp: 0 | 1;
   won: 0 | 1;
   gd14: number | null;
-  our_picks: string[];
-  opp_picks: string[];
+  our_picks?: string[];
+  opp_picks?: string[];
 }
 
 export interface H2HOpponentRecord {
@@ -606,6 +609,7 @@ export interface PlayerDirectoryEntry {
   win_rate: number;
   avg_gd14: number | null;
   avg_xpd14?: number | null;
+  xpd14_n?: number;
   avg_gpm: number | null;
   avg_gold_pct: number | null;
   avg_cs_per_min: number | null;
@@ -628,6 +632,9 @@ export interface TeamsIndexBundle {
   ref_date: string;
   active_patch_window: string[];
   patch_window_games?: number;
+  latest_3_patches?: string[];
+  latest_3_patch_games?: number;
+  meta_window_note?: string;
   all_patches: string[];
   global_role_probs?: Record<string, Record<Role, number>>;
   global_flex_champions: string[];
@@ -720,9 +727,28 @@ export interface TeamHabitsEntry {
   bans_against: Record<string, number>;
 }
 
+export interface EarlyMacroPriors {
+  jungle_start?: {
+    side_top_rate_2026: Record<MapSide, number>;
+    side_top_rate_2025: Record<MapSide, number>;
+    champ_side_top_prob: Record<string, Record<MapSide, number>>;
+    champ_side_delta_logit?: Record<string, Record<MapSide, number>>;
+    jungler_side_top_prob: Record<string, Record<MapSide, number>>;
+    team_side_top_prob: Record<string, Record<MapSide, number>>;
+  };
+  early_gold_lead_14m?: {
+    blue_lead_rate: number;
+  };
+  first_dragon?: {
+    blue_fd_rate: number;
+  };
+}
+
 export interface DraftModelBundle {
   model_version: string;
   policy_weights: Record<string, number>;
+  early_macro_weights?: Record<string, Record<string, number>>;
+  early_macro_priors?: EarlyMacroPriors;
   logistic_weights: {
     intercept: number;
     elo_diff_400: number;
@@ -734,6 +760,23 @@ export interface DraftModelBundle {
     lane_gd14: number;
     comp_structure: number;
     fearless_pool_health: number;
+    recent_form_wr?: number;
+    comp_tempo_harmony?: number;
+    champ_elo_resid?: number;
+    player_elo_diff?: number;
+    whr_team_diff?: number;
+    srs_gd14_diff?: number;
+  };
+  outcome_bootstrap?: {
+    b: number;
+    method: string;
+    feature_order: string[];
+    weights: number[][];
+  };
+  outcome_priors?: {
+    whr_team: Record<string, number>;
+    srs_gd14: Record<string, number>;
+    player_elo: Record<string, number>;
   };
   champions: Record<string, ChampionModelEntry>;
   team_habits: Record<string, TeamHabitsEntry>;
@@ -838,7 +881,7 @@ export interface CompactFilmMatch {
   gd14: number | null;
   gc?: Array<[number, number]>;
   obj?: Array<[number, 0 | 1, string]>;
-  da: number[];
+  da: Array<number | [number, number, number]>;
   r1: CompactFilmPlayerTuple[];
   r2: CompactFilmPlayerTuple[];
 }
@@ -1082,6 +1125,23 @@ export interface EarlyMacroBacktestBundle {
   first_dragon: EarlyMacroTaskMetrics;
 }
 
+export interface OutcomeSliceMetrics {
+  holdout_games: number;
+  coinflip_50_logloss: number;
+  coinflip_50_brier: number;
+  map_side_only_logloss: number;
+  map_side_only_brier: number;
+  elo_plus_first_selection_logloss: number;
+  elo_plus_first_selection_brier: number;
+  elo_plus_first_selection_accuracy: number;
+  draftedge_full_logloss: number;
+  draftedge_full_brier: number;
+  draftedge_holdout_accuracy: number;
+  paired_logloss_diff_ci95?: [number, number];
+  bootstrap_ensemble_logloss?: number;
+  bootstrap_ensemble_brier?: number;
+}
+
 export interface ValidationReportBundle {
   build_seconds: number;
   hygiene: {
@@ -1106,16 +1166,24 @@ export interface ValidationReportBundle {
     eval_window: string;
     next_action_prediction: {
       patch_meta_only: PolicyMetrics;
+      patch_meta_fitted?: PolicyMetrics;
+      patch_meta_open_role?: PolicyMetrics;
       team_habit_only: PolicyMetrics;
       draftedge_full: PolicyMetrics;
     };
     ban_rerank_benchmark?: BanRerankBenchmark;
     early_macro_backtest?: EarlyMacroBacktestBundle;
+    outcome_draft_edge_model?: OutcomeSliceMetrics & {
+      train_games_2025_h1?: number;
+      val_games_2025_h2?: number;
+    };
   };
   backtest_2026: {
     eval_start_date: string;
     next_action_prediction: {
       patch_meta_only: PolicyMetrics;
+      patch_meta_fitted?: PolicyMetrics;
+      patch_meta_open_role?: PolicyMetrics;
       team_habit_only: PolicyMetrics;
       draftedge_full: PolicyMetrics;
     };
@@ -1136,6 +1204,12 @@ export interface ValidationReportBundle {
       draftedge_full_brier: number;
       draftedge_holdout_accuracy: number;
       paired_logloss_diff_ci95?: [number, number];
+      bootstrap_b?: number;
+      bootstrap_ensemble_logloss?: number;
+      bootstrap_ensemble_brier?: number;
+      bootstrap_mean_ci90_width_pp?: number;
+      bootstrap_max_symmetry_error?: number;
+      tier1_2026?: OutcomeSliceMetrics;
       max_symmetry_error: number;
       symmetric_zero_intercept: boolean;
       non_negative_monotonic?: boolean;

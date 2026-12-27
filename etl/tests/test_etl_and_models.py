@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import subprocess
+import sys
 try:
     from compression import zstd  # Python 3.14+ stdlib
 except ImportError:  # Python 3.12–3.13 fallback
@@ -27,6 +30,8 @@ from drift_etl.ingest import (
 )
 from drift_etl.models_and_backtest import (
     _fit_nonneg_symmetric_l2_logistic,
+    extract_outcome_features_for_leakage_test,
+    extract_outcome_whr_features_for_leakage_test,
     infer_open_roles_distribution,
     predict_single_game_for_leakage_test,
 )
@@ -837,6 +842,7 @@ def test_v41_trait_cross_weights_calibration_and_starter_hygiene() -> None:
         assert 0.0 <= float(df_m["ece_top5"]) < 0.12
 
     # 4. Zero departed-player leaks across ALL 44 teams' active draft_flow and duos
+    checked_flow_rows = 0
     for tf in (data_dir / "teams").glob("*.json"):
         td = json.loads(tf.read_text(encoding="utf-8"))
         active_names = {p["player_name"] for p in td["active_lineup"].values()}
@@ -850,8 +856,9 @@ def test_v41_trait_cross_weights_calibration_and_starter_hygiene() -> None:
         ) + (
             (dflow.get("pick_phase_2") or {}).get("closing_picks") or []
         ):
-            pname = item.get("player_name")
+            pname = item.get("player")
             if pname:
+                checked_flow_rows += 1
                 assert pname not in former_names, (td["team_name"], item)
         comps = scen_all.get("compositions") or {}
         for dk in ("duos_bot_support", "duos_mid_jungle"):
@@ -861,12 +868,13 @@ def test_v41_trait_cross_weights_calibration_and_starter_hygiene() -> None:
                     dk,
                     duo,
                 )
+    assert checked_flow_rows >= 200, f"Expected >=200 draft_flow player rows checked, got {checked_flow_rows}"
 
-    # 5. players_directory includes fb_part_rate and omits dead all-null avg_xpd14
+    # 5. players_directory includes fb_part_rate AND real populated avg_xpd14 across all 220 starters
     pdir = idx.get("players_directory") or []
     assert len(pdir) == 220
     assert any(p.get("fb_part_rate") is not None for p in pdir)
-    assert all("avg_xpd14" not in p for p in pdir)
+    assert sum(1 for p in pdir if p.get("avg_xpd14") is not None) == 220
 
     # 6. Empirical blind_safety + ontology sanity + 0 sub-50% protect_our_picks + 0 departed-jungler plan leaks
     champs = mdl["champions"]
@@ -970,7 +978,11 @@ def test_phase1_redteam_forensic_invariants() -> None:
     assert by_name["Dignitas"]["active_lineup"]["top"]["player_name"] == "Denathor"
     assert by_name["Isurus"]["active_lineup"]["top"]["player_name"] == "Zamudo"
     assert by_name["Rogue"]["active_lineup"]["support"]["player_name"] == "JeongHoon"
-    assert any(s["player_name"] == "Mireu" for s in by_name["Isurus"].get("substitutes", []))
+    # Mireu transferred mid-2025 from Isurus to Vivo Keyd Stars (active VKS starter), so he belongs in
+    # Isurus's former_players — NEVER simultaneously active on two teams in the same season!
+    assert by_name["Vivo Keyd Stars"]["active_lineup"]["mid"]["player_name"] == "Mireu"
+    assert not any(s["player_name"] == "Mireu" for s in by_name["Isurus"].get("substitutes", []))
+    assert any(f["player_name"] == "Mireu" for f in by_name["Isurus"].get("former_players", []))
 
     # P1-1: Real synchronized avg_xpd14 populated across all 220 active starters
     xpd_non_null = sum(
@@ -1011,6 +1023,337 @@ def test_phase1_redteam_forensic_invariants() -> None:
     assert by_name["FURIA"]["coach_dna"]["active_regime"]["head_coach"] == "Thinkcard"
     assert by_name["Pain Gaming"]["coach_dna"]["active_regime"]["head_coach"] == "Xero"
     assert by_name["Vivo Keyd Stars"]["coach_dna"]["active_regime"]["head_coach"] == "SeeEl"
+
+    # Sprint 1 Forensic Audit Regressions:
+    # 1) Mid-split same-tournament transfer (Sheo TH -> Shifters in LEC Spring 2026) excluded from TH substitutes
+    assert not any(
+        s["player_name"] == "Sheo" for s in by_name["Team Heretics"].get("substitutes", [])
+    )
+    # 2) Bot-Quadrant Jungle Start tell direction & league rate exact (Team Liquid > league mean, positive z)
+    tl_bot_tell = next(
+        (
+            t
+            for t in by_name["Team Liquid Alienware"].get("tells", [])
+            if "Bot-Quadrant Jungle Start" in t.get("label", "")
+        ),
+        None,
+    )
+    assert tl_bot_tell is not None, "Expected Bot-Quadrant Jungle Start tell for Team Liquid"
+    assert tl_bot_tell["rate"] > tl_bot_tell["league_rate"], tl_bot_tell
+    assert tl_bot_tell["z_score"] > 2.0, tl_bot_tell
+    # 3) 2025-only teams do not leak 2026 new-team champion affinity (DN FREECS Berserker must not have 2026 Yunara #1)
+    dnf = by_name["DN FREECS"]
+    assert dnf.get("has_2026") is False
+    dnf_bot_aff = dnf["active_lineup"]["bot"].get("affinity_live") or {}
+    assert dnf_bot_aff, "Expected team-scoped affinity_live on DN FREECS Berserker"
+    top_dnf_champ = max(dnf_bot_aff.items(), key=lambda kv: kv[1])[0]
+    assert top_dnf_champ != "Yunara", (top_dnf_champ, dnf_bot_aff)
+    # 4) Early macro weights exported dynamically into draft_model.json
+    emw = mdl.get("early_macro_weights") or {}
+    for k in ("jungle_start", "early_gold_lead_14m", "first_dragon"):
+        assert k in emw and isinstance(emw[k], dict), emw
+    # 5) Oracle Lens includes <60s swaps (Cloud9 avg_oracle_lens_sec < 490s)
+    c9_oracle = by_name["Cloud9 Kia"]["macro"].get("avg_oracle_lens_sec")
+    assert c9_oracle is not None and c9_oracle < 490, c9_oracle
+    # 6) Phase-2 Coach DNA ban intent is non-tautological across 44 teams
+    pinch_rates = [
+        float(td["coach_dna"]["phase2_role_pinch_rate"])
+        for td in dossiers.values()
+        if (td.get("coach_dna") or {}).get("phase2_role_pinch_rate") is not None
+    ]
+    assert pinch_rates and (sum(pinch_rates) / len(pinch_rates)) >= 0.15, pinch_rates
+    # 7) Local Match Film encodes explicit ban/pick flag so 0 played champions display as BAN (real keys!)
+    film_path = Path(__file__).resolve().parents[2] / "web" / ".local-data" / "match_film.json"
+    if film_path.exists():
+        film = json.loads(film_path.read_text(encoding="utf-8"))
+        c_list = film.get("champions") or []
+        matches = film.get("matches") or []
+        assert len(matches) == 1697, f"Expected 1697 film matches, got {len(matches)}"
+        for m in matches:
+            played_set = {
+                row[1]
+                for row in (m.get("r1") or []) + (m.get("r2") or [])
+                if isinstance(row, list) and len(row) >= 2
+            }
+            assert len(played_set) == 10, (m.get("id"), played_set)
+            for entry in m.get("da") or []:
+                if isinstance(entry, list) and len(entry) >= 3:
+                    cidx, is_pick = entry[0], entry[1]
+                    if is_pick == 0:
+                        assert cidx not in played_set, (m.get("id"), c_list[cidx] if cidx < len(c_list) else cidx)
+
+    # Round-2 Forensic Regressions (P0-1 counter_log_lift, P0-2 hot_live win gate, NFR-04 hygiene & leakage):
+    # 8) counter_lifts must be properly centered after 0.5x ordered-after denominator fix (NOT 86.6% negative!)
+    cl_vals = [float(v) for v in (mdl.get("counter_lifts") or {}).values()]
+    assert len(cl_vals) >= 1000
+    pos_cl_share = sum(1 for v in cl_vals if v > 0.0) / len(cl_vals)
+    assert pos_cl_share >= 0.40, f"counter_lifts severely negative-biased: {pos_cl_share:.3f}"
+
+    # 9) Zero 0%-WR / <2-win hot_live leaks across ALL 44 teams (including 2025-only teams!)
+    for td in dossiers.values():
+        for rl, pl in td["active_lineup"].items():
+            pool_map = {p["champion"]: p for p in (pl.get("pool") or [])}
+            for hc, hv in (pl.get("hot_live") or {}).items():
+                assert hv >= 0.50, (td["team_name"], pl["player_name"], hc, hv)
+                pe = pool_map.get(hc)
+                if pe is not None:
+                    assert int(pe["wins"]) >= 2, (td["team_name"], pl["player_name"], hc, pe)
+
+    # 10) NFR-04: Verify hygiene dedup of dual-session series 2885343, session_valid filtering, and zero raw GRID leakage
+    val_report = json.loads((data_dir / "validation_report.json").read_text(encoding="utf-8"))
+    hyg = val_report["hygiene"]
+    assert hyg["excluded_invalid_session_rows"] >= 40
+    assert hyg["valid_finished_games"] == 1697
+    # Ensure zero raw GRID extensions exist anywhere inside web/public/data
+    forbidden_ext = {".zst", ".jsonl", ".csv", ".parquet", ".sqlite"}
+    leaked = [str(p) for p in data_dir.rglob("*") if p.is_file() and p.suffix.lower() in forbidden_ext]
+    assert not leaked, f"COMP-01 raw GRID file leaked into public/data: {leaked}"
+    # If raw GRID starter corpus exists locally, directly verify series 2885343 dual-session filtering in meta/games.csv
+    raw_games_csv = REPO_ROOT.parent / "stl-hackathon-2026-grid-starter" / "meta" / "games.csv"
+    if raw_games_csv.is_file():
+        import csv as _csv
+        with raw_games_csv.open("r", encoding="utf-8", newline="") as _f:
+            s288 = [r for r in _csv.DictReader(_f) if r.get("title") == "lol" and r.get("series_id") == "2885343"]
+        valid_288 = [r for r in s288 if r.get("session_valid") == "True" and r.get("finished") == "True"]
+        # Series 2885343 has multiple GRID sessions in raw meta/games.csv; session_valid filtering drops the invalid session cleanly
+        assert len({r.get("session") for r in s288}) >= 2, f"Expected dual-session rows in 2885343, got {len(s288)}"
+        assert len(s288) > len(valid_288) >= 1
+        assert len(valid_288) == len({r["game_id"] for r in valid_288}) + hyg["deduped_dual_session_rows"]
+
+
+def test_forensic_zero_coercion_untruncated_pools_fair_baselines_and_comp01() -> None:
+    """
+    Zero-relaxation forensic regression suite guarding:
+      - K-01: Zero 2025 GRID 0.0-sentinel KP/VSPM corruption across all 220 starters
+      - K-02: Zero truncated starter or substitute pools (`len(pool) == played_distinct`)
+      - K-03: Era-aware 2025 vs 2026 early_macro_priors + era-invariant champ_side_delta_logit
+      - K-05: Header-only h2h_by_opp.recent (0 full 10-champ drafts across all 44 teams)
+      - Y-01: Fair fitted `patch_meta_fitted` & `patch_meta_open_role` baselines in validation_report.json
+      - Y-05/Y-06: `xpd14_n` coverage in players_directory + 80-game active_patch_window + latest_3_patches
+      - NFR-02: Total raw < 4.00 MiB and gzip-6 < 900 KiB
+    """
+    import gzip as _gzip
+
+    data_dir = REPO_ROOT / "web" / "public" / "data"
+    ti = json.loads((data_dir / "teams_index.json").read_text(encoding="utf-8"))
+    mdl = json.loads((data_dir / "draft_model.json").read_text(encoding="utf-8"))
+    vr = json.loads((data_dir / "validation_report.json").read_text(encoding="utf-8"))
+
+    # K-01: Previously-corrupted 2025 starters must match true raw GRID KP & VSPM
+    pdir = {(p["player_name"], p["team_name"]): p for p in ti["players_directory"]}
+    assert pdir[("Malrang", "Rogue")]["avg_kp"] >= 77.0
+    assert pdir[("JeongHoon", "Rogue")]["avg_kp"] >= 66.5
+    assert pdir[("JeongHoon", "Rogue")]["avg_vision_per_min"] >= 3.6
+    assert pdir[("Life", "DN FREECS")]["avg_kp"] >= 74.0
+    assert pdir[("Pyosik", "DN FREECS")]["avg_kp"] >= 75.5
+    assert pdir[("Andil", "DRX")]["avg_kp"] >= 70.0
+    assert pdir[("Keria", "T1")]["avg_kp"] >= 75.0
+    assert pdir[("Keria", "T1")]["avg_vision_per_min"] >= 3.7
+    assert pdir[("Bdd", "KT Rolster")]["avg_kp"] >= 70.0
+    for p in ti["players_directory"]:
+        assert "xpd14_n" in p and 0 <= int(p["xpd14_n"]) <= int(p["games"])
+        if p["games"] >= 8 and p["avg_kp"] is not None:
+            assert p["avg_kp"] >= 40.0, f"Suspiciously low KP on {p['player_name']} ({p['team_name']}): {p['avg_kp']}"
+
+    # K-02 & K-05: 0 truncated starter/sub pools AND 0 full 10-champ H2H drafts across all 44 teams
+    for tf in sorted((data_dir / "teams").glob("*.json")):
+        td = json.loads(tf.read_text(encoding="utf-8"))
+        for rl, pl in td["active_lineup"].items():
+            assert len(pl["pool"]) == pl["played_distinct"], (td["team_name"], rl, pl["player_name"])
+            assert sum(1 for e in pl["pool"] if e["games"] >= 3) == pl["comfort_count_ge3"]
+        for sub in td.get("substitutes") or []:
+            assert len(sub["pool"]) == sub["played_distinct"], (td["team_name"], "sub", sub["player_name"])
+        for opp_h2h in (td.get("h2h_by_opp") or {}).values():
+            for rec in opp_h2h.get("recent") or []:
+                assert "our_picks" not in rec and "opp_picks" not in rec, (td["team_name"], rec)
+
+    # K-03: Era-aware early_macro_priors with era-invariant champ_side_delta_logit
+    js_priors = (mdl.get("early_macro_priors") or {}).get("jungle_start") or {}
+    assert js_priors["side_top_rate_2025"]["blue"] < js_priors["side_top_rate_2026"]["blue"]
+    assert js_priors["side_top_rate_2025"]["red"] < js_priors["side_top_rate_2026"]["red"]
+    assert "Sejuani" in (js_priors.get("champ_side_delta_logit") or {})
+
+    # Y-01: Fair non-strawman baselines present and genuine net scouting lift verified
+    na26 = vr["backtest_2026"]["next_action_prediction"]
+    assert "patch_meta_fitted" in na26 and "patch_meta_open_role" in na26
+    assert na26["patch_meta_open_role"]["top5"] >= 0.49
+    assert na26["draftedge_full"]["top5"] - na26["patch_meta_open_role"]["top5"] >= 0.035
+    assert na26["draftedge_full"]["logloss"] < na26["patch_meta_open_role"]["logloss"] - 0.10
+
+    # Y-06: Aligned 80-game rolling window + transparent latest_3_patches disclosure
+    assert ti["patch_window_games"] == 80
+    assert len(ti.get("latest_3_patches") or []) == 3
+    assert ti.get("latest_3_patch_games", 0) > 0
+    assert ti.get("meta_window_note")
+
+    # NFR-02: Strict raw < 4.00 MiB and gzip-6 < 900 KiB
+    raw_b = sum(p.stat().st_size for p in data_dir.rglob("*.json"))
+    gz_b = sum(len(_gzip.compress(p.read_bytes(), compresslevel=6)) for p in data_dir.rglob("*.json"))
+    assert raw_b < 4 * 1024 * 1024, f"Raw bundle exceeded 4 MiB: {raw_b}"
+    assert gz_b < 900 * 1024, f"Gzip bundle exceeded 900 KiB: {gz_b}"
+
+
+def test_paket1_b24_block_bootstrap_symmetry_zero_leakage_and_dual_2026_slices() -> None:
+    """
+    Paket 1 verification:
+      1. B=24 series-block bootstrap ensemble satisfies P_b(A,B) + P_b(B,A) == 1.0 for every b=1..24,
+         all weights >= 0, intercept == 0.0, and compact payload < 6 KB.
+      2. 12-feature symmetric outcome model has zero future leakage (mutating games[t+1:] leaves features identical)
+         and exact antisymmetry x(B,A) == -x(A,B).
+      3. validation_report.json honestly reports BOTH Tier-1 2026 (n=400) AND All 2026 (n=444) + 2025-H2 val.
+    """
+    data_dir = REPO_ROOT / "web" / "public" / "data"
+    mdl = json.loads((data_dir / "draft_model.json").read_text(encoding="utf-8"))
+    vr = json.loads((data_dir / "validation_report.json").read_text(encoding="utf-8"))
+
+    ob = mdl.get("outcome_bootstrap")
+    assert isinstance(ob, dict), "Missing outcome_bootstrap in draft_model.json"
+    assert ob["b"] == 24
+    assert len(ob["feature_order"]) == 15
+    assert len(ob["weights"]) == 24
+    ob_bytes = len(json.dumps(ob, separators=(",", ":")).encode("utf-8"))
+    assert ob_bytes < 6144, f"outcome_bootstrap exceeded 6 KB: {ob_bytes} B"
+
+    # Outcome priors (5-player Elo + time-decayed Team WHR + schedule-adjusted GD@14 SRS)
+    op = mdl.get("outcome_priors")
+    assert isinstance(op, dict), "Missing outcome_priors in draft_model.json"
+    assert len(op.get("whr_team") or {}) == 44
+    assert len(op.get("srs_gd14") or {}) == 44
+    assert len(op.get("player_elo") or {}) >= 250
+
+    # Every bootstrap replicate must be strictly non-negative and satisfy exact P_b(A,B) + P_b(B,A) == 1.0
+    rng = np.random.default_rng(2026)
+    probe_x = rng.normal(0.0, 0.75, size=(12, 15))
+    for b_idx, row in enumerate(ob["weights"]):
+        assert len(row) == 15
+        w_vec = np.asarray(row, dtype=np.float64)
+        assert np.all(w_vec >= 0.0), f"Negative weight in bootstrap replicate {b_idx}: {row}"
+        logits_ab = probe_x @ w_vec
+        logits_ba = (-probe_x) @ w_vec
+        p_ab = 1.0 / (1.0 + np.exp(-logits_ab))
+        p_ba = 1.0 / (1.0 + np.exp(-logits_ba))
+        max_sym = float(np.max(np.abs((p_ab + p_ba) - 1.0)))
+        assert max_sym < 1e-12, f"Bootstrap replicate {b_idx} broke symmetry: {max_sym}"
+
+    # Verify non-degenerate ensemble spread across the 24 replicates
+    w_mat = np.asarray(ob["weights"], dtype=np.float64)
+    all_p = 1.0 / (1.0 + np.exp(-(probe_x @ w_mat.T)))
+    spreads = np.quantile(all_p, 0.95, axis=1) - np.quantile(all_p, 0.05, axis=1)
+    assert float(np.mean(spreads)) > 0.02, f"Degenerate bootstrap spread: {spreads}"
+
+    # Zero-leakage & antisymmetry test on 12-feature outcome extractor
+    all_champs = ["K'Sante", "Sejuani", "Orianna", "Ezreal", "Karma", "Rumble", "Vi", "Azir", "Varus", "Alistar"]
+    def _mk_game(gid: int, t1: str, t2: str, side1: str, winner: str, t1_champs: list[str], t2_champs: list[str]) -> dict:
+        roster = []
+        for idx, ch in enumerate(t1_champs):
+            roster.append({"team_id": t1, "player_id": f"{t1}_p{idx}", "player_name": f"{t1}_p{idx}", "character_name": ch, "role": ROLES[idx]})
+        for idx, ch in enumerate(t2_champs):
+            roster.append({"team_id": t2, "player_id": f"{t2}_p{idx}", "player_name": f"{t2}_p{idx}", "character_name": ch, "role": ROLES[idx]})
+        return {
+            "game_id": f"g{gid}",
+            "series_id": f"s{gid}",
+            "game_number": 1,
+            "started_at": f"2025-07-0{gid}T12:00:00Z",
+            "team1_id": t1,
+            "team2_id": t2,
+            "team1_side": side1,
+            "first_pick_team_id": t1,
+            "winner_team_id": winner,
+            "patch": "16.1",
+            "date": f"2025-07-0{gid}",
+            "roster": roster,
+            "draft_actions": [],
+            "lane_gd14_t1_minus_t2": {"top": 120.0, "mid": -80.0},
+        }
+
+    base_games = [
+        _mk_game(1, "A", "B", "blue", "A", all_champs[:5], all_champs[5:]),
+        _mk_game(2, "A", "C", "red", "A", all_champs[:5], all_champs[5:]),
+        _mk_game(3, "B", "C", "blue", "C", all_champs[5:], all_champs[:5]),
+        _mk_game(4, "A", "B", "blue", "B", all_champs[:5], all_champs[5:]),  # target game (index 3)
+        _mk_game(5, "A", "B", "red", "A", all_champs[:5], all_champs[5:]),   # future game (index 4)
+    ]
+    mutated_future = copy.deepcopy(base_games)
+    mutated_future[3]["winner_team_id"] = "A"  # mutate target outcome itself
+    mutated_future[4]["winner_team_id"] = "B"  # mutate future game outcome
+    mutated_future.append(_mk_game(6, "B", "A", "blue", "B", all_champs[:5], all_champs[5:]))
+
+    f_base = extract_outcome_features_for_leakage_test(base_games, all_champs, target_index=3)
+    f_mut = extract_outcome_features_for_leakage_test(mutated_future, all_champs, target_index=3)
+    assert len(f_base) == 7
+    assert f_base[3] > 0.0  # Team A won 2-0 vs Team B 0-2 -> non-trivial causal recent_form_wr
+    assert f_base == f_mut, f"Future outcome leaked into target features: {f_base} vs {f_mut}"
+
+    # Verify exact antisymmetry when swapping team1 <-> team2 on target game
+    swapped = copy.deepcopy(base_games)
+    t = swapped[3]
+    t["team1_id"], t["team2_id"] = t["team2_id"], t["team1_id"]
+    t["team1_side"] = "red"
+    t["first_pick_team_id"] = "A"
+    t["lane_gd14_t1_minus_t2"] = {k: -v for k, v in t["lane_gd14_t1_minus_t2"].items()}
+    f_swap = extract_outcome_features_for_leakage_test(swapped, all_champs, target_index=3)
+    for idx, (a, b) in enumerate(zip(f_base, f_swap)):
+        assert abs(a + b) < 1e-12, f"Feature {idx} broke antisymmetry: {a} vs {b}"
+
+    # Zero-leakage & exact antisymmetry for Package-A causal rating features (player_elo, whr_team, srs_gd14)
+    w_base = extract_outcome_whr_features_for_leakage_test(base_games, target_index=3)
+    w_mut = extract_outcome_whr_features_for_leakage_test(mutated_future, target_index=3)
+    w_swap = extract_outcome_whr_features_for_leakage_test(swapped, target_index=3)
+    assert w_base == w_mut, f"Future leaked into WHR/SRS/Player-Elo features: {w_base} vs {w_mut}"
+    assert w_base[0] > 0.0, f"Team A 2-0 starters must have positive player_elo_diff: {w_base}"
+    for idx, (a, b) in enumerate(zip(w_base, w_swap)):
+        assert abs(a + b) < 1e-12, f"WHR/SRS/Player-Elo feature {idx} broke antisymmetry: {a} vs {b}"
+
+    # Dual-slice 2026 holdout honesty & statistical significance check (Tier-1 n=400 + All 2026 n=444 + 2025-H2 val)
+    out26 = vr["backtest_2026"]["outcome_draft_edge_model"]
+    assert out26["holdout_games_2026"] == 444
+    assert out26["bootstrap_b"] == 24
+    assert out26["bootstrap_max_symmetry_error"] == 0.0
+    assert out26["bootstrap_mean_ci90_width_pp"] > 2.0
+    assert out26["paired_logloss_diff_ci95"][1] < 0.0, out26["paired_logloss_diff_ci95"]
+    t1_26 = out26["tier1_2026"]
+    assert t1_26["holdout_games"] == 400
+    assert t1_26["draftedge_full_logloss"] < t1_26["elo_plus_first_selection_logloss"]
+    assert t1_26["paired_logloss_diff_ci95"][1] < 0.0, t1_26["paired_logloss_diff_ci95"]
+    assert out26["draftedge_full_logloss"] < out26["elo_plus_first_selection_logloss"]
+    val25 = vr["backtest_2025_h2"]["outcome_draft_edge_model"]
+    assert val25["holdout_games"] == 441
+    assert val25["draftedge_full_logloss"] < val25["elo_plus_first_selection_logloss"]
+    assert val25["paired_logloss_diff_ci95"][1] < 0.0, val25["paired_logloss_diff_ci95"]
+
+
+def test_build_all_supports_direct_script_and_module_cli_invocation() -> None:
+    """P1-2 regression: build_all.py must run cleanly both via `-m drift_etl.build_all` and direct script path."""
+    repo_root = Path(__file__).resolve().parents[2]
+    script_path = repo_root / "etl" / "src" / "drift_etl" / "build_all.py"
+    env_with_src = os.environ.copy()
+    env_with_src["PYTHONPATH"] = str(repo_root / "etl" / "src")
+    env_clean = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+
+    r_mod = subprocess.run(
+        [sys.executable, "-m", "drift_etl.build_all", "--help"],
+        cwd=str(repo_root),
+        env=env_with_src,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert r_mod.returncode == 0, r_mod.stderr
+    assert "--data-dir" in r_mod.stdout
+
+    r_direct = subprocess.run(
+        [sys.executable, str(script_path), "--help"],
+        cwd=str(repo_root),
+        env=env_clean,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert r_direct.returncode == 0, r_direct.stderr
+    assert "--data-dir" in r_direct.stdout
+
+
+
 
 
 

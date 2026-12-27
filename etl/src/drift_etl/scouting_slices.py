@@ -194,7 +194,7 @@ def _build_single_scenario_slice(
     bs_wins: Counter[tuple[str, str, str, str]] = Counter()
     bs_players: dict[tuple[str, str, str, str], tuple[str, str]] = {}
 
-    rec_cap = 0 if compact else (2 if is_primary_all else 0)
+    rec_cap = 0 if compact else (1 if is_primary_all else 0)
     ban_cap = 2 if compact else (4 if is_primary_all else 3)
     champ_cap = 2 if compact else (7 if is_primary_all else 3)
     turn_cap = 2 if compact else (3 if is_primary_all else 2)
@@ -221,7 +221,11 @@ def _build_single_scenario_slice(
             wc_m_vals.append(float(m["wards_cleared_per_min"]))
         if m.get("oracle_lens_sec") is not None:
             ol_vals.append(float(m["oracle_lens_sec"]))
-        if m.get("baron_power_play_avg") is not None:
+        raw_bpps = m.get("baron_power_plays_raw") or ()
+        if raw_bpps:
+            bpp_vals.extend(float(v) for v in raw_bpps)
+            bpp_count += len(raw_bpps)
+        elif m.get("baron_power_play_avg") is not None:
             bpp_vals.append(float(m["baron_power_play_avg"]))
             bpp_count += int(m.get("baron_power_plays_n") or 1)
         if m.get("had_major_lead"):
@@ -268,6 +272,8 @@ def _build_single_scenario_slice(
                 m_hits[k] += 1
         if m.get("first_scuttle") in ("top", "bot"):
             m_hits["first_scuttle"] += 1
+            if m["first_scuttle"] == "top":
+                m_hits["first_scuttle_top"] += 1
         if m["jungle_start"] in ("top", "bot"):
             m_hits["js_n"] += 1
             if m["jungle_start"] == "top":
@@ -382,7 +388,15 @@ def _build_single_scenario_slice(
                         role_pick_order_sum[rl_p] += team_pick_idx
                         role_pick_order_n[rl_p] += 1
 
-            for s in da[:6]:
+            # Split 20-action draft by action type (handles raw GRID seq-12/13 anomaly in 2754353 G2!)
+            bans_seq = [s for s in da if s["type"] == "ban"]
+            picks_seq = [s for s in da if s["type"] == "pick"]
+            p1_bans = bans_seq[:6]
+            p2_bans = bans_seq[6:10]
+            p1_picks = picks_seq[:6]
+            p2_picks = picks_seq[6:10]
+
+            for s in p1_bans:
                 cn = s["character_name"]
                 if not cn:
                     continue
@@ -393,8 +407,7 @@ def _build_single_scenario_slice(
                     b1_against[cn] += 1
                     b1_ag_rec[cn].append(gidx)
 
-            for idx_s in range(6, 12):
-                s = da[idx_s]
+            for p_idx, s in enumerate(p1_picks):
                 if s["team_id"] != tid or s["type"] != "pick":
                     continue
                 cn = s["character_name"]
@@ -403,11 +416,11 @@ def _build_single_scenario_slice(
                 pid_s = char_to_pid.get(cn, pl)
                 p1_roles[rl] += 1
 
-                is_opening_turn = (is_fp and idx_s == 6) or ((not is_fp) and idx_s in (7, 8))
+                is_opening_turn = (is_fp and p_idx == 0) or ((not is_fp) and p_idx in (1, 2))
                 slot_lbl = (
                     "FP1"
-                    if idx_s == 6
-                    else ("SP1–2" if idx_s in (7, 8) else ("FP2–3" if idx_s in (9, 10) else "SP3"))
+                    if p_idx == 0
+                    else ("SP1–2" if p_idx in (1, 2) else ("FP2–3" if p_idx in (3, 4) else "SP3"))
                 )
                 bucket = first_turn_stats if is_opening_turn else followup_turn_stats
                 rec = bucket.setdefault((cn, pid_s), [0, 0, rl, pl, slot_lbl, []])
@@ -416,7 +429,7 @@ def _build_single_scenario_slice(
                     rec[1] += 1
                 rec[5].append(gidx)
 
-            for s in da[12:16]:
+            for s in p2_bans:
                 cn = s["character_name"]
                 if not cn:
                     continue
@@ -427,8 +440,7 @@ def _build_single_scenario_slice(
                     b2_against[cn] += 1
                     b2_ag_rec[cn].append(gidx)
 
-            for idx_s in range(16, 20):
-                s = da[idx_s]
+            for p2_idx, s in enumerate(p2_picks):
                 if s["team_id"] != tid or s["type"] != "pick":
                     continue
                 cn = s["character_name"]
@@ -441,7 +453,7 @@ def _build_single_scenario_slice(
                 rec[0] += 1
                 if won:
                     rec[1] += 1
-                if idx_s == 19:
+                if p2_idx == len(p2_picks) - 1:
                     rec[4] += 1
                 rec[5].append(gidx)
 
@@ -454,31 +466,33 @@ def _build_single_scenario_slice(
     fg_sum = max(1, fg_n)
 
     def _fmt_bans_by(cnt: Counter[str], rec_map: dict[str, list[int]], limit: int) -> list[dict[str, Any]]:
-        return [
-            {
+        out = []
+        for ch_nm, c in cnt.most_common(limit):
+            row_b: dict[str, Any] = {
                 "champion": ch_nm,
                 "count": c,
                 "rate": round(c / d_denom, 3),
                 "role": get_champ_trait(ch_nm).prior_roles[0],
-                "receipt_ids": rec_map[ch_nm][-rec_cap:][::-1] if rec_cap > 0 else [],
             }
-            for ch_nm, c in cnt.most_common(limit)
-        ]
+            if rec_cap > 0 and rec_map[ch_nm]:
+                row_b["receipt_ids"] = rec_map[ch_nm][-rec_cap:][::-1]
+            out.append(row_b)
+        return out
 
     def _fmt_bans_against(cnt: Counter[str], rec_map: dict[str, list[int]], limit: int) -> list[dict[str, Any]]:
         out = []
         for ch_nm, c in cnt.most_common(limit):
             owner = active_champ_owner.get(ch_nm)
-            out.append(
-                {
-                    "champion": ch_nm,
-                    "count": c,
-                    "rate": round(c / d_denom, 3),
-                    "target_player": owner[0] if owner else "",
-                    "role": owner[1] if owner else get_champ_trait(ch_nm).prior_roles[0],
-                    "receipt_ids": rec_map[ch_nm][-rec_cap:][::-1] if rec_cap > 0 else [],
-                }
-            )
+            row_a: dict[str, Any] = {
+                "champion": ch_nm,
+                "count": c,
+                "rate": round(c / d_denom, 3),
+                "target_player": owner[0] if owner else "",
+                "role": owner[1] if owner else get_champ_trait(ch_nm).prior_roles[0],
+            }
+            if rec_cap > 0 and rec_map[ch_nm]:
+                row_a["receipt_ids"] = rec_map[ch_nm][-rec_cap:][::-1]
+            out.append(row_a)
         return out
 
     def _fmt_turn_picks(
@@ -498,8 +512,9 @@ def _build_single_scenario_slice(
                 "wr": round(w_c / max(1, g_c), 3),
                 "role": rl,
                 "player": pl,
-                "receipt_ids": recs[-rec_cap:][::-1] if rec_cap > 0 else [],
             }
+            if rec_cap > 0 and recs:
+                item["receipt_ids"] = recs[-rec_cap:][::-1]
             if is_closing:
                 item["sp5_count"] = extra
             else:
@@ -522,24 +537,24 @@ def _build_single_scenario_slice(
         w_c = c_wins[ckey]
         tr = get_champ_trait(cn)
         gd_list = c_gd14_vals.get(ckey, [])
-        champ_rows.append(
-            {
-                "champion": cn,
-                "role": c_role_votes[ckey].most_common(1)[0][0],
-                "player": c_player_name[ckey],
-                "picks": pk,
-                "wins": w_c,
-                "wr": round(w_c / pk, 3),
-                "avg_gd14": int(round(sum(gd_list) / len(gd_list))) if gd_list else None,
-                "bans_by": b1_by[cn] + b2_by[cn],
-                "bans_against": b1_against[cn] + b2_against[cn],
-                "blind_p1": c_p1_blind[ckey],
-                "counter_p2": c_p2_counter[ckey],
-                "archetype": tr.archetype,
-                "damage": tr.damage,
-                "receipt_ids": c_receipts[ckey][-rec_cap:][::-1] if rec_cap > 0 else [],
-            }
-        )
+        c_row: dict[str, Any] = {
+            "champion": cn,
+            "role": c_role_votes[ckey].most_common(1)[0][0],
+            "player": c_player_name[ckey],
+            "picks": pk,
+            "wins": w_c,
+            "wr": round(w_c / pk, 3),
+            "avg_gd14": int(round(sum(gd_list) / len(gd_list))) if gd_list else None,
+            "bans_by": b1_by[cn] + b2_by[cn],
+            "bans_against": b1_against[cn] + b2_against[cn],
+            "blind_p1": c_p1_blind[ckey],
+            "counter_p2": c_p2_counter[ckey],
+            "archetype": tr.archetype,
+            "damage": tr.damage,
+        }
+        if rec_cap > 0 and c_receipts[ckey]:
+            c_row["receipt_ids"] = c_receipts[ckey][-rec_cap:][::-1]
+        champ_rows.append(c_row)
 
     arch_tot = max(1, sum(arch_games.values()))
     arch_rows = []
@@ -636,6 +651,9 @@ def _build_single_scenario_slice(
         "avg_duration_sec": int(sum(durations) / max(1, len(durations))),
         "first_blood_rate": round(m_hits["first_blood"] / ng, 3),
         "first_scuttle_rate": round(m_hits["first_scuttle"] / ng, 3),
+        "first_scuttle_top_rate": round(m_hits["first_scuttle_top"] / m_hits["first_scuttle"], 3)
+        if m_hits["first_scuttle"] > 0
+        else None,
         "first_grubs_rate": round(m_hits["first_grubs"] / ng, 3),
         "first_dragon_rate": round(m_hits["first_dragon"] / ng, 3),
         "first_turret_rate": round(m_hits["first_turret"] / ng, 3),
@@ -734,12 +752,28 @@ def build_team_scouting_explorer(
             "all": tgames,
         }
     else:
+        blue_g = [g for g in tgames if g["macro"][tid]["map_side"] == "blue"]
+        red_g = [g for g in tgames if g["macro"][tid]["map_side"] == "red"]
+        fp_g = [g for g in tgames if g["macro"][tid]["is_first_pick"]]
+        sp_g = [g for g in tgames if not g["macro"][tid]["is_first_pick"]]
+        blue_ids = [g["game_id"] for g in blue_g]
+        red_ids = [g["game_id"] for g in red_g]
         scenario_buckets = {
             "all": tgames,
-            "blue": [g for g in tgames if g["macro"][tid]["map_side"] == "blue"],
-            "red": [g for g in tgames if g["macro"][tid]["map_side"] == "red"],
-            "first_pick": [g for g in tgames if g["macro"][tid]["is_first_pick"]],
-            "second_pick": [g for g in tgames if not g["macro"][tid]["is_first_pick"]],
+            "blue": blue_g,
+            "red": red_g,
+            # Season 15 (2025-only teams) has Blue === First Pick & Red === Second Pick identically;
+            # omit byte-identical duplicates (UI resolves first_pick ?? blue and second_pick ?? red).
+            **(
+                {"first_pick": fp_g}
+                if [g["game_id"] for g in fp_g] != blue_ids
+                else {}
+            ),
+            **(
+                {"second_pick": sp_g}
+                if [g["game_id"] for g in sp_g] != red_ids
+                else {}
+            ),
             "red_fp": [
                 g
                 for g in tgames

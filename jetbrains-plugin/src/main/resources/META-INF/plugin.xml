@@ -6,8 +6,9 @@
     <description><![CDATA[
         Native JetBrains IDE companion for <b>d-Rift</b> (Cloud9 &times; JetBrains Hackathon 2026).<br/>
         <ul>
-            <li><b>Live Hard Fearless Inspection</b> on <code>*.drift.json</code> Bo5 Coach Packs (duplicate burns, unknown champions, opponent Phase-1 ban risk, off-role alerts).</li>
-            <li><b>Alt+Enter Safe Pivot Quick-Fixes</b> backed by real official GRID starter pools &amp; Tier-1 patch presence.</li>
+            <li><b>Custom <code>.drift</code> DSL Language Support</b> (Lexer, PSI Parser, Syntax Highlighter, Color Settings, Structure View, Offline Annotator, Gutter Markers, and Fearless-Aware 173-Champion Autocomplete).</li>
+            <li><b>Live Hard Fearless Inspection</b> on both <code>*.drift</code> and <code>*.drift.json</code> Bo5 Coach Packs (duplicate burns, unknown champions, opponent Phase-1 ban risk, off-role alerts, Full-AD/Tankless/Synergy checks).</li>
+            <li><b>Alt+Enter Safe Pivot &amp; Multi-Slot Package Quick-Fixes</b> backed by real official GRID starter pools &amp; Tier-1 patch presence (100% offline, $0 runtime).</li>
             <li><b>d-Rift Scout Tool Window</b> surfacing matchup summary, 2026 First Selection (RoFS) 2-stage Minimax calls, and Opponent Role Pinch cliffs directly inside PyCharm, WebStorm, and IntelliJ IDEA.</li>
         </ul>
     ]]></description>
@@ -16,6 +17,42 @@
     <depends>com.intellij.modules.json</depends>
 
     <extensions defaultExtensionNs="com.intellij">
+        <!-- Custom .drift Bo5 Hard Fearless DSL Language Support -->
+        <fileType
+                name="d-Rift Series Plan"
+                implementationClass="com.drift.plugin.dsl.DriftFileType"
+                fieldName="INSTANCE"
+                language="d-Rift"
+                extensions="drift"/>
+
+        <lang.parserDefinition
+                language="d-Rift"
+                implementationClass="com.drift.plugin.dsl.DriftParserDefinition"/>
+
+        <lang.syntaxHighlighterFactory
+                language="d-Rift"
+                implementationClass="com.drift.plugin.dsl.DriftSyntaxHighlighterFactory"/>
+
+        <colorSettingsPage
+                implementation="com.drift.plugin.dsl.DriftColorSettingsPage"/>
+
+        <lang.psiStructureViewFactory
+                language="d-Rift"
+                implementationClass="com.drift.plugin.dsl.DriftStructureViewFactory"/>
+
+        <annotator
+                language="d-Rift"
+                implementationClass="com.drift.plugin.dsl.DriftAnnotator"/>
+
+        <codeInsight.lineMarkerProvider
+                language="d-Rift"
+                implementationClass="com.drift.plugin.dsl.DriftLineMarkerProvider"/>
+
+        <completion.contributor
+                language="d-Rift"
+                implementationClass="com.drift.plugin.dsl.DriftCompletionContributor"/>
+
+        <!-- Existing *.drift.json Coach Pack Inspection, Gutter & Autocomplete -->
         <localInspection
                 language="JSON"
                 shortName="DRiftCoachPackInspection"
@@ -24,6 +61,14 @@
                 enabledByDefault="true"
                 level="ERROR"
                 implementationClass="com.drift.plugin.inspection.DRiftCoachPackInspection"/>
+
+        <codeInsight.lineMarkerProvider
+                language="JSON"
+                implementationClass="com.drift.plugin.inspection.DRiftCoachPackLineMarkerProvider"/>
+
+        <completion.contributor
+                language="JSON"
+                implementationClass="com.drift.plugin.inspection.DRiftChampionCompletionContributor"/>
 
         <toolWindow
                 id="d-Rift Scout"

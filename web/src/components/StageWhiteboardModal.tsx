@@ -55,6 +55,7 @@ interface StageWhiteboardModalProps {
   ourLineup: Record<Role, PlayerProfile>;
   oppLineup: Record<Role, PlayerProfile>;
   gameNumber: number;
+  burnedFearless?: Set<string>;
   rofsSelector?: "us" | "opp";
   bo5Plans: Bo5GamePlan[];
   scrimIntel: ScrimIntelEntry[];
@@ -83,6 +84,7 @@ export function StageWhiteboardModal({
   ourLineup,
   oppLineup,
   gameNumber,
+  burnedFearless,
   rofsSelector = "us",
   bo5Plans,
   scrimIntel,
@@ -135,10 +137,11 @@ export function StageWhiteboardModal({
         oppLineup,
         gameNumber,
         selector: rofsSelector,
+        burnedFearless,
         model,
         locale,
       }),
-    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, model, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, burnedFearless, model, locale]
   );
 
   const autoRules = useMemo(
@@ -178,9 +181,8 @@ export function StageWhiteboardModal({
   const filteredPriorityBans = allPriorityBans.filter((c) =>
     activeOppStarterNames.has(c.player_name)
   );
-  const priorityBans = (
-    filteredPriorityBans.length > 0 ? filteredPriorityBans : allPriorityBans
-  ).slice(0, 4);
+  // Never fall back to benched/swapped-out starters after a sub swap
+  const priorityBans = filteredPriorityBans.slice(0, 4);
 
   const activeStarterNames = new Set(
     Object.values(ourLineup)
@@ -571,7 +573,7 @@ export function StageWhiteboardModal({
                 <Clock className="h-4 w-4 text-[#38BDF8]" />
                 <span>
                   {oppTeam.has_2026 === false
-                    ? "Season 15 Early-Game Whiteboard (1:30 → 6:00)"
+                    ? "Season 15 Early-Game Whiteboard (1:30 → 6:00/8:00)"
                     : t(locale, "whiteboard_timeline")}{" "}
                   — {oppTeam.team_name}
                 </span>

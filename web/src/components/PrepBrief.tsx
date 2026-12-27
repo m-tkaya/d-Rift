@@ -97,6 +97,17 @@ interface PrepBriefProps {
     threat: ScrimThreatLevel;
     note?: string;
   }) => void;
+  onAddScrimIntelBatch?: (
+    entries: Array<{
+      teamId: string;
+      teamName: string;
+      playerName: string;
+      role: Role;
+      champion: string;
+      threat: ScrimThreatLevel;
+      note?: string;
+    }>
+  ) => void;
   onDeleteScrimIntel: (id: string) => void;
   showcaseSeries: ShowcaseSeries[];
   patchIntel: PatchIntelBundle;
@@ -170,6 +181,7 @@ export function PrepBrief({
   onDeleteCoachNote,
   scrimIntel,
   onAddScrimIntel,
+  onAddScrimIntelBatch,
   onDeleteScrimIntel,
   showcaseSeries,
   patchIntel,
@@ -200,30 +212,56 @@ export function PrepBrief({
     return candidates.filter((c): c is { label: string; tag: string; a: string; b: string } => Boolean(c.a && c.b));
   }, [teamsIndex.teams]);
 
-  const briefItems = useMemo(
-    () =>
-      isSelfScout
-        ? buildOpponentBrief({
-            ourTeam: oppTeam,
-            oppTeam: ourTeam,
-            ourLineup: oppLineup,
-            oppLineup: ourLineup,
-            model,
-            teamsIndex,
-            locale,
-          })
-        : buildOpponentBrief({
-            ourTeam,
-            oppTeam,
-            ourLineup,
-            oppLineup,
-            model,
-            teamsIndex,
-            locale,
-            bo5Plans,
-          }),
-    [isSelfScout, ourTeam, oppTeam, ourLineup, oppLineup, model, teamsIndex, locale, bo5Plans]
-  );
+  const briefItems = useMemo(() => {
+    const raw = isSelfScout
+      ? buildOpponentBrief({
+          ourTeam: oppTeam,
+          oppTeam: ourTeam,
+          ourLineup: oppLineup,
+          oppLineup: ourLineup,
+          model,
+          teamsIndex,
+          locale,
+        })
+      : buildOpponentBrief({
+          ourTeam,
+          oppTeam,
+          ourLineup,
+          oppLineup,
+          model,
+          teamsIndex,
+          locale,
+          bo5Plans,
+        });
+    if (!isSelfScout) return raw;
+    // In "Our Weaknesses" (Self-Scout), NEVER display the opponent's own protect card as "Protect [OppPlayer]..."!
+    // Instead, surface OUR OWN target-ban exposure (from the normal brief's PROTECT call) as TARGET-BAN RISK!
+    const ourProtectItem = buildOpponentBrief({
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      model,
+      teamsIndex,
+      locale,
+      bo5Plans,
+    }).find((i) => i.kind === "protect");
+    return raw.map((item) => {
+      if (item.kind !== "protect") return item;
+      if (ourProtectItem) {
+        return {
+          ...ourProtectItem,
+          tag: "TARGET-BAN RISK",
+          headline: ourProtectItem.headline.replace(/^Protect\s+/i, "Defend "),
+        };
+      }
+      return {
+        ...item,
+        tag: "OPP PRIORITY",
+        headline: `${oppTeam.team_name} protects ${item.headline.replace(/^Protect\s+/i, "")}`,
+      };
+    });
+  }, [isSelfScout, ourTeam, oppTeam, ourLineup, oppLineup, model, teamsIndex, locale, bo5Plans]);
 
   // Dynamic Hero Splash keyed to opponent's #1 priority denial threat
   const heroChamp = useMemo(() => {
@@ -348,10 +386,20 @@ export function PrepBrief({
     );
   };
 
+  const executiveVerdict = useMemo(() => {
+    const ban = briefItems.find((i) => i.kind === "ban")?.headline;
+    const side = briefItems.find((i) => i.kind === "side")?.headline;
+    const fearless = briefItems.find((i) => i.kind === "fearless")?.headline;
+    const parts = [ban, side, fearless]
+      .filter((s): s is string => Boolean(s))
+      .map((s) => s.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s*—.*$/, "").trim());
+    return parts.join(" · ");
+  }, [briefItems]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* ================= 1. DRAMATIC OBSIDIAN CINEMATIC MATCHUP STAGE ================= */}
-      <section className="obsidian-stage relative overflow-hidden rounded-2xl px-5 py-5 sm:px-7 sm:py-6">
+      <section className="obsidian-stage relative overflow-hidden rounded-2xl px-4 py-3.5 sm:px-6 sm:py-4">
         {heroChamp && (
           <ChampSplashBackdrop
             key={heroChamp.name}
@@ -361,7 +409,7 @@ export function PrepBrief({
           />
         )}
 
-        <div className="relative z-10 space-y-4">
+        <div className="relative z-10 space-y-2.5">
           {/* Quick Preset Matchup Pills + Patch Version */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -396,35 +444,56 @@ export function PrepBrief({
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onOpenPatchIntel({ mode: "patch", patch: patchIntel.latest_patch })}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/12 border border-white/15 px-2.5 py-1 font-mono text-[11px] font-semibold text-white hover:bg-white/20 cursor-pointer"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
-                v{patchIntel.latest_patch}
-              </button>
+              {top5Pct && (
+                <span className="hidden md:inline-flex items-center gap-1 rounded-full bg-[#10B981]/14 border border-[#10B981]/30 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#6EE7B7] tabular-nums">
+                  {top5Pct}% Top-5 · 1,697 GRID
+                </span>
+              )}
+              {!ourTeam.has_2026 && !oppTeam.has_2026 ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenPatchIntel({ mode: "patch" })}
+                  title="Both teams are 2025 Season rosters — click to browse 2025 & 2026 patch history"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/18 border border-amber-400/35 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-200 hover:bg-amber-500/28 cursor-pointer"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                  2025 Era · Corpus v{patchIntel.latest_patch}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenPatchIntel({ mode: "patch", patch: patchIntel.latest_patch })}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white/12 border border-white/15 px-2.5 py-1 font-mono text-[11px] font-semibold text-white hover:bg-white/20 cursor-pointer"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
+                  v{patchIntel.latest_patch}
+                </button>
+              )}
             </div>
           </div>
 
-          {/* One-Sentence Product Value Proposition (P1-1) */}
-          <p className="text-[12.5px] sm:text-[13px] text-[#CBD5E1]/95 leading-snug">
-            {top5Pct
-              ? `60-second Fearless Bo5 prep: opponent brief, series plan, and a live draft assistant predicting ${top5Pct}% of pro moves — backed by 1,697 official GRID matches.`
-              : t(locale, "prep_value_tagline")}
-          </p>
-
-          {/* Matchup Headline + Team Picker Capsule in One Tight Row */}
+          {/* Matchup Headline + 3-Second Coach Verdict + Team Picker Capsule */}
           <StageReveal
             transitionKey={`${ourTeam.team_id}-${oppTeam.team_id}`}
-            className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+            className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
           >
             <div className="space-y-1.5 min-w-0">
-              <h1 className="font-broadcast text-[36px] sm:text-[46px] font-extrabold uppercase tracking-[-0.015em] text-white leading-[0.96]">
+              <h1 className="font-broadcast text-[30px] sm:text-[38px] font-extrabold uppercase tracking-[-0.015em] text-white leading-[0.98]">
                 <span>{ourTeam.team_name}</span>{" "}
                 <span className="text-[#64748B] font-semibold px-1 text-[0.65em] align-middle">VS</span>{" "}
                 <span className="text-[#F8FAFC]">{oppTeam.team_name}</span>
               </h1>
+              {executiveVerdict && (
+                <p
+                  data-testid="prep-verdict-line"
+                  className="text-[12.5px] sm:text-[13px] font-medium text-[#E0F2FE] leading-snug max-w-[78ch]"
+                >
+                  <span className="mr-1.5 rounded bg-[#38BDF8]/18 border border-[#38BDF8]/30 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+                    Verdict
+                  </span>
+                  {executiveVerdict}
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#CBD5E1] tabular-nums">
                 <span>
                   <Term id="elo" locale={locale}>Elo</Term>{" "}
@@ -526,7 +595,7 @@ export function PrepBrief({
         data-tour="prep-gameplan"
         className="scroll-mt-24 bento-card rounded-2xl overflow-hidden"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEF0F4] px-5 py-4 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEF0F4] px-5 py-2.5 sm:px-6">
           <div>
             <h2 className="font-display text-[20px] font-extrabold tracking-[-0.02em] text-[#0F172A]">
               {t(locale, "prep_gameplan_title")}
@@ -667,7 +736,7 @@ export function PrepBrief({
             return (
               <div
                 key={item.kind}
-                className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 px-5 py-4 sm:px-6 hover:bg-[#F8F9FB] transition-colors"
+                className="flex flex-col md:flex-row md:items-center justify-between gap-3 px-5 py-2.5 sm:px-6 hover:bg-[#F8F9FB] transition-colors"
               >
                 <div className="flex items-start gap-3.5 min-w-0 flex-1">
                   {/* Category Tag + Avatars */}
@@ -825,6 +894,7 @@ export function PrepBrief({
             oppLineup={oppLineup}
             entries={oppScrimIntel}
             onAdd={onAddScrimIntel}
+            onAddBatch={onAddScrimIntelBatch}
             onDelete={onDeleteScrimIntel}
             model={model}
             locale={locale}
@@ -967,7 +1037,7 @@ export function PrepBrief({
             </h3>
             {ourTeam.team_id !== "47351" && oppTeam.team_id !== "47351" && (
               <p className="text-[11px] text-[#94A3B8]">
-                2026 Cloud9 Kia Official Showcase Replays (4 Series · 17 Games) — click any game to replay turn-by-turn
+                Official 2026 Showcase Film (Cloud9 Kia · 4 Series · 17 Games) — click any game to replay turn-by-turn
               </p>
             )}
           </div>

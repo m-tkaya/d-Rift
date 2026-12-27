@@ -10,6 +10,7 @@ Model Context Protocol (MCP)`), Junie, or any MCP client:
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -21,8 +22,15 @@ if str(ETL_SRC) not in sys.path:
 from drift_etl.mcp_server import DRiftMcpServer  # noqa: E402
 
 
-def main() -> int:
-    server = DRiftMcpServer(data_dir=REPO_ROOT / "web" / "public" / "data")
+def main(argv: list[str] | None = None) -> int:
+    args = argv if argv is not None else sys.argv[1:]
+    env_dir = os.environ.get("DRIFT_DATA_DIR")
+    data_dir = Path(env_dir).expanduser().resolve() if env_dir else (REPO_ROOT / "web" / "public" / "data")
+    if "--data-dir" in args:
+        idx = args.index("--data-dir")
+        if idx + 1 < len(args):
+            data_dir = Path(args[idx + 1]).expanduser().resolve()
+    server = DRiftMcpServer(data_dir=data_dir)
     return server.serve_stdio()
 
 

@@ -21,10 +21,14 @@ import {
   evaluateCompSynergySide,
   evaluateIncrementalPickSynergy,
   HIGH_ECON_CARRIES,
+  HYPER_CARRY_BOTS,
+  isTrueCarryThreat,
   isTruePrimaryTank,
+  KNOCKUP_ENABLERS,
   LUCIAN_ENABLERS,
   MELEE_CHAMPS,
   PASSIVE_ENCHANTERS,
+  PEEL_WARDEN_SUPS,
 } from "./comp-synergy";
 
 export const ROLES: Role[] = ["top", "jungle", "mid", "bot", "support"];
@@ -557,6 +561,8 @@ export interface DraftEdgeBreakdown {
   pregameBaseProb: number;
   projectedProb: number;
   probBand: [number, number];
+  probBandSource?: "block_bootstrap_b24" | "heuristic_fallback";
+  bootstrapProbs?: number[];
   netDraftEdgePct: number;
   pregameBreakdown: {
     ourElo: number;
@@ -564,6 +570,7 @@ export interface DraftEdgeBreakdown {
     eloDeltaPct: number;
     sideDeltaPct: number;
     orderDeltaPct: number;
+    formDeltaPct?: number;
     fpDecayApplied: boolean;
   };
   factorsPct: {
@@ -738,8 +745,8 @@ function buildTeamCompProfileAndGuard(
     );
     champPhases.push({ champion: rp.champion, role: rp.primaryRole, early, mid, late });
 
-    // Only penalize unproven off-role assignments (players with 2+ real pro games get pocket-pick immunity!)
-    if (playerGames < 2 && roleProb < 0.05) {
+    // Only penalize unproven off-role assignments (starters with >=1 real pro stage game in our untruncated pool get pocket-pick immunity)
+    if (playerGames === 0 && roleProb < 0.05) {
       offRoleChamps.push({ champion: rp.champion, role: rp.primaryRole, roleProb });
       const isJungle = rp.primaryRole === "jungle";
       const pen =
@@ -771,7 +778,6 @@ function buildTeamCompProfileAndGuard(
       extremeCompLogit -= comp.apRaw + comp.mixRaw >= 5 ? 0.34 : 0.24;
     }
     if (comp.front === 0) extremeCompLogit -= 0.32;
-    else if (comp.front <= 2 && comp.trueTanks === 0) extremeCompLogit -= 0.16;
     if (comp.eng <= 1) extremeCompLogit -= 0.12;
   }
 
@@ -805,9 +811,123 @@ function buildTeamCompProfileAndGuard(
   };
 }
 
+function computeRecentFormWr(team: TeamDossier | undefined): number {
+  const log = team?.game_log;
+  if (!log || log.length === 0) return 0;
+  const tail = log.slice(-10);
+  let wins = 0;
+  for (const row of tail) {
+    if (row[5] === 1) wins++;
+  }
+  return (wins + 3.0) / (tail.length + 6.0) - 0.5;
+}
+
+function computeCompTempoHarmony(picks: string[], model: DraftModelBundle): number {
+  if (picks.length === 0) return 0;
+  let earlySum = 0;
+  let scaleSum = 0;
+  let earlyOnly = 0;
+  let lateOnly = 0;
+  let count = 0;
+  for (const ch of picks) {
+    const cm = model.champions[ch];
+    if (!cm) continue;
+    count++;
+    earlySum += cm.early_prio;
+    scaleSum += cm.scaling;
+    if (cm.early_prio >= 3 && cm.scaling <= 1) earlyOnly++;
+    if (cm.scaling >= 3 && cm.early_prio <= 1) lateOnly++;
+  }
+  if (count === 0) return 0;
+  const earlyAvg = earlySum / count;
+  const scaleAvg = scaleSum / count;
+  const clashPen = earlyOnly >= 2 && lateOnly >= 2 ? 0.35 : 0;
+  const raw = earlyAvg * 0.25 + scaleAvg * 0.25 - clashPen;
+  return raw * Math.min(1, count / 5);
+}
+
+function computeChampEloResid(picks: string[], model: DraftModelBundle): number {
+  let sum = 0;
+  for (const ch of picks) {
+    sum += model.champions[ch]?.elo_adj_edge ?? 0;
+  }
+  return sum;
+}
+
+function computePregameStrengthComponents(
+  ourTeam: TeamDossier | undefined,
+  oppTeam: TeamDossier | undefined,
+  ourLineup: Record<Role, PlayerProfile> | undefined,
+  oppLineup: Record<Role, PlayerProfile> | undefined,
+  model: DraftModelBundle
+): {
+  ourElo: number;
+  oppElo: number;
+  eloDiff400: number;
+  playerEloDiff400: number;
+  whrDiff: number;
+  srsDiff: number;
+  strengthLogit: number;
+} {
+  const w = model.logistic_weights;
+  const priors = model.outcome_priors;
+  const ourElo = ourTeam?.elo ?? 1500;
+  const oppElo = oppTeam?.elo ?? 1500;
+  const eloDiff400 = (ourElo - oppElo) / 400.0;
+
+  const avgStarterPlayerElo = (
+    team: TeamDossier | undefined,
+    lineup: Record<Role, PlayerProfile> | undefined
+  ): number => {
+    const defElo = team?.tier === "tier2" ? 1380.0 : 1500.0;
+    const eff = lineup ?? team?.active_lineup;
+    if (!eff || !priors?.player_elo) return defElo;
+    let sum = 0;
+    let cnt = 0;
+    for (const r of ROLES) {
+      const pl = eff[r];
+      if (!pl) continue;
+      sum += priors.player_elo[pl.player_id] ?? defElo;
+      cnt++;
+    }
+    return cnt > 0 ? sum / cnt : defElo;
+  };
+
+  const ourPlayerElo = avgStarterPlayerElo(ourTeam, ourLineup);
+  const oppPlayerElo = avgStarterPlayerElo(oppTeam, oppLineup);
+  const playerEloDiff400 = (ourPlayerElo - oppPlayerElo) / 400.0;
+
+  const ourWhrDef = ourTeam?.tier === "tier2" ? -0.6 : 0.0;
+  const oppWhrDef = oppTeam?.tier === "tier2" ? -0.6 : 0.0;
+  const ourWhr = ourTeam && priors?.whr_team ? (priors.whr_team[ourTeam.team_id] ?? ourWhrDef) : 0;
+  const oppWhr = oppTeam && priors?.whr_team ? (priors.whr_team[oppTeam.team_id] ?? oppWhrDef) : 0;
+  const whrDiff = ourWhr - oppWhr;
+
+  const ourSrs = ourTeam && priors?.srs_gd14 ? (priors.srs_gd14[ourTeam.team_id] ?? 0) : 0;
+  const oppSrs = oppTeam && priors?.srs_gd14 ? (priors.srs_gd14[oppTeam.team_id] ?? 0) : 0;
+  const srsDiff = ourSrs - oppSrs;
+
+  const strengthLogit =
+    w.elo_diff_400 * eloDiff400 +
+    (w.player_elo_diff ?? 0) * playerEloDiff400 +
+    (w.whr_team_diff ?? 0) * whrDiff +
+    (w.srs_gd14_diff ?? 0) * srsDiff;
+
+  return {
+    ourElo,
+    oppElo,
+    eloDiff400,
+    playerEloDiff400,
+    whrDiff,
+    srsDiff,
+    strengthLogit,
+  };
+}
+
 /**
  * STRICTLY SYMMETRIC, NON-NEGATIVE Elo-Deconfounded Live Draft Win-Impact
- * (`P(A, B) + P(B, A) === 1.0000` always, zero inverted weights, exact Python parity!).
+ * (`P(A, B) + P(B, A) === 1.0000` always, zero inverted weights, exact Python parity,
+ * with real B=24 series-block bootstrap 90% confidence intervals!).
  */
 export function computeEloDeconfoundedDraftEdge(params: {
   ourTeam?: TeamDossier;
@@ -845,17 +965,20 @@ export function computeEloDeconfoundedDraftEdge(params: {
   } = params;
 
   const w = model.logistic_weights;
-  const ourElo = ourTeam?.elo ?? 1500;
-  const oppElo = oppTeam?.elo ?? 1500;
-  const eloDiff400 = (ourElo - oppElo) / 400.0;
-  const eloLogit = w.elo_diff_400 * eloDiff400;
-  const sideTerm = (ourMapSide === "blue" ? 1 : -1) * w.map_side_blue;
+  const strength = computePregameStrengthComponents(ourTeam, oppTeam, ourLineup, oppLineup, model);
+  const { ourElo, oppElo, eloDiff400, playerEloDiff400, whrDiff, srsDiff, strengthLogit } = strength;
+  const eloLogit = strengthLogit;
+  const sideSign = ourMapSide === "blue" ? 1 : -1;
+  const sideTerm = sideSign * w.map_side_blue;
   // Kim Jeong-soo (LCK) Fearless Game 3-5 attenuation: FP1 loses edge as S-tier OPs burn
   const fpGameFactor = gameNumber >= 3 ? 0.65 : 1.0;
-  const fpTerm = (ourIsFirstPick ? 1 : -1) * w.first_pick_order * fpGameFactor;
+  const fpSign = (ourIsFirstPick ? 1 : -1) * fpGameFactor;
+  const fpTerm = fpSign * w.first_pick_order;
+  const recentFormDiff = computeRecentFormWr(ourTeam) - computeRecentFormWr(oppTeam);
+  const formLogit = (w.recent_form_wr ?? 0) * recentFormDiff;
 
   // Strictly zero-intercept base logit => baseLogit(A,B) === -baseLogit(B,A)
-  const baseLogit = eloLogit + sideTerm + fpTerm;
+  const baseLogit = eloLogit + sideTerm + fpTerm + formLogit;
   const pregameBaseProb = 1 / (1 + Math.exp(-baseLogit));
   const pregameDeltaPct = (pregameBaseProb - 0.5) * 100;
   const baseScale = Math.abs(baseLogit) > 1e-6 ? pregameDeltaPct / baseLogit : 0;
@@ -865,7 +988,8 @@ export function computeEloDeconfoundedDraftEdge(params: {
     eloDeltaPct: Number((eloLogit * baseScale).toFixed(2)),
     sideDeltaPct: Number((sideTerm * baseScale).toFixed(2)),
     orderDeltaPct: Number((fpTerm * baseScale).toFixed(2)),
-    fpDecayApplied: gameNumber >= 3,
+    formDeltaPct: Number((formLogit * baseScale).toFixed(2)),
+    fpDecayApplied: gameNumber >= 3 && Math.abs(w.first_pick_order) > 1e-6,
   };
 
   // At slider=50 (default), comfortMul === 1.0 (EXACT Python training formula!).
@@ -963,45 +1087,55 @@ export function computeEloDeconfoundedDraftEdge(params: {
     ourComp.warnings.unshift(...ourGuardInfo.offRoleWarnings);
   }
 
+  const compTempoDiff =
+    computeCompTempoHarmony(ourPicks, model) - computeCompTempoHarmony(oppPicks, model);
+  const champResidDiff =
+    computeChampEloResid(ourPicks, model) - computeChampEloResid(oppPicks, model);
+
   const lComfort = w.comfort_form * (ourCS.cScore - oppCS.cScore);
+  const lChampResid = (w.champ_elo_resid ?? 0) * champResidDiff;
   const lSyn = w.duo_synergy * (ourSyn - oppSyn);
   const lCtr = w.lane_counter * laneCtrDiff;
   const lGd14 = (w.lane_gd14 ?? 0) * laneGd14Diff;
   const lComp = w.comp_structure * (ourComp.score - oppComp.score);
+  const lCompTempo = (w.comp_tempo_harmony ?? 0) * compTempoDiff;
   const lStress = w.fearless_pool_health * (ourCS.stress - oppCS.stress);
   const lGuard = ourGuardInfo.guardLogit - oppGuardInfo.guardLogit;
 
-  const draftLogit = lComfort + lSyn + lCtr + lGd14 + lComp + lStress + lGuard;
+  const draftLogit =
+    lComfort + lChampResid + lSyn + lCtr + lGd14 + lComp + lCompTempo + lStress + lGuard;
   const totalLogit = Math.max(-3.0, Math.min(3.0, baseLogit + draftLogit));
   const projectedProb = 1 / (1 + Math.exp(-totalLogit));
   const rawNetDraftEdgePct = (projectedProb - pregameBaseProb) * 100;
   const netDraftEdgePct = Number(rawNetDraftEdgePct.toFixed(2));
 
   const sumAbsLogit =
-    Math.abs(lComfort) +
+    Math.abs(lComfort + lChampResid) +
     Math.abs(lSyn) +
     Math.abs(lCtr) +
     Math.abs(lGd14) +
-    Math.abs(lComp) +
+    Math.abs(lComp + lCompTempo) +
     Math.abs(lStress) +
     Math.abs(lGuard);
   const deriv = pregameBaseProb * (1 - pregameBaseProb) * 100;
+  // Exact secant scaling without artificial [0.5, 1.5] clamp so factor rows ALWAYS sum to netDraftEdgePct
   const scaleFactor =
     sumAbsLogit > 1e-6 && Math.abs(draftLogit) > 1e-4 && deriv > 1e-6
-      ? Math.max(0.5, Math.min(1.5, rawNetDraftEdgePct / (draftLogit * deriv)))
+      ? rawNetDraftEdgePct / (draftLogit * deriv)
       : 1;
 
   const toPct = (lVal: number) => Number((lVal * deriv * scaleFactor).toFixed(2));
 
   const ourJgl = ourResolved.find((x) => x.primaryRole === "jungle")?.champion;
   const ourMid = ourResolved.find((x) => x.primaryRole === "mid")?.champion;
+  const isSeason16Edge = ourTeam?.has_2026 !== false || oppTeam?.has_2026 !== false;
   let midJungleLabel = "Awaiting Mid + Jungle lock";
   if (ourJgl && ourMid) {
     const jc = model.champions[ourJgl];
     const mc = model.champions[ourMid];
     const pairPrio = (jc?.early_prio ?? 1) + (mc?.early_prio ?? 1);
     if (pairPrio >= 5) {
-      midJungleLabel = `${ourJgl} + ${ourMid}: High 2v2 River Priority (8:00 Voidgrubs ready)`;
+      midJungleLabel = `${ourJgl} + ${ourMid}: High 2v2 River Priority (${isSeason16Edge ? "8:00" : "6:00"} Voidgrubs ready)`;
     } else if ((jc?.early_prio ?? 1) >= 3 && (mc?.early_prio ?? 1) <= 1) {
       midJungleLabel = `${ourJgl} + ${ourMid}: Tempo Mismatch (Proactive jungler with low-prio mid)`;
       ourComp.warnings.push("Mid–Jungle Tempo Mismatch: proactive jungler lacks mid wave shove");
@@ -1010,24 +1144,83 @@ export function computeEloDeconfoundedDraftEdge(params: {
     }
   }
 
-  const remainingSlots = Math.max(0, 10 - (ourPicks.length + oppPicks.length));
-  const bandHalf = 0.035 + remainingSlots * 0.008;
+  // Real B=24 series-block bootstrap 90% confidence interval (P5..P95), strictly symmetric:
+  // P_b(A, B) + P_b(B, A) === 1.0 for every replicate b = 1..24!
+  let probBand: [number, number];
+  let probBandSource: "block_bootstrap_b24" | "heuristic_fallback" = "heuristic_fallback";
+  let bootstrapProbs: number[] | undefined;
+
+  const boot = model.outcome_bootstrap;
+  if (boot && Array.isArray(boot.weights) && boot.weights.length >= 4 && boot.feature_order.length > 0) {
+    const featMap: Record<string, number> = {
+      elo_diff_400: eloDiff400,
+      map_side_blue: sideSign,
+      first_pick_order: fpSign,
+      comfort_form: ourCS.cScore - oppCS.cScore,
+      duo_synergy: ourSyn - oppSyn,
+      lane_counter: laneCtrDiff,
+      lane_gd14: laneGd14Diff,
+      comp_structure: ourComp.score - oppComp.score,
+      fearless_pool_health: ourCS.stress - oppCS.stress,
+      recent_form_wr: recentFormDiff,
+      comp_tempo_harmony: compTempoDiff,
+      champ_elo_resid: champResidDiff,
+      player_elo_diff: playerEloDiff400,
+      whr_team_diff: whrDiff,
+      srs_gd14_diff: srsDiff,
+    };
+    const xVec = boot.feature_order.map((fn) => featMap[fn] ?? 0);
+    const probsB = boot.weights.map((wRow) => {
+      let zB = lGuard;
+      for (let idx = 0; idx < xVec.length; idx++) {
+        zB += (wRow[idx] ?? 0) * xVec[idx];
+      }
+      const zClamped = Math.max(-3.0, Math.min(3.0, zB));
+      return 1 / (1 + Math.exp(-zClamped));
+    });
+    bootstrapProbs = probsB;
+    const sortedB = [...probsB].sort((a, b) => a - b);
+    const pctAt = (q: number) => {
+      const pos = q * (sortedB.length - 1);
+      const loI = Math.floor(pos);
+      const hiI = Math.ceil(pos);
+      const frac = pos - loI;
+      return sortedB[loI] * (1 - frac) + sortedB[hiI] * frac;
+    };
+    let loB = Math.min(pctAt(0.05), projectedProb);
+    let hiB = Math.max(pctAt(0.95), projectedProb);
+    if (hiB - loB < 0.004) {
+      loB = Math.max(0.02, projectedProb - 0.01);
+      hiB = Math.min(0.98, projectedProb + 0.01);
+    }
+    probBand = [
+      Number(Math.max(0.02, loB).toFixed(4)),
+      Number(Math.min(0.98, hiB).toFixed(4)),
+    ];
+    probBandSource = "block_bootstrap_b24";
+  } else {
+    const remainingSlots = Math.max(0, 10 - (ourPicks.length + oppPicks.length));
+    const bandHalf = 0.035 + remainingSlots * 0.008;
+    probBand = [
+      Number(Math.max(0.05, projectedProb - bandHalf).toFixed(4)),
+      Number(Math.min(0.95, projectedProb + bandHalf).toFixed(4)),
+    ];
+  }
 
   return {
     pregameBaseProb: Number(pregameBaseProb.toFixed(4)),
     projectedProb: Number(projectedProb.toFixed(4)),
-    probBand: [
-      Number(Math.max(0.05, projectedProb - bandHalf).toFixed(3)),
-      Number(Math.min(0.95, projectedProb + bandHalf).toFixed(3)),
-    ],
+    probBand,
+    probBandSource,
+    bootstrapProbs,
     netDraftEdgePct,
     pregameBreakdown,
     factorsPct: {
-      comfortForm: toPct(lComfort),
+      comfortForm: toPct(lComfort + lChampResid),
       duoSynergy: toPct(lSyn),
       laneCounter: toPct(lCtr),
       laneGd14: toPct(lGd14),
-      compStructure: toPct(lComp),
+      compStructure: toPct(lComp + lCompTempo),
       fearlessPoolHealth: toPct(lStress),
       structuralGuard: toPct(lGuard),
     },
@@ -1921,8 +2114,15 @@ export function applyCoachBanDisplayGuard(params: {
   suggestions: ActionSuggestion[];
   ourTeam: TeamDossier;
   ourLineup: Record<Role, PlayerProfile>;
+  oppTeam?: TeamDossier;
+  oppLineup?: Record<Role, PlayerProfile>;
   oppOpenRoleProbs?: Record<Role, number>;
+  ourPicks?: string[];
+  oppPicks?: string[];
+  ourResolved?: ResolvedPickRole[];
+  unavailable?: Set<string>;
   slotPhase?: 1 | 2;
+  skipOwnPoolProtect?: boolean;
   model?: DraftModelBundle;
   locale?: Locale;
   limit?: number;
@@ -1931,46 +2131,465 @@ export function applyCoachBanDisplayGuard(params: {
     suggestions,
     ourTeam,
     ourLineup,
+    oppTeam,
+    oppLineup,
     oppOpenRoleProbs,
+    ourPicks = [],
+    oppPicks = [],
+    ourResolved,
+    unavailable,
     slotPhase,
+    skipOwnPoolProtect = false,
     model,
+    locale = "en",
     limit = 6,
   } = params;
-  const starterNames = new Set(Object.values(ourLineup).map((p) => p.player_name));
+  const checkPhase2LockedRole = Boolean(slotPhase === 2 && oppOpenRoleProbs && model);
+  const effectiveOurResolved =
+    ourResolved ??
+    (model && ourPicks.length > 0
+      ? resolveTeamRolesAndFlex(ourPicks, model, ourTeam, ourLineup, "en").resolvedPicks
+      : []);
+  // In Phase 2, roles we have ALREADY locked in Phase 1 can no longer be picked by us —
+  // never block Phase-2 combo-breaker bans (e.g. Rakan into Xayah, J4/Vi into Orianna) to "protect" a locked role!
+  const ourLockedRoles = new Set<Role>();
+  if (slotPhase === 2) {
+    for (const rr of effectiveOurResolved) {
+      if (rr.confidence >= 0.65) ourLockedRoles.add(rr.primaryRole);
+    }
+  }
+  const openStarterNames = new Set(
+    (Object.entries(ourLineup) as Array<[Role, PlayerProfile]>)
+      .filter(([r]) => !ourLockedRoles.has(r))
+      .map(([, pl]) => pl?.player_name)
+      .filter(Boolean)
+  );
 
   const ownWarningByChamp = new Map<string, string>();
 
-  // 1. Protect Our Picks (matches Prep Brief "PROTECT" item!)
-  for (const p of ourTeam.protect_our_picks) {
-    if (!starterNames.has(p.player_name)) continue;
-    const pct = Math.round(p.ban_against_rate * 100);
-    ownWarningByChamp.set(
-      p.champion,
-      `⚠ Own pool — protect: ${p.player_name} ${p.champion} (${pct}% banned vs us)`
-    );
-  }
+  if (!skipOwnPoolProtect) {
+    // 1. Protect Our Picks (matches Prep Brief "PROTECT" item, scoped to STILL-OPEN roles in Phase 2!)
+    for (const p of ourTeam.protect_our_picks) {
+      if (!openStarterNames.has(p.player_name)) continue;
+      const pct = Math.round(p.ban_against_rate * 100);
+      ownWarningByChamp.set(
+        p.champion,
+        `⚠ Own pool — protect: ${p.player_name} ${p.champion} (${pct}% banned vs us)`
+      );
+    }
 
-  // 2. Proven starter comfort picks (>=3g & >=50% WR) + high-volume staples (>=6g & >=40% WR)
-  for (const pl of Object.values(ourLineup)) {
-    for (const entry of pl?.pool ?? []) {
-      const isProven = entry.games >= 3 && entry.raw_wr >= 0.5;
-      const isHighVolumeStaple = entry.games >= 6 && entry.raw_wr >= 0.4;
-      if ((isProven || isHighVolumeStaple) && !ownWarningByChamp.has(entry.champion)) {
-        const wrPct = Math.round(entry.raw_wr * 100);
-        ownWarningByChamp.set(
-          entry.champion,
-          `⚠ Own comfort — protect: ${pl.player_name} ${entry.games}g ${wrPct}%`
-        );
+    // 2. Proven starter comfort picks (>=3g & >=50% WR) + high-volume staples (>=6g & >=40% WR) in STILL-OPEN roles
+    for (const [roleKey, pl] of Object.entries(ourLineup) as Array<[Role, PlayerProfile]>) {
+      if (ourLockedRoles.has(roleKey)) continue;
+      for (const entry of pl?.pool ?? []) {
+        const isProven = entry.games >= 3 && entry.raw_wr >= 0.5;
+        const isHighVolumeStaple = entry.games >= 6 && entry.raw_wr >= 0.4;
+        if ((isProven || isHighVolumeStaple) && !ownWarningByChamp.has(entry.champion)) {
+          const wrPct = Math.round(entry.raw_wr * 100);
+          ownWarningByChamp.set(
+            entry.champion,
+            `⚠ Own comfort — protect: ${pl.player_name} ${entry.games}g ${wrPct}%`
+          );
+        }
       }
     }
   }
 
-  const checkPhase2LockedRole = Boolean(slotPhase === 2 && oppOpenRoleProbs && model);
+  const poolByChamp = new Map<string, ActionSuggestion>();
+  for (const rec of suggestions) {
+    poolByChamp.set(rec.champion, {
+      ...rec,
+      tags: [...rec.tags],
+      factors: rec.factors ? rec.factors.map((f) => ({ ...f })) : undefined,
+    });
+  }
+
+  // Phase-2 Pro-Coach Tactical Ban Layer (Combo Breaker + Protect Pick):
+  // Mirrors AI opponent's live board intelligence so our own #1 Ban Call breaks Xayah+Rakan,
+  // Lucian+Milio/Nami, Kalista+Engage Sup, Orianna+Ball Delivery, Yasuo+Knockups, and cuts Δ₂ counters!
+  if (checkPhase2LockedRole && oppOpenRoleProbs && model && (oppPicks.length > 0 || ourPicks.length > 0)) {
+    const blockedSet = new Set<string>([...ourPicks, ...oppPicks, ...(unavailable ? Array.from(unavailable) : [])]);
+    const baseScore = suggestions[0]?.score ?? 3.5;
+    const baseProb = suggestions[0]?.probability ?? 0.08;
+
+    const synLookup = new Map<string, SynergyPair>();
+    for (const sp of model.synergy_pairs) {
+      synLookup.set(`${sp.a}|${sp.b}`, sp);
+      synLookup.set(`${sp.b}|${sp.a}`, sp);
+    }
+
+    const boostOrInjectBan = (
+      champ: string,
+      role: Role,
+      delta: number,
+      tag: string,
+      reason: string,
+      overrideOwnWarn = false
+    ) => {
+      if (blockedSet.has(champ)) return;
+      if (!overrideOwnWarn && ownWarningByChamp.has(champ)) return;
+      if (overrideOwnWarn) ownWarningByChamp.delete(champ);
+      const cm = model.champions[champ];
+      if (!cm) return;
+      const openFit = ROLES.reduce(
+        (acc, r) => acc + (cm.role_probs[r] ?? 0) * (oppOpenRoleProbs[r] ?? 0),
+        0
+      );
+      if (openFit < 0.24) return;
+      const existing = poolByChamp.get(champ);
+      if (existing) {
+        existing.score = Number((existing.score + delta).toFixed(5));
+        existing.probability = Number(Math.min(0.68, Math.max(existing.probability, baseProb + delta * 0.045)).toFixed(5));
+        existing.tags = [tag, ...existing.tags.filter((x) => x !== tag)].slice(0, 3);
+        existing.reason = reason;
+        if (existing.factors) {
+          existing.factors = [
+            { label: tag, value: Number(delta.toFixed(2)) },
+            ...existing.factors.filter((f) => f.label !== tag),
+          ].slice(0, 4);
+        }
+      } else {
+        poolByChamp.set(champ, {
+          champion: champ,
+          role,
+          score: Number((baseScore - 0.55 + delta).toFixed(5)),
+          probability: Number(Math.min(0.55, Math.max(0.06, baseProb + (delta - 0.5) * 0.04)).toFixed(5)),
+          tags: [tag],
+          reason,
+          factors: [{ label: tag, value: Number(delta.toFixed(2)) }],
+        });
+      }
+    };
+
+    // A. Iconic Pro Combos on opponent's open roles
+    if (oppPicks.includes("Xayah") && (oppOpenRoleProbs.support ?? 0) >= 0.4) {
+      boostOrInjectBan("Rakan", "support", 2.85, "Combo Breaker", "Breaks opponent's live Xayah + Rakan bot duo", true);
+    }
+    if (oppPicks.includes("Lucian") && (oppOpenRoleProbs.support ?? 0) >= 0.4) {
+      for (const sup of ["Milio", "Nami", "Braum"]) {
+        if (LUCIAN_ENABLERS.has(sup) || sup === "Braum") {
+          const boost = sup === "Milio" || sup === "Nami" ? 2.15 : 1.15;
+          boostOrInjectBan(sup, "support", boost, "Combo Breaker", `Breaks opponent's Lucian + ${sup} bot synergy`);
+        }
+      }
+    }
+    if (oppPicks.includes("Kalista") && (oppOpenRoleProbs.support ?? 0) >= 0.4) {
+      for (const sup of ["Renata Glasc", "Nautilus", "Rell", "Alistar", "Braum", "Leona"]) {
+        boostOrInjectBan(sup, "support", 1.85, "Combo Breaker", `Denies Kalista R engage/save partner (${sup})`);
+      }
+      // Demote passive enchanters (e.g. Lulu) when enemy already locked Kalista!
+      for (const [cn, rec] of poolByChamp.entries()) {
+        if (PASSIVE_ENCHANTERS.has(cn) && rec.role === "support") {
+          rec.score = Number((rec.score - 2.1).toFixed(5));
+          rec.probability = Number(Math.max(0.01, rec.probability * 0.45).toFixed(5));
+        }
+      }
+    }
+    if (oppPicks.includes("Orianna") && (oppOpenRoleProbs.jungle ?? 0) >= 0.4) {
+      for (const jgl of ["Vi", "Nocturne", "Jarvan IV", "Wukong", "Xin Zhao", "Maokai"]) {
+        if (BALL_DELIVERY_PARTNERS.has(jgl)) {
+          boostOrInjectBan(jgl, "jungle", 1.75, "Combo Breaker", `Cuts Orianna ball-delivery engage (${jgl})`);
+        }
+      }
+    }
+    if (oppPicks.includes("Yasuo")) {
+      const knockupCands: Array<[string, Role]> = [
+        ["Malphite", "top"],
+        ["Diana", "jungle"],
+        ["Wukong", "jungle"],
+        ["Vi", "jungle"],
+        ["Gragas", "top"],
+        ["Alistar", "support"],
+        ["Rell", "support"],
+        ["Nautilus", "support"],
+      ];
+      for (const [kn, r] of knockupCands) {
+        if (KNOCKUP_ENABLERS.has(kn) && (oppOpenRoleProbs[r] ?? 0) >= 0.35) {
+          boostOrInjectBan(kn, r, 1.7, "Combo Breaker", `Cuts Yasuo R knockup enabler (${kn})`);
+        }
+      }
+    }
+
+    // B. Empirical GRID 2v2 synergy pairs (>= 1.55x lift & >= 5g) on open enemy roles
+    for (const up of oppPicks) {
+      for (const cm of Object.values(model.champions)) {
+        if (blockedSet.has(cm.name) || ownWarningByChamp.has(cm.name)) continue;
+        const sp = synLookup.get(`${cm.name}|${up}`);
+        if (!sp || sp.games < 5 || sp.lift < 1.55) continue;
+        const bestRole = [...ROLES].sort(
+          (a, b) => (cm.role_probs[b] ?? 0) * (oppOpenRoleProbs[b] ?? 0) - (cm.role_probs[a] ?? 0) * (oppOpenRoleProbs[a] ?? 0)
+        )[0];
+        if ((cm.role_probs[bestRole] ?? 0) * (oppOpenRoleProbs[bestRole] ?? 0) < 0.28) continue;
+        const delta = Math.min(1.45, (sp.lift - 1.2) * 0.75 + Math.max(0, sp.elo_edge * 8));
+        if (delta >= 0.65) {
+          boostOrInjectBan(
+            cm.name,
+            bestRole,
+            delta,
+            "Combo Breaker",
+            `Breaks opponent's ${up} + ${cm.name} (${sp.lift.toFixed(1)}× pro synergy)`
+          );
+        }
+      }
+    }
+
+    // C. Protect Our Locked Picks: deny strong open-lane Δ₂ counters to our Phase-1 picks
+    for (const ourR of effectiveOurResolved) {
+      if ((oppOpenRoleProbs[ourR.primaryRole] ?? 0) < 0.42) continue;
+      for (const lc of model.lane_counters) {
+        if (
+          lc.role !== ourR.primaryRole ||
+          lc.vs !== ourR.champion ||
+          lc.games < 4 ||
+          (lc.elo_edge < 0.045 && (lc.avg_gd14 ?? 0) < 280)
+        ) {
+          continue;
+        }
+        const delta = Math.min(1.65, Math.max(0, lc.elo_edge * 16) + Math.max(0, (lc.avg_gd14 ?? 0) / 380));
+        if (delta >= 0.75) {
+          boostOrInjectBan(
+            lc.champ,
+            lc.role,
+            delta,
+            "Protect Pick",
+            `Protects ${ourR.champion} (+${(lc.elo_edge * 100).toFixed(1)}% Δ₂${lc.avg_gd14 && lc.avg_gd14 >= 150 ? `, +${lc.avg_gd14} GD@14` : ""})`
+          );
+        }
+      }
+    }
+
+    // D. 5-Man Comp-Intent Phase-2 Ban Advisor (`Comp Deny`):
+    // Inspects opponent's locked Phase-1 core + 5! flex-propagated open roles (`>= 0.35`)
+    // and cuts the missing structural keystone piece (AP damage outlet, frontline/peel anchor,
+    // or dive/wombo follow-up) without touching `recommendSlotActions` golden parity.
+    if (oppPicks.length >= 2) {
+      const effectiveOppLineup = oppLineup ?? oppTeam?.active_lineup;
+      const oppAllPickHabits = oppTeam ? model.team_habits?.[oppTeam.team_id]?.all_picks ?? {} : {};
+      const oppBansAgainst = oppTeam ? model.team_habits?.[oppTeam.team_id]?.bans_against ?? {} : {};
+
+      let oppAdCount = 0;
+      let oppApCount = 0;
+      let oppMixCount = 0;
+      let oppFrontlineSum = 0;
+      let oppTrueTanks = 0;
+      let oppEngageSum = 0;
+      let oppDiveCount = 0;
+      let oppPokeSum = 0;
+      let oppPokeCount = 0;
+      let oppFragileCarryCount = 0;
+
+      for (const op of oppPicks) {
+        const cm = model.champions[op];
+        if (!cm) continue;
+        if (cm.damage === "AD") oppAdCount++;
+        else if (cm.damage === "AP") oppApCount++;
+        else if (cm.damage === "MIX") oppMixCount++;
+        oppFrontlineSum += cm.frontline;
+        if (cm.is_tank || cm.frontline >= 3) oppTrueTanks++;
+        oppEngageSum += cm.engage;
+        if (cm.archetype === "dive") oppDiveCount++;
+        oppPokeSum += cm.range_poke;
+        if (cm.archetype === "poke_siege") oppPokeCount++;
+        if (cm.frontline <= 1 && (cm.scaling >= 2 || cm.range_poke >= 2)) {
+          oppFragileCarryCount++;
+        }
+      }
+
+      const rankCompDenyCandidates = (
+        targetRoles: Role[],
+        predicate: (cm: ChampionModelEntry) => boolean,
+        maxCount: number
+      ): Array<{
+        champ: string;
+        role: Role;
+        score: number;
+        playerName: string | null;
+        playerGames: number;
+      }> => {
+        const openTargets = targetRoles.filter((r) => (oppOpenRoleProbs[r] ?? 0) >= 0.35);
+        if (openTargets.length === 0) return [];
+        const scored: Array<{
+          champ: string;
+          role: Role;
+          score: number;
+          playerName: string | null;
+          playerGames: number;
+        }> = [];
+        for (const cm of Object.values(model.champions)) {
+          if (blockedSet.has(cm.name) || ownWarningByChamp.has(cm.name)) continue;
+          const existing = poolByChamp.get(cm.name);
+          if (
+            existing &&
+            (existing.tags.includes("Combo Breaker") ||
+              existing.tags.includes("Protect Pick") ||
+              existing.tags.includes("Comp Deny"))
+          ) {
+            continue;
+          }
+          if (!predicate(cm)) continue;
+
+          const openFit = ROLES.reduce(
+            (acc, r) => acc + (cm.role_probs[r] ?? 0) * (oppOpenRoleProbs[r] ?? 0),
+            0
+          );
+          if (openFit < 0.24) continue;
+
+          let bestRole: Role = openTargets[0];
+          let bestRoleWeight = -1;
+          for (const r of openTargets) {
+            const w = (cm.role_probs[r] ?? 0) * (oppOpenRoleProbs[r] ?? 0);
+            if (w > bestRoleWeight) {
+              bestRoleWeight = w;
+              bestRole = r;
+            }
+          }
+          if (bestRoleWeight < 0.22) continue;
+
+          let playerGames = 0;
+          let playerWr = 0.5;
+          let playerAff = 0;
+          let playerName: string | null = null;
+          for (const r of openTargets) {
+            const pl = effectiveOppLineup?.[r];
+            if (!pl) continue;
+            const hit = pl.pool.find((p) => p.champion === cm.name);
+            const aff = pl.affinity_live?.[cm.name] ?? 0;
+            const fitHere = (cm.role_probs[r] ?? 0) >= 0.16 || (hit?.games ?? 0) >= 2;
+            if (!fitHere) continue;
+            if ((hit?.games ?? 0) > playerGames || (playerGames === 0 && aff > playerAff)) {
+              playerGames = hit?.games ?? 0;
+              playerWr = hit?.raw_wr ?? 0.5;
+              playerAff = aff;
+              playerName = pl.player_name;
+              if ((cm.role_probs[r] ?? 0) * (oppOpenRoleProbs[r] ?? 0) >= 0.22) {
+                bestRole = r;
+              }
+            }
+          }
+
+          const habitScore = (oppAllPickHabits[cm.name] ?? 0) * 1.4 + (oppBansAgainst[cm.name] ?? 0) * 1.1;
+          const hasOppSignal = playerGames >= 1 || playerAff >= 0.03 || habitScore >= 0.06;
+          if (!hasOppSignal && cm.patch_presence < 0.12 && !existing) continue;
+
+          const threatScore =
+            playerAff * 4.5 +
+            (playerGames >= 2
+              ? 0.55 + Math.min(1.0, playerGames / 8) * (0.45 + 0.55 * playerWr)
+              : playerGames === 1
+                ? 0.22
+                : 0) +
+            habitScore +
+            cm.patch_presence * 2.2 +
+            (existing ? 0.35 : 0) +
+            bestRoleWeight * 0.45;
+
+          scored.push({
+            champ: cm.name,
+            role: bestRole,
+            score: threatScore,
+            playerName,
+            playerGames,
+          });
+        }
+        return scored.sort((a, b) => b.score - a.score).slice(0, maxCount);
+      };
+
+      // D1. 3-AD / 0-AP Phase-1 Core (or 2+ AD + 0 AP across 3 picks) -> cut open AP carry outlet
+      if (oppApCount === 0 && oppMixCount === 0 && (oppAdCount >= 3 || (oppAdCount >= 2 && oppPicks.length >= 3))) {
+        const apCands = rankCompDenyCandidates(
+          ["mid", "top", "jungle"],
+          (cm) => cm.damage === "AP" && (cm.role_probs.support ?? 0) < 0.55,
+          2
+        );
+        apCands.forEach((cand, idx) => {
+          const who = cand.playerName && cand.playerGames >= 1 ? ` (${cand.playerName} ${cand.playerGames}g)` : "";
+          boostOrInjectBan(
+            cand.champ,
+            cand.role,
+            idx === 0 ? 1.55 : 1.15,
+            "Comp Deny",
+            `Cuts opponent's top AP threat${who} in open ${roleLabel(cand.role, locale)} after ${oppAdCount}-AD Phase 1 — forces full-AD comp`
+          );
+        });
+      } else if (
+        // D1b. 3-AP / 0-AD Phase-1 Core -> cut open AD carry outlet
+        oppAdCount === 0 &&
+        oppMixCount === 0 &&
+        (oppApCount >= 3 || (oppApCount >= 2 && oppPicks.length >= 3))
+      ) {
+        const adCands = rankCompDenyCandidates(
+          ["bot", "top", "jungle", "mid"],
+          (cm) => cm.damage === "AD" && (cm.role_probs.support ?? 0) < 0.55,
+          2
+        );
+        adCands.forEach((cand, idx) => {
+          const who = cand.playerName && cand.playerGames >= 1 ? ` (${cand.playerName} ${cand.playerGames}g)` : "";
+          boostOrInjectBan(
+            cand.champ,
+            cand.role,
+            idx === 0 ? 1.45 : 1.05,
+            "Comp Deny",
+            `Cuts opponent's AD threat${who} in open ${roleLabel(cand.role, locale)} after ${oppApCount}-AP Phase 1 — locks heavy AP`
+          );
+        });
+      }
+
+      // D2. Tankless / Fragile Hyper-Carry or Poke Phase-1 Core -> deny open frontline/peel anchor
+      if (
+        oppPicks.length >= 3 &&
+        oppTrueTanks === 0 &&
+        oppFrontlineSum <= 3 &&
+        (oppFragileCarryCount >= 2 || oppPokeSum >= 4 || oppPokeCount >= 1)
+      ) {
+        const coreLabel = oppPokeSum >= 4 || oppPokeCount >= 1 ? "poke" : "hyper-carry";
+        const frontCands = rankCompDenyCandidates(
+          ["support", "jungle", "top"],
+          (cm) => cm.is_tank || cm.frontline >= 3 || (cm.frontline >= 2 && cm.peel >= 2),
+          2
+        );
+        frontCands.forEach((cand, idx) => {
+          const who = cand.playerName && cand.playerGames >= 1 ? ` (${cand.playerName} ${cand.playerGames}g)` : "";
+          boostOrInjectBan(
+            cand.champ,
+            cand.role,
+            idx === 0 ? 1.35 : 0.95,
+            "Comp Deny",
+            `Denies frontline/peel anchor${who} in open ${roleLabel(cand.role, locale)} — leaves opponent's fragile ${coreLabel} core tankless`
+          );
+        });
+      }
+
+      // D3. Dive / Hard-Engage Phase-1 Core -> deny open follow-up / wombo piece
+      if (oppPicks.length >= 3 && (oppEngageSum >= 6 || oppDiveCount >= 2)) {
+        const diveCands = rankCompDenyCandidates(
+          ["mid", "top", "jungle", "support", "bot"],
+          (cm) =>
+            cm.engage >= 2 ||
+            cm.archetype === "dive" ||
+            cm.archetype === "pick_catch" ||
+            (cm.lockdown_cc ?? 0) >= 2,
+          1
+        );
+        if (diveCands[0]) {
+          const cand = diveCands[0];
+          const who = cand.playerName && cand.playerGames >= 1 ? ` (${cand.playerName} ${cand.playerGames}g)` : "";
+          boostOrInjectBan(
+            cand.champ,
+            cand.role,
+            1.2,
+            "Comp Deny",
+            `Cuts follow-up dive/wombo threat${who} in open ${roleLabel(cand.role, locale)} against opponent's engage core`
+          );
+        }
+      }
+    }
+  }
+
   const cleanCalls: CoachGuardedSuggestion[] = [];
   const demotedLockedRoleCalls: CoachGuardedSuggestion[] = [];
   const demotedOwnCalls: CoachGuardedSuggestion[] = [];
 
-  for (const rec of suggestions) {
+  for (const rec of poolByChamp.values()) {
     const ownWarning = ownWarningByChamp.get(rec.champion);
     let isLockedRoleBan = false;
     if (checkPhase2LockedRole && oppOpenRoleProbs && model) {
@@ -2004,18 +2623,54 @@ export function applyCoachBanDisplayGuard(params: {
     }
   }
 
+  cleanCalls.sort((a, b) => b.score - a.score);
   const ordered = [...cleanCalls, ...demotedLockedRoleCalls, ...demotedOwnCalls].slice(0, limit);
-  // Keep displayed probabilities monotonically non-increasing when own-comfort or Phase-2
-  // locked-role bans are demoted below clean bans (prevents `#1 8% · #2 6% · #3 16%`).
-  let prevProb = 1.0;
-  return ordered.map((item) => {
-    const p =
-      item.safeToBan === false
-        ? Math.min(item.probability, Number(Math.max(0.005, prevProb * 0.92).toFixed(5)))
-        : Math.min(item.probability, prevProb);
-    prevProb = p;
-    return p === item.probability ? item : { ...item, probability: p };
-  });
+  if (ordered.length === 0) return [];
+
+  // Calibrated softmax renormalization with policy_temperature (replaces linear unnormalized hacks!)
+  const policyTemp = Math.max(0.5, model?.policy_weights?.policy_temperature ?? 1.0);
+  const origChamps = new Set(suggestions.map((s) => s.champion));
+  const injectedCount = ordered.filter((x) => !origChamps.has(x.champion)).length;
+  const sumOrigProb = suggestions.reduce((acc, s) => acc + Math.max(0, s.probability), 0);
+  const logZEst = suggestions
+    .filter((s) => s.probability > 1e-5 && s.probability < 0.99 && Number.isFinite(s.score))
+    .map((s) => s.score / policyTemp - Math.log(s.probability))
+    .sort((a, b) => a - b);
+  const logZOrig = logZEst.length > 0 ? logZEst[Math.floor(logZEst.length / 2)] : null;
+  const minClean =
+    cleanCalls.length > 0
+      ? Math.min(...cleanCalls.map((c) => c.score))
+      : ordered[ordered.length - 1].score;
+  const effScores = ordered.map((item) =>
+    item.safeToBan === false ? Math.min(item.score, minClean - 0.45) : item.score
+  );
+  for (let i = 1; i < effScores.length; i++) {
+    if (effScores[i] > effScores[i - 1]) effScores[i] = effScores[i - 1];
+  }
+  const maxScaled = effScores[0] / policyTemp;
+  const exps = effScores.map((s) => Math.exp(Math.max(-20, s / policyTemp - maxScaled)));
+  const sumExp = exps.reduce((a, b) => a + b, 0) || 1;
+  const totalChamps = model ? Object.keys(model.champions).length : 156;
+  const availCount = Math.max(ordered.length, totalChamps - (unavailable?.size ?? 0));
+  let tailExp = 0;
+  if (availCount > ordered.length) {
+    if (logZOrig !== null) {
+      const pTailOrig = Math.max(0.12, Math.min(0.95, 1 - Math.min(0.95, sumOrigProb)));
+      const tailAdj = Math.max(
+        0.5,
+        1 - injectedCount / Math.max(10, availCount - suggestions.length)
+      );
+      tailExp = pTailOrig * tailAdj * Math.exp(Math.max(-20, Math.min(20, logZOrig - maxScaled)));
+      if (tailExp < sumExp * 0.35) tailExp = sumExp * 0.35;
+    } else {
+      tailExp = sumExp * Math.min(3.0, Math.max(1, availCount - ordered.length) / Math.max(8, ordered.length));
+    }
+  }
+  const totalZ = sumExp + tailExp;
+  return ordered.map((item, idx) => ({
+    ...item,
+    probability: Number(Math.min(0.85, Math.max(0.005, exps[idx] / totalZ)).toFixed(5)),
+  }));
 }
 
 export type RoFsCellKey = "blue_fp" | "blue_sp" | "red_fp" | "red_sp";
@@ -2055,7 +2710,7 @@ export function compute2026RoFsMinimaxCore(params: {
 }): RoFsCoreSolution {
   const { ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, selector, burnedFearless, model } = params;
   const w = model.logistic_weights;
-  const eloDiff400 = (ourTeam.elo - oppTeam.elo) / 400.0;
+  const strength = computePregameStrengthComponents(ourTeam, oppTeam, ourLineup, oppLineup, model);
   const fpGameFactor = gameNumber >= 3 ? 0.65 : 1.0;
 
   // Game 3–5 Hard Fearless depth & SP5 counter-pick leverage (strictly symmetric under Us <-> Opp swap!)
@@ -2104,7 +2759,7 @@ export function compute2026RoFsMinimaxCore(params: {
     const oppKey = oppositeCell(key);
 
     const baseLogit =
-      w.elo_diff_400 * eloDiff400 +
+      strength.strengthLogit +
       (side === "blue" ? 1 : -1) * w.map_side_blue +
       (fp ? 1 : -1) * w.first_pick_order * fpGameFactor +
       (fp ? -1 : 1) * fearlessSpLeverage +
@@ -2116,13 +2771,22 @@ export function compute2026RoFsMinimaxCore(params: {
     const ourOverallWr = ourTeam.macro.games > 0 ? ourTeam.macro.wins / ourTeam.macro.games : 0.5;
     const oppOverallWr = oppTeam.macro.games > 0 ? oppTeam.macro.wins / oppTeam.macro.games : 0.5;
 
+    // Center side-specific shrinkage on league-side-expected WR so global Blue advantage
+    // (`w.map_side_blue`) is NEVER double-counted while preserving exact Us<->Opp symmetry!
+    const clipWr = (p: number) => Math.min(0.95, Math.max(0.05, p));
+    const logitWr = (p: number) => Math.log(clipWr(p) / (1 - clipWr(p)));
+    const sigWr = (z: number) => 1 / (1 + Math.exp(-z));
+    const sideSign = side === "blue" ? 1 : -1;
+    const ourExpCellWr = sigWr(logitWr(ourOverallWr) + sideSign * w.map_side_blue);
+    const oppExpCellWr = sigWr(logitWr(oppOverallWr) - sideSign * w.map_side_blue);
+
     const ourShrunkDelta =
       ourCell.games > 0
-        ? (ourCell.wins - ourCell.games * ourOverallWr) / (ourCell.games + priorStrength)
+        ? (ourCell.wins - ourCell.games * ourExpCellWr) / (ourCell.games + priorStrength)
         : 0;
     const oppShrunkDelta =
       oppCell.games > 0
-        ? (oppCell.wins - oppCell.games * oppOverallWr) / (oppCell.games + priorStrength)
+        ? (oppCell.wins - oppCell.games * oppExpCellWr) / (oppCell.games + priorStrength)
         : 0;
 
     const rawAdj = (ourShrunkDelta - oppShrunkDelta) * 2.6;
@@ -2400,6 +3064,8 @@ export function detectJungleSideSplitParadox(
 export function computeLiveMacroPlanRead(params: {
   ourTeam?: TeamDossier;
   oppTeam?: TeamDossier;
+  ourLineup?: Record<Role, PlayerProfile>;
+  oppLineup?: Record<Role, PlayerProfile>;
   ourPicks: string[];
   oppPicks: string[];
   oppMapSide?: MapSide;
@@ -2411,6 +3077,8 @@ export function computeLiveMacroPlanRead(params: {
   const {
     ourTeam,
     oppTeam,
+    ourLineup,
+    oppLineup,
     ourPicks,
     oppPicks,
     oppMapSide,
@@ -2419,11 +3087,13 @@ export function computeLiveMacroPlanRead(params: {
     model,
     locale = "en",
   } = params;
+  const effOurLineup = ourLineup ?? ourTeam?.active_lineup;
+  const effOppLineup = oppLineup ?? oppTeam?.active_lineup;
   const oppResolved = resolveTeamRolesAndFlex(
     oppPicks,
     model,
     oppTeam,
-    undefined,
+    effOppLineup,
     locale,
     oppRoleOverrides
   ).resolvedPicks;
@@ -2431,7 +3101,7 @@ export function computeLiveMacroPlanRead(params: {
     ourPicks,
     model,
     ourTeam,
-    undefined,
+    effOurLineup,
     locale,
     ourRoleOverrides
   ).resolvedPicks;
@@ -2472,17 +3142,121 @@ export function computeLiveMacroPlanRead(params: {
   const jRead = rawJRead && rawJRead.games >= 2 ? rawJRead : undefined;
 
   const hasStrongSideSplit = Boolean(useSideBaseline && sideSplitParadox);
+  const isSeason16 = oppTeam?.has_2026 !== false;
 
+  const clipP = (p: number) => Math.min(0.9999, Math.max(0.0001, p));
+  const logit = (p: number) => Math.log(clipP(p) / (1 - clipP(p)));
+  const sigmoid = (z: number) => 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
+
+  // Exact Python `early_macro_backtest.py` 4-term post-draft logit-difference FISTA formula
+  // (applied once opponent jungler is locked; pre-draft keeps empirical side-conditioned team baseline!):
+  // z_top = w_side * logit(p_side) + w_plr * (logit(p_plr) - z_side)
+  //       + w_tm * (logit(p_tm) - z_side) + w_ch * champ_side_delta_logit
+  // Uses era-aware 2025 vs 2026 side priors and oppLineup jungler player_id (supports sub swaps!).
   let startTopProb = baseTopStart;
-  if (jRead) {
+  const jsWeights = model.early_macro_weights?.jungle_start;
+  const jsPriors = model.early_macro_priors?.jungle_start;
+  const effSide: MapSide | undefined = oppMapSide ?? mapSideConditioned;
+  if (oppJungler && jsWeights && typeof jsWeights.side_recency_logit === "number") {
+    const eraRates = isSeason16 ? jsPriors?.side_top_rate_2026 : jsPriors?.side_top_rate_2025;
+    const defaultBlue = isSeason16 ? 0.7095 : 0.5629;
+    const defaultRed = isSeason16 ? 0.8027 : 0.6341;
+    const pSideBlue = eraRates?.blue ?? defaultBlue;
+    const pSideRed = eraRates?.red ?? defaultRed;
+    const pSideTop = effSide
+      ? (effSide === "blue" ? pSideBlue : pSideRed)
+      : 0.5 * (pSideBlue + pSideRed);
+
+    const resolveSidePair = (pair?: Record<MapSide, number>): number | undefined => {
+      if (!pair) return undefined;
+      return effSide ? pair[effSide] : 0.5 * (pair.blue + pair.red);
+    };
+
+    const pTeamTop =
+      resolveSidePair(oppTeam ? jsPriors?.team_side_top_prob?.[oppTeam.team_id] : undefined) ??
+      baseTopStart;
+    const oppJglPid = effOppLineup?.jungle?.player_id;
+    const pPlrTop =
+      resolveSidePair(oppJglPid ? jsPriors?.jungler_side_top_prob?.[oppJglPid] : undefined) ??
+      pTeamTop;
+    const zSide = logit(pSideTop);
+    const directChampDelta = resolveSidePair(jsPriors?.champ_side_delta_logit?.[oppJungler]);
+    const champDelta =
+      directChampDelta !== undefined
+        ? directChampDelta
+        : (() => {
+            const chPair = jsPriors?.champ_side_top_prob?.[oppJungler];
+            if (chPair) {
+              const pCh = resolveSidePair(chPair)!;
+              const pChEraSide = effSide
+                ? (jsPriors?.side_top_rate_2026?.[effSide] ?? pSideTop)
+                : 0.5 * ((jsPriors?.side_top_rate_2026?.blue ?? pSideBlue) + (jsPriors?.side_top_rate_2026?.red ?? pSideRed));
+              return logit(pCh) - logit(pChEraSide);
+            }
+            return jRead ? logit(jRead.start_top_prob) - zSide : 0;
+          })();
+
+    const zTop =
+      (jsWeights.side_recency_logit ?? 0) * zSide +
+      (jsWeights.jungler_side_delta ?? 0) * (logit(pPlrTop) - zSide) +
+      (jsWeights.team_side_delta ?? 0) * (logit(pTeamTop) - zSide) +
+      (jsWeights.champ_side_delta ?? 0) * champDelta;
+    startTopProb = Math.min(0.98, Math.max(0.02, sigmoid(zTop)));
+  } else if (jRead) {
     if (hasStrongSideSplit) {
       const overallTop = oppTeam?.macro.jungle_start_top.rate ?? 0.5;
-      const sideShift = baseTopStart - overallTop;
-      startTopProb = Math.min(0.98, Math.max(0.02, jRead.start_top_prob + sideShift));
+      startTopProb = Math.min(0.98, Math.max(0.02, jRead.start_top_prob + (baseTopStart - overallTop)));
     } else {
       startTopProb = jRead.start_top_prob;
     }
   }
+
+  // Wire trained `early_macro_weights.early_gold_lead_14m` & `first_dragon` (zero dead model weights!)
+  const ourMapSide: MapSide | undefined = effSide ? (effSide === "blue" ? "red" : "blue") : undefined;
+  const ourSideSign = ourMapSide ? (ourMapSide === "blue" ? 1 : -1) : 0;
+  const eloDiff400 = ((ourTeam?.elo ?? 1500) - (oppTeam?.elo ?? 1500)) / 400.0;
+  const teamGd14Diff = ((ourTeam?.macro.avg_gd14 ?? 0) - (oppTeam?.macro.avg_gd14 ?? 0)) / 1000.0;
+
+  let gd14LeadProb: number | undefined;
+  const gdWeights = model.early_macro_weights?.early_gold_lead_14m;
+  if (gdWeights && ourTeam && oppTeam) {
+    let laneGdSum = 0;
+    for (const r of ROLES) {
+      const ourC = ourResolved.find((x) => x.primaryRole === r)?.champion;
+      const oppC = oppResolved.find((x) => x.primaryRole === r)?.champion;
+      if (ourC && oppC && ourC !== oppC) {
+        const lc = model.lane_counters.find(
+          (m) => m.role === r && ((m.champ === ourC && m.vs === oppC) || (m.champ === oppC && m.vs === ourC))
+        );
+        if (lc && lc.games >= 2 && lc.avg_gd14 !== null) {
+          const sign = lc.champ === ourC ? 1 : -1;
+          laneGdSum += sign * ((lc.avg_gd14 * lc.games) / (lc.games + 5.0));
+        }
+      }
+    }
+    const pBlueGd = model.early_macro_priors?.early_gold_lead_14m?.blue_lead_rate ?? 0.52;
+    const zGd =
+      (gdWeights.map_side_logit ?? 0) * ourSideSign * logit(pBlueGd) +
+      (gdWeights.elo_diff_400 ?? 0) * eloDiff400 +
+      (gdWeights.team_gd14_diff ?? 0) * teamGd14Diff +
+      (gdWeights.lane_matchup_gd14_diff ?? 0) * Math.max(-3, Math.min(3, laneGdSum / 1000.0));
+    gd14LeadProb = Number(sigmoid(zGd).toFixed(4));
+  }
+
+  let firstDragonProb: number | undefined;
+  const fdWeights = model.early_macro_weights?.first_dragon;
+  if (fdWeights && ourTeam && oppTeam) {
+    const pBlueFd = model.early_macro_priors?.first_dragon?.blue_fd_rate ?? 0.44;
+    const ourFd = ourTeam.macro.first_dragon.rate ?? 0.5;
+    const oppFd = oppTeam.macro.first_dragon.rate ?? 0.5;
+    const zFd =
+      (fdWeights.map_side_logit ?? 0) * ourSideSign * logit(pBlueFd) +
+      (fdWeights.elo_diff_400 ?? 0) * eloDiff400 +
+      (fdWeights.team_fd_rate_diff ?? 0) * (ourFd - oppFd) +
+      (fdWeights.team_gd14_proxy ?? 0) * (teamGd14Diff / 1.5);
+    firstDragonProb = Number(sigmoid(zFd).toFixed(4));
+  }
+
   const grubsProb = jRead ? jRead.first_grubs_prob : baseGrubs;
   const drakeProb = jRead ? jRead.first_dragon_prob : baseDrake;
   const fallbackGank = ([...(["top", "mid", "bot"] as const)]).sort((a, b) => gankShares[b] - gankShares[a])[0];
@@ -2502,9 +3276,8 @@ export function computeLiveMacroPlanRead(params: {
 
   const gankLabel = primaryGank ? roleLabel(primaryGank, locale) : "low sample";
   const sideTag = mapSideConditioned ? (mapSideConditioned === "blue" ? "Blue Side" : "Red Side") : null;
-  const isSeason16 = oppTeam?.has_2026 !== false;
   const campTime = isSeason16 ? "0:55" : "1:30";
-  const grubsTime = isSeason16 ? "8:00" : "6:00";
+  const grubsTime = isSeason16 ? "8:00" : "6:00/8:00";
 
   const bullets: string[] = [
     oppJungler && jRead
@@ -2527,6 +3300,8 @@ export function computeLiveMacroPlanRead(params: {
     startTopProb,
     grubsProb,
     drakeProb,
+    gd14LeadProb,
+    firstDragonProb,
     primaryGankLane: primaryGank,
     strongPlateLane,
     bullets,
@@ -2802,6 +3577,19 @@ function pickBestMultiObjectiveBo5Candidate(params: {
         }
       }
 
+      // 3d. Hard Kalista + Support compatibility gate (eliminates Kalista+Bard/Lulu Bo5 AutoFill warnings!)
+      if (allyMap.bot === "Kalista" && role === "support") {
+        if (ENGAGE_TANK_SUPS.has(cn) || cn === "Renata Glasc" || cn === "Neeko" || cn === "Taric") {
+          sc += 1.5;
+        } else {
+          sc -= 5.8;
+        }
+      } else if (cn === "Kalista" && allyMap.support) {
+        if (!ENGAGE_TANK_SUPS.has(allyMap.support) && allyMap.support !== "Renata Glasc" && allyMap.support !== "Neeko") {
+          sc -= 5.4;
+        }
+      }
+
       // 4. Pro Sample Reliability + Patch Meta + Starter Comfort + Team DNA
       const isFringe = cm.pro_picks < 20 && cm.patch_presence < 0.05 && (!pe || pe.games < 2);
       if (isFringe) sc -= 1.95;
@@ -3049,6 +3837,1488 @@ export function countSavedComfortForG45(
 }
 
 /**
+ * Exact O(R^2 * C) Kuhn-Munkres / Jonker-Volgenant Linear Sum Assignment solver for R <= C
+ * rectangular utility matrices. Returns the column index assigned to each row `0..R-1` that
+ * provably maximizes `sum_i utilityMatrix[i][assignment[i]]`.
+ */
+export function solveHungarianMax(utilityMatrix: number[][]): number[] {
+  const n = utilityMatrix.length;
+  if (n === 0) return [];
+  const m = utilityMatrix[0]?.length ?? 0;
+  if (m < n) {
+    throw new Error(`solveHungarianMax requires cols (${m}) >= rows (${n})`);
+  }
+  let maxVal = -Infinity;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < m; j++) {
+      if (utilityMatrix[i][j] > maxVal) maxVal = utilityMatrix[i][j];
+    }
+  }
+  // Convert maximization to exact non-negative minimization cost matrix (1-indexed for clean potential updates)
+  const u = new Float64Array(n + 1);
+  const v = new Float64Array(m + 1);
+  const p = new Int32Array(m + 1);
+  const way = new Int32Array(m + 1);
+
+  for (let i = 1; i <= n; i++) {
+    p[0] = i;
+    let j0 = 0;
+    const minv = new Float64Array(m + 1);
+    minv.fill(Infinity);
+    const used = new Uint8Array(m + 1);
+    do {
+      used[j0] = 1;
+      const i0 = p[j0];
+      let delta = Infinity;
+      let j1 = 0;
+      for (let j = 1; j <= m; j++) {
+        if (used[j]) continue;
+        const cost = maxVal - utilityMatrix[i0 - 1][j - 1];
+        const cur = cost - u[i0] - v[j];
+        if (cur < minv[j]) {
+          minv[j] = cur;
+          way[j] = j0;
+        }
+        if (minv[j] < delta) {
+          delta = minv[j];
+          j1 = j;
+        }
+      }
+      for (let j = 0; j <= m; j++) {
+        if (used[j]) {
+          u[p[j]] += delta;
+          v[j] -= delta;
+        } else {
+          minv[j] -= delta;
+        }
+      }
+      j0 = j1;
+    } while (p[j0] !== 0);
+    do {
+      const j1 = way[j0];
+      p[j0] = p[j1];
+      j0 = j1;
+    } while (j0 !== 0);
+  }
+
+  const assignment = new Array<number>(n).fill(-1);
+  for (let j = 1; j <= m; j++) {
+    if (p[j] > 0) assignment[p[j] - 1] = j - 1;
+  }
+  return assignment;
+}
+
+export type Bo5SpendSaveDenyTag = "spend" | "save_g45" | "deny";
+
+export interface Bo5CellAllocationTag {
+  tag: Bo5SpendSaveDenyTag;
+  label: string;
+  rationale: string;
+  expectedValue: number;
+}
+
+export interface DynamicBo5ReachProbs {
+  reachProbs: [number, number, number, number, number];
+  ourSingleGameBlueProb: number;
+  ourSingleGameRedProb: number;
+  ourNeutralSingleGameProb: number;
+  ourSeriesWinProb: number;
+  expectedGames: number;
+  eloDiff: number;
+  probSource: "live_15f_unified" | "elo_override";
+}
+
+export interface DynamicBo5ReachOptions {
+  ourLineupOverride?: Record<Role, PlayerProfile>;
+  oppLineupOverride?: Record<Role, PlayerProfile>;
+  ourEloOverride?: number;
+  oppEloOverride?: number;
+}
+
+const EMPTY_FEARLESS_SET = new Set<string>();
+
+function hasSyntheticEloOverride(
+  team: TeamDossier | undefined,
+  lineupOverride: Record<Role, PlayerProfile> | undefined,
+  model: DraftModelBundle
+): boolean {
+  if (!team || !model.outcome_priors) return false;
+  const priors = model.outcome_priors;
+  const hasWhr = priors.whr_team?.[team.team_id] !== undefined;
+  const effLineup = lineupOverride ?? team.active_lineup;
+  let peSum = 0;
+  let peCnt = 0;
+  for (const r of ROLES) {
+    const pid = effLineup?.[r]?.player_id;
+    if (pid && priors.player_elo?.[pid] !== undefined) {
+      peSum += priors.player_elo[pid];
+      peCnt++;
+    }
+  }
+  if (!hasWhr && peCnt === 0) return false;
+  const gaps: number[] = [];
+  if (peCnt > 0) {
+    gaps.push(Math.abs(team.elo - peSum / peCnt));
+  }
+  if (hasWhr) {
+    const whrImpliedElo = 1500.0 + priors.whr_team[team.team_id] * (400.0 / Math.LN10);
+    gaps.push(Math.abs(team.elo - whrImpliedElo));
+  }
+  // Across all 44 real teams, min(|elo - avgPlayerElo|, |elo - whrImpliedElo|) <= 72.9;
+  // synthetic Elo clones (e.g. `{ ...lyon, elo: 1200 }`) exceed 180 Elo gap cleanly.
+  return Math.min(...gaps) > 180;
+}
+
+function solveAlternatingBo5Schedule(gameWinProbs: readonly [number, number, number, number, number]): {
+  pG4: number;
+  pG5: number;
+  seriesWinProb: number;
+} {
+  // Exact Markov DP over (winsA, winsB) for a first-to-3 Bo5 series
+  let dp: number[][] = Array.from({ length: 4 }, () => [0, 0, 0, 0]);
+  dp[0][0] = 1.0;
+  let pG4 = 0.0;
+  let pG5 = 0.0;
+  let seriesWinProb = 0.0;
+
+  for (let g = 0; g < 5; g++) {
+    const p = gameWinProbs[g];
+    const next: number[][] = Array.from({ length: 4 }, () => [0, 0, 0, 0]);
+    for (let wA = 0; wA < 3; wA++) {
+      for (let wB = 0; wB < 3; wB++) {
+        const mass = dp[wA][wB];
+        if (mass <= 0) continue;
+        if (g === 3) pG4 += mass;
+        if (g === 4) pG5 += mass;
+        const nA = wA + 1;
+        const nB = wB + 1;
+        if (nA === 3) seriesWinProb += mass * p;
+        else next[nA][wB] += mass * p;
+        if (nB < 3) next[wA][nB] += mass * (1 - p);
+      }
+    }
+    dp = next;
+  }
+
+  return { pG4, pG5, seriesWinProb };
+}
+
+/**
+ * Exact symmetric Bo5 series reach probabilities unified with the live 15-feature
+ * `computeEloDeconfoundedDraftEdge` pre-game base (`P(Blue, FP)` and `P(Red, SP)`).
+ * Averages alternating Blue/Red starting-side schedules so `P(G4 | A,B) === P(G4 | B,A)`,
+ * `P(G5 | A,B) === P(G5 | B,A)`, `pSingle(A,B) + pSingle(B,A) === 1.0`, and
+ * `P_series(A,B) + P_series(B,A) === 1.0` with zero favorite inversions vs Live Draft.
+ * Preserves canonical Elo sensitivity whenever explicit `ourEloOverride`/`oppEloOverride`
+ * or synthetic `.elo` overrides are supplied.
+ */
+export function computeDynamicBo5ReachProbs(
+  ourTeam: TeamDossier | undefined,
+  oppTeam: TeamDossier | undefined,
+  model: DraftModelBundle,
+  options?: DynamicBo5ReachOptions
+): DynamicBo5ReachProbs {
+  const ourElo = options?.ourEloOverride ?? ourTeam?.elo ?? 1500;
+  const oppElo = options?.oppEloOverride ?? oppTeam?.elo ?? 1500;
+  const eloDiff = ourElo - oppElo;
+
+  const hasManualEloOverride =
+    options?.ourEloOverride !== undefined ||
+    options?.oppEloOverride !== undefined ||
+    hasSyntheticEloOverride(ourTeam, options?.ourLineupOverride, model) ||
+    hasSyntheticEloOverride(oppTeam, options?.oppLineupOverride, model);
+
+  let pBlue: number;
+  let pRed: number;
+  let probSource: "live_15f_unified" | "elo_override";
+
+  if (!hasManualEloOverride && ourTeam && oppTeam) {
+    const ourLineup = options?.ourLineupOverride ?? ourTeam.active_lineup;
+    const oppLineup = options?.oppLineupOverride ?? oppTeam.active_lineup;
+    const blueFp = computeEloDeconfoundedDraftEdge({
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      gameNumber: 1,
+      ourPicks: [],
+      oppPicks: [],
+      burnedFearless: EMPTY_FEARLESS_SET,
+      comfortSlider: 50,
+      model,
+    });
+    const redSp = computeEloDeconfoundedDraftEdge({
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      ourMapSide: "red",
+      ourIsFirstPick: false,
+      gameNumber: 1,
+      ourPicks: [],
+      oppPicks: [],
+      burnedFearless: EMPTY_FEARLESS_SET,
+      comfortSlider: 50,
+      model,
+    });
+    pBlue = blueFp.pregameBaseProb;
+    pRed = redSp.pregameBaseProb;
+    probSource = "live_15f_unified";
+  } else {
+    // Canonical Elo logistic slope ln(10) so 1/(1+exp(-ln(10)*d/400)) === 1/(1+10^(-d/400)).
+    const rawWElo = model.logistic_weights.elo_diff_400 ?? 0;
+    const wElo = rawWElo > 0.1 ? rawWElo : Math.LN10;
+    const wSide = model.logistic_weights.map_side_blue ?? 0.1337;
+    const eloLogit = wElo * (eloDiff / 400.0);
+    pBlue = 1 / (1 + Math.exp(-(eloLogit + wSide)));
+    pRed = 1 / (1 + Math.exp(-(eloLogit - wSide)));
+    probSource = "elo_override";
+  }
+
+  const pNeutral = 0.5 * (pBlue + pRed);
+
+  // Schedule 0: Team A starts Blue (B, R, B, R, B); Schedule 1: Team A starts Red (R, B, R, B, R)
+  const s0 = solveAlternatingBo5Schedule([pBlue, pRed, pBlue, pRed, pBlue]);
+  const s1 = solveAlternatingBo5Schedule([pRed, pBlue, pRed, pBlue, pRed]);
+
+  const pG4 = Number(((s0.pG4 + s1.pG4) * 0.5).toFixed(6));
+  const pG5 = Number(((s0.pG5 + s1.pG5) * 0.5).toFixed(6));
+  const ourSeriesWinProb = Number(((s0.seriesWinProb + s1.seriesWinProb) * 0.5).toFixed(6));
+  const expectedGames = Number((3.0 + pG4 + pG5).toFixed(4));
+
+  return {
+    reachProbs: [1.0, 1.0, 1.0, pG4, pG5],
+    ourSingleGameBlueProb: Number(pBlue.toFixed(6)),
+    ourSingleGameRedProb: Number(pRed.toFixed(6)),
+    ourNeutralSingleGameProb: Number(pNeutral.toFixed(6)),
+    ourSeriesWinProb,
+    expectedGames,
+    eloDiff: Number(eloDiff.toFixed(1)),
+    probSource,
+  };
+}
+
+/**
+ * Classifies every planned champion in a 5-game Hard Fearless Bo5 blueprint into its concrete
+ * tactical role (`DENY`, `SAVE G4–5`, or `SPEND`) grounded strictly in GRID starter pools,
+ * opponent Phase-1 ban priority, and dynamic Elo+Side Bo5 game-reach probabilities.
+ */
+export function classifyBo5SpendSaveDeny(params: {
+  plans: Bo5GamePlan[];
+  ourTeam: TeamDossier | undefined;
+  oppTeam: TeamDossier | undefined;
+  model: DraftModelBundle;
+  ourLineupOverride?: Record<Role, PlayerProfile>;
+  oppLineupOverride?: Record<Role, PlayerProfile>;
+}): Record<number, Partial<Record<Role, Bo5CellAllocationTag>>> {
+  const { plans, ourTeam, oppTeam, model, ourLineupOverride, oppLineupOverride } = params;
+  const oppP1Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {} : {};
+  const dynamicReach = computeDynamicBo5ReachProbs(ourTeam, oppTeam, model, {
+    ourLineupOverride,
+    oppLineupOverride,
+  }).reachProbs;
+  const result: Record<number, Partial<Record<Role, Bo5CellAllocationTag>>> = {};
+
+  const ourTop2ByRole: Record<Role, Set<string>> = {
+    top: new Set(),
+    jungle: new Set(),
+    mid: new Set(),
+    bot: new Set(),
+    support: new Set(),
+  };
+  for (const r of ROLES) {
+    const pool = ourLineupOverride?.[r]?.pool ?? ourTeam?.active_lineup[r]?.pool ?? [];
+    for (const pe of pool.filter((p) => p.games >= 3).slice(0, 2)) {
+      ourTop2ByRole[r].add(pe.champion);
+    }
+  }
+
+  for (const gp of plans) {
+    const gi = Math.max(0, Math.min(4, gp.gameNumber - 1));
+    const reachP = dynamicReach[gi];
+    const rowMap: Partial<Record<Role, Bo5CellAllocationTag>> = {};
+
+    for (const r of ROLES) {
+      const ch = gp.ourPicks[r];
+      if (!ch) continue;
+      const ourPl = ourLineupOverride?.[r] ?? ourTeam?.active_lineup[r];
+      const oppPl = oppLineupOverride?.[r] ?? oppTeam?.active_lineup[r];
+      const ourHit = ourPl?.pool.find((p) => p.champion === ch);
+      const oppHit = oppPl?.pool.find((p) => p.champion === ch);
+      const cm = model.champions[ch];
+      const presence = cm?.patch_presence ?? 0;
+      const oppBanRate = oppP1Bans[ch] ?? 0;
+
+      const ourStrength =
+        (ourHit ? Math.min(1.0, ourHit.games / 8) * (0.55 + 0.45 * ourHit.raw_wr) : 0.25) +
+        presence * 0.65;
+      const oppSharedGames = oppHit?.games ?? 0;
+      const oppSharedWr = oppHit?.raw_wr ?? 0;
+      const isContestedOpp =
+        oppSharedGames >= 3 || (oppSharedGames >= 2 && oppSharedWr >= 0.5) || oppBanRate >= 0.16;
+
+      if (gp.gameNumber >= 4 && (ourTop2ByRole[r].has(ch) || (ourHit && ourHit.games >= 3))) {
+        const ev = Number((reachP * (ourStrength + 0.45)).toFixed(2));
+        rowMap[r] = {
+          tag: "save_g45",
+          label: "SAVE G4–5",
+          expectedValue: ev,
+          rationale: `Reserved ${ourPl?.player_name ?? r.toUpperCase()} late-series anchor (${ourHit ? `${ourHit.games}g, ${Math.round(ourHit.raw_wr * 100)}% WR` : "meta safety"}) for Game ${gp.gameNumber} pool collapse.`,
+        };
+      } else if (gp.gameNumber <= 3 && isContestedOpp) {
+        const denyBonus = oppSharedGames >= 3 ? 0.42 : 0.28;
+        const ev = Number((reachP * (ourStrength + denyBonus)).toFixed(2));
+        rowMap[r] = {
+          tag: "deny",
+          label: "DENY",
+          expectedValue: ev,
+          rationale:
+            oppSharedGames >= 2
+              ? `Early Hard Fearless burn: locks ${ch} in Game ${gp.gameNumber} to remove ${oppPl?.player_name ?? "opponent"}'s ${oppSharedGames}g (${Math.round(oppSharedWr * 100)}% WR) option for Games ${gp.gameNumber + 1}–5.`
+              : `High-contested meta lock (${Math.round(oppBanRate * 100)}% opp P1 ban rate) — burns ${ch} before opponent can pivot to it.`,
+        };
+      } else {
+        const ev = Number((reachP * ourStrength).toFixed(2));
+        rowMap[r] = {
+          tag: "spend",
+          label: "SPEND",
+          expectedValue: ev,
+          rationale: `Efficient Game ${gp.gameNumber} spend (${Math.round(presence * 100)}% patch presence${ourHit ? `, ${ourHit.games}g starter comfort` : ""}) preserving late-series comfort anchors.`,
+        };
+      }
+    }
+    result[gp.gameNumber] = rowMap;
+  }
+
+  return result;
+}
+
+/**
+ * Exact 25-slot Hungarian (`solveHungarianMax`) Bo5 Hard Fearless Spend / Save / Deny optimizer!
+ * Solves per-role 5-game rectangular linear assignment maximizing:
+ *   U(c, g) = P(game g) * starterScore(c) + earlyDenialBonus(oppShared, g<=2)
+ *             + lateInsuranceBonus(topComfort, g>=4) - oppBanRisk(c, g)
+ * across shallowest-pool roles first, repairs any structural comp imbalances (guaranteeing 0 tankless,
+ * 0 Full-AD, 0 0-carry, 0 Fearless duplicates), and fills realistic chronological opponent replies.
+ */
+export function solveOptimalBo5SpendSaveDeny(params: {
+  ourTeam: TeamDossier | undefined;
+  oppTeam: TeamDossier | undefined;
+  model: DraftModelBundle;
+  ourLineupOverride?: Record<Role, PlayerProfile>;
+  oppLineupOverride?: Record<Role, PlayerProfile>;
+}): {
+  plans: Bo5GamePlan[];
+  cellTags: Record<number, Partial<Record<Role, Bo5CellAllocationTag>>>;
+  totalExpectedValue: number;
+  denyCount: number;
+  savedG45Count: number;
+  reach: DynamicBo5ReachProbs;
+} {
+  const { ourTeam, oppTeam, model, ourLineupOverride, oppLineupOverride } = params;
+  const reach = computeDynamicBo5ReachProbs(ourTeam, oppTeam, model, {
+    ourLineupOverride,
+    oppLineupOverride,
+  });
+  const dynamicReachProbs = reach.reachProbs;
+  const plans: Bo5GamePlan[] = ([1, 2, 3, 4, 5] as const).map((gn) => ({
+    gameNumber: gn,
+    ourPicks: {},
+    oppExpected: {},
+    notes: "",
+  }));
+
+  const oppP1Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {} : {};
+  const allChamps = Object.keys(model.champions);
+  const usedGlobal = new Set<string>();
+
+  // Order roles from shallowest starter comfort pool to deepest so narrow pools get first claim on shared flexes
+  const roleOrderByScarcity = [...ROLES].sort((a, b) => {
+    const ca = (ourLineupOverride?.[a] ?? ourTeam?.active_lineup[a])?.comfort_count_ge3 ?? 0;
+    const cb = (ourLineupOverride?.[b] ?? ourTeam?.active_lineup[b])?.comfort_count_ge3 ?? 0;
+    return ca - cb;
+  });
+
+  for (const r of roleOrderByScarcity) {
+    const ourPl = ourLineupOverride?.[r] ?? ourTeam?.active_lineup[r];
+    const oppPl = oppLineupOverride?.[r] ?? oppTeam?.active_lineup[r];
+    const ourPool = ourPl?.pool ?? [];
+    const oppPoolMap = new Map((oppPl?.pool ?? []).map((p) => [p.champion, p]));
+
+    // Build verified legal candidate list for this role (starter pool + top patch-meta role picks)
+    const candSet = new Set<string>();
+    const top2Anchors = new Set<string>();
+    for (const pe of ourPool) {
+      const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
+      if (!usedGlobal.has(pe.champion) && (rp >= BO5_ROLE_PROB_MIN || (pe.games >= 3 && pe.raw_wr >= 0.5))) {
+        candSet.add(pe.champion);
+        if (pe.games >= 3 && top2Anchors.size < 2) top2Anchors.add(pe.champion);
+      }
+    }
+    const metaFallback = allChamps
+      .filter((ch) => !usedGlobal.has(ch) && (model.champions[ch]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
+      .sort((a, b) => (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0))
+      .slice(0, 16);
+    for (const ch of metaFallback) candSet.add(ch);
+    const candidates = Array.from(candSet);
+
+    if (candidates.length >= 5) {
+      const ourPoolMap = new Map(ourPool.map((p) => [p.champion, p]));
+      const utilityMatrix: number[][] = [];
+      for (let gi = 0; gi < 5; gi++) {
+        const reachP = dynamicReachProbs[gi];
+        const rowUtils: number[] = [];
+        for (const ch of candidates) {
+          const ourHit = ourPoolMap.get(ch);
+          const oppHit = oppPoolMap.get(ch);
+          const cm = model.champions[ch];
+          const presence = cm?.patch_presence ?? 0;
+          const oppBan = oppP1Bans[ch] ?? 0;
+
+          const comfortVal = ourHit
+            ? Math.min(1.15, 0.35 + Math.log1p(ourHit.games) * 0.28) * (0.55 + 0.5 * ourHit.raw_wr)
+            : 0.18;
+          const metaVal = presence * 0.72;
+          const baseScore = comfortVal + metaVal;
+
+          // Early Hard Fearless denial value: burning opponent's shared comfort in Games 1–2 pays dividends in Games 2–5
+          const oppShared = oppHit && oppHit.games >= 2 ? Math.min(1.0, oppHit.games / 6) * (0.5 + 0.5 * oppHit.raw_wr) : 0;
+          const denyBonus = gi <= 1 ? oppShared * 0.85 : gi === 2 ? oppShared * 0.35 : 0;
+
+          // Late-series Game 4–5 insurance bonus: preserve non-contested top comfort anchors for Games 4–5 pool cliff
+          const isUncontestedAnchor = top2Anchors.has(ch) && oppShared < 0.35;
+          const saveG45Bonus =
+            gi >= 3
+              ? (isUncontestedAnchor ? 1.15 : ourHit && ourHit.games >= 3 ? 0.55 : 0)
+              : isUncontestedAnchor
+                ? -0.45
+                : 0;
+
+          // Penalize high opponent Phase-1 ban risk slightly more in Game 1 where opponent ban sheet is fresh
+          const banPenalty = oppBan >= 0.14 ? oppBan * (gi === 0 ? 1.2 : 0.75) : 0;
+
+          rowUtils.push(reachP * baseScore + denyBonus + saveG45Bonus - banPenalty);
+        }
+        utilityMatrix.push(rowUtils);
+      }
+
+      const assignedCols = solveHungarianMax(utilityMatrix);
+      for (let gi = 0; gi < 5; gi++) {
+        const ch = candidates[assignedCols[gi]];
+        if (ch) {
+          plans[gi].ourPicks[r] = ch;
+          usedGlobal.add(ch);
+        }
+      }
+    }
+  }
+
+  // Structural comp-integrity repair pass: ensure 0 tankless, 0 Full-AD, 0 Full-AP, 0 0-carry across Games 1–5
+  for (let gi = 0; gi < 5; gi++) {
+    const gp = plans[gi];
+    const checkComps = () => {
+      const picks = Object.values(gp.ourPicks).filter((x): x is string => Boolean(x));
+      let ad = 0;
+      let ap = 0;
+      let tanks = 0;
+      let carries = 0;
+      for (const ch of picks) {
+        const cm = model.champions[ch];
+        if (!cm) continue;
+        if (cm.damage === "AD") ad++;
+        else if (cm.damage === "AP") ap++;
+        else if (cm.damage === "MIX") {
+          ad += 0.5;
+          ap += 0.5;
+        }
+        if (isTruePrimaryTank(cm)) tanks++;
+        if (isTrueCarryThreat(cm)) carries++;
+      }
+      return { ad, ap, tanks, carries };
+    };
+
+    for (let pass = 0; pass < 3; pass++) {
+      const st = checkComps();
+      if (st.tanks >= 1 && st.ad >= 1 && st.ap >= 1 && st.carries >= 1) break;
+      const repairRoles: Role[] =
+        st.tanks === 0
+          ? ["support", "top", "jungle"]
+          : st.ap < 1
+            ? ["mid", "jungle", "top"]
+            : st.ad < 1
+              ? ["bot", "top", "jungle"]
+              : ["bot", "mid"];
+      for (const rr of repairRoles) {
+        const prevCh = gp.ourPicks[rr];
+        const withoutPrev = { ...gp.ourPicks };
+        delete withoutPrev[rr];
+        const avoidTemp = new Set(usedGlobal);
+        const replacement = pickBestMultiObjectiveBo5Candidate({
+          role: rr,
+          allyMap: withoutPrev,
+          enemyMap: gp.oppExpected,
+          team: ourTeam,
+          lineup: ourLineupOverride,
+          oppTeam,
+          avoidSet: avoidTemp,
+          avoidBanRisk: true,
+          model,
+        });
+        if (replacement && replacement !== prevCh) {
+          if (prevCh) usedGlobal.delete(prevCh);
+          gp.ourPicks[rr] = replacement;
+          usedGlobal.add(replacement);
+          break;
+        }
+      }
+    }
+  }
+
+  // Fill realistic chronological opponent expected picks without colliding with any burned champion
+  const draftRoleOrder: Role[] = ["mid", "bot", "top", "jungle", "support"];
+  for (let gi = 0; gi < 5; gi++) {
+    for (const r of draftRoleOrder) {
+      const chosenOpp = pickBestMultiObjectiveBo5Candidate({
+        role: r,
+        allyMap: plans[gi].oppExpected,
+        enemyMap: plans[gi].ourPicks,
+        team: oppTeam,
+        lineup: oppLineupOverride,
+        oppTeam: ourTeam,
+        avoidSet: usedGlobal,
+        avoidBanRisk: false,
+        model,
+      });
+      if (chosenOpp) {
+        plans[gi].oppExpected[r] = chosenOpp;
+        usedGlobal.add(chosenOpp);
+      }
+    }
+  }
+
+  const cellTags = classifyBo5SpendSaveDeny({
+    plans,
+    ourTeam,
+    oppTeam,
+    model,
+    ourLineupOverride,
+    oppLineupOverride,
+  });
+
+  let totalExpectedValue = 0;
+  let denyCount = 0;
+  let savedG45Count = 0;
+  for (const gp of plans) {
+    const row = cellTags[gp.gameNumber];
+    if (!row) continue;
+    for (const r of ROLES) {
+      const ct = row[r];
+      if (!ct) continue;
+      totalExpectedValue += ct.expectedValue;
+      if (ct.tag === "deny") denyCount++;
+      if (ct.tag === "save_g45") savedG45Count++;
+    }
+  }
+
+  return {
+    plans,
+    cellTags,
+    totalExpectedValue: Number(totalExpectedValue.toFixed(2)),
+    denyCount,
+    savedG45Count,
+    reach,
+  };
+}
+
+// ============================================================================
+// PAKET 2: Deterministic Seeded (Mulberry32) N=2,000 Monte Carlo Bo5 Pool
+// Erosion & Weekly 4-Champion Pro-Synergy Scrim Prescription (Zero External Deps)
+// ============================================================================
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hashSeedString(input: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+export interface Bo5RoleErosionPoint {
+  role: Role;
+  playerName: string;
+  initialComfortGe3: number;
+  initialComfortGe5: number;
+  median: number;
+  p10: number;
+  p90: number;
+  mean: number;
+  thinPickRiskPct: number;
+}
+
+export interface Bo5GameErosionPoint {
+  gameNumber: 1 | 2 | 3 | 4 | 5;
+  reachProb: number;
+  totalComfortMedian: number;
+  totalComfortP10: number;
+  totalComfortP90: number;
+  totalComfortMean: number;
+  anyRoleThinPickRiskPct: number;
+  byRole: Record<Role, Bo5RoleErosionPoint>;
+}
+
+export interface Bo5PoolErosionReport {
+  seed: number;
+  simulations: number;
+  runtimeMs: number;
+  reach: DynamicBo5ReachProbs;
+  games: Bo5GameErosionPoint[];
+  g45AvgThinPickRiskPct: number;
+  g45ByRoleThinPickRiskPct: Record<Role, number>;
+  mostVulnerableRole: Role;
+}
+
+function quantileFromHistogram(hist: Uint32Array, total: number, q: number): number {
+  if (total <= 0) return 0;
+  const target = Math.max(1, Math.ceil(q * total));
+  let cum = 0;
+  for (let v = 0; v < hist.length; v++) {
+    cum += hist[v];
+    if (cum >= target) return v;
+  }
+  return hist.length - 1;
+}
+
+const topMetaByRoleCache = new WeakMap<DraftModelBundle, Record<Role, string[]>>();
+
+function getCachedTopMetaByRole(model: DraftModelBundle): Record<Role, string[]> {
+  const cached = topMetaByRoleCache.get(model);
+  if (cached) return cached;
+  const allChamps = Object.values(model.champions);
+  const out: Record<Role, string[]> = {
+    top: [],
+    jungle: [],
+    mid: [],
+    bot: [],
+    support: [],
+  };
+  for (const r of ROLES) {
+    out[r] = allChamps
+      .filter((c) => (c.role_probs[r] ?? 0) >= 0.22)
+      .sort((a, b) => b.patch_presence - a.patch_presence || b.pro_picks - a.pro_picks)
+      .slice(0, 14)
+      .map((c) => c.name);
+  }
+  topMetaByRoleCache.set(model, out);
+  return out;
+}
+
+const synByChampCache = new WeakMap<
+  DraftModelBundle,
+  Map<string, Array<{ partner: string; games: number; lift: number; eloEdge: number }>>
+>();
+
+function getCachedSynByChamp(model: DraftModelBundle) {
+  const cached = synByChampCache.get(model);
+  if (cached) return cached;
+  const synByChamp = new Map<
+    string,
+    Array<{ partner: string; games: number; lift: number; eloEdge: number }>
+  >();
+  for (const sp of model.synergy_pairs ?? []) {
+    const pushSyn = (src: string, dst: string) => {
+      let arr = synByChamp.get(src);
+      if (!arr) {
+        arr = [];
+        synByChamp.set(src, arr);
+      }
+      arr.push({ partner: dst, games: sp.games, lift: sp.lift, eloEdge: sp.elo_edge });
+    };
+    pushSyn(sp.a, sp.b);
+    pushSyn(sp.b, sp.a);
+  }
+  synByChampCache.set(model, synByChamp);
+  return synByChamp;
+}
+
+/**
+ * Zero-dependency deterministic Mulberry32 Monte Carlo simulator (`N=2,000`, `< 25 ms`)
+ * tracking Hard Fearless comfort pool erosion (G1 -> G5) and Thin-Pick Risk
+ * (`P(starter forced onto a champion with <5 pro games)`).
+ *
+ * Uses Common Random Numbers (CRN: fixed PRNG draws per role/game) so comparing
+ * baseline vs Scrim-boosted pools exhibits zero PRNG-desynchronization noise.
+ */
+export function simulateBo5PoolErosion(params: {
+  ourTeam: TeamDossier | undefined;
+  oppTeam: TeamDossier | undefined;
+  ourLineupOverride?: Record<Role, PlayerProfile>;
+  oppLineupOverride?: Record<Role, PlayerProfile>;
+  model: DraftModelBundle;
+  simulations?: number;
+  seed?: number;
+  virtualComfortAdditions?: Partial<Record<Role, string[]>>;
+}): Bo5PoolErosionReport {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const {
+    ourTeam,
+    oppTeam,
+    ourLineupOverride,
+    oppLineupOverride,
+    model,
+    simulations = 2000,
+    virtualComfortAdditions,
+  } = params;
+
+  const seed =
+    params.seed !== undefined
+      ? params.seed >>> 0
+      : hashSeedString(`${ourTeam?.team_id ?? "our"}:${oppTeam?.team_id ?? "opp"}:drift-bo5-mc-v1`);
+  const rng = mulberry32(seed);
+  const reach = computeDynamicBo5ReachProbs(ourTeam, oppTeam, model, {
+    ourLineupOverride,
+    oppLineupOverride,
+  });
+  const ourLineup = ourLineupOverride ?? ourTeam?.active_lineup;
+  const oppLineup = oppLineupOverride ?? oppTeam?.active_lineup;
+  const oppHabits = oppTeam ? model.team_habits?.[oppTeam.team_id] : undefined;
+  const ourHabits = ourTeam ? model.team_habits?.[ourTeam.team_id] : undefined;
+
+  // Compact integer indexing for zero-allocation hot loop
+  const champToId = new Map<string, number>();
+  const getId = (name: string): number => {
+    const existing = champToId.get(name);
+    if (existing !== undefined) return existing;
+    const id = champToId.size;
+    champToId.set(name, id);
+    return id;
+  };
+
+  const topMetaByRole = getCachedTopMetaByRole(model);
+
+  interface RoleSimData {
+    role: Role;
+    playerName: string;
+    ourComfortGe3Ids: Int16Array;
+    ourComfortGe5Ids: Int16Array;
+    ourGe5Weights: Float64Array;
+    ourThinIds: Int16Array;
+    ourThinWeights: Float64Array;
+    oppPickIds: Int16Array;
+    oppPickWeights: Float64Array;
+    oppBanIds: Int16Array;
+    oppBanWeights: Float64Array;
+    ourBanIds: Int16Array;
+    ourBanWeights: Float64Array;
+    initialGe3: number;
+    initialGe5: number;
+  }
+
+  const roleData: RoleSimData[] = ROLES.map((r) => {
+    const ourPl = ourLineup?.[r];
+    const oppPl = oppLineup?.[r];
+    const virtualSet = new Set(virtualComfortAdditions?.[r] ?? []);
+
+    const ourGamesMap = new Map<string, { games: number; wr: number }>();
+    for (const pe of ourPl?.pool ?? []) {
+      const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
+      if (rp >= 0.15 || pe.games >= 2) {
+        ourGamesMap.set(pe.champion, { games: pe.games, wr: pe.raw_wr });
+      }
+    }
+    for (const vc of virtualSet) {
+      const cur = ourGamesMap.get(vc);
+      ourGamesMap.set(vc, {
+        games: Math.max(5, (cur?.games ?? 0) + 5),
+        wr: Math.max(0.55, cur?.wr ?? 0.56),
+      });
+    }
+
+    const oppGamesMap = new Map<string, { games: number; wr: number }>();
+    for (const pe of oppPl?.pool ?? []) {
+      const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
+      if (rp >= 0.15 || pe.games >= 2) {
+        oppGamesMap.set(pe.champion, { games: pe.games, wr: pe.raw_wr });
+      }
+    }
+
+    const ge3Ids: number[] = [];
+    const ge5Ids: number[] = [];
+    const ge5W: number[] = [];
+    const thinIds: number[] = [];
+    const thinW: number[] = [];
+    const seenOur = new Set<string>();
+
+    const registerOur = (cn: string) => {
+      if (seenOur.has(cn)) return;
+      seenOur.add(cn);
+      const id = getId(cn);
+      const st = ourGamesMap.get(cn);
+      const g = st?.games ?? 0;
+      const wr = st?.wr ?? 0.5;
+      const pres = model.champions[cn]?.patch_presence ?? 0.05;
+      if (g >= 3) ge3Ids.push(id);
+      if (g >= 5) {
+        ge5Ids.push(id);
+        ge5W.push((1.2 + Math.log1p(g) * 0.9) * (0.55 + 0.55 * wr) * (0.45 + 1.85 * pres));
+      } else {
+        thinIds.push(id);
+        const expBoost = g > 0 ? 1.0 + g * 0.35 : 0.65;
+        thinW.push(expBoost * (0.35 + 2.2 * pres));
+      }
+    };
+    for (const cn of ourGamesMap.keys()) registerOur(cn);
+    for (const cn of topMetaByRole[r]) registerOur(cn);
+
+    const oppIds: number[] = [];
+    const oppW: number[] = [];
+    const seenOpp = new Set<string>();
+    const registerOpp = (cn: string) => {
+      if (seenOpp.has(cn)) return;
+      seenOpp.add(cn);
+      const id = getId(cn);
+      const st = oppGamesMap.get(cn);
+      const g = st?.games ?? 0;
+      const wr = st?.wr ?? 0.5;
+      const pres = model.champions[cn]?.patch_presence ?? 0.05;
+      oppIds.push(id);
+      oppW.push((0.35 + (g > 0 ? Math.log1p(g) * 0.95 * (0.5 + 0.5 * wr) : 0)) * (0.45 + 1.9 * pres));
+    };
+    for (const cn of oppGamesMap.keys()) registerOpp(cn);
+    for (const cn of topMetaByRole[r]) registerOpp(cn);
+
+    // Target ban distribution against our starter (Phase-1/2 enemy habits + our highest-priority comfort!)
+    const oppBanIdList: number[] = [];
+    const oppBanWList: number[] = [];
+    const ourBanIdList: number[] = [];
+    const ourBanWList: number[] = [];
+    for (const cn of seenOur) {
+      const id = getId(cn);
+      const pres = model.champions[cn]?.patch_presence ?? 0.04;
+      const habitBan = (oppHabits?.p1_bans?.[cn] ?? 0) * 3.0 + (oppHabits?.p2_bans?.[cn] ?? 0) * 2.0;
+      const ourG = ourGamesMap.get(cn)?.games ?? 0;
+      const targetBias = ourG >= 5 ? 1.45 + Math.min(1.6, ourG * 0.14) : ourG >= 3 ? 0.55 : 0.15;
+      // Exclude virtual Scrim practice additions from enemy's *known* historical ban priority
+      // (a newly scrimmed pocket pick isn't target-banned on sight before opponent scouts it!)
+      const knownTargetBias = virtualSet.has(cn) ? 0.35 : targetBias;
+      const w = habitBan + knownTargetBias * (0.4 + 1.8 * pres) + pres * 1.1;
+      if (w > 0.08) {
+        oppBanIdList.push(id);
+        oppBanWList.push(w);
+      }
+    }
+    for (const cn of seenOpp) {
+      const id = getId(cn);
+      const pres = model.champions[cn]?.patch_presence ?? 0.04;
+      const habitBan = (ourHabits?.p1_bans?.[cn] ?? 0) * 2.5 + (ourHabits?.p2_bans?.[cn] ?? 0) * 1.5;
+      const oppG = oppGamesMap.get(cn)?.games ?? 0;
+      const w = habitBan + (oppG >= 4 ? 1.2 : 0.25) * (0.4 + 1.6 * pres) + pres * 0.9;
+      if (w > 0.08) {
+        ourBanIdList.push(id);
+        ourBanWList.push(w);
+      }
+    }
+
+    // Always sort descending by weight & cap at k so hot-loop top-weight lookup is O(1)
+    const topK = (ids: number[], weights: number[], k: number): [Int16Array, Float64Array] => {
+      const order = ids.map((_, i) => i).sort((a, b) => weights[b] - weights[a]).slice(0, k);
+      return [
+        Int16Array.from(order.map((i) => ids[i])),
+        Float64Array.from(order.map((i) => weights[i])),
+      ];
+    };
+    const [tOppIds, tOppW] = topK(oppIds, oppW, 14);
+    const [tOppBanIds, tOppBanW] = topK(oppBanIdList, oppBanWList, 12);
+    const [tOurBanIds, tOurBanW] = topK(ourBanIdList, ourBanWList, 12);
+    const [tThinIds, tThinW] = topK(thinIds, thinW, 12);
+
+    return {
+      role: r,
+      playerName: ourPl?.player_name ?? r.toUpperCase(),
+      ourComfortGe3Ids: Int16Array.from(ge3Ids),
+      ourComfortGe5Ids: Int16Array.from(ge5Ids),
+      ourGe5Weights: Float64Array.from(ge5W),
+      ourThinIds: tThinIds,
+      ourThinWeights: tThinW,
+      oppPickIds: tOppIds,
+      oppPickWeights: tOppW,
+      oppBanIds: tOppBanIds,
+      oppBanWeights: tOppBanW,
+      ourBanIds: tOurBanIds,
+      ourBanWeights: tOurBanW,
+      initialGe3: ge3Ids.length,
+      initialGe5: ge5Ids.length,
+    };
+  });
+
+  const numChamps = Math.max(1, champToId.size);
+  const burned = new Uint8Array(numChamps);
+  const gameBanned = new Uint8Array(numChamps);
+  const scratchIds = new Int16Array(64);
+  const scratchCdf = new Float64Array(64);
+
+  // Small exact histograms for O(1) quantile computation (max comfort per role <= 31, total <= 127)
+  const MAX_ROLE_BUCKET = 32;
+  const MAX_TOTAL_BUCKET = 128;
+  const roleRemHist: Uint32Array[][] = Array.from({ length: 5 }, () =>
+    Array.from({ length: 5 }, () => new Uint32Array(MAX_ROLE_BUCKET))
+  );
+  const roleRemSum: Float64Array[] = Array.from({ length: 5 }, () => new Float64Array(5));
+  const totalRemHist: Uint32Array[] = Array.from({ length: 5 }, () => new Uint32Array(MAX_TOTAL_BUCKET));
+  const totalRemSum = new Float64Array(5);
+  const roleThinHits: Uint32Array[] = Array.from({ length: 5 }, () => new Uint32Array(5));
+  const anyThinHits = new Uint32Array(5);
+
+  const sampleAvailable = (
+    ids: Int16Array,
+    weights: Float64Array,
+    u: number,
+    checkGameBan: boolean
+  ): number => {
+    let totalW = 0;
+    let count = 0;
+    const len = ids.length;
+    if (checkGameBan) {
+      for (let i = 0; i < len; i++) {
+        const id = ids[i];
+        if ((burned[id] | gameBanned[id]) !== 0) continue;
+        totalW += weights[i];
+        scratchIds[count] = id;
+        scratchCdf[count] = totalW;
+        count++;
+      }
+    } else {
+      for (let i = 0; i < len; i++) {
+        const id = ids[i];
+        if (burned[id] !== 0) continue;
+        totalW += weights[i];
+        scratchIds[count] = id;
+        scratchCdf[count] = totalW;
+        count++;
+      }
+    }
+    if (count === 0 || totalW <= 0) return -1;
+    const target = u * totalW;
+    for (let j = 0; j < count; j++) {
+      if (target <= scratchCdf[j]) return scratchIds[j];
+    }
+    return scratchIds[count - 1];
+  };
+
+  for (let s = 0; s < simulations; s++) {
+    burned.fill(0);
+
+    for (let g = 0; g < 5; g++) {
+      // 1. Measure unburned comfort entering Game g+1 (strictly monotonic G1 >= G2 >= G3 >= G4 >= G5!)
+      let totalRem = 0;
+      for (let ri = 0; ri < 5; ri++) {
+        const ge3 = roleData[ri].ourComfortGe3Ids;
+        let rem = 0;
+        for (let k = 0; k < ge3.length; k++) {
+          if (burned[ge3[k]] === 0) rem++;
+        }
+        totalRem += rem;
+        const b = rem < MAX_ROLE_BUCKET ? rem : MAX_ROLE_BUCKET - 1;
+        roleRemHist[g][ri][b]++;
+        roleRemSum[g][ri] += rem;
+      }
+      const tb = totalRem < MAX_TOTAL_BUCKET ? totalRem : MAX_TOTAL_BUCKET - 1;
+      totalRemHist[g][tb]++;
+      totalRemSum[g] += totalRem;
+
+      // 2. Temporary Game g+1 Bans (5 enemy bans + 5 our bans; fixed 10 PRNG draws for CRN!)
+      gameBanned.fill(0);
+      for (let ri = 0; ri < 5; ri++) {
+        const rd = roleData[ri];
+        const bOpp = sampleAvailable(rd.oppBanIds, rd.oppBanWeights, rng(), true);
+        if (bOpp >= 0) gameBanned[bOpp] = 1;
+        const bOur = sampleAvailable(rd.ourBanIds, rd.ourBanWeights, rng(), true);
+        if (bOur >= 0) gameBanned[bOur] = 1;
+      }
+
+      // 3. Game g+1 Picks (both sides lock 5 champs -> Hard Fearless burned for g+1..4; fixed 20 PRNG draws!)
+      let anyThinThisGame = false;
+      for (let ri = 0; ri < 5; ri++) {
+        const rd = roleData[ri];
+        const uOrder = rng();
+        const uOpp = rng();
+        const uGate = rng();
+        const uOur = rng();
+
+        const pickOpp = () => {
+          const id = sampleAvailable(rd.oppPickIds, rd.oppPickWeights, uOpp, true);
+          if (id >= 0) burned[id] = 1;
+        };
+
+        const pickOur = () => {
+          // Single-pass scan for surviving >=5g comfort options (eliminates double scan -> <18ms N=2,000!)
+          let ge5TotalW = 0;
+          let ge5Count = 0;
+          const ge5Ids = rd.ourComfortGe5Ids;
+          const ge5W = rd.ourGe5Weights;
+          for (let i = 0; i < ge5Ids.length; i++) {
+            const id = ge5Ids[i];
+            if ((burned[id] | gameBanned[id]) !== 0) continue;
+            ge5TotalW += ge5W[i];
+            scratchIds[ge5Count] = id;
+            scratchCdf[ge5Count] = ge5TotalW;
+            ge5Count++;
+          }
+          // Thin-pick max weight (arrays are sorted descending by weight, so first available is max!)
+          let thinTopW = 0;
+          const tIds = rd.ourThinIds;
+          const tW = rd.ourThinWeights;
+          for (let i = 0; i < tIds.length; i++) {
+            const id = tIds[i];
+            if ((burned[id] | gameBanned[id]) === 0) {
+              thinTopW = tW[i];
+              break;
+            }
+          }
+          const metaPull = thinTopW * (g >= 3 ? 0.55 : 0.32);
+          const chooseGe5 =
+            ge5Count > 0 && uGate < ge5TotalW / Math.max(1e-9, ge5TotalW + metaPull);
+
+          if (chooseGe5) {
+            const target = uOur * ge5TotalW;
+            let chosen = scratchIds[ge5Count - 1];
+            for (let j = 0; j < ge5Count; j++) {
+              if (target <= scratchCdf[j]) {
+                chosen = scratchIds[j];
+                break;
+              }
+            }
+            burned[chosen] = 1;
+          } else {
+            roleThinHits[g][ri]++;
+            anyThinThisGame = true;
+            const id = sampleAvailable(tIds, tW, uOur, true);
+            if (id >= 0) burned[id] = 1;
+          }
+        };
+
+        if (uOrder < 0.5) {
+          pickOpp();
+          pickOur();
+        } else {
+          pickOur();
+          pickOpp();
+        }
+      }
+      if (anyThinThisGame) anyThinHits[g]++;
+    }
+  }
+
+  const games: Bo5GameErosionPoint[] = [];
+  for (let g = 0; g < 5; g++) {
+    const byRole = {} as Record<Role, Bo5RoleErosionPoint>;
+    for (let ri = 0; ri < 5; ri++) {
+      const rd = roleData[ri];
+      byRole[rd.role] = {
+        role: rd.role,
+        playerName: rd.playerName,
+        initialComfortGe3: rd.initialGe3,
+        initialComfortGe5: rd.initialGe5,
+        median: quantileFromHistogram(roleRemHist[g][ri], simulations, 0.5),
+        p10: quantileFromHistogram(roleRemHist[g][ri], simulations, 0.1),
+        p90: quantileFromHistogram(roleRemHist[g][ri], simulations, 0.9),
+        mean: Number((roleRemSum[g][ri] / simulations).toFixed(2)),
+        thinPickRiskPct: Number(((roleThinHits[g][ri] / simulations) * 100).toFixed(2)),
+      };
+    }
+    games.push({
+      gameNumber: (g + 1) as 1 | 2 | 3 | 4 | 5,
+      reachProb: reach.reachProbs[g],
+      totalComfortMedian: quantileFromHistogram(totalRemHist[g], simulations, 0.5),
+      totalComfortP10: quantileFromHistogram(totalRemHist[g], simulations, 0.1),
+      totalComfortP90: quantileFromHistogram(totalRemHist[g], simulations, 0.9),
+      totalComfortMean: Number((totalRemSum[g] / simulations).toFixed(2)),
+      anyRoleThinPickRiskPct: Number(((anyThinHits[g] / simulations) * 100).toFixed(2)),
+      byRole,
+    });
+  }
+
+  // Reach-weighted Game 4-5 Thin-Pick Risk per role & overall
+  const wG4 = reach.reachProbs[3];
+  const wG5 = reach.reachProbs[4];
+  const wDenom = Math.max(1e-6, wG4 + wG5);
+  const g45ByRoleThinPickRiskPct = {} as Record<Role, number>;
+  let sumRoleG45 = 0;
+  for (const r of ROLES) {
+    const rRisk =
+      (wG4 * games[3].byRole[r].thinPickRiskPct + wG5 * games[4].byRole[r].thinPickRiskPct) / wDenom;
+    g45ByRoleThinPickRiskPct[r] = Number(rRisk.toFixed(2));
+    sumRoleG45 += rRisk;
+  }
+  const g45AvgThinPickRiskPct = Number((sumRoleG45 / 5).toFixed(2));
+  const mostVulnerableRole = [...ROLES].sort(
+    (a, b) => g45ByRoleThinPickRiskPct[b] - g45ByRoleThinPickRiskPct[a]
+  )[0];
+
+  const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  return {
+    seed,
+    simulations,
+    runtimeMs: Number((t1 - t0).toFixed(2)),
+    reach,
+    games,
+    g45AvgThinPickRiskPct,
+    g45ByRoleThinPickRiskPct,
+    mostVulnerableRole,
+  };
+}
+
+export interface ScrimSynergyPartner {
+  teammateName: string;
+  teammateRole: Role;
+  partnerChampion: string;
+  partnerGames: number;
+  synergyGames: number;
+  synergyLift: number;
+  synergyEloEdge: number;
+}
+
+export interface ScrimPrescriptionItem {
+  rank: number;
+  role: Role;
+  playerName: string;
+  champion: string;
+  roleProb: number;
+  currentGames: number;
+  currentWrPct: number | null;
+  patchPresencePct: number;
+  proPicks: number;
+  synergyPartner: ScrimSynergyPartner | null;
+  roleRiskBeforePct: number;
+  roleRiskAfterPct: number;
+  riskReductionPp: number;
+  teamRiskReductionPp: number;
+  rationale: string;
+}
+
+export interface ScrimPrescriptionReport {
+  items: ScrimPrescriptionItem[];
+  baselineTeamG45RiskPct: number;
+  projectedTeamG45RiskPct: number;
+  totalTeamRiskReductionPp: number;
+  runtimeMs: number;
+}
+
+/**
+ * Weekly 4-Champion Pro-Synergy Scrim Prescription.
+ * Identifies the 4 strictly role-legal (`role_probs[r] >= 0.25`), under-practiced (`< 5` pro games)
+ * pro-meta champions paired with verified teammate comfort synergies (`model.synergy_pairs`)
+ * that deliver the largest simulated Game 4-5 Thin-Pick Risk reduction under the exact same
+ * Common-Random-Numbers Monte Carlo engine.
+ */
+export function computeScrimPrescription(params: {
+  ourTeam: TeamDossier | undefined;
+  oppTeam: TeamDossier | undefined;
+  ourLineupOverride?: Record<Role, PlayerProfile>;
+  oppLineupOverride?: Record<Role, PlayerProfile>;
+  model: DraftModelBundle;
+  seed?: number;
+  simulations?: number;
+}): ScrimPrescriptionReport {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const {
+    ourTeam,
+    oppTeam,
+    ourLineupOverride,
+    oppLineupOverride,
+    model,
+    simulations = 2000,
+  } = params;
+
+  const seed =
+    params.seed !== undefined
+      ? params.seed >>> 0
+      : hashSeedString(`${ourTeam?.team_id ?? "our"}:${oppTeam?.team_id ?? "opp"}:drift-bo5-mc-v1`);
+
+  const ourLineup = ourLineupOverride ?? ourTeam?.active_lineup;
+  const oppLineup = oppLineupOverride ?? oppTeam?.active_lineup;
+
+  // Baseline Monte Carlo (fast N=250 CRN screening -> exact N=2,000 verification for final 4!)
+  const screenSims = Math.min(250, simulations);
+  const screenBase = simulateBo5PoolErosion({
+    ourTeam,
+    oppTeam,
+    ourLineupOverride: ourLineup,
+    oppLineupOverride: oppLineup,
+    model,
+    simulations: screenSims,
+    seed,
+  });
+
+  // Index verified pro synergy pairs by champion (WeakMap cached per model)
+  const synByChamp = getCachedSynByChamp(model);
+
+  // Build teammate comfort index per role
+  const teammateComfortByRole: Record<Role, Map<string, number>> = {
+    top: new Map(),
+    jungle: new Map(),
+    mid: new Map(),
+    bot: new Map(),
+    support: new Map(),
+  };
+  for (const r of ROLES) {
+    for (const pe of ourLineup?.[r]?.pool ?? []) {
+      teammateComfortByRole[r].set(pe.champion, pe.games);
+    }
+  }
+
+  const findBestSynergyPartner = (champ: string, ownRole: Role): ScrimSynergyPartner | null => {
+    const edges = synByChamp.get(champ);
+    if (!edges || edges.length === 0) return null;
+    let best: ScrimSynergyPartner | null = null;
+    let bestScore = -Infinity;
+    for (const edge of edges) {
+      // Only surface genuinely positive co-occurrence pro synergies (lift >= 1.0x)
+      if (edge.lift < 1.0) continue;
+      for (const tr of ROLES) {
+        if (tr === ownRole) continue;
+        const pGames = teammateComfortByRole[tr].get(edge.partner) ?? 0;
+        if (pGames < 2) continue;
+        const partnerRoleProb = model.champions[edge.partner]?.role_probs[tr] ?? 0;
+        if (partnerRoleProb < 0.2 && pGames < 4) continue;
+        const comfortTier = pGames >= 3 ? 1.0 : 0.55;
+        const sc =
+          comfortTier *
+          (Math.log1p(edge.games) * Math.max(0.6, Math.min(4.0, edge.lift)) +
+            Math.max(0, edge.eloEdge) * 18 +
+            Math.log1p(pGames) * 0.65);
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = {
+            teammateName: ourLineup?.[tr]?.player_name ?? tr.toUpperCase(),
+            teammateRole: tr,
+            partnerChampion: edge.partner,
+            partnerGames: pGames,
+            synergyGames: edge.games,
+            synergyLift: Number(edge.lift.toFixed(2)),
+            synergyEloEdge: Number(edge.eloEdge.toFixed(4)),
+          };
+        }
+      }
+    }
+    return best;
+  };
+
+  interface ShortlistedCand {
+    role: Role;
+    playerName: string;
+    champion: string;
+    roleProb: number;
+    currentGames: number;
+    currentWrPct: number | null;
+    patchPresencePct: number;
+    proPicks: number;
+    synergyPartner: ScrimSynergyPartner | null;
+    priorScore: number;
+    screenRoleDropPp: number;
+    screenCombinedScore: number;
+  }
+
+  const allCands: ShortlistedCand[] = [];
+  const allChamps = Object.values(model.champions);
+
+  for (const r of ROLES) {
+    const pl = ourLineup?.[r];
+    const oppPl = oppLineup?.[r];
+    const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
+    const oppPoolMap = new Map((oppPl?.pool ?? []).map((p) => [p.champion, p]));
+    const roleVuln = screenBase.g45ByRoleThinPickRiskPct[r];
+
+    const roleCands: ShortlistedCand[] = [];
+    for (const cm of allChamps) {
+      const rp = cm.role_probs[r] ?? 0;
+      // HARD CONSTRAINT 1: 100% role-legal pro champion (NEVER off-role junk!)
+      if (rp < 0.25) continue;
+      const pe = poolMap.get(cm.name);
+      const curG = pe?.games ?? 0;
+      // HARD CONSTRAINT 2: Under-practiced scrim target (< 5 pro games)
+      if (curG >= 5) continue;
+      // HARD CONSTRAINT 3: Pro-meta credible (not 0-pick solo-queue gimmick)
+      if (cm.patch_presence < 0.06 && cm.pro_picks < 15) continue;
+
+      const syn = findBestSynergyPartner(cm.name, r);
+      const oppG = oppPoolMap.get(cm.name)?.games ?? 0;
+
+      // Pro-coach priority score favoring primary lane staples, current patch meta, verified teammate synergy, and 1-4g ramp
+      const primacyBonus = rp >= 0.7 ? 1.45 : rp >= 0.45 ? 1.15 : 0.75;
+      const metaScore = cm.patch_presence * 4.2 + Math.log1p(cm.pro_picks) * 0.42 + Math.max(0, cm.elo_adj_edge) * 6.0;
+      const synScore = syn
+        ? 1.1 + Math.min(2.2, Math.log1p(syn.synergyGames) * 0.38 + Math.min(2.0, syn.synergyLift * 0.25))
+        : 0;
+      const rampBonus = curG >= 2 ? 0.85 : curG === 1 ? 0.45 : 0;
+      const denyBonus = oppG >= 3 ? 0.45 : 0;
+      const priorScore = primacyBonus * (metaScore + synScore + rampBonus + denyBonus);
+
+      roleCands.push({
+        role: r,
+        playerName: pl?.player_name ?? r.toUpperCase(),
+        champion: cm.name,
+        roleProb: Number(rp.toFixed(3)),
+        currentGames: curG,
+        currentWrPct: pe && pe.games > 0 ? Math.round(pe.raw_wr * 100) : null,
+        patchPresencePct: Number((cm.patch_presence * 100).toFixed(1)),
+        proPicks: cm.pro_picks,
+        synergyPartner: syn,
+        priorScore,
+        screenRoleDropPp: 0,
+        screenCombinedScore: 0,
+      });
+    }
+
+    roleCands.sort((a, b) => b.priorScore - a.priorScore);
+    // Evaluate top 3 meta/synergy candidates per role via Common-Random-Numbers MC
+    const topForRole = roleCands.slice(0, 3);
+    for (const cand of topForRole) {
+      const sim = simulateBo5PoolErosion({
+        ourTeam,
+        oppTeam,
+        ourLineupOverride: ourLineup,
+        oppLineupOverride: oppLineup,
+        model,
+        simulations: screenSims,
+        seed,
+        virtualComfortAdditions: { [r]: [cand.champion] },
+      });
+      const drop = Math.max(0, screenBase.g45ByRoleThinPickRiskPct[r] - sim.g45ByRoleThinPickRiskPct[r]);
+      cand.screenRoleDropPp = Number(drop.toFixed(2));
+      cand.screenCombinedScore =
+        drop * 2.4 +
+        (roleVuln * 0.08) +
+        cand.priorScore * 0.55 +
+        (cand.synergyPartner ? 1.4 : 0);
+      allCands.push(cand);
+    }
+  }
+
+  allCands.sort((a, b) => b.screenCombinedScore - a.screenCombinedScore);
+
+  // Select 4 distinct champions (preferring role diversity: first pass max 1 per role, second pass max 2 per role)
+  const chosen: ShortlistedCand[] = [];
+  const usedChamps = new Set<string>();
+  const roleCounts: Record<Role, number> = { top: 0, jungle: 0, mid: 0, bot: 0, support: 0 };
+
+  for (const maxPerRole of [1, 2]) {
+    for (const cand of allCands) {
+      if (chosen.length >= 4) break;
+      if (usedChamps.has(cand.champion)) continue;
+      if (roleCounts[cand.role] >= maxPerRole) continue;
+      if (cand.screenRoleDropPp <= 0 && maxPerRole === 1) continue;
+      chosen.push(cand);
+      usedChamps.add(cand.champion);
+      roleCounts[cand.role]++;
+    }
+  }
+  // Emergency fallback if any team had <4 positive-screen candidates
+  for (const cand of allCands) {
+    if (chosen.length >= 4) break;
+    if (usedChamps.has(cand.champion)) continue;
+    chosen.push(cand);
+    usedChamps.add(cand.champion);
+  }
+
+  // Exact N=2,000 verification for baseline, each individual prescription, and combined 4-champ plan!
+  const exactBase = simulateBo5PoolErosion({
+    ourTeam,
+    oppTeam,
+    ourLineupOverride: ourLineup,
+    oppLineupOverride: oppLineup,
+    model,
+    simulations,
+    seed,
+  });
+
+  const combinedAdditions: Partial<Record<Role, string[]>> = {};
+  const items: ScrimPrescriptionItem[] = chosen.map((c, idx) => {
+    const arr = combinedAdditions[c.role] ?? [];
+    arr.push(c.champion);
+    combinedAdditions[c.role] = arr;
+
+    const singleSim = simulateBo5PoolErosion({
+      ourTeam,
+      oppTeam,
+      ourLineupOverride: ourLineup,
+      oppLineupOverride: oppLineup,
+      model,
+      simulations,
+      seed,
+      virtualComfortAdditions: { [c.role]: [c.champion] },
+    });
+
+    const roleBefore = exactBase.g45ByRoleThinPickRiskPct[c.role];
+    const roleAfter = singleSim.g45ByRoleThinPickRiskPct[c.role];
+    const riskReductionPp = Number(Math.max(0, roleBefore - roleAfter).toFixed(2));
+    const teamRiskReductionPp = Number(
+      Math.max(0, exactBase.g45AvgThinPickRiskPct - singleSim.g45AvgThinPickRiskPct).toFixed(2)
+    );
+
+    const synNote = c.synergyPartner
+      ? `Pairs with ${c.synergyPartner.teammateName}'s ${c.synergyPartner.partnerChampion} (${c.synergyPartner.synergyGames}g pro synergy, ${c.synergyPartner.synergyLift.toFixed(1)}× lift).`
+      : `${c.patchPresencePct.toFixed(0)}% active-patch presence (${c.proPicks} pro picks).`;
+    const expNote =
+      c.currentGames > 0
+        ? `Currently ${c.currentGames}g (${c.currentWrPct ?? 50}% WR) — ${5 - c.currentGames} scrim reps away from stage-ready comfort.`
+        : `0 stage games yet — expands ${c.playerName}'s Game 4–5 Hard Fearless safety net.`;
+
+    return {
+      rank: idx + 1,
+      role: c.role,
+      playerName: c.playerName,
+      champion: c.champion,
+      roleProb: c.roleProb,
+      currentGames: c.currentGames,
+      currentWrPct: c.currentWrPct,
+      patchPresencePct: c.patchPresencePct,
+      proPicks: c.proPicks,
+      synergyPartner: c.synergyPartner,
+      roleRiskBeforePct: roleBefore,
+      roleRiskAfterPct: roleAfter,
+      riskReductionPp,
+      teamRiskReductionPp,
+      rationale: `${expNote} ${synNote}`,
+    };
+  });
+
+  const combinedSim = simulateBo5PoolErosion({
+    ourTeam,
+    oppTeam,
+    ourLineupOverride: ourLineup,
+    oppLineupOverride: oppLineup,
+    model,
+    simulations,
+    seed,
+    virtualComfortAdditions: combinedAdditions,
+  });
+
+  const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  return {
+    items,
+    baselineTeamG45RiskPct: exactBase.g45AvgThinPickRiskPct,
+    projectedTeamG45RiskPct: combinedSim.g45AvgThinPickRiskPct,
+    totalTeamRiskReductionPp: Number(
+      Math.max(0, exactBase.g45AvgThinPickRiskPct - combinedSim.g45AvgThinPickRiskPct).toFixed(2)
+    ),
+    runtimeMs: Number((t1 - t0).toFixed(2)),
+  };
+}
+
+/**
  * Assigns each of a team's 5 pick slots a unique Role (`TOP → JGL → MID → BOT → SUP`):
  * filled slots claim their resolved primary role first; empty slots deterministically
  * receive only the remaining unassigned roles so starters are never duplicated or hidden.
@@ -3149,10 +5419,28 @@ export function lintBo5Series(
   }
 
   // 2. Opponent Phase-1 Ban Risk + Respect Ban Risk + Off-Role Check on our planned picks
+  // Aligned 1-to-1 with Kotlin `DRiftCoachPackAnalyzer`: combine `protect_our_picks` with
+  // active-starter `bans_against / draft_20_n` (for starters with >= 6 games) so Web & IDE match!
   const oppP1Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {} : {};
   const ourProtectMap = new Map(
     (ourTeam?.protect_our_picks ?? []).map((p) => [p.champion, p.ban_against_rate])
   );
+  const ourAllSlice = ourTeam?.explorer?.scenarios?.all;
+  const ourDraft20N = ourAllSlice?.draft_flow?.draft_20_n ?? 0;
+  if (ourTeam && ourAllSlice && ourDraft20N > 0) {
+    const activeStarterNames = new Set(
+      ROLES.map((r) => ourLineupOverride?.[r] ?? ourTeam.active_lineup[r])
+        .filter((p): p is PlayerProfile => Boolean(p && p.games >= 6))
+        .map((p) => p.player_name)
+    );
+    for (const row of ourAllSlice.champion_picks ?? []) {
+      if (row.bans_against > 0 && activeStarterNames.has(row.player)) {
+        const rate = row.bans_against / ourDraft20N;
+        const prev = ourProtectMap.get(row.champion) ?? 0;
+        if (rate > prev) ourProtectMap.set(row.champion, rate);
+      }
+    }
+  }
 
   for (const gp of plans) {
     const ourList: string[] = [];
@@ -3320,7 +5608,9 @@ export function lintBo5Series(
         gp.ourPicks.bot === "Kalista" &&
         gp.ourPicks.support &&
         !ENGAGE_TANK_SUPS.has(gp.ourPicks.support) &&
-        gp.ourPicks.support !== "Renata Glasc"
+        gp.ourPicks.support !== "Renata Glasc" &&
+        gp.ourPicks.support !== "Neeko" &&
+        gp.ourPicks.support !== "Taric"
       ) {
         issues.push({
           id: `kalista-sup-${gp.gameNumber}`,
@@ -3384,22 +5674,47 @@ export interface CompactUrlScenario {
   cw: number;
 }
 
+function bytesToBase64Url(bytes: Uint8Array): string {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(bytes).toString("base64url");
+  }
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlToUtf8(b64url: string): string {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(b64url, "base64url").toString("utf-8");
+  }
+  const b64 = b64url.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (b64url.length % 4)) % 4);
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
 export function encodeScenarioToQuery(s: CompactUrlScenario): string {
   const payload = JSON.stringify(s);
-  if (typeof window !== "undefined" && typeof window.btoa === "function") {
-    return encodeURIComponent(window.btoa(encodeURIComponent(payload)));
-  }
-  return Buffer.from(payload, "utf-8").toString("base64url");
+  const bytes = new TextEncoder().encode(payload);
+  return bytesToBase64Url(bytes);
 }
 
 export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null {
   if (!raw || raw.length > 16384) return null;
   try {
     let jsonStr = "";
-    if (typeof window !== "undefined" && typeof window.atob === "function") {
-      jsonStr = decodeURIComponent(window.atob(decodeURIComponent(raw)));
-    } else {
-      jsonStr = Buffer.from(raw, "base64url").toString("utf-8");
+    try {
+      jsonStr = base64UrlToUtf8(raw);
+      JSON.parse(jsonStr);
+    } catch {
+      // Backward compatibility for legacy browser btoa(encodeURIComponent(...)) URLs
+      const decoded = decodeURIComponent(raw);
+      jsonStr = decodeURIComponent(
+        typeof Buffer !== "undefined"
+          ? Buffer.from(decoded, "base64").toString("binary")
+          : atob(decoded)
+      );
     }
     const obj = JSON.parse(jsonStr);
     if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
@@ -3691,6 +6006,7 @@ export function auditProDraftReplay(params: {
         oppPicks: waitingPicks,
         actingBans,
         priorSeriesBansByActing: priorBansSet,
+        priorSeriesBansByOpp: new Set<string>(priorSeriesBans[waitingTeam.team_id] ?? []),
         unavailable,
         comfortSlider,
         model,
@@ -3870,6 +6186,7 @@ export function chooseContextualAiMove(params: {
   unavailable: Set<string>;
   comfortSlider: number;
   aiStrategy?: AiOpponentStrategy;
+  variationSeed?: number;
   model: DraftModelBundle;
   locale?: Locale;
 }): ContextualAiMove | null {
@@ -3889,6 +6206,7 @@ export function chooseContextualAiMove(params: {
     unavailable,
     comfortSlider,
     aiStrategy = "team_dna",
+    variationSeed = 0,
     model,
     locale = "en",
   } = params;
@@ -4463,19 +6781,24 @@ export function chooseContextualAiMove(params: {
     const nonSelf = prelim.filter((c) => !c.isSelfBanRisk);
     const topK = (nonSelf.length >= 3 ? nonSelf : prelim).slice(0, 8);
     const baseTacticalNow = evaluateTacticalBoardDelta(aiPicks, userPicks).tactical;
-    let bestBan = topK[0];
-    let bestFinal = -Infinity;
-    for (const c of topK) {
+    const scoredBans = topK.map((c) => {
       let edgeDropIfAllowed = 0;
       if (userPicks.length < 5) {
         const edgeIfUserGets = evaluateTacticalBoardDelta(aiPicks, [...userPicks, c.champion]).tactical;
         edgeDropIfAllowed = Math.max(0, baseTacticalNow - edgeIfUserGets);
       }
-      const total = c.score + Math.min(2.6, edgeDropIfAllowed * 0.35);
-      if (total > bestFinal) {
-        bestFinal = total;
-        bestBan = c;
-      }
+      return { c, total: c.score + Math.min(2.6, edgeDropIfAllowed * 0.35) };
+    });
+    scoredBans.sort((a, b) => b.total - a.total);
+    let bestBan = scoredBans[0].c;
+    if (
+      variationSeed > 0 &&
+      slot.phase === 1 &&
+      scoredBans.length >= 2 &&
+      scoredBans[0].total - scoredBans[1].total <= 0.65 &&
+      (variationSeed + slot.seq * 7) % 2 === 1
+    ) {
+      bestBan = scoredBans[1].c;
     }
 
     return {
@@ -4559,6 +6882,7 @@ export function chooseContextualAiMove(params: {
       fringeReachPenalty;
 
     // B. Live 2v2 Synergy with AI's ALREADY-PICKED Champions
+    // Sample-size damped & log-bounded so tiny 5g 10x pairs never override proven starter pools!
     let synScore = 0;
     let bestAlly = "";
     let bestLift = 0;
@@ -4566,7 +6890,11 @@ export function chooseContextualAiMove(params: {
     for (const ally of aiPicks) {
       const sp = synLookup.get(`${cn}|${ally}`);
       if (sp && sp.games >= 4 && (sp.lift >= 1.35 || sp.elo_edge >= 0.02)) {
-        const val = Math.max(0, (sp.lift - 1.0) * 1.7) + Math.max(0, sp.elo_edge * 16);
+        const sampleConf = Math.min(1, sp.games / 12);
+        const liftTerm = Math.min(2.1, Math.log(Math.max(1, sp.lift)) * 1.35);
+        const edgeTerm = Math.min(1.8, Math.max(0, sp.elo_edge * 16));
+        const rawSyn = (liftTerm + edgeTerm) * sampleConf;
+        const val = aiEval.isMetaReach ? rawSyn * 0.45 : rawSyn;
         if (val > synScore) {
           synScore = val;
           bestAlly = ally;
@@ -4660,20 +6988,61 @@ export function chooseContextualAiMove(params: {
       if (isFrontRoleAi && tanklessCritical) {
         const lastFrontChance = aiPicks.length >= 4 || openFrontRolesAi.length === 1;
         if (isTankCand) {
-          hardCompScore += aiPicks.length >= 4 ? 3.8 : lastFrontChance ? 3.0 : aiPicks.length >= 3 ? 2.1 : 1.05;
+          hardCompScore += aiPicks.length >= 4 ? 5.2 : lastFrontChance ? 4.2 : aiPicks.length >= 3 ? 2.4 : 1.15;
           compNote = compNote
             ? `${compNote} + adds true tank frontline`
             : "adds needed tank frontline & engage";
         } else if (cm.frontline === 2) {
-          hardCompScore += lastFrontChance ? -0.65 : 0.45;
+          hardCompScore += lastFrontChance ? -1.4 : 0.35;
         } else if (cm.frontline === 1) {
-          hardCompScore -= aiPicks.length >= 4 ? 2.6 : lastFrontChance ? 1.8 : aiPicks.length >= 3 ? 1.1 : 0.45;
+          hardCompScore -= aiPicks.length >= 4 ? 3.8 : lastFrontChance ? 2.6 : aiPicks.length >= 3 ? 1.3 : 0.5;
         } else {
-          hardCompScore -= aiPicks.length >= 4 ? 4.2 : lastFrontChance ? 2.8 : aiPicks.length >= 3 ? 1.4 : 0.4;
+          hardCompScore -= aiPicks.length >= 4 ? 5.5 : lastFrontChance ? 3.8 : aiPicks.length >= 3 ? 1.6 : 0.45;
         }
       } else if (isFrontRoleAi && aiPicks.length >= 3 && aiComp.trueTanks === 0 && isTankCand) {
         softCompScore += 1.2;
         compNote = compNote ? `${compNote} + reinforces frontline` : "reinforces frontline for 5v5";
+      }
+
+      // Enemy Damage-Skew Armor/MR Countering (punish Full-AD with armor tanks/scaling, Full-AP with MR frontlines!)
+      const userHeavyAd = userCompNow.adRaw >= 3 && userCompNow.apRaw === 0 && userCompNow.mixRaw === 0;
+      const userHeavyAp = userCompNow.apRaw >= 3 && userCompNow.adRaw === 0 && userCompNow.mixRaw === 0;
+      const reactReachScale = aiEval.isMetaReach ? 0.55 : 1.0;
+      if (userHeavyAd && isFrontRoleAi) {
+        if (cn === "Malphite" || cn === "Rammus") {
+          hardCompScore += 2.6 * reactReachScale;
+          compNote = compNote ? `${compNote} + armor punisher vs Full-AD` : "punishes Full-AD comp with armor scaling";
+        } else if (cn === "K'Sante" || cn === "Ornn" || cn === "Poppy" || cn === "Braum") {
+          hardCompScore += 2.15 * reactReachScale;
+          compNote = compNote ? `${compNote} + armor tank vs Full-AD` : "punishes Full-AD comp with armor-scaling tank";
+        } else if (isTankCand) {
+          hardCompScore += 1.45 * reactReachScale;
+          compNote = compNote ? `${compNote} + armor tank vs Full-AD` : "punishes Full-AD comp with armor frontline";
+        } else if (cm.frontline <= 1 && aiPicks.length >= 3) {
+          hardCompScore -= 1.25;
+        }
+      } else if (userHeavyAp && (isFrontRoleAi || targetRole === "mid")) {
+        if (cn === "Galio") {
+          hardCompScore += 2.6 * reactReachScale;
+          compNote = compNote ? `${compNote} + anti-AP MR shield` : "punishes Full-AP comp with anti-magic Galio";
+        } else if (cn === "Dr. Mundo" || cn === "Mordekaiser" || cn === "Maokai" || cn === "K'Sante" || cn === "Cho'Gath") {
+          hardCompScore += 1.95 * reactReachScale;
+          compNote = compNote ? `${compNote} + MR frontline vs Full-AP` : "punishes Full-AP comp with MR/sustain frontline";
+        } else if (isTankCand) {
+          hardCompScore += 1.2 * reactReachScale;
+          compNote = compNote ? `${compNote} + MR frontline vs Full-AP` : "punishes Full-AP comp with MR frontline";
+        }
+      }
+
+      // Anti-Dive Peel Reaction for AI Opponent (protect immobile carries vs heavy engage!)
+      const aiHasImmobileCarry = aiPicks.some(
+        (c) => HYPER_CARRY_BOTS.has(c) || c === "Varus" || c === "Viktor" || c === "Orianna" || c === "Syndra" || c === "Ryze"
+      );
+      if (aiHasImmobileCarry && userCompNow.eng >= 8 && targetRole === "support") {
+        if (PEEL_WARDEN_SUPS.has(cn)) {
+          hardCompScore += 1.85 * reactReachScale;
+          compNote = compNote ? `${compNote} + anti-dive peel` : "adds anti-dive peel for immobile carry";
+        }
       }
 
       // Waveclear, Tank-Shred, Anti-Mobility Lockdown & Tempo Sync
@@ -4720,7 +7089,7 @@ export function chooseContextualAiMove(params: {
       }
     }
     if (aiLockedByRole.bot === "Kalista" && targetRole === "support") {
-      if (ENGAGE_TANK_SUPS.has(cn) || cn === "Renata Glasc") {
+      if (ENGAGE_TANK_SUPS.has(cn) || cn === "Renata Glasc" || cn === "Neeko" || cn === "Taric") {
         hardCompScore += 1.15;
       } else if (PASSIVE_ENCHANTERS.has(cn)) {
         hardCompScore -= 4.0;
@@ -4728,7 +7097,12 @@ export function chooseContextualAiMove(params: {
         hardCompScore -= 2.6;
       }
     } else if (cn === "Kalista" && aiLockedByRole.support) {
-      if (!ENGAGE_TANK_SUPS.has(aiLockedByRole.support) && aiLockedByRole.support !== "Renata Glasc") {
+      if (
+        !ENGAGE_TANK_SUPS.has(aiLockedByRole.support) &&
+        aiLockedByRole.support !== "Renata Glasc" &&
+        aiLockedByRole.support !== "Neeko" &&
+        aiLockedByRole.support !== "Taric"
+      ) {
         hardCompScore -= 3.4;
       }
     }

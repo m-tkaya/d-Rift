@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -25,7 +25,7 @@ import { isTeamTagRedundant, SectionHeading, SegmentedTabs, StageReveal, TeamCre
 import { Term } from "./Term";
 import { ROLES } from "@/lib/draft-engine";
 import { filterFilmPerspectiveRows } from "@/lib/film-room";
-import { roleLabel, t } from "@/lib/i18n";
+import { archetypeLabel, roleLabel, t } from "@/lib/i18n";
 import { downloadCsvFile, formatPlayerDirectoryCsv } from "@/lib/pro-coach";
 import {
   getChampionAliases,
@@ -471,12 +471,17 @@ export function PlayerIntelligenceView({
       .map((x) => x.p);
   }, [teamsIndex.players_directory, dirTier1Only, dirRole, dirRegion, dirQuery, dirSort]);
 
+  const globalReqRef = useRef(0);
+  const [showAllDirRows, setShowAllDirRows] = useState(false);
+
   const handleOpenGlobalPlayer = async (entry: PlayerDirectoryEntry) => {
+    const reqId = ++globalReqRef.current;
     setPlayerSeasonFilter("all");
     setPlayerEventFilter("ALL");
     onEnsureFilmLoaded?.();
     setLoadingGlobal(true);
     const td = await onFetchTeam(entry.team_id);
+    if (reqId !== globalReqRef.current) return;
     setLoadingGlobal(false);
     if (!td) return;
     const pl = td.active_lineup[entry.role];
@@ -525,6 +530,18 @@ export function PlayerIntelligenceView({
       ? [
           {
             label: t(locale, "metric_xpd14"),
+            tooltip: (() => {
+              const parts: string[] = [];
+              if (ourPl.xpd14_n !== undefined && ourPl.xpd14_n < ourPl.games) {
+                parts.push(`${ourPl.player_name}: n=${ourPl.xpd14_n}/${ourPl.games}g`);
+              }
+              if (oppPl.xpd14_n !== undefined && oppPl.xpd14_n < oppPl.games) {
+                parts.push(`${oppPl.player_name}: n=${oppPl.xpd14_n}/${oppPl.games}g`);
+              }
+              return parts.length > 0
+                ? `Synchronized XP@14 differential (${parts.join(" · ")})`
+                : undefined;
+            })(),
             ourVal: ourPl.avg_xpd14,
             oppVal: oppPl.avg_xpd14,
             baseVal: 0,
@@ -1401,7 +1418,7 @@ export function PlayerIntelligenceView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.05]">
-                {filteredDirectory.slice(0, 60).map((p) => (
+                {(showAllDirRows ? filteredDirectory : filteredDirectory.slice(0, 60)).map((p) => (
                   <tr
                     key={`${p.team_id}-${p.player_id}-${p.role}`}
                     onClick={() => handleOpenGlobalPlayer(p)}
@@ -1473,6 +1490,20 @@ export function PlayerIntelligenceView({
               </tbody>
             </table>
           </div>
+          {filteredDirectory.length > 60 && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3 text-[12px]">
+              <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
+                Showing {showAllDirRows ? filteredDirectory.length : 60} of {filteredDirectory.length} players
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAllDirRows((v) => !v)}
+                className="tactical-btn rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-3 py-1 text-[11.5px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
+              >
+                {showAllDirRows ? "Show Top 60" : `Show All ${filteredDirectory.length} Players`}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1765,7 +1796,7 @@ export function PlayerIntelligenceView({
 
                 {filmMode === "full_corpus" &&
                 inspectedPlayerFilm &&
-                (playerEventFilter !== "ALL" || playerSeasonFilter !== "all") ? (
+                inspectedPlayerFilm.poolRows.length > 0 ? (
                   <div className="overflow-x-auto max-w-full">
                     <table className="w-full text-left font-mono text-[11.5px] tabular-nums">
                       <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
@@ -1883,7 +1914,9 @@ export function PlayerIntelligenceView({
                       {Math.round((model.champions[matrixChamp]?.patch_presence ?? 0) * 100)}%
                     </strong>{" "}
                     · {model.champions[matrixChamp]?.damage ?? "MIX"} ·{" "}
-                    {model.champions[matrixChamp]?.archetype}
+                    {model.champions[matrixChamp]?.archetype
+                      ? archetypeLabel(model.champions[matrixChamp].archetype, locale)
+                      : "—"}
                   </div>
                 </div>
               </div>
@@ -1926,11 +1959,11 @@ export function PlayerIntelligenceView({
             <div className="bento-card rounded-[26px] p-5 space-y-3 min-w-0">
               <SectionHeading
                 title={`${t(locale, "matrix_best_counters")} ${matrixChamp}`}
-                subtitle="Elo-deconfounded win edge & lane GD@14 (n≥3)"
+                subtitle="Elo-deconfounded win edge & lane GD@14 (n≥4)"
               />
               {matrixDetails.countersAgainstTarget.length === 0 ? (
                 <p className="text-[12px] text-[#71717A]">
-                  No 3+ game pro lane counter sample recorded.
+                  No 4+ game pro lane counter sample recorded.
                 </p>
               ) : (
                 <div className="space-y-2">

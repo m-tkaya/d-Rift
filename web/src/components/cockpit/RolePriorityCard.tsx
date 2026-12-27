@@ -22,7 +22,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
   model,
   locale,
 }: RolePriorityCardProps) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [selectedRole, setSelectedRole] = useState<Role>(report.recommendedRole);
 
   useEffect(() => {
@@ -68,7 +68,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
                 : "Opp Role Priority & Our Answer"}
             </span>
           </span>
-          <span className="text-[#E2E8F0] font-medium truncate">{report.headline}</span>
+          <span className="text-[#E2E8F0] font-medium leading-snug">{report.headline}</span>
         </div>
         <button
           type="button"

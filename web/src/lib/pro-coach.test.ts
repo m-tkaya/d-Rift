@@ -7,8 +7,11 @@ import {
   autoFillBo5Series,
   build20TurnSchedule,
   chooseContextualAiMove,
+  computeDynamicBo5ReachProbs,
   computeEloDeconfoundedDraftEdge,
   computeLiveMacroPlanRead,
+  computeScrimPrescription,
+  lintBo5Series,
   recommendSlotActions,
   resolveTeamRolesAndFlex,
 } from "./draft-engine";
@@ -20,6 +23,7 @@ import {
   buildOfficialVodUrl,
   buildOpponentLockInIntel,
   buildSeason16Whiteboard,
+  buildTurnCalibrationReceipt,
   compareDraftBranches,
   computeAllRolePinchSummary,
   computeBot2v2MatchupRead,
@@ -33,6 +37,7 @@ import {
   computeLaneMatchupReads,
   computePickStealRisk,
   computeRolePriorityAdvisor,
+  computeTwoPlyCounterReply,
   evaluateCompSynergySide,
   createScrimIntelEntry,
   createStageRule,
@@ -42,9 +47,13 @@ import {
   formatDraftReviewMarkdown,
   formatPlayerDirectoryCsv,
   formatPoolMatrixMarkdown,
+  formatScrimPrescriptionMarkdown,
   generateAutoStageRules,
   getCoachFocusLabel,
+  getScrimIntelCsvTemplate,
+  MAX_SCRIM_CSV_ROWS,
   matchesCoachGridFilter,
+  parseScrimIntelCsv,
   parseCoachPack,
   poolOverrideKey,
   primaryRoleOfChampion,
@@ -1799,9 +1808,30 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     const g2 = loadByName("G2 Esports");
     const t1 = loadByName("T1");
 
-    // DK BeryL Maokai (SUP pocket, Lucid JGL 0g) -> must NEVER return jungle counters!
-    const dkRes = resolveTeamRolesAndFlex(["Maokai"], model, dk, dk.active_lineup, "en");
+    // Genuine 1-player off-role pocket (FLY Gryffinn Shen JGL 4g, Top 0g) -> must be pocket_offrole & jungle-only counters!
+    const fly = loadByName("FlyQuest");
+    const flyRes = resolveTeamRolesAndFlex(["Shen"], model, fly, fly.active_lineup, "en");
     const t1Open = resolveTeamRolesAndFlex([], model, t1, t1.active_lineup, "en").openRoleProbs;
+    const flyIntel = buildOpponentLockInIntel({
+      oppTeam: fly,
+      oppLineup: fly.active_lineup,
+      ourTeam: t1,
+      ourLineup: t1.active_lineup,
+      oppPicks: ["Shen"],
+      oppResolved: flyRes.resolvedPicks,
+      ourOpenRoleProbs: t1Open,
+      oppOpenRoleProbs: flyRes.openRoleProbs,
+      unavailable: new Set(["Shen"]),
+      model,
+      locale: "en",
+    })!;
+    expect(flyIntel.verdict).toBe("pocket_offrole");
+    expect(flyIntel.primaryRole).toBe("jungle");
+    expect(flyIntel.bestCounters.every((c) => c.role === "jungle")).toBe(true);
+
+    // Untruncated pools: DK Maokai (BeryL 3g SUP + Lucid 1g JGL) & MKOI Varus (Myrwn 3g TOP + Supa 1g BOT)
+    // are genuine 2-player true_roster_flex with primaryRole on the dominant pocket lane!
+    const dkRes = resolveTeamRolesAndFlex(["Maokai"], model, dk, dk.active_lineup, "en");
     const dkIntel = buildOpponentLockInIntel({
       oppTeam: dk,
       oppLineup: dk.active_lineup,
@@ -1815,11 +1845,9 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       model,
       locale: "en",
     })!;
-    expect(dkIntel.verdict).toBe("pocket_offrole");
+    expect(dkIntel.verdict).toBe("true_roster_flex");
     expect(dkIntel.primaryRole).toBe("support");
-    expect(dkIntel.bestCounters.every((c) => c.role === "support")).toBe(true);
 
-    // MKOI Myrwn Varus (TOP pocket, Supa BOT 0g) -> must NEVER return bot counters!
     const mkoiRes = resolveTeamRolesAndFlex(["Varus"], model, mkoi, mkoi.active_lineup, "en");
     const g2Open = resolveTeamRolesAndFlex([], model, g2, g2.active_lineup, "en").openRoleProbs;
     const mkoiIntel = buildOpponentLockInIntel({
@@ -1835,9 +1863,8 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       model,
       locale: "en",
     })!;
-    expect(mkoiIntel.verdict).toBe("pocket_offrole");
+    expect(mkoiIntel.verdict).toBe("true_roster_flex");
     expect(mkoiIntel.primaryRole).toBe("top");
-    expect(mkoiIntel.bestCounters.every((c) => c.role === "top")).toBe(true);
 
     // VIT Aatrox (Naak Nako TOP + Lyncas JGL) -> true_roster_flex shows counters for BOTH lanes!
     const vitRes = resolveTeamRolesAndFlex(["Aatrox"], model, vit, vit.active_lineup, "en");
@@ -3058,11 +3085,18 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     const vsFiora = runGuard(["Orianna", "Xin Zhao", "Varus", "Alistar"], ["Fiora", "Vi", "Taliyah", "Kai'Sa", "Rell"], 18);
     expect(["K'Sante", "Gnar", "Ambessa", "Jax"]).toContain(vsFiora[0].champion);
 
-    // 3. Bot 2v2 trait-driven style & prio calibration
+    // 3. Bot 2v2 trait-driven style & prio calibration (pass explicit bot/support overrides so
+    //    roster-specific top pockets like C9 Thanatos Varus don't pull Varus out of Bot lane!)
     const read2v2 = (ourBot: string, ourSup: string, oppBot: string, oppSup: string) =>
       computeBot2v2MatchupRead({
-        ourResolved: resolveTeamRolesAndFlex([ourBot, ourSup], model, c9).resolvedPicks,
-        oppResolved: resolveTeamRolesAndFlex([oppBot, oppSup], model, lyon).resolvedPicks,
+        ourResolved: resolveTeamRolesAndFlex([ourBot, ourSup], model, c9, c9.active_lineup, "en", {
+          [ourBot]: "bot",
+          [ourSup]: "support",
+        }).resolvedPicks,
+        oppResolved: resolveTeamRolesAndFlex([oppBot, oppSup], model, lyon, lyon.active_lineup, "en", {
+          [oppBot]: "bot",
+          [oppSup]: "support",
+        }).resolvedPicks,
         ourTeam: c9,
         oppTeam: lyon,
         model,
@@ -3259,5 +3293,552 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       }
     }
     expect(losingProtectCount).toBe(0);
+  });
+
+  it("Sprint 2 Pro-Coach Regressions: Phase-2 Combo Breaker bans, Enemy 4-AD armor reaction, Anti-Dive peel, Fake-Tank closure, Seraphine AP Bot, and G4 package quality", () => {
+    // 1a. Phase-2 Ban Advisor breaks Xayah + Rakan even if Rakan is in our own pool!
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const b4Slot = sched[12]; // Phase-2 Ban
+    const oppXayahPicks = ["K'Sante", "Vi", "Xayah"];
+    const ourP1Picks = ["Gnar", "Xin Zhao", "Orianna"];
+    const unavXayah = new Set([...oppXayahPicks, ...ourP1Picks, "Azir", "Rumble", "Nocturne", "Varus", "Kalista", "Corki"]);
+    const rawXayahBans = recommendSlotActions({
+      slot: b4Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: ourP1Picks,
+      oppPicks: oppXayahPicks,
+      unavailable: unavXayah,
+      comfortSlider: 50,
+      model,
+      limit: 16,
+      locale: "en",
+    });
+    const oppResX = resolveTeamRolesAndFlex(oppXayahPicks, model, lyon, lyon.active_lineup, "en");
+    const ourResX = resolveTeamRolesAndFlex(ourP1Picks, model, c9, c9.active_lineup, "en");
+    const guardedXayahBans = applyCoachBanDisplayGuard({
+      suggestions: rawXayahBans,
+      ourTeam: c9,
+      ourLineup: c9.active_lineup,
+      oppOpenRoleProbs: oppResX.openRoleProbs,
+      ourPicks: ourP1Picks,
+      oppPicks: oppXayahPicks,
+      ourResolved: ourResX.resolvedPicks,
+      unavailable: unavXayah,
+      slotPhase: 2,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(guardedXayahBans[0].champion).toBe("Rakan");
+
+    // 1b. Phase-2 Ban Advisor into Kalista demotes passive enchanter Lulu below engage supports
+    const oppKalistaPicks = ["K'Sante", "Vi", "Kalista"];
+    const unavKal = new Set([...oppKalistaPicks, ...ourP1Picks, "Azir", "Rumble", "Nocturne", "Varus", "Xayah", "Corki"]);
+    const rawKalBans = recommendSlotActions({
+      slot: b4Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: ourP1Picks,
+      oppPicks: oppKalistaPicks,
+      unavailable: unavKal,
+      comfortSlider: 50,
+      model,
+      limit: 16,
+      locale: "en",
+    });
+    const oppResK = resolveTeamRolesAndFlex(oppKalistaPicks, model, lyon, lyon.active_lineup, "en");
+    const guardedKalBans = applyCoachBanDisplayGuard({
+      suggestions: rawKalBans,
+      ourTeam: c9,
+      ourLineup: c9.active_lineup,
+      oppOpenRoleProbs: oppResK.openRoleProbs,
+      ourPicks: ourP1Picks,
+      oppPicks: oppKalistaPicks,
+      ourResolved: ourResX.resolvedPicks,
+      unavailable: unavKal,
+      slotPhase: 2,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(guardedKalBans[0].champion).not.toBe("Lulu");
+    expect(
+      guardedKalBans.slice(0, 5).some((s) => ["Rell", "Alistar", "Nautilus", "Braum", "Leona", "Renata Glasc"].includes(s.champion))
+    ).toBe(true);
+
+    // 2. Enemy 4-AD comp pushes primary armor frontline tanks to the top of our pick recommendations
+    const openTopSup = { top: 0.99, jungle: 0.001, mid: 0.001, bot: 0.001, support: 0.001 };
+    const vs4Ad = applyCoachPickCompGuard({
+      suggestions: [
+        { champion: "Gwen", role: "top", score: 5.0, probability: 0.25, tags: [], reason: "AP carry top" },
+        { champion: "K'Sante", role: "top", score: 4.4, probability: 0.16, tags: [], reason: "Armor tank" },
+        { champion: "Malphite", role: "top", score: 3.9, probability: 0.1, tags: [], reason: "Full-AD counter" },
+        { champion: "Sion", role: "top", score: 4.1, probability: 0.12, tags: [], reason: "Armor tank" },
+      ],
+      actingPicks: ["Vi", "Orianna", "Jinx", "Braum"],
+      oppPicks: ["Jayce", "Lee Sin", "Yone", "Caitlyn"],
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: openTopSup,
+      slotPhase: 2,
+      unavailable: new Set(["Vi", "Orianna", "Jinx", "Braum", "Jayce", "Lee Sin", "Yone", "Caitlyn"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(["Malphite", "K'Sante", "Sion", "Ornn", "Poppy", "Sejuani", "Maokai"]).toContain(vs4Ad[0].champion);
+
+    // 3. Fake-Tank Loophole Closed: Gragas & Galio have frontline=2 (is_tank=false), so squishy comps still trigger tankless guard!
+    expect(model.champions["Gragas"].frontline).toBe(2);
+    expect(model.champions["Galio"].frontline).toBe(2);
+    const onlySupOpen = { top: 0.001, jungle: 0.001, mid: 0.001, bot: 0.001, support: 0.99 };
+    const gragasSquishy = applyCoachPickCompGuard({
+      suggestions: [
+        { champion: "Karma", role: "support", score: 5.2, probability: 0.3, tags: [], reason: "Enchanter" },
+        { champion: "Nautilus", role: "support", score: 3.9, probability: 0.12, tags: [], reason: "True tank" },
+      ],
+      actingPicks: ["Gragas", "Viego", "Ahri", "Ezreal"],
+      oppPicks: ["Ornn", "Sejuani", "Azir", "Varus", "Rell"],
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: onlySupOpen,
+      slotPhase: 2,
+      unavailable: new Set(["Gragas", "Viego", "Ahri", "Ezreal", "Ornn", "Sejuani", "Azir", "Varus", "Rell"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(model.champions[gragasSquishy[0].champion].frontline).toBeGreaterThanOrEqual(3);
+
+    // 4. Anti-Dive Peel on K'Sante + Vi + Orianna + Jinx vs dive promotes peel warden support (not Bard/engage)
+    const antiDive = applyCoachPickCompGuard({
+      suggestions: [
+        { champion: "Bard", role: "support", score: 5.1, probability: 0.25, tags: [], reason: "Roam sup" },
+        { champion: "Nautilus", role: "support", score: 4.8, probability: 0.2, tags: [], reason: "Engage sup" },
+        { champion: "Renata Glasc", role: "support", score: 4.2, probability: 0.12, tags: [], reason: "Anti-dive peel" },
+        { champion: "Milio", role: "support", score: 4.1, probability: 0.11, tags: [], reason: "Disengage" },
+      ],
+      actingPicks: ["K'Sante", "Vi", "Orianna", "Jinx"],
+      oppPicks: ["Ambessa", "Nocturne", "Ahri", "Kai'Sa", "Rell"],
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: onlySupOpen,
+      slotPhase: 2,
+      unavailable: new Set(["K'Sante", "Vi", "Orianna", "Jinx", "Ambessa", "Nocturne", "Ahri", "Kai'Sa", "Rell"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(["Renata Glasc", "Milio", "Braum", "Lulu", "Tahm Kench", "Poppy", "Thresh"]).toContain(antiDive[0].champion);
+
+    // 5. Seraphine BOT counts as AP carry (no false Full-AD warning on Jayce/Wukong/Yone/Seraphine)
+    const seraphineBotAudit = applyCoachPickCompGuard({
+      suggestions: [
+        { champion: "Nautilus", role: "support", score: 4.6, probability: 0.22, tags: [], reason: "Tank sup" },
+        { champion: "Braum", role: "support", score: 4.4, probability: 0.18, tags: [], reason: "Warden sup" },
+      ],
+      actingPicks: ["Jayce", "Wukong", "Yone", "Seraphine"],
+      oppPicks: ["Ornn", "Sejuani", "Azir", "Jinx", "Rell"],
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: onlySupOpen,
+      slotPhase: 2,
+      unavailable: new Set(["Jayce", "Wukong", "Yone", "Seraphine", "Ornn", "Sejuani", "Azir", "Jinx", "Rell"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(seraphineBotAudit[0].compGuardWarning ?? "").not.toMatch(/Full-AD/i);
+
+    // 6. Deep Fearless G4 Coordinated Packages reject off-meta Nasus MID / <15 pro-game 0g fillers
+    const bo5 = autoFillBo5Series("comfort_first", c9, lyon, model);
+    const burned30 = new Set<string>();
+    for (let g = 0; g < 3; g++) {
+      for (const ch of [...Object.values(bo5[g].ourPicks), ...Object.values(bo5[g].oppExpected)]) {
+        if (ch) burned30.add(ch);
+      }
+    }
+    const g4Pkgs = computeCoordinatedCompPackages({
+      currentPicks: {},
+      oppPicks: [],
+      ourLineup: c9.active_lineup,
+      unavailable: burned30,
+      model,
+      locale: "en",
+    });
+    for (const pkg of g4Pkgs) {
+      for (const [role, ch] of Object.entries(pkg.changes)) {
+        if (!ch) continue;
+        expect(ch).not.toBe("Nasus");
+        const cm = model.champions[ch];
+        const starterG =
+          c9.active_lineup[role as Role]?.pool.find((p: { champion: string; games: number }) => p.champion === ch)
+            ?.games ?? 0;
+        if (starterG < 2) {
+          expect(cm.pro_picks).toBeGreaterThanOrEqual(15);
+        }
+      }
+    }
+  });
+
+  it("Round-2 Pro-Coach Audit Regressions: Pick #4 open-frontline guard, weakside Ezreal/Rumble, Ezreal+Lulu clash, Jinx tank-warden blueprint & Kalista+Neeko parity", () => {
+    const loadLocalTeam = (id: string): TeamDossier =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${id}.json`), "utf-8"));
+    const c9 = loadLocalTeam("47351");
+    const lyon = loadLocalTeam("54198");
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+
+    // 1. Pick #4 with 2 open frontline slots (Top + Support open): Rumble TOP must NOT get a false tankless warning
+    const s1fPicks = ["Corki", "Wukong", "Caitlyn"];
+    const s1fOpp = ["K'Sante", "Vi", "Orianna", "Varus"];
+    const s1fRes = resolveTeamRolesAndFlex(s1fPicks, model, c9, c9.active_lineup, "en");
+    const s1fRaw = recommendSlotActions({
+      slot: sched[17], // FP4
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: s1fPicks,
+      oppPicks: s1fOpp,
+      actingBans: ["Azir", "Rell", "Kalista"],
+      unavailable: new Set([...s1fPicks, ...s1fOpp, "Azir", "Rell", "Kalista"]),
+      comfortSlider: 50,
+      model,
+      limit: 24,
+      locale: "en",
+    });
+    const s1fGuarded = applyCoachPickCompGuard({
+      suggestions: s1fRaw,
+      actingPicks: s1fPicks,
+      oppPicks: s1fOpp,
+      actingResolved: s1fRes.resolvedPicks,
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: s1fRes.openRoleProbs,
+      slotPhase: 2,
+      unavailable: new Set([...s1fPicks, ...s1fOpp, "Azir", "Rell", "Kalista"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 8,
+    });
+    const rumbleCall = s1fGuarded.find((s) => s.champion === "Rumble");
+    if (rumbleCall) {
+      expect(rumbleCall.compGuardWarning ?? "").not.toMatch(/without a primary tank|tankless/i);
+    }
+
+    // 2. Weakside ADC Ezreal on Rumble + Lillia + Azir must NOT trigger "4th gold-hungry carry" warning
+    const s2aPicks = ["Rumble", "Lillia", "Azir"];
+    const s2aRes = resolveTeamRolesAndFlex(s2aPicks, model, c9, c9.active_lineup, "en");
+    const s2aRaw = recommendSlotActions({
+      slot: sched[17],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: s2aPicks,
+      oppPicks: ["Ornn", "Sejuani", "Viktor", "Jinx"],
+      actingBans: [],
+      unavailable: new Set([...s2aPicks, "Ornn", "Sejuani", "Viktor", "Jinx"]),
+      comfortSlider: 50,
+      model,
+      limit: 24,
+      locale: "en",
+    });
+    const s2aGuarded = applyCoachPickCompGuard({
+      suggestions: s2aRaw,
+      actingPicks: s2aPicks,
+      oppPicks: ["Ornn", "Sejuani", "Viktor", "Jinx"],
+      actingResolved: s2aRes.resolvedPicks,
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: s2aRes.openRoleProbs,
+      slotPhase: 2,
+      unavailable: new Set([...s2aPicks, "Ornn", "Sejuani", "Viktor", "Jinx"]),
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 10,
+    });
+    const ezrealCall = s2aGuarded.find((s) => s.champion === "Ezreal");
+    if (ezrealCall) {
+      expect(ezrealCall.compGuardWarning ?? "").not.toMatch(/4th gold-hungry/i);
+    }
+
+    // 3. Ezreal + Lulu mismatch flagged cleanly in Bot-Sup 2v2 synergy
+    const ezLulu = evaluateCompSynergySide(["Gnar", "Sejuani", "Zed", "Ezreal", "Lulu"], ["Ornn", "Vi", "Orianna", "Jinx", "Braum"], model, "en");
+    expect(ezLulu.warnings.some((w) => /Lulu.*Ezreal/i.test(w))).toBe(true);
+
+    // 4. Tankless Hyper-Carry (Jinx) vs heavy dive recommends true Tank/Warden peel (Braum/Poppy/Tahm Kench), NOT Seraphine/Nami
+    const s1dRes = resolveTeamRolesAndFlex(["Yone", "Xin Zhao", "Jinx"], model, c9, c9.active_lineup, "en");
+    const bps = computeCrossRoleCompBlueprints({
+      ourResolved: s1dRes.resolvedPicks,
+      ourOpenRoleProbs: s1dRes.openRoleProbs,
+      oppPicks: ["Ornn", "Sejuani", "Orianna", "Varus"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Yone", "Xin Zhao", "Jinx", "Ornn", "Sejuani", "Orianna", "Varus"]),
+      model,
+      locale: "en",
+    });
+    const hcBp = bps.find((b) => b.ruleId === "power_window_sync");
+    expect(hcBp).toBeDefined();
+    expect(hcBp!.options.every((o) => !["Seraphine", "Karma", "Nami"].includes(o.champion))).toBe(true);
+    expect(hcBp!.options.some((o) => ["Braum", "Poppy", "Tahm Kench"].includes(o.champion))).toBe(true);
+
+    // 5. Kalista + Neeko is recognized as a valid engage duo in BOTH comp-synergy AND lintBo5Series
+    const bo5Plan = autoFillBo5Series("comfort_first", c9, lyon, model);
+    bo5Plan[0] = {
+      ...bo5Plan[0],
+      ourPicks: { top: "Ornn", jungle: "Vi", mid: "Orianna", bot: "Kalista", support: "Neeko" },
+    };
+    const kalistaIssues = lintBo5Series(bo5Plan, c9, lyon, model, "en").filter((i) =>
+      i.id.startsWith("kalista-sup-")
+    );
+    expect(kalistaIssues).toHaveLength(0);
+  });
+
+  it("computes grounded 2-ply counter-reply reserve pinches & turn-specific empirical calibration receipts", () => {
+    const valReport = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "validation_report.json"), "utf-8")
+    );
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+
+    // 1. 2-Ply Reserve Pinch Alert: Burn all but 3 of C9 MID comfort picks so LYON banning Orianna drops reserve to 2!
+    const midComfort = c9.active_lineup.mid.pool.filter((p) => p.games >= 3).map((p) => p.champion);
+    expect(midComfort).toContain("Orianna");
+    const keep3 = new Set(midComfort.slice(0, 3));
+    keep3.add("Orianna");
+    while (keep3.size > 3) {
+      const drop = [...keep3].find((c) => c !== "Orianna");
+      if (drop) keep3.delete(drop);
+    }
+    const burnedExcept3 = new Set(midComfort.filter((c) => !keep3.has(c)));
+
+    const pinchRead = computeTwoPlyCounterReply({
+      ourActionType: "ban",
+      ourChampion: "Vi",
+      ourRole: "jungle",
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      nextOppSlot: sched[1], // SP B1
+      topOppReply: {
+        champion: "Orianna",
+        role: "mid",
+        score: 5.5,
+        probability: 0.24,
+        reason: "Respect ban",
+        tags: [],
+      },
+      unavailableAfterOurMove: new Set([...burnedExcept3, "Vi"]),
+      ourOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      model,
+      locale: "en",
+    });
+    expect(pinchRead).not.toBeNull();
+    expect(pinchRead!.severity).toBe("pinch_alert");
+    expect(pinchRead!.ourReserveAfter).toBe(2);
+    expect(pinchRead!.affectedOurRole).toBe("mid");
+    expect(pinchRead!.headline).toContain("Orianna (24%)");
+    expect(pinchRead!.headline).toContain("down to 2 picks");
+
+    // 2. 2-Ply Direct 1v1 Lane Counter Reply (verified lane_counters >= +120g @14)
+    const strongCounter = model.lane_counters.find(
+      (lc) => lc.games >= 3 && lc.avg_gd14 !== null && lc.avg_gd14 >= 150
+    );
+    expect(strongCounter).toBeDefined();
+    const counterRead = computeTwoPlyCounterReply({
+      ourActionType: "pick",
+      ourChampion: strongCounter!.vs,
+      ourRole: strongCounter!.role,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      nextOppSlot: sched[7], // SP1 Pick
+      topOppReply: {
+        champion: strongCounter!.champ,
+        role: strongCounter!.role,
+        score: 5.0,
+        probability: 0.19,
+        reason: "Lane counter",
+        tags: [],
+      },
+      unavailableAfterOurMove: new Set([strongCounter!.vs]),
+      ourOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      model,
+      locale: "en",
+    });
+    expect(counterRead).not.toBeNull();
+    expect(counterRead!.severity).toBe("pinch_alert");
+    expect(counterRead!.counterLaneGd14).toBeGreaterThanOrEqual(150);
+    expect(counterRead!.headline).toContain("lane counter");
+
+    // 3. Turn-specific empirical calibration receipts read dynamically from validation_report.json
+    const p1BanCal = buildTurnCalibrationReceipt({
+      slot: sched[0], // Phase-1 Ban
+      gameNumber: 1,
+      validation: valReport,
+      overlayActive: false,
+    });
+    const p2BanCal = buildTurnCalibrationReceipt({
+      slot: sched[12], // Phase-2 Ban
+      gameNumber: 4,
+      validation: valReport,
+      overlayActive: true,
+    });
+    const pickCal = buildTurnCalibrationReceipt({
+      slot: sched[6], // Phase-1 Pick
+      gameNumber: 3,
+      validation: valReport,
+      overlayActive: false,
+    });
+
+    expect(p1BanCal!.turnKindLabel).toBe("P1 Bans");
+    expect(p1BanCal!.top5Pct).toBeCloseTo(valReport.backtest_2026.ban_rerank_benchmark.phase1_top5 * 100, 1);
+    expect(p1BanCal!.fullReceipt).not.toContain("Heuristic overlay");
+
+    expect(p2BanCal!.turnKindLabel).toBe("P2 Bans");
+    expect(p2BanCal!.top5Pct).toBeCloseTo(valReport.backtest_2026.ban_rerank_benchmark.phase2_top5 * 100, 1);
+    expect(p2BanCal!.top5Pct).toBeLessThan(p1BanCal!.top5Pct); // Honest: P2 bans are harder than P1 bans!
+    expect(p2BanCal!.fullReceipt).toContain("G3–5 Fearless");
+    expect(p2BanCal!.fullReceipt).toContain("Heuristic overlay active");
+
+    expect(pickCal!.turnKindLabel).toBe("Picks");
+    expect(pickCal!.top5Pct).toBeCloseTo(valReport.backtest_2026.next_action_prediction.draftedge_full.picks_top5 * 100, 1);
+    expect(pickCal!.fearlessG3PlusPct).toBeCloseTo(
+      valReport.backtest_2026.next_action_prediction.draftedge_full.fearless_g3_plus_top5 * 100,
+      1
+    );
+  });
+
+  it("V2 Upgrade 4a: parseScrimIntelCsv supports both CSV schemas, Riot dd_key (MonkeyKing), esports aliases, and fuzzy typos", () => {
+    // Format 1: champion,role,player,threat,note
+    const csvFormat1 = [
+      "champion,role,player,threat,note",
+      "Aurora,mid,Saint,must_ban,4-1 scrim block",
+      "MonkeyKing,jungle,Inspired,must_ban,Riot dd_key resolution",
+      "j4,jgl,,watch,Alias + auto starter fill",
+      "Syndrra,mid,Saint,watch,Fuzzy typo test",
+    ].join("\n");
+
+    const res1 = parseScrimIntelCsv({
+      csvText: csvFormat1,
+      model,
+      oppLineup: lyon.active_lineup,
+      locale: "en",
+    });
+    expect(res1.errors).toHaveLength(0);
+    expect(res1.rows).toHaveLength(4);
+    expect(res1.rows[0]).toMatchObject({ champion: "Aurora", role: "mid", playerName: "Saint", threat: "must_ban", resolvedVia: "exact" });
+    expect(res1.rows[1]).toMatchObject({ champion: "Wukong", role: "jungle", threat: "must_ban", resolvedVia: "dd_key" });
+    expect(res1.rows[2]).toMatchObject({
+      champion: "Jarvan IV",
+      role: "jungle",
+      playerName: lyon.active_lineup.jungle.player_name,
+      threat: "watch",
+      resolvedVia: "alias",
+    });
+    expect(res1.rows[3]).toMatchObject({ champion: "Syndra", role: "mid", resolvedVia: "fuzzy" });
+    expect(res1.warnings.some((w) => w.includes("fuzzy-matched"))).toBe(true);
+
+    // Format 2: role,player,champion,games,wins (header auto-detection + auto threat inference)
+    const csvFormat2 = [
+      "role,player,champion,games,wins",
+      "mid,Saint,Sylas,5,4",
+      "top,Zamudo,K'Sante,4,1",
+    ].join("\n");
+    const res2 = parseScrimIntelCsv({
+      csvText: csvFormat2,
+      model,
+      oppLineup: lyon.active_lineup,
+      locale: "en",
+    });
+    expect(res2.errors).toHaveLength(0);
+    expect(res2.rows).toHaveLength(2);
+    expect(res2.rows[0]).toMatchObject({ champion: "Sylas", role: "mid", threat: "must_ban" });
+    expect(res2.rows[0].note).toContain("4-1");
+    expect(res2.rows[1]).toMatchObject({ champion: "K'Sante", role: "top", threat: "watch" });
+
+    // Sample template parses cleanly with zero errors
+    const tpl = getScrimIntelCsvTemplate(lyon.active_lineup);
+    const tplRes = parseScrimIntelCsv({ csvText: tpl, model, oppLineup: lyon.active_lineup });
+    expect(tplRes.errors).toHaveLength(0);
+    expect(tplRes.rows).toHaveLength(3);
+  });
+
+  it("V2 Upgrade 4b: parseScrimIntelCsv blocks CSV formula injection, handles malformed rows, deduplicates, and enforces 200-row ceiling", () => {
+    const hostileCsv = [
+      "\uFEFFchampion,role,player,threat,note",
+      'Aurora,mid,=CMD|\' /C calc\'!A0,must_ban,"=HYPERLINK(""http://evil"",""click"")"',
+      "Aurora,mid,Saint,watch,+1+1 duplicate should merge keeping must_ban",
+      "Wukong,jungle,-BadPlayer,watch,@SUM(A1:A5) risky note",
+      "NotARealChampXYZ,mid,Saint,must_ban,unknown champ rejected",
+      "Azir,coach_invalid,Saint,watch,bad role rejected",
+      ",mid,Saint,watch,missing champ rejected",
+    ].join("\n");
+
+    const res = parseScrimIntelCsv({
+      csvText: hostileCsv,
+      model,
+      oppLineup: lyon.active_lineup,
+    });
+    expect(res.rows).toHaveLength(2);
+    expect(res.errors).toHaveLength(3);
+    expect(res.dedupedCount).toBe(1);
+    expect(res.sanitizedFormulaCount).toBeGreaterThanOrEqual(4);
+
+    // Zero returned fields may start with spreadsheet formula prefixes (=, +, -, @)
+    for (const row of res.rows) {
+      expect(row.playerName).not.toMatch(/^[=+\-@]/);
+      expect(row.note).not.toMatch(/^[=+\-@]/);
+    }
+    const auroraRow = res.rows.find((r) => r.champion === "Aurora")!;
+    expect(auroraRow.threat).toBe("must_ban");
+
+    // 200-row hard cap test (215 data rows -> truncatedRows === 15)
+    const manyLines = ["champion,role,player,threat,note"];
+    for (let i = 0; i < MAX_SCRIM_CSV_ROWS + 15; i++) {
+      manyLines.push(`Aurora,mid,Player${i},watch,row ${i}`);
+    }
+    const capped = parseScrimIntelCsv({
+      csvText: manyLines.join("\n"),
+      model,
+      oppLineup: lyon.active_lineup,
+    });
+    expect(capped.totalDataRows).toBe(MAX_SCRIM_CSV_ROWS + 15);
+    expect(capped.truncatedRows).toBe(15);
+    expect(capped.warnings.some((w) => w.includes("Row limit"))).toBe(true);
+    expect(capped.rows).toHaveLength(1); // All 200 Aurora/mid rows deduplicated cleanly
+  });
+
+  it("V2 Upgrade 4c: formatScrimPrescriptionMarkdown generates evidenced Discord/Slack-ready Markdown", () => {
+    const prescription = computeScrimPrescription({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      simulations: 600,
+    });
+    const reach = computeDynamicBo5ReachProbs(c9, lyon, model);
+    const md = formatScrimPrescriptionMarkdown({
+      ourTeamName: c9.team_name,
+      oppTeamName: lyon.team_name,
+      prescription,
+      reach,
+      locale: "en",
+    });
+
+    expect(md).toContain(c9.team_name);
+    expect(md).toContain(lyon.team_name);
+    expect(md).toContain("G4–5 Thin-Pick Risk:");
+    expect(md).toContain(`−${prescription.totalTeamRiskReductionPp.toFixed(1)}pp`);
+    expect(md).toContain("P(G4)");
+    expect(md).toContain("P(G5)");
+    expect(md).toContain("E[G]");
+    for (const item of prescription.items) {
+      expect(md).toContain(`**${item.champion}**`);
+      expect(md).toContain(`−${item.riskReductionPp.toFixed(1)}pp risk`);
+      expect(md).toContain(`${item.currentGames}g logged`);
+    }
   });
 });

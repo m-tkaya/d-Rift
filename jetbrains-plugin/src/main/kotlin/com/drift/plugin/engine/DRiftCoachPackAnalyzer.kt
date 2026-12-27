@@ -107,11 +107,12 @@ object DRiftCoachPackAnalyzer {
         "Vi", "Pantheon", "Nautilus", "Lissandra", "Ahri", "Syndra", "LeBlanc", "Annie", "Maokai", "Blitzcrank", "Thresh", "Elise", "Leona"
     )
     private val HIGH_ECON_CARRIES: Set<String> = setOf(
-        "Gwen", "Fiora", "Jax", "Camille", "Jayce", "Ambessa", "Gangplank", "Kayle", "Vladimir", "Yorick", "Rumble", "Aurora",
+        "Gwen", "Fiora", "Jax", "Camille", "Jayce", "Ambessa", "Gangplank", "Kayle", "Vladimir", "Yorick", "Aurora",
         "Viego", "Kindred", "Graves", "Lillia", "Karthus", "Nidalee", "Bel'Veth", "Master Yi", "Evelynn", "Shyvana", "Zed", "Qiyana", "Kayn",
-        "Azir", "Viktor", "Ryze", "Cassiopeia", "Syndra", "Orianna", "Yone", "Yasuo", "Smolder", "Tristana", "Corki", "Aurelion Sol", "Kassadin", "Akali", "Sylas", "Hwei", "Mel", "Ziggs",
-        "Jinx", "Aphelios", "Kai'Sa", "Zeri", "Sivir", "Xayah", "Ezreal", "Caitlyn", "Lucian", "Varus", "Kalista", "Kog'Maw", "Vayne", "Draven", "Twitch", "Yunara", "Samira", "Nilah", "Miss Fortune"
+        "Azir", "Viktor", "Ryze", "Cassiopeia", "Syndra", "Yone", "Yasuo", "Smolder", "Tristana", "Corki", "Aurelion Sol", "Kassadin", "Akali", "Sylas", "Hwei", "Mel",
+        "Jinx", "Aphelios", "Kai'Sa", "Zeri", "Sivir", "Xayah", "Caitlyn", "Lucian", "Kalista", "Kog'Maw", "Vayne", "Draven", "Twitch", "Yunara", "Samira", "Nilah"
     )
+    private val CASTER_POKE_BOTS: Set<String> = setOf("Ezreal", "Jhin", "Varus", "Miss Fortune", "Corki")
     private val PURE_POKE_CHAMPS: Set<String> = setOf(
         "Jayce", "Varus", "Ezreal", "Ziggs", "Nidalee", "Xerath", "Vel'Koz", "Zoe", "Hwei", "Corki", "Caitlyn", "Lux"
     )
@@ -133,6 +134,8 @@ object DRiftCoachPackAnalyzer {
     private data class CachedEntry<T>(val mtimeMs: Long, val value: T)
     private val draftModelCache = ConcurrentHashMap<Path, CachedEntry<DraftModelSummary>>()
     private val teamDossierCache = ConcurrentHashMap<Path, CachedEntry<TeamDossierSummary>>()
+    @Volatile
+    private var bundledDraftModelCache: DraftModelSummary? = null
     private val FARM_FRAGILE_JUNGLERS: Set<String> = setOf("Lillia", "Karthus", "Viego", "Kindred", "Bel'Veth", "Shyvana", "Evelynn", "Master Yi", "Graves")
     private const val MIN_ROLE_PROB_FOR_LEGAL_BO5 = 0.15
     private const val MIN_ROLE_PROB_FOR_SWAP = 0.35
@@ -145,9 +148,226 @@ object DRiftCoachPackAnalyzer {
     /** Official LoL melee classification (Rakan is ranged; Lillia and Evelynn are melee). */
     fun isMeleeChampion(champion: String): Boolean = champion in MELEE_CHAMPS
 
+    private val CANONICAL_TEAM_NAME_TO_ID: Map<String, Pair<String, String>> = mapOf(
+        "g2 esports" to ("47380" to "G2 Esports"),
+        "g2" to ("47380" to "G2 Esports"),
+        "lyon" to ("54198" to "LYON"),
+        "karmine corp" to ("53165" to "Karmine Corp"),
+        "kc" to ("53165" to "Karmine Corp"),
+        "team liquid alienware" to ("47363" to "Team Liquid Alienware"),
+        "team liquid" to ("47363" to "Team Liquid Alienware"),
+        "tl" to ("47363" to "Team Liquid Alienware"),
+        "movistar koi" to ("47619" to "Movistar KOI"),
+        "koi" to ("47619" to "Movistar KOI"),
+        "cloud9 kia" to ("47351" to "Cloud9 Kia"),
+        "cloud9" to ("47351" to "Cloud9 Kia"),
+        "c9" to ("47351" to "Cloud9 Kia"),
+        "flyquest" to ("340" to "FlyQuest"),
+        "fly" to ("340" to "FlyQuest"),
+        "team vitality" to ("47370" to "Team Vitality"),
+        "vit" to ("47370" to "Team Vitality"),
+        "giantx" to ("53168" to "GIANTX"),
+        "fnatic" to ("47376" to "Fnatic"),
+        "fnc" to ("47376" to "Fnatic"),
+        "natus vincere" to ("55749" to "Natus Vincere"),
+        "navi" to ("55749" to "Natus Vincere"),
+        "disguised" to ("52416" to "Disguised"),
+        "dsg" to ("52416" to "Disguised"),
+        "sentinels" to ("56389" to "Sentinels"),
+        "sen" to ("56389" to "Sentinels"),
+        "shifters" to ("52661" to "Shifters"),
+        "shopify rebellion" to ("53073" to "Shopify Rebellion"),
+        "sr" to ("53073" to "Shopify Rebellion"),
+        "sk gaming" to ("353" to "SK Gaming"),
+        "team heretics" to ("47435" to "Team Heretics"),
+        "th" to ("47435" to "Team Heretics"),
+        "dignitas" to ("47499" to "Dignitas"),
+        "dig" to ("47499" to "Dignitas"),
+        "gen.g esports" to ("47558" to "Gen.G Esports"),
+        "gen.g" to ("47558" to "Gen.G Esports"),
+        "geng" to ("47558" to "Gen.G Esports"),
+        "hanwha life esports" to ("406" to "Hanwha Life Esports"),
+        "hle" to ("406" to "Hanwha Life Esports"),
+        "t1" to ("47494" to "T1"),
+        "vivo keyd stars" to ("48173" to "Vivo Keyd Stars"),
+        "vks" to ("48173" to "Vivo Keyd Stars"),
+        "100 thieves" to ("47497" to "100 Thieves"),
+        "100t" to ("47497" to "100 Thieves"),
+        "kt rolster" to ("407" to "KT Rolster"),
+        "kt" to ("407" to "KT Rolster"),
+        "loud" to ("47960" to "LOUD"),
+        "dplus kia" to ("48179" to "Dplus KIA"),
+        "dk" to ("48179" to "Dplus KIA"),
+        "red kalunga" to ("52573" to "RED Kalunga"),
+        "furia" to ("47389" to "FURIA"),
+        "pain gaming" to ("3389" to "Pain Gaming"),
+        "isurus" to ("54284" to "Isurus"),
+        "bnk fearx" to ("4035" to "BNK FearX"),
+        "fearx" to ("4035" to "BNK FearX"),
+        "leviatán" to ("47757" to "LEVIATÁN"),
+        "leviatan" to ("47757" to "LEVIATÁN"),
+        "rogue" to ("106" to "Rogue"),
+        "drx" to ("47961" to "DRX"),
+        "oksavingsbank brion" to ("52817" to "OKSavingsBank BRION"),
+        "bro" to ("52817" to "OKSavingsBank BRION"),
+        "nongshim red force" to ("52747" to "NONGSHIM RED FORCE"),
+        "ns" to ("52747" to "NONGSHIM RED FORCE"),
+        "fluxo w7m" to ("48070" to "Fluxo W7M"),
+        "dn freecs" to ("3483" to "DN FREECS"),
+        "maryville university" to ("20484" to "Maryville University"),
+        "los ratones" to ("54398" to "Los Ratones"),
+        "zeu5 esports" to ("46113" to "Zeu5 Esports"),
+        "cupid esports" to ("57774" to "Cupid Esports"),
+        "karmine corp blue" to ("48007" to "Karmine Corp Blue"),
+        "fuego" to ("46230" to "Fuego")
+    )
+
     fun isCoachPackFileName(fileName: String): Boolean {
-        val lower = fileName.lowercase()
+        val lower = fileName.lowercase(Locale.ROOT)
         return lower.endsWith(".drift.json") || lower.startsWith("d-rift-coach-pack")
+    }
+
+    fun isDriftDslFileName(fileName: String): Boolean {
+        return fileName.lowercase(Locale.ROOT).endsWith(".drift")
+    }
+
+    fun resolveTeamIdentity(rawName: String, dataDir: Path?): Pair<String, String> {
+        val cleaned = rawName.trim()
+        val key = cleaned.lowercase(Locale.ROOT)
+        CANONICAL_TEAM_NAME_TO_ID[key]?.let { return it }
+
+        if (dataDir != null) {
+            val idxFile = dataDir.resolve("teams_index.json")
+            if (Files.isRegularFile(idxFile)) {
+                runCatching {
+                    val root = JsonParser.parseString(Files.readString(idxFile)).asJsonObject
+                    val teams = root.getAsJsonArray("teams")
+                    if (teams != null) {
+                        for (el in teams) {
+                            val o = el.asJsonObject
+                            val tid = o.get("team_id")?.asString ?: continue
+                            val tname = o.get("team_name")?.asString ?: continue
+                            if (tname.equals(cleaned, ignoreCase = true) || tid == cleaned) {
+                                return tid to tname
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return cleaned to cleaned
+    }
+
+    /**
+     * Parses a `.drift` Bo5 Hard Fearless DSL document into a structured `CoachPack`
+     * using the exact `DriftLexer` token stream (zero regex shortcuts).
+     */
+    fun parseDriftDsl(dslText: String, dataDir: Path? = null): CoachPack? {
+        val lexer = com.drift.plugin.dsl.DriftLexer()
+        lexer.start(dslText, 0, dslText.length, com.drift.plugin.dsl.DriftLexer.STATE_LINE_START)
+
+        var ourRaw = ""
+        var oppRaw = ""
+        val ourGames = linkedMapOf<Int, MutableMap<String, String>>()
+        val oppGames = linkedMapOf<Int, MutableMap<String, String>>()
+
+        var inMatch = false
+        var seenVs = false
+        var curGameSide: String? = null
+        var curGameNum: Int? = null
+        var curRole: String? = null
+
+        while (lexer.tokenType != null) {
+            val tt = lexer.tokenType
+            val tok = dslText.substring(lexer.tokenStart, lexer.tokenEnd).trim()
+            when (tt) {
+                com.drift.plugin.dsl.DriftTokenTypes.MATCH_KEYWORD -> {
+                    inMatch = true
+                    seenVs = false
+                    curGameSide = null
+                    curGameNum = null
+                    curRole = null
+                }
+                com.drift.plugin.dsl.DriftTokenTypes.VS_KEYWORD -> {
+                    if (inMatch) seenVs = true
+                }
+                com.drift.plugin.dsl.DriftTokenTypes.TEAM_NAME -> {
+                    if (inMatch) {
+                        if (!seenVs) ourRaw = tok else oppRaw = tok
+                    }
+                }
+                com.drift.plugin.dsl.DriftTokenTypes.GAME_KEYWORD -> {
+                    inMatch = false
+                    curGameSide = "ourPicks"
+                    curGameNum = null
+                    curRole = null
+                }
+                com.drift.plugin.dsl.DriftTokenTypes.OPP_KEYWORD -> {
+                    inMatch = false
+                    curGameSide = "oppExpected"
+                    curGameNum = null
+                    curRole = null
+                }
+                com.drift.plugin.dsl.DriftTokenTypes.NUMBER -> {
+                    if (curGameSide != null && curGameNum == null) {
+                        curGameNum = tok.toIntOrNull()
+                    }
+                }
+                com.drift.plugin.dsl.DriftTokenTypes.ROLE_KEYWORD -> {
+                    curRole = com.drift.plugin.dsl.DriftLexer.canonicalRole(tok)
+                }
+                com.drift.plugin.dsl.DriftTokenTypes.CHAMPION_NAME -> {
+                    val gn = curGameNum
+                    val rl = curRole
+                    if (gn != null && rl != null && tok.isNotEmpty() && !tok.contains("IntellijIdeaRulezzz")) {
+                        val target = if (curGameSide == "oppExpected") {
+                            oppGames.getOrPut(gn) { linkedMapOf() }
+                        } else {
+                            ourGames.getOrPut(gn) { linkedMapOf() }
+                        }
+                        target[rl] = tok
+                    }
+                    curRole = null
+                }
+                com.drift.plugin.dsl.DriftTokenTypes.NEWLINE -> {
+                    inMatch = false
+                    seenVs = false
+                    curGameSide = null
+                    curGameNum = null
+                    curRole = null
+                }
+            }
+            lexer.advance()
+        }
+
+        val allGameNums = (ourGames.keys + oppGames.keys).toSortedSet()
+        if (allGameNums.isEmpty() && ourRaw.isEmpty() && oppRaw.isEmpty()) return null
+
+        val (ourId, ourName) = if (ourRaw.isNotEmpty()) resolveTeamIdentity(ourRaw, dataDir) else ("47351" to "Cloud9 Kia")
+        val (oppId, oppName) = if (oppRaw.isNotEmpty()) resolveTeamIdentity(oppRaw, dataDir) else ("54198" to "LYON")
+
+        val plans = allGameNums.map { gn ->
+            Bo5GamePlan(
+                gameNumber = gn,
+                ourPicks = ourGames[gn]?.toMap().orEmpty(),
+                oppExpected = oppGames[gn]?.toMap().orEmpty(),
+                notes = ""
+            )
+        }
+        return CoachPack(
+            schema = "d_rift_dsl_v1",
+            ourTeamId = ourId,
+            ourTeamName = ourName,
+            oppTeamId = oppId,
+            oppTeamName = oppName,
+            bo5Plans = plans,
+            scrimMustBans = emptySet()
+        )
+    }
+
+    fun analyzeDriftDsl(dslText: String, dataDir: Path?): CoachPackAnalysisReport? {
+        val pack = parseDriftDsl(dslText, dataDir) ?: return null
+        return analyzePack(pack, dataDir)
     }
 
     fun looksLikeCoachPackJson(text: String): Boolean {
@@ -199,28 +419,37 @@ object DRiftCoachPackAnalyzer {
                 )
             }.sortedBy { it.gameNumber }
 
+            val scrimMustBans = mutableSetOf<String>()
+            val scrimArr = root.getAsJsonArray("scrimIntel")
+            if (scrimArr != null) {
+                for (el in scrimArr) {
+                    if (!el.isJsonObject) continue
+                    val so = el.asJsonObject
+                    val threat = so.get("threat")?.asString?.lowercase(Locale.ROOT)
+                    val ch = so.get("champion")?.asString?.trim().orEmpty()
+                    if (threat == "must_ban" && ch.isNotEmpty()) {
+                        scrimMustBans.add(ch)
+                    }
+                }
+            }
+
             CoachPack(
                 schema = schema,
                 ourTeamId = ourTeamId,
                 ourTeamName = ourTeamName,
                 oppTeamId = oppTeamId,
                 oppTeamName = oppTeamName,
-                bo5Plans = plans
+                bo5Plans = plans,
+                scrimMustBans = scrimMustBans
             )
         } catch (_: Exception) {
             null
         }
     }
 
-    fun loadDraftModel(dataDir: Path): DraftModelSummary? {
-        val file = dataDir.resolve("draft_model.json").toAbsolutePath().normalize()
-        if (!Files.isRegularFile(file)) return null
-        val mtimeMs = runCatching { Files.getLastModifiedTime(file).toMillis() }.getOrDefault(-1L)
-        draftModelCache[file]?.let { cached ->
-            if (cached.mtimeMs == mtimeMs) return cached.value
-        }
+    private fun parseDraftModelJson(jsonText: String): DraftModelSummary? {
         return try {
-            val root = JsonParser.parseString(Files.readString(file)).asJsonObject
+            val root = JsonParser.parseString(jsonText).asJsonObject
             val version = root.get("model_version")?.asString ?: "d-rift-v4"
             val champsObj = root.getAsJsonObject("champions") ?: JsonObject()
             val champions = mutableMapOf<String, ChampionEntry>()
@@ -234,7 +463,7 @@ object DRiftCoachPackAnalyzer {
                         rp[r] = rpObj.get(r)?.asDouble ?: 0.0
                     }
                 }
-                val dmg = co.get("damage")?.asString?.uppercase() ?: "MIX"
+                val dmg = co.get("damage")?.asString?.uppercase(Locale.ROOT) ?: "MIX"
                 val eng = co.get("engage")?.asInt ?: 1
                 val front = co.get("frontline")?.asInt ?: 0
                 val rPoke = co.get("range_poke")?.asInt ?: 1
@@ -299,14 +528,67 @@ object DRiftCoachPackAnalyzer {
                 }
             }
 
-            val summary = DraftModelSummary(version, champions, teamHabits, synLifts, ctrLifts, laneCounters)
-            if (mtimeMs >= 0L) {
-                draftModelCache[file] = CachedEntry(mtimeMs, summary)
+            val priorsObj = root.getAsJsonObject("outcome_priors")
+            val whrMap = mutableMapOf<String, Double>()
+            val srsMap = mutableMapOf<String, Double>()
+            val pEloMap = mutableMapOf<String, Double>()
+            if (priorsObj != null) {
+                priorsObj.getAsJsonObject("whr_team")?.entrySet()?.forEach { (k, v) ->
+                    if (v.isJsonPrimitive && v.asJsonPrimitive.isNumber) whrMap[k] = v.asDouble
+                }
+                priorsObj.getAsJsonObject("srs_gd14")?.entrySet()?.forEach { (k, v) ->
+                    if (v.isJsonPrimitive && v.asJsonPrimitive.isNumber) srsMap[k] = v.asDouble
+                }
+                priorsObj.getAsJsonObject("player_elo")?.entrySet()?.forEach { (k, v) ->
+                    if (v.isJsonPrimitive && v.asJsonPrimitive.isNumber) pEloMap[k] = v.asDouble
+                }
             }
-            summary
+            val parsedPriors = com.drift.plugin.model.OutcomePriors(whrMap, srsMap, pEloMap)
+
+            val w = root.getAsJsonObject("logistic_weights")
+            val logisticWeights = if (w != null) {
+                RoFsLogisticWeights(
+                    eloDiff400 = w.get("elo_diff_400")?.asDouble ?: 0.0,
+                    mapSideBlue = w.get("map_side_blue")?.asDouble ?: 0.1337,
+                    firstPickOrder = w.get("first_pick_order")?.asDouble ?: 0.0,
+                    playerEloDiff = w.get("player_elo_diff")?.asDouble ?: 0.0,
+                    whrTeamDiff = w.get("whr_team_diff")?.asDouble ?: 0.0,
+                    srsGd14Diff = w.get("srs_gd14_diff")?.asDouble ?: 0.0,
+                    outcomePriors = parsedPriors
+                )
+            } else {
+                RoFsLogisticWeights(outcomePriors = parsedPriors)
+            }
+
+            DraftModelSummary(version, champions, teamHabits, synLifts, ctrLifts, laneCounters, logisticWeights)
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Loads the bundled 173-champion GRID model packaged inside the plugin JAR when opening packs outside the d-Rift repo. */
+    fun loadBundledDraftModel(): DraftModelSummary? {
+        bundledDraftModelCache?.let { return it }
+        val stream = DRiftCoachPackAnalyzer::class.java.classLoader
+            ?.getResourceAsStream("drift-data/draft_model.json")
+            ?: return null
+        val text = runCatching { stream.bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrNull()
+            ?: return null
+        return parseDraftModelJson(text)?.also { bundledDraftModelCache = it }
+    }
+
+    fun loadDraftModel(dataDir: Path): DraftModelSummary? {
+        val file = dataDir.resolve("draft_model.json").toAbsolutePath().normalize()
+        if (!Files.isRegularFile(file)) return loadBundledDraftModel()
+        val mtimeMs = runCatching { Files.getLastModifiedTime(file).toMillis() }.getOrDefault(-1L)
+        draftModelCache[file]?.let { cached ->
+            if (cached.mtimeMs == mtimeMs) return cached.value
+        }
+        val summary = runCatching { Files.readString(file) }.getOrNull()?.let { parseDraftModelJson(it) }
+        if (summary != null && mtimeMs >= 0L) {
+            draftModelCache[file] = CachedEntry(mtimeMs, summary)
+        }
+        return summary ?: loadBundledDraftModel()
     }
 
     fun loadTeamDossier(dataDir: Path, teamId: String): TeamDossierSummary? {
@@ -348,11 +630,13 @@ object DRiftCoachPackAnalyzer {
                     }
                 }
                 lineup[r] = PlayerSummary(
-                    playerName = po.get("player_name")?.asString ?: r.uppercase(),
+                    playerName = po.get("player_name")?.asString ?: r.uppercase(Locale.ROOT),
                     role = r,
                     games = po.get("games")?.asInt ?: 0,
                     winRate = po.get("win_rate")?.asDouble ?: 0.0,
-                    pool = pool
+                    pool = pool,
+                    comfortCountGe3 = po.get("comfort_count_ge3")?.asInt ?: pool.count { it.games >= 3 },
+                    playerId = po.get("player_id")?.asString ?: ""
                 )
             }
 
@@ -414,6 +698,7 @@ object DRiftCoachPackAnalyzer {
                 ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
                 ?.asDouble ?: 0.0
 
+            val tierStr = root.get("tier")?.asString ?: "tier1"
             val summary = TeamDossierSummary(
                 teamId = safeId,
                 teamName = teamName,
@@ -423,7 +708,8 @@ object DRiftCoachPackAnalyzer {
                 protectBanRates = protectRates,
                 sideOrderCells = cells,
                 redSideFirstPickRate = redFpRate,
-                activeHighVolumeBanRates = activeHighVolBanRates
+                activeHighVolumeBanRates = activeHighVolBanRates,
+                tier = tierStr
             )
             if (mtimeMs >= 0L) {
                 teamDossierCache[file] = CachedEntry(mtimeMs, summary)
@@ -436,7 +722,11 @@ object DRiftCoachPackAnalyzer {
 
     fun analyze(jsonText: String, dataDir: Path?): CoachPackAnalysisReport? {
         val pack = parseCoachPack(jsonText) ?: return null
-        val model = dataDir?.let { loadDraftModel(it) }
+        return analyzePack(pack, dataDir)
+    }
+
+    fun analyzePack(pack: CoachPack, dataDir: Path?): CoachPackAnalysisReport {
+        val model = dataDir?.let { loadDraftModel(it) } ?: loadBundledDraftModel()
         val ourTeam = dataDir?.let { loadTeamDossier(it, pack.ourTeamId) }
         val oppTeam = dataDir?.let { loadTeamDossier(it, pack.oppTeamId) }
 
@@ -458,6 +748,8 @@ object DRiftCoachPackAnalyzer {
             if (checkBanRisk) {
                 if ((oppP1Bans[champ] ?: 0.0) >= OPP_P1_BAN_RISK_THRESHOLD) return false
                 if ((ourProtect[champ] ?: 0.0) >= PROTECT_BAN_RISK_THRESHOLD) return false
+                if ((ourHighVolBans[champ] ?: 0.0) >= PROTECT_BAN_RISK_THRESHOLD) return false
+                if (champ in pack.scrimMustBans) return false
             }
             return true
         }
@@ -465,7 +757,7 @@ object DRiftCoachPackAnalyzer {
         fun canonicalSynKey(a: String, b: String): String = if (a < b) "$a|$b" else "$b|$a"
 
         /**
-         * 12-Parameter Pro-LoL Context-Aware Safe Pivot Recommender (Top 3 ranked).
+         * 15-Parameter Pro-LoL Context-Aware Safe Pivot Recommender (Top 3 ranked).
          */
         fun findSafeSwaps(
             gp: Bo5GamePlan,
@@ -491,7 +783,7 @@ object DRiftCoachPackAnalyzer {
                     .map {
                         PivotRecommendation(
                             champion = it.champion,
-                            reason = "${player?.playerName ?: role.uppercase()} ${it.games}g (${(it.rawWr * 100).roundToInt()}%)"
+                            reason = "${player?.playerName ?: role.uppercase(Locale.ROOT)} ${it.games}g (${(it.rawWr * 100).roundToInt()}%)"
                         )
                     }
             }
@@ -760,7 +1052,7 @@ object DRiftCoachPackAnalyzer {
                         0.0008 * pe.avgGd14.coerceIn(-400.0, 400.0) +
                         if (pe.hotStreak) 0.45 else 0.0
                     val wrPct = (pe.rawWr * 100.0).roundToInt()
-                    tags.add("${player?.playerName ?: role.uppercase()} ${pe.games}g ($wrPct%)")
+                    tags.add("${player?.playerName ?: role.uppercase(Locale.ROOT)} ${pe.games}g ($wrPct%)")
                 }
 
                 // 10. Team organizational draft DNA (`all_picks` & `p1_picks`)
@@ -904,7 +1196,7 @@ object DRiftCoachPackAnalyzer {
                 if (best != null) {
                     val (cm, pe, _) = best
                     val starterTag = if (pe != null) {
-                        "${player?.playerName ?: r.uppercase()} ${pe.games}g (${(pe.rawWr * 100.0).roundToInt()}%)"
+                        "${player?.playerName ?: r.uppercase(Locale.ROOT)} ${pe.games}g (${(pe.rawWr * 100.0).roundToInt()}%)"
                     } else {
                         "Meta ${(cm.patchPresence * 100.0).roundToInt()}%"
                     }
@@ -912,7 +1204,7 @@ object DRiftCoachPackAnalyzer {
                     results.add(
                         PivotRecommendation(
                             champion = cm.name,
-                            reason = "Keep $keepChamp ${keepRole.uppercase()} → $dmgLabel ${r.uppercase()} ($starterTag)",
+                            reason = "Keep $keepChamp ${keepRole.uppercase(Locale.ROOT)} → $dmgLabel ${r.uppercase(Locale.ROOT)} ($starterTag)",
                             targetRole = r
                         )
                     )
@@ -987,7 +1279,7 @@ object DRiftCoachPackAnalyzer {
             }
 
             fun kalistaBotAllowedWith(sup: String?): Boolean =
-                sup == null || sup in ENGAGE_TANK_SUPS || sup == "Renata Glasc"
+                sup == null || sup in ENGAGE_TANK_SUPS || sup == "Renata Glasc" || sup == "Neeko" || sup == "Taric"
 
             data class RankedPkg(val pkg: CoordinatedPackageSummary, val rank: Double)
             val candidates = mutableListOf<RankedPkg>()
@@ -1399,7 +1691,7 @@ object DRiftCoachPackAnalyzer {
         val compProfiles = mutableListOf<GameCompProfile>()
         val crossRoleHints = mutableListOf<CrossRoleBlueprintHint>()
         val coordinatedPackages = mutableListOf<CoordinatedPackageSummary>()
-        val firstSeen = mutableMapOf<String, Pair<Int, String>>() // champ -> (gameNumber, sideField)
+        val firstSeen = mutableMapOf<String, Triple<Int, String, String>>() // champ -> (gameNumber, sideField, role)
 
         for (gp in pack.bo5Plans) {
             for (role in ROLES) {
@@ -1422,7 +1714,7 @@ object DRiftCoachPackAnalyzer {
                                 sideField = sideField,
                                 role = role,
                                 champion = champ,
-                                message = "Unknown champion '$champ' in Game ${gp.gameNumber} (${role.uppercase()})." +
+                                message = "Unknown champion '$champ' in Game ${gp.gameNumber} (${role.uppercase(Locale.ROOT)})." +
                                     (suggestion?.let { " Did you mean '$it'?" } ?: ""),
                                 suggestedSwaps = suggestion?.let {
                                     listOf(PivotRecommendation(it, "Closest GRID champion"))
@@ -1438,10 +1730,10 @@ object DRiftCoachPackAnalyzer {
                         val swaps = findSafeSwaps(gp, sideField, role, allPlanned, targetTeam)
                         val dupMsg = if (prev.first == gp.gameNumber) {
                             "Duplicate champion in Game ${gp.gameNumber}: '$champ' is already assigned " +
-                                "in Game ${gp.gameNumber} (${role.uppercase()})."
+                                "in Game ${gp.gameNumber} (${prev.third.uppercase(Locale.ROOT)})."
                         } else {
                             "Hard Fearless violation: '$champ' is already burned in Game ${prev.first} " +
-                                "and is illegal in Game ${gp.gameNumber} (${role.uppercase()})."
+                                "and is illegal in Game ${gp.gameNumber} (${role.uppercase(Locale.ROOT)})."
                         }
                         diagnostics.add(
                             CoachPackDiagnostic(
@@ -1456,18 +1748,21 @@ object DRiftCoachPackAnalyzer {
                             )
                         )
                     } else {
-                        firstSeen[champ] = gp.gameNumber to sideField
+                        firstSeen[champ] = Triple(gp.gameNumber, sideField, role)
                     }
 
-                    // 3. Opponent Phase-1 Ban Risk & Target-Ban Risk on OUR picks
+                    // 3. Opponent Phase-1 Ban Risk, Target-Ban Risk & Scrim Must-Ban Risk on OUR picks
                     if (sideField == "ourPicks") {
                         val oppBanRate = oppP1Bans[champ] ?: 0.0
                         val targetRate = maxOf(ourProtect[champ] ?: 0.0, ourHighVolBans[champ] ?: 0.0)
-                        if (oppBanRate >= OPP_P1_BAN_RISK_THRESHOLD || targetRate >= PROTECT_BAN_RISK_THRESHOLD) {
+                        val isScrimMustBan = champ in pack.scrimMustBans
+                        if (oppBanRate >= OPP_P1_BAN_RISK_THRESHOLD || targetRate >= PROTECT_BAN_RISK_THRESHOLD || isScrimMustBan) {
                             val swaps = findSafeSwaps(gp, sideField, role, allPlanned, ourTeam)
                             val oppPct = (oppBanRate * 100.0).roundToInt()
                             val targetPct = (targetRate * 100.0).roundToInt()
                             val detail = when {
+                                isScrimMustBan && oppBanRate < OPP_P1_BAN_RISK_THRESHOLD && targetRate < PROTECT_BAN_RISK_THRESHOLD ->
+                                    "'$champ' is flagged must_ban in Scrim Intel"
                                 oppBanRate >= OPP_P1_BAN_RISK_THRESHOLD && targetRate >= 0.15 ->
                                     "${pack.oppTeamName} Phase-1 bans '$champ' in $oppPct% of games ($targetPct% target-ban vs ${pack.ourTeamName})"
                                 oppBanRate >= OPP_P1_BAN_RISK_THRESHOLD ->
@@ -1483,7 +1778,7 @@ object DRiftCoachPackAnalyzer {
                                     sideField = sideField,
                                     role = role,
                                     champion = champ,
-                                    message = "High ban risk in Game ${gp.gameNumber} (${role.uppercase()}): $detail — prepare a safe backup.",
+                                    message = "High ban risk in Game ${gp.gameNumber} (${role.uppercase(Locale.ROOT)}): $detail — prepare a safe backup.",
                                     suggestedSwaps = swaps
                                 )
                             )
@@ -1498,6 +1793,11 @@ object DRiftCoachPackAnalyzer {
                         val isProvenPocket = starterEntry != null && starterEntry.games >= 3 && starterEntry.rawWr >= 0.45
                         if (cm != null && roleProb < MIN_ROLE_PROB_FOR_LEGAL_BO5 && !isProvenPocket) {
                             val swaps = findSafeSwaps(gp, sideField, role, allPlanned, targetTeam)
+                            val starterDetail = if (starterEntry != null && starterEntry.games >= 3) {
+                                "and only ${(starterEntry.rawWr * 100.0).roundToInt()}% starter WR (${starterEntry.games}g)"
+                            } else {
+                                "and <3 starter games"
+                            }
                             diagnostics.add(
                                 CoachPackDiagnostic(
                                     code = DiagnosticCode.DRIFT_ROLE_MISMATCH,
@@ -1507,7 +1807,7 @@ object DRiftCoachPackAnalyzer {
                                     role = role,
                                     champion = champ,
                                     message = "Unproven off-role pick in Game ${gp.gameNumber}: '$champ' has only " +
-                                        "${(roleProb * 100).toInt()}% pro ${role.uppercase()} share and <3 starter games.",
+                                        "${(roleProb * 100.0).roundToInt()}% pro ${role.uppercase(Locale.ROOT)} share $starterDetail.",
                                     suggestedSwaps = swaps
                                 )
                             )
@@ -1516,11 +1816,23 @@ object DRiftCoachPackAnalyzer {
                 }
             }
 
-            // 5. Structural 5-Man Comp Profile & Draft-Flaw Linter (Damage, 0-Carry, Tank/Frontline, Engage, Waveclear, Tank-Shred)
-            if (model != null && gp.ourPicks.size == 5 && gp.ourPicks.values.all { it in model.champions }) {
+            // 5. Structural 4..5-Man Comp Profile & Draft-Flaw Linter (Damage, 0-Carry, Tank/Frontline, Engage, Waveclear, Tank-Shred)
+            if (model != null && gp.ourPicks.size >= 4 && gp.ourPicks.values.all { it in model.champions }) {
+                fun isTrueCarryThreat(cm: ChampionEntry): Boolean {
+                    if (cm.damage == "TANK" || cm.damage == "UTIL") return false
+                    if (cm.frontline >= 2 && cm.peel >= 3 && cm.tankShred <= 1) return false
+                    return true
+                }
+                fun pickPresentRole(preferred: List<String>, pred: (String) -> Boolean = { true }): String =
+                    preferred.firstOrNull { it in gp.ourPicks && pred(it) }
+                        ?: preferred.firstOrNull { it in gp.ourPicks }
+                        ?: gp.ourPicks.keys.first()
+
                 var adCount = 0.0
                 var apCount = 0.0
+                var trueCarryCount = 0
                 var trueTankCount = 0
+                var maxFrontline = 0
                 var frontlineSum = 0
                 var engageSum = 0
                 var peelSum = 0
@@ -1541,7 +1853,9 @@ object DRiftCoachPackAnalyzer {
                             apCount += 0.5 * roleDmgScale
                         }
                     }
+                    if (r != "support" && isTrueCarryThreat(cm)) trueCarryCount++
                     if (isPrimaryTank(cm)) trueTankCount++
+                    if (cm.frontline > maxFrontline) maxFrontline = cm.frontline
                     frontlineSum += cm.frontline
                     engageSum += cm.engage
                     peelSum += cm.peel
@@ -1571,9 +1885,9 @@ object DRiftCoachPackAnalyzer {
                     )
                 )
 
-                // 5a. Zero-Carry / Full-AD (including 3-tank + 1-AD!) / Full-AP warning
-                if (adCount < 0.5 && apCount < 0.5) {
-                    val pivotRole = "bot"
+                // 5a. Zero-Carry (aligned with Web `isTrueCarryThreat` — catches Galio 5-tank!) / Full-AD / Full-AP warning
+                if (trueCarryCount == 0 || (adCount < 0.5 && apCount < 0.5)) {
+                    val pivotRole = pickPresentRole(listOf("bot", "mid", "top", "jungle"))
                     val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
                     val swaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam)
                     diagnostics.add(
@@ -1584,15 +1898,14 @@ object DRiftCoachPackAnalyzer {
                             sideField = "ourPicks",
                             role = pivotRole,
                             champion = pivotChamp,
-                            message = "Zero-carry comp in Game ${gp.gameNumber} (0 AD/AP carries) — lacks sustained DPS to close teamfights.",
+                            message = "Zero-carry comp in Game ${gp.gameNumber} (0 true AD/AP carries) — lacks sustained DPS to close teamfights.",
                             suggestedSwaps = swaps
                         )
                     )
                 } else if (apCount < 0.5 && adCount >= 1.0) {
-                    val pivotRole = listOf("mid", "jungle", "top").firstOrNull { r ->
-                        val ch = gp.ourPicks[r]
-                        ch != null && model.champions[ch]?.damage == "AD"
-                    } ?: "mid"
+                    val pivotRole = pickPresentRole(listOf("mid", "jungle", "top")) { r ->
+                        model.champions[gp.ourPicks[r]]?.damage == "AD"
+                    }
                     val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
                     val directSwaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam, limit = 2)
                     val crossSwaps = findCrossRoleDamagePivots(gp, pivotRole, pivotChamp, "AP", allPlanned, ourTeam)
@@ -1604,7 +1917,7 @@ object DRiftCoachPackAnalyzer {
                     }
                     val crossClause = if (crossSwaps.isNotEmpty()) {
                         val altText = crossSwaps.joinToString(" or ") {
-                            "${it.targetRole?.uppercase()}→${it.champion}"
+                            "${it.targetRole?.uppercase(Locale.ROOT)}→${it.champion}"
                         }
                         " Or keep '$pivotChamp' & pair $altText."
                     } else {
@@ -1614,9 +1927,9 @@ object DRiftCoachPackAnalyzer {
                         crossRoleHints.add(
                             CrossRoleBlueprintHint(
                                 gameNumber = gp.gameNumber,
-                                trigger = "AD ${pivotRole.uppercase()} ($pivotChamp) · Full-AD",
+                                trigger = "AD ${pivotRole.uppercase(Locale.ROOT)} ($pivotChamp) · Full-AD",
                                 suggestion = "Keep $pivotChamp → pair " + crossSwaps.joinToString(" / ") {
-                                    "${it.targetRole?.uppercase()} ${it.champion} (${it.reason.substringAfter("→ ")})"
+                                    "${it.targetRole?.uppercase(Locale.ROOT)} ${it.champion} (${it.reason.substringAfter("→ ")})"
                                 }
                             )
                         )
@@ -1634,10 +1947,9 @@ object DRiftCoachPackAnalyzer {
                         )
                     )
                 } else if (adCount < 0.5 && apCount >= 1.0) {
-                    val pivotRole = listOf("bot", "top", "jungle", "mid").firstOrNull { r ->
-                        val ch = gp.ourPicks[r]
-                        ch != null && model.champions[ch]?.damage == "AP"
-                    } ?: "bot"
+                    val pivotRole = pickPresentRole(listOf("bot", "top", "jungle", "mid")) { r ->
+                        model.champions[gp.ourPicks[r]]?.damage == "AP"
+                    }
                     val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
                     val directSwaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam, limit = 2)
                     val crossSwaps = findCrossRoleDamagePivots(gp, pivotRole, pivotChamp, "AD", allPlanned, ourTeam)
@@ -1646,9 +1958,9 @@ object DRiftCoachPackAnalyzer {
                         crossRoleHints.add(
                             CrossRoleBlueprintHint(
                                 gameNumber = gp.gameNumber,
-                                trigger = "AP ${pivotRole.uppercase()} ($pivotChamp) · Full-AP",
+                                trigger = "AP ${pivotRole.uppercase(Locale.ROOT)} ($pivotChamp) · Full-AP",
                                 suggestion = "Keep $pivotChamp → pair " + crossSwaps.joinToString(" / ") {
-                                    "${it.targetRole?.uppercase()} ${it.champion} (${it.reason.substringAfter("→ ")})"
+                                    "${it.targetRole?.uppercase(Locale.ROOT)} ${it.champion} (${it.reason.substringAfter("→ ")})"
                                 }
                             )
                         )
@@ -1707,11 +2019,11 @@ object DRiftCoachPackAnalyzer {
                     }
                 }
 
-                // 5b. Independent Structural Comp Holes (Zero/Tankless Frontline, Low Engage, Low Waveclear, Low Tank-Shred)
-                if (frontlineSum <= 2 && trueTankCount == 0) {
-                    val pivotRole = listOf("support", "top", "jungle").firstOrNull { r ->
+                // 5b. Independent Structural Comp Holes (Zero/Tankless Frontline — aligned with Web `trueTankCount == 0 && maxFrontline <= 2`!)
+                if (trueTankCount == 0 && maxFrontline <= 2) {
+                    val pivotRole = pickPresentRole(listOf("support", "top", "jungle")) { r ->
                         (model.champions[gp.ourPicks[r]]?.frontline ?: 0) <= 1
-                    } ?: "support"
+                    }
                     val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
                     val swaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam)
                     val prefix = if (frontlineSum <= 1) "Zero-frontline" else "Tankless frontline"
@@ -1729,9 +2041,9 @@ object DRiftCoachPackAnalyzer {
                     )
                 }
                 if (engageSum <= 3) {
-                    val pivotRole = listOf("support", "jungle", "top").firstOrNull { r ->
+                    val pivotRole = pickPresentRole(listOf("support", "jungle", "top")) { r ->
                         (model.champions[gp.ourPicks[r]]?.engage ?: 0) <= 1
-                    } ?: "support"
+                    }
                     val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
                     val swaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam)
                     diagnostics.add(
@@ -1748,9 +2060,9 @@ object DRiftCoachPackAnalyzer {
                     )
                 }
                 if (waveclearSum <= 4 || rangeSum <= 2) {
-                    val pivotRole = listOf("mid", "bot").firstOrNull { r ->
+                    val pivotRole = pickPresentRole(listOf("mid", "bot", "top", "jungle")) { r ->
                         (model.champions[gp.ourPicks[r]]?.waveclear ?: 1) <= 1
-                    } ?: "mid"
+                    }
                     val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
                     val swaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam)
                     diagnostics.add(
@@ -1769,9 +2081,9 @@ object DRiftCoachPackAnalyzer {
                 var emittedLowTankShred = false
                 if (enemyTanksList.size >= 2 && tankShredSum <= 4 && adCount + apCount >= 0.5) {
                     emittedLowTankShred = true
-                    val pivotRole = listOf("bot", "mid", "top").firstOrNull { r ->
+                    val pivotRole = pickPresentRole(listOf("bot", "mid", "top", "jungle")) { r ->
                         (model.champions[gp.ourPicks[r]]?.tankShred ?: 1) <= 1
-                    } ?: "bot"
+                    }
                     val pivotChamp = gp.ourPicks[pivotRole].orEmpty()
                     val swaps = findSafeSwaps(gp, "ourPicks", pivotRole, allPlanned, ourTeam)
                     diagnostics.add(
@@ -1798,10 +2110,12 @@ object DRiftCoachPackAnalyzer {
                     val fixRole = "support"
                     if (botCh == "Kalista" && supCh in setOf("Yuumi", "Sona", "Soraka")) {
                         botSupIssue = "Bot–Sup synergy mismatch in Game ${gp.gameNumber}: '$supCh' cannot be thrown reliably by Kalista R — pair an engage/tank Support."
-                    } else if (botCh == "Kalista" && supCh in PASSIVE_ENCHANTERS && supCm.frontline == 0) {
+                    } else if (botCh == "Kalista" && supCh !in ENGAGE_TANK_SUPS && supCh !in setOf("Renata Glasc", "Neeko", "Taric") && supCm.frontline == 0) {
                         botSupIssue = "Weak Bot–Sup synergy in Game ${gp.gameNumber}: Kalista R wants an engage/frontline support instead of squishy '$supCh'."
                     } else if (botCh in ALLIN_CC_BOTS && supCh in AA_BUFF_ENCHANTERS && supCm.engage <= 1) {
                         botSupIssue = "Weak Bot–Sup synergy in Game ${gp.gameNumber}: '$botCh' wants hard-CC engage to stack passive, not low-CC '$supCh'."
+                    } else if (botCh in setOf("Ezreal", "Jhin") && supCh in AA_BUFF_ENCHANTERS) {
+                        botSupIssue = "Weak Bot–Sup synergy in Game ${gp.gameNumber}: '$supCh' attack-speed/on-hit buffs are under-utilized on caster '$botCh' — pair Poke or Engage Support."
                     } else if (botCm.damage == "AP" && supCh in AA_BUFF_ENCHANTERS) {
                         botSupIssue = "Bot–Sup synergy mismatch in Game ${gp.gameNumber}: '$supCh' AS/on-hit buffs are wasted on AP Bot '$botCh' — pair Engage/CC or Poke Support."
                     } else if (botCm.damage == "AP" && supCh == "Braum") {
@@ -1920,7 +2234,7 @@ object DRiftCoachPackAnalyzer {
                     )
                 }
                 if (allOurChamps.none { it in OBJECTIVE_ZONE_CONTROLLERS }) {
-                    val zoneRole = "mid"
+                    val zoneRole = pickPresentRole(listOf("mid", "top", "jungle", "support", "bot"))
                     val swaps = findSafeSwaps(gp, "ourPicks", zoneRole, allPlanned, ourTeam)
                     diagnostics.add(
                         CoachPackDiagnostic(
@@ -1948,7 +2262,7 @@ object DRiftCoachPackAnalyzer {
                     hasSustainedNonTankShred ||
                     hasStandardAdMarksmanBurn
                 if (!emittedLowTankShred && !hasObjectiveBurn && adCount + apCount >= 0.5) {
-                    val burnRole = "bot"
+                    val burnRole = pickPresentRole(listOf("bot", "mid", "jungle", "top"))
                     val swaps = findSafeSwaps(gp, "ourPicks", burnRole, allPlanned, ourTeam)
                     diagnostics.add(
                         CoachPackDiagnostic(
@@ -1966,7 +2280,7 @@ object DRiftCoachPackAnalyzer {
                 val purePokeList = allOurChamps.filter { it in PURE_POKE_CHAMPS }
                 val hardDiveList = allOurChamps.filter { it in HARD_DIVE_COMMIT && it !in PURE_POKE_CHAMPS }
                 if (purePokeList.size >= 2 && hardDiveList.size >= 2) {
-                    val clashRole = listOf("mid", "top", "jungle", "support").firstOrNull { r -> gp.ourPicks[r] in hardDiveList } ?: "jungle"
+                    val clashRole = pickPresentRole(listOf("mid", "top", "jungle", "support")) { r -> gp.ourPicks[r] in hardDiveList }
                     val swaps = findSafeSwaps(gp, "ourPicks", clashRole, allPlanned, ourTeam)
                     diagnostics.add(
                         CoachPackDiagnostic(
@@ -1989,15 +2303,16 @@ object DRiftCoachPackAnalyzer {
                     val topSide = model.champions[gp.ourPicks["top"]]?.sidelane ?: 0
                     val midSide = model.champions[gp.ourPicks["mid"]]?.sidelane ?: 0
                     if (topSide <= 1 && midSide <= 1) {
-                        val swaps = findSafeSwaps(gp, "ourPicks", "top", allPlanned, ourTeam)
+                        val sideRole = pickPresentRole(listOf("top", "mid", "jungle"))
+                        val swaps = findSafeSwaps(gp, "ourPicks", sideRole, allPlanned, ourTeam)
                         diagnostics.add(
                             CoachPackDiagnostic(
                                 code = DiagnosticCode.DRIFT_COMP_WEAKNESS,
                                 severity = DiagnosticSeverity.WARNING,
                                 gameNumber = gp.gameNumber,
                                 sideField = "ourPicks",
-                                role = "top",
-                                champion = gp.ourPicks["top"].orEmpty(),
+                                role = sideRole,
+                                champion = gp.ourPicks[sideRole].orEmpty(),
                                 message = "Sidelane gap in Game ${gp.gameNumber}: 0 side-lane 1v1 answer in TOP/MID vs enemy split-pusher '$enemySplitChamp'.",
                                 suggestedSwaps = swaps
                             )
@@ -2092,7 +2407,7 @@ object DRiftCoachPackAnalyzer {
             )
         }.sortedWith(compareBy<RolePinchRow> { it.remainingAfterG3 }.thenBy { it.totalComfort })
 
-        val rofsWeights = loadRoFsLogisticWeights(dataDir)
+        val rofsWeights = model?.logisticWeights ?: loadRoFsLogisticWeights(dataDir)
         val rofsCall = buildFirstSelectionRecommendation(ourTeam, pack.oppTeamName, oppTeam, rofsWeights)
 
         return CoachPackAnalysisReport(
@@ -2108,12 +2423,6 @@ object DRiftCoachPackAnalyzer {
             coordinatedPackages = coordinatedPackages
         )
     }
-
-    data class RoFsLogisticWeights(
-        val eloDiff400: Double = 2.139,
-        val mapSideBlue: Double = 0.1293,
-        val firstPickOrder: Double = 0.0
-    )
 
     data class RoFsBranchFloor(
         val choiceId: String,
@@ -2133,20 +2442,8 @@ object DRiftCoachPackAnalyzer {
     )
 
     fun loadRoFsLogisticWeights(dataDir: Path?): RoFsLogisticWeights {
-        if (dataDir == null) return RoFsLogisticWeights()
-        val file = dataDir.resolve("draft_model.json")
-        if (!Files.isRegularFile(file)) return RoFsLogisticWeights()
-        return try {
-            val root = JsonParser.parseString(Files.readString(file)).asJsonObject
-            val w = root.getAsJsonObject("logistic_weights") ?: return RoFsLogisticWeights()
-            RoFsLogisticWeights(
-                eloDiff400 = w.get("elo_diff_400")?.asDouble ?: 2.139,
-                mapSideBlue = w.get("map_side_blue")?.asDouble ?: 0.1293,
-                firstPickOrder = w.get("first_pick_order")?.asDouble ?: 0.0
-            )
-        } catch (_: Exception) {
-            RoFsLogisticWeights()
-        }
+        if (dataDir == null) return loadBundledDraftModel()?.logisticWeights ?: RoFsLogisticWeights()
+        return loadDraftModel(dataDir)?.logisticWeights ?: RoFsLogisticWeights()
     }
 
     /**
@@ -2164,6 +2461,33 @@ object DRiftCoachPackAnalyzer {
         weights: RoFsLogisticWeights = RoFsLogisticWeights()
     ): RoFsMinimaxResult {
         val eloDiff400 = (ourTeam.elo - oppTeam.elo) / 400.0
+        val priors = weights.outcomePriors
+        fun avgPlayerElo(team: TeamDossierSummary): Double {
+            val defElo = if (team.tier == "tier2") 1380.0 else 1500.0
+            if (priors.playerElo.isEmpty()) return defElo
+            var sum = 0.0
+            var cnt = 0
+            for (r in ROLES) {
+                val pl = team.activeLineup[r] ?: continue
+                sum += priors.playerElo[pl.playerId] ?: defElo
+                cnt++
+            }
+            return if (cnt > 0) sum / cnt else defElo
+        }
+        val playerEloDiff400 = (avgPlayerElo(ourTeam) - avgPlayerElo(oppTeam)) / 400.0
+        val ourWhrDef = if (ourTeam.tier == "tier2") -0.6 else 0.0
+        val oppWhrDef = if (oppTeam.tier == "tier2") -0.6 else 0.0
+        val whrDiff = if (priors.whrTeam.isNotEmpty()) {
+            (priors.whrTeam[ourTeam.teamId] ?: ourWhrDef) - (priors.whrTeam[oppTeam.teamId] ?: oppWhrDef)
+        } else 0.0
+        val srsDiff = if (priors.srsGd14.isNotEmpty()) {
+            (priors.srsGd14[ourTeam.teamId] ?: 0.0) - (priors.srsGd14[oppTeam.teamId] ?: 0.0)
+        } else 0.0
+        val strengthLogit =
+            weights.eloDiff400 * eloDiff400 +
+                weights.playerEloDiff * playerEloDiff400 +
+                weights.whrTeamDiff * whrDiff +
+                weights.srsGd14Diff * srsDiff
         val fpGameFactor = if (gameNumber >= 3) 0.65 else 1.0
         val depthScale = when {
             gameNumber >= 5 -> 1.0
@@ -2174,6 +2498,7 @@ object DRiftCoachPackAnalyzer {
 
         fun remainingComfortFor(team: TeamDossierSummary, role: String): Int {
             val pl = team.activeLineup[role] ?: return 5
+            if (burnedFearless.isEmpty()) return pl.comfortCountGe3
             return pl.pool.count { it.games >= 3 && it.champion !in burnedFearless }
         }
 
@@ -2218,7 +2543,7 @@ object DRiftCoachPackAnalyzer {
             val oppKey = oppositeCell(key)
 
             val baseLogit =
-                weights.eloDiff400 * eloDiff400 +
+                strengthLogit +
                     (if (isBlue) 1.0 else -1.0) * weights.mapSideBlue +
                     (if (isFp) 1.0 else -1.0) * weights.firstPickOrder * fpGameFactor +
                     (if (isFp) -1.0 else 1.0) * fearlessSpLeverage +
@@ -2226,13 +2551,25 @@ object DRiftCoachPackAnalyzer {
 
             val ourCell = ourCells[key]
             val oppCell = oppCells[oppKey]
+            // Center side-specific shrinkage on league-side-expected WR identically to Web
+            // `compute2026RoFsMinimaxCore` (zero Blue-side double counting + exact Us<->Opp symmetry!)
+            fun clipWr(p: Double): Double = p.coerceIn(0.05, 0.95)
+            fun logitWr(p: Double): Double {
+                val c = clipWr(p)
+                return ln(c / (1.0 - c))
+            }
+            fun sigWr(z: Double): Double = 1.0 / (1.0 + exp(-z))
+            val sideSign = if (isBlue) 1.0 else -1.0
+            val ourExpCellWr = sigWr(logitWr(ourOverallWr) + sideSign * weights.mapSideBlue)
+            val oppExpCellWr = sigWr(logitWr(oppOverallWr) - sideSign * weights.mapSideBlue)
+
             val ourShrunkDelta = if (ourCell != null && ourCell.games > 0) {
-                (ourCell.wins - ourCell.games * ourOverallWr) / (ourCell.games + priorStrength)
+                (ourCell.wins - ourCell.games * ourExpCellWr) / (ourCell.games + priorStrength)
             } else {
                 0.0
             }
             val oppShrunkDelta = if (oppCell != null && oppCell.games > 0) {
-                (oppCell.wins - oppCell.games * oppOverallWr) / (oppCell.games + priorStrength)
+                (oppCell.wins - oppCell.games * oppExpCellWr) / (oppCell.games + priorStrength)
             } else {
                 0.0
             }
@@ -2362,8 +2699,9 @@ object DRiftCoachPackAnalyzer {
         val bestPct = (bestOppCell.wr * 100.0).roundToInt()
         val bestRecord = "${bestOppCell.wins}-${bestOppCell.games - bestOppCell.wins}"
         val denialMatchesMinimax =
-            (bestOppCell.key.endsWith("fp") && rec.choiceId == "first_pick") ||
-                (bestOppCell.key == "blue_sp" && rec.choiceId == "blue_map") ||
+            (bestOppCell.key == "blue_fp" && (rec.choiceId == "first_pick" || rec.choiceId == "blue_map")) ||
+                (bestOppCell.key == "red_fp" && (rec.choiceId == "first_pick" || rec.choiceId == "red_map")) ||
+                (bestOppCell.key == "blue_sp" && (rec.choiceId == "blue_map" || rec.choiceId == "second_pick")) ||
                 (bestOppCell.key == "red_sp" && (rec.choiceId == "second_pick" || rec.choiceId == "red_map"))
 
         return if (denialMatchesMinimax) {
@@ -2400,7 +2738,7 @@ object DRiftCoachPackAnalyzer {
             "red_fp" -> "Red + 1st Pick"
             else -> "Red + 2nd Pick"
         }
-        val pct = (best.wr * 100.0).toInt()
+        val pct = (best.wr * 100.0).roundToInt()
         if (best.wr < 0.50) {
             return "Claim Blue Side or 1st Pick vs $oppName (peak split $pct%, ${best.wins}-${best.games - best.wins} on $bestLabel)."
         }
@@ -2413,12 +2751,12 @@ object DRiftCoachPackAnalyzer {
     }
 
     private fun findClosestChampion(query: String, candidates: Set<String>): String? {
-        val q = query.lowercase().replace(Regex("[^a-z0-9]"), "")
+        val q = query.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
         if (q.isEmpty()) return null
         var best: String? = null
         var bestDist = Int.MAX_VALUE
         for (c in candidates) {
-            val norm = c.lowercase().replace(Regex("[^a-z0-9]"), "")
+            val norm = c.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
             val d = levenshtein(q, norm)
             if (d < bestDist) {
                 bestDist = d

@@ -39,7 +39,7 @@ export function RiftMacroMap({
   locale,
 }: RiftMacroMapProps) {
   const campStartLabel = season === 15 ? "1:30" : "0:55";
-  const grubsTimerLabel = season === 15 ? "6:00" : "8:00";
+  const grubsTimerLabel = season === 15 ? "6:00/8:00" : "8:00";
   const [mapImgFailed, setMapImgFailed] = useState(false);
   const [activeZone, setActiveZone] = useState<InspectZone>("overview");
   const [showHeatmap, setShowHeatmap] = useState(true);
@@ -48,7 +48,13 @@ export function RiftMacroMap({
   const [showObjectives, setShowObjectives] = useState(true);
 
   // Pull from scenarioSummary when active so EVERY layer matches the selected scenario 100%!
-  const killCells = scenarioSummary ? scenarioSummary.kill_cells : macro.kill_cells;
+  const scenarioHasKillCells = Boolean(scenarioSummary && scenarioSummary.kill_cells && scenarioSummary.kill_cells.length > 0);
+  const killCells = scenarioSummary
+    ? scenarioHasKillCells
+      ? scenarioSummary.kill_cells
+      : macro.kill_cells
+    : macro.kill_cells;
+  const usingFallbackHeatmap = Boolean(scenarioSummary && !scenarioHasKillCells && macro.kill_cells.length > 0);
   const maxCell = Math.max(1, ...killCells.map((c) => c[2]));
 
   const startTop =
@@ -140,7 +146,7 @@ export function RiftMacroMap({
         return (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-[#E4E4E7]">
-              First Voidgrubs ({grubsTimerLabel} spawn):{" "}
+              Voidgrubs Control ({grubsTimerLabel} spawn · majority):{" "}
               <strong className="font-mono text-[#C4B5FD]">{Math.round(grubRate * 100)}%</strong>
             </span>
             <span className="font-mono text-[11px] text-[#8E8E99] tabular-nums">
@@ -345,6 +351,14 @@ export function RiftMacroMap({
           <path d="M 28 268 L 28 28 L 268 28" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="1" strokeDasharray="3 4" />
           <path d="M 32 272 L 272 272 L 272 32" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="1" strokeDasharray="3 4" />
           <line x1="34" y1="266" x2="266" y2="34" stroke="rgba(255,255,255,0.14)" strokeWidth="1" strokeDasharray="3 4" />
+          {showHeatmap && usingFallbackHeatmap && (
+            <g>
+              <rect x="64" y="274" width="172" height="14" rx="4" fill="rgba(8,11,16,0.78)" stroke="rgba(255,255,255,0.14)" strokeWidth="0.6" />
+              <text x="150" y="283.5" textAnchor="middle" fill="#94A3B8" fontSize="6.8" fontFamily="monospace">
+                Heatmap: team baseline (compact slice)
+              </text>
+            </g>
+          )}
 
           {/* 2. Real 5-Waypoint 2D Jungle Pathing (0:55-3:30) or Fallback Vector */}
           {showGanks && hasRealPath && (
@@ -430,9 +444,9 @@ export function RiftMacroMap({
             <>
               <g transform="translate(82, 134)">
                 <rect
-                  x="-26"
+                  x="-28"
                   y="-10"
-                  width="52"
+                  width="56"
                   height="20"
                   rx="4"
                   fill={startTop >= 0.5 ? "#131720" : "#0C0D12"}
@@ -453,9 +467,9 @@ export function RiftMacroMap({
               </g>
               <g transform="translate(164, 214)">
                 <rect
-                  x="-26"
+                  x="-28"
                   y="-10"
-                  width="52"
+                  width="56"
                   height="20"
                   rx="4"
                   fill={startBot > 0.5 ? "#131720" : "#0C0D12"}
@@ -530,13 +544,13 @@ export function RiftMacroMap({
             </>
           )}
 
-          {/* 4. 0-14m Outer Plate Pills */}
+          {/* 4. 0-14m Outer Plate Pills (padded comfortably inside the 12..288 inner frame) */}
           {showPlates &&
             (
               [
-                ["top", 46, 32],
+                ["top", 54, 34],
                 ["mid", 150, 126],
-                ["bot", 248, 268],
+                ["bot", 240, 260],
               ] as const
             ).map(([lane, lx, ly]) => {
               const isStrongest =
@@ -553,9 +567,9 @@ export function RiftMacroMap({
                   className="cursor-pointer"
                 >
                   <rect
-                    x="-26"
+                    x="-28"
                     y="-8.5"
-                    width="52"
+                    width="56"
                     height="17"
                     rx="3.5"
                     fill="#0A0B10"

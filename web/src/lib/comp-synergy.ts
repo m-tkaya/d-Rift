@@ -35,9 +35,18 @@ export interface IncrementalSynergyResult {
   driver?: "bot_sup" | "wombo" | "team_mech" | "cross_role" | "economy";
 }
 
-/** True primary frontline tank (strictly frontline >= 3; excludes Rakan=1, Blitzcrank/Thresh=2, bruisers=2). */
+/** True primary frontline tank (strictly frontline >= 3; excludes Rakan=1, Blitzcrank/Thresh=1, bruisers=2). */
 export function isTruePrimaryTank(cm: ChampionModelEntry | undefined): boolean {
   return Boolean(cm && cm.frontline >= 3);
+}
+
+/** True primary carry DPS threat (excludes primary tanks AND low-DPS utility wardens like Galio). */
+export function isTrueCarryThreat(cm: ChampionModelEntry | undefined): boolean {
+  if (!cm) return false;
+  if (isTruePrimaryTank(cm)) return false;
+  if (cm.damage !== "AD" && cm.damage !== "AP" && cm.damage !== "MIX") return false;
+  if (cm.frontline >= 2 && cm.peel >= 3 && (cm.tank_shred ?? 1) <= 1) return false;
+  return true;
 }
 
 export const AA_BUFF_ENCHANTERS = new Set(["Lulu", "Milio", "Yuumi", "Sona", "Soraka", "Janna"]);
@@ -95,11 +104,12 @@ export const BURST_PICK_ENABLERS = new Set([
   "Vi", "Pantheon", "Nautilus", "Lissandra", "Ahri", "Syndra", "LeBlanc", "Annie", "Maokai", "Blitzcrank", "Thresh", "Elise", "Leona",
 ]);
 export const HIGH_ECON_CARRIES = new Set([
-  "Gwen", "Fiora", "Jax", "Camille", "Jayce", "Ambessa", "Gangplank", "Kayle", "Vladimir", "Yorick", "Rumble", "Aurora",
+  "Gwen", "Fiora", "Jax", "Camille", "Jayce", "Ambessa", "Gangplank", "Kayle", "Vladimir", "Yorick", "Aurora",
   "Viego", "Kindred", "Graves", "Lillia", "Karthus", "Nidalee", "Bel'Veth", "Master Yi", "Evelynn", "Shyvana", "Zed", "Qiyana", "Kayn",
-  "Azir", "Viktor", "Ryze", "Cassiopeia", "Syndra", "Orianna", "Yone", "Yasuo", "Smolder", "Tristana", "Corki", "Aurelion Sol", "Kassadin", "Akali", "Sylas", "Hwei", "Mel", "Ziggs",
-  "Jinx", "Aphelios", "Kai'Sa", "Zeri", "Sivir", "Xayah", "Ezreal", "Caitlyn", "Lucian", "Varus", "Kalista", "Kog'Maw", "Vayne", "Draven", "Twitch", "Yunara", "Samira", "Nilah", "Miss Fortune",
+  "Azir", "Viktor", "Ryze", "Cassiopeia", "Syndra", "Yone", "Yasuo", "Smolder", "Tristana", "Corki", "Aurelion Sol", "Kassadin", "Akali", "Sylas", "Hwei", "Mel",
+  "Jinx", "Aphelios", "Kai'Sa", "Zeri", "Sivir", "Xayah", "Caitlyn", "Lucian", "Kalista", "Kog'Maw", "Vayne", "Draven", "Twitch", "Yunara", "Samira", "Nilah",
 ]);
+export const CASTER_POKE_BOTS = new Set(["Ezreal", "Jhin", "Varus", "Miss Fortune", "Corki"]);
 export const PURE_POKE_CHAMPS = new Set([
   "Jayce", "Varus", "Ezreal", "Ziggs", "Nidalee", "Xerath", "Vel'Koz", "Zoe", "Hwei", "Corki", "Caitlyn", "Lux",
 ]);
@@ -213,6 +223,20 @@ export function evaluateBotSupDuo(
     } else if ((supChamp === "Pyke" || supChamp === "Elise") && enemyEngage >= 7) {
       delta -= 1.5;
       warning = `Bot–Sup risk: ${botChamp} hyper-carry left exposed by 0-peel ${supChamp} vs dive`;
+    }
+  } else if (botChamp === "Ezreal" || botChamp === "Jhin") {
+    if (AA_BUFF_ENCHANTERS.has(supChamp)) {
+      delta -= 1.15;
+      warning = `Weak Bot–Sup: ${supChamp} AS/on-hit buffs are low-value on caster ADC ${botChamp}`;
+    } else if (
+      POKE_PUSH_SUPS.has(supChamp) ||
+      supChamp === "Braum" ||
+      supChamp === "Nautilus" ||
+      supChamp === "Leona" ||
+      supChamp === "Poppy"
+    ) {
+      delta += 0.9;
+      note = `${botChamp} + ${supChamp} lane prio / siege`;
     }
   } else if (botCm.range_poke >= 3 && (POKE_PUSH_SUPS.has(supChamp) || supChamp === "Braum" || supChamp === "Poppy")) {
     delta += 0.85;
@@ -482,11 +506,7 @@ export function evaluateCompSynergySide(
           adCount += 0.5 * dmgScale;
           apCount += 0.5 * dmgScale;
         }
-        if (
-          !isSup &&
-          !isTruePrimaryTank(cm) &&
-          (cm.damage === "AD" || cm.damage === "AP" || cm.damage === "MIX")
-        ) {
+        if (!isSup && isTrueCarryThreat(cm)) {
           trueCarries++;
         }
       }
@@ -808,7 +828,7 @@ export function evaluateIncrementalPickSynergy(params: {
   ).length;
   if (losingLaneCount >= 2 && cm.early_prio <= 1 && (role === "top" || role === "mid" || role === "bot")) {
     negDelta -= 0.8;
-    warning = warning ?? "Warning: 3 losing lanes — loses 2:55 Scuttle & 8:00 Grubs river prio";
+    warning = warning ?? "Warning: 3 losing lanes — loses early Scuttle & Voidgrubs river prio";
   }
 
   const curPoke = allyPicks.filter((c) => PURE_POKE_CHAMPS.has(c)).length;

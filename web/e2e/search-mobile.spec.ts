@@ -1,0 +1,116 @@
+import { test, expect, gotoWorkspace } from "./fixtures";
+
+test.describe("Global Ctrl+K Omni-Search & Mobile 390x844 Craft", () => {
+  test("25. resolves c9, typo fakre -> Faker, and Riot dd_key MonkeyKing -> Wukong via Ctrl+K", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "prep");
+
+    await page.keyboard.press("Control+k");
+    const searchInput = page.locator('input[placeholder*="Search" i]').first();
+    await expect(searchInput).toBeVisible();
+
+    await searchInput.fill("c9");
+    await expect(page.getByRole("dialog")).toContainText("Cloud9 Kia");
+
+    await searchInput.fill("fakre");
+    await expect(page.getByRole("dialog")).toContainText("Faker");
+
+    await searchInput.fill("MonkeyKing");
+    await expect(page.getByRole("dialog")).toContainText("Wukong");
+
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+  });
+
+  test.describe("Mobile Viewport (390x844) — 0px Overflow & >=36px Touch Targets", () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    async function assertMobileTouchTargets(page: import("@playwright/test").Page) {
+      const mobileNavButtons = page.locator('nav[aria-label="Mobile workflow"] button, header button');
+      const count = await mobileNavButtons.count();
+      expect(count).toBeGreaterThan(0);
+      const checked = await mobileNavButtons.evaluateAll((els) =>
+        els
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              text: (el.textContent || el.getAttribute("aria-label") || "").trim(),
+              w: Math.round(r.width),
+              h: Math.round(r.height),
+            };
+          })
+          .filter((b) => b.w > 0 && b.h > 0)
+      );
+      expect(checked.length).toBeGreaterThan(0);
+      // Every bottom/mobile workflow navigation tab must be >= 36px touch-friendly
+      const navBtns = await page.locator('nav button').evaluateAll((els) =>
+        els
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            return { text: (el.textContent || "").trim(), h: Math.round(r.height), w: Math.round(r.width) };
+          })
+          .filter((b) => b.w > 0 && b.h > 0)
+      );
+      for (const b of navBtns) {
+        expect(b.h, `Mobile nav button '${b.text}' height ${b.h}px < 36px`).toBeGreaterThanOrEqual(36);
+      }
+    }
+
+    test("26. Mobile 390x844 Prep Brief renders 5 Game Plan cards with 0px overflow", async ({
+      strictPage: page,
+    }) => {
+      await gotoWorkspace(page, "prep");
+      await expect(page.locator("h1")).toContainText("Cloud9 Kia");
+      await expect(page.locator('[data-tour="prep-gameplan"] .divide-y > div')).toHaveCount(5);
+      await assertMobileTouchTargets(page);
+    });
+
+    test("27. Mobile 390x844 Series Plan renders Monte Carlo SVG & Scrim Rx with 0px overflow", async ({
+      strictPage: page,
+    }) => {
+      await gotoWorkspace(page, "plan");
+      await expect(page.getByTestId("bo5-erosion-svg")).toBeVisible();
+      await expect(page.getByTestId("bo5-scrim-prescription")).toBeVisible();
+      await assertMobileTouchTargets(page);
+    });
+
+    test("28. Mobile 390x844 Live Draft locks turn 1 cleanly with 0px overflow", async ({
+      strictPage: page,
+    }) => {
+      await gotoWorkspace(page, "draft");
+      await expect(page.locator("main")).toContainText("Game 1 · 0/20");
+      await page.getByRole("button", { name: /Click to Ban|Click to Pick/i }).first().click();
+      await expect(page.locator("main")).toContainText("Game 1 · 1/20");
+      await assertMobileTouchTargets(page);
+    });
+
+    test("29. Mobile 390x844 Proof Lab renders 54.84% hero, Meta + Open Role & B=24 CI with 0px overflow", async ({
+      strictPage: page,
+    }) => {
+      await gotoWorkspace(page, "proof");
+      await expect(page.locator("h1")).toContainText("54.84%");
+      await expect(page.locator("main")).toContainText("Meta + Open Role");
+      await expect(page.locator("main")).toContainText("B=24 Series Block-Bootstrap 90% CI");
+      await assertMobileTouchTargets(page);
+    });
+
+    test("32. Mobile 390x844 Series Plan stacks MC exec strip cleanly below Fearless callout text without overlap", async ({
+      strictPage: page,
+    }) => {
+      await gotoWorkspace(page, "plan");
+      const textEl = page.getByTestId("bo5-fearless-callout-text");
+      const stripEl = page.getByTestId("bo5-exec-strip");
+      await expect(textEl).toBeVisible();
+      await expect(stripEl).toBeVisible();
+
+      const textBox = await textEl.boundingBox();
+      const stripBox = await stripEl.boundingBox();
+      expect(textBox).not.toBeNull();
+      expect(stripBox).not.toBeNull();
+      // Text block must use readable width (>240px on 390px phone) and MC strip must sit cleanly below it
+      expect(textBox!.width).toBeGreaterThan(240);
+      expect(stripBox!.y).toBeGreaterThanOrEqual(textBox!.y + textBox!.height - 2);
+    });
+  });
+});

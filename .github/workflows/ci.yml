@@ -41,6 +41,10 @@ jobs:
             if (txt.includes(".local-data")) { console.error(".local-data leaked into NFT trace!"); process.exit(1); }
             console.log("NFT_CLEAN: 0 .local-data references in /api/film server trace");
           '
+      - name: Install Playwright Chromium for E2E verification
+        run: npx playwright install --with-deps chromium
+      - name: Run Playwright E2E suite against Next.js production build
+        run: npx playwright test
 
   python-etl-and-compliance:
     name: Python ETL (Pytest + MCP) & Compliance Gate

@@ -2,9 +2,20 @@
 
 Native **Kotlin / IntelliJ Platform** companion plugin for **d-Rift** (*Cloud9 × JetBrains: Sky's The Limit Hackathon 2026*), compatible with **PyCharm 2026.3, IntelliJ IDEA (2025.1+), and WebStorm**.
 
-## Why an IDE Companion for `*.drift.json` Coach Packs?
+## Why an IDE Companion for Custom `.drift` DSL & `*.drift.json` Coach Packs?
 
-Pro LoL head coaches plan visually in the **d-Rift Web Studio** (Studio Light / Broadcast Obsidian Dark) and export a **`*.drift.json` Coach Pack** (`d_rift_coach_pack_v1`). Esports analysts and data engineers working inside **PyCharm / IntelliJ / WebStorm** can open that exact Coach Pack directly in their IDE and get native static analysis backed by official GRID aggregate bundles (`web/public/data/` — `$0` runtime, zero network calls):
+Pro LoL head coaches plan visually in the **d-Rift Web Studio** (Studio Light / Broadcast Obsidian Dark) and export either a clean human-editable **`.drift` Series Plan DSL** or a full **`*.drift.json` Coach Pack** (`d_rift_coach_pack_v1`). Esports analysts and data engineers working inside **PyCharm / IntelliJ / WebStorm** can open either format directly in their IDE and get native static analysis backed by official GRID aggregate bundles (`web/public/data/` — `$0` runtime, zero network calls):
+
+0. **Custom `.drift` Bo5 Hard Fearless Language Support (`com.drift.plugin.dsl`):**
+   - Full native IntelliJ Platform custom language (`DriftLanguage`, `DriftFileType` with custom `.svg` icon, `DriftTokenTypes`, stateful `DriftLexer` handling multi-word team/champion names like `K'Sante`, `Jarvan IV`, `Nunu & Willump`, `DriftParserDefinition` + real `DriftParser` building `DriftFile → DriftMatchHeader / DriftGameLine → DriftRolePick` PSI trees).
+   - Theme-adaptive `DriftSyntaxHighlighter` + `DriftColorSettingsPage`, navigable `DriftStructureViewFactory` (`Alt+7` Match → Game 1–5 → Role tree), 100% offline `DriftAnnotator` with single-slot & multi-slot `Alt+Enter` PSI rewrites (`DriftReplaceChampionIntention`), leaf-token `DriftLineMarkerProvider` gutter icons, and 173-champion Fearless-aware `DriftCompletionContributor` (`Ctrl+Space`).
+   - Sample syntax:
+     ```drift
+     # d-Rift Bo5 Hard Fearless Series Plan
+     match Cloud9 Kia vs LYON
+     game 1: top K'Sante | jgl Jarvan IV | mid Orianna | bot Ezreal | sup Karma
+     opp  1: top Rumble | jgl Vi | mid Ryze | bot Varus | sup Nautilus
+     ```
 
 1. **Live Hard Fearless, Ban-Risk & Comp-Health Inspection (`DRiftCoachPackInspection`):**
    - `DRIFT_FEARLESS_CONFLICT` (*Error*): Red squiggles on any cross-game or same-game Hard Fearless duplicate across Games 1–5 (both teams).
@@ -14,9 +25,12 @@ Pro LoL head coaches plan visually in the **d-Rift Web Studio** (Studio Light / 
    - `DRIFT_DAMAGE_IMBALANCE` (*Warning*): Flags Full-AD (`0 AP`, including 3-tank + 1-AD) or Full-AP (`0 AD`) 5-man drafts (with Enchanter `UTIL` supports excluded so Karma/Milio never mask Full-AD comps) and highlights enemy armor-stacking tanks.
    - `DRIFT_COMP_WEAKNESS` (*Warning*): Independently flags every structural hole — zero/tankless frontline (even vs low enemy engage), 0-carry 5-tank comps, low hard-engage, weak waveclear, and low tank-shred DPS into `>= 2` enemy tanks — guaranteeing tank-frontline quick-fixes (never recommending `frontline=0` enchanters).
    - `DRIFT_SYNERGY_MISMATCH` (*Warning*): Audits **Bot–Sup 2v2 synergy** (`Ziggs/AP Bot + Lulu/Milio/Braum`, `Kalista + Yuumi/Sona`, `Kai'Sa/Samira + 0-CC Enchanter`, `Hyper-carry + Pyke/Elise` into enemy dive) and **Team–Sup / Jungle–Team synergy** (`Sejuani < 2 melees`, `Nidalee 0 reliable lane CC`).
-2. **15-Parameter Ranked Top-3 `Alt+Enter` Safe Pivot, Cross-Role & Atomic 2–4 Slot Package PSI Quick-Fixes (`ReplaceChampionQuickFix`):**
-   - One-keystroke PSI JSON rewrites scoring legal unburned pivots across **15 pro-LoL parameters** (including calibrated pro scaling, tank-shred vs enemy tanks, and active Tier-1 presence), PLUS **Cross-Role Damage Balancing Quick-Fixes** AND **Atomic 2–4 Slot Coordinated Multi-Lane Package Rewrites** (e.g., `MID→Yone · BOT→Ziggs · SUP→Poppy/Nautilus` in one `Alt+Enter` click)!
-3. **`d-Rift Scout` Tool Window (`DRiftScoutToolWindowFactory`):**
+2. **15-Parameter Deterministic GRID-Backed `Alt+Enter` Safe Pivot, Cross-Role & Atomic 2–4 Slot Package PSI Quick-Fixes (`ReplaceChampionQuickFix`):**
+   - One-keystroke PSI JSON rewrites scoring legal unburned pivots across **15 deterministic GRID-backed pro-LoL factors** (starter pool affinity, Tier-1 presence, Elo-deconfounded delta, 2v2 synergy/counter lifts, comp-hole repair, scaling, tank-shred vs enemy tanks — separate from the Web Studio's 60-weight V4.1 FISTA Softmax next-action forecaster), PLUS **Cross-Role Damage Balancing Quick-Fixes** AND **Atomic 2–4 Slot Coordinated Multi-Lane Package Rewrites** (e.g., `MID→Yone · BOT→Ziggs · SUP→Poppy/Nautilus` in one `Alt+Enter` click)!
+3. **Gutter Shield Icons (`DRiftCoachPackLineMarkerProvider`) & 173-Champion Fearless-Aware Autocomplete (`DRiftChampionCompletionContributor`):**
+   - Left-gutter error/warning shield markers on every flagged Hard Fearless or ban-risk line (hover shows the exact issue + `#1 Alt+Enter` pivot; click focuses `d-Rift Scout`).
+   - Pressing `Ctrl+Space` inside any `"top" | "jungle" | "mid" | "bot" | "support"` slot autocompletes from all **173 Patch 16.24.1 champions** offline — automatically **excluding champions already burned in earlier/other games** and ranking starter proven comfort + role-legal picks first!
+4. **`d-Rift Scout` Tool Window (`DRiftScoutToolWindowFactory`):**
    - Compact right-side IDE panel showing the active Coach Pack's matchup Elo, active Head Coach, **2026 First Selection (RoFS)** 2-stage Minimax call, color-coded Fearless & Synergy diagnostics (`Game 1`–`Game 5`, avoiding `G2` team-tag ambiguity) with `#1 Alt+Enter` & Cross-Lane previews, **Cross-Role Comp Blueprints**, **Coordinated Multi-Lane Packages (2–4 Slots)**, **Per-Game Comp Profile (`Game 1–Game 5`)**, and **Opponent Role Pinch Cliff** (Games 1 → 5).
 
 ## Quick Verification (Tests & Build — Requires JDK 21)
@@ -28,5 +42,6 @@ cd jetbrains-plugin
 ```
 
 - **Installable Plugin Archive:** `jetbrains-plugin/build/distributions/d-rift-jetbrains-plugin-1.1.0.zip` (*Settings → Plugins → ⚙ → Install Plugin from Disk...*)
-- **Instant Live Demo File:** Open [`examples/c9-vs-lyon-bo5.drift.json`](../examples/c9-vs-lyon-bo5.drift.json) inside PyCharm / IntelliJ IDEA to see live red/yellow squiggles (`Orianna` Game 3 Hard Fearless conflict + `Nocturne` Game 2 high ban risk) and test ranked Top-3 `Alt+Enter` quick-fixes (`Anivia` / `Aurora` / `Ziggs`) immediately.
-- **Automated Tests:** `22/22` JUnit 5 tests (`DRiftCoachPackAnalyzerTest`) covering all `173` Patch `16.24.1` champions, calibrated pro scaling, Bot–Sup/Team–Sup & 5v5 teamfight/economy checks, `24/24` TS===Kotlin set parity, Web-identical 2-stage 2026 RoFS Minimax, mtime JSON caching, and self-validating atomic 2–4 slot `Alt+Enter` packages run locally and in GitHub Actions CI.
+- **Instant Live Demo Files:** Open [`examples/c9-vs-lyon-bo5.drift`](../examples/c9-vs-lyon-bo5.drift) (custom `.drift` DSL) OR [`examples/c9-vs-lyon-bo5.drift.json`](../examples/c9-vs-lyon-bo5.drift.json) inside PyCharm / IntelliJ IDEA to see live red/yellow squiggles (`Orianna` Game 3 Hard Fearless conflict + `Nocturne` Game 2 high ban risk), Structure View (`Alt+7`), Gutter Shield icons, `Ctrl+Space` Fearless autocomplete, and ranked Top-3 `Alt+Enter` quick-fixes immediately.
+- **Standalone Bundled Model:** Automatically bundles `draft_model.json` (`173` Patch `16.24.1` champions) + `NOTICE.md` into the plugin JAR as a classpath fallback so opening any `*.drift` or `*.drift.json` file outside the `d-rift` workspace still runs full Hard Fearless, damage-balance, synergy & comp inspection (team-specific Elo, Head Coach, RoFS Minimax, Role Pinch Cliff, and starter pocket exemptions load automatically whenever `web/public/data/teams/*.json` is present in the workspace).
+- **Automated Tests (`38/38` Kotlin):** `24` JUnit 5 (`DRiftCoachPackAnalyzerTest`) + `5` IntelliJ Platform JSON PSI/QuickFix/Gutter/Completion tests (`DRiftCoachPackInspectionTest`) + `9` IntelliJ Platform custom `.drift` DSL `BasePlatformTestCase` tests (`DriftDslLanguageTest`: Lexer, PSI Parser, SyntaxHighlighter/ColorSettingsPage, StructureView, Offline Annotator + single-slot & multi-slot `Alt+Enter` PSI rewrites, leaf-token Gutter LineMarkers, Fearless-aware autocomplete, and `examples/c9-vs-lyon-bo5.drift` analysis) run locally and in GitHub Actions CI.

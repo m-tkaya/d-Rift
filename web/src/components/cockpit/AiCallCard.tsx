@@ -21,6 +21,8 @@ import {
   type DeniedFallbackAlert,
   type FiveAxisCompAudit,
   type PickStealRisk,
+  type TurnCalibrationReceipt,
+  type TwoPlyReplyRead,
 } from "@/lib/pro-coach";
 import { roleLabel, t } from "@/lib/i18n";
 import type {
@@ -47,6 +49,8 @@ interface AiCallCardProps {
   slotSuggestions: CoachFocusAwareSuggestion[];
   deniedFallbacks?: DeniedFallbackAlert[];
   stealRisk?: PickStealRisk | null;
+  twoPlyReply?: TwoPlyReplyRead | null;
+  turnCalibration?: TurnCalibrationReceipt | null;
   comfortSlider: number;
   onComfortSliderChange?: (v: number) => void;
   onLockChampion: (champ: string) => void;
@@ -112,6 +116,10 @@ function buildPlainCoachSentences(params: {
   if (rec.compGuardNote) {
     const trimmed = rec.compGuardNote.trim();
     sentences.push(/[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`);
+  }
+  if (rec.tags.includes("Comp Deny") && rec.reason) {
+    const trimmed = rec.reason.trim();
+    sentences.push(/[.!?]$/.test(trimmed) ? `Comp Deny: ${trimmed}` : `Comp Deny: ${trimmed}.`);
   }
 
   const isPositiveSynergy = (sp: DraftModelBundle["synergy_pairs"][number]) =>
@@ -295,6 +303,8 @@ export const AiCallCard = memo(function AiCallCard({
   slotSuggestions,
   deniedFallbacks,
   stealRisk,
+  twoPlyReply,
+  turnCalibration,
   comfortSlider,
   onComfortSliderChange,
   onLockChampion,
@@ -536,7 +546,7 @@ export const AiCallCard = memo(function AiCallCard({
     <div
       data-tour="draft-ai-call"
       key={`${activeIdx}-${topRec.champion}-${comfortSlider}`}
-      className="obsidian-stage scroll-mt-24 value-flash relative overflow-hidden rounded-2xl p-4 sm:p-5 space-y-3"
+      className="obsidian-stage scroll-mt-24 value-flash relative overflow-hidden rounded-2xl p-3.5 sm:p-4 space-y-2.5"
     >
       <ChampSplashBackdrop
         name={topRec.champion}
@@ -683,6 +693,33 @@ export const AiCallCard = memo(function AiCallCard({
                   <span>{topRec.compGuardWarning}</span>
                 </span>
               )}
+              {isBanTurn && topRec.tags.includes("Comp Deny") && (
+                <span
+                  title={topRec.reason}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/45 bg-[#0284C7]/25 px-2 py-0.5 text-[10px] font-bold text-[#BAE6FD]"
+                >
+                  <Crosshair className="h-3 w-3 text-[#7DD3FC]" />
+                  <span>Comp Deny</span>
+                </span>
+              )}
+              {isBanTurn && topRec.tags.includes("Combo Breaker") && (
+                <span
+                  title={topRec.reason}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/45 bg-[#D97706]/25 px-2 py-0.5 text-[10px] font-bold text-[#FDE68A]"
+                >
+                  <Sparkles className="h-3 w-3 text-[#FBBF24]" />
+                  <span>Combo Breaker</span>
+                </span>
+              )}
+              {isBanTurn && topRec.tags.includes("Protect Pick") && (
+                <span
+                  title={topRec.reason}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#10B981]/45 bg-[#059669]/25 px-2 py-0.5 text-[10px] font-bold text-[#A7F3D0]"
+                >
+                  <Shield className="h-3 w-3 text-[#34D399]" />
+                  <span>Protect Pick</span>
+                </span>
+              )}
               {showFpOpenOpBadge && (
                 <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-[#E2E8F0]">
                   FP1 Open-OP Preserved
@@ -697,25 +734,59 @@ export const AiCallCard = memo(function AiCallCard({
               ))}
             </div>
 
-            {/* Collapsible Model Factor Details + Synced Meta/Balanced/Comfort Quick Mode */}
-            <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2">
-              {topRec.factors && topRec.factors.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => setDetailsOpen((o) => !o)}
-                  aria-expanded={detailsOpen}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#94A3B8] hover:text-white cursor-pointer"
+            {/* Concrete 2-Ply Counter-Reply & Reserve Read (grounded in V4.1 FISTA + untruncated GRID comfort pools) */}
+            {isOurTurn && twoPlyReply && (
+              <div
+                className={`inline-flex items-start gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] leading-snug max-w-[64ch] ${
+                  twoPlyReply.severity === "pinch_alert"
+                    ? "border-amber-400/35 bg-amber-500/14 text-amber-100"
+                    : twoPlyReply.severity === "watch"
+                      ? "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#E0F2FE]"
+                      : "border-white/[0.1] bg-white/[0.04] text-[#CBD5E1]"
+                }`}
+              >
+                <span
+                  className={`mt-0.5 shrink-0 rounded px-1 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide ${
+                    twoPlyReply.severity === "pinch_alert"
+                      ? "bg-amber-400/25 text-amber-200"
+                      : twoPlyReply.severity === "watch"
+                        ? "bg-[#38BDF8]/25 text-[#7DD3FC]"
+                        : "bg-white/10 text-[#94A3B8]"
+                  }`}
                 >
-                  <span>{t(locale, "draft_model_details_toggle")}</span>
-                  <ChevronDown
-                    className={`h-3 w-3 transition-transform duration-150 ${
-                      detailsOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
-              ) : (
-                <span />
-              )}
+                  2-Ply
+                </span>
+                <span>{twoPlyReply.headline}</span>
+              </div>
+            )}
+
+            {/* Collapsible Model Factor Details + Empirical Turn Calibration Receipt + Synced Mode */}
+            <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {topRec.factors && topRec.factors.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDetailsOpen((o) => !o)}
+                    aria-expanded={detailsOpen}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#94A3B8] hover:text-white cursor-pointer"
+                  >
+                    <span>{t(locale, "draft_model_details_toggle")}</span>
+                    <ChevronDown
+                      className={`h-3 w-3 transition-transform duration-150 ${
+                        detailsOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                )}
+                {turnCalibration && (
+                  <span
+                    title={turnCalibration.tooltip}
+                    className="rounded-md border border-white/[0.1] bg-black/40 px-2 py-0.5 font-mono text-[10px] font-medium text-[#CBD5E1] tabular-nums"
+                  >
+                    {turnCalibration.fullReceipt}
+                  </span>
+                )}
+              </div>
               {onComfortSliderChange && (
                 <div
                   role="group"
@@ -801,7 +872,9 @@ export const AiCallCard = memo(function AiCallCard({
               rec.ownComfortWarning ??
               (rec.scrimAlert
                 ? `${t(locale, "scrim_intel_badge")}: ${rec.scrimAlert.playerName} · ${rec.scrimAlert.champion}`
-                : undefined)
+                : rec.tags.includes("Comp Deny") || rec.tags.includes("Combo Breaker") || rec.tags.includes("Protect Pick")
+                  ? rec.reason
+                  : undefined)
             }
             className={`bento-glass tactical-btn flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-left hover:bg-white/[0.12] cursor-pointer ${
               rec.ownComfortWarning
@@ -839,6 +912,16 @@ export const AiCallCard = memo(function AiCallCard({
                     <span>
                       {roleLabel(rec.role, locale)} · {Math.round(rec.probability * 100)}%
                     </span>
+                    {isBanTurn && rec.tags.includes("Comp Deny") && (
+                      <span className="truncate font-semibold text-[#7DD3FC]">
+                        · Comp Deny
+                      </span>
+                    )}
+                    {isBanTurn && !rec.tags.includes("Comp Deny") && rec.tags.includes("Combo Breaker") && (
+                      <span className="truncate font-semibold text-[#FDE68A]">
+                        · Combo
+                      </span>
+                    )}
                     {!isBanTurn && rec.rosterFit && (
                       <span
                         className={`truncate ${

@@ -503,12 +503,12 @@ samp {
   background-color: #12141a;
 }
 
-.obsidian-dark-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]),
-:root[data-theme="dark"] .studio-light-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]) {
+.obsidian-dark-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"], [class~="bg-[#E2E5EC]/75"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]),
+:root[data-theme="dark"] .studio-light-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"], [class~="bg-[#E2E5EC]/75"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]) {
   background-color: #191c24;
 }
 
-.obsidian-dark-scope :where([class~="hover:bg-[#F8F9FB]"], [class~="hover:bg-[#F4F5F7]"], [class~="hover:bg-[#EEF0F4]"], [class~="hover:bg-[#F1F5F9]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="hover:bg-[#F8F9FB]"], [class~="hover:bg-[#F4F5F7]"], [class~="hover:bg-[#EEF0F4]"], [class~="hover:bg-[#F1F5F9]"], [class~="hover:bg-[#E2E5EC]/60"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: #212530;
 }
 
@@ -555,8 +555,8 @@ samp {
 .obsidian-dark-scope :where([class~="bg-[#EFF6FF]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(37, 99, 235, 0.16);
 }
-.obsidian-dark-scope :where([class~="hover:bg-[#EFF6FF]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
-  background-color: rgba(37, 99, 235, 0.22);
+.obsidian-dark-scope :where([class~="hover:bg-[#EFF6FF]"], [class~="hover:bg-[#DBEAFE]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(37, 99, 235, 0.24);
 }
 .obsidian-dark-scope :where([class~="border-[#BFDBFE]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   border-color: rgba(59, 130, 246, 0.35);
@@ -564,27 +564,59 @@ samp {
 .obsidian-dark-scope :where([class~="text-[#1D4ED8]"], [class~="text-[#1E3A8A]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   color: #60a5fa;
 }
+.obsidian-dark-scope :where([class~="text-[#1E40AF]"], [class~="text-[#1E40AF]/90"]):not(.obsidian-stage):not(.obsidian-stage *),
+:root[data-theme="dark"] .studio-light-scope :where([class~="text-[#1E40AF]"], [class~="text-[#1E40AF]/90"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #93c5fd;
+}
 
-.obsidian-dark-scope :where([class~="bg-[#FEF2F2]"], [class~="bg-[#FEE2E2]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="bg-[#FEF2F2]"], [class~="bg-[#FEE2E2]"], [class~="bg-[#FFF1F2]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(220, 38, 38, 0.16);
 }
-.obsidian-dark-scope :where([class~="hover:bg-[#FEF2F2]"], [class~="hover:bg-[#FEE2E2]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
-  background-color: rgba(220, 38, 38, 0.24);
+.obsidian-dark-scope :where([class~="hover:bg-[#FEF2F2]"], [class~="hover:bg-[#FEE2E2]"], [class~="hover:bg-[#FFE4E6]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(220, 38, 38, 0.26);
 }
 .obsidian-dark-scope :where([class~="border-[#FECACA]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   border-color: rgba(239, 68, 68, 0.38);
 }
-.obsidian-dark-scope :where([class~="text-[#DC2626]"], [class~="text-[#B91C1C]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="text-[#DC2626]"], [class~="text-[#B91C1C]"], [class~="text-[#BE123C]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   color: #f87171;
 }
 
-.obsidian-dark-scope :where([class~="bg-[#ECFDF5]"], [class~="bg-[#ECFDF5]/60"]):not(.obsidian-stage):not(.obsidian-stage *) {
+/* Broadcast Obsidian Dark high-contrast Quick-Peek Jump Strip pills */
+.obsidian-dark-scope .quick-peek-pill-opp,
+:root[data-theme="dark"] .quick-peek-pill-opp {
+  background-color: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.45);
+  color: #fda4af;
+}
+.obsidian-dark-scope .quick-peek-pill-opp:hover,
+:root[data-theme="dark"] .quick-peek-pill-opp:hover {
+  background-color: rgba(244, 63, 94, 0.25);
+  border-color: rgba(251, 113, 133, 0.65);
+  color: #ffe4e6;
+}
+.obsidian-dark-scope .quick-peek-pill-role,
+:root[data-theme="dark"] .quick-peek-pill-role {
+  background-color: rgba(59, 130, 246, 0.18);
+  border-color: rgba(96, 165, 250, 0.45);
+  color: #93c5fd;
+}
+.obsidian-dark-scope .quick-peek-pill-role:hover,
+:root[data-theme="dark"] .quick-peek-pill-role:hover {
+  background-color: rgba(59, 130, 246, 0.28);
+  border-color: rgba(147, 197, 253, 0.65);
+  color: #dbeafe;
+}
+
+.obsidian-dark-scope :where([class~="bg-[#ECFDF5]"], [class~="bg-[#ECFDF5]/60"], [class~="bg-[#ECFDF5]/45"]):not(.obsidian-stage):not(.obsidian-stage *),
+:root[data-theme="dark"] .studio-light-scope :where([class~="bg-[#ECFDF5]"], [class~="bg-[#ECFDF5]/60"], [class~="bg-[#ECFDF5]/45"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(5, 150, 105, 0.16);
 }
 .obsidian-dark-scope :where([class~="border-[#A7F3D0]"], [class~="border-[#6EE7B7]"], [class~="border-[#D1FAE5]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   border-color: rgba(16, 185, 129, 0.35);
 }
-.obsidian-dark-scope :where([class~="text-[#047857]"], [class~="text-[#059669]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="text-[#047857]"], [class~="text-[#059669]"], [class~="text-[#065F46]"]):not(.obsidian-stage):not(.obsidian-stage *),
+:root[data-theme="dark"] .studio-light-scope :where([class~="text-[#047857]"], [class~="text-[#059669]"], [class~="text-[#065F46]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   color: #34d399;
 }
 

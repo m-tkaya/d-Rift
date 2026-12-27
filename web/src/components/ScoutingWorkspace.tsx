@@ -217,14 +217,22 @@ export function ScoutingWorkspace({
       ? focusedTeam.explorer_all_time
       : focusedTeam.explorer;
 
-  const scenSlice = activeExplorer.scenarios[scenario] ?? activeExplorer.scenarios.all;
+  const getScenarioSlice = (exp: typeof activeExplorer, sk: ScenarioKey) => {
+    const direct = exp.scenarios[sk];
+    if (direct) return direct;
+    if (sk === "first_pick") return exp.scenarios.blue;
+    if (sk === "second_pick") return exp.scenarios.red;
+    return undefined;
+  };
+
+  const scenSlice = getScenarioSlice(activeExplorer, scenario) ?? activeExplorer.scenarios.all;
   const summ = scenSlice.summary;
   const flow = scenSlice.draft_flow;
   const ourExplorer =
     eraScope === "all_time" && ourTeam.explorer_all_time
       ? ourTeam.explorer_all_time
       : ourTeam.explorer;
-  const ourScenSlice = ourExplorer.scenarios[scenario];
+  const ourScenSlice = getScenarioSlice(ourExplorer, scenario);
   const ourScenSumm = compareMode
     ? ourScenSlice && ourScenSlice.summary.games > 0
       ? ourScenSlice.summary
@@ -309,7 +317,7 @@ export function ScoutingWorkspace({
       "",
       "## Macro & Vision Discipline",
       ...(simpsonLine ? [simpsonLine] : []),
-      `- GD@14: ${summ.avg_gd14 !== null ? `${summ.avg_gd14 >= 0 ? "+" : ""}${summ.avg_gd14}g` : "n/a"} | First Grubs (${focusedTeam.has_2026 ? "8:00" : "6:00"}): ${Math.round(summ.first_grubs_rate * 100)}% | First Dragon: ${Math.round(summ.first_dragon_rate * 100)}%`,
+      `- GD@14: ${summ.avg_gd14 !== null ? `${summ.avg_gd14 >= 0 ? "+" : ""}${summ.avg_gd14}g` : "n/a"} | Voidgrubs Control (${focusedTeam.has_2026 ? "8:00" : "6:00/8:00"}): ${Math.round(summ.first_grubs_rate * 100)}% | First Dragon: ${Math.round(summ.first_dragon_rate * 100)}%`,
       `- Control Wards/g: ${summ.avg_control_wards ?? "n/a"} | Wards Cleared/m: ${summ.avg_wards_cleared_per_min ?? "n/a"} | Baron Power Play: ${summ.avg_baron_power_play !== null && summ.avg_baron_power_play !== undefined ? `${summ.avg_baron_power_play >= 0 ? "+" : ""}${summ.avg_baron_power_play}g` : "n/a"}`,
     ].join("\n");
     navigator.clipboard
@@ -722,7 +730,7 @@ export function ScoutingWorkspace({
               className="inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--bg-hover)] p-1 border border-[var(--border-subtle)]"
             >
               {SCENARIO_KEYS.map((sk) => {
-                const cnt = activeExplorer.scenarios[sk]?.summary.games ?? 0;
+                const cnt = getScenarioSlice(activeExplorer, sk)?.summary.games ?? 0;
                 const isDisabled = cnt === 0 && sk !== "all";
                 const active = scenario === sk;
                 const disabledTitle =
@@ -835,7 +843,13 @@ export function ScoutingWorkspace({
             tone="neutral"
           />
           <KpiMetricTile
-            label={focusedTeam.has_2026 ? t(locale, "first_grubs") : "First Voidgrubs (6:00)"}
+            label={
+              eraScope === "all_time"
+                ? "Voidgrubs Control (6:00/8:00)"
+                : focusedTeam.has_2026
+                  ? t(locale, "first_grubs")
+                  : "Voidgrubs Control (6:00/8:00)"
+            }
             value={`${Math.round(summ.first_grubs_rate * 100)}%`}
             sub={
               ourScenSumm
@@ -1101,11 +1115,13 @@ export function ScoutingWorkspace({
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-1">
-                          {rg.our_picks.slice(0, 5).map((ch) => (
-                            <ChampAvatar key={ch} name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" className="!w-5 !h-5" />
-                          ))}
-                        </div>
+                        {rg.our_picks && rg.our_picks.length > 0 && (
+                          <div className="flex items-center gap-1">
+                            {rg.our_picks.slice(0, 5).map((ch) => (
+                              <ChampAvatar key={ch} name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" className="!w-5 !h-5" />
+                            ))}
+                          </div>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -1852,12 +1868,12 @@ export function ScoutingWorkspace({
                   </div>
                 )}
 
-                {/* Goldmine #3B: Phase-1 Blind vs R5 Counter-Pick Role Priority */}
+                {/* Goldmine #3B: Phase-1 Blind vs Phase-2 Last Pick (P5) Role Priority */}
                 {hasRoleShares && (
                   <div className="xl:col-span-5 bento-card rounded-[26px] p-5 space-y-4 min-w-0">
                     <SectionHeading
-                      title="Phase-1 Blind vs R5 Counter-Pick Role Priority"
-                      subtitle={`${focusedTeam.team_name} R5 Last Pick: ${sortedCounterSummary
+                      title="Phase-1 Blind vs Phase-2 Last Pick (P5) Role Priority"
+                      subtitle={`${focusedTeam.team_name} Phase-2 Last Pick (P5): ${sortedCounterSummary
                         .map((x) => `${roleLabel(x.role, locale)} ${x.pct}%`)
                         .join(" · ")}`}
                     />
@@ -1868,7 +1884,7 @@ export function ScoutingWorkspace({
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <span className="h-2 w-2 rounded-full bg-[#10B981]" />
-                        R5 / SP5 Counter-Pick
+                        Phase-2 Last Pick (P5 / SP5)
                       </span>
                     </div>
                     <div className="space-y-3">
@@ -1901,7 +1917,7 @@ export function ScoutingWorkspace({
                                   <span>{roleLabel(r, locale)}</span>
                                   {isTopCounter && (
                                     <span className="rounded bg-[#10B981]/16 px-1.5 py-px text-[9px] font-bold text-[#34D399]">
-                                      #1 R5
+                                      #1 P5
                                     </span>
                                   )}
                                 </span>
@@ -1909,7 +1925,7 @@ export function ScoutingWorkspace({
                                   <span className="text-[#7DD3FC]">Blind {blindPct}%</span>
                                   <span className="mx-1.5 text-[#52525B]">·</span>
                                   <span className="text-[#34D399] font-semibold">
-                                    R5 {counterPct}%
+                                    P5 {counterPct}%
                                   </span>
                                 </span>
                               </div>
@@ -2415,14 +2431,14 @@ export function ScoutingWorkspace({
                       <th className="py-2 px-2">Player</th>
                       <th className="py-2 px-2">W–L</th>
                       <th className="py-2 px-2">GD@14</th>
-                      <th className="py-2 px-2">P1 / P2</th>
+                      <th className="py-2 px-2" title="Picked before (Blind) vs. after (Counter) the opposing laner in the same role">Blind / Ctr</th>
                       <th className="py-2 pl-2 text-right">Proof</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.05]">
                     {scenSlice.champion_picks.map((row) => (
                       <tr
-                        key={row.champion}
+                        key={`${row.player}-${row.role}-${row.champion}`}
                         onClick={() =>
                           onOpenFilmRoom({
                             champion: row.champion,
@@ -2631,7 +2647,7 @@ export function ScoutingWorkspace({
             <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2 text-[12px] text-[#92400E]">
               <Clock className="h-3.5 w-3.5 shrink-0 text-[#D97706]" />
               <span>
-                2025 Season (Patch 15.x — 1:30 camps, 6:00 Voidgrubs, classic Blue = 1st Pick)
+                2025 Season (Patch 15.x — 1:30 camps, 6:00/8:00 Voidgrubs [15.9+: 8:00], classic Blue = 1st Pick)
               </span>
             </div>
           )}
@@ -2870,7 +2886,7 @@ export function ScoutingWorkspace({
                       <div className="text-[9px] text-[#71717A]">Herald {Math.round(summ.herald_rate * 100)}%</div>
                     </div>
                     <div
-                      title="Win rate in games where the team held a sustained GRID majorMoneyLead for ≥60 seconds."
+                      title="Win rate in games where the team reached a ≥+3,000g mid-game lead (3-min gold curve, excluding final Nexus push)."
                       className="luxury-card rounded-lg p-2.5 cursor-help"
                     >
                       <div className="text-[9.5px] uppercase text-[#8E8E99]">Major Lead Closeout</div>
@@ -2880,11 +2896,11 @@ export function ScoutingWorkspace({
                           : "—"}
                       </div>
                       <div className="text-[9px] text-[#71717A]">
-                        {summ.closeout_k ?? 0}/{summ.closeout_n ?? 0}g · ≥60s
+                        {summ.closeout_k ?? 0}/{summ.closeout_n ?? 0}g · ≥+3k Lead
                       </div>
                     </div>
                     <div
-                      title="Win rate in games where the team faced a sustained GRID majorMoneyDeficit for ≥60 seconds."
+                      title="Win rate in games where the team fell to a ≥-3,000g mid-game deficit (3-min gold curve, excluding final Nexus push)."
                       className="luxury-card rounded-lg p-2.5 cursor-help"
                     >
                       <div className="text-[9.5px] uppercase text-[#8E8E99]">Deficit Comeback</div>
@@ -2894,7 +2910,7 @@ export function ScoutingWorkspace({
                           : "—"}
                       </div>
                       <div className="text-[9px] text-[#71717A]">
-                        {summ.comeback_k ?? 0}/{summ.comeback_n ?? 0}g · ≥60s
+                        {summ.comeback_k ?? 0}/{summ.comeback_n ?? 0}g · ≥-3k Deficit
                       </div>
                     </div>
                   </div>

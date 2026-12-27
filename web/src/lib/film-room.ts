@@ -116,8 +116,35 @@ export function hydrateMatchFilmBundle(bundle: MatchFilmBundle): HydratedFilmMat
     const spTeamId = m.fpt === 0 ? t2Id : t1Id;
     const sched = build20TurnSchedule(fpTeamId, spTeamId);
 
-    const draftActions: HydratedFilmDraftAction[] = m.da.map((cIdx, i) => {
+    let banOrd = 0;
+    let pickOrd = 0;
+    const draftActions: HydratedFilmDraftAction[] = m.da.map((entry, i) => {
       const slot = sched[i];
+      if (Array.isArray(entry)) {
+        const [cIdx, typeFlag, teamFlag] = entry;
+        const actType: "ban" | "pick" = typeFlag === 0 ? "ban" : "pick";
+        const actTid = teamFlag === 0 ? t1Id : t2Id;
+        const orderSlot: "FP" | "SP" = actTid === fpTeamId ? "FP" : "SP";
+        if (actType === "ban") banOrd++;
+        else pickOrd++;
+        const phase: 1 | 2 = actType === "ban" ? (banOrd <= 6 ? 1 : 2) : pickOrd <= 6 ? 1 : 2;
+        const useSchedLabel =
+          slot && slot.type === actType && slot.teamId === actTid && m.da.length === 20;
+        const label = useSchedLabel
+          ? slot.label
+          : `${orderSlot} ${actType === "ban" ? "B" : "P"}${actType === "ban" ? Math.ceil(banOrd / 2) : Math.ceil(pickOrd / 2)}`;
+        return {
+          seq: i + 1,
+          phase,
+          type: actType,
+          orderSlot,
+          label,
+          teamId: actTid,
+          teamName: actTid === t1Id ? t1Name : t2Name,
+          champion: cIdx >= 0 ? champs[cIdx] ?? "" : "",
+        };
+      }
+      const cIdx = entry;
       const actTid = slot ? slot.teamId : i % 2 === 0 ? fpTeamId : spTeamId;
       return {
         seq: i + 1,

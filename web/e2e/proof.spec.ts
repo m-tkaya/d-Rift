@@ -1,0 +1,74 @@
+import { test, expect, gotoWorkspace } from "./fixtures";
+
+test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Autoplay (1440x900)", () => {
+  test("21. displays verified 54.84% Top-5 accuracy and fair Meta + Open Role comparison bars", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "proof");
+
+    await expect(page.locator("h1")).toContainText("54.84%");
+    const metaOpenRoleBars = page.locator("main").getByText("Meta + Open Role");
+    await expect(metaOpenRoleBars).toHaveCount(2); // All 2026 Pro Drafts + Fearless Games 3-5
+    await expect(page.locator("main")).toContainText("Team Habits");
+    await expect(page.locator("main")).toContainText("Patch Meta");
+  });
+
+  test("22. discloses BOTH Tier-1 2026 (n=400) and All 2026 (n=444) LogLoss plus B=24 Block-Bootstrap CI", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "proof");
+
+    await expect(page.locator("main")).toContainText("All 2026 n=444");
+    await expect(page.locator("main")).toContainText("0.6380");
+    await expect(page.locator("main")).toContainText("0.6516");
+    await expect(page.locator("main")).toContainText("Tier-1 2026 Blind Holdout");
+    await expect(page.locator("main")).toContainText("n=400");
+    await expect(page.locator("main")).toContainText("0.6369");
+    await expect(page.locator("main")).toContainText("B=24 Series Block-Bootstrap 90% CI");
+    await expect(page.locator("main")).toContainText("SymErr 0");
+  });
+
+  test("23. opens MethodologyDrawer full weight table with all 15 symmetric weights and closes on Escape", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "proof");
+
+    await page.getByRole("button", { name: /Full weight table/i }).click();
+    const drawer = page.getByRole("dialog");
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText("intercept = 0.0000");
+    await expect(drawer).toContainText("recent_form_wr");
+    await expect(drawer).toContainText("comp_tempo_harmony");
+    await expect(drawer).toContainText("champ_elo_resid");
+    await expect(drawer).toContainText("player_elo_diff");
+    await expect(drawer).toContainText("whr_team_diff");
+    await expect(drawer).toContainText("srs_gd14_diff");
+    await expect(drawer).toContainText("Tier-1 2026 (n=400)");
+
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+  });
+
+  test("24. advances real 2026 match replay via Autoplay and scrubber updating Turn state", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "proof");
+
+    await expect(page.locator("main")).toContainText("Turn 1 ·");
+
+    // Trigger Autoplay and verify turn advances naturally beyond Turn 1 without waitForTimeout
+    const playBtn = page.getByRole("button", { name: /Auto-Play|Play|Watch/i }).first();
+    await expect(playBtn).toBeVisible();
+    await playBtn.click();
+
+    await expect(page.locator("main")).toContainText(/Turn [2-9] ·/, { timeout: 6_000 });
+
+    // Pause autoplay and jump directly to Turn 12 via scrubber strip
+    const pauseBtn = page.getByRole("button", { name: /Pause/i }).first();
+    if (await pauseBtn.isVisible()) {
+      await pauseBtn.click();
+    }
+    await page.locator('button[title^="Turn 12 "]').click();
+    await expect(page.locator("main")).toContainText("Turn 12 ·");
+  });
+});

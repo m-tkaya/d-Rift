@@ -5,6 +5,10 @@
       <sourceFolder url="file://$MODULE_DIR$/../web/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/../web/.next" />
       <excludeFolder url="file://$MODULE_DIR$/../web/node_modules" />
+      <excludeFolder url="file://$MODULE_DIR$/../web/.local-data" />
+      <excludeFolder url="file://$MODULE_DIR$/../etl" />
+      <excludeFolder url="file://$MODULE_DIR$/../jetbrains-plugin/build" />
+      <excludeFolder url="file://$MODULE_DIR$/../jetbrains-plugin/.gradle" />
       <excludeFolder url="file://$MODULE_DIR$/../.venv" />
     </content>
     <orderEntry type="inheritedJdk" />

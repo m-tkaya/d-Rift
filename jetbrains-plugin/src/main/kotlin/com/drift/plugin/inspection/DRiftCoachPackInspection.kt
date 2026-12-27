@@ -8,6 +8,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiFile
 import java.nio.file.Path
+import java.util.Locale
 
 /**
  * Native JetBrains LocalInspectionTool for `*.drift.json` Bo5 Hard Fearless Coach Packs.
@@ -20,15 +21,26 @@ class DRiftCoachPackInspection : LocalInspectionTool() {
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor {
         val file: PsiFile = holder.file
         val fileName = file.name
+        val isByName = DRiftCoachPackAnalyzer.isCoachPackFileName(fileName)
+        if (!isByName) {
+            if (!fileName.endsWith(".json", ignoreCase = true)) return PsiElementVisitor.EMPTY_VISITOR
+            // Fast-reject unrelated multi-MB JSON files (e.g. package-lock.json) before scanning;
+            // scan CharSequence directly without allocating a full String copy!
+            val chars = file.viewProvider.contents
+            if (chars.length > 512_000) return PsiElementVisitor.EMPTY_VISITOR
+            if (!chars.contains("\"d_rift_coach_pack_v1\"") && !chars.contains("\"draftedge_coach_pack_v1\"")) {
+                return PsiElementVisitor.EMPTY_VISITOR
+            }
+        }
         val text = file.text
-        if (!DRiftCoachPackAnalyzer.isCoachPackFileName(fileName) &&
-            !DRiftCoachPackAnalyzer.looksLikeCoachPackJson(text)
-        ) {
+        if (!isByName && !DRiftCoachPackAnalyzer.looksLikeCoachPackJson(text)) {
             return PsiElementVisitor.EMPTY_VISITOR
         }
 
-        val startDir = file.virtualFile?.path?.let { Path.of(it).parent }
-            ?: holder.project.basePath?.let { Path.of(it) }
+        val startDir = file.virtualFile
+            ?.takeIf { it.isInLocalFileSystem }
+            ?.let { runCatching { it.toNioPath().parent }.getOrNull() }
+            ?: holder.project.basePath?.let { runCatching { Path.of(it) }.getOrNull() }
         val dataDir = DRiftCoachPackAnalyzer.findPublicDataDir(startDir)
         val report = DRiftCoachPackAnalyzer.analyze(text, dataDir) ?: return PsiElementVisitor.EMPTY_VISITOR
         if (report.diagnostics.isEmpty()) return PsiElementVisitor.EMPTY_VISITOR
@@ -89,16 +101,21 @@ class ReplaceChampionQuickFix(
     private val packageChanges: Map<String, String> = emptyMap()
 ) : LocalQuickFix {
 
-    override fun getFamilyName(): String = "d-Rift Safe Fearless Pivot"
+    override fun getFamilyName(): String =
+        when {
+            packageChanges.isNotEmpty() -> "d-Rift Multi-Slot Package Pivot"
+            targetRole != null -> "d-Rift Cross-Lane Pivot"
+            else -> "d-Rift Single-Lane Safe Pivot"
+        }
 
     override fun getName(): String =
         when {
             packageChanges.isNotEmpty() -> {
-                val summary = packageChanges.entries.joinToString(" · ") { (r, ch) -> "${r.uppercase()}→$ch" }
+                val summary = packageChanges.entries.joinToString(" · ") { (r, ch) -> "${r.uppercase(Locale.ROOT)}→$ch" }
                 "d-Rift Package (${packageChanges.size}-Slot): $summary ($reason)"
             }
             targetRole != null ->
-                "d-Rift #$rank: Keep '$oldChamp' → swap ${targetRole.uppercase()} to '$newChamp' ($reason)"
+                "d-Rift #$rank: Keep '$oldChamp' → swap ${targetRole.uppercase(Locale.ROOT)} to '$newChamp' ($reason)"
             else ->
                 "d-Rift #$rank: Replace '$oldChamp' with '$newChamp' ($reason)"
         }
@@ -106,13 +123,26 @@ class ReplaceChampionQuickFix(
     override fun applyFix(project: Project, descriptor: ProblemDescriptor) {
         val target = descriptor.psiElement as? JsonStringLiteral ?: return
         val generator = JsonElementGenerator(project)
+        val upsertLane: (JsonObject, String, String) -> Unit = { sideObj, roleKey, champName ->
+            val escaped = champName.replace("\\", "\\\\").replace("\"", "\\\"")
+            val existingProp = sideObj.findProperty(roleKey)
+            if (existingProp != null) {
+                val existingVal = existingProp.value
+                if (existingVal != null) {
+                    existingVal.replace(generator.createStringLiteral(champName))
+                } else {
+                    existingProp.replace(generator.createProperty(roleKey, "\"$escaped\""))
+                }
+            } else {
+                JsonPsiUtil.addProperty(sideObj, generator.createProperty(roleKey, "\"$escaped\""), false)
+            }
+        }
         if (packageChanges.isNotEmpty()) {
-            // Atomic Multi-Slot Package PSI Rewrite: updates 2..4 lane properties in the same game object!
+            // Atomic Multi-Slot Package PSI Rewrite: updates or inserts 2..4 lane properties cleanly!
             val prop = target.parent as? JsonProperty ?: return
             val sideObj = prop.parent as? JsonObject ?: return
             for ((r, ch) in packageChanges) {
-                val laneLiteral = sideObj.findProperty(r)?.value as? JsonStringLiteral ?: continue
-                laneLiteral.replace(generator.createStringLiteral(ch))
+                upsertLane(sideObj, r, ch)
             }
             return
         }
@@ -121,10 +151,9 @@ class ReplaceChampionQuickFix(
             target.replace(replacement)
             return
         }
-        // Cross-role PSI rewrite: keep the flagged champion and update sibling lane property in the same game object!
+        // Cross-role PSI rewrite: keep the flagged champion and update or insert sibling lane property!
         val prop = target.parent as? JsonProperty ?: return
         val sideObj = prop.parent as? JsonObject ?: return
-        val siblingLiteral = sideObj.findProperty(targetRole)?.value as? JsonStringLiteral ?: return
-        siblingLiteral.replace(replacement)
+        upsertLane(sideObj, targetRole, newChamp)
     }
 }

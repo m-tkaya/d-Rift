@@ -34,15 +34,19 @@ from typing import Any
 
 import numpy as np
 
+from .coaching_registry import is_promotion_event
 from .ontology import CHAMP_TRAITS, ROLES, SETUP_BAN_TELLS, get_champ_trait
 from .stats_utils import parse_iso_utc, parse_patch_tuple
 
 # Exact V4 policy feature schema & fallback defaults (production weights are strictly
 # fitted via non-negative FISTA Softmax L2 and exported to `draft_model.json["policy_weights"]`).
 from .fista_core import (
+    OUTCOME_FEATURE_NAMES,
     _bootstrap_ci_95,
     _comp_structure_score,
+    _comp_tempo_harmony_score,
     _compute_ece,
+    _fit_block_bootstrap_outcome_ensemble,
     _fit_nonneg_symmetric_l2_logistic,
     _fit_outcome_win_model,
     _fit_softmax_nonneg_fista,
@@ -50,6 +54,7 @@ from .fista_core import (
     _fit_temperature_scale,
     _pack_fista_batch,
     _run_causal_feature_ablation,
+    _solve_causal_team_whr_and_srs,
     _summarize_ban_rerank_records,
     _summarize_policy_records,
 )
@@ -68,12 +73,15 @@ from .policy_core import (
 __all__ = [
     "BAN1_V4_FEATURES",
     "BAN2_V4_FEATURES",
+    "OUTCOME_FEATURE_NAMES",
     "PICK_V4_FEATURES",
     "POLICY_WEIGHTS",
     "OnlineDraftHistory",
     "_bootstrap_ci_95",
     "_comp_structure_score",
+    "_comp_tempo_harmony_score",
     "_compute_ece",
+    "_fit_block_bootstrap_outcome_ensemble",
     "_fit_nonneg_symmetric_l2_logistic",
     "_fit_outcome_win_model",
     "_fit_softmax_nonneg_fista",
@@ -85,6 +93,8 @@ __all__ = [
     "_summarize_ban_rerank_records",
     "_summarize_policy_records",
     "elo_expected",
+    "extract_outcome_features_for_leakage_test",
+    "extract_outcome_whr_features_for_leakage_test",
     "infer_open_roles_distribution",
     "log_sub",
     "predict_single_game_for_leakage_test",
@@ -184,7 +194,7 @@ def _export_live_model_tables(
                     worst_ctr = min(worst_ctr, edge)
 
         is_flex = sum(1 for r, p in rp_cn.items() if p >= 0.18) >= 2
-        is_frontline_tank = tr.is_tank or tr.frontline >= 3
+        is_frontline_tank = tr.is_tank or tr.frontline >= 3 or (tr.frontline >= 2 and tr.peel >= 3)
         is_fragile_low_prio = tr.frontline <= 1 and tr.early_prio <= 1 and tr.peel == 0
         emp_blind_share = (blind_g / slot_n) if slot_n >= 8 else exp_blind
         struct_resilience = 0.0
@@ -395,7 +405,7 @@ def _export_live_model_tables(
             en_tot = max(1, hist.champ_total_picks[en_c])
             resp_tot = max(1, hist.champ_total_picks[resp_c])
             p_base = resp_tot / (2.0 * tot_g)
-            lift_c = round((rn + 0.8) / (en_tot * p_base + 1.6), 3)
+            lift_c = round((rn + 0.8) / (0.5 * en_tot * p_base + 1.6), 3)
             if lift_c >= 1.35:
                 counter_responses.append(
                     {"enemy": en_c, "response": resp_c, "games": rn, "lift": lift_c}
@@ -607,11 +617,39 @@ def run_models_and_walkforward_backtest(
         lambda: collections.defaultdict(set)
     )
 
-    policies = ("patch_meta_only", "team_habit_only", "draftedge_full")
+    policies = (
+        "patch_meta_only",
+        "patch_meta_fitted",
+        "patch_meta_open_role",
+        "team_habit_only",
+        "draftedge_full",
+    )
     bt_records_2025_h2: dict[str, list[dict[str, Any]]] = {pol: [] for pol in policies}
     bt_records_2026: dict[str, list[dict[str, Any]]] = {pol: [] for pol in policies}
     ban_rerank_2025_h2: list[dict[str, Any]] = []
     ban_rerank_2026: list[dict[str, Any]] = []
+
+    # Fair non-strawman baseline feature subsets (strictly fitted on past splits only!)
+    patch_meta_feats = {
+        "pick_meta_pick_lin_w",
+        "pick_meta_pick_log_w",
+        "pick_meta_pres_lin_w",
+        "pick_meta_pres_log_w",
+        "pick_fp1_meta_log_w",
+        "pick_early_fp1_log_w",
+        "ban1_meta_ban_lin_w",
+        "ban1_meta_ban_log_w",
+        "ban1_meta_pres_lin_w",
+        "ban1_meta_pres_log_w",
+        "ban1_sp_fp1_op_w",
+        "ban1_sp_fp1_log_w",
+        "ban2_meta_pick_lin_w",
+        "ban2_meta_pick_log_w",
+        "ban2_meta_ban_lin_w",
+        "ban2_meta_ban_log_w",
+        "ban2_meta_pres_log_w",
+    }
+    patch_meta_open_role_feats = patch_meta_feats | {"pick_role_log_w", "ban2_role_log_w"}
 
     # Strictly causal 3-stage FISTA Softmax L2 fitting pools (zero future leakage!)
     fit_pool_pre_val: dict[str, list[tuple[np.ndarray, int]]] = {"pick": [], "ban1": [], "ban2": []}
@@ -619,11 +657,18 @@ def run_models_and_walkforward_backtest(
     fit_pool_2026: dict[str, list[tuple[np.ndarray, int]]] = {"pick": [], "ban1": [], "ban2": []}
     weights_val_2025: dict[str, float] | None = None
     weights_holdout_2026: dict[str, float] | None = None
+    weights_meta_fit_2025: dict[str, float] | None = None
+    weights_meta_fit_2026: dict[str, float] | None = None
+    weights_meta_role_2025: dict[str, float] | None = None
+    weights_meta_role_2026: dict[str, float] | None = None
 
     def _fit_v4_policy_dict(
-        pools: list[dict[str, list[tuple[np.ndarray, int]]]], l2_val: float = 6.0
+        pools: list[dict[str, list[tuple[np.ndarray, int]]]],
+        l2_val: float = 6.0,
+        allowed_feats: set[str] | None = None,
     ) -> dict[str, float]:
-        merged = dict(POLICY_WEIGHTS)
+        merged = dict(POLICY_WEIGHTS) if allowed_feats is None else {k: 0.0 for k in POLICY_WEIGHTS}
+        merged["policy_temperature"] = 1.0
         bucket_spec = (
             ("pick", PICK_V4_FEATURES),
             ("ban1", BAN1_V4_FEATURES),
@@ -634,17 +679,45 @@ def run_models_and_walkforward_backtest(
             for pool_d in pools:
                 comb.extend(pool_d[bkey])
             if len(comb) >= 120:
-                w_fit = _fit_softmax_nonneg_fista(comb, l2_reg=l2_val, steps=180)
+                km = (
+                    np.asarray([1.0 if fn_k in allowed_feats else 0.0 for fn_k in fnames], dtype=np.float64)
+                    if allowed_feats is not None
+                    else None
+                )
+                w_fit = _fit_softmax_nonneg_fista(comb, l2_reg=l2_val, steps=180, keep_mask=km)
                 for fn_item, wv_item in zip(fnames, w_fit):
-                    merged[fn_item] = round(max(0.0, float(wv_item)), 4)
+                    if allowed_feats is None or fn_item in allowed_feats:
+                        merged[fn_item] = round(max(0.0, float(wv_item)), 4)
         return merged
 
-    # Symmetrized feature matrix (NO intercept col! intercept = 0.0 guaranteed!)
-    # Columns: [elo_diff_400, is_blue, is_first_pick, comfort_diff, syn_diff, ctr_diff, gd14_diff, comp_diff, fearless_stress_diff]
+    # Symmetrized 15-feature matrix (NO intercept col! intercept = 0.0 guaranteed!)
+    # Columns match OUTCOME_FEATURE_NAMES (Base-9 + 6 strictly 2025-H2 selected causal features).
     x_train_rows: list[list[float]] = []
     y_train_rows: list[float] = []
+    series_train_rows: list[str] = []
+    x_train_h1_rows: list[list[float]] = []
+    y_train_h1_rows: list[float] = []
+    x_val_h2_rows: list[list[float]] = []
+    y_val_h2_rows: list[float] = []
     x_test_rows: list[list[float]] = []
     y_test_rows: list[float] = []
+    series_test_rows: list[str] = []
+    tier1_test_flags: list[bool] = []
+    team_recent_results: dict[str, list[float]] = collections.defaultdict(list)
+    tiers_map = team_tiers or {}
+    player_elo: dict[str, float] = {}
+
+    def _get_player_elo(pid: str, tid: str) -> float:
+        if pid not in player_elo:
+            player_elo[pid] = 1380.0 if tiers_map.get(tid) == "tier2" else 1500.0
+        return player_elo[pid]
+
+    whr_past_games: list[tuple[Any, str, str, float, float, float]] = []
+    whr_sid_buffer: list[tuple[Any, str, str, float, float, float]] = []
+    whr_last_sid = ""
+    whr_cached_day = ""
+    whr_team_cur: dict[str, float] = {}
+    srs_gd14_cur: dict[str, float] = {}
 
     for g in games:
         sid = g["series_id"]
@@ -662,13 +735,35 @@ def run_models_and_walkforward_backtest(
         t1, t2 = g["team1_id"], g["team2_id"]
         dt = parse_iso_utc(g["started_at"])
         patch_major = parse_patch_tuple(g.get("patch", ""))[0] or 15
+        day_key = g["started_at"][:10]
+        if sid != whr_last_sid and whr_sid_buffer:
+            whr_past_games.extend(whr_sid_buffer)
+            whr_sid_buffer.clear()
+        whr_last_sid = sid
+        if day_key != whr_cached_day and len(whr_past_games) >= 40:
+            whr_team_cur, srs_gd14_cur = _solve_causal_team_whr_and_srs(
+                whr_past_games, dt, team_tiers=tiers_map, half_life_days=270.0, l2_whr=4.0, l2_srs=8.0
+            )
+            whr_cached_day = day_key
 
         # Fit strictly causal split weights the moment we cross each temporal boundary!
         if is_2025_val and weights_val_2025 is None:
             weights_val_2025 = _fit_v4_policy_dict([fit_pool_pre_val], l2_val=6.0)
+            weights_meta_fit_2025 = _fit_v4_policy_dict(
+                [fit_pool_pre_val], l2_val=6.0, allowed_feats=patch_meta_feats
+            )
+            weights_meta_role_2025 = _fit_v4_policy_dict(
+                [fit_pool_pre_val], l2_val=6.0, allowed_feats=patch_meta_open_role_feats
+            )
         if is_2026_eval and weights_holdout_2026 is None:
             weights_holdout_2026 = _fit_v4_policy_dict(
                 [fit_pool_pre_val, fit_pool_val_h2], l2_val=6.0
+            )
+            weights_meta_fit_2026 = _fit_v4_policy_dict(
+                [fit_pool_pre_val, fit_pool_val_h2], l2_val=6.0, allowed_feats=patch_meta_feats
+            )
+            weights_meta_role_2026 = _fit_v4_policy_dict(
+                [fit_pool_pre_val, fit_pool_val_h2], l2_val=6.0, allowed_feats=patch_meta_open_role_feats
             )
             # Strictly causal Temperature Scaling fitted ONLY on out-of-sample 2025-H2 validation logits!
             causal_temp_2026 = (
@@ -755,15 +850,21 @@ def run_models_and_walkforward_backtest(
 
                 if is_2025_val or is_2026_eval:
                     for pol in policies:
-                        if pol == "draftedge_full":
+                        if pol in ("draftedge_full", "patch_meta_fitted", "patch_meta_open_role"):
+                            if pol == "draftedge_full":
+                                pol_w = active_w or POLICY_WEIGHTS
+                            elif pol == "patch_meta_fitted":
+                                pol_w = (weights_meta_fit_2026 if is_2026_eval else weights_meta_fit_2025) or POLICY_WEIGHTS
+                            else:
+                                pol_w = (weights_meta_role_2026 if is_2026_eval else weights_meta_role_2025) or POLICY_WEIGHTS
                             w_vec: Any = np.asarray(
-                                [float((active_w or POLICY_WEIGHTS).get(fn_k, 0.0)) for fn_k in f_names],
+                                [float(pol_w.get(fn_k, 0.0)) for fn_k in f_names],
                                 dtype=np.float64,
                             )
                             f_mat_a: Any = f_mat
                             logits_v4: Any = f_mat_a.astype(np.float64) @ w_vec
                             raw_map = {avail[ci]: float(logits_v4[ci]) for ci in range(len(avail))}
-                            step_temp = float((active_w or POLICY_WEIGHTS).get("policy_temperature", 1.0))
+                            step_temp = float(pol_w.get("policy_temperature", 1.0))
                             probs = _softmax(raw_map, temp=step_temp)
                         else:
                             probs = hist.score_candidates_for_step(
@@ -867,7 +968,7 @@ def run_models_and_walkforward_backtest(
 
             def team_draft_features(
                 rtid: str, opp_rtid: str
-            ) -> tuple[float, float, float, float, float, float]:
+            ) -> tuple[float, float, float, float, float, float, float, float]:
                 c_sum = 0.0
                 stress_pen = 0.0
                 for r in g["roster"]:
@@ -916,7 +1017,25 @@ def run_models_and_walkforward_backtest(
                             gd14_sum += (hist.lane_matchup_gd14_sum[(rl, ca, cb)] / (gn + 6.0)) / 1000.0
 
                 comp_s = _comp_structure_score(champs_by_team[rtid])
-                return c_sum, syn_sum, ctr_sum, gd14_sum, comp_s, -stress_pen
+                tempo_h = _comp_tempo_harmony_score(champs_by_team[rtid])
+                champ_res = sum(
+                    hist.champ_resid_sum[c] / (hist.champ_total_picks[c] + 24.0)
+                    for c in champs_by_team[rtid]
+                )
+                return c_sum, syn_sum, ctr_sum, gd14_sum, comp_s, -stress_pen, tempo_h, champ_res
+
+            def recent_form_wr(rtid: str) -> float:
+                tail = team_recent_results[rtid][-10:]
+                return (sum(tail) + 3.0) / (len(tail) + 6.0) - 0.50
+
+            p1_ids = pids_by_team[t1]
+            p2_ids = pids_by_team[t2]
+            pe1 = sum(_get_player_elo(pid, t1) for pid in p1_ids) / max(1, len(p1_ids))
+            pe2 = sum(_get_player_elo(pid, t2) for pid in p2_ids) / max(1, len(p2_ids))
+            whr1 = whr_team_cur.get(t1, -0.60 if tiers_map.get(t1) == "tier2" else 0.0)
+            whr2 = whr_team_cur.get(t2, -0.60 if tiers_map.get(t2) == "tier2" else 0.0)
+            srs1 = srs_gd14_cur.get(t1, 0.0)
+            srs2 = srs_gd14_cur.get(t2, 0.0)
 
             f1 = team_draft_features(t1, t2)
             f2 = team_draft_features(t2, t1)
@@ -930,14 +1049,34 @@ def run_models_and_walkforward_backtest(
                 f1[3] - f2[3],
                 f1[4] - f2[4],
                 f1[5] - f2[5],
+                recent_form_wr(t1) - recent_form_wr(t2),
+                f1[6] - f2[6],
+                f1[7] - f2[7],
+                (pe1 - pe2) / 400.0,
+                whr1 - whr2,
+                srs1 - srs2,
             ]
             label_y = 1.0 if g["winner_team_id"] == t1 else 0.0
             if not is_2026_eval:
                 x_train_rows.append(feat_row)
                 y_train_rows.append(label_y)
+                series_train_rows.append(sid)
+                if is_2025_val:
+                    x_val_h2_rows.append(feat_row)
+                    y_val_h2_rows.append(label_y)
+                else:
+                    x_train_h1_rows.append(feat_row)
+                    y_train_h1_rows.append(label_y)
             else:
                 x_test_rows.append(feat_row)
                 y_test_rows.append(label_y)
+                series_test_rows.append(sid)
+                is_t1_game = (
+                    not is_promotion_event(g.get("event", ""))
+                    and (team_tiers or {}).get(t1, "tier1") == "tier1"
+                    and (team_tiers or {}).get(t2, "tier1") == "tier1"
+                )
+                tier1_test_flags.append(is_t1_game)
 
         # 3. Record Fearless vault & same-series bans & strictly update online history AFTER scoring
         for ch_p in champs_by_team[t1] + champs_by_team[t2]:
@@ -946,6 +1085,22 @@ def run_models_and_walkforward_backtest(
         for step in da:
             if step["type"] == "ban" and step["character_name"] and step["team_id"] in (t1, t2):
                 series_prior_bans[sid][step["team_id"]].add(step["character_name"])
+        y1_upd = 1.0 if g.get("winner_team_id") == t1 else 0.0
+        team_recent_results[t1].append(y1_upd)
+        team_recent_results[t2].append(1.0 - y1_upd)
+        p1_upd = pids_by_team[t1]
+        p2_upd = pids_by_team[t2]
+        if p1_upd and p2_upd:
+            pe1_u = sum(_get_player_elo(pid, t1) for pid in p1_upd) / len(p1_upd)
+            pe2_u = sum(_get_player_elo(pid, t2) for pid in p2_upd) / len(p2_upd)
+            p_delta_u = 24.0 * (y1_upd - elo_expected(pe1_u, pe2_u))
+            for pid in p1_upd:
+                player_elo[pid] = _get_player_elo(pid, t1) + p_delta_u
+            for pid in p2_upd:
+                player_elo[pid] = _get_player_elo(pid, t2) - p_delta_u
+        m1_gd = float(((g.get("macro") or {}).get(t1) or {}).get("gd14") or 0.0)
+        is_b_upd = 1.0 if g.get("team1_side") == "blue" else -1.0
+        whr_sid_buffer.append((dt, t1, t2, y1_upd, m1_gd, is_b_upd))
         hist.update_with_finished_game(g)
 
     next_action_benchmark_2026 = {pol: _summarize_policy_records(bt_records_2026[pol]) for pol in policies}
@@ -974,9 +1129,20 @@ def run_models_and_walkforward_backtest(
     )
     prod_policy_weights["policy_temperature"] = temp_2026_eval
 
-    # Fit STRICTLY SYMMETRIC NON-NEGATIVE Elo-Deconfounded Draft Win-Impact Model!
-    weights_dict, outcome_eval = _fit_outcome_win_model(
-        x_train_rows, y_train_rows, x_test_rows, y_test_rows
+    # Fit STRICTLY SYMMETRIC NON-NEGATIVE Elo-Deconfounded Draft Win-Impact Model + B=24 Block-Bootstrap!
+    weights_dict, outcome_eval, outcome_bootstrap, outcome_val_2025_h2 = _fit_outcome_win_model(
+        x_train_rows,
+        y_train_rows,
+        x_test_rows,
+        y_test_rows,
+        series_train=series_train_rows,
+        series_test=series_test_rows,
+        is_tier1_test=tier1_test_flags,
+        x_train_h1=x_train_h1_rows,
+        y_train_h1=y_train_h1_rows,
+        x_val_h2=x_val_h2_rows,
+        y_val_h2=y_val_h2_rows,
+        n_boot=24,
     )
 
     exported = _export_live_model_tables(
@@ -987,11 +1153,26 @@ def run_models_and_walkforward_backtest(
         prod_policy_weights=prod_policy_weights,
     )
 
+    if whr_sid_buffer:
+        whr_past_games.extend(whr_sid_buffer)
+        whr_sid_buffer.clear()
+    final_ref_dt = parse_iso_utc(games[-1]["started_at"]) if games else parse_iso_utc("2026-09-01T00:00:00Z")
+    whr_final, srs_final = _solve_causal_team_whr_and_srs(
+        whr_past_games, final_ref_dt, team_tiers=tiers_map, half_life_days=270.0, l2_whr=4.0, l2_srs=8.0
+    )
+    outcome_priors = {
+        "whr_team": {tid: round(val, 4) for tid, val in sorted(whr_final.items())},
+        "srs_gd14": {tid: round(val, 4) for tid, val in sorted(srs_final.items())},
+        "player_elo": {pid: round(val, 1) for pid, val in sorted(player_elo.items())},
+    }
+
     return {
         "model_version": "d-rift-v4-fista-softmax-exact-parity",
         "policy_weights": prod_policy_weights,
         "team_elos": {tid: round(hist.get_elo(tid), 1) for tid in hist.team_game_dts},
         "logistic_weights": weights_dict,
+        "outcome_bootstrap": outcome_bootstrap,
+        "outcome_priors": outcome_priors,
         "champions": exported["champions"],
         "team_habits": exported["team_habits"],
         "player_live_affinity": exported["player_live_affinity"],
@@ -1010,6 +1191,7 @@ def run_models_and_walkforward_backtest(
             "eval_window": f"{val_2025_start_date}..2025-12-31",
             "next_action_prediction": next_action_validation_2025_h2,
             "ban_rerank_benchmark": ban_rerank_validation_2025_h2,
+            "outcome_draft_edge_model": outcome_val_2025_h2,
         },
         "backtest_2026": {
             "eval_start_date": eval_start_date,
@@ -1019,6 +1201,95 @@ def run_models_and_walkforward_backtest(
             "outcome_draft_edge_model": outcome_eval,
         },
     }
+
+
+def extract_outcome_features_for_leakage_test(
+    games: list[dict[str, Any]],
+    all_champions: list[str],
+    target_index: int,
+) -> list[float]:
+    """
+    Deterministic helper for `pytest` zero-future-leakage verification of the 12-feature
+    symmetric outcome model (including `recent_form_wr`, `comp_tempo_harmony`, `champ_elo_resid`).
+    Must depend ONLY on `games[:target_index]`.
+    """
+    hist = OnlineDraftHistory(all_champions)
+    team_recent_results: dict[str, list[float]] = collections.defaultdict(list)
+    for g in games[:target_index]:
+        t1_g, t2_g = g["team1_id"], g["team2_id"]
+        y1_g = 1.0 if g.get("winner_team_id") == t1_g else 0.0
+        team_recent_results[t1_g].append(y1_g)
+        team_recent_results[t2_g].append(1.0 - y1_g)
+        hist.update_with_finished_game(g)
+
+    target = games[target_index]
+    t1, t2 = target["team1_id"], target["team2_id"]
+    elo_diff = (hist.get_elo(t1) - hist.get_elo(t2)) / 400.0
+    is_blue = 1.0 if target["team1_side"] == "blue" else -1.0
+    is_fp = 1.0 if target["first_pick_team_id"] == t1 else -1.0
+    c_by_team: dict[str, list[str]] = {t1: [], t2: []}
+    for r in target.get("roster", ()):
+        if r["team_id"] in c_by_team:
+            c_by_team[r["team_id"]].append(r["character_name"])
+
+    def _side_stats(rtid: str) -> tuple[float, float, float, float]:
+        tail = team_recent_results[rtid][-10:]
+        rec_wr = (sum(tail) + 3.0) / (len(tail) + 6.0) - 0.50
+        comp_s = _comp_structure_score(c_by_team[rtid])
+        tempo_h = _comp_tempo_harmony_score(c_by_team[rtid])
+        c_res = sum(
+            hist.champ_resid_sum[c] / (hist.champ_total_picks[c] + 24.0)
+            for c in c_by_team[rtid]
+        )
+        return rec_wr, comp_s, tempo_h, c_res
+
+    s1 = _side_stats(t1)
+    s2 = _side_stats(t2)
+    return [elo_diff, is_blue, is_fp, s1[0] - s2[0], s1[1] - s2[1], s1[2] - s2[2], s1[3] - s2[3]]
+
+
+def extract_outcome_whr_features_for_leakage_test(
+    games: list[dict[str, Any]],
+    target_index: int,
+) -> tuple[float, float, float]:
+    """
+    Deterministic helper verifying zero future leakage and exact antisymmetry of the 3
+    Package-A causal rating features (`player_elo_diff`, `whr_team_diff`, `srs_gd14_diff`).
+    Must depend ONLY on `games[:target_index]`.
+    """
+    p_elo: dict[str, float] = {}
+    past_whr: list[tuple[Any, str, str, float, float, float]] = []
+    for g in games[:target_index]:
+        t1_g, t2_g = g["team1_id"], g["team2_id"]
+        y1_g = 1.0 if g.get("winner_team_id") == t1_g else 0.0
+        p1_g = [r["player_id"] for r in g.get("roster", ()) if r["team_id"] == t1_g]
+        p2_g = [r["player_id"] for r in g.get("roster", ()) if r["team_id"] == t2_g]
+        if p1_g and p2_g:
+            pe1 = sum(p_elo.get(pid, 1500.0) for pid in p1_g) / len(p1_g)
+            pe2 = sum(p_elo.get(pid, 1500.0) for pid in p2_g) / len(p2_g)
+            delta = 24.0 * (y1_g - elo_expected(pe1, pe2))
+            for pid in p1_g:
+                p_elo[pid] = p_elo.get(pid, 1500.0) + delta
+            for pid in p2_g:
+                p_elo[pid] = p_elo.get(pid, 1500.0) - delta
+        gd14_g = float(((g.get("macro") or {}).get(t1_g) or {}).get("gd14") or 0.0)
+        is_b_g = 1.0 if g.get("team1_side") == "blue" else -1.0
+        past_whr.append((parse_iso_utc(g["started_at"]), t1_g, t2_g, y1_g, gd14_g, is_b_g))
+
+    target = games[target_index]
+    t1, t2 = target["team1_id"], target["team2_id"]
+    p1_t = [r["player_id"] for r in target.get("roster", ()) if r["team_id"] == t1]
+    p2_t = [r["player_id"] for r in target.get("roster", ()) if r["team_id"] == t2]
+    pe1_t = sum(p_elo.get(pid, 1500.0) for pid in p1_t) / max(1, len(p1_t))
+    pe2_t = sum(p_elo.get(pid, 1500.0) for pid in p2_t) / max(1, len(p2_t))
+    whr_m, srs_m = _solve_causal_team_whr_and_srs(
+        past_whr, parse_iso_utc(target["started_at"]), half_life_days=270.0, l2_whr=4.0, l2_srs=8.0
+    )
+    return (
+        (pe1_t - pe2_t) / 400.0,
+        whr_m.get(t1, 0.0) - whr_m.get(t2, 0.0),
+        srs_m.get(t1, 0.0) - srs_m.get(t2, 0.0),
+    )
 
 
 def predict_single_game_for_leakage_test(

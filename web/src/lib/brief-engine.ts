@@ -92,8 +92,8 @@ export function resolveSymmetricH2H(
       fp: g.fp === 1 ? 0 : 1,
       won: g.won === 1 ? 0 : 1,
       gd14: g.gd14 === null ? null : -g.gd14,
-      our_picks: [...(g.opp_picks ?? [])],
-      opp_picks: [...(g.our_picks ?? [])],
+      ...(g.opp_picks && g.opp_picks.length > 0 ? { our_picks: [...g.opp_picks] } : {}),
+      ...(g.our_picks && g.our_picks.length > 0 ? { opp_picks: [...g.our_picks] } : {}),
     })),
   };
 }
@@ -794,10 +794,10 @@ export function buildOpponentBrief({
       (bestCell.key === "red_sp" && (rec.choiceId === "red_map" || rec.choiceId === "second_pick"));
 
     const minimaxDirective = !oppHasDangerousSide
-      ? `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${rec.oppCounterLabel}) to lock in our strongest side/order edge.`
+      ? `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${rec.oppCounterLabel.replace(/[()]/g, "")}) to lock in our strongest side/order edge.`
       : denialMatchesMinimax
         ? `${rec.choiceLabel} (Minimax optimal, ${recFloorPct}% floor) — denying their ${bestLabel} split.`
-        : `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${rec.oppCounterLabel}) while respecting their ${bestLabel} split.`;
+        : `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${rec.oppCounterLabel.replace(/[()]/g, "")}) while respecting their ${bestLabel} split.`;
 
     const weakNote =
       weakestCell && weakestCell.games >= 5 && weakestCell.wr <= bestCell.wr - 0.04
@@ -868,7 +868,7 @@ export function buildOpponentBrief({
     const gankLaneText = lanePlainName(topGankLane);
 
     const recentReceipts = matchingGameLogIndices(oppTeam.game_log, () => true, 10);
-    const grubsTime = oppTeam.has_2026 !== false ? "8:00" : "6:00";
+    const grubsTime = oppTeam.has_2026 !== false ? "8:00" : "6:00/8:00";
     const wardDeadline = oppTeam.has_2026 !== false ? "3:00" : "3:25";
 
     const sideSplit = detectJungleSideSplitParadox(oppTeam);

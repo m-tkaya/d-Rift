@@ -52,6 +52,7 @@ interface IntelTabsProps {
   oppLineup?: Record<Role, PlayerProfile>;
   ourMapSide: MapSide;
   gameNumber?: number;
+  burnedFearless?: Set<string>;
   oppPicks?: string[];
   draftEdge: DraftEdgeBreakdown;
   liveMacro: LiveMacroPlanRead;
@@ -59,6 +60,8 @@ interface IntelTabsProps {
   duoThreats: DuoLockThreat[];
   oppBanDiagnoses: BanDiagnosis[];
   oppRoleRes: TeamRoleResolution;
+  top5Pct?: string;
+  winLogLoss?: string;
   model: DraftModelBundle;
   locale: Locale;
 }
@@ -74,6 +77,7 @@ export const IntelTabs = memo(function IntelTabs({
   oppLineup,
   ourMapSide,
   gameNumber = 1,
+  burnedFearless,
   oppPicks = [],
   draftEdge,
   liveMacro,
@@ -81,6 +85,8 @@ export const IntelTabs = memo(function IntelTabs({
   duoThreats,
   oppBanDiagnoses,
   oppRoleRes,
+  top5Pct = "54.84",
+  winLogLoss = "0.6491",
   model,
   locale,
 }: IntelTabsProps) {
@@ -97,10 +103,11 @@ export const IntelTabs = memo(function IntelTabs({
         oppLineup,
         gameNumber,
         selector: rofsSelector,
+        burnedFearless,
         model,
         locale,
       }),
-    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, model, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, burnedFearless, model, locale]
   );
 
   const oppCausal = useMemo(
@@ -121,7 +128,7 @@ export const IntelTabs = memo(function IntelTabs({
   const oppSideColor = ourMapSide === "blue" ? "text-[#F87171]" : "text-[#60A5FA]";
   const oppMapSide: MapSide = ourMapSide === "blue" ? "red" : "blue";
   const oppSideSlice = oppTeam.explorer.scenarios[oppMapSide];
-  const useOppSideSlice = Boolean(oppSideSlice && oppSideSlice.summary.games >= 6);
+  const useOppSideSlice = Boolean(oppSideSlice && oppSideSlice.summary.games >= 4);
   const oppSideBadgeLabel = oppMapSide === "blue" ? "Blue Side Read" : "Red Side Read";
   const alertCount = duoThreats.length + oppBanDiagnoses.length;
 
@@ -186,7 +193,7 @@ export const IntelTabs = memo(function IntelTabs({
               ]}
             />
             <span className="rounded-full bg-[#10B981]/14 border border-[#10B981]/25 px-3 py-1 font-mono text-[11px] font-semibold text-[#34D399]">
-              LogLoss 0.6491 · P(A)+P(B)=100%
+              LogLoss {winLogLoss} · P(A)+P(B)=100%
             </span>
           </div>
 
@@ -294,7 +301,7 @@ export const IntelTabs = memo(function IntelTabs({
                     <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2 text-[12px] text-[#92400E]">
                       <Clock className="h-3.5 w-3.5 shrink-0 text-[#D97706]" />
                       <span>
-                        Season 15 Timers: 1:30 Camps · 5:00 Drake · 6:00 Grubs · 20:00 Atakhan
+                        Season 15 Timers: 1:30 Camps · 5:00 Drake · 6:00/8:00 Grubs (15.9+: 8:00) · 20:00 Atakhan
                       </span>
                     </div>
                   ) : (
@@ -431,7 +438,7 @@ export const IntelTabs = memo(function IntelTabs({
                 <div className="studio-tile rounded-2xl p-5 space-y-4">
                   <SectionHeading
                     title={t(locale, "draft_edge_heading")}
-                    subtitle={`Uncertainty band ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss 0.6491`}
+                    subtitle={`Uncertainty band ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss ${winLogLoss}`}
                   />
                   <div className="space-y-2 text-[13px] tabular-nums">
                     <div className="flex items-center justify-between text-[#94A3B8]">
@@ -482,7 +489,7 @@ export const IntelTabs = memo(function IntelTabs({
                       </div>
                     ))}
                     <p className="pt-2 text-[11.5px] text-[#64748B] leading-relaxed">
-                      Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the 54.94% Top-5 V4.1 FISTA Softmax predictor drives live decisions.
+                      Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the {top5Pct}% Top-5 V4.1 FISTA Softmax predictor drives live decisions.
                     </p>
                   </div>
                 </div>

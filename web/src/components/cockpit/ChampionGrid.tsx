@@ -35,6 +35,7 @@ interface ChampionGridProps {
   isBanTurn?: boolean;
   isDraftComplete: boolean;
   onLockChampion: (champ: string) => void;
+  top5Pct?: string;
   model: DraftModelBundle;
   locale: Locale;
 }
@@ -59,6 +60,7 @@ export const ChampionGrid = memo(function ChampionGrid({
   isBanTurn = false,
   isDraftComplete,
   onLockChampion,
+  top5Pct = "54.84",
   model,
   locale,
 }: ChampionGridProps) {
@@ -195,7 +197,7 @@ export const ChampionGrid = memo(function ChampionGrid({
 
         <div
           className="flex items-center gap-1.5 text-[11px] text-[#475569]"
-          title="0 = Pure Patch Meta, 50 = Balanced (54.94% V4.1 Backtest), 100 = Proven Player Comfort. Live-sorts both AI calls and the champion grid below."
+          title={`0 = Pure Patch Meta, 50 = Balanced (${top5Pct}% V4.1 Backtest), 100 = Proven Player Comfort. Live-sorts both AI calls and the champion grid below.`}
         >
           <button
             type="button"
@@ -295,6 +297,51 @@ export const ChampionGrid = memo(function ChampionGrid({
         </div>
       )}
 
+      {/* Compact Single-Line Status Dot Legend (explains every card corner indicator in both Light & Dark themes) */}
+      <div
+        data-testid="champion-grid-dot-legend"
+        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-0.5 text-[10.5px] font-medium text-[#334155]"
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/15 ${
+                isBanTurn ? "bg-[#E11D48]" : "bg-[#059669]"
+              }`}
+            />
+            <span>
+              {isBanTurn
+                ? "Opp Threat (≥3g · ≥50% WR)"
+                : "Our Comfort (≥3g · ≥50% WR)"}
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400 ring-1 ring-amber-600/40"
+            />
+            <span>
+              {isBanTurn ? "Opp Low-WR (≥3g · <45%)" : "Low-WR Trap (≥3g · <45%)"}
+            </span>
+          </span>
+          {burnedFearless.length > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <span
+                aria-hidden="true"
+                className="rounded bg-[#F59E0B] px-1 py-px font-mono text-[8.5px] font-bold leading-none text-[#0E1014]"
+              >
+                G#
+              </span>
+              <span>Fearless Burned</span>
+            </span>
+          )}
+        </div>
+        <span className="hidden sm:inline font-mono text-[10px] text-[#64748B] tabular-nums">
+          {filteredChampions.length} shown
+        </span>
+      </div>
+
       {filteredChampions.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] py-8 px-4 text-center">
           <span className="text-[12.5px] text-[#475569]">
@@ -313,7 +360,7 @@ export const ChampionGrid = memo(function ChampionGrid({
           </button>
         </div>
       ) : (
-      <div className="drawer-scroll grid grid-cols-4 sm:grid-cols-7 md:grid-cols-8 gap-1.5 max-h-[300px] overflow-y-auto pr-1">
+      <div className="drawer-scroll grid grid-cols-4 sm:grid-cols-7 md:grid-cols-8 gap-1.5 max-h-[282px] overflow-y-auto pr-1">
         {filteredChampions.map((cm) => {
           const isUnavail = unavailable.has(cm.name);
           const burnedG = burnedGameByChamp.get(cm.name);
@@ -495,18 +542,6 @@ export const ChampionGrid = memo(function ChampionGrid({
                 })}
               </div>
             )}
-          </div>
-
-          <div className="hidden sm:inline-flex shrink-0 items-center gap-1.5 text-[11px] text-[#64748B]">
-            <span
-              className={`h-2 w-2 rounded-full ${isBanTurn ? "bg-[#E11D48]" : "bg-[#059669]"}`}
-              aria-hidden="true"
-            />
-            <span>
-              {isBanTurn
-                ? "Opponent comfort (≥3g · ≥50%)"
-                : "Proven comfort (≥3g · ≥50%)"}
-            </span>
           </div>
         </div>
 

@@ -153,9 +153,22 @@ POLICY_WEIGHTS: dict[str, float] = {
 }
 
 
+_LOG1P_DENOM_CACHE: dict[float, float] = {
+    15.0: math.log1p(15.0),
+    20.0: math.log1p(20.0),
+    25.0: math.log1p(25.0),
+}
+
+
 def log_sub(x: float, k: float = 20.0) -> float:
     """Bounded sublinear log transform in [0, 1] for x in [0, 1]; identical in Python, TS & MCP."""
-    return math.log1p(k * max(0.0, x)) / math.log1p(k)
+    if x <= 0.0:
+        return 0.0
+    denom = _LOG1P_DENOM_CACHE.get(k)
+    if denom is None:
+        denom = math.log1p(k)
+        _LOG1P_DENOM_CACHE[k] = denom
+    return math.log1p(k * x) / denom
 
 
 def elo_expected(elo_a: float, elo_b: float) -> float:

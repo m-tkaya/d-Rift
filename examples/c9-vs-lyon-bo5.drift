@@ -1,0 +1,24 @@
+# d-Rift Bo5 Hard Fearless Series Plan (.drift DSL)
+# Open in PyCharm / IntelliJ IDEA / WebStorm with the d-Rift plugin for live PSI diagnostics,
+# Structure View (Alt+7), Gutter Shield Markers, Alt+Enter Safe Pivots, and Ctrl+Space Autocomplete.
+match Cloud9 Kia vs LYON
+
+# Game 1: Blue / 1st Pick opener
+game 1: top K'Sante | jgl Jarvan IV | mid Orianna | bot Ezreal | sup Karma
+opp  1: top Rumble | jgl Vi | mid Ryze | bot Varus | sup Nautilus
+
+# Game 2: Intentional WARNING demo — Nocturne carries high opponent Phase-1 ban risk (press Alt+Enter!)
+game 2: top Gnar | jgl Nocturne | mid Azir | bot Corki | sup Alistar
+opp  2: top Ambessa | jgl Xin Zhao | mid Taliyah | bot Kai'Sa | sup Rell
+
+# Game 3: Intentional ERROR demo — Orianna already burned in Game 1 (press Alt+Enter for safe pivot!)
+game 3: top Renekton | jgl Sejuani | mid Orianna | bot Lucian | sup Braum
+opp  3: top Sion | jgl Maokai | mid Ahri | bot Kalista | sup Leona
+
+# Game 4: Fearless pinch — Dhokla top pool compressed
+game 4: top Aatrox | jgl Wukong | mid Syndra | bot Sivir | sup Tahm Kench
+opp  4: top Jax | jgl Skarner | mid Viktor | bot Zeri | sup Poppy
+
+# Game 5: Silver Scrapes deep-pool blueprint
+game 5: top Ornn | jgl Viego | mid Akali | bot Jhin | sup Rakan
+opp  5: top Jayce | jgl Lee Sin | mid Sylas | bot Xayah | sup Thresh

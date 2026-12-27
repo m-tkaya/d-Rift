@@ -530,11 +530,18 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
             style: string,
             tone: "our" | "opp"
           ) => {
-            const pairNames = [bot, sup].filter(Boolean).join(" + ") || "Open Bot";
+            const pairNames =
+              bot && sup
+                ? `${bot} + ${sup}`
+                : bot
+                  ? `${bot} + Open SUP`
+                  : sup
+                    ? `Open ADC + ${sup}`
+                    : "Open Bot";
             const accent = tone === "our" ? "text-[#7DD3FC]" : "text-[#FDA4AF]";
             return (
               <div className="inline-flex items-center gap-2 min-w-0">
-                <div className="inline-flex items-center -space-x-1.5 shrink-0">
+                <div className="inline-flex items-center gap-1 shrink-0">
                   {bot ? (
                     <ChampAvatar
                       name={bot}
@@ -543,8 +550,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       className="!h-6 !w-6 ring-2 ring-[#0B1220]"
                     />
                   ) : (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-white/[0.05] font-mono text-[9px] text-[#64748B]">
-                      ADC
+                    <span
+                      title="Open Bot Carry slot"
+                      className="flex h-6 px-1 items-center justify-center rounded-md border border-dashed border-white/15 bg-white/[0.04] font-mono text-[8.5px] text-[#64748B]"
+                    >
+                      ?ADC
                     </span>
                   )}
                   {sup ? (
@@ -555,8 +565,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       className="!h-6 !w-6 ring-2 ring-[#0B1220]"
                     />
                   ) : (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-white/[0.05] font-mono text-[9px] text-[#64748B]">
-                      SUP
+                    <span
+                      title="Open Support slot"
+                      className="flex h-6 px-1 items-center justify-center rounded-md border border-dashed border-white/15 bg-white/[0.04] font-mono text-[8.5px] text-[#64748B]"
+                    >
+                      ?SUP
                     </span>
                   )}
                 </div>

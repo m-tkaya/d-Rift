@@ -10,6 +10,7 @@ import {
   Eraser,
   Film,
   Flame,
+  Focus,
   GitBranch,
   Info,
   Pause,
@@ -28,7 +29,7 @@ import { TeamCrest } from "../TacticalPrimitives";
 import { Term } from "../Term";
 import type { LiveRolePressure } from "@/lib/brief-engine";
 import type { DraftEdgeBreakdown } from "@/lib/draft-engine";
-import type { ScrimAwareSuggestion } from "@/lib/pro-coach";
+import type { ScrimAwareSuggestion, TurnCalibrationReceipt } from "@/lib/pro-coach";
 import { roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
@@ -79,12 +80,9 @@ interface ScoreboardProps {
   scrimPanelOpen?: boolean;
   onToggleScrimPanel?: () => void;
   scrimIntelCount?: number;
-  timerOn: boolean;
-  secondsLeft: number;
-  clockDuration?: 30 | 60;
-  onToggleTimer: () => void;
-  onResetTimer?: () => void;
-  onToggleClockDuration?: () => void;
+  clockResetKey: string;
+  clockResetNonce: number;
+  isDraftComplete: boolean;
   selectedSlotChamp: string | null;
   onClearSelectedSlot: () => void;
   canUndo?: boolean;
@@ -95,8 +93,176 @@ interface ScoreboardProps {
   savedBranchCount: number;
   branchDrawerOpen: boolean;
   onToggleBranchDrawer: () => void;
+  top5Pct?: string;
+  oppNextCalibration?: TurnCalibrationReceipt | null;
+  winLogLoss?: string;
+  eloSideLogLoss?: string;
   model: DraftModelBundle;
   locale: Locale;
+}
+
+function DraftShotClock({
+  resetKey,
+  resetNonce,
+  isDraftComplete,
+}: {
+  resetKey: string;
+  resetNonce: number;
+  isDraftComplete: boolean;
+}) {
+  const [timerOn, setTimerOn] = useState(false);
+  const [clockDuration, setClockDuration] = useState<30 | 60>(30);
+  const [secondsLeft, setSecondsLeft] = useState(30);
+  const durationRef = useRef<30 | 60>(30);
+  durationRef.current = clockDuration;
+
+  useEffect(() => {
+    setSecondsLeft(durationRef.current);
+  }, [resetKey]);
+
+  useEffect(() => {
+    if (resetNonce === 0) return;
+    setTimerOn(false);
+    setSecondsLeft(durationRef.current);
+  }, [resetNonce]);
+
+  useEffect(() => {
+    if (!timerOn || isDraftComplete) return;
+    const id = window.setInterval(() => {
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerOn, isDraftComplete]);
+
+  useEffect(() => {
+    if (timerOn && secondsLeft <= 0) {
+      setTimerOn(false);
+    }
+  }, [timerOn, secondsLeft]);
+
+  const handleToggleTimer = () => {
+    if (secondsLeft <= 0) {
+      setSecondsLeft(clockDuration);
+      setTimerOn(true);
+      toast.info(`${clockDuration}s ${clockDuration === 30 ? "stage" : "scrim"} shot clock restarted`, {
+        id: "draft-clock",
+        duration: 1400,
+      });
+      return;
+    }
+    const next = !timerOn;
+    setTimerOn(next);
+    toast.info(
+      next
+        ? `${clockDuration}s ${clockDuration === 30 ? "stage" : "scrim"} shot clock running`
+        : "Shot clock paused (time preserved)",
+      { id: "draft-clock", duration: 1400 }
+    );
+  };
+
+  const handleResetTimer = () => {
+    setSecondsLeft(clockDuration);
+    toast.info(`Shot clock reset to ${clockDuration}s`, {
+      id: "draft-clock",
+      duration: 1300,
+    });
+  };
+
+  const handleToggleDuration = () => {
+    const next: 30 | 60 = clockDuration === 30 ? 60 : 30;
+    setClockDuration(next);
+    setSecondsLeft(next);
+    toast.info(
+      next === 30 ? "Shot clock: 30s Stage mode" : "Shot clock: 60s Scrim mode",
+      { id: "draft-clock", duration: 1500 }
+    );
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label="Pauseable Stage Shot Clock"
+      className="inline-flex items-center rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] p-0.5 gap-0.5"
+    >
+      <button
+        type="button"
+        onClick={handleToggleTimer}
+        aria-label={
+          secondsLeft === 0
+            ? "Shot clock time up — click to restart"
+            : timerOn
+              ? `Pause shot clock (${secondsLeft}s remaining)`
+              : secondsLeft < clockDuration
+                ? `Resume shot clock (${secondsLeft}s remaining)`
+                : `Start ${clockDuration}s shot clock`
+        }
+        title={
+          secondsLeft === 0
+            ? "Time up — click to restart shot clock"
+            : timerOn
+              ? `Pause shot clock (preserves ${secondsLeft}s)`
+              : secondsLeft < clockDuration
+                ? `Resume shot clock from ${secondsLeft}s`
+                : `Start ${clockDuration}s ${clockDuration === 30 ? "Stage" : "Scrim"} shot clock`
+        }
+        className={`tactical-btn inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums cursor-pointer ${
+          secondsLeft === 0
+            ? "border-[#DC2626] bg-[#DC2626] text-white font-bold"
+            : timerOn && secondsLeft <= 5
+              ? "border-[#DC2626] bg-[#FEF2F2] text-[#DC2626] font-bold animate-pulse"
+              : timerOn && secondsLeft <= 10
+                ? "border-[#D97706] bg-[#FFFBEB] text-[#B45309] font-bold"
+                : timerOn
+                  ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] font-bold"
+                  : secondsLeft < clockDuration
+                    ? "border-[#D97706]/50 bg-[#FFFBEB] text-[#92400E] font-bold"
+                    : "border-transparent bg-transparent text-[#475569] hover:text-[#0F172A]"
+        }`}
+      >
+        {secondsLeft === 0 ? (
+          <>
+            <Clock className="h-3 w-3 shrink-0" />
+            <span>TIME UP</span>
+          </>
+        ) : timerOn ? (
+          <>
+            <Pause className="h-3 w-3 shrink-0" />
+            <span>{secondsLeft}s</span>
+          </>
+        ) : (
+          <>
+            <Play className="h-3 w-3 shrink-0" />
+            <span>{secondsLeft}s</span>
+          </>
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={handleResetTimer}
+        disabled={secondsLeft === clockDuration && !timerOn}
+        aria-label={`Reset shot clock to ${clockDuration}s`}
+        title={`Reset shot clock to ${clockDuration}s`}
+        className="tactical-btn rounded-md p-1 text-[#64748B] hover:bg-white hover:text-[#0F172A] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+      >
+        <RotateCcw className="h-3 w-3" />
+      </button>
+
+      <button
+        type="button"
+        onClick={handleToggleDuration}
+        aria-label={`Shot clock mode: ${clockDuration === 30 ? "30s Stage" : "60s Scrim"} — click to toggle`}
+        title="Switch between 30s Stage and 60s Scrim shot clock"
+        className={`tactical-btn rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-tight cursor-pointer ${
+          clockDuration === 60
+            ? "bg-[#0E1014] text-white"
+            : "bg-white border border-[#E2E5EC] text-[#475569] hover:text-[#0F172A]"
+        }`}
+      >
+        {clockDuration === 30 ? "30s Stage" : "60s Scrim"}
+      </button>
+    </div>
+  );
 }
 
 export const Scoreboard = memo(function Scoreboard({
@@ -130,12 +296,9 @@ export const Scoreboard = memo(function Scoreboard({
   scrimPanelOpen = false,
   onToggleScrimPanel,
   scrimIntelCount = 0,
-  timerOn,
-  secondsLeft,
-  clockDuration = 30,
-  onToggleTimer,
-  onResetTimer,
-  onToggleClockDuration,
+  clockResetKey,
+  clockResetNonce,
+  isDraftComplete,
   selectedSlotChamp,
   onClearSelectedSlot,
   canUndo = filledCount > 0,
@@ -146,12 +309,17 @@ export const Scoreboard = memo(function Scoreboard({
   savedBranchCount,
   branchDrawerOpen,
   onToggleBranchDrawer,
+  top5Pct = "54.84",
+  oppNextCalibration,
+  winLogLoss = "0.6380",
+  eloSideLogLoss = "0.6516",
   model,
   locale,
 }: ScoreboardProps) {
   const [replayMenuOpen, setReplayMenuOpen] = useState(false);
   const [winPopoverOpen, setWinPopoverOpen] = useState(false);
   const [winPopoverPinned, setWinPopoverPinned] = useState(false);
+  const [stageFocus, setStageFocus] = useState(false);
   const replayMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -170,7 +338,7 @@ export const Scoreboard = memo(function Scoreboard({
   const pregameOppPct = Number((100 - pregameOurPct).toFixed(1));
 
   return (
-    <div className="relative bento-card rounded-2xl px-3.5 sm:px-4 py-2.5 space-y-2.5">
+    <div className="relative bento-card rounded-2xl px-3 sm:px-3.5 py-2 space-y-1.5">
       {/* Row 1: Teams + Side/Order + Pre-Game Estimate + Utility Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Left Team Cluster */}
@@ -225,7 +393,7 @@ export const Scoreboard = memo(function Scoreboard({
           </div>
         </div>
 
-        {/* Center: Game Progress + Pre-Game Estimate + Replays */}
+        {/* Center: Game Progress + Pre-Game Estimate */}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="rounded-lg bg-[#0E1014] px-2.5 py-1 font-mono text-[11px] font-bold text-white tabular-nums">
             Game {gameNumber} · {filledCount}/20
@@ -296,37 +464,37 @@ export const Scoreboard = memo(function Scoreboard({
                 </div>
 
                 <div className="rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] p-2.5 space-y-1.5 text-[11.5px] tabular-nums">
-                  <div className="flex items-center justify-between font-bold text-[#0F172A]">
+                  <div className="flex items-center justify-between gap-3 font-bold text-[#0F172A]">
                     <span>1. Pre-Game Baseline (Elo + Side + Order)</span>
-                    <span className="font-mono text-[#0F172A]">
+                    <span className="shrink-0 font-mono text-[#0F172A]">
                       {(draftEdge.pregameBaseProb * 100).toFixed(1)}%
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[#475569]">
-                    <span>
-                      Team Elo Gap ({draftEdge.pregameBreakdown.ourElo} vs{" "}
+                  <div className="flex items-center justify-between gap-3 text-[#475569]">
+                    <span className="min-w-0">
+                      Strength Rating — 5-Player Elo + WHR + SRS ({draftEdge.pregameBreakdown.ourElo} vs{" "}
                       {draftEdge.pregameBreakdown.oppElo})
                     </span>
                     <span
-                      className={`font-mono font-semibold ${
+                      className={`shrink-0 font-mono font-semibold ${
                         draftEdge.pregameBreakdown.eloDeltaPct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
                       }`}
                     >
                       {fmtSignedPp(draftEdge.pregameBreakdown.eloDeltaPct)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[#475569]">
+                  <div className="flex items-center justify-between gap-3 text-[#475569]">
                     <span>Map Side ({ourMapSide === "blue" ? "Blue" : "Red"})</span>
                     <span
-                      className={`font-mono font-semibold ${
+                      className={`shrink-0 font-mono font-semibold ${
                         draftEdge.pregameBreakdown.sideDeltaPct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
                       }`}
                     >
                       {fmtSignedPp(draftEdge.pregameBreakdown.sideDeltaPct)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[#475569]">
-                    <span>
+                  <div className="flex items-center justify-between gap-3 text-[#475569]">
+                    <span className="min-w-0">
                       Selection Order (
                       {ourIsFirstPick ? (
                         <Term id="fp" locale={locale}>1st Pick</Term>
@@ -342,48 +510,57 @@ export const Scoreboard = memo(function Scoreboard({
                       )
                     </span>
                     <span
-                      className={`font-mono font-semibold ${
+                      className={`shrink-0 font-mono font-semibold ${
                         draftEdge.pregameBreakdown.orderDeltaPct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
                       }`}
                     >
                       {fmtSignedPp(draftEdge.pregameBreakdown.orderDeltaPct)}
                     </span>
                   </div>
+                  {Math.abs(draftEdge.pregameBreakdown.formDeltaPct ?? 0) >= 0.05 && (
+                    <div className="flex items-center justify-between gap-3 text-[#475569]">
+                      <span>Recent Form (Last 10 Games)</span>
+                      <span
+                        className={`shrink-0 font-mono font-semibold ${
+                          (draftEdge.pregameBreakdown.formDeltaPct ?? 0) >= 0 ? "text-[#059669]" : "text-[#DC2626]"
+                        }`}
+                      >
+                        {fmtSignedPp(draftEdge.pregameBreakdown.formDeltaPct ?? 0)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] p-2.5 space-y-1.5 text-[11.5px] tabular-nums">
-                  <div className="flex items-center justify-between font-bold text-[#0F172A]">
+                  <div className="flex items-center justify-between gap-3 font-bold text-[#0F172A]">
                     <span>2. Live Draft Impact (Picks Only)</span>
                     <span
-                      className={`font-mono font-bold ${
+                      className={`shrink-0 font-mono font-bold ${
                         draftEdge.netDraftEdgePct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
                       }`}
                     >
                       {fmtSignedPp(draftEdge.netDraftEdgePct)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[#475569]">
+                  <div className="flex items-center justify-between gap-3 text-[#475569]">
                     <span>{t(locale, "factor_comfort")}</span>
-                    <span className="font-mono">{fmtSignedPp(draftEdge.factorsPct.comfortForm)}</span>
+                    <span className="shrink-0 font-mono">{fmtSignedPp(draftEdge.factorsPct.comfortForm)}</span>
                   </div>
-                  <div className="flex items-center justify-between text-[#475569]">
-                    <span>
-                      <Term id="wilson90" locale={locale}>90% Uncertainty Band</Term>
-                    </span>
-                    <span className="font-mono">
-                      {(draftEdge.probBand[0] * 100).toFixed(1)}%–
-                      {(draftEdge.probBand[1] * 100).toFixed(1)}%
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-[#475569]">
+                  {Math.abs(draftEdge.factorsPct.compStructure) >= 0.05 && (
+                    <div className="flex items-center justify-between gap-3 text-[#475569]">
+                      <span>Comp Tempo Harmony</span>
+                      <span className="shrink-0 font-mono">{fmtSignedPp(draftEdge.factorsPct.compStructure)}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-3 text-[#475569]">
                     <span>{t(locale, "factor_gd14")}</span>
-                    <span className="font-mono">{fmtSignedPp(draftEdge.factorsPct.laneGd14)}</span>
+                    <span className="shrink-0 font-mono">{fmtSignedPp(draftEdge.factorsPct.laneGd14)}</span>
                   </div>
                   {Math.abs(draftEdge.factorsPct.structuralGuard) >= 0.05 && (
-                    <div className="flex items-center justify-between border-t border-[#E2E5EC] pt-1.5 font-medium">
+                    <div className="flex items-center justify-between gap-3 border-t border-[#E2E5EC] pt-1.5 font-medium">
                       <span className="text-[#B91C1C]">{t(locale, "factor_structural_guard")}</span>
                       <span
-                        className={`font-mono font-semibold ${
+                        className={`shrink-0 font-mono font-semibold ${
                           draftEdge.factorsPct.structuralGuard > 0 ? "text-[#059669]" : "text-[#DC2626]"
                         }`}
                       >
@@ -391,27 +568,174 @@ export const Scoreboard = memo(function Scoreboard({
                       </span>
                     </div>
                   )}
+                  <div className="flex items-center justify-between gap-3 border-t border-[#E2E5EC] pt-1.5 text-[#334155] font-medium">
+                    <span>
+                      <Term id="draft_band" locale={locale}>
+                        {draftEdge.probBandSource === "block_bootstrap_b24"
+                          ? "Total Win% · B=24 Block-Bootstrap 90% CI"
+                          : "Total Win% · Draft Uncertainty Spread"}
+                      </Term>
+                    </span>
+                    <span className="shrink-0 font-mono font-semibold text-[#0F172A]">
+                      {(draftEdge.probBand[0] * 100).toFixed(1)}%–
+                      {(draftEdge.probBand[1] * 100).toFixed(1)}%
+                    </span>
+                  </div>
                 </div>
 
                 <div className="rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-2 text-[11px] leading-relaxed text-[#1E3A8A] space-y-1">
                   <div>
-                    <strong>Honest Model Note:</strong> Win probability beats the decoupled Elo+Side baseline only marginally
-                    (LogLoss <span className="font-mono">0.6491</span> vs <span className="font-mono">0.6516</span>),
-                    so we surface it as context rather than a headline call.
+                    <strong>Honest Model Note:</strong> Causal 5-player Elo + Team WHR + GD@14 SRS beats Elo+Side on blind 2026 holdout
+                    (LogLoss <span className="font-mono">{winLogLoss}</span> vs <span className="font-mono">{eloSideLogLoss}</span>),
+                    and Live Draft displays it with a{" "}
+                    <span className="font-mono">
+                      {draftEdge.probBandSource === "block_bootstrap_b24" ? "B=24 series-block bootstrap 90% CI" : "draft spread"}
+                    </span>{" "}
+                    as context alongside #1 tactical draft calls.
                   </div>
                   <div className="border-t border-[#BFDBFE]/70 pt-1 text-[10.5px] text-[#1E40AF]/90">
-                    Synergy, <Term id="delta2" locale={locale}>Δ₂ lane counters</Term> &amp; comp structure are L2-regularized to 0 in the 0.6491 win model and audited in 5-Axis Comp Audit; Off-Role/Comp Guard is a live heuristic safety penalty.
+                    Weak-signal terms L2-shrunk to 0.0 in the symmetric model (all w ≥ 0, intercept = 0) are audited separately in 5-Axis Comp Audit; <Term id="delta2" locale={locale}>Δ₂ lane counters</Term> &amp; Off-Role/Comp Guard run as transparent live overlays.
                   </div>
                 </div>
               </div>
             )}
           </div>
 
+        </div>
+
+        {/* Right Team Cluster (Symmetric Broadcast Header) */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="hidden sm:inline-flex items-center gap-1 rounded-lg bg-[#EEF0F4] p-0.5 border border-[#E2E5EC]">
+            <span
+              className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold ${
+                ourMapSide === "blue"
+                  ? "bg-[#DC2626] text-white"
+                  : "bg-[#1D4ED8] text-white"
+              }`}
+            >
+              {ourMapSide === "blue" ? "Red" : "Blue"}
+            </span>
+            <span
+              className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                !ourIsFirstPick ? "bg-[#0E1014] text-white" : "text-[#475569]"
+              }`}
+            >
+              {!ourIsFirstPick ? "1st Pick (FP)" : "2nd Pick (SP)"}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onOpenTeamPicker?.("opp")}
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] px-2.5 py-1 hover:bg-[#EEF0F4] hover:border-[#CBD5E1] cursor-pointer"
+          >
+            <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" />
+            <span className="font-broadcast text-[17px] sm:text-[18px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none">
+              {oppTeam.team_name}
+            </span>
+            <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
+          </button>
+        </div>
+      </div>
+
+      {/* Row 1b: Quiet Ghost Tactical Utility Toolbar (keeps visual focus on Active Slot, #1 Call & Grid) */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#EEF0F4] pt-1.5">
+        <div className="flex items-center gap-1 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              const nextAi = !autoOpponent;
+              onToggleAutoOpponent?.(nextAi);
+              toast.success(
+                nextAi
+                  ? `Live AI Opponent active for ${oppTeam.team_name}`
+                  : "AI Opponent paused",
+                { id: "draft-ai-toggle", duration: 1800 }
+              );
+            }}
+            disabled={activeReplayActive}
+            title={
+              autoOpponent && !activeReplayActive
+                ? `AI Opponent active for ${oppTeam.team_name} — click to pause`
+                : `Activate live 2-ply AI Opponent for ${oppTeam.team_name}'s turns`
+            }
+            className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+              autoOpponent && !activeReplayActive
+                ? "border-[#059669] bg-[#ECFDF5] text-[#047857] shadow-xs"
+                : "border-[#10B981]/35 bg-[#ECFDF5]/45 text-[#065F46] hover:border-[#059669] hover:bg-[#ECFDF5]"
+            }`}
+          >
+            <Bot className="h-3.5 w-3.5" />
+            <span>{autoOpponent && !activeReplayActive ? "AI Opp: ON" : "AI Opponent"}</span>
+          </button>
+
+          {onToggleScenarioBar && (
+            <button
+              type="button"
+              onClick={onToggleScenarioBar}
+              aria-expanded={scenarioBarOpen}
+              title="Tactical Draft Focus & AI Opponent Sparring Scenario"
+              className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                scenarioBarOpen || activeScenarioCount > 0
+                  ? "border-[#D97706] bg-[#FFFBEB] text-[#B45309] font-semibold"
+                  : "border-transparent bg-transparent text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8F9FB] hover:text-[#0F172A]"
+              }`}
+            >
+              <Crosshair className="h-3.5 w-3.5" />
+              <span>Focus / Scenario</span>
+              {activeScenarioCount > 0 && (
+                <span className="font-mono text-[10px] font-bold">{activeScenarioCount}</span>
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onToggleNotesPanel}
+            aria-label="Coach Prep Notes"
+            title="Coach Prep Notes"
+            className={`tactical-btn inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+              notesPanelOpen || relevantNotesCount > 0
+                ? "border-[#D97706]/50 bg-[#FFFBEB] text-[#B45309]"
+                : "border-transparent bg-transparent text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8F9FB] hover:text-[#0F172A]"
+            }`}
+          >
+            <StickyNote className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden xl:inline">Notes</span>
+            {relevantNotesCount > 0 && (
+              <span className="font-mono text-[10px] font-bold">{relevantNotesCount}</span>
+            )}
+          </button>
+
+          {onToggleScrimPanel && (
+            <button
+              type="button"
+              onClick={onToggleScrimPanel}
+              aria-label={t(locale, "scrim_intel_badge")}
+              title={t(locale, "scrim_add_btn")}
+              className={`tactical-btn inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                scrimPanelOpen || scrimIntelCount > 0
+                  ? "border-[#7C3AED]/50 bg-[#F5F3FF] text-[#6D28D9]"
+                  : "border-transparent bg-transparent text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8F9FB] hover:text-[#0F172A]"
+              }`}
+            >
+              <Radar className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden xl:inline">Scrim</span>
+              {scrimIntelCount > 0 && (
+                <span className="font-mono text-[10px] font-bold">{scrimIntelCount}</span>
+              )}
+            </button>
+          )}
+
           <div className="relative" ref={replayMenuRef}>
             <button
               type="button"
               onClick={() => setReplayMenuOpen((v) => !v)}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#F8F9FB] border border-[#E2E5EC] px-2.5 py-1 text-[11.5px] font-semibold text-[#0F172A] hover:bg-[#EEF0F4] hover:border-[#CBD5E1] cursor-pointer"
+              className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                replayMenuOpen
+                  ? "border-[#CBD5E1] bg-[#EEF0F4] text-[#0F172A] font-semibold"
+                  : "border-transparent bg-transparent text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8F9FB] hover:text-[#0F172A]"
+              }`}
             >
               <Film className="h-3.5 w-3.5 text-[#1D4ED8]" />
               <span>Replays</span>
@@ -419,7 +743,7 @@ export const Scoreboard = memo(function Scoreboard({
             </button>
 
             {replayMenuOpen && (
-              <div className="popover-enter origin-top-right absolute right-0 top-full z-50 mt-2 w-[300px] rounded-xl border border-[#CBD5E1] bg-white p-2.5 shadow-[0_20px_50px_-14px_rgba(14,16,20,0.28)] space-y-2">
+              <div className="popover-enter origin-top-left absolute left-0 top-full z-50 mt-2 w-[300px] rounded-xl border border-[#CBD5E1] bg-white p-2.5 shadow-[0_20px_50px_-14px_rgba(14,16,20,0.28)] space-y-2">
                 <div className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
                   Load Official 2026 Bo5 Series
                 </div>
@@ -451,184 +775,38 @@ export const Scoreboard = memo(function Scoreboard({
           </div>
         </div>
 
-        {/* Right Utility Controls + Opponent Team */}
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1 flex-wrap">
           <button
             type="button"
-            onClick={() => {
-              const nextAi = !autoOpponent;
-              onToggleAutoOpponent?.(nextAi);
-              toast.success(
-                nextAi
-                  ? `Live AI Opponent active for ${oppTeam.team_name}`
-                  : "AI Opponent paused",
-                { id: "draft-ai-toggle", duration: 1800 }
-              );
-            }}
-            disabled={activeReplayActive}
-            className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-              autoOpponent && !activeReplayActive
-                ? "border-[#059669] bg-[#ECFDF5] text-[#047857]"
-                : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]"
-            }`}
-          >
-            <Bot className="h-3.5 w-3.5" />
-            <span>AI Opponent</span>
-          </button>
-
-          {onToggleScenarioBar && (
-            <button
-              type="button"
-              onClick={onToggleScenarioBar}
-              aria-expanded={scenarioBarOpen}
-              title="Tactical Draft Focus & AI Opponent Sparring Scenario"
-              className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
-                scenarioBarOpen || activeScenarioCount > 0
-                  ? "border-[#D97706] bg-[#FFFBEB] text-[#B45309]"
-                  : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]"
-              }`}
-            >
-              <Crosshair className="h-3.5 w-3.5" />
-              <span>Focus / Scenario</span>
-              {activeScenarioCount > 0 && (
-                <span className="font-mono text-[10px] font-bold">{activeScenarioCount}</span>
-              )}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onToggleNotesPanel}
-            aria-label="Coach Prep Notes"
-            title="Coach Prep Notes"
+            data-testid="stage-focus-toggle"
+            aria-pressed={stageFocus}
+            onClick={() => setStageFocus((v) => !v)}
+            title="Toggle Stage Focus — collapses secondary scoreboard row into 1 compact line for zero-distraction stage drafting"
             className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium cursor-pointer ${
-              notesPanelOpen || relevantNotesCount > 0
-                ? "border-[#D97706]/50 bg-[#FFFBEB] text-[#B45309]"
-                : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]"
+              stageFocus
+                ? "border-[#0E1014] bg-[#0E1014] text-white font-semibold"
+                : "border-transparent bg-transparent text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8F9FB] hover:text-[#0F172A]"
             }`}
           >
-            <StickyNote className="h-3.5 w-3.5" />
-            {relevantNotesCount > 0 && (
-              <span className="font-mono text-[10px] font-bold">{relevantNotesCount}</span>
-            )}
+            <Focus className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">{stageFocus ? "Stage Focus" : "Focus View"}</span>
           </button>
-
-          {onToggleScrimPanel && (
-            <button
-              type="button"
-              onClick={onToggleScrimPanel}
-              aria-label={t(locale, "scrim_intel_badge")}
-              title={t(locale, "scrim_add_btn")}
-              className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium cursor-pointer ${
-                scrimPanelOpen || scrimIntelCount > 0
-                  ? "border-[#7C3AED]/50 bg-[#F5F3FF] text-[#6D28D9]"
-                  : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]"
-              }`}
-            >
-              <Radar className="h-3.5 w-3.5" />
-              {scrimIntelCount > 0 && (
-                <span className="font-mono text-[10px] font-bold">{scrimIntelCount}</span>
-              )}
-            </button>
-          )}
 
           <button
             type="button"
             onClick={onSwapTeams}
             aria-label={t(locale, "swap_teams")}
             title={t(locale, "swap_teams")}
-            className="tactical-btn rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] p-1.5 text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A] cursor-pointer"
+            className="tactical-btn rounded-lg border border-transparent bg-transparent p-1.5 text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8F9FB] hover:text-[#0F172A] cursor-pointer"
           >
             <ArrowLeftRight className="h-3.5 w-3.5" />
           </button>
 
-          <div
-            role="group"
-            aria-label="Pauseable Stage Shot Clock"
-            className="inline-flex items-center rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] p-0.5 gap-0.5"
-          >
-            <button
-              type="button"
-              onClick={onToggleTimer}
-              aria-label={
-                secondsLeft === 0
-                  ? "Shot clock time up — click to restart"
-                  : timerOn
-                    ? `Pause shot clock (${secondsLeft}s remaining)`
-                    : secondsLeft < clockDuration
-                      ? `Resume shot clock (${secondsLeft}s remaining)`
-                      : `Start ${clockDuration}s shot clock`
-              }
-              title={
-                secondsLeft === 0
-                  ? "Time up — click to restart shot clock"
-                  : timerOn
-                    ? `Pause shot clock (preserves ${secondsLeft}s)`
-                    : secondsLeft < clockDuration
-                      ? `Resume shot clock from ${secondsLeft}s`
-                      : `Start ${clockDuration}s ${clockDuration === 30 ? "Stage" : "Scrim"} shot clock`
-              }
-              className={`tactical-btn inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums cursor-pointer ${
-                secondsLeft === 0
-                  ? "border-[#DC2626] bg-[#DC2626] text-white font-bold"
-                  : timerOn && secondsLeft <= 5
-                    ? "border-[#DC2626] bg-[#FEF2F2] text-[#DC2626] font-bold animate-pulse"
-                    : timerOn && secondsLeft <= 10
-                      ? "border-[#D97706] bg-[#FFFBEB] text-[#B45309] font-bold"
-                      : timerOn
-                        ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] font-bold"
-                        : secondsLeft < clockDuration
-                          ? "border-[#D97706]/50 bg-[#FFFBEB] text-[#92400E] font-bold"
-                          : "border-transparent bg-transparent text-[#475569] hover:text-[#0F172A]"
-              }`}
-            >
-              {secondsLeft === 0 ? (
-                <>
-                  <Clock className="h-3 w-3 shrink-0" />
-                  <span>TIME UP</span>
-                </>
-              ) : timerOn ? (
-                <>
-                  <Pause className="h-3 w-3 shrink-0" />
-                  <span>{secondsLeft}s</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-3 w-3 shrink-0" />
-                  <span>{secondsLeft}s</span>
-                </>
-              )}
-            </button>
-
-            {onResetTimer && (
-              <button
-                type="button"
-                onClick={onResetTimer}
-                disabled={secondsLeft === clockDuration && !timerOn}
-                aria-label={`Reset shot clock to ${clockDuration}s`}
-                title={`Reset shot clock to ${clockDuration}s`}
-                className="tactical-btn rounded-md p-1 text-[#64748B] hover:bg-white hover:text-[#0F172A] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <RotateCcw className="h-3 w-3" />
-              </button>
-            )}
-
-            {onToggleClockDuration && (
-              <button
-                type="button"
-                onClick={onToggleClockDuration}
-                aria-label={`Shot clock mode: ${clockDuration === 30 ? "30s Stage" : "60s Scrim"} — click to toggle`}
-                title="Switch between 30s Stage and 60s Scrim shot clock"
-                className={`tactical-btn rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-tight cursor-pointer ${
-                  clockDuration === 60
-                    ? "bg-[#0E1014] text-white"
-                    : "bg-white border border-[#E2E5EC] text-[#475569] hover:text-[#0F172A]"
-                }`}
-              >
-                {clockDuration === 30 ? "30s Stage" : "60s Scrim"}
-              </button>
-            )}
-          </div>
+          <DraftShotClock
+            resetKey={clockResetKey}
+            resetNonce={clockResetNonce}
+            isDraftComplete={isDraftComplete}
+          />
 
           {selectedSlotChamp && (
             <button
@@ -647,7 +825,7 @@ export const Scoreboard = memo(function Scoreboard({
             onClick={onUndo}
             aria-label={`${t(locale, "undo_btn")} (Ctrl+Z)`}
             title={`${t(locale, "undo_btn")} (Ctrl+Z)`}
-            className="tactical-btn rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] p-1.5 text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+            className="tactical-btn rounded-lg border border-transparent bg-transparent p-1.5 text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8F9FB] hover:text-[#0F172A] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
           >
             <Undo2 className="h-3.5 w-3.5" />
           </button>
@@ -659,7 +837,7 @@ export const Scoreboard = memo(function Scoreboard({
               onClick={onRedo}
               aria-label={`${t(locale, "redo_btn")} (Ctrl+Y)`}
               title={`${t(locale, "redo_btn")} (Ctrl+Y)`}
-              className="tactical-btn rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] p-1.5 text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              className="tactical-btn rounded-lg border border-transparent bg-transparent p-1.5 text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8F9FB] hover:text-[#0F172A] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
             >
               <Redo2 className="h-3.5 w-3.5" />
             </button>
@@ -670,7 +848,7 @@ export const Scoreboard = memo(function Scoreboard({
             onClick={onResetGame}
             aria-label={t(locale, "reset_game_btn")}
             title={t(locale, "reset_game_btn")}
-            className="tactical-btn rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] p-1.5 text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A] cursor-pointer"
+            className="tactical-btn rounded-lg border border-transparent bg-transparent p-1.5 text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8F9FB] hover:text-[#0F172A] cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
@@ -680,10 +858,10 @@ export const Scoreboard = memo(function Scoreboard({
             onClick={onToggleBranchDrawer}
             aria-expanded={branchDrawerOpen}
             title={t(locale, "branches_title")}
-            className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold cursor-pointer ${
+            className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium cursor-pointer ${
               branchDrawerOpen || savedBranchCount > 0
-                ? "border-[#1D4ED8]/50 bg-[#EFF6FF] text-[#1D4ED8]"
-                : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]"
+                ? "border-[#1D4ED8]/50 bg-[#EFF6FF] text-[#1D4ED8] font-semibold"
+                : "border-transparent bg-transparent text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8F9FB] hover:text-[#0F172A]"
             }`}
           >
             <GitBranch className="h-3.5 w-3.5" />
@@ -694,22 +872,38 @@ export const Scoreboard = memo(function Scoreboard({
               </span>
             )}
           </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenTeamPicker?.("opp")}
-            className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] px-2.5 py-1 hover:bg-[#EEF0F4] hover:border-[#CBD5E1] cursor-pointer"
-          >
-            <span className="font-broadcast text-[17px] sm:text-[18px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none">
-              {oppTeam.team_name}
-            </span>
-            <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
-          </button>
         </div>
       </div>
 
-      {/* Row 2: TWO PRIMARY DECISION-FIRST SIGNALS (Enemy Next Move + Fearless Pressure) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 border-t border-[#EEF0F4] pt-2.5">
+      {/* Row 2: TWO PRIMARY DECISION-FIRST SIGNALS (collapses cleanly to 1-line summary in Stage Focus!) */}
+      {stageFocus ? (
+        <div
+          data-testid="stage-focus-summary"
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EEF0F4] pt-1.5 text-[11.5px] text-[#475569] tabular-nums"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1 font-semibold text-[#0F172A]">
+              <Sparkles className="h-3 w-3 text-[#1D4ED8]" />
+              <span>Opp Next:</span>
+            </span>
+            {oppNextMoves.slice(0, 2).map((rec) => (
+              <span key={rec.champion} className="font-mono text-[11px] font-bold text-[#0F172A]">
+                {rec.champion}{" "}
+                <span className="text-[#1D4ED8]">{Math.round(rec.probability * 100)}%</span>
+              </span>
+            ))}
+          </div>
+          <div className="flex items-center gap-2 font-mono text-[10.5px]">
+            <Flame className="h-3 w-3 text-[#D97706]" />
+            {ourPressure.map((ours, idx) => (
+              <span key={ours.role}>
+                {roleLabel(ours.role, locale)} {ours.remainingComfort}/{oppPressure[idx].remainingComfort}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 border-t border-[#EEF0F4] pt-1.5">
         {/* Signal 1: Enemy Next Move */}
         <div
           data-tour="draft-opp-next"
@@ -732,14 +926,18 @@ export const Scoreboard = memo(function Scoreboard({
             <span
               className="text-[10.5px] text-[#047857] font-semibold"
               title={
-                autoOpponent && !activeReplayActive && aiSparringNext
-                  ? "Live 2-ply lookahead AI sparring preview blended with calibrated full-pool V4.1 FISTA pro forecast (54.94% Top-5)."
-                  : "Calibrated full-pool normalized V4.1 FISTA pro forecast (54.94% Top-5 on 2026 pro moves)."
+                oppNextCalibration
+                  ? oppNextCalibration.tooltip
+                  : autoOpponent && !activeReplayActive && aiSparringNext
+                    ? `Live 2-ply lookahead AI sparring preview blended with calibrated full-pool V4.1 FISTA pro forecast (${top5Pct}% Top-5).`
+                    : `Calibrated full-pool normalized V4.1 FISTA pro forecast (${top5Pct}% Top-5 on 2026 pro moves; +4.42pp over fitted Patch-Meta + Open-Role baseline).`
               }
             >
               {autoOpponent && !activeReplayActive && aiSparringNext
-                ? "2-Ply AI Sparring · V4.1 FISTA 54.94% Top-5"
-                : `Pro Forecast · ${t(locale, "draft_enemy_next_proof_note")}`}
+                ? `2-Ply AI · ${oppNextCalibration ? oppNextCalibration.compactBadge : `V4.1 FISTA ${top5Pct}% Top-5`}`
+                : oppNextCalibration
+                  ? `V4.1 FISTA · ${oppNextCalibration.compactBadge}`
+                  : `V4.1 FISTA Pro Forecast · ${top5Pct}% Top-5 (2026)`}
             </span>
           </div>
 
@@ -876,6 +1074,7 @@ export const Scoreboard = memo(function Scoreboard({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 });
