@@ -799,9 +799,9 @@ export function PrepBrief({
                     {item.kind === "ban" && item.fallbacks && item.fallbacks.length > 0 && (
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wide text-[#64748B]">
-                          When {item.fallbacks[0].forChampion} is gone (#1→#{Math.min(3, item.fallbacks.length)}):
+                          Likely backups when {item.fallbacks[0].forChampion} is gone:
                         </span>
-                        {item.fallbacks.slice(0, 3).map((fb, fbIdx) => {
+                        {item.fallbacks.slice(0, 3).map((fb) => {
                           const wrPct = Math.round(fb.wr * 100);
                           const losses = Math.max(0, fb.games - fb.wins);
                           const isDanger = !isSelfScout && wrPct >= 70 && fb.games >= 3;
@@ -829,7 +829,7 @@ export function PrepBrief({
                                   teamName: item.evidence.teamName || briefOppTeam.team_name,
                                 })
                               }
-                              title={`#${fbIdx + 1} backup when ${fb.forChampion} is banned/burned: ${fb.games}g (${fb.wins}W–${losses}L, ${wrPct}% WR)`}
+                              title={`Played by ${fb.playerName} in ${fb.games} games when ${fb.forChampion} was banned/burned (${fb.wins}W–${losses}L, ${wrPct}% WR) — click for film`}
                               className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-medium text-[#0F172A] cursor-pointer tabular-nums ${
                                 isDanger
                                   ? "border-[#FECACA] bg-[#FEF2F2]"
@@ -838,9 +838,6 @@ export function PrepBrief({
                                     : "border-[#D8DCE6] bg-[#F8F9FB] hover:border-[#1D4ED8]/60"
                               }`}
                             >
-                              <span className="font-mono text-[9.5px] font-bold text-[#64748B]">
-                                #{fbIdx + 1}
-                              </span>
                               <ChampAvatar
                                 name={fb.champion}
                                 ddKey={model.champions[fb.champion]?.dd_key}

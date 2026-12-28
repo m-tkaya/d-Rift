@@ -457,18 +457,16 @@ export function buildOpponentBrief({
       }));
     const topFallback = rawFallbacks[0];
     const topFbLosses = topFallback ? Math.max(0, topFallback.games - topFallback.wins) : 0;
-    const dangerBackupIdx = rawFallbacks.findIndex(
+    const dangerBackup = rawFallbacks.find(
       (fb, idx) => idx > 0 && fb.games >= 3 && fb.wr >= 0.75
     );
-    const dangerBackup = dangerBackupIdx > 0 ? rawFallbacks[dangerBackupIdx] : null;
     const dangerBackupLosses = dangerBackup ? Math.max(0, dangerBackup.games - dangerBackup.wins) : 0;
-    const dangerClause = dangerBackup
-      ? ` — watch #${dangerBackupIdx + 1} ${dangerBackup.champion} (${dangerBackup.wins}W–${dangerBackupLosses}L, ${Math.round(dangerBackup.wr * 100)}% WR; prep an answer or 2nd ban)`
-      : "";
     const fallbackNote = topFallback
-      ? topFallback.wr >= 0.5
-        ? ` When denied, ${primaryDenial.player_name}'s #1 backup is ${topFallback.champion} (${topFallback.wins}W–${topFbLosses}L, ${Math.round(topFallback.wr * 100)}%)${dangerClause}.`
-        : ` When denied, ${primaryDenial.player_name} drops onto #1 backup ${topFallback.champion} (${topFallback.wins}W–${topFbLosses}L, ${Math.round(topFallback.wr * 100)}%)${dangerClause}.`
+      ? dangerBackup
+        ? ` When denied, ${primaryDenial.player_name} often pivots to ${topFallback.champion} (${topFallback.wins}W–${topFbLosses}L, ${Math.round(topFallback.wr * 100)}%) or ${dangerBackup.champion} (${dangerBackup.wins}W–${dangerBackupLosses}L, ${Math.round(dangerBackup.wr * 100)}% WR — prep an answer or 2nd ban).`
+        : topFallback.wr >= 0.5
+          ? ` When denied, ${primaryDenial.player_name} often pivots to ${topFallback.champion} (${topFallback.wins}W–${topFbLosses}L, ${Math.round(topFallback.wr * 100)}% WR).`
+          : ` When denied, ${primaryDenial.player_name} drops onto ${topFallback.champion} (${topFallback.wins}W–${topFbLosses}L, ${Math.round(topFallback.wr * 100)}% WR).`
       : "";
     const primaryPres = model.champions[primaryDenial.champion]?.patch_presence ?? 0;
     const metaBridgeNote =
@@ -478,10 +476,8 @@ export function buildOpponentBrief({
 
     const withoutClause =
       dropPp >= 5 && withoutPct !== null && withoutN >= 3
-        ? ` vs ${withoutPct}% in ${withoutN}g without ${primaryDenial.champion}, −${dropPp}pp EB-adj.`
-        : dropPp >= 5
-          ? `, −${dropPp}pp team WR without it`
-          : "";
+        ? ` vs ${withoutPct}% team WR across ${withoutN} games without it`
+        : "";
 
     const champs = [primaryDenial.champion];
     let headline: string;
@@ -497,10 +493,10 @@ export function buildOpponentBrief({
       const r2 = fullRoleName(secondaryDenial.role);
 
       headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} & ${secondaryDenial.player_name}'s ${secondaryDenial.champion}`;
-      detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR${withoutClause}) on ${primaryDenial.champion}, and ${secondaryDenial.player_name} is ${k2}W–${l2}L (${wr2}%) on ${secondaryDenial.champion}. Removing both squeezes ${oppTeam.team_name}'s ${r1}–${r2} comfort.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${secondaryDenial.player_name !== primaryDenial.player_name ? crossEraTag(secondaryDenial.player_name) : ""}${n1 < 8 ? " (Low sample)" : ""}`;
+      detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR) on ${primaryDenial.champion}${withoutClause}, and ${secondaryDenial.player_name} is ${k2}W–${l2}L (${wr2}%) on ${secondaryDenial.champion}. Removing both squeezes ${oppTeam.team_name}'s ${r1}–${r2} comfort.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${secondaryDenial.player_name !== primaryDenial.player_name ? crossEraTag(secondaryDenial.player_name) : ""}${n1 < 8 ? " (Low sample)" : ""}`;
     } else {
       headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} in Phase 1`;
-      detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR${withoutClause}) on ${primaryDenial.champion}.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${n1 < 8 ? " (Low sample)" : ""}`;
+      detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR) on ${primaryDenial.champion}${withoutClause}.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${n1 < 8 ? " (Low sample)" : ""}`;
     }
 
     const secondaryGroup: EvidenceSecondaryGroup | undefined =
@@ -511,7 +507,7 @@ export function buildOpponentBrief({
             receiptIds: secondaryDenial.receipt_ids ?? [],
             totalK: secondaryDenial.with_k ?? 0,
             totalN: secondaryDenial.with_n ?? 0,
-            totalLabel: `${secondaryDenial.with_k ?? 0}/${secondaryDenial.with_n ?? 0} wins`,
+            totalLabel: `${secondaryDenial.with_k ?? 0}W–${Math.max(0, (secondaryDenial.with_n ?? 0) - (secondaryDenial.with_k ?? 0))}L`,
           }
         : undefined;
 
@@ -527,7 +523,7 @@ export function buildOpponentBrief({
         n: n1,
         wilson90: w90,
         grade,
-        label: `${k1}/${n1} wins`,
+        label: `${k1}W–${l1}L (${n1}g)`,
         teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
         champion: primaryDenial.champion,
@@ -680,7 +676,7 @@ export function buildOpponentBrief({
       kind: "protect",
       tag: "PROTECT",
       headline: `Protect ${topProtect.player_name}'s ${topProtect.champion} early`,
-      detail: `Across all opponents, teams target-ban ${topProtect.champion} in ${ratePct}% of games (${topProtect.banned_against_k}/${topProtect.games_n}, +${excessPp}pp vs global meta; ${topProtect.player_name} ${topWrPct}% WR). Take it on 1st Pick or lock it early if left open.${secondNote}`,
+      detail: `Across all opponents, teams target-ban ${topProtect.champion} in ${ratePct}% of games (${topProtect.banned_against_k}/${topProtect.games_n}, +${excessPp}% above global meta; ${topProtect.player_name} ${topWrPct}% WR). Take it on 1st Pick or lock it early if left open.${secondNote}`,
       champions: protectChamps,
       evidence: {
         k: topProtect.banned_against_k,
@@ -879,7 +875,7 @@ export function buildOpponentBrief({
         n: bestCell.games,
         wilson90: wilsonInterval90(bestCell.wins, bestCell.games),
         grade: gradeFromSample(bestCell.games),
-        label: `${bestCell.wins}–${bestLosses} (${bestPct}%)`,
+        label: `${bestCell.wins}W–${bestLosses}L (${bestPct}%)`,
         teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
         receiptIds: receipts,

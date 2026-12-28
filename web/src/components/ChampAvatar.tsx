@@ -1,6 +1,6 @@
 "use client";
 
-import React, { memo, useEffect, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import {
   getChampionCenteredSplashUrl,
   getChampionLoadingUrl,
@@ -43,17 +43,51 @@ export const ChampAvatar = memo(function ChampAvatar({
   banned = false,
   className = "",
 }: ChampAvatarProps) {
-  const [imgState, setImgState] = useState<"primary" | "retry" | "failed">("primary");
+  const [imgStep, setImgStep] = useState<0 | 1 | 2 | 3>(0);
+  const [retrying, setRetrying] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const retryTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setImgState("primary");
+    setImgStep(0);
+    setRetrying(false);
+    return () => {
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
   }, [name, ddKey]);
 
-  const rawUrl = imgState !== "failed" ? getChampionPortraitUrl(name, ddKey) : null;
+  const scheduleNextRetry = (fromStep: 0 | 1 | 2 | 3) => {
+    if (fromStep >= 2) {
+      setImgStep(3);
+      setRetrying(false);
+      return;
+    }
+    setRetrying(true);
+    if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+    const nextStep = (fromStep + 1) as 1 | 2;
+    retryTimerRef.current = window.setTimeout(() => {
+      retryTimerRef.current = null;
+      setImgStep(nextStep);
+      setRetrying(false);
+    }, fromStep === 0 ? 350 : 900);
+  };
+
+  // Catch SSR pre-hydration CDN drops where onError already fired before React attached listeners
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth === 0 && imgStep < 3 && !retrying) {
+      scheduleNextRetry(imgStep);
+    }
+  }, [imgStep, retrying, name, ddKey]);
+
+  const rawUrl = imgStep < 3 && !retrying ? getChampionPortraitUrl(name, ddKey) : null;
   const baseUrl = rawUrl && rawUrl.trim().length > 0 ? rawUrl : null;
   const url =
-    baseUrl && imgState === "retry"
-      ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}r=1`
+    baseUrl && imgStep > 0
+      ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}r=${imgStep}`
       : baseUrl;
   const initials = getChampMonogram(name);
 
@@ -68,7 +102,7 @@ export const ChampAvatar = memo(function ChampAvatar({
           : name
       }
     >
-      {/* Fallback monogram rendered only when portrait URL is unavailable or fails to load */}
+      {/* Fallback monogram rendered while retrying a dropped CDN request or if unavailable */}
       {!url && (
         <div
           aria-hidden="true"
@@ -82,14 +116,13 @@ export const ChampAvatar = memo(function ChampAvatar({
 
       {url && (
         <img
+          ref={imgRef}
           src={url}
           alt={name}
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() =>
-            setImgState((cur) => (cur === "primary" ? "retry" : "failed"))
-          }
+          onError={() => scheduleNextRetry(imgStep)}
           className={`relative z-[1] h-full w-full object-cover scale-[1.08] transition-transform duration-300 ${
             burnedGame
               ? "grayscale-[55%] brightness-90 opacity-85"

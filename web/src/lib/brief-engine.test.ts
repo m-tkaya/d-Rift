@@ -668,7 +668,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(ourTopComfort.has(zeu5Ban.champions[0])).toBe(false);
   });
 
-  it("Prep Brief BAN card preserves all 3 frequency-ordered backups (including <50% pivots), flags high-WR backup danger, and clarifies Protect scope", () => {
+  it("Prep Brief BAN card preserves all 3 backups (including <50% pivots), flags high-WR backup danger in plain coach language, and clarifies Protect scope", () => {
     const items = buildOpponentBrief({
       ourTeam: c9,
       oppTeam: lyon,
@@ -678,15 +678,19 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     });
 
     const ban = items.find((i) => i.kind === "ban")!;
-    // All 3 real Ryze-denied pivots preserved in pick-frequency order: #1 Akali (5g), #2 Sylas (4g), #3 Cassiopeia (3g, 33% WR)
+    // All 3 real Ryze-denied pivots preserved: Akali (5g), Sylas (4g), Cassiopeia (3g, 33% WR)
     expect(ban.fallbacks?.map((f) => f.champion)).toEqual(["Akali", "Sylas", "Cassiopeia"]);
+    expect(ban.evidence.label).toBe("7W–1L (8g)");
     expect(ban.detail).toContain("7W–1L");
-    expect(ban.detail).toContain("without Ryze");
+    expect(ban.detail).toContain("across 53 games without it");
+    expect(ban.detail).not.toContain("EB-adj");
+    expect(ban.detail).not.toMatch(/\d+pp/);
     expect(ban.detail).toContain("When denied,");
-    expect(ban.detail).toContain("#1 backup is Akali");
-    expect(ban.detail).toContain("#2 Sylas (4W–0L, 100% WR");
+    expect(ban.detail).toContain("Akali (3W–2L, 60%)");
+    expect(ban.detail).toContain("Sylas (4W–0L, 100% WR");
 
     const protect = items.find((i) => i.kind === "protect")!;
     expect(protect.detail).toContain("Across all opponents");
+    expect(protect.detail).not.toMatch(/\d+pp/);
   });
 });
