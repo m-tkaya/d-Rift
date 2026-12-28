@@ -63,8 +63,9 @@ export const GLOSSARY: Record<GlossaryTermId, GlossaryEntry> = {
     descEn: "Every champion picked in earlier games of a Bo3/Bo5 series is locked out for both teams in remaining games (bans do not carry over).",
   },
   elo: {
-    shortEn: "Team Elo",
-    descEn: "Chronological team strength rating updated strictly match-by-match with zero future leakage (1500 = average).",
+    shortEn: "Team Elo (GRID)",
+    descEn:
+      "Computed chronologically from 1,697 official GRID pro matches (K=24, Tier-1 start 1500, Tier-2 1380; zero future leakage). Most reliable within-region.",
   },
   logloss: {
     shortEn: "Log-Loss",

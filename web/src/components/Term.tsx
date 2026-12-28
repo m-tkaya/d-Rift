@@ -1,8 +1,62 @@
 "use client";
 
-import React, { useCallback, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { getGlossaryEntry, type GlossaryTermId } from "@/lib/glossary";
 import type { Locale } from "@/lib/types";
+
+interface TooltipCoords {
+  left: number;
+  top: number;
+  placement: "top" | "bottom";
+}
+
+const TOOLTIP_WIDTH = 240; // w-60
+const VIEWPORT_PAD = 12;
+
+function computeFixedTooltipCoords(el: HTMLElement): TooltipCoords {
+  const r = el.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const maxW = Math.min(TOOLTIP_WIDTH, vw - VIEWPORT_PAD * 2);
+  const rawLeft = r.left + r.width / 2 - maxW / 2;
+  const left = Math.max(VIEWPORT_PAD, Math.min(rawLeft, vw - maxW - VIEWPORT_PAD));
+  const placement: "top" | "bottom" = r.top < 110 ? "bottom" : "top";
+  const top = placement === "bottom" ? r.bottom + 8 : r.top - 8;
+  return { left, top, placement };
+}
+
+function GlossaryTooltipPortal({
+  id,
+  title,
+  desc,
+  coords,
+}: {
+  id: string;
+  title: string;
+  desc: string;
+  coords: TooltipCoords;
+}) {
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <span
+      id={id}
+      role="tooltip"
+      style={{
+        position: "fixed",
+        left: `${coords.left}px`,
+        top: `${coords.top}px`,
+        transform: coords.placement === "top" ? "translateY(-100%)" : "none",
+      }}
+      className="pointer-events-none z-[120] w-60 max-w-[calc(100vw-24px)] rounded-xl border border-white/15 bg-[#080C17]/98 px-3 py-2 text-left font-sans normal-case tracking-normal shadow-2xl backdrop-blur-xl"
+    >
+      <span className="block text-[11px] font-semibold text-[#7DD3FC]">{title}</span>
+      <span className="mt-0.5 block text-[11px] font-normal leading-relaxed text-[#CBD5E1] whitespace-normal">
+        {desc}
+      </span>
+    </span>,
+    document.body
+  );
+}
 
 interface TermProps {
   id: GlossaryTermId;
@@ -12,13 +66,11 @@ interface TermProps {
 }
 
 /**
- * Accessible inline glossary term with viewport-clamped hover + keyboard-focus tooltip.
- * Eliminates unexplained LoL / analytics jargon across primary coaching screens.
+ * Accessible inline glossary term with portal-rendered, viewport-clamped hover + keyboard-focus tooltip.
+ * Never clips inside `overflow-hidden` or horizontally scrolling containers.
  */
 export function Term({ id, children, className = "" }: TermProps) {
-  const [open, setOpen] = useState(false);
-  const [align, setAlign] = useState<"center" | "left" | "right">("center");
-  const [below, setBelow] = useState(false);
+  const [coords, setCoords] = useState<TooltipCoords | null>(null);
   const triggerRef = useRef<HTMLSpanElement | null>(null);
   const tooltipId = useId();
   const entry = getGlossaryEntry(id);
@@ -27,43 +79,40 @@ export function Term({ id, children, className = "" }: TermProps) {
 
   const openTooltip = useCallback(() => {
     if (typeof window !== "undefined" && triggerRef.current) {
-      const r = triggerRef.current.getBoundingClientRect();
-      const centerX = r.left + r.width / 2;
-      const halfTooltipW = 128; // w-60 (240px) / 2 + 8px margin
-      if (centerX < halfTooltipW) setAlign("left");
-      else if (window.innerWidth - centerX < halfTooltipW) setAlign("right");
-      else setAlign("center");
-      setBelow(r.top < 96);
+      setCoords(computeFixedTooltipCoords(triggerRef.current));
     }
-    setOpen(true);
   }, []);
 
-  const posClass =
-    align === "left"
-      ? "left-0"
-      : align === "right"
-        ? "right-0"
-        : "left-1/2 -translate-x-1/2";
-  const vertClass = below ? "top-full mt-2" : "bottom-full mb-2";
+  const closeTooltip = useCallback(() => setCoords(null), []);
+
+  useEffect(() => {
+    if (!coords) return;
+    window.addEventListener("scroll", closeTooltip, true);
+    window.addEventListener("resize", closeTooltip);
+    return () => {
+      window.removeEventListener("scroll", closeTooltip, true);
+      window.removeEventListener("resize", closeTooltip);
+    };
+  }, [coords, closeTooltip]);
 
   return (
     <span
       ref={triggerRef}
       className={`relative inline-flex items-baseline ${className}`}
       onMouseEnter={openTooltip}
-      onMouseLeave={() => setOpen(false)}
+      onMouseLeave={closeTooltip}
     >
       <span
         tabIndex={0}
         role="button"
-        aria-describedby={open ? tooltipId : undefined}
+        aria-describedby={coords ? tooltipId : undefined}
         onFocus={openTooltip}
-        onBlur={() => setOpen(false)}
+        onBlur={closeTooltip}
         onKeyDown={(e) => {
-          if (e.key === "Escape") setOpen(false);
+          if (e.key === "Escape") closeTooltip();
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            if (open) setOpen(false);
+            if (coords) closeTooltip();
             else openTooltip();
           }
         }}
@@ -72,17 +121,8 @@ export function Term({ id, children, className = "" }: TermProps) {
         {children ?? title}
       </span>
 
-      {open && (
-        <span
-          id={tooltipId}
-          role="tooltip"
-          className={`pointer-events-none absolute ${vertClass} ${posClass} z-50 w-60 max-w-[calc(100vw-24px)] rounded-xl border border-white/15 bg-[#080C17]/98 px-3 py-2 text-left shadow-2xl backdrop-blur-xl`}
-        >
-          <span className="block text-[11px] font-semibold text-[#7DD3FC]">{title}</span>
-          <span className="mt-0.5 block text-[11px] font-normal leading-relaxed text-[#CBD5E1] whitespace-normal">
-            {desc}
-          </span>
-        </span>
+      {coords && (
+        <GlossaryTooltipPortal id={tooltipId} title={title} desc={desc} coords={coords} />
       )}
     </span>
   );
@@ -99,51 +139,46 @@ export function Pp({
   insideButton?: boolean;
   className?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const [align, setAlign] = useState<"center" | "left" | "right">("center");
-  const [below, setBelow] = useState(false);
+  const [coords, setCoords] = useState<TooltipCoords | null>(null);
   const triggerRef = useRef<HTMLSpanElement | null>(null);
   const tooltipId = useId();
   const entry = getGlossaryEntry("pp");
 
   const openTooltip = useCallback(() => {
     if (typeof window !== "undefined" && triggerRef.current) {
-      const r = triggerRef.current.getBoundingClientRect();
-      const centerX = r.left + r.width / 2;
-      const halfTooltipW = 128;
-      if (centerX < halfTooltipW) setAlign("left");
-      else if (window.innerWidth - centerX < halfTooltipW) setAlign("right");
-      else setAlign("center");
-      setBelow(r.top < 96);
+      setCoords(computeFixedTooltipCoords(triggerRef.current));
     }
-    setOpen(true);
   }, []);
 
-  const posClass =
-    align === "left"
-      ? "left-0"
-      : align === "right"
-        ? "right-0"
-        : "left-1/2 -translate-x-1/2";
-  const vertClass = below ? "top-full mt-2" : "bottom-full mb-2";
+  const closeTooltip = useCallback(() => setCoords(null), []);
+
+  useEffect(() => {
+    if (!coords) return;
+    window.addEventListener("scroll", closeTooltip, true);
+    window.addEventListener("resize", closeTooltip);
+    return () => {
+      window.removeEventListener("scroll", closeTooltip, true);
+      window.removeEventListener("resize", closeTooltip);
+    };
+  }, [coords, closeTooltip]);
 
   return (
     <span
       ref={triggerRef}
       className={`relative inline-flex items-baseline ${className}`}
       onMouseEnter={openTooltip}
-      onMouseLeave={() => setOpen(false)}
+      onMouseLeave={closeTooltip}
     >
       <span
         tabIndex={insideButton ? undefined : 0}
-        aria-describedby={open ? tooltipId : undefined}
+        aria-describedby={coords ? tooltipId : undefined}
         onFocus={insideButton ? undefined : openTooltip}
-        onBlur={insideButton ? undefined : () => setOpen(false)}
+        onBlur={insideButton ? undefined : closeTooltip}
         onKeyDown={
           insideButton
             ? undefined
             : (e) => {
-                if (e.key === "Escape") setOpen(false);
+                if (e.key === "Escape") closeTooltip();
               }
         }
         className="cursor-help border-b border-dotted border-current/45 hover:border-[#38BDF8] transition-colors"
@@ -151,17 +186,13 @@ export function Pp({
         pp
       </span>
 
-      {open && (
-        <span
+      {coords && (
+        <GlossaryTooltipPortal
           id={tooltipId}
-          role="tooltip"
-          className={`pointer-events-none absolute ${vertClass} ${posClass} z-50 w-60 max-w-[calc(100vw-24px)] rounded-xl border border-white/15 bg-[#080C17]/98 px-3 py-2 text-left font-sans normal-case tracking-normal shadow-2xl backdrop-blur-xl`}
-        >
-          <span className="block text-[11px] font-semibold text-[#7DD3FC]">{entry.shortEn}</span>
-          <span className="mt-0.5 block text-[11px] font-normal leading-relaxed text-[#CBD5E1] whitespace-normal">
-            {entry.descEn}
-          </span>
-        </span>
+          title={entry.shortEn}
+          desc={entry.descEn}
+          coords={coords}
+        />
       )}
     </span>
   );
