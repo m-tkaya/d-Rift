@@ -35,7 +35,7 @@ import {
 } from "recharts";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { RiftMacroMap } from "./RiftMacroMap";
-import { Pp, Term } from "./Term";
+import { Pp, SignedPp, Term } from "./Term";
 import { TeamSwitcherModal } from "./TeamSwitcherModal";
 import {
   ArchetypeBadge,
@@ -807,7 +807,7 @@ export function ScoutingWorkspace({
               ourScenSumm && ourScenSumm.avg_gd14 !== null
                 ? `${ourShort}: ${ourScenSumm.avg_gd14 >= 0 ? "+" : ""}${ourScenSumm.avg_gd14}g`
                 : summ.avg_gd10 !== null
-                  ? `GD@10: ${summ.avg_gd10 >= 0 ? "+" : ""}${summ.avg_gd10}g`
+                  ? `GD@10m: ${summ.avg_gd10 >= 0 ? "+" : ""}${summ.avg_gd10}g`
                   : "14m Gold Diff"
             }
             tone={
@@ -853,7 +853,7 @@ export function ScoutingWorkspace({
             value={`${Math.round(summ.first_grubs_rate * 100)}%`}
             sub={
               ourScenSumm
-                ? `${ourShort}: ${Math.round(ourScenSumm.first_grubs_rate * 100)}% · Hrl ${Math.round(summ.herald_rate * 100)}%`
+                ? `${ourShort}: ${Math.round(ourScenSumm.first_grubs_rate * 100)}% · Herald ${Math.round(summ.herald_rate * 100)}%`
                 : `Herald: ${Math.round(summ.herald_rate * 100)}%`
             }
             tone="neutral"
@@ -2630,7 +2630,7 @@ export function ScoutingWorkspace({
                   <div className="flex items-center justify-between border-t border-white/[0.06] pt-2 font-mono text-[10px] text-[#8E8E99]">
                     <ArchetypeBadge arch={sc.archetype} locale={locale} />
                     <span>
-                      {sc.gd14 !== null ? `GD@14m ${sc.gd14 >= 0 ? "+" : ""}${sc.gd14}g · ` : ""}v{sc.patch}
+                      {sc.gd14 !== null ? `GD@14m ${sc.gd14 >= 0 ? "+" : ""}${sc.gd14}g · ` : ""}Patch {sc.patch}
                     </span>
                   </div>
                 </button>
@@ -2924,7 +2924,7 @@ export function ScoutingWorkspace({
                 <div className="bento-card rounded-[26px] p-5 space-y-3">
                   <SectionHeading
                     title={t(locale, "duo_synergy_network_heading")}
-                    subtitle="Measured directly from GRID killAssistsReceivedFromPlayer — strongest active-starter skirmish links."
+                    subtitle="Measured directly from official GRID kill-assist telemetry — strongest active-starter skirmish duos."
                   />
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {focusedTeam.macro.duo_synergy_network.slice(0, 6).map((lnk, idx) => (
@@ -2972,13 +2972,11 @@ export function ScoutingWorkspace({
                             <div className="font-mono text-[10px] text-[#A1A1AA]">
                               Top {j.startTopPct}%{" "}
                               <span className={j.startTopDeltaPp >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"}>
-                                ({j.startTopDeltaPp >= 0 ? "+" : ""}
-                                {j.startTopDeltaPp}p)
+                                (<SignedPp value={j.startTopDeltaPp} decimals={0} />)
                               </span>{" "}
                               · Grubs {j.grubsPct}%{" "}
                               <span className={j.grubsDeltaPp >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"}>
-                                ({j.grubsDeltaPp >= 0 ? "+" : ""}
-                                {j.grubsDeltaPp}p)
+                                (<SignedPp value={j.grubsDeltaPp} decimals={0} />)
                               </span>
                             </div>
                           </div>
@@ -2993,8 +2991,7 @@ export function ScoutingWorkspace({
                         <span>
                           Drake {j.dragonPct}%{" "}
                           <strong className={j.dragonDeltaPp >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"}>
-                            ({j.dragonDeltaPp >= 0 ? "+" : ""}
-                            {j.dragonDeltaPp}p)
+                            (<SignedPp value={j.dragonDeltaPp} decimals={0} />)
                           </strong>
                         </span>
                         <span className="text-[#CBD5E1] font-semibold">{j.headlineDelta}</span>
@@ -3050,7 +3047,7 @@ export function ScoutingWorkspace({
                                 <span className="font-normal text-[#94A3B8]">· {cg.player}</span>
                               </div>
                               <div className="font-mono text-[10px] text-[#8E8E99]">
-                                {cg.wins}/{cg.games}g ({cg.wrPct}% WR) · GD@14m {cg.avgGd14 >= 0 ? "+" : ""}
+                                {cg.wins}W–{cg.games - cg.wins}L ({cg.wrPct}% WR) · GD@14m {cg.avgGd14 >= 0 ? "+" : ""}
                                 {cg.avgGd14}g
                               </div>
                             </div>

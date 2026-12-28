@@ -817,10 +817,26 @@ export function DraftCockpitView({
         ourPicksAfter = [...ourPicks, displayedSuggestions[0].champion];
       }
     }
-    const baseNext =
-      !isOurTurn && activeSlot && nextOppSlot.seq === activeSlot.seq
-        ? slotSuggestions.slice(0, 14)
-        : recommendSlotActions({
+    if (!isOurTurn && activeSlot && nextOppSlot.seq === activeSlot.seq && displayedSuggestions.length > 0) {
+      let currentOppPool: ScrimAwareSuggestion[] = displayedSuggestions;
+      if (nextOppSlot.type === "pick" && oppScrimIntel.length > 0) {
+        currentOppPool = applyScrimIntelOverlay({
+          suggestions: displayedSuggestions,
+          targetTeamScrimIntel: oppScrimIntel,
+          mode: "opp_pick",
+          unavailable: nextUnavailable,
+          openRoleProbs: oppRoleRes.openRoleProbs,
+          model,
+          locale,
+          limit: 12,
+        });
+      }
+      return {
+        oppNextPreview: currentOppPool.slice(0, 3),
+        aiSparringNext: null,
+      };
+    }
+    const baseNext = recommendSlotActions({
             slot: nextOppSlot,
             actingTeam: oppTeam,
             oppTeam: ourTeam,
@@ -2898,8 +2914,12 @@ export function DraftCockpitView({
             <div className="flex items-center justify-between gap-1.5 rounded-xl bg-white/[0.035] border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
               <span>
                 AD {draftEdge.compDiagnostics.ourDamageSplit.ad} · AP{" "}
-                {draftEdge.compDiagnostics.ourDamageSplit.ap} · Tank{" "}
-                {draftEdge.compDiagnostics.ourDamageSplit.tank}
+                {draftEdge.compDiagnostics.ourDamageSplit.ap}
+                {(() => {
+                  const u = ourPicks.filter((c) => model.champions[c]?.damage === "UTIL").length;
+                  return u > 0 ? ` · Util ${u}` : "";
+                })()}{" "}
+                · Tank {draftEdge.compDiagnostics.ourDamageSplit.tank}
               </span>
               <span className="text-white font-semibold">
                 {fiveAxis.synergyAudit?.ready
@@ -3040,8 +3060,12 @@ export function DraftCockpitView({
             <div className="flex items-center justify-between gap-1.5 rounded-xl bg-white/[0.035] border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
               <span>
                 AD {draftEdge.compDiagnostics.oppDamageSplit.ad} · AP{" "}
-                {draftEdge.compDiagnostics.oppDamageSplit.ap} · Tank{" "}
-                {draftEdge.compDiagnostics.oppDamageSplit.tank}
+                {draftEdge.compDiagnostics.oppDamageSplit.ap}
+                {(() => {
+                  const u = oppPicks.filter((c) => model.champions[c]?.damage === "UTIL").length;
+                  return u > 0 ? ` · Util ${u}` : "";
+                })()}{" "}
+                · Tank {draftEdge.compDiagnostics.oppDamageSplit.tank}
               </span>
               <span className="text-white font-semibold">
                 {fiveAxis.synergyAudit?.ready

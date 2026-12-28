@@ -569,8 +569,8 @@ export function CoachDnaBar({
 
 export function Season16TimerStrip({ locale }: { locale: Locale }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] px-3.5 py-2 text-[12px] text-[#475569]">
-      <Clock className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
+    <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#38BDF8]/[0.08] border border-[#38BDF8]/25 px-3.5 py-2 text-[12px] text-[#BAE6FD]">
+      <Clock className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
       <span>{t(locale, "season16_timer_strip")}</span>
     </div>
   );

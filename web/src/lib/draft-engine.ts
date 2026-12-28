@@ -406,7 +406,7 @@ export function diagnoseOpponentBan(
       champion: bannedChamp,
       phase,
       category: "target_hot",
-      headline: `Hot-Form Target Ban → ${bestTarget.player}`,
+      headline: `Hot-Form Target Ban: ${bannedChamp} → ${bestTarget.player}`,
       detail: `${bestTarget.player} is on a recent hot streak with ${bannedChamp} (${bestTarget.games}g, ${Math.round(bestTarget.wr * 100)}% WR vs ${Math.round(patchBan * 100)}% patch ban).`,
     };
   }
@@ -416,7 +416,7 @@ export function diagnoseOpponentBan(
       champion: bannedChamp,
       phase,
       category: "target_comfort",
-      headline: `Target Ban → ${bestTarget.player} (${bestTarget.games}g)`,
+      headline: `Target Ban: ${bannedChamp} → ${bestTarget.player} (${bestTarget.games}g)`,
       detail: `Targets ${bestTarget.player}'s comfort pool (${Math.round(bestTarget.wr * 100)}% WR vs ${Math.round(patchBan * 100)}% global patch ban).`,
     };
   }
@@ -3329,7 +3329,7 @@ export function computeLiveMacroPlanRead(params: {
       : our2v2Prio >= 5
         ? `${grubsTime} Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest ${isSeason16 ? "single-spawn " : ""}Voidgrubs (opponent takes ${Math.round(grubsProb * 100)}%).`
         : `${grubsTime} Objective Call: Opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}% — trade cross-map Dragon if mid pushes late.`,
-    `0–14m Outer Plates: Opponent funnels ${Math.round(plateShares[strongPlateLane] * 100)}% of outer plates into ${strongPlateLane.toUpperCase()} (avg GD@14: ${oppTeam?.macro.avg_gd14 !== null && oppTeam?.macro.avg_gd14 !== undefined ? `${oppTeam.macro.avg_gd14 >= 0 ? "+" : ""}${oppTeam.macro.avg_gd14}g` : "n/a"}).`,
+    `0–14m Outer Plates: Opponent funnels ${Math.round(plateShares[strongPlateLane] * 100)}% of outer plates into ${strongPlateLane.toUpperCase()} (avg GD@14m: ${oppTeam?.macro.avg_gd14 !== null && oppTeam?.macro.avg_gd14 !== undefined ? `${oppTeam.macro.avg_gd14 >= 0 ? "+" : ""}${oppTeam.macro.avg_gd14}g` : "n/a"}).`,
   ];
 
   return {

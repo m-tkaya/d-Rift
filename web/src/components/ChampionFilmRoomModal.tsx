@@ -1090,9 +1090,12 @@ export function ChampionFilmRoomModal({
                         <div className="text-[12.5px] font-semibold text-[#F6F5F1]">
                           {p1.kills}/{p1.deaths}/{p1.assists}
                         </div>
-                        <div className="text-[9.5px] text-[#8E8E99]">
-                          CW {p1.controlWards} · V {p1.visionScore.toFixed(0)}
-                          {p1.soloKills > 0 ? ` · SK ${p1.soloKills}` : ""}
+                        <div
+                          title="Control Wards placed · Vision Score"
+                          className="text-[9.5px] text-[#8E8E99] cursor-help"
+                        >
+                          CtrlW {p1.controlWards} · Vis {p1.visionScore.toFixed(0)}
+                          {p1.soloKills > 0 ? ` · SoloK ${p1.soloKills}` : ""}
                         </div>
                       </div>
                     </button>
@@ -1141,9 +1144,12 @@ export function ChampionFilmRoomModal({
                         <div className="text-[12.5px] font-semibold text-[#F6F5F1]">
                           {p2.kills}/{p2.deaths}/{p2.assists}
                         </div>
-                        <div className="text-[9.5px] text-[#8E8E99]">
-                          CW {p2.controlWards} · V {p2.visionScore.toFixed(0)}
-                          {p2.soloKills > 0 ? ` · SK ${p2.soloKills}` : ""}
+                        <div
+                          title="Control Wards placed · Vision Score"
+                          className="text-[9.5px] text-[#8E8E99] cursor-help"
+                        >
+                          CtrlW {p2.controlWards} · Vis {p2.visionScore.toFixed(0)}
+                          {p2.soloKills > 0 ? ` · SoloK ${p2.soloKills}` : ""}
                         </div>
                       </div>
                       <div className="flex items-center justify-end gap-2.5 min-w-0">
@@ -1705,6 +1711,72 @@ export function ChampionFilmRoomModal({
                   </div>
                 ))}
               </div>
+            ) : !query.teamId && !query.teamName && !query.champion && !query.playerId && !query.playerName && !query.coachName ? (
+              (() => {
+                const n = filteredRows.length;
+                let blueW = 0;
+                let fpW = 0;
+                let durSum = 0;
+                let absGdSum = 0;
+                let absGdN = 0;
+                const uniqChamps = new Set<string>();
+                const uniqEvents = new Set<string>();
+                for (const r of filteredRows) {
+                  const m = r.match;
+                  uniqEvents.add(m.event);
+                  durSum += m.durationSec;
+                  const t1Won = String(m.winnerTeamId) === String(m.team1Id);
+                  const blueWon = (m.team1Side === "blue" && t1Won) || (m.team2Side === "blue" && !t1Won);
+                  if (blueWon) blueW++;
+                  const fpTeamId = m.firstPickTeamId ?? (m.team1Side === "blue" ? m.team1Id : m.team2Id);
+                  if (String(m.winnerTeamId) === String(fpTeamId)) fpW++;
+                  if (m.team1Gd14 !== null && m.team1Gd14 !== undefined) {
+                    absGdSum += Math.abs(m.team1Gd14);
+                    absGdN++;
+                  }
+                  for (const pl of [...m.team1Roster, ...m.team2Roster]) {
+                    if (pl.champion) uniqChamps.add(pl.champion);
+                  }
+                }
+                const blueWr = n > 0 ? Math.round((blueW / n) * 100) : 0;
+                const fpWr = n > 0 ? Math.round((fpW / n) * 100) : 0;
+                const avgDur = n > 0 ? Math.round(durSum / n) : 0;
+                const avgAbsGd = absGdN > 0 ? Math.round(absGdSum / absGdN) : null;
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 font-mono tabular-nums">
+                    <div className="luxury-card rounded-xl p-3">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">Replays Shown</div>
+                      <div className="mt-0.5 text-[19px] font-bold text-[#7DD3FC]">{n}</div>
+                      <div className="text-[9.5px] text-[#71717A]">{uniqEvents.size} tournament{uniqEvents.size === 1 ? "" : "s"}</div>
+                    </div>
+                    <div className="luxury-card rounded-xl p-3">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">Blue Side WR</div>
+                      <div className="mt-0.5 text-[19px] font-bold text-[#34D399]">{n > 0 ? `${blueWr}%` : "—"}</div>
+                      <div className="text-[9.5px] text-[#71717A]">{blueW}W–{n - blueW}L on Blue</div>
+                    </div>
+                    <div className="luxury-card rounded-xl p-3">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">1st Pick (FP) WR</div>
+                      <div className="mt-0.5 text-[19px] font-bold text-[#F6F5F1]">{n > 0 ? `${fpWr}%` : "—"}</div>
+                      <div className="text-[9.5px] text-[#71717A]">{fpW}W–{n - fpW}L picking 1st</div>
+                    </div>
+                    <div className="luxury-card rounded-xl p-3">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">Avg Duration</div>
+                      <div className="mt-0.5 text-[19px] font-bold text-[#F6F5F1]">{n > 0 ? fmtDur(avgDur) : "—"}</div>
+                      <div className="text-[9.5px] text-[#71717A]">Official stage time</div>
+                    </div>
+                    <div className="luxury-card rounded-xl p-3">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">Avg |GD@14m|</div>
+                      <div className="mt-0.5 text-[19px] font-bold text-[#7DD3FC]">{avgAbsGd !== null ? `${avgAbsGd}g` : "—"}</div>
+                      <div className="text-[9.5px] text-[#71717A]">Mean 14:00 gold gap</div>
+                    </div>
+                    <div className="luxury-card rounded-xl p-3">
+                      <div className="text-[9.5px] uppercase text-[#8E8E99]">Unique Champs</div>
+                      <div className="mt-0.5 text-[19px] font-bold text-[#E4E4E7]">{uniqChamps.size}</div>
+                      <div className="text-[9.5px] text-[#71717A]">Click any match below</div>
+                    </div>
+                  </div>
+                );
+              })()
             ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 font-mono tabular-nums">
               <div className="luxury-card rounded-xl p-3">
@@ -2083,6 +2155,15 @@ export function ChampionFilmRoomModal({
                     const fp = row.focalPlayer;
                     const opp = row.laneOpponent;
                     const durMin = Math.max(10, m.durationSec / 60);
+                    const isNeutralGlobal =
+                      !query.teamId &&
+                      !query.teamName &&
+                      !query.champion &&
+                      !query.playerId &&
+                      !query.playerName &&
+                      !query.coachName;
+                    const winnerName =
+                      String(m.winnerTeamId) === String(m.team1Id) ? m.team1Name : m.team2Name;
 
                     return (
                       <button
@@ -2092,27 +2173,41 @@ export function ChampionFilmRoomModal({
                         className="tactical-btn luxury-card group w-full rounded-xl p-3.5 text-left hover:border-[#38BDF8]/55 cursor-pointer"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          {/* Left: W/L + Tournament + Matchup */}
+                          {/* Left: W/L (or neutral G# in global archive) + Tournament + Matchup */}
                           <div className="flex items-center gap-3 min-w-0">
-                            <span
-                              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono text-[12px] font-bold ${
-                                row.won
-                                  ? "border border-[#10B981]/40 bg-[#10B981]/18 text-[#34D399]"
-                                  : "border border-[#E5485E]/35 bg-[#E5485E]/15 text-[#FB7185]"
-                              }`}
-                            >
-                              {row.won ? "W" : "L"}
-                            </span>
+                            {isNeutralGlobal ? (
+                              <span
+                                title={`Game ${m.gameNumber} — Winner: ${winnerName}`}
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.06] font-mono text-[11px] font-bold text-[#E2E8F0]"
+                              >
+                                G{m.gameNumber}
+                              </span>
+                            ) : (
+                              <span
+                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono text-[12px] font-bold ${
+                                  row.won
+                                    ? "border border-[#10B981]/40 bg-[#10B981]/18 text-[#34D399]"
+                                    : "border border-[#E5485E]/35 bg-[#E5485E]/15 text-[#FB7185]"
+                                }`}
+                              >
+                                {row.won ? "W" : "L"}
+                              </span>
+                            )}
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="font-semibold text-[13.5px] text-[#F6F5F1]">
                                   {row.ourTeamName} vs {row.oppTeamName}
                                 </span>
+                                {isNeutralGlobal && (
+                                  <span className="rounded bg-[#10B981]/16 border border-[#10B981]/30 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#6EE7B7]">
+                                    Winner: {winnerName}
+                                  </span>
+                                )}
                                 <span className="rounded bg-[#38BDF8]/12 px-1.5 py-0.5 font-mono text-[9.5px] text-[#7DD3FC]">
                                   {m.event}
                                 </span>
-                                <SideBadge side={row.ourSide} locale={locale} />
-                                <OrderBadge isFp={row.ourIsFp} />
+                                {!isNeutralGlobal && <SideBadge side={row.ourSide} locale={locale} />}
+                                {!isNeutralGlobal && <OrderBadge isFp={row.ourIsFp} />}
                                 {fp && fp.pickSeq > 0 && (
                                   <span className="rounded border border-white/12 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9.5px] text-[#E4E4E7]">
                                     #{fp.pickSeq} {pickSeqToBadge(fp.pickSeq)}
@@ -2124,10 +2219,10 @@ export function ChampionFilmRoomModal({
                                   <Calendar className="h-3 w-3 opacity-65" />
                                   {m.date}
                                 </span>
-                                <span>v{m.patch}</span>
+                                <span>Patch {m.patch}</span>
                                 <span>Game {m.gameNumber}</span>
                                 <span>{fmtDur(m.durationSec)}</span>
-                                <span>Coach: {row.ourCoach}</span>
+                                {!isNeutralGlobal && <span>Coach: {row.ourCoach}</span>}
                               </div>
                             </div>
                           </div>
@@ -2148,8 +2243,11 @@ export function ChampionFilmRoomModal({
                                       {fp.kills}/{fp.deaths}/{fp.assists}
                                     </span>
                                   </div>
-                                  <div className="text-[9.5px] text-[#8E8E99]">
-                                    CS {fp.cs} ({(fp.cs / durMin).toFixed(1)}/m) · CW {fp.controlWards} · V{" "}
+                                  <div
+                                    title="CS (CS/min) · Control Wards · Vision Score"
+                                    className="text-[9.5px] text-[#8E8E99]"
+                                  >
+                                    CS {fp.cs} ({(fp.cs / durMin).toFixed(1)}/m) · CtrlW {fp.controlWards} · Vis{" "}
                                     {fp.visionScore.toFixed(0)}
                                     {fp.gd14 !== null && (
                                       <span

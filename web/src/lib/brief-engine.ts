@@ -1041,12 +1041,13 @@ export function buildOpponentBrief({
       });
     } else {
       const ourSameRole = ourCliffs.find((c) => c.role === tightest.role);
+      const remG3 = tightest.byGameRemaining[2] ?? tightest.totalComfort;
       const remG4 = tightest.byGameRemaining[3] ?? tightest.totalComfort;
       const remG5 = tightest.byGameRemaining[4] ?? tightest.totalComfort;
       const hitGame = tightest.cliffGame ?? (remG4 <= 3 ? 4 : 5);
       const ourEdge =
         ourSameRole && ourSameRole.totalComfort > tightest.totalComfort
-          ? ` ${ourSameRole.playerName} holds ${ourSameRole.totalComfort} comfort picks in the same lane, so dragging the series deep favors you.`
+          ? ` ${ourSameRole.playerName} holds ${ourSameRole.totalComfort} comfort picks in the same lane, so dragging the series deep favors ${ourTeam.team_name}.`
           : ` Pinching ${roleName} in Games 1–2 forces them onto off-comfort picks by Game ${hitGame}.`;
 
       const denom = Math.max(1, tightest.playedDistinct, tightest.totalComfort);
@@ -1054,13 +1055,17 @@ export function buildOpponentBrief({
 
       const isDeepRoster = remG5 >= 4;
       const hasDrop = remG4 < tightest.totalComfort || remG5 < tightest.totalComfort;
+      const dropTrajectory =
+        hitGame <= 3
+          ? `dropping to ${remG3} left by Game 3, ${remG4} by Game 4, and ${remG5} by Game 5`
+          : `dropping to ${remG4} left by Game 4 and ${remG5} by Game 5`;
       const headline = isDeepRoster
         ? `Deep Fearless pools across all 5 lanes (narrowest: ${tightest.playerName}, ${roleName})`
         : `Pinch ${tightest.playerName} (${roleName}) — pool thins by Game ${hitGame}`;
       const detail = isDeepRoster
         ? `Even ${oppTeam.team_name}'s narrowest role (${tightest.playerName}, ${tightest.totalComfort} comfort picks) keeps ${remG5} proven picks through Game 5 — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.${crossEraTag(tightest.playerName)}`
         : hasDrop
-          ? `${tightest.playerName} has ${tightest.totalComfort} proven comfort picks (3+ games), dropping to ${remG4} left by Game 4 and ${remG5} by Game 5.${ourEdge}${crossEraTag(tightest.playerName)}`
+          ? `${tightest.playerName} has ${tightest.totalComfort} proven comfort picks (3+ games), ${dropTrajectory}.${ourEdge}${crossEraTag(tightest.playerName)}`
           : `${tightest.playerName} holds only ${tightest.totalComfort} proven comfort picks (3+ games) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses their Game 4–5 pool.${ourEdge}${crossEraTag(tightest.playerName)}`;
 
       items.push({

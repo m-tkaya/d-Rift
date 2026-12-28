@@ -293,8 +293,8 @@ export const IntelTabs = memo(function IntelTabs({
                   })()}
 
                   {oppTeam.has_2026 === false ? (
-                    <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2 text-[12px] text-[#92400E]">
-                      <Clock className="h-3.5 w-3.5 shrink-0 text-[#D97706]" />
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-500/[0.10] border border-amber-400/25 px-3.5 py-2 text-[12px] text-amber-200">
+                      <Clock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                       <span>
                         Season 15 Timers: 1:30 Camps · 5:00 Drake · 6:00/8:00 Grubs (15.9+: 8:00) · 20:00 Atakhan
                       </span>
@@ -483,8 +483,8 @@ export const IntelTabs = memo(function IntelTabs({
                         </span>
                       </div>
                     ))}
-                    <p className="pt-2 text-[11.5px] text-[#64748B] leading-relaxed">
-                      Transparency: Because the win-probability model beats Elo+Side only marginally, it is shown as pre-game context while the {top5Pct}% Top-5 V4.1 FISTA Softmax predictor drives live decisions.
+                    <p className="pt-2 text-[11.5px] text-[#94A3B8] leading-relaxed">
+                      Transparency: Pre-game win probability improves blind 2026 LogLoss over Elo+Side ({winLogLoss} vs 0.6516), but in-game execution still drives most variance — shown as context while our {top5Pct}% Top-5 V4.1 FISTA predictor drives live draft calls.
                     </p>
                   </div>
                 </div>

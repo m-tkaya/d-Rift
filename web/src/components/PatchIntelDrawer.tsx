@@ -242,8 +242,8 @@ export function PatchIntelDrawer({
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8E8E99]">
                 <span>
                   {activePatchRec.season >= 16
-                    ? `Season 16 Tier-1 Patch Meta · v${activePatchRec.patch} (${activePatchRec.games}g)`
-                    : `Season 15 Tier-1 Patch Meta · v${activePatchRec.patch} (${activePatchRec.games}g)`}
+                    ? `Season 16 Tier-1 Meta · Patch ${activePatchRec.patch} (${activePatchRec.games}g)`
+                    : `Season 15 Tier-1 Meta · Patch ${activePatchRec.patch} (${activePatchRec.games}g)`}
                 </span>
                 {activePatchRec.games < 8 && (
                   <span
@@ -262,14 +262,14 @@ export function PatchIntelDrawer({
                     key={p.patch}
                     type="button"
                     onClick={() => setSelectedPatch(p.patch)}
-                    title={p.games < 8 ? `v${p.patch} — Low sample (${p.games}g)` : `v${p.patch} (${p.games}g)`}
+                    title={p.games < 8 ? `Patch ${p.patch} — Low sample (${p.games}g)` : `Patch ${p.patch} (${p.games}g)`}
                     className={`rounded-md border px-2 py-1 font-mono text-[10.5px] cursor-pointer ${
                       activePatchRec.patch === p.patch
                         ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 font-semibold text-[#7DD3FC]"
                         : "border-white/[0.07] bg-white/[0.02] text-[#A1A1AA] hover:text-white"
                     }`}
                   >
-                    v{p.patch} <span className="opacity-60">({p.games})</span>
+                    Patch {p.patch} <span className="opacity-60">({p.games})</span>
                     {p.games < 8 && (
                       <span className="ml-1 text-[9px] font-semibold text-amber-300">Low</span>
                     )}

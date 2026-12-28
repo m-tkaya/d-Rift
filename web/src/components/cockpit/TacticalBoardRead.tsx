@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
-import { Pp } from "../Term";
+import { Pp, SignedPp } from "../Term";
 import { roleLabel, t } from "@/lib/i18n";
 import {
   computeCrossLaneMapPressure,
@@ -669,9 +669,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       <span className="rounded-md border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 font-semibold text-[#6EE7B7]">
                         Our Pro Duo {bot2v2Read.ourPairSynergy.lift.toFixed(1)}× (
                         {bot2v2Read.ourPairSynergy.games}g
-                        {bot2v2Read.ourPairSynergy.eloEdgePct !== 0
-                          ? `, ${bot2v2Read.ourPairSynergy.eloEdgePct > 0 ? "+" : ""}${bot2v2Read.ourPairSynergy.eloEdgePct}pp`
-                          : ""}
+                        {bot2v2Read.ourPairSynergy.eloEdgePct !== 0 && (
+                          <>
+                            , <SignedPp value={bot2v2Read.ourPairSynergy.eloEdgePct} decimals={0} />
+                          </>
+                        )}
                         )
                       </span>
                     )}
@@ -679,9 +681,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       <span className="rounded-md border border-[#F43F5E]/35 bg-[#F43F5E]/14 px-2 py-0.5 font-semibold text-[#FDA4AF]">
                         Opp Pro Duo {bot2v2Read.oppPairSynergy.lift.toFixed(1)}× (
                         {bot2v2Read.oppPairSynergy.games}g
-                        {bot2v2Read.oppPairSynergy.eloEdgePct !== 0
-                          ? `, ${bot2v2Read.oppPairSynergy.eloEdgePct > 0 ? "+" : ""}${bot2v2Read.oppPairSynergy.eloEdgePct}pp`
-                          : ""}
+                        {bot2v2Read.oppPairSynergy.eloEdgePct !== 0 && (
+                          <>
+                            , <SignedPp value={bot2v2Read.oppPairSynergy.eloEdgePct} decimals={0} />
+                          </>
+                        )}
                         )
                       </span>
                     )}
@@ -1068,7 +1072,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             ? ` · KP ${Math.round(activeLane.ourPool.avgKp)}%`
                             : ""}
                           {activeLane.ourPool.blindP1 + activeLane.ourPool.counterP2 > 0
-                            ? ` · P1 ${activeLane.ourPool.blindP1} / P2 ${activeLane.ourPool.counterP2}`
+                            ? ` · ${activeLane.ourPool.blindP1} Blind / ${activeLane.ourPool.counterP2} Counter`
                             : ""}
                         </span>
                         {onOpenFilmRoom && activeLane.ourChamp && (
@@ -1228,7 +1232,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             ? ` · KP ${Math.round(activeLane.oppPool.avgKp)}%`
                             : ""}
                           {activeLane.oppPool.blindP1 + activeLane.oppPool.counterP2 > 0
-                            ? ` · P1 ${activeLane.oppPool.blindP1} / P2 ${activeLane.oppPool.counterP2}`
+                            ? ` · ${activeLane.oppPool.blindP1} Blind / ${activeLane.oppPool.counterP2} Counter`
                             : ""}
                         </span>
                         {onOpenFilmRoom && activeLane.oppChamp && (

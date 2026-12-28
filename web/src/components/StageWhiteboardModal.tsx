@@ -444,8 +444,11 @@ export function StageWhiteboardModal({
                         </div>
                       </div>
                     </div>
-                    <span className="font-mono text-[10.5px] font-semibold text-[#FDA4AF] shrink-0 tabular-nums">
-                      {c.with_k}/{c.with_n} · {Math.round((c.with_wr ?? 0) * 100)}%
+                    <span
+                      title="Overall active-era pro record on this champion"
+                      className="font-mono text-[10.5px] font-semibold text-[#FDA4AF] shrink-0 tabular-nums cursor-help"
+                    >
+                      {c.with_k}W–{Math.max(0, (c.with_n ?? 0) - (c.with_k ?? 0))}L · {Math.round((c.with_wr ?? 0) * 100)}%
                     </span>
                   </div>
                 ))}
@@ -522,10 +525,10 @@ export function StageWhiteboardModal({
                               {roleLabel(cp.role, locale)}
                             </span>
                           </div>
-                          <div className="text-[10px] leading-snug text-[#CBD5E1] tabular-nums">
-                            <span>{cp.ourPlayer} {cp.ourGames}g ({cp.ourWrPct}%)</span>
-                            <span className="mx-1 text-[#64748B]">·</span>
-                            <span>{cp.oppPlayer} {cp.oppGames}g ({cp.oppWrPct}%)</span>
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] leading-snug text-[#CBD5E1] tabular-nums">
+                            <span className="whitespace-nowrap">{cp.ourPlayer} {cp.ourGames}g ({cp.ourWrPct}%)</span>
+                            <span className="text-[#64748B]">·</span>
+                            <span className="whitespace-nowrap">{cp.oppPlayer} {cp.oppGames}g ({cp.oppWrPct}%)</span>
                           </div>
                         </div>
                       </div>
@@ -535,11 +538,14 @@ export function StageWhiteboardModal({
               )}
             </div>
 
-            {/* Col 4: 2026 RoFS Minimax & Side Call */}
+            {/* Col 4: 2026 First Selection (Side vs Pick Order Minimax) */}
             <div className="rounded-2xl border border-[#10B981]/25 bg-[#10B981]/[0.04] p-4 space-y-2.5">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6EE7B7]">
+              <div
+                title="2-Stage Right of First Selection (Side vs. Pick Order) Minimax"
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6EE7B7] cursor-help"
+              >
                 <Scale className="h-3.5 w-3.5" />
-                <span>4. 2026 RoFS Minimax</span>
+                <span>4. 2026 First Selection</span>
               </div>
               <div className="rounded-xl bg-black/35 border border-[#10B981]/30 p-3 space-y-1.5">
                 <div className="flex items-center justify-between font-mono text-[10px] text-[#6EE7B7]">

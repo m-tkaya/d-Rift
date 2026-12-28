@@ -950,8 +950,8 @@ export function ProofLab({
                             : "border-white/[0.06] bg-white/[0.025] text-[#64748B] hover:text-white"
                     }`}
                   >
-                    <span>{tr.seq}</span>
-                    <span className="text-[8.5px] leading-none">
+                    <span className="leading-tight">{tr.seq}</span>
+                    <span className="h-3 flex items-center justify-center text-[9px] leading-none">
                       {revealed ? (hit ? "✓" : "–") : ""}
                     </span>
                   </button>

@@ -303,8 +303,11 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                       {fmtWL(item.wins, item.games - item.wins, locale)} ({item.wrPct}%)
                     </span>
                     {gd !== null && Math.abs(gd) >= 120 && (
-                      <span className={gd >= 0 ? "text-[#7DD3FC]" : "text-[#FB7185]"}>
-                        {gd >= 0 ? "+" : ""}
+                      <span
+                        title="Average Gold Diff at 14:00 (laning-phase benchmark)"
+                        className={gd >= 0 ? "text-[#7DD3FC]" : "text-[#FB7185]"}
+                      >
+                        @14m {gd >= 0 ? "+" : ""}
                         {gd}g
                       </span>
                     )}
@@ -488,22 +491,25 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
             })}
           </div>
 
-          <div className="hidden xl:flex items-center gap-3 text-[11px] text-[#94A3B8]">
+          <div className="hidden xl:flex flex-wrap items-center gap-2.5 text-[11px] text-[#94A3B8]">
             <span className="inline-flex items-center gap-1">
               <Ban className="h-3 w-3 text-[#FB7185]" />
               Target Ban
             </span>
             <span className="inline-flex items-center gap-1">
               <Sparkles className="h-3 w-3 text-[#FDE68A]" />
-              S · Priority
+              S · PRIO
             </span>
             <span className="inline-flex items-center gap-1">
               <Shield className="h-3 w-3 text-[#7DD3FC]" />
-              Blind-Safe
+              BLIND
             </span>
             <span className="inline-flex items-center gap-1">
               <Radar className="h-3 w-3 text-[#C4B5FD]" />
-              Flex / Scrim
+              FLEX / POCKET
+            </span>
+            <span className="inline-flex items-center gap-1 text-[#FDA4AF]">
+              LOW WR (&lt;45%)
             </span>
           </div>
         </div>

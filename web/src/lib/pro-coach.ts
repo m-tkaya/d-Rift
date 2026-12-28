@@ -2285,7 +2285,7 @@ export function buildSeason16Whiteboard(params: {
       timeLabel: "8:00",
       title: "Voidgrubs vs Dragon",
       headline: `Grubs ${grubsPct}% · Drake ${drakePct}%`,
-      detail: `${Math.round(strongPlateShare * 100)}% of 0–14m outer plates funnel into ${strongPlateLane.toUpperCase()}.`,
+      detail: `${grubsPct >= drakePct ? `Prioritizes 8:00 Voidgrubs (${grubsPct}%) over 5:00 Drake (${drakePct}%)` : `Leans 5:00 First Dragon (${drakePct}%) over 8:00 Voidgrubs (${grubsPct}%)`} · ${Math.round(strongPlateShare * 100)}% of 0–14m outer plates hit ${strongPlateLane.toUpperCase()}.`,
       tone: "emerald",
     },
   ];

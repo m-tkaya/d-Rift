@@ -253,6 +253,9 @@ export function PrepBrief({
           ...ourProtectItem,
           tag: "TARGET-BAN RISK",
           headline: ourProtectItem.headline.replace(/^Protect\s+/i, "Defend "),
+          detail: ourProtectItem.detail
+            .replace(/Take it on 1st Pick or lock it early if left open\./i, `${ourTeam.team_name} must prioritize it on 1st Pick or prep a fallback.`)
+            .replace(/is your backup protection priority\./i, `is ${ourTeam.team_name}'s secondary target-ban risk.`),
         };
       }
       return {
@@ -820,7 +823,13 @@ export function PrepBrief({
                     {item.kind === "ban" && item.fallbacks && item.fallbacks.length > 0 && (
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wide text-[#64748B]">
-                          Likely backups when {item.fallbacks[0].forChampion} is gone:
+                          Likely backups when {item.fallbacks[0].forChampion} is gone
+                          {!isSelfScout && (
+                            <span className="ml-1.5 font-normal normal-case tracking-normal text-[#94A3B8]">
+                              (red = danger · green = favorable)
+                            </span>
+                          )}
+                          :
                         </span>
                         {item.fallbacks.slice(0, 3).map((fb) => {
                           const wrPct = Math.round(fb.wr * 100);

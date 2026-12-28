@@ -949,7 +949,7 @@ export function Bo5SeriesPlanner({
                   <span className="font-mono text-[10.5px]">
                     <strong className="text-[#B45309]">DENY</strong> = early burn ·{" "}
                     <strong className="text-[#6D28D9]">SAVE</strong> = G4–5 anchor ·{" "}
-                    <strong className="text-[#475569]">SPEND</strong> = early meta
+                    <strong className="text-[#475569]">SPEND</strong> = stage staple
                   </span>
                 </p>
               </div>
@@ -983,8 +983,11 @@ export function Bo5SeriesPlanner({
                         <span className="inline-flex items-center gap-1 font-broadcast text-[15px] font-bold uppercase tracking-wide text-white leading-none">
                           <span>G{gp.gameNumber}</span>
                           {gi === 4 && (
-                            <span className="rounded bg-[#F43F5E]/20 px-1 py-px font-mono text-[8px] font-bold tracking-wider text-[#FDA4AF]">
-                              S5
+                            <span
+                              title="Game 5 Decider (Silver Scrapes — 40 prior picks burned)"
+                              className="rounded bg-[#F43F5E]/20 px-1 py-px font-mono text-[8px] font-bold tracking-wider text-[#FDA4AF] cursor-help"
+                            >
+                              FINAL
                             </span>
                           )}
                         </span>
@@ -1602,7 +1605,7 @@ export function Bo5SeriesPlanner({
                           <Pp /> risk
                         </div>
                         <div className="mt-0.5 text-[9.5px] text-[#94A3B8]">
-                          lane · {item.currentGames}g now · {item.patchPresencePct.toFixed(0)}% meta
+                          {roleLabel(item.role, locale)} lane · {item.currentGames}g now · {item.patchPresencePct.toFixed(0)}% meta
                         </div>
                       </div>
                     </div>

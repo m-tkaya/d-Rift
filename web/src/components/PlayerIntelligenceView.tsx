@@ -132,6 +132,7 @@ export function PlayerIntelligenceView({
   const [dirRole, setDirRole] = useState<Role | "all">("all");
   const [dirRegion, setDirRegion] = useState<string>("ALL");
   const [dirTier1Only, setDirTier1Only] = useState<boolean>(true);
+  const [expandedPools, setExpandedPools] = useState<Record<string, boolean>>({});
   const [dirQuery, setDirQuery] = useState("");
   const [dirSort, setDirSort] = useState<SortKey>("avg_gd14");
   const [inspectedGlobal, setInspectedGlobal] = useState<{
@@ -539,7 +540,7 @@ export function PlayerIntelligenceView({
                 parts.push(`${oppPl.player_name}: n=${oppPl.xpd14_n}/${oppPl.games}g`);
               }
               return parts.length > 0
-                ? `Synchronized XP@14 differential (${parts.join(" · ")})`
+                ? `Synchronized XP@14m differential (${parts.join(" · ")})`
                 : undefined;
             })(),
             ourVal: ourPl.avg_xpd14,
@@ -667,7 +668,11 @@ export function PlayerIntelligenceView({
     (row) => (row.ourVal !== null && row.ourVal !== undefined) || (row.oppVal !== null && row.oppVal !== undefined)
   );
 
-  const renderPoolTable = (team: TeamDossier, pl: PlayerProfile) => (
+  const renderPoolTable = (team: TeamDossier, pl: PlayerProfile) => {
+    const poolKey = `${team.team_id}:${pl.player_id || pl.player_name}`;
+    const isExpanded = Boolean(expandedPools[poolKey]);
+    const visiblePool = isExpanded ? pl.pool : pl.pool.slice(0, 12);
+    return (
     <div className="overflow-x-auto max-w-full">
       <table className="w-full text-left font-mono text-[11px] tabular-nums">
         <thead className="border-b border-white/10 text-[9.5px] uppercase text-[#8E8E99]">
@@ -687,7 +692,7 @@ export function PlayerIntelligenceView({
           </tr>
         </thead>
         <tbody className="divide-y divide-white/[0.05]">
-          {pl.pool.slice(0, 12).map((pe) => (
+          {visiblePool.map((pe) => (
             <tr
               key={pe.champion}
               onClick={() =>
@@ -759,8 +764,24 @@ export function PlayerIntelligenceView({
           ))}
         </tbody>
       </table>
+      {pl.pool.length > 12 && (
+        <div className="mt-2 text-center">
+          <button
+            type="button"
+            onClick={() =>
+              setExpandedPools((prev) => ({ ...prev, [poolKey]: !prev[poolKey] }))
+            }
+            className="tactical-btn rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[10.5px] text-[#7DD3FC] hover:border-[#38BDF8]/40 hover:bg-white/[0.07] cursor-pointer"
+          >
+            {isExpanded
+              ? "Show top 12"
+              : `Show all ${pl.pool.length} champions (+${pl.pool.length - 12} more)`}
+          </button>
+        </div>
+      )}
     </div>
-  );
+    );
+  };
 
   const ourTopChamp = ourPl.pool[0]?.champion;
   const oppTopChamp = oppPl.pool[0]?.champion;
@@ -1254,13 +1275,18 @@ export function PlayerIntelligenceView({
               <button
                 type="button"
                 onClick={() => setDirTier1Only((v) => !v)}
+                title={
+                  dirTier1Only
+                    ? "Showing Tier-1 starters only (excludes Tier-2 / Promotion rosters) — click to include all 220 starters"
+                    : "Showing all 220 starters (Tier-1 + Promotion) — click to filter Tier-1 only"
+                }
                 className={`rounded-lg border px-2.5 py-1 font-mono text-[10.5px] cursor-pointer ${
                   dirTier1Only
                     ? "border-[#10B981]/45 bg-[#10B981]/12 text-[#6EE7B7]"
                     : "border-white/10 bg-white/[0.03] text-[#8E8E99]"
                 }`}
               >
-                {t(locale, "tier1_only_label")}
+                {dirTier1Only ? `${t(locale, "tier1_only_label")} (excl. T2)` : "All Tiers (220)"}
               </button>
             </div>
 

@@ -444,9 +444,9 @@ export function RiftMacroMap({
             <>
               <g transform="translate(82, 134)">
                 <rect
-                  x="-28"
+                  x="-36"
                   y="-10"
-                  width="56"
+                  width="72"
                   height="20"
                   rx="4"
                   fill={startTop >= 0.5 ? "#131720" : "#0C0D12"}
@@ -458,18 +458,18 @@ export function RiftMacroMap({
                   y="3"
                   textAnchor="middle"
                   fill={startTop >= 0.5 ? "#7DD3FC" : "#94A3B8"}
-                  fontSize="8.2"
+                  fontSize="7.4"
                   fontFamily="var(--font-mono), monospace"
                   fontWeight="700"
                 >
-                  TOP {startTopPct}%
+                  JGL TOP {startTopPct}%
                 </text>
               </g>
               <g transform="translate(164, 214)">
                 <rect
-                  x="-28"
+                  x="-36"
                   y="-10"
-                  width="56"
+                  width="72"
                   height="20"
                   rx="4"
                   fill={startBot > 0.5 ? "#131720" : "#0C0D12"}
@@ -481,11 +481,11 @@ export function RiftMacroMap({
                   y="3"
                   textAnchor="middle"
                   fill={startBot > 0.5 ? "#7DD3FC" : "#94A3B8"}
-                  fontSize="8.2"
+                  fontSize="7.4"
                   fontFamily="var(--font-mono), monospace"
                   fontWeight="700"
                 >
-                  BOT {startBotPct}%
+                  JGL BOT {startBotPct}%
                 </text>
               </g>
             </>
@@ -567,9 +567,9 @@ export function RiftMacroMap({
                   className="cursor-pointer"
                 >
                   <rect
-                    x="-28"
+                    x="-37"
                     y="-8.5"
-                    width="56"
+                    width="74"
                     height="17"
                     rx="3.5"
                     fill="#0A0B10"
@@ -581,11 +581,11 @@ export function RiftMacroMap({
                     y="3"
                     textAnchor="middle"
                     fill={isStrongest ? "#F0D59B" : "#D4D4D8"}
-                    fontSize="7.4"
+                    fontSize="6.9"
                     fontFamily="var(--font-mono), monospace"
                     fontWeight="700"
                   >
-                    {roleLabel(lane, locale)} {platePcts[lane]}%
+                    {roleLabel(lane, locale)} PLT {platePcts[lane]}%
                   </text>
                 </g>
               );

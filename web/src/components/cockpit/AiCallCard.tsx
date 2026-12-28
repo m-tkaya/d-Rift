@@ -627,7 +627,7 @@ export const AiCallCard = memo(function AiCallCard({
               <span className="font-mono text-[16px] font-bold text-[#CBD5E1] tabular-nums">
                 {Math.round(topRec.probability * 100)}%
               </span>
-              {isBanTurn && topRec.safeToBan && !topRec.ownComfortWarning && (
+              {isOurTurn && isBanTurn && topRec.safeToBan && !topRec.ownComfortWarning && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#059669]/22 border border-[#10B981]/30 px-2 py-0.5 text-[10px] font-semibold text-[#6EE7B7]">
                   <Shield className="h-3 w-3" />
                   {t(locale, "safe_to_ban_badge")}
@@ -723,7 +723,7 @@ export const AiCallCard = memo(function AiCallCard({
                   className="inline-flex items-center gap-1 rounded-full border border-[#10B981]/45 bg-[#059669]/25 px-2 py-0.5 text-[10px] font-bold text-[#A7F3D0]"
                 >
                   <Shield className="h-3 w-3 text-[#34D399]" />
-                  <span>Protect Pick</span>
+                  <span>{isOurTurn ? "Protect Pick" : "Protects Their Pick"}</span>
                 </span>
               )}
               {showFpOpenOpBadge && (
@@ -854,7 +854,13 @@ export const AiCallCard = memo(function AiCallCard({
             isBanTurn ? "broadcast-cta-ban" : "broadcast-cta-pick"
           }`}
         >
-          {isBanTurn ? t(locale, "click_to_ban") : t(locale, "click_to_pick")}
+          {isBanTurn
+            ? isOurTurn
+              ? t(locale, "click_to_ban")
+              : `${t(locale, "click_to_ban")} (Opp)`
+            : isOurTurn
+              ? t(locale, "click_to_pick")
+              : `${t(locale, "click_to_pick")} (Opp)`}
         </button>
       </div>
 

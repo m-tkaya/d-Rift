@@ -223,8 +223,8 @@ export function MethodologyDrawer({
                       <td className="py-2 px-2">{(m.top1 * 100).toFixed(1)}%</td>
                       <td className="py-2 px-2">{(m.top3 * 100).toFixed(1)}%</td>
                       <td className={`py-2 px-2 whitespace-nowrap ${hi ? "font-semibold text-[#7DD3FC]" : ""}`}>
-                        {(m.top5 * 100).toFixed(2)}%{"\u00A0"}
-                        <span className="text-[10px] text-[#71717A]">
+                        {(m.top5 * 100).toFixed(2)}%{" "}
+                        <span className="ml-1 text-[10px] text-[#71717A]">
                           [{(m.top5_ci95[0] * 100).toFixed(1)}–{(m.top5_ci95[1] * 100).toFixed(1)}%]
                         </span>
                       </td>
@@ -284,16 +284,34 @@ export function MethodologyDrawer({
               </span>
               {weightEntries.map(([k, v]) => {
                 const isZero = Math.abs(v) < 1e-6;
+                const prettyLabel: Record<string, string> = {
+                  map_side_blue: "Blue Map Side",
+                  first_pick_order: "1st Pick Order",
+                  elo_diff_400: "Team Elo Diff",
+                  player_elo_diff: "5-Player Elo Diff",
+                  whr_team_diff: "Team WHR Rating",
+                  srs_gd14_diff: "Schedule-Adj GD@14m SRS",
+                  recent_form_wr: "Recent Form WR",
+                  comfort_diff: "Player Comfort",
+                  synergy_diff: "2v2 Synergy",
+                  counter_diff: "Lane Counter Δ₂",
+                  lane_gd14_diff: "Lane GD@14m",
+                  comp_balance_diff: "Comp Balance",
+                  comp_tempo_harmony: "Tempo Harmony",
+                  champ_elo_resid: "Champ Elo Residual",
+                  pool_health_diff: "Fearless Pool Depth",
+                };
                 return (
                   <span
                     key={k}
+                    title={`Model feature key: ${k}`}
                     className={`rounded border px-2 py-0.5 ${
                       isZero
                         ? "border-white/[0.05] bg-white/[0.015] text-[#71717A]"
                         : "border-white/10 bg-white/[0.04] text-[#E4E4E7]"
                     }`}
                   >
-                    {k}:{" "}
+                    {prettyLabel[k] ?? k}:{" "}
                     <strong className={isZero ? "text-[#71717A]" : "text-[#34D399]"}>
                       {isZero ? "0.0 (L2)" : `+${v}`}
                     </strong>
