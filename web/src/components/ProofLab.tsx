@@ -505,7 +505,14 @@ export function ProofLab({
                 </div>
               )}
               <div className="text-[#94A3B8]">
-                V4.1 Causal Non-Negative FISTA Softmax L2 (60 weights ≥ 0, incl. 6 learned trait-cross terms · T={(model.policy_weights?.policy_temperature ?? 1.0).toFixed(2)})
+                {(() => {
+                  const learned = Object.entries(model.policy_weights ?? {}).filter(
+                    ([k]) => k.startsWith("pick_") || k.startsWith("ban1_") || k.startsWith("ban2_")
+                  );
+                  const activeN = learned.filter(([, v]) => v > 0).length;
+                  const zeroN = learned.length - activeN;
+                  return `V4.1 Causal Non-Negative FISTA Softmax L2 (${learned.length} learned weights ≥ 0: ${activeN} active / ${zeroN} zeroed, incl. 6 trait-cross terms · T=${(model.policy_weights?.policy_temperature ?? 1.0).toFixed(2)})`;
+                })()}
               </div>
             </div>
           </div>
@@ -1213,11 +1220,11 @@ export function ProofLab({
                   {(em26.jungle_start.accuracy * 100).toFixed(1)}%
                 </span>
                 <span className="rounded-md border border-[#10B981]/30 bg-[#10B981]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#6EE7B7]">
-                  {(em26.jungle_start.high_conf_accuracy * 100).toFixed(1)}% on strong reads
+                  {(em26.jungle_start.high_conf_accuracy * 100).toFixed(1)}% strong vs {(em26.jungle_start.baseline_high_conf_accuracy * 100).toFixed(1)}% Side
                 </span>
               </div>
               <p className="text-[12px] text-[#CBD5E1] leading-relaxed">
-                In 2026, Blue starts Top {((em26.jungle_start.blue_top_start_rate ?? 0) * 100).toFixed(0)}% and Red {((em26.jungle_start.red_top_start_rate ?? 0) * 100).toFixed(0)}% — player & champion habits sharpen strong reads.
+                Honest note: Ties Map Side majority ({(em26.jungle_start.baseline_side_accuracy * 100).toFixed(1)}%) overall (Blue Top {((em26.jungle_start.blue_top_start_rate ?? 0) * 100).toFixed(0)}% · Red Top {((em26.jungle_start.red_top_start_rate ?? 0) * 100).toFixed(0)}%) — player &amp; champion habits improve LogLoss ({em26.jungle_start.logloss.toFixed(4)} vs {em26.jungle_start.baseline_side_logloss.toFixed(4)}) and strong reads (n={em26.jungle_start.high_conf_n}).
               </p>
             </div>
 
