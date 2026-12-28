@@ -446,28 +446,49 @@ export function PrepBrief({
 
             <div className="flex items-center gap-2">
               {top5Pct && (
-                <span className="hidden md:inline-flex items-center gap-1 rounded-full bg-[#10B981]/14 border border-[#10B981]/30 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#6EE7B7] tabular-nums">
-                  {top5Pct}% Top-5 · 1,697 GRID
-                </span>
+                <div className="relative group hidden md:inline-flex">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("proof")}
+                    title={`2026 holdout: predicts the next pro ban/pick inside its Top 5 calls ${top5Pct}% of the time (8,860 pro turns across 1,697 official GRID matches). Click to open Proof Lab.`}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-full bg-[#10B981]/14 border border-[#10B981]/30 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#6EE7B7] hover:bg-[#10B981]/24 hover:border-[#10B981]/50 tabular-nums cursor-pointer"
+                  >
+                    <span>{top5Pct}% Draft AI (Top-5) · 1,697 Pro Games</span>
+                  </button>
+                  <div
+                    role="tooltip"
+                    className="pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity duration-150 absolute top-full right-0 mt-1.5 z-30 w-72 rounded-xl border border-white/15 bg-[#0B0E14]/96 p-2.5 text-left shadow-xl backdrop-blur-md"
+                  >
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#6EE7B7]">
+                      Verified 2026 Draft Accuracy
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#CBD5E1]">
+                      Predicts the opponent&apos;s next pro ban or pick inside its Top 5 calls{" "}
+                      <strong className="text-white">{top5Pct}%</strong> of the time across 8,860
+                      held-out 2026 turns (1,697 official GRID matches). Click to inspect Proof Lab →
+                    </p>
+                  </div>
+                </div>
               )}
               {!ourTeam.has_2026 && !oppTeam.has_2026 ? (
                 <button
                   type="button"
                   onClick={() => onOpenPatchIntel({ mode: "patch" })}
-                  title="Both teams are 2025 Season rosters — click to browse 2025 & 2026 patch history"
+                  title={`Both teams are 2025 Season rosters (latest GRID patch: ${patchIntel.latest_patch}) — click to browse 2025 & 2026 patch history`}
                   className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/18 border border-amber-400/35 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-200 hover:bg-amber-500/28 cursor-pointer"
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
-                  2025 Era · Corpus v{patchIntel.latest_patch}
+                  2025 Era · Patch {patchIntel.latest_patch}
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => onOpenPatchIntel({ mode: "patch", patch: patchIntel.latest_patch })}
+                  title={`Latest official GRID pro match patch (${patchIntel.latest_patch}) — click to open Patch Intel`}
                   className="inline-flex items-center gap-1.5 rounded-full bg-white/12 border border-white/15 px-2.5 py-1 font-mono text-[11px] font-semibold text-white hover:bg-white/20 cursor-pointer"
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
-                  v{patchIntel.latest_patch}
+                  Patch {patchIntel.latest_patch}
                 </button>
               )}
             </div>

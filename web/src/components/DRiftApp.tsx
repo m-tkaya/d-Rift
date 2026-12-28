@@ -1914,8 +1914,11 @@ export function DRiftApp({
                     <span className="font-display text-[17px] font-extrabold tracking-[-0.03em] text-white leading-none">
                       d-Rift
                     </span>
-                    <span className="hidden sm:inline-flex items-center rounded bg-[#1B1F29] border border-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#94A3B8] tabular-nums">
-                      v{patchIntel.latest_patch}
+                    <span
+                      title={`Latest official GRID pro match patch (${patchIntel.latest_patch})`}
+                      className="hidden sm:inline-flex items-center rounded bg-[#1B1F29] border border-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#94A3B8] tabular-nums"
+                    >
+                      Patch {patchIntel.latest_patch}
                     </span>
                   </div>
                 </button>
@@ -2383,12 +2386,13 @@ export function DRiftApp({
                     onClick={() =>
                       handleOpenPatchIntel({ mode: "patch", patch: patchIntel.latest_patch })
                     }
+                    title={`Browse all 28 LoL patches & tournaments (latest GRID match patch: ${patchIntel.latest_patch})`}
                     className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] font-medium text-[#475569] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A] cursor-pointer"
                   >
                     <TrendingUp className="h-3.5 w-3.5 text-[#1D4ED8]" />
                     <span>{t(locale, "prep_tab_patch")}</span>
                     <span className="font-mono text-[10px] text-[#1D4ED8]">
-                      v{patchIntel.latest_patch}
+                      {patchIntel.latest_patch}
                     </span>
                   </button>
                   <button
