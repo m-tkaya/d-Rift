@@ -812,6 +812,9 @@ function buildTeamCompProfileAndGuard(
 }
 
 function computeRecentFormWr(team: TeamDossier | undefined): number {
+  if (typeof team?.recent_form_wr === "number" && Number.isFinite(team.recent_form_wr)) {
+    return team.recent_form_wr;
+  }
   const log = team?.game_log;
   if (!log || log.length === 0) return 0;
   const tail = log.slice(-10);
@@ -1493,6 +1496,8 @@ export function recommendSlotActions(params: {
   oppLineup?: Record<Role, PlayerProfile>;
   actingPicks: string[];
   oppPicks: string[];
+  actingRoleOverrides?: Partial<Record<string, Role>>;
+  oppRoleOverrides?: Partial<Record<string, Role>>;
   actingBans?: string[];
   priorSeriesBansByActing?: Set<string>;
   priorSeriesBansByOpp?: Set<string>;
@@ -1510,6 +1515,8 @@ export function recommendSlotActions(params: {
     oppLineup,
     actingPicks,
     oppPicks,
+    actingRoleOverrides,
+    oppRoleOverrides,
     actingBans = [],
     priorSeriesBansByActing,
     priorSeriesBansByOpp,
@@ -1522,10 +1529,17 @@ export function recommendSlotActions(params: {
 
   const pw = model.policy_weights;
   const w = (key: string): number => pw[key] ?? 0;
+  const hasActingOverride = Boolean(actingRoleOverrides && Object.keys(actingRoleOverrides).length > 0);
+  const hasOppOverride = Boolean(oppRoleOverrides && Object.keys(oppRoleOverrides).length > 0);
   // Pure model-only open-role propagation matches Python `infer_open_roles_distribution` identically!
-  const ourOpen = inferOpenRolesPure(actingPicks, model);
-  const oppOpen = inferOpenRolesPure(oppPicks, model);
-  const oppResolved = resolveTeamRolesAndFlex(oppPicks, model, oppTeam, oppLineup, locale).resolvedPicks;
+  // Only incorporate manual UI flex overrides when the coach explicitly locks a flex lane.
+  const ourOpen = hasActingOverride
+    ? resolveTeamRolesAndFlex(actingPicks, model, actingTeam, actingLineup, locale, actingRoleOverrides).openRoleProbs
+    : inferOpenRolesPure(actingPicks, model);
+  const oppOpen = hasOppOverride
+    ? resolveTeamRolesAndFlex(oppPicks, model, oppTeam, oppLineup, locale, oppRoleOverrides).openRoleProbs
+    : inferOpenRolesPure(oppPicks, model);
+  const oppResolved = resolveTeamRolesAndFlex(oppPicks, model, oppTeam, oppLineup, locale, oppRoleOverrides).resolvedPicks;
 
   // At slider=50 (default), comfortScale === 1.0 and metaScale === 1.0 (EXACT Python backtest parity!).
   // Away from 50, spans 0.15x .. 1.85x so sliding to Meta (0) or Comfort (100) produces a sharp, decisive shift!
@@ -2311,6 +2325,11 @@ export function applyCoachBanDisplayGuard(params: {
     }
 
     // B. Empirical GRID 2v2 synergy pairs (>= 1.55x lift & >= 5g) on open enemy roles
+    // Gate on active meta (patch_presence >= 0.05) OR opponent starter history (>= 2g) so dead 0% 2025 pairs never hijack Phase-2 bans!
+    const effOppLineupB = oppLineup ?? oppTeam?.active_lineup;
+    const oppStarterGamesFor = (champ: string, role: Role): number =>
+      effOppLineupB?.[role]?.pool?.find((p) => p.champion === champ)?.games ?? 0;
+
     for (const up of oppPicks) {
       for (const cm of Object.values(model.champions)) {
         if (blockedSet.has(cm.name) || ownWarningByChamp.has(cm.name)) continue;
@@ -2320,7 +2339,10 @@ export function applyCoachBanDisplayGuard(params: {
           (a, b) => (cm.role_probs[b] ?? 0) * (oppOpenRoleProbs[b] ?? 0) - (cm.role_probs[a] ?? 0) * (oppOpenRoleProbs[a] ?? 0)
         )[0];
         if ((cm.role_probs[bestRole] ?? 0) * (oppOpenRoleProbs[bestRole] ?? 0) < 0.28) continue;
-        const delta = Math.min(1.45, (sp.lift - 1.2) * 0.75 + Math.max(0, sp.elo_edge * 8));
+        const oppG = oppStarterGamesFor(cm.name, bestRole);
+        if (cm.patch_presence < 0.05 && oppG < 2) continue;
+        const nicheScale = cm.patch_presence < 0.1 && oppG < 2 ? 0.55 : 1.0;
+        const delta = Math.min(1.45, ((sp.lift - 1.2) * 0.75 + Math.max(0, sp.elo_edge * 8)) * nicheScale);
         if (delta >= 0.65) {
           boostOrInjectBan(
             cm.name,
@@ -2334,6 +2356,7 @@ export function applyCoachBanDisplayGuard(params: {
     }
 
     // C. Protect Our Locked Picks: deny strong open-lane Δ₂ counters to our Phase-1 picks
+    // Gate on active meta (patch_presence >= 0.05) OR opponent starter games >= 2, and skip severe lane-bleeding noise (gd14 <= -250)!
     for (const ourR of effectiveOurResolved) {
       if ((oppOpenRoleProbs[ourR.primaryRole] ?? 0) < 0.42) continue;
       for (const lc of model.lane_counters) {
@@ -2345,8 +2368,19 @@ export function applyCoachBanDisplayGuard(params: {
         ) {
           continue;
         }
-        const delta = Math.min(1.65, Math.max(0, lc.elo_edge * 16) + Math.max(0, (lc.avg_gd14 ?? 0) / 380));
-        if (delta >= 0.75) {
+        if ((lc.avg_gd14 ?? 0) <= -250) continue;
+        const cmCtr = model.champions[lc.champ];
+        if (!cmCtr) continue;
+        const oppG = oppStarterGamesFor(lc.champ, lc.role);
+        if (cmCtr.patch_presence < 0.05 && oppG < 2) continue;
+        // Avoid double-stacking Combo Breaker + Protect Pick on low-presence (<=10%) 1g niche picks ahead of opponent signature picks
+        const alreadyBoosted = poolByChamp.get(lc.champ)?.tags.includes("Combo Breaker") ?? false;
+        const nicheScale = cmCtr.patch_presence < 0.1 && oppG < 2 ? (alreadyBoosted ? 0.25 : 0.55) : 1.0;
+        const delta = Math.min(
+          1.65,
+          (Math.max(0, lc.elo_edge * 16) + Math.max(0, (lc.avg_gd14 ?? 0) / 380)) * nicheScale
+        );
+        if (delta >= 0.65) {
           boostOrInjectBan(
             lc.champ,
             lc.role,
@@ -2619,7 +2653,12 @@ export function applyCoachBanDisplayGuard(params: {
         lockedRoleBanWarning: true,
       });
     } else {
-      cleanCalls.push(rec);
+      // Clear any stale `safeToBan === false` carried over from Phase-1/role-agnostic `recommendSlotActions`
+      // when this role is already locked by us or explicitly cleared (`overrideOwnWarn`) so Softmax never collapses!
+      cleanCalls.push({
+        ...rec,
+        safeToBan: true,
+      });
     }
   }
 
@@ -5236,9 +5275,21 @@ export function computeScrimPrescription(params: {
   allCands.sort((a, b) => b.screenCombinedScore - a.screenCombinedScore);
 
   // Select 4 distinct champions (preferring role diversity: first pass max 1 per role, second pass max 2 per role)
+  // Guarantee our #1 most vulnerable Monte Carlo lane (`screenBase.mostVulnerableRole`) is represented first
+  // whenever a legal under-5g candidate exists for it (prevents high-tail roles like 97% <5g Mid from being skipped!).
   const chosen: ShortlistedCand[] = [];
   const usedChamps = new Set<string>();
   const roleCounts: Record<Role, number> = { top: 0, jungle: 0, mid: 0, bot: 0, support: 0 };
+
+  const mostVulnRole = screenBase.mostVulnerableRole;
+  const topVulnCand = allCands.find(
+    (c) => c.role === mostVulnRole && (c.screenRoleDropPp > 0 || screenBase.g45ByRoleThinPickRiskPct[mostVulnRole] >= 50)
+  );
+  if (topVulnCand) {
+    chosen.push(topVulnCand);
+    usedChamps.add(topVulnCand.champion);
+    roleCounts[topVulnCand.role]++;
+  }
 
   for (const maxPerRole of [1, 2]) {
     for (const cand of allCands) {
@@ -5445,22 +5496,27 @@ export function lintBo5Series(
   }
 
   // 2. Opponent Phase-1 Ban Risk + Respect Ban Risk + Off-Role Check on our planned picks
-  // Aligned 1-to-1 with Kotlin `DRiftCoachPackAnalyzer`: combine `protect_our_picks` with
-  // active-starter `bans_against / draft_20_n` (for starters with >= 6 games) so Web & IDE match!
+  // Aligned 1-to-1 with Kotlin `DRiftCoachPackAnalyzer`: combine winning `protect_our_picks` (`player_wr >= 0.50`)
+  // with active-starter `bans_against / draft_20_n` (for starters with >= 6 games on that champ) so Web & IDE match!
   const oppP1Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {} : {};
   const ourProtectMap = new Map(
-    (ourTeam?.protect_our_picks ?? []).map((p) => [p.champion, p.ban_against_rate])
+    (ourTeam?.protect_our_picks ?? [])
+      .filter((p) => p.player_wr >= 0.5)
+      .map((p) => [p.champion, p.ban_against_rate])
   );
   const ourAllSlice = ourTeam?.explorer?.scenarios?.all;
   const ourDraft20N = ourAllSlice?.draft_flow?.draft_20_n ?? 0;
   if (ourTeam && ourAllSlice && ourDraft20N > 0) {
-    const activeStarterNames = new Set(
-      ROLES.map((r) => ourLineupOverride?.[r] ?? ourTeam.active_lineup[r])
-        .filter((p): p is PlayerProfile => Boolean(p && p.games >= 6))
-        .map((p) => p.player_name)
-    );
+    const starterChampGames = new Map<string, number>();
+    for (const r of ROLES) {
+      const pl = ourLineupOverride?.[r] ?? ourTeam.active_lineup[r];
+      for (const pe of pl?.pool ?? []) {
+        const prev = starterChampGames.get(pe.champion) ?? 0;
+        if (pe.games > prev) starterChampGames.set(pe.champion, pe.games);
+      }
+    }
     for (const row of ourAllSlice.champion_picks ?? []) {
-      if (row.bans_against > 0 && activeStarterNames.has(row.player)) {
+      if (row.bans_against > 0 && (starterChampGames.get(row.champion) ?? 0) >= 6) {
         const rate = row.bans_against / ourDraft20N;
         const prev = ourProtectMap.get(row.champion) ?? 0;
         if (rate > prev) ourProtectMap.set(row.champion, rate);
@@ -5535,6 +5591,7 @@ export function lintBo5Series(
       let frontSum = 0;
       let engSum = 0;
       let waveSum = 0;
+      let trueCarries = 0;
       for (const r of ROLES) {
         const ch = gp.ourPicks[r];
         const cm = ch ? model.champions[ch] : undefined;
@@ -5547,6 +5604,7 @@ export function lintBo5Series(
           apW += 0.5 * dmgScale;
           mixW += 1;
         }
+        if (r !== "support" && isTrueCarryThreat(cm)) trueCarries++;
         if (isTrueTankChamp(cm)) trueTanks++;
         if (cm.frontline > maxFront) maxFront = cm.frontline;
         frontSum += cm.frontline;
@@ -5554,7 +5612,7 @@ export function lintBo5Series(
         waveSum += cm.waveclear ?? cm.range_poke;
       }
 
-      const isZeroCarry = adW < 0.5 && apW < 0.5 && mixW === 0;
+      const isZeroCarry = trueCarries === 0 || (adW < 0.5 && apW < 0.5 && mixW === 0);
       const isFullAd = !isZeroCarry && (adW >= 4.0 || (adW >= 1.0 && apW < 0.5 && mixW === 0));
       const isFullAp = !isZeroCarry && (apW >= 4.0 || (apW >= 1.0 && adW < 0.5 && mixW === 0));
 
@@ -6206,6 +6264,8 @@ export function chooseContextualAiMove(params: {
   gameNumber: number;
   aiPicks: string[];
   userPicks: string[];
+  aiRoleOverrides?: Partial<Record<string, Role>>;
+  userRoleOverrides?: Partial<Record<string, Role>>;
   aiBans: string[];
   userBans: string[];
   burnedFearless: Set<string>;
@@ -6227,6 +6287,8 @@ export function chooseContextualAiMove(params: {
     gameNumber,
     aiPicks,
     userPicks,
+    aiRoleOverrides,
+    userRoleOverrides,
     userBans,
     burnedFearless,
     unavailable,
@@ -6237,9 +6299,9 @@ export function chooseContextualAiMove(params: {
     locale = "en",
   } = params;
 
-  // Roster-aware role resolution (respects team-specific pocket/off-role picks, not meta-only!)
-  const aiRoleState = resolveTeamRolesAndFlex(aiPicks, model, aiTeam, aiLineup, locale);
-  const userRoleState = resolveTeamRolesAndFlex(userPicks, model, userTeam, userLineup, locale);
+  // Roster-aware role resolution (respects team-specific pocket/off-role picks and manual Flex overrides!)
+  const aiRoleState = resolveTeamRolesAndFlex(aiPicks, model, aiTeam, aiLineup, locale, aiRoleOverrides);
+  const userRoleState = resolveTeamRolesAndFlex(userPicks, model, userTeam, userLineup, locale, userRoleOverrides);
   const aiOpen = aiRoleState.openRoleProbs;
   const userOpen = userRoleState.openRoleProbs;
   const aiResolved = aiRoleState.resolvedPicks;
@@ -6522,18 +6584,22 @@ export function chooseContextualAiMove(params: {
         (a, b) => (cm.role_probs[b] ?? 0) * userOpen[b] - (cm.role_probs[a] ?? 0) * userOpen[a]
       )[0];
 
-      // A. Live 2v2 & 5v5 Combo Breaker
+      // A. Live 2v2 & 5v5 Combo Breaker (gated on active meta >=5% OR user starter games >=2!)
+      const userStarterGamesHere = userLineup?.[targetRole]?.pool?.find((p) => p.champion === cn)?.games ?? 0;
+      const isActiveOrUserChamp = cm.patch_presence >= 0.05 || userStarterGamesHere >= 2;
       let comboScore = 0;
       let comboPartner = "";
       let comboLift = 0;
-      for (const up of userPicks) {
-        const sp = synLookup.get(`${cn}|${up}`);
-        if (sp && sp.games >= 4 && (sp.lift >= 1.45 || sp.elo_edge >= 0.03)) {
-          const val = (sp.lift - 1.0) * 2.1 + Math.max(0, sp.elo_edge * 18);
-          if (val > comboScore) {
-            comboScore = val;
-            comboPartner = up;
-            comboLift = sp.lift;
+      if (isActiveOrUserChamp) {
+        for (const up of userPicks) {
+          const sp = synLookup.get(`${cn}|${up}`);
+          if (sp && sp.games >= 4 && (sp.lift >= 1.45 || sp.elo_edge >= 0.03)) {
+            const val = (sp.lift - 1.0) * 2.1 + Math.max(0, sp.elo_edge * 18);
+            if (val > comboScore) {
+              comboScore = val;
+              comboPartner = up;
+              comboLift = sp.lift;
+            }
           }
         }
       }
@@ -6541,15 +6607,15 @@ export function chooseContextualAiMove(params: {
         comboScore = Math.max(comboScore, 2.35);
         comboPartner = "Xayah";
         comboLift = Math.max(comboLift, 2.2);
-      } else if (userPicks.includes("Orianna") && BALL_DELIVERY_PARTNERS.has(cn) && userRoleFit >= 0.45) {
+      } else if (userPicks.includes("Orianna") && BALL_DELIVERY_PARTNERS.has(cn) && userRoleFit >= 0.45 && isActiveOrUserChamp) {
         comboScore = Math.max(comboScore, 1.55);
         comboPartner = comboPartner || "Orianna";
         comboLift = Math.max(comboLift, 1.7);
-      } else if (userPicks.includes("Lucian") && LUCIAN_ENABLERS.has(cn) && userOpen.support >= 0.45) {
+      } else if (userPicks.includes("Lucian") && LUCIAN_ENABLERS.has(cn) && userOpen.support >= 0.45 && isActiveOrUserChamp) {
         comboScore = Math.max(comboScore, 1.65);
         comboPartner = comboPartner || "Lucian";
         comboLift = Math.max(comboLift, 1.8);
-      } else if (userPicks.includes("Kalista") && ENGAGE_TANK_SUPS.has(cn) && userOpen.support >= 0.45) {
+      } else if (userPicks.includes("Kalista") && ENGAGE_TANK_SUPS.has(cn) && userOpen.support >= 0.45 && isActiveOrUserChamp) {
         comboScore = Math.max(comboScore, 1.5);
         comboPartner = comboPartner || "Kalista";
         comboLift = Math.max(comboLift, 1.7);
@@ -6560,17 +6626,19 @@ export function chooseContextualAiMove(params: {
       let protectedAlly = "";
       let protectEdge = 0;
       let protectGd14: number | null = null;
-      for (const aRes of aiResolved) {
-        if (userOpen[aRes.primaryRole] < 0.42) continue;
-        if ((cm.role_probs[aRes.primaryRole] ?? 0) < 0.2) continue;
-        const lc = ctrLookup.get(`${aRes.primaryRole}|${cn}|${aRes.champion}`);
-        if (lc && lc.games >= 4 && (lc.elo_edge >= 0.015 || (lc.avg_gd14 ?? 0) >= 180)) {
-          const val = Math.max(0, lc.elo_edge * 34) + Math.max(0, (lc.avg_gd14 ?? 0) / 220);
-          if (val > protectScore) {
-            protectScore = val;
-            protectedAlly = aRes.champion;
-            protectEdge = lc.elo_edge;
-            protectGd14 = lc.avg_gd14;
+      if (isActiveOrUserChamp) {
+        for (const aRes of aiResolved) {
+          if (userOpen[aRes.primaryRole] < 0.42) continue;
+          if ((cm.role_probs[aRes.primaryRole] ?? 0) < 0.2) continue;
+          const lc = ctrLookup.get(`${aRes.primaryRole}|${cn}|${aRes.champion}`);
+          if (lc && lc.games >= 4 && (lc.avg_gd14 ?? 0) > -250 && (lc.elo_edge >= 0.015 || (lc.avg_gd14 ?? 0) >= 180)) {
+            const val = Math.max(0, lc.elo_edge * 34) + Math.max(0, (lc.avg_gd14 ?? 0) / 220);
+            if (val > protectScore) {
+              protectScore = val;
+              protectedAlly = aRes.champion;
+              protectEdge = lc.elo_edge;
+              protectGd14 = lc.avg_gd14;
+            }
           }
         }
       }

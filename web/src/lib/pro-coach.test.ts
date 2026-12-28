@@ -791,7 +791,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     expect(baseEngage.total).toBeGreaterThanOrEqual(8);
     expect(baseEngage.total).toBeLessThanOrEqual(20);
     expect(burnedFront.remaining).toBeLessThanOrEqual(baseFront.remaining);
-    expect(burnedFront.label).toBe("T1 Frontline");
+    expect(burnedFront.label).toBe("Meta Frontline");
 
     // Heavy burn triggers isLow cleanly on Hard Engage
     const allHardEngage = Object.values(model.champions)
@@ -3840,5 +3840,164 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       expect(md).toContain(`−${item.riskReductionPp.toFixed(1)}pp risk`);
       expect(md).toContain(`${item.currentGames}g logged`);
     }
+  });
+
+  it("MOD B regressions: Xayah+Rakan protection beats 1% Thresh, 0% dead-meta picks blocked in Comp Guard, 0W-3L pool badge is low_wr, and ECE 0.0515 rounds to 5.2%", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const sp5Slot = sched[19];
+
+    // 1. Xayah locked + Tank Top (Ornn) -> Vulcan's high-WR Rakan beats low-presence Thresh at #1!
+    const ourXayah = ["Ornn", "Vi", "Orianna", "Xayah"];
+    const oppDive = ["Camille", "Jarvan IV", "Galio", "Kai'Sa", "Nautilus"];
+    const unavX = new Set([...ourXayah, ...oppDive, "Yone", "Ambessa", "Aurora", "Varus", "Bard", "Alistar"]);
+    const rawX = recommendSlotActions({
+      slot: sp5Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: ourXayah,
+      oppPicks: oppDive,
+      unavailable: unavX,
+      comfortSlider: 50,
+      model,
+      limit: 25,
+    });
+    const guardedX = applyCoachPickCompGuard({
+      suggestions: rawX,
+      actingPicks: ourXayah,
+      oppPicks: oppDive,
+      actingOpenRoleProbs: { top: 0.01, jungle: 0.01, mid: 0.01, bot: 0.01, support: 0.99 },
+      actingLineup: c9.active_lineup,
+      slotPhase: 2,
+      unavailable: unavX,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 5,
+    });
+    expect(guardedX[0].champion).toBe("Rakan");
+
+    // 2. Two-bruiser fake-tank trap (Rumble+Wukong+Orianna+Caitlyn) demands real tank and NEVER injects 0% Tahm Kench
+    const ourBruisers = ["Rumble", "Wukong", "Orianna", "Caitlyn"];
+    const unavB = new Set([...ourBruisers, "K'Sante", "Vi", "Azir", "Varus", "Rell", "Alistar", "Nautilus"]);
+    const rawB = recommendSlotActions({
+      slot: sp5Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: ourBruisers,
+      oppPicks: ["K'Sante", "Vi", "Azir", "Varus", "Rell"],
+      unavailable: unavB,
+      comfortSlider: 50,
+      model,
+      limit: 25,
+    });
+    const guardedB = applyCoachPickCompGuard({
+      suggestions: rawB,
+      actingPicks: ourBruisers,
+      oppPicks: ["K'Sante", "Vi", "Azir", "Varus", "Rell"],
+      actingOpenRoleProbs: { top: 0.01, jungle: 0.01, mid: 0.01, bot: 0.01, support: 0.99 },
+      actingLineup: c9.active_lineup,
+      slotPhase: 2,
+      unavailable: unavB,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+      limit: 5,
+    });
+    expect(guardedB.some((s) => s.champion === "Tahm Kench")).toBe(false);
+    expect(model.champions[guardedB[0].champion]?.frontline).toBeGreaterThanOrEqual(3);
+
+    // 3. 0W-3L (0% WR) champion in pool matrix gets "low_wr" tactical badge, NEVER "comfort"
+    const g2Meta = teamsIndex.teams.find((t) => t.team_name === "G2 Esports")!;
+    const g2: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${g2Meta.team_id}.json`), "utf-8")
+    );
+    const matrix = buildMatchupPoolMatrix({
+      ourTeam: c9,
+      oppTeam: g2,
+      ourLineup: c9.active_lineup,
+      oppLineup: g2.active_lineup,
+      model,
+    });
+    const allCells = matrix.flatMap((row) => [...row.ourChamps, ...row.oppChamps]);
+    for (const cell of allCells) {
+      if (cell.games >= 3 && cell.wrPct < 30 && cell.autoBadge !== "ban") {
+        expect(cell.autoBadge).toBe("low_wr");
+      }
+    }
+
+    // 4. Turn calibration ECE rounding (0.0515 -> "5.2%" without IEEE-754 5.1% truncation)
+    const valReport = JSON.parse(fs.readFileSync(path.join(dataDir, "validation_report.json"), "utf-8"));
+    const receipt = buildTurnCalibrationReceipt({
+      slot: sched[6],
+      gameNumber: 1,
+      validation: valReport,
+    });
+    expect(receipt).not.toBeNull();
+    expect(receipt!.fullReceipt).toContain("5.2%");
+
+    // 5. Synergy Audit uses unified resolvedPicks roles (no Bot 2v2 vs Synergy Audit contradiction)
+    //    + non-contradictory 5v5 Scaling clash plan + real KDA/KP/Blind-Counter lane snaps
+    const weirdOur = ["Malphite", "Lulu", "Vayne", "Cassiopeia", "Tristana"];
+    const stdOpp = ["Gnar", "Jarvan IV", "Orianna", "Ezreal", "Braum"];
+    const weirdRes = resolveTeamRolesAndFlex(weirdOur, model, c9);
+    const stdRes = resolveTeamRolesAndFlex(stdOpp, model, lyon);
+    const unifiedAudit = computeFiveAxisCompAudit({
+      ourPicks: weirdOur,
+      oppPicks: stdOpp,
+      ourResolved: weirdRes.resolvedPicks,
+      oppResolved: stdRes.resolvedPicks,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const unifiedBot2v2 = computeBot2v2MatchupRead({
+      ourResolved: weirdRes.resolvedPicks,
+      oppResolved: stdRes.resolvedPicks,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(unifiedBot2v2?.ourBot).toBe("Cassiopeia");
+    expect(unifiedAudit.synergyAudit?.ours.botSupLabel).toContain("Cassiopeia");
+    expect(unifiedAudit.synergyAudit?.ours.botSupTone).toBe("warning");
+
+    // Clash plan must never claim a 5v5 Front-to-Back Scaling comp "must snowball early"
+    const weirdWc = computeCompWinCondition({
+      ourPicks: weirdOur,
+      oppPicks: stdOpp,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(weirdWc.clashPlan).not.toMatch(/Front-to-Back Scaling\)\s+must snowball early/i);
+
+    // Lane snaps expose real GRID KDA, KP%, and Blind/Counter counts on played champions
+    const c9StdRes = resolveTeamRolesAndFlex(
+      ["K'Sante", "Jarvan IV", "Orianna", "Ezreal", "Nautilus"],
+      model,
+      c9
+    );
+    const laneReads = computeLaneMatchupReads({
+      ourResolved: c9StdRes.resolvedPicks,
+      oppResolved: stdRes.resolvedPicks,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const supLane = laneReads.find((l) => l.role === "support")!;
+    expect(supLane.ourPool?.games).toBeGreaterThan(0);
+    expect(supLane.ourPool?.avgKda).not.toBeNull();
+    expect(supLane.ourPool?.avgKp).not.toBeNull();
+    expect((supLane.ourPool?.blindP1 ?? 0) + (supLane.ourPool?.counterP2 ?? 0)).toBeGreaterThan(0);
   });
 });

@@ -31,11 +31,26 @@ class DriftMatchHeader(node: ASTNode) : ASTWrapperPsiElement(node) {
             .filter { it.elementType == DriftTokenTypes.TEAM_NAME }
             .map { it.psi }
 
+    private val vsStartOffset: Int?
+        get() = node.findChildByType(DriftTokenTypes.VS_KEYWORD)?.startOffset
+
+    val ourTeamElement: PsiElement?
+        get() {
+            val vsOff = vsStartOffset
+            return teamNameElements.firstOrNull { vsOff == null || it.textRange.startOffset < vsOff }
+        }
+
+    val oppTeamElement: PsiElement?
+        get() {
+            val vsOff = vsStartOffset ?: return null
+            return teamNameElements.firstOrNull { it.textRange.startOffset > vsOff }
+        }
+
     val ourTeamName: String?
-        get() = teamNameElements.getOrNull(0)?.text?.trim()?.takeIf { it.isNotEmpty() }
+        get() = ourTeamElement?.text?.trim()?.takeIf { it.isNotEmpty() }
 
     val oppTeamName: String?
-        get() = teamNameElements.getOrNull(1)?.text?.trim()?.takeIf { it.isNotEmpty() }
+        get() = oppTeamElement?.text?.trim()?.takeIf { it.isNotEmpty() }
 }
 
 /**

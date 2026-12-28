@@ -27,7 +27,7 @@ from typing import Any, Optional
 from .ontology import ROLES, get_champ_trait
 from .policy_core import POLICY_WEIGHTS, infer_open_roles_distribution, log_sub
 
-MCP_PROTOCOL_VERSION = "2024-11-05"
+MCP_PROTOCOL_VERSION = "2025-06-18"
 SUPPORTED_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18"}
 
 # Official 2026 First Selection 20-turn schedule: (seq, phase, type, order_slot, label)
@@ -78,6 +78,11 @@ class DRiftDataStore:
         self.teams_index = self._read_json("teams_index.json")
         self.draft_model = self._read_json("draft_model.json")
         self.validation_report = self._read_json("validation_report.json")
+        self.patch_intel: dict[str, Any] = (
+            self._read_json("patch_intel.json")
+            if (self.data_dir / "patch_intel.json").is_file()
+            else {"latest_patch": "", "patches": [], "tournaments": []}
+        )
         self._team_cache: dict[str, dict[str, Any]] = {}
         self._valid_team_ids: set[str] = {
             str(item["team_id"]) for item in self.teams_index.get("teams", [])
@@ -240,7 +245,7 @@ def _parse_int_arg(value: Any, name: str, default: Optional[int] = None) -> int:
 
 
 class DRiftMcpServer:
-    """Stateless, read-only JSON-RPC 2.0 MCP server exposing 6 pro LoL scouting tools."""
+    """Stateless, read-only JSON-RPC 2.0 MCP server exposing 10 pro LoL scouting & draft V2 tools."""
 
     def __init__(self, data_dir: Path) -> None:
         self.store = DRiftDataStore(data_dir)
@@ -248,9 +253,9 @@ class DRiftMcpServer:
         bt26 = vr.get("backtest_2026") or {}
         na26 = (bt26.get("next_action_prediction") or {}).get("draftedge_full") or {}
         om26 = bt26.get("outcome_draft_edge_model") or {}
-        t5_pct = f"{float(na26.get('top5', 0.517)) * 100:.2f}%"
-        g35_pct = f"{float(na26.get('fearless_g3_plus_top5', 0.5406)) * 100:.2f}%"
-        ll_str = f"{float(om26.get('draftedge_full_logloss', 0.6491)):.4f}"
+        t5_pct = f"{float(na26.get('top5', 0.5484)) * 100:.2f}%"
+        g35_pct = f"{float(na26.get('fearless_g3_plus_top5', 0.5425)) * 100:.2f}%"
+        ll_str = f"{float(om26.get('draftedge_full_logloss', 0.6380)):.4f}"
         read_only_ann = {
             "readOnlyHint": True,
             "destructiveHint": False,
@@ -374,6 +379,84 @@ class DRiftMcpServer:
                 ),
                 "inputSchema": {"type": "object", "properties": {}},
             },
+            {
+                "name": "analyze_rofs_minimax",
+                "description": (
+                    "Solve the exact symmetric 2026 Right of First Selection (Map Side != Pick Order) "
+                    "2-Stage Minimax game tree for `our_team` vs `opponent_team` (Web===Kotlin===MCP 1e-4 parity), "
+                    "returning the optimal Stage-1 call, worst-case floor Win%, opponent best counter, and 2x2 terminal matrix."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "our_team": {"type": "string", "description": "Our team ID or name."},
+                        "opponent_team": {"type": "string", "description": "Opponent team ID or name."},
+                        "game_number": {"type": "integer", "minimum": 1, "maximum": 5, "default": 1},
+                        "selector": {"type": "string", "enum": ["us", "opp"], "default": "us"},
+                        "burned_champions": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "default": [],
+                        },
+                    },
+                    "required": ["our_team", "opponent_team"],
+                },
+            },
+            {
+                "name": "get_patch_intel",
+                "description": (
+                    "Query official GRID patch-to-patch meta shifts (28 patches v15.1-v16.17) and 20 official "
+                    "tournaments: surging/falling champions, Blue/FP/Red+FP splits, and Season 15 vs Season 16 rule context."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "patch": {"type": "string", "description": "Optional patch version (e.g. '16.17')."},
+                        "tournament": {"type": "string", "description": "Optional tournament substring filter."},
+                    },
+                },
+            },
+            {
+                "name": "evaluate_draft_outcome",
+                "description": (
+                    "Evaluate the symmetric 15-feature Elo-deconfounded pre-game + live draft win projection "
+                    "and B=24 series-block bootstrap 90% confidence interval (P(A,B)+P(B,A)=1.0000)."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "our_team": {"type": "string"},
+                        "opponent_team": {"type": "string"},
+                        "our_map_side": {"type": "string", "enum": ["blue", "red"], "default": "blue"},
+                        "our_is_first_pick": {"type": "boolean", "default": True},
+                        "game_number": {"type": "integer", "minimum": 1, "maximum": 5, "default": 1},
+                        "our_picks": {"type": "array", "items": {"type": "string"}, "default": []},
+                        "opp_picks": {"type": "array", "items": {"type": "string"}, "default": []},
+                    },
+                    "required": ["our_team", "opponent_team"],
+                },
+            },
+            {
+                "name": "lint_bo5_plan",
+                "description": (
+                    "Validate a 1-to-5 game Hard Fearless Bo5 Coach Pack (either custom `.drift` DSL text or "
+                    "structured JSON games) offline for duplicate Fearless burns, unknown champions, off-role picks, "
+                    "ban risk, tankless comps, 0-carry drafts, and Full-AD/Full-AP damage skew."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "drift_dsl": {"type": "string", "description": "Optional raw `.drift` DSL text."},
+                        "our_team": {"type": "string", "description": "Optional team override (required if not in DSL)."},
+                        "opponent_team": {"type": "string", "description": "Optional opponent override."},
+                        "games": {
+                            "type": "array",
+                            "description": "Optional list of {gameNumber, ourPicks, oppExpected} objects.",
+                            "items": {"type": "object"},
+                        },
+                    },
+                },
+            },
         ]
         for _td in self._tool_defs:
             _td.setdefault("annotations", read_only_ann)
@@ -387,16 +470,33 @@ class DRiftMcpServer:
         team_doc: dict[str, Any], explicit_pids: Optional[list] = None
     ) -> tuple[dict[str, float], dict[str, float]]:
         by_pid: dict[str, dict[str, Any]] = {}
+        by_name: dict[str, dict[str, Any]] = {}
         active_lineup = team_doc.get("active_lineup") or {}
         for pl in active_lineup.values():
             if pl and pl.get("player_id"):
                 by_pid[str(pl["player_id"])] = pl
+            if pl and pl.get("player_name"):
+                by_name[str(pl["player_name"]).strip().lower()] = pl
         for sub in team_doc.get("substitutes") or []:
             if sub and sub.get("player_id"):
                 by_pid.setdefault(str(sub["player_id"]), sub)
+            if sub and sub.get("player_name"):
+                by_name.setdefault(str(sub["player_name"]).strip().lower(), sub)
 
         if explicit_pids:
-            players = [by_pid[pid] for pid in explicit_pids if pid in by_pid]
+            players = []
+            unknown: list[str] = []
+            for raw_id in explicit_pids:
+                key = str(raw_id).strip()
+                hit = by_pid.get(key) or by_name.get(key.lower())
+                if hit is not None:
+                    players.append(hit)
+                else:
+                    unknown.append(key)
+            if unknown:
+                raise ValueError(
+                    f"Unknown player_id/name(s) for {team_doc.get('team_name', 'team')}: {', '.join(unknown)}"
+                )
         else:
             players = [active_lineup[rl] for rl in ROLES if rl in active_lineup]
 
@@ -740,6 +840,7 @@ class DRiftMcpServer:
                 "coach_verified": (cdna.get("active_regime") or {}).get("verified"),
                 "starters": {
                     rl: {
+                        "player_id": str(team_doc["active_lineup"][rl].get("player_id", "")),
                         "player": team_doc["active_lineup"][rl]["player_name"],
                         "games": team_doc["active_lineup"][rl]["games"],
                         "avg_gd14": team_doc["active_lineup"][rl].get("avg_gd14"),
@@ -1169,13 +1270,493 @@ class DRiftMcpServer:
             "logistic_weights": self.store.draft_model.get("logistic_weights"),
         }
 
+    def _compute_strength_logit(
+        self, our: dict[str, Any], opp: dict[str, Any]
+    ) -> dict[str, float]:
+        w = self.store.draft_model.get("logistic_weights") or {}
+        priors = self.store.draft_model.get("outcome_priors") or {}
+        p_elo_map = priors.get("player_elo") or {}
+        whr_map = priors.get("whr_team") or {}
+        srs_map = priors.get("srs_gd14") or {}
+
+        our_elo = float(our.get("elo", 1500.0))
+        opp_elo = float(opp.get("elo", 1500.0))
+        elo_diff_400 = (our_elo - opp_elo) / 400.0
+
+        def _avg_player_elo(doc: dict[str, Any]) -> float:
+            def_elo = 1380.0 if doc.get("tier") == "tier2" else 1500.0
+            al = doc.get("active_lineup") or {}
+            if not al or not p_elo_map:
+                return def_elo
+            vals = []
+            for rl in ROLES:
+                pl = al.get(rl)
+                if not pl:
+                    continue
+                pid = str(pl.get("player_id", ""))
+                vals.append(float(p_elo_map[pid]) if pid and pid in p_elo_map else def_elo)
+            return sum(vals) / len(vals) if vals else def_elo
+
+        our_pelo = _avg_player_elo(our)
+        opp_pelo = _avg_player_elo(opp)
+        player_elo_diff = (our_pelo - opp_pelo) / 400.0
+
+        our_whr_def = -0.6 if our.get("tier") == "tier2" else 0.0
+        opp_whr_def = -0.6 if opp.get("tier") == "tier2" else 0.0
+        our_whr = float(whr_map.get(str(our["team_id"]), our_whr_def)) if whr_map else 0.0
+        opp_whr = float(whr_map.get(str(opp["team_id"]), opp_whr_def)) if whr_map else 0.0
+        whr_diff = our_whr - opp_whr
+
+        our_srs = float(srs_map.get(str(our["team_id"]), 0.0)) if srs_map else 0.0
+        opp_srs = float(srs_map.get(str(opp["team_id"]), 0.0)) if srs_map else 0.0
+        srs_diff = our_srs - opp_srs
+
+        strength_logit = (
+            float(w.get("elo_diff_400", 0.0)) * elo_diff_400
+            + float(w.get("player_elo_diff", 0.0)) * player_elo_diff
+            + float(w.get("whr_team_diff", 0.0)) * whr_diff
+            + float(w.get("srs_gd14_diff", 0.0)) * srs_diff
+        )
+        return {
+            "elo_diff_400": elo_diff_400,
+            "player_elo_diff": player_elo_diff,
+            "whr_team_diff": whr_diff,
+            "srs_gd14_diff": srs_diff,
+            "strength_logit": strength_logit,
+        }
+
+    @staticmethod
+    def _team_recent_form(team_doc: dict[str, Any]) -> float:
+        if isinstance(team_doc.get("recent_form_wr"), (int, float)):
+            return float(team_doc["recent_form_wr"])
+        log = team_doc.get("game_log") or []
+        if not log:
+            return 0.0
+        tail = log[-10:]
+        wins = sum(1 for row in tail if isinstance(row, list) and len(row) > 5 and row[5] == 1)
+        return (wins + 3.0) / (len(tail) + 6.0) - 0.5
+
+    def _tool_analyze_rofs_minimax(self, args: dict[str, Any]) -> dict[str, Any]:
+        our_id = self.store.resolve_team_id(str(args.get("our_team") or ""))
+        opp_id = self.store.resolve_team_id(str(args.get("opponent_team") or ""))
+        if our_id == opp_id:
+            raise ValueError("our_team and opponent_team must be distinct teams.")
+        game_num = _parse_int_arg(args.get("game_number"), "game_number", default=1)
+        if game_num < 1 or game_num > 5:
+            raise ValueError("game_number must be between 1 and 5.")
+        selector = str(args.get("selector") or "us").strip().lower()
+        if selector not in ("us", "opp"):
+            raise ValueError("selector must be 'us' or 'opp'.")
+        burned = set(
+            self._canon_champ_list(args.get("burned_champions"), "burned_champions", strict=True)
+        )
+
+        our = self.store.get_team(our_id)
+        opp = self.store.get_team(opp_id)
+        w = self.store.draft_model.get("logistic_weights") or {}
+        st = self._compute_strength_logit(our, opp)
+        fp_factor = 0.65 if game_num >= 3 else 1.0
+        depth_scale = 1.0 if game_num >= 5 else (0.85 if game_num == 4 else (0.5 if game_num == 3 else 0.0))
+
+        def _rem_comfort(doc: dict[str, Any], role: str) -> int:
+            pl = (doc.get("active_lineup") or {}).get(role)
+            if not pl:
+                return 5
+            if not burned:
+                return int(pl.get("comfort_count_ge3", 5))
+            return sum(1 for pe in (pl.get("pool") or []) if int(pe.get("games", 0)) >= 3 and pe.get("champion") not in burned)
+
+        solo_roles = ("top", "mid", "support")
+        our_shallow = sum(1 for r in solo_roles if _rem_comfort(our, r) <= 4)
+        opp_shallow = sum(1 for r in solo_roles if _rem_comfort(opp, r) <= 4)
+        our_avg_c = sum(_rem_comfort(our, r) for r in ROLES) / 5.0
+        opp_avg_c = sum(_rem_comfort(opp, r) for r in ROLES) / 5.0
+        fearless_pool_logit = max(-0.1, min(0.1, (our_avg_c - opp_avg_c) * 0.025 * depth_scale))
+        fearless_sp_lev = (0.045 + 0.015 * (our_shallow + opp_shallow)) * depth_scale
+
+        opp_cell_map = {"blue_fp": "red_sp", "blue_sp": "red_fp", "red_fp": "blue_sp", "red_sp": "blue_fp"}
+        cell_cfg = {
+            "blue_fp": ("blue", True),
+            "blue_sp": ("blue", False),
+            "red_fp": ("red", True),
+            "red_sp": ("red", False),
+        }
+        our_mat = ((our.get("explorer") or {}).get("side_order_matrix")) or {}
+        opp_mat = ((opp.get("explorer") or {}).get("side_order_matrix")) or {}
+        our_m = our.get("macro") or {}
+        opp_m = opp.get("macro") or {}
+        our_wr = float(our_m.get("wins", 0)) / max(1, int(our_m.get("games", 1))) if int(our_m.get("games", 0)) > 0 else 0.5
+        opp_wr = float(opp_m.get("wins", 0)) / max(1, int(opp_m.get("games", 1))) if int(opp_m.get("games", 0)) > 0 else 0.5
+
+        def _logit(p: float) -> float:
+            cp = min(0.95, max(0.05, p))
+            return math.log(cp / (1.0 - cp))
+
+        def _sig(z: float) -> float:
+            return 1.0 / (1.0 + math.exp(-z))
+
+        w_blue = float(w.get("map_side_blue", 0.0))
+        w_fp = float(w.get("first_pick_order", 0.0))
+        terminal: dict[str, Any] = {}
+        for k, (side, fp) in cell_cfg.items():
+            ok = opp_cell_map[k]
+            side_sign = 1.0 if side == "blue" else -1.0
+            base_z = (
+                st["strength_logit"]
+                + side_sign * w_blue
+                + (1.0 if fp else -1.0) * w_fp * fp_factor
+                + (-1.0 if fp else 1.0) * fearless_sp_lev
+                + fearless_pool_logit
+            )
+            oc = our_mat.get(k) or {"games": 0, "wins": 0}
+            ec = opp_mat.get(ok) or {"games": 0, "wins": 0}
+            our_exp = _sig(_logit(our_wr) + side_sign * w_blue)
+            opp_exp = _sig(_logit(opp_wr) - side_sign * w_blue)
+            og = int(oc.get("games", 0))
+            ow = int(oc.get("wins", 0))
+            eg = int(ec.get("games", 0))
+            ew = int(ec.get("wins", 0))
+            our_sd = (ow - og * our_exp) / (og + 6.0) if og > 0 else 0.0
+            opp_sd = (ew - eg * opp_exp) / (eg + 6.0) if eg > 0 else 0.0
+            adj_z = max(-0.44, min(0.44, (our_sd - opp_sd) * 2.6))
+            prob = round(_sig(base_z + adj_z), 4)
+            terminal[k] = {
+                "our_win_prob": prob,
+                "our_record": f"{ow}W-{max(0, og - ow)}L" if og > 0 else "0g",
+                "opp_record": f"{ew}W-{max(0, eg - ew)}L" if eg > 0 else "0g",
+            }
+
+        pairs = (
+            {
+                "blue_map": ("blue_sp", "blue_fp"),
+                "first_pick": ("red_fp", "blue_fp"),
+                "second_pick": ("red_sp", "blue_sp"),
+                "red_map": ("red_sp", "red_fp"),
+            }
+            if selector == "us"
+            else {
+                "blue_map": ("red_fp", "red_sp"),
+                "first_pick": ("blue_sp", "red_sp"),
+                "second_pick": ("blue_fp", "red_fp"),
+                "red_map": ("blue_fp", "blue_sp"),
+            }
+        )
+        branches = []
+        for cid in ("blue_map", "first_pick", "second_pick", "red_map"):
+            ca, cb = pairs[cid]
+            pa = terminal[ca]["our_win_prob"]
+            pb = terminal[cb]["our_win_prob"]
+            chosen = (ca if pa <= pb else cb) if selector == "us" else (ca if pa >= pb else cb)
+            branches.append(
+                {
+                    "choice_id": cid,
+                    "resulting_cell": chosen,
+                    "our_minimax_prob": terminal[chosen]["our_win_prob"],
+                    "our_best_case_prob": max(pa, pb) if selector == "us" else terminal[chosen]["our_win_prob"],
+                }
+            )
+        branches.sort(key=lambda b: b["our_minimax_prob"], reverse=(selector == "us"))
+        return {
+            "our_team": our["team_name"],
+            "opponent_team": opp["team_name"],
+            "game_number": game_num,
+            "selector": selector,
+            "recommended": branches[0],
+            "branches": branches,
+            "terminal_matrix": terminal,
+        }
+
+    def _tool_get_patch_intel(self, args: dict[str, Any]) -> dict[str, Any]:
+        pi = self.store.patch_intel
+        patch_q = str(args.get("patch") or "").strip().lstrip("vV")
+        tour_q = str(args.get("tournament") or "").strip().lower()
+        patches = pi.get("patches") or []
+        tournaments = pi.get("tournaments") or []
+        out: dict[str, Any] = {
+            "latest_patch": pi.get("latest_patch"),
+            "active_meta_window": self.store.teams_index.get("active_patch_window"),
+            "active_meta_window_games": self.store.teams_index.get("patch_window_games"),
+            "total_patches": len(patches),
+            "total_tournaments": len(tournaments),
+        }
+        if patch_q:
+            hit = next((p for p in patches if str(p.get("patch")) == patch_q), None)
+            if hit is None:
+                raise ValueError(f"Patch '{patch_q}' not found in official GRID corpus.")
+            out["patch_detail"] = hit
+        else:
+            out["recent_patches"] = [
+                {
+                    "patch": p.get("patch"),
+                    "season": p.get("season"),
+                    "games": p.get("games"),
+                    "blue_wr": p.get("blue_wr"),
+                    "red_fp_share": p.get("red_fp_share"),
+                }
+                for p in patches[:8]
+            ]
+        if tour_q:
+            matched_t = [t for t in tournaments if tour_q in str(t.get("event", "")).lower()]
+            if not matched_t:
+                raise ValueError(f"No tournament matching '{tour_q}' found.")
+            out["tournaments"] = matched_t[:5]
+        return out
+
+    def _tool_evaluate_draft_outcome(self, args: dict[str, Any]) -> dict[str, Any]:
+        our_id = self.store.resolve_team_id(str(args.get("our_team") or ""))
+        opp_id = self.store.resolve_team_id(str(args.get("opponent_team") or ""))
+        if our_id == opp_id:
+            raise ValueError("our_team and opponent_team must be distinct teams.")
+        side = str(args.get("our_map_side") or "blue").strip().lower()
+        if side not in ("blue", "red"):
+            raise ValueError("our_map_side must be 'blue' or 'red'.")
+        raw_fp = args.get("our_is_first_pick", True)
+        if not isinstance(raw_fp, bool):
+            raise ValueError("our_is_first_pick must be a boolean.")
+        our_fp = raw_fp
+        game_num = _parse_int_arg(args.get("game_number"), "game_number", default=1)
+        if game_num < 1 or game_num > 5:
+            raise ValueError("game_number must be between 1 and 5.")
+        our_picks = self._canon_champ_list(args.get("our_picks"), "our_picks", strict=True)
+        opp_picks = self._canon_champ_list(args.get("opp_picks"), "opp_picks", strict=True)
+
+        our = self.store.get_team(our_id)
+        opp = self.store.get_team(opp_id)
+        w = self.store.draft_model.get("logistic_weights") or {}
+        champs = self.store.draft_model.get("champions") or {}
+        st = self._compute_strength_logit(our, opp)
+        side_sign = 1.0 if side == "blue" else -1.0
+        fp_sign = (1.0 if our_fp else -1.0) * (0.65 if game_num >= 3 else 1.0)
+        form_diff = self._team_recent_form(our) - self._team_recent_form(opp)
+
+        def _tempo_harmony(picks: list[str]) -> float:
+            if not picks:
+                return 0.0
+            e_sum = s_sum = e_only = l_only = cnt = 0
+            for ch in picks:
+                cm = champs.get(ch)
+                if not cm:
+                    continue
+                cnt += 1
+                ep = int(cm.get("early_prio", 2))
+                sc = int(cm.get("scaling", 2))
+                e_sum += ep
+                s_sum += sc
+                if ep >= 3 and sc <= 1:
+                    e_only += 1
+                if sc >= 3 and ep <= 1:
+                    l_only += 1
+            if cnt == 0:
+                return 0.0
+            clash = 0.35 if (e_only >= 2 and l_only >= 2) else 0.0
+            return ((e_sum / cnt) * 0.25 + (s_sum / cnt) * 0.25 - clash) * min(1.0, cnt / 5.0)
+
+        def _champ_resid(picks: list[str]) -> float:
+            return sum(float((champs.get(ch) or {}).get("elo_adj_edge", 0.0)) for ch in picks)
+
+        def _comfort(picks: list[str], doc: dict[str, Any]) -> float:
+            al = doc.get("active_lineup") or {}
+            total = 0.0
+            for ch in picks:
+                cm = champs.get(ch)
+                if not cm:
+                    continue
+                rp = cm.get("role_probs") or {}
+                best_r = max(ROLES, key=lambda r: float(rp.get(r, 0.0)))
+                pool = (al.get(best_r) or {}).get("pool") or []
+                hit = next((pe for pe in pool if pe.get("champion") == ch), None)
+                g = int(hit.get("games", 0)) if hit else 0
+                eb = float(hit.get("eb_wr", 0.5)) if hit else 0.5
+                total += (eb - 0.5) + min(1.0, g / 5.0) * 0.12
+            return total
+
+        comfort_diff = _comfort(our_picks, our) - _comfort(opp_picks, opp)
+        tempo_diff = _tempo_harmony(our_picks) - _tempo_harmony(opp_picks)
+        resid_diff = _champ_resid(our_picks) - _champ_resid(opp_picks)
+
+        base_z = st["strength_logit"] + side_sign * float(w.get("map_side_blue", 0.0)) + fp_sign * float(w.get("first_pick_order", 0.0)) + float(w.get("recent_form_wr", 0.0)) * form_diff
+        draft_z = float(w.get("comfort_form", 0.0)) * comfort_diff + float(w.get("comp_tempo_harmony", 0.0)) * tempo_diff + float(w.get("champ_elo_resid", 0.0)) * resid_diff
+        tot_z = max(-3.0, min(3.0, base_z + draft_z))
+        pregame_p = 1.0 / (1.0 + math.exp(-base_z))
+        proj_p = 1.0 / (1.0 + math.exp(-tot_z))
+
+        ci90: list[float] = [round(max(0.05, proj_p - 0.04), 4), round(min(0.95, proj_p + 0.04), 4)]
+        boot = self.store.draft_model.get("outcome_bootstrap") or {}
+        b_weights = boot.get("weights") or []
+        b_order = boot.get("feature_order") or []
+        if b_weights and b_order:
+            fmap = {
+                "elo_diff_400": st["elo_diff_400"],
+                "map_side_blue": side_sign,
+                "first_pick_order": fp_sign,
+                "comfort_form": comfort_diff,
+                "recent_form_wr": form_diff,
+                "comp_tempo_harmony": tempo_diff,
+                "champ_elo_resid": resid_diff,
+                "player_elo_diff": st["player_elo_diff"],
+                "whr_team_diff": st["whr_team_diff"],
+                "srs_gd14_diff": st["srs_gd14_diff"],
+            }
+            x_vec = [float(fmap.get(fn, 0.0)) for fn in b_order]
+            probs_b = sorted(
+                1.0 / (1.0 + math.exp(-max(-3.0, min(3.0, sum(float(wr[i]) * x_vec[i] for i in range(len(x_vec)))))))
+                for wr in b_weights
+            )
+            lo_idx = int(0.05 * (len(probs_b) - 1))
+            hi_idx = int(math.ceil(0.95 * (len(probs_b) - 1)))
+            ci90 = [round(min(probs_b[lo_idx], proj_p), 4), round(max(probs_b[hi_idx], proj_p), 4)]
+
+        return {
+            "our_team": our["team_name"],
+            "opponent_team": opp["team_name"],
+            "our_map_side": side,
+            "our_is_first_pick": our_fp,
+            "pregame_base_prob": round(pregame_p, 4),
+            "projected_win_prob": round(proj_p, 4),
+            "net_draft_edge_pp": round((proj_p - pregame_p) * 100.0, 2),
+            "bootstrap_b24_ci90": ci90,
+            "symmetry_guaranteed": True,
+        }
+
+    def _tool_lint_bo5_plan(self, args: dict[str, Any]) -> dict[str, Any]:
+        dsl_text = args.get("drift_dsl")
+        games_in = args.get("games")
+        our_q = str(args.get("our_team") or "").strip()
+        opp_q = str(args.get("opponent_team") or "").strip()
+        parsed_games: list[dict[str, Any]] = []
+        issues: list[dict[str, Any]] = []
+
+        role_alias = {
+            "top": "top",
+            "jgl": "jungle",
+            "jg": "jungle",
+            "jng": "jungle",
+            "jungle": "jungle",
+            "mid": "mid",
+            "middle": "mid",
+            "bot": "bot",
+            "adc": "bot",
+            "sup": "support",
+            "support": "support",
+        }
+
+        if isinstance(dsl_text, str) and dsl_text.strip():
+            by_gn: dict[int, dict[str, Any]] = {}
+            seen_headers: set[tuple[str, int]] = set()
+            for line_no, raw_line in enumerate(dsl_text.splitlines(), 1):
+                line = raw_line.split("#", 1)[0].strip()
+                if not line:
+                    continue
+                low = line.lower()
+                if low.startswith("match "):
+                    rest = line[6:].strip()
+                    m_vs = re.split(r"\s+vs\s+", rest, maxsplit=1, flags=re.IGNORECASE)
+                    if len(m_vs) == 2:
+                        if not our_q:
+                            our_q = m_vs[0].strip()
+                        if not opp_q:
+                            opp_q = m_vs[1].strip()
+                    else:
+                        issues.append({"severity": "error", "line": line_no, "code": "DRIFT_SYNTAX", "message": "Match header must follow 'match <OurTeam> vs <OppTeam>'."})
+                    continue
+                m_g = re.match(r"^(game|opp)\s+(\d+)\s*:\s*(.+)$", line, flags=re.IGNORECASE)
+                if not m_g:
+                    issues.append({"severity": "error", "line": line_no, "code": "DRIFT_SYNTAX", "message": f"Invalid line syntax on line {line_no}: expected 'game N: role champ | ...' or 'opp N: ...'."})
+                    continue
+                side_kw = m_g.group(1).lower()
+                gn = int(m_g.group(2))
+                if gn < 1 or gn > 5:
+                    issues.append({"severity": "error", "line": line_no, "code": "DRIFT_GAME_RANGE", "message": f"Game number {gn} out of Bo5 range (1..5)."})
+                if (side_kw, gn) in seen_headers:
+                    issues.append({"severity": "error", "line": line_no, "code": "DRIFT_DUPLICATE_GAME", "message": f"Duplicate '{side_kw} {gn}:' declaration on line {line_no}."})
+                seen_headers.add((side_kw, gn))
+                slot_key = "ourPicks" if side_kw == "game" else "oppExpected"
+                gobj = by_gn.setdefault(gn, {"gameNumber": gn, "ourPicks": {}, "oppExpected": {}})
+                for seg in m_g.group(3).split("|"):
+                    seg_s = seg.strip()
+                    if not seg_s:
+                        continue
+                    parts = seg_s.split(None, 1)
+                    if len(parts) < 2:
+                        issues.append({"severity": "warning", "line": line_no, "code": "DRIFT_EMPTY_SLOT", "message": f"Missing champion for role '{parts[0]}' in Game {gn}."})
+                        continue
+                    r_canon = role_alias.get(parts[0].lower())
+                    if not r_canon:
+                        issues.append({"severity": "error", "line": line_no, "code": "DRIFT_UNKNOWN_ROLE", "message": f"Unknown role '{parts[0]}' in Game {gn}."})
+                        continue
+                    gobj[slot_key][r_canon] = parts[1].strip()
+            parsed_games = [by_gn[k] for k in sorted(by_gn.keys())]
+        elif isinstance(games_in, list):
+            parsed_games = [g for g in games_in if isinstance(g, dict)]
+        else:
+            raise ValueError("Provide either 'drift_dsl' string or 'games' array.")
+
+        our_doc = self.store.get_team(self.store.resolve_team_id(our_q)) if our_q else None
+        opp_doc = self.store.get_team(self.store.resolve_team_id(opp_q)) if opp_q else None
+        champs = self.store.draft_model.get("champions") or {}
+        opp_p1_bans = ((self.store.draft_model.get("team_habits") or {}).get(str(opp_doc["team_id"])) or {}).get("p1_bans", {}) if opp_doc else {}
+        first_seen: dict[str, int] = {}
+
+        for gp in parsed_games:
+            gn = int(gp.get("gameNumber", 1))
+            for side_key in ("ourPicks", "oppExpected"):
+                picks_map = gp.get(side_key) or {}
+                for r in ROLES:
+                    ch = str(picks_map.get(r) or "").strip()
+                    if not ch:
+                        continue
+                    if ch not in champs:
+                        issues.append({"severity": "error", "game": gn, "role": r, "champion": ch, "code": "DRIFT_UNKNOWN_CHAMPION", "message": f"Unknown champion '{ch}' in Game {gn} ({r.upper()})."})
+                        continue
+                    if ch in first_seen:
+                        issues.append({"severity": "error", "game": gn, "role": r, "champion": ch, "code": "DRIFT_FEARLESS_DUPLICATE", "message": f"Hard Fearless violation: '{ch}' already burned in Game {first_seen[ch]}."})
+                    else:
+                        first_seen[ch] = gn
+                    if side_key == "ourPicks":
+                        cm = champs[ch]
+                        rp = float((cm.get("role_probs") or {}).get(r, 0.0))
+                        st_games = 0
+                        if our_doc:
+                            pl = (our_doc.get("active_lineup") or {}).get(r)
+                            st_games = next((int(p.get("games", 0)) for p in (pl.get("pool") or []) if p.get("champion") == ch), 0) if pl else 0
+                        if rp < 0.15 and st_games < 2:
+                            issues.append({"severity": "warning", "game": gn, "role": r, "champion": ch, "code": "DRIFT_ROLE_MISMATCH", "message": f"Off-role pick: '{ch}' ({int(round(rp*100))}% pro {r.upper()} share)."})
+                        if float(opp_p1_bans.get(ch, 0.0)) >= 0.14:
+                            issues.append({"severity": "warning", "game": gn, "role": r, "champion": ch, "code": "DRIFT_BAN_RISK", "message": f"High ban risk: {opp_doc['team_name'] if opp_doc else 'Opponent'} P1-bans '{ch}' {int(round(float(opp_p1_bans[ch])*100))}% of games."})
+
+            our_p = gp.get("ourPicks") or {}
+            filled = [str(our_p.get(r)) for r in ROLES if str(our_p.get(r) or "") in champs]
+            if len(filled) == 5:
+                true_tanks = sum(1 for c in filled if int(champs[c].get("frontline", 0)) >= 3)
+                ad_w = sum((0.25 if r == "support" else 1.0) for r in ROLES if champs.get(str(our_p.get(r)), {}).get("damage") == "AD")
+                ap_w = sum((0.25 if r == "support" else 1.0) for r in ROLES if champs.get(str(our_p.get(r)), {}).get("damage") == "AP")
+                mix_w = sum(1 for r in ROLES if champs.get(str(our_p.get(r)), {}).get("damage") == "MIX")
+                if true_tanks == 0:
+                    issues.append({"severity": "warning", "game": gn, "code": "DRIFT_TANKLESS", "message": f"Game {gn}: 0 primary frontline tanks (frontline >= 3)."})
+                if ad_w >= 1.0 and ap_w < 0.5 and mix_w == 0:
+                    issues.append({"severity": "warning", "game": gn, "code": "DRIFT_FULL_AD", "message": f"Game {gn}: Full-AD (0 AP) damage profile."})
+                elif ap_w >= 1.0 and ad_w < 0.5 and mix_w == 0:
+                    issues.append({"severity": "warning", "game": gn, "code": "DRIFT_FULL_AP", "message": f"Game {gn}: Full-AP (0 AD) damage profile."})
+
+        err_n = sum(1 for x in issues if x["severity"] == "error")
+        warn_n = sum(1 for x in issues if x["severity"] == "warning")
+        return {
+            "our_team": our_doc["team_name"] if our_doc else (our_q or None),
+            "opponent_team": opp_doc["team_name"] if opp_doc else (opp_q or None),
+            "games_analyzed": len(parsed_games),
+            "errors": err_n,
+            "warnings": warn_n,
+            "clean": err_n == 0 and warn_n == 0,
+            "issues": issues,
+        }
+
     # ------------------------------------------------------------------
     # JSON-RPC 2.0 Dispatcher
     # ------------------------------------------------------------------
 
     def handle_request(self, req: dict[str, Any]) -> Optional[dict]:
         raw_id = req.get("id")
-        valid_id = raw_id is None or isinstance(raw_id, str) or (isinstance(raw_id, int) and not isinstance(raw_id, bool))
+        valid_id = isinstance(raw_id, str) or (isinstance(raw_id, int) and not isinstance(raw_id, bool))
         if (
             req.get("jsonrpc") != "2.0"
             or not isinstance(req.get("method"), str)
@@ -1187,7 +1768,7 @@ class DRiftMcpServer:
                 "id": raw_id if valid_id else None,
                 "error": {
                     "code": -32600,
-                    "message": "Invalid Request: expected JSON-RPC 2.0 object with string 'method' and valid string/int/null 'id'.",
+                    "message": "Invalid Request: expected JSON-RPC 2.0 object with string 'method' and non-null string/int 'id'.",
                 },
             }
 
@@ -1266,6 +1847,10 @@ class DRiftMcpServer:
                 "predict_draft_turn": self._tool_predict_draft_turn,
                 "lookup_champion_intel": self._tool_lookup_champion_intel,
                 "get_validation_proof": self._tool_get_validation_proof,
+                "analyze_rofs_minimax": self._tool_analyze_rofs_minimax,
+                "get_patch_intel": self._tool_get_patch_intel,
+                "evaluate_draft_outcome": self._tool_evaluate_draft_outcome,
+                "lint_bo5_plan": self._tool_lint_bo5_plan,
             }
             handler = dispatch.get(tool_name)
             if handler is None:
@@ -1383,8 +1968,10 @@ def main(argv: Optional[list] = None) -> int:
     data_dir = default_public_data_dir()
     if "--data-dir" in args:
         idx = args.index("--data-dir")
-        if idx + 1 < len(args):
-            data_dir = Path(args[idx + 1]).expanduser().resolve()
+        if idx + 1 >= len(args) or not args[idx + 1].strip():
+            sys.stderr.write("Error: --data-dir requires a path argument.\n")
+            return 2
+        data_dir = Path(args[idx + 1]).expanduser().resolve()
     server = DRiftMcpServer(data_dir=data_dir)
     return server.serve_stdio()
 

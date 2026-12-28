@@ -463,7 +463,7 @@ export function evaluateCompSynergySide(
     if (losingLanes.length >= 3) {
       score -= 1.25;
       warnings.push(
-        `3 losing lanes (${losingLanes.join("/")}) — zero river prio for 2:55 Scuttle & 8:00 Grubs`
+        `3 losing lanes (${losingLanes.join("/")}) — zero river prio for early Scuttle & Voidgrubs`
       );
     } else if (
       losingLanes.length >= 2 &&

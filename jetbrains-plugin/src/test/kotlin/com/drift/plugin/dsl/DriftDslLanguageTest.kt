@@ -261,4 +261,76 @@ class DriftDslLanguageTest : BasePlatformTestCase() {
             }
         )
     }
+
+    fun testSpecialCharAndMultiWordCompletionInsertsCleanlyWithoutDuplication() {
+        val cases = listOf(
+            Triple("top K'S<caret>", "K'Sante", "top K'Sante"),
+            Triple("jg Lee <caret>", "Lee Sin", "jg Lee Sin"),
+            Triple("top Dr. <caret>", "Dr. Mundo", "top Dr. Mundo"),
+            Triple("jg Nunu & <caret>", "Nunu & Willump", "jg Nunu & Willump"),
+            Triple("bot Kai'<caret>", "Kai'Sa", "bot Kai'Sa")
+        )
+        for ((slotText, expectedChamp, expectedLine) in cases) {
+            val dsl = "match Cloud9 Kia vs LYON\ngame 1: $slotText\n"
+            myFixture.configureByText("special-${expectedChamp.filter { it.isLetter() }}.drift", dsl)
+            val elements = myFixture.completeBasic()
+            if (elements != null) {
+                val target = elements.firstOrNull { it.lookupString == expectedChamp }
+                assertNotNull("Expected '$expectedChamp' in completions for '$slotText'", target)
+                myFixture.lookup.currentItem = target
+                myFixture.finishLookup('\n')
+            }
+            val resultText = myFixture.file.text
+            assertTrue(
+                "Expected clean insertion '$expectedLine' without prefix duplication, got:\n$resultText",
+                resultText.contains(expectedLine)
+            )
+            assertFalse(
+                "Duplicated prefix detected in '$resultText'",
+                resultText.contains("K'K'") || resultText.contains("Lee Lee") || resultText.contains("Dr. Dr.") || resultText.contains("Nunu & Nunu")
+            )
+        }
+
+        // Caret on ROLE_KEYWORD itself must NOT pop champion completions
+        myFixture.configureByText("role-kw-guard.drift", "match Cloud9 Kia vs LYON\ngame 1: m<caret>id Orianna\n")
+        myFixture.completeBasic()
+        val kwStrings = myFixture.lookupElementStrings ?: emptyList()
+        assertFalse("Champion autocomplete must not fire on ROLE_KEYWORD", kwStrings.contains("Azir"))
+    }
+
+    fun testDriftLexerAndParserHandleJgAliasAndEmitRealSyntaxAndStructuralDiagnostics() {
+        // 1. `jg` alias resolves to `jungle` cleanly
+        val jgFile = myFixture.configureByText(
+            "jg-alias.drift",
+            "match C9 vs LYON\ngame 1: top K'Sante | jg Sejuani | mid Orianna | bot Ezreal | sup Rell\n"
+        ) as DriftFile
+        assertEquals("Sejuani", jgFile.getGameLines().single().findRolePick("jungle")?.championName)
+
+        // 2. `match vs LYON` must NOT put LYON into ourTeamName
+        val vsOnly = myFixture.configureByText("vs-only.drift", "match vs LYON\ngame 1: top Ornn\n") as DriftFile
+        assertNull("ourTeamName must be null when missing before 'vs'", vsOnly.getMatchHeader()?.ourTeamName)
+        assertEquals("LYON", vsOnly.getMatchHeader()?.oppTeamName)
+
+        // 3. Structural & syntax errors surface visibly in editor highlighting
+        val broken = """
+            game 1: top K'Sante | top Gnar | jg
+            game 1: mid Orianna
+            game 7: top Ornn
+            badline here
+        """.trimIndent()
+        myFixture.configureByText("structural-errors.drift", broken)
+        val highlights = myFixture.doHighlighting()
+        val msgs = highlights.mapNotNull { it.description }
+        assertTrue("Expected missing match header warning, got: $msgs", msgs.any { it.contains("Missing 'match") })
+        assertTrue("Expected duplicate role error, got: $msgs", msgs.any { it.contains("Duplicate role 'TOP'") })
+        assertTrue("Expected empty champion slot warning, got: $msgs", msgs.any { it.contains("Empty champion slot") })
+        assertTrue("Expected duplicate game 1 line error, got: $msgs", msgs.any { it.contains("Duplicate 'game 1:'") })
+        assertTrue("Expected out-of-range game 7 error, got: $msgs", msgs.any { it.contains("Invalid Bo5 game number '7'") })
+        assertTrue("Expected syntax error on badline, got: $msgs", msgs.any { it.contains("Expected 'match") })
+
+        // 4. Unknown team warning in match header
+        myFixture.configureByText("unknown-team.drift", "match FakeTeamXYZ vs LYON\ngame 1: top Ornn\n")
+        val teamMsgs = myFixture.doHighlighting().mapNotNull { it.description }
+        assertTrue("Expected unknown team warning, got: $teamMsgs", teamMsgs.any { it.contains("Unknown team 'FakeTeamXYZ'") })
+    }
 }

@@ -547,6 +547,7 @@ export interface TeamDossier {
   first_pick_favorites: { champion: string; k: number; n: number; rate: number }[];
   base_win_rate: number;
   all_time_win_rate: number;
+  recent_form_wr?: number;
   explorer: TeamExplorerSlices;
   explorer_all_time: TeamExplorerSlices | null;
 }

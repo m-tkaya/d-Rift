@@ -11,19 +11,20 @@ import com.intellij.json.psi.JsonObject
 import com.intellij.json.psi.JsonProperty
 import com.intellij.json.psi.JsonStringLiteral
 import com.intellij.openapi.editor.markup.GutterIconRenderer
+import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
-import java.nio.file.Path
 
 /**
- * Native JetBrains Gutter LineMarkerProvider for `*.drift.json` Bo5 Coach Packs.
+ * Native JetBrains DumbAware Gutter LineMarkerProvider for `*.drift.json` Bo5 Coach Packs.
  * Renders red/amber shield icons directly in the editor gutter on Hard Fearless conflicts,
  * ban risks, off-role picks, damage imbalances, and synergy clashes (clicking focuses the
- * `d-Rift Scout` Tool Window). Uses `collectSlowLineMarkers` so analysis runs ONCE per file,
- * and attaches strictly to leaf PSI tokens per IntelliJ Platform performance guidelines.
+ * `d-Rift Scout` Tool Window). Uses `DRiftJsonAnalysisCache` + `collectSlowLineMarkers` so
+ * analysis runs ONCE per PSI modification, and attaches strictly to leaf PSI tokens of
+ * `prop.value` (never the JSON property key!).
  */
-class DRiftCoachPackLineMarkerProvider : LineMarkerProvider {
+class DRiftCoachPackLineMarkerProvider : LineMarkerProvider, DumbAware {
 
     override fun getLineMarkerInfo(element: PsiElement): LineMarkerInfo<*>? = null
 
@@ -33,36 +34,19 @@ class DRiftCoachPackLineMarkerProvider : LineMarkerProvider {
     ) {
         if (elements.isEmpty()) return
         val file: PsiFile = elements.firstOrNull()?.containingFile ?: return
-        val fileName = file.name
-        val isByName = DRiftCoachPackAnalyzer.isCoachPackFileName(fileName)
-        if (!isByName) {
-            if (!fileName.endsWith(".json", ignoreCase = true)) return
-            val chars = file.viewProvider.contents
-            if (chars.length > 512_000) return
-            if (!chars.contains("\"d_rift_coach_pack_v1\"") && !chars.contains("\"draftedge_coach_pack_v1\"")) {
-                return
-            }
-        }
-        val text = file.text
-        if (!isByName && !DRiftCoachPackAnalyzer.looksLikeCoachPackJson(text)) return
-
-        val startDir = file.virtualFile
-            ?.takeIf { it.isInLocalFileSystem }
-            ?.let { runCatching { it.toNioPath().parent }.getOrNull() }
-            ?: file.project.basePath?.let { runCatching { Path.of(it) }.getOrNull() }
-        val dataDir = DRiftCoachPackAnalyzer.findPublicDataDir(startDir)
-        val report = DRiftCoachPackAnalyzer.analyze(text, dataDir) ?: return
+        val report = DRiftJsonAnalysisCache.getReport(file) ?: return
         if (report.diagnostics.isEmpty()) return
 
         val byKey = report.diagnostics.groupBy { Triple(it.gameNumber, it.sideField, it.role) }
         val markedKeys = HashSet<Triple<Int, String, String>>()
 
         for (el in elements) {
-            // Attach strictly to the leaf token inside a JsonStringLiteral value of a role property
+            // Attach strictly to the leaf token inside the JsonStringLiteral VALUE (never property KEY!)
             if (el.firstChild != null) continue
             val literal = el.parent as? JsonStringLiteral ?: continue
             if (literal.firstChild !== el) continue
             val prop = literal.parent as? JsonProperty ?: continue
+            if (prop.value !== literal) continue
             val roleName = prop.name
             if (roleName !in DRiftCoachPackAnalyzer.ROLES) continue
 

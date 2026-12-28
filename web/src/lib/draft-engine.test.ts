@@ -3568,4 +3568,105 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     });
     expect(oppOwnP2.every((s) => !s.ownComfortWarning)).toBe(true);
   });
+
+  it("MOD B regressions: Phase-2 ban Softmax non-collapse, dead-meta Combo/Protect filter, Scrim Prescription vulnerable-role coverage, Flex role overrides, and exact recent_form_wr", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const sb4Slot = sched[12]; // Phase-2 Ban turn 13
+
+    // 1. Phase-2 Ban Display Guard: no 65% vs 2% Softmax collapse, no 0% dead-meta Aurelion Sol/Viego/Elise, and Dr. Mundo 4% does NOT beat Inspired Nocturne
+    const ourP1 = ["Jayce", "Jarvan IV", "Orianna"];
+    const oppP1 = ["Rumble", "Xin Zhao", "Varus"];
+    const unav = new Set([...ourP1, ...oppP1, "Yone", "Ambessa", "Aurora", "Vi", "Rell", "K'Sante"]);
+    const rawP2 = recommendSlotActions({
+      slot: sb4Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: ourP1,
+      oppPicks: oppP1,
+      unavailable: unav,
+      comfortSlider: 50,
+      model,
+      limit: 20,
+    });
+    const oppOpen = resolveTeamRolesAndFlex(oppP1, model, lyon, lyon.active_lineup, "en").openRoleProbs;
+    const guarded = applyCoachBanDisplayGuard({
+      suggestions: rawP2,
+      ourTeam: c9,
+      ourLineup: c9.active_lineup,
+      oppTeam: lyon,
+      oppLineup: lyon.active_lineup,
+      oppOpenRoleProbs: oppOpen,
+      ourPicks: ourP1,
+      oppPicks: oppP1,
+      unavailable: unav,
+      slotPhase: 2,
+      model,
+      locale: "en",
+      limit: 5,
+    });
+    expect(guarded.length).toBe(5);
+    // Probabilities must NOT collapse to 65% vs 2% or flat 4.1% across clean Phase-2 calls
+    expect(guarded[0].probability).toBeLessThan(0.55);
+    expect(guarded[1].probability).toBeGreaterThan(0.05);
+    expect(guarded.some((s) => ["Aurelion Sol", "Viego", "Elise"].includes(s.champion))).toBe(false);
+
+    // 2. Scrim Prescription ALWAYS includes the most vulnerable role (MID Loki on C9 vs LYON)
+    const erosion = simulateBo5PoolErosion({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      simulations: 500,
+    });
+    const rx = computeScrimPrescription({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      simulations: 500,
+    });
+    expect(rx.items.length).toBe(4);
+    expect(rx.items.some((it) => it.role === erosion.mostVulnerableRole)).toBe(true);
+
+    // 3. Explicit Flex role override (Aurora forced to TOP vs forced to MID) shifts Top vs Mid candidate scores cleanly
+    const fp2Slot = sched[9];
+    const auroraTopRecs = recommendSlotActions({
+      slot: fp2Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: ["Aurora"],
+      oppPicks: ["Rumble", "Vi"],
+      unavailable: new Set(["Aurora", "Rumble", "Vi", "Orianna", "Azir", "Nocturne", "Varus", "Bard", "Nautilus"]),
+      comfortSlider: 50,
+      model,
+      actingRoleOverrides: { Aurora: "top" },
+      limit: 180,
+    });
+    const auroraMidRecs = recommendSlotActions({
+      slot: fp2Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: ["Aurora"],
+      oppPicks: ["Rumble", "Vi"],
+      unavailable: new Set(["Aurora", "Rumble", "Vi", "Orianna", "Azir", "Nocturne", "Varus", "Bard", "Nautilus"]),
+      comfortSlider: 50,
+      model,
+      actingRoleOverrides: { Aurora: "mid" },
+      limit: 180,
+    });
+    const ksanteWhenAuroraTop = auroraTopRecs.find((r) => r.champion === "K'Sante")!.score;
+    const ksanteWhenAuroraMid = auroraMidRecs.find((r) => r.champion === "K'Sante")!.score;
+    const syndraWhenAuroraTop = auroraTopRecs.find((r) => r.champion === "Syndra")!.score;
+    const syndraWhenAuroraMid = auroraMidRecs.find((r) => r.champion === "Syndra")!.score;
+    expect(ksanteWhenAuroraMid).toBeGreaterThan(ksanteWhenAuroraTop + 2.0);
+    expect(syndraWhenAuroraTop).toBeGreaterThan(syndraWhenAuroraMid + 2.0);
+
+    // 4. All 44 team dossiers expose exact unpruned recent_form_wr scalar used by Outcome Engine
+    expect(typeof c9.recent_form_wr).toBe("number");
+    expect(typeof lyon.recent_form_wr).toBe("number");
+  });
 });

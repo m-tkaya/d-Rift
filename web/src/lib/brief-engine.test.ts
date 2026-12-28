@@ -624,4 +624,47 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(vksMacro.headline).toContain("switches Lv1 start by side");
     expect(vksMacro.headline).not.toContain("50/50");
   });
+
+  it("MOD B regressions: non-flipping side-split copy (Los Ratones), cross-era duplicate player note (LYON vs 100T Dhokla), and low-sample ban self-protection", () => {
+    // 1. Los Ratones starts Top on BOTH sides (80% Blue, 100% Red) -> MUST NOT say "switches Lv1 start by side"
+    const lrMeta = teamsIndex.teams.find((t) => t.team_name === "Los Ratones");
+    expect(lrMeta).toBeDefined();
+    const lr: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${lrMeta!.team_id}.json`), "utf-8")
+    );
+    const lrMacro = buildOpponentBrief({ ourTeam: c9, oppTeam: lr, model, teamsIndex, locale: "en" }).find(
+      (i) => i.kind === "macro"
+    )!;
+    expect(lrMacro.headline).not.toContain("switches Lv1 start by side");
+    expect(lrMacro.headline.toLowerCase()).toContain("both sides");
+
+    // 2. Cross-era matchup LYON (2026) vs 100 Thieves (2025) shares Dhokla -> surfaces explicit cross-era overlap note
+    const t100Meta = teamsIndex.teams.find((t) => t.team_name === "100 Thieves");
+    expect(t100Meta).toBeDefined();
+    const t100: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${t100Meta!.team_id}.json`), "utf-8")
+    );
+    const crossBrief = buildOpponentBrief({ ourTeam: lyon, oppTeam: t100, model, teamsIndex, locale: "en" });
+    const banCard = crossBrief.find((i) => i.kind === "ban")!;
+    const fearlessCard = crossBrief.find((i) => i.kind === "fearless")!;
+    expect(banCard.detail.toLowerCase() + " " + fearlessCard.detail.toLowerCase()).toContain("cross-era");
+    expect(banCard.detail + " " + fearlessCard.detail).toContain("Dhokla");
+
+    // 3. Ultra-low-sample opponent (Zeu5 Esports) default patch-OP ban excludes our own top comfort pool
+    const zeu5Meta = teamsIndex.teams.find((t) => t.team_name === "Zeu5 Esports");
+    expect(zeu5Meta).toBeDefined();
+    const zeu5: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${zeu5Meta!.team_id}.json`), "utf-8")
+    );
+    const ourTopComfort = new Set(
+      Object.values(c9.active_lineup).flatMap((pl) =>
+        pl.pool.filter((p) => p.games >= 3 && p.raw_wr >= 0.5).slice(0, 3).map((p) => p.champion)
+      )
+    );
+    const zeu5Ban = buildOpponentBrief({ ourTeam: c9, oppTeam: zeu5, model, teamsIndex, locale: "en" }).find(
+      (i) => i.kind === "ban"
+    )!;
+    expect(zeu5Ban.champions.length).toBeGreaterThan(0);
+    expect(ourTopComfort.has(zeu5Ban.champions[0])).toBe(false);
+  });
 });

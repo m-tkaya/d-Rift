@@ -522,8 +522,10 @@ export function StageWhiteboardModal({
                               {roleLabel(cp.role, locale)}
                             </span>
                           </div>
-                          <div className="truncate text-[10px] text-[#CBD5E1] tabular-nums">
-                            {cp.ourPlayer} {cp.ourGames}g ({cp.ourWrPct}%) · {cp.oppPlayer} {cp.oppGames}g ({cp.oppWrPct}%)
+                          <div className="text-[10px] leading-snug text-[#CBD5E1] tabular-nums">
+                            <span>{cp.ourPlayer} {cp.ourGames}g ({cp.ourWrPct}%)</span>
+                            <span className="mx-1 text-[#64748B]">·</span>
+                            <span>{cp.oppPlayer} {cp.oppGames}g ({cp.oppWrPct}%)</span>
                           </div>
                         </div>
                       </div>
@@ -557,10 +559,12 @@ export function StageWhiteboardModal({
               </div>
               <div className="space-y-1 text-[10.5px] font-mono text-[#94A3B8] tabular-nums">
                 <div>
-                  {ourTeam.team_name}: <strong className="text-white">{rofsMinimax.recommended.ourEmpiricalRecord}</strong>
+                  {ourTeam.team_name} ({rofsMinimax.recommended.resultingCellLabel}):{" "}
+                  <strong className="text-white">{rofsMinimax.recommended.ourEmpiricalRecord}</strong>
                 </div>
                 <div>
-                  {oppTeam.team_name}: <strong className="text-white">{rofsMinimax.recommended.oppEmpiricalRecord}</strong>
+                  {oppTeam.team_name} (opp side/order):{" "}
+                  <strong className="text-white">{rofsMinimax.recommended.oppEmpiricalRecord}</strong>
                 </div>
               </div>
             </div>

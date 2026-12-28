@@ -86,7 +86,7 @@ export const IntelTabs = memo(function IntelTabs({
   oppBanDiagnoses,
   oppRoleRes,
   top5Pct = "54.84",
-  winLogLoss = "0.6491",
+  winLogLoss = "0.6380",
   model,
   locale,
 }: IntelTabsProps) {

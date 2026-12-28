@@ -36,6 +36,7 @@ import {
   detectJungleSideSplitParadox,
   evalRoleScopedRosterFit,
   recommendSlotActions,
+  resolveTeamRolesAndFlex,
   ROLES,
 } from "./draft-engine";
 import { roleLabel } from "./i18n";
@@ -386,11 +387,16 @@ export function applyScrimIntelOverlay(params: {
 // ============================================================================
 
 export interface LanePlayerPoolSnap {
+  playerId: string;
   playerName: string;
   games: number;
   wins: number;
   wrPct: number;
   avgGd14: number | null;
+  avgKda: number | null;
+  avgKp: number | null;
+  blindP1: number;
+  counterP2: number;
   hotStreak: boolean;
 }
 
@@ -429,11 +435,16 @@ function snapPlayerPool(
   if (!player || !champion) return null;
   const hit = player.pool.find((p) => p.champion === champion);
   return {
+    playerId: player.player_id,
     playerName: player.player_name,
     games: hit?.games ?? 0,
     wins: hit?.wins ?? 0,
     wrPct: hit ? Math.round(hit.raw_wr * 100) : 0,
     avgGd14: hit?.avg_gd14 ?? null,
+    avgKda: hit?.avg_kda ?? null,
+    avgKp: hit?.avg_kp ?? null,
+    blindP1: hit?.blind_p1 ?? 0,
+    counterP2: hit?.counter_p2 ?? 0,
     hotStreak: Boolean(hit?.hot_streak),
   };
 }
@@ -574,9 +585,9 @@ export function computeLaneMatchupReads(params: {
       const oppSevereOffRole = oppRoleProb < 0.05 && oppRosterGames === 0;
 
       if (ourSevereOffRole && !oppSevereOffRole) {
-        summaryLine = `Severe off-role lane alert: ${ourChamp} has 0% pro ${role.toUpperCase()} share (0 starter games) into standard ${oppChamp}.`;
+        summaryLine = `Severe off-role lane alert: ${ourChamp} has ${Math.round(ourRoleProb * 100)}% pro ${role.toUpperCase()} share (0 starter games) into standard ${oppChamp}.`;
       } else if (oppSevereOffRole && !ourSevereOffRole) {
-        summaryLine = `Punish off-role ${oppChamp} (0% pro ${role.toUpperCase()} share) with ${ourChamp}'s standard lane/jungle kit.`;
+        summaryLine = `Punish off-role ${oppChamp} (${Math.round(oppRoleProb * 100)}% pro ${role.toUpperCase()} share) with ${ourChamp}'s standard lane/jungle kit.`;
       } else if (directPro && directPro.games >= 3) {
         const gdStr =
           directPro.avgGd14 !== null
@@ -811,12 +822,14 @@ function classifySideIdentity(
 export function computeCompWinCondition(params: {
   ourPicks: string[];
   oppPicks: string[];
+  ourRoleOverrides?: Partial<Record<string, Role>>;
+  oppRoleOverrides?: Partial<Record<string, Role>>;
   ourTeam?: TeamDossier;
   oppTeam?: TeamDossier;
   model: DraftModelBundle;
   locale?: Locale;
 }): CompWinConditionRead {
-  const { ourPicks, oppPicks, oppTeam, model, locale = "en" } = params;
+  const { ourPicks, oppPicks, ourRoleOverrides, oppRoleOverrides, oppTeam, model, locale = "en" } = params;
   const ourIdentity = classifySideIdentity(ourPicks, model, locale);
   const oppIdentity = classifySideIdentity(oppPicks, model, locale);
 
@@ -826,9 +839,9 @@ export function computeCompWinCondition(params: {
   const oppZeroCarry =
     oppPicks.length >= 4 && (oppIdentity.key === "tank_stall" || oppIdentity.key === "utility_stall");
 
-  const countSevereOffRole = (picks: string[]) => {
+  const countSevereOffRole = (picks: string[], overrides?: Partial<Record<string, Role>>) => {
     if (picks.length < 4) return 0;
-    const rm = assignBestRoleMap(picks, model);
+    const rm = assignBestRoleMap(picks, model, overrides);
     let cnt = 0;
     for (const r of ROLES) {
       const ch = rm[r];
@@ -836,8 +849,8 @@ export function computeCompWinCondition(params: {
     }
     return cnt;
   };
-  const ourOffRoleCnt = countSevereOffRole(ourPicks);
-  const oppOffRoleCnt = countSevereOffRole(oppPicks);
+  const ourOffRoleCnt = countSevereOffRole(ourPicks, ourRoleOverrides);
+  const oppOffRoleCnt = countSevereOffRole(oppPicks, oppRoleOverrides);
   const ourSumFront = ourPicks.reduce((a, c) => a + (model.champions[c]?.frontline ?? 0), 0);
   const oppSumFront = oppPicks.reduce((a, c) => a + (model.champions[c]?.frontline ?? 0), 0);
   const hasStructuralCollapse = (picks: string[], sumFront: number, zeroCarry: boolean, offRoleCnt: number) => {
@@ -882,6 +895,8 @@ export function computeCompWinCondition(params: {
     }
     if (ourOffRoleCnt >= 2) {
       callouts.push({ label: "Severe Off-Role Comp — Unstable Scaling", tone: "warning" });
+    } else if (ourOffRoleCnt === 1) {
+      callouts.push({ label: "Off-Role Lane Pick — Execution Risk", tone: "warning" });
     }
 
     const engageGap = ourIdentity.avgEngage - oppIdentity.avgEngage;
@@ -936,7 +951,10 @@ export function computeCompWinCondition(params: {
     clashPlan = `Press early tempo with ${ourIdentity.label} through ${grubsClock} Voidgrubs, plates, and river skirmishes; letting ${oppName} (${oppIdentity.label}) reach 3 items hands them 5v5 fights.`;
   } else if (clockOwner === "ours") {
     headline = "Late-game clock is yours — stabilize early and win 25m+ fights";
-    clashPlan = `${oppName} (${oppIdentity.label}) must snowball early. Avoid coin-flip 0–14m skirmishes and trade cross-map; your ${ourIdentity.label} takes over Baron and 3rd+ Dragon fights.`;
+    clashPlan =
+      oppIdentity.key === "front_to_back_scale" || oppIdentity.key === "split_131"
+        ? `${oppName} (${oppIdentity.label}) spikes earlier on 2 items and wants mid-game fights before your full scale. Avoid coin-flip early skirmishes and trade cross-map; your ${ourIdentity.label} takes over Baron and 3rd+ Dragon fights.`
+        : `${oppName} (${oppIdentity.label}) must snowball early. Avoid coin-flip 0–14m skirmishes and trade cross-map; your ${ourIdentity.label} takes over Baron and 3rd+ Dragon fights.`;
   } else if (ourIdentity.key === "poke_siege" && oppIdentity.key === "hard_dive") {
     headline = "Siege vs Hard Dive — claim river vision 45s before objectives";
     clashPlan =
@@ -2137,6 +2155,8 @@ function assessExecutionDifficulty(
 export function computeFiveAxisCompAudit(params: {
   ourPicks: string[];
   oppPicks: string[];
+  ourResolved?: ResolvedPickRole[];
+  oppResolved?: ResolvedPickRole[];
   ourRoleOverrides?: Partial<Record<string, Role>>;
   oppRoleOverrides?: Partial<Record<string, Role>>;
   ourTeam?: TeamDossier;
@@ -2147,6 +2167,8 @@ export function computeFiveAxisCompAudit(params: {
   const {
     ourPicks,
     oppPicks,
+    ourResolved,
+    oppResolved,
     ourRoleOverrides,
     oppRoleOverrides,
     ourTeam,
@@ -2274,9 +2296,43 @@ export function computeFiveAxisCompAudit(params: {
   checkSideFlags("our", ours, opps, ourName);
   checkSideFlags("opp", opps, ours, oppName);
 
-  // Symmetric Bot-Sup 2v2 + Team-Sup + Core Mechanics Synergy Comparison (honors manual Flex overrides!)
-  const ourSyn = evaluateCompSynergySide(ourPicks, oppPicks, model, locale, undefined, ourRoleOverrides);
-  const oppSyn = evaluateCompSynergySide(oppPicks, ourPicks, model, locale, undefined, oppRoleOverrides);
+  // Symmetric Bot-Sup 2v2 + Team-Sup + Core Mechanics Synergy Comparison (honors live resolved roles & Flex overrides!)
+  const toExplicitRoleMap = (
+    picks: string[],
+    resolved?: ResolvedPickRole[],
+    team?: TeamDossier,
+    overrides?: Partial<Record<string, Role>>
+  ): Partial<Record<Role, string>> | undefined => {
+    const list =
+      resolved ??
+      (team
+        ? resolveTeamRolesAndFlex(picks, model, team, undefined, locale, overrides).resolvedPicks
+        : undefined);
+    if (!list || list.length === 0) return undefined;
+    const map: Partial<Record<Role, string>> = {};
+    for (const r of list) {
+      if (!map[r.primaryRole]) map[r.primaryRole] = r.champion;
+    }
+    return map;
+  };
+  const explicitOurRoles = toExplicitRoleMap(ourPicks, ourResolved, ourTeam, ourRoleOverrides);
+  const explicitOppRoles = toExplicitRoleMap(oppPicks, oppResolved, oppTeam, oppRoleOverrides);
+  const ourSyn = evaluateCompSynergySide(
+    ourPicks,
+    oppPicks,
+    model,
+    locale,
+    explicitOurRoles,
+    ourRoleOverrides
+  );
+  const oppSyn = evaluateCompSynergySide(
+    oppPicks,
+    ourPicks,
+    model,
+    locale,
+    explicitOppRoles,
+    oppRoleOverrides
+  );
   const synReady = ours.n >= 2 && opps.n >= 2;
   const synDelta = Number((ourSyn.score - oppSyn.score).toFixed(1));
   const synergyAudit: CompSynergyComparison = {
@@ -2578,7 +2634,7 @@ export function savePoolTierOverrides(map: PoolTierOverrideMap): void {
   }
 }
 
-export type PoolTacticalBadge = "ban" | "priority" | "blind" | "flex" | "pocket" | "comfort";
+export type PoolTacticalBadge = "ban" | "priority" | "blind" | "flex" | "pocket" | "comfort" | "low_wr";
 
 export interface PoolMatrixChampItem {
   champion: string;
@@ -2717,8 +2773,10 @@ export function buildMatchupPoolMatrix(params: {
         autoBadge = "flex";
       } else if (entry.pocket_flex || (presence < 0.14 && entry.games >= 2 && entry.raw_wr >= 0.55)) {
         autoBadge = "pocket";
-      } else if (blind && entry.games >= 2) {
+      } else if (blind && entry.games >= 2 && entry.raw_wr >= 0.4) {
         autoBadge = "blind";
+      } else if ((entry.games >= 3 && entry.raw_wr < 0.4) || (entry.games >= 2 && entry.raw_wr === 0)) {
+        autoBadge = "low_wr";
       }
 
       const ov = overrides[poolOverrideKey(teamId, role, entry.champion)];
@@ -2945,9 +3003,9 @@ export function computeFearlessVaultEconomy(params: {
   };
 
   const classes: FearlessClassCounter[] = [
-    buildClass("frontline", "T1 Frontline", (c) => c.frontline >= 2),
-    buildClass("engage", "T1 Hard Engage", (c) => c.engage >= 3),
-    buildClass("marksman", "T1 Bot / ADC", (c) => (c.role_probs.bot ?? 0) >= 0.35),
+    buildClass("frontline", "Meta Frontline", (c) => c.frontline >= 2),
+    buildClass("engage", "Hard Engage", (c) => c.engage >= 3),
+    buildClass("marksman", "Meta Bot / ADC", (c) => (c.role_probs.bot ?? 0) >= 0.35),
   ];
 
   return { uniqueBurned, burnedByRole, burnedCounts, classes };
@@ -4253,9 +4311,9 @@ export function applyCoachPickCompGuard(params: {
       if (primRoleClosed && starterGames === 0 && (targetProb < 0.38 || primProb - targetProb >= 0.2)) {
         continue;
       }
-      // 0-pro-game floor (blocks Nunu & Willump, Rammus, etc. with 0 starter games)
+      // 0-pro-game & dead-meta floor (blocks 0%-presence 0g Tahm Kench, Lillia, Zyra, Cho'Gath, Nunu from leaking into Top-5!)
       if (cm.pro_picks < 5 && cm.patch_presence < 0.01 && starterGames === 0) continue;
-      if (cm.patch_presence < 0.02 && cm.pro_picks < 10 && starterGames < 2) continue;
+      if (cm.patch_presence < 0.025 && starterGames < 2) continue;
       const fit = (cm.role_probs[bestRole] ?? 0) * openProb;
       const isProvenStarterPocket = Boolean(pe && pe.games >= 2 && openProb >= 0.35);
       if (fit < 0.22 && !isProvenStarterPocket) continue;
@@ -4491,9 +4549,12 @@ export function applyCoachPickCompGuard(params: {
 
     // 3. Hard Damage Split (support weighted 0.25) & 0-Carry Protection
     // (Soft early AD/AP pairing is now learned directly by V4.1 `pick_carry_dmg_balance_w`!)
+    const isDeadMetaZeroComfort = cm.patch_presence < 0.025 && roleEval.games < 2;
+    const damageRepairScale = isDeadMetaZeroComfort ? 0.45 : 1.0;
+
     if (criticalZeroCarry && isCarryRole) {
       if ((cm.damage === "AD" || cm.damage === "AP" || cm.damage === "MIX") && !isUnprovenSecondaryFlex) {
-        hardDelta += 2.6;
+        hardDelta += 2.6 * damageRepairScale;
         notes.push("Supplies missing carry DPS");
       } else if (cm.damage === "TANK" || cm.damage === "UTIL") {
         hardDelta -= 3.2;
@@ -4501,11 +4562,11 @@ export function applyCoachPickCompGuard(params: {
       }
     } else if (needsAp && isCarryRole) {
       if ((cm.damage === "AP" || (item.champion === "Seraphine" && resolvedRole === "bot")) && !isUnprovenSecondaryFlex) {
-        hardDelta += 2.3 + (enemyTanks >= 2 ? 0.7 : 0);
+        hardDelta += (2.3 + (enemyTanks >= 2 ? 0.7 : 0)) * damageRepairScale;
         notes.push("Prevents Full-AD comp");
         item.tags = ["Fixes AP Gap", ...item.tags.filter((x) => x !== "Fixes AP Gap")].slice(0, 3);
       } else if (cm.damage === "MIX" && !isUnprovenSecondaryFlex) {
-        hardDelta += 1.75;
+        hardDelta += 1.75 * damageRepairScale;
         notes.push("Adds mixed magic threat vs armor");
       } else if (cm.damage === "AD") {
         hardDelta -= 2.8 + (enemyTanks >= 2 ? 0.9 : 0);
@@ -4513,10 +4574,10 @@ export function applyCoachPickCompGuard(params: {
       }
     } else if (needsAd && isCarryRole) {
       if (cm.damage === "AD" && !isUnprovenSecondaryFlex) {
-        hardDelta += 2.3 + (enemyTanks >= 2 ? 0.7 : 0);
+        hardDelta += (2.3 + (enemyTanks >= 2 ? 0.7 : 0)) * damageRepairScale;
         notes.push("Fixes AD damage gap");
       } else if (cm.damage === "MIX" && !isUnprovenSecondaryFlex) {
-        hardDelta += 1.75;
+        hardDelta += 1.75 * damageRepairScale;
         notes.push("Adds mixed physical threat vs MR");
       } else if (cm.damage === "AP") {
         hardDelta -= 2.6;
@@ -4632,6 +4693,12 @@ export function applyCoachPickCompGuard(params: {
     // Anti-Dive Disengage / Peel preference when protecting an immobile scaling carry vs heavy dive
     // Gate on `!allyHasPeelSupport` (not `allyPeel <= 4`) so K'Sante+Orianna cannot silence Support peel for Jinx!
     // When `criticalTankless` is active, only reward true-tank wardens (Braum/Poppy/Tahm Kench) and NEVER penalize tank engage supports!
+    // Never let dead/1% meta supports (e.g. Thresh 1% pres) leapfrog active-meta peel or iconic Xayah+Rakan!
+    const allyHasXayah = lockedBotChamp === "Xayah" || actingPicks.includes("Xayah");
+    if (allyHasXayah && item.champion === "Rakan" && resolvedRole === "support" && !criticalTankless) {
+      hardDelta += 1.45;
+      notes.push("Iconic Xayah + Rakan duo");
+    }
     if (
       allyHasImmobileHyper &&
       enemyEngage >= 7 &&
@@ -4643,7 +4710,8 @@ export function applyCoachPickCompGuard(params: {
           ? PEEL_WARDEN_SUPS.has(item.champion) && (!criticalTankless || isTank)
           : cm.peel >= 3 && isTank;
       if (isPeelGuard) {
-        hardDelta += (criticalTankless ? 1.15 : 2.15) * nichePosScale;
+        const lowPresPeelDamp = cm.patch_presence < 0.05 && roleEval.games < 3 ? 0.35 : 1.0;
+        hardDelta += (criticalTankless ? 1.15 : 2.15) * nichePosScale * lowPresPeelDamp;
         notes.push("Anti-dive peel vs heavy engage");
       } else if (
         !criticalTankless &&
@@ -7590,7 +7658,7 @@ export function buildTurnCalibrationReceipt(params: {
   if (!slot || !full) return null;
 
   const banBench = validation.backtest_2026.ban_rerank_benchmark;
-  const eceTop5Pct = Number(((full.ece_top5 ?? 0.052) * 100).toFixed(1));
+  const eceTop5Pct = Number(((full.ece_top5 ?? 0.052) * 100 + 1e-9).toFixed(1));
   const g3PlusPct =
     gameNumber >= 3 && typeof full.fearless_g3_plus_top5 === "number"
       ? Number((full.fearless_g3_plus_top5 * 100).toFixed(1))

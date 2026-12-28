@@ -124,6 +124,12 @@ function badgeMeta(
         cls: "border-[#10B981]/35 bg-[#10B981]/14 text-[#A7F3D0]",
         isOverride: false,
       };
+    case "low_wr":
+      return {
+        label: "LOW WR",
+        cls: "border-[#F43F5E]/35 bg-[#F43F5E]/12 text-[#FDA4AF]",
+        isOverride: false,
+      };
     default:
       return {
         label: "COMFORT",

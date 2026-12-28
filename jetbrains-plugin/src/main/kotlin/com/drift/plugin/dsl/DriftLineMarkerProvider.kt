@@ -6,6 +6,7 @@ import com.intellij.codeInsight.daemon.LineMarkerInfo
 import com.intellij.codeInsight.daemon.LineMarkerProvider
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.editor.markup.GutterIconRenderer
+import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.psi.PsiElement
 
@@ -14,7 +15,7 @@ import com.intellij.psi.PsiElement
  * Attaches red/amber gutter shield icons strictly to leaf `CHAMPION_NAME` PSI tokens
  * per IntelliJ Platform performance best practices (clicking opens `d-Rift Scout`).
  */
-class DriftLineMarkerProvider : LineMarkerProvider {
+class DriftLineMarkerProvider : LineMarkerProvider, DumbAware {
 
     override fun getLineMarkerInfo(element: PsiElement): LineMarkerInfo<*>? = null
 

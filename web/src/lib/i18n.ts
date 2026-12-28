@@ -254,7 +254,7 @@ export const DICTIONARY = {
     first_pick: "1st Pick (FP)",
     second_pick: "2nd Pick (SP)",
     fearless_vault: "Hard Fearless Vault",
-    no_burned_yet: "Game 1 — All 173 champions unlocked",
+    no_burned_yet: "Game 1 — Prior-game locks appear here (all 173 open)",
     search_placeholder: "Search… (Enter)",
     undo_btn: "Undo",
     reset_game_btn: "Reset",
@@ -399,7 +399,7 @@ export const DICTIONARY = {
     pool_matrix_sub:
       "Auto-built from 1,697 official GRID matches — click any champion to assign a local coach tier (S · A · Pocket · Ban).",
     // Phase 2 V7.1: Fearless Vault Economy, Bo5 Pinch Stress Test, Multi-Branch Tree
-    vault_class_open_label: "Open T1 Pool",
+    vault_class_open_label: "Open Meta Pool",
     pinch_test_title: "Role Pinch Stress Test",
     pinch_test_sub:
       "Simulate spending target bans on a lane after prior Fearless burns — spot which starter runs out of comfort picks.",

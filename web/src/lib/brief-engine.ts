@@ -360,6 +360,22 @@ export function buildOpponentBrief({
   const oppLineup = oppLineupIn ?? oppTeam.active_lineup;
   const items: BriefItem[] = [];
 
+  // Cross-era roster transfer check: detect if same player_id starts on both teams (e.g. 2025 vs 2026)
+  const ourStarterIds = new Set(
+    Object.values(ourLineup)
+      .map((p) => p?.player_id)
+      .filter(Boolean)
+  );
+  const crossEraSharedNames = new Set(
+    Object.values(oppLineup)
+      .filter((p) => p?.player_id && ourStarterIds.has(p.player_id))
+      .map((p) => p.player_name)
+  );
+  const crossEraTag = (playerName: string) =>
+    crossEraSharedNames.has(playerName)
+      ? ` (Cross-era roster overlap: ${playerName} also starts on ${ourTeam.team_name}'s lineup in another split.)`
+      : "";
+
   // ── 1. BAN — Priority Denials against active opponent lineup (require rawWr >= 0.50 & proven wins!) ──
   const activeOppNames = new Set(Object.values(oppLineup).map((p) => p.player_name));
   const rawDenials = oppTeam.how_to_win.filter((c) => {
@@ -460,10 +476,10 @@ export function buildOpponentBrief({
       const r2 = fullRoleName(secondaryDenial.role);
 
       headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} & ${secondaryDenial.player_name}'s ${secondaryDenial.champion}`;
-      detail = `${primaryDenial.player_name} is ${k1}/${n1} (${wr1}% win rate${dropPp >= 5 ? `, team drops −${dropPp}pp when denied` : ""}) on ${primaryDenial.champion}, and ${secondaryDenial.player_name} is ${k2}/${n2} (${wr2}%) on ${secondaryDenial.champion}. Removing both immediately squeezes ${oppTeam.team_name}'s ${r1}–${r2} comfort.${fallbackNote}${metaBridgeNote}${n1 < 8 ? " (Low sample)" : ""}`;
+      detail = `${primaryDenial.player_name} is ${k1}/${n1} (${wr1}% win rate${dropPp >= 5 ? `, team drops −${dropPp}pp when denied` : ""}) on ${primaryDenial.champion}, and ${secondaryDenial.player_name} is ${k2}/${n2} (${wr2}%) on ${secondaryDenial.champion}. Removing both immediately squeezes ${oppTeam.team_name}'s ${r1}–${r2} comfort.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${secondaryDenial.player_name !== primaryDenial.player_name ? crossEraTag(secondaryDenial.player_name) : ""}${n1 < 8 ? " (Low sample)" : ""}`;
     } else {
       headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} in Phase 1`;
-      detail = `${primaryDenial.player_name} holds ${k1}/${n1} (${wr1}% win rate) on ${primaryDenial.champion}${dropPp >= 5 ? `, and ${oppTeam.team_name}'s win rate drops ${dropPp}pp when it is denied` : ""}.${fallbackNote}${metaBridgeNote}${n1 < 8 ? " (Low sample)" : ""}`;
+      detail = `${primaryDenial.player_name} holds ${k1}/${n1} (${wr1}% win rate) on ${primaryDenial.champion}${dropPp >= 5 ? `, and ${oppTeam.team_name}'s win rate drops ${dropPp}pp when it is denied` : ""}.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${n1 < 8 ? " (Low sample)" : ""}`;
     }
 
     const secondaryGroup: EvidenceSecondaryGroup | undefined =
@@ -563,10 +579,25 @@ export function buildOpponentBrief({
       });
     } else {
       // Low-sample / winless opponent with no proven 2+ win signature pick -> default honestly to active patch OPs
-      const patchOps = Object.values(model.champions)
+      // Exclude our own protected / proven starter comfort picks so Prep Brief never contradicts Live Draft ban guard!
+      const ourOwnComfortSet = new Set<string>();
+      for (const p of ourTeam.protect_our_picks ?? []) {
+        if (Object.values(ourLineup).some((pl) => pl?.player_name === p.player_name)) {
+          ourOwnComfortSet.add(p.champion);
+        }
+      }
+      for (const pl of Object.values(ourLineup)) {
+        for (const pe of pl?.pool ?? []) {
+          if ((pe.games >= 3 && pe.raw_wr >= 0.5) || (pe.games >= 6 && pe.raw_wr >= 0.4)) {
+            ourOwnComfortSet.add(pe.champion);
+          }
+        }
+      }
+      const allPatchOps = Object.values(model.champions)
         .filter((cm) => cm.patch_presence >= 0.3)
-        .sort((a, b) => b.patch_presence - a.patch_presence)
-        .slice(0, 2);
+        .sort((a, b) => b.patch_presence - a.patch_presence);
+      const safePatchOps = allPatchOps.filter((cm) => !ourOwnComfortSet.has(cm.name));
+      const patchOps = (safePatchOps.length >= 2 ? safePatchOps : allPatchOps).slice(0, 2);
       const totalN = Math.max(1, oppTeam.macro.games);
       const totalK = Math.min(totalN, Math.max(0, oppTeam.macro.wins));
       const opNames = patchOps.map((c) => c.name);
@@ -879,10 +910,21 @@ export function buildOpponentBrief({
     if (sideSplit) {
       const { blueTopPct, blueBotPct, redTopPct, blueN, redN } = sideSplit;
       const isRedBuffBothSides = sideSplit.blueTopRate <= 0.35 && sideSplit.redTopRate >= 0.65;
+      const flipsDominantQuadrant =
+        (sideSplit.blueTopRate < 0.5 && sideSplit.redTopRate >= 0.5) ||
+        (sideSplit.blueTopRate >= 0.5 && sideSplit.redTopRate < 0.5);
+      const bothFavorTop = sideSplit.blueTopRate >= 0.55 && sideSplit.redTopRate >= 0.55;
+      const bothFavorBot = sideSplit.blueTopRate <= 0.45 && sideSplit.redTopRate <= 0.45;
 
       headline = isRedBuffBothSides
         ? `${junglerName} starts Red Buff on both sides (${blueBotPct}% Bot on Blue · ${redTopPct}% Top on Red)`
-        : `${junglerName} switches Lv1 start by side (${blueTopPct}% Top on Blue · ${redTopPct}% Top on Red)`;
+        : flipsDominantQuadrant
+          ? `${junglerName} switches Lv1 start by side (${blueTopPct}% Top on Blue · ${redTopPct}% Top on Red)`
+          : bothFavorTop
+            ? `${junglerName} starts Top on both sides (${blueTopPct}% Top on Blue · ${redTopPct}% Top on Red)`
+            : bothFavorBot
+              ? `${junglerName} starts Bot on both sides (${blueBotPct}% Bot on Blue · ${100 - redTopPct}% Bot on Red)`
+              : `${junglerName} shifts Lv1 start rate by side (${blueTopPct}% Top on Blue · ${redTopPct}% Top on Red)`;
 
       const gankTail =
         gankN >= 5
@@ -998,10 +1040,10 @@ export function buildOpponentBrief({
         ? `Deep Fearless pools across all 5 lanes (narrowest: ${tightest.playerName}, ${roleName})`
         : `Pinch ${tightest.playerName} (${roleName}) — pool thins by Game ${hitGame}`;
       const detail = isDeepRoster
-        ? `Even ${oppTeam.team_name}'s narrowest role (${tightest.playerName}, ${tightest.totalComfort} comfort picks) keeps ${remG5} proven picks through Game 5 — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.`
+        ? `Even ${oppTeam.team_name}'s narrowest role (${tightest.playerName}, ${tightest.totalComfort} comfort picks) keeps ${remG5} proven picks through Game 5 — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.${crossEraTag(tightest.playerName)}`
         : hasDrop
-          ? `${tightest.playerName} has ${tightest.totalComfort} proven comfort picks (3+ games), dropping to ${remG4} left by Game 4 and ${remG5} by Game 5.${ourEdge}`
-          : `${tightest.playerName} holds only ${tightest.totalComfort} proven comfort picks (3+ games) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses their Game 4–5 pool.${ourEdge}`;
+          ? `${tightest.playerName} has ${tightest.totalComfort} proven comfort picks (3+ games), dropping to ${remG4} left by Game 4 and ${remG5} by Game 5.${ourEdge}${crossEraTag(tightest.playerName)}`
+          : `${tightest.playerName} holds only ${tightest.totalComfort} proven comfort picks (3+ games) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses their Game 4–5 pool.${ourEdge}${crossEraTag(tightest.playerName)}`;
 
       items.push({
         kind: "fearless",

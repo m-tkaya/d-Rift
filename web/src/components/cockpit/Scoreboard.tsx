@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ChampAvatar } from "../ChampAvatar";
-import { TeamCrest } from "../TacticalPrimitives";
+import { getTeamTag, TeamCrest } from "../TacticalPrimitives";
 import { Term } from "../Term";
 import type { LiveRolePressure } from "@/lib/brief-engine";
 import type { DraftEdgeBreakdown } from "@/lib/draft-engine";
@@ -393,10 +393,21 @@ export const Scoreboard = memo(function Scoreboard({
           </div>
         </div>
 
-        {/* Center: Game Progress + Pre-Game Estimate */}
+        {/* Center: Game Progress + Live Win Projection */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-lg bg-[#0E1014] px-2.5 py-1 font-mono text-[11px] font-bold text-white tabular-nums">
-            Game {gameNumber} · {filledCount}/20
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums ${
+              isDraftComplete
+                ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                : "border-[#CBD5E1] bg-[#F1F5F9] text-[#0F172A]"
+            }`}
+          >
+            {isDraftComplete && (
+              <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" aria-hidden="true" />
+            )}
+            <span>
+              Game {gameNumber} · {filledCount}/20
+            </span>
           </span>
 
           <div
@@ -406,33 +417,65 @@ export const Scoreboard = memo(function Scoreboard({
               if (!winPopoverPinned) setWinPopoverOpen(false);
             }}
           >
-            <button
-              type="button"
-              onClick={() => {
-                setWinPopoverPinned((p) => {
-                  const next = !p;
-                  setWinPopoverOpen(next);
-                  return next;
-                });
-              }}
-              aria-expanded={winPopoverOpen}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1 text-[11px] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A] cursor-pointer tabular-nums"
-            >
-              <span>{t(locale, "draft_pregame_est_label")}:</span>
-              <span className="font-mono font-bold text-[#0F172A]">
-                {pregameOurPct.toFixed(0)}%–{pregameOppPct.toFixed(0)}%
-              </span>
-              {Math.abs(draftEdge.netDraftEdgePct) >= 0.2 && (
-                <span
-                  className={`font-mono font-bold ${
-                    draftEdge.netDraftEdgePct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
-                  }`}
+            {(() => {
+              const hasLiveDelta = Math.abs(draftEdge.netDraftEdgePct) >= 0.2;
+              const shownOur = hasLiveDelta ? ourWinPct : pregameOurPct;
+              const shownOpp = hasLiveDelta ? oppWinPct : pregameOppPct;
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWinPopoverPinned((p) => {
+                      const next = !p;
+                      setWinPopoverOpen(next);
+                      return next;
+                    });
+                  }}
+                  aria-expanded={winPopoverOpen}
+                  className="tactical-btn relative overflow-hidden inline-flex items-center gap-1.5 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1 text-[11px] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A] cursor-pointer tabular-nums"
                 >
-                  ({fmtSignedPp(draftEdge.netDraftEdgePct)})
-                </span>
-              )}
-              <Info className="h-3 w-3 text-[#64748B]" />
-            </button>
+                  <span className="font-medium text-[#64748B]">
+                    {hasLiveDelta ? "Live Est.:" : "Pre-game:"}
+                  </span>
+                  <span className="font-mono font-bold text-[#0F172A]">
+                    <span className="text-[#1D4ED8]">
+                      {getTeamTag(ourTeam.team_name)} {shownOur.toFixed(0)}%
+                    </span>
+                    <span className="mx-1 font-sans text-[10px] font-normal text-[#94A3B8]">vs</span>
+                    <span className="text-[#DC2626]">
+                      {getTeamTag(oppTeam.team_name)} {shownOpp.toFixed(0)}%
+                    </span>
+                  </span>
+                  {hasLiveDelta && (
+                    <span
+                      className={`rounded px-1 py-px font-mono text-[10px] font-bold ${
+                        draftEdge.netDraftEdgePct >= 0
+                          ? "bg-[#ECFDF5] text-[#047857]"
+                          : "bg-[#FEF2F2] text-[#DC2626]"
+                      }`}
+                    >
+                      {fmtSignedPp(draftEdge.netDraftEdgePct)} draft
+                    </span>
+                  )}
+                  <Info className="h-3 w-3 text-[#64748B]" />
+                  {hasLiveDelta && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 flex h-[2px] w-full opacity-75"
+                    >
+                      <span
+                        className="h-full bg-[#38BDF8] transition-all duration-300"
+                        style={{ width: `${Math.max(5, Math.min(95, shownOur))}%` }}
+                      />
+                      <span
+                        className="h-full bg-[#FB7185] transition-all duration-300"
+                        style={{ width: `${Math.max(5, Math.min(95, shownOpp))}%` }}
+                      />
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
 
             {winPopoverOpen && (
               <div
@@ -654,19 +697,25 @@ export const Scoreboard = memo(function Scoreboard({
               );
             }}
             disabled={activeReplayActive}
+            aria-label={
+              autoOpponent && !activeReplayActive
+                ? `AI Opponent: ON (${oppTeam.team_name})`
+                : `AI Opponent: OFF (${oppTeam.team_name})`
+            }
+            aria-pressed={autoOpponent && !activeReplayActive}
             title={
               autoOpponent && !activeReplayActive
-                ? `AI Opponent active for ${oppTeam.team_name} — click to pause`
-                : `Activate live 2-ply AI Opponent for ${oppTeam.team_name}'s turns`
+                ? `AI Opponent active for ${oppTeam.team_name} — click to turn OFF`
+                : `AI Opponent is OFF — click to activate live 2-ply AI Opponent for ${oppTeam.team_name}'s turns`
             }
             className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
               autoOpponent && !activeReplayActive
                 ? "border-[#059669] bg-[#ECFDF5] text-[#047857] shadow-xs"
-                : "border-[#10B981]/35 bg-[#ECFDF5]/45 text-[#065F46] hover:border-[#059669] hover:bg-[#ECFDF5]"
+                : "border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] hover:border-[#DC2626] hover:bg-[#FEE2E2]"
             }`}
           >
             <Bot className="h-3.5 w-3.5" />
-            <span>{autoOpponent && !activeReplayActive ? "AI Opp: ON" : "AI Opponent"}</span>
+            <span>{autoOpponent && !activeReplayActive ? "AI Opp: ON" : "AI Opp: OFF"}</span>
           </button>
 
           {onToggleScenarioBar && (
@@ -979,15 +1028,13 @@ export const Scoreboard = memo(function Scoreboard({
                     />
                     <span className="font-bold text-[#0F172A]">{rec.champion}</span>
                     {isAiPick ? (
-                      <span className="inline-flex items-center gap-1">
+                      <span
+                        title={`2-Ply AI Sparring pick (raw FISTA prob: ${pct}%)`}
+                        className="inline-flex items-center gap-1"
+                      >
                         <span className="rounded bg-[#059669] px-1 py-px font-mono text-[9.5px] font-bold text-white">
-                          2-PLY
+                          2-PLY AI
                         </span>
-                        {pct > 0 && (
-                          <span className="font-mono text-[11px] font-bold text-[#047857] tabular-nums">
-                            {pct}%
-                          </span>
-                        )}
                       </span>
                     ) : rec.scrimAlert ? (
                       <span className="rounded bg-[#7C3AED] px-1 py-px font-mono text-[9.5px] font-bold text-white">
@@ -1018,8 +1065,14 @@ export const Scoreboard = memo(function Scoreboard({
                 <span>{t(locale, "draft_fearless_pressure_title")}</span>
               </Term>
             </div>
-            <span className="text-[10.5px] text-[#64748B] font-medium">
-              Remaining 3+g comfort picks (Us / Opp)
+            <span
+              className="text-[10.5px] text-[#64748B] font-medium"
+              title="Remaining champions with 3+ pro games per lane not yet picked, banned, or Fearless-burned"
+            >
+              Comfort champs left (
+              <span className="font-bold text-[#1D4ED8]">{getTeamTag(ourTeam.team_name)}</span>
+              <span className="mx-1 text-[#94A3B8]">vs</span>
+              <span className="font-bold text-[#DC2626]">{getTeamTag(oppTeam.team_name)}</span>)
             </span>
           </div>
 
@@ -1055,7 +1108,9 @@ export const Scoreboard = memo(function Scoreboard({
                     >
                       {ours.remainingComfort}
                     </span>
-                    <span className="text-[#CBD5E1] mx-0.5">/</span>
+                    <span className="mx-1 font-sans text-[9.5px] font-semibold text-[#94A3B8]">
+                      vs
+                    </span>
                     <span
                       className={
                         oppTight

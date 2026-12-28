@@ -2,13 +2,17 @@ package com.drift.plugin.inspection
 
 import com.drift.plugin.engine.DRiftCoachPackAnalyzer
 import com.intellij.codeInsight.completion.*
+import com.intellij.codeInsight.lookup.LookupElement
 import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.icons.AllIcons
 import com.intellij.json.JsonLanguage
+import com.intellij.json.psi.JsonArray
+import com.intellij.json.psi.JsonFile
 import com.intellij.json.psi.JsonNumberLiteral
 import com.intellij.json.psi.JsonObject
 import com.intellij.json.psi.JsonProperty
 import com.intellij.json.psi.JsonStringLiteral
+import com.intellij.openapi.project.DumbAware
 import com.intellij.patterns.PlatformPatterns
 import com.intellij.util.ProcessingContext
 import java.nio.file.Path
@@ -16,13 +20,14 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Fearless-Aware 173-Champion Live Autocomplete inside `*.drift.json` Coach Packs!
- * Pressing Ctrl+Space inside `"top" | "jungle" | "mid" | "bot" | "support"` under `ourPicks`
- * or `oppExpected` filters out champions already burned under Hard Fearless rules in earlier/other
- * games, ranks starter proven comfort + role-legal meta champions first, and works 100% offline
- * using workspace `web/public/data/` or the plugin's bundled 173-champion Patch 16.24.1 model.
+ * DumbAware, Fearless-Aware 173-Champion Live Autocomplete inside `*.drift.json` Coach Packs!
+ * Pressing Ctrl+Space inside `"top" | "jungle" | "mid" | "bot" | "support"` VALUE strings under
+ * `ourPicks` or `oppExpected` filters out champions already burned under Hard Fearless rules
+ * (with fault-tolerant PSI fallback during mid-edit malformed JSON), ranks starter proven comfort
+ * + role-legal meta champions first, handles all 19 punctuation/multi-word champions (`K'Sante`,
+ * `Lee Sin`, `Dr. Mundo`, `Nunu & Willump`, etc.) cleanly, and works 100% offline.
  */
-class DRiftChampionCompletionContributor : CompletionContributor() {
+class DRiftChampionCompletionContributor : CompletionContributor(), DumbAware {
 
     init {
         extend(
@@ -49,6 +54,8 @@ class DRiftChampionCompletionContributor : CompletionContributor() {
                     val position = parameters.position
                     val literal = position.parent as? JsonStringLiteral ?: return
                     val prop = literal.parent as? JsonProperty ?: return
+                    // Strictly complete JSON property VALUES, never property KEYS like `"mid"`!
+                    if (prop.value !== literal) return
                     val roleName = prop.name
                     if (roleName !in DRiftCoachPackAnalyzer.ROLES) return
 
@@ -71,8 +78,10 @@ class DRiftChampionCompletionContributor : CompletionContributor() {
                     val originalText = file.text
                     val pack = DRiftCoachPackAnalyzer.parseCoachPack(originalText)
 
-                    // Collect every champion already burned in other games or other slots of this game
+                    // Collect every champion already burned in other games or other slots of this game.
+                    // Falls back to fault-tolerant PSI walk if JSON is temporarily malformed mid-edit!
                     val burned = HashSet<String>()
+                    var teamId: String? = if (sideField == "ourPicks") pack?.ourTeamId else pack?.oppTeamId
                     if (pack != null) {
                         for (gp in pack.bo5Plans) {
                             for ((r, ch) in gp.ourPicks) {
@@ -84,14 +93,51 @@ class DRiftChampionCompletionContributor : CompletionContributor() {
                                 if (ch.isNotBlank()) burned.add(ch)
                             }
                         }
+                    } else {
+                        val rootObj = (file as? JsonFile)?.topLevelValue as? JsonObject
+                        if (rootObj != null) {
+                            val idKey = if (sideField == "ourPicks") "ourTeamId" else "oppTeamId"
+                            teamId = (rootObj.findProperty(idKey)?.value as? JsonStringLiteral)?.value
+                            val plansArr = rootObj.findProperty("bo5Plans")?.value as? JsonArray
+                            for (gVal in plansArr?.valueList.orEmpty()) {
+                                val gObj = gVal as? JsonObject ?: continue
+                                val gNum = (gObj.findProperty("gameNumber")?.value as? JsonNumberLiteral)
+                                    ?.value?.toInt() ?: -1
+                                for (sf in listOf("ourPicks", "oppExpected")) {
+                                    val sObj = gObj.findProperty(sf)?.value as? JsonObject ?: continue
+                                    for (rp in sObj.propertyList) {
+                                        if (gNum == currentGameNum && sf == sideField && rp.name == roleName) continue
+                                        val chVal = (rp.value as? JsonStringLiteral)?.value?.trim().orEmpty()
+                                        if (chVal.isNotEmpty() && !chVal.contains(CompletionUtilCore.DUMMY_IDENTIFIER_TRIMMED)) {
+                                            burned.add(chVal)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
-                    val teamId = if (sideField == "ourPicks") pack?.ourTeamId else pack?.oppTeamId
-                    val teamDossier = if (dataDir != null && !teamId.isNullOrBlank()) {
+                    val teamDossier = if (!teamId.isNullOrBlank()) {
                         DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, teamId)
                     } else null
                     val starterPoolMap = teamDossier?.activeLineup?.get(roleName)?.pool
                         ?.associateBy { it.champion } ?: emptyMap()
+
+                    // Full-literal prefix matcher + clean replacement InsertHandler so `K'S<caret>`,
+                    // `Lee <caret>`, `Dr. <caret>`, `Nunu & <caret>` never corrupt into `K'K'Sante`!
+                    val rawLit = literal.text
+                    val contentStart = literal.textRange.startOffset + (if (rawLit.startsWith("\"")) 1 else 0)
+                    val fullPrefix = (if (rawLit.startsWith("\"")) rawLit.substring(1) else rawLit)
+                        .substringBefore(CompletionUtilCore.DUMMY_IDENTIFIER_TRIMMED)
+                        .substringBefore('"')
+                    val customResult = result.withPrefixMatcher(PlainPrefixMatcher(fullPrefix, true))
+                    val fullLiteralInsertHandler = InsertHandler<LookupElement> { insCtx, item ->
+                        val start = minOf(contentStart, insCtx.startOffset).coerceAtLeast(0)
+                        val end = insCtx.tailOffset.coerceAtLeast(start)
+                        val inserted = item.lookupString
+                        insCtx.document.replaceString(start, end, inserted)
+                        insCtx.editor.caretModel.moveToOffset(start + inserted.length)
+                    }
 
                     val roleUpper = roleName.uppercase(Locale.ROOT)
                     for ((champName, cm) in model.champions) {
@@ -125,8 +171,9 @@ class DRiftChampionCompletionContributor : CompletionContributor() {
                             .withTailText(tail, true)
                             .withTypeText(typeText, true)
                             .withBoldness(isComfort)
+                            .withInsertHandler(fullLiteralInsertHandler)
 
-                        result.addElement(PrioritizedLookupElement.withPriority(element, priority))
+                        customResult.addElement(PrioritizedLookupElement.withPriority(element, priority))
                     }
                 }
             }

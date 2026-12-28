@@ -418,7 +418,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                 {isProvenComfort && (
                   <span
                     aria-hidden="true"
-                    className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${
+                    className={`avatar-status-dot absolute -top-0.5 -right-0.5 z-10 h-2.5 w-2.5 rounded-full ${
                       isBanTurn ? "bg-[#E11D48]" : "bg-[#059669]"
                     }`}
                   />
@@ -426,7 +426,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                 {isLowWrTrap && (
                   <span
                     aria-hidden="true"
-                    className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-white"
+                    className="avatar-status-dot absolute -top-0.5 -right-0.5 z-10 h-2.5 w-2.5 rounded-full bg-amber-400"
                   />
                 )}
               </div>
@@ -501,7 +501,10 @@ export const ChampionGrid = memo(function ChampionGrid({
       <div className="border-t border-[#EEF0F4] pt-2.5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            <div className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-0.5 text-[11px] font-bold text-[#B45309]">
+            <div
+              title="Champions already played in prior games of this Hard Fearless series — locked out for both teams"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-0.5 text-[11px] font-bold text-[#B45309]"
+            >
               <Lock className="h-3 w-3" />
               <span>
                 {t(locale, "fearless_vault")} ({vaultEconomy.uniqueBurned.length})

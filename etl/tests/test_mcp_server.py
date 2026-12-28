@@ -1,8 +1,8 @@
 """
 Automated verification tests for the read-only d-Rift MCP Server (`drift_etl.mcp_server`
 and `scripts/drift_mcp.py`), including JSON-RPC 2.0 protocol conformance, path-traversal
-safety, pro scouting accuracy, Hard Fearless role pinch, and 24/24 golden parity against
-`validation_report.json`.
+safety, pro scouting accuracy, Hard Fearless role pinch, V2 RoFS/Patch/Outcome/Bo5-Lint
+tools, and 40/40 golden parity against `validation_report.json`.
 """
 
 from __future__ import annotations
@@ -60,6 +60,10 @@ def test_mcp_jsonrpc_handshake_and_error_handling(mcp_server: DRiftMcpServer) ->
         "predict_draft_turn",
         "lookup_champion_intel",
         "get_validation_proof",
+        "analyze_rofs_minimax",
+        "get_patch_intel",
+        "evaluate_draft_outcome",
+        "lint_bo5_plan",
     }
     for t in tools:
         assert t["inputSchema"]["type"] == "object"
@@ -106,7 +110,7 @@ def test_mcp_stdio_subprocess_roundtrip() -> None:
     lines = [json.loads(line) for line in proc.stdout.strip().splitlines() if line.strip()]
     assert len(lines) == 3
     assert lines[0]["id"] == 1 and lines[0]["result"]["serverInfo"]["name"] == "d-rift-scouting-mcp"
-    assert lines[1]["id"] == 2 and len(lines[1]["result"]["tools"]) == 6
+    assert lines[1]["id"] == 2 and len(lines[1]["result"]["tools"]) == 10
     assert lines[2]["error"]["code"] == -32700
 
 
@@ -611,7 +615,7 @@ def test_mcp_pure_stdlib_zero_numpy_shorthands_and_strict_board_validation(
         "from drift_etl.mcp_server import DRiftMcpServer; "
         f"srv = DRiftMcpServer(data_dir=__import__('pathlib').Path(r'{PUBLIC_DATA_DIR}')); "
         "res = srv.handle_request({'jsonrpc':'2.0','id':1,'method':'tools/list','params':{}}); "
-        "assert len(res['result']['tools']) == 6; "
+        "assert len(res['result']['tools']) == 10; "
         "print('PURE_STDLIB_OK')"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=15, check=False)
@@ -707,9 +711,9 @@ def test_mcp_sprint4_jsonrpc_conformance_diacritics_and_data_dir(
 def test_mcp_round2_reverse_h2h_ban_bounds_jsonrpc_and_annotations(
     mcp_server: DRiftMcpServer,
 ) -> None:
-    # 1. All 6 tools expose readOnlyHint / idempotentHint annotations
+    # 1. All 10 tools expose readOnlyHint / idempotentHint annotations
     tools = mcp_server.handle_request({"jsonrpc": "2.0", "id": 601, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 6
+    assert len(tools) == 10
     for td in tools:
         assert td.get("annotations", {}).get("readOnlyHint") is True
         assert td.get("annotations", {}).get("idempotentHint") is True
@@ -795,6 +799,176 @@ def test_mcp_round2_reverse_h2h_ban_bounds_jsonrpc_and_annotations(
     finally:
         if saved_h2h is not None:
             c9["h2h_by_opp"]["54198"] = saved_h2h
+
+
+def test_mcp_v2_tools_rofs_patch_outcome_lint_and_strict_protocol(
+    mcp_server: DRiftMcpServer,
+) -> None:
+    # 1. Protocol negotiation defaults to 2025-06-18 while preserving 2024-11-05 if requested
+    init_default = mcp_server.handle_request(
+        {"jsonrpc": "2.0", "id": 700, "method": "initialize", "params": {}}
+    )
+    assert init_default is not None
+    assert init_default["result"]["protocolVersion"] == "2025-06-18"
+
+    # 2. JSON-RPC 2.0 rejects explicit id: null with -32600
+    null_id = mcp_server.handle_request({"jsonrpc": "2.0", "id": None, "method": "ping"})
+    assert null_id is not None and null_id["error"]["code"] == -32600
+
+    # 3. scout_matchup exposes player_id on every starter; invalid acting_pids raises isError=True
+    sc = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 701,
+            "method": "tools/call",
+            "params": {"name": "scout_matchup", "arguments": {"our_team": "c9", "opponent_team": "lyon"}},
+        }
+    )
+    assert sc is not None and sc["result"]["isError"] is False
+    starters = sc["result"]["structuredContent"]["our_team"]["starters"]
+    assert all(starters[r].get("player_id") for r in ("top", "jungle", "mid", "bot", "support"))
+
+    bad_pid = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 702,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {
+                    "acting_team": "c9",
+                    "opp_team": "lyon",
+                    "action_type": "ban",
+                    "seq_num": 1,
+                    "acting_pids": ["NonExistentPlayer999"],
+                },
+            },
+        }
+    )
+    assert bad_pid is not None and bad_pid["result"]["isError"] is True
+
+    # 4. analyze_rofs_minimax preserves exact P_us(side, fp) + P_opp(!side, !fp) == 1.0000 symmetry
+    r_ab = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 703,
+            "method": "tools/call",
+            "params": {
+                "name": "analyze_rofs_minimax",
+                "arguments": {"our_team": "c9", "opponent_team": "lyon", "game_number": 1},
+            },
+        }
+    )
+    r_ba = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 704,
+            "method": "tools/call",
+            "params": {
+                "name": "analyze_rofs_minimax",
+                "arguments": {"our_team": "lyon", "opponent_team": "c9", "game_number": 1},
+            },
+        }
+    )
+    assert r_ab is not None and r_ab["result"]["isError"] is False
+    assert r_ba is not None and r_ba["result"]["isError"] is False
+    m_ab = r_ab["result"]["structuredContent"]["terminal_matrix"]
+    m_ba = r_ba["result"]["structuredContent"]["terminal_matrix"]
+    for cell_a, cell_b in (("blue_fp", "red_sp"), ("blue_sp", "red_fp"), ("red_fp", "blue_sp"), ("red_sp", "blue_fp")):
+        s = m_ab[cell_a]["our_win_prob"] + m_ba[cell_b]["our_win_prob"]
+        assert abs(s - 1.0) <= 0.0002, (cell_a, cell_b, s)
+
+    # 5. get_patch_intel queries v16.17 and LCS Split 3 cleanly
+    pi_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 705,
+            "method": "tools/call",
+            "params": {"name": "get_patch_intel", "arguments": {"patch": "16.17", "tournament": "LCS - Split 3 2026"}},
+        }
+    )
+    assert pi_resp is not None and pi_resp["result"]["isError"] is False
+    pi_sc = pi_resp["result"]["structuredContent"]
+    assert pi_sc["patch_detail"]["patch"] == "16.17"
+    assert pi_sc["patch_detail"]["games"] == 22
+    assert len(pi_sc["tournaments"]) >= 1
+
+    # 6. evaluate_draft_outcome preserves exact P(A,B) + P(B,A) == 1.0000 symmetry + CI90 bounds
+    o_ab = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 706,
+            "method": "tools/call",
+            "params": {
+                "name": "evaluate_draft_outcome",
+                "arguments": {
+                    "our_team": "c9",
+                    "opponent_team": "lyon",
+                    "our_map_side": "blue",
+                    "our_is_first_pick": True,
+                    "our_picks": ["K'Sante", "Vi", "Orianna", "Ezreal", "Rell"],
+                    "opp_picks": ["Rumble", "Xin Zhao", "Ryze", "Varus", "Alistar"],
+                },
+            },
+        }
+    )
+    o_ba = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 707,
+            "method": "tools/call",
+            "params": {
+                "name": "evaluate_draft_outcome",
+                "arguments": {
+                    "our_team": "lyon",
+                    "opponent_team": "c9",
+                    "our_map_side": "red",
+                    "our_is_first_pick": False,
+                    "our_picks": ["Rumble", "Xin Zhao", "Ryze", "Varus", "Alistar"],
+                    "opp_picks": ["K'Sante", "Vi", "Orianna", "Ezreal", "Rell"],
+                },
+            },
+        }
+    )
+    assert o_ab is not None and o_ab["result"]["isError"] is False
+    assert o_ba is not None and o_ba["result"]["isError"] is False
+    p_ab = o_ab["result"]["structuredContent"]["projected_win_prob"]
+    p_ba = o_ba["result"]["structuredContent"]["projected_win_prob"]
+    assert abs((p_ab + p_ba) - 1.0) <= 0.0002, (p_ab, p_ba)
+
+    # 7. lint_bo5_plan catches Hard Fearless duplicate + Full-AD + duplicate game line on `.drift` DSL
+    dsl_sample = (
+        "match Cloud9 Kia vs LYON\n"
+        "game 1: top Jayce | jg Vi | mid Yone | bot Ezreal | sup Pyke\n"
+        "game 2: top Gnar | jgl Wukong | mid Yone | bot Corki | sup Alistar\n"
+    )
+    lint_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 708,
+            "method": "tools/call",
+            "params": {"name": "lint_bo5_plan", "arguments": {"drift_dsl": dsl_sample}},
+        }
+    )
+    assert lint_resp is not None and lint_resp["result"]["isError"] is False
+    lint_sc = lint_resp["result"]["structuredContent"]
+    codes = {iss["code"] for iss in lint_sc["issues"]}
+    assert "DRIFT_FEARLESS_DUPLICATE" in codes
+    assert "DRIFT_FULL_AD" in codes
+    assert "DRIFT_TANKLESS" in codes
+
+    # 8. CLI rejects dangling --data-dir cleanly with exit code 2
+    script = REPO_ROOT / "scripts" / "drift_mcp.py"
+    bad_cli = subprocess.run(
+        [sys.executable, str(script), "--data-dir"],
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        timeout=15,
+        check=False,
+    )
+    assert bad_cli.returncode == 2
+
 
 
 

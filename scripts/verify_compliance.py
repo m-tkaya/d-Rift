@@ -354,7 +354,7 @@ def check_attributions(errors: list[str], warnings: list[str]) -> None:
         warnings.append("[COMP-07] AI_SHOWCASE.md not created yet (needed for $1,000 bonus prize).")
 
 
-def check_tests(errors: list[str], warnings: list[str]) -> None:
+def check_tests(errors: list[str], warnings: list[str], skip_web_tests: bool = False) -> None:
     etl_tests = REPO_ROOT / "etl" / "tests"
     if etl_tests.is_dir() and any(etl_tests.glob("test_*.py")):
         venv_candidates = [
@@ -377,8 +377,8 @@ def check_tests(errors: list[str], warnings: list[str]) -> None:
             if summary_lines:
                 print(f"  [pytest] {summary_lines[-1]}")
                 pm = re.search(r"(\d+)\s+passed", summary_lines[-1])
-                if pm and int(pm.group(1)) < 40:
-                    errors.append(f"[NFR-04] Pytest passed count dropped unexpectedly: {pm.group(1)} < 40")
+                if pm and int(pm.group(1)) < 43:
+                    errors.append(f"[NFR-04] Pytest passed count dropped unexpectedly: {pm.group(1)} < 43")
         # Verify pure-stdlib MCP server boots with zero numpy dependency
         mcp_check_code = (
             "import builtins, pathlib, sys; "
@@ -388,7 +388,7 @@ def check_tests(errors: list[str], warnings: list[str]) -> None:
             f"sys.path.insert(0, r'{REPO_ROOT / 'etl' / 'src'}'); "
             "from drift_etl.mcp_server import DRiftMcpServer; "
             f"srv = DRiftMcpServer(data_dir=pathlib.Path(r'{REPO_ROOT / 'web' / 'public' / 'data'}')); "
-            "assert len(srv.handle_request({'jsonrpc':'2.0','id':1,'method':'tools/list','params':{}})['result']['tools']) == 6"
+            "assert len(srv.handle_request({'jsonrpc':'2.0','id':1,'method':'tools/list','params':{}})['result']['tools']) == 10"
         )
         mcp_res = subprocess.run(
             [py_cmd, "-c", mcp_check_code],
@@ -403,7 +403,9 @@ def check_tests(errors: list[str], warnings: list[str]) -> None:
         warnings.append("[NFR-04] etl/tests not populated yet.")
 
     web_pkg = REPO_ROOT / "web" / "package.json"
-    if web_pkg.is_file():
+    if skip_web_tests:
+        print("  [web] skipped (--skip-web-tests; verified in dedicated web CI job)")
+    elif web_pkg.is_file():
         pkg = json.loads(web_pkg.read_text(encoding="utf-8"))
         if "test" in pkg.get("scripts", {}):
             # Enforce strict TypeScript typechecking before running Vitest
@@ -418,7 +420,7 @@ def check_tests(errors: list[str], warnings: list[str]) -> None:
             if tsc_res.returncode != 0:
                 errors.append(f"[NFR-04] TypeScript tsc --noEmit failed:\n{tsc_res.stdout}\n{tsc_res.stderr}")
             res = subprocess.run(
-                ["npm", "test", "--", "--run"],
+                ["npm", "test", "--", "--run", "--no-file-parallelism"],
                 cwd=REPO_ROOT / "web",
                 capture_output=True,
                 text=True,
@@ -432,13 +434,14 @@ def check_tests(errors: list[str], warnings: list[str]) -> None:
                 if v_lines:
                     print(f"  [vitest] {v_lines[-1]}")
                     vm = re.search(r"(\d+)\s+passed", v_lines[-1])
-                    if vm and int(vm.group(1)) < 103:
-                        errors.append(f"[NFR-04] Vitest passed count dropped unexpectedly: {vm.group(1)} < 103")
+                    if vm and int(vm.group(1)) < 112:
+                        errors.append(f"[NFR-04] Vitest passed count dropped unexpectedly: {vm.group(1)} < 112")
     else:
         warnings.append("[NFR-04] web/ not scaffolded yet.")
 
 
 def main() -> int:
+    skip_web_tests = "--skip-web-tests" in sys.argv[1:]
     errors: list[str] = []
     warnings: list[str] = []
 
@@ -447,7 +450,7 @@ def main() -> int:
     check_git_tracked_forbidden(errors)
     check_aggregated_json_sanity(errors, warnings)
     check_attributions(errors, warnings)
-    check_tests(errors, warnings)
+    check_tests(errors, warnings, skip_web_tests=skip_web_tests)
 
     print("=== d-Rift Compliance & Quality Gate ===")
     for w in warnings:

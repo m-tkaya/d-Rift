@@ -134,8 +134,12 @@ object DRiftCoachPackAnalyzer {
     private data class CachedEntry<T>(val mtimeMs: Long, val value: T)
     private val draftModelCache = ConcurrentHashMap<Path, CachedEntry<DraftModelSummary>>()
     private val teamDossierCache = ConcurrentHashMap<Path, CachedEntry<TeamDossierSummary>>()
+    private val teamsIndexCache = ConcurrentHashMap<Path, CachedEntry<Map<String, Pair<String, String>>>>()
+    private val bundledTeamDossierCache = ConcurrentHashMap<String, TeamDossierSummary>()
     @Volatile
     private var bundledDraftModelCache: DraftModelSummary? = null
+    @Volatile
+    private var bundledTeamsIndexCache: Map<String, Pair<String, String>>? = null
     private val FARM_FRAGILE_JUNGLERS: Set<String> = setOf("Lillia", "Karthus", "Viego", "Kindred", "Bel'Veth", "Shyvana", "Evelynn", "Master Yi", "Graves")
     private const val MIN_ROLE_PROB_FOR_LEGAL_BO5 = 0.15
     private const val MIN_ROLE_PROB_FOR_SWAP = 0.35
@@ -159,6 +163,7 @@ object DRiftCoachPackAnalyzer {
         "tl" to ("47363" to "Team Liquid Alienware"),
         "movistar koi" to ("47619" to "Movistar KOI"),
         "koi" to ("47619" to "Movistar KOI"),
+        "mkoi" to ("47619" to "Movistar KOI"),
         "cloud9 kia" to ("47351" to "Cloud9 Kia"),
         "cloud9" to ("47351" to "Cloud9 Kia"),
         "c9" to ("47351" to "Cloud9 Kia"),
@@ -167,6 +172,7 @@ object DRiftCoachPackAnalyzer {
         "team vitality" to ("47370" to "Team Vitality"),
         "vit" to ("47370" to "Team Vitality"),
         "giantx" to ("53168" to "GIANTX"),
+        "gx" to ("53168" to "GIANTX"),
         "fnatic" to ("47376" to "Fnatic"),
         "fnc" to ("47376" to "Fnatic"),
         "natus vincere" to ("55749" to "Natus Vincere"),
@@ -176,9 +182,11 @@ object DRiftCoachPackAnalyzer {
         "sentinels" to ("56389" to "Sentinels"),
         "sen" to ("56389" to "Sentinels"),
         "shifters" to ("52661" to "Shifters"),
+        "bds" to ("52661" to "Shifters"),
         "shopify rebellion" to ("53073" to "Shopify Rebellion"),
         "sr" to ("53073" to "Shopify Rebellion"),
         "sk gaming" to ("353" to "SK Gaming"),
+        "sk" to ("353" to "SK Gaming"),
         "team heretics" to ("47435" to "Team Heretics"),
         "th" to ("47435" to "Team Heretics"),
         "dignitas" to ("47499" to "Dignitas"),
@@ -200,13 +208,19 @@ object DRiftCoachPackAnalyzer {
         "dk" to ("48179" to "Dplus KIA"),
         "red kalunga" to ("52573" to "RED Kalunga"),
         "furia" to ("47389" to "FURIA"),
+        "fur" to ("47389" to "FURIA"),
         "pain gaming" to ("3389" to "Pain Gaming"),
+        "png" to ("3389" to "Pain Gaming"),
         "isurus" to ("54284" to "Isurus"),
+        "isg" to ("54284" to "Isurus"),
         "bnk fearx" to ("4035" to "BNK FearX"),
         "fearx" to ("4035" to "BNK FearX"),
+        "bfx" to ("4035" to "BNK FearX"),
         "leviatán" to ("47757" to "LEVIATÁN"),
         "leviatan" to ("47757" to "LEVIATÁN"),
+        "lev" to ("47757" to "LEVIATÁN"),
         "rogue" to ("106" to "Rogue"),
+        "rge" to ("106" to "Rogue"),
         "drx" to ("47961" to "DRX"),
         "oksavingsbank brion" to ("52817" to "OKSavingsBank BRION"),
         "bro" to ("52817" to "OKSavingsBank BRION"),
@@ -214,11 +228,15 @@ object DRiftCoachPackAnalyzer {
         "ns" to ("52747" to "NONGSHIM RED FORCE"),
         "fluxo w7m" to ("48070" to "Fluxo W7M"),
         "dn freecs" to ("3483" to "DN FREECS"),
+        "dnf" to ("3483" to "DN FREECS"),
         "maryville university" to ("20484" to "Maryville University"),
         "los ratones" to ("54398" to "Los Ratones"),
+        "lr" to ("54398" to "Los Ratones"),
         "zeu5 esports" to ("46113" to "Zeu5 Esports"),
+        "zeu5" to ("46113" to "Zeu5 Esports"),
         "cupid esports" to ("57774" to "Cupid Esports"),
         "karmine corp blue" to ("48007" to "Karmine Corp Blue"),
+        "kcb" to ("48007" to "Karmine Corp Blue"),
         "fuego" to ("46230" to "Fuego")
     )
 
@@ -231,30 +249,68 @@ object DRiftCoachPackAnalyzer {
         return fileName.lowercase(Locale.ROOT).endsWith(".drift")
     }
 
+    private fun parseTeamsIndexLookup(jsonText: String): Map<String, Pair<String, String>> {
+        val out = mutableMapOf<String, Pair<String, String>>()
+        runCatching {
+            val root = JsonParser.parseString(jsonText).asJsonObject
+            val teams = root.getAsJsonArray("teams") ?: return@runCatching
+            for (el in teams) {
+                if (!el.isJsonObject) continue
+                val o = el.asJsonObject
+                val tid = o.get("team_id")?.asString ?: continue
+                val tname = o.get("team_name")?.asString ?: continue
+                val pair = tid to tname
+                out[tname.lowercase(Locale.ROOT)] = pair
+                out[tid] = pair
+            }
+        }
+        return out
+    }
+
+    private fun loadBundledTeamsIndex(): Map<String, Pair<String, String>> {
+        bundledTeamsIndexCache?.let { return it }
+        val stream = DRiftCoachPackAnalyzer::class.java.classLoader
+            ?.getResourceAsStream("drift-data/teams_index.json")
+            ?: return emptyMap()
+        val text = runCatching { stream.bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrNull()
+            ?: return emptyMap()
+        return parseTeamsIndexLookup(text).also { bundledTeamsIndexCache = it }
+    }
+
+    private fun loadTeamsIndexLookup(dataDir: Path?): Map<String, Pair<String, String>> {
+        if (dataDir != null) {
+            val idxFile = dataDir.resolve("teams_index.json").toAbsolutePath().normalize()
+            if (Files.isRegularFile(idxFile)) {
+                val mtimeMs = runCatching { Files.getLastModifiedTime(idxFile).toMillis() }.getOrDefault(-1L)
+                teamsIndexCache[idxFile]?.let { cached ->
+                    if (cached.mtimeMs == mtimeMs) return cached.value
+                }
+                val parsed = runCatching { Files.readString(idxFile) }.getOrNull()?.let { parseTeamsIndexLookup(it) }
+                if (parsed != null && parsed.isNotEmpty()) {
+                    if (mtimeMs >= 0L) teamsIndexCache[idxFile] = CachedEntry(mtimeMs, parsed)
+                    return parsed
+                }
+            }
+        }
+        return loadBundledTeamsIndex()
+    }
+
+    fun isKnownTeam(rawName: String, dataDir: Path?): Boolean {
+        val cleaned = rawName.trim()
+        if (cleaned.isEmpty()) return false
+        val key = cleaned.lowercase(Locale.ROOT)
+        if (key in CANONICAL_TEAM_NAME_TO_ID) return true
+        val idx = loadTeamsIndexLookup(dataDir)
+        return key in idx || cleaned in idx
+    }
+
     fun resolveTeamIdentity(rawName: String, dataDir: Path?): Pair<String, String> {
         val cleaned = rawName.trim()
         val key = cleaned.lowercase(Locale.ROOT)
         CANONICAL_TEAM_NAME_TO_ID[key]?.let { return it }
-
-        if (dataDir != null) {
-            val idxFile = dataDir.resolve("teams_index.json")
-            if (Files.isRegularFile(idxFile)) {
-                runCatching {
-                    val root = JsonParser.parseString(Files.readString(idxFile)).asJsonObject
-                    val teams = root.getAsJsonArray("teams")
-                    if (teams != null) {
-                        for (el in teams) {
-                            val o = el.asJsonObject
-                            val tid = o.get("team_id")?.asString ?: continue
-                            val tname = o.get("team_name")?.asString ?: continue
-                            if (tname.equals(cleaned, ignoreCase = true) || tid == cleaned) {
-                                return tid to tname
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        val idx = loadTeamsIndexLookup(dataDir)
+        idx[key]?.let { return it }
+        idx[cleaned]?.let { return it }
         return cleaned to cleaned
     }
 
@@ -591,17 +647,45 @@ object DRiftCoachPackAnalyzer {
         return summary ?: loadBundledDraftModel()
     }
 
-    fun loadTeamDossier(dataDir: Path, teamId: String): TeamDossierSummary? {
+    /** Loads a bundled offline team dossier from `drift-data/teams/<teamId>.json` inside the plugin JAR. */
+    fun loadBundledTeamDossier(teamId: String): TeamDossierSummary? {
         val safeId = teamId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
         if (safeId.isEmpty()) return null
-        val file = dataDir.resolve("teams").resolve("$safeId.json").toAbsolutePath().normalize()
-        if (!Files.isRegularFile(file)) return null
-        val mtimeMs = runCatching { Files.getLastModifiedTime(file).toMillis() }.getOrDefault(-1L)
-        teamDossierCache[file]?.let { cached ->
-            if (cached.mtimeMs == mtimeMs) return cached.value
+        bundledTeamDossierCache[safeId]?.let { return it }
+        val stream = DRiftCoachPackAnalyzer::class.java.classLoader
+            ?.getResourceAsStream("drift-data/teams/$safeId.json")
+            ?: return null
+        val text = runCatching { stream.bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrNull()
+            ?: return null
+        return parseTeamDossierJson(text, safeId)?.also { bundledTeamDossierCache[safeId] = it }
+    }
+
+    fun loadTeamDossier(dataDir: Path?, teamId: String): TeamDossierSummary? {
+        val safeId = teamId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+        if (safeId.isEmpty()) return null
+        if (dataDir != null) {
+            val file = dataDir.resolve("teams").resolve("$safeId.json").toAbsolutePath().normalize()
+            if (Files.isRegularFile(file)) {
+                val mtimeMs = runCatching { Files.getLastModifiedTime(file).toMillis() }.getOrDefault(-1L)
+                teamDossierCache[file]?.let { cached ->
+                    if (cached.mtimeMs == mtimeMs) return cached.value
+                }
+                val summary = runCatching { Files.readString(file) }.getOrNull()
+                    ?.let { parseTeamDossierJson(it, safeId) }
+                if (summary != null) {
+                    if (mtimeMs >= 0L) {
+                        teamDossierCache[file] = CachedEntry(mtimeMs, summary)
+                    }
+                    return summary
+                }
+            }
         }
+        return loadBundledTeamDossier(safeId)
+    }
+
+    private fun parseTeamDossierJson(jsonText: String, safeId: String): TeamDossierSummary? {
         return try {
-            val root = JsonParser.parseString(Files.readString(file)).asJsonObject
+            val root = JsonParser.parseString(jsonText).asJsonObject
             val teamName = root.get("team_name")?.asString ?: safeId
             val elo = root.get("elo")?.asDouble ?: 1500.0
             val headCoach = root.getAsJsonObject("coach_dna")
@@ -699,7 +783,7 @@ object DRiftCoachPackAnalyzer {
                 ?.asDouble ?: 0.0
 
             val tierStr = root.get("tier")?.asString ?: "tier1"
-            val summary = TeamDossierSummary(
+            TeamDossierSummary(
                 teamId = safeId,
                 teamName = teamName,
                 elo = elo,
@@ -711,10 +795,6 @@ object DRiftCoachPackAnalyzer {
                 activeHighVolumeBanRates = activeHighVolBanRates,
                 tier = tierStr
             )
-            if (mtimeMs >= 0L) {
-                teamDossierCache[file] = CachedEntry(mtimeMs, summary)
-            }
-            summary
         } catch (_: Exception) {
             null
         }
@@ -727,8 +807,8 @@ object DRiftCoachPackAnalyzer {
 
     fun analyzePack(pack: CoachPack, dataDir: Path?): CoachPackAnalysisReport {
         val model = dataDir?.let { loadDraftModel(it) } ?: loadBundledDraftModel()
-        val ourTeam = dataDir?.let { loadTeamDossier(it, pack.ourTeamId) }
-        val oppTeam = dataDir?.let { loadTeamDossier(it, pack.oppTeamId) }
+        val ourTeam = loadTeamDossier(dataDir, pack.ourTeamId)
+        val oppTeam = loadTeamDossier(dataDir, pack.oppTeamId)
 
         val allPlanned = mutableSetOf<String>()
         for (gp in pack.bo5Plans) {
@@ -2212,7 +2292,7 @@ object DRiftCoachPackAnalyzer {
                             sideField = "ourPicks",
                             role = prioRole,
                             champion = gp.ourPicks[prioRole].orEmpty(),
-                            message = "3 losing lanes in Game ${gp.gameNumber} (0 early prio across TOP/MID/BOT) — cannot contest 2:55 Scuttle or 8:00 Voidgrubs.",
+                            message = "3 losing lanes in Game ${gp.gameNumber} (0 early prio across TOP/MID/BOT) — cannot contest early Scuttle or Voidgrubs.",
                             suggestedSwaps = swaps
                         )
                     )

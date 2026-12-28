@@ -204,4 +204,120 @@ class DRiftCoachPackInspectionTest : BasePlatformTestCase() {
             top15.any { it in setOf("Azir", "Syndra", "Viktor", "Ahri", "Aurora", "Hwei", "Cassiopeia", "Yone", "Sylas") }
         )
     }
+
+    fun testJsonSpecialCharCompletionAndKeyGuardAndMalformedJsonFallback() {
+        // 1. Punctuation & multi-word champions insert cleanly without prefix duplication
+        val ksanteJson = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "K'S<caret>", "jungle": "Lee Sin", "mid": "Orianna", "bot": "Ezreal", "support": "Karma" },
+                  "oppExpected": { "top": "Rumble", "jungle": "Vi", "mid": "Ryze", "bot": "Varus", "support": "Nautilus" }
+                }
+              ]
+            }
+        """.trimIndent()
+        myFixture.configureByText("ksante.drift.json", ksanteJson)
+        val kEls = myFixture.completeBasic()
+        if (kEls != null) {
+            val item = kEls.firstOrNull { it.lookupString == "K'Sante" }
+            assertNotNull("Expected K'Sante in JSON completion", item)
+            myFixture.lookup.currentItem = item
+            myFixture.finishLookup('\n')
+        }
+        assertTrue("Expected clean '\"top\": \"K'Sante\"', got:\n${myFixture.file.text}", myFixture.file.text.contains("\"top\": \"K'Sante\""))
+        assertFalse("Duplicated K'K' prefix detected", myFixture.file.text.contains("K'K'"))
+
+        val leeJson = ksanteJson.replace("\"top\": \"K'S<caret>\"", "\"top\": \"Ornn\"").replace("\"jungle\": \"Lee Sin\"", "\"jungle\": \"Lee <caret>\"")
+        myFixture.configureByText("leesin.drift.json", leeJson)
+        val lEls = myFixture.completeBasic()
+        if (lEls != null) {
+            val item = lEls.firstOrNull { it.lookupString == "Lee Sin" }
+            assertNotNull("Expected Lee Sin in JSON completion", item)
+            myFixture.lookup.currentItem = item
+            myFixture.finishLookup('\n')
+        }
+        assertTrue("Expected clean '\"jungle\": \"Lee Sin\"', got:\n${myFixture.file.text}", myFixture.file.text.contains("\"jungle\": \"Lee Sin\""))
+
+        // 2. Caret inside JSON property KEY ("m<caret>id") must NOT pop champion completions
+        val keyJson = ksanteJson.replace("\"mid\": \"Orianna\"", "\"m<caret>id\": \"Orianna\"").replace("K'S<caret>", "Ornn")
+        myFixture.configureByText("key-guard.drift.json", keyJson)
+        myFixture.completeBasic()
+        assertFalse(
+            "Champion completion must never trigger on JSON property keys",
+            (myFixture.lookupElementStrings ?: emptyList()).contains("Azir")
+        )
+
+        // 3. Mid-edit malformed JSON (trailing comma) still filters Game 1 burned Orianna via PSI fallback
+        val malformedJson = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "oppTeamId": "54198",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "K'Sante", "mid": "Orianna" },
+                  "oppExpected": { "mid": "Ryze" }
+                },
+                {
+                  "gameNumber": 2,
+                  "ourPicks": { "mid": "<caret>", },
+                  "oppExpected": {}
+                }
+              ]
+            }
+        """.trimIndent()
+        myFixture.configureByText("malformed.drift.json", malformedJson)
+        myFixture.completeBasic()
+        val malStrings = myFixture.lookupElementStrings ?: emptyList()
+        assertTrue("Expected completions even on mid-edit malformed JSON", malStrings.size > 100)
+        assertFalse("Burned Game 1 Orianna must still be excluded mid-edit", malStrings.contains("Orianna"))
+        assertFalse("Burned Game 1 Ryze must still be excluded mid-edit", malStrings.contains("Ryze"))
+    }
+
+    fun testJsonGutterLineMarkerAttachesStrictlyToValueNotPropertyKey() {
+        val packJson = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351",
+              "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198",
+              "oppTeamName": "LYON",
+              "bo5Plans": [
+                {
+                  "gameNumber": 1,
+                  "ourPicks": { "top": "K'Sante", "jungle": "Sejuani", "mid": "Orianna", "bot": "Ezreal", "support": "Karma" },
+                  "oppExpected": { "top": "Rumble", "jungle": "Vi", "mid": "Ryze", "bot": "Varus", "support": "Nautilus" }
+                },
+                {
+                  "gameNumber": 2,
+                  "ourPicks": { "top": "Gnar", "jungle": "Wukong", "mid": "Orianna", "bot": "Corki", "support": "Alistar" },
+                  "oppExpected": { "top": "Ambessa", "jungle": "Xin Zhao", "mid": "Taliyah", "bot": "Kai'Sa", "support": "Rell" }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val psiFile = myFixture.configureByText("gutter-target.drift.json", packJson)
+        val provider = DRiftCoachPackLineMarkerProvider()
+        val allLeafs = PsiTreeUtil.collectElements(psiFile) { it.firstChild == null }.toList()
+        val markers = mutableListOf<com.intellij.codeInsight.daemon.LineMarkerInfo<*>>()
+        provider.collectSlowLineMarkers(allLeafs, markers)
+
+        val fearlessMarkers = markers.filter { (it.lineMarkerTooltip ?: "").contains("Hard Fearless violation") }
+        assertEquals("Expected exactly 1 Hard Fearless gutter marker", 1, fearlessMarkers.size)
+        val targetText = fearlessMarkers.single().element?.text
+        assertEquals(
+            "Gutter LineMarkerInfo MUST attach to JSON value '\"Orianna\"', never property key '\"mid\"'",
+            "\"Orianna\"",
+            targetText
+        )
+    }
 }

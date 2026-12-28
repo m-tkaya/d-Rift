@@ -649,6 +649,13 @@ samp {
   color: #c4b5fd;
 }
 
+.avatar-status-dot {
+  box-shadow: 0 0 0 2px #ffffff;
+}
+.obsidian-dark-scope .avatar-status-dot {
+  box-shadow: 0 0 0 2px #11151d;
+}
+
 /* Instant Light <-> Dark switch with zero 150ms white-on-white transition flash */
 .theme-switching *,
 .theme-switching *::before,

@@ -111,7 +111,7 @@ def _export_live_model_tables(
 ) -> dict[str, Any]:
     # Export Final Trained Matrices for Bit-for-Bit Backtest === Live Parity in TypeScript!
     final_meta_pick, final_meta_ban, final_meta_pres, final_meta_fp1 = hist.patch_meta_scores("")
-    # If caller supplied team-capped Tier-1 2026 meta override (140 Tier-1 games, <=15%/team), use it cleanly!
+    # If caller supplied team-capped Tier-1 2026 meta override (80 Tier-1 games, <=15%/team), use it cleanly!
     if tier1_meta_override:
         t1_pk = tier1_meta_override.get("pick", {})
         t1_bn = tier1_meta_override.get("ban", {})

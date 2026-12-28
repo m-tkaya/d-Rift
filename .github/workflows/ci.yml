@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: drift-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -41,6 +45,12 @@ jobs:
             if (txt.includes(".local-data")) { console.error(".local-data leaked into NFT trace!"); process.exit(1); }
             console.log("NFT_CLEAN: 0 .local-data references in /api/film server trace");
           '
+      - name: Cache Playwright Chromium browser
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
       - name: Install Playwright Chromium for E2E verification
         run: npx playwright install --with-deps chromium
       - name: Run Playwright E2E suite against Next.js production build
@@ -55,19 +65,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: etl/pyproject.toml
       - name: Install d-Rift ETL + dev deps
         run: pip install -e "./etl[dev]"
-      - name: Setup Node for full compliance gate
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Install web deps for compliance gate
-        working-directory: web
-        run: npm ci
-      - name: Run Automated Hackathon Compliance & Quality Gate (Pytest + Vitest + License + <4MB)
-        run: python scripts/verify_compliance.py
+      - name: Run Automated Hackathon Compliance & Quality Gate (Pytest + MCP + License + <4 MiB)
+        run: python scripts/verify_compliance.py --skip-web-tests
 
   qodana:
     name: JetBrains Qodana Static Analysis
@@ -99,7 +102,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
       - name: Run Kotlin JUnit 5 tests, structure checks & build installable JetBrains plugin (.zip)
         run: |
           chmod +x gradlew
           ./gradlew test buildPlugin verifyPluginProjectConfiguration verifyPluginStructure --no-daemon
+      - name: Upload built JetBrains plugin (.zip) artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: d-rift-jetbrains-plugin-zip
+          path: jetbrains-plugin/build/distributions/*.zip
+          if-no-files-found: error

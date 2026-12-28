@@ -2552,6 +2552,7 @@ export function DRiftApp({
                 ourLineup={ourLineup}
                 oppLineup={oppLineup}
                 onOpenTeamPicker={(side) => setGlobalSwitcherSide(side)}
+                onOpenFilmRoom={handleOpenFilmRoom}
                 onSelectOurTeam={handleSelectOurTeam}
                 onSelectOppTeam={handleSelectOppTeam}
                 onSwapTeams={handleSwapTeams}

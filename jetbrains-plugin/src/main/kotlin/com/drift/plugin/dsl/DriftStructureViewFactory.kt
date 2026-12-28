@@ -7,6 +7,7 @@ import com.intellij.ide.util.treeView.smartTree.TreeElement
 import com.intellij.lang.PsiStructureViewFactory
 import com.intellij.navigation.ItemPresentation
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.project.DumbAware
 import com.intellij.psi.NavigatablePsiElement
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
@@ -16,7 +17,7 @@ import java.util.Locale
  * Native JetBrains Structure View (`Alt+7`) for `.drift` files:
  * renders Match Header -> Game 1..5 / Opp 1..5 -> Role: Champion navigable tree.
  */
-class DriftStructureViewFactory : PsiStructureViewFactory {
+class DriftStructureViewFactory : PsiStructureViewFactory, DumbAware {
     override fun getStructureViewBuilder(psiFile: PsiFile): StructureViewBuilder? {
         val driftFile = psiFile as? DriftFile ?: return null
         return object : TreeBasedStructureViewBuilder() {

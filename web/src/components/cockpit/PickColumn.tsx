@@ -1,14 +1,16 @@
 "use client";
 
 import React, { memo, useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Ban, Lock, X } from "lucide-react";
+import { ArrowLeftRight, Ban, ChevronDown, Film, Flame, Lock, Swords, X } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
 import { OrderBadge, RoleIcon, SideBadge, TeamCrest } from "../TacticalPrimitives";
 import { assignPickSlotRoles, ROLES, type ResolvedPickRole } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
+import type { LaneMatchupRead } from "@/lib/pro-coach";
 import type {
   DraftModelBundle,
   DraftTurnSlot,
+  FilmRoomQuery,
   Locale,
   MapSide,
   PlayerProfile,
@@ -20,6 +22,10 @@ interface PickColumnProps {
   side: "our" | "opp";
   team: TeamDossier;
   lineup?: Record<Role, PlayerProfile>;
+  oppTeam?: TeamDossier;
+  oppLineup?: Record<Role, PlayerProfile>;
+  laneMatchups?: LaneMatchupRead[];
+  onOpenFilmRoom?: (q: FilmRoomQuery) => void;
   mapSide: MapSide;
   isFirstPick: boolean;
   pickSlots: Array<{ s: DraftTurnSlot; i: number }>;
@@ -41,6 +47,10 @@ export const PickColumn = memo(function PickColumn({
   side,
   team,
   lineup,
+  oppTeam,
+  oppLineup,
+  laneMatchups,
+  onOpenFilmRoom,
   mapSide,
   isFirstPick,
   pickSlots,
@@ -58,17 +68,22 @@ export const PickColumn = memo(function PickColumn({
   locale,
 }: PickColumnProps) {
   const [openFlexChamp, setOpenFlexChamp] = useState<string | null>(null);
+  const [openIntelChamp, setOpenIntelChamp] = useState<string | null>(null);
   const columnRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!openFlexChamp) return;
+    if (!openFlexChamp && !openIntelChamp) return;
     const onDocDown = (e: MouseEvent) => {
       if (columnRef.current && !columnRef.current.contains(e.target as Node)) {
         setOpenFlexChamp(null);
+        setOpenIntelChamp(null);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenFlexChamp(null);
+      if (e.key === "Escape") {
+        setOpenFlexChamp(null);
+        setOpenIntelChamp(null);
+      }
     };
     document.addEventListener("mousedown", onDocDown);
     document.addEventListener("keydown", onKey);
@@ -76,13 +91,16 @@ export const PickColumn = memo(function PickColumn({
       document.removeEventListener("mousedown", onDocDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [openFlexChamp]);
+  }, [openFlexChamp, openIntelChamp]);
 
   useEffect(() => {
     if (openFlexChamp && !pickSlots.some(({ i }) => actions[i] === openFlexChamp)) {
       setOpenFlexChamp(null);
     }
-  }, [openFlexChamp, pickSlots, actions]);
+    if (openIntelChamp && !pickSlots.some(({ i }) => actions[i] === openIntelChamp)) {
+      setOpenIntelChamp(null);
+    }
+  }, [openFlexChamp, openIntelChamp, pickSlots, actions]);
 
   const isOpp = side === "opp";
   const isBlue = mapSide === "blue";
@@ -135,7 +153,7 @@ export const PickColumn = memo(function PickColumn({
               e.stopPropagation();
               onClearSlot(i);
             }}
-            className="absolute -top-1.5 -right-1.5 z-20 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-[#DC2626] text-white opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-[#B91C1C] transition-opacity cursor-pointer"
+            className="absolute -top-1.5 -right-1.5 z-20 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-[#DC2626] text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#B91C1C] transition-opacity cursor-pointer"
           >
             <X className="h-2.5 w-2.5" />
           </button>
@@ -193,6 +211,12 @@ export const PickColumn = memo(function PickColumn({
             const resolved = ch ? resolvedPicks.find((r) => r.champion === ch) : undefined;
             const displayRole: Role = slotRoles[slotOrderIdx];
             const starterForRole = ch ? activeLineup?.[displayRole] : undefined;
+            const poolHit = ch && starterForRole
+              ? starterForRole.pool.find((p) => p.champion === ch)
+              : undefined;
+            const oppStarterForRole = ch ? oppLineup?.[displayRole] : undefined;
+            const laneRead = ch ? laneMatchups?.find((m) => m.role === displayRole) : undefined;
+            const opposingChamp = laneRead ? (isOpp ? laneRead.ourChamp : laneRead.oppChamp) : null;
 
             const hasFreeRolePicker = Boolean(ch && onSetFlexRole);
             const canLegacyFlexSwap = Boolean(
@@ -203,10 +227,12 @@ export const PickColumn = memo(function PickColumn({
             );
             const showFlexButton = hasFreeRolePicker || canLegacyFlexSwap;
             const isFlexMenuOpen = Boolean(hasFreeRolePicker && ch && openFlexChamp === ch);
+            const isIntelOpen = Boolean(ch && openIntelChamp === ch);
 
             const handleRoleBadgeClick = (e: React.MouseEvent) => {
               e.stopPropagation();
               if (!ch) return;
+              setOpenIntelChamp(null);
               if (onSetFlexRole) {
                 setOpenFlexChamp((prev) => (prev === ch ? null : ch));
               } else if (canLegacyFlexSwap) {
@@ -214,10 +240,17 @@ export const PickColumn = memo(function PickColumn({
               }
             };
 
+            const handleIntelToggle = (e: React.MouseEvent) => {
+              e.stopPropagation();
+              if (!ch) return;
+              setOpenFlexChamp(null);
+              setOpenIntelChamp((prev) => (prev === ch ? null : ch));
+            };
+
             const flexButtonTitle = hasFreeRolePicker
-              ? `Assign any of 5 roles for ${ch}${
+              ? `Lane Swap — assign ${ch} to any lane (swaps automatically with current lane champion)${
                   resolved && resolved.viableRoles.length >= 2
-                    ? ` (standard: ${resolved.viableRoles.map((r) => roleLabel(r, locale)).join(" / ")})`
+                    ? ` · standard: ${resolved.viableRoles.map((r) => roleLabel(r, locale)).join(" / ")}`
                     : ""
                 }`
               : `${t(locale, "flex_swap_hint")} (${(resolved?.viableRoles ?? [displayRole])
@@ -231,27 +264,19 @@ export const PickColumn = memo(function PickColumn({
                 aria-expanded={hasFreeRolePicker ? isFlexMenuOpen : undefined}
                 onClick={handleRoleBadgeClick}
                 title={flexButtonTitle}
-                className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-px text-[9px] font-bold cursor-pointer transition-colors ${
+                className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-px text-[9px] font-bold cursor-pointer transition-colors ${
                   resolved?.manualOverride || isFlexMenuOpen
                     ? "border-[#6D28D9]/55 bg-[#F5F3FF] text-[#6D28D9]"
-                    : resolved && resolved.viableRoles.length >= 2
-                      ? "border-[#CBD5E1] bg-[#F8F9FB] text-[#334155] hover:border-[#6D28D9] hover:text-[#6D28D9]"
-                      : "border-[#E2E5EC] bg-[#F8F9FB] text-[#64748B] hover:border-[#6D28D9] hover:text-[#6D28D9]"
+                    : "border-[#CBD5E1] bg-[#F8F9FB] text-[#334155] hover:border-[#6D28D9] hover:text-[#6D28D9]"
                 }`}
               >
-                {isOpp &&
-                  (resolved?.manualOverride ? (
-                    <Lock className="h-2.5 w-2.5" />
-                  ) : (
-                    <ArrowLeftRight className="h-2.5 w-2.5" />
-                  ))}
+                {resolved?.manualOverride ? (
+                  <Lock className="h-2.5 w-2.5" />
+                ) : (
+                  <ArrowLeftRight className="h-2.5 w-2.5 opacity-80" />
+                )}
                 <span>{roleLabel(displayRole, locale)}</span>
-                {!isOpp &&
-                  (resolved?.manualOverride ? (
-                    <Lock className="h-2.5 w-2.5" />
-                  ) : (
-                    <ArrowLeftRight className="h-2.5 w-2.5" />
-                  ))}
+                <ChevronDown className="h-2.5 w-2.5 opacity-70" />
               </button>
             );
 
@@ -270,7 +295,7 @@ export const PickColumn = memo(function PickColumn({
                   }
                 }}
                 className={`group relative h-[66px] w-full rounded-xl border px-3 transition-[border-color,background-color,box-shadow,transform] duration-150 cursor-pointer flex items-center ${
-                  isFlexMenuOpen ? "z-30" : ""
+                  isFlexMenuOpen || isIntelOpen ? "z-40" : ""
                 } ${isOpp ? "text-right justify-end" : "text-left"} ${
                   ch ? "slot-lock-flash " : ""
                 }${
@@ -294,7 +319,7 @@ export const PickColumn = memo(function PickColumn({
                     }}
                     className={`absolute top-1.5 ${
                       isOpp ? "left-1.5" : "right-1.5"
-                    } z-20 flex h-5 w-5 items-center justify-center rounded-full border border-[#E2E5EC] bg-white text-[#64748B] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:border-[#DC2626] hover:bg-[#DC2626] hover:text-white transition-all cursor-pointer shadow-xs`}
+                    } z-20 flex h-5 w-5 items-center justify-center rounded-full border border-[#E2E5EC] bg-white text-[#64748B] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:border-[#DC2626] hover:bg-[#DC2626] hover:text-white transition-all cursor-pointer shadow-xs`}
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -405,8 +430,42 @@ export const PickColumn = memo(function PickColumn({
                       {ch || (isAct ? "Any Open Role" : "Open Pick Slot")}
                     </div>
                     {ch && starterForRole ? (
-                      <div className="truncate text-[11px] font-medium text-[#64748B] leading-tight">
-                        {starterForRole.player_name}
+                      <div
+                        className={`flex items-center gap-1 text-[11px] font-medium text-[#64748B] leading-tight min-w-0 ${
+                          isOpp ? "justify-end" : ""
+                        }`}
+                      >
+                        <span className="truncate">{starterForRole.player_name}</span>
+                        <button
+                          type="button"
+                          data-testid={`pick-intel-btn-${side}-${slotOrderIdx}`}
+                          aria-expanded={isIntelOpen}
+                          aria-label={`Inspect ${starterForRole.player_name} on ${ch} stats & matchup`}
+                          title="Open GRID player & matchup intel"
+                          onClick={handleIntelToggle}
+                          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px font-mono text-[9.5px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                            isIntelOpen
+                              ? "bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]"
+                              : poolHit && poolHit.games > 0
+                                ? poolHit.raw_wr >= 0.55
+                                  ? "text-[#047857] hover:bg-[#ECFDF5]"
+                                  : poolHit.raw_wr < 0.45 && poolHit.games >= 3
+                                    ? "text-[#B45309] hover:bg-[#FFFBEB]"
+                                    : "text-[#475569] hover:bg-[#F1F5F9]"
+                                : "text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#475569]"
+                          }`}
+                        >
+                          <span>
+                            {poolHit && poolHit.games > 0
+                              ? `${poolHit.wins}W–${poolHit.games - poolHit.wins}L`
+                              : "0g"}
+                          </span>
+                          <ChevronDown
+                            className={`h-2.5 w-2.5 transition-transform ${
+                              isIntelOpen ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
                       </div>
                     ) : !ch && isAct && openRolesSummary ? (
                       <div className="truncate font-mono text-[10px] font-medium text-[#64748B] leading-tight">
@@ -416,11 +475,11 @@ export const PickColumn = memo(function PickColumn({
                   </div>
                 </div>
 
-                {/* Free 5-Role Manual Flex Selector Inline Popover */}
+                {/* Free 5-Role Manual Lane Swap Popover */}
                 {isFlexMenuOpen && ch && onSetFlexRole && (
                   <div
                     role="menu"
-                    aria-label={`Assign role for ${ch}`}
+                    aria-label={`Lane swap for ${ch}`}
                     onClick={(e) => e.stopPropagation()}
                     onKeyDown={(e) => {
                       e.stopPropagation();
@@ -430,10 +489,10 @@ export const PickColumn = memo(function PickColumn({
                       isOpp ? "right-0" : "left-0"
                     } ${
                       slotOrderIdx >= 3 ? "bottom-[calc(100%+4px)]" : "top-[calc(100%+4px)]"
-                    } z-40 w-max max-w-[290px] rounded-xl border border-[#CBD5E1] bg-white p-2 shadow-[0_18px_44px_-12px_rgba(14,16,20,0.32)] text-left`}
+                    } z-50 w-max max-w-[300px] rounded-xl border border-[#CBD5E1] bg-white p-2.5 shadow-[0_18px_44px_-12px_rgba(14,16,20,0.32)] text-left`}
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5 text-[9.5px] font-bold uppercase tracking-wider text-[#64748B]">
-                      <span className="truncate">Flex Role · {ch}</span>
+                      <span className="truncate">Lane Swap · {ch}</span>
                       {resolved?.manualOverride && (
                         <span className="inline-flex items-center gap-0.5 text-[#6D28D9] shrink-0">
                           <Lock className="h-2.5 w-2.5" />
@@ -445,12 +504,21 @@ export const PickColumn = memo(function PickColumn({
                       {ROLES.map((r) => {
                         const isActive = displayRole === r;
                         const isViable = Boolean(resolved?.viableRoles.includes(r));
+                        const rolePlayer = activeLineup?.[r]?.player_name;
+                        const occupiedBy = resolvedPicks.find(
+                          (rp) => rp.champion !== ch && rp.primaryRole === r
+                        )?.champion;
                         return (
                           <button
                             key={r}
                             type="button"
                             role="menuitemradio"
                             aria-checked={isActive}
+                            title={
+                              occupiedBy
+                                ? `Swap ${ch} → ${roleLabel(r, locale)} (${rolePlayer ?? r}) ⇄ ${occupiedBy}`
+                                : `Move ${ch} to ${roleLabel(r, locale)}${rolePlayer ? ` (${rolePlayer})` : ""}`
+                            }
                             onClick={() => {
                               onSetFlexRole(ch, r);
                               setOpenFlexChamp(null);
@@ -484,6 +552,275 @@ export const PickColumn = memo(function PickColumn({
                         Auto
                       </button>
                     </div>
+                  </div>
+                )}
+
+                {/* Expandable GRID Pick Intel Popover (Player Stats + Hero H2H + Film Room) */}
+                {isIntelOpen && ch && starterForRole && (
+                  <div
+                    role="dialog"
+                    data-testid={`pick-intel-popover-${side}-${slotOrderIdx}`}
+                    aria-label={`${starterForRole.player_name} on ${ch} intel`}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === "Escape") setOpenIntelChamp(null);
+                    }}
+                    className={`popover-enter absolute ${
+                      isOpp ? "right-0" : "left-0"
+                    } ${
+                      slotOrderIdx >= 3 ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"
+                    } z-50 w-[308px] sm:w-[328px] rounded-2xl border border-[#CBD5E1] bg-white p-3.5 shadow-[0_24px_56px_-14px_rgba(14,16,20,0.34)] text-left text-[#0F172A] space-y-2.5 cursor-default`}
+                  >
+                    {/* Header */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ChampAvatar
+                          name={ch}
+                          ddKey={model.champions[ch]?.dd_key}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-display text-[13.5px] font-bold text-[#0F172A] truncate">
+                              {starterForRole.player_name}
+                            </span>
+                            <span className="rounded bg-[#F1F5F9] border border-[#E2E5EC] px-1.5 py-px font-mono text-[9.5px] font-bold uppercase text-[#475569]">
+                              {roleLabel(displayRole, locale)}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#64748B] truncate">
+                            on <strong className="text-[#0F172A]">{ch}</strong> · {team.team_name}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Close intel"
+                        onClick={() => setOpenIntelChamp(null)}
+                        className="rounded p-1 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {/* 1. Player + Champion GRID Record */}
+                    {poolHit && poolHit.games > 0 ? (
+                      <div className="rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] p-2.5 space-y-2 tabular-nums">
+                        <div className="grid grid-cols-4 gap-1.5 text-center">
+                          <div>
+                            <div className="text-[9.5px] text-[#64748B]">Record</div>
+                            <div
+                              className={`font-mono text-[11.5px] font-bold ${
+                                poolHit.raw_wr >= 0.55
+                                  ? "text-[#047857]"
+                                  : poolHit.raw_wr < 0.45 && poolHit.games >= 3
+                                    ? "text-[#B45309]"
+                                    : "text-[#0F172A]"
+                              }`}
+                            >
+                              {poolHit.wins}W–{poolHit.games - poolHit.wins}L
+                            </div>
+                            <div className="font-mono text-[9.5px] text-[#64748B]">
+                              {Math.round(poolHit.raw_wr * 100)}% WR
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[9.5px] text-[#64748B]">KDA</div>
+                            <div className="font-mono text-[11.5px] font-bold text-[#0F172A]">
+                              {poolHit.avg_kda != null ? poolHit.avg_kda.toFixed(2) : "—"}
+                            </div>
+                            <div className="font-mono text-[9.5px] text-[#64748B]">
+                              {poolHit.games}g pro
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[9.5px] text-[#64748B]">KP%</div>
+                            <div className="font-mono text-[11.5px] font-bold text-[#0F172A]">
+                              {poolHit.avg_kp != null ? `${Math.round(poolHit.avg_kp)}%` : "—"}
+                            </div>
+                            <div className="font-mono text-[9.5px] text-[#64748B]">kill share</div>
+                          </div>
+                          <div>
+                            <div className="text-[9.5px] text-[#64748B]">GD@14</div>
+                            <div
+                              className={`font-mono text-[11.5px] font-bold ${
+                                (poolHit.avg_gd14 ?? 0) >= 0 ? "text-[#047857]" : "text-[#DC2626]"
+                              }`}
+                            >
+                              {poolHit.avg_gd14 != null
+                                ? `${poolHit.avg_gd14 >= 0 ? "+" : ""}${Math.round(poolHit.avg_gd14)}`
+                                : "—"}
+                            </div>
+                            <div className="font-mono text-[9.5px] text-[#64748B]">gold diff</div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#E2E5EC] pt-1.5 text-[10px] text-[#475569]">
+                          <span className="font-mono">
+                            Draft order: <strong>{poolHit.blind_p1 ?? 0}</strong> Blind (P1) ·{" "}
+                            <strong>{poolHit.counter_p2 ?? 0}</strong> Counter (P2)
+                          </span>
+                          {poolHit.hot_streak && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-px font-semibold text-[#B45309]">
+                              <Flame className="h-2.5 w-2.5" />
+                              Hot
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-2 space-y-1">
+                        <div className="text-[11px] font-bold text-[#B45309]">
+                          0 pro games on {ch} (First-time / Pocket)
+                        </div>
+                        <div className="font-mono text-[10px] text-[#92400E] tabular-nums">
+                          {starterForRole.player_name} season: {starterForRole.games}g ·{" "}
+                          {Math.round(starterForRole.win_rate * 100)}% WR
+                          {starterForRole.avg_kda != null
+                            ? ` · KDA ${starterForRole.avg_kda.toFixed(2)}`
+                            : ""}{" "}
+                          · {starterForRole.comfort_count_ge3} comfort
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 2. Matchup vs Opposing Lane (Champ H2H + Season Player Comparison) */}
+                    {opposingChamp && laneRead && (
+                      <div className="rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] p-2.5 space-y-1.5 text-[10.5px] tabular-nums">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 font-bold text-[#0F172A]">
+                            <Swords className="h-3 w-3 text-[#1D4ED8]" />
+                            <span>
+                              {ch} vs {opposingChamp}
+                            </span>
+                          </span>
+                          {laneRead.directPro && laneRead.directPro.games >= 1 ? (
+                            <span className="font-mono text-[10px] font-semibold text-[#475569]">
+                              {laneRead.directPro.games} pro H2H
+                            </span>
+                          ) : (
+                            <span className="font-mono text-[10px] text-[#64748B]">
+                              Prio {isOpp ? laneRead.oppEarlyPrio : laneRead.ourEarlyPrio}/3 vs{" "}
+                              {isOpp ? laneRead.ourEarlyPrio : laneRead.oppEarlyPrio}/3
+                            </span>
+                          )}
+                        </div>
+
+                        {laneRead.directPro && laneRead.directPro.games >= 1 ? (
+                          <div className="flex items-center justify-between gap-2 font-mono text-[10.5px]">
+                            <span className="text-[#475569]">GRID Pro H2H</span>
+                            <span className="font-bold">
+                              {laneRead.directPro.avgGd14 !== null && (() => {
+                                const gd = isOpp
+                                  ? -laneRead.directPro.avgGd14
+                                  : laneRead.directPro.avgGd14;
+                                return (
+                                  <span
+                                    className={gd >= 0 ? "text-[#047857]" : "text-[#DC2626]"}
+                                  >
+                                    {gd >= 0 ? "+" : ""}
+                                    {gd}g @14
+                                  </span>
+                                );
+                              })()}
+                              {(() => {
+                                const edge = isOpp
+                                  ? -laneRead.directPro.eloEdgePp
+                                  : laneRead.directPro.eloEdgePp;
+                                return (
+                                  <span
+                                    className={`ml-2 ${
+                                      edge >= 0 ? "text-[#1D4ED8]" : "text-[#DC2626]"
+                                    }`}
+                                  >
+                                    {edge >= 0 ? "+" : ""}
+                                    {edge.toFixed(1)}pp
+                                  </span>
+                                );
+                              })()}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="text-[10.5px] text-[#475569]">
+                            No direct pro sample — Scaling{" "}
+                            <strong className="font-mono">
+                              {isOpp ? laneRead.oppScaling : laneRead.ourScaling}/3
+                            </strong>{" "}
+                            vs{" "}
+                            <strong className="font-mono">
+                              {isOpp ? laneRead.ourScaling : laneRead.oppScaling}/3
+                            </strong>
+                            .
+                          </div>
+                        )}
+
+                        {oppStarterForRole && (
+                          <div className="border-t border-[#E2E5EC] pt-1.5 space-y-0.5 font-mono text-[10px] text-[#475569]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate font-sans font-semibold text-[#0F172A]">
+                                {starterForRole.player_name} ({team.team_name.split(" ")[0]})
+                              </span>
+                              <span>
+                                {Math.round(starterForRole.win_rate * 100)}%
+                                {starterForRole.avg_kda != null
+                                  ? ` · KDA ${starterForRole.avg_kda.toFixed(1)}`
+                                  : ""}
+                                {starterForRole.avg_gd14 != null
+                                  ? ` · GD14 ${starterForRole.avg_gd14 >= 0 ? "+" : ""}${Math.round(starterForRole.avg_gd14)}`
+                                  : ""}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate font-sans font-semibold text-[#64748B]">
+                                {oppStarterForRole.player_name} ({oppTeam?.team_name.split(" ")[0] ?? "Opp"})
+                              </span>
+                              <span>
+                                {Math.round(oppStarterForRole.win_rate * 100)}%
+                                {oppStarterForRole.avg_kda != null
+                                  ? ` · KDA ${oppStarterForRole.avg_kda.toFixed(1)}`
+                                  : ""}
+                                {oppStarterForRole.avg_gd14 != null
+                                  ? ` · GD14 ${oppStarterForRole.avg_gd14 >= 0 ? "+" : ""}${Math.round(oppStarterForRole.avg_gd14)}`
+                                  : ""}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 3. One-Click GRID Film Room Evidence Button */}
+                    {onOpenFilmRoom && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenIntelChamp(null);
+                          onOpenFilmRoom(
+                            poolHit && poolHit.games > 0
+                              ? {
+                                  champion: ch,
+                                  teamId: team.team_id,
+                                  teamName: team.team_name,
+                                  playerId: starterForRole.player_id,
+                                  playerName: starterForRole.player_name,
+                                  role: displayRole,
+                                }
+                              : {
+                                  champion: ch,
+                                  role: displayRole,
+                                }
+                          );
+                        }}
+                        className="tactical-btn w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-[11px] font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer"
+                      >
+                        <Film className="h-3.5 w-3.5" />
+                        <span>
+                          {poolHit && poolHit.games > 0
+                            ? `View ${starterForRole.player_name} ${ch} GRID Film (${poolHit.games}g) →`
+                            : `Browse Pro ${ch} GRID Film →`}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

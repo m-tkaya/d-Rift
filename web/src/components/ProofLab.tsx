@@ -994,7 +994,12 @@ export function ProofLab({
                 <div className="mt-1 text-[16px] font-bold text-[#7DD3FC]">
                   {out.elo_plus_first_selection_logloss.toFixed(4)}
                 </div>
-                <div className="text-[10px] text-[#64748B]">Brier {out.elo_plus_first_selection_brier.toFixed(4)}</div>
+                <div className="text-[10px] text-[#64748B]">
+                  Brier {out.elo_plus_first_selection_brier.toFixed(4)}
+                  {typeof out.elo_plus_first_selection_accuracy === "number"
+                    ? ` · ${(out.elo_plus_first_selection_accuracy * 100).toFixed(1)}%`
+                    : ""}
+                </div>
               </div>
               <div className="rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/10 p-3">
                 <div className="text-[10px] text-[#7DD3FC]">d-Rift Full</div>
@@ -1021,7 +1026,8 @@ export function ProofLab({
                   </div>
                   <div className="text-[10px] text-[#94A3B8]">
                     Brier {out.tier1_2026.draftedge_full_brier.toFixed(4)} (vs {out.tier1_2026.elo_plus_first_selection_brier.toFixed(4)}) · Acc{" "}
-                    {(out.tier1_2026.draftedge_holdout_accuracy * 100).toFixed(1)}%
+                    {(out.tier1_2026.draftedge_holdout_accuracy * 100).toFixed(1)}% (vs{" "}
+                    {(out.tier1_2026.elo_plus_first_selection_accuracy * 100).toFixed(1)}%)
                     {out.tier1_2026.bootstrap_ensemble_logloss !== undefined
                       ? ` · Ens LL ${out.tier1_2026.bootstrap_ensemble_logloss.toFixed(4)}`
                       : ""}
@@ -1276,11 +1282,11 @@ export function ProofLab({
                   {(em26.first_dragon.accuracy * 100).toFixed(1)}%
                 </span>
                 <span className="rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-200">
-                  {(em26.first_dragon.high_conf_accuracy * 100).toFixed(1)}% on strong reads
+                  {(em26.first_dragon.high_conf_accuracy * 100).toFixed(1)}% on strong reads (n={em26.first_dragon.high_conf_n}, {(em26.first_dragon.high_conf_coverage * 100).toFixed(1)}% cov)
                 </span>
               </div>
               <p className="text-[12px] text-[#CBD5E1] leading-relaxed">
-                Honest note: Pit geometry drives ~60% of first dragons; team tempo refines strong reads.
+                Honest note: Pit geometry drives ~60% of first dragons (ties Map Side {((em26.first_dragon.baseline_side_accuracy) * 100).toFixed(1)}% overall); high-confidence reads cover only {em26.first_dragon.high_conf_n}/{em26.first_dragon.n} games with wide CI.
               </p>
             </div>
           </div>
@@ -1353,16 +1359,19 @@ export function ProofLab({
                 </div>
                 <div>
                   LogLoss {em26.first_dragon.logloss.toFixed(4)} vs {em26.first_dragon.baseline_side_logloss.toFixed(4)} (Map Side)
+                  {em26.first_dragon.baseline_elo_side_logloss !== undefined
+                    ? ` · ${em26.first_dragon.baseline_elo_side_logloss.toFixed(4)} (Elo+Side)`
+                    : ""}
                 </div>
                 <div>
                   Brier {em26.first_dragon.brier.toFixed(4)} vs {em26.first_dragon.baseline_side_brier.toFixed(4)} · MaxSymErr {em26.first_dragon.max_symmetry_error ?? 0}
                 </div>
                 <div className="text-[#94A3B8]">
-                  95% CI [{(em26.first_dragon.accuracy_ci95[0] * 100).toFixed(1)}–{(em26.first_dragon.accuracy_ci95[1] * 100).toFixed(1)}%] · Strong ≥{Math.round(em26.first_dragon.high_conf_threshold * 100)}% (n={em26.first_dragon.high_conf_n})
+                  95% CI [{(em26.first_dragon.accuracy_ci95[0] * 100).toFixed(1)}–{(em26.first_dragon.accuracy_ci95[1] * 100).toFixed(1)}%] · Strong ≥{Math.round(em26.first_dragon.high_conf_threshold * 100)}% (n={em26.first_dragon.high_conf_n}, {(em26.first_dragon.high_conf_coverage * 100).toFixed(1)}% cov)
                 </div>
                 {em25?.first_dragon && (
                   <div className="text-[#94A3B8]">
-                    2025-H2 Val: {(em25.first_dragon.accuracy * 100).toFixed(1)}% vs {(em25.first_dragon.baseline_side_accuracy * 100).toFixed(1)}%
+                    2025-H2 Val: {(em25.first_dragon.accuracy * 100).toFixed(1)}% vs {(em25.first_dragon.baseline_side_accuracy * 100).toFixed(1)}% (LL {em25.first_dragon.logloss.toFixed(4)} vs {em25.first_dragon.baseline_side_logloss.toFixed(4)} Side)
                   </div>
                 )}
               </div>

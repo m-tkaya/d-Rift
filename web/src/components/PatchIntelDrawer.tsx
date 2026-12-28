@@ -144,7 +144,7 @@ export function PatchIntelDrawer({
             </h2>
             <p className="mt-1 text-[12.5px] text-[#8E8E99]">
               {patchIntel.patches.length} patches · {patchIntel.tournaments.length} official tournaments ·{" "}
-              {t(locale, "patch_intel_subtitle")}
+              {t(locale, "patch_intel_subtitle")} (Read-only explorer — Live Draft uses active 80g Tier-1 window v16.10–v16.17; portraits from DataDragon 16.24.1.)
             </p>
           </div>
           <button
@@ -601,7 +601,7 @@ export function PatchIntelDrawer({
                           <span>Red+FP {Math.round(ps.red_fp_share * 100)}%</span>
                         </div>
                         <div className="mt-1 font-mono text-[9.5px] text-[#38BDF8]">
-                          Inspect patch shift →
+                          Inspect Tier-1 patch shift →
                         </div>
                       </button>
                     ))}

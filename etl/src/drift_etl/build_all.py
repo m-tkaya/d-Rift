@@ -1,7 +1,7 @@
 """
 End-to-End d-Rift V3 ETL Orchestrator (`python -m drift_etl.build_all`).
 
-Reads external `STL_DATA_DIR`, builds split-JSON lean aggregate bundles strictly `< 4.0 MB` (`NFR-02`):
+Reads external `STL_DATA_DIR`, builds split-JSON lean aggregate bundles strictly `< 4.00 MiB` (`NFR-02`):
   - `web/public/data/teams_index.json` (~145 KB global metadata + 44 team summary cards + 220 pro starters)
   - `web/public/data/teams/<team_id>.json` (lazy-loaded per-team aggregate dossiers + exact `affinity_live`)
   - `web/public/data/draft_model.json` (bit-for-bit backtest=live parity tables & non-negative symmetric weights)
@@ -995,8 +995,8 @@ def build_all_bundles(
     gd_26 = em_26.get("early_gold_lead_14m", {})
     fd_26 = em_26.get("first_dragon", {})
     print(
-        f"\n=== ETL V3 COMPLETE in {elapsed}s | Total: {tot_mb:.2f} MB "
-        f"(index={idx_kb:.1f} KB, model={mdl_kb:.1f} KB, {len(team_index_cards)} split team JSONs) ==="
+        f"\n=== ETL V3 COMPLETE in {elapsed}s | Total: {tot_mb:.2f} MiB "
+        f"(index={idx_kb:.1f} KiB, model={mdl_kb:.1f} KiB, {len(team_index_cards)} split team JSONs) ==="
     )
     print(
         f"2025-H2 Validation Top-5: {bt_25.get('top5', 0)*100:.2f}% | "

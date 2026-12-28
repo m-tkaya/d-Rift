@@ -829,12 +829,16 @@ export function Bo5SeriesPlanner({
               className={`tactical-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] cursor-pointer ${
                 activeFillStrategy === "optimal_hungarian"
                   ? "bg-[#10B981] font-bold text-[#05070B] shadow-sm hover:bg-[#34D399]"
-                  : "border border-[#10B981]/40 bg-[#10B981]/14 font-semibold text-[#6EE7B7] hover:bg-[#10B981]/24"
+                  : "border border-[#10B981]/28 bg-[#10B981]/8 font-medium text-[#6EE7B7]/85 hover:bg-[#10B981]/18 hover:text-[#6EE7B7]"
               }`}
             >
               <Layers className="h-3.5 w-3.5" />
               <span>Optimal Spend / Save / Deny</span>
             </button>
+            <span
+              aria-hidden="true"
+              className="hidden sm:inline-block h-5 w-px bg-white/[0.12] mx-0.5"
+            />
             <button
               type="button"
               onClick={handleClear}
@@ -1009,8 +1013,11 @@ export function Bo5SeriesPlanner({
                           <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#38BDF8]">
                             {roleLabel(r, locale)}
                           </span>
-                          <span className="font-mono text-[9.5px] text-[#94A3B8]">
-                            {ourPl?.comfort_count_ge3 ?? 0}g
+                          <span
+                            title={`${ourPl?.comfort_count_ge3 ?? 0} proven 3+g comfort champions`}
+                            className="font-mono text-[9.5px] text-[#94A3B8]"
+                          >
+                            {ourPl?.comfort_count_ge3 ?? 0} pool
                           </span>
                         </div>
                         <span className="truncate text-[12.5px] font-bold text-white leading-tight">
@@ -2084,7 +2091,10 @@ export function Bo5SeriesPlanner({
                   <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#C4B5FD]">
                     <Sparkles className="h-3.5 w-3.5 text-[#A78BFA]" />
                     <span>
-                      Game {targetPackageGameIdx + 1} Multi-Lane Packages (2–4 Slots)
+                      Game {targetPackageGameIdx + 1}{" "}
+                      {issues.length === 0
+                        ? "Optional Synergy Upgrade (2–4 Slots)"
+                        : "Multi-Lane Packages (2–4 Slots)"}
                     </span>
                   </span>
                 </div>
@@ -2171,7 +2181,9 @@ export function Bo5SeriesPlanner({
                   <span className="text-[#94A3B8]">Our tightest pool</span>
                   <span className="font-semibold text-white truncate">
                     {seriesSummary.ourShallowest.playerName} ({roleLabel(seriesSummary.ourShallowest.role, locale)}) ·{" "}
-                    <span className="font-mono text-[#7DD3FC]">{seriesSummary.ourShallowest.totalComfort}</span>
+                    <span className="font-mono text-[#7DD3FC]">
+                      {seriesSummary.ourShallowest.totalComfort} champs
+                    </span>
                   </span>
                 </div>
               )}
@@ -2180,7 +2192,7 @@ export function Bo5SeriesPlanner({
                   <span className="text-[#94A3B8]">Opp tightest pool</span>
                   <span className="font-semibold text-[#FDA4AF] truncate">
                     {fearlessHeadlineCallout.oppPlayer} ({roleLabel(fearlessHeadlineCallout.role, locale)}) ·{" "}
-                    <span className="font-mono">{fearlessHeadlineCallout.totalComfort}</span>
+                    <span className="font-mono">{fearlessHeadlineCallout.totalComfort} champs</span>
                   </span>
                 </div>
               )}

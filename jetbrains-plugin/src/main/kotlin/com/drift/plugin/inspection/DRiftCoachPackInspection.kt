@@ -1,48 +1,58 @@
 package com.drift.plugin.inspection
 
 import com.drift.plugin.engine.DRiftCoachPackAnalyzer
+import com.drift.plugin.model.CoachPackAnalysisReport
 import com.drift.plugin.model.DiagnosticSeverity
 import com.intellij.codeInspection.*
 import com.intellij.json.psi.*
+import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiFile
+import com.intellij.psi.util.CachedValueProvider
+import com.intellij.psi.util.CachedValuesManager
 import java.nio.file.Path
 import java.util.Locale
 
+internal object DRiftJsonAnalysisCache {
+    fun getReport(file: PsiFile): CoachPackAnalysisReport? {
+        val fileName = file.name
+        val isByName = DRiftCoachPackAnalyzer.isCoachPackFileName(fileName)
+        if (!isByName) {
+            if (!fileName.endsWith(".json", ignoreCase = true)) return null
+            val chars = file.viewProvider.contents
+            if (chars.length > 512_000) return null
+            if (!chars.contains("\"d_rift_coach_pack_v1\"") && !chars.contains("\"draftedge_coach_pack_v1\"")) {
+                return null
+            }
+        }
+        return CachedValuesManager.getCachedValue(file) {
+            val text = file.text
+            val report = if (!isByName && !DRiftCoachPackAnalyzer.looksLikeCoachPackJson(text)) {
+                null
+            } else {
+                val startDir = file.virtualFile
+                    ?.takeIf { it.isInLocalFileSystem }
+                    ?.let { runCatching { it.toNioPath().parent }.getOrNull() }
+                    ?: file.project.basePath?.let { runCatching { Path.of(it) }.getOrNull() }
+                val dataDir = DRiftCoachPackAnalyzer.findPublicDataDir(startDir)
+                DRiftCoachPackAnalyzer.analyze(text, dataDir)
+            }
+            CachedValueProvider.Result.create(report, file)
+        }
+    }
+}
+
 /**
- * Native JetBrains LocalInspectionTool for `*.drift.json` Bo5 Hard Fearless Coach Packs.
+ * Native JetBrains DumbAware LocalInspectionTool for `*.drift.json` Bo5 Hard Fearless Coach Packs.
  * Highlights Hard Fearless conflicts, unknown champions, Phase-1 ban risks, off-role picks,
  * and Full-AD / Full-AP damage imbalances right inside PyCharm, IntelliJ IDEA, and WebStorm
  * with ranked Alt+Enter context-aware safe pivot quick-fixes.
  */
-class DRiftCoachPackInspection : LocalInspectionTool() {
+class DRiftCoachPackInspection : LocalInspectionTool(), DumbAware {
 
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor {
-        val file: PsiFile = holder.file
-        val fileName = file.name
-        val isByName = DRiftCoachPackAnalyzer.isCoachPackFileName(fileName)
-        if (!isByName) {
-            if (!fileName.endsWith(".json", ignoreCase = true)) return PsiElementVisitor.EMPTY_VISITOR
-            // Fast-reject unrelated multi-MB JSON files (e.g. package-lock.json) before scanning;
-            // scan CharSequence directly without allocating a full String copy!
-            val chars = file.viewProvider.contents
-            if (chars.length > 512_000) return PsiElementVisitor.EMPTY_VISITOR
-            if (!chars.contains("\"d_rift_coach_pack_v1\"") && !chars.contains("\"draftedge_coach_pack_v1\"")) {
-                return PsiElementVisitor.EMPTY_VISITOR
-            }
-        }
-        val text = file.text
-        if (!isByName && !DRiftCoachPackAnalyzer.looksLikeCoachPackJson(text)) {
-            return PsiElementVisitor.EMPTY_VISITOR
-        }
-
-        val startDir = file.virtualFile
-            ?.takeIf { it.isInLocalFileSystem }
-            ?.let { runCatching { it.toNioPath().parent }.getOrNull() }
-            ?: holder.project.basePath?.let { runCatching { Path.of(it) }.getOrNull() }
-        val dataDir = DRiftCoachPackAnalyzer.findPublicDataDir(startDir)
-        val report = DRiftCoachPackAnalyzer.analyze(text, dataDir) ?: return PsiElementVisitor.EMPTY_VISITOR
+        val report = DRiftJsonAnalysisCache.getReport(holder.file) ?: return PsiElementVisitor.EMPTY_VISITOR
         if (report.diagnostics.isEmpty()) return PsiElementVisitor.EMPTY_VISITOR
 
         val byKey = report.diagnostics.groupBy { Triple(it.gameNumber, it.sideField, it.role) }

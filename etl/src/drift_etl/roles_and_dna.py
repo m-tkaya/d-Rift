@@ -2589,6 +2589,16 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
             ],
             "base_win_rate": round(base_team_wr, 3),
             "all_time_win_rate": round(all_wins / max(1, len(tgames)), 3),
+            "recent_form_wr": (
+                round(
+                    (sum(1 for _row in game_log[-10:] if _row[5] == 1) + 3.0)
+                    / (len(game_log[-10:]) + 6.0)
+                    - 0.5,
+                    5,
+                )
+                if game_log
+                else 0.0
+            ),
             "explorer": explorer_active,
             "explorer_all_time": explorer_all,
         }

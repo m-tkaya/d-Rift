@@ -20,14 +20,15 @@ class DriftLexer : LexerBase() {
         const val STATE_GAME_NUM = 3
         const val STATE_ROLE_EXPECT = 4
         const val STATE_CHAMP_EXPECT = 5
+        const val STATE_LINE_ERROR = 6
 
         private val ROLE_ALIASES: Set<String> = setOf(
-            "top", "jgl", "jungle", "mid", "middle", "bot", "adc", "sup", "support"
+            "top", "jg", "jng", "jgl", "jungle", "mid", "middle", "bot", "adc", "sup", "support"
         )
 
         fun canonicalRole(raw: String): String? = when (raw.trim().lowercase(Locale.ROOT)) {
             "top" -> "top"
-            "jgl", "jungle" -> "jungle"
+            "jg", "jng", "jgl", "jungle" -> "jungle"
             "mid", "middle" -> "mid"
             "bot", "adc" -> "bot"
             "sup", "support" -> "support"
@@ -147,7 +148,18 @@ class DriftLexer : LexerBase() {
                     }
                     tokenEnd = pos
                     tokenType = TokenType.BAD_CHARACTER
+                    state = STATE_LINE_ERROR
                 }
+            }
+
+            STATE_LINE_ERROR -> {
+                var pos = tokenStart + 1
+                while (pos < endOffset && !isNewline(buffer[pos]) && buffer[pos] != '#') {
+                    pos++
+                }
+                while (pos > tokenStart && isHorizWs(buffer[pos - 1])) pos--
+                tokenEnd = maxOf(tokenStart + 1, pos)
+                tokenType = TokenType.BAD_CHARACTER
             }
 
             STATE_MATCH_OUR -> {

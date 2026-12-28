@@ -8,6 +8,7 @@ import com.intellij.lang.annotation.AnnotationHolder
 import com.intellij.lang.annotation.Annotator
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiDocumentManager
@@ -19,13 +20,17 @@ import java.nio.file.Path
 import java.util.Locale
 
 internal object DriftFileAnalysisCache {
+    fun resolveDataDir(file: DriftFile): Path? {
+        val startDir = file.virtualFile
+            ?.takeIf { it.isInLocalFileSystem }
+            ?.let { runCatching { it.toNioPath().parent }.getOrNull() }
+            ?: file.project.basePath?.let { runCatching { Path.of(it) }.getOrNull() }
+        return DRiftCoachPackAnalyzer.findPublicDataDir(startDir)
+    }
+
     fun getReport(file: DriftFile): CoachPackAnalysisReport? {
         return CachedValuesManager.getCachedValue(file) {
-            val startDir = file.virtualFile
-                ?.takeIf { it.isInLocalFileSystem }
-                ?.let { runCatching { it.toNioPath().parent }.getOrNull() }
-                ?: file.project.basePath?.let { runCatching { Path.of(it) }.getOrNull() }
-            val dataDir = DRiftCoachPackAnalyzer.findPublicDataDir(startDir)
+            val dataDir = resolveDataDir(file)
             val report = DRiftCoachPackAnalyzer.analyzeDriftDsl(file.text, dataDir)
             CachedValueProvider.Result.create(report, file)
         }
@@ -33,18 +38,109 @@ internal object DriftFileAnalysisCache {
 }
 
 /**
- * 100% offline IntelliJ Platform `Annotator` for custom `.drift` files.
- * Feeds the parsed `.drift` PSI file into the exact same 15-parameter `DRiftCoachPackAnalyzer`
- * (zero HTTP calls) to render live Hard Fearless, Unknown Champion, Ban-Risk, Off-Role,
- * Full-AD/AP, Tankless, and Synergy squiggles with `Alt+Enter` single-slot, cross-lane,
- * and atomic 2–4 slot coordinated package PSI/Document rewrites!
+ * 100% offline, DumbAware IntelliJ Platform `Annotator` for custom `.drift` files.
+ * Validates structural DSL rules (match header, known teams, Bo5 game range 1..5,
+ * duplicate game/side lines, duplicate roles, empty champion slots) AND feeds the parsed
+ * `.drift` PSI file into the 15-parameter `DRiftCoachPackAnalyzer` (zero HTTP calls) to render
+ * live Hard Fearless, Unknown Champion, Ban-Risk, Off-Role, Full-AD/AP, Tankless, and Synergy
+ * squiggles with `Alt+Enter` single-slot, cross-lane, and atomic 2–4 slot coordinated rewrites!
  */
-class DriftAnnotator : Annotator {
+class DriftAnnotator : Annotator, DumbAware {
 
     override fun annotate(element: PsiElement, holder: AnnotationHolder) {
-        val rolePick = element as? DriftRolePick ?: return
-        val champEl = rolePick.championElement ?: return
+        when (element) {
+            is DriftMatchHeader -> annotateMatchHeader(element, holder)
+            is DriftGameLine -> annotateGameLine(element, holder)
+            is DriftRolePick -> annotateRolePick(element, holder)
+        }
+    }
+
+    private fun annotateMatchHeader(header: DriftMatchHeader, holder: AnnotationHolder) {
+        val driftFile = header.containingFile as? DriftFile ?: return
+        val dataDir = DriftFileAnalysisCache.resolveDataDir(driftFile)
+        val ourEl = header.ourTeamElement
+        val ourName = header.ourTeamName
+        if (ourEl != null && ourName != null && !DRiftCoachPackAnalyzer.isKnownTeam(ourName, dataDir)) {
+            holder.newAnnotation(
+                HighlightSeverity.WARNING,
+                "Unknown team '$ourName' — verify official team name or esports tag (e.g. Cloud9 Kia, C9, LYON, G2)."
+            ).range(ourEl.textRange).create()
+        }
+        val oppEl = header.oppTeamElement
+        val oppName = header.oppTeamName
+        if (oppEl != null && oppName != null && !DRiftCoachPackAnalyzer.isKnownTeam(oppName, dataDir)) {
+            holder.newAnnotation(
+                HighlightSeverity.WARNING,
+                "Unknown opponent team '$oppName' — verify official team name or esports tag (e.g. LYON, FlyQuest, G2)."
+            ).range(oppEl.textRange).create()
+        }
+    }
+
+    private fun annotateGameLine(gameLine: DriftGameLine, holder: AnnotationHolder) {
+        val driftFile = gameLine.containingFile as? DriftFile ?: return
+        val allLines = driftFile.getGameLines()
+
+        // 1. Warn on first game line if `match <Our> vs <Opp>` header is missing
+        if (driftFile.getMatchHeader() == null && allLines.firstOrNull() === gameLine) {
+            val kwRange = gameLine.firstChild?.textRange ?: gameLine.textRange
+            holder.newAnnotation(
+                HighlightSeverity.WARNING,
+                "Missing 'match <OurTeam> vs <OppTeam>' header — add a matchup header for team-specific scouting, ban-risk & 2026 RoFS analysis."
+            ).range(kwRange).create()
+        }
+
+        val numNode = gameLine.node.findChildByType(DriftTokenTypes.NUMBER)
+        val gameNum = gameLine.gameNumber
+
+        // 2. Bo5 game number bounds check (1..5)
+        if (numNode != null && gameNum != null && gameNum !in 1..5) {
+            holder.newAnnotation(
+                HighlightSeverity.ERROR,
+                "Invalid Bo5 game number '$gameNum' — must be between 1 and 5."
+            ).range(numNode.textRange).create()
+        }
+
+        // 3. Duplicate `game N:` or `opp N:` declaration check
+        if (gameNum != null) {
+            val earlierDup = allLines.firstOrNull {
+                it !== gameLine &&
+                    it.textRange.startOffset < gameLine.textRange.startOffset &&
+                    it.isOpponent == gameLine.isOpponent &&
+                    it.gameNumber == gameNum
+            }
+            if (earlierDup != null) {
+                val sideLabel = if (gameLine.isOpponent) "opp" else "game"
+                val rangeEnd = numNode?.textRange?.endOffset ?: gameLine.firstChild?.textRange?.endOffset ?: gameLine.textRange.endOffset
+                holder.newAnnotation(
+                    HighlightSeverity.ERROR,
+                    "Duplicate '$sideLabel $gameNum:' line — each game side may only appear once in a Bo5 series plan."
+                ).range(TextRange(gameLine.textRange.startOffset, rangeEnd)).create()
+            }
+        }
+
+        // 4. Duplicate role within the same game line (e.g. two `mid` slots)
+        val seenRoles = HashSet<String>()
+        for (rp in gameLine.rolePicks) {
+            val canon = rp.canonicalRole ?: continue
+            if (!seenRoles.add(canon)) {
+                holder.newAnnotation(
+                    HighlightSeverity.ERROR,
+                    "Duplicate role '${canon.uppercase(Locale.ROOT)}' in Game ${gameNum ?: "?"}."
+                ).range(rp.roleElement?.textRange ?: rp.textRange).create()
+            }
+        }
+    }
+
+    private fun annotateRolePick(rolePick: DriftRolePick, holder: AnnotationHolder) {
         val canonicalRole = rolePick.canonicalRole ?: return
+        val champEl = rolePick.championElement
+        if (champEl == null) {
+            holder.newAnnotation(
+                HighlightSeverity.WARNING,
+                "Empty champion slot for '${canonicalRole.uppercase(Locale.ROOT)}' — press Ctrl+Space to pick an unburned champion."
+            ).range(rolePick.textRange).create()
+            return
+        }
         val gameLine = rolePick.gameLine ?: return
         val gameNum = gameLine.gameNumber ?: return
         val driftFile = rolePick.containingFile as? DriftFile ?: return
@@ -57,6 +153,7 @@ class DriftAnnotator : Annotator {
         }
         if (matching.isEmpty()) return
 
+        val lineStartOffset = gameLine.textRange.startOffset
         for (diag in matching) {
             val severity = if (diag.severity == DiagnosticSeverity.ERROR) {
                 HighlightSeverity.ERROR
@@ -76,7 +173,8 @@ class DriftAnnotator : Annotator {
                         reason = rec.reason,
                         rank = idx + 1,
                         targetRole = rec.targetRole,
-                        packageChanges = rec.packageChanges
+                        packageChanges = rec.packageChanges,
+                        lineStartOffset = lineStartOffset
                     )
                 )
             }
@@ -98,7 +196,8 @@ class DriftReplaceChampionIntention(
     private val reason: String,
     private val rank: Int,
     private val targetRole: String? = null,
-    private val packageChanges: Map<String, String> = emptyMap()
+    private val packageChanges: Map<String, String> = emptyMap(),
+    private val lineStartOffset: Int = -1
 ) : IntentionAction {
 
     override fun getFamilyName(): String =
@@ -130,9 +229,14 @@ class DriftReplaceChampionIntention(
         val docManager = PsiDocumentManager.getInstance(project)
         val document = docManager.getDocument(driftFile) ?: return
 
-        val gameLine = driftFile.getGameLines().firstOrNull {
+        val allMatchingLines = driftFile.getGameLines().filter {
             it.gameNumber == gameNumber && it.sideField == sideField
-        } ?: return
+        }
+        val caretOffset = editor?.caretModel?.offset ?: -1
+        val gameLine = allMatchingLines.firstOrNull { caretOffset in it.textRange.startOffset..it.textRange.endOffset }
+            ?: allMatchingLines.firstOrNull { lineStartOffset >= 0 && it.textRange.startOffset == lineStartOffset }
+            ?: allMatchingLines.firstOrNull()
+            ?: return
 
         val changesToApply: Map<String, String> = when {
             packageChanges.isNotEmpty() -> packageChanges

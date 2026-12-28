@@ -26,7 +26,13 @@ class DriftParser : PsiParser {
                 DriftTokenTypes.MATCH_KEYWORD -> parseMatchHeader(builder)
                 DriftTokenTypes.GAME_KEYWORD, DriftTokenTypes.OPP_KEYWORD -> parseGameLine(builder)
                 DriftTokenTypes.NEWLINE -> builder.advanceLexer()
-                else -> builder.advanceLexer()
+                else -> {
+                    val errMarker = builder.mark()
+                    while (!builder.eof() && builder.tokenType != DriftTokenTypes.NEWLINE) {
+                        builder.advanceLexer()
+                    }
+                    errMarker.error("Expected 'match <OurTeam> vs <OppTeam>', 'game <1-5>:', or 'opp <1-5>:'")
+                }
             }
         }
         rootMarker.done(root)
@@ -38,16 +44,26 @@ class DriftParser : PsiParser {
         builder.advanceLexer() // MATCH_KEYWORD
         if (builder.tokenType == DriftTokenTypes.TEAM_NAME) {
             builder.advanceLexer()
+        } else {
+            builder.error("Expected our team name after 'match'")
         }
         if (builder.tokenType == DriftTokenTypes.VS_KEYWORD) {
             builder.advanceLexer()
+            if (builder.tokenType == DriftTokenTypes.TEAM_NAME) {
+                builder.advanceLexer()
+            } else {
+                builder.error("Expected opponent team name after 'vs'")
+            }
+        } else {
+            builder.error("Expected 'vs' separator in match header (e.g. match Cloud9 Kia vs LYON)")
         }
-        if (builder.tokenType == DriftTokenTypes.TEAM_NAME) {
-            builder.advanceLexer()
-        }
-        // Consume any trailing tokens on the match header line before newline
-        while (!builder.eof() && builder.tokenType != DriftTokenTypes.NEWLINE) {
-            builder.advanceLexer()
+        // Consume any trailing unexpected tokens on the match header line before newline
+        if (!builder.eof() && builder.tokenType != DriftTokenTypes.NEWLINE) {
+            val extra = builder.mark()
+            while (!builder.eof() && builder.tokenType != DriftTokenTypes.NEWLINE) {
+                builder.advanceLexer()
+            }
+            extra.error("Unexpected trailing tokens in match header")
         }
         marker.done(DriftElementTypes.MATCH_HEADER)
     }
@@ -57,15 +73,23 @@ class DriftParser : PsiParser {
         builder.advanceLexer() // GAME_KEYWORD or OPP_KEYWORD
         if (builder.tokenType == DriftTokenTypes.NUMBER) {
             builder.advanceLexer()
+        } else {
+            builder.error("Expected game number (1-5)")
         }
         if (builder.tokenType == DriftTokenTypes.COLON) {
             builder.advanceLexer()
+        } else {
+            builder.error("Expected ':' after game number")
         }
         while (!builder.eof() && builder.tokenType != DriftTokenTypes.NEWLINE) {
             when (builder.tokenType) {
                 DriftTokenTypes.ROLE_KEYWORD -> parseRolePick(builder)
                 DriftTokenTypes.PIPE -> builder.advanceLexer()
-                else -> builder.advanceLexer()
+                else -> {
+                    val bad = builder.mark()
+                    builder.advanceLexer()
+                    bad.error("Unknown role or unexpected token — use top, jgl/jg, mid, bot/adc, or sup")
+                }
             }
         }
         lineMarker.done(DriftElementTypes.GAME_LINE)

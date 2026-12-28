@@ -1082,4 +1082,35 @@ class DRiftCoachPackAnalyzerTest {
         assertTrue(lucid.comfortCountGe3 >= 17, "Expected Lucid comfortCountGe3 >= 17, got ${lucid.comfortCountGe3}")
         assertTrue(lucid.pool.size >= lucid.comfortCountGe3)
     }
+
+    @Test
+    fun `standalone offline null dataDir loads bundled 44 teams, Elo, Head Coach, RoFS Minimax, Role Pinch, and org aliases`() {
+        // Verify org aliases resolve cleanly even with dataDir == null
+        assertEquals("47619" to "Movistar KOI", DRiftCoachPackAnalyzer.resolveTeamIdentity("MKOI", null))
+        assertEquals("53168" to "GIANTX", DRiftCoachPackAnalyzer.resolveTeamIdentity("GX", null))
+        assertEquals("52661" to "Shifters", DRiftCoachPackAnalyzer.resolveTeamIdentity("BDS", null))
+        assertEquals("54398" to "Los Ratones", DRiftCoachPackAnalyzer.resolveTeamIdentity("LR", null))
+        assertEquals("47757" to "LEVIATÁN", DRiftCoachPackAnalyzer.resolveTeamIdentity("LEV", null))
+        assertTrue(DRiftCoachPackAnalyzer.isKnownTeam("Cloud9 Kia", null))
+        assertFalse(DRiftCoachPackAnalyzer.isKnownTeam("NotARealTeam999", null))
+
+        // Standalone .zip simulation: dataDir == null must STILL populate Elo, Head Coach, RoFS Minimax, and Role Pinch!
+        val dsl = """
+            match Cloud9 Kia vs LYON
+            game 1: top K'Sante | jg Vi | mid Orianna | bot Ezreal | sup Rell
+            opp  1: top Rumble | jg Xin Zhao | mid Ryze | bot Varus | sup Nautilus
+        """.trimIndent()
+        val report = DRiftCoachPackAnalyzer.analyzeDriftDsl(dsl, dataDir = null)
+        assertNotNull(report)
+        assertNotNull(report!!.ourTeam, "Standalone bundled plugin MUST load ourTeam without workspace dataDir")
+        assertNotNull(report.oppTeam, "Standalone bundled plugin MUST load oppTeam without workspace dataDir")
+        assertEquals("IWillDominate", report.ourTeam!!.headCoach)
+        assertEquals("Reignover", report.oppTeam!!.headCoach)
+        assertTrue(report.ourTeam!!.elo > 1500.0 && report.oppTeam!!.elo > 1500.0)
+        assertEquals(5, report.oppRolePinch.size, "Standalone plugin must compute all 5 opponent Role Pinch rows")
+        assertTrue(
+            report.firstSelectionCall.contains("Minimax floor"),
+            "Standalone plugin must compute real 2026 RoFS Minimax floor, got: ${report.firstSelectionCall}"
+        )
+    }
 }

@@ -59,7 +59,9 @@ export const ChampAvatar = memo(function ChampAvatar({
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden bg-[#172033] ring-1 ring-inset ring-black/15 select-none ${SIZE_MAP[size]} ${className}`}
+      className={`relative isolate shrink-0 overflow-hidden bg-[#172033] select-none ${
+        banned && !burnedGame ? "" : "ring-1 ring-inset ring-black/15"
+      } ${SIZE_MAP[size]} ${className}`}
       title={
         burnedGame
           ? `${name} — Fearless Locked (Game ${burnedGame})`
@@ -102,7 +104,7 @@ export const ChampAvatar = memo(function ChampAvatar({
         <div
           data-avatar-overlay="1"
           style={{ backgroundColor: "rgba(14, 16, 20, 0.22)" }}
-          className="absolute inset-0 z-[2] flex items-end justify-end p-[2px]"
+          className="absolute inset-0 z-[2] flex items-end justify-end rounded-[inherit] p-[2px]"
         >
           <span className="rounded bg-[#F59E0B] px-1 py-[0.5px] font-mono text-[8.5px] font-bold leading-none text-[#0E1014]">
             {`G${burnedGame}`}
@@ -114,9 +116,9 @@ export const ChampAvatar = memo(function ChampAvatar({
         <div
           data-avatar-overlay="1"
           style={{ backgroundColor: "rgba(14, 16, 20, 0.28)" }}
-          className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center ring-1 ring-inset ring-[#DC2626]/90"
+          className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center rounded-[inherit] border-[1.5px] border-[#EF4444]"
         >
-          <div className="h-[2px] w-[135%] -rotate-45 bg-[#DC2626]" />
+          <div className="h-[2px] w-[140%] -rotate-45 bg-[#EF4444]" />
         </div>
       )}
     </div>

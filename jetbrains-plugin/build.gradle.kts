@@ -82,13 +82,27 @@ kotlin {
 
 tasks {
     processResources {
-        val publicModel = rootProject.file("../web/public/data/draft_model.json")
+        val publicData = rootProject.file("../web/public/data")
+        val publicModel = publicData.resolve("draft_model.json")
         if (publicModel.isFile) {
             from(publicModel) {
                 into("drift-data")
             }
         }
-        val publicNotice = rootProject.file("../web/public/data/NOTICE.md")
+        val publicIndex = publicData.resolve("teams_index.json")
+        if (publicIndex.isFile) {
+            from(publicIndex) {
+                into("drift-data")
+            }
+        }
+        val publicTeams = publicData.resolve("teams")
+        if (publicTeams.isDirectory) {
+            from(publicTeams) {
+                include("*.json")
+                into("drift-data/teams")
+            }
+        }
+        val publicNotice = publicData.resolve("NOTICE.md")
         if (publicNotice.isFile) {
             from(publicNotice) {
                 into("drift-data")

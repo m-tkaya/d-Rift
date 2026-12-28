@@ -93,6 +93,7 @@ import type {
   DraftTurnSlot,
   Empirical2026FirstSelection,
   FearlessBurnRecord,
+  FilmRoomQuery,
   Locale,
   MapSide,
   PlayerProfile,
@@ -110,6 +111,7 @@ export interface DraftCockpitViewProps {
   ourLineup: Record<Role, PlayerProfile>;
   oppLineup: Record<Role, PlayerProfile>;
   onOpenTeamPicker?: (side: "our" | "opp") => void;
+  onOpenFilmRoom?: (q: FilmRoomQuery) => void;
   onSelectOurTeam: (id: string) => void;
   onSelectOppTeam: (id: string) => void;
   onSwapTeams: () => void;
@@ -186,6 +188,7 @@ export function DraftCockpitView({
   ourLineup,
   oppLineup,
   onOpenTeamPicker,
+  onOpenFilmRoom,
   onSwapTeams,
   gameNumber,
   ourMapSide,
@@ -517,6 +520,11 @@ export function DraftCockpitView({
       const setter = side === "our" ? setOurRoleOverrides : setOppRoleOverrides;
       const roleRes = side === "our" ? ourRoleRes : oppRoleRes;
       const currentResolved = roleRes.resolvedPicks.find((r) => r.champion === champion);
+      const occupyingResolved = role
+        ? roleRes.resolvedPicks.find((r) => r.champion !== champion && r.primaryRole === role)
+        : undefined;
+      const prevRole = currentResolved?.primaryRole;
+      let swappedWith: string | null = null;
 
       setter((prev) => {
         const copy: Partial<Record<string, Role>> = { ...prev };
@@ -524,19 +532,20 @@ export function DraftCockpitView({
           delete copy[champion];
           return copy;
         }
-        const prevRole = copy[champion] ?? currentResolved?.primaryRole;
-        const collidingChamp = Object.keys(copy).find(
-          (c) => c !== champion && copy[c] === role
-        );
+        const effectivePrevRole = copy[champion] ?? prevRole;
+        const collidingChamp =
+          Object.keys(copy).find((c) => c !== champion && copy[c] === role) ??
+          occupyingResolved?.champion;
         if (collidingChamp) {
           if (
-            prevRole &&
-            prevRole !== role &&
+            effectivePrevRole &&
+            effectivePrevRole !== role &&
             !Object.entries(copy).some(
-              ([c, r]) => c !== champion && c !== collidingChamp && r === prevRole
+              ([c, r]) => c !== champion && c !== collidingChamp && r === effectivePrevRole
             )
           ) {
-            copy[collidingChamp] = prevRole;
+            copy[collidingChamp] = effectivePrevRole;
+            swappedWith = collidingChamp;
           } else {
             delete copy[collidingChamp];
           }
@@ -547,9 +556,11 @@ export function DraftCockpitView({
 
       toast.info(
         role
-          ? `Flex Lock: ${champion} → ${roleLabel(role, locale)} (all matchups updated)`
-          : `Flex Reset: ${champion} → Auto role`,
-        { id: "flex-override", duration: 1800 }
+          ? swappedWith && prevRole
+            ? `Lane Swap: ${champion} → ${roleLabel(role, locale)} ⇄ ${swappedWith} → ${roleLabel(prevRole, locale)}`
+            : `Lane Lock: ${champion} → ${roleLabel(role, locale)} (all matchups updated)`
+          : `Lane Reset: ${champion} → Auto role`,
+        { id: "flex-override", duration: 1900 }
       );
     },
     [ourRoleRes, oppRoleRes, locale]
@@ -580,6 +591,8 @@ export function DraftCockpitView({
       oppLineup: waitingLineup,
       actingPicks,
       oppPicks: waitingPicks,
+      actingRoleOverrides: isOurTurn ? activeOurRoleOverrides : activeOppRoleOverrides,
+      oppRoleOverrides: isOurTurn ? activeOppRoleOverrides : activeOurRoleOverrides,
       actingBans,
       priorSeriesBansByActing: priorBansSet,
       priorSeriesBansByOpp: new Set(priorSeriesBans[waitingTeam.team_id] ?? []),
@@ -599,6 +612,8 @@ export function DraftCockpitView({
     waitingLineup,
     actingPicks,
     waitingPicks,
+    activeOurRoleOverrides,
+    activeOppRoleOverrides,
     actingBans,
     priorSeriesBans,
     unavailable,
@@ -796,13 +811,10 @@ export function DraftCockpitView({
     }
     const nextUnavailable = new Set(unavailable);
     let ourPicksAfter = ourPicks;
-    let ourBansAfter = ourBans;
     if (isOurTurn && displayedSuggestions[0]) {
       nextUnavailable.add(displayedSuggestions[0].champion);
       if (activeSlot?.type === "pick") {
         ourPicksAfter = [...ourPicks, displayedSuggestions[0].champion];
-      } else if (activeSlot?.type === "ban") {
-        ourBansAfter = [...ourBans, displayedSuggestions[0].champion];
       }
     }
     const baseNext =
@@ -816,6 +828,8 @@ export function DraftCockpitView({
             oppLineup: ourLineup,
             actingPicks: oppPicks,
             oppPicks: ourPicksAfter,
+            actingRoleOverrides: activeOppRoleOverrides,
+            oppRoleOverrides: activeOurRoleOverrides,
             actingBans: oppBans,
             priorSeriesBansByActing: new Set(priorSeriesBans[oppTeam.team_id] ?? []),
             priorSeriesBansByOpp: new Set(priorSeriesBans[ourTeam.team_id] ?? []),
@@ -827,7 +841,8 @@ export function DraftCockpitView({
           });
 
     // Keep Enemy Next Move Pro Forecast strictly on calibrated full-pool V4.1 FISTA
-    // (only layering private user Scrim Intel when entered — zero unbacktested comp/ban guard distortion!)
+    // (never spoiling the live 2-Ply AI sparring move ahead of time, so AI sparring feels
+    // genuinely reactive while Enemy Next Move stays on our verified 54.84% FISTA forecast!).
     let forecastPool: ScrimAwareSuggestion[] = baseNext;
     if (nextOppSlot.type === "pick" && oppScrimIntel.length > 0) {
       forecastPool = applyScrimIntelOverlay({
@@ -840,49 +855,6 @@ export function DraftCockpitView({
         locale,
         limit: 12,
       });
-    }
-
-    if (autoOpponent && !activeReplayGame) {
-      const aiMove = chooseContextualAiMove({
-        slot: nextOppSlot,
-        aiTeam: oppTeam,
-        userTeam: ourTeam,
-        aiLineup: oppLineup,
-        userLineup: ourLineup,
-        aiMapSide: ourMapSide === "blue" ? "red" : "blue",
-        aiIsFirstPick: !ourIsFirstPick,
-        gameNumber,
-        aiPicks: oppPicks,
-        userPicks: ourPicksAfter,
-        aiBans: oppBans,
-        userBans: ourBansAfter,
-        burnedFearless: burnedSet,
-        unavailable: nextUnavailable,
-        comfortSlider,
-        aiStrategy,
-        model,
-        locale,
-      });
-      if (aiMove && !nextUnavailable.has(aiMove.champion)) {
-        const matched = forecastPool.find((s) => s.champion === aiMove.champion);
-        const leadEntry: ScrimAwareSuggestion = matched ?? {
-          champion: aiMove.champion,
-          role: aiMove.role,
-          score: 0,
-          probability: 0,
-          reason: aiMove.reason,
-          tags: [aiMove.categoryLabel],
-        };
-        const rest = forecastPool.filter((s) => s.champion !== aiMove.champion).slice(0, 2);
-        return {
-          oppNextPreview: [leadEntry, ...rest],
-          aiSparringNext: {
-            champion: aiMove.champion,
-            categoryLabel: aiMove.categoryLabel,
-            reason: aiMove.reason,
-          },
-        };
-      }
     }
 
     return {
@@ -903,23 +875,15 @@ export function DraftCockpitView({
     oppPicks,
     ourPicks,
     oppBans,
-    ourBans,
-    ourMapSide,
-    ourIsFirstPick,
-    gameNumber,
-    burnedSet,
-    autoOpponent,
-    activeReplayGame,
-    aiStrategy,
+    activeOppRoleOverrides,
+    activeOurRoleOverrides,
     priorSeriesBans,
     unavailable,
     comfortSlider,
     model,
     locale,
     oppScrimIntel,
-    ourRoleRes.openRoleProbs,
     oppRoleRes.openRoleProbs,
-    oppRoleRes.resolvedPicks,
   ]);
 
   const topPickStealRisk: PickStealRisk | null = useMemo(() => {
@@ -1152,19 +1116,6 @@ export function DraftCockpitView({
       computeCompWinCondition({
         ourPicks,
         oppPicks,
-        ourTeam,
-        oppTeam,
-        model,
-        locale,
-      }),
-    [ourPicks, oppPicks, ourTeam, oppTeam, model, locale]
-  );
-
-  const fiveAxis = useMemo(
-    () =>
-      computeFiveAxisCompAudit({
-        ourPicks,
-        oppPicks,
         ourRoleOverrides: activeOurRoleOverrides,
         oppRoleOverrides: activeOppRoleOverrides,
         ourTeam,
@@ -1173,6 +1124,34 @@ export function DraftCockpitView({
         locale,
       }),
     [ourPicks, oppPicks, activeOurRoleOverrides, activeOppRoleOverrides, ourTeam, oppTeam, model, locale]
+  );
+
+  const fiveAxis = useMemo(
+    () =>
+      computeFiveAxisCompAudit({
+        ourPicks,
+        oppPicks,
+        ourResolved: ourRoleRes.resolvedPicks,
+        oppResolved: oppRoleRes.resolvedPicks,
+        ourRoleOverrides: activeOurRoleOverrides,
+        oppRoleOverrides: activeOppRoleOverrides,
+        ourTeam,
+        oppTeam,
+        model,
+        locale,
+      }),
+    [
+      ourPicks,
+      oppPicks,
+      ourRoleRes.resolvedPicks,
+      oppRoleRes.resolvedPicks,
+      activeOurRoleOverrides,
+      activeOppRoleOverrides,
+      ourTeam,
+      oppTeam,
+      model,
+      locale,
+    ]
   );
 
   const handleCopyDraftReview = useCallback(() => {
@@ -2899,6 +2878,10 @@ export function DraftCockpitView({
           side="our"
           team={ourTeam}
           lineup={ourLineup}
+          oppTeam={oppTeam}
+          oppLineup={oppLineup}
+          laneMatchups={laneMatchups}
+          onOpenFilmRoom={onOpenFilmRoom}
           mapSide={ourMapSide}
           isFirstPick={ourIsFirstPick}
           pickSlots={ourSlotsPicks}
@@ -3030,36 +3013,6 @@ export function DraftCockpitView({
             model={model}
             locale={locale}
           />
-
-          {oppLockInIntel && (
-            <div id="live-opp-lockin-card" className="scroll-mt-24">
-              <OpponentLockInCard
-                intel={oppLockInIntel}
-                oppTeam={oppTeam}
-                oppPicks={oppPicks}
-                focusedOppChamp={focusedOppChamp}
-                onSelectOppChamp={setFocusedOppChamp}
-                isOurTurn={isOurTurn}
-                activeSlot={activeSlot}
-                isDraftComplete={isDraftComplete}
-                onLockChampion={lockChampion}
-                model={model}
-                locale={locale}
-              />
-            </div>
-          )}
-
-          {rolePriorityReport && (
-            <div id="live-role-priority-card" className="scroll-mt-24">
-              <RolePriorityCard
-                report={rolePriorityReport}
-                canQuickPick={Boolean(!isDraftComplete && activeSlot?.type === "pick")}
-                onLockChampion={lockChampion}
-                model={model}
-                locale={locale}
-              />
-            </div>
-          )}
         </div>
 
         {/* RIGHT 3 COLS: Opponent Picks + Bans */}
@@ -3067,6 +3020,10 @@ export function DraftCockpitView({
           side="opp"
           team={oppTeam}
           lineup={oppLineup}
+          oppTeam={ourTeam}
+          oppLineup={ourLineup}
+          laneMatchups={laneMatchups}
+          onOpenFilmRoom={onOpenFilmRoom}
           mapSide={oppMapSide}
           isFirstPick={!ourIsFirstPick}
           pickSlots={oppSlotsPicks}
@@ -3099,6 +3056,46 @@ export function DraftCockpitView({
         />
       </div>
 
+      {/* ================= 2A-2. FULL-WIDTH 2-COLUMN LIVE READ ROW (OPP PICK READ + ROLE PRIORITY) ================= */}
+      {(oppLockInIntel || rolePriorityReport) && (
+        <div
+          className={`grid grid-cols-1 gap-3.5 items-start ${
+            oppLockInIntel && rolePriorityReport ? "lg:grid-cols-2" : ""
+          }`}
+        >
+          {oppLockInIntel && (
+            <div id="live-opp-lockin-card" className="scroll-mt-24">
+              <OpponentLockInCard
+                intel={oppLockInIntel}
+                oppTeam={oppTeam}
+                oppPicks={oppPicks}
+                focusedOppChamp={focusedOppChamp}
+                onSelectOppChamp={setFocusedOppChamp}
+                isOurTurn={isOurTurn}
+                activeSlot={activeSlot}
+                isDraftComplete={isDraftComplete}
+                onLockChampion={lockChampion}
+                laneMatchups={laneMatchups}
+                model={model}
+                locale={locale}
+              />
+            </div>
+          )}
+
+          {rolePriorityReport && (
+            <div id="live-role-priority-card" className="scroll-mt-24">
+              <RolePriorityCard
+                report={rolePriorityReport}
+                canQuickPick={Boolean(!isDraftComplete && activeSlot?.type === "pick")}
+                onLockChampion={lockChampion}
+                model={model}
+                locale={locale}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ================= 2B. UNIFIED PRO-COACH TACTICAL BOARD READ (WIN-CON + 1v1 LANE MATCHUPS) ================= */}
       <TacticalBoardRead
         ourTeam={ourTeam}
@@ -3129,6 +3126,7 @@ export function DraftCockpitView({
             : undefined
         }
         onCopyDraftReview={handleCopyDraftReview}
+        onOpenFilmRoom={onOpenFilmRoom}
         hasManualFlexOverrides={hasManualFlexOverrides}
         onResetFlexOverrides={() => {
           setOurRoleOverrides({});

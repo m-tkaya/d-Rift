@@ -421,7 +421,9 @@ private class DRiftScoutPanel(
         }
 
         statusLabel.text = if (hasLocalData) {
-            "Loaded $fileName · GRID aggregates synced (15-param engine)"
+            "Loaded $fileName · Workspace GRID aggregates synced (15-param engine)"
+        } else if (report.ourTeam != null || report.oppTeam != null) {
+            "Loaded $fileName · Bundled offline GRID data (44 teams · 173 champs)"
         } else {
             "Loaded $fileName · Bundled 173-champ GRID model active"
         }

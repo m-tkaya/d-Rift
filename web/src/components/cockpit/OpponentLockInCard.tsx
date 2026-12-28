@@ -11,7 +11,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
-import type { OpponentFlexVerdict, OpponentLockInIntel } from "@/lib/pro-coach";
+import type { LaneMatchupRead, OpponentFlexVerdict, OpponentLockInIntel } from "@/lib/pro-coach";
 import { roleLabel } from "@/lib/i18n";
 import type { DraftModelBundle, DraftTurnSlot, Locale, TeamDossier } from "@/lib/types";
 
@@ -25,6 +25,7 @@ interface OpponentLockInCardProps {
   activeSlot: DraftTurnSlot | undefined;
   isDraftComplete: boolean;
   onLockChampion: (champ: string) => void;
+  laneMatchups?: LaneMatchupRead[];
   model: DraftModelBundle;
   locale: Locale;
 }
@@ -54,6 +55,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
   activeSlot,
   isDraftComplete,
   onLockChampion,
+  laneMatchups,
   model,
   locale,
 }: OpponentLockInCardProps) {
@@ -303,9 +305,38 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                     })}
                   </div>
                 ) : (
-                  <div className="text-[10.5px] text-[#64748B]">
-                    No ≥4g verified open-role lane counters available.
-                  </div>
+                  (() => {
+                    const matchedLane = laneMatchups?.find(
+                      (m) => m.oppChamp === intel.champion && Boolean(m.ourChamp)
+                    );
+                    if (matchedLane && matchedLane.ourChamp) {
+                      return (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#334155]">
+                          <ChampAvatar
+                            name={matchedLane.ourChamp}
+                            ddKey={model.champions[matchedLane.ourChamp]?.dd_key}
+                            size="xs"
+                            className="!w-5 !h-5"
+                          />
+                          <span>
+                            <strong className="text-[#0F172A]">
+                              {roleLabel(matchedLane.role, locale)} locked: {matchedLane.ourChamp}
+                            </strong>
+                          </span>
+                          <span className="rounded bg-white border border-[#A7F3D0] px-1.5 py-px font-mono text-[10px] font-semibold text-[#047857] tabular-nums">
+                            {matchedLane.directPro && matchedLane.directPro.games >= 1
+                              ? `${matchedLane.directPro.eloEdgePp >= 0 ? "+" : ""}${matchedLane.directPro.eloEdgePp}pp · ${matchedLane.directPro.games}g H2H`
+                              : matchedLane.verdictBadge}
+                          </span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="text-[10.5px] text-[#64748B]">
+                        No ≥4g verified open-role lane counters available.
+                      </div>
+                    );
+                  })()
                 )}
               </div>
 

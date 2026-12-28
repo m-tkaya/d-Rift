@@ -505,7 +505,7 @@ export function PrepBrief({
                   <span>
                     <Term id="h2h" locale={locale}>H2H</Term>{" "}
                     <strong className="text-[#7DD3FC] font-semibold">
-                      {h2h.series_wins}–{h2h.series_losses}
+                      {h2h.series_wins}–{h2h.series_losses} series
                     </strong>{" "}
                     <span className="text-[#94A3B8]">
                       ({fmtWL(h2h.wins, h2h.games - h2h.wins, locale)})

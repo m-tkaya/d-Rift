@@ -28,8 +28,10 @@ def main(argv: list[str] | None = None) -> int:
     data_dir = Path(env_dir).expanduser().resolve() if env_dir else (REPO_ROOT / "web" / "public" / "data")
     if "--data-dir" in args:
         idx = args.index("--data-dir")
-        if idx + 1 < len(args):
-            data_dir = Path(args[idx + 1]).expanduser().resolve()
+        if idx + 1 >= len(args) or not args[idx + 1].strip():
+            sys.stderr.write("Error: --data-dir requires a path argument.\n")
+            return 2
+        data_dir = Path(args[idx + 1]).expanduser().resolve()
     server = DRiftMcpServer(data_dir=data_dir)
     return server.serve_stdio()
 

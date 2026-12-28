@@ -1353,6 +1353,19 @@ def test_build_all_supports_direct_script_and_module_cli_invocation() -> None:
     assert "--data-dir" in r_direct.stdout
 
 
+def test_all_44_team_dossiers_ship_exact_unpruned_recent_form_wr() -> None:
+    """MOD B regression: every team dossier ships exact unpruned recent_form_wr in [-0.5, 0.5]."""
+    teams_dir = REPO_ROOT / "web" / "public" / "data" / "teams"
+    files = sorted(teams_dir.glob("*.json"))
+    assert len(files) == 44
+    for fp in files:
+        doc = json.loads(fp.read_text(encoding="utf-8"))
+        val = doc.get("recent_form_wr")
+        assert isinstance(val, (int, float)), f"Missing recent_form_wr in {fp.name}"
+        assert -0.5 <= float(val) <= 0.5, f"Out-of-range recent_form_wr in {fp.name}: {val}"
+
+
+
 
 
 

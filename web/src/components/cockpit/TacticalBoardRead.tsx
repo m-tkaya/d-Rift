@@ -27,7 +27,7 @@ import {
   type FiveAxisCompAudit,
   type LaneMatchupRead,
 } from "@/lib/pro-coach";
-import type { DraftModelBundle, Locale, Role, TeamDossier } from "@/lib/types";
+import type { DraftModelBundle, FilmRoomQuery, Locale, Role, TeamDossier } from "@/lib/types";
 
 interface TacticalBoardReadProps {
   ourTeam: TeamDossier;
@@ -42,6 +42,7 @@ interface TacticalBoardReadProps {
   onQuickPick?: (champion: string) => void;
   onPinPackage?: (pkg: CoordinatedCompPackage) => void;
   onCopyDraftReview?: () => void;
+  onOpenFilmRoom?: (q: FilmRoomQuery) => void;
   hasManualFlexOverrides: boolean;
   onResetFlexOverrides: () => void;
   onCycleFlexRole: (side: "our" | "opp", champion: string) => void;
@@ -81,6 +82,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
   onQuickPick,
   onPinPackage,
   onCopyDraftReview,
+  onOpenFilmRoom,
   hasManualFlexOverrides,
   onResetFlexOverrides,
   onCycleFlexRole,
@@ -285,8 +287,10 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     key={pkg.id}
                     className="rounded-xl border border-white/[0.08] bg-black/25 px-3 py-2 space-y-1.5"
                   >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-[11px] font-bold text-white truncate">{pkg.title}</span>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-[11px] font-bold text-white leading-snug">
+                        {pkg.title}
+                      </span>
                       <div className="flex items-center gap-1 shrink-0">
                         <span className="rounded bg-[#A78BFA]/20 border border-[#A78BFA]/35 px-1.5 py-px font-mono text-[9.5px] font-bold text-[#DDD6FE]">
                           {exactSlotCount}-Slot
@@ -801,27 +805,62 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 </div>
 
                 {activeLane.ourPool && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#CBD5E1] tabular-nums">
-                    <span>
-                      {activeLane.ourPool.games > 0
-                        ? `${activeLane.ourPool.wins}/${activeLane.ourPool.games}g (${activeLane.ourPool.wrPct}% WR)`
-                        : "0 pro games on roster"}
-                    </span>
-                    {activeLane.ourPool.avgGd14 !== null && (
-                      <span
-                        className={`font-mono font-semibold ${
-                          activeLane.ourPool.avgGd14 >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"
-                        }`}
-                      >
-                        GD@14 {activeLane.ourPool.avgGd14 >= 0 ? "+" : ""}
-                        {Math.round(activeLane.ourPool.avgGd14)}g
+                  <div className="space-y-1 text-[11.5px] text-[#CBD5E1] tabular-nums">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>
+                        {activeLane.ourPool.games > 0
+                          ? `${activeLane.ourPool.wins}W–${activeLane.ourPool.games - activeLane.ourPool.wins}L (${activeLane.ourPool.wrPct}% WR)`
+                          : "0 pro games on roster"}
                       </span>
-                    )}
-                    {activeLane.ourPool.hotStreak && (
-                      <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
-                        <Flame className="h-2.5 w-2.5" />
-                        {t(locale, "hot_form")}
-                      </span>
+                      {activeLane.ourPool.avgGd14 !== null && (
+                        <span
+                          className={`font-mono font-semibold ${
+                            activeLane.ourPool.avgGd14 >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"
+                          }`}
+                        >
+                          GD@14 {activeLane.ourPool.avgGd14 >= 0 ? "+" : ""}
+                          {Math.round(activeLane.ourPool.avgGd14)}g
+                        </span>
+                      )}
+                      {activeLane.ourPool.hotStreak && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                          <Flame className="h-2.5 w-2.5" />
+                          {t(locale, "hot_form")}
+                        </span>
+                      )}
+                    </div>
+                    {activeLane.ourPool.games > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] text-[#94A3B8]">
+                        <span>
+                          {activeLane.ourPool.avgKda !== null
+                            ? `KDA ${activeLane.ourPool.avgKda.toFixed(2)}`
+                            : ""}
+                          {activeLane.ourPool.avgKp !== null
+                            ? ` · KP ${Math.round(activeLane.ourPool.avgKp)}%`
+                            : ""}
+                          {activeLane.ourPool.blindP1 + activeLane.ourPool.counterP2 > 0
+                            ? ` · P1 ${activeLane.ourPool.blindP1} / P2 ${activeLane.ourPool.counterP2}`
+                            : ""}
+                        </span>
+                        {onOpenFilmRoom && activeLane.ourChamp && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenFilmRoom({
+                                champion: activeLane.ourChamp!,
+                                teamId: ourTeam.team_id,
+                                teamName: ourTeam.team_name,
+                                playerId: activeLane.ourPool!.playerId,
+                                playerName: activeLane.ourPool!.playerName,
+                                role: activeLane.role,
+                              })
+                            }
+                            className="font-sans font-semibold text-[#7DD3FC] hover:text-white cursor-pointer"
+                          >
+                            Film →
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -924,27 +963,62 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 </div>
 
                 {activeLane.oppPool && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#CBD5E1] tabular-nums">
-                    <span>
-                      {activeLane.oppPool.games > 0
-                        ? `${activeLane.oppPool.wins}/${activeLane.oppPool.games}g (${activeLane.oppPool.wrPct}% WR)`
-                        : "0 pro games on roster"}
-                    </span>
-                    {activeLane.oppPool.avgGd14 !== null && (
-                      <span
-                        className={`font-mono font-semibold ${
-                          activeLane.oppPool.avgGd14 >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"
-                        }`}
-                      >
-                        GD@14 {activeLane.oppPool.avgGd14 >= 0 ? "+" : ""}
-                        {Math.round(activeLane.oppPool.avgGd14)}g
+                  <div className="space-y-1 text-[11.5px] text-[#CBD5E1] tabular-nums">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>
+                        {activeLane.oppPool.games > 0
+                          ? `${activeLane.oppPool.wins}W–${activeLane.oppPool.games - activeLane.oppPool.wins}L (${activeLane.oppPool.wrPct}% WR)`
+                          : "0 pro games on roster"}
                       </span>
-                    )}
-                    {activeLane.oppPool.hotStreak && (
-                      <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
-                        <Flame className="h-2.5 w-2.5" />
-                        {t(locale, "hot_form")}
-                      </span>
+                      {activeLane.oppPool.avgGd14 !== null && (
+                        <span
+                          className={`font-mono font-semibold ${
+                            activeLane.oppPool.avgGd14 >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"
+                          }`}
+                        >
+                          GD@14 {activeLane.oppPool.avgGd14 >= 0 ? "+" : ""}
+                          {Math.round(activeLane.oppPool.avgGd14)}g
+                        </span>
+                      )}
+                      {activeLane.oppPool.hotStreak && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                          <Flame className="h-2.5 w-2.5" />
+                          {t(locale, "hot_form")}
+                        </span>
+                      )}
+                    </div>
+                    {activeLane.oppPool.games > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] text-[#94A3B8]">
+                        <span>
+                          {activeLane.oppPool.avgKda !== null
+                            ? `KDA ${activeLane.oppPool.avgKda.toFixed(2)}`
+                            : ""}
+                          {activeLane.oppPool.avgKp !== null
+                            ? ` · KP ${Math.round(activeLane.oppPool.avgKp)}%`
+                            : ""}
+                          {activeLane.oppPool.blindP1 + activeLane.oppPool.counterP2 > 0
+                            ? ` · P1 ${activeLane.oppPool.blindP1} / P2 ${activeLane.oppPool.counterP2}`
+                            : ""}
+                        </span>
+                        {onOpenFilmRoom && activeLane.oppChamp && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenFilmRoom({
+                                champion: activeLane.oppChamp!,
+                                teamId: oppTeam.team_id,
+                                teamName: oppTeam.team_name,
+                                playerId: activeLane.oppPool!.playerId,
+                                playerName: activeLane.oppPool!.playerName,
+                                role: activeLane.role,
+                              })
+                            }
+                            className="font-sans font-semibold text-[#FDA4AF] hover:text-white cursor-pointer"
+                          >
+                            Film →
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
