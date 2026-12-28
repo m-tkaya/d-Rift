@@ -680,7 +680,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     const ban = items.find((i) => i.kind === "ban")!;
     // All 3 real Ryze-denied pivots preserved: Akali (5g), Sylas (4g), Cassiopeia (3g, 33% WR)
     expect(ban.fallbacks?.map((f) => f.champion)).toEqual(["Akali", "Sylas", "Cassiopeia"]);
-    expect(ban.evidence.label).toBe("7W–1L (8g)");
+    expect(ban.evidence.label).toBe("7W–1L (8 games)");
     expect(ban.detail).toContain("7W–1L");
     expect(ban.detail).toContain("across 53 games without it");
     expect(ban.detail).not.toContain("EB-adj");
@@ -690,7 +690,15 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(ban.detail).toContain("Sylas (4W–0L, 100% WR");
 
     const protect = items.find((i) => i.kind === "protect")!;
+    expect(protect.evidence.label).toBe("Banned 6 of 32 games");
     expect(protect.detail).toContain("Across all opponents");
     expect(protect.detail).not.toMatch(/\d+pp/);
+
+    const macro = items.find((i) => i.kind === "macro")!;
+    expect(macro.evidence.label).toContain("Top start: 44 of 61g");
+
+    const fearless = items.find((i) => i.kind === "fearless")!;
+    expect(fearless.evidence.label).toContain("proven champs");
+    expect(fearless.evidence.label).toContain("games)");
   });
 });

@@ -863,7 +863,7 @@ export function PrepBrief({
                       type="button"
                       data-tour={idx === 0 ? "prep-evidence-chip" : undefined}
                       onClick={() => handleOpenEvidence(item)}
-                      title={t(locale, "click_for_receipts")}
+                      title={`${item.evidence.label}${wilsonRange ? ` · 90% confidence range: ${wilsonRange}` : ""} — ${t(locale, "click_for_receipts")}`}
                       className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-[#F8F9FB] px-2.5 py-1 text-[11.5px] font-semibold text-[#0F172A] hover:border-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer tabular-nums"
                     >
                       <FileSearch className="h-3.5 w-3.5 text-[#1D4ED8]" />
