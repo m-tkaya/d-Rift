@@ -6,7 +6,7 @@ and Calibration Helpers for d-Rift V4.1 Draft Policy & Outcome Models.
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 
@@ -353,7 +353,7 @@ def _run_causal_feature_ablation(
     fit_pool_pre_val: dict[str, list[tuple[np.ndarray, int]]],
     fit_pool_val_h2: dict[str, list[tuple[np.ndarray, int]]],
     fit_pool_2026: dict[str, list[tuple[np.ndarray, int]]],
-    weights_holdout_2026: dict[str, float] | None,
+    weights_holdout_2026: Optional[dict[str, float]],
     full_2026_top5: float,
     full_2026_ll: float,
     temp_2026_eval: float,
@@ -538,7 +538,7 @@ OUTCOME_FEATURE_NAMES: tuple[str, ...] = (
 def _solve_causal_team_whr_and_srs(
     past_games: list[tuple[Any, str, str, float, float, float]],
     cur_dt: Any,
-    team_tiers: dict[str, str] | None = None,
+    team_tiers: Optional[dict[str, str]] = None,
     *,
     half_life_days: float = 270.0,
     l2_whr: float = 4.0,
@@ -688,7 +688,7 @@ def _summarize_outcome_slice(
     p_full_s: Any,
     p_elo_side_s: Any,
     p_side_only_s: Any,
-    p_boot_mean_s: Any | None = None,
+    p_boot_mean_s: Optional[Any] = None,
 ) -> dict[str, Any]:
     p_coin_s: Any = np.full_like(y_slice, 0.5)
 
@@ -734,13 +734,13 @@ def _fit_outcome_win_model(
     x_test_rows: list[list[float]],
     y_test_rows: list[float],
     *,
-    series_train: list[str] | None = None,
-    series_test: list[str] | None = None,
-    is_tier1_test: list[bool] | None = None,
-    x_train_h1: list[list[float]] | None = None,
-    y_train_h1: list[float] | None = None,
-    x_val_h2: list[list[float]] | None = None,
-    y_val_h2: list[float] | None = None,
+    series_train: Optional[list[str]] = None,
+    series_test: Optional[list[str]] = None,
+    is_tier1_test: Optional[list[bool]] = None,
+    x_train_h1: Optional[list[list[float]]] = None,
+    y_train_h1: Optional[list[float]] = None,
+    x_val_h2: Optional[list[list[float]]] = None,
+    y_val_h2: Optional[list[float]] = None,
     n_boot: int = 24,
 ) -> tuple[dict[str, float], dict[str, Any], dict[str, Any], dict[str, Any]]:
     feature_names = list(OUTCOME_FEATURE_NAMES)

@@ -22,7 +22,7 @@ import re
 import sys
 import unicodedata
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from .ontology import ROLES, get_champ_trait
 from .policy_core import POLICY_WEIGHTS, infer_open_roles_distribution, log_sub
@@ -229,7 +229,7 @@ class DRiftDataStore:
         raise ValueError(f"Unknown champion '{raw}'.")
 
 
-def _parse_int_arg(value: Any, name: str, default: int | None = None) -> int:
+def _parse_int_arg(value: Any, name: str, default: Optional[int] = None) -> int:
     if value is None:
         if default is not None:
             return default
@@ -384,7 +384,7 @@ class DRiftMcpServer:
 
     @staticmethod
     def _team_player_maps(
-        team_doc: dict[str, Any], explicit_pids: list[str] | None = None
+        team_doc: dict[str, Any], explicit_pids: Optional[list[str]] = None
     ) -> tuple[dict[str, float], dict[str, float]]:
         by_pid: dict[str, dict[str, Any]] = {}
         active_lineup = team_doc.get("active_lineup") or {}
@@ -425,9 +425,9 @@ class DRiftMcpServer:
         our_bans: list[str],
         unavailable: set[str],
         prior_series_bans: set[str],
-        prior_series_bans_opp: set[str] | None = None,
-        acting_pids: list[str] | None = None,
-        opp_pids: list[str] | None = None,
+        prior_series_bans_opp: Optional[set[str]] = None,
+        acting_pids: Optional[list[str]] = None,
+        opp_pids: Optional[list[str]] = None,
     ) -> tuple[dict[str, float], dict[str, float], dict[str, float], dict[str, float]]:
         mdl = self.store.draft_model
         pw = mdl.get("policy_weights") or POLICY_WEIGHTS
@@ -1173,7 +1173,7 @@ class DRiftMcpServer:
     # JSON-RPC 2.0 Dispatcher
     # ------------------------------------------------------------------
 
-    def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:
+    def handle_request(self, req: dict[str, Any]) -> Optional[dict[str, Any]]:
         raw_id = req.get("id")
         valid_id = raw_id is None or isinstance(raw_id, str) or (isinstance(raw_id, int) and not isinstance(raw_id, bool))
         if (
@@ -1378,7 +1378,7 @@ def default_public_data_dir() -> Path:
     return Path(__file__).resolve().parents[3] / "web" / "public" / "data"
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: Optional[list[str]] = None) -> int:
     args = argv if argv is not None else sys.argv[1:]
     data_dir = default_public_data_dir()
     if "--data-dir" in args:

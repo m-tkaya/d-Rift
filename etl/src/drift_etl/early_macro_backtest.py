@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import collections
 import math
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 
@@ -79,7 +79,7 @@ def _recency_mean(
 class CausalMacroState:
     """Online accumulator of strictly past (`< t_game`) macro telemetry."""
 
-    def __init__(self, team_tiers: dict[str, str] | None = None) -> None:
+    def __init__(self, team_tiers: Optional[dict[str, str]] = None) -> None:
         self.team_tiers = team_tiers or {}
         self.team_elo: dict[str, float] = {}
 
@@ -185,7 +185,7 @@ class CausalMacroState:
         team_gd14_diff = (gd1_hist - gd2_hist) / 1000.0
 
         # 2. Early gold lead @ 14m (symmetric Team 1 > 0)
-        gd14_row: dict[str, Any] | None = None
+        gd14_row: Optional[dict[str, Any]] = None
         t1_gd14 = m1.get("gd14")
         if t1_gd14 is not None and t1_gd14 != 0:
             y_gd = 1.0 if float(t1_gd14) > 0.0 else 0.0
@@ -217,7 +217,7 @@ class CausalMacroState:
             }
 
         # 3. First Dragon control (symmetric Team 1 secures First Dragon)
-        fd_row: dict[str, Any] | None = None
+        fd_row: Optional[dict[str, Any]] = None
         t1_fd = bool(m1.get("first_dragon"))
         t2_fd = bool(m2.get("first_dragon"))
         if t1_fd != t2_fd:
@@ -330,7 +330,7 @@ def _summarize_binary_task(
     *,
     high_conf_margin: float = 0.20,
     check_symmetry: bool = False,
-    elo_side_weights: np.ndarray | None = None,
+    elo_side_weights: Optional[np.ndarray] = None,
     scope: str = "post_draft",
 ) -> dict[str, Any]:
     if not rows:
@@ -402,7 +402,7 @@ def run_early_macro_walkforward_backtest(
     *,
     eval_start_date: str = "2026-01-01",
     val_2025_start_date: str = "2025-07-01",
-    team_tiers: dict[str, str] | None = None,
+    team_tiers: Optional[dict[str, str]] = None,
 ) -> dict[str, Any]:
     """
     Run strictly causal post-draft early-game macro walk-forward backtests on BOTH
@@ -505,7 +505,7 @@ def run_early_macro_walkforward_backtest(
         else parse_iso_utc("2025-09-30T00:00:00Z")
     )
 
-    def _side_top_rate_at(logs: dict[str, list[tuple[Any, float]]], mside: str, ref_t: Any, cutoff: Any | None = None) -> float:
+    def _side_top_rate_at(logs: dict[str, list[tuple[Any, float]]], mside: str, ref_t: Any, cutoff: Optional[Any] = None) -> float:
         rows_f = [(dt_e, val) for dt_e, val in logs.get(mside, []) if cutoff is None or dt_e <= cutoff]
         p_bot = _recency_rate(rows_f, ref_t, half_life_days=45.0, prior=0.5, prior_strength=8.0)
         return round(1.0 - p_bot, 4)

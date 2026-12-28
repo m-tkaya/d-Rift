@@ -33,7 +33,7 @@ except ImportError:  # Python 3.12–3.13 fallback
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional, Union
 
 
 MAP_MIN_X, MAP_MAX_X = 0.0, 15000.0
@@ -96,7 +96,7 @@ def raw_uv(x: float, y: float) -> tuple[float, float]:
     return round(u, 4), round(v, 4)
 
 
-def resolve_data_dir(explicit_dir: str | Path | None = None) -> Path:
+def resolve_data_dir(explicit_dir: Optional[Union[str, Path]] = None) -> Path:
     if explicit_dir:
         p = Path(explicit_dir).resolve()
     else:
@@ -127,7 +127,7 @@ def _parse_single_series_file(
 
     session_idx = 0
     rolled_back_games: set[str] = set()
-    cur_game_id: str | None = None
+    cur_game_id: Optional[str] = None
     cur_clock: int = 0
     last_full_games: dict[tuple[int, str], dict[str, Any]] = {}
 
@@ -536,7 +536,7 @@ def _parse_single_series_file(
                 # Early-2025 GRID feeds emit literal 0.0 sentinels for visionScorePerMinute/killParticipation
                 # even when visionScore and kills/assists are non-zero — always guard against 0.0 sentinels!
                 if raw_tm_vspm is not None and (float(raw_tm_vspm) > 0.0 or (tm_vs_val or 0.0) <= 0.0):
-                    tm_vspm_out: float | None = round(float(raw_tm_vspm), 3)
+                    tm_vspm_out: Optional[float] = round(float(raw_tm_vspm), 3)
                 elif tm_vs_val is not None and dur_min:
                     tm_vspm_out = round(tm_vs_val / dur_min, 3)
                 else:
@@ -597,7 +597,7 @@ def _parse_single_series_file(
 
                     raw_gpm = pl.get("moneyPerMinute")
                     if raw_gpm is not None and float(raw_gpm) > 0.0:
-                        p_gpm: float | None = round(float(raw_gpm), 1)
+                        p_gpm: Optional[float] = round(float(raw_gpm), 1)
                     elif p_money > 0 and dur_min:
                         p_gpm = round(p_money / dur_min, 1)
                     else:
@@ -605,17 +605,17 @@ def _parse_single_series_file(
 
                     raw_gpct = pl.get("moneyPercentage")
                     if raw_gpct is not None and float(raw_gpct) > 0.0:
-                        p_gpct: float | None = round(float(raw_gpct), 2)
+                        p_gpct: Optional[float] = round(float(raw_gpct), 2)
                     elif p_money > 0 and team_money_tot > 0:
                         p_gpct = round((p_money / team_money_tot) * 100.0, 2)
                     else:
                         p_gpct = None
 
                     raw_vs = pl.get("visionScore")
-                    p_vs: float | None = round(float(raw_vs), 1) if raw_vs is not None else None
+                    p_vs: Optional[float] = round(float(raw_vs), 1) if raw_vs is not None else None
                     raw_vspm = pl.get("visionScorePerMinute")
                     if raw_vspm is not None and (float(raw_vspm) > 0.0 or float(raw_vs or 0.0) <= 0.0):
-                        p_vspm: float | None = round(float(raw_vspm), 3)
+                        p_vspm: Optional[float] = round(float(raw_vspm), 3)
                     elif raw_vs is not None and dur_min:
                         p_vspm = round(float(raw_vs) / dur_min, 3)
                     else:
@@ -623,7 +623,7 @@ def _parse_single_series_file(
 
                     raw_kp = pl.get("killParticipation")
                     if raw_kp is not None and (float(raw_kp) > 0.0 or (p_kills + p_assists) == 0):
-                        p_kp: float | None = round(float(raw_kp), 2)
+                        p_kp: Optional[float] = round(float(raw_kp), 2)
                     elif team_kills_tot > 0:
                         p_kp = round(min(100.0, ((p_kills + p_assists) / team_kills_tot) * 100.0), 2)
                     else:
@@ -631,14 +631,14 @@ def _parse_single_series_file(
 
                     raw_kda = pl.get("kdaRatio")
                     if raw_kda is not None and (float(raw_kda) > 0.0 or (p_kills + p_assists) == 0):
-                        p_kda: float | None = round(float(raw_kda), 2)
+                        p_kda: Optional[float] = round(float(raw_kda), 2)
                     elif (p_kills + p_deaths + p_assists) > 0:
                         p_kda = round((p_kills + p_assists) / max(1, p_deaths), 2)
                     else:
                         p_kda = None
 
                     raw_fwd = pl.get("forwardPercentage")
-                    p_fwd: float | None = (
+                    p_fwd: Optional[float] = (
                         round(float(raw_fwd), 2)
                         if (raw_fwd is not None and float(raw_fwd) > 0.0)
                         else None
@@ -798,7 +798,7 @@ class IngestedCorpus:
 
 
 def ingest_grid_corpus(
-    data_dir: str | Path | None = None, max_workers: int | None = None
+    data_dir: Optional[Union[str, Path]] = None, max_workers: Optional[int] = None
 ) -> IngestedCorpus:
     """Load metadata tables and stream all valid LoL series feeds in parallel."""
     root = resolve_data_dir(data_dir)
