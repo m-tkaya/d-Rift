@@ -91,12 +91,18 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
   locale,
 }: TacticalBoardReadProps) {
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
+  const [selectedZoneKey, setSelectedZoneKey] = useState<
+    "top_grubs" | "mid_jgl" | "bot_drake" | "baron_siege" | null
+  >(null);
   const [compactBoard, setCompactBoard] = useState(false);
 
   const crossLanePressure = useMemo(
-    () => computeCrossLaneMapPressure(laneMatchups, model),
-    [laneMatchups, model]
+    () => computeCrossLaneMapPressure(laneMatchups, model, ourTeam, oppTeam),
+    [laneMatchups, model, ourTeam, oppTeam]
   );
+  const activeZone = selectedZoneKey
+    ? crossLanePressure.zones.find((z) => z.key === selectedZoneKey) ?? null
+    : null;
 
   const anyPickLocked = laneMatchups.some((m) => m.ourChamp || m.oppChamp);
   if (!anyPickLocked) return null;
@@ -657,52 +663,143 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
           <span>{t(locale, "lane_strip_hint")}</span>
         </div>
 
-        {/* Cross-Lane River Prio, Mid-Jgl 2v2 & Tower-Dive Pressure Strip */}
+        {/* Clickable 4-Zone Cross-Lane Map, Objective & Dive Gameplan Strip */}
         {crossLanePressure.ready && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
-            {(
-              [
-                { key: "top", label: "Top / Grubs", item: crossLanePressure.topGrubs },
-                { key: "mid", label: "Mid–Jgl 2v2", item: crossLanePressure.midJgl2v2 },
-                { key: "bot", label: "Bot / Drake & Dive", item: crossLanePressure.botDiveDrake },
-              ] as const
-            ).map(({ key, label, item }) => {
-              const toneCls =
-                item.owner === "ours"
-                  ? "border-[#10B981]/30 bg-[#10B981]/[0.07] text-[#6EE7B7]"
-                  : item.owner === "opp"
-                    ? "border-[#F43F5E]/30 bg-[#F43F5E]/[0.07] text-[#FDA4AF]"
-                    : "border-white/[0.08] bg-white/[0.025] text-[#CBD5E1]";
-              return (
-                <div
-                  key={key}
-                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 ${toneCls}`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#94A3B8]">
-                        {label}
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2 text-[11px]">
+              {crossLanePressure.zones.map((item) => {
+                const isZoneOpen = selectedZoneKey === item.key;
+                const toneCls = isZoneOpen
+                  ? "border-[#38BDF8]/65 bg-[#38BDF8]/12 shadow-[0_0_24px_-8px_rgba(56,189,248,0.45)]"
+                  : item.owner === "ours"
+                    ? "border-[#10B981]/30 bg-[#10B981]/[0.07] hover:border-[#10B981]/55"
+                    : item.owner === "opp"
+                      ? "border-[#F43F5E]/30 bg-[#F43F5E]/[0.07] hover:border-[#F43F5E]/55"
+                      : "border-white/[0.09] bg-white/[0.03] hover:border-white/25";
+                const badgeTone =
+                  item.owner === "ours"
+                    ? "text-[#6EE7B7]"
+                    : item.owner === "opp"
+                      ? "text-[#FDA4AF]"
+                      : "text-[#CBD5E1]";
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    aria-expanded={isZoneOpen}
+                    onClick={() =>
+                      setSelectedZoneKey((prev) => (prev === item.key ? null : item.key))
+                    }
+                    className={`tactical-btn flex flex-col gap-1 rounded-xl border px-3 py-2 text-left cursor-pointer transition-colors ${toneCls}`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#94A3B8] truncate">
+                        {item.title}
                       </span>
-                      <span className="font-semibold">{item.badge}</span>
+                      <span className="inline-flex items-center gap-0.5 font-mono text-[9px] text-[#94A3B8] shrink-0">
+                        <span>{isZoneOpen ? "Hide" : "Inspect"}</span>
+                        <ChevronDown
+                          className={`h-2.5 w-2.5 transition-transform ${
+                            isZoneOpen ? "rotate-180" : ""
+                          }`}
+                        />
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span className={`font-semibold leading-tight ${badgeTone}`}>
+                        {item.badge}
+                      </span>
+                      {item.diveTag && (
+                        <span
+                          className={`shrink-0 rounded-md border px-1.5 py-px font-mono text-[9px] font-bold ${
+                            item.diveTag.tone === "our"
+                              ? "border-[#38BDF8]/40 bg-[#38BDF8]/16 text-[#7DD3FC]"
+                              : "border-amber-400/40 bg-amber-500/16 text-amber-200"
+                          }`}
+                        >
+                          {item.diveTag.label}
+                        </span>
+                      )}
                     </div>
                     <div className="truncate font-mono text-[9.5px] text-[#94A3B8]">
                       {item.detail}
                     </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Expanded Cross-Lane Zone Deep-Dive Panel */}
+            {activeZone && (
+              <div
+                data-testid={`map-zone-panel-${activeZone.key}`}
+                className="rounded-2xl border border-[#38BDF8]/30 bg-[#070E1B]/95 p-3.5 sm:p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-md bg-[#38BDF8]/20 px-2 py-0.5 font-mono text-[10.5px] font-bold uppercase text-[#7DD3FC]">
+                      {activeZone.title}
+                    </span>
+                    <span className="font-display text-[14px] font-bold text-white">
+                      {activeZone.badge}
+                    </span>
+                    <span className="rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
+                      {activeZone.timing}
+                    </span>
+                    {activeZone.diveTag && (
+                      <span
+                        className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                          activeZone.diveTag.tone === "our"
+                            ? "border-[#38BDF8]/40 bg-[#38BDF8]/16 text-[#7DD3FC]"
+                            : "border-amber-400/40 bg-amber-500/16 text-amber-200"
+                        }`}
+                      >
+                        {activeZone.diveTag.label}
+                      </span>
+                    )}
                   </div>
-                  {item.diveTag && (
-                    <span
-                      className={`shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${
-                        item.diveTag.tone === "our"
-                          ? "border-[#38BDF8]/40 bg-[#38BDF8]/16 text-[#7DD3FC]"
-                          : "border-amber-400/40 bg-amber-500/16 text-amber-200"
+                  <button
+                    type="button"
+                    onClick={() => setSelectedZoneKey(null)}
+                    aria-label="Close zone panel"
+                    className="rounded-lg p-1 text-[#94A3B8] hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 tabular-nums">
+                  {activeZone.metrics.map((m) => (
+                    <div
+                      key={m.label}
+                      className={`rounded-xl border px-3 py-2 space-y-1 ${
+                        m.winner === "ours"
+                          ? "border-[#10B981]/30 bg-[#10B981]/[0.06]"
+                          : m.winner === "opp"
+                            ? "border-[#F43F5E]/30 bg-[#F43F5E]/[0.06]"
+                            : "border-white/[0.08] bg-white/[0.03]"
                       }`}
                     >
-                      {item.diveTag.label}
+                      <div className="text-[10px] font-semibold text-[#94A3B8]">{m.label}</div>
+                      <div className="flex items-center justify-between gap-2 font-mono text-[11.5px] font-bold">
+                        <span className="text-[#7DD3FC] truncate">{m.ours}</span>
+                        <span className="text-[9.5px] font-sans font-normal text-[#64748B]">vs</span>
+                        <span className="text-[#FDA4AF] truncate text-right">{m.opp}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-3 py-2 text-[11.5px]">
+                  <p className="text-[#E2E8F0] leading-snug">{activeZone.actionPlan}</p>
+                  {activeZone.teamTendency && (
+                    <span className="shrink-0 font-mono text-[10px] text-[#7DD3FC]">
+                      {activeZone.teamTendency}
                     </span>
                   )}
                 </div>
-              );
-            })}
+              </div>
+            )}
           </div>
         )}
 
@@ -747,6 +844,13 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   </span>
                   {hasPair && (
                     <span
+                      title={
+                        lane.verdictBadge.includes("@14m")
+                          ? "Average gold difference at 14:00 (standard laning-phase benchmark) in pro matchups"
+                          : lane.verdictBadge.includes("pp")
+                            ? "Elo-adjusted pro win-rate edge (percentage points)"
+                            : undefined
+                      }
                       className={`rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tabular-nums ${badgeCls}`}
                     >
                       {lane.verdictBadge}
@@ -960,6 +1064,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         <div className="flex items-center gap-2 font-mono text-[11.5px] tabular-nums">
                           {activeLane.directPro.avgGd14 !== null && (
                             <span
+                              title="Average gold difference at 14:00 (standard laning-phase benchmark) in official pro H2H games"
                               className={`font-bold ${
                                 activeLane.directPro.avgGd14 >= 0
                                   ? "text-[#34D399]"
@@ -967,10 +1072,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                               }`}
                             >
                               {activeLane.directPro.avgGd14 >= 0 ? "+" : ""}
-                              {activeLane.directPro.avgGd14}g @14
+                              {activeLane.directPro.avgGd14}g @14m
                             </span>
                           )}
                           <span
+                            title="Elo-adjusted pro win-rate edge (percentage points)"
                             className={`font-semibold ${
                               activeLane.directPro.eloEdgePp >= 0
                                 ? "text-[#7DD3FC]"

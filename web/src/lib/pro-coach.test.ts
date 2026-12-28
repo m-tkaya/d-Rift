@@ -4091,5 +4091,38 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       locale: "en",
     });
     expect(wardenBotLanes.find((l) => l.role === "bot")?.crossLaneTag?.label).not.toBe("3v2 Dive Risk");
+
+    // 8. Season 16 ruleset + H2H early-lead consistency + 4-Zone deep cross-lane analyzer
+    const renekOur = resolveTeamRolesAndFlex(
+      ["Renekton", "Vi", "Syndra", "Ezreal", "Karma"],
+      model,
+      c9
+    );
+    const rumbleOpp = resolveTeamRolesAndFlex(
+      ["Rumble", "Skarner", "Azir", "Varus", "Renata Glasc"],
+      model,
+      lyon
+    );
+    const renekLanes = computeLaneMatchupReads({
+      ourResolved: renekOur.resolvedPicks,
+      oppResolved: rumbleOpp.resolvedPicks,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const topRenek = renekLanes.find((l) => l.role === "top")!;
+    expect(topRenek.verdictBadge).toContain("@14m");
+    expect(topRenek.objectiveNote).not.toMatch(/Early lane is even|before 14m/i);
+
+    const deepPressure = computeCrossLaneMapPressure(renekLanes, model, c9, lyon);
+    expect(deepPressure.zones).toHaveLength(4);
+    for (const z of deepPressure.zones) {
+      expect(z.metrics).toHaveLength(4);
+      expect(z.actionPlan.length).toBeGreaterThan(20);
+    }
+    expect(deepPressure.baronSiege.title).toContain("20:00 Baron");
   });
 });

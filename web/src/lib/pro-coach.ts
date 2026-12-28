@@ -400,11 +400,24 @@ export interface LanePlayerPoolSnap {
   hotStreak: boolean;
 }
 
+export interface CrossLaneZoneMetric {
+  label: string;
+  ours: string;
+  opp: string;
+  winner: "ours" | "opp" | "even";
+}
+
 export interface CrossLaneMapPressureSide {
+  key: "top_grubs" | "mid_jgl" | "bot_drake" | "baron_siege";
+  title: string;
+  timing: string;
   owner: "ours" | "opp" | "even";
   badge: string;
   diveTag: { label: string; tone: "our" | "opp" } | null;
   detail: string;
+  metrics: CrossLaneZoneMetric[];
+  teamTendency: string | null;
+  actionPlan: string;
 }
 
 export interface CrossLaneMapPressureRead {
@@ -412,6 +425,8 @@ export interface CrossLaneMapPressureRead {
   topGrubs: CrossLaneMapPressureSide;
   midJgl2v2: CrossLaneMapPressureSide;
   botDiveDrake: CrossLaneMapPressureSide;
+  baronSiege: CrossLaneMapPressureSide;
+  zones: CrossLaneMapPressureSide[];
 }
 
 export interface LaneMatchupRead {
@@ -574,7 +589,7 @@ export function computeLaneMatchupReads(params: {
         verdictBadge = `Early +${gd}g · Opp Scales`;
       } else if (directPro && directPro.games >= 3 && gd !== null && Math.abs(gd) >= 160) {
         verdictTone = gd > 0 ? "our" : "opp";
-        verdictBadge = `${gd > 0 ? "+" : ""}${gd}g @14`;
+        verdictBadge = `${gd > 0 ? "+" : ""}${gd}g @14m`;
       } else if (directPro && directPro.games >= 3 && Math.abs(directPro.eloEdgePp) >= 3.5) {
         verdictTone = directPro.eloEdgePp > 0 ? "our" : "opp";
         verdictBadge = `${directPro.eloEdgePp > 0 ? "+" : ""}${directPro.eloEdgePp}pp`;
@@ -612,9 +627,9 @@ export function computeLaneMatchupReads(params: {
         const edgeStr = `${directPro.eloEdgePp >= 0 ? "+" : ""}${directPro.eloEdgePp}pp`;
         const lowNNote = directPro.games < 8 ? " · Low sample" : "";
         if (weOutscale) {
-          summaryLine = `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} concedes early lane vs ${oppChamp} (${gdStr} @14) but outscales to win (${edgeStr} Elo-adjusted edge).`;
+          summaryLine = `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} concedes early lane vs ${oppChamp} (${gdStr} @14m) but outscales to win (${edgeStr} Elo-adjusted edge).`;
         } else if (oppOutscales) {
-          summaryLine = `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} wins early lane (${gdStr} @14) but ${oppChamp} outscales in game outcome (${edgeStr} Elo-adjusted edge).`;
+          summaryLine = `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} wins early lane (${gdStr} @14m) but ${oppChamp} outscales in game outcome (${edgeStr} Elo-adjusted edge).`;
         } else {
           summaryLine = `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} averages ${gdStr} at 14m vs ${oppChamp} (${edgeStr} Elo-adjusted edge).`;
         }
@@ -629,17 +644,26 @@ export function computeLaneMatchupReads(params: {
           ? `${scuttleTime} Scuttle & ${grubsTime} Voidgrubs`
           : `${scuttleTime} Bot Scuttle & First Dragon`;
 
+      const h2hEarlyLead =
+        directPro && directPro.games >= 3 && directPro.avgGd14 !== null && directPro.avgGd14 >= 200;
+      const h2hEarlyDeficit =
+        directPro && directPro.games >= 3 && directPro.avgGd14 !== null && directPro.avgGd14 <= -200;
+
       if (role === "jungle") {
         // Refined in second pass with adjacent TOP/MID/BOT lane prios
         objectiveNote = `River priority for ${timingTarget} depends on adjacent lane prio and 2v2 skirmish setup.`;
+      } else if (h2hEarlyLead) {
+        objectiveNote = `Pro H2H shows ${ourChamp} builds an early gold lead (+${directPro!.avgGd14}g @14m) — convert lane control into ${timingTarget} and permanent turret plates${oppScaling > ourScaling ? ` before ${oppChamp} scales` : ""}.`;
+      } else if (h2hEarlyDeficit) {
+        objectiveNote = `Pro H2H shows ${oppChamp} builds early lane control (${directPro!.avgGd14}g @14m) — plan jungle cover or cross-map trades around ${timingTarget}${ourScaling > oppScaling ? "; you outscale late" : ""}.`;
       } else if (earlyPrioAdvantage === "ours") {
         objectiveNote = `Wave-shove priority favors you — ${ourChamp} gets first move to ${timingTarget}.`;
       } else if (earlyPrioAdvantage === "opp") {
-        objectiveNote = `${oppChamp} holds early lane push — plan jungle cover or cross-map trade around ${timingTarget}${ourScaling > oppScaling ? "; you outscale after 25m" : ""}.`;
+        objectiveNote = `${oppChamp} holds early lane push — plan jungle cover or cross-map trade around ${timingTarget}${ourScaling > oppScaling ? "; you outscale after 20m" : ""}.`;
       } else if (ourScaling > oppScaling) {
         objectiveNote = `Early lane is even — trading farm cleanly favors ${ourChamp}'s stronger late-game scaling.`;
       } else if (oppScaling > ourScaling) {
-        objectiveNote = `Early lane is even, but ${oppChamp} outscales — press plates and skirmish tempo before 14m.`;
+        objectiveNote = `Early lane is even, but ${oppChamp} outscales — press permanent turret plates & skirmish tempo in the early-mid game.`;
       } else {
         objectiveNote = `Priority for ${timingTarget} hinges on jungle proximity and skill execution.`;
       }
@@ -830,17 +854,37 @@ export function computeLaneMatchupReads(params: {
   return baseLanes;
 }
 
+const ROAM_GLOBAL_MIDS = new Set([
+  "Twisted Fate",
+  "Galio",
+  "Taliyah",
+  "Ryze",
+  "Ahri",
+  "LeBlanc",
+  "Aurora",
+  "Pantheon",
+  "Akali",
+  "Sylas",
+  "Lissandra",
+]);
+
 /**
- * Computes strictly symmetric Cross-Lane Map Pressure & Tower-Dive summary
- * (Top/Grubs 3v3, Mid-Jgl 2v2, Bot/Drake 3v2 Dive) directly from live `LaneMatchupRead[]`.
+ * Computes strictly symmetric 4-Zone Deep Cross-Lane Map Pressure, Tower-Dive & Objective Analysis
+ * (Top/Grubs & 15:00 Herald, Mid-Jgl 2v2 & Roam, Bot/5:00 Drake & 3v2 Dive, 20:00 Baron & Siege)
+ * directly from live `LaneMatchupRead[]`, `model.champions`, and optional team GRID macro dossiers.
  */
 export function computeCrossLaneMapPressure(
   lanes: LaneMatchupRead[],
-  model: DraftModelBundle
+  model: DraftModelBundle,
+  ourTeam?: TeamDossier,
+  oppTeam?: TeamDossier
 ): CrossLaneMapPressureRead {
   const byRole = Object.fromEntries(lanes.map((l) => [l.role, l])) as Record<Role, LaneMatchupRead>;
   const pairedCount = lanes.filter((l) => Boolean(l.ourChamp && l.oppChamp)).length;
   const metaOf = (ch: string | null) => (ch ? model.champions[ch] : undefined);
+  const isSeason16 =
+    (ourTeam ? ourTeam.has_2026 !== false : true) ||
+    (oppTeam ? oppTeam.has_2026 !== false : true);
 
   const laneDelta = (r: Role): number => {
     const l = byRole[r];
@@ -857,17 +901,55 @@ export function computeCrossLaneMapPressure(
   const botD = laneDelta("bot");
   const supD = laneDelta("support");
 
-  // 1. Top / Grubs (TOP + MID + JGL)
+  const ourTopM = metaOf(byRole.top.ourChamp);
+  const oppTopM = metaOf(byRole.top.oppChamp);
+  const ourJglM = metaOf(byRole.jungle.ourChamp);
+  const oppJglM = metaOf(byRole.jungle.oppChamp);
+  const ourMidM = metaOf(byRole.mid.ourChamp);
+  const oppMidM = metaOf(byRole.mid.oppChamp);
+  const ourBotM = metaOf(byRole.bot.ourChamp);
+  const oppBotM = metaOf(byRole.bot.oppChamp);
+  const ourSupM = metaOf(byRole.support.ourChamp);
+  const oppSupM = metaOf(byRole.support.oppChamp);
+
+  const cmpWinner = (a: number, b: number, eps = 0.8): "ours" | "opp" | "even" =>
+    a - b >= eps ? "ours" : b - a >= eps ? "opp" : "even";
+
+  const oppName = oppTeam?.team_name ?? "Opponent";
+  const scuttleClock = isSeason16 ? "2:55" : "3:30";
+  const grubsClock = isSeason16 ? "8:00" : "6:00/8:00";
+  const heraldClock = isSeason16 ? "15:00" : "14:00";
+  const baronClock = isSeason16 ? "20:00" : "25:00";
+
+  // === ZONE 1: TOP / VOIDGRUBS & HERALD ===
   const topScore = topD + midD + jglD * 0.7;
   const topOwner: "ours" | "opp" | "even" =
     topScore >= 1.2 ? "ours" : topScore <= -1.2 ? "opp" : "even";
+  const ourTopDive =
+    (ourTopM ? ourTopM.engage + (ourTopM.lockdown_cc ?? 1) + (topD > 0 ? 1.2 : 0) : 0) +
+    (ourJglM ? ourJglM.engage + (ourJglM.lockdown_cc ?? 1) + ourJglM.frontline * 0.6 : 0);
+  const oppTopDive =
+    (oppTopM ? oppTopM.engage + (oppTopM.lockdown_cc ?? 1) + (topD < 0 ? 1.2 : 0) : 0) +
+    (oppJglM ? oppJglM.engage + (oppJglM.lockdown_cc ?? 1) + oppJglM.frontline * 0.6 : 0);
+  const ourTopSurv = ourTopM ? ourTopM.frontline * 1.4 + ourTopM.peel + (ourTopM.waveclear ?? 1) : 0;
+  const oppTopSurv = oppTopM ? oppTopM.frontline * 1.4 + oppTopM.peel + (oppTopM.waveclear ?? 1) : 0;
+  const ourTopSide = ourTopM?.sidelane ?? 0;
+  const oppTopSide = oppTopM?.sidelane ?? 0;
   const topDiveTag =
     byRole.top.crossLaneTag?.label === "Dive Risk"
       ? { label: "Top Dive Risk", tone: "opp" as const }
       : byRole.top.crossLaneTag?.label === "2v2 Dive"
         ? { label: "Top Dive Angle", tone: "our" as const }
         : null;
+  const topMacroNote =
+    oppTeam && oppTeam.macro.games >= 5
+      ? `${oppName} opens Top ${Math.round((oppTeam.macro.jungle_start_top?.rate ?? 0) * 100)}% · Voidgrubs ${Math.round((oppTeam.macro.first_grubs?.rate ?? 0) * 100)}% · ${Math.round((oppTeam.macro.plate_shares_0_14m?.top ?? 0) * 100)}% of 0–14m plates Top`
+      : null;
+
   const topGrubs: CrossLaneMapPressureSide = {
+    key: "top_grubs",
+    title: "Top · Grubs & Herald",
+    timing: `${scuttleClock} · ${grubsClock} · ${heraldClock}`,
     owner: topOwner,
     badge:
       topOwner === "ours"
@@ -877,13 +959,50 @@ export function computeCrossLaneMapPressure(
           : "Contested Grubs",
     diveTag: topDiveTag,
     detail: `TOP (${topD >= 0 ? "+" : ""}${topD.toFixed(0)}) + MID (${midD >= 0 ? "+" : ""}${midD.toFixed(0)}) + JGL (${jglD >= 0 ? "+" : ""}${jglD.toFixed(0)})`,
+    metrics: [
+      {
+        label: "Top-Side Prio (TOP+MID+JGL)",
+        ours: `${(byRole.top.ourEarlyPrio + byRole.mid.ourEarlyPrio + byRole.jungle.ourEarlyPrio)}/9`,
+        opp: `${(byRole.top.oppEarlyPrio + byRole.mid.oppEarlyPrio + byRole.jungle.oppEarlyPrio)}/9`,
+        winner: topOwner,
+      },
+      {
+        label: "2v2 Top Tower-Dive Setup",
+        ours: ourTopM && ourJglM ? `${ourTopDive.toFixed(1)}` : "—",
+        opp: oppTopM && oppJglM ? `${oppTopDive.toFixed(1)}` : "—",
+        winner: ourTopM && oppTopM && ourJglM && oppJglM ? cmpWinner(ourTopDive, oppTopDive, 1.4) : "even",
+      },
+      {
+        label: "Top Anti-Dive / Survival",
+        ours: ourTopM ? `${ourTopSurv.toFixed(1)}` : "—",
+        opp: oppTopM ? `${oppTopSurv.toFixed(1)}` : "—",
+        winner: ourTopM && oppTopM ? cmpWinner(ourTopSurv, oppTopSurv, 1.2) : "even",
+      },
+      {
+        label: isSeason16 ? "Sidelane 1v1 (S16 Lv20 TP)" : "Sidelane 1v1 Pressure",
+        ours: ourTopM ? `${ourTopSide}/3` : "—",
+        opp: oppTopM ? `${oppTopSide}/3` : "—",
+        winner: ourTopM && oppTopM ? cmpWinner(ourTopSide, oppTopSide, 1) : "even",
+      },
+    ],
+    teamTendency: topMacroNote,
+    actionPlan:
+      topDiveTag?.tone === "opp"
+        ? `Watch Lv3/Lv6 2v2 tower dive onto ${byRole.top.ourChamp ?? "TOP"} — track enemy jungler pathing and thin waves before crash; trade cross-map for Dragon if top river is lost.`
+        : topOwner === "ours"
+          ? `Use TOP+MID push prio to claim ${scuttleClock} Scuttle, ${grubsClock} Voidgrubs, and permanent outer plates during the ${isSeason16 ? "11:00–15:00 resistance-softening & 15:00 Herald" : "early-mid"} window.`
+          : topOwner === "opp"
+            ? `${oppName} holds top-river priority — avoid coin-flip ${grubsClock} Grubs fights without wave states; answer via bot-side plates or First Dragon.`
+            : `Top river is even — first move from Mid wave state decides ${grubsClock} Voidgrubs and ${heraldClock} Rift Herald control.`,
   };
 
-  // 2. Mid-Jgl 2v2 Skirmish
-  const ourMidM = metaOf(byRole.mid.ourChamp);
-  const oppMidM = metaOf(byRole.mid.oppChamp);
-  const ourJglM = metaOf(byRole.jungle.ourChamp);
-  const oppJglM = metaOf(byRole.jungle.oppChamp);
+  // === ZONE 2: MID-JGL 2v2, INVADES & ROAM TEMPO ===
+  const our2v2Cc =
+    (ourMidM ? (ourMidM.lockdown_cc ?? 1) + ourMidM.engage * 0.5 : 0) +
+    (ourJglM ? (ourJglM.lockdown_cc ?? 1) + ourJglM.engage : 0);
+  const opp2v2Cc =
+    (oppMidM ? (oppMidM.lockdown_cc ?? 1) + oppMidM.engage * 0.5 : 0) +
+    (oppJglM ? (oppJglM.lockdown_cc ?? 1) + oppJglM.engage : 0);
   const ccDelta =
     ourMidM && oppMidM && ourJglM && oppJglM
       ? (((ourMidM.lockdown_cc ?? 1) + (ourJglM.lockdown_cc ?? 1) + ourJglM.engage) -
@@ -893,7 +1012,42 @@ export function computeCrossLaneMapPressure(
   const mid2v2Score = midD * 1.1 + jglD * 1.0 + ccDelta;
   const midOwner: "ours" | "opp" | "even" =
     mid2v2Score >= 1.2 ? "ours" : mid2v2Score <= -1.2 ? "opp" : "even";
+  const ourMidRoam = Boolean(byRole.mid.ourChamp && ROAM_GLOBAL_MIDS.has(byRole.mid.ourChamp));
+  const oppMidRoam = Boolean(byRole.mid.oppChamp && ROAM_GLOBAL_MIDS.has(byRole.mid.oppChamp));
+  const midDiveTag =
+    byRole.jungle.crossLaneTag?.label === "Invade Risk"
+      ? { label: "Invade Risk", tone: "opp" as const }
+      : byRole.jungle.crossLaneTag?.label === "No Lane Prio"
+        ? { label: "No Lane Prio", tone: "opp" as const }
+        : oppMidRoam && !ourMidRoam
+          ? { label: "Opp Roam Threat", tone: "opp" as const }
+          : ourMidRoam && !oppMidRoam
+            ? { label: "Roam Angle", tone: "our" as const }
+            : null;
+  const topSupportDelta = topD + midD;
+  const botSupportDelta = midD + botD + supD * 0.5;
+  const preferredQuad =
+    topSupportDelta >= 1 && topSupportDelta >= botSupportDelta
+      ? "Lean Top-Side"
+      : botSupportDelta >= 1 && botSupportDelta > topSupportDelta
+        ? "Lean Bot-Side"
+        : topSupportDelta <= -1 && botSupportDelta <= -1
+          ? "Defensive Split-Map"
+          : "Flexible Pathing";
+
+  const oppPreferredQuad =
+    -topSupportDelta >= 1 && -topSupportDelta >= -botSupportDelta
+      ? "Lean Top-Side"
+      : -botSupportDelta >= 1 && -botSupportDelta > -topSupportDelta
+        ? "Lean Bot-Side"
+        : -topSupportDelta <= -1 && -botSupportDelta <= -1
+          ? "Defensive Split-Map"
+          : "Flexible Pathing";
+
   const midJgl2v2: CrossLaneMapPressureSide = {
+    key: "mid_jgl",
+    title: "Mid–Jgl 2v2 & Roam",
+    timing: isSeason16 ? "0:55 → 14:00 · Faelights" : "1:30 → 14:00",
     owner: midOwner,
     badge:
       midOwner === "ours"
@@ -901,19 +1055,90 @@ export function computeCrossLaneMapPressure(
         : midOwner === "opp"
           ? "Opp 2v2 Edge"
           : "Even 2v2",
-    diveTag: null,
+    diveTag: midDiveTag,
     detail:
       byRole.mid.ourChamp && byRole.jungle.ourChamp && byRole.mid.oppChamp && byRole.jungle.oppChamp
         ? `${byRole.mid.ourChamp}+${byRole.jungle.ourChamp} vs ${byRole.mid.oppChamp}+${byRole.jungle.oppChamp}`
         : "Updates as MID & JGL lock",
+    metrics: [
+      {
+        label: "2v2 Early Tempo (MID+JGL)",
+        ours: `${byRole.mid.ourEarlyPrio + byRole.jungle.ourEarlyPrio}/6`,
+        opp: `${byRole.mid.oppEarlyPrio + byRole.jungle.oppEarlyPrio}/6`,
+        winner: cmpWinner(
+          byRole.mid.ourEarlyPrio + byRole.jungle.ourEarlyPrio,
+          byRole.mid.oppEarlyPrio + byRole.jungle.oppEarlyPrio,
+          1
+        ),
+      },
+      {
+        label: "2v2 CC & Engage Setup",
+        ours: ourMidM && ourJglM ? `${our2v2Cc.toFixed(1)}` : "—",
+        opp: oppMidM && oppJglM ? `${opp2v2Cc.toFixed(1)}` : "—",
+        winner: ourMidM && oppMidM && ourJglM && oppJglM ? cmpWinner(our2v2Cc, opp2v2Cc, 1.0) : "even",
+      },
+      {
+        label: "Jungle Quadrant Support",
+        ours: preferredQuad,
+        opp: oppPreferredQuad,
+        winner:
+          topSupportDelta >= 1 || botSupportDelta >= 1
+            ? "ours"
+            : topSupportDelta <= -1 && botSupportDelta <= -1
+              ? "opp"
+              : "even",
+      },
+      {
+        label: isSeason16 ? "Roam / S16 Mid Recall" : "Roam / Side Collapse",
+        ours: ourMidRoam ? `${byRole.mid.ourChamp} (High)` : "Lane-Bound",
+        opp: oppMidRoam ? `${byRole.mid.oppChamp} (High)` : "Lane-Bound",
+        winner: ourMidRoam && !oppMidRoam ? "ours" : oppMidRoam && !ourMidRoam ? "opp" : "even",
+      },
+    ],
+    teamTendency:
+      oppTeam && oppTeam.macro.games >= 5
+        ? `${oppName} First Blood ${Math.round((oppTeam.macro.first_blood?.rate ?? 0) * 100)}% · Mid 0–14m plates ${Math.round((oppTeam.macro.plate_shares_0_14m?.mid ?? 0) * 100)}%`
+        : null,
+    actionPlan:
+      midOwner === "ours"
+        ? `Press 2v2 river control with ${byRole.mid.ourChamp ?? "MID"} + ${byRole.jungle.ourChamp ?? "JGL"} — ${preferredQuad.toLowerCase()} and light ${isSeason16 ? "Faelights" : "river"} vision before ${scuttleClock} Scuttle.`
+        : midOwner === "opp"
+          ? `Respect ${byRole.mid.oppChamp ?? "enemy MID"} + ${byRole.jungle.oppChamp ?? "enemy JGL"} 2v2 lockdown — ward ${isSeason16 ? "Faelights" : "river"} entrances, avoid blind invades, and punish opposite quadrant.`
+          : `Mid–Jungle 2v2 is skill-dependent — track wave states and ${isSeason16 ? "Empowered Recall timings" : "first-move roam timers"} before committing to river skirmishes.`,
   };
 
-  // 3. Bot / Drake & 3v2 Dive
+  // === ZONE 3: BOT / 5:00 DRAGON & 3v2 TOWER DIVE ===
   const botWave = botD * 0.9 + supD * 1.0;
   const botMidJgl = midD * 0.4 + jglD * 0.5;
   const botScore = botWave + botMidJgl;
   const botOwner: "ours" | "opp" | "even" =
     botScore >= 1.2 ? "ours" : botScore <= -1.2 ? "opp" : "even";
+  const ourBotDive =
+    (ourSupM ? ourSupM.engage + ourSupM.frontline + (ourSupM.lockdown_cc ?? 1) : 0) +
+    (ourJglM ? ourJglM.engage + ourJglM.frontline * 0.7 + (ourJglM.lockdown_cc ?? 1) : 0) +
+    (botWave > 0 ? 1.4 : 0);
+  const oppBotDive =
+    (oppSupM ? oppSupM.engage + oppSupM.frontline + (oppSupM.lockdown_cc ?? 1) : 0) +
+    (oppJglM ? oppJglM.engage + oppJglM.frontline * 0.7 + (oppJglM.lockdown_cc ?? 1) : 0) +
+    (botWave < 0 ? 1.4 : 0);
+  const calcBotSurv = (
+    botM: typeof ourBotM,
+    supM: typeof ourSupM,
+    wDelta: number
+  ) => {
+    if (!botM) return 0;
+    const supR = supM
+      ? supM.frontline >= 2
+        ? supM.peel * 1.8 + 2.2
+        : supM.peel * 0.9
+      : 0;
+    return supR + (botM.waveclear ?? 1) * 1.1 + (wDelta >= 0 ? 1.5 : 0);
+  };
+  const ourBotSurv = calcBotSurv(ourBotM, ourSupM, botWave);
+  const oppBotSurv = calcBotSurv(oppBotM, oppSupM, -botWave);
+  const ourBotRange = (ourBotM?.range_poke ?? 0) + (ourSupM?.range_poke ?? 0);
+  const oppBotRange = (oppBotM?.range_poke ?? 0) + (oppSupM?.range_poke ?? 0);
+
   const botDiveTag =
     byRole.bot.crossLaneTag?.label === "3v2 Dive Risk"
       ? { label: "3v2 Dive Risk", tone: "opp" as const }
@@ -930,7 +1155,15 @@ export function computeCrossLaneMapPressure(
           ? "Drake Pressured (Mid/Jgl)"
           : "Opp Bot / Drake"
         : "Even Bot River";
+  const botMacroNote =
+    oppTeam && oppTeam.macro.games >= 5
+      ? `${oppName} 1st gank hits BOT ${Math.round((oppTeam.macro.first_gank_shares?.bot ?? 0) * 100)}% · First Dragon ${Math.round((oppTeam.macro.first_dragon?.rate ?? 0) * 100)}% · ${Math.round((oppTeam.macro.plate_shares_0_14m?.bot ?? 0) * 100)}% of plates Bot`
+      : null;
+
   const botDiveDrake: CrossLaneMapPressureSide = {
+    key: "bot_drake",
+    title: "Bot · Drake & 3v2 Dive",
+    timing: isSeason16 ? "5:00 Drake · 11–15m Plates" : "5:00 First Dragon",
     owner: botOwner,
     badge: botBadge,
     diveTag: botDiveTag,
@@ -938,6 +1171,148 @@ export function computeCrossLaneMapPressure(
       byRole.bot.ourChamp && byRole.support.ourChamp
         ? `2v2 (${botWave >= 0 ? "+" : ""}${Math.round(botWave)}) · MID (${midD >= 0 ? "+" : ""}${midD.toFixed(0)}) + JGL (${jglD >= 0 ? "+" : ""}${jglD.toFixed(0)})`
         : "Updates as BOT & SUP lock",
+    metrics: [
+      {
+        label: "Bot 2v2 Wave Push",
+        ours: `${byRole.bot.ourEarlyPrio + byRole.support.ourEarlyPrio}/6`,
+        opp: `${byRole.bot.oppEarlyPrio + byRole.support.oppEarlyPrio}/6`,
+        winner: cmpWinner(botWave, 0, 0.8),
+      },
+      {
+        label: "3v2 Tower-Dive Power (JGL+SUP)",
+        ours: ourSupM && ourJglM ? `${ourBotDive.toFixed(1)}` : "—",
+        opp: oppSupM && oppJglM ? `${oppBotDive.toFixed(1)}` : "—",
+        winner: ourSupM && oppSupM && ourJglM && oppJglM ? cmpWinner(ourBotDive, oppBotDive, 1.5) : "even",
+      },
+      {
+        label: "Bot Dive Resistance (Peel+Clear)",
+        ours: ourBotM ? `${ourBotSurv.toFixed(1)}` : "—",
+        opp: oppBotM ? `${oppBotSurv.toFixed(1)}` : "—",
+        winner: ourBotM && oppBotM ? cmpWinner(ourBotSurv, oppBotSurv, 1.2) : "even",
+      },
+      {
+        label: "Bot 2v2 Range / Poke",
+        ours: ourBotM && ourSupM ? `${ourBotRange}/6` : "—",
+        opp: oppBotM && oppSupM ? `${oppBotRange}/6` : "—",
+        winner: ourBotM && oppBotM ? cmpWinner(ourBotRange, oppBotRange, 1) : "even",
+      },
+    ],
+    teamTendency: botMacroNote,
+    actionPlan:
+      botDiveTag?.tone === "opp"
+        ? `High 3v2 dive alert from ${byRole.jungle.oppChamp ?? "JGL"} + ${byRole.support.oppChamp ?? "SUP"} onto ${byRole.bot.ourChamp ?? "BOT"} — keep jungle hover or trim waves before crash.`
+        : botDiveTag?.tone === "our"
+          ? `Stack bot waves to execute 3v2 tower dives with ${byRole.jungle.ourChamp ?? "JGL"} + ${byRole.support.ourChamp ?? "SUP"} onto ${byRole.bot.oppChamp ?? "enemy BOT"} and take 5:00 First Dragon + permanent plates.`
+          : botWave >= 0 && botOwner === "opp"
+            ? `Your Bot 2v2 holds push prio, but enemy Mid+Jgl threaten bot river — ward tri-bush/river before forcing 5:00 Dragon or deep plate pushes.`
+            : botOwner === "ours"
+              ? `Convert bot wave & river control into 5:00 First Dragon and ${isSeason16 ? "permanent outer plates (11:00–15:00 armor decay + Crystalline Overgrowth)" : "early turret plates"}.`
+              : `Concede risky 5:00 Dragon flips if Bot+Mid lack wave prio; absorb waves toward your 2–3 item ${isSeason16 ? "Bot Role Quest" : ""} power spike.`,
+  };
+
+  // === ZONE 4: 20:00 BARON, SIEGE, TANK-SHRED & 1-3-1 SPLIT ===
+  const ourAllM = ROLES.map((r) => metaOf(byRole[r].ourChamp)).filter(
+    (m): m is NonNullable<typeof m> => Boolean(m)
+  );
+  const oppAllM = ROLES.map((r) => metaOf(byRole[r].oppChamp)).filter(
+    (m): m is NonNullable<typeof m> => Boolean(m)
+  );
+  const sumTrait = (arr: typeof ourAllM, fn: (m: (typeof ourAllM)[number]) => number) =>
+    arr.reduce((a, m) => a + fn(m), 0);
+
+  const ourShred = sumTrait(ourAllM, (m) => m.tank_shred ?? 1);
+  const oppShred = sumTrait(oppAllM, (m) => m.tank_shred ?? 1);
+  const ourSiege = sumTrait(ourAllM, (m) => (m.waveclear ?? 1) + m.range_poke * 0.8);
+  const oppSiege = sumTrait(oppAllM, (m) => (m.waveclear ?? 1) + m.range_poke * 0.8);
+  const ourZone =
+    sumTrait(ourAllM, (m) => m.frontline * 0.9) +
+    ROLES.filter((r) => byRole[r].ourChamp && OBJECTIVE_ZONE_CONTROLLERS.has(byRole[r].ourChamp!)).length * 2.0;
+  const oppZone =
+    sumTrait(oppAllM, (m) => m.frontline * 0.9) +
+    ROLES.filter((r) => byRole[r].oppChamp && OBJECTIVE_ZONE_CONTROLLERS.has(byRole[r].oppChamp!)).length * 2.0;
+  const ourSplit = (ourTopM?.sidelane ?? 0) + (ourMidM?.sidelane ?? 0);
+  const oppSplit = (oppTopM?.sidelane ?? 0) + (oppMidM?.sidelane ?? 0);
+  const ourTanks = ourAllM.filter((m) => isTruePrimaryTank(m)).length;
+  const oppTanks = oppAllM.filter((m) => isTruePrimaryTank(m)).length;
+
+  const baronComposite =
+    (ourZone - oppZone) * 0.45 +
+    (ourSiege - oppSiege) * 0.25 +
+    (ourShred - oppShred) * 0.3;
+  const baronOwner: "ours" | "opp" | "even" =
+    ourAllM.length < 3 || oppAllM.length < 3
+      ? "even"
+      : baronComposite >= 1.8
+        ? "ours"
+        : baronComposite <= -1.8
+          ? "opp"
+          : "even";
+
+  const lowShredVsTanks = oppTanks >= 2 && ourAllM.length >= 4 && ourShred <= 5;
+  const oppLowShredVsTanks = ourTanks >= 2 && oppAllM.length >= 4 && oppShred <= 5;
+  const baronDiveTag = lowShredVsTanks
+    ? { label: "Low Tank-Shred", tone: "opp" as const }
+    : oppLowShredVsTanks
+      ? { label: "Tank Wall Edge", tone: "our" as const }
+      : ourSiege - oppSiege >= 4.0
+        ? { label: "Siege Edge", tone: "our" as const }
+        : oppSiege - ourSiege >= 4.0
+          ? { label: "Opp Siege Threat", tone: "opp" as const }
+          : null;
+
+  const baronSiege: CrossLaneMapPressureSide = {
+    key: "baron_siege",
+    title: `${baronClock} Baron & Siege`,
+    timing: isSeason16 ? "15:00 Herald · 20:00 Baron" : "20:00 Atakhan · 25:00 Baron",
+    owner: baronOwner,
+    badge:
+      baronOwner === "ours"
+        ? "Baron & Pit Control"
+        : baronOwner === "opp"
+          ? "Opp Pit / Siege Edge"
+          : "Even Mid-Late Macro",
+    diveTag: baronDiveTag,
+    detail:
+      ourAllM.length >= 3 && oppAllM.length >= 3
+        ? `Shred ${ourShred}v${oppShred} · Siege ${ourSiege.toFixed(0)}v${oppSiege.toFixed(0)} · Split ${ourSplit}v${oppSplit}`
+        : "Activates at 3+ picks per side",
+    metrics: [
+      {
+        label: "Baron Burn / Tank-Shred",
+        ours: `${ourShred} (vs ${oppTanks} tank${oppTanks === 1 ? "" : "s"})`,
+        opp: `${oppShred} (vs ${ourTanks} tank${ourTanks === 1 ? "" : "s"})`,
+        winner: cmpWinner(ourShred, oppShred, 2),
+      },
+      {
+        label: "Siege & Waveclear",
+        ours: `${ourSiege.toFixed(1)}`,
+        opp: `${oppSiege.toFixed(1)}`,
+        winner: cmpWinner(ourSiege, oppSiege, 2.2),
+      },
+      {
+        label: "Pit Zone & Facecheck",
+        ours: `${ourZone.toFixed(1)}`,
+        opp: `${oppZone.toFixed(1)}`,
+        winner: cmpWinner(ourZone, oppZone, 1.8),
+      },
+      {
+        label: "1-3-1 Side-Lane Split (TOP+MID)",
+        ours: `${ourSplit}/6`,
+        opp: `${oppSplit}/6`,
+        winner: cmpWinner(ourSplit, oppSplit, 2),
+      },
+    ],
+    teamTendency:
+      oppTeam && oppTeam.macro.games >= 5 && oppTeam.macro.avg_baron_power_play !== null
+        ? `${oppName} Baron Power Play avg ${oppTeam.macro.avg_baron_power_play >= 0 ? "+" : ""}${Math.round(oppTeam.macro.avg_baron_power_play)}g · Soul rate ${Math.round((oppTeam.macro.dragon_soul?.rate ?? 0) * 100)}%`
+        : null,
+    actionPlan: lowShredVsTanks
+      ? `Low sustained tank-shred (${ourShred}) into ${oppTanks} enemy tanks — avoid slow front-to-back Baron dances; force flank picks or side-lane pulls.`
+      : baronOwner === "ours"
+        ? `Claim river vision 45s before ${baronClock} Baron — your pit zoning and siege/waveclear force ${oppName} into unfavorable facechecks and unlock permanent inner/inhibitor plates.`
+        : baronOwner === "opp"
+          ? `${oppName} owns stronger pit zoning/siege around ${baronClock} Baron — push side lanes first (${ourSplit >= oppSplit ? "leverage your 1-3-1 split edge" : "clear mid wave early"}) so they cannot set up uncontested.`
+          : `Mid-late objective setup around ${baronClock} Baron is balanced — first mid-wave push and flank ward control decide the Baron/Soul fight.`,
   };
 
   return {
@@ -945,6 +1320,8 @@ export function computeCrossLaneMapPressure(
     topGrubs,
     midJgl2v2,
     botDiveDrake,
+    baronSiege,
+    zones: [topGrubs, midJgl2v2, botDiveDrake, baronSiege],
   };
 }
 

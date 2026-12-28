@@ -26,7 +26,8 @@ export interface GlossaryEntry {
 export const GLOSSARY: Record<GlossaryTermId, GlossaryEntry> = {
   gd14: {
     shortEn: "Gold Diff @ 14m",
-    descEn: "Average gold lead or deficit compared to the lane opponent at 14:00 (end of turret plates).",
+    descEn:
+      "Average gold lead or deficit compared to the lane opponent at 14:00 (standard laning-phase benchmark; in Season 16 outer turret plates are permanent and turrets shed resistances 11:00–15:00).",
   },
   xpd14: {
     shortEn: "XP Diff @ 14m",

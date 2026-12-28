@@ -284,7 +284,7 @@ export function PatchIntelDrawer({
                     <span>
                       v{activePatchRec.patch} ·{" "}
                       {activePatchRec.season >= 16
-                        ? "Season 16 (2026) Ruleset: First Selection Decoupled · 0:55 Camps · 2:55 Scuttle · 8:00 Voidgrubs · Role Quests"
+                        ? "Season 16 (2026) Ruleset: First Selection Decoupled · 0:55 Camps · 2:55 Scuttle · 8:00 Grubs · Permanent Plates (11–15m Softening) · 15:00 Herald · 20:00 Baron · Faelights · Role Quests"
                         : Number(activePatchRec.patch.split(".")[1] ?? 0) >= 9
                           ? "Season 15 (Patch 15.9+) Ruleset: Classic Blue=FP1 · 1:30 Camps · 8:00 Voidgrubs · Hard Fearless"
                           : "Season 15 (2025) Ruleset: Classic Blue=FP1 · 1:30 Camps · 6:00 Voidgrubs · Hard Fearless"}
