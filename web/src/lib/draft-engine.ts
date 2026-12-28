@@ -4553,6 +4553,35 @@ function getCachedSynByChamp(model: DraftModelBundle) {
   return synByChamp;
 }
 
+const aiLookupsCache = new WeakMap<
+  DraftModelBundle,
+  {
+    synLookup: Map<string, SynergyPair>;
+    ctrLookup: Map<string, LaneCounter>;
+    allChamps: Array<DraftModelBundle["champions"][string]>;
+    champNames: string[];
+  }
+>();
+
+function getCachedAiLookups(model: DraftModelBundle) {
+  const cached = aiLookupsCache.get(model);
+  if (cached) return cached;
+  const synLookup = new Map<string, SynergyPair>();
+  for (const sp of model.synergy_pairs) {
+    synLookup.set(`${sp.a}|${sp.b}`, sp);
+    synLookup.set(`${sp.b}|${sp.a}`, sp);
+  }
+  const ctrLookup = new Map<string, LaneCounter>();
+  for (const lc of model.lane_counters) {
+    ctrLookup.set(`${lc.role}|${lc.champ}|${lc.vs}`, lc);
+  }
+  const champNames = Object.keys(model.champions);
+  const allChamps = champNames.map((n) => model.champions[n]);
+  const entry = { synLookup, ctrLookup, allChamps, champNames };
+  aiLookupsCache.set(model, entry);
+  return entry;
+}
+
 /**
  * Zero-dependency deterministic Mulberry32 Monte Carlo simulator (`N=2,000`, `< 25 ms`)
  * tracking Hard Fearless comfort pool erosion (G1 -> G5) and Thin-Pick Risk
@@ -4784,30 +4813,18 @@ export function simulateBo5PoolErosion(params: {
   const sampleAvailable = (
     ids: Int16Array,
     weights: Float64Array,
-    u: number,
-    checkGameBan: boolean
+    u: number
   ): number => {
     let totalW = 0;
     let count = 0;
     const len = ids.length;
-    if (checkGameBan) {
-      for (let i = 0; i < len; i++) {
-        const id = ids[i];
-        if ((burned[id] | gameBanned[id]) !== 0) continue;
-        totalW += weights[i];
-        scratchIds[count] = id;
-        scratchCdf[count] = totalW;
-        count++;
-      }
-    } else {
-      for (let i = 0; i < len; i++) {
-        const id = ids[i];
-        if (burned[id] !== 0) continue;
-        totalW += weights[i];
-        scratchIds[count] = id;
-        scratchCdf[count] = totalW;
-        count++;
-      }
+    for (let i = 0; i < len; i++) {
+      const id = ids[i];
+      if ((burned[id] | gameBanned[id]) !== 0) continue;
+      totalW += weights[i];
+      scratchIds[count] = id;
+      scratchCdf[count] = totalW;
+      count++;
     }
     if (count === 0 || totalW <= 0) return -1;
     const target = u * totalW;
@@ -4817,12 +4834,73 @@ export function simulateBo5PoolErosion(params: {
     return scratchIds[count - 1];
   };
 
+  // Hoisted outside the 50,000-iteration (N=2,000 × 5g × 5r) loop to avoid 100k closure allocations
+  const pickOppForRole = (rd: RoleSimData, uOpp: number): void => {
+    const id = sampleAvailable(rd.oppPickIds, rd.oppPickWeights, uOpp);
+    if (id >= 0) burned[id] = 1;
+  };
+
+  const pickOurForRole = (
+    rd: RoleSimData,
+    g: number,
+    ri: number,
+    uGate: number,
+    uOur: number
+  ): boolean => {
+    // Single-pass scan for surviving >=5g comfort options
+    let ge5TotalW = 0;
+    let ge5Count = 0;
+    const ge5Ids = rd.ourComfortGe5Ids;
+    const ge5W = rd.ourGe5Weights;
+    for (let i = 0; i < ge5Ids.length; i++) {
+      const id = ge5Ids[i];
+      if ((burned[id] | gameBanned[id]) !== 0) continue;
+      ge5TotalW += ge5W[i];
+      scratchIds[ge5Count] = id;
+      scratchCdf[ge5Count] = ge5TotalW;
+      ge5Count++;
+    }
+    // Thin-pick max weight (arrays are sorted descending by weight, so first available is max!)
+    let thinTopW = 0;
+    const tIds = rd.ourThinIds;
+    const tW = rd.ourThinWeights;
+    for (let i = 0; i < tIds.length; i++) {
+      const id = tIds[i];
+      if ((burned[id] | gameBanned[id]) === 0) {
+        thinTopW = tW[i];
+        break;
+      }
+    }
+    const metaPull = thinTopW * (g >= 3 ? 0.55 : 0.32);
+    const chooseGe5 =
+      ge5Count > 0 && uGate < ge5TotalW / Math.max(1e-9, ge5TotalW + metaPull);
+
+    if (chooseGe5) {
+      const target = uOur * ge5TotalW;
+      let chosen = scratchIds[ge5Count - 1];
+      for (let j = 0; j < ge5Count; j++) {
+        if (target <= scratchCdf[j]) {
+          chosen = scratchIds[j];
+          break;
+        }
+      }
+      burned[chosen] = 1;
+      return false;
+    }
+    roleThinHits[g][ri]++;
+    const id = sampleAvailable(tIds, tW, uOur);
+    if (id >= 0) burned[id] = 1;
+    return true;
+  };
+
   for (let s = 0; s < simulations; s++) {
     burned.fill(0);
 
     for (let g = 0; g < 5; g++) {
       // 1. Measure unburned comfort entering Game g+1 (strictly monotonic G1 >= G2 >= G3 >= G4 >= G5!)
       let totalRem = 0;
+      const gRoleHist = roleRemHist[g];
+      const gRoleSum = roleRemSum[g];
       for (let ri = 0; ri < 5; ri++) {
         const ge3 = roleData[ri].ourComfortGe3Ids;
         let rem = 0;
@@ -4831,8 +4909,8 @@ export function simulateBo5PoolErosion(params: {
         }
         totalRem += rem;
         const b = rem < MAX_ROLE_BUCKET ? rem : MAX_ROLE_BUCKET - 1;
-        roleRemHist[g][ri][b]++;
-        roleRemSum[g][ri] += rem;
+        gRoleHist[ri][b]++;
+        gRoleSum[ri] += rem;
       }
       const tb = totalRem < MAX_TOTAL_BUCKET ? totalRem : MAX_TOTAL_BUCKET - 1;
       totalRemHist[g][tb]++;
@@ -4842,9 +4920,9 @@ export function simulateBo5PoolErosion(params: {
       gameBanned.fill(0);
       for (let ri = 0; ri < 5; ri++) {
         const rd = roleData[ri];
-        const bOpp = sampleAvailable(rd.oppBanIds, rd.oppBanWeights, rng(), true);
+        const bOpp = sampleAvailable(rd.oppBanIds, rd.oppBanWeights, rng());
         if (bOpp >= 0) gameBanned[bOpp] = 1;
-        const bOur = sampleAvailable(rd.ourBanIds, rd.ourBanWeights, rng(), true);
+        const bOur = sampleAvailable(rd.ourBanIds, rd.ourBanWeights, rng());
         if (bOur >= 0) gameBanned[bOur] = 1;
       }
 
@@ -4857,64 +4935,12 @@ export function simulateBo5PoolErosion(params: {
         const uGate = rng();
         const uOur = rng();
 
-        const pickOpp = () => {
-          const id = sampleAvailable(rd.oppPickIds, rd.oppPickWeights, uOpp, true);
-          if (id >= 0) burned[id] = 1;
-        };
-
-        const pickOur = () => {
-          // Single-pass scan for surviving >=5g comfort options (eliminates double scan -> <18ms N=2,000!)
-          let ge5TotalW = 0;
-          let ge5Count = 0;
-          const ge5Ids = rd.ourComfortGe5Ids;
-          const ge5W = rd.ourGe5Weights;
-          for (let i = 0; i < ge5Ids.length; i++) {
-            const id = ge5Ids[i];
-            if ((burned[id] | gameBanned[id]) !== 0) continue;
-            ge5TotalW += ge5W[i];
-            scratchIds[ge5Count] = id;
-            scratchCdf[ge5Count] = ge5TotalW;
-            ge5Count++;
-          }
-          // Thin-pick max weight (arrays are sorted descending by weight, so first available is max!)
-          let thinTopW = 0;
-          const tIds = rd.ourThinIds;
-          const tW = rd.ourThinWeights;
-          for (let i = 0; i < tIds.length; i++) {
-            const id = tIds[i];
-            if ((burned[id] | gameBanned[id]) === 0) {
-              thinTopW = tW[i];
-              break;
-            }
-          }
-          const metaPull = thinTopW * (g >= 3 ? 0.55 : 0.32);
-          const chooseGe5 =
-            ge5Count > 0 && uGate < ge5TotalW / Math.max(1e-9, ge5TotalW + metaPull);
-
-          if (chooseGe5) {
-            const target = uOur * ge5TotalW;
-            let chosen = scratchIds[ge5Count - 1];
-            for (let j = 0; j < ge5Count; j++) {
-              if (target <= scratchCdf[j]) {
-                chosen = scratchIds[j];
-                break;
-              }
-            }
-            burned[chosen] = 1;
-          } else {
-            roleThinHits[g][ri]++;
-            anyThinThisGame = true;
-            const id = sampleAvailable(tIds, tW, uOur, true);
-            if (id >= 0) burned[id] = 1;
-          }
-        };
-
         if (uOrder < 0.5) {
-          pickOpp();
-          pickOur();
+          pickOppForRole(rd, uOpp);
+          if (pickOurForRole(rd, g, ri, uGate, uOur)) anyThinThisGame = true;
         } else {
-          pickOur();
-          pickOpp();
+          if (pickOurForRole(rd, g, ri, uGate, uOur)) anyThinThisGame = true;
+          pickOppForRole(rd, uOpp);
         }
       }
       if (anyThinThisGame) anyThinHits[g]++;
@@ -6260,15 +6286,7 @@ export function chooseContextualAiMove(params: {
     }
   }
 
-  const synLookup = new Map<string, SynergyPair>();
-  for (const sp of model.synergy_pairs) {
-    synLookup.set(`${sp.a}|${sp.b}`, sp);
-    synLookup.set(`${sp.b}|${sp.a}`, sp);
-  }
-  const ctrLookup = new Map<string, LaneCounter>();
-  for (const lc of model.lane_counters) {
-    ctrLookup.set(`${lc.role}|${lc.champ}|${lc.vs}`, lc);
-  }
+  const { synLookup, ctrLookup, allChamps, champNames } = getCachedAiLookups(model);
   const setupLifts = model.setup_lifts ?? {};
 
   // Live composition profiles for both teams
@@ -6285,9 +6303,13 @@ export function chooseContextualAiMove(params: {
     if (userOpen[r] < 0.45) continue;
     const pl = userLineup[r];
     const openComfort = (pl?.pool ?? []).filter((p) => p.games >= 3 && !unavailable.has(p.champion)).length;
-    const openMeta = Object.values(model.champions).filter(
-      (c) => !unavailable.has(c.name) && (c.role_probs[r] ?? 0) >= 0.35 && c.patch_presence >= 0.16
-    ).length;
+    let openMeta = 0;
+    for (let i = 0; i < allChamps.length; i++) {
+      const c = allChamps[i];
+      if (!unavailable.has(c.name) && (c.role_probs[r] ?? 0) >= 0.35 && c.patch_presence >= 0.16) {
+        openMeta++;
+      }
+    }
     if (openComfort <= 2 && openMeta <= 6) userPinchUrgency[r] = 1.0;
     else if (openComfort <= 3 || openMeta <= 5) userPinchUrgency[r] = 0.55;
   }
@@ -6829,7 +6851,7 @@ export function chooseContextualAiMove(params: {
   const aiHighEconCount = aiPicks.filter((c) => HIGH_ECON_CARRIES.has(c)).length;
 
   const pickCands: PickCand[] = [];
-  for (const cn of Object.keys(model.champions)) {
+  for (const cn of champNames) {
     if (unavailable.has(cn)) continue;
     const cm = model.champions[cn];
     const aiRoleFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * aiOpen[r], 0);

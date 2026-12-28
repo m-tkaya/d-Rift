@@ -28,7 +28,7 @@ jobs:
       - name: TypeScript typecheck
         run: npx tsc --noEmit
       - name: Vitest unit & Python===TS parity suite
-        run: npx vitest run
+        run: npx vitest run --no-file-parallelism
       - name: Production Next.js build
         run: npm run build
       - name: Verify /api/film NFT trace never bundles .local-data (COMP-01)
