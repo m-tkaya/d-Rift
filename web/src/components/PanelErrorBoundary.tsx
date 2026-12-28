@@ -2,6 +2,7 @@
 
 import React from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
+import { isStaleChunkError, triggerGuardedChunkReload } from "@/lib/chunk-recovery";
 
 interface PanelErrorBoundaryProps {
   panelName: string;
@@ -12,6 +13,7 @@ interface PanelErrorBoundaryProps {
 interface PanelErrorBoundaryState {
   hasError: boolean;
   message: string;
+  isChunkError: boolean;
 }
 
 export class PanelErrorBoundary extends React.Component<
@@ -20,19 +22,29 @@ export class PanelErrorBoundary extends React.Component<
 > {
   constructor(props: PanelErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, message: "" };
+    this.state = { hasError: false, message: "", isChunkError: false };
   }
 
   static getDerivedStateFromError(error: Error): PanelErrorBoundaryState {
+    const isChunk = isStaleChunkError(error);
     return {
       hasError: true,
-      message: error?.message || "Unexpected rendering error",
+      isChunkError: isChunk,
+      message: isChunk
+        ? "A newer version of d-Rift was deployed while this tab was open. Refresh once to load the latest workspace bundles."
+        : error?.message || "Unexpected rendering error",
     };
+  }
+
+  componentDidCatch(error: Error) {
+    if (isStaleChunkError(error)) {
+      triggerGuardedChunkReload();
+    }
   }
 
   componentDidUpdate(prevProps: PanelErrorBoundaryProps) {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false, message: "" });
+      this.setState({ hasError: false, message: "", isChunkError: false });
     }
   }
 
@@ -45,18 +57,28 @@ export class PanelErrorBoundary extends React.Component<
         >
           <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-[11.5px] font-semibold text-amber-200">
             <AlertTriangle className="h-3.5 w-3.5" />
-            <span>{this.props.panelName} encountered a rendering issue</span>
+            <span>
+              {this.state.isChunkError
+                ? `${this.props.panelName} — New Update Ready`
+                : `${this.props.panelName} encountered a rendering issue`}
+            </span>
           </div>
           <p className="mx-auto max-w-md text-[12.5px] text-[#94A3B8]">
             {this.state.message}
           </p>
           <button
             type="button"
-            onClick={() => this.setState({ hasError: false, message: "" })}
+            onClick={() => {
+              if (this.state.isChunkError && typeof window !== "undefined") {
+                window.location.reload();
+              } else {
+                this.setState({ hasError: false, message: "", isChunkError: false });
+              }
+            }}
             className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-white/20 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Retry Panel</span>
+            <span>{this.state.isChunkError ? "Refresh Latest Build" : "Retry Panel"}</span>
           </button>
         </div>
       );

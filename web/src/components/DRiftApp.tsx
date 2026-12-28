@@ -165,6 +165,7 @@ import {
   hydrateMatchFilmBundle,
   hydrateShowcaseSeriesToFilm,
 } from "@/lib/film-room";
+import { isStaleChunkError, triggerGuardedChunkReload } from "@/lib/chunk-recovery";
 import { fmtInt, t } from "@/lib/i18n";
 import type { ScoutingSubTab } from "@/lib/search-engine";
 import type {
@@ -734,6 +735,22 @@ export function DRiftApp({
     tourOpen,
     shortcutsOpen,
   ]);
+
+  // Auto-recover seamlessly if a newer Vercel deploy replaced lazy modal/tab chunk hashes
+  useEffect(() => {
+    const onRejection = (ev: PromiseRejectionEvent) => {
+      if (isStaleChunkError(ev.reason)) triggerGuardedChunkReload();
+    };
+    const onErr = (ev: ErrorEvent) => {
+      if (isStaleChunkError(ev.error ?? ev.message)) triggerGuardedChunkReload();
+    };
+    window.addEventListener("unhandledrejection", onRejection);
+    window.addEventListener("error", onErr);
+    return () => {
+      window.removeEventListener("unhandledrejection", onRejection);
+      window.removeEventListener("error", onErr);
+    };
+  }, []);
 
   const handleOpenPatchIntel = useCallback(
     (opts: { mode: "patch" | "tournament"; patch?: string; tournament?: string }) => {

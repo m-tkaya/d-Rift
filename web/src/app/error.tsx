@@ -2,13 +2,7 @@
 
 import React, { useEffect } from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
-
-function isStaleChunkError(err: Error | undefined): boolean {
-  const text = `${err?.name ?? ""} ${err?.message ?? ""}`;
-  return /ChunkLoadError|Loading chunk|Failed to fetch dynamically imported module|Importing a module script failed/i.test(
-    text
-  );
-}
+import { isStaleChunkError, triggerGuardedChunkReload } from "@/lib/chunk-recovery";
 
 export default function GlobalError({
   error,
@@ -23,18 +17,8 @@ export default function GlobalError({
   // If a newer deployment replaced lazy-loaded JS chunk hashes while this tab was open,
   // auto-reload once (guarded by a 15s sessionStorage cooldown to prevent loops).
   useEffect(() => {
-    if (!isChunkErr || typeof window === "undefined") return;
-    try {
-      const key = "drift_chunk_reload_ts";
-      const last = Number(window.sessionStorage.getItem(key) ?? "0");
-      const now = Date.now();
-      if (!last || now - last > 15_000) {
-        window.sessionStorage.setItem(key, String(now));
-        window.location.reload();
-      }
-    } catch {
-      // ignore storage restrictions
-    }
+    if (!isChunkErr) return;
+    triggerGuardedChunkReload();
   }, [isChunkErr]);
 
   return (

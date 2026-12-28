@@ -3,7 +3,7 @@
 > **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026**  
 > **Category 2:** League of Legends Macro Scouting & Draft Management System + **Bonus Prize:** Best AI-Powered Workflow Story  
 > **Live Production Demo:** **[https://d-rift.vercel.app](https://d-rift.vercel.app)** (`$0` runtime, zero login required)  
-> **Zero-Setup Instant Verification:** Opens directly into **Cloud9 Kia vs. LYON** on real official GRID telemetry (`745` series → `1,697` valid games · `44` pro teams · `210` unique starters · `173` legal DataDragon `16.24.1` champions via same-origin cached `/api/art` / GRID matches through `v16.17` · `3.91 MiB` public split-JSON / `714.1 KiB` gzipped · `380 kB` First Load JS · `$0` runtime · zero API keys · GRID-only with zero external scraping).
+> **Zero-Setup Instant Verification:** Opens directly into **Cloud9 Kia vs. LYON** on real official GRID telemetry (`745` series → `1,697` valid games · `44` pro teams · `210` unique starters · `173` legal DataDragon `16.24.1` champions via same-origin cached `/api/art` / GRID matches through `v16.17` · `3.91 MiB` public split-JSON / `714.1 KiB` gzipped · `381 kB` First Load JS · `$0` runtime · zero API keys · GRID-only with zero external scraping).
 
 ---
 
