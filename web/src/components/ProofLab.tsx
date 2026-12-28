@@ -307,6 +307,9 @@ export function ProofLab({
                 <div>
                   {fmtInt(na.draftedge_full.actions_n, locale)} 2026 pro moves
                 </div>
+                <div className="text-[10.5px] text-[#6EE7B7]">
+                  out of 156 pro champs · 17× vs random (3.2%)
+                </div>
               </div>
             </div>
 

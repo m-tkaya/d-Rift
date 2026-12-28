@@ -2042,10 +2042,8 @@ export function DRiftApp({
                       : "text-[#8E96A4] hover:text-[#E2E8F0]"
                   }`}
                 >
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#34D399]" />
                   <span className="whitespace-nowrap">{t(locale, "nav_proof")}</span>
-                  <span className="rounded bg-[#059669]/25 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-[#34D399] tabular-nums">
-                    {top5Pct}%
-                  </span>
                   {workspace === "proof" && (
                     <motion.span
                       layoutId="primary-top-underline"
