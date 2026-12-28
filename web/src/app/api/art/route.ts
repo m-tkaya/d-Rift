@@ -1,0 +1,169 @@
+import { NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
+
+const DDRAGON_VERSION = "16.24.1";
+const KEY_RE = /^[A-Za-z0-9]{1,24}$/;
+const ALLOWED_KINDS = new Set(["portrait", "centered", "splash", "loading", "map"]);
+// Riot DataDragon never published a centered splash for Fiddlesticks (returns 403); route straight to wide splash.
+const NO_CENTERED_SPLASH = new Set(["Fiddlesticks"]);
+
+interface CachedArt {
+  bytes: Uint8Array;
+  contentType: string;
+}
+
+const MAX_CACHE_ENTRIES = 450;
+const artCache = new Map<string, CachedArt>();
+const inflight = new Map<string, Promise<CachedArt | null>>();
+
+// Cap concurrent upstream fetches to Riot DataDragon CDN to prevent Akamai TCP-RST storms on burst loads
+const MAX_UPSTREAM_CONCURRENCY = 6;
+let activeUpstream = 0;
+const waitQueue: Array<() => void> = [];
+
+function acquireSlot(): Promise<void> {
+  if (activeUpstream < MAX_UPSTREAM_CONCURRENCY) {
+    activeUpstream += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    waitQueue.push(() => {
+      activeUpstream += 1;
+      resolve();
+    });
+  });
+}
+
+function releaseSlot(): void {
+  activeUpstream = Math.max(0, activeUpstream - 1);
+  const next = waitQueue.shift();
+  if (next) next();
+}
+
+function buildUpstreamUrls(kind: string, key: string): string[] {
+  if (kind === "map") {
+    return [`https://ddragon.leagueoflegends.com/cdn/${DDRAGON_VERSION}/img/map/map11.png`];
+  }
+  if (kind === "portrait") {
+    return [`https://ddragon.leagueoflegends.com/cdn/${DDRAGON_VERSION}/img/champion/${key}.png`];
+  }
+  if (kind === "centered") {
+    if (NO_CENTERED_SPLASH.has(key)) {
+      return [`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${key}_0.jpg`];
+    }
+    return [
+      `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${key}_0.jpg`,
+      `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${key}_0.jpg`,
+    ];
+  }
+  if (kind === "loading") {
+    return [
+      `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${key}_0.jpg`,
+      `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${key}_0.jpg`,
+    ];
+  }
+  return [`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${key}_0.jpg`];
+}
+
+async function fetchWithRetry(url: string): Promise<CachedArt | null> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const resp = await fetch(url, {
+        signal: controller.signal,
+        headers: { "User-Agent": "d-Rift/1.0" },
+        cache: "no-store",
+      });
+      clearTimeout(timer);
+      if (resp.ok) {
+        const ab = await resp.arrayBuffer();
+        if (ab.byteLength > 0) {
+          return {
+            bytes: new Uint8Array(ab),
+            contentType: resp.headers.get("content-type") ?? "image/png",
+          };
+        }
+      }
+      // Hard 403/404 from CDN: no point retrying this exact URL, allow fallback URL
+      if (resp.status === 403 || resp.status === 404) {
+        return null;
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+    if (attempt < 4) {
+      await new Promise((r) => setTimeout(r, 140 * (attempt + 1) + Math.floor(Math.random() * 90)));
+    }
+  }
+  return null;
+}
+
+async function loadArt(cacheKey: string, kind: string, key: string): Promise<CachedArt | null> {
+  const existing = artCache.get(cacheKey);
+  if (existing) return existing;
+
+  const running = inflight.get(cacheKey);
+  if (running) return running;
+
+  const task = (async () => {
+    await acquireSlot();
+    try {
+      const candidates = buildUpstreamUrls(kind, key);
+      for (const u of candidates) {
+        const result = await fetchWithRetry(u);
+        if (result) {
+          if (artCache.size >= MAX_CACHE_ENTRIES) {
+            const oldestKey = artCache.keys().next().value;
+            if (oldestKey) artCache.delete(oldestKey);
+          }
+          artCache.set(cacheKey, result);
+          return result;
+        }
+      }
+      return null;
+    } finally {
+      releaseSlot();
+      inflight.delete(cacheKey);
+    }
+  })();
+
+  inflight.set(cacheKey, task);
+  return task;
+}
+
+/**
+ * Same-origin cached Riot DataDragon art proxy (`/api/art`).
+ * Eliminates browser-side Akamai TCP-RST (`ERR_CONNECTION_RESET`) failures on 173-champion
+ * burst loads via strict allowlist validation, concurrency throttling, 5x retry, and immutable caching.
+ */
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const kind = (searchParams.get("kind") ?? "").trim();
+  const key = (searchParams.get("key") ?? "").trim();
+
+  if (!ALLOWED_KINDS.has(kind)) {
+    return NextResponse.json({ error: "Invalid kind" }, { status: 400 });
+  }
+  if (kind !== "map" && !KEY_RE.test(key)) {
+    return NextResponse.json({ error: "Invalid champion key" }, { status: 400 });
+  }
+
+  const cacheKey = kind === "map" ? "map" : `${kind}:${key}`;
+  const art = await loadArt(cacheKey, kind, key);
+  if (!art) {
+    return new NextResponse(null, {
+      status: 502,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
+  return new NextResponse(Buffer.from(art.bytes), {
+    status: 200,
+    headers: {
+      "Content-Type": art.contentType,
+      "Cache-Control": "public, max-age=31536000, s-maxage=31536000, immutable",
+    },
+  });
+}

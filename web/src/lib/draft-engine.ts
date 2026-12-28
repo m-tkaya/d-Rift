@@ -5870,29 +5870,29 @@ export const DDRAGON_VERSION = "16.24.1";
 export function getChampionPortraitUrl(champName: string, ddKey?: string): string | null {
   const clean = ddKey?.trim();
   if (!clean) return null;
-  return `https://ddragon.leagueoflegends.com/cdn/${DDRAGON_VERSION}/img/champion/${clean}.png`;
+  return `/api/art?kind=portrait&key=${clean}&v=${DDRAGON_VERSION}`;
 }
 
 export function getChampionSplashUrl(champName: string, ddKey?: string): string | null {
   const clean = ddKey?.trim();
   if (!clean) return null;
-  return `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${clean}_0.jpg`;
+  return `/api/art?kind=splash&key=${clean}&v=${DDRAGON_VERSION}`;
 }
 
 export function getChampionCenteredSplashUrl(champName: string, ddKey?: string): string | null {
   const clean = ddKey?.trim();
   if (!clean) return null;
-  return `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${clean}_0.jpg`;
+  return `/api/art?kind=centered&key=${clean}&v=${DDRAGON_VERSION}`;
 }
 
 export function getChampionLoadingUrl(champName: string, ddKey?: string): string | null {
   const clean = ddKey?.trim();
   if (!clean) return null;
-  return `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${clean}_0.jpg`;
+  return `/api/art?kind=loading&key=${clean}&v=${DDRAGON_VERSION}`;
 }
 
 export function getSummonersRiftMapUrl(): string {
-  return `https://ddragon.leagueoflegends.com/cdn/${DDRAGON_VERSION}/img/map/map11.png`;
+  return `/api/art?kind=map&v=${DDRAGON_VERSION}`;
 }
 
 export interface DraftAuditTurn {
