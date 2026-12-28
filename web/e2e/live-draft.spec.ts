@@ -233,12 +233,13 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     expect(aiOppColors.fg).not.toBe("rgb(6, 95, 70)");
     expect(aiOppColors.bg).not.toBe("rgba(236, 253, 245, 0.45)");
 
-    // Open Prep tab in Dark Mode and confirm Team Scouting (44) badge maps to dark surface (#191c24) instead of light gray
+    // Open Prep tab in Dark Mode and confirm Team Scouting & Players & 1v1 tabs render cleanly without bare count badges
     await page.getByRole("button", { name: /^Prep$/i }).first().click();
-    const badge44 = page.locator("main button", { hasText: "Team Scouting" }).locator("span", { hasText: "44" }).first();
-    await expect(badge44).toBeVisible();
-    const badgeBg = await badge44.evaluate((el) => window.getComputedStyle(el).backgroundColor);
-    expect(badgeBg).toBe("rgb(25, 28, 36)");
+    const scoutingTab = page.locator("#prep-tab-scouting");
+    const playersTab = page.locator("#prep-tab-players");
+    await expect(scoutingTab).toBeVisible();
+    await expect(scoutingTab).toHaveText("Team Scouting");
+    await expect(playersTab).toHaveText("Players & 1v1");
   });
 
   test("32. renders ChampionGrid status dot legend, single-label empty ban slots, and xl Notes/Scrim labels without wrapping", async ({

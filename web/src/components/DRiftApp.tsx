@@ -2475,12 +2475,12 @@ export function DRiftApp({
                 >
                   {(
                     [
-                      ["prep", t(locale, "prep_tab_brief"), FileText, null],
-                      ["pool", t(locale, "prep_tab_pool"), Layers, null],
-                      ["scouting", t(locale, "prep_tab_scouting"), Compass, String(teamsIndex.teams.length)],
-                      ["players", t(locale, "prep_tab_players"), UserCheck, String(teamsIndex.players_directory.length)],
+                      ["prep", t(locale, "prep_tab_brief"), FileText],
+                      ["pool", t(locale, "prep_tab_pool"), Layers],
+                      ["scouting", t(locale, "prep_tab_scouting"), Compass],
+                      ["players", t(locale, "prep_tab_players"), UserCheck],
                     ] as const
-                  ).map(([tabId, label, Icon, countBadge]) => {
+                  ).map(([tabId, label, Icon]) => {
                     const active = workspace === tabId;
                     return (
                       <button
@@ -2503,17 +2503,6 @@ export function DRiftApp({
                           }`}
                         />
                         <span className="whitespace-nowrap">{label}</span>
-                        {countBadge && (
-                          <span
-                            className={`rounded px-1.5 py-px font-mono text-[10px] ${
-                              active
-                                ? "bg-[#2563EB] text-white font-semibold"
-                                : "bg-[#EEF0F4] text-[#64748B]"
-                            }`}
-                          >
-                            {countBadge}
-                          </span>
-                        )}
                       </button>
                     );
                   })}
@@ -2541,13 +2530,6 @@ export function DRiftApp({
                   >
                     <Film className="h-3.5 w-3.5 text-[#6D28D9]" />
                     <span>{t(locale, "prep_tab_film")}</span>
-                    <span className="font-mono text-[10px] text-[#64748B]">
-                      {filmProbed && filmMode === "full_corpus"
-                        ? fmtInt(validationReport.hygiene.valid_finished_games, locale)
-                        : String(
-                            showcaseSeries.reduce((acc, s) => acc + s.games.length, 0) || 17
-                          )}
-                    </span>
                   </button>
                 </div>
               </div>
