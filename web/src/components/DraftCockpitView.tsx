@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Crosshair,
+  Flame,
   Layers,
   Plus,
   RotateCcw,
@@ -59,6 +60,7 @@ import {
   computeCrossRoleCompBlueprints,
   computeFiveAxisCompAudit,
   computeLaneMatchupReads,
+  computeMatchupDeepSeriesComparison,
   computePickStealRisk,
   computeRolePriorityAdvisor,
   computeTwoPlyCounterReply,
@@ -1027,6 +1029,7 @@ export function DraftCockpitView({
       waitingResolved: isOurTurn ? oppRoleRes.resolvedPicks : ourRoleRes.resolvedPicks,
       actingOpenRoleProbs: isOurTurn ? ourRoleRes.openRoleProbs : oppRoleRes.openRoleProbs,
       waitingOpenRoleProbs: isOurTurn ? oppRoleRes.openRoleProbs : ourRoleRes.openRoleProbs,
+      ourIsFirstPick,
       baseSuggestions: pickBaseSuggestions,
       topPickStealRisk,
       unavailable,
@@ -1048,6 +1051,7 @@ export function DraftCockpitView({
     oppRoleRes.resolvedPicks,
     ourRoleRes.openRoleProbs,
     oppRoleRes.openRoleProbs,
+    ourIsFirstPick,
     pickBaseSuggestions,
     topPickStealRisk,
     unavailable,
@@ -1055,6 +1059,11 @@ export function DraftCockpitView({
     model,
     locale,
   ]);
+
+  const deepSeriesComparison = useMemo(
+    () => computeMatchupDeepSeriesComparison(ourTeam, oppTeam),
+    [ourTeam, oppTeam]
+  );
 
   const draftEdge: DraftEdgeBreakdown = useMemo(
     () =>
@@ -2878,6 +2887,28 @@ export function DraftCockpitView({
           </div>
         );
       })()}
+
+      {/* Deep-Series Hard Fearless Decay 1-Line Badge (activates ONLY on Game 3+ — 0px Game 1 bloat!) */}
+      {gameNumber >= 3 && (
+        <div
+          data-testid="live-deep-series-badge"
+          className="obsidian-stage flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/30 px-3.5 py-1.5 text-[11px]"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1 rounded-md bg-[#F59E0B]/18 border border-[#F59E0B]/35 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide text-[#FCD34D] shrink-0">
+              <Flame className="h-3 w-3" />
+              <span>G{gameNumber} Fearless Split</span>
+            </span>
+            <span className="text-[#E2E8F0] font-medium leading-snug">
+              {deepSeriesComparison.summaryLine}
+            </span>
+          </div>
+          <span className="font-mono text-[10px] text-[#94A3B8] tabular-nums shrink-0">
+            G3–5: {ourTeam.team_name} {deepSeriesComparison.ours.g35WrPct ?? "—"}% (n={deepSeriesComparison.ours.g35Games}) vs{" "}
+            {oppTeam.team_name} {deepSeriesComparison.opp.g35WrPct ?? "—"}% (n={deepSeriesComparison.opp.g35Games})
+          </span>
+        </div>
+      )}
 
       {/* Multi-Branch Scenario Tree Drawer (A / B / C) — Hidden at 0/20 until toggled */}
       {branchDrawerOpen && (

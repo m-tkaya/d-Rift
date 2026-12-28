@@ -83,6 +83,37 @@ export const RolePriorityCard = memo(function RolePriorityCard({
         </button>
       </div>
 
+      {/* R5 / SP5 Last-Pick Counter Budget Strip (Verified GRID closing_role_shares + sp5_count) */}
+      {report.counterBudget && report.counterBudget.primaryTarget && (
+        <div
+          data-testid="r5-counter-budget-strip"
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] ${
+            report.counterBudget.holderSide === "opp"
+              ? "border-amber-400/35 bg-amber-500/[0.09] text-amber-100"
+              : "border-[#10B981]/35 bg-[#10B981]/[0.09] text-[#D1FAE5]"
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <span
+              className={`rounded px-1.5 py-px font-mono text-[9.5px] font-extrabold uppercase tracking-wide shrink-0 ${
+                report.counterBudget.holderSide === "opp"
+                  ? "bg-amber-400/22 text-amber-200"
+                  : "bg-[#10B981]/22 text-[#6EE7B7]"
+              }`}
+            >
+              {report.counterBudget.holderSide === "opp" ? "SP5 Counter Watch" : "Our SP5 Budget"}
+            </span>
+            <span className="font-semibold text-white">{report.counterBudget.headline}</span>
+            <span className="text-[#CBD5E1]">{report.counterBudget.actionableNote}</span>
+          </div>
+          {report.counterBudget.sampleGames > 0 && (
+            <span className="font-mono text-[9.5px] text-[#94A3B8] tabular-nums shrink-0">
+              n={report.counterBudget.sampleGames}g
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Open-Role Comparison Strip */}
       <div className="flex flex-wrap items-center gap-1.5">
         {report.options.map((opt, idx) => {
@@ -164,6 +195,14 @@ export const RolePriorityCard = memo(function RolePriorityCard({
               </span>
               <span>·</span>
               <span>Blind {activeOpt.blindSafetyPct}%</span>
+              {activeOpt.playerBlindPct !== null && activeOpt.playerBlindPct !== undefined && (
+                <>
+                  <span>·</span>
+                  <span title="Starter's real GRID Phase-1 blind / Phase-2 counter draft frequency">
+                    P1 {activeOpt.playerBlindPct}% / P2 {activeOpt.playerCounterPct ?? 100 - activeOpt.playerBlindPct}%
+                  </span>
+                </>
+              )}
               {activeOpt.isFlex && (
                 <span className="rounded bg-[#A78BFA]/20 px-1 text-[9px] font-bold text-[#DDD6FE]">
                   FLEX
@@ -210,6 +249,16 @@ export const RolePriorityCard = memo(function RolePriorityCard({
                 No open direct lane counter threat — clean lock.
               </p>
             )}
+            {activeOpt.oppCounterSharePct !== null &&
+              activeOpt.oppCounterSharePct !== undefined && (
+                <div className="font-mono text-[9.5px] text-[#94A3B8] pt-0.5 tabular-nums">
+                  {isOurPerspective ? "Opp" : "Our"} closing share on{" "}
+                  {roleLabel(activeOpt.role, locale)}: {activeOpt.oppCounterSharePct}%
+                  {activeOpt.oppAvgPickSlot !== null && activeOpt.oppAvgPickSlot !== undefined
+                    ? ` (avg slot ${activeOpt.oppAvgPickSlot.toFixed(1)})`
+                    : ""}
+                </div>
+              )}
           </div>
 
           {/* Col 3: Combo & Next-Turn Follow-Up */}

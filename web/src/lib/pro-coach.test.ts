@@ -30,12 +30,15 @@ import {
   computeCompWinCondition,
   computeContestedPicks,
   computeCoordinatedCompPackages,
+  computeCounterPickBudgetRead,
   computeCrossLaneMapPressure,
   computeCrossRoleCompBlueprints,
+  computeDeepSeriesDecayRead,
   computeDraftToMacroLinkages,
   computeFearlessVaultEconomy,
   computeFiveAxisCompAudit,
   computeLaneMatchupReads,
+  computeMatchupDeepSeriesComparison,
   computePickStealRisk,
   computeRolePriorityAdvisor,
   computeTwoPlyCounterReply,
@@ -43,8 +46,10 @@ import {
   createScrimIntelEntry,
   createStageRule,
   escapeCsvCell,
+  formatBo5SelectionShort,
   formatRolePinchDirective,
   formatBo5SeriesPlanCsv,
+  formatBo5SeriesPlanDriftDsl,
   formatDraftReviewMarkdown,
   formatPlayerDirectoryCsv,
   formatPoolMatrixMarkdown,
@@ -52,12 +57,14 @@ import {
   generateAutoStageRules,
   getCoachFocusLabel,
   getScrimIntelCsvTemplate,
+  getSideOrderMatrixCell,
   MAX_SCRIM_CSV_ROWS,
   matchesCoachGridFilter,
   parseScrimIntelCsv,
   parseCoachPack,
   poolOverrideKey,
   primaryRoleOfChampion,
+  resolveBo5GameSelection,
   serializeCoachPack,
   shortTeamLabel,
   simulateRolePinchStressTest,
@@ -4272,5 +4279,199 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(
       answeredAudit.redFlags.some((f) => f.side === "our" && /No sidelane answer/i.test(f.label))
     ).toBe(false);
+  });
+
+  it("Coaching Upgrade #1: Bo5 per-game 2026 First Selection resolves decoupled Side/Order, real side_order_matrix WR, CSV, and Kotlin-safe .drift DSL", () => {
+    const basePlans = autoFillBo5Series("comfort_first", c9, lyon, model);
+    // Default alternating cadence: G1/G3/G5 Blue+FP, G2/G4 Red+SP
+    expect(resolveBo5GameSelection(basePlans[0])).toEqual({ ourMapSide: "blue", ourIsFirstPick: true });
+    expect(resolveBo5GameSelection(basePlans[1])).toEqual({ ourMapSide: "red", ourIsFirstPick: false });
+    expect(formatBo5SelectionShort("red", true)).toBe("Red + FP");
+
+    // Decoupled override: Game 2 = Red + FP, Game 3 = Blue + SP
+    const customPlans = basePlans.map((gp) =>
+      gp.gameNumber === 2
+        ? { ...gp, ourMapSide: "red" as const, ourIsFirstPick: true }
+        : gp.gameNumber === 3
+          ? { ...gp, ourMapSide: "blue" as const, ourIsFirstPick: false }
+          : gp
+    );
+    expect(resolveBo5GameSelection(customPlans[1])).toEqual({ ourMapSide: "red", ourIsFirstPick: true });
+    expect(resolveBo5GameSelection(customPlans[2])).toEqual({ ourMapSide: "blue", ourIsFirstPick: false });
+
+    // Verified real side_order_matrix numbers (and null WR when n=0, never fake 0%)
+    const c9BlueFp = getSideOrderMatrixCell(c9, "blue", true);
+    expect(c9BlueFp.games).toBe(11);
+    expect(c9BlueFp.wins).toBe(9);
+    expect(c9BlueFp.wrPct).toBe(82);
+
+    const gengCard = teamsIndex.teams.find((t) => t.team_name === "Gen.G Esports")!;
+    const geng: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${gengCard.team_id}.json`), "utf-8")
+    );
+    const gengRedFp = getSideOrderMatrixCell(geng, "red", true);
+    expect(gengRedFp.games).toBe(0);
+    expect(gengRedFp.wrPct).toBeNull();
+
+    // CSV preserves existing header prefix and appends Side / Order column
+    const csv = formatBo5SeriesPlanCsv({
+      ourTeam: c9,
+      oppTeam: lyon,
+      plans: customPlans,
+      model,
+      locale: "en",
+    });
+    expect(csv.startsWith("\uFEFFGame,Lane,Cloud9 Kia Starter")).toBe(true);
+    expect(csv).toContain("Side / Order");
+    expect(csv).toContain("Red + FP");
+    expect(csv).toContain("Blue + SP");
+
+    // .drift DSL keeps Kotlin DriftParser.kt syntax 100% valid (comments start with #)
+    const dsl = formatBo5SeriesPlanDriftDsl({
+      ourTeam: c9,
+      oppTeam: lyon,
+      plans: customPlans,
+    });
+    expect(dsl).toContain("# game 2 selection: Red + 1st Pick (FP)");
+    expect(dsl).toContain("# game 3 selection: Blue + 2nd Pick (SP)");
+    for (const rawLine of dsl.split("\n")) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      expect(
+        /^match\s+.+\s+vs\s+.+$/.test(line) || /^(game|opp)\s+[1-5]:\s+/.test(line),
+        `Invalid .drift DSL line for Kotlin PsiParser: ${line}`
+      ).toBe(true);
+    }
+  });
+
+  it("Coaching Upgrade #2: computeCounterPickBudgetRead identifies exact SP5 holder & real team closing role across all 44 teams", () => {
+    const allOpen = { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 };
+
+    // When C9 has First Pick (ourIsFirstPick=true), LYON holds SP5 -> LYON's top closing role is TOP (Dhokla, 44%)
+    const lyonSp5 = computeCounterPickBudgetRead({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourOpenRoleProbs: allOpen,
+      oppOpenRoleProbs: allOpen,
+      ourIsFirstPick: true,
+    })!;
+    expect(lyonSp5.holderSide).toBe("opp");
+    expect(lyonSp5.primaryTarget?.role).toBe("top");
+    expect(lyonSp5.primaryTarget?.playerName).toBe("Dhokla");
+    expect(lyonSp5.primaryTarget?.counterSharePct).toBe(44);
+    expect(lyonSp5.primaryTarget?.topSp5Champs.some((c) => c.champion === "Renekton")).toBe(true);
+
+    // When C9 switches to Second Pick (ourIsFirstPick=false), C9 holds SP5 -> Thanatos (TOP, 34%)
+    const c9Sp5 = computeCounterPickBudgetRead({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourOpenRoleProbs: allOpen,
+      oppOpenRoleProbs: allOpen,
+      ourIsFirstPick: false,
+    })!;
+    expect(c9Sp5.holderSide).toBe("our");
+    expect(c9Sp5.primaryTarget?.role).toBe("top");
+    expect(c9Sp5.primaryTarget?.playerName).toBe("Thanatos");
+    expect(c9Sp5.primaryTarget?.counterSharePct).toBe(34);
+
+    // When opponent is Gen.G holding SP5, real telemetry shows SUPPORT (Duro, 44%, Rell 5x SP5), NOT blindly assuming TOP!
+    const gengCard = teamsIndex.teams.find((t) => t.team_name === "Gen.G Esports")!;
+    const geng: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${gengCard.team_id}.json`), "utf-8")
+    );
+    const gengSp5 = computeCounterPickBudgetRead({
+      ourTeam: c9,
+      oppTeam: geng,
+      ourLineup: c9.active_lineup,
+      oppLineup: geng.active_lineup,
+      ourOpenRoleProbs: allOpen,
+      oppOpenRoleProbs: allOpen,
+      ourIsFirstPick: true,
+    })!;
+    expect(gengSp5.primaryTarget?.role).toBe("support");
+    expect(gengSp5.primaryTarget?.playerName).toBe("Duro");
+    expect(gengSp5.primaryTarget?.counterSharePct).toBe(44);
+    expect(gengSp5.primaryTarget?.topSp5Champs[0]?.champion).toBe("Rell");
+
+    // Once Gen.G locks Support (support openProb=0), SP5 watch shifts cleanly to next open role (TOP Kiin)
+    const gengSupLocked = computeCounterPickBudgetRead({
+      ourTeam: c9,
+      oppTeam: geng,
+      ourLineup: c9.active_lineup,
+      oppLineup: geng.active_lineup,
+      ourOpenRoleProbs: allOpen,
+      oppOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 0 },
+      ourIsFirstPick: true,
+    })!;
+    expect(gengSupLocked.primaryTarget?.role).toBe("top");
+
+    // Zero NaN across all 44 teams
+    for (const card of teamsIndex.teams) {
+      const td: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8")
+      );
+      const read = computeCounterPickBudgetRead({
+        ourTeam: c9,
+        oppTeam: td,
+        ourLineup: c9.active_lineup,
+        oppLineup: td.active_lineup,
+        ourOpenRoleProbs: allOpen,
+        oppOpenRoleProbs: allOpen,
+        ourIsFirstPick: true,
+      });
+      expect(read).not.toBeNull();
+      expect(Number.isNaN(read!.primaryTarget!.counterSharePct)).toBe(false);
+      expect(read!.primaryTarget!.counterSharePct).toBeGreaterThanOrEqual(0);
+      expect(read!.primaryTarget!.counterSharePct).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it("Coaching Upgrade #3: computeDeepSeriesDecayRead computes exact game-weighted G1-2 vs Fearless G3-5 splits across all 44 teams", () => {
+    // Cloud9 Kia: G1 19-8 (+380g, 27g) + G2 14-13 (+40g, 27g) -> G1-2: 33/54 = 61%, +210g; G3-5: 15/24 = 63%, +813g -> Surges (+603g)!
+    const c9Decay = computeDeepSeriesDecayRead(c9);
+    expect(c9Decay.g12Games).toBe(54);
+    expect(c9Decay.g12Wins).toBe(33);
+    expect(c9Decay.g12WrPct).toBe(61);
+    expect(c9Decay.g12AvgGd14).toBe(210);
+    expect(c9Decay.g35Games).toBe(24);
+    expect(c9Decay.g35Wins).toBe(15);
+    expect(c9Decay.g35WrPct).toBe(63);
+    expect(c9Decay.g35AvgGd14).toBe(813);
+    expect(c9Decay.wrDeltaPp).toBe(2);
+    expect(c9Decay.gd14Delta).toBe(603);
+    expect(c9Decay.verdict).toBe("surges");
+    // Regime DNA keeps its own explicit denominator (n=10g), never conflated with n=24g!
+    expect(c9Decay.regimeDna?.games).toBe(10);
+    expect(c9Decay.regimeDna?.comfortRetentionPct).toBe(70);
+
+    // Gen.G: G1 32/42 (+764g) + G2 35/42 (+1089g) -> G1-2: 67/84 = 80%, +927g; G3-5: 19/31 = 61%, +93g -> Decays (-19pp, -834g)!
+    const gengCard = teamsIndex.teams.find((t) => t.team_name === "Gen.G Esports")!;
+    const geng: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", `${gengCard.team_id}.json`), "utf-8")
+    );
+    const cmp = computeMatchupDeepSeriesComparison(c9, geng);
+    expect(cmp.opp.g12WrPct).toBe(80);
+    expect(cmp.opp.g35WrPct).toBe(61);
+    expect(cmp.opp.wrDeltaPp).toBe(-19);
+    expect(cmp.opp.gd14Delta).toBe(-834);
+    expect(cmp.opp.verdict).toBe("decays");
+    expect(cmp.edgeSide).toBe("ours");
+
+    // Zero NaN across all 44 teams
+    for (const card of teamsIndex.teams) {
+      const td: TeamDossier = JSON.parse(
+        fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8")
+      );
+      const r = computeDeepSeriesDecayRead(td);
+      if (r.g12WrPct !== null) expect(Number.isNaN(r.g12WrPct)).toBe(false);
+      if (r.g35WrPct !== null) expect(Number.isNaN(r.g35WrPct)).toBe(false);
+      if (r.wrDeltaPp !== null) expect(Number.isNaN(r.wrDeltaPp)).toBe(false);
+      if (r.gd14Delta !== null) expect(Number.isNaN(r.gd14Delta)).toBe(false);
+      if (r.g35Games < 3) expect(r.verdict).toBe("low_sample");
+    }
   });
 });

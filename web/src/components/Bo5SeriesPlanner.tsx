@@ -45,18 +45,23 @@ import { fmtWL, roleLabel, t } from "@/lib/i18n";
 import {
   computeAllRolePinchSummary,
   computeCoordinatedCompPackages,
+  computeMatchupDeepSeriesComparison,
   downloadCsvFile,
   downloadTextFile,
+  formatBo5SelectionShort,
   formatRolePinchDirective,
   formatBo5SeriesPlanCsv,
   formatBo5SeriesPlanDriftDsl,
   formatScrimPrescriptionMarkdown,
+  getSideOrderMatrixCell,
+  resolveBo5GameSelection,
   summarizeBo5GameComps,
 } from "@/lib/pro-coach";
 import type {
   Bo5GamePlan,
   DraftModelBundle,
   Locale,
+  MapSide,
   PlayerProfile,
   Role,
   TeamDossier,
@@ -80,7 +85,8 @@ interface Bo5SeriesPlannerProps {
   onLaunchGameInCockpit: (
     gameNumber: number,
     priorBurnedChamps: Array<{ champion: string; gameNumber: number; teamId: string }>,
-    plannedOurPicks?: Partial<Record<Role, string>>
+    plannedOurPicks?: Partial<Record<Role, string>>,
+    selection?: { ourMapSide: MapSide; ourIsFirstPick: boolean }
   ) => void;
 }
 
@@ -484,6 +490,12 @@ export function Bo5SeriesPlanner({
   const handleAutoFill = (
     strategy: "comfort_first" | "save_comfort_g45" | "optimal_hungarian"
   ) => {
+    const mergeSelections = (nextPlans: Bo5GamePlan[]): Bo5GamePlan[] =>
+      nextPlans.map((gp, idx) => ({
+        ...gp,
+        ourMapSide: plans[idx]?.ourMapSide,
+        ourIsFirstPick: plans[idx]?.ourIsFirstPick,
+      }));
     if (strategy === "optimal_hungarian") {
       const solved = solveOptimalBo5SpendSaveDeny({
         ourTeam,
@@ -492,7 +504,7 @@ export function Bo5SeriesPlanner({
         ourLineupOverride: activeOurLineup,
         oppLineupOverride: activeOppLineup,
       });
-      onChangePlans(solved.plans);
+      onChangePlans(mergeSelections(solved.plans));
       setActiveFillStrategy("optimal_hungarian");
       toast.success(
         `Optimal 25-slot Hungarian Spend/Save/Deny solved (${solved.denyCount} early DENY · ${solved.savedG45Count} SAVE G4–5 · 0 conflicts)`
@@ -507,7 +519,7 @@ export function Bo5SeriesPlanner({
       activeOurLineup,
       activeOppLineup
     );
-    onChangePlans(generated);
+    onChangePlans(mergeSelections(generated));
     setActiveFillStrategy(strategy);
     toast.success(
       strategy === "comfort_first"
@@ -515,6 +527,24 @@ export function Bo5SeriesPlanner({
         : "Bo5 blueprint filled: Comfort reserved for Games 4–5"
     );
   };
+
+  const toggleGameSelection = (gameIdx: number, kind: "side" | "order") => {
+    const next = plans.map((gp, i) => {
+      if (i !== gameIdx) return gp;
+      const cur = resolveBo5GameSelection(gp);
+      return {
+        ...gp,
+        ourMapSide: kind === "side" ? (cur.ourMapSide === "blue" ? "red" : "blue") : cur.ourMapSide,
+        ourIsFirstPick: kind === "order" ? !cur.ourIsFirstPick : cur.ourIsFirstPick,
+      };
+    });
+    onChangePlans(next);
+  };
+
+  const deepSeriesComparison = useMemo(
+    () => computeMatchupDeepSeriesComparison(ourTeam, oppTeam),
+    [ourTeam, oppTeam]
+  );
 
   const handleClear = () => {
     const prevPlans = plans.map((gp) => ({
@@ -653,7 +683,10 @@ export function Bo5SeriesPlanner({
       }
     }
     const targetPlan = plans.find((gp) => gp.gameNumber === gameNumber);
-    onLaunchGameInCockpit(gameNumber, priorBurns, targetPlan?.ourPicks);
+    const sel = targetPlan
+      ? resolveBo5GameSelection(targetPlan)
+      : resolveBo5GameSelection({ gameNumber: gameNumber as 1 | 2 | 3 | 4 | 5 });
+    onLaunchGameInCockpit(gameNumber, priorBurns, targetPlan?.ourPicks, sel);
   };
 
   const pickerCandidates = useMemo(() => {
@@ -966,6 +999,22 @@ export function Bo5SeriesPlanner({
                 </div>
                 {plans.map((gp, gi) => {
                   const gc = gameComps[gi];
+                  const sel = resolveBo5GameSelection(gp);
+                  const ourCell = getSideOrderMatrixCell(ourTeam, sel.ourMapSide, sel.ourIsFirstPick);
+                  const oppCell = getSideOrderMatrixCell(
+                    oppTeam,
+                    sel.ourMapSide === "blue" ? "red" : "blue",
+                    !sel.ourIsFirstPick
+                  );
+                  const ourWrNote =
+                    ourCell.wrPct !== null
+                      ? `${ourCell.wrPct}% (${ourCell.wins}-${ourCell.losses})`
+                      : "0g";
+                  const oppWrNote =
+                    oppCell.wrPct !== null
+                      ? `${oppCell.wrPct}% (${oppCell.wins}-${oppCell.losses})`
+                      : "0g";
+                  const selTooltip = `Game ${gp.gameNumber} First Selection: ${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)} · ${ourTeam.team_name} ${ourWrNote} vs ${oppTeam.team_name} ${formatBo5SelectionShort(sel.ourMapSide === "blue" ? "red" : "blue", !sel.ourIsFirstPick)} ${oppWrNote}. Click B/R or FP/SP independently.`;
                   const stageEdgeCls =
                     gi === 4
                       ? "border-t-2 border-t-[#FB7185] shadow-[0_-4px_18px_-8px_rgba(244,63,94,0.45)]"
@@ -994,39 +1043,73 @@ export function Bo5SeriesPlanner({
                         <button
                           type="button"
                           onClick={() => handleLaunchGame(gp.gameNumber)}
-                          title={`Open Game ${gp.gameNumber} in Live Draft with Games 1–${gp.gameNumber - 1} auto-burned`}
+                          title={`Open Game ${gp.gameNumber} in Live Draft (${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)}) with Games 1–${gp.gameNumber - 1} auto-burned`}
                           className="tactical-btn inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#38BDF8]/55 bg-[#38BDF8]/22 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
                         >
                           <Play className="h-2.5 w-2.5 fill-current shrink-0" />
                           <span>Draft</span>
                         </button>
                       </div>
-                      {gc && gc.ready && (
-                        <div className="flex items-center justify-between gap-1">
-                          <span
-                            title={gc.fullLabel}
-                            className="truncate rounded bg-white/[0.06] px-1 py-px font-mono text-[9px] font-semibold text-[#E2E8F0]"
+                      <div className="flex items-center justify-between gap-1 min-w-0">
+                        <div className="inline-flex items-center gap-0.5 shrink-0" title={selTooltip}>
+                          <button
+                            type="button"
+                            data-testid={`bo5-g${gp.gameNumber}-side-btn`}
+                            aria-label={`Game ${gp.gameNumber} map side: ${sel.ourMapSide === "blue" ? "Blue" : "Red"} (click to switch)`}
+                            onClick={() => toggleGameSelection(gi, "side")}
+                            className={`rounded px-1 py-px font-mono text-[8.5px] font-extrabold uppercase cursor-pointer transition-colors ${
+                              sel.ourMapSide === "blue"
+                                ? "bg-[#2563EB]/35 text-[#93C5FD] border border-[#3B82F6]/45 hover:bg-[#2563EB]/55"
+                                : "bg-[#DC2626]/35 text-[#FCA5A5] border border-[#EF4444]/45 hover:bg-[#DC2626]/55"
+                            }`}
                           >
-                            {gc.shortLabel}
-                          </span>
-                          {gc.warnings.length > 0 ? (
-                            <span
-                              title={gc.warnings.map((w) => w.label).join(" · ")}
-                              className="inline-flex items-center gap-0.5 shrink-0 rounded border border-amber-400/40 bg-amber-500/15 px-1 py-px font-mono text-[8.5px] font-bold text-amber-200"
-                            >
-                              <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
-                              <span>{gc.warnings.length}</span>
-                            </span>
-                          ) : (
-                            <span
-                              title="Frontline, engage & damage balanced"
-                              className="shrink-0 rounded border border-[#10B981]/35 bg-[#10B981]/14 px-1 py-px font-mono text-[8.5px] font-bold text-[#6EE7B7]"
-                            >
-                              OK
-                            </span>
-                          )}
+                            {sel.ourMapSide === "blue" ? "B" : "R"}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`bo5-g${gp.gameNumber}-order-btn`}
+                            aria-label={`Game ${gp.gameNumber} pick order: ${sel.ourIsFirstPick ? "1st Pick" : "2nd Pick"} (click to switch)`}
+                            onClick={() => toggleGameSelection(gi, "order")}
+                            className={`rounded px-1 py-px font-mono text-[8.5px] font-extrabold uppercase cursor-pointer transition-colors ${
+                              sel.ourIsFirstPick
+                                ? "bg-white/90 text-[#0E1014] hover:bg-white"
+                                : "bg-white/[0.1] text-[#CBD5E1] border border-white/[0.14] hover:bg-white/[0.18]"
+                            }`}
+                          >
+                            {sel.ourIsFirstPick ? "FP" : "SP"}
+                          </button>
                         </div>
-                      )}
+                        {gc && gc.ready ? (
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span
+                              title={gc.fullLabel}
+                              className="truncate rounded bg-white/[0.06] px-1 py-px font-mono text-[8.5px] font-semibold text-[#E2E8F0]"
+                            >
+                              {gc.shortLabel}
+                            </span>
+                            {gc.warnings.length > 0 ? (
+                              <span
+                                title={gc.warnings.map((w) => w.label).join(" · ")}
+                                className="inline-flex items-center gap-0.5 shrink-0 rounded border border-amber-400/40 bg-amber-500/15 px-1 py-px font-mono text-[8px] font-bold text-amber-200"
+                              >
+                                <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
+                                <span>{gc.warnings.length}</span>
+                              </span>
+                            ) : (
+                              <span
+                                title="Frontline, engage & damage balanced"
+                                className="shrink-0 rounded border border-[#10B981]/35 bg-[#10B981]/14 px-1 py-px font-mono text-[8px] font-bold text-[#6EE7B7]"
+                              >
+                                OK
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="truncate font-mono text-[8.5px] text-[#94A3B8] tabular-nums">
+                            {ourCell.wrPct !== null ? `${ourCell.wrPct}%` : "—"}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -1494,6 +1577,132 @@ export function Bo5SeriesPlanner({
                     </div>
                   );
                 })}
+              </div>
+              {/* Part A-2: Deep-Series Hard Fearless Reality Check (G1–2 vs Fearless G3–5) */}
+              <div
+                data-testid="bo5-deep-series-decay"
+                className="rounded-2xl border border-white/[0.08] bg-black/25 p-3.5 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Flame className="h-3.5 w-3.5 text-[#F59E0B] shrink-0" />
+                    <h3 className="font-display text-[13.5px] font-bold text-white">
+                      Deep-Series Reality Check (G1–2 → Fearless G3–5)
+                    </h3>
+                  </div>
+                  <span className="font-mono text-[10px] text-[#94A3B8]">
+                    Verified GRID Game-Number Splits
+                  </span>
+                </div>
+                <p className="text-[11.5px] text-[#CBD5E1] leading-snug">
+                  {deepSeriesComparison.summaryLine}
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 font-mono tabular-nums">
+                  {(
+                    [
+                      { side: "ours" as const, data: deepSeriesComparison.ours, accent: "text-[#7DD3FC]" },
+                      { side: "opp" as const, data: deepSeriesComparison.opp, accent: "text-[#FDA4AF]" },
+                    ] as const
+                  ).map(({ side, data, accent }) => {
+                    const fmtGd = (v: number | null) =>
+                      v === null ? "—" : `${v >= 0 ? "+" : ""}${v}g`;
+                    const verdictBadgeCls =
+                      data.verdict === "surges"
+                        ? "border-[#10B981]/40 bg-[#10B981]/16 text-[#6EE7B7]"
+                        : data.verdict === "decays"
+                          ? "border-[#F43F5E]/40 bg-[#F43F5E]/16 text-[#FDA4AF]"
+                          : data.verdict === "steady"
+                            ? "border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#7DD3FC]"
+                            : "border-white/15 bg-white/[0.05] text-[#94A3B8]";
+                    return (
+                      <div
+                        key={`decay-${side}`}
+                        className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-2.5 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`font-sans text-[12px] font-bold truncate ${accent}`}>
+                            {data.teamName}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-px text-[9.5px] font-bold ${verdictBadgeCls}`}
+                          >
+                            {data.verdictLabel}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-[#E2E8F0]">
+                          <span>
+                            <span className="text-[#94A3B8]">G1–2:</span>{" "}
+                            <strong>{data.g12WrPct !== null ? `${data.g12WrPct}%` : "—"}</strong>{" "}
+                            <span className="text-[#94A3B8]">
+                              ({data.g12Wins}–{data.g12Games - data.g12Wins}) · {fmtGd(data.g12AvgGd14)}
+                            </span>
+                          </span>
+                          <span className="text-[#64748B]">→</span>
+                          <span>
+                            <span className="text-[#94A3B8]">G3–5:</span>{" "}
+                            <strong>{data.g35WrPct !== null ? `${data.g35WrPct}%` : "—"}</strong>{" "}
+                            <span className="text-[#94A3B8]">
+                              ({data.g35Wins}–{data.g35Games - data.g35Wins}) · {fmtGd(data.g35AvgGd14)}
+                            </span>
+                          </span>
+                        </div>
+                        {(data.wrDeltaPp !== null || data.gd14Delta !== null) && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                            {data.wrDeltaPp !== null && (
+                              <span
+                                className={`rounded px-1.5 py-px font-bold ${
+                                  data.wrDeltaPp >= 5
+                                    ? "bg-[#10B981]/18 text-[#6EE7B7]"
+                                    : data.wrDeltaPp <= -5
+                                      ? "bg-[#F43F5E]/18 text-[#FDA4AF]"
+                                      : "bg-white/[0.06] text-[#CBD5E1]"
+                                }`}
+                              >
+                                {data.wrDeltaPp >= 0 ? "+" : ""}
+                                {data.wrDeltaPp}
+                                <Pp /> WR
+                              </span>
+                            )}
+                            {data.gd14Delta !== null && (
+                              <span
+                                className={`rounded px-1.5 py-px font-bold ${
+                                  data.gd14Delta >= 200
+                                    ? "bg-[#10B981]/18 text-[#6EE7B7]"
+                                    : data.gd14Delta <= -200
+                                      ? "bg-[#F43F5E]/18 text-[#FDA4AF]"
+                                      : "bg-white/[0.06] text-[#CBD5E1]"
+                                }`}
+                              >
+                                {data.gd14Delta >= 0 ? "+" : ""}
+                                {data.gd14Delta}g @14m
+                              </span>
+                            )}
+                            {data.g12TopArchetype && data.g35TopArchetype && (
+                              <span className="text-[#94A3B8] font-sans text-[10px]">
+                                Style: {data.g12TopArchetype} → {data.g35TopArchetype}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {data.regimeDna && (
+                          <div className="text-[9.5px] text-[#94A3B8] border-t border-white/[0.06] pt-1">
+                            Active Regime G3+ (n={data.regimeDna.games}g):{" "}
+                            {data.regimeDna.comfortRetentionPct !== null
+                              ? `Comfort retained ${data.regimeDna.comfortRetentionPct}%`
+                              : ""}
+                            {data.regimeDna.comfortRetentionPct !== null &&
+                            data.regimeDna.archetypePivotPct !== null
+                              ? " · "
+                              : ""}
+                            {data.regimeDna.archetypePivotPct !== null
+                              ? `Archetype pivot ${data.regimeDna.archetypePivotPct}%`
+                              : ""}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 

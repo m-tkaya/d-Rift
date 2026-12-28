@@ -1670,17 +1670,25 @@ export function DRiftApp({
   const handleLaunchFromPlanner = (
     targetGameNum: number,
     priorBurns: Array<{ champion: string; gameNumber: number; teamId: string }>,
-    plannedOurPicks?: Partial<Record<Role, string>>
+    plannedOurPicks?: Partial<Record<Role, string>>,
+    selection?: { ourMapSide: MapSide; ourIsFirstPick: boolean }
   ) => {
     setGameNumber(targetGameNum);
+    if (selection) {
+      setOurMapSide(selection.ourMapSide);
+      setOurIsFirstPick(selection.ourIsFirstPick);
+    }
     setBurnedFearless(priorBurns);
     setPriorSeriesBans({});
     setActions(Array(20).fill(""));
     setActiveReplayGame(null);
     setActiveBlueprint(plannedOurPicks ?? null);
     navigateWorkspace("draft");
+    const selLabel = selection
+      ? `${selection.ourMapSide === "blue" ? "Blue" : "Red"} + ${selection.ourIsFirstPick ? "FP" : "SP"} · `
+      : "";
     toast.success(
-      `Launched Game ${targetGameNum} in Live Draft (${priorBurns.length} prior champions burned).`
+      `Launched Game ${targetGameNum} in Live Draft (${selLabel}${priorBurns.length} prior champions burned).`
     );
   };
 

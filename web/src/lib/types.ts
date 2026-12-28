@@ -1241,5 +1241,7 @@ export interface Bo5GamePlan {
   gameNumber: 1 | 2 | 3 | 4 | 5;
   ourPicks: Partial<Record<Role, string>>;
   oppExpected: Partial<Record<Role, string>>;
+  ourMapSide?: MapSide;
+  ourIsFirstPick?: boolean;
   notes: string;
 }

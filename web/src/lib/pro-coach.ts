@@ -4494,6 +4494,56 @@ export function formatPlayerDirectoryCsv(
   return toCsvString(headers, rows);
 }
 
+/** Resolves per-game 2026 First Selection (decoupled Map Side + Pick Order) with clean Bo5 defaults. */
+export function resolveBo5GameSelection(plan: Pick<Bo5GamePlan, "gameNumber" | "ourMapSide" | "ourIsFirstPick">): {
+  ourMapSide: MapSide;
+  ourIsFirstPick: boolean;
+} {
+  const defaultBlue = plan.gameNumber % 2 === 1;
+  return {
+    ourMapSide: plan.ourMapSide ?? (defaultBlue ? "blue" : "red"),
+    ourIsFirstPick: plan.ourIsFirstPick ?? defaultBlue,
+  };
+}
+
+/** Formats a concise human-readable 2026 First Selection tag (e.g. "Blue + FP", "Red + FP"). */
+export function formatBo5SelectionShort(ourMapSide: MapSide, ourIsFirstPick: boolean): string {
+  const side = ourMapSide === "blue" ? "Blue" : "Red";
+  const order = ourIsFirstPick ? "FP" : "SP";
+  return `${side} + ${order}`;
+}
+
+export interface SideOrderMatrixCell {
+  key: "blue_fp" | "blue_sp" | "red_fp" | "red_sp";
+  sideLabel: "Blue" | "Red";
+  orderLabel: "1st Pick" | "2nd Pick";
+  games: number;
+  wins: number;
+  losses: number;
+  wrPct: number | null;
+}
+
+/** Reads the exact real GRID win-rate cell from `team.explorer.side_order_matrix` (null WR when n=0). */
+export function getSideOrderMatrixCell(
+  team: TeamDossier,
+  side: MapSide,
+  isFirstPick: boolean
+): SideOrderMatrixCell {
+  const key = `${side}_${isFirstPick ? "fp" : "sp"}` as SideOrderMatrixCell["key"];
+  const raw = team.explorer?.side_order_matrix?.[key];
+  const games = raw?.games ?? 0;
+  const wins = raw?.wins ?? 0;
+  return {
+    key,
+    sideLabel: side === "blue" ? "Blue" : "Red",
+    orderLabel: isFirstPick ? "1st Pick" : "2nd Pick",
+    games,
+    wins,
+    losses: Math.max(0, games - wins),
+    wrPct: games > 0 ? Math.round((wins / games) * 100) : null,
+  };
+}
+
 /** Formats the 5-Game Hard Fearless Bo5 Series Blueprint as an Excel-safe CSV. */
 export function formatBo5SeriesPlanCsv(params: {
   ourTeam: TeamDossier;
@@ -4518,11 +4568,14 @@ export function formatBo5SeriesPlanCsv(params: {
     `${oppTeam.team_name} Expected`,
     "Comp Identity",
     "Structure Status",
+    "Side / Order",
   ];
 
   const rows: Array<Array<string | number>> = [];
   plans.forEach((gp, gi) => {
     const gc = compReads[gi];
+    const sel = resolveBo5GameSelection(gp);
+    const selLabel = formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick);
     const compLabel = gc?.ready ? gc.fullLabel : "Incomplete (<3 picks)";
     const statusLabel = !gc?.ready
       ? "—"
@@ -4540,6 +4593,7 @@ export function formatBo5SeriesPlanCsv(params: {
         gp.oppExpected[r] ?? "",
         compLabel,
         statusLabel,
+        selLabel,
       ]);
     }
   });
@@ -4584,15 +4638,21 @@ export function formatBo5SeriesPlanDriftDsl(params: {
     `match ${ourTeam.team_name} vs ${oppTeam.team_name}`,
   ];
   for (const gp of plans) {
+    const sel = resolveBo5GameSelection(gp);
+    const sideStr = sel.ourMapSide === "blue" ? "Blue" : "Red";
+    const orderStr = sel.ourIsFirstPick ? "1st Pick (FP)" : "2nd Pick (SP)";
     const ourParts = ROLES.filter((r) => Boolean(gp.ourPicks[r])).map(
       (r) => `${roleAlias[r]} ${gp.ourPicks[r]}`
     );
-    if (ourParts.length > 0) {
-      lines.push(`game ${gp.gameNumber}: ${ourParts.join(" | ")}`);
-    }
     const oppParts = ROLES.filter((r) => Boolean(gp.oppExpected[r])).map(
       (r) => `${roleAlias[r]} ${gp.oppExpected[r]}`
     );
+    if (ourParts.length > 0 || oppParts.length > 0) {
+      lines.push(`# game ${gp.gameNumber} selection: ${sideStr} + ${orderStr}`);
+    }
+    if (ourParts.length > 0) {
+      lines.push(`game ${gp.gameNumber}: ${ourParts.join(" | ")}`);
+    }
     if (oppParts.length > 0) {
       lines.push(`opp  ${gp.gameNumber}: ${oppParts.join(" | ")}`);
     }
@@ -7663,6 +7723,39 @@ export interface RolePriorityOption {
   comboPartnerChamp?: string;
   synergyBadges: string[];
   warning?: string;
+  /** Real GRID Phase-1 blind / Phase-2 counter tendencies for this starter. */
+  playerBlindPct?: number | null;
+  playerCounterPct?: number | null;
+  /** Opposing team's closing / SP5 counter-pick share and avg pick slot for this same role. */
+  oppCounterSharePct?: number | null;
+  oppAvgPickSlot?: number | null;
+}
+
+export interface CounterPickRoleBudget {
+  role: Role;
+  playerName: string;
+  counterSharePct: number;
+  closingSharePct: number;
+  avgPickSlot: number | null;
+  p1BlindPct: number | null;
+  p2CounterPct: number | null;
+  topSp5Champs: Array<{
+    champion: string;
+    sp5Count: number;
+    games: number;
+    wrPct: number;
+  }>;
+}
+
+export interface CounterPickBudgetRead {
+  holderSide: "opp" | "our";
+  holderTeamName: string;
+  slotTag: "SP5";
+  sampleGames: number;
+  openRoles: CounterPickRoleBudget[];
+  primaryTarget: CounterPickRoleBudget | null;
+  headline: string;
+  actionableNote: string;
 }
 
 export interface RolePriorityAdvisorReport {
@@ -7671,6 +7764,138 @@ export interface RolePriorityAdvisorReport {
   headline: string;
   recommendedRole: Role;
   options: RolePriorityOption[];
+  counterBudget?: CounterPickBudgetRead | null;
+}
+
+/**
+ * Computes the real R5/SP5 Last-Pick Counter Budget directly from verified GRID draft_flow
+ * (`counter_pick_role_shares`, `closing_role_shares`, `role_avg_pick_slot`, `sp5_count`,
+ * and starter `p1_blind_rate` / `p2_counter_rate`) for whoever actually holds SP5 this game.
+ */
+export function computeCounterPickBudgetRead(params: {
+  ourTeam: TeamDossier;
+  oppTeam: TeamDossier;
+  ourLineup: Record<Role, PlayerProfile>;
+  oppLineup: Record<Role, PlayerProfile>;
+  ourOpenRoleProbs: Record<Role, number>;
+  oppOpenRoleProbs: Record<Role, number>;
+  ourIsFirstPick: boolean;
+  locale?: Locale;
+}): CounterPickBudgetRead | null {
+  const {
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    ourOpenRoleProbs,
+    oppOpenRoleProbs,
+    ourIsFirstPick,
+    locale = "en",
+  } = params;
+
+  // Under 2026 decoupled rules, whoever does NOT have First Pick (FP) holds final counter pick SP5.
+  const holderSide: "opp" | "our" = ourIsFirstPick ? "opp" : "our";
+  const holderTeam = holderSide === "opp" ? oppTeam : ourTeam;
+  const holderLineup = holderSide === "opp" ? oppLineup : ourLineup;
+  const holderOpenProbs = holderSide === "opp" ? oppOpenRoleProbs : ourOpenRoleProbs;
+
+  const openRoleList = ROLES.filter((r) => (holderOpenProbs[r] ?? 0) >= 0.35);
+  if (openRoleList.length === 0) return null;
+
+  const df = holderTeam.explorer?.scenarios?.all?.draft_flow;
+  const sampleGames = df?.draft_20_n ?? holderTeam.coach_dna?.sample_games ?? 0;
+  const dnaShares = holderTeam.coach_dna?.counter_pick_role_shares;
+  const closingShares = df?.pick_phase_2?.closing_role_shares;
+  const avgSlots = df?.role_avg_pick_slot;
+  const closingPicks = df?.pick_phase_2?.closing_picks ?? [];
+
+  const dnaTotal = dnaShares
+    ? ROLES.reduce((acc, r) => acc + (dnaShares[r] ?? 0), 0)
+    : 0;
+
+  const openRoles: CounterPickRoleBudget[] = openRoleList
+    .map((role) => {
+      const starter = holderLineup[role];
+      const rawCounter =
+        dnaTotal > 0.05
+          ? (dnaShares?.[role] ?? 0)
+          : (closingShares?.[role] ?? 0);
+      const rawClosing = closingShares?.[role] ?? rawCounter;
+      const slotVal = avgSlots?.[role];
+      const topSp5Champs = closingPicks
+        .filter((cp) => cp.role === role && (cp.sp5_count ?? 0) > 0)
+        .sort((a, b) => (b.sp5_count ?? 0) - (a.sp5_count ?? 0) || b.games - a.games)
+        .slice(0, 2)
+        .map((cp) => ({
+          champion: cp.champion,
+          sp5Count: cp.sp5_count ?? 0,
+          games: cp.games,
+          wrPct: Math.round(cp.wr * 100),
+        }));
+
+      return {
+        role,
+        playerName: starter?.player_name ?? roleLabel(role, locale),
+        counterSharePct: Math.max(0, Math.min(100, Math.round(rawCounter * 100))),
+        closingSharePct: Math.max(0, Math.min(100, Math.round(rawClosing * 100))),
+        avgPickSlot:
+          slotVal !== null && slotVal !== undefined && Number.isFinite(slotVal)
+            ? Number(slotVal.toFixed(1))
+            : null,
+        p1BlindPct:
+          starter?.p1_blind_rate !== null && starter?.p1_blind_rate !== undefined
+            ? Math.round(starter.p1_blind_rate * 100)
+            : null,
+        p2CounterPct:
+          starter?.p2_counter_rate !== null && starter?.p2_counter_rate !== undefined
+            ? Math.round(starter.p2_counter_rate * 100)
+            : null,
+        topSp5Champs,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.counterSharePct - a.counterSharePct ||
+        (b.avgPickSlot ?? 0) - (a.avgPickSlot ?? 0)
+    );
+
+  const primaryTarget = openRoles[0] ?? null;
+  if (!primaryTarget) return null;
+
+  const roleTag = roleLabel(primaryTarget.role, locale);
+  const slotNote =
+    primaryTarget.avgPickSlot !== null ? `, avg slot ${primaryTarget.avgPickSlot.toFixed(1)}` : "";
+  const sp5ChampsText =
+    primaryTarget.topSp5Champs.length > 0
+      ? `SP5 closers: ${primaryTarget.topSp5Champs
+          .map((c) => `${c.champion} (${c.sp5Count}×)`)
+          .join(", ")}`
+      : "";
+
+  const headline =
+    holderSide === "opp"
+      ? `${holderTeam.team_name} holds SP5 → ${roleTag} (${primaryTarget.playerName} · ${primaryTarget.counterSharePct}% counter share${slotNote})`
+      : `We hold SP5 → ${roleTag} (${primaryTarget.playerName} · ${primaryTarget.counterSharePct}% counter share${slotNote})`;
+
+  const actionableNote =
+    holderSide === "opp"
+      ? primaryTarget.counterSharePct >= 28
+        ? `Avoid blind-picking fragile ${roleTag} before they reveal ${primaryTarget.playerName}${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`
+        : `Balanced closing distribution across open lanes${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`
+      : primaryTarget.counterSharePct >= 28
+        ? `Hold ${roleTag} open for ${primaryTarget.playerName}'s SP5 counter (or pick flex early)${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`
+        : `Flexible SP5 budget — save counter for whichever enemy solo lane shows first${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`;
+
+  return {
+    holderSide,
+    holderTeamName: holderTeam.team_name,
+    slotTag: "SP5",
+    sampleGames,
+    openRoles,
+    primaryTarget,
+    headline,
+    actionableNote,
+  };
 }
 
 /**
@@ -7694,6 +7919,7 @@ export function computeRolePriorityAdvisor(params: {
   waitingResolved: ResolvedPickRole[];
   actingOpenRoleProbs: Record<Role, number>;
   waitingOpenRoleProbs: Record<Role, number>;
+  ourIsFirstPick?: boolean;
   baseSuggestions: CoachFocusAwareSuggestion[];
   topPickStealRisk?: PickStealRisk | null;
   unavailable: Set<string>;
@@ -7705,6 +7931,7 @@ export function computeRolePriorityAdvisor(params: {
     slot,
     isOurTurn,
     actingTeam,
+    waitingTeam,
     actingLineup,
     waitingLineup,
     actingPicks,
@@ -7713,6 +7940,7 @@ export function computeRolePriorityAdvisor(params: {
     waitingResolved,
     actingOpenRoleProbs,
     waitingOpenRoleProbs,
+    ourIsFirstPick,
     baseSuggestions,
     topPickStealRisk,
     unavailable,
@@ -8063,6 +8291,19 @@ export function computeRolePriorityAdvisor(params: {
           ? "DELAY (R4/R5)"
           : "SOLID LOCK";
 
+    const waitingCounterShares = waitingTeam.coach_dna?.counter_pick_role_shares;
+    const waitingClosingShares =
+      waitingTeam.explorer?.scenarios?.all?.draft_flow?.pick_phase_2?.closing_role_shares;
+    const waitingDnaTotal = waitingCounterShares
+      ? ROLES.reduce((acc, r) => acc + (waitingCounterShares[r] ?? 0), 0)
+      : 0;
+    const rawOppCounter =
+      waitingDnaTotal > 0.05
+        ? (waitingCounterShares?.[role] ?? null)
+        : (waitingClosingShares?.[role] ?? null);
+    const rawOppSlot =
+      waitingTeam.explorer?.scenarios?.all?.draft_flow?.role_avg_pick_slot?.[role] ?? null;
+
     options.push({
       role,
       champion: champ,
@@ -8084,12 +8325,44 @@ export function computeRolePriorityAdvisor(params: {
       comboPartnerChamp,
       synergyBadges: immediateBadges,
       warning: picked.compGuardWarning,
+      playerBlindPct:
+        starter?.p1_blind_rate !== null && starter?.p1_blind_rate !== undefined
+          ? Math.round(starter.p1_blind_rate * 100)
+          : null,
+      playerCounterPct:
+        starter?.p2_counter_rate !== null && starter?.p2_counter_rate !== undefined
+          ? Math.round(starter.p2_counter_rate * 100)
+          : null,
+      oppCounterSharePct:
+        rawOppCounter !== null ? Math.round(rawOppCounter * 100) : null,
+      oppAvgPickSlot:
+        rawOppSlot !== null && Number.isFinite(rawOppSlot)
+          ? Number(rawOppSlot.toFixed(1))
+          : null,
     });
   }
 
   if (options.length === 0) return null;
   options.sort((a, b) => b.priorityScore - a.priorityScore);
   const top = options[0];
+
+  const resolvedOurIsFirstPick =
+    ourIsFirstPick !== undefined
+      ? ourIsFirstPick
+      : isOurTurn
+        ? slot.orderSlot === "FP"
+        : slot.orderSlot === "SP";
+
+  const counterBudget = computeCounterPickBudgetRead({
+    ourTeam: isOurTurn ? actingTeam : waitingTeam,
+    oppTeam: isOurTurn ? waitingTeam : actingTeam,
+    ourLineup: isOurTurn ? actingLineup : waitingLineup,
+    oppLineup: isOurTurn ? waitingLineup : actingLineup,
+    ourOpenRoleProbs: isOurTurn ? actingOpenRoleProbs : waitingOpenRoleProbs,
+    oppOpenRoleProbs: isOurTurn ? waitingOpenRoleProbs : actingOpenRoleProbs,
+    ourIsFirstPick: resolvedOurIsFirstPick,
+    locale,
+  });
 
   const headline = isOurTurn
     ? `Best role to lock now: ${top.role.toUpperCase()} (${top.champion}) — ${top.whyNow}`
@@ -8101,6 +8374,7 @@ export function computeRolePriorityAdvisor(params: {
     headline,
     recommendedRole: top.role,
     options,
+    counterBudget,
   };
 }
 
@@ -9082,6 +9356,207 @@ export function formatScrimPrescriptionMarkdown(params: {
   }
 
   return lines.join("\n");
+}
+
+// ============================================================================
+// 16. DEEP-SERIES HARD FEARLESS DECAY (G1–2 -> G3–5 REAL TELEMETRY READ)
+// ============================================================================
+
+export interface TeamDeepSeriesDecayRead {
+  teamId: string;
+  teamName: string;
+  g12Games: number;
+  g12Wins: number;
+  g12WrPct: number | null;
+  g12AvgGd14: number | null;
+  g12TopArchetype: string | null;
+  g35Games: number;
+  g35Wins: number;
+  g35WrPct: number | null;
+  g35AvgGd14: number | null;
+  g35TopArchetype: string | null;
+  wrDeltaPp: number | null;
+  gd14Delta: number | null;
+  verdict: "surges" | "decays" | "steady" | "low_sample";
+  verdictLabel: string;
+  /** Separately scoped active-coaching-regime G3+ DNA (distinct denominator from full dossier!). */
+  regimeDna: {
+    games: number;
+    comfortRetentionPct: number | null;
+    archetypePivotPct: number | null;
+  } | null;
+}
+
+export interface MatchupDeepSeriesComparison {
+  ours: TeamDeepSeriesDecayRead;
+  opp: TeamDeepSeriesDecayRead;
+  edgeSide: "ours" | "opp" | "even";
+  summaryLine: string;
+}
+
+function formatArchetypeLabel(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  return raw
+    .split("_")
+    .map((w) => (w.length > 0 ? w[0].toUpperCase() + w.slice(1) : w))
+    .join(" ");
+}
+
+/**
+ * Computes exact game-weighted Games 1–2 vs Fearless Games 3–5 win-rate and GD@14m shift
+ * from verified `explorer.game_number_splits`, while keeping active-regime `coach_dna.fearless_g3_plus`
+ * explicitly scoped with its own denominator so sample sizes are never conflated.
+ */
+export function computeDeepSeriesDecayRead(team: TeamDossier): TeamDeepSeriesDecayRead {
+  const splits = team.explorer?.game_number_splits ?? [];
+  const g1 = splits.find((s) => /^Game\s*1$/i.test(s.label.trim()));
+  const g2 = splits.find((s) => /^Game\s*2$/i.test(s.label.trim()));
+  const g35 = splits.find((s) => /G3|3[–-]5/i.test(s.label));
+
+  const earlySlices = [g1, g2].filter((s): s is NonNullable<typeof s> => Boolean(s && s.games > 0));
+  const g12Games = earlySlices.reduce((acc, s) => acc + s.games, 0);
+  const g12Wins = earlySlices.reduce((acc, s) => acc + s.wins, 0);
+  const g12WrPct = g12Games > 0 ? Math.round((g12Wins / g12Games) * 100) : null;
+
+  let gdWeightedSum = 0;
+  let gdWeightedGames = 0;
+  for (const s of earlySlices) {
+    if (s.avg_gd14 !== null && s.avg_gd14 !== undefined && Number.isFinite(s.avg_gd14)) {
+      gdWeightedSum += s.avg_gd14 * s.games;
+      gdWeightedGames += s.games;
+    }
+  }
+  const g12AvgGd14 = gdWeightedGames > 0 ? Math.round(gdWeightedSum / gdWeightedGames) : null;
+
+  const dominantEarly = [...earlySlices].sort((a, b) => b.games - a.games)[0];
+  const g12TopArchetype = formatArchetypeLabel(dominantEarly?.top_archetype);
+
+  const g35Games = g35?.games ?? 0;
+  const g35Wins = g35?.wins ?? 0;
+  const g35WrPct = g35Games > 0 ? Math.round((g35Wins / g35Games) * 100) : null;
+  const g35AvgGd14 =
+    g35 && g35.avg_gd14 !== null && g35.avg_gd14 !== undefined && Number.isFinite(g35.avg_gd14)
+      ? Math.round(g35.avg_gd14)
+      : null;
+  const g35TopArchetype = formatArchetypeLabel(g35?.top_archetype);
+
+  const hasReliableSample = g12Games >= 3 && g35Games >= 3;
+  const wrDeltaPp =
+    hasReliableSample && g12WrPct !== null && g35WrPct !== null
+      ? g35WrPct - g12WrPct
+      : null;
+  const gd14Delta =
+    hasReliableSample && g12AvgGd14 !== null && g35AvgGd14 !== null
+      ? g35AvgGd14 - g12AvgGd14
+      : null;
+
+  let verdict: TeamDeepSeriesDecayRead["verdict"] = "low_sample";
+  let verdictLabel = g35Games > 0 ? `Small G3–5 sample (n=${g35Games})` : "No G3–5 games";
+  if (hasReliableSample) {
+    const wrDrop = (wrDeltaPp ?? 0) <= -8;
+    const gdDrop = (gd14Delta ?? 0) <= -300;
+    const wrSurge = (wrDeltaPp ?? 0) >= 6;
+    const gdSurge = (gd14Delta ?? 0) >= 250;
+    if ((wrDrop && (gd14Delta ?? 0) <= 0) || (gdDrop && (wrDeltaPp ?? 0) <= 2)) {
+      verdict = "decays";
+      verdictLabel = "Decays in G3–5";
+    } else if ((wrSurge && (gd14Delta ?? 0) >= 0) || (gdSurge && (wrDeltaPp ?? 0) >= -2)) {
+      verdict = "surges";
+      verdictLabel = "Surges in G3–5";
+    } else {
+      verdict = "steady";
+      verdictLabel = "Steady in G3–5";
+    }
+  }
+
+  const rawDna = team.coach_dna?.fearless_g3_plus;
+  const regimeDna =
+    rawDna && rawDna.games >= 3
+      ? {
+          games: rawDna.games,
+          comfortRetentionPct:
+            rawDna.comfort_retention_rate !== null && rawDna.comfort_retention_rate !== undefined
+              ? Math.round(rawDna.comfort_retention_rate * 100)
+              : null,
+          archetypePivotPct:
+            rawDna.archetype_pivot_rate !== null && rawDna.archetype_pivot_rate !== undefined
+              ? Math.round(rawDna.archetype_pivot_rate * 100)
+              : null,
+        }
+      : null;
+
+  return {
+    teamId: team.team_id,
+    teamName: team.team_name,
+    g12Games,
+    g12Wins,
+    g12WrPct,
+    g12AvgGd14,
+    g12TopArchetype,
+    g35Games,
+    g35Wins,
+    g35WrPct,
+    g35AvgGd14,
+    g35TopArchetype,
+    wrDeltaPp,
+    gd14Delta,
+    verdict,
+    verdictLabel,
+    regimeDna,
+  };
+}
+
+export function computeMatchupDeepSeriesComparison(
+  ourTeam: TeamDossier,
+  oppTeam: TeamDossier
+): MatchupDeepSeriesComparison {
+  const ours = computeDeepSeriesDecayRead(ourTeam);
+  const opp = computeDeepSeriesDecayRead(oppTeam);
+
+  const fmtGd = (v: number | null) =>
+    v === null ? "—" : `${v >= 0 ? "+" : ""}${v}g`;
+  const fmtDeltaPp = (v: number | null) =>
+    v === null ? "" : `${v >= 0 ? "+" : ""}${v}pp WR`;
+
+  const ourScore =
+    ours.verdict === "low_sample"
+      ? null
+      : (ours.wrDeltaPp ?? 0) + (ours.gd14Delta ?? 0) / 45;
+  const oppScore =
+    opp.verdict === "low_sample"
+      ? null
+      : (opp.wrDeltaPp ?? 0) + (opp.gd14Delta ?? 0) / 45;
+
+  let edgeSide: "ours" | "opp" | "even" = "even";
+  if (ourScore !== null && oppScore !== null) {
+    if (ourScore - oppScore >= 6) edgeSide = "ours";
+    else if (oppScore - ourScore >= 6) edgeSide = "opp";
+  }
+
+  let summaryLine: string;
+  if (ours.verdict === "low_sample" && opp.verdict === "low_sample") {
+    summaryLine = `Limited Fearless G3–5 history (${ours.teamName} n=${ours.g35Games}, ${opp.teamName} n=${opp.g35Games}) — rely on Monte Carlo pool erosion.`;
+  } else if (edgeSide === "ours") {
+    const oppDropNote =
+      opp.verdict === "decays"
+        ? `${opp.teamName} fades in G3–5 (${fmtDeltaPp(opp.wrDeltaPp)}, ${fmtGd(opp.gd14Delta)} @14m)`
+        : `${opp.teamName} posts ${opp.g35WrPct ?? "—"}% (${fmtGd(opp.g35AvgGd14)} @14m) in G3–5`;
+    const ourHoldNote =
+      ours.verdict === "surges"
+        ? `${ours.teamName} improves (${fmtDeltaPp(ours.wrDeltaPp)}, ${fmtGd(ours.gd14Delta)} @14m)`
+        : `${ours.teamName} holds ${ours.g35WrPct ?? "—"}% (${fmtGd(ours.g35AvgGd14)} @14m)`;
+    summaryLine = `Deep-series edge: ${oppDropNote}, while ${ourHoldNote} — dragging past Game 2 favors ${ours.teamName}.`;
+  } else if (edgeSide === "opp") {
+    const ourDropNote =
+      ours.verdict === "decays"
+        ? `${ours.teamName} dips in G3–5 (${fmtDeltaPp(ours.wrDeltaPp)}, ${fmtGd(ours.gd14Delta)} @14m)`
+        : `${ours.teamName} posts ${ours.g35WrPct ?? "—"}% (${fmtGd(ours.g35AvgGd14)} @14m) in G3–5`;
+    summaryLine = `Close early: ${ourDropNote} while ${opp.teamName} holds stronger G3–5 form (${opp.g35WrPct ?? "—"}%, ${fmtGd(opp.g35AvgGd14)} @14m).`;
+  } else {
+    summaryLine = `Balanced G3–5 resilience: ${ours.teamName} ${ours.g35WrPct ?? "—"}% (${fmtGd(ours.g35AvgGd14)} @14m, n=${ours.g35Games}) vs ${opp.teamName} ${opp.g35WrPct ?? "—"}% (${fmtGd(opp.g35AvgGd14)} @14m, n=${opp.g35Games}).`;
+  }
+
+  return { ours, opp, edgeSide, summaryLine };
 }
 
 

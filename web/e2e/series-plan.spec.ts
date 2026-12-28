@@ -1,5 +1,12 @@
 import fs from "node:fs";
+import type { Page } from "@playwright/test";
 import { test, expect, gotoWorkspace } from "./fixtures";
+
+async function lockTopCall(page: Page) {
+  const lockBtn = page.getByRole("button", { name: /Click to Ban|Click to Pick/i }).first();
+  await expect(lockBtn).toBeVisible();
+  await lockBtn.click();
+}
 
 test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim Rx (1440x900)", () => {
   test("7. renders all 5 lane rows of the Bo5 matrix above the 1440x900 fold (0-scroll)", async ({
@@ -194,5 +201,55 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     expect(copied).toContain("G4–5 Thin-Pick Risk:");
     expect(copied).toContain("pp risk");
     expect(copied).toContain("P(G4)");
+  });
+
+  test("37. toggles per-game 2026 First Selection (Red + FP), shows G1-2 -> G3-5 Deep-Series Decay, and launches Live Draft with SP5 Counter Budget", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "plan");
+
+    // 1. Deep-Series Reality Check renders real G1-2 -> Fearless G3-5 splits
+    const decayCard = page.getByTestId("bo5-deep-series-decay");
+    await decayCard.scrollIntoViewIfNeeded();
+    await expect(decayCard).toBeVisible();
+    await expect(decayCard).toContainText("Deep-Series Reality Check");
+    await expect(decayCard).toContainText(/G1–2:/);
+    await expect(decayCard).toContainText(/G3–5:/);
+
+    // 2. Decouple Game 3 to Red + 1st Pick (FP) independently
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const g3SideBtn = page.getByTestId("bo5-g3-side-btn");
+    const g3OrderBtn = page.getByTestId("bo5-g3-order-btn");
+    await expect(g3SideBtn).toHaveText("B");
+    await expect(g3OrderBtn).toHaveText("FP");
+    await g3SideBtn.click();
+    await expect(g3SideBtn).toHaveText("R");
+    await expect(g3OrderBtn).toHaveText("FP");
+
+    // 3. Launch Game 3 into Live Draft -> preserves Red + 1st Pick (FP) + Game 3 + G3 Fearless Split badge
+    const g3Header = g3SideBtn.locator("xpath=ancestor::div[contains(@class,'studio-tile')]");
+    await g3Header.getByRole("button", { name: /^Draft$/i }).click();
+
+    await expect(page.locator("main")).toContainText("Game 3 · 0/20");
+    await expect(page.getByTestId("live-deep-series-badge")).toBeVisible();
+    await expect(page.getByTestId("live-deep-series-badge")).toContainText("G3 Fearless Split");
+    // Scoreboard reflects launched Red + 1st Pick (FP)
+    await expect(page.getByRole("button", { name: "Red", exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "1st Pick (FP)", exact: true }).first()).toBeVisible();
+
+    // 4. Advance through 6 Phase-1 bans to Pick Turn 7 -> verify R5/SP5 Counter Budget strip inside RolePriorityCard
+    for (let i = 0; i < 6; i++) {
+      await lockTopCall(page);
+    }
+    await expect(page.locator("main")).toContainText("Game 3 · 6/20");
+    const r5Strip = page.getByTestId("r5-counter-budget-strip");
+    await expect(r5Strip).toBeVisible({ timeout: 8_000 });
+    await expect(r5Strip).toContainText(/SP5 Counter Watch/i);
+    await expect(r5Strip).toContainText(/LYON holds SP5/i);
+
+    // 5. Flip pick order to 2nd Pick (SP) -> SP5 ownership flips cleanly to Our SP5 Budget (We hold SP5)
+    await page.getByRole("button", { name: "1st Pick (FP)", exact: true }).first().click();
+    await expect(r5Strip).toContainText(/Our SP5 Budget/i);
+    await expect(r5Strip).toContainText(/We hold SP5/i);
   });
 });
