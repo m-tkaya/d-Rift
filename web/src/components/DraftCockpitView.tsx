@@ -2905,7 +2905,7 @@ export function DraftCockpitView({
                 {fiveAxis.synergyAudit?.ready
                   ? `Syn ${fiveAxis.synergyAudit.ours.score.toFixed(1)} · `
                   : ""}
-                Frt {(fiveAxis.axes.find((a) => a.key === "frontline")?.ourScore ?? 0).toFixed(1)}
+                Front {(fiveAxis.axes.find((a) => a.key === "frontline")?.ourScore ?? 0).toFixed(1)}
               </span>
             </div>
           }
@@ -3047,7 +3047,7 @@ export function DraftCockpitView({
                 {fiveAxis.synergyAudit?.ready
                   ? `Syn ${fiveAxis.synergyAudit.opp.score.toFixed(1)} · `
                   : ""}
-                Frt {(fiveAxis.axes.find((a) => a.key === "frontline")?.oppScore ?? 0).toFixed(1)}
+                Front {(fiveAxis.axes.find((a) => a.key === "frontline")?.oppScore ?? 0).toFixed(1)}
               </span>
             </div>
           }

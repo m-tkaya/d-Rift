@@ -129,31 +129,31 @@ const KIND_STYLE: Record<
     Icon: Ban,
     pillCls: "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]",
     iconCls: "text-[#B91C1C]",
-    rowAccentCls: "border-l-[3px] border-l-[#EF4444]/70",
+    rowAccentCls: "broadcast-row-hover transition-colors",
   },
   protect: {
     Icon: Shield,
     pillCls: "bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]",
     iconCls: "text-[#1D4ED8]",
-    rowAccentCls: "border-l-[3px] border-l-[#3B82F6]/70",
+    rowAccentCls: "broadcast-row-hover transition-colors",
   },
   side: {
     Icon: ArrowLeftRight,
     pillCls: "bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]",
     iconCls: "text-[#D97706]",
-    rowAccentCls: "border-l-[3px] border-l-[#F59E0B]/70",
+    rowAccentCls: "broadcast-row-hover transition-colors",
   },
   macro: {
     Icon: Compass,
     pillCls: "bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]",
     iconCls: "text-[#059669]",
-    rowAccentCls: "border-l-[3px] border-l-[#10B981]/70",
+    rowAccentCls: "broadcast-row-hover transition-colors",
   },
   fearless: {
     Icon: Flame,
     pillCls: "bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]",
     iconCls: "text-[#7C3AED]",
-    rowAccentCls: "border-l-[3px] border-l-[#8B5CF6]/70",
+    rowAccentCls: "broadcast-row-hover transition-colors",
   },
 };
 
@@ -406,6 +406,7 @@ export function PrepBrief({
     <div className="space-y-4">
       {/* ================= 1. DRAMATIC OBSIDIAN CINEMATIC MATCHUP STAGE ================= */}
       <section className="obsidian-stage relative overflow-hidden rounded-2xl px-4 py-3.5 sm:px-6 sm:py-4">
+        <div aria-hidden="true" className="broadcast-hero-beam pointer-events-none absolute inset-x-0 top-0 z-20 h-[2px]" />
         {heroChamp && (
           <ChampSplashBackdrop
             key={heroChamp.name}

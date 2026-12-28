@@ -52,16 +52,16 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  /* Broadcast Obsidian Dark Mode — Warm Carbon Graphite, Zero Neon Cyan AI Slop */
-  --bg-canvas: #0a0b0e;
-  --bg-surface: #12141a;
-  --bg-raised: #191c24;
-  --bg-hover: #212530;
-  --bg-obsidian: #0e1014;
-  --bg-obsidian-raised: #161920;
-  --border-subtle: #232733;
-  --border-strong: #343b4c;
-  --ink-primary: #f4f5f7;
+  /* LCS / Worlds Broadcast Stage Obsidian — Deep Arena Slate with Dual Team Floodlights */
+  --bg-canvas: #07090f;
+  --bg-surface: #111520;
+  --bg-raised: #171c2a;
+  --bg-hover: #1f2638;
+  --bg-obsidian: #0a0d16;
+  --bg-obsidian-raised: #131826;
+  --border-subtle: #232a3b;
+  --border-strong: #37435c;
+  --ink-primary: #f4f6fb;
   --ink-secondary: #cbd5e1;
   --ink-muted: #94a3b8;
   --accent-blue: #3b82f6;
@@ -116,25 +116,136 @@ samp {
   font-feature-settings: "tnum" 1, "zero" 0;
 }
 
-/* ================= STUDIO LIGHT SCULPTED SURFACES ================= */
+/* ================= BROADCAST ARENA ATMOSPHERE & SCULPTED SURFACES ================= */
+.broadcast-arena-canvas {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse 68% 42% at 6% 0%, rgba(29, 78, 216, 0.085) 0%, transparent 62%),
+    radial-gradient(ellipse 68% 42% at 94% 0%, rgba(220, 38, 38, 0.065) 0%, transparent 62%),
+    radial-gradient(rgba(15, 23, 42, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 26px 26px;
+}
+
+.obsidian-dark-scope.broadcast-arena-canvas,
+:root[data-theme="dark"] .studio-light-scope.broadcast-arena-canvas {
+  background-color: #07090f !important;
+  background-image:
+    radial-gradient(ellipse 64% 46% at 8% 0%, rgba(37, 99, 235, 0.2) 0%, transparent 64%),
+    radial-gradient(ellipse 64% 46% at 92% 0%, rgba(220, 38, 38, 0.16) 0%, transparent 64%),
+    radial-gradient(ellipse 50% 34% at 50% 100%, rgba(56, 189, 248, 0.06) 0%, transparent 70%),
+    radial-gradient(rgba(148, 163, 184, 0.085) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 28px 28px;
+}
+
 .bento-card,
 .studio-surface,
 .luxury-panel {
-  background: var(--bg-surface);
+  background: linear-gradient(180deg, #ffffff 0%, #fbfcfe 100%);
   border: 1px solid var(--border-subtle);
   box-shadow:
-    0 1px 2px rgba(14, 16, 20, 0.04),
-    0 8px 24px -12px rgba(14, 16, 20, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 2px 4px rgba(14, 16, 20, 0.04),
+    0 12px 30px -14px rgba(14, 16, 20, 0.11);
 }
 
 /* Dramatic Obsidian Cinematic Spotlight (Hero Call / Header / Active Stage) */
 .obsidian-stage {
-  background: linear-gradient(135deg, #0e1014 0%, #141820 55%, #0e1014 100%);
+  background:
+    radial-gradient(ellipse 75% 85% at 0% 0%, rgba(37, 99, 235, 0.18) 0%, transparent 56%),
+    radial-gradient(ellipse 70% 85% at 100% 0%, rgba(220, 38, 38, 0.14) 0%, transparent 56%),
+    linear-gradient(155deg, #0b0f1a 0%, #121828 52%, #0a0d16 100%);
   color: #f8fafc;
-  border: 1px solid #1f242f;
+  border: 1px solid rgba(148, 163, 184, 0.2);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 20px 44px -20px rgba(14, 16, 20, 0.45);
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    0 24px 52px -22px rgba(4, 7, 15, 0.72);
+}
+
+/* Proof Lab Emerald Telemetry Spotlight */
+.proof-emerald-stage {
+  background:
+    radial-gradient(ellipse 56% 88% at 14% 48%, rgba(16, 185, 129, 0.22) 0%, transparent 66%),
+    radial-gradient(ellipse 46% 72% at 92% 10%, rgba(56, 189, 248, 0.12) 0%, transparent 60%),
+    radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(145deg, #090e18 0%, #0f1625 54%, #090d16 100%);
+  background-size: 100% 100%, 100% 100%, 22px 22px, 100% 100%;
+  color: #f8fafc;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.16),
+    0 26px 56px -22px rgba(4, 12, 20, 0.78);
+}
+
+/* LCS / Worlds Broadcast Locked Splash Pick Frame (immune to Light Mode text inversion) */
+.broadcast-pick-frame {
+  background: linear-gradient(135deg, #0c1220 0%, #131b2e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    0 10px 24px -14px rgba(5, 9, 18, 0.65);
+}
+
+.broadcast-pick-frame-blue {
+  border-color: rgba(56, 189, 248, 0.36) !important;
+}
+.broadcast-pick-frame-blue:hover {
+  border-color: rgba(56, 189, 248, 0.65) !important;
+}
+
+.broadcast-pick-frame-red {
+  border-color: rgba(251, 113, 133, 0.36) !important;
+}
+.broadcast-pick-frame-red:hover {
+  border-color: rgba(251, 113, 133, 0.65) !important;
+}
+
+.broadcast-beam-blue {
+  background: linear-gradient(90deg, #1d4ed8 0%, #38bdf8 50%, #2563eb 100%);
+  box-shadow: 0 2px 14px rgba(56, 189, 248, 0.45);
+}
+.broadcast-beam-red {
+  background: linear-gradient(90deg, #b91c1c 0%, #fb7185 50%, #dc2626 100%);
+  box-shadow: 0 2px 14px rgba(244, 63, 94, 0.45);
+}
+.broadcast-pick-wash-blue {
+  background: radial-gradient(ellipse 60% 100% at 0% 50%, rgba(56, 189, 248, 0.16) 0%, transparent 70%);
+}
+.broadcast-pick-wash-red {
+  background: radial-gradient(ellipse 60% 100% at 100% 50%, rgba(251, 113, 133, 0.16) 0%, transparent 70%);
+}
+.broadcast-cta-ban {
+  background: linear-gradient(90deg, #b91c1c 0%, #dc2626 50%, #e11d48 100%);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 28px -6px rgba(220, 38, 38, 0.65);
+}
+.broadcast-cta-pick {
+  background: linear-gradient(90deg, #1d4ed8 0%, #2563eb 50%, #0284c7 100%);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 10px 28px -6px rgba(37, 99, 235, 0.65);
+}
+.broadcast-cta-ban:hover,
+.broadcast-cta-pick:hover {
+  filter: brightness(1.1);
+}
+.broadcast-spotlight-ban {
+  background: linear-gradient(90deg, transparent 0%, #ef4444 50%, transparent 100%);
+}
+.broadcast-spotlight-pick {
+  background: linear-gradient(90deg, transparent 0%, #38bdf8 50%, transparent 100%);
+}
+.broadcast-hero-beam {
+  background: linear-gradient(90deg, #38bdf8 0%, rgba(255, 255, 255, 0.3) 50%, #fb7185 100%);
+}
+.broadcast-nav-beam {
+  background: linear-gradient(90deg, #38bdf8 0%, #93c5fd 50%, #38bdf8 100%);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.7);
+}
+.broadcast-nav-beam-proof {
+  background: linear-gradient(90deg, #10b981 0%, #34d399 50%, #10b981 100%);
+  box-shadow: 0 0 12px rgba(52, 211, 153, 0.7);
+}
+.proof-bar-win {
+  background: linear-gradient(90deg, #059669 0%, #10b981 55%, #34d399 100%);
+  box-shadow: 0 0 16px -2px rgba(52, 211, 153, 0.55);
 }
 
 /* Recessed inner tiles on Studio Light cards */
@@ -301,13 +412,13 @@ samp {
   0%,
   100% {
     box-shadow:
-      inset 0 0 0 1.5px rgba(29, 78, 216, 0.85),
-      0 6px 18px -6px rgba(29, 78, 216, 0.25);
+      inset 0 0 0 1.5px rgba(56, 189, 248, 0.9),
+      0 8px 24px -6px rgba(37, 99, 235, 0.38);
   }
   50% {
     box-shadow:
-      inset 0 0 0 2px rgba(37, 99, 235, 1),
-      0 8px 22px -4px rgba(29, 78, 216, 0.38);
+      inset 0 0 0 2px rgba(96, 165, 250, 1),
+      0 12px 30px -4px rgba(56, 189, 248, 0.52);
   }
 }
 
@@ -315,13 +426,13 @@ samp {
   0%,
   100% {
     box-shadow:
-      inset 0 0 0 1.5px rgba(220, 38, 38, 0.85),
-      0 6px 18px -6px rgba(220, 38, 38, 0.25);
+      inset 0 0 0 1.5px rgba(248, 113, 113, 0.9),
+      0 8px 24px -6px rgba(220, 38, 38, 0.36);
   }
   50% {
     box-shadow:
-      inset 0 0 0 2px rgba(239, 68, 68, 1),
-      0 8px 22px -4px rgba(220, 38, 38, 0.38);
+      inset 0 0 0 2px rgba(251, 113, 133, 1),
+      0 12px 30px -4px rgba(244, 63, 94, 0.52);
   }
 }
 
@@ -459,11 +570,11 @@ samp {
 :root[data-theme="dark"] .studio-light-scope .bento-card,
 :root[data-theme="dark"] .studio-light-scope .studio-surface,
 :root[data-theme="dark"] .studio-light-scope .luxury-panel {
-  background: var(--bg-surface);
-  border-color: var(--border-subtle);
+  background: linear-gradient(180deg, rgba(21, 26, 39, 0.94) 0%, rgba(13, 17, 26, 0.98) 100%);
+  border-color: rgba(148, 163, 184, 0.14);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.045),
-    0 18px 40px -22px rgba(0, 0, 0, 0.85);
+    inset 0 1px 0 rgba(255, 255, 255, 0.085),
+    0 22px 48px -24px rgba(0, 0, 0, 0.92);
 }
 
 .obsidian-dark-scope .studio-tile,
@@ -647,6 +758,14 @@ samp {
 }
 .obsidian-dark-scope :where([class~="hover:text-[#6D28D9]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
   color: #c4b5fd;
+}
+
+.broadcast-row-hover:hover {
+  background-color: rgba(241, 245, 249, 0.72);
+}
+
+.obsidian-dark-scope .broadcast-row-hover:hover {
+  background-color: rgba(255, 255, 255, 0.035);
 }
 
 .avatar-status-dot {

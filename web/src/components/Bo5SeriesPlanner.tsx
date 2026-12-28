@@ -24,7 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { ChampAvatar } from "./ChampAvatar";
+import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { SectionHeading, StageReveal, TeamCrest } from "./TacticalPrimitives";
 import { computeFearlessRoleCliff } from "@/lib/brief-engine";
 import {
@@ -680,10 +680,27 @@ export function Bo5SeriesPlanner({
       }));
   }, [editingCell, activeOurLineup, activeOppLineup, model, pickerSearch, usedInGameMap]);
 
+  const headerSplashChamp =
+    fearlessHeadlineCallout?.saveChamp ??
+    plans[0]?.ourPicks.mid ??
+    plans[0]?.ourPicks.top ??
+    null;
+
   return (
     <div className="space-y-4">
       {/* Compact High-Signal Obsidian Blueprint Stage Header (fits 5 lanes cleanly above the fold!) */}
       <div className="obsidian-stage relative overflow-hidden rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 space-y-2.5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[2px] bg-gradient-to-r from-[#38BDF8] via-[#A78BFA] to-[#FB7185]"
+        />
+        {headerSplashChamp && (
+          <ChampSplashBackdrop
+            name={headerSplashChamp}
+            ddKey={model.champions[headerSplashChamp]?.dd_key}
+            variant="hero"
+          />
+        )}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
             <h1 className="font-broadcast text-[22px] sm:text-[28px] font-extrabold uppercase tracking-[-0.015em] text-white leading-none">
@@ -772,7 +789,7 @@ export function Bo5SeriesPlanner({
                 </span>
               )}
               <span className="text-[#6EE7B7]">
-                · 4 Rx −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}pp
+                · 4 Scrims −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}pp
               </span>
               <ArrowDown className="h-3 w-3 text-[#7DD3FC]" />
             </button>
@@ -947,14 +964,27 @@ export function Bo5SeriesPlanner({
                 </div>
                 {plans.map((gp, gi) => {
                   const gc = gameComps[gi];
+                  const stageEdgeCls =
+                    gi === 4
+                      ? "border-t-2 border-t-[#FB7185] shadow-[0_-4px_18px_-8px_rgba(244,63,94,0.45)]"
+                      : gi === 3
+                        ? "border-t-2 border-t-[#F59E0B]"
+                        : gi === 2
+                          ? "border-t-2 border-t-[#A78BFA]"
+                          : "border-t-2 border-t-[#38BDF8]/70";
                   return (
                     <div
                       key={gp.gameNumber}
-                      className="studio-tile flex flex-col gap-1 rounded-xl px-2 py-1.5"
+                      className={`studio-tile flex flex-col gap-1 rounded-xl px-2 py-1.5 ${stageEdgeCls}`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-broadcast text-[15px] font-bold uppercase tracking-wide text-white leading-none">
-                          G{gp.gameNumber}
+                        <span className="inline-flex items-center gap-1 font-broadcast text-[15px] font-bold uppercase tracking-wide text-white leading-none">
+                          <span>G{gp.gameNumber}</span>
+                          {gi === 4 && (
+                            <span className="rounded bg-[#F43F5E]/20 px-1 py-px font-mono text-[8px] font-bold tracking-wider text-[#FDA4AF]">
+                              S5
+                            </span>
+                          )}
                         </span>
                         <button
                           type="button"

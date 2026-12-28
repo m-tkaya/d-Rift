@@ -1884,12 +1884,12 @@ export function DRiftApp({
       <div
         className={`${
           theme === "dark"
-            ? "obsidian-dark-scope bg-[#0A0B0E] text-[#F4F5F7]"
-            : "studio-light-scope bg-[#F4F5F7] text-[#0F172A]"
+            ? "obsidian-dark-scope broadcast-arena-canvas text-[#F4F5F7]"
+            : "studio-light-scope broadcast-arena-canvas text-[#0F172A]"
         } min-h-screen flex flex-col overflow-x-clip print:hidden`}
       >
-        {/* ================= DIRECTION C: JET-BLACK ARCHITECTURAL TOP BAR ================= */}
-        <header className="obsidian-stage sticky top-0 z-50 !rounded-none !border-x-0 !border-t-0 border-b border-[#1E232D] !bg-[#0E1014] !shadow-none">
+        {/* ================= BROADCAST ARENA TOP NAVIGATION BAR ================= */}
+        <header className="obsidian-stage sticky top-0 z-50 !rounded-none !border-x-0 !border-t-0 border-b border-white/[0.1] !bg-[#090D16]/95 backdrop-blur-md shadow-[0_8px_30px_-14px_rgba(4,7,15,0.75)]">
           <div className="mx-auto max-w-[1560px] px-4 sm:px-5 lg:px-6">
             <div className="flex h-14 items-center justify-between gap-3">
               {/* Left: Split-Diamond Rift Emblem + Wordmark + Patch + Official Team Logo Matchup Pill */}
@@ -1987,7 +1987,7 @@ export function DRiftApp({
                         <motion.span
                           layoutId="primary-top-underline"
                           transition={{ type: "spring", duration: 0.24, bounce: 0.08 }}
-                          className="absolute inset-x-1 bottom-0 h-[2.5px] bg-white"
+                          className="broadcast-nav-beam absolute inset-x-1 bottom-0 h-[2.5px] rounded-t-full"
                         />
                       )}
                     </button>
@@ -2011,7 +2011,7 @@ export function DRiftApp({
                     <motion.span
                       layoutId="primary-top-underline"
                       transition={{ type: "spring", duration: 0.24, bounce: 0.08 }}
-                      className="absolute inset-x-1 bottom-0 h-[2.5px] bg-[#34D399]"
+                      className="broadcast-nav-beam-proof absolute inset-x-1 bottom-0 h-[2.5px] rounded-t-full"
                     />
                   )}
                 </button>
@@ -2250,18 +2250,13 @@ export function DRiftApp({
                 : "max-w-[1400px] px-4 sm:px-6 lg:px-8 py-3"
             }`}
           >
-            {/* Contextual Back & Breadcrumb Micro-Bar (quiet hairline on Live Draft to minimize chrome) */}
-            {(historyTrail.length > 0 || workspace !== "prep") && (
-              <div className={`${isFullStage ? "mb-1.5" : "mb-2.5"} flex flex-wrap items-center justify-between gap-2`}>
+            {isDeepWorkspace && (
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={handleGoBack}
-                    className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-[11.5px] font-semibold cursor-pointer ${
-                      isFullStage
-                        ? "border border-transparent bg-transparent text-[#475569] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A]"
-                        : "border border-[#D8DCE6] bg-white px-2.5 py-1 text-[#0F172A] hover:border-[#94A3B8] hover:bg-[#F8F9FB] shadow-[0_1px_2px_rgba(14,16,20,0.04)]"
-                    }`}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D8DCE6] bg-white px-2.5 py-1 text-[11.5px] font-semibold text-[#0F172A] hover:border-[#94A3B8] hover:bg-[#F8F9FB] shadow-[0_1px_2px_rgba(14,16,20,0.04)] cursor-pointer"
                   >
                     <ArrowLeft className="h-3.5 w-3.5 text-[#1D4ED8]" />
                     <span>
@@ -2269,10 +2264,9 @@ export function DRiftApp({
                       {(() => {
                         const prevWs =
                           historyTrail.length > 0 ? historyTrail[historyTrail.length - 1] : "prep";
-                        if (prevWs === "prep" && isDeepWorkspace) {
-                          return t(locale, "prep_tab_brief");
-                        }
-                        return workspaceLabel(prevWs, locale);
+                        return prevWs === "prep"
+                          ? t(locale, "prep_tab_brief")
+                          : workspaceLabel(prevWs, locale);
                       })()}
                     </span>
                   </button>
@@ -2288,14 +2282,10 @@ export function DRiftApp({
                     >
                       {t(locale, "nav_prep")}
                     </button>
-                    {workspace !== "prep" && (
-                      <>
-                        <ChevronRight className="h-3 w-3 text-[#94A3B8]" />
-                        <span className="font-semibold text-[#0F172A]">
-                          {workspaceLabel(workspace, locale)}
-                        </span>
-                      </>
-                    )}
+                    <ChevronRight className="h-3 w-3 text-[#94A3B8]" />
+                    <span className="font-semibold text-[#0F172A]">
+                      {workspaceLabel(workspace, locale)}
+                    </span>
                   </nav>
                 </div>
 
@@ -2303,11 +2293,7 @@ export function DRiftApp({
                   type="button"
                   onClick={() => setShortcutsOpen(true)}
                   title={`${t(locale, "shortcuts_btn")} (?)`}
-                  className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
-                    isFullStage
-                      ? "border border-transparent bg-transparent text-[#64748B] hover:bg-[#E2E5EC]/60 hover:text-[#0F172A]"
-                      : "border border-[#D8DCE6] bg-white px-2.5 py-1 text-[#475569] hover:border-[#94A3B8] hover:text-[#0F172A]"
-                  }`}
+                  className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D8DCE6] bg-white px-2.5 py-1 text-[11px] font-medium text-[#475569] hover:border-[#94A3B8] hover:text-[#0F172A] cursor-pointer"
                 >
                   <Keyboard className="h-3 w-3 text-[#1D4ED8]" />
                   <span className="hidden sm:inline">{t(locale, "shortcuts_btn")}</span>

@@ -74,10 +74,13 @@ function HorizontalComparisonBar({
           )}
         </div>
       </div>
-      <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+      <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
         <div
-          className="h-full rounded-full transition-[width] duration-300"
-          style={{ width: `${Math.min(100, (pct / 65) * 100)}%`, backgroundColor: accent }}
+          className={`h-full rounded-full transition-[width] duration-300 ${highlight ? "proof-bar-win" : ""}`}
+          style={{
+            width: `${Math.min(100, (pct / 65) * 100)}%`,
+            backgroundColor: highlight ? undefined : accent,
+          }}
         />
       </div>
     </div>
@@ -277,8 +280,12 @@ export function ProofLab({
   return (
     <div className="space-y-6">
       {/* ================= 1. OBSIDIAN HERO ACCURACY PROOF + COMPARISON BARS ================= */}
-      <section className="obsidian-stage rounded-2xl p-6 sm:p-8">
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-7 items-center">
+      <section className="obsidian-stage proof-emerald-stage relative overflow-hidden rounded-2xl p-6 sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#34D399] to-transparent"
+        />
+        <div className="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-7 items-center">
           {/* Left 5 cols: Hero V4.1 headline */}
           <div className="xl:col-span-5 space-y-3">
             <div
@@ -292,7 +299,7 @@ export function ProofLab({
             </div>
 
             <div className="flex items-baseline gap-3">
-              <h1 className="font-broadcast text-[64px] sm:text-[78px] font-extrabold tracking-[-0.02em] text-[#34D399] leading-[0.9] tabular-nums">
+              <h1 className="font-broadcast text-[64px] sm:text-[78px] font-extrabold tracking-[-0.02em] text-[#34D399] drop-shadow-[0_4px_24px_rgba(16,185,129,0.35)] leading-[0.9] tabular-nums">
                 {(na.draftedge_full.top5 * 100).toFixed(2)}%
               </h1>
               <div className="space-y-0.5 font-mono text-[11.5px] text-[#94A3B8] tabular-nums">

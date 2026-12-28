@@ -548,6 +548,12 @@ export const AiCallCard = memo(function AiCallCard({
       key={`${activeIdx}-${topRec.champion}-${comfortSlider}`}
       className="obsidian-stage scroll-mt-24 value-flash relative overflow-hidden rounded-2xl p-3.5 sm:p-4 space-y-2.5"
     >
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-0 top-0 z-20 h-[2px] ${
+          isBanTurn ? "broadcast-spotlight-ban" : "broadcast-spotlight-pick"
+        }`}
+      />
       <ChampSplashBackdrop
         name={topRec.champion}
         ddKey={model.champions[topRec.champion]?.dd_key}
@@ -844,10 +850,8 @@ export const AiCallCard = memo(function AiCallCard({
         <button
           type="button"
           onClick={() => onLockChampion(topRec.champion)}
-          className={`tactical-btn w-full sm:w-auto shrink-0 rounded-xl px-4 py-2.5 text-[13px] font-bold shadow-lg cursor-pointer ${
-            isBanTurn
-              ? "bg-[#DC2626] text-white hover:bg-[#B91C1C]"
-              : "bg-white text-[#0E1014] hover:bg-[#F1F5F9]"
+          className={`tactical-btn w-full sm:w-auto shrink-0 rounded-xl px-4 py-2.5 text-[13px] font-bold tracking-tight cursor-pointer ${
+            isBanTurn ? "broadcast-cta-ban" : "broadcast-cta-pick"
           }`}
         >
           {isBanTurn ? t(locale, "click_to_ban") : t(locale, "click_to_pick")}
@@ -876,7 +880,7 @@ export const AiCallCard = memo(function AiCallCard({
                   ? rec.reason
                   : undefined)
             }
-            className={`bento-glass tactical-btn flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-left hover:bg-white/[0.12] cursor-pointer ${
+            className={`bento-glass tactical-btn flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-left hover:-translate-y-px hover:border-white/30 hover:bg-white/[0.14] cursor-pointer ${
               rec.ownComfortWarning
                 ? "border-amber-400/40"
                 : rec.scrimAlert

@@ -2,7 +2,7 @@
 
 import React, { memo, useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, Ban, ChevronDown, Film, Flame, Lock, Swords, X } from "lucide-react";
-import { ChampAvatar } from "../ChampAvatar";
+import { ChampAvatar, ChampSplashBackdrop } from "../ChampAvatar";
 import { OrderBadge, RoleIcon, SideBadge, TeamCrest } from "../TacticalPrimitives";
 import { assignPickSlotRoles, ROLES, type ResolvedPickRole } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
@@ -179,9 +179,8 @@ export const PickColumn = memo(function PickColumn({
   };
 
   return (
-    <div ref={columnRef} className="lg:col-span-3 bento-card rounded-2xl flex flex-col">
-      {/* Bold 4px Royal Cobalt (Blue) or Broadcast Crimson (Red) Top Side Accent Bar */}
-      <div className={`h-1 w-full rounded-t-2xl ${isBlue ? "bg-[#1D4ED8]" : "bg-[#DC2626]"}`} />
+    <div ref={columnRef} className="lg:col-span-3 bento-card rounded-2xl flex flex-col relative">
+      <div className={`h-1.5 w-full rounded-t-2xl ${isBlue ? "broadcast-beam-blue" : "broadcast-beam-red"}`} />
 
       <div className="p-3.5 space-y-2.5 flex-1 flex flex-col">
         {/* Header */}
@@ -266,17 +265,17 @@ export const PickColumn = memo(function PickColumn({
                 title={flexButtonTitle}
                 className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-px text-[9px] font-bold cursor-pointer transition-colors ${
                   resolved?.manualOverride || isFlexMenuOpen
-                    ? "border-[#6D28D9]/55 bg-[#F5F3FF] text-[#6D28D9]"
-                    : "border-[#CBD5E1] bg-[#F8F9FB] text-[#334155] hover:border-[#6D28D9] hover:text-[#6D28D9]"
+                    ? "border-[#A78BFA]/70 bg-[#7C3AED]/30 text-[#EDE9FE]"
+                    : "border-white/20 bg-black/45 text-[#E2E8F0] hover:border-[#38BDF8]/70 hover:text-white"
                 }`}
               >
                 {resolved?.manualOverride ? (
                   <Lock className="h-2.5 w-2.5" />
                 ) : (
-                  <ArrowLeftRight className="h-2.5 w-2.5 opacity-80" />
+                  <ArrowLeftRight className="h-2.5 w-2.5 opacity-85" />
                 )}
                 <span>{roleLabel(displayRole, locale)}</span>
-                <ChevronDown className="h-2.5 w-2.5 opacity-70" />
+                <ChevronDown className="h-2.5 w-2.5 opacity-75" />
               </button>
             );
 
@@ -294,20 +293,42 @@ export const PickColumn = memo(function PickColumn({
                     onSelectSlot(i);
                   }
                 }}
-                className={`group relative h-[66px] w-full rounded-xl border px-3 transition-[border-color,background-color,box-shadow,transform] duration-150 cursor-pointer flex items-center ${
+                className={`group relative h-[68px] w-full rounded-xl border px-3 transition-[border-color,background-color,box-shadow,transform] duration-150 cursor-pointer flex items-center ${
                   isFlexMenuOpen || isIntelOpen ? "z-40" : ""
                 } ${isOpp ? "text-right justify-end" : "text-left"} ${
                   ch ? "slot-lock-flash " : ""
                 }${
                   isAct
                     ? isBlue
-                      ? "active-slot-blue border-[#1D4ED8] bg-[#EFF6FF]"
-                      : "active-slot-ruby border-[#DC2626] bg-[#FEF2F2]"
+                      ? "active-slot-blue border-[#38BDF8] bg-[#EFF6FF]"
+                      : "active-slot-ruby border-[#FB7185] bg-[#FEF2F2]"
                     : ch
-                      ? "border-[#D8DCE6] bg-white hover:border-[#94A3B8] shadow-[0_1px_2px_rgba(14,16,20,0.04)]"
+                      ? `broadcast-pick-frame ${
+                          isBlue ? "broadcast-pick-frame-blue" : "broadcast-pick-frame-red"
+                        }`
                       : "border-[#E6E9F0] bg-[#F8F9FB] hover:border-[#CBD5E1] hover:bg-[var(--bg-surface)]"
                 }`}
               >
+                {/* LCS / Worlds Horizontal Splash-Art Layer (strictly clipped inside slot so popovers stay unclipped!) */}
+                {ch && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+                  >
+                    <ChampSplashBackdrop
+                      name={ch}
+                      ddKey={model.champions[ch]?.dd_key}
+                      variant="slot"
+                      align={isOpp ? "right" : "left"}
+                      tone={isBlue ? "blue" : "ruby"}
+                      hoverZoom
+                    />
+                    <div
+                      className={`absolute inset-0 ${isBlue ? "broadcast-pick-wash-blue" : "broadcast-pick-wash-red"}`}
+                    />
+                  </div>
+                )}
+
                 {ch && onClearSlot && (
                   <button
                     type="button"
@@ -319,16 +340,16 @@ export const PickColumn = memo(function PickColumn({
                     }}
                     className={`absolute top-1.5 ${
                       isOpp ? "left-1.5" : "right-1.5"
-                    } z-20 flex h-5 w-5 items-center justify-center rounded-full border border-[#E2E5EC] bg-white text-[#64748B] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:border-[#DC2626] hover:bg-[#DC2626] hover:text-white transition-all cursor-pointer shadow-xs`}
+                    } z-20 flex h-5 w-5 items-center justify-center rounded-full border border-white/25 bg-black/70 text-[#E2E8F0] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:border-[#EF4444] hover:bg-[#DC2626] hover:text-white transition-all cursor-pointer shadow-xs`}
                   >
                     <X className="h-3 w-3" />
                   </button>
                 )}
 
                 <div
-                  className={`flex items-center gap-2.5 min-w-0 w-full ${
-                    isOpp ? "flex-row-reverse justify-start" : ""
-                  }`}
+                  className={`relative z-10 flex items-center gap-2.5 min-w-0 w-full ${
+                    ch ? "obsidian-stage !bg-transparent !border-0 !shadow-none !p-0" : ""
+                  } ${isOpp ? "flex-row-reverse justify-start" : ""}`}
                 >
                   {/* Crisp Lane Glyph Indicator (locked picks click to assign ANY of 5 roles!) */}
                   <div className="flex flex-col items-center justify-center w-7 shrink-0">
@@ -341,19 +362,19 @@ export const PickColumn = memo(function PickColumn({
                           aria-label={`Change role for ${ch} (${roleLabel(displayRole, locale)})`}
                           className={`flex flex-col items-center justify-center rounded-lg px-1 py-0.5 transition-colors cursor-pointer ${
                             resolved?.manualOverride || isFlexMenuOpen
-                              ? "bg-[#F5F3FF] text-[#6D28D9]"
-                              : "hover:bg-[#F1F5F9]"
+                              ? "bg-[#7C3AED]/30 text-[#DDD6FE]"
+                              : "hover:bg-white/[0.12]"
                           }`}
                         >
                           <RoleIcon
                             role={displayRole}
                             className={`h-4 w-4 ${
-                              resolved?.manualOverride ? "text-[#6D28D9]" : "text-[#0F172A]"
+                              resolved?.manualOverride ? "text-[#DDD6FE]" : "text-white"
                             }`}
                           />
                           <span
                             className={`mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider ${
-                              resolved?.manualOverride ? "text-[#6D28D9]" : "text-[#64748B]"
+                              resolved?.manualOverride ? "text-[#DDD6FE]" : "text-[#CBD5E1]"
                             }`}
                           >
                             {roleLabel(displayRole, locale)}
@@ -361,8 +382,8 @@ export const PickColumn = memo(function PickColumn({
                         </button>
                       ) : (
                         <>
-                          <RoleIcon role={displayRole} className="h-4 w-4 text-[#0F172A]" />
-                          <span className="mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#64748B]">
+                          <RoleIcon role={displayRole} className="h-4 w-4 text-white" />
+                          <span className="mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#CBD5E1]">
                             {roleLabel(displayRole, locale)}
                           </span>
                         </>
@@ -384,15 +405,15 @@ export const PickColumn = memo(function PickColumn({
                       name={ch}
                       ddKey={model.champions[ch]?.dd_key}
                       size="md"
-                      className="shadow-xs"
+                      className="shadow-[0_6px_16px_rgba(0,0,0,0.55)] ring-1 ring-white/25"
                     />
                   ) : (
                     <div
                       className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border font-mono text-[10.5px] font-bold ${
                         isAct
                           ? isBlue
-                            ? "border-[#1D4ED8]/35 bg-white text-[#1D4ED8]"
-                            : "border-[#DC2626]/35 bg-white text-[#DC2626]"
+                            ? "border-[#1D4ED8]/45 bg-white text-[#1D4ED8] shadow-xs"
+                            : "border-[#DC2626]/45 bg-white text-[#DC2626] shadow-xs"
                           : "border-[#E2E5EC] bg-white text-[#94A3B8]"
                       }`}
                     >
@@ -404,13 +425,19 @@ export const PickColumn = memo(function PickColumn({
                   <div className="min-w-0 flex-1">
                     <div
                       className={`flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-wide ${
-                        isAct ? sideText : "text-[#64748B]"
+                        ch
+                          ? isBlue
+                            ? "text-[#93C5FD]"
+                            : "text-[#FDA4AF]"
+                          : isAct
+                            ? sideText
+                            : "text-[#64748B]"
                       } ${isOpp ? "justify-end" : ""}`}
                     >
                       {!isOpp && isAct && (
                         <span
                           className={`h-1.5 w-1.5 rounded-full animate-pulse ${
-                            isBlue ? "bg-[#1D4ED8]" : "bg-[#DC2626]"
+                            isBlue ? "bg-[#38BDF8]" : "bg-[#FB7185]"
                           }`}
                         />
                       )}
@@ -420,18 +447,22 @@ export const PickColumn = memo(function PickColumn({
                       {isOpp && isAct && (
                         <span
                           className={`h-1.5 w-1.5 rounded-full animate-pulse ${
-                            isBlue ? "bg-[#1D4ED8]" : "bg-[#DC2626]"
+                            isBlue ? "bg-[#38BDF8]" : "bg-[#FB7185]"
                           }`}
                         />
                       )}
                     </div>
 
-                    <div className="truncate font-broadcast text-[17px] font-extrabold tracking-tight text-[#0F172A] leading-tight">
+                    <div
+                      className={`truncate font-broadcast text-[18px] font-extrabold tracking-tight leading-tight ${
+                        ch ? "text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.75)]" : "text-[#0F172A]"
+                      }`}
+                    >
                       {ch || (isAct ? "Any Open Role" : "Open Pick Slot")}
                     </div>
                     {ch && starterForRole ? (
                       <div
-                        className={`flex items-center gap-1 text-[11px] font-medium text-[#64748B] leading-tight min-w-0 ${
+                        className={`flex items-center gap-1 text-[11px] font-medium text-[#CBD5E1] leading-tight min-w-0 ${
                           isOpp ? "justify-end" : ""
                         }`}
                       >
@@ -443,16 +474,16 @@ export const PickColumn = memo(function PickColumn({
                           aria-label={`Inspect ${starterForRole.player_name} on ${ch} stats & matchup`}
                           title="Open GRID player & matchup intel"
                           onClick={handleIntelToggle}
-                          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px font-mono text-[9.5px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-px font-mono text-[9.5px] font-semibold tabular-nums transition-colors cursor-pointer ${
                             isIntelOpen
-                              ? "bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]"
+                              ? "bg-[#38BDF8]/25 text-[#BAE6FD] border border-[#38BDF8]/55"
                               : poolHit && poolHit.games > 0
                                 ? poolHit.raw_wr >= 0.55
-                                  ? "text-[#047857] hover:bg-[#ECFDF5]"
+                                  ? "bg-[#059669]/25 text-[#6EE7B7] hover:bg-[#059669]/40"
                                   : poolHit.raw_wr < 0.45 && poolHit.games >= 3
-                                    ? "text-[#B45309] hover:bg-[#FFFBEB]"
-                                    : "text-[#475569] hover:bg-[#F1F5F9]"
-                                : "text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#475569]"
+                                    ? "bg-amber-500/25 text-amber-200 hover:bg-amber-500/40"
+                                    : "bg-white/10 text-[#E2E8F0] hover:bg-white/20"
+                                : "bg-white/8 text-[#94A3B8] hover:bg-white/16 hover:text-white"
                           }`}
                         >
                           <span>

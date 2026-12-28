@@ -731,7 +731,7 @@ export const Scoreboard = memo(function Scoreboard({
               }`}
             >
               <Crosshair className="h-3.5 w-3.5" />
-              <span>Focus / Scenario</span>
+              <span>Draft Strategy</span>
               {activeScenarioCount > 0 && (
                 <span className="font-mono text-[10px] font-bold">{activeScenarioCount}</span>
               )}
@@ -838,7 +838,7 @@ export const Scoreboard = memo(function Scoreboard({
             }`}
           >
             <Focus className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">{stageFocus ? "Stage Focus" : "Focus View"}</span>
+            <span className="hidden xl:inline">{stageFocus ? "Stage Focus" : "Stage Mode"}</span>
           </button>
 
           <button
