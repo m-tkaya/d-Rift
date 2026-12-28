@@ -367,7 +367,7 @@ export const IntelTabs = memo(function IntelTabs({
                                 g.gd14DeltaVsTeam >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"
                               }`}
                             >
-                              GD@14 {g.gd14DeltaVsTeam >= 0 ? "+" : ""}
+                              GD@14m {g.gd14DeltaVsTeam >= 0 ? "+" : ""}
                               {g.gd14DeltaVsTeam}g vs avg
                             </span>
                           </div>

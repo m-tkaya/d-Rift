@@ -674,7 +674,7 @@ export const PickColumn = memo(function PickColumn({
                             <div className="font-mono text-[9.5px] text-[#64748B]">kill share</div>
                           </div>
                           <div>
-                            <div className="text-[9.5px] text-[#64748B]">GD@14</div>
+                            <div className="text-[9.5px] text-[#64748B]">GD@14m</div>
                             <div
                               className={`font-mono text-[11.5px] font-bold ${
                                 (poolHit.avg_gd14 ?? 0) >= 0 ? "text-[#047857]" : "text-[#DC2626]"
@@ -751,7 +751,7 @@ export const PickColumn = memo(function PickColumn({
                                     className={gd >= 0 ? "text-[#047857]" : "text-[#DC2626]"}
                                   >
                                     {gd >= 0 ? "+" : ""}
-                                    {gd}g @14
+                                    {gd}g @14m
                                   </span>
                                 );
                               })()}

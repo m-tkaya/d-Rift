@@ -827,7 +827,7 @@ export function ChampionFilmRoomModal({
             </div>
             {m.team1Gd14 !== null && (
               <span className="text-[#E4E4E7]">
-                {m.team1Name} GD@14:{" "}
+                {m.team1Name} GD@14m:{" "}
                 <strong className={m.team1Gd14 >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
                   {m.team1Gd14 >= 0 ? "+" : ""}
                   {m.team1Gd14}g
@@ -1018,7 +1018,7 @@ export function ChampionFilmRoomModal({
               {t(locale, "film_box_score_heading")}
             </h3>
             <span className="font-mono text-[10px] text-[#8E8E99]">
-              K/D/A · CS (CS/m) · GD@14 · CW · Vision
+              K/D/A · CS (CS/m) · GD@14m · CW · Vision
             </span>
           </div>
 
@@ -1112,7 +1112,7 @@ export function ChampionFilmRoomModal({
                         {laneGd >= 0 ? `← +${laneGd}g` : `+${Math.abs(laneGd)}g →`}
                       </span>
                     ) : (
-                      <span className="text-[9.5px] text-[#52525B]">@14 —</span>
+                      <span className="text-[9.5px] text-[#52525B]">@14m —</span>
                     )}
                   </div>
 
@@ -1221,17 +1221,22 @@ export function ChampionFilmRoomModal({
                     {scopeTitle || "Pro Match Archive"}
                   </h2>
                   <span
+                    title={
+                      filmMode === "showcase_only"
+                        ? `Per GRID hackathon licensing, the public web app embeds ${matches.length} Cloud9 2026 Bo5 replays (local ETL unlocks all 1,697 matches). All scouting & draft models use full 1,697-game aggregates.`
+                        : undefined
+                    }
                     className={`rounded-md px-2 py-0.5 text-[10.5px] font-medium ${
                       filmMode === "full_corpus"
                         ? "bg-[#10B981]/14 text-[#34D399]"
-                        : "bg-white/[0.08] text-[#D4D4D8]"
+                        : "bg-white/[0.08] text-[#D4D4D8] cursor-help"
                     }`}
                   >
                     {filmMode === "loading"
                       ? "Loading..."
                       : filmMode === "full_corpus"
                         ? `${t(locale, "film_full_corpus_badge")} (${matches.length})`
-                        : `Public Showcase Mode (${matches.length} Bo5 Games)`}
+                        : `${filteredRows.length} of ${matches.length} Public C9 Replays (GRID License)`}
                   </span>
                 </div>
 
@@ -1645,6 +1650,29 @@ export function ChampionFilmRoomModal({
               </div>
             </div>
 
+            {/* Transparent Public Replay Scope Banner when showcase_only deploy shows a subset of replays */}
+            {!verifiedAggFallback && filmMode === "showcase_only" && filteredRows.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#38BDF8]/30 bg-[#38BDF8]/[0.08] px-3.5 py-2 text-[11.5px] text-[#BAE6FD]">
+                <span>
+                  <strong className="font-mono text-white">
+                    Public Demo Subset ({filteredRows.length}/{matches.length} C9 Bo5 replays):
+                  </strong>{" "}
+                  KPI cards below summarize only these {filteredRows.length} public replay
+                  {filteredRows.length === 1 ? "" : "s"} (GRID license caps public per-game replays; full 1,697-game replay archive unlocks locally).
+                  {query.champion && champEntry && (
+                    <>
+                      {" "}
+                      Full 1,697-game <strong className="text-white">{champEntry.name}</strong>:{" "}
+                      <span className="font-mono text-[#7DD3FC]">
+                        {champEntry.pro_picks} pro picks · {Math.round(champEntry.patch_presence * 100)}% patch presence
+                      </span>
+                      .
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
+
             {/* Verified Aggregate Telemetry Pill Banner when showcase_only deploy hydrates from full 1,697-game aggregates */}
             {verifiedAggFallback && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-3.5 py-2 text-[11.5px] text-[#BAE6FD]">
@@ -2017,7 +2045,7 @@ export function ChampionFilmRoomModal({
                             </span>
                             {agg.avg_gd14 !== null && (
                               <span>
-                                GD@14 {agg.avg_gd14 >= 0 ? "+" : ""}
+                                GD@14m {agg.avg_gd14 >= 0 ? "+" : ""}
                                 {agg.avg_gd14}g
                               </span>
                             )}
@@ -2130,7 +2158,7 @@ export function ChampionFilmRoomModal({
                                         }`}
                                       >
                                         {fp.gd14 >= 0 ? "+" : ""}
-                                        {fp.gd14}g @14
+                                        {fp.gd14}g @14m
                                       </span>
                                     )}
                                   </div>

@@ -983,7 +983,7 @@ export function ProofLab({
           </div>
 
           <p className="text-[13.5px] text-[#CBD5E1] leading-relaxed">
-            With causal 5-player Elo, time-decayed Team WHR, and schedule-adjusted GD@14 SRS selected strictly on 2025-H2, the symmetric zero-intercept win model improves blind 2026 <Term id="logloss" locale={locale}>LogLoss</Term> to{" "}
+            With causal 5-player Elo, time-decayed Team WHR, and schedule-adjusted GD@14m SRS selected strictly on 2025-H2, the symmetric zero-intercept win model improves blind 2026 <Term id="logloss" locale={locale}>LogLoss</Term> to{" "}
             <span className="font-mono text-white">{out.draftedge_full_logloss.toFixed(4)}</span> vs{" "}
             <span className="font-mono text-white">{out.elo_plus_first_selection_logloss.toFixed(4)}</span> Elo+Side (n=
             {out.holdout_games_2026}
@@ -1358,7 +1358,7 @@ export function ProofLab({
 
               <div className="space-y-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
                 <div className="font-semibold text-white">
-                  GD@14 Lead (n={em26.early_gold_lead_14m.n})
+                  GD@14m Lead (n={em26.early_gold_lead_14m.n})
                 </div>
                 <div>
                   Acc {(em26.early_gold_lead_14m.accuracy * 100).toFixed(1)}% vs {(em26.early_gold_lead_14m.baseline_side_accuracy * 100).toFixed(1)}% (Side)

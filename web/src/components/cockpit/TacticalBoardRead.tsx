@@ -1047,7 +1047,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             activeLane.ourPool.avgGd14 >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"
                           }`}
                         >
-                          GD@14 {activeLane.ourPool.avgGd14 >= 0 ? "+" : ""}
+                          GD@14m {activeLane.ourPool.avgGd14 >= 0 ? "+" : ""}
                           {Math.round(activeLane.ourPool.avgGd14)}g
                         </span>
                       )}
@@ -1207,7 +1207,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             activeLane.oppPool.avgGd14 >= 0 ? "text-[#34D399]" : "text-[#FDA4AF]"
                           }`}
                         >
-                          GD@14 {activeLane.oppPool.avgGd14 >= 0 ? "+" : ""}
+                          GD@14m {activeLane.oppPool.avgGd14 >= 0 ? "+" : ""}
                           {Math.round(activeLane.oppPool.avgGd14)}g
                         </span>
                       )}

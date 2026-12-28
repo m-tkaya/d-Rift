@@ -623,7 +623,7 @@ export const Scoreboard = memo(function Scoreboard({
 
                 <div className="rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-2 text-[11px] leading-relaxed text-[#1E3A8A] space-y-1">
                   <div>
-                    <strong>Honest Model Note:</strong> Causal 5-player Elo + Team WHR + GD@14 SRS beats Elo+Side on blind 2026 holdout
+                    <strong>Honest Model Note:</strong> Causal 5-player Elo + Team WHR + GD@14m SRS beats Elo+Side on blind 2026 holdout
                     (LogLoss <span className="font-mono">{winLogLoss}</span> vs <span className="font-mono">{eloSideLogLoss}</span>),
                     and Live Draft displays it with a{" "}
                     <span className="font-mono">

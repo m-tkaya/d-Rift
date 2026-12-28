@@ -554,14 +554,14 @@ export function PlayerIntelligenceView({
       ourVal: ourPl.avg_gpm,
       oppVal: oppPl.avg_gpm,
       baseVal: roleBase.avg_gpm,
-      fmt: (v) => fmtVal(v, "g/m"),
+      fmt: (v) => (v !== null && v !== undefined ? `${Math.round(v)}g/m` : "—"),
     },
     {
       label: t(locale, "metric_gold_pct"),
       ourVal: ourPl.avg_gold_pct,
       oppVal: oppPl.avg_gold_pct,
       baseVal: roleBase.avg_gold_pct,
-      fmt: (v) => fmtVal(v, "%"),
+      fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(1)}%` : "—"),
     },
     {
       label: t(locale, "metric_csm"),
@@ -622,7 +622,7 @@ export function PlayerIntelligenceView({
       ourVal: ourPl.avg_kp,
       oppVal: oppPl.avg_kp,
       baseVal: roleBase.avg_kp,
-      fmt: (v) => fmtVal(v, "%"),
+      fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(1)}%` : "—"),
     },
     {
       label: t(locale, "metric_kda"),
@@ -643,7 +643,7 @@ export function PlayerIntelligenceView({
       ourVal: ourPl.avg_forward_pct,
       oppVal: oppPl.avg_forward_pct,
       baseVal: roleBase.avg_forward_pct,
-      fmt: (v) => fmtVal(v, "%"),
+      fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(1)}%` : "—"),
     },
     {
       label: "Blind Pick % / Counter Pick %",
@@ -674,7 +674,7 @@ export function PlayerIntelligenceView({
           <tr>
             <th className="py-2 pr-2">Champion</th>
             <th className="py-2 px-1.5">W–L</th>
-            <th className="py-2 px-1.5">GD@14</th>
+            <th className="py-2 px-1.5">GD@14m</th>
             <th className="py-2 px-1.5">KDA</th>
             <th className="py-2 px-1.5">KP%</th>
             <th
@@ -835,11 +835,12 @@ export function PlayerIntelligenceView({
                       {roleLabel(r, locale)}
                     </span>
                     <span
-                      className={`font-mono whitespace-nowrap shrink-0 tabular-nums ${
+                      title={`Average Gold Diff at 14:00 gap across all pro games (${pA.player_name} ${fmtVal(pA.avg_gd14, "g", true)} vs ${pB.player_name} ${fmtVal(pB.avg_gd14, "g", true)})`}
+                      className={`font-mono normal-case tracking-normal whitespace-nowrap shrink-0 tabular-nums cursor-help ${
                         gdDiff >= 0 ? "text-[#34D399]" : "text-[#FB7185]"
                       }`}
                     >
-                      Δ14 {gdDiff >= 0 ? "+" : ""}
+                      @14m {gdDiff >= 0 ? "+" : ""}
                       {gdDiff}g
                     </span>
                   </div>
@@ -937,7 +938,7 @@ export function PlayerIntelligenceView({
                     <span className="text-[#34D399] font-semibold">
                       {Math.round(ourPl.win_rate * 100)}% WR
                     </span>
-                    <span>GD@14 {fmtVal(ourPl.avg_gd14, "g", true)}</span>
+                    <span>GD@14m {fmtVal(ourPl.avg_gd14, "g", true)}</span>
                     <span>KDA {ourPl.avg_kda?.toFixed(2) ?? "—"}</span>
                   </div>
                 </div>
@@ -973,7 +974,7 @@ export function PlayerIntelligenceView({
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-0.5 font-mono text-[11.5px] sm:text-[12px] text-[#CBD5E1] tabular-nums">
                     <span>KDA {oppPl.avg_kda?.toFixed(2) ?? "—"}</span>
-                    <span>GD@14 {fmtVal(oppPl.avg_gd14, "g", true)}</span>
+                    <span>GD@14m {fmtVal(oppPl.avg_gd14, "g", true)}</span>
                     <span className="text-[#34D399] font-semibold">
                       {Math.round(oppPl.win_rate * 100)}% WR
                     </span>
@@ -1125,7 +1126,9 @@ export function PlayerIntelligenceView({
                           row.tooltip ? "cursor-help" : ""
                         }`}
                       >
-                        {row.label === t(locale, "metric_xpd14") ? (
+                        {row.label === t(locale, "metric_gd14") ? (
+                          <Term id="gd14" locale={locale}>{row.label}</Term>
+                        ) : row.label === t(locale, "metric_xpd14") ? (
                           <Term id="xpd14" locale={locale}>{row.label}</Term>
                         ) : (
                           row.label
@@ -1283,7 +1286,7 @@ export function PlayerIntelligenceView({
                 onChange={(e) => setDirSort(e.target.value as SortKey)}
                 className="rounded-lg border border-white/10 bg-white/[0.035] px-2.5 py-1.5 font-mono text-[11px] text-[#7DD3FC] max-w-full"
               >
-                <option value="avg_gd14">{t(locale, "sort_by_label")}: GD@14</option>
+                <option value="avg_gd14">{t(locale, "sort_by_label")}: GD@14m</option>
                 <option value="avg_gpm">{t(locale, "sort_by_label")}: GPM</option>
                 <option value="avg_cs_per_min">{t(locale, "sort_by_label")}: CS/Min</option>
                 <option value="avg_control_wards">{t(locale, "sort_by_label")}: Ctrl Wards/g</option>
@@ -1342,7 +1345,7 @@ export function PlayerIntelligenceView({
                     }`}
                     title="Gold Difference at 14:00"
                   >
-                    GD@14
+                    GD@14m
                   </th>
                   <th
                     className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
@@ -1540,7 +1543,7 @@ export function PlayerIntelligenceView({
                   {inspectedGlobal.player.avg_kills}/{inspectedGlobal.player.avg_deaths}/{inspectedGlobal.player.avg_assists})
                 </span>
                 <span className="luxury-card rounded-lg px-3 py-1.5">
-                  GD@14{" "}
+                  GD@14m{" "}
                   <strong
                     className={(inspectedGlobal.player.avg_gd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}
                   >
@@ -1768,7 +1771,7 @@ export function PlayerIntelligenceView({
                       </span>
                       {inspectedPlayerFilm.scopedGd14 !== null && (
                         <span className="text-[#A1A1AA]">
-                          GD@14{" "}
+                          GD@14m{" "}
                           <strong
                             className={
                               inspectedPlayerFilm.scopedGd14 >= 0 ? "text-[#34D399]" : "text-[#F87171]"
@@ -1803,7 +1806,7 @@ export function PlayerIntelligenceView({
                         <tr>
                           <th className="py-2 pr-2">Champion</th>
                           <th className="py-2 px-1.5">W–L</th>
-                          <th className="py-2 px-1.5">GD@14</th>
+                          <th className="py-2 px-1.5">GD@14m</th>
                           <th className="py-2 px-1.5">KDA</th>
                           <th className="py-2 px-1.5">CS/m</th>
                           <th className="py-2 px-1.5">Blind/Ctr</th>
@@ -1959,7 +1962,7 @@ export function PlayerIntelligenceView({
             <div className="bento-card rounded-[26px] p-5 space-y-3 min-w-0">
               <SectionHeading
                 title={`${t(locale, "matrix_best_counters")} ${matrixChamp}`}
-                subtitle="Elo-deconfounded win edge & lane GD@14 (n≥4)"
+                subtitle="Elo-deconfounded win edge & lane GD@14m (n≥4)"
               />
               {matrixDetails.countersAgainstTarget.length === 0 ? (
                 <p className="text-[12px] text-[#71717A]">
@@ -1988,7 +1991,7 @@ export function PlayerIntelligenceView({
                       <div className="flex items-center gap-2 shrink-0">
                         <div className="text-right font-mono text-[11px] tabular-nums">
                           <div className={(lc.avg_gd14 ?? 0) >= 0 ? "text-[#34D399] font-semibold" : "text-[#FB7185]"}>
-                            {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14` : "—"}
+                            {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14m` : "—"}
                           </div>
                           <div className="text-[9.5px] text-[#38BDF8]">
                             Elo {lc.elo_edge >= 0 ? "+" : ""}
@@ -2051,7 +2054,7 @@ export function PlayerIntelligenceView({
                       <div className="flex items-center gap-2 shrink-0">
                         <div className="text-right font-mono text-[11px] tabular-nums">
                           <div className={(lc.avg_gd14 ?? 0) >= 0 ? "text-[#34D399] font-semibold" : "text-[#FB7185]"}>
-                            {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14` : "—"}
+                            {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14m` : "—"}
                           </div>
                           <div className="text-[9.5px] text-[#7DD3FC]">
                             Elo {lc.elo_edge >= 0 ? "+" : ""}

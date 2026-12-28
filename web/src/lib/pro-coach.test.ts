@@ -4180,5 +4180,25 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(
       shieldAudit.tacticalAdvisories?.some((a) => a.side === "our" && a.kind === "anti_shield")
     ).toBe(true);
+
+    // Solo raid-boss healer (Dr. Mundo / Swain) triggers Anti-Heal even alone; Karma + Orianna triggers Anti-Shield
+    const soloHealerAudit = computeFiveAxisCompAudit({
+      ourPicks: ["Gnar", "Vi", "Orianna", "Varus", "Karma"],
+      oppPicks: ["K'Sante", "Dr. Mundo", "Azir", "Corki", "Nautilus"],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(
+      soloHealerAudit.tacticalAdvisories?.some(
+        (a) => a.side === "our" && a.kind === "anti_heal" && a.label.includes("Dr. Mundo")
+      )
+    ).toBe(true);
+    expect(
+      soloHealerAudit.tacticalAdvisories?.some(
+        (a) => a.side === "opp" && a.kind === "anti_shield" && a.label.includes("Orianna")
+      )
+    ).toBe(true);
   });
 });

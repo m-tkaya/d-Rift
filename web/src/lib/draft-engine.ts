@@ -1741,11 +1741,11 @@ export function recommendSlotActions(params: {
           );
           const gdNote =
             lc.avg_gd14 !== null
-              ? `, ${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14} GD@14`
+              ? `, ${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14m`
               : "";
           reasons.push(
             isScalingCounter
-              ? `Concedes early lane vs ${oppSameRole.champion} (${lc.avg_gd14} GD@14) but outscales (+${(lc.elo_edge * 100).toFixed(1)}% Elo edge, ${lc.games}g${lowNSuffix})`
+              ? `Concedes early lane vs ${oppSameRole.champion} (${lc.avg_gd14}g @14m) but outscales (+${(lc.elo_edge * 100).toFixed(1)}% Elo edge, ${lc.games}g${lowNSuffix})`
               : `+${(lc.elo_edge * 100).toFixed(1)}% Elo edge vs ${oppSameRole.champion}${gdNote} (${lc.games}g${lowNSuffix})`
           );
         }
@@ -2386,7 +2386,7 @@ export function applyCoachBanDisplayGuard(params: {
             lc.role,
             delta,
             "Protect Pick",
-            `Protects ${ourR.champion} (+${(lc.elo_edge * 100).toFixed(1)}% Δ₂${lc.avg_gd14 && lc.avg_gd14 >= 150 ? `, +${lc.avg_gd14} GD@14` : ""})`
+            `Protects ${ourR.champion} (+${(lc.elo_edge * 100).toFixed(1)}% Δ₂${lc.avg_gd14 && lc.avg_gd14 >= 150 ? `, +${lc.avg_gd14}g @14m` : ""})`
           );
         }
       }
@@ -6821,7 +6821,7 @@ export function chooseContextualAiMove(params: {
         [
           protectScore,
           "protect_pick",
-          `Protects ${aiTeam.team_name}'s locked ${protectedAlly} (+${(protectEdge * 100).toFixed(1)}% Δ₂${protectGd14 && protectGd14 >= 150 ? `, +${protectGd14} GD@14` : ""})`,
+          `Protects ${aiTeam.team_name}'s locked ${protectedAlly} (+${(protectEdge * 100).toFixed(1)}% Δ₂${protectGd14 && protectGd14 >= 150 ? `, +${protectGd14}g @14m` : ""})`,
         ],
         [compDefScore, "comp_defense", `${targetRole.toUpperCase()} open — ${compDefNote}`],
         [
@@ -7295,7 +7295,7 @@ export function chooseContextualAiMove(params: {
       reason = `${synArch.badges[0]}${playerTag ? ` · ${playerTag}` : ""}`;
     } else if (counterTarget && counterScore >= 0.9) {
       category = "lane_counter";
-      reason = `Counters your ${counterTarget} (+${(counterEdge * 100).toFixed(1)}% Δ₂${counterGd14 && counterGd14 >= 150 ? `, +${counterGd14} GD@14` : ""})${playerTag ? ` · ${playerTag}` : ""}`;
+      reason = `Counters your ${counterTarget} (+${(counterEdge * 100).toFixed(1)}% Δ₂${counterGd14 && counterGd14 >= 150 ? `, +${counterGd14}g @14m` : ""})${playerTag ? ` · ${playerTag}` : ""}`;
     } else if (bestAlly && synScore >= 0.95) {
       category = "duo_synergy";
       const synDetail =

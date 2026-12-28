@@ -230,7 +230,7 @@ export function EvidenceDrawer({
                       <span>v{patch}</span>
                       {gd14 !== null && (
                         <span className={gd14 >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
-                          GD@14 {gd14 >= 0 ? "+" : ""}
+                          GD@14m {gd14 >= 0 ? "+" : ""}
                           {gd14}g
                         </span>
                       )}
@@ -349,7 +349,7 @@ export function EvidenceDrawer({
                         <span>v{patch}</span>
                         {gd14 !== null && (
                           <span className={gd14 >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
-                            GD@14 {gd14 >= 0 ? "+" : ""}
+                            GD@14m {gd14 >= 0 ? "+" : ""}
                             {gd14}g
                           </span>
                         )}

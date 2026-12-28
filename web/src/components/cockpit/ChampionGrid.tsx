@@ -471,7 +471,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                   </span>
                   {hoveredIntel.bestStarter.gd14 !== null && (
                     <span className="ml-1.5 font-mono text-[#64748B]">
-                      · GD@14 {hoveredIntel.bestStarter.gd14 >= 0 ? "+" : ""}
+                      · GD@14m {hoveredIntel.bestStarter.gd14 >= 0 ? "+" : ""}
                       {Math.round(hoveredIntel.bestStarter.gd14)}
                     </span>
                   )}

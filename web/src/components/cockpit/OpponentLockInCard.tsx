@@ -239,7 +239,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               <span className="break-words">{ctr.champion}</span>
                               {ctr.counterType === "scaling_counter" && (
                                 <span
-                                  title="Concedes early lane gold (negative GD@14) but outscales to win the game"
+                                  title="Concedes early lane gold (negative GD@14m) but outscales to win the game"
                                   className="rounded bg-[#EDE9FE] px-1 py-px font-mono text-[8.5px] font-bold uppercase text-[#6D28D9]"
                                 >
                                   Outscales

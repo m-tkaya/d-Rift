@@ -53,7 +53,7 @@ export const DICTIONARY = {
     home_card_scouting_desc:
       "7-scenario team telemetry, 6-Dimension Coach DNA, 4-phase Draft Flow, and Season 16 Summoner's Rift Telestrator.",
     home_card_players_desc:
-      "5-lane Head-to-Head player battles, 220+ pro profiles (GD@14, Control Wards, Solo Kills, Vision/m), and searchable Counter & 2v2 Matrix.",
+      "5-lane Head-to-Head player battles, 220+ pro profiles (GD@14m, Control Wards, Solo Kills, Vision/m), and searchable Counter & 2v2 Matrix.",
     home_card_planner_desc:
       "Budget 5 games of unique champions per lane before stepping on stage with Hard Fearless conflict, meta-cliff & ban-risk linting.",
     home_card_cockpit_desc:
@@ -79,8 +79,8 @@ export const DICTIONARY = {
     search_players_placeholder: "Search player, team, or champion (e.g. Faker, Blaber, Caps)...",
     sort_by_label: "Sort",
     tier1_only_label: "Tier-1 Only",
-    metric_gd14: "GD@14",
-    metric_xpd14: "XPD@14",
+    metric_gd14: "GD@14m",
+    metric_xpd14: "XPD@14m",
     metric_gpm: "GPM",
     metric_gold_pct: "Gold %",
     metric_csm: "CS / Min",
@@ -135,7 +135,7 @@ export const DICTIONARY = {
     scen_fearless: "Fearless Game 3–5",
     // Overview & Matchup KPIs
     win_rate: "Win Rate",
-    avg_gd14: "Avg GD@14",
+    avg_gd14: "Avg GD@14m",
     vision_per_min: "Vision / Min",
     first_turret: "First Turret",
     first_blood: "First Blood",
@@ -285,7 +285,7 @@ export const DICTIONARY = {
     factor_comfort: "Comfort/Form",
     factor_synergy: "2v2 Synergy",
     factor_counter: "Lane Counter",
-    factor_gd14: "Lane GD@14",
+    factor_gd14: "Lane GD@14m",
     factor_comp: "Comp Balance",
     factor_pool: "Pool Health",
     timer_off: "30s Clock",
@@ -317,7 +317,7 @@ export const DICTIONARY = {
     film_box_score_heading: "5v5 Lane Matchup Box Score (GRID Telemetry)",
     film_load_in_cockpit: "Simulate / Branch This Draft Live",
     film_full_corpus_badge: "Full Local GRID Corpus Active",
-    film_showcase_mode_badge: "Public Showcase Mode (17 Bo5 Games)",
+    film_showcase_mode_badge: "Public C9 Replays (GRID License)",
     film_inspect_coach_btn: "Coach Film Room",
     film_inspect_champ_hint: "Click any champion for Tournament, Matchup & Full Draft Replay",
     // Patch & Tournament Meta Shift Drawer (V3.2)
@@ -346,7 +346,7 @@ export const DICTIONARY = {
     scrim_save_btn: "Flag Threat",
     scrim_empty_hint: "Starts empty by design (private browser storage — official GRID feeds contain no private scrims). Flag enemy scrim/SoloQ picks or import CSV to boost Live Draft & Stage Sheet.",
     lane_strip_title: "1v1 Lane Matchups & Win Condition",
-    lane_strip_hint: "Click any lane for pro GD@14 & 2:55/8:00 prio · click a pick's role tag to test Flex swaps",
+    lane_strip_hint: "Click any lane for pro GD@14m & 2:55/8:00 prio · click a pick's role tag to test Flex swaps",
     win_con_label: "Win Condition",
     flex_swap_hint: "Click to test Flex role swap",
     flex_reset_btn: "Reset Flex",

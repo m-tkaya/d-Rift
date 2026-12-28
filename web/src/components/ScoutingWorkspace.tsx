@@ -317,7 +317,7 @@ export function ScoutingWorkspace({
       "",
       "## Macro & Vision Discipline",
       ...(simpsonLine ? [simpsonLine] : []),
-      `- GD@14: ${summ.avg_gd14 !== null ? `${summ.avg_gd14 >= 0 ? "+" : ""}${summ.avg_gd14}g` : "n/a"} | Voidgrubs Control (${focusedTeam.has_2026 ? "8:00" : "6:00/8:00"}): ${Math.round(summ.first_grubs_rate * 100)}% | First Dragon: ${Math.round(summ.first_dragon_rate * 100)}%`,
+      `- GD@14m: ${summ.avg_gd14 !== null ? `${summ.avg_gd14 >= 0 ? "+" : ""}${summ.avg_gd14}g` : "n/a"} | Voidgrubs Control (${focusedTeam.has_2026 ? "8:00" : "6:00/8:00"}): ${Math.round(summ.first_grubs_rate * 100)}% | First Dragon: ${Math.round(summ.first_dragon_rate * 100)}%`,
       `- Control Wards/g: ${summ.avg_control_wards ?? "n/a"} | Wards Cleared/m: ${summ.avg_wards_cleared_per_min ?? "n/a"} | Baron Power Play: ${summ.avg_baron_power_play !== null && summ.avg_baron_power_play !== undefined ? `${summ.avg_baron_power_play >= 0 ? "+" : ""}${summ.avg_baron_power_play}g` : "n/a"}`,
     ].join("\n");
     navigator.clipboard
@@ -1112,7 +1112,7 @@ export function ScoutingWorkspace({
                           <span className="text-[#8E8E99]">{rg.date} · Game {rg.gnum} · {rg.side === "B" ? "Blue" : "Red"}/{rg.fp ? "FP" : "SP"}</span>
                           {rg.gd14 !== null && (
                             <span className={rg.gd14 >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
-                              GD@14 {rg.gd14 >= 0 ? "+" : ""}{rg.gd14}g
+                              GD@14m {rg.gd14 >= 0 ? "+" : ""}{rg.gd14}g
                             </span>
                           )}
                         </div>
@@ -1162,7 +1162,7 @@ export function ScoutingWorkspace({
                         {fShift.g12_wr !== null ? `${Math.round(fShift.g12_wr * 100)}% WR` : "—"}
                       </span>
                       <span className={(fShift.g12_avg_gd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
-                        GD@14 {fShift.g12_avg_gd14 !== null ? `${fShift.g12_avg_gd14 >= 0 ? "+" : ""}${fShift.g12_avg_gd14}g` : "—"}
+                        GD@14m {fShift.g12_avg_gd14 !== null ? `${fShift.g12_avg_gd14 >= 0 ? "+" : ""}${fShift.g12_avg_gd14}g` : "—"}
                       </span>
                     </div>
                     <div className="text-[10px] text-[#A1A1AA]">
@@ -1180,7 +1180,7 @@ export function ScoutingWorkspace({
                         {fShift.g35_wr !== null ? `${Math.round(fShift.g35_wr * 100)}% WR` : "—"}
                       </span>
                       <span className={(fShift.g35_avg_gd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
-                        GD@14 {fShift.g35_avg_gd14 !== null ? `${fShift.g35_avg_gd14 >= 0 ? "+" : ""}${fShift.g35_avg_gd14}g` : "—"}
+                        GD@14m {fShift.g35_avg_gd14 !== null ? `${fShift.g35_avg_gd14 >= 0 ? "+" : ""}${fShift.g35_avg_gd14}g` : "—"}
                       </span>
                     </div>
                     <div className="text-[10px] text-[#A1A1AA]">
@@ -2214,7 +2214,7 @@ export function ScoutingWorkspace({
           <div className="bento-card rounded-[26px] p-5 min-w-0">
             <SectionHeading
               title={`${t(locale, "active_roster_heading")} · ${focusedTeam.team_name}`}
-              subtitle="Active-era starting 5 with per-lane GD@14, Vision/m, comfort runway, and active-split substitute swapper."
+              subtitle="Active-era starting 5 with per-lane GD@14m, Vision/m, comfort runway, and active-split substitute swapper."
             />
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5">
               {ROLES.map((r) => {
@@ -2243,7 +2243,7 @@ export function ScoutingWorkspace({
                     {/* Player Telemetry Micro-Strip */}
                     <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-white/[0.025] px-2.5 py-1.5 font-mono text-[10px] tabular-nums">
                       <div>
-                        <span className="text-[#71717A]">GD@14 </span>
+                        <span className="text-[#71717A]">GD@14m </span>
                         <span
                           className={
                             (pl.avg_gd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"
@@ -2423,7 +2423,7 @@ export function ScoutingWorkspace({
 
             <div className="xl:col-span-7 bento-card rounded-[26px] p-5 min-w-0 overflow-hidden">
               <SectionHeading
-                title={`Champion Pick & GD@14 Table (${scenarioLabel(scenario, locale)})`}
+                title={`Champion Pick & GD@14m Table (${scenarioLabel(scenario, locale)})`}
               />
               <div className="overflow-x-auto max-w-full">
                 <table className="w-full text-left font-mono text-[11.5px] tabular-nums">
@@ -2432,7 +2432,7 @@ export function ScoutingWorkspace({
                       <th className="py-2 pr-2">Champion</th>
                       <th className="py-2 px-2">Player</th>
                       <th className="py-2 px-2">W–L</th>
-                      <th className="py-2 px-2">GD@14</th>
+                      <th className="py-2 px-2">GD@14m</th>
                       <th className="py-2 px-2" title="Picked before (Blind) vs. after (Counter) the opposing laner in the same role">Blind / Ctr</th>
                       <th className="py-2 pl-2 text-right">Proof</th>
                     </tr>
@@ -2630,7 +2630,7 @@ export function ScoutingWorkspace({
                   <div className="flex items-center justify-between border-t border-white/[0.06] pt-2 font-mono text-[10px] text-[#8E8E99]">
                     <ArchetypeBadge arch={sc.archetype} locale={locale} />
                     <span>
-                      {sc.gd14 !== null ? `GD@14 ${sc.gd14 >= 0 ? "+" : ""}${sc.gd14}g · ` : ""}v{sc.patch}
+                      {sc.gd14 !== null ? `GD@14m ${sc.gd14 >= 0 ? "+" : ""}${sc.gd14}g · ` : ""}v{sc.patch}
                     </span>
                   </div>
                 </button>
@@ -2950,11 +2950,11 @@ export function ScoutingWorkspace({
                 </div>
               )}
 
-              {/* Draft-to-Macro Causal Linkages (Jungler Objective/Pathing Shifts + Champion GD@14 Shifts vs Team Baseline) */}
+              {/* Draft-to-Macro Causal Linkages (Jungler Objective/Pathing Shifts + Champion GD@14m Shifts vs Team Baseline) */}
               <div className="bento-card rounded-[26px] p-5 space-y-4">
                 <SectionHeading
                   title={t(locale, "draft_macro_causal_title")}
-                  subtitle={`${t(locale, "draft_macro_causal_sub")} (Base: Grubs ${causalMacro.teamBaseGrubsPct}% · Drake ${causalMacro.teamBaseDragonPct}%${causalMacro.teamBaseGd14 !== null ? ` · GD@14 ${causalMacro.teamBaseGd14 >= 0 ? "+" : ""}${causalMacro.teamBaseGd14}g` : ""})`}
+                  subtitle={`${t(locale, "draft_macro_causal_sub")} (Base: Grubs ${causalMacro.teamBaseGrubsPct}% · Drake ${causalMacro.teamBaseDragonPct}%${causalMacro.teamBaseGd14 !== null ? ` · GD@14m ${causalMacro.teamBaseGd14 >= 0 ? "+" : ""}${causalMacro.teamBaseGd14}g` : ""})`}
                 />
 
                 {/* A. Jungler Lock -> Early Pathing & Objective Deltas */}
@@ -3003,14 +3003,14 @@ export function ScoutingWorkspace({
                   ))}
                 </div>
 
-                {/* B. Priority Champion Pick -> Early 14m Gold Shift (1v1 Lane GD@14 Δ vs Player's Own Lane Avg) */}
+                {/* B. Priority Champion Pick -> Early 14m Gold Shift (1v1 Lane GD@14m Δ vs Player's Own Lane Avg) */}
                 {causalMacro.championGoldShifts.length > 0 && (
                   <div className="pt-2 border-t border-white/[0.07] space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#CBD5E1]">
                       <span className="inline-flex items-center gap-1.5">
                         <TrendingUp className="h-3.5 w-3.5 text-[#38BDF8]" />
                         <span>
-                          Priority Pick → 1v1 Lane Gold Shift (GD@14 Δ vs Player Lane Avg · 3+g)
+                          Priority Pick → 1v1 Lane Gold Shift (GD@14m Δ vs Player Lane Avg · 3+g)
                         </span>
                       </span>
                       <span className="font-mono text-[10px] text-[#8E8E99]">
@@ -3025,7 +3025,7 @@ export function ScoutingWorkspace({
                           onClick={() =>
                             onInspectEvidence({
                               title: `${focusedTeam.team_name} · ${cg.champion} (${cg.player})`,
-                              subtitle: `1v1 Lane GD@14 ${cg.avgGd14 >= 0 ? "+" : ""}${cg.avgGd14}g (${cg.gd14DeltaVsTeam >= 0 ? "+" : ""}${cg.gd14DeltaVsTeam}g vs ${cg.player}'s ${cg.playerBaseGd14 >= 0 ? "+" : ""}${cg.playerBaseGd14}g lane avg) · ${cg.wins}/${cg.games}g (${cg.wrPct}%)`,
+                              subtitle: `1v1 Lane GD@14m ${cg.avgGd14 >= 0 ? "+" : ""}${cg.avgGd14}g (${cg.gd14DeltaVsTeam >= 0 ? "+" : ""}${cg.gd14DeltaVsTeam}g vs ${cg.player}'s ${cg.playerBaseGd14 >= 0 ? "+" : ""}${cg.playerBaseGd14}g lane avg) · ${cg.wins}/${cg.games}g (${cg.wrPct}%)`,
                               teamId: focusedTeam.team_id,
                               teamName: focusedTeam.team_name,
                               champion: cg.champion,
@@ -3050,7 +3050,7 @@ export function ScoutingWorkspace({
                                 <span className="font-normal text-[#94A3B8]">· {cg.player}</span>
                               </div>
                               <div className="font-mono text-[10px] text-[#8E8E99]">
-                                {cg.wins}/{cg.games}g ({cg.wrPct}% WR) · GD@14 {cg.avgGd14 >= 0 ? "+" : ""}
+                                {cg.wins}/{cg.games}g ({cg.wrPct}% WR) · GD@14m {cg.avgGd14 >= 0 ? "+" : ""}
                                 {cg.avgGd14}g
                               </div>
                             </div>

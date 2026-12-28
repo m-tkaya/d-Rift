@@ -397,7 +397,7 @@ export function MethodologyDrawer({
                 <div className="mt-0.5 text-[16px] text-[#34D399]">{hygiene.clean_20_action_draft_games}</div>
               </div>
               <div className="luxury-card rounded-lg p-3">
-                <div className="text-[10px] text-[#8E8E99]">GD@14 Clock Sync Delta</div>
+                <div className="text-[10px] text-[#8E8E99]">GD@14m Clock Sync Delta</div>
                 <div className="mt-0.5 text-[16px] text-[#34D399]">
                   ±{hygiene.median_gd14_clock_delta_sec ?? 0}s
                 </div>
@@ -439,7 +439,7 @@ export function MethodologyDrawer({
                   </li>
                   {bt.early_macro_backtest && (
                     <li>
-                      Post-Draft Early-Macro Backtest (2026 Holdout): Jungle Start {(bt.early_macro_backtest.jungle_start.accuracy * 100).toFixed(1)}% (ties side majority; High-Conf {(bt.early_macro_backtest.jungle_start.high_conf_accuracy * 100).toFixed(1)}%, LL {bt.early_macro_backtest.jungle_start.logloss.toFixed(4)} vs {bt.early_macro_backtest.jungle_start.baseline_side_logloss.toFixed(4)} side prior), GD@14 Lead {(bt.early_macro_backtest.early_gold_lead_14m.accuracy * 100).toFixed(1)}% (LL {bt.early_macro_backtest.early_gold_lead_14m.logloss.toFixed(4)} vs {(bt.early_macro_backtest.early_gold_lead_14m.baseline_elo_side_logloss ?? bt.early_macro_backtest.early_gold_lead_14m.baseline_side_logloss).toFixed(4)} Elo+Side), First Dragon {(bt.early_macro_backtest.first_dragon.accuracy * 100).toFixed(1)}% (near side prior — treat cautiously).
+                      Post-Draft Early-Macro Backtest (2026 Holdout): Jungle Start {(bt.early_macro_backtest.jungle_start.accuracy * 100).toFixed(1)}% (ties side majority; High-Conf {(bt.early_macro_backtest.jungle_start.high_conf_accuracy * 100).toFixed(1)}%, LL {bt.early_macro_backtest.jungle_start.logloss.toFixed(4)} vs {bt.early_macro_backtest.jungle_start.baseline_side_logloss.toFixed(4)} side prior), GD@14m Lead {(bt.early_macro_backtest.early_gold_lead_14m.accuracy * 100).toFixed(1)}% (LL {bt.early_macro_backtest.early_gold_lead_14m.logloss.toFixed(4)} vs {(bt.early_macro_backtest.early_gold_lead_14m.baseline_elo_side_logloss ?? bt.early_macro_backtest.early_gold_lead_14m.baseline_side_logloss).toFixed(4)} Elo+Side), First Dragon {(bt.early_macro_backtest.first_dragon.accuracy * 100).toFixed(1)}% (near side prior — treat cautiously).
                     </li>
                   )}
                 </ul>

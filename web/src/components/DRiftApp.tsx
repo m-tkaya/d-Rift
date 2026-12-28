@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
+  ArrowLeftRight,
   BarChart3,
   ChevronDown,
   ChevronRight,
@@ -1920,34 +1921,42 @@ export function DRiftApp({
                 </button>
 
                 {/* Compact Mobile/Tablet Matchup Switcher Pill (zero nav clipping on 390px!) */}
-                <div className="flex lg:hidden items-center gap-0.5 rounded-md bg-[#161922] border border-white/[0.1] p-0.5 shrink-0">
+                <div className="flex lg:hidden items-center gap-0.5 rounded-lg bg-[#161922] border border-white/[0.12] p-0.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("our")}
                     aria-label={`${getTeamTag(ourTeam.team_name)} — ${ourTeam.team_name} (Switch our team)`}
-                    className="inline-flex items-center rounded px-1.5 py-0.5 bg-[#1D4ED8]/25 text-[10px] font-extrabold text-white cursor-pointer"
+                    className="inline-flex items-center rounded-md px-1.5 py-0.5 bg-[#1D4ED8]/25 border border-[#3B82F6]/35 text-[10px] font-extrabold text-white cursor-pointer"
                   >
                     <span>{getTeamTag(ourTeam.team_name)}</span>
                   </button>
-                  <span className="text-[9px] font-bold text-[#94A3B8]">vs</span>
+                  <button
+                    type="button"
+                    onClick={handleSwapTeams}
+                    aria-label={`Swap — ${t(locale, "swap_teams")}`}
+                    title={t(locale, "swap_teams")}
+                    className="tactical-btn inline-flex items-center justify-center rounded-md border border-white/[0.12] bg-white/[0.06] px-1 py-0.5 text-[#CBD5E1] hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/18 hover:text-[#7DD3FC] cursor-pointer"
+                  >
+                    <ArrowLeftRight className="h-2.5 w-2.5" aria-hidden="true" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("opp")}
                     aria-label={`${getTeamTag(oppTeam.team_name)} — ${oppTeam.team_name} (Switch opponent)`}
-                    className="inline-flex items-center rounded px-1.5 py-0.5 bg-[#DC2626]/25 text-[10px] font-extrabold text-white cursor-pointer"
+                    className="inline-flex items-center rounded-md px-1.5 py-0.5 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[10px] font-extrabold text-white cursor-pointer"
                   >
                     <span>{getTeamTag(oppTeam.team_name)}</span>
                   </button>
                 </div>
 
-                {/* Crisp Official-Logo Matchup Switcher Pill */}
-                <div className="hidden lg:flex items-center gap-1 rounded-lg bg-[#161922] border border-white/[0.09] p-0.5">
+                {/* Crisp Official-Logo Matchup Switcher Pill with Unmistakable Swap Control */}
+                <div className="hidden lg:flex items-center gap-1 rounded-xl bg-[#161922] border border-white/[0.12] p-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("our")}
                     aria-label={`${getTeamTag(ourTeam.team_name)} — ${ourTeam.team_name} (Switch our team)`}
-                    title={`${ourTeam.team_name} — Switch our team`}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 bg-[#1D4ED8]/25 border border-[#3B82F6]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#1D4ED8]/45 cursor-pointer"
+                    title={`${ourTeam.team_name} — Click to switch our team`}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 bg-[#1D4ED8]/25 border border-[#3B82F6]/40 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#1D4ED8]/45 hover:border-[#60A5FA]/70 cursor-pointer"
                   >
                     <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" bare />
                   </button>
@@ -1955,17 +1964,21 @@ export function DRiftApp({
                     type="button"
                     onClick={handleSwapTeams}
                     aria-label={`VS — ${t(locale, "swap_teams")}`}
-                    title={t(locale, "swap_teams")}
-                    className="tactical-btn rounded px-1 py-0.5 text-[10px] font-bold text-[#94A3B8] hover:text-white cursor-pointer"
+                    title={`${t(locale, "swap_teams")} (${ourTeam.team_name} ⇄ ${oppTeam.team_name})`}
+                    className="tactical-btn group inline-flex items-center gap-1 rounded-lg border border-white/[0.14] bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-bold text-[#CBD5E1] hover:border-[#38BDF8]/65 hover:bg-[#38BDF8]/20 hover:text-[#7DD3FC] cursor-pointer"
                   >
-                    VS
+                    <ArrowLeftRight
+                      className="h-3 w-3 text-[#7DD3FC] transition-transform duration-200 group-hover:rotate-180"
+                      aria-hidden="true"
+                    />
+                    <span className="tracking-wider">VS</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("opp")}
                     aria-label={`${getTeamTag(oppTeam.team_name)} — ${oppTeam.team_name} (Switch opponent)`}
-                    title={`${oppTeam.team_name} — Switch opponent`}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#DC2626]/45 cursor-pointer"
+                    title={`${oppTeam.team_name} — Click to switch opponent`}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 bg-[#DC2626]/25 border border-[#EF4444]/40 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#DC2626]/45 hover:border-[#F87171]/70 cursor-pointer"
                   >
                     <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" bare />
                   </button>

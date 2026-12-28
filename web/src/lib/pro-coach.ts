@@ -2722,24 +2722,28 @@ export interface FiveAxisCompAudit {
   verdictHeadline: string;
 }
 
-const HEAVY_SUSTAIN_CHAMPS = new Set<string>([
+const SOLO_ANTI_HEAL_CHAMPS = new Set<string>([
   "Aatrox",
   "Briar",
   "Dr. Mundo",
-  "Fiora",
   "Illaoi",
+  "Soraka",
+  "Swain",
+  "Vladimir",
+  "Warwick",
+  "Yuumi",
+]);
+
+const HEAVY_SUSTAIN_CHAMPS = new Set<string>([
+  ...SOLO_ANTI_HEAL_CHAMPS,
+  "Fiora",
   "Milio",
   "Nami",
   "Olaf",
   "Seraphine",
   "Sona",
-  "Soraka",
-  "Swain",
   "Sylas",
-  "Vladimir",
   "Volibear",
-  "Warwick",
-  "Yuumi",
   "Zac",
 ]);
 
@@ -2749,8 +2753,9 @@ const HEAVY_SHIELD_CHAMPS = new Set<string>([
   "Karma",
   "Lulu",
   "Milio",
-  "Renata Glasc",
+  "Orianna",
   "Seraphine",
+  "Sett",
   "Shen",
   "Sona",
   "Tahm Kench",
@@ -2834,6 +2839,7 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
     0
   );
   const sumLockdownCc = entries.reduce((a, c) => a + (c.lockdown_cc ?? c.engage), 0);
+  const soloHealers = picks.filter((p) => SOLO_ANTI_HEAL_CHAMPS.has(p));
   const healers = picks.filter((p) => HEAVY_SUSTAIN_CHAMPS.has(p));
   const shielders = picks.filter((p) => HEAVY_SHIELD_CHAMPS.has(p));
   const mobileThreats = picks.filter((p) => HIGH_MOBILITY_THREATS.has(p)).length;
@@ -2855,6 +2861,7 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
     sumTankShred,
     sumLockdownCc,
     hardCc10: scale10(sumLockdownCc, 12.0),
+    soloHealers,
     healers,
     shielders,
     mobileThreats,
@@ -3021,18 +3028,25 @@ export function computeFiveAxisCompAudit(params: {
         label: `${teamLabel}: Low tank-shred DPS into ${other.trueTanks} enemy tanks`,
       });
     }
-    if (self.n >= 3 && other.healers.length >= 2) {
+    if (self.n >= 3 && (other.soloHealers.length >= 1 || other.healers.length >= 2)) {
+      const targetHealers =
+        other.healers.length >= 2
+          ? other.healers.slice(0, 2).join(" + ")
+          : other.soloHealers[0];
       tacticalAdvisories.push({
         side,
         kind: "anti_heal",
-        label: `${teamLabel}: Buy early Anti-Heal vs ${other.healers.slice(0, 2).join(" + ")}`,
+        label: `${teamLabel}: Buy early Anti-Heal vs ${targetHealers}`,
       });
     }
     if (self.n >= 3 && other.shielders.length >= 2) {
+      const hasAdUser = self.dmg.ad >= 1 || self.dmg.mix >= 1;
       tacticalAdvisories.push({
         side,
         kind: "anti_shield",
-        label: `${teamLabel}: Prep Anti-Shield / burst vs ${other.shielders.slice(0, 2).join(" + ")}`,
+        label: hasAdUser
+          ? `${teamLabel}: Enemy heavy shields (${other.shielders.slice(0, 2).join(" + ")}) — Serpent's Fang / focus shields`
+          : `${teamLabel}: Enemy heavy shields (${other.shielders.slice(0, 2).join(" + ")}) — burst through shields`,
       });
     }
     if (self.n >= 4 && self.earlyOnly >= 2 && self.lateOnly >= 2) {
@@ -7194,7 +7208,7 @@ export function buildOpponentLockInIntel(params: {
     verdict = "single_role_lock";
     const main = rosterMatches[0];
     verdictBadge = `LOCKED ${main.role.toUpperCase()} (${primaryConfidencePct}%)`;
-    verdictSummary = `${main.playerName} (${main.role.toUpperCase()}): ${main.games} games, ${main.wrPct}% WR${main.avgGd14 !== null ? `, avg ${main.avgGd14 >= 0 ? "+" : ""}${main.avgGd14} GD@14` : ""}${main.hotStreak ? " · Hot form" : ""}.`;
+    verdictSummary = `${main.playerName} (${main.role.toUpperCase()}): ${main.games} games, ${main.wrPct}% WR${main.avgGd14 !== null ? `, avg ${main.avgGd14 >= 0 ? "+" : ""}${main.avgGd14}g @14m` : ""}${main.hotStreak ? " · Hot form" : ""}.`;
   }
 
   // 3. Best Available Live Counters matched to OUR open roster + Δ₂ / GD@14
@@ -7793,7 +7807,7 @@ export function computeRolePriorityAdvisor(params: {
       if (directReply && (directReply.lc.elo_edge > 0.005 || (directReply.lc.avg_gd14 ?? 0) >= 120)) {
         const gdStr =
           directReply.lc.avg_gd14 !== null
-            ? `, ${directReply.lc.avg_gd14 >= 0 ? "+" : ""}${Math.round(directReply.lc.avg_gd14)} GD@14`
+            ? `, ${directReply.lc.avg_gd14 >= 0 ? "+" : ""}${Math.round(directReply.lc.avg_gd14)}g @14m`
             : "";
         enemyReply = {
           champion: directReply.lc.champ,
@@ -8390,7 +8404,7 @@ export function computeTwoPlyCounterReply(params: {
       affectedPlayerName: ourLineup[ourRole]?.player_name ?? null,
       ourReserveAfter: worstReserveAfter,
       counterLaneGd14,
-      headline: `If we pick ${ourChampion} → ${oppShort} likely answers ${replyChampion}${probSuffix} at ${replySlotLabel} (+${counterLaneGd14}g @14 lane counter).`,
+      headline: `If we pick ${ourChampion} → ${oppShort} likely answers ${replyChampion}${probSuffix} at ${replySlotLabel} (+${counterLaneGd14}g @14m lane counter).`,
     };
   }
 
