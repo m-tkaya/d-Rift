@@ -15,7 +15,7 @@ V3 Upgrades:
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from .ontology import ROLES, get_champ_trait
 
@@ -32,7 +32,7 @@ def classify_team_region(events: list[str], team_name: str) -> str:
 
 
 def _avg_path_buckets(
-    path_samples: list[list[Optional[list[float]]]],
+    path_samples: List[List[Optional[List[float]]]],
 ) -> list[list[float]]:
     """Average 5-bucket (0:55..3:30) normalized (u, v) jungler waypoints into a clean polyline."""
     if len(path_samples) < 2:
@@ -60,7 +60,7 @@ def _build_single_scenario_slice(
     compact: bool = False,
     is_primary_all: bool = True,
     scenario_key: str = "all",
-    active_starter_pids: Optional[set[str]] = None,
+    active_starter_pids: Optional[Set[str]] = None,
 ) -> dict[str, Any]:
     ng = len(sgames)
     if ng == 0:
@@ -139,8 +139,8 @@ def _build_single_scenario_slice(
     closeout_k = closeout_n = 0
     comeback_k = comeback_n = 0
     fwd_vals: list[float] = []
-    jpath_top_samples: list[list[Optional[list[float]]]] = []
-    jpath_bot_samples: list[list[Optional[list[float]]]] = []
+    jpath_top_samples: List[List[Optional[List[float]]]] = []
+    jpath_bot_samples: List[List[Optional[List[float]]]] = []
 
     m_hits: Counter[str] = Counter()
     plate_tot: Counter[str] = Counter()
@@ -625,7 +625,7 @@ def _build_single_scenario_slice(
 
     avg_gold_curve = None
     if is_primary_all and not compact and len(gc_all[3]) >= 2:
-        def _avg_gc_row(bucket: dict[int, list[int]]) -> list[Optional[int]]:
+        def _avg_gc_row(bucket: dict[int, list[int]]) -> List[Optional[int]]:
             return [
                 int(round(sum(bucket[mk]) / len(bucket[mk]) / 10.0) * 10)
                 if len(bucket[mk]) >= 2 or (mk == 0 and len(bucket[mk]) >= 1)
@@ -740,8 +740,8 @@ def build_team_scouting_explorer(
     active_champ_owner: dict[str, tuple[str, str, int, float]],
     game_idx_map: dict[str, int],
     compact: bool = False,
-    active_starter_pids: Optional[set[str]] = None,
-    team_name_by_id: Optional[dict[str, str]] = None,
+    active_starter_pids: Optional[Set[str]] = None,
+    team_name_by_id: Optional[Dict[str, str]] = None,
 ) -> dict[str, Any]:
     region = classify_team_region(events, team_name)
     canon_names = team_name_by_id or {}

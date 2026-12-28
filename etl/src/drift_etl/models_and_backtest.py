@@ -30,7 +30,7 @@ import collections
 import math
 from collections import Counter
 from datetime import timedelta
-from typing import Any, Optional, Union
+from typing import Any, Dict, Optional, Set, Tuple, Union
 
 import numpy as np
 
@@ -105,8 +105,8 @@ __all__ = [
 def _export_live_model_tables(
     hist: OnlineDraftHistory,
     games: list[dict[str, Any]],
-    team_tiers: Optional[dict[str, str]],
-    tier1_meta_override: Optional[dict[str, dict[str, float]]],
+    team_tiers: Optional[Dict[str, str]],
+    tier1_meta_override: Optional[Dict[str, Dict[str, float]]],
     prod_policy_weights: dict[str, float],
 ) -> dict[str, Any]:
     # Export Final Trained Matrices for Bit-for-Bit Backtest === Live Parity in TypeScript!
@@ -597,9 +597,9 @@ def run_models_and_walkforward_backtest(
     all_champions: list[str],
     eval_start_date: str = "2026-01-01",
     val_2025_start_date: str = "2025-07-01",
-    team_tiers: Optional[dict[str, str]] = None,
-    tier1_meta_override: Optional[dict[str, dict[str, float]]] = None,
-    causal_trace_series_ids: Optional[Union[set[str], tuple[str, ...]]] = None,
+    team_tiers: Optional[Dict[str, str]] = None,
+    tier1_meta_override: Optional[Dict[str, Dict[str, float]]] = None,
+    causal_trace_series_ids: Union[Set[str], Tuple[str, ...], None] = None,
 ) -> dict[str, Any]:
     """
     Execute strict chronological online pass over `games`, recording:
@@ -655,17 +655,17 @@ def run_models_and_walkforward_backtest(
     fit_pool_pre_val: dict[str, list[tuple[np.ndarray, int]]] = {"pick": [], "ban1": [], "ban2": []}
     fit_pool_val_h2: dict[str, list[tuple[np.ndarray, int]]] = {"pick": [], "ban1": [], "ban2": []}
     fit_pool_2026: dict[str, list[tuple[np.ndarray, int]]] = {"pick": [], "ban1": [], "ban2": []}
-    weights_val_2025: Optional[dict[str, float]] = None
-    weights_holdout_2026: Optional[dict[str, float]] = None
-    weights_meta_fit_2025: Optional[dict[str, float]] = None
-    weights_meta_fit_2026: Optional[dict[str, float]] = None
-    weights_meta_role_2025: Optional[dict[str, float]] = None
-    weights_meta_role_2026: Optional[dict[str, float]] = None
+    weights_val_2025: Optional[Dict[str, float]] = None
+    weights_holdout_2026: Optional[Dict[str, float]] = None
+    weights_meta_fit_2025: Optional[Dict[str, float]] = None
+    weights_meta_fit_2026: Optional[Dict[str, float]] = None
+    weights_meta_role_2025: Optional[Dict[str, float]] = None
+    weights_meta_role_2026: Optional[Dict[str, float]] = None
 
     def _fit_v4_policy_dict(
         pools: list[dict[str, list[tuple[np.ndarray, int]]]],
         l2_val: float = 6.0,
-        allowed_feats: Optional[set[str]] = None,
+        allowed_feats: Optional[Set[str]] = None,
     ) -> dict[str, float]:
         merged = dict(POLICY_WEIGHTS) if allowed_feats is None else {k: 0.0 for k in POLICY_WEIGHTS}
         merged["policy_temperature"] = 1.0

@@ -6,7 +6,7 @@ and Calibration Helpers for d-Rift V4.1 Draft Policy & Outcome Models.
 from __future__ import annotations
 
 import math
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
@@ -353,7 +353,7 @@ def _run_causal_feature_ablation(
     fit_pool_pre_val: dict[str, list[tuple[np.ndarray, int]]],
     fit_pool_val_h2: dict[str, list[tuple[np.ndarray, int]]],
     fit_pool_2026: dict[str, list[tuple[np.ndarray, int]]],
-    weights_holdout_2026: Optional[dict[str, float]],
+    weights_holdout_2026: Optional[Dict[str, float]],
     full_2026_top5: float,
     full_2026_ll: float,
     temp_2026_eval: float,
@@ -538,7 +538,7 @@ OUTCOME_FEATURE_NAMES: tuple[str, ...] = (
 def _solve_causal_team_whr_and_srs(
     past_games: list[tuple[Any, str, str, float, float, float]],
     cur_dt: Any,
-    team_tiers: Optional[dict[str, str]] = None,
+    team_tiers: Optional[Dict[str, str]] = None,
     *,
     half_life_days: float = 270.0,
     l2_whr: float = 4.0,
@@ -734,13 +734,13 @@ def _fit_outcome_win_model(
     x_test_rows: list[list[float]],
     y_test_rows: list[float],
     *,
-    series_train: Optional[list[str]] = None,
-    series_test: Optional[list[str]] = None,
-    is_tier1_test: Optional[list[bool]] = None,
-    x_train_h1: Optional[list[list[float]]] = None,
-    y_train_h1: Optional[list[float]] = None,
-    x_val_h2: Optional[list[list[float]]] = None,
-    y_val_h2: Optional[list[float]] = None,
+    series_train: Optional[List[str]] = None,
+    series_test: Optional[List[str]] = None,
+    is_tier1_test: Optional[List[bool]] = None,
+    x_train_h1: Optional[List[List[float]]] = None,
+    y_train_h1: Optional[List[float]] = None,
+    x_val_h2: Optional[List[List[float]]] = None,
+    y_val_h2: Optional[List[float]] = None,
     n_boot: int = 24,
 ) -> tuple[dict[str, float], dict[str, Any], dict[str, Any], dict[str, Any]]:
     feature_names = list(OUTCOME_FEATURE_NAMES)

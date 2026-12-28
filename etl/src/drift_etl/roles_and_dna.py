@@ -11,7 +11,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections import Counter, defaultdict
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional
 
 from .coaching_registry import (
     CoachingRegime,
@@ -117,7 +117,7 @@ def _assign_team_roles_pass1(
     team_roster: list[dict[str, Any]],
     game: dict[str, Any],
     map_side: str,
-    career_priors: Optional[dict[str, dict[str, float]]] = None,
+    career_priors: Optional[Dict[str, Dict[str, float]]] = None,
 ) -> dict[str, str]:
     """
     Assign exact 5 distinct roles (top, jungle, mid, bot, support) using:
@@ -296,7 +296,7 @@ def infer_roles_across_corpus(corpus: IngestedCorpus) -> dict[str, Any]:
 
 def _extract_jungle_path_buckets(
     j_pts: list[tuple[int, float, float]], map_side: str, is_2026: bool
-) -> list[Optional[list[float]]]:
+) -> List[Optional[List[float]]]:
     """Extract 5 chronological averaged (u, v) waypoints for 0:55..3:30 (2026) or 1:30..4:00 (2025)."""
     shift = 0 if is_2026 else 35
     buckets = [
@@ -306,7 +306,7 @@ def _extract_jungle_path_buckets(
         (160 + shift, 195 + shift),
         (200 + shift, 240 + shift),
     ]
-    out: list[Optional[list[float]]] = []
+    out: List[Optional[List[float]]] = []
     for lo, hi in buckets:
         pts_b = [
             normalize_xy(x, y, map_side)
@@ -371,8 +371,8 @@ def extract_per_game_macro_facts(corpus: IngestedCorpus) -> None:
         pbox = g.get("player_box", {})
         dur_min = max(1.0, (g.get("duration_sec") or 0) / 60.0) if (g.get("duration_sec") or 0) > 300 else None
 
-        team_g10_sum: dict[str, Optional[int]] = {}
-        team_g14_sum: dict[str, Optional[int]] = {}
+        team_g10_sum: Dict[str, Optional[int]] = {}
+        team_g14_sum: Dict[str, Optional[int]] = {}
         for tid in tids:
             rpids = [team_role_pid.get((tid, r), "") for r in ROLES]
             if all(pid and pid in gold10 for pid in rpids):
@@ -1747,8 +1747,8 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         closeout_k = closeout_n = 0
         comeback_k = comeback_n = 0
         fwd_list: list[float] = []
-        jpath_top_all: list[list[Optional[list[float]]]] = []
-        jpath_bot_all: list[list[Optional[list[float]]]] = []
+        jpath_top_all: List[List[Optional[List[float]]]] = []
+        jpath_bot_all: List[List[Optional[List[float]]]] = []
 
         blue_g = blue_w = red_g = red_w = fp_g = fp_w = sp_g = sp_w = 0
         jungler_macro: dict[str, Counter[str]] = defaultdict(Counter)

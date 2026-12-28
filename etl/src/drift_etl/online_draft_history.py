@@ -9,7 +9,7 @@ from __future__ import annotations
 import collections
 import math
 from collections import Counter, deque
-from typing import Any, Optional
+from typing import Any, Dict, Optional, Set
 
 import numpy as np
 
@@ -33,7 +33,7 @@ class OnlineDraftHistory:
     Updated ONLY after predicting/evaluating a game, guaranteeing zero future leakage.
     """
 
-    def __init__(self, all_champions: list[str], team_tiers: Optional[dict[str, str]] = None) -> None:
+    def __init__(self, all_champions: list[str], team_tiers: Optional[Dict[str, str]] = None) -> None:
         self.all_champions = sorted(all_champions)
         self.team_tiers = team_tiers or {}
         self.total_games = 0
@@ -659,8 +659,8 @@ class OnlineDraftHistory:
         meta_ban: dict[str, float],
         meta_pres: dict[str, float],
         meta_fp1: dict[str, float],
-        prior_series_bans_by_opp: Optional[set[str]] = None,
-        policy_weights: Optional[dict[str, float]] = None,
+        prior_series_bans_by_opp: Optional[Set[str]] = None,
+        policy_weights: Optional[Dict[str, float]] = None,
     ) -> dict[str, float]:
         """Compute exact un-normalized V4 candidate scores over `available_champs`."""
         pw = policy_weights or POLICY_WEIGHTS

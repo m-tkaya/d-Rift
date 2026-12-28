@@ -96,7 +96,7 @@ def raw_uv(x: float, y: float) -> tuple[float, float]:
     return round(u, 4), round(v, 4)
 
 
-def resolve_data_dir(explicit_dir: Optional[Union[str, Path]] = None) -> Path:
+def resolve_data_dir(explicit_dir: Union[str, Path, None] = None) -> Path:
     if explicit_dir:
         p = Path(explicit_dir).resolve()
     else:
@@ -798,7 +798,7 @@ class IngestedCorpus:
 
 
 def ingest_grid_corpus(
-    data_dir: Optional[Union[str, Path]] = None, max_workers: Optional[int] = None
+    data_dir: Union[str, Path, None] = None, max_workers: Optional[int] = None
 ) -> IngestedCorpus:
     """Load metadata tables and stream all valid LoL series feeds in parallel."""
     root = resolve_data_dir(data_dir)
