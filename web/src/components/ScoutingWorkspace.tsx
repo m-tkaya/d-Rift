@@ -35,7 +35,7 @@ import {
 } from "recharts";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { RiftMacroMap } from "./RiftMacroMap";
-import { Term } from "./Term";
+import { Pp, Term } from "./Term";
 import { TeamSwitcherModal } from "./TeamSwitcherModal";
 import {
   ArchetypeBadge,
@@ -987,7 +987,8 @@ export function ScoutingWorkspace({
                             title="Empirical Bayes shrunk (κ=4 toward player's baseline) win-rate drop when denied — prevents small-sample exaggeration."
                             className="text-[#FB7185] cursor-help"
                           >
-                            −{Math.round((card.wr_drop_when_denied ?? 0) * 100)}pp denied
+                            −{Math.round((card.wr_drop_when_denied ?? 0) * 100)}
+                            <Pp /> denied
                           </span>
                         </div>
 
@@ -1144,7 +1145,8 @@ export function ScoutingWorkspace({
                         }`}
                       >
                         Games 3–5 Δ {fShift.wr_delta >= 0 ? "+" : ""}
-                        {Math.round(fShift.wr_delta * 100)}pp WR
+                        {Math.round(fShift.wr_delta * 100)}
+                        <Pp /> WR
                       </span>
                     ) : null
                   }
@@ -3099,7 +3101,8 @@ export function ScoutingWorkspace({
                       }
                     >
                       {focusedTeam.macro.tournament_calibration.grubs_drift >= 0 ? "+" : ""}
-                      {Math.round(focusedTeam.macro.tournament_calibration.grubs_drift * 100)}pp
+                      {Math.round(focusedTeam.macro.tournament_calibration.grubs_drift * 100)}
+                      <Pp />
                     </strong>
                   </span>
                   <span className="luxury-card rounded-lg px-3 py-1.5">
@@ -3112,7 +3115,8 @@ export function ScoutingWorkspace({
                       }
                     >
                       {focusedTeam.macro.tournament_calibration.dragon_drift >= 0 ? "+" : ""}
-                      {Math.round(focusedTeam.macro.tournament_calibration.dragon_drift * 100)}pp
+                      {Math.round(focusedTeam.macro.tournament_calibration.dragon_drift * 100)}
+                      <Pp />
                     </strong>
                   </span>
                 </div>

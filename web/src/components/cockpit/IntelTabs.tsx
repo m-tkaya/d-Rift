@@ -4,7 +4,7 @@ import React, { memo, useMemo, useState } from "react";
 import { AlertTriangle, ChevronDown, Clock, Layers, ShieldAlert, TrendingUp } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
 import { RiftMacroMap } from "../RiftMacroMap";
-import { Term } from "../Term";
+import { SignedPp, Term } from "../Term";
 import {
   Season16TimerStrip,
   SectionHeading,
@@ -39,11 +39,6 @@ import type {
 type LiveMacroPlanRead = ReturnType<typeof computeLiveMacroPlanRead>;
 type FirstSelectionAdvice = ReturnType<typeof advise2026FirstSelection>;
 type TeamRoleResolution = ReturnType<typeof resolveTeamRolesAndFlex>;
-
-function fmtSignedPp(v: number): string {
-  if (Math.abs(v) < 0.005) return "0.0pp";
-  return `${v > 0 ? "+" : ""}${v.toFixed(1)}pp`;
-}
 
 interface IntelTabsProps {
   ourTeam: TeamDossier;
@@ -457,7 +452,7 @@ export const IntelTabs = memo(function IntelTabs({
                           draftEdge.netDraftEdgePct >= 0 ? "text-[#34D399]" : "text-[#FB7185]"
                         }`}
                       >
-                        {fmtSignedPp(draftEdge.netDraftEdgePct)}
+                        <SignedPp value={draftEdge.netDraftEdgePct} />
                       </span>
                     </div>
                   </div>
@@ -484,7 +479,7 @@ export const IntelTabs = memo(function IntelTabs({
                             val > 0 ? "text-[#34D399]" : val < 0 ? "text-[#FB7185]" : "text-[#64748B]"
                           }`}
                         >
-                          {fmtSignedPp(val)}
+                          <SignedPp value={val} />
                         </span>
                       </div>
                     ))}

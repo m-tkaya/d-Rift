@@ -26,7 +26,7 @@ import {
 import { toast } from "sonner";
 import { ChampAvatar } from "../ChampAvatar";
 import { getTeamTag, TeamCrest } from "../TacticalPrimitives";
-import { Term } from "../Term";
+import { SignedPp, Term } from "../Term";
 import type { LiveRolePressure } from "@/lib/brief-engine";
 import type { DraftEdgeBreakdown } from "@/lib/draft-engine";
 import type { ScrimAwareSuggestion, TurnCalibrationReceipt } from "@/lib/pro-coach";
@@ -39,11 +39,6 @@ import type {
   ShowcaseSeries,
   TeamDossier,
 } from "@/lib/types";
-
-function fmtSignedPp(v: number): string {
-  if (Math.abs(v) < 0.005) return "0.0pp";
-  return `${v > 0 ? "+" : ""}${v.toFixed(1)}pp`;
-}
 
 interface ScoreboardProps {
   ourTeam: TeamDossier;
@@ -454,7 +449,7 @@ export const Scoreboard = memo(function Scoreboard({
                           : "bg-[#FEF2F2] text-[#DC2626]"
                       }`}
                     >
-                      {fmtSignedPp(draftEdge.netDraftEdgePct)} draft
+                      <SignedPp value={draftEdge.netDraftEdgePct} insideButton /> draft
                     </span>
                   )}
                   <Info className="h-3 w-3 text-[#64748B]" />
@@ -523,7 +518,7 @@ export const Scoreboard = memo(function Scoreboard({
                         draftEdge.pregameBreakdown.eloDeltaPct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
                       }`}
                     >
-                      {fmtSignedPp(draftEdge.pregameBreakdown.eloDeltaPct)}
+                      <SignedPp value={draftEdge.pregameBreakdown.eloDeltaPct} />
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3 text-[#475569]">
@@ -533,7 +528,7 @@ export const Scoreboard = memo(function Scoreboard({
                         draftEdge.pregameBreakdown.sideDeltaPct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
                       }`}
                     >
-                      {fmtSignedPp(draftEdge.pregameBreakdown.sideDeltaPct)}
+                      <SignedPp value={draftEdge.pregameBreakdown.sideDeltaPct} />
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3 text-[#475569]">
@@ -557,7 +552,7 @@ export const Scoreboard = memo(function Scoreboard({
                         draftEdge.pregameBreakdown.orderDeltaPct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
                       }`}
                     >
-                      {fmtSignedPp(draftEdge.pregameBreakdown.orderDeltaPct)}
+                      <SignedPp value={draftEdge.pregameBreakdown.orderDeltaPct} />
                     </span>
                   </div>
                   {Math.abs(draftEdge.pregameBreakdown.formDeltaPct ?? 0) >= 0.05 && (
@@ -568,7 +563,7 @@ export const Scoreboard = memo(function Scoreboard({
                           (draftEdge.pregameBreakdown.formDeltaPct ?? 0) >= 0 ? "text-[#059669]" : "text-[#DC2626]"
                         }`}
                       >
-                        {fmtSignedPp(draftEdge.pregameBreakdown.formDeltaPct ?? 0)}
+                        <SignedPp value={draftEdge.pregameBreakdown.formDeltaPct ?? 0} />
                       </span>
                     </div>
                   )}
@@ -582,22 +577,22 @@ export const Scoreboard = memo(function Scoreboard({
                         draftEdge.netDraftEdgePct >= 0 ? "text-[#059669]" : "text-[#DC2626]"
                       }`}
                     >
-                      {fmtSignedPp(draftEdge.netDraftEdgePct)}
+                      <SignedPp value={draftEdge.netDraftEdgePct} />
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3 text-[#475569]">
                     <span>{t(locale, "factor_comfort")}</span>
-                    <span className="shrink-0 font-mono">{fmtSignedPp(draftEdge.factorsPct.comfortForm)}</span>
+                    <span className="shrink-0 font-mono"><SignedPp value={draftEdge.factorsPct.comfortForm} /></span>
                   </div>
                   {Math.abs(draftEdge.factorsPct.compStructure) >= 0.05 && (
                     <div className="flex items-center justify-between gap-3 text-[#475569]">
                       <span>Comp Tempo Harmony</span>
-                      <span className="shrink-0 font-mono">{fmtSignedPp(draftEdge.factorsPct.compStructure)}</span>
+                      <span className="shrink-0 font-mono"><SignedPp value={draftEdge.factorsPct.compStructure} /></span>
                     </div>
                   )}
                   <div className="flex items-center justify-between gap-3 text-[#475569]">
                     <span>{t(locale, "factor_gd14")}</span>
-                    <span className="shrink-0 font-mono">{fmtSignedPp(draftEdge.factorsPct.laneGd14)}</span>
+                    <span className="shrink-0 font-mono"><SignedPp value={draftEdge.factorsPct.laneGd14} /></span>
                   </div>
                   {Math.abs(draftEdge.factorsPct.structuralGuard) >= 0.05 && (
                     <div className="flex items-center justify-between gap-3 border-t border-[#E2E5EC] pt-1.5 font-medium">
@@ -607,7 +602,7 @@ export const Scoreboard = memo(function Scoreboard({
                           draftEdge.factorsPct.structuralGuard > 0 ? "text-[#059669]" : "text-[#DC2626]"
                         }`}
                       >
-                        {fmtSignedPp(draftEdge.factorsPct.structuralGuard)}
+                        <SignedPp value={draftEdge.factorsPct.structuralGuard} />
                       </span>
                     </div>
                   )}

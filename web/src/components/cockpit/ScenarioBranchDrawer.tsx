@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
+import { SignedPp } from "../Term";
 import {
   compareDraftBranches,
   shortTeamLabel,
@@ -60,11 +61,6 @@ interface ScenarioBranchDrawerProps {
   onClose: () => void;
   model: DraftModelBundle;
   locale: Locale;
-}
-
-function fmtSignedPp(v: number): string {
-  if (Math.abs(v) < 0.05) return "0.0pp";
-  return `${v > 0 ? "+" : ""}${v.toFixed(1)}pp`;
 }
 
 export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
@@ -436,7 +432,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                       : "bg-white/[0.06] text-[#CBD5E1]"
                 }`}
               >
-                Prob Δ {fmtSignedPp(comparison.probDeltaPp)}
+                Prob Δ <SignedPp value={comparison.probDeltaPp} zeroThreshold={0.05} />
               </span>
             </div>
           </div>

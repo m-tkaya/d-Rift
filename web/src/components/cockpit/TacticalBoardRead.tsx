@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
+import { Pp } from "../Term";
 import { roleLabel, t } from "@/lib/i18n";
 import {
   computeCrossLaneMapPressure,
@@ -853,7 +854,14 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       }
                       className={`rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tabular-nums ${badgeCls}`}
                     >
-                      {lane.verdictBadge}
+                      {lane.verdictBadge.endsWith("pp") ? (
+                        <>
+                          {lane.verdictBadge.slice(0, -2)}
+                          <Pp insideButton />
+                        </>
+                      ) : (
+                        lane.verdictBadge
+                      )}
                     </span>
                   )}
                 </div>
@@ -1076,7 +1084,6 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             </span>
                           )}
                           <span
-                            title="Elo-adjusted pro win-rate edge (percentage points)"
                             className={`font-semibold ${
                               activeLane.directPro.eloEdgePp >= 0
                                 ? "text-[#7DD3FC]"
@@ -1084,7 +1091,8 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             }`}
                           >
                             {activeLane.directPro.eloEdgePp >= 0 ? "+" : ""}
-                            {activeLane.directPro.eloEdgePp}pp
+                            {activeLane.directPro.eloEdgePp}
+                            <Pp />
                           </span>
                         </div>
                       ) : (

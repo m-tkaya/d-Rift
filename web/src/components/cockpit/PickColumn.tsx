@@ -4,6 +4,7 @@ import React, { memo, useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, Ban, ChevronDown, Film, Flame, Lock, Swords, X } from "lucide-react";
 import { ChampAvatar, ChampSplashBackdrop } from "../ChampAvatar";
 import { OrderBadge, RoleIcon, SideBadge, TeamCrest } from "../TacticalPrimitives";
+import { Pp } from "../Term";
 import { assignPickSlotRoles, ROLES, type ResolvedPickRole } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import type { LaneMatchupRead } from "@/lib/pro-coach";
@@ -765,7 +766,8 @@ export const PickColumn = memo(function PickColumn({
                                     }`}
                                   >
                                     {edge >= 0 ? "+" : ""}
-                                    {edge.toFixed(1)}pp
+                                    {edge.toFixed(1)}
+                                    <Pp />
                                   </span>
                                 );
                               })()}

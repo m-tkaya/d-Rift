@@ -13,6 +13,7 @@ import {
   YAxis,
 } from "recharts";
 import { fmtInt, t } from "@/lib/i18n";
+import { Pp } from "./Term";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type {
   DraftModelBundle,
@@ -324,7 +325,8 @@ export function MethodologyDrawer({
                   {" "}
                   · B={out.bootstrap_b} Series Block-Bootstrap 90% CI mean width{" "}
                   <strong className="font-mono text-[#E4E4E7]">
-                    {(out.bootstrap_mean_ci90_width_pp ?? 0).toFixed(2)}pp
+                    {(out.bootstrap_mean_ci90_width_pp ?? 0).toFixed(2)}
+                    <Pp />
                   </strong>{" "}
                   (SymErr={out.bootstrap_max_symmetry_error ?? 0})
                 </>
@@ -369,7 +371,7 @@ export function MethodologyDrawer({
               ))}
             </div>
             <p className="mt-3 text-[12px] text-[#9A9AA6]">
-              Across all {empirical2026.total_2026_games} official Tier-1 2026 games, Blue map geometry ({(empirical2026.blue.wr * 100).toFixed(1)}% vs {(empirical2026.red.wr * 100).toFixed(1)}%, +{((empirical2026.blue.wr - empirical2026.red.wr) * 100).toFixed(1)}pp) outstrips 1st-Pick priority ({(empirical2026.fp.wr * 100).toFixed(1)}% vs {(empirical2026.sp.wr * 100).toFixed(1)}%, +{((empirical2026.fp.wr - empirical2026.sp.wr) * 100).toFixed(1)}pp).
+              Across all {empirical2026.total_2026_games} official Tier-1 2026 games, Blue map geometry ({(empirical2026.blue.wr * 100).toFixed(1)}% vs {(empirical2026.red.wr * 100).toFixed(1)}%, +{((empirical2026.blue.wr - empirical2026.red.wr) * 100).toFixed(1)}<Pp />) outstrips 1st-Pick priority ({(empirical2026.fp.wr * 100).toFixed(1)}% vs {(empirical2026.sp.wr * 100).toFixed(1)}%, +{((empirical2026.fp.wr - empirical2026.sp.wr) * 100).toFixed(1)}<Pp />).
             </p>
           </section>
 

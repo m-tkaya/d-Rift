@@ -19,7 +19,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
-import { Term } from "./Term";
+import { Pp, Term } from "./Term";
 import { auditProDraftReplay } from "@/lib/draft-engine";
 import { fmtInt, t } from "@/lib/i18n";
 import { buildOfficialVodUrl } from "@/lib/pro-coach";
@@ -333,9 +333,17 @@ export function ProofLab({
                   All 2026 Pro Drafts
                 </h2>
                 <span className="font-mono text-[10.5px] font-semibold text-[#34D399] tabular-nums">
-                  {na.patch_meta_open_role
-                    ? `+${((na.draftedge_full.top5 - na.patch_meta_open_role.top5) * 100).toFixed(1)}pp vs Meta+Role`
-                    : `+${((na.draftedge_full.top5 - na.patch_meta_only.top5) * 100).toFixed(1)}pp vs meta`}
+                  {na.patch_meta_open_role ? (
+                    <>
+                      +{((na.draftedge_full.top5 - na.patch_meta_open_role.top5) * 100).toFixed(1)}
+                      <Pp /> vs Meta+Role
+                    </>
+                  ) : (
+                    <>
+                      +{((na.draftedge_full.top5 - na.patch_meta_only.top5) * 100).toFixed(1)}
+                      <Pp /> vs meta
+                    </>
+                  )}
                 </span>
               </div>
               <HorizontalComparisonBar
@@ -371,9 +379,17 @@ export function ProofLab({
                   Fearless Games 3–5
                 </h2>
                 <span className="font-mono text-[10.5px] font-semibold text-[#34D399] tabular-nums">
-                  {na.patch_meta_open_role
-                    ? `+${((na.draftedge_full.fearless_g3_plus_top5 - na.patch_meta_open_role.fearless_g3_plus_top5) * 100).toFixed(1)}pp vs Meta+Role`
-                    : `+${((na.draftedge_full.fearless_g3_plus_top5 - na.patch_meta_only.fearless_g3_plus_top5) * 100).toFixed(1)}pp vs meta`}
+                  {na.patch_meta_open_role ? (
+                    <>
+                      +{((na.draftedge_full.fearless_g3_plus_top5 - na.patch_meta_open_role.fearless_g3_plus_top5) * 100).toFixed(1)}
+                      <Pp /> vs Meta+Role
+                    </>
+                  ) : (
+                    <>
+                      +{((na.draftedge_full.fearless_g3_plus_top5 - na.patch_meta_only.fearless_g3_plus_top5) * 100).toFixed(1)}
+                      <Pp /> vs meta
+                    </>
+                  )}
                 </span>
               </div>
               <HorizontalComparisonBar
@@ -425,11 +441,11 @@ export function ProofLab({
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11.5px] tabular-nums">
                     <span className="rounded-lg border border-[#10B981]/30 bg-[#10B981]/12 px-2.5 py-1 text-[#6EE7B7]">
                       Top-3 <strong>{(br.sheet_rerank_v4_top3 * 100).toFixed(1)}%</strong>{" "}
-                      <span className="text-[#94A3B8]">(+{liftT3.toFixed(1)}pp)</span>
+                      <span className="text-[#94A3B8]">(+{liftT3.toFixed(1)}<Pp />)</span>
                     </span>
                     <span className="rounded-lg border border-[#3B82F6]/30 bg-[#3B82F6]/12 px-2.5 py-1 text-[#93C5FD]">
                       Top-5 <strong>{(br.sheet_rerank_v4_top5 * 100).toFixed(1)}%</strong>{" "}
-                      <span className="text-[#94A3B8]">(+{liftT5.toFixed(1)}pp)</span>
+                      <span className="text-[#94A3B8]">(+{liftT5.toFixed(1)}<Pp />)</span>
                     </span>
                   </div>
                 </div>
@@ -547,7 +563,8 @@ export function ProofLab({
                             row.delta_top5_pp > 0 ? "text-[#FCA5A5]" : "text-[#94A3B8]"
                           }
                         >
-                          ({row.delta_top5_pp > 0 ? `−${row.delta_top5_pp.toFixed(2)}` : `+${Math.abs(row.delta_top5_pp).toFixed(2)}`}pp)
+                          ({row.delta_top5_pp > 0 ? `−${row.delta_top5_pp.toFixed(2)}` : `+${Math.abs(row.delta_top5_pp).toFixed(2)}`}
+                          <Pp />)
                         </span>
                       </div>
                       <div className="text-[10px] text-[#94A3B8]">
@@ -1056,7 +1073,8 @@ export function ProofLab({
                 <div className="text-[#E2E8F0]">
                   Mean 90% CI width{" "}
                   <strong className="text-white">
-                    {(out.bootstrap_mean_ci90_width_pp ?? 0).toFixed(2)}pp
+                    {(out.bootstrap_mean_ci90_width_pp ?? 0).toFixed(2)}
+                    <Pp />
                   </strong>{" "}
                   {out.bootstrap_ensemble_logloss !== undefined && (
                     <span className="text-[#94A3B8]">
@@ -1249,7 +1267,8 @@ export function ProofLab({
                     {(em26.early_gold_lead_14m.accuracy * 100).toFixed(1)}%
                   </span>
                   <span className="rounded-md border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
-                    +{((em26.early_gold_lead_14m.accuracy - em26.early_gold_lead_14m.baseline_side_accuracy) * 100).toFixed(1)}pp vs Map Side
+                    +{((em26.early_gold_lead_14m.accuracy - em26.early_gold_lead_14m.baseline_side_accuracy) * 100).toFixed(1)}
+                    <Pp /> vs Map Side
                   </span>
                 </div>
                 {em26.early_gold_lead_14m.baseline_elo_side_accuracy !== undefined && (
@@ -1260,7 +1279,13 @@ export function ProofLab({
                           (em26.early_gold_lead_14m.accuracy -
                             em26.early_gold_lead_14m.baseline_elo_side_accuracy) *
                           100;
-                        return `${diff >= 0 ? "+" : ""}${diff.toFixed(1)}pp vs Elo+Side (${(em26.early_gold_lead_14m.baseline_elo_side_accuracy * 100).toFixed(1)}%)`;
+                        return (
+                          <>
+                            {diff >= 0 ? "+" : ""}
+                            {diff.toFixed(1)}
+                            <Pp /> vs Elo+Side ({(em26.early_gold_lead_14m.baseline_elo_side_accuracy * 100).toFixed(1)}%)
+                          </>
+                        );
                       })()}
                     </span>
                     {em26.early_gold_lead_14m.baseline_elo_side_logloss !== undefined && (

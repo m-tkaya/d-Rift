@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
+import { Pp } from "./Term";
 import { ROLES } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
@@ -417,7 +418,8 @@ export function PatchIntelDrawer({
                             </div>
                           </div>
                           <span className="shrink-0 rounded bg-[#10B981]/18 px-2 py-0.5 font-mono text-[11px] font-bold text-[#34D399]">
-                            +{Math.round(r.delta * 100)}pp
+                            +{Math.round(r.delta * 100)}
+                            <Pp insideButton />
                           </span>
                         </button>
                       ))}
@@ -469,7 +471,8 @@ export function PatchIntelDrawer({
                             </div>
                           </div>
                           <span className="shrink-0 rounded bg-[#E5485E]/15 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FB7185]">
-                            {Math.round(f.delta * 100)}pp
+                            {Math.round(f.delta * 100)}
+                            <Pp insideButton />
                           </span>
                         </button>
                       ))}

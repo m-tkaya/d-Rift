@@ -11,6 +11,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
+import { Pp } from "../Term";
 import type { LaneMatchupRead, OpponentFlexVerdict, OpponentLockInIntel } from "@/lib/pro-coach";
 import { roleLabel } from "@/lib/i18n";
 import type { DraftModelBundle, DraftTurnSlot, Locale, TeamDossier } from "@/lib/types";
@@ -324,9 +325,15 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                             </strong>
                           </span>
                           <span className="rounded bg-white border border-[#A7F3D0] px-1.5 py-px font-mono text-[10px] font-semibold text-[#047857] tabular-nums">
-                            {matchedLane.directPro && matchedLane.directPro.games >= 1
-                              ? `${matchedLane.directPro.eloEdgePp >= 0 ? "+" : ""}${matchedLane.directPro.eloEdgePp}pp · ${matchedLane.directPro.games}g H2H`
-                              : matchedLane.verdictBadge}
+                            {matchedLane.directPro && matchedLane.directPro.games >= 1 ? (
+                              <>
+                                {matchedLane.directPro.eloEdgePp >= 0 ? "+" : ""}
+                                {matchedLane.directPro.eloEdgePp}
+                                <Pp /> · {matchedLane.directPro.games}g H2H
+                              </>
+                            ) : (
+                              matchedLane.verdictBadge
+                            )}
                           </span>
                         </div>
                       );

@@ -11,6 +11,11 @@ test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Au
     await expect(metaOpenRoleBars).toHaveCount(2); // All 2026 Pro Drafts + Fearless Games 3-5
     await expect(page.locator("main")).toContainText("Team Habits");
     await expect(page.locator("main")).toContainText("Patch Meta");
+
+    // Hovering any `pp` badge reveals the Percentage Points plain-language tooltip
+    const firstPp = page.locator("main").getByText("pp", { exact: true }).first();
+    await firstPp.hover();
+    await expect(page.getByRole("tooltip")).toContainText("Percentage Points (pp)");
   });
 
   test("22. discloses BOTH Tier-1 2026 (n=400) and All 2026 (n=444) LogLoss plus B=24 Block-Bootstrap CI", async ({

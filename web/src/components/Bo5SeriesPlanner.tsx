@@ -26,6 +26,7 @@ import {
 import { toast } from "sonner";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { SectionHeading, StageReveal, TeamCrest } from "./TacticalPrimitives";
+import { Pp } from "./Term";
 import { computeFearlessRoleCliff } from "@/lib/brief-engine";
 import {
   autoFillBo5Series,
@@ -789,7 +790,8 @@ export function Bo5SeriesPlanner({
                 </span>
               )}
               <span className="text-[#6EE7B7]">
-                · 4 Scrims −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}pp
+                · 4 Scrims −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}
+                <Pp insideButton />
               </span>
               <ArrowDown className="h-3 w-3 text-[#7DD3FC]" />
             </button>
@@ -1514,7 +1516,8 @@ export function Bo5SeriesPlanner({
                     <span className="text-[#64748B]">→</span>
                     <strong className="text-[#34D399]">{scrimPrescription.projectedTeamG45RiskPct.toFixed(1)}%</strong>
                     <span className="rounded bg-[#10B981]/25 px-1.5 py-0.5 font-bold text-[#6EE7B7]">
-                      −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}pp
+                      −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}
+                      <Pp />
                     </span>
                   </div>
 
@@ -1595,7 +1598,8 @@ export function Bo5SeriesPlanner({
 
                       <div className="text-right font-mono tabular-nums shrink-0">
                         <div className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 text-[11px] font-bold text-[#34D399]">
-                          −{item.riskReductionPp.toFixed(1)}pp risk
+                          −{item.riskReductionPp.toFixed(1)}
+                          <Pp /> risk
                         </div>
                         <div className="mt-0.5 text-[9.5px] text-[#94A3B8]">
                           lane · {item.currentGames}g now · {item.patchPresencePct.toFixed(0)}% meta

@@ -16,7 +16,8 @@ export type GlossaryTermId =
   | "presence"
   | "kp"
   | "h2h"
-  | "blind_counter";
+  | "blind_counter"
+  | "pp";
 
 export interface GlossaryEntry {
   shortEn: string;
@@ -88,6 +89,10 @@ export const GLOSSARY: Record<GlossaryTermId, GlossaryEntry> = {
   blind_counter: {
     shortEn: "Blind vs. Counter Picks",
     descEn: "How many times the champion was picked before (Blind) versus after (Counter) the opposing laner in the same role.",
+  },
+  pp: {
+    shortEn: "Percentage Points (pp)",
+    descEn: "Direct difference between two percentages (e.g. 50% → 55% = +5pp, not 5% of 50%).",
   },
 };
 

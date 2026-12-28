@@ -22,7 +22,7 @@ import {
 } from "recharts";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { isTeamTagRedundant, SectionHeading, SegmentedTabs, StageReveal, TeamCrest } from "./TacticalPrimitives";
-import { Term } from "./Term";
+import { Pp, Term } from "./Term";
 import { ROLES } from "@/lib/draft-engine";
 import { filterFilmPerspectiveRows } from "@/lib/film-room";
 import { archetypeLabel, roleLabel, t } from "@/lib/i18n";
@@ -1992,7 +1992,8 @@ export function PlayerIntelligenceView({
                           </div>
                           <div className="text-[9.5px] text-[#38BDF8]">
                             Elo {lc.elo_edge >= 0 ? "+" : ""}
-                            {Math.round(lc.elo_edge * 100)}pp
+                            {Math.round(lc.elo_edge * 100)}
+                            <Pp />
                           </div>
                         </div>
                         <button
@@ -2054,7 +2055,8 @@ export function PlayerIntelligenceView({
                           </div>
                           <div className="text-[9.5px] text-[#7DD3FC]">
                             Elo {lc.elo_edge >= 0 ? "+" : ""}
-                            {Math.round(lc.elo_edge * 100)}pp
+                            {Math.round(lc.elo_edge * 100)}
+                            <Pp />
                           </div>
                         </div>
                         <button
@@ -2111,7 +2113,8 @@ export function PlayerIntelligenceView({
                         <div className="font-semibold text-[#7DD3FC]">{d.lift.toFixed(2)}× lift</div>
                         <div className={d.elo_edge >= 0 ? "text-[9.5px] text-[#34D399]" : "text-[9.5px] text-[#FB7185]"}>
                           Elo {d.elo_edge >= 0 ? "+" : ""}
-                          {Math.round(d.elo_edge * 100)}pp
+                          {Math.round(d.elo_edge * 100)}
+                          <Pp insideButton />
                         </div>
                       </div>
                     </button>
