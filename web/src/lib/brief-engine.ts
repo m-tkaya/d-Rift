@@ -437,7 +437,14 @@ export function buildOpponentBrief({
     const w90 = primaryDenial.wilson_90 ?? wilsonInterval90(k1, n1);
     const grade = gradeFromSample(n1);
 
-    const allValidFallbacks = (primaryDenial.when_burned_fallbacks ?? [])
+    const l1 = Math.max(0, n1 - k1);
+    const withoutPct =
+      primaryDenial.without_wr !== undefined ? Math.round(primaryDenial.without_wr * 100) : null;
+    const withoutN = primaryDenial.without_n ?? 0;
+
+    // Preserve true pick-frequency order (#1 -> #3) including losing pivots (<50% WR)
+    // so coaches see both dangerous backups (e.g. Sylas 4W-0L) and weak fallbacks (e.g. Cassiopeia 1W-2L).
+    const rawFallbacks = (primaryDenial.when_burned_fallbacks ?? [])
       .filter((fb) => Boolean(fb.champion) && fb.games > 0)
       .slice(0, 3)
       .map((fb) => ({
@@ -448,20 +455,33 @@ export function buildOpponentBrief({
         forChampion: primaryDenial.champion!,
         playerName: primaryDenial.player_name,
       }));
-    const winningFallbacks = allValidFallbacks.filter((fb) => fb.wr >= 0.5);
-    const rawFallbacks = winningFallbacks.length > 0 ? winningFallbacks : allValidFallbacks.filter((fb) => fb.games >= 2);
     const topFallback = rawFallbacks[0];
     const topFbLosses = topFallback ? Math.max(0, topFallback.games - topFallback.wins) : 0;
+    const dangerBackupIdx = rawFallbacks.findIndex(
+      (fb, idx) => idx > 0 && fb.games >= 3 && fb.wr >= 0.75
+    );
+    const dangerBackup = dangerBackupIdx > 0 ? rawFallbacks[dangerBackupIdx] : null;
+    const dangerBackupLosses = dangerBackup ? Math.max(0, dangerBackup.games - dangerBackup.wins) : 0;
+    const dangerClause = dangerBackup
+      ? ` — watch #${dangerBackupIdx + 1} ${dangerBackup.champion} (${dangerBackup.wins}W–${dangerBackupLosses}L, ${Math.round(dangerBackup.wr * 100)}% WR; prep an answer or 2nd ban)`
+      : "";
     const fallbackNote = topFallback
       ? topFallback.wr >= 0.5
-        ? ` When denied, ${primaryDenial.player_name} pivots to ${topFallback.champion} (${topFallback.wins}–${topFbLosses}, ${Math.round(topFallback.wr * 100)}% WR).`
-        : ` When denied, ${primaryDenial.player_name} drops onto ${topFallback.champion} (${topFallback.wins}–${topFbLosses}, ${Math.round(topFallback.wr * 100)}% WR).`
+        ? ` When denied, ${primaryDenial.player_name}'s #1 backup is ${topFallback.champion} (${topFallback.wins}W–${topFbLosses}L, ${Math.round(topFallback.wr * 100)}%)${dangerClause}.`
+        : ` When denied, ${primaryDenial.player_name} drops onto #1 backup ${topFallback.champion} (${topFallback.wins}W–${topFbLosses}L, ${Math.round(topFallback.wr * 100)}%)${dangerClause}.`
       : "";
     const primaryPres = model.champions[primaryDenial.champion]?.patch_presence ?? 0;
     const metaBridgeNote =
       primaryPres < 0.15
         ? " (Off-meta target denial — prioritize active-patch OPs first on Turn 1 unless opponent shows this look.)"
         : "";
+
+    const withoutClause =
+      dropPp >= 5 && withoutPct !== null && withoutN >= 3
+        ? ` vs ${withoutPct}% in ${withoutN}g without ${primaryDenial.champion}, −${dropPp}pp EB-adj.`
+        : dropPp >= 5
+          ? `, −${dropPp}pp team WR without it`
+          : "";
 
     const champs = [primaryDenial.champion];
     let headline: string;
@@ -471,15 +491,16 @@ export function buildOpponentBrief({
       champs.push(secondaryDenial.champion);
       const k2 = secondaryDenial.with_k ?? 0;
       const n2 = secondaryDenial.with_n ?? 1;
+      const l2 = Math.max(0, n2 - k2);
       const wr2 = Math.round((secondaryDenial.with_wr ?? k2 / n2) * 100);
       const r1 = fullRoleName(primaryDenial.role);
       const r2 = fullRoleName(secondaryDenial.role);
 
       headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} & ${secondaryDenial.player_name}'s ${secondaryDenial.champion}`;
-      detail = `${primaryDenial.player_name} is ${k1}/${n1} (${wr1}% win rate${dropPp >= 5 ? `, team drops −${dropPp}pp when denied` : ""}) on ${primaryDenial.champion}, and ${secondaryDenial.player_name} is ${k2}/${n2} (${wr2}%) on ${secondaryDenial.champion}. Removing both immediately squeezes ${oppTeam.team_name}'s ${r1}–${r2} comfort.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${secondaryDenial.player_name !== primaryDenial.player_name ? crossEraTag(secondaryDenial.player_name) : ""}${n1 < 8 ? " (Low sample)" : ""}`;
+      detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR${withoutClause}) on ${primaryDenial.champion}, and ${secondaryDenial.player_name} is ${k2}W–${l2}L (${wr2}%) on ${secondaryDenial.champion}. Removing both squeezes ${oppTeam.team_name}'s ${r1}–${r2} comfort.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${secondaryDenial.player_name !== primaryDenial.player_name ? crossEraTag(secondaryDenial.player_name) : ""}${n1 < 8 ? " (Low sample)" : ""}`;
     } else {
       headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} in Phase 1`;
-      detail = `${primaryDenial.player_name} holds ${k1}/${n1} (${wr1}% win rate) on ${primaryDenial.champion}${dropPp >= 5 ? `, and ${oppTeam.team_name}'s win rate drops ${dropPp}pp when it is denied` : ""}.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${n1 < 8 ? " (Low sample)" : ""}`;
+      detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR${withoutClause}) on ${primaryDenial.champion}.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${n1 < 8 ? " (Low sample)" : ""}`;
     }
 
     const secondaryGroup: EvidenceSecondaryGroup | undefined =
@@ -654,11 +675,12 @@ export function buildOpponentBrief({
       ? ` ${secondProtect.player_name}'s ${secondProtect.champion} (${Math.round(secondProtect.ban_against_rate * 100)}%) is your backup protection priority.`
       : "";
 
+    const topWrPct = Math.round(topProtect.player_wr * 100);
     items.push({
       kind: "protect",
       tag: "PROTECT",
       headline: `Protect ${topProtect.player_name}'s ${topProtect.champion} early`,
-      detail: `Opponents target-ban ${topProtect.champion} in ${ratePct}% of games (${topProtect.banned_against_k}/${topProtect.games_n}, +${excessPp}pp above global meta). Take it on 1st Pick or lock it early if left open.${secondNote}`,
+      detail: `Across all opponents, teams target-ban ${topProtect.champion} in ${ratePct}% of games (${topProtect.banned_against_k}/${topProtect.games_n}, +${excessPp}pp vs global meta; ${topProtect.player_name} ${topWrPct}% WR). Take it on 1st Pick or lock it early if left open.${secondNote}`,
       champions: protectChamps,
       evidence: {
         k: topProtect.banned_against_k,

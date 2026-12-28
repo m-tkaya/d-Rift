@@ -122,38 +122,32 @@ const KIND_STYLE: Record<
     Icon: React.ComponentType<{ className?: string }>;
     pillCls: string;
     iconCls: string;
-    rowAccentCls: string;
   }
 > = {
   ban: {
     Icon: Ban,
     pillCls: "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]",
     iconCls: "text-[#B91C1C]",
-    rowAccentCls: "broadcast-row-hover transition-colors",
   },
   protect: {
     Icon: Shield,
     pillCls: "bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]",
     iconCls: "text-[#1D4ED8]",
-    rowAccentCls: "broadcast-row-hover transition-colors",
   },
   side: {
     Icon: ArrowLeftRight,
     pillCls: "bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]",
     iconCls: "text-[#D97706]",
-    rowAccentCls: "broadcast-row-hover transition-colors",
   },
   macro: {
     Icon: Compass,
     pillCls: "bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]",
     iconCls: "text-[#059669]",
-    rowAccentCls: "broadcast-row-hover transition-colors",
   },
   fearless: {
     Icon: Flame,
     pillCls: "bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]",
     iconCls: "text-[#7C3AED]",
-    rowAccentCls: "broadcast-row-hover transition-colors",
   },
 };
 
@@ -743,7 +737,7 @@ export function PrepBrief({
             return (
               <div
                 key={item.kind}
-                className={`flex flex-col md:flex-row md:items-center justify-between gap-3 px-5 py-2.5 sm:px-6 hover:bg-[#F8F9FB] transition-colors ${style.rowAccentCls}`}
+                className="flex flex-col md:flex-row md:items-center justify-between gap-3 px-5 py-2.5 sm:px-6 broadcast-row-hover transition-colors"
               >
                 <div className="flex items-start gap-3.5 min-w-0 flex-1">
                   {/* Category Tag + Avatars */}
@@ -805,11 +799,24 @@ export function PrepBrief({
                     {item.kind === "ban" && item.fallbacks && item.fallbacks.length > 0 && (
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wide text-[#64748B]">
-                          If banned → pivots to:
+                          When {item.fallbacks[0].forChampion} is gone (#1→#{Math.min(3, item.fallbacks.length)}):
                         </span>
-                        {item.fallbacks.slice(0, 3).map((fb) => {
+                        {item.fallbacks.slice(0, 3).map((fb, fbIdx) => {
                           const wrPct = Math.round(fb.wr * 100);
                           const losses = Math.max(0, fb.games - fb.wins);
+                          const isDanger = !isSelfScout && wrPct >= 70 && fb.games >= 3;
+                          const isGood = !isSelfScout && wrPct < 45;
+                          const recordCls = isSelfScout
+                            ? wrPct >= 60
+                              ? "text-[#047857] font-semibold"
+                              : wrPct < 45
+                                ? "text-[#DC2626] font-semibold"
+                                : "text-[#475569]"
+                            : isDanger
+                              ? "text-[#DC2626] font-bold"
+                              : isGood
+                                ? "text-[#047857] font-semibold"
+                                : "text-[#475569]";
                           return (
                             <button
                               key={`${fb.playerName}-${fb.champion}`}
@@ -822,9 +829,18 @@ export function PrepBrief({
                                   teamName: item.evidence.teamName || briefOppTeam.team_name,
                                 })
                               }
-                              title={`${fb.playerName} fallback when ${fb.forChampion} is banned (${fb.wins}–${losses}, ${wrPct}%)`}
-                              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#D8DCE6] bg-[#F8F9FB] px-2 py-0.5 text-[11px] font-medium text-[#0F172A] hover:border-[#1D4ED8]/60 hover:bg-[#EFF6FF] cursor-pointer tabular-nums"
+                              title={`#${fbIdx + 1} backup when ${fb.forChampion} is banned/burned: ${fb.games}g (${fb.wins}W–${losses}L, ${wrPct}% WR)`}
+                              className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-medium text-[#0F172A] cursor-pointer tabular-nums ${
+                                isDanger
+                                  ? "border-[#FECACA] bg-[#FEF2F2]"
+                                  : isGood
+                                    ? "border-[#A7F3D0] bg-[#ECFDF5]"
+                                    : "border-[#D8DCE6] bg-[#F8F9FB] hover:border-[#1D4ED8]/60"
+                              }`}
                             >
+                              <span className="font-mono text-[9.5px] font-bold text-[#64748B]">
+                                #{fbIdx + 1}
+                              </span>
                               <ChampAvatar
                                 name={fb.champion}
                                 ddKey={model.champions[fb.champion]?.dd_key}
@@ -832,16 +848,8 @@ export function PrepBrief({
                                 className="!h-4 !w-4"
                               />
                               <span className="font-semibold">{fb.champion}</span>
-                              <span
-                                className={`font-mono text-[10.5px] ${
-                                  wrPct >= 60
-                                    ? "text-[#047857] font-semibold"
-                                    : wrPct < 45
-                                      ? "text-[#B91C1C]"
-                                      : "text-[#475569]"
-                                }`}
-                              >
-                                {fb.wins}–{losses} ({wrPct}%)
+                              <span className={`font-mono text-[10.5px] ${recordCls}`}>
+                                {fb.wins}W–{losses}L ({wrPct}%)
                               </span>
                             </button>
                           );

@@ -30,13 +30,11 @@ import {
 import { Toaster, toast } from "sonner";
 import { DRiftLogo } from "./DRiftLogo";
 import { DraftCockpitView } from "./DraftCockpitView";
-import { EvidenceDrawer } from "./EvidenceDrawer";
 import { PanelErrorBoundary } from "./PanelErrorBoundary";
 import type { PlayerLabExternalFocus } from "./PlayerIntelligenceView";
 import { PrepBrief } from "./PrepBrief";
 import { PrintableStageSheet } from "./PrintableStageSheet";
 import { getTeamTag, StageReveal, TeamCrest } from "./TacticalPrimitives";
-import { TeamSwitcherModal } from "./TeamSwitcherModal";
 
 function WorkspaceSkeleton() {
   return (
@@ -65,6 +63,14 @@ const ChampionFilmRoomModal = dynamic(
 );
 const CommandSearchModal = dynamic(
   () => import("./CommandSearchModal").then((m) => m.CommandSearchModal),
+  { ssr: false }
+);
+const EvidenceDrawer = dynamic(
+  () => import("./EvidenceDrawer").then((m) => m.EvidenceDrawer),
+  { ssr: false }
+);
+const TeamSwitcherModal = dynamic(
+  () => import("./TeamSwitcherModal").then((m) => m.TeamSwitcherModal),
   { ssr: false }
 );
 const GuidedTour = dynamic(

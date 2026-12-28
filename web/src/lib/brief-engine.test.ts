@@ -667,4 +667,26 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(zeu5Ban.champions.length).toBeGreaterThan(0);
     expect(ourTopComfort.has(zeu5Ban.champions[0])).toBe(false);
   });
+
+  it("Prep Brief BAN card preserves all 3 frequency-ordered backups (including <50% pivots), flags high-WR backup danger, and clarifies Protect scope", () => {
+    const items = buildOpponentBrief({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      teamsIndex,
+      locale: "en",
+    });
+
+    const ban = items.find((i) => i.kind === "ban")!;
+    // All 3 real Ryze-denied pivots preserved in pick-frequency order: #1 Akali (5g), #2 Sylas (4g), #3 Cassiopeia (3g, 33% WR)
+    expect(ban.fallbacks?.map((f) => f.champion)).toEqual(["Akali", "Sylas", "Cassiopeia"]);
+    expect(ban.detail).toContain("7W–1L");
+    expect(ban.detail).toContain("without Ryze");
+    expect(ban.detail).toContain("When denied,");
+    expect(ban.detail).toContain("#1 backup is Akali");
+    expect(ban.detail).toContain("#2 Sylas (4W–0L, 100% WR");
+
+    const protect = items.find((i) => i.kind === "protect")!;
+    expect(protect.detail).toContain("Across all opponents");
+  });
 });
