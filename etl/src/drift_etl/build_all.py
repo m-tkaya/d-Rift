@@ -18,7 +18,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Optional, Union
 
 # Support both `python -m drift_etl.build_all` AND direct script execution (`python etl/src/drift_etl/build_all.py`)
 if globals().get("__package__") in (None, ""):
@@ -100,7 +100,7 @@ def _extract_obj_timeline(g: dict[str, Any]) -> list[list[Any]]:
 
 def _build_patch_and_tournament_intel(
     games: list[dict[str, Any]],
-    team_tiers: Optional[Dict[str, str]] = None,
+    team_tiers: Optional[dict] = None,
 ) -> dict[str, Any]:
     """
     Build empirical Patch-to-Patch Meta Shift & Tournament Patch Progression bundle (`patch_intel.json`, ~24 KB).
@@ -369,8 +369,8 @@ def _build_patch_and_tournament_intel(
 
 def _extract_showcase_series_excerpts(
     games: list[dict[str, Any]],
-    causal_replay_traces: Optional[Dict[str, List[Dict[str, Any]]]] = None,
-    team_name_by_id: Optional[Dict[str, str]] = None,
+    causal_replay_traces: Optional[dict] = None,
+    team_name_by_id: Optional[dict] = None,
 ) -> list[dict[str, Any]]:
     by_sid: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for g in games:
@@ -480,7 +480,7 @@ def _extract_showcase_series_excerpts(
 
 def _build_local_match_film_cache(
     games: list[dict[str, Any]],
-    team_name_by_id: Optional[Dict[str, str]] = None,
+    team_name_by_id: Optional[dict] = None,
 ) -> dict[str, Any]:
     """
     Build integer-indexed full-corpus Match Film Room cache for gitignored `web/.local-data/match_film.json`.

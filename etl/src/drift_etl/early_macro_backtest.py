@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import collections
 import math
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 
 import numpy as np
 
@@ -79,7 +79,7 @@ def _recency_mean(
 class CausalMacroState:
     """Online accumulator of strictly past (`< t_game`) macro telemetry."""
 
-    def __init__(self, team_tiers: Optional[Dict[str, str]] = None) -> None:
+    def __init__(self, team_tiers: Optional[dict] = None) -> None:
         self.team_tiers = team_tiers or {}
         self.team_elo: dict[str, float] = {}
 
@@ -185,7 +185,7 @@ class CausalMacroState:
         team_gd14_diff = (gd1_hist - gd2_hist) / 1000.0
 
         # 2. Early gold lead @ 14m (symmetric Team 1 > 0)
-        gd14_row: Optional[Dict[str, Any]] = None
+        gd14_row: Optional[dict] = None
         t1_gd14 = m1.get("gd14")
         if t1_gd14 is not None and t1_gd14 != 0:
             y_gd = 1.0 if float(t1_gd14) > 0.0 else 0.0
@@ -217,7 +217,7 @@ class CausalMacroState:
             }
 
         # 3. First Dragon control (symmetric Team 1 secures First Dragon)
-        fd_row: Optional[Dict[str, Any]] = None
+        fd_row: Optional[dict] = None
         t1_fd = bool(m1.get("first_dragon"))
         t2_fd = bool(m2.get("first_dragon"))
         if t1_fd != t2_fd:
@@ -402,7 +402,7 @@ def run_early_macro_walkforward_backtest(
     *,
     eval_start_date: str = "2026-01-01",
     val_2025_start_date: str = "2025-07-01",
-    team_tiers: Optional[Dict[str, str]] = None,
+    team_tiers: Optional[dict] = None,
 ) -> dict[str, Any]:
     """
     Run strictly causal post-draft early-game macro walk-forward backtests on BOTH

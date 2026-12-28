@@ -117,7 +117,7 @@ def _assign_team_roles_pass1(
     team_roster: list[dict[str, Any]],
     game: dict[str, Any],
     map_side: str,
-    career_priors: Optional[Dict[str, Dict[str, float]]] = None,
+    career_priors: Optional[dict] = None,
 ) -> dict[str, str]:
     """
     Assign exact 5 distinct roles (top, jungle, mid, bot, support) using:
@@ -296,7 +296,7 @@ def infer_roles_across_corpus(corpus: IngestedCorpus) -> dict[str, Any]:
 
 def _extract_jungle_path_buckets(
     j_pts: list[tuple[int, float, float]], map_side: str, is_2026: bool
-) -> List[Optional[List[float]]]:
+) -> List[Optional[list]]:
     """Extract 5 chronological averaged (u, v) waypoints for 0:55..3:30 (2026) or 1:30..4:00 (2025)."""
     shift = 0 if is_2026 else 35
     buckets = [
@@ -306,7 +306,7 @@ def _extract_jungle_path_buckets(
         (160 + shift, 195 + shift),
         (200 + shift, 240 + shift),
     ]
-    out: List[Optional[List[float]]] = []
+    out: List[Optional[list]] = []
     for lo, hi in buckets:
         pts_b = [
             normalize_xy(x, y, map_side)
@@ -1747,8 +1747,8 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         closeout_k = closeout_n = 0
         comeback_k = comeback_n = 0
         fwd_list: list[float] = []
-        jpath_top_all: List[List[Optional[List[float]]]] = []
-        jpath_bot_all: List[List[Optional[List[float]]]] = []
+        jpath_top_all: List[List[Optional[list]]] = []
+        jpath_bot_all: List[List[Optional[list]]] = []
 
         blue_g = blue_w = red_g = red_w = fp_g = fp_w = sp_g = sp_w = 0
         jungler_macro: dict[str, Counter[str]] = defaultdict(Counter)
