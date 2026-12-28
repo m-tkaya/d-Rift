@@ -2708,7 +2708,7 @@ export interface FiveAxisCompAudit {
   redFlags: Array<{ side: "our" | "opp"; label: string }>;
   tacticalAdvisories?: Array<{
     side: "our" | "opp";
-    kind: "anti_heal" | "anti_shield";
+    kind: "anti_heal" | "anti_shield" | "anti_dash" | "cleanse_tax";
     label: string;
   }>;
   synergyAudit?: CompSynergyComparison;
@@ -2794,6 +2794,86 @@ const HIGH_MOBILITY_THREATS = new Set<string>([
   "Zeri",
 ]);
 
+const HARD_ANTI_DASH_CHAMPS = new Set<string>([
+  "Poppy",
+  "Taliyah",
+  "Renata Glasc",
+  "Janna",
+]);
+
+const ANTI_DASH_WALL_CHAMPS = new Set<string>([
+  ...HARD_ANTI_DASH_CHAMPS,
+  "Braum",
+  "Milio",
+  "Azir",
+  "Gragas",
+]);
+
+const DASH_DIVE_COMMIT_CHAMPS = new Set<string>([
+  "Akali",
+  "Alistar",
+  "Ambessa",
+  "Camille",
+  "Diana",
+  "Irelia",
+  "Jarvan IV",
+  "Jax",
+  "Kai'Sa",
+  "Lee Sin",
+  "Leona",
+  "Nautilus",
+  "Nocturne",
+  "Rakan",
+  "Rell",
+  "Sejuani",
+  "Vi",
+  "Wukong",
+  "Xin Zhao",
+  "Yasuo",
+  "Yone",
+  "Zac",
+]);
+
+const HARD_POINT_CLICK_PICK_CHAMPS = new Set<string>([
+  "Vi",
+  "Skarner",
+  "Lissandra",
+  "Malzahar",
+  "Twisted Fate",
+  "Ashe",
+  "Maokai",
+  "Sejuani",
+]);
+
+const PICK_LOCK_THREAT_CHAMPS = new Set<string>([
+  ...HARD_POINT_CLICK_PICK_CHAMPS,
+  "Varus",
+  "Nautilus",
+  "Annie",
+  "Pantheon",
+]);
+
+const IMMOBILE_PRIORITY_CARRIES = new Set<string>([
+  "Aphelios",
+  "Ashe",
+  "Caitlyn",
+  "Jhin",
+  "Jinx",
+  "Kog'Maw",
+  "Miss Fortune",
+  "Orianna",
+  "Senna",
+  "Sivir",
+  "Smolder",
+  "Syndra",
+  "Varus",
+  "Viktor",
+  "Xerath",
+  "Ziggs",
+]);
+
+const CLEANSE_ENABLER_SUPS = new Set<string>(["Milio", "Tahm Kench", "Morgana"]);
+
 function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
   const entries = picks
     .map((ch) => model.champions[ch])
@@ -2843,6 +2923,16 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
   const healers = picks.filter((p) => HEAVY_SUSTAIN_CHAMPS.has(p));
   const shielders = picks.filter((p) => HEAVY_SHIELD_CHAMPS.has(p));
   const mobileThreats = picks.filter((p) => HIGH_MOBILITY_THREATS.has(p)).length;
+  const hardAntiDash = picks.filter((p) => HARD_ANTI_DASH_CHAMPS.has(p));
+  const antiDashWall = picks.filter((p) => ANTI_DASH_WALL_CHAMPS.has(p));
+  const dashDiveCount = picks.filter((p) => DASH_DIVE_COMMIT_CHAMPS.has(p)).length;
+  const hardPickLock = picks.filter((p) => PICK_LOCK_THREAT_CHAMPS.has(p));
+  const immobileCarries = picks.filter((p) => IMMOBILE_PRIORITY_CARRIES.has(p));
+  const cleanseEnablers = picks.filter((p) => CLEANSE_ENABLER_SUPS.has(p)).length;
+  const splitDuelists = entries
+    .filter((c) => (c.sidelane ?? 0) >= 3 && !isTruePrimaryTank(c))
+    .map((c) => c.name);
+  const sidelaneAnswers = entries.filter((c) => (c.sidelane ?? 0) >= 2).length;
   const carryCount = dmg.ad + dmg.ap + dmg.mix;
   const trueCarries = countTrueCarries(picks, model);
   // A 0-carry 5-tank/support comp cannot scale into late-game teamfights like real hyper-carries!
@@ -2865,6 +2955,14 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
     healers,
     shielders,
     mobileThreats,
+    hardAntiDash,
+    antiDashWall,
+    dashDiveCount,
+    hardPickLock,
+    immobileCarries,
+    cleanseEnablers,
+    splitDuelists,
+    sidelaneAnswers,
     earlyOnly,
     lateOnly,
     scores: {
@@ -3047,6 +3145,40 @@ export function computeFiveAxisCompAudit(params: {
         label: hasAdUser
           ? `${teamLabel}: Enemy heavy shields (${other.shielders.slice(0, 2).join(" + ")}) — Serpent's Fang / focus shields`
           : `${teamLabel}: Enemy heavy shields (${other.shielders.slice(0, 2).join(" + ")}) — burst through shields`,
+      });
+    }
+    if (
+      self.n >= 3 &&
+      self.dashDiveCount >= 2 &&
+      (other.hardAntiDash.length >= 1 || other.antiDashWall.length >= 2)
+    ) {
+      const wall = (other.hardAntiDash.length >= 1 ? other.hardAntiDash : other.antiDashWall)
+        .slice(0, 2)
+        .join(" + ");
+      tacticalAdvisories.push({
+        side,
+        kind: "anti_dash",
+        label: `${teamLabel}: Enemy anti-dash/disengage (${wall}) vs your dive — flank or add range`,
+      });
+    }
+    if (
+      self.n >= 3 &&
+      self.immobileCarries.length >= 1 &&
+      self.cleanseEnablers === 0 &&
+      (other.hardPickLock.length >= 2 ||
+        (other.hardPickLock.some((c) => HARD_POINT_CLICK_PICK_CHAMPS.has(c)) &&
+          other.sumLockdownCc >= 5))
+    ) {
+      tacticalAdvisories.push({
+        side,
+        kind: "cleanse_tax",
+        label: `${teamLabel}: Cleanse / QSS tax on ${self.immobileCarries.slice(0, 2).join(" / ")} vs ${other.hardPickLock.slice(0, 2).join(" + ")}`,
+      });
+    }
+    if (self.n >= 4 && other.splitDuelists.length >= 1 && self.sidelaneAnswers === 0) {
+      redFlags.push({
+        side,
+        label: `${teamLabel}: No sidelane answer vs ${other.splitDuelists[0]} (S16 Lv20 TP split-push risk)`,
       });
     }
     if (self.n >= 4 && self.earlyOnly >= 2 && self.lateOnly >= 2) {

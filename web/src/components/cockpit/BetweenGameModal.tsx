@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, Flame, Lock, ShieldCheck, Trophy, X } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
 import { advise2026FirstSelection } from "@/lib/draft-engine";
-import { fmtGameShort, t } from "@/lib/i18n";
+import { fmtGameShort, roleLabel, t } from "@/lib/i18n";
 import { solve2026RoFsMinimax } from "@/lib/pro-coach";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type {
@@ -16,6 +16,8 @@ import type {
   Role,
   TeamDossier,
 } from "@/lib/types";
+
+const MODAL_ROLES: Role[] = ["top", "jungle", "mid", "bot", "support"];
 
 interface BetweenGameModalProps {
   open: boolean;
@@ -81,6 +83,40 @@ export function BetweenGameModal({
   }, [priorBurnedSet, ourPicksThisGame, oppPicksThisGame]);
 
   const nextGameNumber = Math.min(5, gameNumber + 1);
+
+  // 60-Second Between-Game Fearless Burn Impact: spot which enemy lane just hit a pinch cliff
+  // and which of our lanes needs protection entering Game k+1.
+  const burnAdaptation = useMemo(() => {
+    const newThisGame = new Set<string>([...ourPicksThisGame, ...oppPicksThisGame]);
+    const evalLineup = (lineup: Record<Role, PlayerProfile>) => {
+      const rows = MODAL_ROLES.map((r) => {
+        const pl = lineup[r];
+        const comfort = (pl?.pool ?? []).filter((p) => p.games >= 3);
+        const remaining = comfort.filter((p) => !nextBurnedSet.has(p.champion));
+        const burnedNow = comfort.filter((p) => newThisGame.has(p.champion)).map((p) => p.champion);
+        return {
+          role: r,
+          playerName: pl?.player_name ?? r.toUpperCase(),
+          totalComfort: comfort.length,
+          remainingCount: remaining.length,
+          topOpen: remaining.slice(0, 2).map((p) => p.champion),
+          burnedNow,
+        };
+      });
+      // Prioritize lanes with real comfort pools that either just lost comfort picks or are tightest
+      rows.sort(
+        (a, b) =>
+          a.remainingCount - b.remainingCount ||
+          b.burnedNow.length - a.burnedNow.length ||
+          b.totalComfort - a.totalComfort
+      );
+      return rows[0] ?? null;
+    };
+    return {
+      oppTightest: evalLineup(oppLineup),
+      ourTightest: evalLineup(ourLineup),
+    };
+  }, [oppLineup, ourLineup, ourPicksThisGame, oppPicksThisGame, nextBurnedSet]);
 
   const nextFsAdvice = useMemo(
     () =>
@@ -225,6 +261,52 @@ export function BetweenGameModal({
               </div>
             ))}
           </div>
+          {(burnAdaptation.oppTightest || burnAdaptation.ourTightest) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-white/[0.08] text-[11px]">
+              {burnAdaptation.oppTightest && (
+                <div className="rounded-xl border border-[#F43F5E]/25 bg-[#F43F5E]/[0.07] px-3 py-2 space-y-0.5">
+                  <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#FDA4AF]">
+                    Game {nextGameNumber} Pinch Target ({oppTeam.team_name})
+                  </div>
+                  <div className="font-semibold text-white">
+                    {burnAdaptation.oppTightest.playerName} ({roleLabel(burnAdaptation.oppTightest.role, locale)}):{" "}
+                    <span className="font-mono text-[#FDA4AF]">
+                      {burnAdaptation.oppTightest.remainingCount} comfort left
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] text-[#CBD5E1]">
+                    {burnAdaptation.oppTightest.burnedNow.length > 0
+                      ? `Just burned: ${burnAdaptation.oppTightest.burnedNow.join(", ")} · `
+                      : ""}
+                    {burnAdaptation.oppTightest.topOpen.length > 0
+                      ? `Ban/deny next: ${burnAdaptation.oppTightest.topOpen.join(", ")}`
+                      : "0 proven 3+g picks left"}
+                  </div>
+                </div>
+              )}
+              {burnAdaptation.ourTightest && (
+                <div className="rounded-xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.07] px-3 py-2 space-y-0.5">
+                  <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+                    Game {nextGameNumber} Pool Watch ({ourTeam.team_name})
+                  </div>
+                  <div className="font-semibold text-white">
+                    {burnAdaptation.ourTightest.playerName} ({roleLabel(burnAdaptation.ourTightest.role, locale)}):{" "}
+                    <span className="font-mono text-[#7DD3FC]">
+                      {burnAdaptation.ourTightest.remainingCount} comfort left
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] text-[#CBD5E1]">
+                    {burnAdaptation.ourTightest.burnedNow.length > 0
+                      ? `Just burned: ${burnAdaptation.ourTightest.burnedNow.join(", ")} · `
+                      : ""}
+                    {burnAdaptation.ourTightest.topOpen.length > 0
+                      ? `Protect next: ${burnAdaptation.ourTightest.topOpen.join(", ")}`
+                      : "Prepare pocket / flex pivot"}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* 3. 2026 RoFS 2-Stage Minimax Game-Theory Solver for Game k+1 */}

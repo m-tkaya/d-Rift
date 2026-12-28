@@ -8,7 +8,7 @@ Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 (Category 2:
 ![Top-5 Accuracy](https://img.shields.io/badge/2026%20Holdout%20Top--5-54.84%25-059669?style=flat-square)
 ![Ban-Sheet Rerank](https://img.shields.io/badge/Ban--Sheet%20Rerank%20Top--5-81.9%25%20(67.8%25%20cov)-1D4ED8?style=flat-square)
 ![GRID Matches](https://img.shields.io/badge/Official%20GRID%20Games-1%2C697%20(44%20Teams)-0E1014?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-114%20Vitest%20%2B%2036%20E2E%20%2B%2044%20Pytest%20%2B%2043%20Kotlin%20(237)-059669?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-115%20Vitest%20%2B%2036%20E2E%20%2B%2044%20Pytest%20%2B%2043%20Kotlin%20(238)-059669?style=flat-square)
 ![Runtime Cost](https://img.shields.io/badge/Runtime%20Cost-%240%20%C2%B7%20Zero%20API%20Keys-0E1014?style=flat-square)
 ![JetBrains](https://img.shields.io/badge/JetBrains-Kotlin%20IDE%20Plugin%20%2B%2010--Tool%20MCP%20%2B%20Qodana%20%2B%20Air-000000?style=flat-square)
 
@@ -57,8 +57,8 @@ All models and statistics are computed directly from the official GRID starter c
 | **Symmetric Pre-Game + Draft Win Model & `B=24` Block-Bootstrap** (`15` features: `8` active / `7` zeroed; `all w ≥ 0`, `intercept = 0.0`) | `0.6906` (Side) / `0.6516` (All 2026 Elo+Side, Acc `66.0%`) / `0.6532` (Tier-1 Elo+Side, Acc `64.5%`) | **All 2026 (`n=444`): `LogLoss 0.6380` (`Brier 0.2213`, `Acc 65.8%` vs `66.0%` Elo+Side, `B=24` Ens `0.6373`, CI `[-0.0266, -0.0014]`, mean 90% CI `8.47pp`) · Tier-1 2026 (`n=400`): `LogLoss 0.6369` (`Brier 0.2214`, `Acc 65.3%` vs `64.5%`, CI `[-0.0288, -0.0043]`) · `MaxSymErr = 0.0`** |
 | **Post-Draft / Pre-Game Early-Macro Holdout (`n = 885 / 444 / 444`)** | Fair Side / Elo+Side Priors | **GD@14 Lead `61.0%` vs `59.7%` Elo+Side / `57.2%` Side (LL `0.6675` vs `0.6779`) · Jungle Start `75.6%` (ties Side majority; High-Conf `79.05%` vs `76.65%`, LL `0.5538` vs `0.5626`) · First Dragon `60.1%` vs `60.1%` Side (LL `0.6699` vs `0.6745`, High-Conf `70.4%` on `n=27` / `6.1%` cov; `2025-H2` LL `0.6615` vs `0.6608`)** |
 | **Python Backtest === Live TS === MCP Parity** (`5` golden slots / `40` ranks) | — | **40/40 Exact Rank Match · Max Prob Diff `≤ 0.0005` (`0.00005` verified · pure-stdlib 10-tool MCP)** |
-| **GRID Telemetry Sync, ETL Speed & Bundle Budget (`NFR-02/03`)** | `< 4.00 MiB` raw / `< 900 KiB` gz / `< 180 s` | **Median GD@14 `±0s` · Rebuild `113.8s` · Public Split JSONs `3.91 MiB` raw / `714.1 KiB` gz (`173` DataDragon `16.24.1` champs via same-origin cached `/api/art` · `n=80` Tier-1 active meta `v16.10–v16.17` · `B=24` bootstrap `2.5 KB` · WHR/SRS/Player-Elo priors `5.6 KB`) · First Load JS `384 kB` (`< 385 kB`)** |
-| **Automated Verification Suite (3 Languages + Real Browser E2E)** | — | **`44/44 pytest` · `114/114 vitest` · `36/36 Playwright E2E` · `43/43 Kotlin` (`25` JUnit 5 + `7` JSON PSI + `11` `.drift` DSL PSI) (**`237` tests**) · `verifyPluginStructure` PASS · `verify_compliance.py` PASS (`0/0`)** |
+| **GRID Telemetry Sync, ETL Speed & Bundle Budget (`NFR-02/03`)** | `< 4.00 MiB` raw / `< 900 KiB` gz / `< 180 s` | **Median GD@14 `±0s` · Rebuild `113.8s` · Public Split JSONs `3.91 MiB` raw / `714.1 KiB` gz (`173` DataDragon `16.24.1` champs via same-origin cached `/api/art` · `n=80` Tier-1 active meta `v16.10–v16.17` · `B=24` bootstrap `2.5 KB` · WHR/SRS/Player-Elo priors `5.6 KB`) · First Load JS `380 kB` (`< 385 kB`)** |
+| **Automated Verification Suite (3 Languages + Real Browser E2E)** | — | **`44/44 pytest` · `115/115 vitest` · `36/36 Playwright E2E` · `43/43 Kotlin` (`25` JUnit 5 + `7` JSON PSI + `11` `.drift` DSL PSI) (**`238` tests**) · `verifyPluginStructure` PASS · `verify_compliance.py` PASS (`0/0`)** |
 
 ### Scientific Honesty: Why Win Probability Is Context, Not the Headline
 
@@ -104,7 +104,7 @@ Per the official Cloud9 × GRID starter repository license, raw GRID event feeds
 
 ```text
 d-rift/
-├── .github/workflows/ci.yml     # Automated 44 pytest, 114 vitest, 36 Playwright E2E, 43 Kotlin tests, Next.js build, plugin structure check, compliance & Qodana CI
+├── .github/workflows/ci.yml     # Automated 44 pytest, 115 vitest, 36 Playwright E2E, 43 Kotlin tests, Next.js build, plugin structure check, compliance & Qodana CI
 ├── jetbrains-plugin/            # Native Kotlin IntelliJ/PyCharm IDE plugin (custom .drift DSL + *.drift.json linter, Alt+Enter pivots & d-Rift Scout Tool Window)
 ├── examples/                    # Ready-to-inspect sample plans (`c9-vs-lyon-bo5.drift` & `c9-vs-lyon-bo5.drift.json`) for IDE quick-fix demo
 ├── .idea/                       # JetBrains PyCharm & WebStorm project & 6 runConfigurations (incl. MCP)
@@ -140,7 +140,7 @@ git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hacka
 cd ../stl-hackathon-2026-grid-starter && git sparse-checkout set lol meta && cd ../d-Rift
 ```
 
-Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the automated compliance & test gates (`44/44 pytest` [`43 passed, 1 skipped` when optional `../stl-hackathon-2026-grid-starter` is absent] + `114/114 vitest` + `tsc --noEmit` via `verify_compliance.py`, `36/36 Playwright E2E` against `next start`, plus `43/43 Kotlin` via Gradle on JDK 21 — **237 total tests**, `< 4.00 MiB` raw / `< 900 KiB` gzipped, zero raw GRID leakage, non-negative symmetric weights):
+Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the automated compliance & test gates (`44/44 pytest` [`43 passed, 1 skipped` when optional `../stl-hackathon-2026-grid-starter` is absent] + `115/115 vitest` + `tsc --noEmit` via `verify_compliance.py`, `36/36 Playwright E2E` against `next start`, plus `43/43 Kotlin` via Gradle on JDK 21 — **238 total tests**, `< 4.00 MiB` raw / `< 900 KiB` gzipped, zero raw GRID leakage, non-negative symmetric weights):
 
 ```bash
 python -m venv etl/.venv

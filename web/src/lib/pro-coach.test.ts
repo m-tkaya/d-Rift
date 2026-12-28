@@ -4201,4 +4201,76 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       )
     ).toBe(true);
   });
+
+  it("49. detects Anti-Dash walls, Cleanse/QSS pick tax (suppressed by Milio), and unanswered S16 split-push threats symmetrically", () => {
+    // 1) Heavy dash-dive comp (Ambessa + Vi + Kai'Sa + Rakan) into Poppy triggers anti_dash advisory
+    const diveComp = ["Ambessa", "Vi", "Orianna", "Kai'Sa", "Rakan"];
+    const antiDashComp = ["Ornn", "Poppy", "Azir", "Jinx", "Braum"];
+    const dashAudit = computeFiveAxisCompAudit({
+      ourPicks: diveComp,
+      oppPicks: antiDashComp,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const dashAuditRev = computeFiveAxisCompAudit({
+      ourPicks: antiDashComp,
+      oppPicks: diveComp,
+      ourTeam: lyon,
+      oppTeam: c9,
+      model,
+      locale: "en",
+    });
+    expect(
+      dashAudit.tacticalAdvisories?.some(
+        (a) => a.side === "our" && a.kind === "anti_dash" && a.label.includes("Poppy")
+      )
+    ).toBe(true);
+    expect(
+      dashAuditRev.tacticalAdvisories?.some(
+        (a) => a.side === "opp" && a.kind === "anti_dash" && a.label.includes("Poppy")
+      )
+    ).toBe(true);
+
+    // 2) Immobile carry (Jinx) into Vi + Skarner triggers Cleanse/QSS tax; Milio suppresses it cleanly
+    const immobileComp = ["Ornn", "Sejuani", "Orianna", "Jinx", "Lulu"];
+    const pickLockComp = ["Camille", "Vi", "Lissandra", "Ashe", "Nautilus"];
+    const pickAudit = computeFiveAxisCompAudit({
+      ourPicks: immobileComp,
+      oppPicks: pickLockComp,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(
+      pickAudit.tacticalAdvisories?.some(
+        (a) => a.side === "our" && a.kind === "cleanse_tax" && a.label.includes("Jinx")
+      )
+    ).toBe(true);
+    // Same comp has 0 sidelane >= 2 answers into Camille -> fires S16 Lv20 TP split-push red flag
+    expect(
+      pickAudit.redFlags.some(
+        (f) => f.side === "our" && /No sidelane answer vs Camille/i.test(f.label)
+      )
+    ).toBe(true);
+
+    // Swapping Lulu -> Milio and Ornn -> Sion suppresses BOTH Cleanse tax AND Sidelane red flag
+    const answeredComp = ["Sion", "Sejuani", "Orianna", "Jinx", "Milio"];
+    const answeredAudit = computeFiveAxisCompAudit({
+      ourPicks: answeredComp,
+      oppPicks: pickLockComp,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(
+      answeredAudit.tacticalAdvisories?.some((a) => a.side === "our" && a.kind === "cleanse_tax")
+    ).toBe(false);
+    expect(
+      answeredAudit.redFlags.some((f) => f.side === "our" && /No sidelane answer/i.test(f.label))
+    ).toBe(false);
+  });
 });

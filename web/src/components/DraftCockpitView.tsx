@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Bot,
   ChevronLeft,
@@ -19,15 +20,22 @@ import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
 import { ScrimIntelBar } from "./ScrimIntelBar";
 import { AiCallCard } from "./cockpit/AiCallCard";
-import { BetweenGameModal } from "./cockpit/BetweenGameModal";
 import { ChampionGrid } from "./cockpit/ChampionGrid";
 import { IntelTabs } from "./cockpit/IntelTabs";
 import { OpponentLockInCard } from "./cockpit/OpponentLockInCard";
 import { PickColumn } from "./cockpit/PickColumn";
 import { RolePriorityCard } from "./cockpit/RolePriorityCard";
-import { ScenarioBranchDrawer } from "./cockpit/ScenarioBranchDrawer";
 import { Scoreboard } from "./cockpit/Scoreboard";
 import { TacticalBoardRead } from "./cockpit/TacticalBoardRead";
+
+const BetweenGameModal = dynamic(
+  () => import("./cockpit/BetweenGameModal").then((m) => m.BetweenGameModal),
+  { ssr: false }
+);
+const ScenarioBranchDrawer = dynamic(
+  () => import("./cockpit/ScenarioBranchDrawer").then((m) => m.ScenarioBranchDrawer),
+  { ssr: false }
+);
 import { computeLiveFearlessPressure } from "@/lib/brief-engine";
 import {
   getRelevantCoachNotes,
@@ -3188,26 +3196,28 @@ export function DraftCockpitView({
       />
 
       {/* 60-Second Between-Game Transition Modal (FR-12.6 / P1-3) */}
-      <BetweenGameModal
-        open={transitionModal.open}
-        initialOurWon={transitionModal.ourWon}
-        gameNumber={gameNumber}
-        ourTeam={ourTeam}
-        oppTeam={oppTeam}
-        ourLineup={ourLineup}
-        oppLineup={oppLineup}
-        ourPicksThisGame={ourPicks}
-        oppPicksThisGame={oppPicks}
-        priorBurnedSet={burnedSet}
-        empirical2026={empirical2026}
-        model={model}
-        locale={locale}
-        onClose={() => setTransitionModal((prev) => ({ ...prev, open: false }))}
-        onConfirm={({ ourWon, nextMapSide, nextIsFirstPick }) => {
-          setTransitionModal({ open: false, ourWon });
-          onCompleteGame(ourWon, { nextMapSide, nextIsFirstPick });
-        }}
-      />
+      {transitionModal.open && (
+        <BetweenGameModal
+          open={transitionModal.open}
+          initialOurWon={transitionModal.ourWon}
+          gameNumber={gameNumber}
+          ourTeam={ourTeam}
+          oppTeam={oppTeam}
+          ourLineup={ourLineup}
+          oppLineup={oppLineup}
+          ourPicksThisGame={ourPicks}
+          oppPicksThisGame={oppPicks}
+          priorBurnedSet={burnedSet}
+          empirical2026={empirical2026}
+          model={model}
+          locale={locale}
+          onClose={() => setTransitionModal((prev) => ({ ...prev, open: false }))}
+          onConfirm={({ ourWon, nextMapSide, nextIsFirstPick }) => {
+            setTransitionModal({ open: false, ourWon });
+            onCompleteGame(ourWon, { nextMapSide, nextIsFirstPick });
+          }}
+        />
+      )}
     </div>
   );
 }
