@@ -38,9 +38,26 @@ import { PrintableStageSheet } from "./PrintableStageSheet";
 import { getTeamTag, StageReveal, TeamCrest } from "./TacticalPrimitives";
 import { TeamSwitcherModal } from "./TeamSwitcherModal";
 
+function WorkspaceSkeleton() {
+  return (
+    <div className="space-y-4 py-2" aria-busy="true" aria-label="Loading workspace">
+      <div className="bento-card rounded-2xl p-6 space-y-3">
+        <div className="h-4 w-40 rounded bg-[#E2E5EC]/75 animate-pulse" />
+        <div className="h-8 w-80 max-w-full rounded bg-[#E2E5EC]/75 animate-pulse" />
+        <div className="h-3 w-64 max-w-full rounded bg-[#E2E5EC]/60 animate-pulse" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="bento-card h-36 rounded-2xl animate-pulse" />
+        <div className="bento-card h-36 rounded-2xl animate-pulse" />
+        <div className="bento-card h-36 rounded-2xl animate-pulse" />
+      </div>
+    </div>
+  );
+}
+
 const Bo5SeriesPlanner = dynamic(
   () => import("./Bo5SeriesPlanner").then((m) => m.Bo5SeriesPlanner),
-  { ssr: false }
+  { ssr: false, loading: () => <WorkspaceSkeleton /> }
 );
 const ChampionFilmRoomModal = dynamic(
   () => import("./ChampionFilmRoomModal").then((m) => m.ChampionFilmRoomModal),
@@ -60,7 +77,7 @@ const KeyboardShortcutsModal = dynamic(
 );
 const MatchupPoolMatrixView = dynamic(
   () => import("./MatchupPoolMatrixView").then((m) => m.MatchupPoolMatrixView),
-  { ssr: false }
+  { ssr: false, loading: () => <WorkspaceSkeleton /> }
 );
 const MethodologyDrawer = dynamic(
   () => import("./MethodologyDrawer").then((m) => m.MethodologyDrawer),
@@ -72,15 +89,15 @@ const PatchIntelDrawer = dynamic(
 );
 const PlayerIntelligenceView = dynamic(
   () => import("./PlayerIntelligenceView").then((m) => m.PlayerIntelligenceView),
-  { ssr: false }
+  { ssr: false, loading: () => <WorkspaceSkeleton /> }
 );
 const ProofLab = dynamic(
   () => import("./ProofLab").then((m) => m.ProofLab),
-  { ssr: false }
+  { ssr: false, loading: () => <WorkspaceSkeleton /> }
 );
 const ScoutingWorkspace = dynamic(
   () => import("./ScoutingWorkspace").then((m) => m.ScoutingWorkspace),
-  { ssr: false }
+  { ssr: false, loading: () => <WorkspaceSkeleton /> }
 );
 const StageWhiteboardModal = dynamic(
   () => import("./StageWhiteboardModal").then((m) => m.StageWhiteboardModal),

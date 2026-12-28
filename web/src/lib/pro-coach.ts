@@ -400,6 +400,20 @@ export interface LanePlayerPoolSnap {
   hotStreak: boolean;
 }
 
+export interface CrossLaneMapPressureSide {
+  owner: "ours" | "opp" | "even";
+  badge: string;
+  diveTag: { label: string; tone: "our" | "opp" } | null;
+  detail: string;
+}
+
+export interface CrossLaneMapPressureRead {
+  ready: boolean;
+  topGrubs: CrossLaneMapPressureSide;
+  midJgl2v2: CrossLaneMapPressureSide;
+  botDiveDrake: CrossLaneMapPressureSide;
+}
+
 export interface LaneMatchupRead {
   role: Role;
   ourChamp: string | null;
@@ -424,6 +438,8 @@ export interface LaneMatchupRead {
   oppScaling: number;
   verdictBadge: string;
   verdictTone: "our" | "opp" | "even";
+  /** Cross-lane tactical tag (River prio support, Mid-Jgl 2v2, Tower-Dive threat) */
+  crossLaneTag?: { label: string; tone: "our" | "opp" | "warn" } | null;
   summaryLine: string;
   objectiveNote: string;
 }
@@ -485,7 +501,7 @@ export function computeLaneMatchupReads(params: {
     });
   }
 
-  return ROLES.map((role) => {
+  const baseLanes: LaneMatchupRead[] = ROLES.map((role) => {
     const ourR = ourResolved.find((x) => x.primaryRole === role);
     const oppR = oppResolved.find((x) => x.primaryRole === role);
     const ourChamp = ourR?.champion ?? null;
@@ -613,7 +629,10 @@ export function computeLaneMatchupReads(params: {
           ? `${scuttleTime} Scuttle & ${grubsTime} Voidgrubs`
           : `${scuttleTime} Bot Scuttle & First Dragon`;
 
-      if (earlyPrioAdvantage === "ours") {
+      if (role === "jungle") {
+        // Refined in second pass with adjacent TOP/MID/BOT lane prios
+        objectiveNote = `River priority for ${timingTarget} depends on adjacent lane prio and 2v2 skirmish setup.`;
+      } else if (earlyPrioAdvantage === "ours") {
         objectiveNote = `Wave-shove priority favors you — ${ourChamp} gets first move to ${timingTarget}.`;
       } else if (earlyPrioAdvantage === "opp") {
         objectiveNote = `${oppChamp} holds early lane push — plan jungle cover or cross-map trade around ${timingTarget}${ourScaling > oppScaling ? "; you outscale after 25m" : ""}.`;
@@ -644,10 +663,289 @@ export function computeLaneMatchupReads(params: {
       oppScaling,
       verdictBadge,
       verdictTone,
+      crossLaneTag: null,
       summaryLine,
       objectiveNote,
     };
   });
+
+  // Second pass: true cross-lane LoL synthesis (adjacent lane prio for JGL, Mid-Jgl 2v2, and 2v2/3v2 tower-dive threats)
+  const byRole = Object.fromEntries(baseLanes.map((l) => [l.role, l])) as Record<Role, LaneMatchupRead>;
+  const laneDelta = (r: Role): number => {
+    const l = byRole[r];
+    if (!l.ourChamp || !l.oppChamp) return 0;
+    let d = l.ourEarlyPrio - l.oppEarlyPrio;
+    if (l.verdictBadge === "Off-Role Mismatch ↓") d -= 1.5;
+    if (l.verdictBadge === "Opp Off-Role ↑") d += 1.5;
+    return d;
+  };
+  const topD = laneDelta("top");
+  const jglD = laneDelta("jungle");
+  const midD = laneDelta("mid");
+  const botD = laneDelta("bot");
+  const supD = laneDelta("support");
+
+  const metaOf = (ch: string | null) => (ch ? model.champions[ch] : undefined);
+  const ourTopM = metaOf(byRole.top.ourChamp);
+  const oppTopM = metaOf(byRole.top.oppChamp);
+  const ourJglM = metaOf(byRole.jungle.ourChamp);
+  const oppJglM = metaOf(byRole.jungle.oppChamp);
+  const ourMidM = metaOf(byRole.mid.ourChamp);
+  const oppMidM = metaOf(byRole.mid.oppChamp);
+  const ourBotM = metaOf(byRole.bot.ourChamp);
+  const oppBotM = metaOf(byRole.bot.oppChamp);
+  const ourSupM = metaOf(byRole.support.ourChamp);
+  const oppSupM = metaOf(byRole.support.oppChamp);
+
+  const scuttleClock = isSeason16 ? "2:55" : "3:30";
+  const grubsClock = isSeason16 ? "8:00" : "6:00/8:00";
+
+  // 1) JUNGLE: evaluate river/invade control from ADJACENT lane prios (never "wave-shove"!)
+  const jglLane = byRole.jungle;
+  if (jglLane.ourChamp && jglLane.oppChamp) {
+    const topSidePrio = topD + midD;
+    const botSidePrio = midD + botD + supD * 0.5;
+    const hasTopOrMid = Boolean(
+      (byRole.top.ourChamp && byRole.top.oppChamp) ||
+        (byRole.mid.ourChamp && byRole.mid.oppChamp)
+    );
+    const hasBotOrMid = Boolean(
+      (byRole.bot.ourChamp && byRole.bot.oppChamp) ||
+        (byRole.mid.ourChamp && byRole.mid.oppChamp)
+    );
+    if (jglLane.earlyPrioAdvantage === "ours") {
+      if (hasTopOrMid && hasBotOrMid && topSidePrio <= -1 && botSidePrio <= -1) {
+        jglLane.crossLaneTag = { label: "No Lane Prio", tone: "warn" };
+        jglLane.objectiveNote = `${jglLane.ourChamp} has stronger early tempo, but losing adjacent lane prio restricts invades — avoid blind contests at ${scuttleClock} Scuttle / ${grubsClock} Voidgrubs.`;
+      } else if (hasTopOrMid && topSidePrio >= 1 && botSidePrio < topSidePrio) {
+        jglLane.crossLaneTag = { label: "Play Top-Side", tone: "our" };
+        jglLane.objectiveNote = `TOP/MID push prio backs ${jglLane.ourChamp}'s early tempo — path top-river for ${scuttleClock} Scuttle, invades, and ${grubsClock} Voidgrubs.`;
+      } else if (hasBotOrMid && botSidePrio >= 1) {
+        jglLane.crossLaneTag = { label: "Play Bot-Side", tone: "our" };
+        jglLane.objectiveNote = `MID/BOT push prio backs ${jglLane.ourChamp} — control bot river, First Dragon, and 3v2 bot dive windows.`;
+      } else {
+        jglLane.objectiveNote = `Early jungle tempo favors ${jglLane.ourChamp} — track wave states before contesting ${scuttleClock} Scuttle & ${grubsClock} Voidgrubs.`;
+      }
+    } else if (jglLane.earlyPrioAdvantage === "opp") {
+      if (hasTopOrMid && topSidePrio >= 1.5) {
+        jglLane.crossLaneTag = { label: "Top/Mid Cover", tone: "our" };
+        jglLane.objectiveNote = `${jglLane.oppChamp} spikes earlier in 1v1, but your TOP/MID lane prio cushions river entrances around ${scuttleClock} Scuttle & ${grubsClock} Voidgrubs.`;
+      } else if (hasTopOrMid && hasBotOrMid && topSidePrio <= -1 && botSidePrio <= -1) {
+        jglLane.crossLaneTag = { label: "Invade Risk", tone: "warn" };
+        jglLane.objectiveNote = `${jglLane.oppChamp} + enemy lane prio threatens early invades — ward river entrances and split-map opposite before ${scuttleClock}.`;
+      } else {
+        jglLane.objectiveNote = `${jglLane.oppChamp} holds early jungle tempo — track start quadrant and trade cross-map around ${scuttleClock} Scuttle & ${grubsClock} Voidgrubs.`;
+      }
+    } else if (hasTopOrMid && topSidePrio >= 1.5) {
+      jglLane.crossLaneTag = { label: "Top/Mid Prio", tone: "our" };
+      jglLane.objectiveNote = `Even jungle 1v1, tilted to you by TOP/MID push prio — claim first river setup for ${grubsClock} Voidgrubs.`;
+    } else if (hasBotOrMid && botSidePrio >= 1.5) {
+      jglLane.crossLaneTag = { label: "Bot/Mid Prio", tone: "our" };
+      jglLane.objectiveNote = `Even jungle 1v1, tilted to you by MID/BOT push prio — lean bot-side for First Dragon & turret dive setup.`;
+    } else if (hasTopOrMid && hasBotOrMid && topSidePrio <= -1.5 && botSidePrio <= -1.5) {
+      jglLane.crossLaneTag = { label: "Low River Prio", tone: "warn" };
+      jglLane.objectiveNote = `Even jungle 1v1, but shoved side lanes hand ${jglLane.oppChamp} river control — protect camps and avoid 2v2/3v3 river fights.`;
+    }
+  }
+
+  // 2) TOP: 2v2 Top+Jgl Tower-Dive capability vs vulnerability
+  const topLane = byRole.top;
+  if (topLane.ourChamp && topLane.oppChamp && ourTopM && oppTopM) {
+    const ourTopDivePower =
+      (ourTopM.engage + (ourTopM.lockdown_cc ?? 1) + (topD > 0 ? 1.2 : 0)) +
+      (ourJglM ? ourJglM.engage + (ourJglM.lockdown_cc ?? 1) + ourJglM.frontline * 0.6 : 0);
+    const oppTopDivePower =
+      (oppTopM.engage + (oppTopM.lockdown_cc ?? 1) + (topD < 0 ? 1.2 : 0)) +
+      (oppJglM ? oppJglM.engage + (oppJglM.lockdown_cc ?? 1) + oppJglM.frontline * 0.6 : 0);
+    const ourTopVuln = ourTopM.frontline <= 1 && ourTopM.peel <= 1 && (ourTopM.waveclear ?? 1) <= 2;
+    const oppTopVuln = oppTopM.frontline <= 1 && oppTopM.peel <= 1 && (oppTopM.waveclear ?? 1) <= 2;
+    if (oppJglM && oppTopDivePower >= 7.8 && (ourTopVuln || topD <= -1)) {
+      topLane.crossLaneTag = { label: "Dive Risk", tone: "warn" };
+      topLane.objectiveNote = `${topLane.objectiveNote} Watch Lv3/Lv6 tower dive from ${byRole.jungle.oppChamp} + ${topLane.oppChamp} — keep jungle cover or thin crashing waves.`;
+    } else if (ourJglM && ourTopDivePower >= 7.8 && (oppTopVuln || topD >= 1)) {
+      topLane.crossLaneTag = { label: "2v2 Dive", tone: "our" };
+      topLane.objectiveNote = `${topLane.objectiveNote} ${byRole.jungle.ourChamp} + ${topLane.ourChamp} can crash 3rd-wave / Lv6 tower dives onto ${topLane.oppChamp}.`;
+    }
+  }
+
+  // 3) MID: Mid-Jgl 2v2 Skirmish pressure
+  const midLane = byRole.mid;
+  if (midLane.ourChamp && midLane.oppChamp && ourMidM && oppMidM && ourJglM && oppJglM) {
+    const mid2v2Delta =
+      midD * 1.1 +
+      jglD * 1.0 +
+      (((ourMidM.lockdown_cc ?? 1) + (ourJglM.lockdown_cc ?? 1) + ourJglM.engage) -
+        ((oppMidM.lockdown_cc ?? 1) + (oppJglM.lockdown_cc ?? 1) + oppJglM.engage)) *
+        0.35;
+    if (mid2v2Delta >= 2.0) {
+      midLane.crossLaneTag = { label: "2v2 Edge", tone: "our" };
+    } else if (mid2v2Delta <= -2.0) {
+      midLane.crossLaneTag = { label: "2v2 Threat", tone: "warn" };
+      midLane.objectiveNote = `${midLane.objectiveNote} Respect ${midLane.oppChamp} + ${byRole.jungle.oppChamp} 2v2 skirmish CC in river.`;
+    }
+  }
+
+  // 4) BOT & SUP: 2v2 wave + 3v2 Tower-Dive threat (engage + tanking vs immobile carry / low peel)
+  const botLane = byRole.bot;
+  const supLane = byRole.support;
+  if (ourBotM && oppBotM && (ourSupM || oppSupM)) {
+    const botWaveDelta = botD * 0.9 + supD * 1.0;
+    const ourBotDivePower =
+      (ourSupM ? ourSupM.engage + ourSupM.frontline + (ourSupM.lockdown_cc ?? 1) : 0) +
+      (ourJglM ? ourJglM.engage + ourJglM.frontline * 0.7 + (ourJglM.lockdown_cc ?? 1) : 0) +
+      (botWaveDelta > 0 ? 1.4 : 0);
+    const oppBotDivePower =
+      (oppSupM ? oppSupM.engage + oppSupM.frontline + (oppSupM.lockdown_cc ?? 1) : 0) +
+      (oppJglM ? oppJglM.engage + oppJglM.frontline * 0.7 + (oppJglM.lockdown_cc ?? 1) : 0) +
+      (botWaveDelta < 0 ? 1.4 : 0);
+    const calcDiveResist = (
+      botM: typeof ourBotM,
+      supM: typeof ourSupM,
+      waveDelta: number
+    ) => {
+      const supResist = supM
+        ? supM.frontline >= 2
+          ? supM.peel * 1.8 + 2.2
+          : supM.peel * 0.9
+        : 0;
+      const waveDef = (botM.waveclear ?? 1) * 1.1 + (waveDelta >= 0 ? 1.5 : 0);
+      return supResist + waveDef;
+    };
+    const ourBotResist = calcDiveResist(ourBotM, ourSupM, botWaveDelta);
+    const oppBotResist = calcDiveResist(oppBotM, oppSupM, -botWaveDelta);
+
+    if (oppJglM && oppSupM && oppBotDivePower >= 10.5 && ourBotResist <= 4.5) {
+      botLane.crossLaneTag = { label: "3v2 Dive Risk", tone: "warn" };
+      supLane.crossLaneTag = { label: "Anti-Dive", tone: "warn" };
+      const diverStr = `${byRole.jungle.oppChamp} + ${byRole.support.oppChamp}`;
+      botLane.objectiveNote = `High 3v2 tower-dive risk from ${diverStr} into ${botLane.ourChamp} — track enemy jungle pathing & clear waves before crash.`;
+    } else if (ourJglM && ourSupM && ourBotDivePower >= 10.5 && oppBotResist <= 4.5) {
+      botLane.crossLaneTag = { label: "3v2 Dive", tone: "our" };
+      supLane.crossLaneTag = { label: "Dive Setup", tone: "our" };
+      const diverStr = `${byRole.jungle.ourChamp} + ${byRole.support.ourChamp}`;
+      botLane.objectiveNote = `Crash bot wave for 3v2 tower dives with ${diverStr} onto immobile ${botLane.oppChamp} before First Dragon.`;
+    }
+  }
+
+  return baseLanes;
+}
+
+/**
+ * Computes strictly symmetric Cross-Lane Map Pressure & Tower-Dive summary
+ * (Top/Grubs 3v3, Mid-Jgl 2v2, Bot/Drake 3v2 Dive) directly from live `LaneMatchupRead[]`.
+ */
+export function computeCrossLaneMapPressure(
+  lanes: LaneMatchupRead[],
+  model: DraftModelBundle
+): CrossLaneMapPressureRead {
+  const byRole = Object.fromEntries(lanes.map((l) => [l.role, l])) as Record<Role, LaneMatchupRead>;
+  const pairedCount = lanes.filter((l) => Boolean(l.ourChamp && l.oppChamp)).length;
+  const metaOf = (ch: string | null) => (ch ? model.champions[ch] : undefined);
+
+  const laneDelta = (r: Role): number => {
+    const l = byRole[r];
+    if (!l.ourChamp || !l.oppChamp) return 0;
+    let d = l.ourEarlyPrio - l.oppEarlyPrio;
+    if (l.verdictBadge === "Off-Role Mismatch ↓") d -= 1.5;
+    if (l.verdictBadge === "Opp Off-Role ↑") d += 1.5;
+    return d;
+  };
+
+  const topD = laneDelta("top");
+  const jglD = laneDelta("jungle");
+  const midD = laneDelta("mid");
+  const botD = laneDelta("bot");
+  const supD = laneDelta("support");
+
+  // 1. Top / Grubs (TOP + MID + JGL)
+  const topScore = topD + midD + jglD * 0.7;
+  const topOwner: "ours" | "opp" | "even" =
+    topScore >= 1.2 ? "ours" : topScore <= -1.2 ? "opp" : "even";
+  const topDiveTag =
+    byRole.top.crossLaneTag?.label === "Dive Risk"
+      ? { label: "Top Dive Risk", tone: "opp" as const }
+      : byRole.top.crossLaneTag?.label === "2v2 Dive"
+        ? { label: "Top Dive Angle", tone: "our" as const }
+        : null;
+  const topGrubs: CrossLaneMapPressureSide = {
+    owner: topOwner,
+    badge:
+      topOwner === "ours"
+        ? "Top River Yours"
+        : topOwner === "opp"
+          ? "Opp Top River"
+          : "Contested Grubs",
+    diveTag: topDiveTag,
+    detail: `TOP (${topD >= 0 ? "+" : ""}${topD.toFixed(0)}) + MID (${midD >= 0 ? "+" : ""}${midD.toFixed(0)}) + JGL (${jglD >= 0 ? "+" : ""}${jglD.toFixed(0)})`,
+  };
+
+  // 2. Mid-Jgl 2v2 Skirmish
+  const ourMidM = metaOf(byRole.mid.ourChamp);
+  const oppMidM = metaOf(byRole.mid.oppChamp);
+  const ourJglM = metaOf(byRole.jungle.ourChamp);
+  const oppJglM = metaOf(byRole.jungle.oppChamp);
+  const ccDelta =
+    ourMidM && oppMidM && ourJglM && oppJglM
+      ? (((ourMidM.lockdown_cc ?? 1) + (ourJglM.lockdown_cc ?? 1) + ourJglM.engage) -
+          ((oppMidM.lockdown_cc ?? 1) + (oppJglM.lockdown_cc ?? 1) + oppJglM.engage)) *
+        0.35
+      : 0;
+  const mid2v2Score = midD * 1.1 + jglD * 1.0 + ccDelta;
+  const midOwner: "ours" | "opp" | "even" =
+    mid2v2Score >= 1.2 ? "ours" : mid2v2Score <= -1.2 ? "opp" : "even";
+  const midJgl2v2: CrossLaneMapPressureSide = {
+    owner: midOwner,
+    badge:
+      midOwner === "ours"
+        ? "2v2 Skirmish Edge"
+        : midOwner === "opp"
+          ? "Opp 2v2 Edge"
+          : "Even 2v2",
+    diveTag: null,
+    detail:
+      byRole.mid.ourChamp && byRole.jungle.ourChamp && byRole.mid.oppChamp && byRole.jungle.oppChamp
+        ? `${byRole.mid.ourChamp}+${byRole.jungle.ourChamp} vs ${byRole.mid.oppChamp}+${byRole.jungle.oppChamp}`
+        : "Updates as MID & JGL lock",
+  };
+
+  // 3. Bot / Drake & 3v2 Dive
+  const botWave = botD * 0.9 + supD * 1.0;
+  const botMidJgl = midD * 0.4 + jglD * 0.5;
+  const botScore = botWave + botMidJgl;
+  const botOwner: "ours" | "opp" | "even" =
+    botScore >= 1.2 ? "ours" : botScore <= -1.2 ? "opp" : "even";
+  const botDiveTag =
+    byRole.bot.crossLaneTag?.label === "3v2 Dive Risk"
+      ? { label: "3v2 Dive Risk", tone: "opp" as const }
+      : byRole.bot.crossLaneTag?.label === "3v2 Dive"
+        ? { label: "Bot Dive Angle", tone: "our" as const }
+        : null;
+  const botBadge =
+    botOwner === "ours"
+      ? botWave < 0
+        ? "Mid/Jgl Bot Roam"
+        : "Bot / Drake Yours"
+      : botOwner === "opp"
+        ? botWave >= 0
+          ? "Drake Pressured (Mid/Jgl)"
+          : "Opp Bot / Drake"
+        : "Even Bot River";
+  const botDiveDrake: CrossLaneMapPressureSide = {
+    owner: botOwner,
+    badge: botBadge,
+    diveTag: botDiveTag,
+    detail:
+      byRole.bot.ourChamp && byRole.support.ourChamp
+        ? `2v2 (${botWave >= 0 ? "+" : ""}${Math.round(botWave)}) · MID (${midD >= 0 ? "+" : ""}${midD.toFixed(0)}) + JGL (${jglD >= 0 ? "+" : ""}${jglD.toFixed(0)})`
+        : "Updates as BOT & SUP lock",
+  };
+
+  return {
+    ready: pairedCount >= 2,
+    topGrubs,
+    midJgl2v2,
+    botDiveDrake,
+  };
 }
 
 // ============================================================================
@@ -2755,7 +3053,7 @@ export function buildMatchupPoolMatrix(params: {
       const roleChampKey = `${role}:${entry.champion}`;
       const scrim = side === "opp" ? oppScrimByRoleChamp.get(roleChampKey) : undefined;
 
-      let autoBadge: PoolTacticalBadge = "comfort";
+      let autoBadge: PoolTacticalBadge = entry.games >= 3 ? "comfort" : "pocket";
       if (
         side === "opp" &&
         (scrim?.threat === "must_ban" ||

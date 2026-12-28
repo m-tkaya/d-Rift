@@ -30,6 +30,7 @@ import {
   computeCompWinCondition,
   computeContestedPicks,
   computeCoordinatedCompPackages,
+  computeCrossLaneMapPressure,
   computeCrossRoleCompBlueprints,
   computeDraftToMacroLinkages,
   computeFearlessVaultEconomy,
@@ -3999,5 +4000,96 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(supLane.ourPool?.avgKda).not.toBeNull();
     expect(supLane.ourPool?.avgKp).not.toBeNull();
     expect((supLane.ourPool?.blindP1 ?? 0) + (supLane.ourPool?.counterP2 ?? 0)).toBeGreaterThan(0);
+
+    // 6. Pool & Tiers: ZERO <3g entries receive "comfort" across Cloud9 & LYON (1W-0L Cassiopeia -> pocket!)
+    const poolMatrix = buildMatchupPoolMatrix({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      model,
+    });
+    for (const row of poolMatrix) {
+      for (const item of [...row.ourChamps, ...row.oppChamps]) {
+        if (item.games < 3) {
+          expect(item.autoBadge).not.toBe("comfort");
+        }
+      }
+    }
+
+    // 7. Cross-lane River Prio, Mid-Jgl 2v2, and 3v2 Tower-Dive Threat synthesis
+    const lowPrioOur = resolveTeamRolesAndFlex(
+      ["K'Sante", "Nidalee", "Azir", "Jinx", "Lulu"],
+      model,
+      c9
+    );
+    const highDiveOpp = resolveTeamRolesAndFlex(
+      ["Renekton", "Vi", "LeBlanc", "Varus", "Nautilus"],
+      model,
+      lyon
+    );
+    const crossLanes = computeLaneMatchupReads({
+      ourResolved: lowPrioOur.resolvedPicks,
+      oppResolved: highDiveOpp.resolvedPicks,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const jglRead = crossLanes.find((l) => l.role === "jungle")!;
+    expect(jglRead.objectiveNote).not.toMatch(/Wave-shove/i);
+    expect(jglRead.crossLaneTag?.label).toBe("No Lane Prio");
+
+    const pressure = computeCrossLaneMapPressure(crossLanes, model);
+    expect(pressure.ready).toBe(true);
+    expect(pressure.topGrubs.owner).toBe("opp");
+    const swappedLanes = computeLaneMatchupReads({
+      ourResolved: highDiveOpp.resolvedPicks,
+      oppResolved: lowPrioOur.resolvedPicks,
+      ourLineup: lyon.active_lineup,
+      oppLineup: c9.active_lineup,
+      ourTeam: lyon,
+      oppTeam: c9,
+      model,
+      locale: "en",
+    });
+    const swappedPressure = computeCrossLaneMapPressure(swappedLanes, model);
+    expect(swappedPressure.topGrubs.owner).toBe("ours");
+
+    const fragileBotOur = resolveTeamRolesAndFlex(
+      ["K'Sante", "Sejuani", "Azir", "Vayne", "Sona"],
+      model,
+      c9
+    );
+    const botDiveLanes = computeLaneMatchupReads({
+      ourResolved: fragileBotOur.resolvedPicks,
+      oppResolved: highDiveOpp.resolvedPicks,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(botDiveLanes.find((l) => l.role === "bot")?.crossLaneTag?.label).toBe("3v2 Dive Risk");
+    // Warden tank support (Braum) + waveclear ADC (Jinx) neutralizes the 3v2 dive alert
+    const wardenBotOur = resolveTeamRolesAndFlex(
+      ["K'Sante", "Sejuani", "Azir", "Jinx", "Braum"],
+      model,
+      c9
+    );
+    const wardenBotLanes = computeLaneMatchupReads({
+      ourResolved: wardenBotOur.resolvedPicks,
+      oppResolved: highDiveOpp.resolvedPicks,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(wardenBotLanes.find((l) => l.role === "bot")?.crossLaneTag?.label).not.toBe("3v2 Dive Risk");
   });
 });

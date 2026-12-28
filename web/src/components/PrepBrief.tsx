@@ -122,32 +122,38 @@ const KIND_STYLE: Record<
     Icon: React.ComponentType<{ className?: string }>;
     pillCls: string;
     iconCls: string;
+    rowAccentCls: string;
   }
 > = {
   ban: {
     Icon: Ban,
     pillCls: "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]",
     iconCls: "text-[#B91C1C]",
+    rowAccentCls: "border-l-[3px] border-l-[#EF4444]/70",
   },
   protect: {
     Icon: Shield,
     pillCls: "bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]",
     iconCls: "text-[#1D4ED8]",
+    rowAccentCls: "border-l-[3px] border-l-[#3B82F6]/70",
   },
   side: {
     Icon: ArrowLeftRight,
     pillCls: "bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]",
     iconCls: "text-[#D97706]",
+    rowAccentCls: "border-l-[3px] border-l-[#F59E0B]/70",
   },
   macro: {
     Icon: Compass,
     pillCls: "bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]",
     iconCls: "text-[#059669]",
+    rowAccentCls: "border-l-[3px] border-l-[#10B981]/70",
   },
   fearless: {
     Icon: Flame,
     pillCls: "bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]",
     iconCls: "text-[#7C3AED]",
+    rowAccentCls: "border-l-[3px] border-l-[#8B5CF6]/70",
   },
 };
 
@@ -736,7 +742,7 @@ export function PrepBrief({
             return (
               <div
                 key={item.kind}
-                className="flex flex-col md:flex-row md:items-center justify-between gap-3 px-5 py-2.5 sm:px-6 hover:bg-[#F8F9FB] transition-colors"
+                className={`flex flex-col md:flex-row md:items-center justify-between gap-3 px-5 py-2.5 sm:px-6 hover:bg-[#F8F9FB] transition-colors ${style.rowAccentCls}`}
               >
                 <div className="flex items-start gap-3.5 min-w-0 flex-1">
                   {/* Category Tag + Avatars */}
@@ -973,20 +979,20 @@ export function PrepBrief({
         <button
           type="button"
           onClick={() => onNavigate("plan")}
-          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl bg-white px-5 py-4 text-left text-[#05070B] shadow-[0_10px_32px_-8px_rgba(56,189,248,0.5)] hover:bg-[#F1F5F9] cursor-pointer"
+          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#2563EB] to-[#0284C7] px-5 py-4 text-left text-white shadow-[0_10px_28px_-8px_rgba(37,99,235,0.55)] hover:from-[#1D4ED8] hover:to-[#0369A1] cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0369A1]/12 text-[#0369A1]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/18 text-white">
               <Layers className="h-4.5 w-4.5" />
             </span>
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-[#0369A1]">
+              <div className="text-[11px] font-semibold text-[#BAE6FD]">
                 Step 2
               </div>
               <div className="text-[15px] font-bold truncate">{t(locale, "prep_cta_plan")}</div>
             </div>
           </div>
-          <ArrowRight className="h-4.5 w-4.5 shrink-0" />
+          <ArrowRight className="h-4.5 w-4.5 shrink-0 text-white" />
         </button>
 
         <button

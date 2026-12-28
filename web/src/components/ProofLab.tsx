@@ -921,7 +921,7 @@ export function ProofLab({
                   >
                     <span>{tr.seq}</span>
                     <span className="text-[8.5px] leading-none">
-                      {revealed ? (hit ? "✓" : "·") : ""}
+                      {revealed ? (hit ? "✓" : "–") : ""}
                     </span>
                   </button>
                 );

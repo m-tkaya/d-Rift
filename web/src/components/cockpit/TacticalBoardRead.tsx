@@ -1,6 +1,6 @@
 "use client";
 
-import React, { memo, useState } from "react";
+import React, { memo, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
   ChevronDown,
@@ -19,6 +19,7 @@ import {
 import { ChampAvatar } from "../ChampAvatar";
 import { roleLabel, t } from "@/lib/i18n";
 import {
+  computeCrossLaneMapPressure,
   shortTeamLabel,
   type Bot2v2MatchupRead,
   type CompWinConditionRead,
@@ -91,6 +92,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
 }: TacticalBoardReadProps) {
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
   const [compactBoard, setCompactBoard] = useState(false);
+
+  const crossLanePressure = useMemo(
+    () => computeCrossLaneMapPressure(laneMatchups, model),
+    [laneMatchups, model]
+  );
 
   const anyPickLocked = laneMatchups.some((m) => m.ourChamp || m.oppChamp);
   if (!anyPickLocked) return null;
@@ -646,10 +652,59 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
           <span className="inline-flex items-center gap-1.5 font-semibold text-[#E2E8F0]">
             <Swords className="h-3.5 w-3.5 text-[#38BDF8]" />
-            <span>1v1 Lane Matchups (Live Board)</span>
+            <span>Lane Matchups, River Prio &amp; Dive Read (Live Board)</span>
           </span>
           <span>{t(locale, "lane_strip_hint")}</span>
         </div>
+
+        {/* Cross-Lane River Prio, Mid-Jgl 2v2 & Tower-Dive Pressure Strip */}
+        {crossLanePressure.ready && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+            {(
+              [
+                { key: "top", label: "Top / Grubs", item: crossLanePressure.topGrubs },
+                { key: "mid", label: "Mid–Jgl 2v2", item: crossLanePressure.midJgl2v2 },
+                { key: "bot", label: "Bot / Drake & Dive", item: crossLanePressure.botDiveDrake },
+              ] as const
+            ).map(({ key, label, item }) => {
+              const toneCls =
+                item.owner === "ours"
+                  ? "border-[#10B981]/30 bg-[#10B981]/[0.07] text-[#6EE7B7]"
+                  : item.owner === "opp"
+                    ? "border-[#F43F5E]/30 bg-[#F43F5E]/[0.07] text-[#FDA4AF]"
+                    : "border-white/[0.08] bg-white/[0.025] text-[#CBD5E1]";
+              return (
+                <div
+                  key={key}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 ${toneCls}`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                        {label}
+                      </span>
+                      <span className="font-semibold">{item.badge}</span>
+                    </div>
+                    <div className="truncate font-mono text-[9.5px] text-[#94A3B8]">
+                      {item.detail}
+                    </div>
+                  </div>
+                  {item.diveTag && (
+                    <span
+                      className={`shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${
+                        item.diveTag.tone === "our"
+                          ? "border-[#38BDF8]/40 bg-[#38BDF8]/16 text-[#7DD3FC]"
+                          : "border-amber-400/40 bg-amber-500/16 text-amber-200"
+                      }`}
+                    >
+                      {item.diveTag.label}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2">
           {laneMatchups.map((lane) => {
@@ -738,6 +793,20 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     </span>
                   </div>
                 </div>
+
+                {lane.crossLaneTag && (
+                  <div className="pt-0.5">
+                    <span
+                      className={`inline-flex items-center rounded-md border px-1.5 py-px font-mono text-[9px] font-bold ${
+                        lane.crossLaneTag.tone === "our"
+                          ? "border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#7DD3FC]"
+                          : "border-amber-400/35 bg-amber-500/14 text-amber-200"
+                      }`}
+                    >
+                      {lane.crossLaneTag.label}
+                    </span>
+                  </div>
+                )}
               </button>
             );
           })}

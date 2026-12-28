@@ -563,7 +563,17 @@ export function StageWhiteboardModal({
                   <strong className="text-white">{rofsMinimax.recommended.ourEmpiricalRecord}</strong>
                 </div>
                 <div>
-                  {oppTeam.team_name} (opp side/order):{" "}
+                  {oppTeam.team_name} (
+                  {rofsMinimax.recommended.resultingCellLabel === "Blue + 1st Pick"
+                    ? "Red + 2nd Pick"
+                    : rofsMinimax.recommended.resultingCellLabel === "Blue + 2nd Pick"
+                      ? "Red + 1st Pick"
+                      : rofsMinimax.recommended.resultingCellLabel === "Red + 1st Pick"
+                        ? "Blue + 2nd Pick"
+                        : rofsMinimax.recommended.resultingCellLabel === "Red + 2nd Pick"
+                          ? "Blue + 1st Pick"
+                          : "opp side/order"}
+                  ):{" "}
                   <strong className="text-white">{rofsMinimax.recommended.oppEmpiricalRecord}</strong>
                 </div>
               </div>

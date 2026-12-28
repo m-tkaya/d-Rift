@@ -2218,9 +2218,9 @@ export function Bo5SeriesPlanner({
             <button
               type="button"
               onClick={() => handleLaunchGame(liveGameNumber > 1 ? liveGameNumber : 1)}
-              className="tactical-btn flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-[13px] font-bold text-[#05070B] shadow-[0_8px_24px_-8px_rgba(56,189,248,0.45)] hover:bg-[#F1F5F9] cursor-pointer"
+              className="tactical-btn flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#2563EB] to-[#0284C7] px-4 py-2.5 text-[13px] font-bold text-white shadow-[0_10px_28px_-8px_rgba(37,99,235,0.55)] hover:from-[#1D4ED8] hover:to-[#0369A1] cursor-pointer"
             >
-              <Play className="h-3.5 w-3.5 fill-current text-[#0284C7]" />
+              <Play className="h-3.5 w-3.5 fill-current text-white" />
               <span>
                 {liveGameNumber > 1
                   ? `Continue Game ${liveGameNumber} Live Draft`

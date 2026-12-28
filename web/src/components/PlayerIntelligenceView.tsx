@@ -859,7 +859,7 @@ export function PlayerIntelligenceView({
                         title="KDA · 3+g comfort pool"
                         className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
                       >
-                        {pA.avg_kda?.toFixed(1) ?? "—"} · {pA.comfort_count_ge3}c
+                        {pA.avg_kda?.toFixed(1) ?? "—"} KDA · {pA.comfort_count_ge3} pool
                       </span>
                     </div>
 
@@ -877,7 +877,7 @@ export function PlayerIntelligenceView({
                         title="KDA · 3+g comfort pool"
                         className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
                       >
-                        {pB.avg_kda?.toFixed(1) ?? "—"} · {pB.comfort_count_ge3}c
+                        {pB.avg_kda?.toFixed(1) ?? "—"} KDA · {pB.comfort_count_ge3} pool
                       </span>
                     </div>
                   </div>
@@ -1475,7 +1475,7 @@ export function PlayerIntelligenceView({
                     <td className="py-2 px-2 text-[#7DD3FC]">{p.avg_kda?.toFixed(2) ?? "—"}</td>
                     <td className="py-2 px-2 text-[#7DD3FC]">{p.avg_vision_per_min?.toFixed(2) ?? "—"}</td>
                     <td className="py-2 px-2 whitespace-nowrap">
-                      <span className="font-semibold text-[#F6F5F1]">{p.comfort_count_ge3}c</span>
+                      <span className="font-semibold text-[#F6F5F1]">{p.comfort_count_ge3} pool</span>
                       <span className="text-[10px] text-[#71717A]">/{p.played_distinct}</span>
                     </td>
                     <td className="py-2 pl-2">
