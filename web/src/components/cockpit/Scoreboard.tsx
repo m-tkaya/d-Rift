@@ -361,7 +361,7 @@ export const Scoreboard = memo(function Scoreboard({
                   { id: "draft-side-order", duration: 1600 }
                 );
               }}
-              className={`tactical-btn rounded-md px-2 py-0.5 text-[11px] font-bold cursor-pointer ${
+              className={`tactical-btn min-h-[34px] sm:min-h-0 rounded-md px-2.5 sm:px-2 py-1 sm:py-0.5 text-[11px] font-bold cursor-pointer ${
                 ourMapSide === "blue"
                   ? "bg-[#1D4ED8] text-white"
                   : "bg-[#DC2626] text-white"
@@ -379,7 +379,7 @@ export const Scoreboard = memo(function Scoreboard({
                   { id: "draft-side-order", duration: 1600 }
                 );
               }}
-              className={`tactical-btn rounded-md px-2 py-0.5 text-[10.5px] font-bold cursor-pointer ${
+              className={`tactical-btn min-h-[34px] sm:min-h-0 rounded-md px-2.5 sm:px-2 py-1 sm:py-0.5 text-[10.5px] font-bold cursor-pointer ${
                 ourIsFirstPick ? "bg-[#0E1014] text-white" : "text-[#475569] hover:text-[#0F172A]"
               }`}
             >
@@ -416,6 +416,8 @@ export const Scoreboard = memo(function Scoreboard({
               const hasLiveDelta = Math.abs(draftEdge.netDraftEdgePct) >= 0.2;
               const shownOur = hasLiveDelta ? ourWinPct : pregameOurPct;
               const shownOpp = hasLiveDelta ? oppWinPct : pregameOppPct;
+              const shownOurInt = Math.round(shownOur);
+              const shownOppInt = 100 - shownOurInt;
               return (
                 <button
                   type="button"
@@ -434,11 +436,11 @@ export const Scoreboard = memo(function Scoreboard({
                   </span>
                   <span className="font-mono font-bold text-[#0F172A]">
                     <span className="text-[#1D4ED8]">
-                      {getTeamTag(ourTeam.team_name)} {shownOur.toFixed(0)}%
+                      {getTeamTag(ourTeam.team_name)} {shownOurInt}%
                     </span>
                     <span className="mx-1 font-sans text-[10px] font-normal text-[#94A3B8]">vs</span>
                     <span className="text-[#DC2626]">
-                      {getTeamTag(oppTeam.team_name)} {shownOpp.toFixed(0)}%
+                      {getTeamTag(oppTeam.team_name)} {shownOppInt}%
                     </span>
                   </span>
                   {hasLiveDelta && (

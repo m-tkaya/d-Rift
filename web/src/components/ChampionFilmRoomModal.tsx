@@ -1235,14 +1235,18 @@ export function ChampionFilmRoomModal({
                     className={`rounded-md px-2 py-0.5 text-[10.5px] font-medium ${
                       filmMode === "full_corpus"
                         ? "bg-[#10B981]/14 text-[#34D399]"
-                        : "bg-white/[0.08] text-[#D4D4D8] cursor-help"
+                        : filmMode === "showcase_only" && seasonCounts.all === 0
+                          ? "bg-[#38BDF8]/15 text-[#7DD3FC] cursor-help"
+                          : "bg-white/[0.08] text-[#D4D4D8] cursor-help"
                     }`}
                   >
                     {filmMode === "loading"
                       ? "Loading..."
                       : filmMode === "full_corpus"
                         ? `${t(locale, "film_full_corpus_badge")} (${matches.length})`
-                        : `${filteredRows.length} of ${matches.length} Public C9 Replays (GRID License)`}
+                        : seasonCounts.all === 0
+                          ? "Verified 1,697-Game GRID Aggregate"
+                          : `${filteredRows.length} of ${matches.length} Public C9 Replays (GRID License)`}
                   </span>
                 </div>
 
@@ -1371,7 +1375,20 @@ export function ChampionFilmRoomModal({
               </div>
             )}
 
-            {/* Multi-Dimensional Filter Ribbon (Season, Clickable Tournament Chips, Patch, Search, Side, Order, Blind/Counter, Outcome, Role) */}
+            {/* Multi-Dimensional Filter Ribbon (hidden when showcase_only aggregate-only team has 0 per-game replays) */}
+            {filmMode === "showcase_only" && seasonCounts.all === 0 ? (
+              <div className="studio-surface rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <span className="inline-flex items-center gap-2 font-medium text-[#7DD3FC]">
+                  <Trophy className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Verified GRID Aggregate Scouting · 1,697-game pro corpus
+                  </span>
+                </span>
+                <span className="text-[11px] text-[#94A3B8]">
+                  Per-game replays are capped to Cloud9&apos;s 4 public Bo5 showcase series online; local ETL unlocks all 1,697 replays.
+                </span>
+              </div>
+            ) : (
             <div className="studio-surface rounded-2xl p-4 space-y-3">
               {/* Row 1: Season Switcher + Inline Match/Opponent Search + Patch Select */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -1381,13 +1398,8 @@ export function ChampionFilmRoomModal({
                     Season & Tournament
                   </span>
 
-                  {/* Season Quick Pills (hide empty 0/0/0 pills when viewing verified GRID aggregate dossier in showcase_only mode) */}
-                  {filmMode === "showcase_only" && seasonCounts.all === 0 ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
-                      Verified GRID Aggregate · 1,697-game corpus (Replays = C9 2026 showcase)
-                    </span>
-                  ) : (
-                    <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px] tabular-nums">
+                  {/* Season Quick Pills */}
+                  <div className="inline-flex rounded-lg bg-black/45 p-0.5 text-[11px] tabular-nums">
                       {(
                         [
                           ["all", "All", seasonCounts.all],
@@ -1413,7 +1425,6 @@ export function ChampionFilmRoomModal({
                         </button>
                       ))}
                     </div>
-                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -1655,6 +1666,7 @@ export function ChampionFilmRoomModal({
                 )}
               </div>
             </div>
+            )}
 
             {/* Transparent Public Replay Scope Banner when showcase_only deploy shows a subset of replays */}
             {!verifiedAggFallback && filmMode === "showcase_only" && filteredRows.length > 0 && (

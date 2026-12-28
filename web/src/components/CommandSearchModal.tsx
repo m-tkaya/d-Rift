@@ -1073,7 +1073,8 @@ export function CommandSearchModal({
                             {renderQualityChip(quality)}
                           </div>
                           <div className="truncate text-[11px] text-[#8E8E99] tabular-nums">
-                            {pl.team_name} · KDA {pl.avg_kda?.toFixed(2) ?? "—"} ·{" "}
+                            {pl.team_name}
+                            {pl.era_label ? ` (${pl.era_label})` : ""} · KDA {pl.avg_kda?.toFixed(2) ?? "—"} ·{" "}
                             {pl.avg_gd14 != null ? `${pl.avg_gd14 >= 0 ? "+" : ""}${pl.avg_gd14}g` : "—"}
                           </div>
                         </div>

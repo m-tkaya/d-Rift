@@ -729,7 +729,13 @@ export function ScoutingWorkspace({
               aria-label="Scenario slices"
               className="inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--bg-hover)] p-1 border border-[var(--border-subtle)]"
             >
-              {SCENARIO_KEYS.map((sk) => {
+              {SCENARIO_KEYS.filter((sk) => {
+                if (sk === "red_fp" && focusedTeam.has_2026 === false) {
+                  const cnt = getScenarioSlice(activeExplorer, sk)?.summary.games ?? 0;
+                  return cnt > 0;
+                }
+                return true;
+              }).map((sk) => {
                 const cnt = getScenarioSlice(activeExplorer, sk)?.summary.games ?? 0;
                 const isDisabled = cnt === 0 && sk !== "all";
                 const active = scenario === sk;
@@ -2926,7 +2932,7 @@ export function ScoutingWorkspace({
                     title={t(locale, "duo_synergy_network_heading")}
                     subtitle="Measured directly from official GRID kill-assist telemetry — strongest active-starter skirmish duos."
                   />
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {focusedTeam.macro.duo_synergy_network.slice(0, 6).map((lnk, idx) => (
                       <div
                         key={`${lnk.player_a}-${lnk.player_b}`}

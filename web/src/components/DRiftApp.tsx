@@ -1117,6 +1117,34 @@ export function DRiftApp({
     setDraftBranchNames({ A: "", B: "", C: "" });
   }, [ourTeamId, oppTeamId, gameNumber]);
 
+  // Mount PrintableStageSheet cleanly even on native Ctrl+P / Cmd+P
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onBeforePrint = () => setPrintReady(true);
+    window.addEventListener("beforeprint", onBeforePrint);
+    return () => window.removeEventListener("beforeprint", onBeforePrint);
+  }, []);
+
+  // Persist active Live Draft game & Fearless vault across same-tab reloads (e.g. after Launch Game 3/4)
+  const liveSessionHydratedRef = useRef(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !liveSessionHydratedRef.current) return;
+    try {
+      const payload = {
+        key: `${ourTeamId}:${oppTeamId}`,
+        g: gameNumber,
+        side: ourMapSide,
+        fp: ourIsFirstPick ? 1 : 0,
+        acts: actions,
+        burn: burnedFearless,
+        cw: comfortSlider,
+      };
+      window.sessionStorage.setItem("drift_live_session_v1", JSON.stringify(payload));
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [ourTeamId, oppTeamId, gameNumber, ourMapSide, ourIsFirstPick, actions, burnedFearless, comfortSlider]);
+
   // Restore shareable URL scenario (`?s=...`), URL workspace/matchup (`?ws=...&our=...&opp=...`),
   // or returning-user matchup from localStorage.
   useEffect(() => {
@@ -1202,6 +1230,57 @@ export function DRiftApp({
     const cleanInit = sanitizeMatchupPair(targetOur, targetOpp, allTeamIds);
     targetOur = cleanInit.ourId;
     targetOpp = cleanInit.oppId;
+
+    // Restore active Bo5 game & Fearless vault on reload when returning directly to Live Draft
+    if (initialWs === "draft") {
+      try {
+        const sessRaw = window.sessionStorage.getItem("drift_live_session_v1");
+        if (sessRaw) {
+          const sess = JSON.parse(sessRaw) as {
+            key?: string;
+            g?: number;
+            side?: MapSide;
+            fp?: number;
+            acts?: string[];
+            burn?: FearlessBurnRecord[];
+            cw?: number;
+          };
+          if (sess.key === `${targetOur}:${targetOpp}`) {
+            if (typeof sess.g === "number" && sess.g >= 1 && sess.g <= 5) {
+              setGameNumber(sess.g);
+            }
+            if (sess.side === "blue" || sess.side === "red") {
+              setOurMapSide(sess.side);
+            }
+            if (sess.fp === 0 || sess.fp === 1) {
+              setOurIsFirstPick(sess.fp === 1);
+            }
+            if (Array.isArray(sess.burn)) {
+              const seenB = new Set<string>();
+              const validB = sess.burn.filter((b) => {
+                if (!b?.champion || !model.champions[b.champion] || seenB.has(b.champion)) return false;
+                seenB.add(b.champion);
+                return true;
+              });
+              setBurnedFearless(validB);
+            }
+            if (Array.isArray(sess.acts) && sess.acts.length > 0) {
+              const padded = Array(20).fill("");
+              sess.acts.slice(0, 20).forEach((c, idx) => {
+                if (typeof c === "string" && c && model.champions[c]) padded[idx] = c;
+              });
+              setActions(padded);
+            }
+            if (typeof sess.cw === "number" && Number.isFinite(sess.cw)) {
+              setComfortSlider(Math.max(0, Math.min(100, Math.round(sess.cw))));
+            }
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    liveSessionHydratedRef.current = true;
 
     const initUrl = buildAppUrl(initialWs, targetOur, targetOpp, defaultOurTeamId, defaultOppTeamId);
     window.history.replaceState(
@@ -1606,24 +1685,41 @@ export function DRiftApp({
   };
 
   const handleShareLink = () => {
-    const encoded = encodeScenarioToQuery({
-      our: ourTeam.team_id,
-      opp: oppTeam.team_id,
-      g: gameNumber,
-      side: ourMapSide,
-      fp: ourIsFirstPick ? 1 : 0,
-      acts: actions,
-      burn: burnedFearless,
-      cw: comfortSlider,
-    });
-    const url = `${window.location.origin}${window.location.pathname}?s=${encoded}`;
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard
-        .writeText(url)
-        .then(() => toast.success(t(locale, "copied")))
-        .catch(() => toast.error("Clipboard access blocked."));
-    } else {
-      toast.info(url);
+    try {
+      const encoded = encodeScenarioToQuery({
+        our: ourTeam.team_id,
+        opp: oppTeam.team_id,
+        g: gameNumber,
+        side: ourMapSide,
+        fp: ourIsFirstPick ? 1 : 0,
+        acts: actions,
+        burn: burnedFearless,
+        cw: comfortSlider,
+      });
+      const url = `${window.location.origin}${window.location.pathname}?s=${encoded}`;
+      try {
+        window.history.replaceState(null, "", `?s=${encoded}`);
+      } catch {
+        // Ignore history restrictions in sandboxed iframes
+      }
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard
+          .writeText(url)
+          .then(() => toast.success(t(locale, "copied"), { id: "share-link", duration: 2200 }))
+          .catch(() =>
+            toast.info("Scenario link updated in address bar — copy from URL.", {
+              id: "share-link",
+              duration: 3000,
+            })
+          );
+      } else {
+        toast.info("Scenario link updated in address bar — copy from URL.", {
+          id: "share-link",
+          duration: 3000,
+        });
+      }
+    } catch {
+      toast.error("Could not generate share link.", { id: "share-link", duration: 2600 });
     }
   };
 
@@ -1914,21 +2010,21 @@ export function DRiftApp({
       >
         {/* ================= BROADCAST ARENA TOP NAVIGATION BAR ================= */}
         <header className="obsidian-stage sticky top-0 z-50 !rounded-none !border-x-0 !border-t-0 border-b border-white/[0.1] !bg-[#090D16]/95 backdrop-blur-md shadow-[0_8px_30px_-14px_rgba(4,7,15,0.75)]">
-          <div className="mx-auto max-w-[1560px] px-4 sm:px-5 lg:px-6">
-            <div className="flex h-14 items-center justify-between gap-3">
+          <div className="mx-auto max-w-[1560px] px-2.5 sm:px-5 lg:px-6">
+            <div className="flex h-14 items-center justify-between gap-1.5 sm:gap-3">
               {/* Left: Split-Diamond Rift Emblem + Wordmark + Patch + Official Team Logo Matchup Pill */}
-              <div className="flex items-center gap-3 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
                 <button
                   type="button"
                   onClick={() => navigateWorkspace("prep")}
-                  className="tactical-btn flex items-center gap-2.5 shrink-0 text-left cursor-pointer group"
+                  className="tactical-btn flex items-center gap-1.5 sm:gap-2.5 shrink-0 text-left cursor-pointer group"
                 >
                   <DRiftLogo
                     size={26}
                     className="shrink-0 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-105"
                   />
                   <div className="flex items-center gap-2">
-                    <span className="font-display text-[17px] font-extrabold tracking-[-0.03em] text-white leading-none">
+                    <span className="font-display text-[15px] sm:text-[17px] font-extrabold tracking-[-0.03em] text-white leading-none">
                       d-Rift
                     </span>
                     <span
@@ -1946,7 +2042,7 @@ export function DRiftApp({
                     type="button"
                     onClick={() => setGlobalSwitcherSide("our")}
                     aria-label={`${getTeamTag(ourTeam.team_name)} — ${ourTeam.team_name} (Switch our team)`}
-                    className="inline-flex items-center rounded-md px-1.5 py-0.5 bg-[#1D4ED8]/25 border border-[#3B82F6]/35 text-[10px] font-extrabold text-white cursor-pointer"
+                    className="inline-flex min-h-[34px] items-center rounded-md px-1.5 py-1 bg-[#1D4ED8]/25 border border-[#3B82F6]/35 text-[10.5px] font-extrabold text-white cursor-pointer"
                   >
                     <span>{getTeamTag(ourTeam.team_name)}</span>
                   </button>
@@ -1955,15 +2051,15 @@ export function DRiftApp({
                     onClick={handleSwapTeams}
                     aria-label={`Swap — ${t(locale, "swap_teams")}`}
                     title={t(locale, "swap_teams")}
-                    className="tactical-btn inline-flex items-center justify-center rounded-md border border-white/[0.12] bg-white/[0.06] px-1 py-0.5 text-[#CBD5E1] hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/18 hover:text-[#7DD3FC] cursor-pointer"
+                    className="tactical-btn inline-flex min-h-[34px] min-w-[26px] items-center justify-center rounded-md border border-white/[0.12] bg-white/[0.06] px-1 py-1 text-[#CBD5E1] hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/18 hover:text-[#7DD3FC] cursor-pointer"
                   >
-                    <ArrowLeftRight className="h-2.5 w-2.5" aria-hidden="true" />
+                    <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("opp")}
                     aria-label={`${getTeamTag(oppTeam.team_name)} — ${oppTeam.team_name} (Switch opponent)`}
-                    className="inline-flex items-center rounded-md px-1.5 py-0.5 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[10px] font-extrabold text-white cursor-pointer"
+                    className="inline-flex min-h-[34px] items-center rounded-md px-1.5 py-1 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[10.5px] font-extrabold text-white cursor-pointer"
                   >
                     <span>{getTeamTag(oppTeam.team_name)}</span>
                   </button>
@@ -2055,15 +2151,15 @@ export function DRiftApp({
               </nav>
 
               {/* Right: Clean Utility Trio (Search + Demo + Origin-Aware Tools Popover) */}
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={handleOpenCommandSearch}
+                  aria-label="Global Search (Ctrl+K)"
                   title="Global Search (Ctrl+K)"
-                  className="tactical-btn inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] px-2.5 py-1.5 text-[12px] text-[#94A3B8] hover:border-white/25 hover:text-white cursor-pointer"
+                  className="tactical-btn inline-flex h-[34px] w-[34px] sm:h-auto sm:w-auto justify-center items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] sm:px-2.5 sm:py-1.5 text-[12px] text-[#94A3B8] hover:border-white/25 hover:text-white cursor-pointer"
                 >
                   <Search className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-                  <span className="sr-only">Global Search (Ctrl+K)</span>
                   <span aria-hidden="true" className="hidden xl:inline">Search...</span>
                   <kbd
                     aria-hidden="true"
@@ -2078,7 +2174,7 @@ export function DRiftApp({
                   onClick={handleStartTour}
                   aria-label="60-Second Guided Demo"
                   title="60-Second Guided Demo (Walk through Prep -> Series Plan -> Live Draft -> Proof)"
-                  className={`tactical-btn relative inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2 sm:px-2.5 py-1.5 text-[12px] font-medium cursor-pointer ${
+                  className={`tactical-btn relative inline-flex h-[34px] w-[34px] sm:h-auto sm:w-auto justify-center items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg sm:px-2.5 sm:py-1.5 text-[12px] font-medium cursor-pointer ${
                     showTourInvite
                       ? "border border-[#38BDF8]/40 bg-[#38BDF8]/12 text-white hover:bg-[#38BDF8]/22"
                       : "text-[#CBD5E1] hover:bg-white/[0.08] hover:text-white"
@@ -2102,7 +2198,7 @@ export function DRiftApp({
                       ? "Switch to Obsidian Dark Mode"
                       : "Switch to Studio Light Mode"
                   }
-                  className="tactical-btn inline-flex h-8 w-8 items-center justify-center shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] text-[#CBD5E1] hover:border-white/25 hover:text-white cursor-pointer"
+                  className="tactical-btn inline-flex h-[34px] w-[34px] sm:h-8 sm:w-8 items-center justify-center shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] text-[#CBD5E1] hover:border-white/25 hover:text-white cursor-pointer"
                 >
                   {theme === "light" ? (
                     <Moon className="h-3.5 w-3.5" />
@@ -2118,7 +2214,7 @@ export function DRiftApp({
                     aria-expanded={toolsMenuOpen}
                     aria-label={t(locale, "nav_tools_menu")}
                     onClick={() => setToolsMenuOpen((o) => !o)}
-                    className={`tactical-btn inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium cursor-pointer ${
+                    className={`tactical-btn inline-flex h-[34px] w-[34px] sm:h-auto sm:w-auto justify-center items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border sm:px-2.5 sm:py-1.5 text-[12px] font-medium cursor-pointer ${
                       toolsMenuOpen
                         ? "border-white/30 bg-white/12 text-white"
                         : "border-white/[0.1] bg-[#161922] text-[#E2E8F0] hover:border-white/25 hover:text-white"
@@ -2129,7 +2225,7 @@ export function DRiftApp({
                       {t(locale, "nav_tools_menu")}
                     </span>
                     <ChevronDown
-                      className={`h-3 w-3 shrink-0 text-[#94A3B8] transition-transform duration-150 ${
+                      className={`hidden sm:inline-block h-3 w-3 shrink-0 text-[#94A3B8] transition-transform duration-150 ${
                         toolsMenuOpen ? "rotate-180 text-white" : ""
                       }`}
                     />
@@ -2166,6 +2262,26 @@ export function DRiftApp({
                         >
                           <Printer className={`h-4 w-4 ${theme === "dark" ? "text-[#60A5FA]" : "text-[#1D4ED8]"}`} />
                           <span>{t(locale, "whiteboard_btn")}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setToolsMenuOpen(false);
+                            setPrintReady(true);
+                            window.setTimeout(() => window.print(), 140);
+                          }}
+                          className={`tactical-btn flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[12.5px] font-medium cursor-pointer ${
+                            theme === "dark"
+                              ? "text-[#E2E8F0] hover:bg-white/[0.08]"
+                              : "text-[#0F172A] hover:bg-[#F4F5F7]"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            <FileText className={`h-4 w-4 ${theme === "dark" ? "text-[#38BDF8]" : "text-[#0284C7]"}`} />
+                            <span>Print Stage Sheet</span>
+                          </span>
+                          <span className="font-mono text-[10px] text-[#64748B]">1-Page A4</span>
                         </button>
 
                         <button
@@ -2991,7 +3107,14 @@ export function DRiftApp({
       )}
 
       <div className="print:hidden">
-        <Toaster theme={theme} position="bottom-right" richColors />
+        <Toaster
+          theme={theme}
+          position="bottom-center"
+          closeButton
+          offset={{ bottom: 16 }}
+          mobileOffset={{ bottom: 12 }}
+          richColors
+        />
       </div>
     </>
   );

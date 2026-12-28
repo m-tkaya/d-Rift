@@ -59,7 +59,7 @@ export const GUIDED_TOUR_STEPS: GuidedTourStep[] = [
     selector: '[data-tour="prep-print"]',
     titleEn: "6. Riot-Legal 1-Page Printable Stage Sheet",
     bodyEn:
-      "Zero LCU hooks or screen-OCR cheats: print a crisp 1-page A4 coach brief with bans, protections, Fearless lockouts, and your pinned notes for LAN stage.",
+      "Zero LCU hooks or screen-OCR cheats: open Stage Whiteboard (or Tools → Print Stage Sheet) to print a crisp 1-page A4 coach brief with bans, protections, Fearless lockouts, and your pinned notes for LAN stage.",
   },
 ];
 
@@ -220,6 +220,10 @@ export function GuidedTour({
         width: cardW,
         maxHeight: vh - 24,
       };
+    }
+    // Dock cleanly in bottom-right corner on desktop so wide spotlighted grids stay unobstructed
+    if (vw >= 900) {
+      return { bottom: 16, right: 16, width: cardW, maxHeight: vh - 28 };
     }
     return { bottom: 14, left, width: cardW, maxHeight: vh - 28 };
   })();

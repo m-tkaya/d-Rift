@@ -847,7 +847,7 @@ export function ProofLab({
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
                   {t(locale, "proof_ai_top5_label")}
                 </div>
-                <div className="grid grid-cols-5 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
                   {currentTurn.aiTop5.map((pred, idx) => {
                     const matched = pred.champion === currentTurn.actualChampion;
                     return (

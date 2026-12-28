@@ -112,11 +112,14 @@ export const IntelTabs = memo(function IntelTabs({
 
   const activeOppCausalHits = useMemo(() => {
     const pickSet = new Set(oppPicks);
-    const jgHit = oppCausal.junglerShifts.find((j) => pickSet.has(j.champion)) ?? oppCausal.junglerShifts[0];
+    const lockedJgHit = oppCausal.junglerShifts.find((j) => pickSet.has(j.champion)) ?? null;
     const goldHits = oppCausal.championGoldShifts
       .filter((c) => pickSet.has(c.champion))
       .slice(0, 2);
-    return { jgHit, goldHits, matchedBoard: oppPicks.length > 0 && (Boolean(jgHit && pickSet.has(jgHit.champion)) || goldHits.length > 0) };
+    const matchedBoard = oppPicks.length > 0 && (Boolean(lockedJgHit) || goldHits.length > 0);
+    // Never inject an unpicked historical jungler into a "Live locked read" once opponent picks exist.
+    const jgHit = matchedBoard ? lockedJgHit : oppCausal.junglerShifts[0] ?? null;
+    return { jgHit, goldHits, matchedBoard };
   }, [oppCausal, oppPicks]);
 
   const ourSideColor = ourMapSide === "blue" ? "text-[#60A5FA]" : "text-[#F87171]";

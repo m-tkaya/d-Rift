@@ -621,9 +621,9 @@ export const AiCallCard = memo(function AiCallCard({
             </div>
 
             <div className="flex flex-wrap items-baseline gap-2.5">
-              <span className="font-broadcast text-[30px] sm:text-[34px] font-black uppercase tracking-tight text-white leading-none">
+              <h2 className="m-0 font-broadcast text-[30px] sm:text-[34px] font-black uppercase tracking-tight text-white leading-none">
                 {topRec.champion}
-              </span>
+              </h2>
               <span className="font-mono text-[16px] font-bold text-[#CBD5E1] tabular-nums">
                 {Math.round(topRec.probability * 100)}%
               </span>

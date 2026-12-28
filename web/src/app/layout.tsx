@@ -5,9 +5,24 @@ const GOOGLE_FONTS_STYLESHEET =
   "https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800;900&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://d-rift.vercel.app"),
   title: "d-Rift — 2026 LoL Fearless & First-Selection Coaching Studio",
   description:
     "Pro League of Legends Macro Scouting, Coach Draft DNA, 2026 First-Selection & Hard Fearless Draft Simulator built on 1,697 official GRID matches.",
+  openGraph: {
+    title: "d-Rift — 2026 LoL Fearless & First-Selection Coaching Studio",
+    description:
+      "60-second pro LoL matchup prep, Bo5 Hard Fearless Studio, 54.8% Top-5 ML Draft Engine & 2D GRID Macro Scouting across 1,697 pro games.",
+    url: "https://d-rift.vercel.app",
+    siteName: "d-Rift",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "d-Rift — 2026 LoL Fearless & First-Selection Coaching Studio",
+    description:
+      "60-second pro LoL matchup prep, Bo5 Hard Fearless Studio, 54.8% Top-5 ML Draft Engine & 2D GRID Macro Scouting across 1,697 pro games.",
+  },
 };
 
 export const viewport: Viewport = {

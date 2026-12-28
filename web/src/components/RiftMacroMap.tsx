@@ -465,7 +465,7 @@ export function RiftMacroMap({
                   JGL TOP {startTopPct}%
                 </text>
               </g>
-              <g transform="translate(164, 214)">
+              <g transform="translate(132, 234)">
                 <rect
                   x="-36"
                   y="-10"

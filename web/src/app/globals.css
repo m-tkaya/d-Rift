@@ -803,6 +803,26 @@ samp {
   color: #0f172a;
 }
 
+.obsidian-stage::selection,
+.obsidian-stage ::selection,
+.proof-emerald-stage::selection,
+.proof-emerald-stage ::selection,
+.broadcast-pick-frame::selection,
+.broadcast-pick-frame ::selection,
+[class~="bg-[#0E1014]"]::selection,
+[class~="bg-[#0E1014]"] ::selection,
+[class~="bg-[#0F172A]"]::selection,
+[class~="bg-[#0F172A]"] ::selection,
+[class~="bg-[#1D4ED8]"]::selection,
+[class~="bg-[#1D4ED8]"] ::selection,
+[class~="bg-[#DC2626]"]::selection,
+[class~="bg-[#DC2626]"] ::selection,
+[class~="bg-[#059669]"]::selection,
+[class~="bg-[#059669]"] ::selection {
+  background-color: rgba(56, 189, 248, 0.35);
+  color: #f8fafc;
+}
+
 :root[data-theme="dark"] ::selection {
   background-color: rgba(59, 130, 246, 0.42);
   color: #f8fafc;

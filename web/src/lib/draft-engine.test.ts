@@ -3669,4 +3669,41 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(typeof c9.recent_form_wr).toBe("number");
     expect(typeof lyon.recent_form_wr).toBe("number");
   });
+
+  it("encodeScenarioToQuery / decodeScenarioFromQuery work in browser Buffer polyfills lacking base64url", () => {
+    const origToString = Buffer.prototype.toString;
+    const origFrom = Buffer.from;
+    // Simulate Next.js browser `buffer` polyfill rejecting "base64url"
+    Buffer.prototype.toString = function (encoding?: BufferEncoding, start?: number, end?: number) {
+      if ((encoding as string) === "base64url") {
+        throw new TypeError("Unknown encoding: base64url");
+      }
+      return origToString.call(this, encoding, start, end);
+    };
+    const mockedFrom = ((...args: unknown[]) => {
+      if (args[1] === "base64url") {
+        throw new TypeError("Unknown encoding: base64url");
+      }
+      return (origFrom as (...a: unknown[]) => Buffer)(...args);
+    }) as typeof Buffer.from;
+    Buffer.from = mockedFrom;
+    try {
+      const scenario = {
+        our: c9.team_id,
+        opp: lyon.team_id,
+        g: 3,
+        side: "red" as const,
+        fp: 1 as const,
+        acts: ["Varus", "Orianna", "K'Sante", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""],
+        burn: [{ champion: "Azir", gameNumber: 1, teamId: c9.team_id }],
+        cw: 65,
+      };
+      const encoded = encodeScenarioToQuery(scenario);
+      expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/);
+      expect(decodeScenarioFromQuery(encoded)).toEqual(scenario);
+    } finally {
+      Buffer.prototype.toString = origToString;
+      Buffer.from = origFrom;
+    }
+  });
 });

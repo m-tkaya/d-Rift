@@ -919,7 +919,7 @@ export function PrepBrief({
                         focusSide: isSelfScout ? "our" : "opp",
                       })
                     }
-                    className="text-[11.5px] font-semibold text-[#1D4ED8] hover:text-[#1E3A8A] transition-colors cursor-pointer"
+                    className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11.5px] font-semibold text-[#1D4ED8] hover:border-[#93C5FD] hover:bg-[#DBEAFE] transition-colors cursor-pointer"
                   >
                     {item.drillDown.label}
                   </button>

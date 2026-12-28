@@ -1328,15 +1328,15 @@ export function DraftCockpitView({
         case "heavy_meta":
           return "Heavy Patch Meta";
         case "target_top":
-          return `Target TOP (${ourLineup.top?.player_name ?? "TOP"})`;
+          return `AI Targets Our TOP (${ourLineup.top?.player_name ?? "TOP"})`;
         case "target_jungle":
-          return `Target JGL (${ourLineup.jungle?.player_name ?? "JGL"})`;
+          return `AI Targets Our JGL (${ourLineup.jungle?.player_name ?? "JGL"})`;
         case "target_mid":
-          return `Target MID (${ourLineup.mid?.player_name ?? "MID"})`;
+          return `AI Targets Our MID (${ourLineup.mid?.player_name ?? "MID"})`;
         case "target_bot":
-          return `Target ADC (${ourLineup.bot?.player_name ?? "BOT"})`;
+          return `AI Targets Our ADC (${ourLineup.bot?.player_name ?? "BOT"})`;
         case "target_support":
-          return `Target SUP (${ourLineup.support?.player_name ?? "SUP"})`;
+          return `AI Targets Our SUP (${ourLineup.support?.player_name ?? "SUP"})`;
       }
     },
     [ourLineup]
@@ -1428,6 +1428,17 @@ export function DraftCockpitView({
 
       if (e.altKey) return;
 
+      if (e.key === "Escape") {
+        if (scenarioBarOpen || notesPanelOpen || scrimPanelOpen || branchDrawerOpen) {
+          e.preventDefault();
+          setScenarioBarOpen(false);
+          setNotesPanelOpen(false);
+          setScrimPanelOpen(false);
+          setBranchDrawerOpen(false);
+          return;
+        }
+      }
+
       if (e.key === "/") {
         e.preventDefault();
         e.stopPropagation();
@@ -1461,6 +1472,10 @@ export function DraftCockpitView({
     replayGameObj,
     replayTurnCount,
     applyReplayTurn,
+    scenarioBarOpen,
+    notesPanelOpen,
+    scrimPanelOpen,
+    branchDrawerOpen,
   ]);
 
   const replayActualNext =
@@ -1645,6 +1660,9 @@ export function DraftCockpitView({
         redFlagCount: fiveAxis.redFlags.length,
       };
       setBranches((prev) => ({ ...prev, [id]: snap }));
+      setScenarioBarOpen(false);
+      setNotesPanelOpen(false);
+      setScrimPanelOpen(false);
       setBranchDrawerOpen(true);
       toast.success(
         `Saved ${displayLabel} (${filledCount}/20) — branch freely and compare scenarios.`,
@@ -2060,6 +2078,7 @@ export function DraftCockpitView({
       <h1 className="sr-only">
         Live Draft Cockpit — {ourTeam.team_name} vs {oppTeam.team_name} · Game {gameNumber}
       </h1>
+      <h2 className="sr-only">Draft Scoreboard, Shot Clock &amp; Fearless Pressure</h2>
 
       {/* ================= 1. DECISION-FIRST SCOREBOARD (ENEMY NEXT MOVE + FEARLESS PRESSURE) ================= */}
       <Scoreboard
@@ -2084,17 +2103,49 @@ export function DraftCockpitView({
         autoOpponent={autoOpponent}
         onToggleAutoOpponent={onToggleAutoOpponent}
         scenarioBarOpen={scenarioBarOpen}
-        onToggleScenarioBar={() => setScenarioBarOpen((v) => !v)}
+        onToggleScenarioBar={() => {
+          setScenarioBarOpen((v) => {
+            const next = !v;
+            if (next) {
+              setNotesPanelOpen(false);
+              setScrimPanelOpen(false);
+              setBranchDrawerOpen(false);
+            }
+            return next;
+          });
+        }}
         activeScenarioCount={activeScenarioCount}
         activeReplayActive={Boolean(activeReplayGame)}
         notesPanelOpen={notesPanelOpen}
         onToggleNotesPanel={() => {
-          setNotesPanelOpen((v) => !v);
+          setNotesPanelOpen((v) => {
+            const next = !v;
+            if (next) {
+              setScenarioBarOpen(false);
+              setScrimPanelOpen(false);
+              setBranchDrawerOpen(false);
+            }
+            return next;
+          });
           if (!noteTarget) setNoteTarget(oppTeam.team_name);
         }}
         relevantNotesCount={relevantCoachNotes.length}
         scrimPanelOpen={scrimPanelOpen}
-        onToggleScrimPanel={onAddScrimIntel ? () => setScrimPanelOpen((v) => !v) : undefined}
+        onToggleScrimPanel={
+          onAddScrimIntel
+            ? () => {
+                setScrimPanelOpen((v) => {
+                  const next = !v;
+                  if (next) {
+                    setScenarioBarOpen(false);
+                    setNotesPanelOpen(false);
+                    setBranchDrawerOpen(false);
+                  }
+                  return next;
+                });
+              }
+            : undefined
+        }
         scrimIntelCount={oppScrimIntel.length}
         clockResetKey={`${activeIdx}:${gameNumber}:${ourTeam.team_id}:${oppTeam.team_id}`}
         clockResetNonce={clockResetNonce}
@@ -2108,7 +2159,17 @@ export function DraftCockpitView({
         onResetGame={handleResetGameWithClock}
         savedBranchCount={savedBranchCount}
         branchDrawerOpen={branchDrawerOpen}
-        onToggleBranchDrawer={() => setBranchDrawerOpen((v) => !v)}
+        onToggleBranchDrawer={() => {
+          setBranchDrawerOpen((v) => {
+            const next = !v;
+            if (next) {
+              setScenarioBarOpen(false);
+              setNotesPanelOpen(false);
+              setScrimPanelOpen(false);
+            }
+            return next;
+          });
+        }}
         top5Pct={top5Pct}
         oppNextCalibration={oppNextCalibration}
         winLogLoss={winLogLoss}

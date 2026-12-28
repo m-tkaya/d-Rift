@@ -437,6 +437,12 @@ export function PlayerIntelligenceView({
       .sort((a, b) => b.ourEntry.games + b.oppEntry.games - (a.ourEntry.games + a.oppEntry.games));
   }, [ourPl, oppPl]);
 
+  const totalDirectoryCount = teamsIndex.players_directory?.length ?? 0;
+  const tier1DirectoryCount = useMemo(
+    () => (teamsIndex.players_directory ?? []).filter((p) => p.tier !== "tier2").length,
+    [teamsIndex.players_directory]
+  );
+
   // Filtered & sorted global 220+ pro player directory (alias + typo tolerant!)
   const filteredDirectory = useMemo(() => {
     const q = dirQuery.trim();
@@ -502,7 +508,7 @@ export function PlayerIntelligenceView({
     const dStr = d !== null && d !== undefined ? d.toFixed(2) : "—";
     const net = d !== null && d !== undefined ? k - d : null;
     const netStr =
-      net !== null ? ` (Net ${net >= 0 ? "+" : ""}${net.toFixed(2)})` : "";
+      net !== null ? ` (${net >= 0 ? "+" : ""}${net.toFixed(2)})` : "";
     return `${k.toFixed(2)} / ${dStr}${netStr}`;
   };
 
@@ -1023,9 +1029,13 @@ export function PlayerIntelligenceView({
               />
               <div className="h-[290px] w-full min-w-0">
                 <ResponsiveContainer width="100%" height={290}>
-                  <RadarChart data={h2hRadarData} outerRadius="74%">
+                  <RadarChart
+                    data={h2hRadarData}
+                    outerRadius="64%"
+                    margin={{ top: 10, right: 32, bottom: 10, left: 32 }}
+                  >
                     <PolarGrid stroke="rgba(255,255,255,0.11)" />
-                    <PolarAngleAxis dataKey="axis" tick={{ fill: "#D4D4D8", fontSize: 11 }} />
+                    <PolarAngleAxis dataKey="axis" tick={{ fill: "#D4D4D8", fontSize: 10.5 }} />
                     <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
                     <Tooltip
                       content={({ active, payload }) => {
@@ -1137,7 +1147,7 @@ export function PlayerIntelligenceView({
                       className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)] items-center gap-1.5 sm:gap-2 py-2"
                     >
                       <div
-                        className={`text-left truncate ${ourLeads ? "font-bold text-[#38BDF8]" : "text-[#D4D4D8]"}`}
+                        className={`text-left leading-tight break-words ${ourLeads ? "font-bold text-[#38BDF8]" : "text-[#D4D4D8]"}`}
                       >
                         {ourDisplay}
                       </div>
@@ -1161,7 +1171,7 @@ export function PlayerIntelligenceView({
                         )}
                       </div>
                       <div
-                        className={`text-right truncate ${oppLeads ? "font-bold text-[#F43F5E]" : "text-[#D4D4D8]"}`}
+                        className={`text-right leading-tight break-words ${oppLeads ? "font-bold text-[#F43F5E]" : "text-[#D4D4D8]"}`}
                       >
                         {oppDisplay}
                       </div>
@@ -1272,22 +1282,38 @@ export function PlayerIntelligenceView({
                 <option value="LEC / EMEA">LEC / EMEA</option>
                 <option value="LCK">LCK</option>
               </select>
-              <button
-                type="button"
-                onClick={() => setDirTier1Only((v) => !v)}
-                title={
-                  dirTier1Only
-                    ? "Showing Tier-1 starters only (excludes Tier-2 / Promotion rosters) — click to include all 220 starters"
-                    : "Showing all 220 starters (Tier-1 + Promotion) — click to filter Tier-1 only"
-                }
-                className={`rounded-lg border px-2.5 py-1 font-mono text-[10.5px] cursor-pointer ${
-                  dirTier1Only
-                    ? "border-[#10B981]/45 bg-[#10B981]/12 text-[#6EE7B7]"
-                    : "border-white/10 bg-white/[0.03] text-[#8E8E99]"
-                }`}
+              <div
+                role="group"
+                aria-label="Tier filter"
+                className="inline-flex items-center rounded-lg border border-white/10 bg-white/[0.03] p-0.5 font-mono text-[10.5px]"
               >
-                {dirTier1Only ? `${t(locale, "tier1_only_label")} (excl. T2)` : "All Tiers (220)"}
-              </button>
+                <button
+                  type="button"
+                  aria-pressed={dirTier1Only}
+                  onClick={() => setDirTier1Only(true)}
+                  title={`Show Tier-1 starters only (${tier1DirectoryCount} players, excludes Tier-2 / Promotion rosters)`}
+                  className={`rounded-md px-2 py-0.5 cursor-pointer transition-colors ${
+                    dirTier1Only
+                      ? "bg-[#10B981]/20 text-[#6EE7B7] font-semibold"
+                      : "text-[#8E8E99] hover:text-white"
+                  }`}
+                >
+                  {t(locale, "tier1_only_label")} ({tier1DirectoryCount})
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!dirTier1Only}
+                  onClick={() => setDirTier1Only(false)}
+                  title={`Show all starters across Tier-1 + Promotion (${totalDirectoryCount} players)`}
+                  className={`rounded-md px-2 py-0.5 cursor-pointer transition-colors ${
+                    !dirTier1Only
+                      ? "bg-[#38BDF8]/20 text-[#7DD3FC] font-semibold"
+                      : "text-[#8E8E99] hover:text-white"
+                  }`}
+                >
+                  All Tiers ({totalDirectoryCount})
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
@@ -1351,11 +1377,20 @@ export function PlayerIntelligenceView({
             <div className="font-mono text-[11px] text-[#7DD3FC]">{t(locale, "loading_team")}</div>
           )}
 
-          <div className="overflow-x-auto max-w-full">
-            <table className="w-full text-left font-mono text-[11.5px] tabular-nums">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#94A3B8]">
+            <span>
+              Showing <strong className="text-[#F6F5F1]">{filteredDirectory.length}</strong> of{" "}
+              {totalDirectoryCount} starters
+              {dirTier1Only ? " (Tier-1 only)" : " (All tiers)"}
+            </span>
+            <span className="sm:hidden text-[10px] text-[#7DD3FC]">Swipe table →</span>
+          </div>
+
+          <div className="overflow-x-auto max-w-full -mx-1 px-1">
+            <table className="w-full min-w-[780px] text-left font-mono text-[11.5px] tabular-nums">
               <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
                 <tr>
-                  <th className="py-2 pr-2">Player</th>
+                  <th className="sticky left-0 z-10 bg-[var(--bg-surface)] py-2 pr-2">Player</th>
                   <th className="py-2 px-2">Team</th>
                   <th
                     className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
@@ -1453,7 +1488,7 @@ export function PlayerIntelligenceView({
                     onClick={() => handleOpenGlobalPlayer(p)}
                     className="hover:bg-[#38BDF8]/[0.06] cursor-pointer transition-colors"
                   >
-                    <td className="py-2 pr-2">
+                    <td className="sticky left-0 z-10 bg-[var(--bg-surface)] py-2 pr-2">
                       <div className="flex items-center gap-2">
                         <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] text-[#38BDF8]">
                           {roleLabel(p.role, locale)}
