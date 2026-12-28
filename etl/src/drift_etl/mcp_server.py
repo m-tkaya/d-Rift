@@ -1623,7 +1623,6 @@ class DRiftMcpServer:
         games_in = args.get("games")
         our_q = str(args.get("our_team") or "").strip()
         opp_q = str(args.get("opponent_team") or "").strip()
-        parsed_games: list[dict[str, Any]] = []
         issues: list[dict[str, Any]] = []
 
         role_alias = {
