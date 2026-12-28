@@ -4125,4 +4125,60 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     }
     expect(deepPressure.baronSiege.title).toContain("20:00 Baron");
   });
+
+  it("computes symmetric Hard CC score, flags Low Hard CC, and emits symmetric Anti-Heal / Anti-Shield advisories", () => {
+    const lowCcPoke = ["Jayce", "Nidalee", "Corki", "Ezreal", "Karma"];
+    const heavySustainShield = ["Aatrox", "Ivern", "Sylas", "Zeri", "Soraka"];
+
+    const auditFwd = computeFiveAxisCompAudit({
+      ourPicks: lowCcPoke,
+      oppPicks: heavySustainShield,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const auditRev = computeFiveAxisCompAudit({
+      ourPicks: heavySustainShield,
+      oppPicks: lowCcPoke,
+      ourTeam: lyon,
+      oppTeam: c9,
+      model,
+      locale: "en",
+    });
+
+    expect(auditFwd.hardCc).toBeDefined();
+    expect(auditRev.hardCc).toBeDefined();
+    expect(auditFwd.hardCc!.ours).toBe(auditRev.hardCc!.opp);
+    expect(auditFwd.hardCc!.opp).toBe(auditRev.hardCc!.ours);
+    expect(auditFwd.hardCc!.ours).toBeLessThan(auditFwd.hardCc!.opp);
+
+    expect(
+      auditFwd.redFlags.some((f) => f.side === "our" && /Low hard CC/i.test(f.label))
+    ).toBe(true);
+    expect(
+      auditFwd.tacticalAdvisories?.some((a) => a.side === "our" && a.kind === "anti_heal")
+    ).toBe(true);
+    expect(
+      auditRev.tacticalAdvisories?.some((a) => a.side === "opp" && a.kind === "anti_heal")
+    ).toBe(true);
+
+    // Heavy shield stackers (Karma + Lulu) trigger Anti-Shield advisory cleanly without false CC flags on a standard CC comp
+    const stdCc = ["Ornn", "Vi", "Orianna", "Varus", "Nautilus"];
+    const doubleShield = ["Shen", "Ivern", "Karma", "Jinx", "Lulu"];
+    const shieldAudit = computeFiveAxisCompAudit({
+      ourPicks: stdCc,
+      oppPicks: doubleShield,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(
+      shieldAudit.redFlags.some((f) => f.side === "our" && /Low hard CC/i.test(f.label))
+    ).toBe(false);
+    expect(
+      shieldAudit.tacticalAdvisories?.some((a) => a.side === "our" && a.kind === "anti_shield")
+    ).toBe(true);
+  });
 });

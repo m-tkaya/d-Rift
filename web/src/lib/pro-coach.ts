@@ -2700,7 +2700,17 @@ export interface FiveAxisCompAudit {
   evenAxes: number;
   ourDamage: CompDamageCounts;
   oppDamage: CompDamageCounts;
+  hardCc?: {
+    ours: number; // 0.0 .. 10.0
+    opp: number; // 0.0 .. 10.0
+    winner: "ours" | "opp" | "even";
+  };
   redFlags: Array<{ side: "our" | "opp"; label: string }>;
+  tacticalAdvisories?: Array<{
+    side: "our" | "opp";
+    kind: "anti_heal" | "anti_shield";
+    label: string;
+  }>;
   synergyAudit?: CompSynergyComparison;
   executionDifficulty: {
     ours: "low" | "medium" | "high";
@@ -2711,6 +2721,73 @@ export interface FiveAxisCompAudit {
   verdictTone: "our" | "opp" | "even";
   verdictHeadline: string;
 }
+
+const HEAVY_SUSTAIN_CHAMPS = new Set<string>([
+  "Aatrox",
+  "Briar",
+  "Dr. Mundo",
+  "Fiora",
+  "Illaoi",
+  "Milio",
+  "Nami",
+  "Olaf",
+  "Seraphine",
+  "Sona",
+  "Soraka",
+  "Swain",
+  "Sylas",
+  "Vladimir",
+  "Volibear",
+  "Warwick",
+  "Yuumi",
+  "Zac",
+]);
+
+const HEAVY_SHIELD_CHAMPS = new Set<string>([
+  "Ivern",
+  "Janna",
+  "Karma",
+  "Lulu",
+  "Milio",
+  "Renata Glasc",
+  "Seraphine",
+  "Shen",
+  "Sona",
+  "Tahm Kench",
+  "Taric",
+]);
+
+const HIGH_MOBILITY_THREATS = new Set<string>([
+  "Ahri",
+  "Akali",
+  "Ambessa",
+  "Aurora",
+  "Camille",
+  "Ekko",
+  "Ezreal",
+  "Fiora",
+  "Gwen",
+  "Irelia",
+  "Jax",
+  "Kai'Sa",
+  "Kalista",
+  "Kassadin",
+  "Katarina",
+  "Kindred",
+  "LeBlanc",
+  "Lee Sin",
+  "Lucian",
+  "Nidalee",
+  "Qiyana",
+  "Riven",
+  "Sylas",
+  "Tristana",
+  "Viego",
+  "Yasuo",
+  "Yone",
+  "Zed",
+  "Zeri",
+]);
 
 function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
   const entries = picks
@@ -2756,6 +2833,10 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
     (a, c) => a + (c.tank_shred ?? (c.damage === "AD" || c.damage === "MIX" ? 2 : 1)),
     0
   );
+  const sumLockdownCc = entries.reduce((a, c) => a + (c.lockdown_cc ?? c.engage), 0);
+  const healers = picks.filter((p) => HEAVY_SUSTAIN_CHAMPS.has(p));
+  const shielders = picks.filter((p) => HEAVY_SHIELD_CHAMPS.has(p));
+  const mobileThreats = picks.filter((p) => HIGH_MOBILITY_THREATS.has(p)).length;
   const carryCount = dmg.ad + dmg.ap + dmg.mix;
   const trueCarries = countTrueCarries(picks, model);
   // A 0-carry 5-tank/support comp cannot scale into late-game teamfights like real hyper-carries!
@@ -2772,6 +2853,11 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
     sumFront,
     sumWaveclear,
     sumTankShred,
+    sumLockdownCc,
+    hardCc10: scale10(sumLockdownCc, 12.0),
+    healers,
+    shielders,
+    mobileThreats,
     earlyOnly,
     lateOnly,
     scores: {
@@ -2884,6 +2970,7 @@ export function computeFiveAxisCompAudit(params: {
   const evenAxes = axes.length - ourAxesWon - oppAxesWon;
 
   const redFlags: FiveAxisCompAudit["redFlags"] = [];
+  const tacticalAdvisories: NonNullable<FiveAxisCompAudit["tacticalAdvisories"]> = [];
   const checkSideFlags = (
     side: "our" | "opp",
     self: ReturnType<typeof summarizeCompMetrics>,
@@ -2908,6 +2995,20 @@ export function computeFiveAxisCompAudit(params: {
         label: `${teamLabel}: Low hard engage (hard to force objectives)`,
       });
     }
+    if (
+      self.n >= 4 &&
+      (self.sumLockdownCc <= 2 ||
+        (self.n >= 5 && self.sumLockdownCc <= 3) ||
+        (self.sumLockdownCc <= 3 && other.mobileThreats >= 2))
+    ) {
+      redFlags.push({
+        side,
+        label:
+          other.mobileThreats >= 2
+            ? `${teamLabel}: Low hard CC (${self.sumLockdownCc} pts) vs ${other.mobileThreats} mobile threats`
+            : `${teamLabel}: Low hard CC (limited reliable pick / lockdown)`,
+      });
+    }
     if (self.n >= 4 && self.sumWaveclear <= 4) {
       redFlags.push({
         side,
@@ -2918,6 +3019,20 @@ export function computeFiveAxisCompAudit(params: {
       redFlags.push({
         side,
         label: `${teamLabel}: Low tank-shred DPS into ${other.trueTanks} enemy tanks`,
+      });
+    }
+    if (self.n >= 3 && other.healers.length >= 2) {
+      tacticalAdvisories.push({
+        side,
+        kind: "anti_heal",
+        label: `${teamLabel}: Buy early Anti-Heal vs ${other.healers.slice(0, 2).join(" + ")}`,
+      });
+    }
+    if (self.n >= 3 && other.shielders.length >= 2) {
+      tacticalAdvisories.push({
+        side,
+        kind: "anti_shield",
+        label: `${teamLabel}: Prep Anti-Shield / burst vs ${other.shielders.slice(0, 2).join(" + ")}`,
       });
     }
     if (self.n >= 4 && self.earlyOnly >= 2 && self.lateOnly >= 2) {
@@ -3091,6 +3206,13 @@ export function computeFiveAxisCompAudit(params: {
     }
   }
 
+  const ccDelta = Number((ours.hardCc10 - opps.hardCc10).toFixed(1));
+  const hardCc: NonNullable<FiveAxisCompAudit["hardCc"]> = {
+    ours: ours.hardCc10,
+    opp: opps.hardCc10,
+    winner: !ready || Math.abs(ccDelta) < 0.8 ? "even" : ccDelta > 0 ? "ours" : "opp",
+  };
+
   return {
     ready,
     axes,
@@ -3099,7 +3221,9 @@ export function computeFiveAxisCompAudit(params: {
     evenAxes,
     ourDamage: ours.dmg,
     oppDamage: opps.dmg,
+    hardCc,
     redFlags,
+    tacticalAdvisories,
     synergyAudit,
     executionDifficulty: {
       ours: ourExec.level,

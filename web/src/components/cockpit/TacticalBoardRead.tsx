@@ -379,6 +379,24 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   Execution:{" "}
                   <strong className="text-[#E2E8F0]">{fiveAxis.executionDifficulty.oursLabel}</strong>
                 </span>
+                {fiveAxis.hardCc && (
+                  <>
+                    <span className="hidden md:inline text-[#64748B]">·</span>
+                    <span
+                      title="Hard CC & reliable lockdown score (0–10 per side)"
+                      className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#94A3B8] tabular-nums"
+                    >
+                      <span>Hard CC:</span>
+                      <strong className={fiveAxis.hardCc.winner === "ours" ? "text-[#7DD3FC]" : "text-[#E2E8F0]"}>
+                        {fiveAxis.hardCc.ours.toFixed(1)}
+                      </strong>
+                      <span className="text-white/25">/</span>
+                      <strong className={fiveAxis.hardCc.winner === "opp" ? "text-[#FDA4AF]" : "text-[#94A3B8]"}>
+                        {fiveAxis.hardCc.opp.toFixed(1)}
+                      </strong>
+                    </span>
+                  </>
+                )}
               </div>
               {onCopyDraftReview && (
                 <button
@@ -433,6 +451,36 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 </div>
               ))}
             </div>
+
+            {(fiveAxis.redFlags.length > 0 || (fiveAxis.tacticalAdvisories?.length ?? 0) > 0) && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {fiveAxis.redFlags.map((rf) => (
+                  <span
+                    key={`tb-${rf.side}-${rf.label}`}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${
+                      rf.side === "our"
+                        ? "border-amber-400/35 bg-amber-500/14 text-amber-200"
+                        : "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#BAE6FD]"
+                    }`}
+                  >
+                    <ShieldAlert className="h-3 w-3 shrink-0" />
+                    <span>{rf.label}</span>
+                  </span>
+                ))}
+                {(fiveAxis.tacticalAdvisories ?? []).map((adv) => (
+                  <span
+                    key={`adv-${adv.side}-${adv.kind}-${adv.label}`}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${
+                      adv.side === "our"
+                        ? "border-[#A78BFA]/35 bg-[#A78BFA]/12 text-[#EDE9FE]"
+                        : "border-white/15 bg-white/[0.05] text-[#CBD5E1]"
+                    }`}
+                  >
+                    <span>{adv.label}</span>
+                  </span>
+                ))}
+              </div>
+            )}
 
             {/* 1C. BOT-SUP 2v2 & TEAM-SUP SYNERGY COMPARISON */}
             {fiveAxis.synergyAudit && fiveAxis.synergyAudit.ready && (

@@ -344,7 +344,7 @@ export const DICTIONARY = {
     scrim_watch: "Watch / Pocket",
     scrim_note_placeholder: "Note (e.g., 3-0 scrims, SoloQ spam)...",
     scrim_save_btn: "Flag Threat",
-    scrim_empty_hint: "Official GRID data lags private scrims by 1–2 weeks — flag enemy scrim or SoloQ pocket picks here to boost Live Draft calls & Stage Sheet.",
+    scrim_empty_hint: "Starts empty by design (private browser storage — official GRID feeds contain no private scrims). Flag enemy scrim/SoloQ picks or import CSV to boost Live Draft & Stage Sheet.",
     lane_strip_title: "1v1 Lane Matchups & Win Condition",
     lane_strip_hint: "Click any lane for pro GD@14 & 2:55/8:00 prio · click a pick's role tag to test Flex swaps",
     win_con_label: "Win Condition",
