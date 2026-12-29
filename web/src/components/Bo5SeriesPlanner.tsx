@@ -302,11 +302,12 @@ export function Bo5SeriesPlanner({
     worker.addEventListener("error", handleError);
     worker.addEventListener("messageerror", handleError);
     // Guarantee N=2,000 resolution even if a browser silently stalls module Workers
+    // (4.5s budget avoids prematurely killing healthy Workers on contended 2-vCPU CI runners)
     watchdogTimer = setTimeout(() => {
       if (!settled && mcReqIdRef.current === reqId) {
         handleError();
       }
-    }, 1200);
+    }, 4500);
     worker.postMessage({
       id: reqId,
       ourTeam,

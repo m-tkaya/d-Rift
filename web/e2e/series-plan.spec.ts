@@ -59,7 +59,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await page.getByTestId("bo5-tab-sim").click();
     const mcSection = page.getByTestId("bo5-monte-carlo-scrim-section");
     await expect(mcSection).toBeVisible();
-    await expect(mcSection).toHaveAttribute("data-mc-runtime", "worker", { timeout: 6_000 });
+    await expect(mcSection).toHaveAttribute("data-mc-runtime", "worker", { timeout: 10_000 });
     await expect(mcSection).toContainText("2,000 Series · Live Worker");
     await expect(mcSection).toContainText(/P\(G4\)/);
     await expect(mcSection).toContainText(/P\(G5\)/);
