@@ -773,21 +773,28 @@ export function Bo5SeriesPlanner({
       .filter((c) => {
         if (q) return c.name.toLowerCase().includes(q);
         const pe = poolMap.get(c.name);
+        const roleProb = c.role_probs[editingCell.role] ?? 0;
         const isRoleLegalPool = Boolean(
-          pe && ((c.role_probs[editingCell.role] ?? 0) >= 0.15 || pe.games >= 3)
+          pe &&
+            (pe.games >= 3 ||
+              (roleProb >= 0.25 && (pe.games >= 2 || c.patch_presence >= 0.03)))
         );
         return (
           isRoleLegalPool ||
-          ((c.role_probs[editingCell.role] ?? 0) >= 0.35 && c.pro_picks >= 5)
+          (roleProb >= 0.35 && c.pro_picks >= 5)
         );
       })
       .sort((a, b) => {
         const pa = poolMap.get(a.name)?.games ?? 0;
         const pb = poolMap.get(b.name)?.games ?? 0;
-        if (pa !== pb) return pb - pa;
+        const provenA = pa >= 3 ? 2 : pa > 0 && a.patch_presence >= 0.03 ? 1 : 0;
+        const provenB = pb >= 3 ? 2 : pb > 0 && b.patch_presence >= 0.03 ? 1 : 0;
+        if (provenA !== provenB) return provenB - provenA;
+        if (pa !== pb && provenA > 0) return pb - pa;
         const rolePresA = a.patch_presence * (a.role_probs[editingCell.role] ?? 0);
         const rolePresB = b.patch_presence * (b.role_probs[editingCell.role] ?? 0);
         if (Math.abs(rolePresB - rolePresA) > 1e-4) return rolePresB - rolePresA;
+        if (pa !== pb) return pb - pa;
         return b.patch_presence - a.patch_presence;
       })
       .slice(0, 24)
@@ -1132,7 +1139,9 @@ export function Bo5SeriesPlanner({
                 <span>{label}</span>
                 <span
                   className={`rounded-md px-1.5 py-px font-mono text-[9.5px] font-bold tabular-nums ${
-                    active ? "bg-white/20 text-white" : "bg-[#E2E8F0] text-[#334155]"
+                    active
+                      ? "bg-white/20 text-white"
+                      : "bg-[#EEF0F4] border border-[#CBD5E1] text-[#334155]"
                   }`}
                 >
                   {badge}

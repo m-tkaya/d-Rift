@@ -390,7 +390,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       <strong className={fiveAxis.hardCc.winner === "ours" ? "text-[#7DD3FC]" : "text-[#E2E8F0]"}>
                         {fiveAxis.hardCc.ours.toFixed(1)}
                       </strong>
-                      <span className="text-white/25">/</span>
+                      <span className="text-white/35 mx-0.5 text-[9px]">vs</span>
                       <strong className={fiveAxis.hardCc.winner === "opp" ? "text-[#FDA4AF]" : "text-[#94A3B8]"}>
                         {fiveAxis.hardCc.opp.toFixed(1)}
                       </strong>
@@ -428,7 +428,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       <span className={ax.winner === "ours" ? "text-[#7DD3FC]" : ""}>
                         {ax.ourScore.toFixed(1)}
                       </span>
-                      <span className="text-white/25 mx-0.5">/</span>
+                      <span className="text-white/35 mx-1 text-[8.5px]">vs</span>
                       <span className={ax.winner === "opp" ? "text-[#FDA4AF]" : "text-[#94A3B8]"}>
                         {ax.oppScore.toFixed(1)}
                       </span>

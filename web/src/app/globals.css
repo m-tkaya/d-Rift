@@ -614,8 +614,8 @@ samp {
   background-color: #12141a;
 }
 
-.obsidian-dark-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"], [class~="bg-[#E2E5EC]/75"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]),
-:root[data-theme="dark"] .studio-light-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"], [class~="bg-[#E2E5EC]/75"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]) {
+.obsidian-dark-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"], [class~="bg-[#E2E8F0]"], [class~="bg-[#E2E5EC]/75"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]),
+:root[data-theme="dark"] .studio-light-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"], [class~="bg-[#E2E8F0]"], [class~="bg-[#E2E5EC]/75"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]) {
   background-color: #191c24;
 }
 

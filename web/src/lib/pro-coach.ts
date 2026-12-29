@@ -9958,7 +9958,7 @@ export function computeMatchupDeepSeriesComparison(
       Math.abs(ours.wrDeltaPp ?? 0) >= 5 || Math.abs(opp.wrDeltaPp ?? 0) >= 5;
     summaryLine = wrEdgeClear
       ? `Deep-series history: ${oppDropNote}, while ${ourHoldNote} — historical G3–5 split favors ${ours.teamName}.`
-      : `Early-game G3–5 trend: ${oppDropNote}, while ${ourHoldNote} — historical G3–5 gold trend favors ${ours.teamName} (weigh alongside G4–5 pool depth above).`;
+      : `Early-game G3–5 trend: ${oppDropNote}, while ${ourHoldNote} — historical G3–5 gold trend favors ${ours.teamName} (weigh alongside deep-series pool depth above).`;
   } else if (edgeSide === "opp") {
     const ourDropNote =
       ours.verdict === "decays"

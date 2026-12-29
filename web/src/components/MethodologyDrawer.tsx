@@ -31,6 +31,40 @@ interface MethodologyDrawerProps {
   locale: Locale;
 }
 
+const PRETTY_WEIGHT_LABELS: Record<string, string> = {
+  map_side_blue: "Blue Map Side",
+  first_pick_order: "1st Pick Order",
+  elo_diff_400: "Team Elo Diff",
+  player_elo_diff: "5-Player Elo Diff",
+  whr_team_diff: "Team WHR Rating",
+  srs_gd14_diff: "Schedule-Adj GD@14m SRS",
+  recent_form_wr: "Recent Form WR",
+  comfort_diff: "Player Comfort",
+  comfort_form: "Player Comfort & Form",
+  synergy_diff: "2v2 Synergy",
+  duo_synergy: "2v2 Duo Synergy",
+  counter_diff: "Lane Counter Δ₂",
+  lane_counter: "Lane Counter Δ₂",
+  lane_gd14_diff: "Lane GD@14m",
+  lane_gd14: "Lane GD@14m",
+  comp_balance_diff: "Comp Balance",
+  comp_structure: "Comp Structure",
+  comp_tempo_harmony: "Tempo Harmony",
+  champ_elo_resid: "Champ Elo Residual",
+  pool_health_diff: "Fearless Pool Depth",
+  fearless_pool_health: "Fearless Pool Health",
+};
+
+function prettyWeightLabel(key: string): string {
+  return (
+    PRETTY_WEIGHT_LABELS[key] ??
+    key
+      .split("_")
+      .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
+      .join(" ")
+  );
+}
+
 /**
  * Slide-Over Backtest, Symmetry & Data Hygiene Drawer for Judges and Analysts.
  * Keeps primary top navigation clean (3 coaching workspaces) while providing 1-click full statistical proof.
@@ -284,40 +318,17 @@ export function MethodologyDrawer({
               </span>
               {weightEntries.map(([k, v]) => {
                 const isZero = Math.abs(v) < 1e-6;
-                const prettyLabel: Record<string, string> = {
-                  map_side_blue: "Blue Map Side",
-                  first_pick_order: "1st Pick Order",
-                  elo_diff_400: "Team Elo Diff",
-                  player_elo_diff: "5-Player Elo Diff",
-                  whr_team_diff: "Team WHR Rating",
-                  srs_gd14_diff: "Schedule-Adj GD@14m SRS",
-                  recent_form_wr: "Recent Form WR",
-                  comfort_diff: "Player Comfort",
-                  comfort_form: "Player Comfort & Form",
-                  synergy_diff: "2v2 Synergy",
-                  duo_synergy: "2v2 Duo Synergy",
-                  counter_diff: "Lane Counter Δ₂",
-                  lane_counter: "Lane Counter Δ₂",
-                  lane_gd14_diff: "Lane GD@14m",
-                  lane_gd14: "Lane GD@14m",
-                  comp_balance_diff: "Comp Balance",
-                  comp_structure: "Comp Structure",
-                  comp_tempo_harmony: "Tempo Harmony",
-                  champ_elo_resid: "Champ Elo Residual",
-                  pool_health_diff: "Fearless Pool Depth",
-                  fearless_pool_health: "Fearless Pool Health",
-                };
                 return (
                   <span
                     key={k}
-                    title={`Model feature key: ${k}`}
+                    title={`Model feature: ${prettyWeightLabel(k)}`}
                     className={`rounded border px-2 py-0.5 ${
                       isZero
                         ? "border-white/[0.05] bg-white/[0.015] text-[#71717A]"
                         : "border-white/10 bg-white/[0.04] text-[#E4E4E7]"
                     }`}
                   >
-                    {prettyLabel[k] ?? k}:{" "}
+                    {prettyWeightLabel(k)}:{" "}
                     <strong className={isZero ? "text-[#71717A]" : "text-[#34D399]"}>
                       {isZero ? "0.0 (L2)" : `+${v}`}
                     </strong>
@@ -461,7 +472,7 @@ export function MethodologyDrawer({
                   <li>
                     Symmetric Win Projection (All 2026 n={out.holdout_games_2026}: LogLoss {out.draftedge_full_logloss.toFixed(4)} vs {out.elo_plus_first_selection_logloss.toFixed(4)} Elo+Side
                     {out.tier1_2026 ? `; Tier-1 n=${out.tier1_2026.holdout_games}: ${out.tier1_2026.draftedge_full_logloss.toFixed(4)} vs ${out.tier1_2026.elo_plus_first_selection_logloss.toFixed(4)}` : ""}
-                    ): {weightEntries.filter(([, v]) => Math.abs(v) >= 1e-6).length} active non-negative terms ({weightEntries.filter(([, v]) => Math.abs(v) >= 1e-6).map(([k]) => k).join(", ")}); {weightEntries.filter(([, v]) => Math.abs(v) < 1e-6).length} weak-signal terms were shrunk honestly to 0.0 by L2 NNLS, with B={out.bootstrap_b ?? 24} series-block bootstrap 90% CI.
+                    ): {weightEntries.filter(([, v]) => Math.abs(v) >= 1e-6).length} active non-negative terms ({weightEntries.filter(([, v]) => Math.abs(v) >= 1e-6).map(([k]) => prettyWeightLabel(k)).join(", ")}); {weightEntries.filter(([, v]) => Math.abs(v) < 1e-6).length} weak-signal terms were shrunk honestly to 0.0 by L2 NNLS, with B={out.bootstrap_b ?? 24} series-block bootstrap 90% CI.
                   </li>
                   {bt.early_macro_backtest && (
                     <li>
