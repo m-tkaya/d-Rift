@@ -149,6 +149,7 @@ export interface DraftCockpitViewProps {
     nextConfig?: { nextMapSide?: MapSide; nextIsFirstPick?: boolean }
   ) => void;
   onResetGame: () => void;
+  onResetSeries?: () => void;
   onLoadShowcaseGame: (series: ShowcaseSeries, gameIdx: number) => void;
   activeReplayGame?: { series: ShowcaseSeries; gameIdx: number } | null;
   onCloseReplay?: () => void;
@@ -221,6 +222,7 @@ export function DraftCockpitView({
   priorSeriesBans,
   onCompleteGame,
   onResetGame,
+  onResetSeries,
   onLoadShowcaseGame,
   activeReplayGame,
   onCloseReplay,
@@ -894,9 +896,34 @@ export function DraftCockpitView({
 
   // Synchronize active #1 candidate across AiCallCard, 2-Ply box, Pick Steal Risk, and Turn Calibration
   // so toggling "Best vs Reply" NEVER desyncs the 2-Ply explanation from the displayed #1 hero champion!
+  // Also protect our active Bo5/Bo3 Blueprint planned picks (for still-open roles) on our own BAN turns
+  // so launching Game 3 Live NEVER recommends banning our own planned Game 3 pick!
   const activeHeroSuggestions: CoachFocusAwareSuggestion[] = useMemo(() => {
-    if (!isOurTurn || aiRankMode !== "ev" || !enrichedDisplayedSuggestions.some((s) => s.twoPly !== undefined)) {
-      return enrichedDisplayedSuggestions;
+    const plannedOwnChamps = new Set<string>();
+    if (isOurTurn && activeSlot?.type === "ban" && activeBlueprint) {
+      for (const r of ROLES) {
+        const ch = activeBlueprint[r];
+        if (ch && !ourPicks.includes(ch) && !unavailable.has(ch) && (ourRoleRes.openRoleProbs[r] ?? 0) >= 0.35) {
+          plannedOwnChamps.add(ch);
+        }
+      }
+    }
+    const baseList =
+      plannedOwnChamps.size > 0
+        ? [
+            ...enrichedDisplayedSuggestions.filter((s) => !plannedOwnChamps.has(s.champion)),
+            ...enrichedDisplayedSuggestions
+              .filter((s) => plannedOwnChamps.has(s.champion))
+              .map((s) => ({
+                ...s,
+                safeToBan: false,
+                ownComfortWarning: `Planned Game ${gameNumber} Bo5 Blueprint pick — do not self-ban`,
+              })),
+          ]
+        : enrichedDisplayedSuggestions;
+
+    if (!isOurTurn || aiRankMode !== "ev" || !baseList.some((s) => s.twoPly !== undefined)) {
+      return baseList;
     }
     const evComposite = (s: CoachFocusAwareSuggestion): number => {
       const ev = s.twoPly?.expectedDeltaPp ?? -999;
@@ -904,12 +931,23 @@ export function DraftCockpitView({
       const guardPen =
         s.compGuardNote && /warning|tankless|without a primary tank|0-carry/i.test(s.compGuardNote) ? 4.0 : 0;
       const blindPen = s.volatileBlindWarning ? 1.2 : 0;
-      return ev + probTerm - guardPen - blindPen;
+      const planPen = plannedOwnChamps.has(s.champion) ? 12.0 : 0;
+      return ev + probTerm - guardPen - blindPen - planPen;
     };
-    return [...enrichedDisplayedSuggestions].sort(
+    return [...baseList].sort(
       (a, b) => evComposite(b) - evComposite(a) || b.probability - a.probability
     );
-  }, [isOurTurn, aiRankMode, enrichedDisplayedSuggestions]);
+  }, [
+    isOurTurn,
+    activeSlot?.type,
+    activeBlueprint,
+    ourPicks,
+    unavailable,
+    ourRoleRes.openRoleProbs,
+    gameNumber,
+    aiRankMode,
+    enrichedDisplayedSuggestions,
+  ]);
 
   const { oppNextPreview, aiSparringNext } = useMemo<{
     oppNextPreview: ScrimAwareSuggestion[];
@@ -1058,6 +1096,10 @@ export function DraftCockpitView({
     const topRec = activeHeroSuggestions[0];
     const nextUnavailable = new Set(unavailable);
     nextUnavailable.add(topRec.champion);
+    // Guarantee the opponent's projected reply NEVER echoes the exact champion we just banned or picked
+    const validOppReply = oppNextPreview.find(
+      (c) => c.champion !== topRec.champion && !nextUnavailable.has(c.champion)
+    );
     return computeTwoPlyCounterReply({
       ourActionType: activeSlot.type,
       ourChampion: topRec.champion,
@@ -1065,7 +1107,7 @@ export function DraftCockpitView({
       oppTeam,
       ourLineup,
       nextOppSlot,
-      topOppReply: oppNextPreview[0],
+      topOppReply: validOppReply,
       unavailableAfterOurMove: nextUnavailable,
       ourOpenRoleProbs: ourRoleRes.openRoleProbs,
       model,
@@ -2438,6 +2480,7 @@ export function DraftCockpitView({
         canRedo={redoStack.length > 0}
         onRedo={handleRedo}
         onResetGame={handleResetGameWithClock}
+        onResetSeries={onResetSeries}
         savedBranchCount={savedBranchCount}
         branchDrawerOpen={branchDrawerOpen}
         onToggleBranchDrawer={() => {
@@ -3168,7 +3211,7 @@ export function DraftCockpitView({
       {gameNumber >= 3 && (
         <div
           data-testid="live-deep-series-badge"
-          className="obsidian-stage flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/30 px-3.5 py-1.5 text-[11px]"
+          className="bento-card flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/35 px-3.5 py-1.5 text-[11px]"
         >
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="inline-flex items-center gap-1 rounded-md bg-[#F59E0B]/18 border border-[#F59E0B]/35 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide text-[#FCD34D] shrink-0">
@@ -3211,7 +3254,7 @@ export function DraftCockpitView({
 
       {/* Above-the-Fold 1-Line Live Comp, Synergy & Red-Flag Pulse Ribbon (Activates once picks lock — zero 0/20 clutter!) */}
       {fiveAxis.ready && (fiveAxis.redFlags.length > 0 || ourPicks.length >= 2 || oppPicks.length >= 2) && (
-        <div className="obsidian-stage flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-[11.5px]">
+        <div className="bento-card flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-[11.5px]">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="rounded-md bg-[#38BDF8]/18 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#7DD3FC] tabular-nums">
               {t(locale, "five_axis_title")}: {fiveAxis.ourAxesWon}–{fiveAxis.oppAxesWon}
@@ -3600,9 +3643,9 @@ export function DraftCockpitView({
         return (
           <div
             data-testid="live-macro-strip"
-            className={`rounded-xl border px-3.5 py-2.5 space-y-2 text-[11.5px] transition-colors ${
+            className={`bento-card rounded-xl border px-3.5 py-2.5 space-y-2 text-[11.5px] transition-colors ${
               isLockedJgl
-                ? "obsidian-stage border-[#10B981]/45 !text-[#E2E8F0]"
+                ? "border-[#10B981]/45"
                 : "border-[#E2E5EC] bg-[#F8F9FB] text-[#334155]"
             }`}
           >

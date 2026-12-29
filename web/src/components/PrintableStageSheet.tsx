@@ -289,8 +289,8 @@ export function PrintableStageSheet({
         <div className="border border-black p-1.5 break-inside-avoid">
           <h2 className="font-bold uppercase text-[10px] border-b border-black pb-0.5 mb-1">
             {oppTeam.has_2026 === false
-              ? "5. Season 15 Early Macro (1:30 / 6:00–8:00 Grubs)"
-              : "5. Season 16 Early Macro (0:55 / 8:00 Grubs)"}
+              ? "5. Season 15 Macro (1:30 Camps · 3:30 Scuttle · 6:00/8:00 Grubs · 20:00 Atakhan · 25:00 Baron)"
+              : "5. Season 16 Early Macro (0:55 Camps · 2:55 Scuttle · 8:00 Grubs · 15:00 Herald · 20:00 Baron)"}
           </h2>
           <ul className="list-disc pl-3.5 space-y-0.5 mb-1">
             {printedMacro.map((b, idx) => (
@@ -298,20 +298,29 @@ export function PrintableStageSheet({
             ))}
           </ul>
           <div className="border-t border-gray-400 pt-0.5 font-mono text-[9.5px]">
-            <strong>2026 First Selection (RoFS Minimax):</strong>{" "}
-            {rofsMinimax ? (
+            {ourTeam.has_2026 === false && oppTeam.has_2026 === false ? (
               <>
-                {rofsMinimax.recommended.choiceLabel} (
-                {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% Worst-Case Win%) —{" "}
-                {rofsMinimax.recommended.oppCounterLabel} →{" "}
-                {rofsMinimax.recommended.resultingCellLabel}
-              </>
-            ) : fsAdvice ? (
-              <>
-                {fsAdvice.headline} — {fsAdvice.rationale}
+                <strong>2025 Era Ruleset (Blue = 1st Pick):</strong>{" "}
+                Classic side selection — 2026 First Selection (Red+FP / Blue+SP) does not apply to 2025 splits.
               </>
             ) : (
-              "—"
+              <>
+                <strong>2026 First Selection (RoFS Minimax):</strong>{" "}
+                {rofsMinimax ? (
+                  <>
+                    {rofsMinimax.recommended.choiceLabel} (
+                    {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% Worst-Case Win%) —{" "}
+                    {rofsMinimax.recommended.oppCounterLabel} →{" "}
+                    {rofsMinimax.recommended.resultingCellLabel}
+                  </>
+                ) : fsAdvice ? (
+                  <>
+                    {fsAdvice.headline} — {fsAdvice.rationale}
+                  </>
+                ) : (
+                  "—"
+                )}
+              </>
             )}
           </div>
         </div>

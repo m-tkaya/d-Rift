@@ -249,7 +249,7 @@ function buildPlainCoachSentences(params: {
             ? `Active meta option (${presencePct}% presence)`
             : `Situational / pocket option (${presencePct}% presence)`;
       sentences.push(
-        `${metaTierLabel} filling ${ourPlayer.player_name}'s open ${roleLabel(rec.role, locale)} slot.`
+        `${metaTierLabel} filling ${possessive(ourPlayer.player_name)} open ${roleLabel(rec.role, locale)} slot.`
       );
     }
 
@@ -748,7 +748,9 @@ export const AiCallCard = memo(function AiCallCard({
                   <span>Combo Breaker</span>
                 </span>
               )}
-              {isBanTurn && topRec.tags.includes("Protect Pick") && (
+              {isBanTurn &&
+                topRec.tags.includes("Protect Pick") &&
+                /protects\s+/i.test(topRec.reason) && (
                 <span
                   title={topRec.reason}
                   className="inline-flex items-center gap-1 rounded-full border border-[#10B981]/45 bg-[#059669]/25 px-2 py-0.5 text-[10px] font-bold text-[#A7F3D0]"
@@ -1184,7 +1186,7 @@ export const AiCallCard = memo(function AiCallCard({
                         onClick={() => onLockChampion(pv.champion)}
                         title={
                           isBanTurn
-                            ? `Ban ${alert.playerName}'s fallback ${pv.champion} (${pv.wins}–${losses}, ${wrPct}%)`
+                            ? `Ban ${possessive(alert.playerName)} fallback ${pv.champion} (${pv.wins}–${losses}, ${wrPct}%)`
                             : isOurTurn
                               ? `Steal / pick ${pv.champion} (${alert.playerName} fallback: ${pv.wins}–${losses}, ${wrPct}%)`
                               : `Lock enemy pivot ${pv.champion} (${alert.playerName}: ${pv.wins}–${losses}, ${wrPct}%)`

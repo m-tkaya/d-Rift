@@ -221,9 +221,13 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                 <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[10.5px] font-bold text-[#047857]">
                   <span className="inline-flex items-center gap-1">
                     <Swords className="h-3 w-3" />
-                    <span>Best Open Counters (Us)</span>
+                    <span>
+                      {intel.bestCounters.length > 0
+                        ? "Best Open Counters (Us)"
+                        : "Our Lane Answer (Locked)"}
+                    </span>
                   </span>
-                  {canPickCounter && (
+                  {canPickCounter && intel.bestCounters.length > 0 && (
                     <span className="text-[9.5px] font-mono uppercase text-[#059669]">
                       Click to Pick
                     </span>

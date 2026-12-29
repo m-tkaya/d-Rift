@@ -599,10 +599,10 @@ export function computeLaneMatchupReads(params: {
       } else if (directPro && directPro.games >= 3 && Math.abs(directPro.eloEdgePp) >= 3.5) {
         verdictTone = directPro.eloEdgePp > 0 ? "our" : "opp";
         verdictBadge = `${directPro.eloEdgePp > 0 ? "+" : ""}${directPro.eloEdgePp}pp`;
-      } else if (earlyPrioAdvantage === "ours") {
+      } else if (earlyPrioAdvantage === "ours" && ourEarlyPrio >= 2) {
         verdictTone = "our";
         verdictBadge = "Early Prio ↑";
-      } else if (earlyPrioAdvantage === "opp") {
+      } else if (earlyPrioAdvantage === "opp" && oppEarlyPrio >= 2) {
         verdictTone = "opp";
         verdictBadge = "Opp Prio ↓";
       }
@@ -1728,7 +1728,7 @@ export function summarizeScrimIntelLine(
   const top = sorted[0];
   const rest = sorted.slice(1, 3);
 
-  const headline = `Scrim Intel: ${top.threat === "must_ban" ? "Must-ban" : "Watch"} ${top.playerName}'s ${top.champion}${rest.length > 0 ? ` (+${rest.length} more)` : ""}`;
+  const headline = `Scrim Intel: ${top.threat === "must_ban" ? "Must-ban" : "Watch"} ${possessive(top.playerName)} ${top.champion}${rest.length > 0 ? ` (+${rest.length} more)` : ""}`;
 
   const parts = sorted.slice(0, 3).map((e) => {
     const badge = e.threat === "must_ban" ? "MUST-BAN" : "WATCH";
@@ -2447,7 +2447,7 @@ export function generateAutoStageRules(params: {
       id: `auto-denial-${oppTeam.team_id}`,
       teamId: oppTeam.team_id,
       ifCondition: `${denial.champion} is banned or burned vs ${oppTeam.team_name}`,
-      thenAction: `Prep for ${denial.player_name}'s ${allProven ? "proven" : "most frequent"} fallback — in ${denial.champion}-denied games: ${fb}`,
+      thenAction: `Prep for ${possessive(denial.player_name)} ${allProven ? "proven" : "most frequent"} fallback — in ${denial.champion}-denied games: ${fb}`,
       createdAt: "GRID",
       auto: true,
     });
@@ -3334,14 +3334,25 @@ export function computeFiveAxisCompAudit(params: {
       (c) => c === "Vi" || c === "Nocturne"
     );
     if (
-      self.n >= 3 &&
+      self.n >= 2 &&
       self.immobileCarries.length >= 1 &&
       enemyUnstoppableDive.length >= 1
     ) {
+      const apCarries = self.immobileCarries.filter((c) => model.champions[c]?.damage === "AP");
+      const adCarries = self.immobileCarries.filter((c) => model.champions[c]?.damage !== "AP");
+      const itemDirective =
+        apCarries.length > 0 && adCarries.length > 0
+          ? `Zhonya (${apCarries.slice(0, 2).join(" / ")}) & Anti-Dive Peel / GA (${adCarries.slice(0, 2).join(" / ")})`
+          : apCarries.length > 0
+            ? `Zhonya / Anti-Dive Peel priority for ${apCarries.slice(0, 2).join(" / ")}`
+            : `Anti-Dive Peel / GA priority for ${adCarries.slice(0, 2).join(" / ")}`;
+      const diveNote = enemyUnstoppableDive.includes("Vi")
+        ? "unstoppable R — Cleanse/QSS will not break Vi knockup"
+        : "unstoppable R dive — ward flanks & hold disengage";
       tacticalAdvisories.push({
         side,
         kind: "anti_dash",
-        label: `${teamLabel}: Zhonya / Anti-Dive Peel priority for ${self.immobileCarries.slice(0, 2).join(" / ")} vs ${enemyUnstoppableDive.join(" + ")} (unstoppable R — Cleanse/QSS will not break Vi knockup)`,
+        label: `${teamLabel}: ${itemDirective} vs ${enemyUnstoppableDive.join(" + ")} (${diveNote})`,
       });
     }
     if (self.n >= 4 && other.splitDuelists.length >= 1 && self.sidelaneAnswers === 0) {
@@ -4082,7 +4093,7 @@ export function buildMatchupPoolMatrix(params: {
         autoBadge = "pocket";
       } else if (blind && entry.games >= 2 && entry.raw_wr >= 0.4) {
         autoBadge = "blind";
-      } else if ((entry.games >= 3 && entry.raw_wr < 0.4) || (entry.games >= 2 && entry.raw_wr === 0)) {
+      } else if ((entry.games >= 3 && entry.raw_wr < 0.4) || entry.raw_wr === 0) {
         autoBadge = "low_wr";
       }
 
@@ -4510,9 +4521,9 @@ export function simulateRolePinchStressTest(params: {
   const bannedSet = new Set(simulatedBans.map((b) => b.champion));
   const remainingAfterPinch = openPool.filter((p) => !bannedSet.has(p.champion));
 
-  // Exclude winless 0%-WR picks (e.g. 0W-3L Gwen) from "proven comfort" threats — keep them as fallbacks!
-  const survivingComfort = remainingAfterPinch.filter((p) => p.games >= 3 && p.wins > 0).map(toSnap);
-  const survivingFallback = remainingAfterPinch.filter((p) => p.games < 3 || p.wins === 0).map(toSnap);
+  // Exclude winless & sub-45%-WR traps (e.g. 0W-3L Gwen, 1W-3L 25% WR Naafiri) from "proven comfort" threats — keep them as fallbacks!
+  const survivingComfort = remainingAfterPinch.filter((p) => p.games >= 3 && p.raw_wr >= 0.45).map(toSnap);
+  const survivingFallback = remainingAfterPinch.filter((p) => p.games < 3 || p.raw_wr < 0.45).map(toSnap);
 
   const severity: RolePinchStressResult["severity"] =
     survivingComfort.length === 0
@@ -4536,7 +4547,7 @@ export function simulateRolePinchStressTest(params: {
         : survivingFallback.length > 0
           ? "forced onto 1–2 game fallbacks or off-pool."
           : "zero logged fallbacks remain — forced completely off-pool.";
-    verdictLine = `${banPhrase} exhaust all of ${player.player_name}'s winning 3+ game comfort picks — ${fallbackClause}`;
+    verdictLine = `${banPhrase} exhaust all of ${possessive(player.player_name)} winning 3+ game comfort picks — ${fallbackClause}`;
   } else if (severity === "strained") {
     const topQual = survivingComfort[0].wrPct > 50 ? "winning" : "proven";
     verdictLine = `${banPhrase} squeeze ${player.player_name} down to 1 ${topQual} comfort pick (${survivingComfort[0].champion}, ${survivingComfort[0].wins}W–${survivingComfort[0].games - survivingComfort[0].wins}L) — prime Rotation 1 deny/steal target.`;
@@ -5268,7 +5279,7 @@ export function applyCoachFocusOverlay(params: {
           Math.min(1.1, oppHit.games * 0.15) +
           (ourHit && ourHit.games >= 2 && ourHit.raw_wr >= 0.45 ? 0.7 : 0);
         const focusTag = getCoachFocusLabel(focus, locale);
-        const note = `Focus Steal: burns ${oppStarter.player_name}'s ${oppHit.games}-game pick${ourHit ? ` (${ourStarter.player_name} ${ourHit.games} ${ourHit.games === 1 ? "game" : "games"})` : ""}.`;
+        const note = `Focus Steal: burns ${possessive(oppStarter.player_name)} ${oppHit.games}-game pick${ourHit ? ` (${ourStarter.player_name} ${ourHit.games} ${ourHit.games === 1 ? "game" : "games"})` : ""}.`;
         const existing = byChamp.get(cm.name);
         if (existing) {
           existing.score = Number((existing.score + stealBoost).toFixed(5));
@@ -6926,7 +6937,9 @@ export function computeCoordinatedCompPackages(params: {
         ...pkg,
         slotCount: 4,
         changes: trimmedChanges,
-        title: pkg.title.replace(/^5-Slot/, "4-Slot"),
+        title: pkg.title
+          .replace(/^5-Slot/, "4-Slot")
+          .replace(/\([^)]*\)$/, `(${formatChangeList(trimmedChanges)})`),
       };
     }
     const comfortAvg =
@@ -7165,20 +7178,44 @@ export function computeCoordinatedCompPackages(params: {
     );
     const changes = extractChanges({ top: initTop, mid: womboMid, bot: followBot, support: engageSup });
     const cnt = Object.keys(changes).length;
-    if (initTop && womboMid && followBot && engageSup && cnt >= Math.min(3, Math.max(minOpenSlotCount, openRoleCount))) {
+    const initTopIsEngage = Boolean(
+      initTop && (PRIMARY_INITIATORS.has(initTop) || (model.champions[initTop]?.engage ?? 0) >= 2)
+    );
+    const curJglIsEngage = Boolean(
+      curJgl && (PRIMARY_INITIATORS.has(curJgl) || (model.champions[curJgl]?.engage ?? 0) >= 2)
+    );
+    const primaryInitiatorLabel = initTopIsEngage
+      ? initTop!
+      : curJglIsEngage
+        ? curJgl!
+        : null;
+    if (
+      initTop &&
+      womboMid &&
+      followBot &&
+      engageSup &&
+      (initTopIsEngage || curJglIsEngage) &&
+      cnt >= Math.min(3, Math.max(minOpenSlotCount, openRoleCount))
+    ) {
       const comboTitle =
         womboMid === "Orianna" &&
-        (BALL_DELIVERY_PARTNERS.has(initTop) || BALL_DELIVERY_PARTNERS.has(engageSup) || (curJgl && BALL_DELIVERY_PARTNERS.has(curJgl)))
+        ((initTopIsEngage && BALL_DELIVERY_PARTNERS.has(initTop)) ||
+          BALL_DELIVERY_PARTNERS.has(engageSup) ||
+          (curJgl && BALL_DELIVERY_PARTNERS.has(curJgl)))
           ? "Ball Delivery"
           : "5v5 Wombo";
+      const engagePairText =
+        primaryInitiatorLabel && primaryInitiatorLabel !== engageSup
+          ? `${primaryInitiatorLabel} + ${engageSup}`
+          : engageSup;
       registerPkg(
         {
           id: "pkg_5v5_wombo_engage",
           slotCount: cnt,
           title: `${cnt}-Slot ${comboTitle} (${formatChangeList(changes)})`,
           changes,
-          rationale: `Layers ${initTop} + ${engageSup} engage into ${womboMid} AoE payoff while ${followBot} cleans up teamfights & objectives.`,
-          synergyTag: `${comboTitle}: ${initTop} → ${womboMid}`,
+          rationale: `Layers ${engagePairText} engage into ${womboMid} AoE payoff while ${followBot} cleans up teamfights & objectives.`,
+          synergyTag: `${comboTitle}: ${primaryInitiatorLabel ?? engageSup} → ${womboMid}`,
         },
         enemyPoke >= 2 ? 1.3 : 0.75
       );
@@ -7926,7 +7963,14 @@ export function buildOpponentLockInIntel(params: {
 
     const oppStarter = oppLineup[bestOpenRole];
     const oppHit = oppStarter?.pool?.find((p) => p.champion === partner);
-    const sc = (sp.lift - 1) * 1.8 + Math.max(0, sp.elo_edge * 14) + (oppHit ? Math.min(1.8, 0.4 + oppHit.games * 0.18) : 0);
+    // Do NOT flag a low-WR trap pick (e.g. 1W–3L 25% WR) as a top enemy 2v2 synergy threat
+    if (oppHit && oppHit.games >= 3 && oppHit.raw_wr < 0.4) continue;
+    const oppComfortBoost = oppHit
+      ? oppHit.raw_wr >= 0.5
+        ? Math.min(1.8, 0.4 + oppHit.games * 0.18)
+        : Math.min(0.6, 0.15 + oppHit.games * 0.08)
+      : 0;
+    const sc = (sp.lift - 1) * 1.8 + Math.max(0, sp.elo_edge * 14) + oppComfortBoost;
     synList.push({
       partner,
       ddKey: pcm.dd_key,
@@ -8315,7 +8359,7 @@ export function computeCounterPickBudgetRead(params: {
         ? `Avoid blind-picking fragile ${roleTag} before they reveal ${primaryTarget.playerName}${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`
         : `Balanced closing distribution across open lanes${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`
       : primaryTarget.counterSharePct >= 28
-        ? `Hold ${roleTag} open for ${primaryTarget.playerName}'s SP5 counter (or pick flex early)${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`
+        ? `Hold ${roleTag} open for ${possessive(primaryTarget.playerName)} SP5 counter (or pick flex early)${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`
         : `Flexible SP5 budget — save counter for whichever enemy solo lane shows first${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`;
 
   return {
@@ -8872,15 +8916,18 @@ function classifyBot2v2Style(
     if (isHookOrPickSup && !POKE_PUSH_SUPS.has(sup!)) {
       return "Skirmish / Pick";
     }
-    // 4. Poke / Push (high range-poke duos, or poke-siege bots like Ziggs/Caitlyn/Ezreal/Varus+Poppy;
-    //    excludes hard-engage bot+sup kill lanes like Varus R + Nautilus where bot also has engage >= 2)
+    // 4. Poke / Push (high range-poke duos, Ziggs tower-siege lanes like Ziggs+Alistar, or poke-siege ADCs
+    //    with peel/poke supports like Varus+Poppy; excludes Ezreal/Varus paired with pure hard-engage hook
+    //    supports like Nautilus/Leona/Rell which play as kill/skirmish lanes!)
+    const isEngageWithNonZiggs = isEngageSup && bot !== "Ziggs";
     if (
-      sumPoke >= 5 ||
-      (botCm.archetype === "poke_siege" &&
-        botCm.range_poke >= 3 &&
-        sumPoke >= 3 &&
-        !(isEngageSup && botCm.engage >= 2 && sumEng >= 4)) ||
-      (sumPoke >= 4 && sumEng <= 2 && POKE_PUSH_SUPS.has(sup!))
+      !isEngageWithNonZiggs &&
+      (sumPoke >= 5 ||
+        (botCm.archetype === "poke_siege" &&
+          botCm.range_poke >= 3 &&
+          sumPoke >= 3 &&
+          !(isEngageSup && botCm.engage >= 2 && sumEng >= 4)) ||
+        (sumPoke >= 4 && sumEng <= 2 && POKE_PUSH_SUPS.has(sup!)))
     ) {
       return "Poke / Push";
     }
@@ -8890,6 +8937,12 @@ function classifyBot2v2Style(
       (supCm.engage >= 2 && sumEng >= 4 && !PEEL_WARDEN_SUPS.has(sup!))
     ) {
       return "Hard Engage / All-In";
+    }
+    if (
+      isEngageWithNonZiggs &&
+      (botCm.range_poke >= 3 || botCm.archetype === "poke_siege")
+    ) {
+      return "Skirmish / Pick";
     }
     if (
       botCm.archetype === "skirmish" ||
@@ -9232,7 +9285,7 @@ export function computeTwoPlyCounterReply(params: {
       affectedPlayerName: worstPlayer,
       ourReserveAfter: worstReserveAfter,
       counterLaneGd14,
-      headline: `If we ${ourVerb} ${ourChampion} → ${oppShort} likely ${replyVerb} ${replyChampion}${probSuffix} at ${replySlotLabel}, pinching ${worstPlayer}'s ${roleLabel(worstRole, locale)} comfort down to ${worstReserveAfter} pick${worstReserveAfter === 1 ? "" : "s"}.`,
+      headline: `If we ${ourVerb} ${ourChampion} → ${oppShort} likely ${replyVerb} ${replyChampion}${probSuffix} at ${replySlotLabel}, pinching ${possessive(worstPlayer)} ${roleLabel(worstRole, locale)} comfort down to ${worstReserveAfter} pick${worstReserveAfter === 1 ? "" : "s"}.`,
     };
   }
 
@@ -9788,7 +9841,7 @@ export function formatScrimPrescriptionMarkdown(params: {
 
   for (const item of prescription.items) {
     const synText = item.synergyPartner
-      ? ` | Synergy: ${item.synergyPartner.teammateName}'s ${item.synergyPartner.partnerChampion} (${item.synergyPartner.synergyGames} ${item.synergyPartner.synergyGames === 1 ? "game" : "games"}, ${item.synergyPartner.synergyLift.toFixed(1)}× pro lift)`
+      ? ` | Synergy: ${possessive(item.synergyPartner.teammateName)} ${item.synergyPartner.partnerChampion} (${item.synergyPartner.synergyGames} ${item.synergyPartner.synergyGames === 1 ? "game" : "games"}, ${item.synergyPartner.synergyLift.toFixed(1)}× pro lift)`
       : "";
     lines.push(
       `${item.rank}. **${item.champion}** (${roleLabel(item.role, locale)} · ${item.playerName}) — **−${item.riskReductionPp.toFixed(1)}pp risk** | ${item.currentGames} ${item.currentGames === 1 ? "game" : "games"} logged | ${item.patchPresencePct.toFixed(0)}% pro meta${synText}`

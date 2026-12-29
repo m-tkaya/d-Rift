@@ -14,7 +14,9 @@ import {
   computeScrimPrescription,
   computeSeriesOutcomeProbs,
   countSavedComfortForG45,
+  decodeScenarioFromQuery,
   diagnoseOpponentBan,
+  encodeScenarioToQuery,
   getChampionPortraitUrl,
   lintBo5Series,
   recommendSlotActions,
@@ -5263,7 +5265,7 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(c9Protect?.champions[0]).toBe("Ezreal");
     expect(c9Protect?.champions[1]).toBe("Akali");
 
-    // Pillar 4: Vi unstoppable dive triggers Zhonya / Anti-Dive Peel advisory (NEVER Cleanse/QSS tax)
+    // Pillar 4: Vi unstoppable dive splits AP (Zhonya) vs AD/Crit (Anti-Dive Peel / GA — NEVER Zhonya for Jinx!)
     const viAudit = computeFiveAxisCompAudit({
       ourPicks: ["Jayce", "Jarvan IV", "Syndra", "Sivir", "Pyke"],
       oppPicks: ["Gnar", "Vi", "Anivia", "Ezreal", "Poppy"],
@@ -5273,8 +5275,72 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       locale: "en",
     });
     const advisories = viAudit.tacticalAdvisories ?? [];
-    expect(advisories.some((a) => a.label.includes("Zhonya / Anti-Dive Peel") && a.label.includes("Vi"))).toBe(true);
+    expect(advisories.some((a) => /Zhonya.*Anti-Dive Peel.*Vi/i.test(a.label))).toBe(true);
     expect(advisories.some((a) => a.kind === "cleanse_tax" && a.label.includes("Vi"))).toBe(false);
+
+    const jinxOnlyViAudit = computeFiveAxisCompAudit({
+      ourPicks: ["K'Sante", "Jarvan IV", "Akali", "Jinx", "Lulu"],
+      oppPicks: ["Gnar", "Vi", "Ahri", "Ezreal", "Nautilus"],
+      ourTeam: g2,
+      oppTeam: kc,
+      model,
+      locale: "en",
+    });
+    const jinxViAdv = (jinxOnlyViAudit.tacticalAdvisories ?? []).find(
+      (a) => a.side === "our" && a.label.includes("Vi")
+    );
+    expect(jinxViAdv).toBeDefined();
+    expect(jinxViAdv!.label).toContain("Anti-Dive Peel / GA");
+    expect(jinxViAdv!.label).not.toContain("Zhonya");
+
+    // Pillar 4-Judge Fixes: Ezreal + Nautilus hook engage lane NEVER labeled "Poke / Push" (Ziggs+Alistar stays tower-siege Poke/Push)
+    const ezNautRead = computeBot2v2MatchupRead({
+      ourResolved: resolveTeamRolesAndFlex(["Ezreal", "Nautilus"], model, c9).resolvedPicks,
+      oppResolved: resolveTeamRolesAndFlex(["Ziggs", "Alistar"], model, lyon).resolvedPicks,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(ezNautRead?.ourStyle).not.toBe("Poke / Push");
+    expect(ezNautRead?.oppStyle).toBe("Poke / Push");
+
+    // Bo3 Scrim Prescription uses real Game 3 risk (distinct & strictly lower than Bo5 G4-5 risk!)
+    const scrimBo5 = computeScrimPrescription({ ourTeam: c9, oppTeam: lyon, model, simulations: 200, format: "bo5" });
+    const scrimBo3 = computeScrimPrescription({ ourTeam: c9, oppTeam: lyon, model, simulations: 200, format: "bo3" });
+    expect(scrimBo3.baselineTeamG45RiskPct).toBeLessThan(scrimBo5.baselineTeamG45RiskPct);
+
+    // Role Pinch excludes <45% WR traps (e.g. 1W-3L 25% WR Naafiri on KC Yike) from "proven comfort"
+    const kcPinch = computeAllRolePinchSummary({
+      team: kc,
+      lineup: kc.active_lineup,
+      plans: autoFillBo5Series("comfort_first", g2, kc, model),
+      gameNumber: 4,
+      banCount: 3,
+      model,
+      locale: "en",
+    });
+    for (const r of ["top", "jungle", "mid", "bot", "support"] as const) {
+      for (const sc of kcPinch[r].survivingComfort) {
+        expect(sc.wrPct, `${r} ${sc.champion} must be >=45% WR to count as survivingComfort`).toBeGreaterThanOrEqual(45);
+      }
+    }
+
+    // Bo3/Bo5 Share URL roundtrip preserves bp grid edits cleanly
+    const encodedBo3 = encodeScenarioToQuery({
+      our: c9.team_id,
+      opp: lyon.team_id,
+      g: 1,
+      side: "blue",
+      fp: 1,
+      acts: Array(20).fill(""),
+      burn: [],
+      cw: 50,
+      bp: [{ o: { top: "Gnar", jungle: "Sejuani", mid: "Orianna", bot: "Kalista", support: "Renata Glasc" } }],
+    });
+    const decodedBo3 = decodeScenarioFromQuery(encodedBo3);
+    expect(decodedBo3?.bp?.[0]?.o?.jungle).toBe("Sejuani");
+    expect(decodedBo3?.bp?.[0]?.o?.support).toBe("Renata Glasc");
 
     // Pillar 6: Portrait URL resolves reliably even when ddKey is omitted (incl. Locke & Wukong)
     expect(getChampionPortraitUrl("Locke")).toContain("key=Locke");

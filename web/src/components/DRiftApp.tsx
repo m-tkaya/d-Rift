@@ -804,6 +804,7 @@ export function DRiftApp({
   }, []);
 
   const pendingImportedBo5Ref = useRef<{ pairKey: string; plans: Bo5GamePlan[] } | null>(null);
+  const pendingImportedBo3Ref = useRef<{ pairKey: string; plans: Bo5GamePlan[] } | null>(null);
 
   const handleImportCoachPack = useCallback(
     (pack: CoachPackExport) => {
@@ -951,6 +952,10 @@ export function DRiftApp({
       setBurnedFearless([]);
       setPriorSeriesBans({});
       setGameNumber(1);
+      if (loadedOur.has_2026 === false && loadedOpp?.has_2026 === false) {
+        setOurMapSide("blue");
+        setOurIsFirstPick(true);
+      }
       setActiveReplayGame(null);
       setActiveBlueprint(null);
       persistMatchupUrlAndStorage(resolved.ourId, resolved.oppId);
@@ -989,6 +994,10 @@ export function DRiftApp({
       setBurnedFearless([]);
       setPriorSeriesBans({});
       setGameNumber(1);
+      if (loadedOur?.has_2026 === false && loadedOpp.has_2026 === false) {
+        setOurMapSide("blue");
+        setOurIsFirstPick(true);
+      }
       setActiveReplayGame(null);
       setActiveBlueprint(null);
       persistMatchupUrlAndStorage(resolved.ourId, resolved.oppId);
@@ -1019,6 +1028,10 @@ export function DRiftApp({
       setBurnedFearless([]);
       setPriorSeriesBans({});
       setGameNumber(1);
+      if (loadedOur.has_2026 === false && loadedOpp.has_2026 === false) {
+        setOurMapSide("blue");
+        setOurIsFirstPick(true);
+      }
       setActiveReplayGame(null);
       setActiveBlueprint(null);
       persistMatchupUrlAndStorage(clean.ourId, clean.oppId);
@@ -1087,6 +1100,19 @@ export function DRiftApp({
     const matchupChanged = bo5PairKeyRef.current !== pairKey;
     bo5PairKeyRef.current = pairKey;
 
+    if (pendingImportedBo3Ref.current?.pairKey === pairKey) {
+      const importedBo3 = pendingImportedBo3Ref.current.plans;
+      pendingImportedBo3Ref.current = null;
+      bo3UserEditedRef.current = true;
+      setBo3Plans(importedBo3);
+      if (matchupChanged && !pendingImportedBo5Ref.current) {
+        bo5UserEditedRef.current = false;
+        setBo5Plans(
+          autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
+        );
+      }
+      return;
+    }
     if (pendingImportedBo5Ref.current?.pairKey === pairKey) {
       const imported = pendingImportedBo5Ref.current.plans;
       pendingImportedBo5Ref.current = null;
@@ -1226,6 +1252,48 @@ export function DRiftApp({
           setActions(padded);
           setBurnedFearless(cleanBurn);
           setComfortSlider(decoded.cw ?? 50);
+          if (decoded.bp && decoded.bp.length > 0) {
+            const isBo3Url = initialWs === "bo3" || decoded.bp.length <= 3;
+            const restoredCount = isBo3Url ? 3 : 5;
+            const baseSeed = autoFillBo5Series(
+              "comfort_first",
+              loadedOur,
+              loadedOpp,
+              model,
+              undefined,
+              undefined,
+              isBo3Url ? "bo3" : "bo5"
+            );
+            const restoredPlans: Bo5GamePlan[] = baseSeed.slice(0, restoredCount).map((gp, idx) => {
+              const row = decoded.bp?.[idx];
+              if (!row) return gp;
+              const cleanOur: Partial<Record<Role, string>> = {};
+              const cleanOpp: Partial<Record<Role, string>> = { ...gp.oppExpected };
+              for (const r of ["top", "jungle", "mid", "bot", "support"] as const) {
+                const oc = row.o?.[r];
+                if (oc && model.champions[oc]) cleanOur[r] = oc;
+                else if (gp.ourPicks[r]) cleanOur[r] = gp.ourPicks[r];
+                const ec = row.e?.[r];
+                if (ec && model.champions[ec]) cleanOpp[r] = ec;
+              }
+              return { ...gp, ourPicks: cleanOur, oppExpected: cleanOpp };
+            });
+            if (isBo3Url) {
+              pendingImportedBo3Ref.current = {
+                pairKey: `${clean.ourId}:${clean.oppId}`,
+                plans: restoredPlans,
+              };
+              bo3UserEditedRef.current = true;
+              setBo3Plans(restoredPlans);
+            } else {
+              pendingImportedBo5Ref.current = {
+                pairKey: `${clean.ourId}:${clean.oppId}`,
+                plans: restoredPlans,
+              };
+              bo5UserEditedRef.current = true;
+              setBo5Plans(restoredPlans);
+            }
+          }
           const restoredWs: ActiveWorkspace = wsParam
             ? normalizeWorkspace(wsParam)
             : "draft";
@@ -1536,6 +1604,21 @@ export function DRiftApp({
     }
   }, [actions, activeReplayGame, gameNumber, locale]);
 
+  const handleResetSeries = useCallback(() => {
+    setActions(Array(20).fill(""));
+    setBurnedFearless([]);
+    setPriorSeriesBans({});
+    setGameNumber(1);
+    setOurMapSide("blue");
+    setOurIsFirstPick(true);
+    setActiveReplayGame(null);
+    setActiveBlueprint(null);
+    toast.info("Series reset to Game 1 (Hard Fearless Vault cleared)", {
+      id: "series-reset",
+      duration: 2400,
+    });
+  }, []);
+
   const handleLoadShowcaseGame = async (
     series: ShowcaseSeries,
     gameIdx: number,
@@ -1733,6 +1816,18 @@ export function DRiftApp({
 
   const handleShareLink = () => {
     try {
+      const seriesPlansToEncode =
+        workspace === "bo3"
+          ? bo3Plans.slice(0, 3)
+          : workspace === "plan"
+            ? bo5Plans.slice(0, 5)
+            : null;
+      const bpPayload = seriesPlansToEncode
+        ? seriesPlansToEncode.map((gp) => ({
+            o: gp.ourPicks,
+            e: gp.oppExpected,
+          }))
+        : undefined;
       const encoded = encodeScenarioToQuery({
         our: ourTeam.team_id,
         opp: oppTeam.team_id,
@@ -1742,6 +1837,7 @@ export function DRiftApp({
         acts: actions,
         burn: burnedFearless,
         cw: comfortSlider,
+        ...(bpPayload ? { bp: bpPayload } : {}),
       });
       const wsParam = workspace !== "prep" ? `ws=${workspace}&` : "";
       const url = `${window.location.origin}${window.location.pathname}?${wsParam}s=${encoded}`;
@@ -2227,7 +2323,7 @@ export function DRiftApp({
                     window.setTimeout(() => {
                       const el = document.getElementById("proof-jetbrains-companion");
                       if (el) {
-                        el.scrollIntoView({ behavior: "smooth", block: "center" });
+                        el.scrollIntoView({ behavior: "smooth", block: "start" });
                         el.classList.add("ring-2", "ring-[#38BDF8]");
                         window.setTimeout(() => el.classList.remove("ring-2", "ring-[#38BDF8]"), 1400);
                       }
@@ -2237,7 +2333,7 @@ export function DRiftApp({
                           duration: 1800,
                         });
                       }
-                    }, alreadyOnProof ? 20 : 120);
+                    }, alreadyOnProof ? 20 : 180);
                   }}
                   title="Native Kotlin IntelliJ/PyCharm IDE Plugin (.drift DSL) + 10-Tool MCP Server"
                   className="hidden xl:inline-flex tactical-btn items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#DDD6FE] hover:border-[#A78BFA]/60 hover:bg-[#A78BFA]/22 hover:text-white cursor-pointer"
@@ -2787,6 +2883,7 @@ export function DRiftApp({
                 priorSeriesBans={priorSeriesBans}
                 onCompleteGame={handleCompleteGame}
                 onResetGame={handleResetGame}
+                onResetSeries={handleResetSeries}
                 onLoadShowcaseGame={handleLoadShowcaseGame}
                 activeReplayGame={activeReplayGame}
                 onCloseReplay={() => {

@@ -547,17 +547,17 @@ export function buildOpponentBrief({
       const r1 = fullRoleName(primaryDenial.role);
       const r2 = fullRoleName(secondaryDenial.role);
 
-      headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} & ${secondaryDenial.player_name}'s ${secondaryDenial.champion}`;
+      headline = `Ban ${possessive(primaryDenial.player_name)} ${primaryDenial.champion} & ${possessive(secondaryDenial.player_name)} ${secondaryDenial.champion}`;
       detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR) on ${primaryDenial.champion}${withoutClause}, and ${secondaryDenial.player_name} is ${k2}W–${l2}L (${wr2}%) on ${secondaryDenial.champion}. Removing both squeezes ${possessive(oppTeam.team_name)} ${r1}–${r2} comfort.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${secondaryDenial.player_name !== primaryDenial.player_name ? crossEraTag(secondaryDenial.player_name) : ""}${n1 < 8 ? " (Low sample)" : ""}`;
     } else {
-      headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} in Phase 1`;
+      headline = `Ban ${possessive(primaryDenial.player_name)} ${primaryDenial.champion} in Phase 1`;
       detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR) on ${primaryDenial.champion}${withoutClause}.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${n1 < 8 ? " (Low sample)" : ""}`;
     }
 
     const secondaryGroup: EvidenceSecondaryGroup | undefined =
       secondaryDenial && secondaryDenial.champion
         ? {
-            title: `${secondaryDenial.player_name}'s ${secondaryDenial.champion}`,
+            title: `${possessive(secondaryDenial.player_name)} ${secondaryDenial.champion}`,
             champion: secondaryDenial.champion,
             receiptIds: secondaryDenial.receipt_ids ?? [],
             totalK: secondaryDenial.with_k ?? 0,
@@ -632,7 +632,7 @@ export function buildOpponentBrief({
         tag: "BAN",
         headline: isContestedFallback
           ? `Contest ${topPick.champion} on 1st Pick (ban on 2nd Pick vs ${topPick.player})`
-          : `Contest ${topPick.player}'s ${topPick.champion} priority`,
+          : `Contest ${possessive(topPick.player)} ${topPick.champion} priority`,
         detail: isContestedFallback
           ? `Shared priority: ${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}, while ${ourTeam.team_name} also protects it. Claim on 1st Pick or ban when picking 2nd.${topPick.picks < 8 ? " (Low sample)" : ""}`
           : `${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}. Ban it in Phase 1 unless you have a prepared lane answer.${topPick.picks < 8 ? " (Low sample)" : ""}`,
@@ -726,7 +726,7 @@ export function buildOpponentBrief({
     if (effectiveSecondProtect) protectChamps.push(effectiveSecondProtect.champion);
 
     const secondNote = effectiveSecondProtect
-      ? ` ${effectiveSecondProtect.player_name}'s ${effectiveSecondProtect.champion} (${Math.round(effectiveSecondProtect.ban_against_rate * 100)}%) is your backup protection priority.`
+      ? ` ${possessive(effectiveSecondProtect.player_name)} ${effectiveSecondProtect.champion} (${Math.round(effectiveSecondProtect.ban_against_rate * 100)}%) is your backup protection priority.`
       : "";
 
     const contestedNote =
@@ -741,7 +741,7 @@ export function buildOpponentBrief({
     items.push({
       kind: "protect",
       tag: "PROTECT",
-      headline: `Protect ${effectiveTopProtect.player_name}'s ${effectiveTopProtect.champion} early`,
+      headline: `Protect ${possessive(effectiveTopProtect.player_name)} ${effectiveTopProtect.champion} early`,
       detail: `Across all opponents, teams target-ban ${effectiveTopProtect.champion} in ${ratePct}% of games (${effectiveTopProtect.banned_against_k} of ${effectiveTopProtect.games_n} games, +${excessPp}% above global meta; ${effectiveTopProtect.player_name} ${topWrPct}% WR). Take it on 1st Pick or lock it early if left open.${contestedNote}${secondNote}`,
       champions: protectChamps,
       evidence: {
@@ -774,7 +774,7 @@ export function buildOpponentBrief({
       items.push({
         kind: "protect",
         tag: "PROTECT",
-        headline: `Anchor early draft around ${pl.player_name}'s ${entry.champion}`,
+        headline: `Anchor early draft around ${possessive(pl.player_name)} ${entry.champion}`,
         detail: `${pl.player_name} is ${entry.wins}/${entry.games} (${Math.round(entry.raw_wr * 100)}%) on ${entry.champion} — your cleanest winning comfort anchor in Phase 1.${entry.games < 8 ? " (Low sample)" : ""}`,
         champions: [entry.champion],
         evidence: {

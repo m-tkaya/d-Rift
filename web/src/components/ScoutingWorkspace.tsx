@@ -1063,7 +1063,23 @@ export function ScoutingWorkspace({
                           {card.player_name} ({roleLabel(card.role, locale)})
                         </div>
                         <p className="text-[12px] text-[#A1A1AA]">
-                          Only {card.comfort_count_ge3} comfort champions (3+ games) in active era ({card.played_distinct} distinct played).
+                          {(() => {
+                            const rolePool = focusedTeam.active_lineup?.[card.role as Role]?.pool ?? [];
+                            const ge3 = rolePool.filter((p) => p.games >= 3);
+                            const winningGe3 = ge3.filter((p) => p.raw_wr >= 0.45);
+                            const zeroWrTraps = ge3.filter((p) => p.wins === 0);
+                            if (ge3.length > 0 && winningGe3.length < ge3.length) {
+                              const exclNote =
+                                zeroWrTraps.length > 0
+                                  ? `; excl. ${zeroWrTraps
+                                      .slice(0, 2)
+                                      .map((z) => `0W–${z.games}L ${z.champion}`)
+                                      .join(", ")}`
+                                  : "";
+                              return `Only ${winningGe3.length} winning comfort champions (${ge3.length} total 3+ games${exclNote}) in active era (${card.played_distinct} distinct played).`;
+                            }
+                            return `Only ${card.comfort_count_ge3} comfort champions (3+ games) in active era (${card.played_distinct} distinct played).`;
+                          })()}
                         </p>
                         {card.key_champions && card.key_champions.length > 0 && (
                           <div className="flex flex-wrap gap-1.5">

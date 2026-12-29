@@ -87,6 +87,7 @@ interface ScoreboardProps {
   canRedo?: boolean;
   onRedo?: () => void;
   onResetGame: () => void;
+  onResetSeries?: () => void;
   savedBranchCount: number;
   branchDrawerOpen: boolean;
   onToggleBranchDrawer: () => void;
@@ -304,6 +305,7 @@ export const Scoreboard = memo(function Scoreboard({
   canRedo = false,
   onRedo,
   onResetGame,
+  onResetSeries,
   savedBranchCount,
   branchDrawerOpen,
   onToggleBranchDrawer,
@@ -496,6 +498,21 @@ export const Scoreboard = memo(function Scoreboard({
                           </div>
                         );
                       })}
+                    {onResetSeries && (
+                      <div className="pt-2 border-t border-[#E2E5EC]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onResetSeries();
+                            setFearlessPopoverOpen(false);
+                          }}
+                          className="tactical-btn w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Reset Series → Game 1 (Clear Vault)</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   (() => {

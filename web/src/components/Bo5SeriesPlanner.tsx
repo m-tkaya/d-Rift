@@ -204,8 +204,9 @@ export function Bo5SeriesPlanner({
         oppLineupOverride: activeOppLineup,
         model,
         simulations: SYNC_PREVIEW_SIMS,
+        format,
       }),
-    [ourTeam, oppTeam, activeOurLineup, activeOppLineup, model]
+    [ourTeam, oppTeam, activeOurLineup, activeOppLineup, model, format]
   );
 
   const [workerMcState, setWorkerMcState] = useState<{
@@ -216,7 +217,7 @@ export function Bo5SeriesPlanner({
   } | null>(null);
   const mcWorkerRef = useRef<Worker | null>(null);
   const mcReqIdRef = useRef(0);
-  const mcKey = `${ourTeam.team_id}:${oppTeam.team_id}:${ROLES.map((r) => activeOurLineup[r]?.player_id ?? "").join(",")}:${ROLES.map((r) => activeOppLineup[r]?.player_id ?? "").join(",")}`;
+  const mcKey = `${format}:${ourTeam.team_id}:${oppTeam.team_id}:${ROLES.map((r) => activeOurLineup[r]?.player_id ?? "").join(",")}:${ROLES.map((r) => activeOppLineup[r]?.player_id ?? "").join(",")}`;
 
   useEffect(() => {
     const reqId = ++mcReqIdRef.current;
@@ -248,6 +249,7 @@ export function Bo5SeriesPlanner({
             oppLineupOverride: activeOppLineup,
             model,
             simulations: 2000,
+            format,
           }),
         });
       }, 0);
@@ -316,6 +318,7 @@ export function Bo5SeriesPlanner({
       oppLineupOverride: activeOppLineup,
       model,
       simulations: 2000,
+      format,
     });
     return () => {
       if (fallbackTimer !== null) clearTimeout(fallbackTimer);
@@ -324,7 +327,7 @@ export function Bo5SeriesPlanner({
       worker?.removeEventListener("error", handleError);
       worker?.removeEventListener("messageerror", handleError);
     };
-  }, [mcKey, ourTeam, oppTeam, activeOurLineup, activeOppLineup, model]);
+  }, [mcKey, ourTeam, oppTeam, activeOurLineup, activeOppLineup, model, format]);
 
   useEffect(() => {
     return () => {
@@ -918,7 +921,7 @@ export function Bo5SeriesPlanner({
                 ) : (
                   <>
                     <strong className="text-white">
-                      {fearlessHeadlineCallout.oppPlayer}&apos;s ({roleLabel(fearlessHeadlineCallout.role, locale)})
+                      {possessive(fearlessHeadlineCallout.oppPlayer)} ({roleLabel(fearlessHeadlineCallout.role, locale)})
                     </strong>{" "}
                     comfort thins by Game {fearlessHeadlineCallout.hitGame} (
                     {fearlessHeadlineCallout.totalComfort} → {fearlessHeadlineCallout.remG4} left by G{fearlessHeadlineCallout.hitGame}).
@@ -931,6 +934,7 @@ export function Bo5SeriesPlanner({
                         {" "}
                         {fearlessHeadlineCallout.savedInG45 ? (
                           <>
+                            Our <strong className="text-white">{fearlessHeadlineCallout.ourPlayer}</strong>:{" "}
                             <strong className="text-[#6EE7B7]">{fearlessHeadlineCallout.saveChamp}</strong> reserved for {isBo3 ? "Game 3" : "G4–5"}
                             {activeFillStrategy === "save_comfort_g45" && !isBo3 && savedComfortStats.reservedTotal > 0
                               ? ` (${savedComfortStats.savedCount}/${savedComfortStats.reservedTotal})`
@@ -939,11 +943,12 @@ export function Bo5SeriesPlanner({
                           </>
                         ) : earlySpentIdx >= 0 ? (
                           <>
-                            <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> spent in G{earlySpentIdx + 1} — consider saving for {isBo3 ? "Game 3" : "G4–5"}.
+                            Our <strong className="text-white">{fearlessHeadlineCallout.ourPlayer}</strong> spends{" "}
+                            <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> in G{earlySpentIdx + 1} — consider saving for {isBo3 ? "Game 3" : "G4–5"}.
                           </>
                         ) : (
                           <>
-                            Consider holding <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> for {isBo3 ? "Game 3" : "G4–5"}.
+                            Consider holding <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> for our <strong className="text-white">{fearlessHeadlineCallout.ourPlayer}</strong> in {isBo3 ? "Game 3" : "G4–5"}.
                           </>
                         )}
                       </>
@@ -975,7 +980,7 @@ export function Bo5SeriesPlanner({
                 </span>
               )}
               <span className="text-[#6EE7B7]">
-                · 4 Scrims −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}%
+                · 4 Scrims −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}pp
               </span>
               <ArrowDown className="h-3 w-3 text-[#7DD3FC]" />
             </button>
@@ -1264,14 +1269,6 @@ export function Bo5SeriesPlanner({
                               {winPct}%
                             </span>
                           )}
-                          {isBo3 && isDecider && (
-                            <span
-                              title={`Game ${numGames} Decider (${(numGames - 1) * 10} prior picks burned · P(Reach) ${reachPct}%)`}
-                              className="rounded bg-[#F43F5E]/20 px-1 py-px font-mono text-[7px] font-bold tracking-wider text-[#FDA4AF] cursor-help"
-                            >
-                              G3
-                            </span>
-                          )}
                         </span>
                         <button
                           type="button"
@@ -1331,6 +1328,8 @@ export function Bo5SeriesPlanner({
                                     .replace("5v5 Scale", "Scale")
                                     .replace("1-3-1 Split", "Split")
                                     .replace("Poke Siege", "Poke")
+                                    .replace("2v2 Skirmish", "Skirm")
+                                    .replace("Pick / Catch", "Pick")
                                     .replace("Snowball", "Tempo")
                                 : gc.shortLabel}
                             </span>
@@ -2134,13 +2133,13 @@ export function Bo5SeriesPlanner({
                   ) : (
                     <>
                       <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
-                        P(G4) <strong className="text-white">{(monteCarloErosion.reach.reachProbs[3] * 100).toFixed(1)}%</strong>
+                        P(G4) <strong className="text-white">{((seriesBlueprint.outcomeProbs.reachProbs[3] ?? monteCarloErosion.reach.reachProbs[3]) * 100).toFixed(1)}%</strong>
                       </span>
                       <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
-                        P(G5) <strong className="text-[#7DD3FC]">{(monteCarloErosion.reach.reachProbs[4] * 100).toFixed(1)}%</strong>
+                        P(G5) <strong className="text-[#7DD3FC]">{((seriesBlueprint.outcomeProbs.reachProbs[4] ?? monteCarloErosion.reach.reachProbs[4]) * 100).toFixed(1)}%</strong>
                       </span>
                       <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#94A3B8]">
-                        E[G] <strong className="text-white">{monteCarloErosion.reach.expectedGames.toFixed(2)}</strong>
+                        E[G] <strong className="text-white">{seriesBlueprint.outcomeProbs.expectedGames.toFixed(2)}</strong>
                       </span>
                     </>
                   )}
@@ -2571,8 +2570,11 @@ export function Bo5SeriesPlanner({
                       </div>
 
                       <div className="text-right font-mono tabular-nums shrink-0">
-                        <div className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 text-[11px] font-bold text-[#34D399]">
-                          −{item.riskReductionPp.toFixed(1)}
+                        <div
+                          title={`Reduces ${possessive(item.playerName)} individual ${roleLabel(item.role, locale)} thin-pick risk by ${item.riskReductionPp.toFixed(1)}pp (team avg −${item.teamRiskReductionPp.toFixed(1)}pp)`}
+                          className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 text-[11px] font-bold text-[#34D399]"
+                        >
+                          Role −{item.riskReductionPp.toFixed(1)}
                           <Pp /> risk
                         </div>
                         <div className="mt-0.5 text-[9.5px] text-[#94A3B8]">
@@ -2586,7 +2588,7 @@ export function Bo5SeriesPlanner({
                         <span className="text-[#E0F2FE] truncate">
                           Pro Synergy:{" "}
                           <strong>
-                            {item.synergyPartner.teammateName}&apos;s {item.synergyPartner.partnerChampion}
+                            {possessive(item.synergyPartner.teammateName)} {item.synergyPartner.partnerChampion}
                           </strong>{" "}
                           <span className="text-[#94A3B8]">
                             ({item.synergyPartner.partnerGames} games {item.synergyPartner.partnerGames >= 3 ? "comfort" : "stage"})
@@ -2787,12 +2789,15 @@ export function Bo5SeriesPlanner({
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11.5px]">
                 {/* Col 1: Burned in Prior Games */}
                 <div className="rounded-xl border border-white/[0.07] bg-black/35 p-3 space-y-2">
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#94A3B8]">
+                  <div
+                    title="Any champion picked in ANY lane during prior games is permanently locked under Hard Fearless if it sits in this starter's pool."
+                    className="font-mono text-[10px] uppercase tracking-wider text-[#94A3B8]"
+                  >
                     {pinchGame === 1
-                      ? "Prior Burns (Game 1 — None)"
+                      ? "Prior Pool Burns (Game 1 — None)"
                       : pinchGame === 2
-                        ? `Prior Burns (Game 1) (${activePinch.burnedPrior.length})`
-                        : `Prior Burns (Games 1–${pinchGame - 1}) (${activePinch.burnedPrior.length})`}
+                        ? `Prior Pool Burns · Any Lane (G1) (${activePinch.burnedPrior.length})`
+                        : `Prior Pool Burns · Any Lane (G1–G${pinchGame - 1}) (${activePinch.burnedPrior.length})`}
                   </div>
                   {activePinch.burnedPrior.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
@@ -2917,7 +2922,7 @@ export function Bo5SeriesPlanner({
                     If {oppTeam.team_name} anticipates this {roleLabel(activePinch.role, locale)} pinch and claims{" "}
                     <strong>First Selection (B1/FP1)</strong> in Game {pinchGame} to blind-lock{" "}
                     <strong className="text-white">
-                      {protectedPick ?? `${activePinch.playerName}'s top comfort`}
+                      {protectedPick ?? `${possessive(activePinch.playerName)} top comfort`}
                     </strong>
                     ,
                     {secondaryLane
@@ -2937,7 +2942,7 @@ export function Bo5SeriesPlanner({
                   ? "Opponent Fearless Pool Cliff (Games 1 → 3)"
                   : t(locale, "enemy_pool_cliff_heading")
               }`}
-              subtitle={`Remaining unburned 3+ game comfort champions for each opposing starter as your ${formatTag} plan progresses.`}
+              subtitle={`Remaining unburned 3+ game comfort champions for each opposing starter before Phase-1 bans as your ${formatTag} plan progresses.`}
             />
             <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
               {enemyPoolCliff.map((lane) => {

@@ -369,14 +369,14 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   {t(locale, "five_axis_title")}
                 </span>
                 <span
-                  title="Counts axes led by ≥0.6 on the 0–10 scale; tighter margins count as ties."
+                  title="Counts axes led by ≥0.8 on the 0–10 scale; tighter margins count as ties."
                   className="font-mono text-[#E2E8F0] tabular-nums cursor-help"
                 >
                   {shortTeamLabel(ourTeam, oppTeam, "Us")}{" "}
                   <strong className="text-[#7DD3FC]">{fiveAxis.ourAxesWon}</strong>–
                   <strong className="text-[#FDA4AF]">{fiveAxis.oppAxesWon}</strong>{" "}
                   {shortTeamLabel(oppTeam, ourTeam, "Opp")}
-                  <span className="ml-1 text-[9.5px] text-[#64748B]">(≥0.6 edge)</span>
+                  <span className="ml-1 text-[9.5px] text-[#64748B]">(≥0.8 edge)</span>
                 </span>
                 <span className="hidden md:inline text-[#64748B]">·</span>
                 <span className="hidden md:inline text-[#94A3B8]">
@@ -794,7 +794,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
             <Swords className="h-3.5 w-3.5 text-[#38BDF8]" />
             <span>Lane Matchups, River Prio &amp; Dive Read (Live Board)</span>
           </span>
-          <span>{t(locale, "lane_strip_hint")}</span>
+          <span>
+            {ourTeam.has_2026 === false && oppTeam.has_2026 === false
+              ? "Click any lane for pro GD@14m & 3:30/6:00 prio · click a pick's role tag to test Flex swaps"
+              : t(locale, "lane_strip_hint")}
+          </span>
         </div>
 
         {/* Clickable 4-Zone Cross-Lane Map, Objective & Dive Gameplan Strip */}

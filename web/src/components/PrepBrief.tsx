@@ -247,6 +247,15 @@ export function PrepBrief({
       bo5Plans,
     }).find((i) => i.kind === "protect");
     return raw.map((item) => {
+      if (item.kind === "side") {
+        return {
+          ...item,
+          detail: item.detail.replace(
+            /\(Minimax optimal,\s*([0-9.]+%)\s*floor\)/i,
+            `(Minimax optimal, $1 ${possessive(oppTeam.team_name)} floor)`
+          ),
+        };
+      }
       if (item.kind !== "protect") return item;
       if (ourProtectItem) {
         return {

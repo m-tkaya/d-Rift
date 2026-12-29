@@ -6,7 +6,7 @@ import {
   type Bo5PoolErosionReport,
   type ScrimPrescriptionReport,
 } from "./draft-engine";
-import type { DraftModelBundle, PlayerProfile, Role, TeamDossier } from "./types";
+import type { DraftModelBundle, PlayerProfile, Role, SeriesFormat, TeamDossier } from "./types";
 
 export interface Bo5ErosionWorkerRequest {
   id: number;
@@ -16,6 +16,7 @@ export interface Bo5ErosionWorkerRequest {
   oppLineupOverride: Record<Role, PlayerProfile>;
   model: DraftModelBundle;
   simulations: number;
+  format?: SeriesFormat;
 }
 
 export interface Bo5ErosionWorkerResponse {
@@ -27,7 +28,7 @@ export interface Bo5ErosionWorkerResponse {
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
 
 workerScope.onmessage = (event: MessageEvent<Bo5ErosionWorkerRequest>) => {
-  const { id, ourTeam, oppTeam, ourLineupOverride, oppLineupOverride, model, simulations } =
+  const { id, ourTeam, oppTeam, ourLineupOverride, oppLineupOverride, model, simulations, format = "bo5" } =
     event.data;
   const erosion = simulateBo5PoolErosion({
     ourTeam,
@@ -44,6 +45,7 @@ workerScope.onmessage = (event: MessageEvent<Bo5ErosionWorkerRequest>) => {
     oppLineupOverride,
     model,
     simulations,
+    format,
   });
   const payload: Bo5ErosionWorkerResponse = { id, erosion, prescription };
   workerScope.postMessage(payload);

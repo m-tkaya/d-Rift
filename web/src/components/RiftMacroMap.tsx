@@ -50,6 +50,7 @@ export function RiftMacroMap({
   locale,
 }: RiftMacroMapProps) {
   const campStartLabel = season === 15 ? "1:30" : "0:55";
+  const scuttleTimerLabel = season === 15 ? "3:30" : "2:55";
   const grubsTimerLabel = season === 15 ? "6:00/8:00" : "8:00";
   const [mapImgFailed, setMapImgFailed] = useState(false);
   const [activeZone, setActiveZone] = useState<InspectZone>("overview");
@@ -252,7 +253,7 @@ export function RiftMacroMap({
     }
   };
 
-  const renderLayerTogglePills = () => (
+  const renderLayerTogglePills = (darkSurface = false) => (
     <div className="flex flex-wrap items-center gap-1.5">
       {(
         [
@@ -260,7 +261,7 @@ export function RiftMacroMap({
           [
             showGanks,
             () => setShowGanks((v) => !v),
-            `2D Jungle Path (${campStartLabel}–3:30)`,
+            `2D Jungle Path (${campStartLabel}–${scuttleTimerLabel})`,
             "#D9B36C",
           ],
           [showPlates, () => setShowPlates((v) => !v), t(locale, "layer_plates"), "#F0D59B"],
@@ -278,9 +279,13 @@ export function RiftMacroMap({
           aria-pressed={active}
           onClick={toggle}
           className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-wider cursor-pointer ${
-            active
-              ? "border-[#0E1014] bg-[#0E1014] text-white font-semibold shadow-sm"
-              : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:bg-[#EEF0F4] hover:text-[#0F172A]"
+            darkSurface
+              ? active
+                ? "border-white/25 bg-white/12 text-white font-semibold shadow-sm"
+                : "border-white/10 bg-white/[0.03] text-[#94A3B8] hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
+              : active
+                ? "border-[#0E1014] bg-[#0E1014] text-white font-semibold shadow-sm"
+                : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:bg-[#EEF0F4] hover:text-[#0F172A]"
           }`}
         >
           <span
@@ -560,7 +565,7 @@ export function RiftMacroMap({
                 fontFamily="var(--font-mono), monospace"
                 fontWeight="700"
               >
-                JGL TOP {startTopPct}%
+                TOP START {startTopPct}%
               </text>
             </g>
             <g transform={`translate(${jglBotPillXY[0]}, ${jglBotPillXY[1]})`}>
@@ -595,7 +600,7 @@ export function RiftMacroMap({
                 fontFamily="var(--font-mono), monospace"
                 fontWeight="700"
               >
-                JGL BOT {startBotPct}%
+                BOT START {startBotPct}%
               </text>
             </g>
           </>
@@ -782,7 +787,7 @@ export function RiftMacroMap({
               {draftShiftNote} (overrides hist. path)
             </span>
           ) : hasRealPath
-            ? `Real 2D Jungle Path (${campStartLabel}→3:30)${computedPrimaryGank ? ` · 1st Gank ${roleLabel(computedPrimaryGank, locale)}` : ""}`
+            ? `Real 2D Jungle Path (${campStartLabel}→${scuttleTimerLabel})${computedPrimaryGank ? ` · 1st Gank ${roleLabel(computedPrimaryGank, locale)}` : ""}`
             : computedPrimaryGank
               ? `${campStartLabel} → 1st Gank (${roleLabel(computedPrimaryGank, locale)} ${Math.round(gankShares[computedPrimaryGank] * 100)}%)`
               : t(locale, "insufficient_gank_data")}
@@ -790,7 +795,15 @@ export function RiftMacroMap({
       </div>
 
       {/* Full-Size Interactive 2D Rift Telestrator Modal */}
-      {isExpandedModal && (
+      {isExpandedModal && (() => {
+        const isBluePerspectiveSlice =
+          perspectiveSide === "blue" || Boolean(scenarioLabel && /\bblue\b/i.test(scenarioLabel));
+        const modalSideLabel = isRedPerspectiveSlice
+          ? "Red Side"
+          : isBluePerspectiveSlice
+            ? "Blue Side"
+            : "All Sides";
+        return (
         <div
           role="dialog"
           aria-modal="true"
@@ -800,7 +813,7 @@ export function RiftMacroMap({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[660px] max-h-[92vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0B0F17] p-5 shadow-2xl space-y-3.5 text-white"
+            className="obsidian-stage w-full max-w-[660px] max-h-[92vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0B0F17] p-5 shadow-2xl space-y-3 text-white"
           >
             <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
               <div>
@@ -810,10 +823,12 @@ export function RiftMacroMap({
                     className={`ml-1.5 inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold ${
                       isRedPerspectiveSlice
                         ? "bg-[#F43F5E]/20 text-[#FDA4AF] border border-[#F43F5E]/40"
-                        : "bg-[#38BDF8]/20 text-[#7DD3FC] border border-[#38BDF8]/40"
+                        : isBluePerspectiveSlice
+                          ? "bg-[#38BDF8]/20 text-[#7DD3FC] border border-[#38BDF8]/40"
+                          : "bg-white/10 text-[#E2E8F0] border border-white/20"
                     }`}
                   >
-                    {isRedPerspectiveSlice ? "Red Side" : "Blue Side"}
+                    {modalSideLabel}
                     {conditionedJungler ? ` · ${conditionedJungler}` : ""}
                   </span>
                   {draftShiftNote && (
@@ -823,7 +838,7 @@ export function RiftMacroMap({
                   )}
                 </h3>
                 <p className="font-mono text-[11px] text-[#94A3B8] mt-0.5">
-                  Season {season} ({campStartLabel} camps · {grubsTimerLabel} Grubs) · Click any objective pit or lane pill to inspect
+                  Season {season} ({campStartLabel} camps · {scuttleTimerLabel} Scuttle · {grubsTimerLabel} Grubs) · Click any objective pit or lane pill to inspect
                 </p>
               </div>
               <button
@@ -843,15 +858,21 @@ export function RiftMacroMap({
               </div>
             )}
 
-            {renderLayerTogglePills()}
-            {renderMapCanvas("max-w-[520px]", "modal")}
+            {renderLayerTogglePills(true)}
 
-            <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-[12px]">
+            {/* Live Click-to-Inspect Readout pinned above the fold so clicking GRUBS / DRAKE / TOP PLT updates visibly without scrolling */}
+            <div
+              data-testid="telestrator-modal-inspector"
+              className="rounded-xl border border-white/12 bg-white/[0.05] px-3.5 py-2.5 text-[12px]"
+            >
               {renderZoneDetail()}
             </div>
+
+            {renderMapCanvas("max-w-[440px]", "modal")}
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

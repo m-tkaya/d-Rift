@@ -427,7 +427,7 @@ export function diagnoseOpponentBan(
       phase,
       category: "target_comfort",
       headline: `Target Ban: ${bannedChamp} → ${bestTarget.player} (${bestTarget.games} games)`,
-      detail: `Targets ${bestTarget.player}'s comfort pool (${Math.round(bestTarget.wr * 100)}% WR vs ${Math.round(patchBan * 100)}% global patch ban).`,
+      detail: `Targets ${possessive(bestTarget.player)} comfort pool (${Math.round(bestTarget.wr * 100)}% WR vs ${Math.round(patchBan * 100)}% global patch ban).`,
     };
   }
 
@@ -1158,7 +1158,12 @@ export function computeEloDeconfoundedDraftEdge(params: {
   const midJglHasOffRole = ourGuardInfo.profile.offRoleChamps.some(
     (o) => o.role === "jungle" || o.role === "mid"
   );
-  let midJungleLabel = "Awaiting Mid + Jungle lock";
+  let midJungleLabel =
+    ourJgl && !ourMid
+      ? `${ourJgl} locked — awaiting Mid lock`
+      : !ourJgl && ourMid
+        ? `${ourMid} locked — awaiting Jungle lock`
+        : "Awaiting Mid + Jungle lock";
   if (ourJgl && ourMid) {
     const jc = model.champions[ourJgl];
     const mc = model.champions[ourMid];
@@ -2320,7 +2325,7 @@ export function recommendSlotActions(params: {
         const wrPct = Math.round(oppRoleEval.rawWr * 100);
         tags.push(`${oppRoleEval.player} ${oppRoleEval.games} ${oppRoleEval.games === 1 ? "game" : "games"} (${wrPct}%)`);
         reasons.push(
-          `denies ${oppRoleEval.player}'s ${targetOppRole.toUpperCase()} (${oppRoleEval.games} ${oppRoleEval.games === 1 ? "game" : "games"}, ${wrPct}% WR)`
+          `denies ${possessive(oppRoleEval.player)} ${targetOppRole.toUpperCase()} (${oppRoleEval.games} ${oppRoleEval.games === 1 ? "game" : "games"}, ${wrPct}% WR)`
         );
       }
       if (oppRoleEval.hot) {
@@ -2576,7 +2581,7 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
           fearlessRemainingComfort = remAfter;
           if (remAfter <= 2) {
             fearlessBurnRisk = "save_alert";
-            fearlessBurnNote = `Burns ${starter.player_name}'s comfort (leaves ${remAfter} for G3–5)`;
+            fearlessBurnNote = `Burns ${possessive(starter.player_name)} comfort (leaves ${remAfter} for G3–5)`;
           } else if (remAfter >= 4) {
             fearlessBurnRisk = "safe_spend";
           }
@@ -5632,16 +5637,21 @@ export function solveOptimalBo5SpendSaveDeny(params: {
   }
 
   // Exact Series-Win% Coordinate-Ascent Refinement:
-  // Re-order our own picks across Games 1..N (preserving 100% Hard Fearless uniqueness,
-  // 0 High Ban Risk, Kalista/Sejuani pairs, and tank/AD/AP/carry balance) to directly maximize
-  // actual Bo3/Bo5 Series Win% against the chronological opponent lineup.
+  // Re-order & upgrade our own picks across Games 1..N (preserving 100% Hard Fearless uniqueness,
+  // 0 High Ban Risk, Kalista/Sejuani pairs, tank/AD/AP/engage/carry balance, and starter-comfort priority)
+  // to directly maximize actual Bo3/Bo5 Series Win% against the chronological opponent lineup.
   if (ourTeam && oppTeam) {
+    const isSafeFromBan = (ch: string) =>
+      (oppP1Bans[ch] ?? 0) < 0.14 && (ourProtectMap.get(ch) ?? 0) < 0.24;
+
     const compLegal = (picks: Partial<Record<Role, string>>): boolean => {
       let ad = 0;
       let ap = 0;
       let tanks = 0;
       let carries = 0;
       let waveSum = 0;
+      let engageMax = 0;
+      let engageSum = 0;
       for (const rl of ROLES) {
         const ch = picks[rl];
         if (!ch) continue;
@@ -5656,15 +5666,60 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         if (isTruePrimaryTank(cm)) tanks++;
         if (isTrueCarryThreat(cm)) carries++;
         waveSum += cm.waveclear ?? cm.range_poke ?? 1;
+        engageSum += cm.engage ?? 0;
+        if ((cm.engage ?? 0) > engageMax) engageMax = cm.engage ?? 0;
       }
       if (tanks < 1 || ad < 1 || ap < 1 || carries < 1 || waveSum < 5) return false;
+      // Require reliable hard engage (prevents Dr. Mundo + Soraka engage-free comps)
+      if (engageMax < 2 && engageSum < 5) return false;
+      // Avoid Zero-ADC Double-AP comps (if BOT is AP mage like Ziggs, MID must be AD!)
+      if (
+        picks.bot &&
+        model.champions[picks.bot]?.damage === "AP" &&
+        picks.mid &&
+        model.champions[picks.mid]?.damage !== "AD"
+      ) {
+        return false;
+      }
       if (picks.bot === "Kalista" && !isKalistaSupOk(picks.support)) return false;
       if (ROLES.some((rl) => picks[rl] === "Sejuani") && countMeleeAllies(picks) < 2) return false;
       return true;
     };
 
-    const evalGameWinProb = (gi: number): number => {
+    // Pre-pass: repair any Double-AP Zero-ADC bot (e.g. Sylas+Ziggs / Ryze+Ziggs) or 0-engage comp before Win% passes
+    for (let gi = 0; gi < numGames; gi++) {
       const gp = plans[gi];
+      if (
+        gp.ourPicks.bot &&
+        model.champions[gp.ourPicks.bot]?.damage === "AP" &&
+        gp.ourPicks.mid &&
+        model.champions[gp.ourPicks.mid]?.damage !== "AD"
+      ) {
+        const botPl = ourLineupOverride?.bot ?? ourTeam.active_lineup.bot;
+        const botPoolMap = new Map((botPl?.pool ?? []).map((p) => [p.champion, p]));
+        const adBotCand = [
+          ...(botPl?.pool ?? []).map((p) => p.champion),
+          ...allChamps,
+        ].find((ch) => {
+          if (usedGlobal.has(ch)) return false;
+          const cm = model.champions[ch];
+          if (!cm || cm.damage === "AP" || cm.damage === "TANK") return false;
+          if ((cm.role_probs.bot ?? 0) < BO5_ROLE_PROB_MIN) return false;
+          if (!isSafeFromBan(ch)) return false;
+          if (ch === "Kalista" && !isKalistaSupOk(gp.ourPicks.support)) return false;
+          const g = botPoolMap.get(ch)?.games ?? 0;
+          return g >= 1 || cm.patch_presence >= 0.08;
+        });
+        if (adBotCand) {
+          usedGlobal.delete(gp.ourPicks.bot);
+          gp.ourPicks.bot = adBotCand;
+          usedGlobal.add(adBotCand);
+        }
+      }
+    }
+
+    const evalGameWinProbFor = (planList: Bo5GamePlan[], gi: number): number => {
+      const gp = planList[gi];
       const ourMapSide: MapSide = gp.ourMapSide ?? (gp.gameNumber % 2 === 1 ? "blue" : "red");
       const ourIsFirstPick = gp.ourIsFirstPick ?? (gp.gameNumber % 2 === 1);
       const ourP = ROLES.map((rl) => gp.ourPicks[rl]).filter((x): x is string => Boolean(x));
@@ -5691,66 +5746,13 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       }).projectedProb;
     };
 
-    const gameProbs = plans.map((_, gi) => evalGameWinProb(gi));
-    let curSeriesProb = computeSeriesOutcomeProbs(format, gameProbs).seriesWinProb;
-    const countLateAnchors = (): number => {
-      if (isBo3) {
-        return ROLES.filter((rl) => plans[2]?.ourPicks[rl] && topAnchorsByRole[rl].has(plans[2].ourPicks[rl]!)).length;
-      }
-      let cnt = 0;
-      for (let gi = 3; gi < numGames; gi++) {
-        for (const rl of ROLES) {
-          const ch = plans[gi]?.ourPicks[rl];
-          if (ch && topAnchorsByRole[rl].has(ch)) cnt++;
-        }
-      }
-      return cnt;
+    const roleStarterGames: Record<Role, Map<string, { games: number; raw_wr: number }>> = {
+      top: new Map(),
+      jungle: new Map(),
+      mid: new Map(),
+      bot: new Map(),
+      support: new Map(),
     };
-    const minLateAnchorFloor = isBo3 ? Math.min(2, countLateAnchors()) : Math.min(4, countLateAnchors());
-
-    for (let iter = 0; iter < 2; iter++) {
-      let improved = false;
-      for (const rl of ROLES) {
-        for (let g1 = 0; g1 < numGames; g1++) {
-          for (let g2 = g1 + 1; g2 < numGames; g2++) {
-            const c1 = plans[g1].ourPicks[rl];
-            const c2 = plans[g2].ourPicks[rl];
-            if (!c1 || !c2 || c1 === c2) continue;
-            plans[g1].ourPicks[rl] = c2;
-            plans[g2].ourPicks[rl] = c1;
-            if (
-              countLateAnchors() >= minLateAnchorFloor &&
-              compLegal(plans[g1].ourPicks) &&
-              compLegal(plans[g2].ourPicks)
-            ) {
-              const p1 = evalGameWinProb(g1);
-              const p2 = evalGameWinProb(g2);
-              const nextProbs = [...gameProbs];
-              nextProbs[g1] = p1;
-              nextProbs[g2] = p2;
-              const nextSeriesProb = computeSeriesOutcomeProbs(format, nextProbs).seriesWinProb;
-              if (nextSeriesProb > curSeriesProb + 0.0005) {
-                gameProbs[g1] = p1;
-                gameProbs[g2] = p2;
-                curSeriesProb = nextSeriesProb;
-                improved = true;
-                continue;
-              }
-            }
-            // revert
-            plans[g1].ourPicks[rl] = c1;
-            plans[g2].ourPicks[rl] = c2;
-          }
-        }
-      }
-      if (!improved) break;
-    }
-
-    // Pass B: Single-slot Win%-maximizing upgrade over all unburned, non-High-Ban-Risk role-legal
-    // candidates (replaces low-WR filler/trap picks like 33% Caitlyn/Leona with real winning comfort/meta picks
-    // while strictly preserving 0 Fearless conflicts, 0 High Ban Risk, 0 Tankless/Low Waveclear & >=4 G4–5 anchors!)
-    const isSafeFromBan = (ch: string) =>
-      (oppP1Bans[ch] ?? 0) < 0.14 && (ourProtectMap.get(ch) ?? 0) < 0.24;
     const roleUpgradePool: Record<Role, string[]> = {
       top: [],
       jungle: [],
@@ -5760,89 +5762,246 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     };
     for (const rl of ROLES) {
       const pl = ourLineupOverride?.[rl] ?? ourTeam.active_lineup[rl];
+      for (const p of pl?.pool ?? []) {
+        roleStarterGames[rl].set(p.champion, { games: p.games, raw_wr: p.raw_wr });
+      }
       const poolChamps = (pl?.pool ?? [])
         .filter((p) => {
           const rp = model.champions[p.champion]?.role_probs[rl] ?? 0;
-          return isSafeFromBan(p.champion) && (rp >= BO5_ROLE_PROB_MIN || (p.games >= 3 && p.raw_wr >= 0.5));
+          return (
+            isSafeFromBan(p.champion) &&
+            (rp >= BO5_ROLE_PROB_MIN || (p.games >= 3 && p.raw_wr >= 0.5)) &&
+            !(p.games >= 2 && p.raw_wr < 0.35)
+          );
         })
         .sort((a, b) => b.games * (0.4 + b.raw_wr) - a.games * (0.4 + a.raw_wr))
         .slice(0, 12)
         .map((p) => p.champion);
-      const metaChamps = allChamps
-        .filter(
-          (ch) =>
-            isSafeFromBan(ch) &&
-            (model.champions[ch]?.role_probs[rl] ?? 0) >= 0.45 &&
-            (model.champions[ch]?.patch_presence ?? 0) >= 0.08
-        )
-        .sort((a, b) => (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0))
-        .slice(0, 8);
+      // Only include 0-game meta fallbacks when starter has fewer than (numGames + 2) safe pool picks!
+      // Prevents forcing Loki/Faker onto 0-game Anivia or Hans Sama onto 0-game Ziggs!
+      const needMetaFill = poolChamps.length < numGames + 2;
+      const metaChamps = needMetaFill
+        ? allChamps
+            .filter(
+              (ch) =>
+                isSafeFromBan(ch) &&
+                (model.champions[ch]?.role_probs[rl] ?? 0) >= 0.45 &&
+                (model.champions[ch]?.patch_presence ?? 0) >= 0.08
+            )
+            .sort((a, b) => (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0))
+            .slice(0, 6)
+        : [];
       roleUpgradePool[rl] = Array.from(new Set([...poolChamps, ...metaChamps]));
     }
 
-    for (let gi = 0; gi < numGames; gi++) {
-      for (const rl of ROLES) {
-        const curCh = plans[gi].ourPicks[rl];
-        if (!curCh) continue;
-        // Never downgrade a conserved G4–5 top anchor if doing so drops below the late-anchor floor
-        const curWasAnchor = topAnchorsByRole[rl].has(curCh);
-        const isLateSlot = isBo3 ? gi === 2 : gi >= 3;
-        let bestCh = curCh;
-        let bestGameProb = gameProbs[gi];
-        for (const cand of roleUpgradePool[rl]) {
-          if (cand === curCh || usedGlobal.has(cand)) continue;
-          if (isLateSlot && curWasAnchor && !topAnchorsByRole[rl].has(cand) && countLateAnchors() <= minLateAnchorFloor) {
-            continue;
+    const optimizePlanSchedule = (
+      candidatePlans: Bo5GamePlan[],
+      usedSet: Set<string>,
+      anchorFloor: number
+    ): { seriesProb: number; gameProbs: number[] } => {
+      const gProbs = candidatePlans.map((_, gi) => evalGameWinProbFor(candidatePlans, gi));
+      let sProb = computeSeriesOutcomeProbs(format, gProbs).seriesWinProb;
+      const countAnchors = (): number => {
+        if (isBo3) {
+          return ROLES.filter(
+            (rl) => candidatePlans[2]?.ourPicks[rl] && topAnchorsByRole[rl].has(candidatePlans[2].ourPicks[rl]!)
+          ).length;
+        }
+        let cnt = 0;
+        for (let gi = 3; gi < numGames; gi++) {
+          for (const rl of ROLES) {
+            const ch = candidatePlans[gi]?.ourPicks[rl];
+            if (ch && topAnchorsByRole[rl].has(ch)) cnt++;
           }
-          plans[gi].ourPicks[rl] = cand;
-          if (compLegal(plans[gi].ourPicks)) {
-            const nextP = evalGameWinProb(gi);
-            if (nextP > bestGameProb + 0.002) {
-              bestGameProb = nextP;
-              bestCh = cand;
+        }
+        return cnt;
+      };
+
+      const runCrossSwaps = (maxIter: number) => {
+        for (let iter = 0; iter < maxIter; iter++) {
+          let improved = false;
+          for (const rl of ROLES) {
+            for (let g1 = 0; g1 < numGames; g1++) {
+              for (let g2 = g1 + 1; g2 < numGames; g2++) {
+                const c1 = candidatePlans[g1].ourPicks[rl];
+                const c2 = candidatePlans[g2].ourPicks[rl];
+                if (!c1 || !c2 || c1 === c2) continue;
+                candidatePlans[g1].ourPicks[rl] = c2;
+                candidatePlans[g2].ourPicks[rl] = c1;
+                if (
+                  countAnchors() >= anchorFloor &&
+                  compLegal(candidatePlans[g1].ourPicks) &&
+                  compLegal(candidatePlans[g2].ourPicks)
+                ) {
+                  const p1 = evalGameWinProbFor(candidatePlans, g1);
+                  const p2 = evalGameWinProbFor(candidatePlans, g2);
+                  const nextProbs = [...gProbs];
+                  nextProbs[g1] = p1;
+                  nextProbs[g2] = p2;
+                  const nextSeriesProb = computeSeriesOutcomeProbs(format, nextProbs).seriesWinProb;
+                  if (nextSeriesProb > sProb + 0.0005) {
+                    gProbs[g1] = p1;
+                    gProbs[g2] = p2;
+                    sProb = nextSeriesProb;
+                    improved = true;
+                    continue;
+                  }
+                }
+                candidatePlans[g1].ourPicks[rl] = c1;
+                candidatePlans[g2].ourPicks[rl] = c2;
+              }
             }
           }
+          if (!improved) break;
         }
-        plans[gi].ourPicks[rl] = bestCh;
-        if (bestCh !== curCh) {
-          usedGlobal.delete(curCh);
-          usedGlobal.add(bestCh);
-          gameProbs[gi] = bestGameProb;
-          curSeriesProb = computeSeriesOutcomeProbs(format, gameProbs).seriesWinProb;
-        }
-      }
-    }
+      };
 
-    // Pass C: One final cross-game swap after upgrades so our highest-Win% upgraded picks land in Games 1–3
-    for (const rl of ROLES) {
-      for (let g1 = 0; g1 < numGames; g1++) {
-        for (let g2 = g1 + 1; g2 < numGames; g2++) {
-          const c1 = plans[g1].ourPicks[rl];
-          const c2 = plans[g2].ourPicks[rl];
-          if (!c1 || !c2 || c1 === c2) continue;
-          plans[g1].ourPicks[rl] = c2;
-          plans[g2].ourPicks[rl] = c1;
-          if (
-            countLateAnchors() >= minLateAnchorFloor &&
-            compLegal(plans[g1].ourPicks) &&
-            compLegal(plans[g2].ourPicks)
-          ) {
-            const p1 = evalGameWinProb(g1);
-            const p2 = evalGameWinProb(g2);
-            const nextProbs = [...gameProbs];
-            nextProbs[g1] = p1;
-            nextProbs[g2] = p2;
-            const nextSeriesProb = computeSeriesOutcomeProbs(format, nextProbs).seriesWinProb;
-            if (nextSeriesProb > curSeriesProb + 0.0005) {
-              gameProbs[g1] = p1;
-              gameProbs[g2] = p2;
-              curSeriesProb = nextSeriesProb;
+      runCrossSwaps(2);
+
+      // Pass B: Single-slot Win% upgrade — prefer proven starter comfort over 0-game crutches!
+      for (let gi = 0; gi < numGames; gi++) {
+        for (const rl of ROLES) {
+          const curCh = candidatePlans[gi].ourPicks[rl];
+          if (!curCh) continue;
+          const curWasAnchor = topAnchorsByRole[rl].has(curCh);
+          const isLateSlot = isBo3 ? gi === 2 : gi >= 3;
+          const curStat = roleStarterGames[rl].get(curCh);
+          const curIsZeroGame = !curStat || curStat.games === 0;
+          const curIsLowWrTrap = Boolean(curStat && curStat.games >= 2 && curStat.raw_wr < 0.35);
+          const curLegal = compLegal(candidatePlans[gi].ourPicks);
+          let bestCh = curCh;
+          let bestGameProb = gProbs[gi];
+          for (const cand of roleUpgradePool[rl]) {
+            if (cand === curCh || usedSet.has(cand)) continue;
+            const candStat = roleStarterGames[rl].get(cand);
+            const candIsZeroGame = !candStat || candStat.games === 0;
+            // Never replace a proven starter pick (>=2g, >=35% WR) with a 0-game off-pool pick when comp is already legal
+            if (candIsZeroGame && !curIsZeroGame && !curIsLowWrTrap && curLegal) continue;
+            if (isLateSlot && curWasAnchor && !topAnchorsByRole[rl].has(cand) && countAnchors() <= anchorFloor) {
               continue;
             }
+            candidatePlans[gi].ourPicks[rl] = cand;
+            if (compLegal(candidatePlans[gi].ourPicks)) {
+              const nextP = evalGameWinProbFor(candidatePlans, gi);
+              const replacingZeroOrTrapWithProven = (curIsZeroGame || curIsLowWrTrap || !curLegal) && !candIsZeroGame;
+              const threshold = replacingZeroOrTrapWithProven ? -0.008 : 0.002;
+              if (nextP > bestGameProb + threshold) {
+                bestGameProb = nextP;
+                bestCh = cand;
+              }
+            }
           }
-          plans[g1].ourPicks[rl] = c1;
-          plans[g2].ourPicks[rl] = c2;
+          candidatePlans[gi].ourPicks[rl] = bestCh;
+          if (bestCh !== curCh) {
+            usedSet.delete(curCh);
+            usedSet.add(bestCh);
+            gProbs[gi] = bestGameProb;
+            sProb = computeSeriesOutcomeProbs(format, gProbs).seriesWinProb;
+          }
         }
+      }
+
+      runCrossSwaps(1);
+      return { seriesProb: sProb, gameProbs: gProbs };
+    };
+
+    const countLateAnchors = (planList: Bo5GamePlan[]): number => {
+      if (isBo3) {
+        return ROLES.filter(
+          (rl) => planList[2]?.ourPicks[rl] && topAnchorsByRole[rl].has(planList[2].ourPicks[rl]!)
+        ).length;
+      }
+      let cnt = 0;
+      for (let gi = 3; gi < numGames; gi++) {
+        for (const rl of ROLES) {
+          const ch = planList[gi]?.ourPicks[rl];
+          if (ch && topAnchorsByRole[rl].has(ch)) cnt++;
+        }
+      }
+      return cnt;
+    };
+    const minLateAnchorFloor = isBo3
+      ? Math.min(2, countLateAnchors(plans))
+      : Math.min(4, countLateAnchors(plans));
+
+    const hungarianOpt = optimizePlanSchedule(plans, usedGlobal, minLateAnchorFloor);
+    let bestSeriesProb = hungarianOpt.seriesProb;
+
+    // Dominance check vs Comfort First / Save seeds (using the exact same opponent lineup so Win% comparison is apples-to-apples!)
+    // Ensures Optimal Spend/Save/Deny NEVER loses on Series Win% to a simpler baseline while keeping 0 Err/0 Warn & saved anchors!
+    const seedStrategies: Array<"comfort_first" | "save_comfort_g45"> = isBo3
+      ? ["comfort_first"]
+      : ["comfort_first", "save_comfort_g45"];
+    for (const strat of seedStrategies) {
+      const seedRaw = autoFillBo5Series(
+        strat,
+        ourTeam,
+        oppTeam,
+        model,
+        ourLineupOverride,
+        oppLineupOverride,
+        format
+      );
+      const seedPlans: Bo5GamePlan[] = seedRaw.map((gp, gi) => ({
+        ...gp,
+        ourPicks: { ...gp.ourPicks },
+        oppExpected: { ...plans[gi].oppExpected },
+      }));
+      const seedUsed = new Set<string>();
+      for (const gp of seedPlans) {
+        for (const ch of Object.values(gp.oppExpected)) {
+          if (ch) seedUsed.add(ch);
+        }
+      }
+      // Sanitize any collision with oppExpected or High Ban Risk in ourPicks
+      let seedValid = true;
+      for (let gi = 0; gi < numGames; gi++) {
+        for (const rl of ROLES) {
+          const ch = seedPlans[gi].ourPicks[rl];
+          if (!ch || seedUsed.has(ch) || !isSafeFromBan(ch)) {
+            const repl = roleUpgradePool[rl].find((c) => !seedUsed.has(c));
+            if (!repl) {
+              seedValid = false;
+              break;
+            }
+            seedPlans[gi].ourPicks[rl] = repl;
+            seedUsed.add(repl);
+          } else {
+            seedUsed.add(ch);
+          }
+        }
+        if (!seedValid) break;
+      }
+      if (!seedValid) continue;
+      if (countLateAnchors(seedPlans) < minLateAnchorFloor) continue;
+      const seedRes = optimizePlanSchedule(seedPlans, seedUsed, minLateAnchorFloor);
+      const seedAllLegal = seedPlans.every((gp) => compLegal(gp.ourPicks));
+      if (!seedAllLegal || seedRes.seriesProb <= bestSeriesProb + 0.001) continue;
+      const seedTags = classifyBo5SpendSaveDeny({
+        plans: seedPlans,
+        ourTeam,
+        oppTeam,
+        model,
+        ourLineupOverride,
+        oppLineupOverride,
+        format,
+      });
+      let seedDenies = 0;
+      let seedSaves = 0;
+      for (let gi = 0; gi < numGames; gi++) {
+        for (const rl of ROLES) {
+          const tg = seedTags[gi + 1]?.[rl]?.tag;
+          if (tg === "deny") seedDenies++;
+          if (tg === "save_g45") seedSaves++;
+        }
+      }
+      const minDeniesReq = isBo3 ? 0 : 1;
+      const minSavesReq = isBo3 ? 2 : 4;
+      if (seedDenies >= minDeniesReq && seedSaves >= minSavesReq) {
+        for (let gi = 0; gi < numGames; gi++) {
+          plans[gi].ourPicks = { ...seedPlans[gi].ourPicks };
+        }
+        bestSeriesProb = seedRes.seriesProb;
       }
     }
   }
@@ -6507,6 +6666,7 @@ export function computeScrimPrescription(params: {
   model: DraftModelBundle;
   seed?: number;
   simulations?: number;
+  format?: SeriesFormat;
 }): ScrimPrescriptionReport {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   const {
@@ -6516,7 +6676,22 @@ export function computeScrimPrescription(params: {
     oppLineupOverride,
     model,
     simulations = 2000,
+    format = "bo5",
   } = params;
+  const isBo3 = format === "bo3";
+  const getRoleRisk = (sim: Bo5PoolErosionReport, r: Role): number =>
+    isBo3
+      ? (sim.games[2]?.byRole[r]?.thinPickRiskPct ?? sim.g45ByRoleThinPickRiskPct[r] ?? 0)
+      : (sim.g45ByRoleThinPickRiskPct[r] ?? 0);
+  const getTeamAvgRisk = (sim: Bo5PoolErosionReport): number =>
+    isBo3
+      ? Number(
+          (
+            ROLES.reduce((acc, r) => acc + (sim.games[2]?.byRole[r]?.thinPickRiskPct ?? 0), 0) /
+            ROLES.length
+          ).toFixed(2)
+        )
+      : sim.g45AvgThinPickRiskPct;
 
   const seed =
     params.seed !== undefined
@@ -6615,7 +6790,7 @@ export function computeScrimPrescription(params: {
     const oppPl = oppLineup?.[r];
     const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
     const oppPoolMap = new Map((oppPl?.pool ?? []).map((p) => [p.champion, p]));
-    const roleVuln = screenBase.g45ByRoleThinPickRiskPct[r];
+    const roleVuln = getRoleRisk(screenBase, r);
 
     const roleCands: ShortlistedCand[] = [];
     for (const cm of allChamps) {
@@ -6672,7 +6847,7 @@ export function computeScrimPrescription(params: {
         seed,
         virtualComfortAdditions: { [r]: [cand.champion] },
       });
-      const drop = Math.max(0, screenBase.g45ByRoleThinPickRiskPct[r] - sim.g45ByRoleThinPickRiskPct[r]);
+      const drop = Math.max(0, getRoleRisk(screenBase, r) - getRoleRisk(sim, r));
       cand.screenRoleDropPp = Number(drop.toFixed(2));
       cand.screenCombinedScore =
         drop * 2.4 +
@@ -6693,17 +6868,14 @@ export function computeScrimPrescription(params: {
   const roleCounts: Record<Role, number> = { top: 0, jungle: 0, mid: 0, bot: 0, support: 0 };
 
   const rolesByRiskDesc = [...ROLES].sort(
-    (a, b) =>
-      (screenBase.g45ByRoleThinPickRiskPct[b] ?? 0) -
-      (screenBase.g45ByRoleThinPickRiskPct[a] ?? 0)
+    (a, b) => getRoleRisk(screenBase, b) - getRoleRisk(screenBase, a)
   );
   const criticalRoles = rolesByRiskDesc.filter(
-    (r, idx) =>
-      idx === 0 || (screenBase.g45ByRoleThinPickRiskPct[r] ?? 0) >= 70
+    (r, idx) => idx === 0 || getRoleRisk(screenBase, r) >= (isBo3 ? 55 : 70)
   );
   for (const critRole of criticalRoles) {
     if (chosen.length >= 4) break;
-    const roleRisk = screenBase.g45ByRoleThinPickRiskPct[critRole] ?? 0;
+    const roleRisk = getRoleRisk(screenBase, critRole);
     const bestForCrit =
       allCands.find((c) => c.role === critRole && !usedChamps.has(c.champion) && c.screenRoleDropPp > 0) ??
       (roleRisk >= 50
@@ -6763,21 +6935,21 @@ export function computeScrimPrescription(params: {
       virtualComfortAdditions: { [c.role]: [c.champion] },
     });
 
-    const roleBefore = exactBase.g45ByRoleThinPickRiskPct[c.role];
-    const roleAfter = singleSim.g45ByRoleThinPickRiskPct[c.role];
+    const roleBefore = getRoleRisk(exactBase, c.role);
+    const roleAfter = getRoleRisk(singleSim, c.role);
     const riskReductionPp = Number(Math.max(0, roleBefore - roleAfter).toFixed(2));
     const teamRiskReductionPp = Number(
-      Math.max(0, exactBase.g45AvgThinPickRiskPct - singleSim.g45AvgThinPickRiskPct).toFixed(2)
+      Math.max(0, getTeamAvgRisk(exactBase) - getTeamAvgRisk(singleSim)).toFixed(2)
     );
 
     const synNote = c.synergyPartner
-      ? `Pairs with ${c.synergyPartner.teammateName}'s ${c.synergyPartner.partnerChampion} (${c.synergyPartner.synergyGames} games pro synergy, ${c.synergyPartner.synergyLift.toFixed(1)}× lift).`
+      ? `Pairs with ${possessive(c.synergyPartner.teammateName)} ${c.synergyPartner.partnerChampion} (${c.synergyPartner.synergyGames} games pro synergy, ${c.synergyPartner.synergyLift.toFixed(1)}× lift).`
       : `${c.patchPresencePct.toFixed(0)}% active-patch presence (${c.proPicks} pro picks).`;
     const repsAway = Math.max(1, 5 - c.currentGames);
     const expNote =
       c.currentGames > 0
         ? `Currently ${c.currentGames} ${c.currentGames === 1 ? "game" : "games"} (${c.currentWrPct ?? 50}% WR) — ${repsAway} scrim ${repsAway === 1 ? "rep" : "reps"} away from stage-ready comfort.`
-        : `0 stage games yet — expands ${c.playerName}'s late-series Hard Fearless safety net.`;
+        : `0 stage games yet — expands ${possessive(c.playerName)} late-series Hard Fearless safety net.`;
 
     return {
       rank: idx + 1,
@@ -6821,13 +6993,13 @@ export function computeScrimPrescription(params: {
   });
 
   const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const baseTeamRisk = getTeamAvgRisk(exactBase);
+  const projTeamRisk = getTeamAvgRisk(combinedSim);
   return {
     items,
-    baselineTeamG45RiskPct: exactBase.g45AvgThinPickRiskPct,
-    projectedTeamG45RiskPct: combinedSim.g45AvgThinPickRiskPct,
-    totalTeamRiskReductionPp: Number(
-      Math.max(0, exactBase.g45AvgThinPickRiskPct - combinedSim.g45AvgThinPickRiskPct).toFixed(2)
-    ),
+    baselineTeamG45RiskPct: baseTeamRisk,
+    projectedTeamG45RiskPct: projTeamRisk,
+    totalTeamRiskReductionPp: Number(Math.max(0, baseTeamRisk - projTeamRisk).toFixed(2)),
     runtimeMs: Number((t1 - t0).toFixed(2)),
   };
 }
@@ -7193,6 +7365,8 @@ export interface CompactUrlScenario {
   acts: string[];
   burn: FearlessBurnRecord[];
   cw: number;
+  /** Optional serialized Bo3/Bo5 planner grid (o = ourPicks, e = oppExpected) for Share links from Bo3/Bo5 */
+  bp?: Array<{ o: Partial<Record<Role, string>>; e?: Partial<Record<Role, string>> }>;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -7295,6 +7469,26 @@ export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null 
         return clean;
       });
 
+    const safeBp = Array.isArray(obj.bp)
+      ? (obj.bp as unknown[])
+          .slice(0, 5)
+          .map((row) => {
+            if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+            const rec = row as Record<string, unknown>;
+            const cleanRoleMap = (rawMap: unknown): Partial<Record<Role, string>> => {
+              const out: Partial<Record<Role, string>> = {};
+              if (!rawMap || typeof rawMap !== "object" || Array.isArray(rawMap)) return out;
+              for (const r of ROLES) {
+                const v = (rawMap as Record<string, unknown>)[r];
+                if (typeof v === "string" && v.trim()) out[r] = v.trim().slice(0, 64);
+              }
+              return out;
+            };
+            return { o: cleanRoleMap(rec.o), e: cleanRoleMap(rec.e) };
+          })
+          .filter((x): x is { o: Partial<Record<Role, string>>; e: Partial<Record<Role, string>> } => Boolean(x))
+      : undefined;
+
     return {
       our: obj.our.trim().slice(0, 40),
       opp: obj.opp.trim().slice(0, 40),
@@ -7304,6 +7498,7 @@ export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null 
       acts: safeActs,
       burn: safeBurn,
       cw: safeCw,
+      ...(safeBp && safeBp.length > 0 ? { bp: safeBp } : {}),
     };
   } catch {
     return null;
@@ -8049,10 +8244,26 @@ export function chooseContextualAiMove(params: {
       reason: string;
     };
 
+    const userLockedPrimaryRoles = new Set<Role>(
+      userResolved
+        .filter((r) => r.confidence >= 0.6)
+        .map((r) => r.primaryRole)
+    );
     const prelim: BanCand[] = [];
     for (const cn of Object.keys(model.champions)) {
       if (unavailable.has(cn)) continue;
       const cm = model.champions[cn];
+
+      // HARD OPEN-ROLE GATE: Never waste a Phase-2 ban on a single-role champion whose dominant role
+      // (>=70% global pro share, e.g. Orianna MID) is ALREADY locked by the user!
+      if (slot.phase === 2) {
+        const domRole = [...ROLES].sort(
+          (a, b) => (cm.role_probs[b] ?? 0) - (cm.role_probs[a] ?? 0)
+        )[0];
+        if ((cm.role_probs[domRole] ?? 0) >= 0.7 && userLockedPrimaryRoles.has(domRole)) {
+          continue;
+        }
+      }
 
       const userRoleFit = ROLES.reduce((acc, r) => acc + (cm.role_probs[r] ?? 0) * userOpen[r], 0);
       // HARD OPEN-ROLE GATE: Never waste a Phase-2 ban on a lane the user already locked!
@@ -8317,7 +8528,7 @@ export function chooseContextualAiMove(params: {
           rosterThreat,
           "target_denial",
           userEval.player && userEval.games > 0
-            ? `Denies ${userEval.player}'s open ${targetRole.toUpperCase()} threat (${userEval.games} ${userEval.games === 1 ? "game" : "games"}, ${Math.round(userEval.rawWr * 100)}% WR)`
+            ? `Denies ${possessive(userEval.player)} open ${targetRole.toUpperCase()} threat (${userEval.games} ${userEval.games === 1 ? "game" : "games"}, ${Math.round(userEval.rawWr * 100)}% WR)`
             : reason,
         ],
         [
@@ -8760,7 +8971,7 @@ export function chooseContextualAiMove(params: {
     let category: ContextualAiCategory = "meta_contest";
     let reason =
       aiEval.player && aiEval.games >= 2
-        ? `${aiEval.player}'s ${targetRole.toUpperCase()} pool (${aiEval.games} ${aiEval.games === 1 ? "game" : "games"}, ${Math.round(aiEval.rawWr * 100)}% WR)`
+        ? `${possessive(aiEval.player)} ${targetRole.toUpperCase()} pool (${aiEval.games} ${aiEval.games === 1 ? "game" : "games"}, ${Math.round(aiEval.rawWr * 100)}% WR)`
         : `Strong patch pick for ${targetRole.toUpperCase()} (${Math.round(cm.patch_presence * 100)}% presence)${playerTag ? ` · ${playerTag}` : ""}`;
 
     if (scenarioTargetRole === targetRole && stealBonus >= 1.75) {
