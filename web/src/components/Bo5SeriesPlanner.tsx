@@ -1223,12 +1223,12 @@ export function Bo5SeriesPlanner({
                               {winPct}%
                             </span>
                           )}
-                          {isDecider && (
+                          {isBo3 && isDecider && (
                             <span
                               title={`Game ${numGames} Decider (${(numGames - 1) * 10} prior picks burned · P(Reach) ${reachPct}%)`}
                               className="rounded bg-[#F43F5E]/20 px-1 py-px font-mono text-[7px] font-bold tracking-wider text-[#FDA4AF] cursor-help"
                             >
-                              {isBo3 ? "G3" : "FINAL"}
+                              G3
                             </span>
                           )}
                         </span>
@@ -1693,7 +1693,9 @@ export function Bo5SeriesPlanner({
                       <Ban className="h-3 w-3 text-[#FB7185]" />
                       <span>Predicted Phase-1 Bans (G{inspectedGameBp.gameNumber})</span>
                     </span>
-                    <span className="font-mono text-[9px] text-[#64748B]">V4.4 · 64.7% Top-5</span>
+                    <span className="font-mono text-[9px] text-[#64748B] whitespace-nowrap shrink-0">
+                      V4.4 · 64.7%
+                    </span>
                   </div>
 
                   {/* Our 3 Target Bans */}
@@ -2848,7 +2850,11 @@ export function Bo5SeriesPlanner({
           {/* Opponent Fearless Pool Cliff Timeline */}
           <div className="bento-card rounded-[28px] p-6">
             <SectionHeading
-              title={`${oppTeam.team_name} — ${t(locale, "enemy_pool_cliff_heading")}`}
+              title={`${oppTeam.team_name} — ${
+                isBo3
+                  ? "Opponent Fearless Pool Cliff (Games 1 → 3)"
+                  : t(locale, "enemy_pool_cliff_heading")
+              }`}
               subtitle={`Remaining unburned 3+ game comfort champions for each opposing starter as your ${formatTag} plan progresses.`}
             />
             <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
@@ -2913,7 +2919,11 @@ export function Bo5SeriesPlanner({
           {/* Role-by-Role Remaining Tier-1 Meta Champions Cliff */}
           <div className="bento-card rounded-[28px] p-6">
             <SectionHeading
-              title={t(locale, "meta_role_cliff_heading")}
+              title={
+                isBo3
+                  ? "Remaining Tier-1 Meta Champions per Role (Games 1 → 3)"
+                  : t(locale, "meta_role_cliff_heading")
+              }
               subtitle={`Unburned active-patch Tier-1 meta champions (≥14% presence) remaining per lane from Game 1 to Game ${numGames}.`}
             />
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-[10.5px] tabular-nums">
@@ -2986,7 +2996,11 @@ export function Bo5SeriesPlanner({
             {issues.length === 0 ? (
               <div className="flex items-start gap-2.5 rounded-2xl border border-[#10B981]/35 bg-[#10B981]/[0.09] p-4 text-[13px] text-[#A7F3D0]">
                 <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#34D399]" />
-                <span>{t(locale, "linter_clean")}</span>
+                <span>
+                  {isBo3
+                    ? "0 conflicts — all planned champions are Hard Fearless legal across Games 1–3."
+                    : t(locale, "linter_clean")}
+                </span>
               </div>
             ) : (
               <div className="drawer-scroll space-y-3 max-h-[580px] overflow-y-auto pr-1">

@@ -10081,11 +10081,20 @@ export function computeSeriesGameBlueprints(params: {
       ...ourBanGuarded.filter((b) => !ourPlannedSet.has(b.champion)),
       ...ourBanGuarded.filter((b) => ourPlannedSet.has(b.champion)),
     ].slice(0, 3);
+    const formatBlueprintBanReason = (champ: string, rawReason: string): string => {
+      const lowWrMatch = rawReason.match(/(\d+)% WR/);
+      const cm = model.champions[champ];
+      if (lowWrMatch && Number(lowWrMatch[1]) < 45 && cm && cm.patch_ban_rate >= 0.15) {
+        return `${Math.round(cm.patch_ban_rate * 100)}% patch ban · active-meta priority`;
+      }
+      return rawReason;
+    };
+
     const ourPredictedBans: SeriesPredictedBan[] = ourCleanBans.map((b) => ({
       champion: b.champion,
       role: b.role,
       probabilityPct: Math.round(b.probability * 100),
-      reason: b.reason,
+      reason: formatBlueprintBanReason(b.champion, b.reason),
     }));
 
     const oppBanUnavail = new Set<string>([...priorBurned, ...ourPredictedBans.map((b) => b.champion)]);
@@ -10122,7 +10131,7 @@ export function computeSeriesGameBlueprints(params: {
         champion: b.champion,
         role: b.role,
         probabilityPct: Math.round(b.probability * 100),
-        reason: b.reason,
+        reason: formatBlueprintBanReason(b.champion, b.reason),
         threatensPlannedRole: hitRole,
         threatensPlannedPlayer: hitRole ? ourLineup[hitRole]?.player_name : undefined,
       };
@@ -10202,7 +10211,7 @@ export function computeSeriesGameBlueprints(params: {
           const roleOk = (cm.role_probs[r] ?? 0) >= 0.35 || (p.games >= 3 && p.raw_wr >= 0.5);
           if (!roleOk) return false;
           if (origCm && isTruePrimaryTank(origCm) && !isTruePrimaryTank(cm)) return false;
-          return p.wins > 0 || p.games <= 1;
+          return p.wins > 0 && p.raw_wr >= 0.48;
         })
         .sort((a, b) => b.games * (0.5 + b.raw_wr) - a.games * (0.5 + a.raw_wr))[0];
 
