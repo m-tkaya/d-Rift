@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from typing import Any
 
 from .ontology import ROLES, get_champ_trait
 
@@ -271,12 +272,12 @@ def compute_owner_remaining_pool_share(
     return out
 
 
-def eval_compact_tree(node: object, feat_row: list[float] | tuple[float, ...]) -> float:
+def eval_compact_tree(node: Any, feat_row: Any) -> float:
     """Evaluate a compact list-encoded decision tree (`leaf = float`, `split = [f, thr, l, r]`)."""
-    cur: object = node
+    cur: Any = node
     while isinstance(cur, list):
         cur = cur[2] if feat_row[cur[0]] <= cur[1] else cur[3]
-    return float(cur)  # type: ignore[arg-type]
+    return float(cur)
 
 
 def apply_residual_gbdt_to_logits(
@@ -296,7 +297,7 @@ def apply_residual_gbdt_to_logits(
     if not trees or lr <= 0.0 or not avail:
         return out
     n = len(avail)
-    if top_k > 0 and n > top_k:
+    if 0 < top_k < n:
         idxs = sorted(range(n), key=lambda i: (-out[i], avail[i]))[:top_k]
     else:
         idxs = list(range(n))

@@ -16,7 +16,6 @@ from .policy_core import (
     BAN2_V4_FEATURES,
     PICK_V4_FEATURES,
     POLICY_WEIGHTS,
-    apply_residual_gbdt_to_logits,
 )
 
 
@@ -136,7 +135,7 @@ def _apply_residual_gbdt_to_matrix(
     if not trees or lr <= 0.0 or len(out) == 0:
         return out
     x_f64: Any = np.asarray(f_mat, dtype=np.float64)
-    if top_k > 0 and len(out) > top_k:
+    if 0 < top_k < len(out):
         top_idx = np.argsort(-out, kind="mergesort")[:top_k]
         x_sub = x_f64[top_idx]
         delta: Any = np.zeros(len(top_idx), dtype=np.float64)
@@ -151,7 +150,7 @@ def _apply_residual_gbdt_to_matrix(
 
 def _fit_policy_residual_gbdt(
     train_samples: list[tuple[np.ndarray, int]],
-    val_samples: Optional[list[tuple[np.ndarray, int]]],
+    val_samples: Optional[list],
     *,
     w_init: Any,
     n_trees: int = 20,
@@ -181,7 +180,7 @@ def _fit_policy_residual_gbdt(
         lens: list[int] = []
         for mat, yi in samples:
             z0: Any = mat.astype(np.float64) @ w_init
-            if top_k_rerank > 0 and len(z0) > top_k_rerank:
+            if 0 < top_k_rerank < len(z0):
                 top_idx = np.argpartition(-z0, top_k_rerank)[:top_k_rerank]
                 if yi not in top_idx:
                     worst_pos = int(np.argmin(z0[top_idx]))
@@ -386,7 +385,7 @@ def _apply_residual_gbdt_batch(
         lg: Any = f_f64 @ w_vec
         logits_list.append(lg)
         if use_gbdt:
-            if top_k > 0 and len(lg) > top_k:
+            if 0 < top_k < len(lg):
                 ti = np.argsort(-lg, kind="mergesort")[:top_k]
             else:
                 ti = np.arange(len(lg), dtype=np.int32)
@@ -410,7 +409,7 @@ def _apply_residual_gbdt_batch(
 def _fit_temperature_scale(
     val_pools: dict[str, list[tuple[np.ndarray, int]]],
     val_weights: dict[str, float],
-    val_gbdt: Optional[dict[str, Any]] = None,
+    val_gbdt: Optional[dict] = None,
 ) -> float:
     """
     Strictly causal post-hoc Temperature Scaling (single scalar `T >= 1.0`) fitted ONLY
@@ -583,7 +582,7 @@ def _bootstrap_ci_95(values: list[float], n_boot: int = 1000, seed: int = 42) ->
 
 def _series_block_bootstrap_ci_95(
     values: list[float],
-    series_ids: Optional[list[str]],
+    series_ids: Optional[list],
     n_boot: int = 2000,
     seed: int = 42,
 ) -> list[float]:
@@ -738,7 +737,7 @@ def _run_causal_feature_ablation(
     full_2026_top5: float,
     full_2026_ll: float,
     temp_2026_eval: float,
-    gbdt_holdout_2026: Optional[dict[str, Any]] = None,
+    gbdt_holdout_2026: Optional[dict] = None,
 ) -> list[dict[str, Any]]:
     ablation_groups: tuple[tuple[str, str, set[str]], ...] = (
         (
@@ -1084,7 +1083,7 @@ def _summarize_outcome_slice(
     p_elo_side_s: Any,
     p_side_only_s: Any,
     p_boot_mean_s: Optional[Any] = None,
-    series_ids_slice: Optional[list[str]] = None,
+    series_ids_slice: Optional[list] = None,
 ) -> dict[str, Any]:
     p_coin_s: Any = np.full_like(y_slice, 0.5)
 

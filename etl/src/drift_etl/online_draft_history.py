@@ -398,7 +398,7 @@ class OnlineDraftHistory:
         meta_ban: dict[str, float],
         meta_pres: dict[str, float],
         meta_fp1: dict[str, float],
-        prior_series_ban_recency_by_acting: Optional[dict[str, float]] = None,
+        prior_series_ban_recency_by_acting: Optional[dict] = None,
     ) -> tuple[np.ndarray, tuple[str, ...], dict[str, float]]:
         """
         Build the exact V4.2 sublinear feature matrix `(len(available_champs), D)` and
@@ -734,9 +734,9 @@ class OnlineDraftHistory:
         meta_pres: dict[str, float],
         meta_fp1: dict[str, float],
         prior_series_bans_by_opp: Optional[set] = None,
-        prior_series_ban_recency_by_acting: Optional[dict[str, float]] = None,
+        prior_series_ban_recency_by_acting: Optional[dict] = None,
         policy_weights: Optional[dict] = None,
-        residual_gbdt: Optional[dict[str, Any]] = None,
+        residual_gbdt: Optional[dict] = None,
     ) -> dict[str, float]:
         """Compute exact un-normalized V4 candidate scores over `available_champs`."""
         pw = policy_weights or POLICY_WEIGHTS
@@ -840,7 +840,7 @@ class OnlineDraftHistory:
         return _softmax(self.score_candidates_raw(**kwargs), temp=1.0)
 
     def update_with_finished_game(
-        self, game: dict[str, Any], burned_prior: Optional[set[str]] = None
+        self, game: dict[str, Any], burned_prior: Optional[set] = None
     ) -> None:
         """Ingest one completed game into the online state (called STRICTLY AFTER scoring)."""
         self._team_rates_cache.clear()

@@ -110,7 +110,7 @@ def _export_live_model_tables(
     team_tiers: Optional[dict],
     tier1_meta_override: Optional[dict],
     prod_policy_weights: dict[str, float],
-    prod_policy_gbdt: Optional[dict[str, Any]] = None,
+    prod_policy_gbdt: Optional[dict] = None,
 ) -> dict[str, Any]:
     # Export Final Trained Matrices for Bit-for-Bit Backtest === Live Parity in TypeScript!
     final_meta_pick, final_meta_ban, final_meta_pres, final_meta_fp1 = hist.patch_meta_scores("")
@@ -672,17 +672,17 @@ def run_models_and_walkforward_backtest(
     weights_meta_fit_2026: Optional[dict] = None
     weights_meta_role_2025: Optional[dict] = None
     weights_meta_role_2026: Optional[dict] = None
-    gbdt_holdout_2026: Optional[dict[str, Any]] = None
+    gbdt_holdout_2026: Optional[dict] = None
     gbdt_best_n: dict[str, int] = {"pick": 0, "ban1": 0, "ban2": 0}
     gbdt_val_summary: dict[str, Any] = {}
     v42_linear_2026_recs: list[dict[str, Any]] = []
 
     def _fit_v4_gbdt_bundle(
         train_pools: list[dict[str, list[tuple[np.ndarray, int]]]],
-        val_pool: Optional[dict[str, list[tuple[np.ndarray, int]]]],
+        val_pool: Optional[dict],
         w_dict: dict[str, float],
         *,
-        fixed_n: Optional[dict[str, int]] = None,
+        fixed_n: Optional[dict] = None,
         max_trees: int = 20,
         lr: float = 0.12,
         top_k: int = 40,
@@ -973,7 +973,7 @@ def run_models_and_walkforward_backtest(
                                     gb_topk = int((gbdt_holdout_2026 or {}).get("top_k", 40))
                                     n_av = len(avail)
                                     base_list = [float(x) for x in logits_v4]
-                                    if gb_topk > 0 and n_av > gb_topk:
+                                    if 0 < gb_topk < n_av:
                                         top_idxs = sorted(
                                             range(n_av), key=lambda i: (-base_list[i], avail[i])
                                         )[:gb_topk]
