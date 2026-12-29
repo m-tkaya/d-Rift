@@ -544,7 +544,9 @@ export function PrepBrief({
                   </span>
                 ) : (
                   <span className="text-[#94A3B8]">
-                    First 2026 meeting
+                    {ourTeam.has_2026 === false && oppTeam.has_2026 === false
+                      ? "No prior 2025 meeting"
+                      : "First 2026 meeting"}
                   </span>
                 )}
                 <span className="text-white/25">·</span>
@@ -652,8 +654,8 @@ export function PrepBrief({
                     : "text-[#334155] hover:text-[#0F172A]"
                 }`}
               >
-                <span>
-                  {t(locale, "brief_mode_attack")} {oppShort}
+                <span className="whitespace-nowrap">
+                  {t(locale, "brief_mode_attack")} {oppTeam.team_name}
                 </span>
               </button>
               <button
@@ -843,9 +845,9 @@ export function PrepBrief({
                           const isDanger = !isSelfScout && wrPct >= 70 && fb.games >= 3;
                           const isGood = !isSelfScout && wrPct < 45;
                           const recordCls = isSelfScout
-                            ? wrPct >= 60
+                            ? wrPct >= 60 && fb.games >= 2
                               ? "text-[#047857] font-semibold"
-                              : wrPct < 45
+                              : wrPct < 45 && fb.games >= 2
                                 ? "text-[#DC2626] font-semibold"
                                 : "text-[#475569]"
                             : isDanger

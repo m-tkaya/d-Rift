@@ -455,7 +455,7 @@ export const ChampionGrid = memo(function ChampionGrid({
               onFocus={() => setHoveredChamp(cm.name)}
               onBlur={() => setHoveredChamp((cur) => (cur === cm.name ? null : cur))}
               title={tipText}
-              className={`tactical-btn group relative flex flex-col items-center gap-1 rounded-xl border p-1.5 cursor-pointer disabled:cursor-not-allowed ${
+              className={`tactical-btn group relative flex flex-col items-center gap-1 rounded-xl border px-0.5 py-1.5 cursor-pointer disabled:cursor-not-allowed ${
                 isUnavail
                   ? "border-transparent opacity-45 grayscale-[55%]"
                   : "border-transparent hover:border-[#1D4ED8]/40 hover:bg-[#EFF6FF] hover:-translate-y-0.5"
@@ -484,7 +484,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                   />
                 )}
               </div>
-              <span className="max-w-full line-clamp-2 text-center leading-tight text-[10.5px] font-semibold text-[#334155] group-hover:text-[#0F172A]">
+              <span className="w-full line-clamp-2 break-words text-center leading-tight text-[9.5px] tracking-[-0.015em] font-semibold text-[#334155] group-hover:text-[#0F172A]">
                 {cm.name}
               </span>
             </button>

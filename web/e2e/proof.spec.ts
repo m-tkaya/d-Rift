@@ -42,12 +42,14 @@ test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Au
     const drawer = page.getByRole("dialog");
     await expect(drawer).toBeVisible();
     await expect(drawer).toContainText("intercept = 0.0000");
-    await expect(drawer).toContainText("recent_form_wr");
-    await expect(drawer).toContainText("comp_tempo_harmony");
-    await expect(drawer).toContainText("champ_elo_resid");
-    await expect(drawer).toContainText("player_elo_diff");
-    await expect(drawer).toContainText("whr_team_diff");
-    await expect(drawer).toContainText("srs_gd14_diff");
+    await expect(drawer).toContainText("Recent Form WR");
+    await expect(drawer).toContainText("Tempo Harmony");
+    await expect(drawer).toContainText("Champ Elo Residual");
+    await expect(drawer).toContainText("5-Player Elo Diff");
+    await expect(drawer).toContainText("Team WHR Rating");
+    await expect(drawer).toContainText("Schedule-Adj GD@14m SRS");
+    await expect(drawer).not.toContainText("recent_form_wr");
+    await expect(drawer).not.toContainText("comp_tempo_harmony");
     await expect(drawer).toContainText("Tier-1 2026 (n=400)");
 
     await page.keyboard.press("Escape");

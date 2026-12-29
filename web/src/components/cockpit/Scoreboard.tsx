@@ -549,8 +549,12 @@ export const Scoreboard = memo(function Scoreboard({
           >
             {(() => {
               const hasLiveDelta = Math.abs(draftEdge.netDraftEdgePct) >= 0.2;
-              const shownOur = hasLiveDelta ? ourWinPct : pregameOurPct;
-              const shownOpp = hasLiveDelta ? oppWinPct : pregameOppPct;
+              const hasLockedPicks =
+                draftEdge.compDiagnostics.ourProfile.earlyPower > 0 ||
+                draftEdge.compDiagnostics.oppProfile.earlyPower > 0;
+              const showLiveLabel = hasLiveDelta || hasLockedPicks;
+              const shownOur = showLiveLabel ? ourWinPct : pregameOurPct;
+              const shownOpp = showLiveLabel ? oppWinPct : pregameOppPct;
               const shownOurInt = Math.round(shownOur);
               const shownOppInt = 100 - shownOurInt;
               const topDriverLabel = (() => {
@@ -578,7 +582,7 @@ export const Scoreboard = memo(function Scoreboard({
                   className="tactical-btn relative overflow-hidden inline-flex items-center gap-1.5 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1 text-[11px] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A] cursor-pointer tabular-nums"
                 >
                   <span className="font-medium text-[#64748B]">
-                    {hasLiveDelta ? "Live Win%:" : "Pre-game:"}
+                    {showLiveLabel ? "Live Win%:" : "Pre-game:"}
                   </span>
                   <span className="font-mono font-bold text-[#0F172A]">
                     <span className="text-[#1D4ED8]">

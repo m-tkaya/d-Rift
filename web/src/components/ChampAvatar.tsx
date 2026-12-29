@@ -45,14 +45,13 @@ export const ChampAvatar = memo(function ChampAvatar({
 }: ChampAvatarProps) {
   const [imgStep, setImgStep] = useState<0 | 1 | 2 | 3>(0);
   const [retrying, setRetrying] = useState(false);
-  const [imgLoaded, setImgLoaded] = useState(false);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const retryTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setImgStep(0);
     setRetrying(false);
-    setImgLoaded(false);
     return () => {
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);
@@ -77,23 +76,25 @@ export const ChampAvatar = memo(function ChampAvatar({
     }, fromStep === 0 ? 350 : 900);
   };
 
-  // Catch SSR pre-hydration CDN drops & already-cached images before React attached listeners
-  useEffect(() => {
-    const el = imgRef.current;
-    if (!el || !el.complete) return;
-    if (el.naturalWidth > 0) {
-      setImgLoaded(true);
-    } else if (imgStep < 3 && !retrying) {
-      scheduleNextRetry(imgStep);
-    }
-  }, [imgStep, retrying, name, ddKey]);
-
   const rawUrl = imgStep < 3 && !retrying ? getChampionPortraitUrl(name, ddKey) : null;
   const baseUrl = rawUrl && rawUrl.trim().length > 0 ? rawUrl : null;
   const url =
     baseUrl && imgStep > 0
       ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}r=${imgStep}`
       : baseUrl;
+  const imgLoaded = Boolean(url && loadedUrl === url);
+
+  // Catch SSR pre-hydration CDN drops & already-cached images without racing with React state resets
+  useEffect(() => {
+    const el = imgRef.current;
+    if (!el || !url || !el.complete) return;
+    if (el.naturalWidth > 0) {
+      setLoadedUrl(url);
+    } else if (imgStep < 3 && !retrying) {
+      scheduleNextRetry(imgStep);
+    }
+  }, [url, imgStep, retrying]);
+
   const initials = getChampMonogram(name);
 
   return (
@@ -121,15 +122,21 @@ export const ChampAvatar = memo(function ChampAvatar({
 
       {url && (
         <img
-          ref={imgRef}
+          key={url}
+          ref={(el) => {
+            imgRef.current = el;
+            if (el && el.complete && el.naturalWidth > 0 && loadedUrl !== url) {
+              setLoadedUrl(url);
+            }
+          }}
           src={url}
           alt={name}
-          loading="lazy"
+          loading={size === "xs" || size === "sm" ? "eager" : "lazy"}
           decoding="async"
           referrerPolicy="no-referrer"
-          onLoad={() => setImgLoaded(true)}
+          onLoad={() => setLoadedUrl(url)}
           onError={() => {
-            setImgLoaded(false);
+            setLoadedUrl(null);
             scheduleNextRetry(imgStep);
           }}
           className={`relative z-[1] h-full w-full object-cover scale-[1.08] transition-[transform,opacity] duration-200 ${

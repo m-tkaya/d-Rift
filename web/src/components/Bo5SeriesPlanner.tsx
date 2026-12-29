@@ -343,10 +343,14 @@ export function Bo5SeriesPlanner({
       .map((r) => ({
         role: r,
         playerName: monteCarloErosion.games[0]?.byRole[r]?.playerName ?? r.toUpperCase(),
-        thinPickRiskPct: monteCarloErosion.g45ByRoleThinPickRiskPct[r] ?? 0,
+        thinPickRiskPct: isBo3
+          ? (monteCarloErosion.games[2]?.byRole[r]?.thinPickRiskPct ??
+              monteCarloErosion.g45ByRoleThinPickRiskPct[r] ??
+              0)
+          : (monteCarloErosion.g45ByRoleThinPickRiskPct[r] ?? 0),
       }))
       .sort((a, b) => b.thinPickRiskPct - a.thinPickRiskPct)[0];
-  }, [monteCarloErosion]);
+  }, [monteCarloErosion, isBo3]);
 
   useEffect(() => {
     setPinchRole(null);
@@ -474,41 +478,50 @@ export function Bo5SeriesPlanner({
     const hitGame = isBo3
       ? Math.min(3, tightestOpp.cliffGame ?? 3)
       : tightestOpp.cliffGame ?? (remLate <= 3 ? 4 : 5);
+    const hitIdx = Math.max(0, Math.min(tightestOpp.byGameRemaining.length - 1, hitGame - 1));
+    const remAtHit = tightestOpp.byGameRemaining[hitIdx] ?? remLate;
     const ourSameRolePl = activeOurLineup[tightestOpp.role];
+    const oppPlannedInRole = new Set(
+      plans.map((gp) => gp.oppExpected?.[tightestOpp.role]).filter((x): x is string => Boolean(x))
+    );
+    const ourPlannedInRole = plans
+      .map((gp) => gp.ourPicks?.[tightestOpp.role])
+      .filter((x): x is string => Boolean(x));
+    const ourComfortSet = new Set(
+      (ourSameRolePl?.pool ?? []).filter((p) => p.games >= 3 && p.raw_wr >= 0.45).map((p) => p.champion)
+    );
+    const ourPlannedComfort = ourPlannedInRole.find((ch) => ourComfortSet.has(ch));
     const ourAnchor = [...(ourSameRolePl?.pool ?? [])]
-      .filter((p) => p.games >= 3)
+      .filter((p) => p.games >= 3 && p.raw_wr >= 0.45 && !oppPlannedInRole.has(p.champion))
       .sort((a, b) => b.raw_wr - a.raw_wr || b.games - a.games)[0];
     const g1OurPick = plans[0]?.ourPicks?.[tightestOpp.role];
     const g3OurPick = plans[2]?.ourPicks?.[tightestOpp.role];
     const g4OurPick = plans[3]?.ourPicks?.[tightestOpp.role];
     const g5OurPick = plans[4]?.ourPicks?.[tightestOpp.role];
-    const ourComfortSet = new Set(
-      (ourSameRolePl?.pool ?? []).filter((p) => p.games >= 3).map((p) => p.champion)
-    );
     const reservedLateComfort = isBo3
-      ? (g3OurPick && ourComfortSet.has(g3OurPick) && g3OurPick !== g1OurPick ? g3OurPick : null) ??
-        (activeFillStrategy === "save_comfort_g45" ? g3OurPick ?? null : null)
-      : (g5OurPick && ourComfortSet.has(g5OurPick) && g5OurPick !== g1OurPick ? g5OurPick : null) ??
-        (g4OurPick && ourComfortSet.has(g4OurPick) && g4OurPick !== g1OurPick ? g4OurPick : null) ??
-        (activeFillStrategy === "save_comfort_g45" ? g5OurPick ?? g4OurPick ?? null : null);
-    const savedInG45 = Boolean(
-      activeFillStrategy === "save_comfort_g45" ||
-        (reservedLateComfort && (!g1OurPick || !ourComfortSet.has(g1OurPick)))
-    );
+      ? g3OurPick && ourComfortSet.has(g3OurPick) && g3OurPick !== g1OurPick
+        ? g3OurPick
+        : null
+      : g5OurPick && ourComfortSet.has(g5OurPick) && g5OurPick !== g1OurPick
+        ? g5OurPick
+        : g4OurPick && ourComfortSet.has(g4OurPick) && g4OurPick !== g1OurPick
+          ? g4OurPick
+          : null;
+    const savedInG45 = Boolean(reservedLateComfort);
     const saveChamp = savedInG45
-      ? reservedLateComfort ?? ourAnchor?.champion ?? g1OurPick
-      : ourAnchor?.champion ?? g1OurPick;
+      ? reservedLateComfort
+      : ourPlannedComfort ?? ourAnchor?.champion ?? null;
     return {
       oppPlayer: tightestOpp.playerName,
       role: tightestOpp.role,
       totalComfort: tightestOpp.totalComfort,
-      remG4: remLate,
+      remG4: remAtHit,
       hitGame,
       ourPlayer: ourSameRolePl?.player_name ?? roleLabel(tightestOpp.role, locale),
       saveChamp,
       savedInG45,
     };
-  }, [enemyPoolCliff, activeOurLineup, plans, activeFillStrategy, locale, isBo3]);
+  }, [enemyPoolCliff, activeOurLineup, plans, locale, isBo3]);
 
   const fearlessDirectivePinchByRole = useMemo(() => {
     const targetPinchGame = isBo3 ? 3 : 4;
@@ -728,6 +741,11 @@ export function Bo5SeriesPlanner({
       for (const ch of Object.values(other.ourPicks)) if (ch) burnedElsewhere.add(ch);
       for (const ch of Object.values(other.oppExpected)) if (ch) burnedElsewhere.add(ch);
     });
+    // Avoid suggesting opponent's #1 predicted Phase-1 ban for this exact game inside Linter packages
+    const topOppBan = seriesBlueprint.games[targetPackageGameIdx]?.oppPredictedBans?.[0];
+    if (topOppBan && topOppBan.probabilityPct >= 14) {
+      burnedElsewhere.add(topOppBan.champion);
+    }
     return computeCoordinatedCompPackages({
       currentPicks: gp.ourPicks,
       oppPicks: Object.values(gp.oppExpected).filter((x): x is string => Boolean(x)),
@@ -736,7 +754,7 @@ export function Bo5SeriesPlanner({
       model,
       locale,
     });
-  }, [plans, targetPackageGameIdx, activeOurLineup, model, locale]);
+  }, [plans, targetPackageGameIdx, activeOurLineup, model, locale, seriesBlueprint]);
 
   const handleLaunchGame = (gameNumber: number) => {
     const priorBurns: Array<{ champion: string; gameNumber: number; teamId: string; role?: Role }> = [];
@@ -787,15 +805,14 @@ export function Bo5SeriesPlanner({
       .sort((a, b) => {
         const pa = poolMap.get(a.name)?.games ?? 0;
         const pb = poolMap.get(b.name)?.games ?? 0;
-        const provenA = pa >= 3 ? 2 : pa > 0 && a.patch_presence >= 0.03 ? 1 : 0;
-        const provenB = pb >= 3 ? 2 : pb > 0 && b.patch_presence >= 0.03 ? 1 : 0;
-        if (provenA !== provenB) return provenB - provenA;
-        if (pa !== pb && provenA > 0) return pb - pa;
-        const rolePresA = a.patch_presence * (a.role_probs[editingCell.role] ?? 0);
-        const rolePresB = b.patch_presence * (b.role_probs[editingCell.role] ?? 0);
-        if (Math.abs(rolePresB - rolePresA) > 1e-4) return rolePresB - rolePresA;
-        if (pa !== pb) return pb - pa;
-        return b.patch_presence - a.patch_presence;
+        const tierA = pa >= 3 ? 2 : pa > 0 ? 1 : 0;
+        const tierB = pb >= 3 ? 2 : pb > 0 ? 1 : 0;
+        if (tierA !== tierB) return tierB - tierA;
+        if (tierA > 0 && pa !== pb) return pb - pa;
+        if (Math.abs(b.patch_presence - a.patch_presence) > 1e-4) {
+          return b.patch_presence - a.patch_presence;
+        }
+        return (b.role_probs[editingCell.role] ?? 0) - (a.role_probs[editingCell.role] ?? 0);
       })
       .slice(0, 24)
       .map((c) => ({
@@ -891,17 +908,20 @@ export function Bo5SeriesPlanner({
             <div data-testid="bo5-fearless-callout-text" className="flex items-start gap-2 min-w-0 flex-1">
               <Flame className="h-3.5 w-3.5 shrink-0 text-[#C4B5FD] mt-0.5" />
               <div className="min-w-0 text-[12px] text-[#F1F5F9] leading-snug">
-                <strong className="text-white">
-                  {fearlessHeadlineCallout.oppPlayer}&apos;s ({roleLabel(fearlessHeadlineCallout.role, locale)})
-                </strong>{" "}
                 {fearlessHeadlineCallout.totalComfort === 0 ? (
                   <>
+                    <strong className="text-white">
+                      {fearlessHeadlineCallout.oppPlayer} ({roleLabel(fearlessHeadlineCallout.role, locale)})
+                    </strong>{" "}
                     has 0 proven 3+ game picks in this dataset — prioritize flexible comfort comps.
                   </>
                 ) : (
                   <>
-                    comfort thins by Game {isBo3 ? Math.min(3, fearlessHeadlineCallout.hitGame) : fearlessHeadlineCallout.hitGame} (
-                    {fearlessHeadlineCallout.totalComfort} → {fearlessHeadlineCallout.remG4} left by {isBo3 ? "G3" : "G4"}).
+                    <strong className="text-white">
+                      {fearlessHeadlineCallout.oppPlayer}&apos;s ({roleLabel(fearlessHeadlineCallout.role, locale)})
+                    </strong>{" "}
+                    comfort thins by Game {fearlessHeadlineCallout.hitGame} (
+                    {fearlessHeadlineCallout.totalComfort} → {fearlessHeadlineCallout.remG4} left by G{fearlessHeadlineCallout.hitGame}).
                     {fearlessHeadlineCallout.saveChamp && (() => {
                       const earlySpentIdx = plans
                         .slice(0, isBo3 ? 2 : 3)
@@ -923,7 +943,7 @@ export function Bo5SeriesPlanner({
                           </>
                         ) : (
                           <>
-                            Save <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> for {isBo3 ? "Game 3" : "G4–5"}.
+                            Consider holding <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> for {isBo3 ? "Game 3" : "G4–5"}.
                           </>
                         )}
                       </>
@@ -1076,7 +1096,7 @@ export function Bo5SeriesPlanner({
                   duration: 2400,
                 });
               }}
-              title="Export 5-game Hard Fearless plan as custom .drift DSL for JetBrains PyCharm / IntelliJ / WebStorm"
+              title={`Export ${numGames}-game Hard Fearless plan as custom .drift DSL for JetBrains PyCharm / IntelliJ / WebStorm`}
               className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-3 py-1.5 text-[12px] font-medium text-[#DDD6FE] hover:bg-[#A78BFA]/22 hover:text-white cursor-pointer"
             >
               <Code2 className="h-3.5 w-3.5 text-[#C4B5FD]" />
@@ -1101,12 +1121,12 @@ export function Bo5SeriesPlanner({
       {/* Top-Level Bo5 Sub-View Switcher (Surfaces Role Pinch, Pool Cliff & Pool Erosion in 1 Click Above the Fold!) */}
       <div
         role="tablist"
-        aria-label="Bo5 Series Planner views"
+        aria-label={isBo3 ? "Bo3 Series Planner views" : "Bo5 Series Planner views"}
         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1.5"
       >
         <div className="inline-flex flex-wrap items-center gap-1">
           {(() => {
-            const pinchAlertCount = Object.values(pinchSummaryByRole).filter(
+            const pinchAlertCount = Object.values(fearlessDirectivePinchByRole).filter(
               (r) => r.severity !== "safe"
             ).length;
             return (
@@ -2327,7 +2347,9 @@ export function Bo5SeriesPlanner({
                   <div className="flex items-center gap-2">
                     <Flame className="h-3.5 w-3.5 text-[#F59E0B] shrink-0" />
                     <h3 className="font-display text-[13.5px] font-bold text-white">
-                      Deep-Series Reality Check (G1–2 → Fearless G3–5)
+                      {isBo3
+                        ? "Late-Series Reality Check (G1–2 → Fearless G3+)"
+                        : "Deep-Series Reality Check (G1–2 → Fearless G3–5)"}
                     </h3>
                   </div>
                   <span className="font-mono text-[10px] text-[#94A3B8]">
@@ -2554,7 +2576,7 @@ export function Bo5SeriesPlanner({
                           <Pp /> risk
                         </div>
                         <div className="mt-0.5 text-[9.5px] text-[#94A3B8]">
-                          {roleLabel(item.role, locale)} lane · {item.currentGames} games now · {item.patchPresencePct.toFixed(0)}% meta
+                          {roleLabel(item.role, locale)} lane · {item.currentGames} {item.currentGames === 1 ? "game" : "games"} now · {item.patchPresencePct.toFixed(0)}% meta
                         </div>
                       </div>
                     </div>

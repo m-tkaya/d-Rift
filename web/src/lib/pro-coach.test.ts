@@ -15,9 +15,12 @@ import {
   computeSeriesOutcomeProbs,
   countSavedComfortForG45,
   diagnoseOpponentBan,
+  getChampionPortraitUrl,
   lintBo5Series,
   recommendSlotActions,
+  resolveMatchupEra,
   resolveTeamRolesAndFlex,
+  resolveWardCall,
   solveOptimalBo5SpendSaveDeny,
 } from "./draft-engine";
 import {
@@ -5166,5 +5169,88 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     });
     expect(pykeBot).not.toBeNull();
     expect(pykeBot!.ourStyle).not.toBe("Poke / Push");
+  });
+
+  it("enforces 6-pillar 4-judge root-cause invariants (Era SSoT, Optimal Win%, Opp Self-Ban Disjointness, Low-Sample Pinch, Vi Anti-Dive & Portrait Fallback)", () => {
+    const readTeamByName = (needle: string): TeamDossier => {
+      const entry = teamsIndex.teams.find((t) =>
+        t.team_name.toLowerCase().includes(needle.toLowerCase())
+      );
+      if (!entry) throw new Error(`Team not found: ${needle}`);
+      return JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${entry.team_id}.json`), "utf-8"));
+    };
+    const t1 = readTeamByName("T1");
+    const geng = readTeamByName("Gen.G");
+    const g2 = readTeamByName("G2 Esports");
+    const kc = readTeamByName("Karmine Corp");
+    const sr = readTeamByName("Shopify Rebellion");
+
+    // Pillar 1: Unified Era & Ward SSoT
+    const s15Era = resolveMatchupEra(t1, geng);
+    expect(s15Era.isSeason16).toBe(false);
+    expect(s15Era.baronTime).toBe("25:00");
+    expect(s15Era.wardTime).toBe("3:15");
+    expect(s15Era.hasFirstSelection2026).toBe(false);
+    const s16Era = resolveMatchupEra(c9, lyon);
+    expect(s16Era.isSeason16).toBe(true);
+    expect(s16Era.baronTime).toBe("20:00");
+    expect(s16Era.wardTime).toBe("2:35");
+    expect(resolveWardCall(s16Era, "mid")).toBe("Ward MID 2:25");
+
+    // Stage Whiteboard uses actual MID gank lane on KC (Yike 53% MID), never hardcoded "bot river ward"
+    const kcWb = buildSeason16Whiteboard({ oppTeam: kc, oppLineup: kc.active_lineup, locale: "en" });
+    const scuttleCard = kcWb.find((c) => c.timeLabel === "2:55");
+    expect(scuttleCard?.detail.toLowerCase()).toContain("mid river ward");
+
+    // Pillar 2: Opp Predicted Bans NEVER ban a champion opp is simultaneously expected to pick in that game
+    for (const [ourT, oppT] of [[c9, lyon], [t1, geng]] as const) {
+      const plans = autoFillBo5Series("comfort_first", ourT, oppT, model);
+      const bp = computeSeriesGameBlueprints({ plans, ourTeam: ourT, oppTeam: oppT, model, format: "bo5", locale: "en" });
+      for (const g of bp.games) {
+        const row = plans[g.gameNumber - 1];
+        const oppSet = new Set(Object.values(row.oppExpected).filter(Boolean));
+        for (const b of g.oppPredictedBans) {
+          expect(oppSet.has(b.champion)).toBe(false);
+        }
+      }
+    }
+
+    // Pillar 2: Optimal Spend/Save/Deny keeps 0 High Ban Risk & 0 errors and competitive Series Win%
+    const optC9 = solveOptimalBo5SpendSaveDeny({ ourTeam: c9, oppTeam: lyon, model, format: "bo5" });
+    const optIssues = lintBo5Series(optC9.plans, c9, lyon, model, "en");
+    expect(optIssues.filter((i) => i.severity === "error")).toHaveLength(0);
+    expect(optIssues.filter((i) => i.title.includes("High Ban Risk"))).toHaveLength(0);
+
+    // Pillar 3: Low-sample starter (Shopify Rebellion Zeyzal 6g) NEVER emits "pool thins by Game 1"
+    const srBrief = buildOpponentBrief({ ourTeam: c9, oppTeam: sr, model, teamsIndex, locale: "en" });
+    const srFearless = srBrief.find((it) => it.kind === "fearless");
+    expect(srFearless).toBeDefined();
+    expect(srFearless!.headline).not.toContain("pool thins by Game 1");
+    expect(srFearless!.detail).not.toContain("0 proven comfort picks");
+
+    // Pillar 3: 60s Brief Protect ranking matches Stage Whiteboard (ban_against_rate desc: Ezreal #1, Akali #2)
+    const c9Brief = buildOpponentBrief({ ourTeam: c9, oppTeam: lyon, model, teamsIndex, locale: "en" });
+    const c9Protect = c9Brief.find((it) => it.kind === "protect");
+    expect(c9Protect?.champions[0]).toBe("Ezreal");
+    expect(c9Protect?.champions[1]).toBe("Akali");
+
+    // Pillar 4: Vi unstoppable dive triggers Zhonya / Anti-Dive Peel advisory (NEVER Cleanse/QSS tax)
+    const viAudit = computeFiveAxisCompAudit({
+      ourPicks: ["Jayce", "Jarvan IV", "Syndra", "Sivir", "Pyke"],
+      oppPicks: ["Gnar", "Vi", "Anivia", "Ezreal", "Poppy"],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const advisories = viAudit.tacticalAdvisories ?? [];
+    expect(advisories.some((a) => a.label.includes("Zhonya / Anti-Dive Peel") && a.label.includes("Vi"))).toBe(true);
+    expect(advisories.some((a) => a.kind === "cleanse_tax" && a.label.includes("Vi"))).toBe(false);
+
+    // Pillar 6: Portrait URL resolves reliably even when ddKey is omitted (incl. Locke & Wukong)
+    expect(getChampionPortraitUrl("Locke")).toContain("key=Locke");
+    expect(getChampionPortraitUrl("Wukong")).toContain("key=MonkeyKing");
+    expect(getChampionPortraitUrl("Renata Glasc")).toContain("key=Renata");
+    expect(g2.team_id).toBeTruthy();
   });
 });

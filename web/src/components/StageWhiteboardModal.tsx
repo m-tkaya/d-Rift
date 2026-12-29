@@ -22,7 +22,7 @@ import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
 import { TeamCrest } from "./TacticalPrimitives";
 import type { CoachNote } from "@/lib/coach-notes";
-import { detectJungleSideSplitParadox } from "@/lib/draft-engine";
+import { detectJungleSideSplitParadox, resolveMatchupEra } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import {
@@ -545,7 +545,11 @@ export function StageWhiteboardModal({
                 className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6EE7B7] cursor-help"
               >
                 <Scale className="h-3.5 w-3.5" />
-                <span>4. 2026 First Selection</span>
+                <span>
+                  {resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
+                    ? "4. 2026 First Selection"
+                    : "4. Side & Pick Order (2025)"}
+                </span>
               </div>
               <div className="rounded-xl bg-black/35 border border-[#10B981]/30 p-3 space-y-1.5">
                 <div className="flex items-center justify-between font-mono text-[10px] text-[#6EE7B7]">

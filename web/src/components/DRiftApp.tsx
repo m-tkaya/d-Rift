@@ -1226,9 +1226,12 @@ export function DRiftApp({
           setActions(padded);
           setBurnedFearless(cleanBurn);
           setComfortSlider(decoded.cw ?? 50);
-          setWorkspace("draft");
+          const restoredWs: ActiveWorkspace = wsParam
+            ? normalizeWorkspace(wsParam)
+            : "draft";
+          setWorkspace(restoredWs);
           window.history.replaceState(
-            { drift: true, ws: "draft", our: clean.ourId, opp: clean.oppId },
+            { drift: true, ws: restoredWs, our: clean.ourId, opp: clean.oppId },
             "",
             window.location.href
           );

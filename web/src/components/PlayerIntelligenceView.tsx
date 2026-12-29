@@ -1345,7 +1345,7 @@ export function PlayerIntelligenceView({
                 <option value="avg_gpm">{t(locale, "sort_by_label")}: GPM</option>
                 <option value="avg_cs_per_min">{t(locale, "sort_by_label")}: CS/Min</option>
                 <option value="avg_control_wards">{t(locale, "sort_by_label")}: Ctrl Wards/game</option>
-                <option value="avg_solo_kills">{t(locale, "sort_by_label")}: Solo Kills/g</option>
+                <option value="avg_solo_kills">{t(locale, "sort_by_label")}: Solo Kills/game</option>
                 <option value="avg_kp">{t(locale, "sort_by_label")}: KP%</option>
                 <option value="avg_kda">{t(locale, "sort_by_label")}: KDA</option>
                 <option value="avg_vision_per_min">{t(locale, "sort_by_label")}: Vision/m</option>
@@ -1433,7 +1433,7 @@ export function PlayerIntelligenceView({
                     }`}
                     title="Control Wards Purchased per Game"
                   >
-                    CW/g
+                    CW/game
                   </th>
                   <th
                     className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${
@@ -1441,7 +1441,7 @@ export function PlayerIntelligenceView({
                     }`}
                     title="Solo Kills per Game"
                   >
-                    Solo K/g
+                    Solo K/game
                   </th>
                   <th
                     className={`py-2 px-2 cursor-help underline decoration-dotted decoration-current/35 underline-offset-4 ${

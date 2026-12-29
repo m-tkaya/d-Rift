@@ -368,11 +368,15 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                 <span className="font-semibold uppercase tracking-wide text-[#94A3B8]">
                   {t(locale, "five_axis_title")}
                 </span>
-                <span className="font-mono text-[#E2E8F0] tabular-nums">
+                <span
+                  title="Counts axes led by ≥0.6 on the 0–10 scale; tighter margins count as ties."
+                  className="font-mono text-[#E2E8F0] tabular-nums cursor-help"
+                >
                   {shortTeamLabel(ourTeam, oppTeam, "Us")}{" "}
                   <strong className="text-[#7DD3FC]">{fiveAxis.ourAxesWon}</strong>–
                   <strong className="text-[#FDA4AF]">{fiveAxis.oppAxesWon}</strong>{" "}
                   {shortTeamLabel(oppTeam, ourTeam, "Opp")}
+                  <span className="ml-1 text-[9.5px] text-[#64748B]">(≥0.6 edge)</span>
                 </span>
                 <span className="hidden md:inline text-[#64748B]">·</span>
                 <span className="hidden md:inline text-[#94A3B8]">

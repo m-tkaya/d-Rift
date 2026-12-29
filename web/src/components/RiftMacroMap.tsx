@@ -20,6 +20,7 @@ interface RiftMacroMapProps {
   overrideDrakeRate?: number;
   overrideSampleN?: number;
   overridePrimaryGank?: "top" | "mid" | "bot" | null;
+  draftShiftNote?: string;
   compact?: boolean;
   season?: 15 | 16;
   locale: Locale;
@@ -43,6 +44,7 @@ export function RiftMacroMap({
   overrideDrakeRate,
   overrideSampleN,
   overridePrimaryGank,
+  draftShiftNote,
   compact = false,
   season = 16,
   locale,
@@ -60,10 +62,14 @@ export function RiftMacroMap({
   useEffect(() => {
     if (!isExpandedModal) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsExpandedModal(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsExpandedModal(false);
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [isExpandedModal]);
 
   // Pull from scenarioSummary when active so EVERY layer matches the selected scenario 100%!
@@ -736,7 +742,11 @@ export function RiftMacroMap({
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-[2px] w-3.5 bg-[#F0D59B]" />
-          {hasRealPath
+          {draftShiftNote ? (
+            <span className="text-amber-300 font-semibold">
+              {draftShiftNote} (overrides hist. path)
+            </span>
+          ) : hasRealPath
             ? `Real 2D Jungle Path (${campStartLabel}→3:30)${computedPrimaryGank ? ` · 1st Gank ${roleLabel(computedPrimaryGank, locale)}` : ""}`
             : computedPrimaryGank
               ? `${campStartLabel} → 1st Gank (${roleLabel(computedPrimaryGank, locale)} ${Math.round(gankShares[computedPrimaryGank] * 100)}%)`

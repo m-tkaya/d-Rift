@@ -22,6 +22,7 @@ import {
   resolveTeamRolesAndFlex,
   ROLES,
 } from "@/lib/draft-engine";
+import { resolveMatchupEra } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import {
   computeDraftToMacroLinkages,
@@ -197,7 +198,9 @@ export const IntelTabs = memo(function IntelTabs({
                 },
                 {
                   id: "win",
-                  label: "Win Formula & 2026 First Selection",
+                  label: resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
+                    ? "Win Formula & 2026 First Selection"
+                    : "Win Formula & Side Selection (2025 Era)",
                 },
                 {
                   id: "ban",
@@ -258,11 +261,11 @@ export const IntelTabs = memo(function IntelTabs({
                     return (
                       <div className="studio-tile rounded-2xl p-4 space-y-3 text-[12px]">
                         <div className="flex items-center justify-between font-semibold">
-                          <span className={`truncate max-w-[44%] ${ourSideColor}`}>{ourTeam.team_name}</span>
-                          <span className="font-mono text-[10.5px] text-[#64748B]">
-                            {useUnified10 ? "0–10.0" : "0–5.0"}
+                          <span className={`truncate max-w-[42%] ${ourSideColor}`}>{ourTeam.team_name}</span>
+                          <span className="rounded bg-white/[0.05] px-1.5 py-px font-mono text-[9.5px] text-[#94A3B8]">
+                            {useUnified10 ? "Scale 0–10" : "Scale 0–5"}
                           </span>
-                          <span className={`truncate max-w-[44%] text-right ${oppSideColor}`}>{oppTeam.team_name}</span>
+                          <span className={`truncate max-w-[42%] text-right ${oppSideColor}`}>{oppTeam.team_name}</span>
                         </div>
 
                         <div className="grid grid-cols-2 gap-3 pb-2 border-b border-white/[0.07]">
@@ -340,11 +343,11 @@ export const IntelTabs = memo(function IntelTabs({
                     );
                   })()}
 
-                  {oppTeam.has_2026 === false ? (
+                  {!resolveMatchupEra(ourTeam, oppTeam).isSeason16 ? (
                     <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-500/[0.10] border border-amber-400/25 px-3.5 py-2 text-[12px] text-amber-200">
                       <Clock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                       <span>
-                        Season 15 Timers: 1:30 Camps · 5:00 Drake · 6:00/8:00 Grubs (15.9+: 8:00) · 20:00 Atakhan
+                        Season 15 Timers: 1:30 Camps · 3:30 Scuttle · 5:00 Drake · 6:00/8:00 Grubs (15.9+: 8:00) · 20:00 Atakhan · 25:00 Baron
                       </span>
                     </div>
                   ) : (
@@ -476,9 +479,18 @@ export const IntelTabs = memo(function IntelTabs({
                       liveMacro?.conditionedOnJungler ? liveMacro.junglerSampleN : undefined
                     }
                     overridePrimaryGank={
-                      liveMacro?.conditionedOnJungler ? liveMacro.primaryGankLane : undefined
+                      liveMacro?.draftGankRead?.status === "pivots_from_hist"
+                        ? liveMacro.draftGankRead.targetLane
+                        : liveMacro?.conditionedOnJungler
+                          ? liveMacro.primaryGankLane
+                          : undefined
                     }
-                    season={oppTeam.has_2026 === false ? 15 : 16}
+                    draftShiftNote={
+                      liveMacro?.draftGankRead?.status === "pivots_from_hist"
+                        ? liveMacro.draftGankRead.shortLabel
+                        : undefined
+                    }
+                    season={resolveMatchupEra(ourTeam, oppTeam).season}
                     locale={locale}
                     compact
                   />
@@ -554,7 +566,7 @@ export const IntelTabs = memo(function IntelTabs({
                       </div>
                     ))}
                     <p className="pt-2 text-[11.5px] text-[#94A3B8] leading-relaxed">
-                      Transparency: Pre-game win probability improves blind 2026 LogLoss over Elo+Side ({winLogLoss} vs 0.6516), but in-game execution still drives most variance — shown as context while our {top5Pct}% Top-5 V4.4 Recency Phase-Split FISTA+GBDT predictor drives live draft calls.
+                      Transparency: Pre-game win probability improves blind 2026 LogLoss over Elo+Side ({winLogLoss} vs 0.6516), while in-game execution still drives most variance. Comp Tempo &amp; Structure reflects the fitted 2026 logistic tempo weight; severe structural flaws (0 frontline, Full AD, off-role) are penalized separately via Comp Guard and the 5-Axis Audit.
                     </p>
                   </div>
                 </div>
@@ -563,9 +575,15 @@ export const IntelTabs = memo(function IntelTabs({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[#38BDF8]">
-                        {t(locale, "rofs_minimax_title")}
+                        {resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
+                          ? t(locale, "rofs_minimax_title")
+                          : "Side & Pick Order Advisor (2025 Era · Simulated under 2026 Rules)"}
                       </div>
-                      <p className="text-[11.5px] text-[#94A3B8]">{t(locale, "rofs_minimax_sub")}</p>
+                      <p className="text-[11.5px] text-[#94A3B8]">
+                        {resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
+                          ? t(locale, "rofs_minimax_sub")
+                          : "Both teams are 2025 Season 15 rosters (pre-First Selection); branch floors apply 2026 global priors to each team's historical Blue/Red splits."}
+                      </p>
                     </div>
                     <div className="inline-flex rounded-xl bg-black/45 border border-white/[0.08] p-0.5 text-[11px]">
                       <button

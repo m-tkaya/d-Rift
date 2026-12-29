@@ -25,6 +25,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Line,
   LineChart,
   ReferenceLine,
@@ -441,12 +442,18 @@ export function ScoutingWorkspace({
     );
   };
 
-  const archetypeChartData = scenSlice.compositions.archetypes.map((a) => ({
-    name: archetypeLabel(a.archetype, locale),
-    wr: Math.round(a.wr * 100),
-    games: a.games,
-    share: Math.round(a.share * 100),
-  }));
+  const archetypeChartData = scenSlice.compositions.archetypes.map((a) => {
+    const wrPct = Math.round(a.wr * 100);
+    const wins = Math.round(a.wr * a.games);
+    const losses = Math.max(0, a.games - wins);
+    return {
+      name: archetypeLabel(a.archetype, locale),
+      wr: wrPct,
+      games: a.games,
+      share: Math.round(a.share * 100),
+      barLabel: `${wrPct}% (${wins}W–${losses}L)`,
+    };
+  });
 
   const heroScoutingChamp = useMemo(() => {
     const denial = focusedTeam.how_to_win.find((c) => c.type === "priority_denial" && c.champion)?.champion;
@@ -723,60 +730,77 @@ export function ScoutingWorkspace({
 
         {/* 7-Scenario Sliding Filter Ribbon (Immediately flashes KPIs & refreshes active tab!) */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 min-w-0 max-w-full">
-          <div className="max-w-full overflow-x-auto">
-            <div
-              role="group"
-              aria-label="Scenario slices"
-              className="inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--bg-hover)] p-1 border border-[var(--border-subtle)]"
-            >
-              {SCENARIO_KEYS.filter((sk) => {
-                if (sk === "red_fp" && focusedTeam.has_2026 === false) {
-                  const cnt = getScenarioSlice(activeExplorer, sk)?.summary.games ?? 0;
-                  return cnt > 0;
-                }
-                return true;
-              }).map((sk) => {
-                const cnt = getScenarioSlice(activeExplorer, sk)?.summary.games ?? 0;
-                const isDisabled = cnt === 0 && sk !== "all";
-                const active = scenario === sk;
-                const disabledTitle =
-                  isDisabled && eraScope === "all_time"
-                    ? "Side/order splits available on Active Era scope"
-                    : isDisabled
-                      ? "No games recorded in this scenario"
-                      : undefined;
-                return (
-                  <span key={sk} title={disabledTitle} className="inline-flex">
-                    <button
-                      type="button"
-                      disabled={isDisabled}
-                      title={disabledTitle}
-                      aria-pressed={active}
-                      onClick={() => setScenario(sk)}
-                      className={`relative rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                        active
-                          ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] font-bold shadow-[0_1px_3px_rgba(14,16,20,0.12)] border border-[var(--border-subtle)]"
-                          : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <span>{scenarioLabel(sk, locale)}</span>
-                        <span
-                          className={`font-mono text-[10.5px] ${
-                            active
-                              ? "text-[var(--accent-blue)] font-semibold"
-                              : "text-[var(--ink-muted)]"
-                          }`}
-                        >
-                          ({cnt})
-                        </span>
-                      </span>
-                    </button>
-                  </span>
-                );
-              })}
+          {eraScope === "all_time" ? (
+            <div className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-[var(--bg-hover)] px-3 py-1.5 border border-[var(--border-subtle)] text-[11.5px] text-[var(--ink-secondary)]">
+              <span className="font-semibold text-[var(--ink-primary)]">
+                All-Time Aggregate ({summ.games} games)
+              </span>
+              <span className="text-[var(--ink-muted)]">·</span>
+              <span>
+                Side &amp; pick-order scenario filters apply to the{" "}
+                <button
+                  type="button"
+                  onClick={() => setEraScope("active")}
+                  className="font-semibold text-[var(--accent-blue)] underline underline-offset-2 cursor-pointer"
+                >
+                  {focusedTeam.active_era_label} Active Season
+                </button>{" "}
+                scope.
+              </span>
             </div>
-          </div>
+          ) : (
+            <div className="max-w-full overflow-x-auto">
+              <div
+                role="group"
+                aria-label="Scenario slices"
+                className="inline-flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--bg-hover)] p-1 border border-[var(--border-subtle)]"
+              >
+                {SCENARIO_KEYS.filter((sk) => {
+                  if (sk === "red_fp" && focusedTeam.has_2026 === false) {
+                    const cnt = getScenarioSlice(activeExplorer, sk)?.summary.games ?? 0;
+                    return cnt > 0;
+                  }
+                  return true;
+                }).map((sk) => {
+                  const cnt = getScenarioSlice(activeExplorer, sk)?.summary.games ?? 0;
+                  const isDisabled = cnt === 0 && sk !== "all";
+                  const active = scenario === sk;
+                  const disabledTitle = isDisabled
+                    ? "No games recorded in this scenario"
+                    : undefined;
+                  return (
+                    <span key={sk} title={disabledTitle} className="inline-flex">
+                      <button
+                        type="button"
+                        disabled={isDisabled}
+                        title={disabledTitle}
+                        aria-pressed={active}
+                        onClick={() => setScenario(sk)}
+                        className={`relative rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                          active
+                            ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] font-bold shadow-[0_1px_3px_rgba(14,16,20,0.12)] border border-[var(--border-subtle)]"
+                            : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>{scenarioLabel(sk, locale)}</span>
+                          <span
+                            className={`font-mono text-[10.5px] ${
+                              active
+                                ? "text-[var(--accent-blue)] font-semibold"
+                                : "text-[var(--ink-muted)]"
+                            }`}
+                          >
+                            ({cnt})
+                          </span>
+                        </span>
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {scenario !== "all" && (
             <button
               type="button"
@@ -1067,44 +1091,69 @@ export function ScoutingWorkspace({
               )}
             </div>
 
-            {/* Direct Head-to-Head Matchup History (when comparing two teams with shared games) */}
-            {h2hRecord && (
+            {/* Direct Head-to-Head Matchup History (explicitly oriented to the currently inspected team!) */}
+            {h2hRecord && (() => {
+              const viewingOpp = focusedTeam.team_id === oppTeam.team_id;
+              const focusName = viewingOpp ? oppTeam.team_name : ourTeam.team_name;
+              const otherName = viewingOpp ? ourTeam.team_name : oppTeam.team_name;
+              const focusShort = shortTeamLabel(
+                viewingOpp ? oppTeam : ourTeam,
+                viewingOpp ? ourTeam : oppTeam,
+                focusName
+              );
+              const seriesW = viewingOpp ? h2hRecord.series_losses : h2hRecord.series_wins;
+              const seriesL = viewingOpp ? h2hRecord.series_wins : h2hRecord.series_losses;
+              const gamesW = viewingOpp ? h2hRecord.games - h2hRecord.wins : h2hRecord.wins;
+              const gamesL = viewingOpp ? h2hRecord.wins : h2hRecord.games - h2hRecord.wins;
+              return (
               <div className="bento-card rounded-[26px] p-5 space-y-3.5">
                 <SectionHeading
-                  title={`${t(locale, "h2h_history_heading")}: ${ourTeam.team_name} vs ${oppTeam.team_name}`}
+                  title={`${t(locale, "h2h_history_heading")}: ${focusName} vs ${otherName}`}
                   right={
                     <span className="rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#7DD3FC] tabular-nums">
-                      {h2hRecord.series_wins}–{h2hRecord.series_losses} Series ({h2hRecord.wins}W–{h2hRecord.games - h2hRecord.wins}L)
+                      {focusShort}: {seriesW}–{seriesL} Series ({gamesW}W–{gamesL}L)
                     </span>
                   }
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 font-mono text-[11px]">
                   <div className="luxury-card rounded-lg p-3">
                     <div className="text-[9.5px] uppercase text-[#38BDF8] mb-1">
-                      {ourTeam.team_name} Top Bans vs Opp
+                      {ourTeam.team_name} Top Bans vs {oppTeam.team_name}
                     </div>
                     <div className="text-[#F6F5F1]">{h2hRecord.bans_by_us.join(" · ") || "—"}</div>
                   </div>
                   <div className="luxury-card rounded-lg p-3">
                     <div className="text-[9.5px] uppercase text-[#7DD3FC] mb-1">
-                      {oppTeam.team_name} Top Bans vs Us
+                      {oppTeam.team_name} Top Bans vs {ourTeam.team_name}
                     </div>
                     <div className="text-[#F6F5F1]">{h2hRecord.bans_by_opp.join(" · ") || "—"}</div>
                   </div>
                 </div>
                 {h2hRecord.recent.length > 0 && (
                   <div className="space-y-1.5">
-                    {h2hRecord.recent.map((rg, idx) => (
+                    {h2hRecord.recent.map((rg, idx) => {
+                      const focusWon = viewingOpp ? !rg.won : rg.won;
+                      const focusSide = viewingOpp
+                        ? rg.side === "B"
+                          ? "Red"
+                          : "Blue"
+                        : rg.side === "B"
+                          ? "Blue"
+                          : "Red";
+                      const focusFp = viewingOpp ? !rg.fp : rg.fp;
+                      const focusGd14 =
+                        rg.gd14 !== null ? (viewingOpp ? -rg.gd14 : rg.gd14) : null;
+                      return (
                       <button
                         key={idx}
                         type="button"
                         onClick={() =>
                           onOpenFilmRoom({
-                            teamId: ourTeam.team_id,
-                            teamName: ourTeam.team_name,
+                            teamId: focusedTeam.team_id,
+                            teamName: focusedTeam.team_name,
                             initialMatchHint: {
                               date: rg.date,
-                              oppName: oppTeam.team_name,
+                              oppName: otherName,
                               gameNumber: rg.gnum,
                             },
                           })
@@ -1112,29 +1161,31 @@ export function ScoutingWorkspace({
                         className="tactical-btn luxury-card w-full rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-left text-[11.5px] hover:border-[#38BDF8]/45 cursor-pointer"
                       >
                         <div className="flex items-center gap-2 font-mono text-[10.5px]">
-                          <span className={`rounded px-1.5 py-0.5 font-bold ${rg.won ? "bg-[#10B981]/18 text-[#34D399]" : "bg-[#E5485E]/15 text-[#FB7185]"}`}>
-                            {rg.won ? "W" : "L"}
+                          <span className={`rounded px-1.5 py-0.5 font-bold ${focusWon ? "bg-[#10B981]/18 text-[#34D399]" : "bg-[#E5485E]/15 text-[#FB7185]"}`}>
+                            {focusShort} {focusWon ? "W" : "L"}
                           </span>
-                          <span className="text-[#8E8E99]">{rg.date} · Game {rg.gnum} · {rg.side === "B" ? "Blue" : "Red"}/{rg.fp ? "FP" : "SP"}</span>
-                          {rg.gd14 !== null && (
-                            <span className={rg.gd14 >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
-                              GD@14m {rg.gd14 >= 0 ? "+" : ""}{rg.gd14}g
+                          <span className="text-[#8E8E99]">{rg.date} · Game {rg.gnum} · {focusSide}/{focusFp ? "FP" : "SP"}</span>
+                          {focusGd14 !== null && (
+                            <span className={focusGd14 >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
+                              GD@14m {focusGd14 >= 0 ? "+" : ""}{focusGd14}g
                             </span>
                           )}
                         </div>
                         {rg.our_picks && rg.our_picks.length > 0 && (
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1" title={`${ourTeam.team_name} draft`}>
                             {rg.our_picks.slice(0, 5).map((ch) => (
                               <ChampAvatar key={ch} name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" className="!w-5 !h-5" />
                             ))}
                           </div>
                         )}
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {/* Fearless Draft Games 1-2 vs Games 3-5 Adaptation Card */}
             {fShift && (fShift.g12_games > 0 || fShift.g35_games > 0) && (
@@ -1542,9 +1593,11 @@ export function ScoutingWorkspace({
             <div className="bento-card rounded-[26px] p-5 space-y-4">
               <SectionHeading
                 title={
-                  (compareMode ? ourTeam : focusedTeam).has_2026
-                    ? t(locale, "side_order_matrix_heading")
-                    : "2025 Side Matrix (Blue vs. Red)"
+                  eraScope === "all_time"
+                    ? "All-Time Side × Pick Order Matrix"
+                    : (compareMode ? ourTeam : focusedTeam).has_2026
+                      ? t(locale, "side_order_matrix_heading")
+                      : "2025 Side Matrix (Blue vs. Red)"
                 }
               />
               <div className="grid grid-cols-2 gap-2.5 font-mono">
@@ -2267,7 +2320,7 @@ export function ScoutingWorkspace({
                         </span>
                       </div>
                       <div>
-                        <span className="text-[#71717A]">CW/g </span>
+                        <span className="text-[#71717A]">CW/game </span>
                         <span className="text-[#7DD3FC]">
                           {pl.avg_control_wards !== null && pl.avg_control_wards !== undefined
                             ? pl.avg_control_wards.toFixed(1)
@@ -2527,7 +2580,7 @@ export function ScoutingWorkspace({
               ) : (
                 <div className="h-[220px] w-full">
                   <ResponsiveContainer width="100%" height={220}>
-                    <BarChart data={archetypeChartData} layout="vertical" margin={{ left: 8, right: 20, top: 4, bottom: 4 }}>
+                    <BarChart data={archetypeChartData} layout="vertical" margin={{ left: 8, right: 86, top: 4, bottom: 4 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" horizontal={false} />
                       <XAxis type="number" domain={[0, 100]} tick={{ fill: "#8E8E99", fontSize: 10.5 }} tickFormatter={(v) => `${v}%`} />
                       <YAxis type="category" dataKey="name" width={115} tick={{ fill: "#E4E4E7", fontSize: 11 }} />
@@ -2546,6 +2599,11 @@ export function ScoutingWorkspace({
                         {archetypeChartData.map((entry, idx) => (
                           <Cell key={idx} fill={entry.wr >= 55 ? "#10B981" : entry.wr < 45 ? "#E5485E" : "#38BDF8"} />
                         ))}
+                        <LabelList
+                          dataKey="barLabel"
+                          position="right"
+                          style={{ fill: "#94A3B8", fontSize: 10.5, fontFamily: "ui-monospace, monospace" }}
+                        />
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
@@ -2921,7 +2979,7 @@ export function ScoutingWorkspace({
                       </div>
                     </div>
                     <div
-                      title="Win rate in games where the team fell to a ≥-3,000g mid-game deficit (3-min gold curve, excluding final Nexus push)."
+                      title="Win rate in games where the team fell into a ≥3,000g mid-game deficit (3-min gold curve, excluding final Nexus push)."
                       className="luxury-card rounded-lg p-2.5 cursor-help"
                     >
                       <div className="text-[9.5px] uppercase text-[#8E8E99]">Deficit Comeback</div>
@@ -2931,7 +2989,7 @@ export function ScoutingWorkspace({
                           : "—"}
                       </div>
                       <div className="text-[9px] text-[#71717A]">
-                        {summ.comeback_k ?? 0}/{summ.comeback_n ?? 0} games · ≥-3k Deficit
+                        {summ.comeback_k ?? 0}/{summ.comeback_n ?? 0} games · ≥3k Deficit
                       </div>
                     </div>
                   </div>
@@ -2960,7 +3018,7 @@ export function ScoutingWorkspace({
                           </div>
                         </div>
                         <div className="shrink-0 text-right font-mono tabular-nums">
-                          <div className="text-[13px] font-bold text-[#7DD3FC]">{lnk.assists_per_game}/g</div>
+                          <div className="text-[13px] font-bold text-[#7DD3FC]">{lnk.assists_per_game}/game</div>
                           <div className="text-[9px] text-[#71717A]">{lnk.total_assists} ast</div>
                         </div>
                       </div>

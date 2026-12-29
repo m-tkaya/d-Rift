@@ -1283,6 +1283,11 @@ export function computeCrossLaneMapPressure(
           ? { label: "Opp Siege Threat", tone: "opp" as const }
           : null;
 
+  const ourSiege10 = Number(Math.min(10, (ourSiege / 18) * 10).toFixed(1));
+  const oppSiege10 = Number(Math.min(10, (oppSiege / 18) * 10).toFixed(1));
+  const ourZone10 = Number(Math.min(10, (ourZone / 16) * 10).toFixed(1));
+  const oppZone10 = Number(Math.min(10, (oppZone / 16) * 10).toFixed(1));
+
   const baronSiege: CrossLaneMapPressureSide = {
     key: "baron_siege",
     title: `${baronClock} Baron & Siege`,
@@ -1297,26 +1302,26 @@ export function computeCrossLaneMapPressure(
     diveTag: baronDiveTag,
     detail:
       ourAllM.length >= 3 && oppAllM.length >= 3
-        ? `Shred ${ourShred}v${oppShred} · Siege ${ourSiege.toFixed(0)}v${oppSiege.toFixed(0)} · Split ${ourSplit}v${oppSplit}`
+        ? `Shred ${ourShred}v${oppShred} · Siege ${ourSiege10.toFixed(1)} vs ${oppSiege10.toFixed(1)} · Split ${ourSplit}v${oppSplit}`
         : "Activates at 3+ picks per side",
     metrics: [
       {
-        label: "Baron Burn / Tank-Shred",
+        label: "Tank-Shred & Obj DPS",
         ours: `${ourShred} (vs ${oppTanks} tank${oppTanks === 1 ? "" : "s"})`,
         opp: `${oppShred} (vs ${ourTanks} tank${ourTanks === 1 ? "" : "s"})`,
         winner: cmpWinner(ourShred, oppShred, 2),
       },
       {
-        label: "Siege & Waveclear",
-        ours: `${ourSiege.toFixed(1)}`,
-        opp: `${oppSiege.toFixed(1)}`,
-        winner: cmpWinner(ourSiege, oppSiege, 2.2),
+        label: "Siege & Waveclear (0–10)",
+        ours: `${ourSiege10.toFixed(1)}`,
+        opp: `${oppSiege10.toFixed(1)}`,
+        winner: cmpWinner(ourSiege10, oppSiege10, 1.2),
       },
       {
-        label: "Pit Zone & Facecheck",
-        ours: `${ourZone.toFixed(1)}`,
-        opp: `${oppZone.toFixed(1)}`,
-        winner: cmpWinner(ourZone, oppZone, 1.8),
+        label: "Pit Zone & Facecheck (0–10)",
+        ours: `${ourZone10.toFixed(1)}`,
+        opp: `${oppZone10.toFixed(1)}`,
+        winner: cmpWinner(ourZone10, oppZone10, 1.1),
       },
       {
         label: "1-3-1 Side-Lane Split (TOP+MID)",
@@ -1674,7 +1679,10 @@ export function computeCompWinCondition(params: {
     clashPlan = `${oppName} (${oppIdentity.label}) lacks viable standard teamfight structure. Avoid chaotic early coin-flips; set up ${grubsClock} Voidgrubs, Dragon, and Baron cleanly where your ${ourIdentity.label} wins every fair 5v5.`;
   } else if (clockOwner === "opp") {
     headline = `Clock favors ${oppName} — build a lead before 25 minutes`;
-    clashPlan = `Press early tempo with ${ourIdentity.label} through ${grubsClock} Voidgrubs, plates, and river skirmishes; letting ${oppName} (${oppIdentity.label}) reach 3 items hands them 5v5 fights.`;
+    clashPlan =
+      ourIdentity.key === "front_to_back_scale"
+        ? `Your 5v5 frontline spikes earlier on 2 items — force decisive fights around ${grubsClock} Voidgrubs and early Dragons before ${oppName}'s higher-scaling carries (${oppIdentity.label}) reach 3 items.`
+        : `Press early tempo with ${ourIdentity.label} through ${grubsClock} Voidgrubs, plates, and river skirmishes; letting ${oppName} (${oppIdentity.label}) reach 3 items hands them 5v5 fights.`;
   } else if (clockOwner === "ours") {
     headline = "Late-game clock is yours — stabilize early and win 25m+ fights";
     clashPlan =
@@ -2316,7 +2324,11 @@ export function buildSeason16Whiteboard(params: {
       timeLabel: "2:55",
       title: "Scuttle & First Blood",
       headline: `${fbPct}% First Blood Rate`,
-      detail: `Prep ${prefersTop ? "bot" : "top"} river ward before 2:55 Scuttle spawn; track clear finish.`,
+      detail: (() => {
+        const wardLane = m.first_gank_n >= 4 ? topGankLane : prefersTop ? "bot" : "top";
+        const wardClock = wardLane === "mid" ? "2:25" : "2:35";
+        return `Prep ${wardLane} river ward by ${wardClock} before 2:55 Scuttle spawn; track clear finish.`;
+      })(),
       tone: "amber",
     },
     {
@@ -2429,13 +2441,13 @@ export function generateAutoStageRules(params: {
     const topFallbacks = winningOnly.length > 0 ? winningOnly : rawSlice;
     const allProven = topFallbacks.length > 0 && topFallbacks.every((f) => f.games >= 2 && f.wr >= 0.5);
     const fb = topFallbacks
-      .map((f) => `${f.champion} (${f.games} ${f.games === 1 ? "game" : "games"}, ${Math.round(f.wr * 100)}%)`)
+      .map((f) => `${f.champion} ${f.games} ${f.games === 1 ? "game" : "games"}, ${Math.round(f.wr * 100)}%`)
       .join(" / ");
     rules.push({
       id: `auto-denial-${oppTeam.team_id}`,
       teamId: oppTeam.team_id,
       ifCondition: `${denial.champion} is banned or burned vs ${oppTeam.team_name}`,
-      thenAction: `Prep for ${denial.player_name}'s ${allProven ? "proven" : "most frequent"} fallback (in ${denial.champion}-denied games: ${fb})`,
+      thenAction: `Prep for ${denial.player_name}'s ${allProven ? "proven" : "most frequent"} fallback — in ${denial.champion}-denied games: ${fb}`,
       createdAt: "GRID",
       auto: true,
     });
@@ -2463,7 +2475,7 @@ export function generateAutoStageRules(params: {
       teamId: oppTeam.team_id,
       ifCondition: `${oppTeam.team_name} Phase-1 bans ${protect.champion} (${Math.round(protect.ban_against_rate * 100)}% target-ban)`,
       thenAction: backup
-        ? `Pivot ${protect.player_name} cleanly to ${backup.champion} (${backup.wins}/${backup.games} games)`
+        ? `Pivot ${protect.player_name} cleanly to ${backup.champion} (${backup.wins}W–${backup.games - backup.wins}L, ${Math.round(backup.raw_wr * 100)}%)`
         : "Claim the highest open S-tier patch priority on Rotation 1",
       createdAt: "GRID",
       auto: true,
@@ -3316,6 +3328,20 @@ export function computeFiveAxisCompAudit(params: {
         side,
         kind: "cleanse_tax",
         label: `${teamLabel}: Cleanse / QSS tax on ${self.immobileCarries.slice(0, 2).join(" / ")} vs ${other.hardPickLock.slice(0, 2).join(" + ")}`,
+      });
+    }
+    const enemyUnstoppableDive = (side === "our" ? oppPicks : ourPicks).filter(
+      (c) => c === "Vi" || c === "Nocturne"
+    );
+    if (
+      self.n >= 3 &&
+      self.immobileCarries.length >= 1 &&
+      enemyUnstoppableDive.length >= 1
+    ) {
+      tacticalAdvisories.push({
+        side,
+        kind: "anti_dash",
+        label: `${teamLabel}: Zhonya / Anti-Dive Peel priority for ${self.immobileCarries.slice(0, 2).join(" / ")} vs ${enemyUnstoppableDive.join(" + ")} (unstoppable R — Cleanse/QSS will not break Vi knockup)`,
       });
     }
     if (self.n >= 4 && other.splitDuelists.length >= 1 && self.sidelaneAnswers === 0) {
@@ -4440,10 +4466,10 @@ export function simulateRolePinchStressTest(params: {
     }
   }
 
-  // Filter pool to role-legal champions (>=15% lane share or >=3 starter games) so 1-2 game off-role memes
-  // (e.g. Anivia/Varus TOP) never hijack Role Pinch target bans or fallbacks.
+  // Filter pool to role-legal champions (>=25% lane share or >=3 starter games) so 1-2 game off-role picks
+  // (e.g. Anivia/Galio/Varus TOP) never hijack Role Pinch target bans or fallbacks.
   const roleLegalPool = pool.filter(
-    (p) => (model.champions[p.champion]?.role_probs[role] ?? 0) >= 0.15 || p.games >= 3
+    (p) => (model.champions[p.champion]?.role_probs[role] ?? 0) >= 0.25 || p.games >= 3
   );
   const burnedPrior = roleLegalPool.filter((p) => priorBurnSet.has(p.champion)).map((p) => p.champion);
 
@@ -4508,7 +4534,12 @@ export function simulateRolePinchStressTest(params: {
     const topQual = survivingComfort[0].wrPct > 50 ? "winning" : "proven";
     verdictLine = `${banPhrase} squeeze ${player.player_name} down to 1 ${topQual} comfort pick (${survivingComfort[0].champion}, ${survivingComfort[0].wins}W–${survivingComfort[0].games - survivingComfort[0].wins}L) — prime Rotation 1 deny/steal target.`;
   } else {
-    verdictLine = `${player.player_name} survives a ${actualBans}-ban ${roleStr} pinch in Game ${safeGame} with ${survivingComfort.length} proven comfort picks still open.`;
+    const winningComfort = survivingComfort.filter((c) => c.wrPct >= 45).length;
+    const comfortLabel =
+      winningComfort === survivingComfort.length
+        ? "proven comfort picks"
+        : `comfort picks (≥3 games, ${winningComfort} ≥45% WR)`;
+    verdictLine = `${player.player_name} survives a ${actualBans}-ban ${roleStr} pinch in Game ${safeGame} with ${survivingComfort.length} ${comfortLabel} still open.`;
   }
 
   return {
@@ -7231,8 +7262,9 @@ export function computeCoordinatedCompPackages(params: {
       ex,
       (cm) =>
         isTruePrimaryTank(cm) &&
-        (cm.role_probs.jungle ?? 0) >= 0.45 &&
-        cm.patch_presence >= 0.04 &&
+        (cm.role_probs.jungle ?? 0) >= 0.65 &&
+        cm.pro_picks >= 20 &&
+        cm.patch_presence >= 0.06 &&
         (cm.name !== "Sejuani" || lockedMelees >= 2 || openRoleCount >= 2),
       (cm) =>
         cm.engage * 0.4 +
@@ -10192,7 +10224,12 @@ export function computeSeriesGameBlueprints(params: {
       model,
       locale,
     });
-    const oppPredictedBans: SeriesPredictedBan[] = oppBanGuarded.slice(0, 3).map((b) => {
+    // Never predict the opponent banning a champion they are simultaneously expected to pick in this same game
+    const oppCleanBans = [
+      ...oppBanGuarded.filter((b) => !oppPlannedSet.has(b.champion)),
+      ...oppBanGuarded.filter((b) => oppPlannedSet.has(b.champion)),
+    ].slice(0, 3);
+    const oppPredictedBans: SeriesPredictedBan[] = oppCleanBans.map((b) => {
       const hitRole = ROLES.find((r) => gp.ourPicks[r] === b.champion);
       return {
         champion: b.champion,
@@ -10270,18 +10307,30 @@ export function computeSeriesGameBlueprints(params: {
       ]);
       const starter = ourLineup[r];
       const origCm = model.champions[threatenedEntry.champ];
-      const bestBackup = (starter?.pool ?? [])
-        .filter((p) => {
-          if (blocked.has(p.champion)) return false;
-          const cm = model.champions[p.champion];
-          if (!cm) return false;
-          if (cm.patch_presence < 0.03 && p.games < 3) return false;
-          const roleOk = (cm.role_probs[r] ?? 0) >= 0.35 || (p.games >= 3 && p.raw_wr >= 0.5);
-          if (!roleOk) return false;
-          if (origCm && isTruePrimaryTank(origCm) && !isTruePrimaryTank(cm)) return false;
-          return p.wins > 0 && p.raw_wr >= 0.48;
-        })
-        .sort((a, b) => b.games * (0.5 + b.raw_wr) - a.games * (0.5 + a.raw_wr))[0];
+      const starterPoolEligible = (starter?.pool ?? []).filter((p) => {
+        if (blocked.has(p.champion)) return false;
+        const cm = model.champions[p.champion];
+        if (!cm) return false;
+        if (cm.patch_presence < 0.03 && p.games < 3) return false;
+        const roleOk = (cm.role_probs[r] ?? 0) >= 0.35 || (p.games >= 3 && p.raw_wr >= 0.5);
+        if (!roleOk) return false;
+        return p.wins > 0 && p.raw_wr >= 0.48;
+      });
+      const sortPoolBest = (list: typeof starterPoolEligible) =>
+        [...list].sort((a, b) => b.games * (0.5 + b.raw_wr) - a.games * (0.5 + a.raw_wr))[0];
+      // Prefer starter's own primary tank backup when replacing a tank, then fall back to starter's own
+      // proven (>=3g) same-role comfort (e.g. Oner's Pantheon/Lee Sin) BEFORE 0-game meta picks!
+      const bestTankBackup =
+        origCm && isTruePrimaryTank(origCm)
+          ? sortPoolBest(starterPoolEligible.filter((p) => isTruePrimaryTank(model.champions[p.champion])))
+          : undefined;
+      const bestBackup =
+        bestTankBackup ??
+        sortPoolBest(
+          origCm && isTruePrimaryTank(origCm)
+            ? starterPoolEligible.filter((p) => p.games >= 3 && p.raw_wr >= 0.5)
+            : starterPoolEligible
+        );
 
       if (bestBackup) {
         contingencyPivot = {
@@ -10296,7 +10345,7 @@ export function computeSeriesGameBlueprints(params: {
         const metaBackup = Object.values(model.champions)
           .filter((cm) => {
             if (blocked.has(cm.name)) return false;
-            if ((cm.role_probs[r] ?? 0) < 0.4 || cm.pro_picks < 5 || cm.patch_presence < 0.05) return false;
+            if ((cm.role_probs[r] ?? 0) < 0.55 || cm.pro_picks < 20 || cm.patch_presence < 0.06) return false;
             if (origCm && isTruePrimaryTank(origCm) && !isTruePrimaryTank(cm)) return false;
             return true;
           })

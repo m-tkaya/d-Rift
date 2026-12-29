@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ClipboardCopy,
+  Code2,
   Compass,
   ExternalLink,
   Pause,
@@ -17,6 +19,7 @@ import {
   Scale,
   ShieldCheck,
   Sparkles,
+  Terminal,
 } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
 import { Pp, Term } from "./Term";
@@ -122,6 +125,8 @@ export function ProofLab({
   const [seriesIdx, setSeriesIdx] = useState(defaultSeriesIdx);
   const [gameIdx, setGameIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [ideTab, setIdeTab] = useState<"dsl" | "mcp" | "parity">("dsl");
+  const [dslCopied, setDslCopied] = useState(false);
   const [turnIndex, setTurnIndex] = useState(0); // 0..19 (active turn displayed; revealed = 0..turnIndex)
   const [loadingTeams, setLoadingTeams] = useState(false);
 
@@ -598,11 +603,11 @@ export function ProofLab({
         </details>
       </section>
 
-      {/* ================= 1B. 3-WAY EXACT PARITY & JETBRAINS IDE COMPANION STRIP (ELEVATED ABOVE THE FOLD!) ================= */}
+      {/* ================= 1B. 3-WAY EXACT PARITY & JETBRAINS IDE COMPANION SHOWCASE ================= */}
       <section
         id="proof-jetbrains-companion"
         data-testid="proof-jetbrains-companion"
-        className="scroll-mt-24 bento-card rounded-[24px] p-5 border-[#38BDF8]/30"
+        className="scroll-mt-24 bento-card rounded-[24px] p-5 border-[#38BDF8]/30 space-y-4"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -613,6 +618,9 @@ export function ProofLab({
               </h2>
               <span className="rounded-full border border-[#10B981]/35 bg-[#10B981]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#6EE7B7] tabular-nums">
                 {parityVecs.length * 8}/{parityVecs.length * 8} Exact Ranks · ≤ 0.0005 Prob Diff
+              </span>
+              <span className="rounded-full border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#DDD6FE]">
+                Qodana + Kotlin JUnit 5 CI
               </span>
             </div>
             <p className="text-[12px] text-[#94A3B8] max-w-[78ch]">
@@ -645,6 +653,166 @@ export function ProofLab({
             </a>
           </div>
         </div>
+
+        {/* Interactive JetBrains Developer Tabs: .drift DSL | 10-Tool MCP Catalog | 3-Way Parity */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E5EC] pt-3">
+          <div
+            role="tablist"
+            aria-label="JetBrains IDE and MCP showcase views"
+            className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[#E2E5EC] bg-[#EEF0F4] p-1"
+          >
+            {(
+              [
+                ["dsl", ".drift Bo5 DSL & Alt+Enter", Code2],
+                ["mcp", "10-Tool Stdlib MCP Catalog", Terminal],
+                ["parity", "3-Way Parity & CI Matrix", ShieldCheck],
+              ] as const
+            ).map(([tabId, lbl, IconComp]) => (
+              <button
+                key={tabId}
+                type="button"
+                role="tab"
+                aria-selected={ideTab === tabId}
+                onClick={() => setIdeTab(tabId)}
+                className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11.5px] font-semibold cursor-pointer ${
+                  ideTab === tabId
+                    ? "bg-[#1D4ED8] text-white shadow-xs"
+                    : "text-[#475569] hover:text-[#0F172A]"
+                }`}
+              >
+                <IconComp className="h-3.5 w-3.5" />
+                <span>{lbl}</span>
+              </button>
+            ))}
+          </div>
+
+          {ideTab === "dsl" && (
+            <button
+              type="button"
+              onClick={() => {
+                const sample = [
+                  `// d-Rift Hard Fearless Bo5 Coach Pack (.drift DSL)`,
+                  `series "LCS Playoffs Bo5" {`,
+                  `  matchup "Cloud9 Kia" vs "LYON"`,
+                  `  game 1 (Blue, 1stPick) {`,
+                  `    our: TOP=Rumble, JGL=Wukong, MID=Orianna, BOT=Varus, SUP=Renata Glasc`,
+                  `    opp: TOP=K'Sante, JGL=Jarvan IV, MID=Akali, BOT=Yunara, SUP=Bard`,
+                  `  }`,
+                  `  game 2 (Red, 2ndPick) {`,
+                  `    our: TOP=Gnar, JGL=Vi, MID=Ryze, BOT=Ezreal, SUP=Nautilus`,
+                  `    // PSI Linter: zero prior-game burns, balanced AD/AP/Frontline`,
+                  `  }`,
+                  `}`,
+                ].join("\n");
+                if (typeof navigator !== "undefined" && navigator.clipboard) {
+                  void navigator.clipboard.writeText(sample);
+                  setDslCopied(true);
+                  window.setTimeout(() => setDslCopied(false), 1800);
+                }
+              }}
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#CBD5E1] hover:text-white cursor-pointer"
+            >
+              {dslCopied ? <Check className="h-3 w-3 text-[#34D399]" /> : <ClipboardCopy className="h-3 w-3 text-[#38BDF8]" />}
+              <span>{dslCopied ? "Copied .drift" : "Copy .drift sample"}</span>
+            </button>
+          )}
+        </div>
+
+        {ideTab === "dsl" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+            <pre className="obsidian-stage lg:col-span-8 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#070A10] p-3.5 font-mono text-[11px] leading-relaxed text-[#E2E8F0]">
+              <code>{`// JetBrains PyCharm / IntelliJ .drift DSL — live PSI inspection & Alt+Enter quick-fixes
+series "LCS Playoffs Bo5" {
+  matchup "Cloud9 Kia" vs "LYON"
+  game 1 (Blue, 1stPick) {
+    our: TOP=Rumble, JGL=Wukong, MID=Orianna, BOT=Varus, SUP=Renata Glasc
+    opp: TOP=K'Sante, JGL=Jarvan IV, MID=Akali, BOT=Yunara, SUP=Bard
+  }
+  game 2 (Red, 2ndPick) {
+    our: TOP=Gnar, JGL=Vi, MID=Ryze, BOT=Ezreal, SUP=Nautilus
+    // ✓ 0 Hard Fearless duplicates · ✓ Tank + AD + AP balanced · ✓ 0 High Ban Risk
+  }
+}`}</code>
+            </pre>
+            <div className="obsidian-stage lg:col-span-4 rounded-xl border border-white/[0.08] bg-[#0C1018] p-3.5 space-y-2 text-[11.5px]">
+              <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+                Native Kotlin IDE Capabilities
+              </div>
+              <ul className="space-y-1.5 text-[#CBD5E1] text-[11.5px] leading-snug">
+                <li>
+                  <strong className="text-white">Offline PSI Linter:</strong> flags Fearless duplicate burns, tankless/Full-AD drafts &amp; high ban-risk locks directly in the editor gutter.
+                </li>
+                <li>
+                  <strong className="text-white">Alt+Enter Safe Pivots:</strong> applies multi-objective role-legal swaps aligned 1-to-1 with web <code className="font-mono text-[10.5px] text-[#7DD3FC]">lintBo5Series</code>.
+                </li>
+                <li>
+                  <strong className="text-white">d-Rift Scout Tool Window:</strong> browse 44 rosters, 2026 First Selection Minimax, and export directly from Bo3/Bo5 via <code className="font-mono text-[10.5px] text-[#C4B5FD]">Export .drift</code>.
+                </li>
+              </ul>
+            </div>
+          </div>
+        )}
+
+        {ideTab === "mcp" && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 font-mono text-[10.5px]">
+              {(
+                [
+                  ["list_teams", "Filter 44 pro teams by region, tier, coach"],
+                  ["scout_matchup", "60s dossier: Elo, starters, macro, H2H, DNA"],
+                  ["fearless_role_pinch", "Bo5 G3–5 burn + ban pool collapse stress test"],
+                  ["predict_draft_turn", "Exact 20-turn V4.4 FISTA+GBDT predictions"],
+                  ["lookup_champion_intel", "Patch presence, Δ₂ counters, 2v2 synergies"],
+                  ["get_validation_proof", "Zero-leakage 2025-H2 & 2026 benchmarks"],
+                  ["analyze_rofs_minimax", "2026 Side vs Pick Order 2-stage Minimax"],
+                  ["get_patch_intel", "28 patches (v15.1–v16.17) meta shifts"],
+                  ["evaluate_draft_outcome", "Symmetric 15-feature Win% + 90% CI"],
+                  ["lint_bo5_plan", "Offline .drift DSL & JSON Fearless linter"],
+                ] as const
+              ).map(([toolName, desc]) => (
+                <div
+                  key={toolName}
+                  className="obsidian-stage rounded-lg border border-white/[0.08] bg-[#070A10] p-2.5 space-y-1"
+                >
+                  <div className="font-bold text-[#6EE7B7] truncate">{toolName}</div>
+                  <div className="font-sans text-[10.5px] text-[#94A3B8] leading-snug">{desc}</div>
+                </div>
+              ))}
+            </div>
+            <pre className="obsidian-stage overflow-x-auto rounded-xl border border-white/[0.08] bg-[#070A10] px-3.5 py-2.5 font-mono text-[10.5px] text-[#CBD5E1]">
+              <code>{`// JetBrains AI Assistant / Junie MCP config (Settings → Tools → AI Assistant → MCP)
+{ "mcpServers": { "d-rift": { "command": "python", "args": ["scripts/drift_mcp.py"] } } }  // Read-only · $0 runtime · Pure stdlib`}</code>
+            </pre>
+          </div>
+        )}
+
+        {ideTab === "parity" && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 font-mono text-[11px] tabular-nums">
+            <div className="obsidian-stage rounded-xl border border-white/[0.08] bg-[#070A10] p-3 space-y-1">
+              <div className="text-[10px] uppercase text-[#7DD3FC]">1. Python ETL (Offline Fit)</div>
+              <div className="text-[13px] font-bold text-white">Pytest + Qodana Clean</div>
+              <p className="font-sans text-[11px] text-[#94A3B8]">
+                Chronological 2025-H2 validation → blind 2026 holdout. Zero raw GRID files shipped in web bundles.
+              </p>
+            </div>
+            <div className="obsidian-stage rounded-xl border border-white/[0.08] bg-[#070A10] p-3 space-y-1">
+              <div className="text-[10px] uppercase text-[#6EE7B7]">2. Browser TypeScript Engine</div>
+              <div className="text-[13px] font-bold text-white">
+                {parityVecs.length * 8}/{parityVecs.length * 8} Exact Ranks · ≤ 0.0005 Δp
+              </div>
+              <p className="font-sans text-[11px] text-[#94A3B8]">
+                Zero backend inference latency; identical FISTA + Residual GBDT scoring verified by Vitest &amp; 40 Playwright E2E tests.
+              </p>
+            </div>
+            <div className="obsidian-stage rounded-xl border border-white/[0.08] bg-[#070A10] p-3 space-y-1">
+              <div className="text-[10px] uppercase text-[#C4B5FD]">3. Pure-Stdlib MCP + Kotlin IDE</div>
+              <div className="text-[13px] font-bold text-white">Zero NumPy · Offline .zip</div>
+              <p className="font-sans text-[11px] text-[#94A3B8]">
+                10-Tool JSON-RPC 2.0 MCP server + JUnit 5 tested IntelliJ/PyCharm plugin built automatically on every CI push.
+              </p>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* ================= 2. CINEMATIC REAL 2026 MATCH AUTOPLAY DEMO ================= */}

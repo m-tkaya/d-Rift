@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Play, X } from "lucide-react";
 import type { ActiveWorkspace, Locale } from "@/lib/types";
 
@@ -93,10 +93,15 @@ export function GuidedTour({
 
   const step = GUIDED_TOUR_STEPS[stepIdx] ?? GUIDED_TOUR_STEPS[0];
 
-  // Reset to step 0 when freshly opened
+  // Start on the step matching the active workspace ONLY when freshly opened (false -> true)
+  const prevOpenRef = useRef(false);
   useEffect(() => {
-    if (open) setStepIdx(0);
-  }, [open]);
+    if (open && !prevOpenRef.current) {
+      const matchIdx = GUIDED_TOUR_STEPS.findIndex((s) => s.workspace === workspace);
+      setStepIdx(matchIdx >= 0 ? matchIdx : 0);
+    }
+    prevOpenRef.current = open;
+  }, [open, workspace]);
 
   // Navigate to step's workspace automatically
   useEffect(() => {

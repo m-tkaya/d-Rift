@@ -27,6 +27,13 @@ interface OpponentLockInCardProps {
   isDraftComplete: boolean;
   onLockChampion: (champ: string) => void;
   laneMatchups?: LaneMatchupRead[];
+  draftGankRead?: {
+    targetLane: "top" | "mid" | "bot";
+    status: "confirms_hist" | "pivots_from_hist" | "draft_only";
+    shortLabel: string;
+    detail: string;
+    ourJglNote?: string;
+  } | null;
   model: DraftModelBundle;
   locale: Locale;
 }
@@ -57,6 +64,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
   isDraftComplete,
   onLockChampion,
   laneMatchups,
+  draftGankRead,
   model,
   locale,
 }: OpponentLockInCardProps) {
@@ -433,12 +441,23 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                   Top Start{" "}
                   <strong className="text-[#0F172A]">{intel.junglerMacro.startTopPct}%</strong>
                 </span>
-                {intel.junglerMacro.primaryGankLane && (
+                {(draftGankRead?.status === "pivots_from_hist" || intel.junglerMacro.primaryGankLane) && (
                   <span>
                     1st Gank{" "}
-                    <strong className="text-[#B45309]">
-                      {roleLabel(intel.junglerMacro.primaryGankLane, locale)}
-                    </strong>
+                    {draftGankRead?.status === "pivots_from_hist" ? (
+                      <strong className="text-[#B45309]">
+                        {roleLabel(draftGankRead.targetLane, locale)} (Draft Shift
+                        {intel.junglerMacro.primaryGankLane
+                          ? ` · Hist ${roleLabel(intel.junglerMacro.primaryGankLane, locale)}`
+                          : ""}
+                        )
+                      </strong>
+                    ) : (
+                      <strong className="text-[#B45309]">
+                        {roleLabel(intel.junglerMacro.primaryGankLane!, locale)}
+                        {draftGankRead?.status === "confirms_hist" ? " (Draft✓)" : ""}
+                      </strong>
+                    )}
                   </span>
                 )}
                 <span>

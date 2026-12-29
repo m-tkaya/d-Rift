@@ -99,7 +99,9 @@ import {
   diagnoseOpponentBan,
   enrichSuggestionsWithTwoPlyExpectimax,
   recommendSlotActions,
+  resolveMatchupEra,
   resolveTeamRolesAndFlex,
+  resolveWardCall,
   ROLES,
 } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
@@ -3551,11 +3553,9 @@ export function DraftCockpitView({
         const topStartPct = Math.round(liveMacro.startTopProb * 100);
         const grubsPct = Math.round(liveMacro.grubsProb * 100);
         const drakePct = Math.round(liveMacro.drakeProb * 100);
-        const fbPct = Math.round((oppTeam.macro.first_blood?.rate ?? 0.5) * 100);
-        // When either team is active 2026 Patch 16.x, coach timers follow Season 16 (0:55 / 2:35 ward / 8:00 Grubs);
-        // only fall back to Season 15 (1:30 / 3:15 / 6:00) when BOTH teams are 2025 historical rosters.
-        const isS16 = ourTeam.has_2026 !== false || oppTeam.has_2026 !== false;
-        const grubsTimer = isS16 ? "8:00" : "6:00";
+        const fbPct = Math.round((liveMacro.firstBloodRate ?? oppTeam.macro.first_blood?.rate ?? 0.5) * 100);
+        const era = resolveMatchupEra(ourTeam, oppTeam);
+        const grubsTimer = era.grubsShortTime;
         const effectiveGankLane =
           liveMacro.draftGankRead?.status === "pivots_from_hist"
             ? liveMacro.draftGankRead.targetLane
@@ -3565,18 +3565,7 @@ export function DraftCockpitView({
           : topStartPct >= 55
             ? "BOT"
             : "TOP";
-        const wardAction =
-          effectiveGankLane === "bot" || (!effectiveGankLane && topStartPct >= 55)
-            ? isS16
-              ? "Ward BOT 2:35"
-              : "Ward BOT 3:15"
-            : effectiveGankLane === "top" || (!effectiveGankLane && topStartPct <= 45)
-              ? isS16
-                ? "Ward TOP 2:35"
-                : "Ward TOP 3:15"
-              : isS16
-                ? "Ward MID 2:25"
-                : "Ward MID 3:00";
+        const wardAction = resolveWardCall(era, effectiveGankLane, topStartPct);
         const isLockedJgl = Boolean(liveMacro.conditionedOnJungler);
         const hasAnyPicks = ourPicks.length + oppPicks.length > 0;
         const hasLiveBoard = liveMapPressure.ready;
@@ -3784,7 +3773,7 @@ export function DraftCockpitView({
                 </div>
               </button>
 
-              {/* Tile 4: Mid-Jgl 2v2 River & 20:00 Baron Setup */}
+              {/* Tile 4: Mid-Jgl 2v2 River & Era-Accurate Baron Setup */}
               <button
                 type="button"
                 onClick={jumpToBoardOrMap}
@@ -3792,7 +3781,7 @@ export function DraftCockpitView({
               >
                 <div className="flex items-center justify-between gap-1.5">
                   <span className={`font-mono text-[9.5px] font-bold uppercase tracking-wider ${mutedCls}`}>
-                    {hasLiveBoard ? "2v2 River & 20:00 Baron" : "Opp Early Tendencies"}
+                    {hasLiveBoard ? `2v2 River & ${era.baronTime} Baron` : `Opp Tendencies (${liveMacro.scopeLabel})`}
                   </span>
                   {hasLiveBoard ? (
                     <span className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${ownerPillCls(liveMapPressure.midJgl2v2.owner)}`}>
@@ -3835,6 +3824,7 @@ export function DraftCockpitView({
                 isDraftComplete={isDraftComplete}
                 onLockChampion={lockChampion}
                 laneMatchups={laneMatchups}
+                draftGankRead={liveMacro.draftGankRead}
                 model={model}
                 locale={locale}
               />

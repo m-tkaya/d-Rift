@@ -378,18 +378,24 @@ export function buildOpponentBrief({
       ? ` (Cross-era roster overlap: ${playerName} also starts on ${ourTeam.team_name}'s lineup in another split.)`
       : "";
 
-  // Pre-compute our active starter PROTECT priorities BEFORE Section 1 (BAN)
+function possessive(name: string): string {
+  return name.endsWith("s") || name.endsWith("S") ? `${name}'` : `${name}'s`;
+}
+
+// Pre-compute our active starter PROTECT priorities BEFORE Section 1 (BAN)
   // so BAN and PROTECT NEVER contradict each other on the same shared champion across all 1,892 pairs!
   const starterNames = new Set(Object.values(ourLineup).map((p) => p.player_name));
   const activeProtects = ourTeam.protect_our_picks.filter(
     (p) => starterNames.has(p.player_name) && p.games_n > 0 && p.player_wr >= 0.5
   );
+  // Sort identically to Stage Whiteboard & Team Scouting (ban_against_rate desc, tie-break player_wr desc)
   const protectCandidates = activeProtects
     .slice()
     .sort((a, b) => {
-      const scoreA = a.ban_against_rate + (a.games_n >= 40 ? 0.03 : 0) + (a.player_wr - 0.5) * 0.15;
-      const scoreB = b.ban_against_rate + (b.games_n >= 40 ? 0.03 : 0) + (b.player_wr - 0.5) * 0.15;
-      return scoreB - scoreA;
+      if (Math.abs(b.ban_against_rate - a.ban_against_rate) > 1e-6) {
+        return b.ban_against_rate - a.ban_against_rate;
+      }
+      return b.player_wr - a.player_wr || b.games_n - a.games_n;
     });
   const topProtect = protectCandidates[0];
   const secondProtect = protectCandidates.find((p) => p.champion !== topProtect?.champion);
@@ -732,7 +738,7 @@ export function buildOpponentBrief({
       contestedPrimaryThreat &&
       contestedPrimaryThreat.champion &&
       protectChamps.includes(contestedPrimaryThreat.champion)
-        ? ` Contested priority: ${oppTeam.team_name}'s ${contestedPrimaryThreat.player_name} is also ${contestedPrimaryThreat.with_k ?? 0}W–${Math.max(0, (contestedPrimaryThreat.with_n ?? 0) - (contestedPrimaryThreat.with_k ?? 0))}L (${Math.round((contestedPrimaryThreat.with_wr ?? 0) * 100)}%) on ${contestedPrimaryThreat.champion} — claim on 1st Pick (FP) or ban on 2nd Pick (SP).`
+        ? ` Contested priority: ${possessive(oppTeam.team_name)} ${contestedPrimaryThreat.player_name} is also ${contestedPrimaryThreat.with_k ?? 0}W–${Math.max(0, (contestedPrimaryThreat.with_n ?? 0) - (contestedPrimaryThreat.with_k ?? 0))}L (${Math.round((contestedPrimaryThreat.with_wr ?? 0) * 100)}%) on ${contestedPrimaryThreat.champion} — claim on 1st Pick (FP) or ban on 2nd Pick (SP).`
         : "";
 
     const topWrPct = Math.round(effectiveTopProtect.player_wr * 100);
@@ -987,7 +993,14 @@ export function buildOpponentBrief({
 
     const recentReceipts = matchingGameLogIndices(oppTeam.game_log, () => true, 10);
     const grubsTime = oppTeam.has_2026 !== false ? "8:00" : "6:00/8:00";
-    const wardDeadline = oppTeam.has_2026 !== false ? "2:40" : "3:15";
+    const wardDeadline =
+      oppTeam.has_2026 !== false
+        ? topGankLane === "mid"
+          ? "2:25"
+          : "2:35"
+        : topGankLane === "mid"
+          ? "3:00"
+          : "3:15";
 
     const sideSplit = detectJungleSideSplitParadox(oppTeam);
 
@@ -1070,7 +1083,9 @@ export function buildOpponentBrief({
   const oppCliffs = computeFearlessRoleCliff(oppLineup, effectivePlans);
   const ourCliffs = computeFearlessRoleCliff(ourLineup, effectivePlans);
 
-  const tightest = [...oppCliffs].sort((a, b) => {
+  const qualifiedCliffs = oppCliffs.filter((c) => c.playerGames >= 10);
+  const cliffPool = qualifiedCliffs.length > 0 ? qualifiedCliffs : oppCliffs;
+  const tightest = [...cliffPool].sort((a, b) => {
     const rem4A = a.byGameRemaining[3] ?? a.totalComfort;
     const rem4B = b.byGameRemaining[3] ?? b.totalComfort;
     if (a.totalComfort !== b.totalComfort) return a.totalComfort - b.totalComfort;
@@ -1080,22 +1095,31 @@ export function buildOpponentBrief({
 
   if (tightest) {
     const roleName = roleLabel(tightest.role, locale);
-    const isLowSampleRoster = oppTeam.macro.games < 10 && tightest.totalComfort === 0;
+    const isLowSampleRoster =
+      (oppTeam.macro.games < 10 && tightest.totalComfort === 0) ||
+      (tightest.playerGames < 10 && tightest.totalComfort <= 1);
 
     if (isLowSampleRoster) {
       const teamGamesN = Math.max(1, oppTeam.macro.games);
       const playerGamesK = Math.min(teamGamesN, Math.max(0, tightest.playerGames));
+      const isStarterSubSample = oppTeam.macro.games >= 10 && tightest.playerGames < 10;
       items.push({
         kind: "fearless",
         tag: "FEARLESS",
-        headline: `Low sample (${oppTeam.macro.games} games total) — scout ${oppTeam.team_name}'s Fearless depth`,
-        detail: `${oppTeam.team_name} has only ${oppTeam.macro.games} official GRID games recorded (${tightest.playerName} has ${tightest.playerGames} ${tightest.playerGames === 1 ? "game" : "games"} / ${tightest.playedDistinct} distinct picks in ${roleName}), so 3+ game comfort thresholds are not populated yet. Check Scrim Intel / SoloQ pools before committing to an early Fearless pinch.`,
+        headline: isStarterSubSample
+          ? `Limited stage tape on ${tightest.playerName} (${roleName}, ${tightest.playerGames} ${tightest.playerGames === 1 ? "game" : "games"}) — probe pool`
+          : `Low sample (${oppTeam.macro.games} games total) — scout ${possessive(oppTeam.team_name)} Fearless depth`,
+        detail: isStarterSubSample
+          ? `${tightest.playerName} has only ${tightest.playerGames} official GRID ${tightest.playerGames === 1 ? "game" : "games"} (${tightest.playedDistinct} distinct picks) in ${roleName}, so 3+ game comfort thresholds are a sample-size artifact rather than a proven pool cliff. Check Scrim Intel / SoloQ pools before committing bans.`
+          : `${oppTeam.team_name} has only ${oppTeam.macro.games} official GRID games recorded (${tightest.playerName} has ${tightest.playerGames} ${tightest.playerGames === 1 ? "game" : "games"} / ${tightest.playedDistinct} distinct picks in ${roleName}), so 3+ game comfort thresholds are not populated yet. Check Scrim Intel / SoloQ pools before committing to an early Fearless pinch.`,
         champions: tightest.topChamps.slice(0, 2),
         evidence: {
           k: playerGamesK,
           n: teamGamesN,
           grade: "low_sample",
-          label: `Low sample — ${oppTeam.macro.games} games total`,
+          label: isStarterSubSample
+            ? `Low sample — ${tightest.playerGames} ${tightest.playerGames === 1 ? "game" : "games"}`
+            : `Low sample — ${oppTeam.macro.games} games total`,
           teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
           champion: tightest.topChamps[0],
@@ -1117,7 +1141,7 @@ export function buildOpponentBrief({
       const remG3 = tightest.byGameRemaining[2] ?? tightest.totalComfort;
       const remG4 = tightest.byGameRemaining[3] ?? tightest.totalComfort;
       const remG5 = tightest.byGameRemaining[4] ?? tightest.totalComfort;
-      const hitGame = tightest.cliffGame ?? (remG4 <= 3 ? 4 : 5);
+      const hitGame = Math.max(2, tightest.cliffGame ?? (remG4 <= 3 ? 4 : 5));
 
       const sameLaneEdge = ourSameRole ? ourSameRole.totalComfort - tightest.totalComfort : 0;
       const teamTrulyFavoredDeep =

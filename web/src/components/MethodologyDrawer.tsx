@@ -65,6 +65,24 @@ function prettyWeightLabel(key: string): string {
   );
 }
 
+function humanizeMethodologyText(raw: string): string {
+  let out = raw;
+  for (const [k, label] of Object.entries(PRETTY_WEIGHT_LABELS)) {
+    out = out.replace(new RegExp(`\\b${k}\\b`, "g"), label);
+  }
+  return out
+    .replace(/P_b\(A\)\s*\+\s*P_b\(B\)\s*=\s*1\.0000/g, "P(A) + P(B) = 1.0000")
+    .replace(/Python===TS/g, "Python / TypeScript")
+    .replace(/\bL2 NNLS\b/g, "non-negative L2 logistic regression");
+}
+
+function formatModelVersionBadge(version: string): string {
+  if (/v4\.4/i.test(version)) {
+    return "d-Rift V4.4 · Recency Phase-Split FISTA + Residual GBDT";
+  }
+  return version.replace(/^draftedge/i, "d-Rift").replace(/[-_]+/g, " ");
+}
+
 /**
  * Slide-Over Backtest, Symmetry & Data Hygiene Drawer for Judges and Analysts.
  * Keeps primary top navigation clean (3 coaching workspaces) while providing 1-click full statistical proof.
@@ -152,7 +170,7 @@ export function MethodologyDrawer({
           <div>
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#38BDF8]">
               <ShieldCheck className="h-3.5 w-3.5" />
-              <span>{model.model_version.replace(/^draftedge/i, "d-rift")}</span>
+              <span>{formatModelVersionBadge(model.model_version)}</span>
               <span className="rounded border border-[#10B981]/35 bg-[#10B981]/10 px-1.5 py-0.5 text-[9.5px] text-[#6EE7B7]">
                 {t(locale, "symmetry_verified_badge")}
               </span>
@@ -337,9 +355,10 @@ export function MethodologyDrawer({
               })}
             </div>
             <p className="text-[11.5px] leading-relaxed text-[#8E8E99]">
-              {out.note_collinearity} ·{" "}
+              {humanizeMethodologyText(out.note_collinearity)} ·{" "}
               <strong className="font-mono text-[#6EE7B7]">
-                Non-Negative Monotonic (all w ≥ 0): {String(out.non_negative_monotonic ?? true)}
+                Monotonicity:{" "}
+                {(out.non_negative_monotonic ?? true) ? "Verified (all weights ≥ 0)" : "Unconstrained"}
               </strong>{" "}
               · Max symmetry error (All 2026 n={out.holdout_games_2026}):{" "}
               <strong className="font-mono text-[#34D399]">{out.max_symmetry_error}</strong>
@@ -363,13 +382,13 @@ export function MethodologyDrawer({
                     {(out.bootstrap_mean_ci90_width_pp ?? 0).toFixed(2)}
                     <Pp />
                   </strong>{" "}
-                  (SymErr={out.bootstrap_max_symmetry_error ?? 0})
+                  (Symmetry Error = {out.bootstrap_max_symmetry_error ?? 0})
                 </>
               )}
               {parityVecs && parityVecs.length > 0 && (
                 <>
                   {" "}
-                  · Python===TS Parity Vectors:{" "}
+                  · Python / TypeScript Parity Vectors:{" "}
                   <strong className="font-mono text-[#7DD3FC]">{parityVecs.length} verified (&lt;1e-3)</strong>
                 </>
               )}
@@ -467,12 +486,12 @@ export function MethodologyDrawer({
                 </div>
                 <ul className="list-disc pl-4 space-y-1 text-[#D4D4D8]">
                   <li>
-                    Default 50% 20-Turn Recommender (2026 Top-5: {(bt.next_action_prediction.draftedge_full.top5 * 100).toFixed(2)}%, exact Python===TS {(validationReport.parity_vectors?.length ?? 5) * 8}/{(validationReport.parity_vectors?.length ?? 5) * 8} parity)
+                    Default 50% 20-Turn Recommender (2026 Top-5: {(bt.next_action_prediction.draftedge_full.top5 * 100).toFixed(2)}%, exact Python / TypeScript {(validationReport.parity_vectors?.length ?? 5) * 8}/{(validationReport.parity_vectors?.length ?? 5) * 8} parity)
                   </li>
                   <li>
                     Symmetric Win Projection (All 2026 n={out.holdout_games_2026}: LogLoss {out.draftedge_full_logloss.toFixed(4)} vs {out.elo_plus_first_selection_logloss.toFixed(4)} Elo+Side
                     {out.tier1_2026 ? `; Tier-1 n=${out.tier1_2026.holdout_games}: ${out.tier1_2026.draftedge_full_logloss.toFixed(4)} vs ${out.tier1_2026.elo_plus_first_selection_logloss.toFixed(4)}` : ""}
-                    ): {weightEntries.filter(([, v]) => Math.abs(v) >= 1e-6).length} active non-negative terms ({weightEntries.filter(([, v]) => Math.abs(v) >= 1e-6).map(([k]) => prettyWeightLabel(k)).join(", ")}); {weightEntries.filter(([, v]) => Math.abs(v) < 1e-6).length} weak-signal terms were shrunk honestly to 0.0 by L2 NNLS, with B={out.bootstrap_b ?? 24} series-block bootstrap 90% CI.
+                    ): {weightEntries.filter(([, v]) => Math.abs(v) >= 1e-6).length} active non-negative terms ({weightEntries.filter(([, v]) => Math.abs(v) >= 1e-6).map(([k]) => prettyWeightLabel(k)).join(", ")}); {weightEntries.filter(([, v]) => Math.abs(v) < 1e-6).length} weak-signal terms were shrunk honestly to 0.0 by non-negative L2 logistic regression, with B={out.bootstrap_b ?? 24} series-block bootstrap 90% CI.
                   </li>
                   {bt.early_macro_backtest && (
                     <li>

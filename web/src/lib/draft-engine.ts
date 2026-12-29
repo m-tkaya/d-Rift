@@ -3645,6 +3645,66 @@ export function detectJungleSideSplitParadox(
   };
 }
 
+export interface MatchupEraTimers {
+  isSeason16: boolean;
+  season: 15 | 16;
+  hasFirstSelection2026: boolean;
+  campsTime: "0:55" | "1:30";
+  scuttleTime: "2:55" | "3:30";
+  grubsTime: "8:00" | "6:00/8:00";
+  grubsShortTime: "8:00" | "6:00";
+  baronTime: "20:00" | "25:00";
+  wardTime: "2:35" | "3:15";
+  midWardTime: "2:25" | "3:00";
+}
+
+/**
+ * Single Source of Truth for Season 16 (2026 Patch 16.x) vs Season 15 (2025-only historical) timers & rules.
+ * Used identically across Prep Brief, Stage Whiteboard, Scouting, Live Macro, 2D Rift Map, and Intel Tabs.
+ */
+export function resolveMatchupEra(
+  ourTeam?: Pick<TeamDossier, "has_2026">,
+  oppTeam?: Pick<TeamDossier, "has_2026">
+): MatchupEraTimers {
+  const isSeason16 = ourTeam?.has_2026 !== false || oppTeam?.has_2026 !== false;
+  return isSeason16
+    ? {
+        isSeason16: true,
+        season: 16,
+        hasFirstSelection2026: true,
+        campsTime: "0:55",
+        scuttleTime: "2:55",
+        grubsTime: "8:00",
+        grubsShortTime: "8:00",
+        baronTime: "20:00",
+        wardTime: "2:35",
+        midWardTime: "2:25",
+      }
+    : {
+        isSeason16: false,
+        season: 15,
+        hasFirstSelection2026: false,
+        campsTime: "1:30",
+        scuttleTime: "3:30",
+        grubsTime: "6:00/8:00",
+        grubsShortTime: "6:00",
+        baronTime: "25:00",
+        wardTime: "3:15",
+        midWardTime: "3:00",
+      };
+}
+
+export function resolveWardCall(
+  era: MatchupEraTimers,
+  targetLane: "top" | "mid" | "bot" | null | undefined,
+  startTopPct = 50
+): string {
+  const lane = targetLane ?? (startTopPct >= 55 ? "bot" : startTopPct <= 45 ? "top" : "mid");
+  if (lane === "bot") return `Ward BOT ${era.wardTime}`;
+  if (lane === "top") return `Ward TOP ${era.wardTime}`;
+  return `Ward MID ${era.midWardTime}`;
+}
+
 /**
  * Draft-Conditioned Early Macro Plan Read (2026 Season 16 Timers: 0:55 camps / 2:55 Scuttle / 8:00 Voidgrubs!).
  */
@@ -3729,7 +3789,22 @@ export function computeLiveMacroPlanRead(params: {
   const jRead = rawJRead && rawJRead.games >= 2 ? rawJRead : undefined;
 
   const hasStrongSideSplit = Boolean(useSideBaseline && sideSplitParadox);
+  // Opponent's empirical jungle-start priors & historical macro bullets follow oppTeam's actual GRID season
   const isSeason16 = oppTeam?.has_2026 !== false;
+  const scopedFirstBloodRate =
+    useSideBaseline && sideSlice && typeof sideSlice.first_blood_rate === "number"
+      ? sideSlice.first_blood_rate
+      : (oppTeam?.macro.first_blood?.rate ?? 0.5);
+  const scopedAvgGd14 =
+    useSideBaseline && sideSlice && sideSlice.avg_gd14 !== null && sideSlice.avg_gd14 !== undefined
+      ? sideSlice.avg_gd14
+      : (oppTeam?.macro.avg_gd14 ?? null);
+  const scopeLabel =
+    oppJungler && jRead
+      ? `${oppJungler} · n=${jRead.games}`
+      : useSideBaseline && sideSlice
+        ? `${oppMapSide === "blue" ? "Blue" : "Red"} n=${sideSlice.games}`
+        : `All n=${oppTeam?.macro.games ?? 0}`;
 
   const clipP = (p: number) => Math.min(0.9999, Math.max(0.0001, p));
   const logit = (p: number) => Math.log(clipP(p) / (1 - clipP(p)));
@@ -4058,13 +4133,16 @@ export function computeLiveMacroPlanRead(params: {
         : our2v2Prio >= 5
           ? `${grubsTime} Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest ${isSeason16 ? "single-spawn " : ""}Voidgrubs (opponent secures ${Math.round(grubsProb * 100)}%).`
           : `Early Objective Profile: Opponent secures 5:00 1st Drake ${Math.round(drakeProb * 100)}% · ${grubsTime} Grubs ${Math.round(grubsProb * 100)}% — track Mid wave state before contesting river objectives.`,
-    `0–14m Outer Plates: Opponent funnels ${Math.round(plateShares[strongPlateLane] * 100)}% of outer plates into ${strongPlateLane.toUpperCase()} (avg GD@14m: ${oppTeam?.macro.avg_gd14 !== null && oppTeam?.macro.avg_gd14 !== undefined ? `${oppTeam.macro.avg_gd14 >= 0 ? "+" : ""}${oppTeam.macro.avg_gd14}g` : "n/a"}).`,
+    `0–14m Outer Plates (${scopeLabel}): Opponent funnels ${Math.round(plateShares[strongPlateLane] * 100)}% of outer plates into ${strongPlateLane.toUpperCase()} (avg GD@14m: ${scopedAvgGd14 !== null ? `${scopedAvgGd14 >= 0 ? "+" : ""}${Math.round(scopedAvgGd14)}g` : "n/a"}).`,
   ];
 
   return {
     conditionedOnJungler: oppJungler && jRead ? oppJungler : null,
     junglerSampleN: jRead?.games ?? (useSideBaseline ? sideSlice!.games : oppTeam?.macro.games ?? 0),
     mapSideConditioned,
+    scopeLabel,
+    firstBloodRate: scopedFirstBloodRate,
+    scopedAvgGd14,
     startTopProb,
     grubsProb,
     drakeProb,
@@ -5184,6 +5262,14 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     return ca - cb;
   });
 
+  const topAnchorsByRole: Record<Role, Set<string>> = {
+    top: new Set(),
+    jungle: new Set(),
+    mid: new Set(),
+    bot: new Set(),
+    support: new Set(),
+  };
+
   for (const r of roleOrderByScarcity) {
     const ourPl = ourLineupOverride?.[r] ?? ourTeam?.active_lineup[r];
     const oppPl = oppLineupOverride?.[r] ?? oppTeam?.active_lineup[r];
@@ -5208,7 +5294,10 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       }
     }
     for (const pe of rankedWinAnchors) {
-      if (candSet.has(pe.champion) && top2Anchors.size < 3) top2Anchors.add(pe.champion);
+      if (candSet.has(pe.champion) && top2Anchors.size < 3) {
+        top2Anchors.add(pe.champion);
+        topAnchorsByRole[r].add(pe.champion);
+      }
     }
     const metaFallback = allChamps
       .filter((ch) => !usedGlobal.has(ch) && (model.champions[ch]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
@@ -5230,48 +5319,56 @@ export function solveOptimalBo5SpendSaveDeny(params: {
           const presence = cm?.patch_presence ?? 0;
           const oppBan = oppP1Bans[ch] ?? 0;
 
+          const bayesianWr = ourHit
+            ? (ourHit.wins + 2.5) / (ourHit.games + 5.0)
+            : 0.48;
           const comfortVal = ourHit
-            ? Math.min(1.15, 0.35 + Math.log1p(ourHit.games) * 0.28) * (0.55 + 0.5 * ourHit.raw_wr)
-            : 0.18;
-          const metaVal = presence * 0.72;
+            ? (0.48 + Math.log1p(ourHit.games) * 0.42) * (0.42 + 1.15 * bayesianWr)
+            : 0.16;
+          const metaVal = presence * 0.65;
           const baseScore = comfortVal + metaVal;
 
-          // Early Hard Fearless denial value: burning opponent's shared comfort in Games 1–2 pays dividends later
-          const oppShared = oppHit && oppHit.games >= 2 ? Math.min(1.0, oppHit.games / 6) * (0.5 + 0.5 * oppHit.raw_wr) : 0;
+          // Early Hard Fearless denial value: only pay a tie-breaker bonus to burn opponent's
+          // shared comfort in Games 1–2 when our starter is ALSO positive/comfortable (>=50% WR),
+          // so we NEVER sacrifice our 75-85% WR signatures for a mediocre 50% DENY steal!
+          const oppShared =
+            oppHit && oppHit.games >= 2 && (!ourHit || ourHit.raw_wr >= 0.5)
+              ? Math.min(1.0, oppHit.games / 6) * (0.5 + 0.5 * oppHit.raw_wr)
+              : 0;
           const denyBonus = isBo3
             ? gi === 0
-              ? oppShared * 0.95
+              ? oppShared * 0.36
               : gi === 1
-                ? oppShared * 0.55
+                ? oppShared * 0.18
                 : 0
             : gi <= 1
-              ? oppShared * 0.85
+              ? oppShared * 0.34
               : gi === 2
-                ? oppShared * 0.35
+                ? oppShared * 0.14
                 : 0;
 
-          // Late-series insurance: Bo3 saves 1 uncontested decider anchor for G3 while front-loading G1–G2 sweep;
-          // Bo5 preserves top-2 uncontested comfort anchors for Games 4–5 pool cliff.
+          // Late-series insurance: preserve top uncontested winning anchors in G4–5 (Bo5) / G3 (Bo3)
+          // while keeping Games 1–3 strong on Bayesian WR & reachP.
           const isUncontestedAnchor = top2Anchors.has(ch) && oppShared < 0.35;
           const saveLateBonus = isBo3
             ? gi === 2
               ? isUncontestedAnchor
-                ? 0.75
+                ? 0.72
                 : ourHit && ourHit.games >= 3
-                  ? 0.4
+                  ? 0.32
                   : 0
               : gi === 0
-                ? comfortVal * 0.25
+                ? comfortVal * 0.12
                 : 0
             : gi >= 3
               ? isUncontestedAnchor
-                ? 1.15
-                : ourHit && ourHit.games >= 3
-                  ? 0.55
-                  : 0
-              : isUncontestedAnchor
-                ? -0.45
-                : 0;
+                ? 1.35
+                : top2Anchors.has(ch)
+                  ? 0.75
+                  : ourHit && ourHit.games >= 3
+                    ? 0.42
+                    : 0
+              : 0;
 
           const againstUs = ourProtectMap.get(ch) ?? 0;
           const isHighBanRisk = oppBan >= 0.14 || againstUs >= 0.24;
@@ -5426,6 +5523,120 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         plans[gi].oppExpected[r] = chosenOpp;
         usedGlobal.add(chosenOpp);
       }
+    }
+  }
+
+  // Exact Series-Win% Coordinate-Ascent Refinement:
+  // Re-order our own picks across Games 1..N (preserving 100% Hard Fearless uniqueness,
+  // 0 High Ban Risk, Kalista/Sejuani pairs, and tank/AD/AP/carry balance) to directly maximize
+  // actual Bo3/Bo5 Series Win% against the chronological opponent lineup.
+  if (ourTeam && oppTeam) {
+    const compLegal = (picks: Partial<Record<Role, string>>): boolean => {
+      let ad = 0;
+      let ap = 0;
+      let tanks = 0;
+      let carries = 0;
+      for (const rl of ROLES) {
+        const ch = picks[rl];
+        if (!ch) continue;
+        const cm = model.champions[ch];
+        if (!cm) continue;
+        if (cm.damage === "AD") ad++;
+        else if (cm.damage === "AP") ap++;
+        else if (cm.damage === "MIX") {
+          ad += 0.5;
+          ap += 0.5;
+        }
+        if (isTruePrimaryTank(cm)) tanks++;
+        if (isTrueCarryThreat(cm)) carries++;
+      }
+      if (tanks < 1 || ad < 1 || ap < 1 || carries < 1) return false;
+      if (picks.bot === "Kalista" && !isKalistaSupOk(picks.support)) return false;
+      if (ROLES.some((rl) => picks[rl] === "Sejuani") && countMeleeAllies(picks) < 2) return false;
+      return true;
+    };
+
+    const evalGameWinProb = (gi: number): number => {
+      const gp = plans[gi];
+      const ourMapSide: MapSide = gp.ourMapSide ?? (gp.gameNumber % 2 === 1 ? "blue" : "red");
+      const ourIsFirstPick = gp.ourIsFirstPick ?? (gp.gameNumber % 2 === 1);
+      const ourP = ROLES.map((rl) => gp.ourPicks[rl]).filter((x): x is string => Boolean(x));
+      const oppP = ROLES.map((rl) => gp.oppExpected[rl]).filter((x): x is string => Boolean(x));
+      const ourOv: Partial<Record<string, Role>> = {};
+      const oppOv: Partial<Record<string, Role>> = {};
+      for (const rl of ROLES) {
+        if (gp.ourPicks[rl]) ourOv[gp.ourPicks[rl]!] = rl;
+        if (gp.oppExpected[rl]) oppOv[gp.oppExpected[rl]!] = rl;
+      }
+      return computeEloDeconfoundedDraftEdge({
+        ourTeam,
+        oppTeam,
+        ourLineup: ourLineupOverride,
+        oppLineup: oppLineupOverride,
+        ourPicks: ourP,
+        oppPicks: oppP,
+        ourMapSide,
+        ourIsFirstPick,
+        gameNumber: gp.gameNumber,
+        ourRoleOverrides: ourOv,
+        oppRoleOverrides: oppOv,
+        model,
+      }).projectedProb;
+    };
+
+    const gameProbs = plans.map((_, gi) => evalGameWinProb(gi));
+    let curSeriesProb = computeSeriesOutcomeProbs(format, gameProbs).seriesWinProb;
+    const countLateAnchors = (): number => {
+      if (isBo3) {
+        return ROLES.filter((rl) => plans[2]?.ourPicks[rl] && topAnchorsByRole[rl].has(plans[2].ourPicks[rl]!)).length;
+      }
+      let cnt = 0;
+      for (let gi = 3; gi < numGames; gi++) {
+        for (const rl of ROLES) {
+          const ch = plans[gi]?.ourPicks[rl];
+          if (ch && topAnchorsByRole[rl].has(ch)) cnt++;
+        }
+      }
+      return cnt;
+    };
+    const minLateAnchorFloor = isBo3 ? Math.min(2, countLateAnchors()) : Math.min(4, countLateAnchors());
+
+    for (let iter = 0; iter < 2; iter++) {
+      let improved = false;
+      for (const rl of ROLES) {
+        for (let g1 = 0; g1 < numGames; g1++) {
+          for (let g2 = g1 + 1; g2 < numGames; g2++) {
+            const c1 = plans[g1].ourPicks[rl];
+            const c2 = plans[g2].ourPicks[rl];
+            if (!c1 || !c2 || c1 === c2) continue;
+            plans[g1].ourPicks[rl] = c2;
+            plans[g2].ourPicks[rl] = c1;
+            if (
+              countLateAnchors() >= minLateAnchorFloor &&
+              compLegal(plans[g1].ourPicks) &&
+              compLegal(plans[g2].ourPicks)
+            ) {
+              const p1 = evalGameWinProb(g1);
+              const p2 = evalGameWinProb(g2);
+              const nextProbs = [...gameProbs];
+              nextProbs[g1] = p1;
+              nextProbs[g2] = p2;
+              const nextSeriesProb = computeSeriesOutcomeProbs(format, nextProbs).seriesWinProb;
+              if (nextSeriesProb > curSeriesProb + 0.0005) {
+                gameProbs[g1] = p1;
+                gameProbs[g2] = p2;
+                curSeriesProb = nextSeriesProb;
+                improved = true;
+                continue;
+              }
+            }
+            // revert
+            plans[g1].ourPicks[rl] = c1;
+            plans[g2].ourPicks[rl] = c2;
+          }
+        }
+      }
+      if (!improved) break;
     }
   }
 
@@ -6359,7 +6570,7 @@ export function computeScrimPrescription(params: {
     const expNote =
       c.currentGames > 0
         ? `Currently ${c.currentGames} ${c.currentGames === 1 ? "game" : "games"} (${c.currentWrPct ?? 50}% WR) — ${repsAway} scrim ${repsAway === 1 ? "rep" : "reps"} away from stage-ready comfort.`
-        : `0 stage games yet — expands ${c.playerName}'s Game 4–5 Hard Fearless safety net.`;
+        : `0 stage games yet — expands ${c.playerName}'s late-series Hard Fearless safety net.`;
 
     return {
       rank: idx + 1,
@@ -6894,26 +7105,60 @@ export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null 
 
 export const DDRAGON_VERSION = "16.24.1";
 
-export function getChampionPortraitUrl(champName: string, ddKey?: string): string | null {
+const DD_KEY_EXCEPTIONS: Record<string, string> = {
+  Wukong: "MonkeyKing",
+  "Renata Glasc": "Renata",
+  LeBlanc: "Leblanc",
+  "Bel'Veth": "Belveth",
+  "Cho'Gath": "Chogath",
+  "Kai'Sa": "Kaisa",
+  "Kha'Zix": "Khazix",
+  "Kog'Maw": "KogMaw",
+  "Rek'Sai": "RekSai",
+  "Vel'Koz": "Velkoz",
+  "Nunu & Willump": "Nunu",
+  "Dr. Mundo": "DrMundo",
+  "K'Sante": "KSante",
+  "Jarvan IV": "JarvanIV",
+  "Lee Sin": "LeeSin",
+  "Master Yi": "MasterYi",
+  "Miss Fortune": "MissFortune",
+  "Tahm Kench": "TahmKench",
+  "Twisted Fate": "TwistedFate",
+  "Xin Zhao": "XinZhao",
+  "Aurelion Sol": "AurelionSol",
+};
+
+function resolveChampionDdKey(champName: string, ddKey?: string): string | null {
   const clean = ddKey?.trim();
+  if (clean) return clean;
+  const trimmed = champName?.trim();
+  if (!trimmed) return null;
+  if (DD_KEY_EXCEPTIONS[trimmed]) return DD_KEY_EXCEPTIONS[trimmed];
+  const derived = trimmed.replace(/[^A-Za-z0-9]/g, "");
+  return derived.length > 0 ? derived : null;
+}
+
+export function getChampionPortraitUrl(champName: string, ddKey?: string): string | null {
+  const clean = resolveChampionDdKey(champName, ddKey);
   if (!clean) return null;
   return `/api/art?kind=portrait&key=${clean}&v=${DDRAGON_VERSION}`;
 }
 
 export function getChampionSplashUrl(champName: string, ddKey?: string): string | null {
-  const clean = ddKey?.trim();
+  const clean = resolveChampionDdKey(champName, ddKey);
   if (!clean) return null;
   return `/api/art?kind=splash&key=${clean}&v=${DDRAGON_VERSION}`;
 }
 
 export function getChampionCenteredSplashUrl(champName: string, ddKey?: string): string | null {
-  const clean = ddKey?.trim();
+  const clean = resolveChampionDdKey(champName, ddKey);
   if (!clean) return null;
   return `/api/art?kind=centered&key=${clean}&v=${DDRAGON_VERSION}`;
 }
 
 export function getChampionLoadingUrl(champName: string, ddKey?: string): string | null {
-  const clean = ddKey?.trim();
+  const clean = resolveChampionDdKey(champName, ddKey);
   if (!clean) return null;
   return `/api/art?kind=loading&key=${clean}&v=${DDRAGON_VERSION}`;
 }

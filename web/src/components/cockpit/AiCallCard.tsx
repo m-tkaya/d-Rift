@@ -536,12 +536,22 @@ export const AiCallCard = memo(function AiCallCard({
                   <strong className="text-[#FDA4AF]">{oppLabel}:</strong>{" "}
                   {fiveAxis.executionDifficulty.oppLabel}
                 </span>
-                {fiveAxis.synergyAudit?.ready && (
-                  <span className="rounded-lg bg-[#10B981]/12 border border-[#10B981]/30 px-2 py-0.5 font-mono text-[11px] text-[#6EE7B7] tabular-nums">
-                    5v5 Synergy: {fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
-                    {fiveAxis.synergyAudit.opp.score.toFixed(1)}
-                  </span>
-                )}
+                {fiveAxis.synergyAudit?.ready && (() => {
+                  const synDiff =
+                    fiveAxis.synergyAudit.ours.score - fiveAxis.synergyAudit.opp.score;
+                  const synCls =
+                    synDiff >= 0.5
+                      ? "bg-[#10B981]/12 border-[#10B981]/30 text-[#6EE7B7]"
+                      : synDiff <= -0.5
+                        ? "bg-[#F43F5E]/14 border-[#F43F5E]/35 text-[#FDA4AF]"
+                        : "bg-white/[0.06] border-white/15 text-[#CBD5E1]";
+                  return (
+                    <span className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] tabular-nums ${synCls}`}>
+                      5v5 Synergy: {fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
+                      {fiveAxis.synergyAudit.opp.score.toFixed(1)}
+                    </span>
+                  );
+                })()}
               </div>
               {fiveAxis.redFlags.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
