@@ -112,7 +112,7 @@ export const test = base.extend<{ strictPage: Page }>({
 
 export { expect };
 
-export async function gotoWorkspace(page: Page, ws?: "prep" | "plan" | "draft" | "proof") {
+export async function gotoWorkspace(page: Page, ws?: "prep" | "bo3" | "plan" | "draft" | "proof") {
   const url = ws ? `/?ws=${ws}` : "/";
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await expect(page.locator("header")).toBeVisible();

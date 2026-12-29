@@ -2241,7 +2241,7 @@ export function DraftCockpitView({
         if (bestTarget) {
           return {
             deltaPct: 0,
-            label: `Denies ${bestTarget.player} (${bestTarget.wr}% · ${bestTarget.games}g)`,
+            label: `Denies ${bestTarget.player} (${bestTarget.wr}% · ${bestTarget.games} ${bestTarget.games === 1 ? "game" : "games"})`,
             tone: bestTarget.wr >= 55 && bestTarget.games >= 2 ? "pos" : "neutral",
           };
         }
@@ -2257,7 +2257,7 @@ export function DraftCockpitView({
           if (ownComfort) {
             return {
               deltaPct: -0.5,
-              label: `Own comfort: ${ownComfort.player} (${ownComfort.games}g · ${ownComfort.wr}%)`,
+              label: `Own comfort: ${ownComfort.player} (${ownComfort.games} ${ownComfort.games === 1 ? "game" : "games"} · ${ownComfort.wr}%)`,
               tone: "neg",
             };
           }

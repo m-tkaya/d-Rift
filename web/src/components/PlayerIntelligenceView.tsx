@@ -543,10 +543,10 @@ export function PlayerIntelligenceView({
             tooltip: (() => {
               const parts: string[] = [];
               if (ourPl.xpd14_n !== undefined && ourPl.xpd14_n < ourPl.games) {
-                parts.push(`${ourPl.player_name}: n=${ourPl.xpd14_n}/${ourPl.games}g`);
+                parts.push(`${ourPl.player_name}: n=${ourPl.xpd14_n}/${ourPl.games} games`);
               }
               if (oppPl.xpd14_n !== undefined && oppPl.xpd14_n < oppPl.games) {
-                parts.push(`${oppPl.player_name}: n=${oppPl.xpd14_n}/${oppPl.games}g`);
+                parts.push(`${oppPl.player_name}: n=${oppPl.xpd14_n}/${oppPl.games} games`);
               }
               return parts.length > 0
                 ? `Synchronized XP@14m differential (${parts.join(" · ")})`
@@ -766,7 +766,7 @@ export function PlayerIntelligenceView({
                   className="tactical-btn inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/25 cursor-pointer"
                 >
                   <Film className="h-3 w-3" />
-                  {pe.games}g
+                  {pe.games} {pe.games === 1 ? "game" : "games"}
                 </button>
               </td>
             </tr>
@@ -887,7 +887,7 @@ export function PlayerIntelligenceView({
                         </span>
                       </span>
                       <span
-                        title="KDA · 3+g comfort pool"
+                        title="KDA · 3+ game comfort pool"
                         className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
                       >
                         {pA.avg_kda?.toFixed(1) ?? "—"} KDA · {pA.comfort_count_ge3} pool
@@ -905,7 +905,7 @@ export function PlayerIntelligenceView({
                         </span>
                       </span>
                       <span
-                        title="KDA · 3+g comfort pool"
+                        title="KDA · 3+ game comfort pool"
                         className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
                       >
                         {pB.avg_kda?.toFixed(1) ?? "—"} KDA · {pB.comfort_count_ge3} pool
@@ -964,7 +964,7 @@ export function PlayerIntelligenceView({
                     {ourPl.player_name}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11.5px] sm:text-[12px] text-[#CBD5E1] tabular-nums">
-                    <span>{ourPl.games}g</span>
+                    <span>{ourPl.games} {ourPl.games === 1 ? "game" : "games"}</span>
                     <span className="text-[#34D399] font-semibold">
                       {Math.round(ourPl.win_rate * 100)}% WR
                     </span>
@@ -1008,7 +1008,7 @@ export function PlayerIntelligenceView({
                     <span className="text-[#34D399] font-semibold">
                       {Math.round(oppPl.win_rate * 100)}% WR
                     </span>
-                    <span>{oppPl.games}g</span>
+                    <span>{oppPl.games} {oppPl.games === 1 ? "game" : "games"}</span>
                   </div>
                 </div>
                 {oppTopChamp && (
@@ -1237,14 +1237,14 @@ export function PlayerIntelligenceView({
             <div className="bento-card rounded-[26px] p-5 min-w-0 overflow-hidden">
               <SectionHeading
                 title={`${ourPl.player_name} (${ourTeam.team_name})`}
-                subtitle={`${ourPl.comfort_count_ge3} comfort (3+g) · ${ourPl.played_distinct} distinct · K/D/A ${ourPl.avg_kills}/${ourPl.avg_deaths}/${ourPl.avg_assists}`}
+                subtitle={`${ourPl.comfort_count_ge3} comfort (3+ games) · ${ourPl.played_distinct} distinct · K/D/A ${ourPl.avg_kills}/${ourPl.avg_deaths}/${ourPl.avg_assists}`}
               />
               {renderPoolTable(ourTeam, ourPl)}
             </div>
             <div className="bento-card rounded-[26px] p-5 min-w-0 overflow-hidden">
               <SectionHeading
                 title={`${oppPl.player_name} (${oppTeam.team_name})`}
-                subtitle={`${oppPl.comfort_count_ge3} comfort (3+g) · ${oppPl.played_distinct} distinct · K/D/A ${oppPl.avg_kills}/${oppPl.avg_deaths}/${oppPl.avg_assists}`}
+                subtitle={`${oppPl.comfort_count_ge3} comfort (3+ games) · ${oppPl.played_distinct} distinct · K/D/A ${oppPl.avg_kills}/${oppPl.avg_deaths}/${oppPl.avg_assists}`}
               />
               {renderPoolTable(oppTeam, oppPl)}
             </div>
@@ -1509,7 +1509,7 @@ export function PlayerIntelligenceView({
                       <span className={p.win_rate >= 0.55 ? "text-[#34D399]" : p.win_rate < 0.45 ? "text-[#FB7185]" : "text-[#E4E4E7]"}>
                         {Math.round(p.win_rate * 100)}%
                       </span>{" "}
-                      <span className="text-[10px] text-[#71717A]">({p.games}g)</span>
+                      <span className="text-[10px] text-[#71717A]">({p.games} {p.games === 1 ? "game" : "games"})</span>
                     </td>
                     <td className="py-2 px-2">
                       {p.avg_gd14 !== null ? (
@@ -1858,7 +1858,7 @@ export function PlayerIntelligenceView({
                       ? `${playerEventFilter} — Champion Pool`
                       : "Complete Champion Pool & Match Receipts"
                   }
-                  subtitle={`${inspectedGlobal.player.comfort_count_ge3} comfort (3+g) · ${inspectedGlobal.player.played_distinct} distinct champions · Click any champion for full matches & draft order`}
+                  subtitle={`${inspectedGlobal.player.comfort_count_ge3} comfort (3+ games) · ${inspectedGlobal.player.played_distinct} distinct champions · Click any champion for full matches & draft order`}
                 />
 
                 {filmMode === "full_corpus" &&
@@ -1937,7 +1937,7 @@ export function PlayerIntelligenceView({
                             <td className="py-2 pl-1.5 text-right">
                               <span className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] text-white">
                                 <Film className="h-3 w-3 text-[#60A5FA]" />
-                                {row.games}g
+                                {row.games} {row.games === 1 ? "game" : "games"}
                               </span>
                             </td>
                           </tr>

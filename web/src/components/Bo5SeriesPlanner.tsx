@@ -46,6 +46,7 @@ import {
   computeAllRolePinchSummary,
   computeCoordinatedCompPackages,
   computeMatchupDeepSeriesComparison,
+  computeSeriesGameBlueprints,
   downloadCsvFile,
   downloadTextFile,
   formatBo5SelectionShort,
@@ -64,11 +65,14 @@ import type {
   MapSide,
   PlayerProfile,
   Role,
+  SeriesFormat,
   TeamDossier,
   TeamIndexCard,
 } from "@/lib/types";
 
 interface Bo5SeriesPlannerProps {
+  format?: SeriesFormat;
+  onSwitchFormat?: (next: SeriesFormat) => void;
   teamsList: TeamIndexCard[];
   ourTeam: TeamDossier;
   oppTeam: TeamDossier;
@@ -96,6 +100,8 @@ interface Bo5SeriesPlannerProps {
  * & enemy Phase-1 ban risks with 1-click swaps, inspect Opponent Pool Cliff, and jump into Game k live!
  */
 export function Bo5SeriesPlanner({
+  format = "bo5",
+  onSwitchFormat,
   ourTeam,
   oppTeam,
   ourLineup,
@@ -108,16 +114,23 @@ export function Bo5SeriesPlanner({
   locale,
   onLaunchGameInCockpit,
 }: Bo5SeriesPlannerProps) {
+  const isBo3 = format === "bo3";
+  const numGames = isBo3 ? 3 : 5;
+  const maxTotalBudget = numGames * 10;
+  const maxTeamSlots = numGames * 5;
+  const formatTag = isBo3 ? "Bo3" : "Bo5";
+
   const [editingCell, setEditingCell] = useState<{
     gameIdx: number;
     side: "our" | "opp";
     role: Role;
   } | null>(null);
+  const [inspectedGameIdx, setInspectedGameIdx] = useState<number>(0);
   const [pickerSearch, setPickerSearch] = useState("");
   const [showOppRows, setShowOppRows] = useState(true);
   const [bo5View, setBo5View] = useState<"budget" | "pinch" | "sim">("budget");
   const [pinchSide, setPinchSide] = useState<"opp" | "our">("opp");
-  const [pinchGame, setPinchGame] = useState<number>(4);
+  const [pinchGame, setPinchGame] = useState<number>(isBo3 ? 3 : 4);
   const [pinchRole, setPinchRole] = useState<Role | null>(null);
   const [pinchBanCount, setPinchBanCount] = useState<number>(3);
   const [activeFillStrategy, setActiveFillStrategy] = useState<
@@ -137,9 +150,28 @@ export function Bo5SeriesPlanner({
         model,
         ourLineupOverride: activeOurLineup,
         oppLineupOverride: activeOppLineup,
+        format,
       }),
-    [plans, ourTeam, oppTeam, model, activeOurLineup, activeOppLineup]
+    [plans, ourTeam, oppTeam, model, activeOurLineup, activeOppLineup, format]
   );
+
+  const seriesBlueprint = useMemo(
+    () =>
+      computeSeriesGameBlueprints({
+        plans,
+        ourTeam,
+        oppTeam,
+        ourLineup: activeOurLineup,
+        oppLineup: activeOppLineup,
+        model,
+        format,
+        locale,
+      }),
+    [plans, ourTeam, oppTeam, activeOurLineup, activeOppLineup, model, format, locale]
+  );
+
+  const safeInspectedIdx = Math.min(inspectedGameIdx, Math.max(0, seriesBlueprint.games.length - 1));
+  const inspectedGameBp = seriesBlueprint.games[safeInspectedIdx] ?? null;
 
   const savedComfortStats = useMemo(
     () => countSavedComfortForG45(plans, ourTeam, model, activeOurLineup),
@@ -407,7 +439,10 @@ export function Bo5SeriesPlanner({
     const balancedGames = gameComps.filter((gc) => gc.pickCount === 5 && gc.isBalanced).length;
     const ourCliff = computeFearlessRoleCliff(activeOurLineup, plans);
     const ourShallowest = [...ourCliff].sort(
-      (a, b) => a.totalComfort - b.totalComfort || (a.byGameRemaining[4] ?? 0) - (b.byGameRemaining[4] ?? 0)
+      (a, b) =>
+        a.totalComfort - b.totalComfort ||
+        (a.byGameRemaining[a.byGameRemaining.length - 1] ?? 0) -
+          (b.byGameRemaining[b.byGameRemaining.length - 1] ?? 0)
     )[0];
     return {
       filledOur,
@@ -424,26 +459,37 @@ export function Bo5SeriesPlanner({
   );
 
   const fearlessHeadlineCallout = useMemo(() => {
+    const lateIdx = isBo3 ? 2 : 3;
     const tightestOpp = [...enemyPoolCliff].sort((a, b) => {
       if (a.totalComfort !== b.totalComfort) return a.totalComfort - b.totalComfort;
-      return (a.byGameRemaining[3] ?? 0) - (b.byGameRemaining[3] ?? 0);
+      const aLate = a.byGameRemaining[Math.min(lateIdx, Math.max(0, a.byGameRemaining.length - 1))] ?? 0;
+      const bLate = b.byGameRemaining[Math.min(lateIdx, Math.max(0, b.byGameRemaining.length - 1))] ?? 0;
+      return aLate - bLate;
     })[0];
     if (!tightestOpp) return null;
-    const hitGame = tightestOpp.cliffGame ?? ((tightestOpp.byGameRemaining[3] ?? 9) <= 3 ? 4 : 5);
+    const remLate =
+      tightestOpp.byGameRemaining[Math.min(lateIdx, Math.max(0, tightestOpp.byGameRemaining.length - 1))] ??
+      tightestOpp.totalComfort;
+    const hitGame = isBo3
+      ? Math.min(3, tightestOpp.cliffGame ?? 3)
+      : tightestOpp.cliffGame ?? (remLate <= 3 ? 4 : 5);
     const ourSameRolePl = activeOurLineup[tightestOpp.role];
     const ourAnchor = [...(ourSameRolePl?.pool ?? [])]
       .filter((p) => p.games >= 3)
       .sort((a, b) => b.raw_wr - a.raw_wr || b.games - a.games)[0];
     const g1OurPick = plans[0]?.ourPicks?.[tightestOpp.role];
+    const g3OurPick = plans[2]?.ourPicks?.[tightestOpp.role];
     const g4OurPick = plans[3]?.ourPicks?.[tightestOpp.role];
     const g5OurPick = plans[4]?.ourPicks?.[tightestOpp.role];
     const ourComfortSet = new Set(
       (ourSameRolePl?.pool ?? []).filter((p) => p.games >= 3).map((p) => p.champion)
     );
-    const reservedLateComfort =
-      (g5OurPick && ourComfortSet.has(g5OurPick) && g5OurPick !== g1OurPick ? g5OurPick : null) ??
-      (g4OurPick && ourComfortSet.has(g4OurPick) && g4OurPick !== g1OurPick ? g4OurPick : null) ??
-      (activeFillStrategy === "save_comfort_g45" ? g5OurPick ?? g4OurPick ?? null : null);
+    const reservedLateComfort = isBo3
+      ? (g3OurPick && ourComfortSet.has(g3OurPick) && g3OurPick !== g1OurPick ? g3OurPick : null) ??
+        (activeFillStrategy === "save_comfort_g45" ? g3OurPick ?? null : null)
+      : (g5OurPick && ourComfortSet.has(g5OurPick) && g5OurPick !== g1OurPick ? g5OurPick : null) ??
+        (g4OurPick && ourComfortSet.has(g4OurPick) && g4OurPick !== g1OurPick ? g4OurPick : null) ??
+        (activeFillStrategy === "save_comfort_g45" ? g5OurPick ?? g4OurPick ?? null : null);
     const savedInG45 = Boolean(
       activeFillStrategy === "save_comfort_g45" ||
         (reservedLateComfort && (!g1OurPick || !ourComfortSet.has(g1OurPick)))
@@ -455,28 +501,30 @@ export function Bo5SeriesPlanner({
       oppPlayer: tightestOpp.playerName,
       role: tightestOpp.role,
       totalComfort: tightestOpp.totalComfort,
-      remG4: tightestOpp.byGameRemaining[3] ?? tightestOpp.totalComfort,
+      remG4: remLate,
       hitGame,
       ourPlayer: ourSameRolePl?.player_name ?? roleLabel(tightestOpp.role, locale),
       saveChamp,
       savedInG45,
     };
-  }, [enemyPoolCliff, activeOurLineup, plans, activeFillStrategy, locale]);
+  }, [enemyPoolCliff, activeOurLineup, plans, activeFillStrategy, locale, isBo3]);
 
   const fearlessDirectivePinchByRole = useMemo(() => {
-    if (pinchSide === "opp" && pinchGame === 4 && pinchBanCount === 3) {
+    const targetPinchGame = isBo3 ? 3 : 4;
+    if (pinchSide === "opp" && pinchGame === targetPinchGame && pinchBanCount === 3) {
       return pinchSummaryByRole;
     }
     return computeAllRolePinchSummary({
       team: oppTeam,
       lineup: activeOppLineup,
       plans,
-      gameNumber: 4,
+      gameNumber: targetPinchGame,
       banCount: 3,
       model,
       locale,
     });
   }, [
+    isBo3,
     pinchSide,
     pinchGame,
     pinchBanCount,
@@ -525,11 +573,12 @@ export function Bo5SeriesPlanner({
         model,
         ourLineupOverride: activeOurLineup,
         oppLineupOverride: activeOppLineup,
+        format,
       });
       onChangePlans(mergeSelections(solved.plans));
       setActiveFillStrategy("optimal_hungarian");
       toast.success(
-        `Optimal 25-slot Hungarian Spend/Save/Deny solved (${solved.denyCount} early DENY · ${solved.savedG45Count} SAVE G4–5 · 0 conflicts)`
+        `Optimal ${maxTeamSlots}-slot Hungarian Spend/Save/Deny solved (${solved.denyCount} early DENY · ${solved.savedG45Count} ${isBo3 ? "SAVE G3" : "SAVE G4–5"} · 0 conflicts)`
       );
       return;
     }
@@ -539,14 +588,15 @@ export function Bo5SeriesPlanner({
       oppTeam,
       model,
       activeOurLineup,
-      activeOppLineup
+      activeOppLineup,
+      format
     );
     onChangePlans(mergeSelections(generated));
     setActiveFillStrategy(strategy);
     toast.success(
       strategy === "comfort_first"
-        ? "Bo5 blueprint filled: Comfort First (0 Fearless conflicts)"
-        : "Bo5 blueprint filled: Comfort reserved for Games 4–5"
+        ? `${formatTag} blueprint filled: Comfort First (0 Fearless conflicts)`
+        : `${formatTag} blueprint filled: Comfort reserved for ${isBo3 ? "Game 3 Decider" : "Games 4–5"}`
     );
   };
 
@@ -577,8 +627,9 @@ export function Bo5SeriesPlanner({
     const hadAny = prevPlans.some(
       (gp) => Object.keys(gp.ourPicks).length > 0 || Object.keys(gp.oppExpected).length > 0
     );
+    const clearGameNums = (isBo3 ? [1, 2, 3] : [1, 2, 3, 4, 5]) as Array<1 | 2 | 3 | 4 | 5>;
     onChangePlans(
-      ([1, 2, 3, 4, 5] as const).map((gn) => ({
+      clearGameNums.map((gn) => ({
         gameNumber: gn,
         ourPicks: {},
         oppExpected: {},
@@ -588,7 +639,7 @@ export function Bo5SeriesPlanner({
     setEditingCell(null);
     setActiveFillStrategy(null);
     if (hadAny) {
-      toast.info("5-game Bo5 blueprint cleared", {
+      toast.info(`${numGames}-game ${formatTag} blueprint cleared`, {
         id: "bo5-clear",
         duration: 7000,
         action: {
@@ -654,13 +705,13 @@ export function Bo5SeriesPlanner({
     });
   };
 
-  // Multi-lane coordinated 2-4 slot comp packages for the first game with issues (or Game 3 default)
+  // Multi-lane coordinated 2-4 slot comp packages for the first game with issues (or final game default)
   const targetPackageGameIdx = useMemo(() => {
-    const firstIssue = issues.find((it) => it.gameNumber >= 1 && it.gameNumber <= 5);
+    const firstIssue = issues.find((it) => it.gameNumber >= 1 && it.gameNumber <= numGames);
     if (firstIssue) return firstIssue.gameNumber - 1;
     const firstWarnIdx = gameComps.findIndex((gc) => gc.warnings.length > 0);
-    return firstWarnIdx >= 0 ? firstWarnIdx : 2;
-  }, [issues, gameComps]);
+    return firstWarnIdx >= 0 ? firstWarnIdx : Math.min(2, numGames - 1);
+  }, [issues, gameComps, numGames]);
 
   const bo5CoordinatedPackages = useMemo(() => {
     const gp = plans[targetPackageGameIdx];
@@ -720,12 +771,18 @@ export function Bo5SeriesPlanner({
     return Object.values(model.champions)
       .filter((c) => {
         if (q) return c.name.toLowerCase().includes(q);
-        return poolMap.has(c.name) || (c.role_probs[editingCell.role] ?? 0) >= 0.18;
+        return (
+          poolMap.has(c.name) ||
+          ((c.role_probs[editingCell.role] ?? 0) >= 0.35 && c.pro_picks >= 5)
+        );
       })
       .sort((a, b) => {
         const pa = poolMap.get(a.name)?.games ?? 0;
         const pb = poolMap.get(b.name)?.games ?? 0;
         if (pa !== pb) return pb - pa;
+        const rolePresA = a.patch_presence * (a.role_probs[editingCell.role] ?? 0);
+        const rolePresB = b.patch_presence * (b.role_probs[editingCell.role] ?? 0);
+        if (Math.abs(rolePresB - rolePresA) > 1e-4) return rolePresB - rolePresA;
         return b.patch_presence - a.patch_presence;
       })
       .slice(0, 24)
@@ -758,11 +815,45 @@ export function Bo5SeriesPlanner({
           />
         )}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
             <h1 className="font-broadcast text-[22px] sm:text-[28px] font-extrabold uppercase tracking-[-0.015em] text-white leading-none">
-              {t(locale, "planner_title")}
+              {isBo3 ? "BO3 HARD FEARLESS SERIES BLUEPRINT" : t(locale, "planner_title")}
             </h1>
-            <p className="text-[12px] text-[#94A3B8] hidden md:inline">{t(locale, "planner_subtitle")}</p>
+            {onSwitchFormat && (
+              <div
+                role="group"
+                aria-label="Series format"
+                className="inline-flex items-center rounded-lg border border-white/15 bg-black/40 p-0.5 font-mono text-[10.5px]"
+              >
+                <button
+                  type="button"
+                  aria-pressed={isBo3}
+                  data-testid="series-format-bo3-btn"
+                  onClick={() => onSwitchFormat("bo3")}
+                  className={`rounded-md px-2 py-0.5 font-bold cursor-pointer transition-colors ${
+                    isBo3 ? "bg-[#38BDF8] text-[#05070B]" : "text-[#94A3B8] hover:text-white"
+                  }`}
+                >
+                  Bo3 · 3 Games
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!isBo3}
+                  data-testid="series-format-bo5-btn"
+                  onClick={() => onSwitchFormat("bo5")}
+                  className={`rounded-md px-2 py-0.5 font-bold cursor-pointer transition-colors ${
+                    !isBo3 ? "bg-[#38BDF8] text-[#05070B]" : "text-[#94A3B8] hover:text-white"
+                  }`}
+                >
+                  Bo5 · 5 Games
+                </button>
+              </div>
+            )}
+            <p className="text-[12px] text-[#94A3B8] hidden xl:inline">
+              {isBo3
+                ? "Budget 3 games of unique champions (30/30) with predicted Phase-1 bans, live Game Win% & Game 3 decider prep."
+                : t(locale, "planner_subtitle")}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -775,7 +866,9 @@ export function Bo5SeriesPlanner({
             </div>
             <span className="bento-glass rounded-full px-3 py-1 font-mono text-[11px] text-[#CBD5E1] tabular-nums">
               {`${t(locale, "unique_champions_budgeted")}: `}
-              <strong className="text-[#38BDF8] font-bold">{totalUniquePlanned}/50</strong>
+              <strong className="text-[#38BDF8] font-bold">
+                {totalUniquePlanned}/{maxTotalBudget}
+              </strong>
             </span>
           </div>
         </div>
@@ -791,26 +884,26 @@ export function Bo5SeriesPlanner({
                 </strong>{" "}
                 {fearlessHeadlineCallout.totalComfort === 0 ? (
                   <>
-                    has 0 proven 3+g picks in this dataset — prioritize flexible comfort comps.
+                    has 0 proven 3+ game picks in this dataset — prioritize flexible comfort comps.
                   </>
                 ) : (
                   <>
-                    comfort thins by Game {fearlessHeadlineCallout.hitGame} (
-                    {fearlessHeadlineCallout.totalComfort} → {fearlessHeadlineCallout.remG4} left by G4).
+                    comfort thins by Game {isBo3 ? Math.min(3, fearlessHeadlineCallout.hitGame) : fearlessHeadlineCallout.hitGame} (
+                    {fearlessHeadlineCallout.totalComfort} → {fearlessHeadlineCallout.remG4} left by {isBo3 ? "G3" : "G4"}).
                     {fearlessHeadlineCallout.saveChamp && (
                       <>
                         {" "}
                         {fearlessHeadlineCallout.savedInG45 ? (
                           <>
-                            <strong className="text-[#6EE7B7]">{fearlessHeadlineCallout.saveChamp}</strong> reserved for G4–5
-                            {activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0
+                            <strong className="text-[#6EE7B7]">{fearlessHeadlineCallout.saveChamp}</strong> reserved for {isBo3 ? "Game 3" : "G4–5"}
+                            {activeFillStrategy === "save_comfort_g45" && !isBo3 && savedComfortStats.reservedTotal > 0
                               ? ` (${savedComfortStats.savedCount}/${savedComfortStats.reservedTotal})`
                               : ""}
                             .
                           </>
                         ) : (
                           <>
-                            Save <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> for G4–5.
+                            Save <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> for {isBo3 ? "Game 3" : "G4–5"}.
                           </>
                         )}
                       </>
@@ -832,12 +925,12 @@ export function Bo5SeriesPlanner({
             >
               <Activity className="h-3 w-3 text-[#38BDF8]" />
               <span>
-                G1→G5 Pool {monteCarloErosion.games[0]?.totalComfortMedian ?? 0}→
-                {monteCarloErosion.games[4]?.totalComfortMedian ?? 0}
+                {isBo3 ? "G1→G3" : "G1→G5"} Pool {monteCarloErosion.games[0]?.totalComfortMedian ?? 0}→
+                {monteCarloErosion.games[isBo3 ? 2 : 4]?.totalComfortMedian ?? 0}
               </span>
               {topThinIceRole && (
                 <span className="text-[#FCA5A5]">
-                  · G4–5 Risk: {topThinIceRole.playerName} {Math.round(topThinIceRole.thinPickRiskPct)}% thin
+                  · {isBo3 ? "G3" : "G4–5"} Risk: {topThinIceRole.playerName} {Math.round(topThinIceRole.thinPickRiskPct)}% thin
                 </span>
               )}
               <span className="text-[#6EE7B7]">
@@ -883,8 +976,8 @@ export function Bo5SeriesPlanner({
                   activeFillStrategy === "save_comfort_g45" ? "text-[#7C3AED]" : "text-[#38BDF8]"
                 }`}
               />
-              <span>Save for Games 4–5</span>
-              {activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0 && (
+              <span>{isBo3 ? "Save Anchor for Game 3" : "Save for Games 4–5"}</span>
+              {activeFillStrategy === "save_comfort_g45" && !isBo3 && savedComfortStats.reservedTotal > 0 && (
                 <span className="rounded-full bg-[#7C3AED]/15 px-1.5 py-px font-mono text-[10px] font-bold text-[#6D28D9] tabular-nums">
                   {savedComfortStats.savedCount}/{savedComfortStats.reservedTotal}
                 </span>
@@ -894,7 +987,7 @@ export function Bo5SeriesPlanner({
               type="button"
               aria-pressed={activeFillStrategy === "optimal_hungarian"}
               onClick={() => handleAutoFill("optimal_hungarian")}
-              title="Exact 25-slot Kuhn-Munkres (Hungarian) linear assignment balancing early DENY burns against Game 4–5 comfort insurance."
+              title={`Exact ${maxTeamSlots}-slot Kuhn-Munkres (Hungarian) linear assignment balancing early DENY burns against ${isBo3 ? "Game 3 decider" : "Game 4–5"} comfort insurance.`}
               className={`tactical-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] cursor-pointer ${
                 activeFillStrategy === "optimal_hungarian"
                   ? "bg-[#10B981] font-bold text-[#05070B] shadow-sm hover:bg-[#34D399]"
@@ -932,8 +1025,8 @@ export function Bo5SeriesPlanner({
                   .toLowerCase()
                   .replace(/[^a-z0-9]+/g, "-")
                   .replace(/^-|-$/g, "");
-                downloadCsvFile(csv, `d-rift-bo5-${slug}.csv`);
-                toast.success("5-game Bo5 Series Plan exported to CSV (Excel-ready).", {
+                downloadCsvFile(csv, `d-rift-${format}-${slug}.csv`);
+                toast.success(`${numGames}-game ${formatTag} Series Plan exported to CSV (Excel-ready).`, {
                   id: "bo5-csv",
                   duration: 2200,
                 });
@@ -956,7 +1049,7 @@ export function Bo5SeriesPlanner({
                   .toLowerCase()
                   .replace(/[^a-z0-9]+/g, "-")
                   .replace(/^-|-$/g, "");
-                downloadTextFile(dsl, `${slug}-bo5.drift`, "text/plain;charset=utf-8;");
+                downloadTextFile(dsl, `${slug}-${format}.drift`, "text/plain;charset=utf-8;");
                 toast.success("Exported .drift DSL — open in JetBrains IDE for live PSI linting & Alt+Enter fixes.", {
                   id: "bo5-drift-dsl",
                   duration: 2400,
@@ -997,7 +1090,7 @@ export function Bo5SeriesPlanner({
             ).length;
             return (
               [
-                ["budget", "Series Budget (G1–5)", `${plans.length * 5} slots`],
+                ["budget", `Series Budget (G1–${numGames})`, `${plans.length * 5} slots`],
                 [
                   "pinch",
                   "Role Pinch & Pool Cliff",
@@ -1048,30 +1141,38 @@ export function Bo5SeriesPlanner({
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
               <div>
                 <h2 className="font-display text-[15px] font-bold text-[#0F172A]">
-                  {ourTeam.team_name} — 5-Game Lane Budget
+                  {ourTeam.team_name} — {numGames}-Game Lane Budget
                 </h2>
                 <p className="text-[11.5px] text-[#64748B]">
-                  Click any cell to swap, or jump into Game k with prior games burned ·{" "}
+                  Click any cell to swap or click G1–G{numGames} to inspect bans, Win% &amp; comp clash below ·{" "}
                   <span className="font-mono text-[10.5px]">
                     <strong className="text-[#B45309]">STEAL</strong> = early burn to deny opp ·{" "}
-                    <strong className="text-[#6D28D9]">SAVE</strong> = G4–5 anchor ·{" "}
+                    <strong className="text-[#6D28D9]">SAVE</strong> = {isBo3 ? "G3 decider" : "G4–5"} anchor ·{" "}
                     <strong className="text-[#475569]">SPEND</strong> = stage staple
                   </span>
                 </p>
               </div>
               <span className="lg:hidden font-mono text-[10px] font-semibold text-[#64748B]">
-                Swipe → Games 3–5
+                Swipe → {isBo3 ? "Game 3" : "Games 3–5"}
               </span>
             </div>
 
-            <div className="min-w-[640px]">
-              {/* Compact Single-Row Column Headers (Game 1..5) */}
-              <div className="grid grid-cols-[118px_repeat(5,1fr)] gap-1.5 mb-1.5">
+            <div className={isBo3 ? "min-w-[480px]" : "min-w-[640px]"}>
+              {/* Compact Single-Row Column Headers (Game 1..N) */}
+              <div
+                className={`grid gap-1.5 mb-1.5 ${
+                  isBo3 ? "grid-cols-[118px_repeat(3,1fr)]" : "grid-cols-[118px_repeat(5,1fr)]"
+                }`}
+              >
                 <div className="font-mono text-[10px] uppercase tracking-wider text-[#64748B] self-end pb-1">
                   Lane / Starter
                 </div>
                 {plans.map((gp, gi) => {
                   const gc = gameComps[gi];
+                  const gbp = seriesBlueprint.games[gi];
+                  const isInspected = safeInspectedIdx === gi;
+                  const reachPct = Math.round((seriesBlueprint.outcomeProbs.reachProbs[gi] ?? 1) * 100);
+                  const winPct = gbp ? Math.round(gbp.winProb * 100) : null;
                   const sel = resolveBo5GameSelection(gp);
                   const ourCell = getSideOrderMatrixCell(ourTeam, sel.ourMapSide, sel.ourIsFirstPick);
                   const oppCell = getSideOrderMatrixCell(
@@ -1082,40 +1183,60 @@ export function Bo5SeriesPlanner({
                   const ourWrNote =
                     ourCell.wrPct !== null
                       ? `${ourCell.wrPct}% (${ourCell.wins}-${ourCell.losses})`
-                      : "0g";
+                      : "0 games";
                   const oppWrNote =
                     oppCell.wrPct !== null
                       ? `${oppCell.wrPct}% (${oppCell.wins}-${oppCell.losses})`
-                      : "0g";
+                      : "0 games";
                   const selTooltip = `Game ${gp.gameNumber} First Selection: ${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)} · ${ourTeam.team_name} ${ourWrNote} vs ${oppTeam.team_name} ${formatBo5SelectionShort(sel.ourMapSide === "blue" ? "red" : "blue", !sel.ourIsFirstPick)} ${oppWrNote}. Click B/R or FP/SP independently.`;
-                  const stageEdgeCls =
-                    gi === 4
-                      ? "border-t-2 border-t-[#FB7185] shadow-[0_-4px_18px_-8px_rgba(244,63,94,0.45)]"
-                      : gi === 3
-                        ? "border-t-2 border-t-[#F59E0B]"
-                        : gi === 2
-                          ? "border-t-2 border-t-[#A78BFA]"
-                          : "border-t-2 border-t-[#38BDF8]/70";
+                  const isDecider = gi === numGames - 1;
+                  const stageEdgeCls = isDecider
+                    ? "border-t-2 border-t-[#FB7185] shadow-[0_-4px_18px_-8px_rgba(244,63,94,0.45)]"
+                    : gi === 3
+                      ? "border-t-2 border-t-[#F59E0B]"
+                      : gi === 2
+                        ? "border-t-2 border-t-[#A78BFA]"
+                        : "border-t-2 border-t-[#38BDF8]/70";
                   return (
                     <div
                       key={gp.gameNumber}
-                      className={`studio-tile min-w-0 overflow-hidden flex flex-col gap-1 rounded-xl px-1.5 py-1.5 ${stageEdgeCls}`}
+                      onClick={() => setInspectedGameIdx(gi)}
+                      className={`studio-tile min-w-0 overflow-hidden flex flex-col gap-1 rounded-xl px-1.5 py-1.5 cursor-pointer transition-all ${stageEdgeCls} ${
+                        isInspected ? "ring-1 ring-[#38BDF8]/70 bg-[#38BDF8]/[0.06]" : ""
+                      }`}
                     >
                       <div className="flex items-center justify-between gap-1 min-w-0">
-                        <span className="inline-flex items-center gap-0.5 font-broadcast text-[14px] font-bold uppercase tracking-wide text-white leading-none shrink-0">
+                        <span className="inline-flex items-center gap-1 font-broadcast text-[14px] font-bold uppercase tracking-wide text-white leading-none shrink-0">
                           <span>G{gp.gameNumber}</span>
-                          {gi === 4 && (
+                          {winPct !== null && (
                             <span
-                              title="Game 5 Decider (Silver Scrapes — 40 prior picks burned)"
-                              className="rounded bg-[#F43F5E]/20 px-1 py-px font-mono text-[7.5px] font-bold tracking-wider text-[#FDA4AF] cursor-help"
+                              title={`Live symmetric Game ${gp.gameNumber} Win% (${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)} · P(Reach G${gp.gameNumber}) ${reachPct}%)`}
+                              className={`rounded px-1 py-px font-mono text-[8.5px] font-bold tabular-nums ${
+                                winPct >= 52
+                                  ? "bg-[#10B981]/20 text-[#6EE7B7]"
+                                  : winPct <= 48
+                                    ? "bg-[#F43F5E]/20 text-[#FDA4AF]"
+                                    : "bg-white/[0.1] text-[#E2E8F0]"
+                              }`}
                             >
-                              FINAL
+                              {winPct}%
+                            </span>
+                          )}
+                          {isDecider && (
+                            <span
+                              title={`Game ${numGames} Decider (${(numGames - 1) * 10} prior picks burned · P(Reach) ${reachPct}%)`}
+                              className="rounded bg-[#F43F5E]/20 px-1 py-px font-mono text-[7px] font-bold tracking-wider text-[#FDA4AF] cursor-help"
+                            >
+                              {isBo3 ? "G3" : "FINAL"}
                             </span>
                           )}
                         </span>
                         <button
                           type="button"
-                          onClick={() => handleLaunchGame(gp.gameNumber)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleLaunchGame(gp.gameNumber);
+                          }}
                           title={`Open Game ${gp.gameNumber} in Live Draft (${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)}) with Games 1–${gp.gameNumber - 1} auto-burned`}
                           className="tactical-btn inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 rounded-full border border-[#38BDF8]/55 bg-[#38BDF8]/22 px-1.5 py-0.5 text-[9.5px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
                         >
@@ -1124,7 +1245,11 @@ export function Bo5SeriesPlanner({
                         </button>
                       </div>
                       <div className="flex items-center justify-between gap-1 min-w-0">
-                        <div className="inline-flex items-center gap-0.5 shrink-0" title={selTooltip}>
+                        <div
+                          className="inline-flex items-center gap-0.5 shrink-0"
+                          title={selTooltip}
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <button
                             type="button"
                             data-testid={`bo5-g${gp.gameNumber}-side-btn`}
@@ -1196,7 +1321,9 @@ export function Bo5SeriesPlanner({
                   return (
                     <div
                       key={r}
-                      className="grid grid-cols-[118px_repeat(5,1fr)] gap-1.5 items-stretch"
+                      className={`grid gap-1.5 items-stretch ${
+                        isBo3 ? "grid-cols-[118px_repeat(3,1fr)]" : "grid-cols-[118px_repeat(5,1fr)]"
+                      }`}
                     >
                       {/* Lane Label */}
                       <div className="studio-tile rounded-xl px-2.5 py-1 flex flex-col justify-center">
@@ -1422,10 +1549,17 @@ export function Bo5SeriesPlanner({
                           <div className="truncate text-[11.5px] font-semibold text-white">
                             {champ.name}
                           </div>
-                          <div className="font-mono text-[9.5px] text-[#94A3B8]">
+                          <div
+                            title={
+                              poolEntry
+                                ? `${poolEntry.wins}W–${poolEntry.games - poolEntry.wins}L (${poolEntry.games} ${poolEntry.games === 1 ? "game" : "games"})`
+                                : `Active patch Pick + Ban presence: ${Math.round(champ.patch_presence * 100)}% (${Math.round(champ.patch_pick_rate * 100)}% pick · ${Math.round(champ.patch_ban_rate * 100)}% ban)`
+                            }
+                            className="font-mono text-[9.5px] text-[#94A3B8]"
+                          >
                             {poolEntry
-                              ? `${poolEntry.games}g · ${Math.round(poolEntry.raw_wr * 100)}%`
-                              : `${Math.round(champ.patch_presence * 100)}% meta`}
+                              ? `${poolEntry.games} ${poolEntry.games === 1 ? "game" : "games"} · ${Math.round(poolEntry.raw_wr * 100)}%`
+                              : `${Math.round(champ.patch_presence * 100)}% P+B`}
                           </div>
                         </div>
                       </button>
@@ -1435,6 +1569,441 @@ export function Bo5SeriesPlanner({
               </StageReveal>
             )}
           </div>
+          )}
+
+          {/* NEW: Interactive Per-Game Comp Story, Predicted Phase-1 Bans (6), Series Odds & Plan-B Pivot */}
+          {bo5View === "budget" && inspectedGameBp && (
+            <section
+              data-testid="series-game-blueprint-panel"
+              className="bento-card rounded-2xl p-4 space-y-3.5"
+            >
+              {/* Top Bar: Series Win% + Exact Scoreline Odds + Game Selector Tabs */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.08] pb-3">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <div className="inline-flex items-center gap-1.5">
+                    <Target className="h-4 w-4 text-[#38BDF8] shrink-0" />
+                    <h3 className="font-display text-[14.5px] font-bold text-white">
+                      {formatTag} Series Odds &amp; Game {inspectedGameBp.gameNumber} Deep-Dive
+                    </h3>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-bold tabular-nums ${
+                      seriesBlueprint.outcomeProbs.seriesWinProb >= 0.5
+                        ? "border border-[#10B981]/40 bg-[#10B981]/15 text-[#6EE7B7]"
+                        : "border border-[#F43F5E]/40 bg-[#F43F5E]/15 text-[#FDA4AF]"
+                    }`}
+                  >
+                    P(Win {formatTag}): {(seriesBlueprint.outcomeProbs.seriesWinProb * 100).toFixed(1)}%
+                  </span>
+                  <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-[#CBD5E1] tabular-nums">
+                    E[Games] {seriesBlueprint.outcomeProbs.expectedGames.toFixed(2)}
+                  </span>
+                </div>
+
+                {/* Exact Markov Series Scorelines (2-0 / 2-1 / 1-2 / 0-2 or 3-0..0-3) */}
+                <div className="flex flex-wrap items-center gap-1 font-mono text-[10px] tabular-nums">
+                  {seriesBlueprint.outcomeProbs.scoreLines.map((sl) => (
+                    <span
+                      key={sl.score}
+                      className={`rounded-md border px-1.5 py-0.5 ${
+                        sl.side === "ours"
+                          ? "border-[#10B981]/30 bg-[#10B981]/10 text-[#6EE7B7]"
+                          : "border-[#F43F5E]/25 bg-[#F43F5E]/10 text-[#FDA4AF]"
+                      }`}
+                    >
+                      {sl.score}: <strong>{Math.round(sl.prob * 100)}%</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Game Selector Strip (G1..G3 or G1..G5) */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div role="tablist" aria-label="Inspect planned game" className="inline-flex flex-wrap items-center gap-1">
+                  {seriesBlueprint.games.map((gb, idx) => {
+                    const active = idx === safeInspectedIdx;
+                    const hasBanThreat = gb.oppPredictedBans.some((b) => Boolean(b.threatensPlannedRole));
+                    const reachPct = Math.round((seriesBlueprint.outcomeProbs.reachProbs[idx] ?? 1) * 100);
+                    return (
+                      <button
+                        key={`inspect-g-${gb.gameNumber}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        data-testid={`series-blueprint-tab-g${gb.gameNumber}`}
+                        onClick={() => setInspectedGameIdx(idx)}
+                        className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold cursor-pointer tabular-nums ${
+                          active
+                            ? "border-[#38BDF8] bg-[#38BDF8]/18 text-white"
+                            : "border-white/10 bg-white/[0.03] text-[#94A3B8] hover:border-white/25 hover:text-white"
+                        }`}
+                      >
+                        <span>Game {gb.gameNumber}</span>
+                        <span
+                          className={`rounded px-1 py-px text-[9.5px] font-bold ${
+                            gb.winProb >= 0.52
+                              ? "bg-[#10B981]/20 text-[#6EE7B7]"
+                              : gb.winProb <= 0.48
+                                ? "bg-[#F43F5E]/20 text-[#FDA4AF]"
+                                : "bg-white/10 text-[#CBD5E1]"
+                          }`}
+                        >
+                          {Math.round(gb.winProb * 100)}%
+                        </span>
+                        {idx >= (isBo3 ? 2 : 3) && (
+                          <span className="text-[9px] text-[#94A3B8]">P:{reachPct}%</span>
+                        )}
+                        {hasBanThreat && (
+                          <span
+                            title="One of our planned picks is in opponent's predicted Phase-1 bans"
+                            className="h-2 w-2 rounded-full bg-amber-400"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
+                  <span>
+                    {formatBo5SelectionShort(inspectedGameBp.ourMapSide, inspectedGameBp.ourIsFirstPick)}
+                  </span>
+                  <span>·</span>
+                  <span>{inspectedGameBp.priorBurnedCount} prior Fearless burned</span>
+                  <span>·</span>
+                  <span
+                    className={
+                      inspectedGameBp.netDraftEdgePct >= 0 ? "text-[#6EE7B7] font-semibold" : "text-[#FDA4AF] font-semibold"
+                    }
+                  >
+                    Draft Δ {inspectedGameBp.netDraftEdgePct >= 0 ? "+" : ""}
+                    {inspectedGameBp.netDraftEdgePct.toFixed(1)}
+                    <Pp />
+                  </span>
+                </div>
+              </div>
+
+              {/* 3-Column Deep Tactical Card: Predicted 6 Bans | 5v5 Comp Story & 5-Axis | Enemy Threat & Plan-B Pivot */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                {/* Col 1 (4 cols): Predicted Phase-1 Bans (Our 3 + Opp 3) */}
+                <div className="lg:col-span-4 rounded-xl border border-white/[0.08] bg-black/30 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                      <Ban className="h-3 w-3 text-[#FB7185]" />
+                      <span>Predicted Phase-1 Bans (G{inspectedGameBp.gameNumber})</span>
+                    </span>
+                    <span className="font-mono text-[9px] text-[#64748B]">V4.4 · 64.7% Top-5</span>
+                  </div>
+
+                  {/* Our 3 Target Bans */}
+                  <div className="space-y-1">
+                    <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-[#7DD3FC]">
+                      Our 3 Target Bans vs {oppTeam.team_name}
+                    </div>
+                    <div className="space-y-1">
+                      {inspectedGameBp.ourPredictedBans.map((b) => (
+                        <div
+                          key={`our-ban-${b.champion}`}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-white/[0.03] px-2 py-1"
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <ChampAvatar
+                              name={b.champion}
+                              ddKey={model.champions[b.champion]?.dd_key}
+                              size="xs"
+                              banned
+                              className="!h-5 !w-5"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-[11.5px] font-bold text-white leading-tight">
+                                {b.champion}
+                              </div>
+                              <div className="truncate text-[9.5px] text-[#94A3B8] leading-tight">
+                                {b.reason}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums">
+                            {b.probabilityPct}%
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Opp's 3 Predicted Bans vs Us */}
+                  <div className="space-y-1 pt-1 border-t border-white/[0.07]">
+                    <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-[#FDA4AF]">
+                      {oppTeam.team_name}&apos;s 3 Likely Bans vs Us
+                    </div>
+                    <div className="space-y-1">
+                      {inspectedGameBp.oppPredictedBans.map((b) => (
+                        <div
+                          key={`opp-ban-${b.champion}`}
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-2 py-1 ${
+                            b.threatensPlannedRole
+                              ? "border-amber-400/45 bg-amber-500/[0.1]"
+                              : "border-white/[0.07] bg-white/[0.03]"
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <ChampAvatar
+                              name={b.champion}
+                              ddKey={model.champions[b.champion]?.dd_key}
+                              size="xs"
+                              banned
+                              className="!h-5 !w-5"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1">
+                                <span className="truncate text-[11.5px] font-bold text-white leading-tight">
+                                  {b.champion}
+                                </span>
+                                {b.threatensPlannedRole && (
+                                  <span className="shrink-0 rounded bg-amber-400/25 px-1 py-px font-mono text-[8.5px] font-bold text-amber-200">
+                                    Hits our {roleLabel(b.threatensPlannedRole, locale)}!
+                                  </span>
+                                )}
+                              </div>
+                              <div className="truncate text-[9.5px] text-[#94A3B8] leading-tight">
+                                {b.reason}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-mono text-[10px] font-semibold text-[#FDA4AF] tabular-nums">
+                            {b.probabilityPct}%
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Col 2 (5 cols): 5v5 Comp Story, Win Condition Clash & 5-Axis Metrics */}
+                <div className="lg:col-span-5 rounded-xl border border-white/[0.08] bg-black/30 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                      <Sparkles className="h-3 w-3 text-[#A78BFA]" />
+                      <span>Comp Story &amp; Win Condition</span>
+                    </span>
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${
+                        inspectedGameBp.clockOwner === "ours"
+                          ? "bg-[#10B981]/18 text-[#6EE7B7]"
+                          : inspectedGameBp.clockOwner === "opp"
+                            ? "bg-[#F43F5E]/18 text-[#FDA4AF]"
+                            : "bg-white/10 text-[#CBD5E1]"
+                      }`}
+                    >
+                      {inspectedGameBp.clockOwner === "ours"
+                        ? "Late Clock: Ours"
+                        : inspectedGameBp.clockOwner === "opp"
+                          ? "Late Clock: Opp"
+                          : "Even Scaling Clock"}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="rounded-md border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-0.5 font-semibold text-[#E0F2FE]">
+                      {inspectedGameBp.ourIdentity.label} ({inspectedGameBp.ourIdentity.spikeWindow})
+                    </span>
+                    <span className="text-[#64748B] font-mono text-[10px]">vs</span>
+                    <span className="rounded-md border border-[#F43F5E]/35 bg-[#F43F5E]/12 px-2 py-0.5 font-semibold text-[#FECDD3]">
+                      {inspectedGameBp.oppIdentity.label}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="text-[12px] font-semibold text-white leading-snug">
+                      {inspectedGameBp.winCondHeadline}
+                    </p>
+                    <p className="text-[11px] text-[#CBD5E1] leading-snug">
+                      {inspectedGameBp.clashPlan}
+                    </p>
+                  </div>
+
+                  {/* Compact 5-Axis + Synergy + Combat Snapshot */}
+                  {inspectedGameBp.fiveAxis.ready && (
+                    <div className="space-y-1.5 pt-1 border-t border-white/[0.07]">
+                      <div className="grid grid-cols-5 gap-1 font-mono text-[9.5px] tabular-nums">
+                        {inspectedGameBp.fiveAxis.axes.map((ax) => (
+                          <div
+                            key={ax.key}
+                            className="rounded-lg border border-white/[0.07] bg-white/[0.025] px-1.5 py-1 text-center"
+                          >
+                            <div className="truncate text-[8.5px] uppercase text-[#94A3B8]">
+                              {ax.key === "prio"
+                                ? "Prio"
+                                : ax.key === "frontline"
+                                  ? "Front"
+                                  : ax.key === "engage"
+                                    ? "Engage"
+                                    : ax.key === "range"
+                                      ? "Range"
+                                      : "Scale"}
+                            </div>
+                            <div className="mt-0.5 font-bold">
+                              <span
+                                className={
+                                  ax.winner === "ours"
+                                    ? "text-[#6EE7B7]"
+                                    : ax.winner === "opp"
+                                      ? "text-[#94A3B8]"
+                                      : "text-white"
+                                }
+                              >
+                                {ax.ourScore.toFixed(1)}
+                              </span>
+                              <span className="text-[#475569]">/</span>
+                              <span
+                                className={
+                                  ax.winner === "opp" ? "text-[#FDA4AF]" : "text-[#94A3B8]"
+                                }
+                              >
+                                {ax.oppScore.toFixed(1)}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] tabular-nums">
+                        {inspectedGameBp.fiveAxis.synergyAudit?.ready && (
+                          <span className="rounded bg-[#10B981]/14 border border-[#10B981]/30 px-1.5 py-0.5 text-[#6EE7B7]">
+                            5v5 Syn {inspectedGameBp.fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
+                            {inspectedGameBp.fiveAxis.synergyAudit.opp.score.toFixed(1)}
+                          </span>
+                        )}
+                        {inspectedGameBp.fiveAxis.combatMatrix && (
+                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[#CBD5E1]">
+                            Peel {inspectedGameBp.fiveAxis.combatMatrix.ourPeel.toFixed(1)} vs{" "}
+                            {inspectedGameBp.fiveAxis.combatMatrix.oppPeel.toFixed(1)}
+                          </span>
+                        )}
+                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[#CBD5E1]">
+                          AD {inspectedGameBp.fiveAxis.ourDamage.ad} · AP {inspectedGameBp.fiveAxis.ourDamage.ap} · Tank{" "}
+                          {inspectedGameBp.fiveAxis.ourDamage.tank}
+                        </span>
+                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[#94A3B8]">
+                          {inspectedGameBp.ourExecutionLabel}
+                        </span>
+                      </div>
+
+                      {inspectedGameBp.fiveAxis.synergyAudit?.ours.highlights &&
+                        inspectedGameBp.fiveAxis.synergyAudit.ours.highlights.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {inspectedGameBp.fiveAxis.synergyAudit.ours.highlights
+                              .slice(0, 3)
+                              .map((hl) => (
+                                <span
+                                  key={hl}
+                                  className="rounded-md border border-[#38BDF8]/25 bg-[#38BDF8]/[0.08] px-1.5 py-0.5 text-[10px] text-[#BAE6FD]"
+                                >
+                                  ✦ {hl}
+                                </span>
+                              ))}
+                          </div>
+                        )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Col 3 (3 cols): Enemy Threat Watch & Plan-B Ban Contingency */}
+                <div className="lg:col-span-3 rounded-xl border border-white/[0.08] bg-black/30 p-3 flex flex-col justify-between gap-2.5">
+                  <div className="space-y-2.5">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                      <ShieldAlert className="h-3 w-3 text-amber-300" />
+                      <span>Enemy Watch &amp; Plan B</span>
+                    </span>
+
+                    {inspectedGameBp.enemyTopThreat && (
+                      <div className="rounded-lg border border-[#F43F5E]/25 bg-[#F43F5E]/[0.06] p-2 space-y-1">
+                        <div className="font-mono text-[9px] font-bold uppercase text-[#FDA4AF]">
+                          Key {oppTeam.team_name} Threat
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <ChampAvatar
+                            name={inspectedGameBp.enemyTopThreat.champion}
+                            ddKey={model.champions[inspectedGameBp.enemyTopThreat.champion]?.dd_key}
+                            size="xs"
+                            className="!h-6 !w-6"
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate text-[11.5px] font-bold text-white leading-tight">
+                              {inspectedGameBp.enemyTopThreat.champion}
+                            </div>
+                            <div className="truncate font-mono text-[9.5px] text-[#CBD5E1]">
+                              {inspectedGameBp.enemyTopThreat.playerName} ({roleLabel(inspectedGameBp.enemyTopThreat.role, locale)})
+                              {inspectedGameBp.enemyTopThreat.games > 0
+                                ? ` · ${inspectedGameBp.enemyTopThreat.games} ${inspectedGameBp.enemyTopThreat.games === 1 ? "game" : "games"} (${inspectedGameBp.enemyTopThreat.wrPct}%)`
+                                : " · Meta"}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {inspectedGameBp.contingencyPivot ? (
+                      <div className="rounded-lg border border-amber-400/35 bg-amber-500/[0.08] p-2 space-y-1.5">
+                        <div className="font-mono text-[9px] font-bold uppercase text-amber-300">
+                          If {inspectedGameBp.contingencyPivot.threatenedChamp} Banned / Stolen
+                        </div>
+                        <p className="text-[10px] text-[#E2E8F0] leading-snug">
+                          {inspectedGameBp.contingencyPivot.reason}
+                        </p>
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          <ChampAvatar
+                            name={inspectedGameBp.contingencyPivot.backupChamp}
+                            ddKey={model.champions[inspectedGameBp.contingencyPivot.backupChamp]?.dd_key}
+                            size="xs"
+                            className="!h-5 !w-5"
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate text-[11px] font-bold text-[#6EE7B7] leading-tight">
+                              Pivot → {inspectedGameBp.contingencyPivot.backupChamp}
+                            </div>
+                            <div className="truncate text-[9.5px] text-[#CBD5E1]">
+                              {inspectedGameBp.contingencyPivot.backupReason}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCellChamp(
+                              safeInspectedIdx,
+                              "our",
+                              inspectedGameBp.contingencyPivot!.role,
+                              inspectedGameBp.contingencyPivot!.backupChamp
+                            )
+                          }
+                          className="tactical-btn w-full inline-flex items-center justify-center gap-1 rounded-lg bg-amber-400/20 border border-amber-300/45 px-2 py-1 font-mono text-[10px] font-bold text-amber-100 hover:bg-amber-400/35 cursor-pointer"
+                        >
+                          <span>
+                            Swap {roleLabel(inspectedGameBp.contingencyPivot.role, locale)} →{" "}
+                            {inspectedGameBp.contingencyPivot.backupChamp}
+                          </span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-[#10B981]/30 bg-[#10B981]/[0.07] p-2 text-[10.5px] text-[#6EE7B7]">
+                        Low ban-conflict risk — none of our planned Game {inspectedGameBp.gameNumber} picks sit in{" "}
+                        {oppTeam.team_name}&apos;s top Phase-1 ban sheet.
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleLaunchGame(inspectedGameBp.gameNumber)}
+                    className="tactical-btn w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#38BDF8]/45 bg-[#38BDF8]/16 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
+                  >
+                    <Play className="h-3 w-3 fill-current" />
+                    <span>Launch Game {inspectedGameBp.gameNumber} Live</span>
+                  </button>
+                </div>
+              </div>
+            </section>
           )}
 
           {/* Paket 2 + Package C: 2,000-Series Pool Erosion (G1->G5) + Weekly 4-Champ Scrim Rx */}
@@ -1451,7 +2020,7 @@ export function Bo5SeriesPlanner({
                   <div className="flex items-center gap-2">
                     <Activity className="h-4 w-4 text-[#38BDF8]" />
                     <h2 className="font-display text-[17px] font-bold text-white">
-                      Series Pool Erosion (G1 → G5)
+                      Series Pool Erosion (G1 → G{numGames})
                     </h2>
                     <span
                       title="Deterministic Mulberry32 Monte Carlo Web Worker engine"
@@ -1461,26 +2030,45 @@ export function Bo5SeriesPlanner({
                     </span>
                   </div>
                   <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-                    Simulates 2,000 Hard Fearless series to forecast {ourTeam.team_name}&apos;s remaining 3+ game comfort picks (median + 10th–90th percentile band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
+                    Simulates 2,000 Hard Fearless {formatTag} series to forecast {ourTeam.team_name}&apos;s remaining 3+ game comfort picks (median + 10th–90th percentile band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
                   </p>
                 </div>
 
-                {/* Elo-Derived Dynamic Bo5 Series Reach Probs */}
+                {/* Dynamic Series Reach Probs */}
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
-                  <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
-                    P(G4) <strong className="text-white">{(monteCarloErosion.reach.reachProbs[3] * 100).toFixed(1)}%</strong>
-                  </span>
-                  <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
-                    P(G5) <strong className="text-[#7DD3FC]">{(monteCarloErosion.reach.reachProbs[4] * 100).toFixed(1)}%</strong>
-                  </span>
-                  <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#94A3B8]">
-                    E[G] <strong className="text-white">{monteCarloErosion.reach.expectedGames.toFixed(2)}</strong>
-                  </span>
+                  {isBo3 ? (
+                    <>
+                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
+                        P(G3) <strong className="text-[#7DD3FC]">{((seriesBlueprint.outcomeProbs.reachProbs[2] ?? 0.5) * 100).toFixed(1)}%</strong>
+                      </span>
+                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
+                        P(Win Bo3) <strong className="text-[#6EE7B7]">{(seriesBlueprint.outcomeProbs.seriesWinProb * 100).toFixed(1)}%</strong>
+                      </span>
+                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#94A3B8]">
+                        E[G] <strong className="text-white">{seriesBlueprint.outcomeProbs.expectedGames.toFixed(2)}</strong>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
+                        P(G4) <strong className="text-white">{(monteCarloErosion.reach.reachProbs[3] * 100).toFixed(1)}%</strong>
+                      </span>
+                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
+                        P(G5) <strong className="text-[#7DD3FC]">{(monteCarloErosion.reach.reachProbs[4] * 100).toFixed(1)}%</strong>
+                      </span>
+                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#94A3B8]">
+                        E[G] <strong className="text-white">{monteCarloErosion.reach.expectedGames.toFixed(2)}</strong>
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
 
               {/* Clean SVG Curve: Total Team Remaining Comfort (Median + P10-P90 Shaded Band) */}
               {(() => {
+                const visibleGames = isBo3
+                  ? monteCarloErosion.games.slice(0, 3)
+                  : monteCarloErosion.games;
                 const W = 620;
                 const H = 172;
                 const padL = 38;
@@ -1491,17 +2079,18 @@ export function Bo5SeriesPlanner({
                 const plotH = H - padT - padB;
                 const maxVal = Math.max(
                   10,
-                  ...monteCarloErosion.games.map((g) => g.totalComfortP90)
+                  ...visibleGames.map((g) => g.totalComfortP90)
                 );
-                const xFor = (i: number) => padL + (i / 4) * plotW;
+                const xDenom = Math.max(1, visibleGames.length - 1);
+                const xFor = (i: number) => padL + (i / xDenom) * plotW;
                 const yFor = (v: number) => padT + plotH - (v / maxVal) * plotH;
 
-                const medPts = monteCarloErosion.games.map((g, i) => `${xFor(i).toFixed(1)},${yFor(g.totalComfortMedian).toFixed(1)}`);
-                const upperPts = monteCarloErosion.games.map((g, i) => `${xFor(i).toFixed(1)},${yFor(g.totalComfortP90).toFixed(1)}`);
-                const lowerPts = [...monteCarloErosion.games]
+                const medPts = visibleGames.map((g, i) => `${xFor(i).toFixed(1)},${yFor(g.totalComfortMedian).toFixed(1)}`);
+                const upperPts = visibleGames.map((g, i) => `${xFor(i).toFixed(1)},${yFor(g.totalComfortP90).toFixed(1)}`);
+                const lowerPts = [...visibleGames]
                   .reverse()
                   .map((g, revIdx) => {
-                    const i = 4 - revIdx;
+                    const i = xDenom - revIdx;
                     return `${xFor(i).toFixed(1)},${yFor(g.totalComfortP10).toFixed(1)}`;
                   });
                 const bandPolygon = [...upperPts, ...lowerPts].join(" ");
@@ -1528,7 +2117,7 @@ export function Bo5SeriesPlanner({
                     <svg
                       viewBox={`0 0 ${W} ${H}`}
                       role="img"
-                      aria-label={`${ourTeam.team_name} Monte Carlo Pool Erosion G1 to G5 curve`}
+                      aria-label={`${ourTeam.team_name} Monte Carlo Pool Erosion G1 to G${numGames} curve`}
                       className="w-full h-auto max-h-[190px] overflow-visible"
                       data-testid="bo5-erosion-svg"
                     >
@@ -1573,10 +2162,13 @@ export function Bo5SeriesPlanner({
                         points={medPts.join(" ")}
                       />
 
-                      {monteCarloErosion.games.map((g, i) => {
+                      {visibleGames.map((g, i) => {
                         const cx = xFor(i);
                         const cy = yFor(g.totalComfortMedian);
-                        const reachPct = Math.round(g.reachProb * 100);
+                        const reachVal = isBo3
+                          ? (seriesBlueprint.outcomeProbs.reachProbs[i] ?? g.reachProb)
+                          : g.reachProb;
+                        const reachPct = Math.round(reachVal * 100);
                         return (
                           <g key={`pt-${g.gameNumber}`}>
                             <circle cx={cx} cy={cy} r="4.5" fill="#0E1014" stroke="#38BDF8" strokeWidth="2.2" />
@@ -1620,14 +2212,17 @@ export function Bo5SeriesPlanner({
                 );
               })()}
 
-              {/* Per-Role Game 4-5 Thin-Pick Risk (<5g) Strip */}
+              {/* Per-Role Late-Series Thin-Pick Risk (<5 games) Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono tabular-nums">
                 {ROLES.map((r) => {
                   const g1 = monteCarloErosion.games[0].byRole[r];
-                  const g5 = monteCarloErosion.games[4].byRole[r];
-                  const g45Risk = monteCarloErosion.g45ByRoleThinPickRiskPct[r];
-                  const highRisk = g45Risk >= 55;
-                  const medRisk = g45Risk >= 30 && g45Risk < 55;
+                  const endGameIdx = isBo3 ? 2 : 4;
+                  const gEnd = monteCarloErosion.games[endGameIdx].byRole[r];
+                  const lateRisk = isBo3
+                    ? gEnd.thinPickRiskPct
+                    : monteCarloErosion.g45ByRoleThinPickRiskPct[r];
+                  const highRisk = lateRisk >= 55;
+                  const medRisk = lateRisk >= 30 && lateRisk < 55;
                   return (
                     <div
                       key={`mc-role-${r}`}
@@ -1646,15 +2241,15 @@ export function Bo5SeriesPlanner({
                             highRisk ? "text-[#FB7185]" : medRisk ? "text-amber-300" : "text-[#34D399]"
                           }`}
                         >
-                          {g45Risk.toFixed(0)}% &lt;5g
+                          {lateRisk.toFixed(0)}% &lt;5 games
                         </span>
                       </div>
                       <div className="truncate font-sans text-[12px] font-bold text-white">
                         {g1.playerName}
                       </div>
                       <div className="text-[10px] text-[#94A3B8]">
-                        G1 {g1.median} → G5 {g5.median}{" "}
-                        <span className="text-[#64748B]">({g5.p10}–{g5.p90})</span>
+                        G1 {g1.median} → G{numGames} {gEnd.median}{" "}
+                        <span className="text-[#64748B]">({gEnd.p10}–{gEnd.p90})</span>
                       </div>
                     </div>
                   );
@@ -1768,7 +2363,7 @@ export function Bo5SeriesPlanner({
                         )}
                         {data.regimeDna && (
                           <div className="text-[9.5px] text-[#94A3B8] border-t border-white/[0.06] pt-1">
-                            Active Regime G3+ (n={data.regimeDna.games}g):{" "}
+                            Active Regime G3+ (n={data.regimeDna.games} {data.regimeDna.games === 1 ? "game" : "games"}):{" "}
                             {data.regimeDna.comfortRetentionPct !== null
                               ? `Comfort retained ${data.regimeDna.comfortRetentionPct}%`
                               : ""}
@@ -1799,7 +2394,7 @@ export function Bo5SeriesPlanner({
                     </h3>
                   </div>
                   <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-                    4 strictly role-legal (&ge;25% lane share), under-5g pro-meta champions paired with verified teammate pro synergies that cut {ourTeam.team_name}&apos;s Game 4–5 Thin-Pick Risk the most.
+                    4 strictly role-legal (&ge;25% lane share), under-5 game pro-meta champions paired with verified teammate pro synergies that cut {ourTeam.team_name}&apos;s Game 4–5 Thin-Pick Risk the most.
                   </p>
                 </div>
 
@@ -1988,7 +2583,7 @@ export function Bo5SeriesPlanner({
                   aria-label="Stress-test game number"
                   className="inline-flex rounded-full border border-white/[0.1] bg-black/40 p-0.5 font-mono text-[10.5px]"
                 >
-                  {[1, 2, 3, 4, 5].map((gn) => {
+                  {(isBo3 ? [1, 2, 3] : [1, 2, 3, 4, 5]).map((gn) => {
                     const active = pinchGame === gn;
                     return (
                       <button
@@ -2201,13 +2796,13 @@ export function Bo5SeriesPlanner({
                   ) : (
                     <div className="font-semibold text-[#FDA4AF]">
                       {activePinch.survivingFallback.length > 0
-                        ? "0 comfort left — forced onto 1–2g fallbacks!"
+                        ? "0 comfort left — forced onto 1–2 game fallbacks!"
                         : "0 comfort & 0 fallbacks left — forced completely off-pool!"}
                     </div>
                   )}
                   {activePinch.survivingFallback.length > 0 && (
                     <div className="pt-1 border-t border-white/[0.06] text-[10.5px] text-[#94A3B8]">
-                      <span>Fallbacks (1–2g): </span>
+                      <span>Fallbacks (1–2 games): </span>
                       <span className="text-[#CBD5E1]">
                         {activePinch.survivingFallback
                           .slice(0, 4)
@@ -2253,12 +2848,12 @@ export function Bo5SeriesPlanner({
           <div className="bento-card rounded-[28px] p-6">
             <SectionHeading
               title={`${oppTeam.team_name} — ${t(locale, "enemy_pool_cliff_heading")}`}
-              subtitle="Remaining unburned 3+ game comfort champions for each opposing starter as your Bo5 plan progresses."
+              subtitle={`Remaining unburned 3+ game comfort champions for each opposing starter as your ${formatTag} plan progresses.`}
             />
             <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
               {enemyPoolCliff.map((lane) => {
-                const g5Left = lane.byGameRemaining[4] ?? 0;
-                const danger = g5Left <= 1;
+                const finalLeft = lane.byGameRemaining[lane.byGameRemaining.length - 1] ?? 0;
+                const danger = finalLeft <= 1;
                 return (
                   <div
                     key={lane.role}
@@ -2271,7 +2866,7 @@ export function Bo5SeriesPlanner({
                     <div className="flex items-center justify-between font-mono text-[10px]">
                       <span className="uppercase font-semibold text-[#38BDF8]">{roleLabel(lane.role, locale)}</span>
                       <span className={danger ? "text-[#FB7185] font-semibold" : "text-[#94A3B8]"}>
-                        Game 5: {g5Left} left
+                        Game {numGames}: {finalLeft} left
                       </span>
                     </div>
                     <div className="mt-1 truncate text-[13.5px] font-bold text-white">
@@ -2318,12 +2913,12 @@ export function Bo5SeriesPlanner({
           <div className="bento-card rounded-[28px] p-6">
             <SectionHeading
               title={t(locale, "meta_role_cliff_heading")}
-              subtitle="Unburned active-patch Tier-1 meta champions (≥14% presence) remaining per lane from Game 1 to Game 5."
+              subtitle={`Unburned active-patch Tier-1 meta champions (≥14% presence) remaining per lane from Game 1 to Game ${numGames}.`}
             />
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-[10.5px] tabular-nums">
               {metaRoleCliff.map((mc) => {
-                const g5Left = mc.byGameRemaining[4] ?? 0;
-                const low = g5Left <= 3;
+                const finalLeft = mc.byGameRemaining[mc.byGameRemaining.length - 1] ?? 0;
+                const low = finalLeft <= 3;
                 return (
                   <div
                     key={mc.role}
@@ -2336,10 +2931,10 @@ export function Bo5SeriesPlanner({
                     <div className="flex items-center justify-between gap-1">
                       <span className="uppercase font-semibold text-[#38BDF8]">{roleLabel(mc.role, locale)}</span>
                       <span className={low ? "text-amber-300 font-semibold" : "text-[#94A3B8]"}>
-                        {g5Left}/{mc.totalMeta}
+                        {finalLeft}/{mc.totalMeta}
                       </span>
                     </div>
-                    <div className="mt-2.5 grid grid-cols-5 gap-1 text-center">
+                    <div className={`mt-2.5 grid gap-1 text-center ${isBo3 ? "grid-cols-3" : "grid-cols-5"}`}>
                       {mc.byGameRemaining.map((v, i) => (
                         <div
                           key={i}
@@ -2509,7 +3104,7 @@ export function Bo5SeriesPlanner({
                 <h3 className="font-display text-[15px] font-bold text-white">Series Summary</h3>
               </div>
               <span className="rounded-full bg-white/[0.06] border border-white/[0.09] px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#7DD3FC] tabular-nums">
-                {totalUniquePlanned}/50
+                {totalUniquePlanned}/{maxTotalBudget}
               </span>
             </div>
 
@@ -2517,19 +3112,21 @@ export function Bo5SeriesPlanner({
               <div className="studio-tile rounded-xl p-3">
                 <div className="text-[10.5px] text-[#94A3B8]">Planned Slots</div>
                 <div className="mt-1 font-broadcast text-[22px] font-bold text-white leading-none">
-                  {seriesSummary.filledOur}/25
+                  {seriesSummary.filledOur}/{maxTeamSlots}
                 </div>
                 <div className="mt-1 text-[10.5px] text-[#64748B]">
-                  Opp: {seriesSummary.filledOpp}/25
+                  Opp: {seriesSummary.filledOpp}/{maxTeamSlots}
                 </div>
               </div>
 
               <div className="studio-tile rounded-xl p-3">
                 <div className="text-[10.5px] text-[#94A3B8]">Balanced Comps</div>
                 <div className="mt-1 font-broadcast text-[22px] font-bold text-[#34D399] leading-none">
-                  {seriesSummary.balancedGames}/5
+                  {seriesSummary.balancedGames}/{numGames}
                 </div>
-                <div className="mt-1 text-[10.5px] text-[#64748B]">Front · Engage · AD/AP</div>
+                <div className="mt-1 text-[10.5px] text-[#64748B]">
+                  Win {formatTag}: {(seriesBlueprint.outcomeProbs.seriesWinProb * 100).toFixed(1)}%
+                </div>
               </div>
             </div>
 
@@ -2556,9 +3153,12 @@ export function Bo5SeriesPlanner({
               )}
               {activeFillStrategy === "save_comfort_g45" && savedComfortStats.reservedTotal > 0 && (
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
-                  <span className="text-[#94A3B8]">Games 4–5 comfort saved</span>
+                  <span className="text-[#94A3B8]">
+                    {isBo3 ? "Game 3 anchor saved" : "Games 4–5 comfort saved"}
+                  </span>
                   <span className="font-mono font-semibold text-[#6EE7B7] tabular-nums">
-                    {savedComfortStats.savedCount}/{savedComfortStats.reservedTotal} top-2
+                    {savedComfortStats.savedCount}/{savedComfortStats.reservedTotal}{" "}
+                    {isBo3 ? "top-1" : "top-2"}
                   </span>
                 </div>
               )}

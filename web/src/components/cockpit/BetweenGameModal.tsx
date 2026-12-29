@@ -280,7 +280,7 @@ export function BetweenGameModal({
                       : ""}
                     {burnAdaptation.oppTightest.topOpen.length > 0
                       ? `Ban/deny next: ${burnAdaptation.oppTightest.topOpen.join(", ")}`
-                      : "0 proven 3+g picks left"}
+                      : "0 proven 3+ game picks left"}
                   </div>
                 </div>
               )}

@@ -188,10 +188,10 @@ export const RolePriorityCard = memo(function RolePriorityCard({
               <span>
                 {activeOpt.playerName}{" "}
                 {activeOpt.playerGames > 0
-                  ? `${activeOpt.playerGames}g${
+                  ? `${activeOpt.playerGames} ${activeOpt.playerGames === 1 ? "game" : "games"}${
                       activeOpt.playerWrPct !== null ? ` (${activeOpt.playerWrPct}%)` : ""
                     }`
-                  : "0g · Meta"}
+                  : "0 games · Meta"}
               </span>
               <span>·</span>
               <span>Blind {activeOpt.blindSafetyPct}%</span>

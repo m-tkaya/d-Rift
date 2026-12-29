@@ -438,7 +438,7 @@ export const ChampionGrid = memo(function ChampionGrid({
           const tipText = [
             `${cm.name} (${presencePct}% presence)`,
             comfortMatch
-              ? `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}${isBanTurn ? " · Opp" : ""}): ${comfortMatch.games}g · ${Math.round(comfortMatch.wr * 100)}% WR${isLowWrTrap ? " (Low WR)" : ""}`
+              ? `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}${isBanTurn ? " · Opp" : ""}): ${comfortMatch.games} ${comfortMatch.games === 1 ? "game" : "games"} · ${Math.round(comfortMatch.wr * 100)}% WR${isLowWrTrap ? " (Low WR)" : ""}`
               : null,
             burnedG ? `Hard Fearless Burned (Game ${burnedG})` : null,
           ]

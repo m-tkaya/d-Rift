@@ -284,14 +284,14 @@ export function ScoutingWorkspace({
       .slice(0, 3)
       .map(
         (c) =>
-          `- Deny ${c.champion} (${c.player_name} ${c.role.toUpperCase()}): ${Math.round((c.with_wr ?? 0) * 100)}% WR (${c.with_k}/${c.with_n}g), -${Math.round((c.wr_drop_when_denied ?? 0) * 100)}pp when denied`
+          `- Deny ${c.champion} (${c.player_name} ${c.role.toUpperCase()}): ${Math.round((c.with_wr ?? 0) * 100)}% WR (${c.with_k}/${c.with_n} games), -${Math.round((c.wr_drop_when_denied ?? 0) * 100)}pp when denied`
       );
     const protects = ourTeam.protect_our_picks
       .filter((p) => activeOurStarterNames.has(p.player_name) && p.player_wr >= 0.5)
       .slice(0, 3)
       .map(
         (p) =>
-          `- Protect ${p.champion} (${p.player_name}): ${Math.round(p.ban_against_rate * 100)}% banned (${p.banned_against_k}/${p.games_n}g, +${Math.round(p.excess_ban_rate * 100)}pp vs meta)`
+          `- Protect ${p.champion} (${p.player_name}): ${Math.round(p.ban_against_rate * 100)}% banned (${p.banned_against_k}/${p.games_n} games, +${Math.round(p.excess_ban_rate * 100)}pp vs meta)`
       );
     const oppSideSplit = detectJungleSideSplitParadox(oppTeam);
     const rec = rofsMinimax.recommended;
@@ -318,7 +318,7 @@ export function ScoutingWorkspace({
       "## Macro & Vision Discipline",
       ...(simpsonLine ? [simpsonLine] : []),
       `- GD@14m: ${summ.avg_gd14 !== null ? `${summ.avg_gd14 >= 0 ? "+" : ""}${summ.avg_gd14}g` : "n/a"} | Voidgrubs Control (${focusedTeam.has_2026 ? "8:00" : "6:00/8:00"}): ${Math.round(summ.first_grubs_rate * 100)}% | First Dragon: ${Math.round(summ.first_dragon_rate * 100)}%`,
-      `- Control Wards/g: ${summ.avg_control_wards ?? "n/a"} | Wards Cleared/m: ${summ.avg_wards_cleared_per_min ?? "n/a"} | Baron Power Play: ${summ.avg_baron_power_play !== null && summ.avg_baron_power_play !== undefined ? `${summ.avg_baron_power_play >= 0 ? "+" : ""}${summ.avg_baron_power_play}g` : "n/a"}`,
+      `- Control Wards/game: ${summ.avg_control_wards ?? "n/a"} | Wards Cleared/m: ${summ.avg_wards_cleared_per_min ?? "n/a"} | Baron Power Play: ${summ.avg_baron_power_play !== null && summ.avg_baron_power_play !== undefined ? `${summ.avg_baron_power_play >= 0 ? "+" : ""}${summ.avg_baron_power_play}g` : "n/a"}`,
     ].join("\n");
     navigator.clipboard
       ?.writeText(md)
@@ -568,11 +568,11 @@ export function ScoutingWorkspace({
                   onChange={(v) => setEraScope(v)}
                   size="xs"
                   options={[
-                    { id: "active", label: "2026", badge: `${focusedTeam.games_2026}g` },
+                    { id: "active", label: "2026", badge: `${focusedTeam.games_2026} games` },
                     {
                       id: "all_time",
                       label: "All",
-                      badge: `${focusedTeam.macro.all_time_games}g`,
+                      badge: `${focusedTeam.macro.all_time_games} games`,
                     },
                   ]}
                 />
@@ -784,7 +784,7 @@ export function ScoutingWorkspace({
               className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#38BDF8]/14 border border-[#38BDF8]/30 px-2.5 py-1 text-[11px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/22 cursor-pointer"
             >
               <span>
-                Active Slice: {scenarioLabel(scenario, locale)} ({summ.games}g) · Reset
+                Active Slice: {scenarioLabel(scenario, locale)} ({summ.games} {summ.games === 1 ? "game" : "games"}) · Reset
               </span>
             </button>
           )}
@@ -971,7 +971,7 @@ export function ScoutingWorkspace({
                             onClick={() =>
                               openReceipts(
                                 `${card.player_name} — ${card.champion}`,
-                                `${Math.round((card.with_wr ?? 0) * 100)}% WR (${card.with_k}/${card.with_n}g)`,
+                                `${Math.round((card.with_wr ?? 0) * 100)}% WR (${card.with_k}/${card.with_n} games)`,
                                 card.receipt_ids,
                                 card.champion
                               )
@@ -986,7 +986,7 @@ export function ScoutingWorkspace({
                           >
                             WR <strong className="text-[#34D399]">{Math.round((card.with_wr ?? 0) * 100)}%</strong>{" "}
                             <span className="text-[#71717A]">
-                              ({card.with_k}/{card.with_n}g)
+                              ({card.with_k}/{card.with_n} games)
                             </span>
                           </span>
                           <span
@@ -1039,7 +1039,7 @@ export function ScoutingWorkspace({
                           {card.player_name} ({roleLabel(card.role, locale)})
                         </div>
                         <p className="text-[12px] text-[#A1A1AA]">
-                          Only {card.comfort_count_ge3} comfort champions (3+g) in active era ({card.played_distinct} distinct played).
+                          Only {card.comfort_count_ge3} comfort champions (3+ games) in active era ({card.played_distinct} distinct played).
                         </p>
                         {card.key_champions && card.key_champions.length > 0 && (
                           <div className="flex flex-wrap gap-1.5">
@@ -1161,7 +1161,7 @@ export function ScoutingWorkspace({
                   <div className="luxury-card rounded-lg p-3 space-y-1.5">
                     <div className="flex items-center justify-between text-[#8E8E99]">
                       <span>Games 1–2 (Core Meta)</span>
-                      <span>n={fShift.g12_games}g</span>
+                      <span>n={fShift.g12_games} games</span>
                     </div>
                     <div className="flex items-baseline justify-between">
                       <span className="text-[17px] font-semibold text-[#F6F5F1]">
@@ -1179,7 +1179,7 @@ export function ScoutingWorkspace({
                   <div className="luxury-card rounded-lg border-[#38BDF8]/25 p-3 space-y-1.5">
                     <div className="flex items-center justify-between text-[#38BDF8]">
                       <span>Games 3–5 (Deep Fearless)</span>
-                      <span>n={fShift.g35_games}g</span>
+                      <span>n={fShift.g35_games} games</span>
                     </div>
                     <div className="flex items-baseline justify-between">
                       <span className="text-[17px] font-semibold text-[#7DD3FC]">
@@ -1211,7 +1211,7 @@ export function ScoutingWorkspace({
                         >
                           <div className="flex items-center justify-between text-[#94A3B8]">
                             <span className="font-semibold text-[#E2E8F0]">{gs.label}</span>
-                            <span>{gs.games}g</span>
+                            <span>{gs.games} {gs.games === 1 ? "game" : "games"}</span>
                           </div>
                           <div className="flex items-baseline justify-between">
                             <span
@@ -1291,7 +1291,7 @@ export function ScoutingWorkspace({
                         onClick={() =>
                           openReceipts(
                             tl.label,
-                            `${Math.round(tl.rate * 100)}% (${tl.k}/${tl.n}g · z=${tl.z_score >= 0 ? "+" : ""}${tl.z_score})`,
+                            `${Math.round(tl.rate * 100)}% (${tl.k}/${tl.n} games · z=${tl.z_score >= 0 ? "+" : ""}${tl.z_score})`,
                             tl.receipt_ids,
                             tl.champion
                           )
@@ -1317,7 +1317,7 @@ export function ScoutingWorkspace({
                         title="Low sample size — interpret percentage bars cautiously."
                         className="rounded-md border border-amber-400/40 bg-amber-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300 tabular-nums"
                       >
-                        Low sample · n={activeDnaSlice.sample_games}g
+                        Low sample · n={activeDnaSlice.sample_games} games
                       </span>
                     )}
                     <span className="rounded-md border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2 py-0.5 font-mono text-[10px] text-[#7DD3FC]">
@@ -1341,7 +1341,7 @@ export function ScoutingWorkspace({
                           : "border-white/[0.08] bg-white/[0.035] text-[#8E8E99] hover:text-white"
                       }`}
                     >
-                      {rg.head_coach} · {rg.era_label} ({rg.games}g)
+                      {rg.head_coach} · {rg.era_label} ({rg.games} {rg.games === 1 ? "game" : "games"})
                     </button>
                   ))}
                 </div>
@@ -1351,7 +1351,7 @@ export function ScoutingWorkspace({
                 <div>
                   <div className="text-[13.5px] font-semibold text-[#F6F5F1]">{activeRegimeInfo.head_coach}</div>
                   <div className="font-mono text-[10.5px] text-[#8E8E99]">
-                    {activeRegimeInfo.era_label} · {activeRegimeInfo.wins}W–{activeRegimeInfo.games - activeRegimeInfo.wins}L ({Math.round((activeRegimeInfo.wins / Math.max(1, activeRegimeInfo.games)) * 100)}%) · n={activeRegimeInfo.games}g
+                    {activeRegimeInfo.era_label} · {activeRegimeInfo.wins}W–{activeRegimeInfo.games - activeRegimeInfo.wins}L ({Math.round((activeRegimeInfo.wins / Math.max(1, activeRegimeInfo.games)) * 100)}%) · n={activeRegimeInfo.games} games
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1440,7 +1440,7 @@ export function ScoutingWorkspace({
                     <CoachDnaBar
                       label={
                         isLowDna
-                          ? `${t(locale, "comfort_pick_share")} (n=${activeDnaSlice.sample_games}g)`
+                          ? `${t(locale, "comfort_pick_share")} (n=${activeDnaSlice.sample_games} games)`
                           : t(locale, "comfort_pick_share")
                       }
                       value={activeDnaSlice.player_comfort_pick_rate}
@@ -1511,7 +1511,7 @@ export function ScoutingWorkspace({
                         </div>
                         <div className="font-mono text-[10px] text-[#34D399]">
                           +{Math.round(p.excess_ban_rate * 100)}% {t(locale, "excess_vs_meta")} ·{" "}
-                          {Math.round(p.player_wr * 100)}% WR ({p.player_games}g)
+                          {Math.round(p.player_wr * 100)}% WR ({p.player_games} {p.player_games === 1 ? "game" : "games"})
                         </div>
                       </div>
                     </button>
@@ -1765,7 +1765,7 @@ export function ScoutingWorkspace({
                       <div className="space-y-2">
                         <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#38BDF8]">
                           <span>Blue Side B1–B3</span>
-                          <span className="text-[#8E8E99]">n={blueN}g</span>
+                          <span className="text-[#8E8E99]">n={blueN} games</span>
                         </div>
                         <div className="space-y-1.5">
                           {blueBansBy.slice(0, 5).map((b) => {
@@ -1824,7 +1824,7 @@ export function ScoutingWorkspace({
                       <div className="space-y-2">
                         <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#FB7185]">
                           <span>Red Side B1–B3</span>
-                          <span className="text-[#8E8E99]">n={redN}g</span>
+                          <span className="text-[#8E8E99]">n={redN} games</span>
                         </div>
                         <div className="space-y-1.5">
                           {redBansBy.slice(0, 5).map((b) => {
@@ -2304,7 +2304,7 @@ export function ScoutingWorkspace({
                                 : "bg-white/[0.03] text-[#8E8E99] border border-white/10 hover:text-white"
                             }`}
                           >
-                            {cand.player_name} ({cand.games}g)
+                            {cand.player_name} ({cand.games} {cand.games === 1 ? "game" : "games"})
                           </button>
                         ))}
                       </div>
@@ -2339,7 +2339,7 @@ export function ScoutingWorkspace({
                             {pe.hot_streak && <Flame className="h-3 w-3 shrink-0 text-amber-300" />}
                           </div>
                           <span className="shrink-0 font-mono text-[10px] text-[#A1A1AA] tabular-nums">
-                            {pe.games}g ·{" "}
+                            {pe.games} {pe.games === 1 ? "game" : "games"} ·{" "}
                             <strong className={pe.raw_wr >= 0.55 ? "text-[#34D399]" : "text-[#D4D4D8]"}>
                               {Math.round(pe.raw_wr * 100)}%
                             </strong>
@@ -2496,7 +2496,7 @@ export function ScoutingWorkspace({
                         </td>
                         <td className="py-2 pl-2 text-right">
                           {renderScenarioProofPill(
-                            `${row.picks}g`,
+                            `${row.picks} ${row.picks === 1 ? "game" : "games"}`,
                             `${row.champion} · ${row.player}`,
                             `${row.wins}W–${row.picks - row.wins}L · ${scenarioLabel(scenario, locale)}`,
                             row.receipt_ids,
@@ -2535,7 +2535,7 @@ export function ScoutingWorkspace({
                       }}
                       labelStyle={{ color: "#F4F5F7", fontWeight: 600 }}
                       itemStyle={{ color: "#E2E8F0" }}
-                      formatter={(val, _nm, props) => [`${val}% (${props?.payload?.games ?? 0}g)`, "WR"]}
+                      formatter={(val, _nm, props) => [`${val}% (${props?.payload?.games ?? 0} games)`, "WR"]}
                     />
                     <Bar dataKey="wr" radius={[0, 5, 5, 0]} barSize={20} isAnimationActive={false}>
                       {archetypeChartData.map((entry, idx) => (
@@ -2831,7 +2831,7 @@ export function ScoutingWorkspace({
                   <SectionHeading
                     title={t(locale, "warding_discipline_heading")}
                     right={<Eye className="h-4 w-4 text-[#7DD3FC]" />}
-                    subtitle={`${scenarioLabel(scenario, locale)} · n=${summ.games}g`}
+                    subtitle={`${scenarioLabel(scenario, locale)} · n=${summ.games} games`}
                   />
                   <div className="grid grid-cols-2 gap-2.5 font-mono tabular-nums">
                     <div className="luxury-card rounded-lg p-2.5">
@@ -2877,7 +2877,7 @@ export function ScoutingWorkspace({
                   <SectionHeading
                     title={t(locale, "baron_closeout_heading")}
                     right={<Trophy className="h-4 w-4 text-[#38BDF8]" />}
-                    subtitle={`${scenarioLabel(scenario, locale)} · n=${summ.games}g`}
+                    subtitle={`${scenarioLabel(scenario, locale)} · n=${summ.games} games`}
                   />
                   <div className="grid grid-cols-2 gap-2.5 font-mono tabular-nums">
                     <div className="luxury-card rounded-lg p-2.5">
@@ -2911,7 +2911,7 @@ export function ScoutingWorkspace({
                           : "—"}
                       </div>
                       <div className="text-[9px] text-[#71717A]">
-                        {summ.closeout_k ?? 0}/{summ.closeout_n ?? 0}g · ≥+3k Lead
+                        {summ.closeout_k ?? 0}/{summ.closeout_n ?? 0} games · ≥+3k Lead
                       </div>
                     </div>
                     <div
@@ -2925,7 +2925,7 @@ export function ScoutingWorkspace({
                           : "—"}
                       </div>
                       <div className="text-[9px] text-[#71717A]">
-                        {summ.comeback_k ?? 0}/{summ.comeback_n ?? 0}g · ≥-3k Deficit
+                        {summ.comeback_k ?? 0}/{summ.comeback_n ?? 0} games · ≥-3k Deficit
                       </div>
                     </div>
                   </div>
@@ -2950,7 +2950,7 @@ export function ScoutingWorkspace({
                             {idx + 1}. {lnk.player_a} + {lnk.player_b}
                           </div>
                           <div className="font-mono text-[9.5px] text-[#8E8E99]">
-                            {roleLabel(lnk.role_a, locale)} + {roleLabel(lnk.role_b, locale)} · {lnk.games}g
+                            {roleLabel(lnk.role_a, locale)} + {roleLabel(lnk.role_b, locale)} · {lnk.games} {lnk.games === 1 ? "game" : "games"}
                           </div>
                         </div>
                         <div className="shrink-0 text-right font-mono tabular-nums">
@@ -2980,7 +2980,7 @@ export function ScoutingWorkspace({
                           <div className="min-w-0">
                             <div className="truncate text-[13px] font-semibold text-[#F6F5F1]">
                               {j.champion}{" "}
-                              <span className="font-mono text-[10px] text-[#8E8E99]">({j.games}g)</span>
+                              <span className="font-mono text-[10px] text-[#8E8E99]">({j.games} {j.games === 1 ? "game" : "games"})</span>
                             </div>
                             <div className="font-mono text-[10px] text-[#A1A1AA]">
                               Top {j.startTopPct}%{" "}
@@ -3020,7 +3020,7 @@ export function ScoutingWorkspace({
                       <span className="inline-flex items-center gap-1.5">
                         <TrendingUp className="h-3.5 w-3.5 text-[#38BDF8]" />
                         <span>
-                          Priority Pick → 1v1 Lane Gold Shift (GD@14m Δ vs Player Lane Avg · 3+g)
+                          Priority Pick → 1v1 Lane Gold Shift (GD@14m Δ vs Player Lane Avg · 3+ games)
                         </span>
                       </span>
                       <span className="font-mono text-[10px] text-[#8E8E99]">
@@ -3035,7 +3035,7 @@ export function ScoutingWorkspace({
                           onClick={() =>
                             onInspectEvidence({
                               title: `${focusedTeam.team_name} · ${cg.champion} (${cg.player})`,
-                              subtitle: `1v1 Lane GD@14m ${cg.avgGd14 >= 0 ? "+" : ""}${cg.avgGd14}g (${cg.gd14DeltaVsTeam >= 0 ? "+" : ""}${cg.gd14DeltaVsTeam}g vs ${cg.player}'s ${cg.playerBaseGd14 >= 0 ? "+" : ""}${cg.playerBaseGd14}g lane avg) · ${cg.wins}/${cg.games}g (${cg.wrPct}%)`,
+                              subtitle: `1v1 Lane GD@14m ${cg.avgGd14 >= 0 ? "+" : ""}${cg.avgGd14}g (${cg.gd14DeltaVsTeam >= 0 ? "+" : ""}${cg.gd14DeltaVsTeam}g vs ${cg.player}'s ${cg.playerBaseGd14 >= 0 ? "+" : ""}${cg.playerBaseGd14}g lane avg) · ${cg.wins}/${cg.games} games (${cg.wrPct}%)`,
                               teamId: focusedTeam.team_id,
                               teamName: focusedTeam.team_name,
                               champion: cg.champion,
@@ -3043,7 +3043,7 @@ export function ScoutingWorkspace({
                               gameLog: focusedTeam.game_log,
                               totalK: cg.wins,
                               totalN: cg.games,
-                              totalLabel: `${cg.wins}/${cg.games}g`,
+                              totalLabel: `${cg.wins}/${cg.games} games`,
                             })
                           }
                           className="tactical-btn luxury-card flex items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left hover:border-[#38BDF8]/45 cursor-pointer"
@@ -3091,7 +3091,7 @@ export function ScoutingWorkspace({
                   </div>
                   <div className="mt-0.5 text-[14px] font-semibold text-[#F6F5F1]">
                     {focusedTeam.macro.tournament_calibration.active_event || "Active Split"} (
-                    {focusedTeam.macro.tournament_calibration.event_games}g)
+                    {focusedTeam.macro.tournament_calibration.event_games} games)
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums">

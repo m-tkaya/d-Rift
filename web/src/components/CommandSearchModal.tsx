@@ -1150,7 +1150,7 @@ export function CommandSearchModal({
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#8E8E99] tabular-nums">
                           <span>{ev.region}</span>
                           <span>·</span>
-                          <span>{ev.games}g</span>
+                          <span>{ev.games} {ev.games === 1 ? "game" : "games"}</span>
                           <span>·</span>
                           <span>{ev.patches.map((p) => `v${p.patch}`).slice(0, 3).join(", ")}</span>
                         </div>
@@ -1212,7 +1212,7 @@ export function CommandSearchModal({
                             {renderQualityChip(quality)}
                           </div>
                           <div className="text-[10.5px] text-[#8E8E99] tabular-nums">
-                            {Math.round(cm.patch_presence * 100)}% pres · {cm.pro_picks}g
+                            {Math.round(cm.patch_presence * 100)}% pres · {cm.pro_picks} {cm.pro_picks === 1 ? "game" : "games"}
                           </div>
                         </div>
                       </button>

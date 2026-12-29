@@ -154,7 +154,7 @@ export function PrintableStageSheet({
                       <strong>
                         Deny {c.champion} ({c.player_name})
                       </strong>
-                      : {Math.round((c.with_wr ?? 0) * 100)}% WR ({c.with_k}/{c.with_n}g), −
+                      : {Math.round((c.with_wr ?? 0) * 100)}% WR ({c.with_k}/{c.with_n} games), −
                       {Math.round((c.wr_drop_when_denied ?? 0) * 100)} pts.
                       {c.when_burned_fallbacks && c.when_burned_fallbacks.length > 0 && (
                         <span>
@@ -197,7 +197,7 @@ export function PrintableStageSheet({
                   <strong>
                     Protect {p.champion} ({p.player_name})
                   </strong>{" "}
-                  — {Math.round(p.ban_against_rate * 100)}% ({p.banned_against_k}/{p.games_n}g, +
+                  — {Math.round(p.ban_against_rate * 100)}% ({p.banned_against_k}/{p.games_n} games, +
                   {Math.round(p.excess_ban_rate * 100)}% vs meta).
                 </li>
               ))}
@@ -228,7 +228,7 @@ export function PrintableStageSheet({
                   </td>
                   <td className="py-0.5 pr-1">
                     <strong>OPEN:</strong>{" "}
-                    {avail.map((a) => `${a.champion}(${a.games}g/${Math.round(a.raw_wr * 100)}%)`).join(", ") || "—"}
+                    {avail.map((a) => `${a.champion} (${a.games} ${a.games === 1 ? "game" : "games"}/${Math.round(a.raw_wr * 100)}%)`).join(", ") || "—"}
                   </td>
                   <td className="py-0.5 text-gray-600 w-44">
                     {burned.length > 0 && `BURNED: ${burned.slice(0, 4).map((b) => b.champion).join(", ")}`}
@@ -271,7 +271,7 @@ export function PrintableStageSheet({
               ))}
               {duoThreats.slice(0, 1).map((dt) => (
                 <li key={`${dt.champA}-${dt.champB}`}>
-                  <strong>DUO-LOCK ({dt.turnWindow}):</strong> {dt.champA} + {dt.champB} ({dt.games}g,{" "}
+                  <strong>DUO-LOCK ({dt.turnWindow}):</strong> {dt.champA} + {dt.champB} ({dt.games} {dt.games === 1 ? "game" : "games"},{" "}
                   {dt.lift.toFixed(1)}x).
                 </li>
               ))}

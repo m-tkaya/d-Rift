@@ -1078,7 +1078,7 @@ export const AiCallCard = memo(function AiCallCard({
                       >
                         ·{" "}
                         {rec.rosterFit.status === "meta_reach"
-                          ? "0g"
+                          ? "0 games"
                           : rec.rosterFit.status === "low_wr_comfort"
                             ? "LoWR"
                             : rec.rosterFit.status === "off_meta_comfort"

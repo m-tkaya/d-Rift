@@ -176,7 +176,7 @@ export const DICTIONARY = {
     starter_tag: "Starter",
     sub_tag: "Sub",
     former_tag: "Former",
-    comfort_ge3: "Comfort (3+g)",
+    comfort_ge3: "Comfort (3+ games)",
     hot_form: "Hot Form",
     pocket_flex: "Pocket Flex",
     flex_matrix_heading: "Meta vs. Roster Flex Verification",

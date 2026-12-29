@@ -253,7 +253,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                           <span className="font-mono text-[9.5px] text-[#7DD3FC]">{opt.tag}</span>
                           {opt.playerGames > 0 && (
                             <span className="font-mono text-[9.5px] text-[#94A3B8]">
-                              {opt.playerName} {opt.playerGames}g
+                              {opt.playerName} {opt.playerGames} {opt.playerGames === 1 ? "game" : "games"}
                               {opt.playerWrPct !== null ? ` (${opt.playerWrPct}%)` : ""}
                             </span>
                           )}

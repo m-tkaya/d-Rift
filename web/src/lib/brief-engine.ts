@@ -127,6 +127,8 @@ export function normalizeWorkspace(ws: string | null | undefined): ActiveWorkspa
       return "prep";
     case "pool":
       return "pool";
+    case "bo3":
+      return "bo3";
     case "planner":
     case "plan":
       return "plan";

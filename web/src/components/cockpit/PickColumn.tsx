@@ -689,7 +689,7 @@ export const PickColumn = memo(function PickColumn({
                               {poolHit.avg_kda != null ? poolHit.avg_kda.toFixed(2) : "—"}
                             </div>
                             <div className="font-mono text-[9.5px] text-[#64748B]">
-                              {poolHit.games}g pro
+                              {poolHit.games} {poolHit.games === 1 ? "game" : "games"} pro
                             </div>
                           </div>
                           <div>
@@ -732,7 +732,7 @@ export const PickColumn = memo(function PickColumn({
                           0 pro games on {ch} (First-time / Pocket)
                         </div>
                         <div className="font-mono text-[10px] text-[#92400E] tabular-nums">
-                          {starterForRole.player_name} season: {starterForRole.games}g ·{" "}
+                          {starterForRole.player_name} season: {starterForRole.games} {starterForRole.games === 1 ? "game" : "games"} ·{" "}
                           {Math.round(starterForRole.win_rate * 100)}% WR
                           {starterForRole.avg_kda != null
                             ? ` · KDA ${starterForRole.avg_kda.toFixed(2)}`
@@ -875,7 +875,7 @@ export const PickColumn = memo(function PickColumn({
                         <Film className="h-3.5 w-3.5" />
                         <span>
                           {poolHit && poolHit.games > 0
-                            ? `View ${starterForRole.player_name} ${ch} GRID Film (${poolHit.games}g) →`
+                            ? `View ${starterForRole.player_name} ${ch} GRID Film (${poolHit.games} ${poolHit.games === 1 ? "game" : "games"}) →`
                             : `Browse Pro ${ch} GRID Film →`}
                         </span>
                       </button>

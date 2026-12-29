@@ -11,10 +11,13 @@ import {
   computeEloDeconfoundedDraftEdge,
   computeLiveMacroPlanRead,
   computeScrimPrescription,
+  computeSeriesOutcomeProbs,
+  countSavedComfortForG45,
   diagnoseOpponentBan,
   lintBo5Series,
   recommendSlotActions,
   resolveTeamRolesAndFlex,
+  solveOptimalBo5SpendSaveDeny,
 } from "./draft-engine";
 import {
   applyCoachFocusOverlay,
@@ -42,6 +45,7 @@ import {
   computeMatchupDeepSeriesComparison,
   computePickStealRisk,
   computeRolePriorityAdvisor,
+  computeSeriesGameBlueprints,
   computeTwoPlyCounterReply,
   evaluateCompSynergySide,
   createScrimIntelEntry,
@@ -3847,7 +3851,7 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     for (const item of prescription.items) {
       expect(md).toContain(`**${item.champion}**`);
       expect(md).toContain(`−${item.riskReductionPp.toFixed(1)}pp risk`);
-      expect(md).toContain(`${item.currentGames}g logged`);
+      expect(md).toContain(`${item.currentGames} ${item.currentGames === 1 ? "game" : "games"} logged`);
     }
   });
 
@@ -4939,5 +4943,110 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       expect(item.rationale).not.toContain("1 scrim reps");
       expect(item.rationale).not.toMatch(/\b\d+g\b/);
     }
+  });
+
+  it("Fearless Bo3 + Bo5 Markov Series Odds, 30-champ Hungarian Solver & Per-Game Deep-Dive Blueprints (6 Predicted Bans + Comp Story + Plan-B Pivot)", () => {
+    // 1. Exact Markov symmetry for BOTH Bo3 and Bo5
+    const bo3Probs = [0.58, 0.44, 0.55];
+    const bo3Us = computeSeriesOutcomeProbs("bo3", bo3Probs);
+    const bo3Opp = computeSeriesOutcomeProbs("bo3", bo3Probs.map((p) => 1 - p));
+    expect(bo3Us.seriesWinProb + bo3Opp.seriesWinProb).toBeCloseTo(1.0, 6);
+    expect(bo3Us.scoreLines.map((s) => s.score)).toEqual(["2–0", "2–1", "1–2", "0–2"]);
+    expect(bo3Us.scoreLines.reduce((acc, s) => acc + s.prob, 0)).toBeCloseTo(1.0, 6);
+    expect(bo3Us.reachProbs).toHaveLength(3);
+    expect(bo3Us.reachProbs[0]).toBe(1);
+    expect(bo3Us.reachProbs[1]).toBe(1);
+    expect(bo3Us.reachProbs[2]).toBeCloseTo(bo3Probs[0] * (1 - bo3Probs[1]) + (1 - bo3Probs[0]) * bo3Probs[1], 6);
+
+    const bo5Probs = [0.55, 0.48, 0.60, 0.45, 0.52];
+    const bo5Us = computeSeriesOutcomeProbs("bo5", bo5Probs);
+    const bo5Opp = computeSeriesOutcomeProbs("bo5", bo5Probs.map((p) => 1 - p));
+    expect(bo5Us.seriesWinProb + bo5Opp.seriesWinProb).toBeCloseTo(1.0, 6);
+    expect(bo5Us.scoreLines).toHaveLength(6);
+    expect(bo5Us.scoreLines.reduce((acc, s) => acc + s.prob, 0)).toBeCloseTo(1.0, 5);
+
+    // 2. Fearless Bo3 auto-fill & Hungarian solver: strictly 30 unique champions, 0 linter errors
+    const bo3Comfort = autoFillBo5Series("comfort_first", c9, lyon, model, undefined, undefined, "bo3");
+    expect(bo3Comfort).toHaveLength(3);
+    const uniqComfort = new Set<string>();
+    for (const gp of bo3Comfort) {
+      for (const ch of Object.values(gp.ourPicks)) if (ch) uniqComfort.add(ch);
+      for (const ch of Object.values(gp.oppExpected)) if (ch) uniqComfort.add(ch);
+    }
+    expect(uniqComfort.size).toBe(30);
+    expect(lintBo5Series(bo3Comfort, c9, lyon, model, "en").filter((i) => i.severity === "error")).toHaveLength(0);
+
+    const bo3Hungarian = solveOptimalBo5SpendSaveDeny({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      format: "bo3",
+    });
+    expect(bo3Hungarian.plans).toHaveLength(3);
+    const uniqHung = new Set<string>();
+    for (const gp of bo3Hungarian.plans) {
+      for (const ch of Object.values(gp.ourPicks)) if (ch) uniqHung.add(ch);
+      for (const ch of Object.values(gp.oppExpected)) if (ch) uniqHung.add(ch);
+    }
+    expect(uniqHung.size).toBe(30);
+    expect(lintBo5Series(bo3Hungarian.plans, c9, lyon, model, "en").filter((i) => i.severity === "error")).toHaveLength(0);
+    const bo3SavedStats = countSavedComfortForG45(
+      autoFillBo5Series("save_comfort_g45", c9, lyon, model, undefined, undefined, "bo3"),
+      c9,
+      model
+    );
+    expect(bo3SavedStats.reservedTotal).toBeGreaterThan(0);
+    expect(bo3SavedStats.savedCount).toBeGreaterThan(0);
+
+    // 3. Per-Game Deep-Dive Blueprints (Bo3 & Bo5): 6 predicted Phase-1 bans obeying Hard Fearless burns + Comp Story + Plan-B Pivot
+    for (const fmt of ["bo3", "bo5"] as const) {
+      const plans = autoFillBo5Series("comfort_first", c9, lyon, model, undefined, undefined, fmt);
+      const bp = computeSeriesGameBlueprints({
+        plans,
+        ourTeam: c9,
+        oppTeam: lyon,
+        model,
+        format: fmt,
+        locale: "en",
+      });
+      expect(bp.games).toHaveLength(fmt === "bo3" ? 3 : 5);
+      expect(bp.outcomeProbs.seriesWinProb).toBeGreaterThan(0.05);
+      expect(bp.outcomeProbs.seriesWinProb).toBeLessThan(0.95);
+
+      const burnedSoFar = new Set<string>();
+      for (const g of bp.games) {
+        expect(g.priorBurnedCount).toBe(burnedSoFar.size);
+        expect(g.ourPredictedBans).toHaveLength(3);
+        expect(g.oppPredictedBans).toHaveLength(3);
+        expect(g.winProb).toBeGreaterThan(0.05);
+        expect(g.winProb).toBeLessThan(0.95);
+        expect(g.winCondHeadline.length).toBeGreaterThan(10);
+        expect(g.fiveAxis.ready).toBe(true);
+
+        // Zero Hard Fearless burn leakage into predicted bans or Plan-B backup pivot!
+        for (const b of [...g.ourPredictedBans, ...g.oppPredictedBans]) {
+          expect(burnedSoFar.has(b.champion)).toBe(false);
+          expect(b.reason).not.toMatch(/\b\d+g\b/);
+        }
+        if (g.contingencyPivot) {
+          expect(burnedSoFar.has(g.contingencyPivot.backupChamp)).toBe(false);
+          expect(g.contingencyPivot.backupReason).not.toMatch(/\b\d+g\b/);
+        }
+
+        const planRow = plans[g.gameNumber - 1];
+        for (const ch of Object.values(planRow.ourPicks)) if (ch) burnedSoFar.add(ch);
+        for (const ch of Object.values(planRow.oppExpected)) if (ch) burnedSoFar.add(ch);
+      }
+    }
+
+    // 4. Bo3 .drift DSL export header reflects Bo3 and contains exactly 3 game blocks
+    const dslBo3 = formatBo5SeriesPlanDriftDsl({
+      ourTeam: c9,
+      oppTeam: lyon,
+      plans: bo3Comfort,
+    });
+    expect(dslBo3).toContain("Bo3 Hard Fearless");
+    expect(dslBo3).toContain("game 3:");
+    expect(dslBo3).not.toContain("game 4:");
   });
 });

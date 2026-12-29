@@ -261,4 +261,52 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(r5Strip).toContainText(/Our SP5 Budget/i);
     await expect(r5Strip).toContainText(/We hold SP5/i);
   });
+
+  test("40. Fearless Bo3 workspace sits left of Fearless Bo5, renders 30/30 matrix, Markov Bo3 odds, 6 Predicted Phase-1 Bans, Comp Story, and clean MID picker", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "bo3");
+
+    // 1. Nav placement: Fearless Bo3 button sits strictly to the left of Fearless Bo5
+    const bo3Nav = page.locator("header nav").getByRole("button", { name: /Fearless Bo3/i });
+    const bo5Nav = page.locator("header nav").getByRole("button", { name: /Fearless Bo5/i });
+    await expect(bo3Nav).toBeVisible();
+    await expect(bo5Nav).toBeVisible();
+    const bo3Box = await bo3Nav.boundingBox();
+    const bo5Box = await bo5Nav.boundingBox();
+    expect(bo3Box!.x).toBeLessThan(bo5Box!.x);
+
+    // 2. 3-game matrix (30/30) + Bo3 Series Odds & Game 1 Deep-Dive Blueprint Panel
+    await expect(page.locator("h1")).toContainText(/Bo3/i);
+    await expect(page.locator("main")).toContainText("30/30");
+    const bpPanel = page.getByTestId("series-game-blueprint-panel");
+    await bpPanel.scrollIntoViewIfNeeded();
+    await expect(bpPanel).toBeVisible();
+    await expect(bpPanel).toContainText(/Bo3 Series Odds & Game 1 Deep-Dive/i);
+    await expect(bpPanel).toContainText("2–0:");
+    await expect(bpPanel).toContainText("2–1:");
+    await expect(bpPanel).toContainText(/Predicted Phase-1 Bans \(G1\)/i);
+    await expect(bpPanel).toContainText(/Comp Story & Win Condition/i);
+    await expect(bpPanel).toContainText(/Enemy Watch & Plan B/i);
+
+    // 3. Switch inspected tab to Game 3 -> shows 20 prior Fearless burned & G3 bans
+    await page.getByTestId("series-blueprint-tab-g3").click();
+    await expect(bpPanel).toContainText(/Game 3 Deep-Dive/i);
+    await expect(bpPanel).toContainText("20 prior Fearless burned");
+    await expect(bpPanel).toContainText(/Predicted Phase-1 Bans \(G3\)/i);
+
+    // 4. Open Game 1 MID inline picker -> shows explicit 'games' / '% P+B' and NEVER leaks Nasus into default MID
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const midRow = page
+      .locator("main")
+      .locator("div.grid.grid-cols-\\[118px_repeat\\(3\\,1fr\\)\\].items-stretch")
+      .nth(2);
+    await midRow.getByRole("button").first().click();
+    const filterInput = page.locator("#bo5-cell-champion-filter");
+    await expect(filterInput).toBeVisible();
+    const pickerDrawer = filterInput.locator("xpath=ancestor::div[contains(@class,'rounded-2xl')][1]");
+    await expect(pickerDrawer).toContainText(/games|game|% P\+B/);
+    await expect(pickerDrawer).not.toContainText(/\b\d+g\b/);
+    await expect(pickerDrawer).not.toContainText("Nasus");
+  });
 });

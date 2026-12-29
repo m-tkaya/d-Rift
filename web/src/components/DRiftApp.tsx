@@ -209,6 +209,8 @@ function workspaceLabel(ws: ActiveWorkspace, locale: Locale): string {
       return t(locale, "nav_prep");
     case "pool":
       return t(locale, "nav_pool");
+    case "bo3":
+      return "Fearless Bo3";
     case "plan":
       return t(locale, "nav_plan");
     case "draft":
@@ -1056,16 +1058,25 @@ export function DRiftApp({
     }
   };
 
-  // Bo5 Series Planner State (propagates active sub-swaps unless coach manually customized Bo5 plans)
+  // Bo5 & Bo3 Series Planner States (propagate active sub-swaps unless coach manually customized plans)
   const bo5PairKeyRef = useRef<string>(`${ourTeam.team_id}:${oppTeam.team_id}`);
   const bo5UserEditedRef = useRef<boolean>(false);
   const [bo5Plans, setBo5Plans] = useState<Bo5GamePlan[]>(() =>
-    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup)
+    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
+  );
+  const bo3UserEditedRef = useRef<boolean>(false);
+  const [bo3Plans, setBo3Plans] = useState<Bo5GamePlan[]>(() =>
+    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
   );
 
   const handleChangeBo5Plans = useCallback((next: Bo5GamePlan[]) => {
     bo5UserEditedRef.current = true;
     setBo5Plans(next);
+  }, []);
+
+  const handleChangeBo3Plans = useCallback((next: Bo5GamePlan[]) => {
+    bo3UserEditedRef.current = true;
+    setBo3Plans(next);
   }, []);
 
   useEffect(() => {
@@ -1078,18 +1089,33 @@ export function DRiftApp({
       pendingImportedBo5Ref.current = null;
       bo5UserEditedRef.current = true;
       setBo5Plans(imported);
+      if (matchupChanged) {
+        bo3UserEditedRef.current = false;
+        setBo3Plans(
+          autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
+        );
+      }
       return;
     }
     if (matchupChanged) {
       bo5UserEditedRef.current = false;
+      bo3UserEditedRef.current = false;
       setBo5Plans(
-        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup)
+        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
+      );
+      setBo3Plans(
+        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
       );
       return;
     }
     if (!bo5UserEditedRef.current) {
       setBo5Plans(
-        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup)
+        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
+      );
+    }
+    if (!bo3UserEditedRef.current) {
+      setBo3Plans(
+        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
       );
     }
   }, [ourTeam, oppTeam, ourLineup, oppLineup, model]);
@@ -1989,9 +2015,10 @@ export function DRiftApp({
     validationReport.backtest_2026.outcome_draft_edge_model.elo_plus_first_selection_logloss.toFixed(4);
 
   const stepNavItems = [
-    ["prep", 1, t(locale, "nav_prep"), FileText],
-    ["plan", 2, t(locale, "nav_plan"), Layers],
-    ["draft", 3, t(locale, "nav_draft"), Swords],
+    ["prep", 1, t(locale, "nav_prep"), "Prep", FileText],
+    ["bo3", 2, "Fearless Bo3", "Bo3", Layers],
+    ["plan", 3, t(locale, "nav_plan"), "Bo5", Layers],
+    ["draft", 4, t(locale, "nav_draft"), "Draft", Swords],
   ] as const;
 
   const isDeepWorkspace =
@@ -2122,7 +2149,7 @@ export function DRiftApp({
                       key={id}
                       type="button"
                       onClick={() => navigateWorkspace(id)}
-                      className={`relative inline-flex items-center px-3.5 text-[13px] font-medium transition-colors cursor-pointer ${
+                      className={`relative inline-flex items-center px-3 text-[13px] font-medium transition-colors cursor-pointer ${
                         active ? "text-white font-semibold" : "text-[#8E96A4] hover:text-[#E2E8F0]"
                       }`}
                     >
@@ -2391,20 +2418,20 @@ export function DRiftApp({
               aria-label="Mobile workflow"
               className="no-scrollbar flex lg:hidden items-center gap-1.5 overflow-x-auto border-t border-white/[0.08] py-1.5"
             >
-              {stepNavItems.map(([id, , label]) => {
+              {stepNavItems.map(([id, , , mobileLabel]) => {
                 const active = id === "prep" ? isPrepHub : workspace === id;
                 return (
                   <button
                     key={id}
                     type="button"
                     onClick={() => navigateWorkspace(id)}
-                    className={`shrink-0 inline-flex items-center rounded-lg px-3 py-2 min-h-[36px] text-[12px] font-medium cursor-pointer ${
+                    className={`shrink-0 inline-flex items-center rounded-lg px-2.5 py-2 min-h-[36px] text-[12px] font-medium cursor-pointer ${
                       active
                         ? "bg-white text-[#0E1014] font-bold"
                         : "text-[#94A3B8] hover:text-white"
                     }`}
                   >
-                    <span>{label}</span>
+                    <span>{mobileLabel}</span>
                   </button>
                 );
               })}
@@ -2694,8 +2721,11 @@ export function DRiftApp({
               />
             )}
 
-            {workspace === "plan" && (
+            {(workspace === "bo3" || workspace === "plan") && (
               <Bo5SeriesPlanner
+                key={workspace}
+                format={workspace === "bo3" ? "bo3" : "bo5"}
+                onSwitchFormat={(nextFmt) => navigateWorkspace(nextFmt === "bo3" ? "bo3" : "plan")}
                 teamsList={teamsIndex.teams}
                 ourTeam={ourTeam}
                 oppTeam={oppTeam}
@@ -2703,8 +2733,8 @@ export function DRiftApp({
                 oppLineup={oppLineup}
                 onSelectOurTeam={handleSelectOurTeam}
                 onSelectOppTeam={handleSelectOppTeam}
-                plans={bo5Plans}
-                onChangePlans={handleChangeBo5Plans}
+                plans={workspace === "bo3" ? bo3Plans : bo5Plans}
+                onChangePlans={workspace === "bo3" ? handleChangeBo3Plans : handleChangeBo5Plans}
                 liveGameNumber={gameNumber}
                 liveBurnedCount={burnedFearless.length}
                 model={model}

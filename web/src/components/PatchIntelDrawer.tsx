@@ -145,7 +145,7 @@ export function PatchIntelDrawer({
             </h2>
             <p className="mt-1 text-[12.5px] text-[#8E8E99]">
               {patchIntel.patches.length} patches · {patchIntel.tournaments.length} official tournaments ·{" "}
-              {t(locale, "patch_intel_subtitle")} (Read-only explorer — Live Draft uses active 80g Tier-1 window v16.10–v16.17; portraits from DataDragon 16.24.1.)
+              {t(locale, "patch_intel_subtitle")} (Read-only explorer — Live Draft uses active 80-game Tier-1 window v16.10–v16.17; portraits from DataDragon 16.24.1.)
             </p>
           </div>
           <button
@@ -210,7 +210,7 @@ export function PatchIntelDrawer({
             >
               {patchIntel.patches.map((p) => (
                 <option key={p.patch} value={p.patch}>
-                  v{p.patch} (S{p.season} · {p.games}g · {p.date_min})
+                  v{p.patch} (S{p.season} · {p.games} {p.games === 1 ? "game" : "games"} · {p.date_min})
                 </option>
               ))}
             </select>
@@ -227,7 +227,7 @@ export function PatchIntelDrawer({
             >
               {patchIntel.tournaments.map((ev) => (
                 <option key={ev.event} value={ev.event}>
-                  {ev.event} ({ev.games}g · {ev.patches.length}p)
+                  {ev.event} ({ev.games} {ev.games === 1 ? "game" : "games"} · {ev.patches.length}p)
                 </option>
               ))}
             </select>
@@ -242,15 +242,15 @@ export function PatchIntelDrawer({
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8E8E99]">
                 <span>
                   {activePatchRec.season >= 16
-                    ? `Season 16 Tier-1 Meta · Patch ${activePatchRec.patch} (${activePatchRec.games}g)`
-                    : `Season 15 Tier-1 Meta · Patch ${activePatchRec.patch} (${activePatchRec.games}g)`}
+                    ? `Season 16 Tier-1 Meta · Patch ${activePatchRec.patch} (${activePatchRec.games} ${activePatchRec.games === 1 ? "game" : "games"})`
+                    : `Season 15 Tier-1 Meta · Patch ${activePatchRec.patch} (${activePatchRec.games} ${activePatchRec.games === 1 ? "game" : "games"})`}
                 </span>
                 {activePatchRec.games < 8 && (
                   <span
                     title="Fewer than 8 pro games on this patch — win rates and presence figures have wide confidence intervals."
                     className="inline-flex items-center rounded-full border border-amber-400/45 bg-amber-500/18 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200"
                   >
-                    Low sample ({activePatchRec.games}g)
+                    Low sample ({activePatchRec.games} {activePatchRec.games === 1 ? "game" : "games"})
                   </span>
                 )}
               </div>
@@ -262,7 +262,7 @@ export function PatchIntelDrawer({
                     key={p.patch}
                     type="button"
                     onClick={() => setSelectedPatch(p.patch)}
-                    title={p.games < 8 ? `Patch ${p.patch} — Low sample (${p.games}g)` : `Patch ${p.patch} (${p.games}g)`}
+                    title={p.games < 8 ? `Patch ${p.patch} — Low sample (${p.games} ${p.games === 1 ? "game" : "games"})` : `Patch ${p.patch} (${p.games} ${p.games === 1 ? "game" : "games"})`}
                     className={`rounded-md border px-2 py-1 font-mono text-[10.5px] cursor-pointer ${
                       activePatchRec.patch === p.patch
                         ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 font-semibold text-[#7DD3FC]"
@@ -534,8 +534,8 @@ export function PatchIntelDrawer({
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8E8E99]">
                 <span>
                   {activeTournamentRec.season >= 16
-                    ? `Season 16 Corpus · ${activeTournamentRec.games}g in ${activeTournamentRec.event}`
-                    : `Season 15 Corpus · ${activeTournamentRec.games}g in ${activeTournamentRec.event}`}
+                    ? `Season 16 Corpus · ${activeTournamentRec.games} ${activeTournamentRec.games === 1 ? "game" : "games"} in ${activeTournamentRec.event}`
+                    : `Season 15 Corpus · ${activeTournamentRec.games} ${activeTournamentRec.games === 1 ? "game" : "games"} in ${activeTournamentRec.event}`}
                 </span>
               </div>
               <div className="bento-card rounded-[26px] p-5 space-y-4">
@@ -552,7 +552,7 @@ export function PatchIntelDrawer({
                         <Calendar className="h-3 w-3" />
                         {activeTournamentRec.date_min} → {activeTournamentRec.date_max}
                       </span>
-                      <span>· {activeTournamentRec.games}g</span>
+                      <span>· {activeTournamentRec.games} {activeTournamentRec.games === 1 ? "game" : "games"}</span>
                       <span>· {activeTournamentRec.teams_n} teams</span>
                       <span>· {fmtDur(activeTournamentRec.avg_dur_sec)}</span>
                     </div>
@@ -595,7 +595,7 @@ export function PatchIntelDrawer({
                               </span>
                             )}
                             <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#E4E4E7]">
-                              {ps.games}g
+                              {ps.games} {ps.games === 1 ? "game" : "games"}
                             </span>
                           </div>
                         </div>
@@ -641,7 +641,7 @@ export function PatchIntelDrawer({
                           <span className="text-[12.5px] font-medium text-[#F6F5F1]">{tp.champion}</span>
                         </div>
                         <span className="font-mono text-[11px] text-[#7DD3FC]">
-                          {Math.round(tp.rate * 100)}% ({tp.count}g)
+                          {Math.round(tp.rate * 100)}% ({tp.count} {tp.count === 1 ? "game" : "games"})
                         </span>
                       </button>
                     ))}
@@ -676,7 +676,7 @@ export function PatchIntelDrawer({
                           <span className="text-[12.5px] font-medium text-[#F6F5F1]">{tb.champion}</span>
                         </div>
                         <span className="font-mono text-[11px] text-[#FB7185]">
-                          {Math.round(tb.rate * 100)}% ({tb.count}g)
+                          {Math.round(tb.rate * 100)}% ({tb.count} {tb.count === 1 ? "game" : "games"})
                         </span>
                       </button>
                     ))}
@@ -708,7 +708,7 @@ export function PatchIntelDrawer({
                   ))}
                 </div>
                 <span className="font-mono text-[10.5px] text-[#8E8E99]">
-                  2025–2026 All-Corpus (1,684g) · 20-turn pro drafts · ≥12 picks
+                  2025–2026 All-Corpus (1,684 games) · 20-turn pro drafts · ≥12 picks
                 </span>
               </div>
 
@@ -757,7 +757,7 @@ export function PatchIntelDrawer({
                                 </span>
                                 <span className={`font-mono text-[11px] font-bold tabular-nums ${col.textColor}`}>
                                   #{slot.toFixed(1)}
-                                  <span className="ml-1 font-normal text-[#71717A]">({cm.pro_picks}g)</span>
+                                  <span className="ml-1 font-normal text-[#71717A]">({cm.pro_picks} {cm.pro_picks === 1 ? "game" : "games"})</span>
                                 </span>
                               </div>
                               <div className="relative h-1.5 rounded-full bg-white/[0.08]">
@@ -806,7 +806,7 @@ export function PatchIntelDrawer({
                           <div className="min-w-0">
                             <div className="truncate text-[12.5px] font-semibold text-white">{cm.name}</div>
                             <div className="font-mono text-[10px] text-[#8E8E99]">
-                              Blind {br}% · {cm.blind_games}g
+                              Blind {br}% · {cm.blind_games} {cm.blind_games === 1 ? "game" : "games"}
                             </div>
                           </div>
                         </div>

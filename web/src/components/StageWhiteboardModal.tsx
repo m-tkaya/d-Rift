@@ -526,9 +526,9 @@ export function StageWhiteboardModal({
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] leading-snug text-[#CBD5E1] tabular-nums">
-                            <span className="whitespace-nowrap">{cp.ourPlayer} {cp.ourGames}g ({cp.ourWrPct}%)</span>
+                            <span className="whitespace-nowrap">{cp.ourPlayer} {cp.ourGames} {cp.ourGames === 1 ? "game" : "games"} ({cp.ourWrPct}%)</span>
                             <span className="text-[#64748B]">·</span>
-                            <span className="whitespace-nowrap">{cp.oppPlayer} {cp.oppGames}g ({cp.oppWrPct}%)</span>
+                            <span className="whitespace-nowrap">{cp.oppPlayer} {cp.oppGames} {cp.oppGames === 1 ? "game" : "games"} ({cp.oppWrPct}%)</span>
                           </div>
                         </div>
                       </div>

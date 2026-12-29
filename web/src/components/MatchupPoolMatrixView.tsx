@@ -573,7 +573,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                           : "bg-white/[0.06] text-[#94A3B8]"
                     }`}
                   >
-                    3+g Depth: {depthDelta > 0 ? `+${depthDelta}` : depthDelta}
+                    3+ Game Depth: {depthDelta > 0 ? `+${depthDelta}` : depthDelta}
                   </span>
                 </div>
               </div>

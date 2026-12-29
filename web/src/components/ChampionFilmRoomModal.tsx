@@ -380,7 +380,7 @@ export function ChampionFilmRoomModal({
             {
               label: t(locale, "win_rate"),
               value: `${Math.round(wr * 100)}%`,
-              sub: `${totalWins}W–${totalGames - totalWins}L · ${totalGames}g GRID`,
+              sub: `${totalWins}W–${totalGames - totalWins}L · ${totalGames} ${totalGames === 1 ? "game" : "games"} GRID`,
               valueCls:
                 wr >= 0.55
                   ? "text-[#34D399]"
@@ -408,7 +408,7 @@ export function ChampionFilmRoomModal({
             },
             {
               label: "Games",
-              value: `${totalGames}g`,
+              value: `${totalGames} ${totalGames === 1 ? "game" : "games"}`,
               sub: `${totalWins}W–${totalGames - totalWins}L verified`,
               valueCls: "text-[#F6F5F1]",
             },
@@ -459,7 +459,7 @@ export function ChampionFilmRoomModal({
             value:
               champMeta.blind_wr !== null && champMeta.blind_wr !== undefined
                 ? `${Math.round(champMeta.blind_wr * 100)}%`
-                : `${champMeta.pro_picks}g`,
+                : `${champMeta.pro_picks} ${champMeta.pro_picks === 1 ? "game" : "games"}`,
             sub: `${champMeta.pro_picks} pro picks${champMeta.blind_games ? ` · ${champMeta.blind_games} blind` : ""}`,
             valueCls:
               (champMeta.blind_wr ?? 0.5) >= 0.55
@@ -520,7 +520,7 @@ export function ChampionFilmRoomModal({
           {
             label: t(locale, "win_rate"),
             value: `${Math.round(wr * 100)}%`,
-            sub: `${ps.wins}W–${ps.games - ps.wins}L · ${ps.games}g GRID`,
+            sub: `${ps.wins}W–${ps.games - ps.wins}L · ${ps.games} ${ps.games === 1 ? "game" : "games"} GRID`,
             valueCls:
               wr >= 0.55
                 ? "text-[#34D399]"
@@ -594,7 +594,7 @@ export function ChampionFilmRoomModal({
           },
           {
             label: "Games",
-            value: `${g}g`,
+            value: `${g} ${g === 1 ? "game" : "games"}`,
             sub: `${fallbackTeamDossier.teamName} active era`,
             valueCls: "text-[#7DD3FC]",
           },
@@ -1498,7 +1498,7 @@ export function ChampionFilmRoomModal({
                       >
                         <span>{ev.event}</span>
                         <span className="ml-1.5 text-[10.5px] text-[#8E8E99]">
-                          {ev.games}g
+                          {ev.games} {ev.games === 1 ? "game" : "games"}
                           {showWr && ev.games >= 2 ? ` · ${Math.round(ev.wr * 100)}%` : ""}
                         </span>
                       </button>
@@ -1516,7 +1516,7 @@ export function ChampionFilmRoomModal({
                       <option value="ALL">+{availableEvents.length - 12} more...</option>
                       {availableEvents.map((ev) => (
                         <option key={ev.event} value={ev.event}>
-                          {ev.event} ({ev.games}g)
+                          {ev.event} ({ev.games} {ev.games === 1 ? "game" : "games"})
                         </option>
                       ))}
                     </select>
@@ -2077,7 +2077,7 @@ export function ChampionFilmRoomModal({
                             <div>
                               <div className="text-[14.5px] font-bold text-white">{evRec.event}</div>
                               <div className="text-[11.5px] text-[#8E8E99] tabular-nums">
-                                {evRec.region} · {evRec.games}g · {evRec.teams_n} teams · Blue{" "}
+                                {evRec.region} · {evRec.games} {evRec.games === 1 ? "game" : "games"} · {evRec.teams_n} teams · Blue{" "}
                                 {Math.round(evRec.blue_wr * 100)}% · Red+FP {Math.round(evRec.red_fp_share * 100)}%
                               </div>
                             </div>
