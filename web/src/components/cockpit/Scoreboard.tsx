@@ -30,7 +30,7 @@ import { SignedPp, Term } from "../Term";
 import type { LiveRolePressure } from "@/lib/brief-engine";
 import type { DraftEdgeBreakdown } from "@/lib/draft-engine";
 import type { ScrimAwareSuggestion, TurnCalibrationReceipt } from "@/lib/pro-coach";
-import { roleLabel, t } from "@/lib/i18n";
+import { possessive, roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
   DraftTurnSlot,
@@ -843,7 +843,7 @@ export const Scoreboard = memo(function Scoreboard({
             title={
               autoOpponent && !activeReplayActive
                 ? `AI Opponent active for ${oppTeam.team_name} — click to turn OFF`
-                : `AI Opponent is OFF — click to activate live 2-ply AI Opponent for ${oppTeam.team_name}'s turns`
+                : `AI Opponent is OFF — click to activate live 2-ply AI Opponent for ${possessive(oppTeam.team_name)} turns`
             }
             className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
               autoOpponent && !activeReplayActive

@@ -462,3 +462,8 @@ export function archetypeLabel(arch: string, _locale: Locale = "en"): string {
 export function localizeTellLabel(label: string, _locale: Locale = "en"): string {
   return label;
 }
+
+/** Grammatically clean English possessive ("Gen.G Esports'" / "Caps'" vs "Cloud9 Kia's"). */
+export function possessive(name: string): string {
+  return name.endsWith("s") || name.endsWith("S") ? `${name}'` : `${name}'s`;
+}

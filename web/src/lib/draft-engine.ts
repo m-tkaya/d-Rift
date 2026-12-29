@@ -16,7 +16,7 @@ import type {
   SynergyPair,
   TeamDossier,
 } from "./types";
-import { roleLabel } from "./i18n";
+import { possessive, roleLabel } from "./i18n";
 import {
   BALL_DELIVERY_PARTNERS,
   ENGAGE_TANK_SUPS,
@@ -4085,7 +4085,7 @@ export function computeLiveMacroPlanRead(params: {
               : `Hist: ${roleLabel(target, locale)}`,
           detail:
             bestDraft.lane === histTarget
-              ? `Draft confirms ${roleLabel(target, locale)} target (${laneReason(target)}) on top of ${oppTeam?.team_name ?? "opponent"}'s ${Math.round(startTopProb * 100)}% Top-start tendency.`
+              ? `Draft confirms ${roleLabel(target, locale)} target (${laneReason(target)}) on top of ${possessive(oppTeam?.team_name ?? "opponent")} ${Math.round(startTopProb * 100)}% Top-start tendency.`
               : `Matchup prios stay close across lanes — ${oppTeam?.team_name ?? "opponent"} likely defaults to historical ${roleLabel(target, locale)} pathing (${laneReason(target)}).`,
           ourJglNote,
         };
@@ -8300,7 +8300,7 @@ export function chooseContextualAiMove(params: {
         [
           protectScore,
           "protect_pick",
-          `Protects ${aiTeam.team_name}'s locked ${protectedAlly} (+${(protectEdge * 100).toFixed(1)}% Δ₂${protectGd14 && protectGd14 >= 150 ? `, +${protectGd14}g @14m` : ""})`,
+          `Protects ${possessive(aiTeam.team_name)} locked ${protectedAlly} (+${(protectEdge * 100).toFixed(1)}% Δ₂${protectGd14 && protectGd14 >= 150 ? `, +${protectGd14}g @14m` : ""})`,
         ],
         [compDefScore, "comp_defense", `${targetRole.toUpperCase()} open — ${compDefNote}`],
         [

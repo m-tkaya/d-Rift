@@ -1,5 +1,5 @@
 import { autoFillBo5Series, detectJungleSideSplitParadox, ROLES } from "./draft-engine";
-import { roleLabel } from "./i18n";
+import { possessive, roleLabel } from "./i18n";
 import type { ScoutingSubTab } from "./search-engine";
 import type { CoachNote } from "./coach-notes";
 import { solve2026RoFsMinimax, type ScrimIntelEntry } from "./pro-coach";
@@ -378,11 +378,7 @@ export function buildOpponentBrief({
       ? ` (Cross-era roster overlap: ${playerName} also starts on ${possessive(ourTeam.team_name)} lineup in another split.)`
       : "";
 
-function possessive(name: string): string {
-  return name.endsWith("s") || name.endsWith("S") ? `${name}'` : `${name}'s`;
-}
-
-// Pre-compute our active starter PROTECT priorities BEFORE Section 1 (BAN)
+  // Pre-compute our active starter PROTECT priorities BEFORE Section 1 (BAN)
   // so BAN and PROTECT NEVER contradict each other on the same shared champion across all 1,892 pairs!
   const starterNames = new Set(Object.values(ourLineup).map((p) => p.player_name));
   const activeProtects = ourTeam.protect_our_picks.filter(

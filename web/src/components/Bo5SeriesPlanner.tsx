@@ -41,7 +41,7 @@ import {
   type ScrimPrescriptionReport,
 } from "@/lib/draft-engine";
 import type { Bo5ErosionWorkerResponse } from "@/lib/bo5-erosion.worker";
-import { fmtWL, roleLabel, t } from "@/lib/i18n";
+import { fmtWL, possessive, roleLabel, t } from "@/lib/i18n";
 import {
   computeAllRolePinchSummary,
   computeCoordinatedCompPackages,
@@ -1810,7 +1810,7 @@ export function Bo5SeriesPlanner({
                   {/* Opp's 3 Predicted Bans vs Us */}
                   <div className="space-y-1 pt-1 border-t border-white/[0.07]">
                     <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-[#FDA4AF]">
-                      {oppTeam.team_name}&apos;s 3 Likely Bans vs Us
+                      {possessive(oppTeam.team_name)} 3 Likely Bans vs Us
                     </div>
                     <div className="space-y-1">
                       {inspectedGameBp.oppPredictedBans.map((b) => (
@@ -2071,7 +2071,7 @@ export function Bo5SeriesPlanner({
                     ) : (
                       <div className="rounded-lg border border-[#10B981]/30 bg-[#10B981]/[0.07] p-2 text-[10.5px] text-[#6EE7B7]">
                         Low ban-conflict risk — none of our planned Game {inspectedGameBp.gameNumber} picks sit in{" "}
-                        {oppTeam.team_name}&apos;s top Phase-1 ban sheet.
+                        {possessive(oppTeam.team_name)} top Phase-1 ban sheet.
                       </div>
                     )}
                   </div>
@@ -2113,7 +2113,7 @@ export function Bo5SeriesPlanner({
                     </span>
                   </div>
                   <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-                    Simulates 2,000 Hard Fearless {formatTag} series to forecast {ourTeam.team_name}&apos;s remaining 3+ game comfort picks (median + 10th–90th percentile band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
+                    Simulates 2,000 Hard Fearless {formatTag} series to forecast {possessive(ourTeam.team_name)} remaining 3+ game comfort picks (median + 10th–90th percentile band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
                   </p>
                 </div>
 
@@ -2479,7 +2479,7 @@ export function Bo5SeriesPlanner({
                     </h3>
                   </div>
                   <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-                    4 strictly role-legal (&ge;25% lane share), under-5 game pro-meta champions paired with verified teammate pro synergies that cut {ourTeam.team_name}&apos;s {isBo3 ? "Game 3 Decider" : "Game 4–5"} Thin-Pick Risk the most.
+                    4 strictly role-legal (&ge;25% lane share), under-5 game pro-meta champions paired with verified teammate pro synergies that cut {possessive(ourTeam.team_name)} {isBo3 ? "Game 3 Decider" : "Game 4–5"} Thin-Pick Risk the most.
                   </p>
                 </div>
 

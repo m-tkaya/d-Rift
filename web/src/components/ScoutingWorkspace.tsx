@@ -55,7 +55,7 @@ import {
 } from "./TacticalPrimitives";
 import { resolveSymmetricH2H } from "@/lib/brief-engine";
 import { detectJungleSideSplitParadox, ROLES } from "@/lib/draft-engine";
-import { archetypeLabel, fmtWL, localizeTellLabel, roleLabel, t } from "@/lib/i18n";
+import { archetypeLabel, fmtWL, localizeTellLabel, possessive, roleLabel, t } from "@/lib/i18n";
 import {
   computeDraftToMacroLinkages,
   shortTeamLabel,
@@ -941,7 +941,7 @@ export function ScoutingWorkspace({
               />
               {displayedHowToWin.length === 0 ? (
                 <div className="luxury-card rounded-xl px-4 py-5 text-[12.5px] text-[#94A3B8] leading-relaxed">
-                  No standout priority denial or pinch cards for {focusedTeam.team_name}&apos;s active
+                  No standout priority denial or pinch cards for {possessive(focusedTeam.team_name)} active
                   starters (low match sample or no single-champion win-rate lift outlier). Focus on
                   Phase-2 open-role pinches and live patch threats.
                 </div>
@@ -1524,7 +1524,7 @@ export function ScoutingWorkspace({
               {displayedProtectPicks.length === 0 ? (
                 <div className="luxury-card rounded-xl px-4 py-4 text-[12.5px] text-[#94A3B8] leading-relaxed">
                   No outlier target bans above global meta priority detected for{" "}
-                  {protectTargetTeam.team_name}&apos;s active starters.
+                  {possessive(protectTargetTeam.team_name)} active starters.
                 </div>
               ) : (
               <div className="space-y-2">

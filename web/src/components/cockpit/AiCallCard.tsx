@@ -24,7 +24,7 @@ import {
   type TurnCalibrationReceipt,
   type TwoPlyReplyRead,
 } from "@/lib/pro-coach";
-import { roleLabel, t } from "@/lib/i18n";
+import { possessive, roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
   DraftTurnSlot,
@@ -160,16 +160,16 @@ function buildPlainCoachSentences(params: {
       const wr = Math.round((denialCard.with_wr ?? 0) * 100);
       const drop = Math.round((denialCard.wr_drop_when_denied ?? 0) * 100);
       sentences.push(
-        `${waitingTeam.team_name}'s ${denialCard.player_name} has won ${wr}% on ${rec.champion} across ${n} games (${k}/${n})${drop >= 5 ? `, and denying it drops ${waitingTeam.team_name}'s win rate by ${drop}pp` : ""}.`
+        `${possessive(waitingTeam.team_name)} ${denialCard.player_name} has won ${wr}% on ${rec.champion} across ${n} games (${k}/${n})${drop >= 5 ? `, and denying it drops ${possessive(waitingTeam.team_name)} win rate by ${drop}pp` : ""}.`
       );
     } else if (targetPoolHit && targetPoolHit.games >= 2 && targetPoolHit.raw_wr >= 0.45) {
       const wr = Math.round(targetPoolHit.raw_wr * 100);
       sentences.push(
-        `${waitingTeam.team_name}'s ${targetPlayer.player_name} plays ${rec.champion} at ${wr}% win rate across ${targetPoolHit.games} games${targetPoolHit.hot_streak ? " and enters on a hot streak" : ""}.`
+        `${possessive(waitingTeam.team_name)} ${targetPlayer.player_name} plays ${rec.champion} at ${wr}% win rate across ${targetPoolHit.games} games${targetPoolHit.hot_streak ? " and enters on a hot streak" : ""}.`
       );
     } else if (targetPoolHit && targetPoolHit.games >= 3) {
       sentences.push(
-        `${waitingTeam.team_name}'s ${targetPlayer.player_name} has ${targetPoolHit.games} pro games of comfort volume on ${rec.champion}.`
+        `${possessive(waitingTeam.team_name)} ${targetPlayer.player_name} has ${targetPoolHit.games} pro games of comfort volume on ${rec.champion}.`
       );
     }
 
@@ -185,7 +185,7 @@ function buildPlainCoachSentences(params: {
     if (synergyThreat) {
       const partner = synergyThreat.a === rec.champion ? synergyThreat.b : synergyThreat.a;
       sentences.push(
-        `Breaks a high-synergy 2v2 pairing with ${waitingTeam.team_name}'s locked ${partner} (${synergyThreat.games} pro games).`
+        `Breaks a high-synergy 2v2 pairing with ${possessive(waitingTeam.team_name)} locked ${partner} (${synergyThreat.games} pro games).`
       );
     }
 
@@ -194,8 +194,8 @@ function buildPlainCoachSentences(params: {
     if (presencePct >= 25) {
       const safeClause = trulySafe
         ? isOurTurn
-          ? ` without touching ${actingTeam.team_name}'s comfort pool`
-          : ` without hurting ${actingTeam.team_name}'s own lineup`
+          ? ` without touching ${possessive(actingTeam.team_name)} comfort pool`
+          : ` without hurting ${possessive(actingTeam.team_name)} own lineup`
         : "";
       sentences.push(
         `Sits at ${presencePct}% presence on the current patch${safeClause}.`
@@ -279,7 +279,7 @@ function buildPlainCoachSentences(params: {
       sentences.push(
         isOurTurn
           ? `Pairs cleanly with your locked ${ally} in 2v2 skirmishes (${allySynergy.games} pro games).`
-          : `Pairs cleanly with ${actingTeam.team_name}'s locked ${ally} in 2v2 skirmishes (${allySynergy.games} pro games).`
+          : `Pairs cleanly with ${possessive(actingTeam.team_name)} locked ${ally} in 2v2 skirmishes (${allySynergy.games} pro games).`
       );
     }
   }

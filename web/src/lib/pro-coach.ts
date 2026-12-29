@@ -45,7 +45,7 @@ import {
   ROLES,
   type SeriesOutcomeProbs,
 } from "./draft-engine";
-import { roleLabel } from "./i18n";
+import { possessive, roleLabel } from "./i18n";
 import { compactSearch, damerauLevenshtein, getChampionAliases } from "./search-engine";
 
 export { evaluateCompSynergySide, type CompSynergyComparison, type CompSynergySideSummary };
@@ -1681,7 +1681,7 @@ export function computeCompWinCondition(params: {
     headline = `Clock favors ${oppName} — build a lead before 25 minutes`;
     clashPlan =
       ourIdentity.key === "front_to_back_scale"
-        ? `Your 5v5 frontline spikes earlier on 2 items — force decisive fights around ${grubsClock} Voidgrubs and early Dragons before ${oppName}'s higher-scaling carries (${oppIdentity.label}) reach 3 items.`
+        ? `Your 5v5 frontline spikes earlier on 2 items — force decisive fights around ${grubsClock} Voidgrubs and early Dragons before ${possessive(oppName)} higher-scaling carries (${oppIdentity.label}) reach 3 items.`
         : `Press early tempo with ${ourIdentity.label} through ${grubsClock} Voidgrubs, plates, and river skirmishes; letting ${oppName} (${oppIdentity.label}) reach 3 items hands them 5v5 fights.`;
   } else if (clockOwner === "ours") {
     headline = "Late-game clock is yours — stabilize early and win 25m+ fights";
@@ -3699,7 +3699,7 @@ export function computeFiveAxisCompAudit(params: {
       diveVsPeelVerdict = `Dive Danger: ${oppName} Engage (${oppEng.toFixed(1)}) overwhelms our Anti-Dive / Peel (${ourPeel.toFixed(1)})`;
     } else if (ourEng >= 5.8 && ourDiveMargin >= 1.8 && ourDiveMargin > oppDiveMargin + 0.8) {
       diveVsPeelTone = "our";
-      diveVsPeelVerdict = `Dive Window: our Engage (${ourEng.toFixed(1)}) punishes ${oppName}'s light Peel (${oppPeel.toFixed(1)})`;
+      diveVsPeelVerdict = `Dive Window: our Engage (${ourEng.toFixed(1)}) punishes ${possessive(oppName)} light Peel (${oppPeel.toFixed(1)})`;
     } else if (oppEng >= 5.5 && ourPeel >= oppEng && ourPeel - oppPeel >= 1.2) {
       diveVsPeelTone = "our";
       diveVsPeelVerdict = `Anti-Dive Ready: our Peel (${ourPeel.toFixed(1)}) cleanly absorbs ${oppName} Engage (${oppEng.toFixed(1)})`;
@@ -10287,7 +10287,7 @@ export function computeSeriesGameBlueprints(params: {
       let why = "";
       if (inOppTop3) {
         sev = 3 + inOppTop3.probabilityPct / 100;
-        why = `In ${oppTeam.team_name}'s predicted Game ${gameNum} Phase-1 bans (${inOppTop3.probabilityPct}%)`;
+        why = `In ${possessive(oppTeam.team_name)} predicted Game ${gameNum} Phase-1 bans (${inOppTop3.probabilityPct}%)`;
       } else if (p1Rate >= 0.14 || againstUs >= 0.24) {
         sev = 2 + Math.max(p1Rate, againstUs);
         why =

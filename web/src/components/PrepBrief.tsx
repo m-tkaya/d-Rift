@@ -41,7 +41,7 @@ import {
   type ScrimIntelEntry,
   type ScrimThreatLevel,
 } from "@/lib/pro-coach";
-import { fmtWL, t } from "@/lib/i18n";
+import { fmtWL, possessive, t } from "@/lib/i18n";
 import type { ScoutingSubTab } from "@/lib/search-engine";
 import type {
   ActiveWorkspace,
@@ -260,7 +260,7 @@ export function PrepBrief({
             )
             .replace(
               /is your backup protection priority\./i,
-              `is ${ourTeam.team_name}'s secondary target-ban vulnerability.`
+              `is ${possessive(ourTeam.team_name)} secondary target-ban vulnerability.`
             ),
         };
       }

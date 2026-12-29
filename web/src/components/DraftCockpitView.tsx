@@ -104,7 +104,7 @@ import {
   resolveWardCall,
   ROLES,
 } from "@/lib/draft-engine";
-import { roleLabel, t } from "@/lib/i18n";
+import { possessive, roleLabel, t } from "@/lib/i18n";
 import { getChampionAliases, scoreEntityMatch } from "@/lib/search-engine";
 import type {
   ChampionModelEntry,
@@ -3620,7 +3620,7 @@ export function DraftCockpitView({
                   title={
                     isLockedJgl
                       ? `Live jungler-conditioned early macro forecast for ${oppTeam.team_name} on ${oppMapSide.toUpperCase()} side (${liveMacro.junglerSampleN} games)`
-                      : `Live macro & objective read combining ${oppTeam.team_name}'s ${oppMapSide.toUpperCase()}-side scouting profile with drafted lane matchups`
+                      : `Live macro & objective read combining ${possessive(oppTeam.team_name)} ${oppMapSide.toUpperCase()}-side scouting profile with drafted lane matchups`
                   }
                 >
                   <Compass className="h-3 w-3 shrink-0" />
