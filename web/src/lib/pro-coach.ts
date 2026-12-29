@@ -2296,9 +2296,9 @@ export function buildSeason16Whiteboard(params: {
       },
       {
         timeLabel: "6:00 / 8:00",
-        title: "Voidgrubs Control",
+        title: "Voidgrubs · Mid/Late",
         headline: `Grubs ${grubsPct}% · Drake ${drakePct}%`,
-        detail: `Season 15 Voidgrubs spawn at 6:00 (Patch 15.1–15.8) or 8:00 (Patch 15.9+, single spawn); prepare top/mid wave push and river vision before timer.`,
+        detail: `Season 15 Voidgrubs spawn at 6:00 (15.1–15.8) or 8:00 (15.9+); mid/late timers: 20:00 Atakhan · 25:00 Baron.`,
         tone: "emerald",
       },
     ];
@@ -3662,13 +3662,23 @@ export function computeFiveAxisCompAudit(params: {
       if (oppRedCount > 0) reasonParts.push(`${oppRedCount} red flag${oppRedCount === 1 ? "" : "s"}`);
       if (oppSyn.score <= 2.0 && synReady) reasonParts.push(`Synergy ${oppSyn.score.toFixed(1)}`);
       verdictHeadline = `${ourTeam?.team_name ?? "Our side"} holds decisive structural edge (opponent carries ${reasonParts.join(" · ")})`;
-    } else if (netEdge >= 0.8 && !ourZeroCarry && !ourSynTrailsHeavy) {
+    } else if (
+      netEdge >= 0.8 &&
+      !ourZeroCarry &&
+      !ourSynTrailsHeavy &&
+      (ourAxesWon >= oppAxesWon || oppRedCount >= ourRedCount + 2)
+    ) {
       verdictTone = "our";
       verdictHeadline =
         ourAxesWon > oppAxesWon
           ? `${ourTeam?.team_name ?? "Our side"} holds cleaner draft structure (${ourAxesWon}–${oppAxesWon} axes${ourWonNames ? `: ${ourWonNames}` : ""})`
           : `${ourTeam?.team_name ?? "Our side"} holds safer draft structure (${ourAxesWon}–${oppAxesWon} axes, opponent has ${oppRedCount} structural red flag${oppRedCount === 1 ? "" : "s"})`;
-    } else if (netEdge <= -0.8 && !oppZeroCarry && !oppSynTrailsHeavy) {
+    } else if (
+      netEdge <= -0.8 &&
+      !oppZeroCarry &&
+      !oppSynTrailsHeavy &&
+      (oppAxesWon >= ourAxesWon || ourRedCount >= oppRedCount + 2)
+    ) {
       verdictTone = "opp";
       verdictHeadline =
         oppAxesWon > ourAxesWon
@@ -6931,15 +6941,22 @@ export function computeCoordinatedCompPackages(params: {
     if (entries.length < minOpenSlotCount) return;
     // Clamp coordinated packages strictly to 2..4 slots (never a 5-slot full-team overwrite)
     if (entries.length > 4) {
+      const dropped = entries.slice(4);
       entries = entries.slice(0, 4);
       const trimmedChanges = Object.fromEntries(entries) as Partial<Record<Role, string>>;
+      const trimmedListText = formatChangeList(trimmedChanges);
+      const mentionsDropped = dropped.some(([, ch]) => pkg.rationale.includes(ch));
+      const nextRationale = mentionsDropped
+        ? `Coordinates ${trimmedListText} across 4 slots to stabilize 5v5 frontline, engage & damage balance.`
+        : pkg.rationale;
       pkg = {
         ...pkg,
         slotCount: 4,
         changes: trimmedChanges,
         title: pkg.title
           .replace(/^5-Slot/, "4-Slot")
-          .replace(/\([^)]*\)$/, `(${formatChangeList(trimmedChanges)})`),
+          .replace(/\([^)]*\)$/, `(${trimmedListText})`),
+        rationale: nextRationale,
       };
     }
     const comfortAvg =

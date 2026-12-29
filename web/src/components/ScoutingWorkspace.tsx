@@ -1066,7 +1066,7 @@ export function ScoutingWorkspace({
                           {(() => {
                             const rolePool = focusedTeam.active_lineup?.[card.role as Role]?.pool ?? [];
                             const ge3 = rolePool.filter((p) => p.games >= 3);
-                            const winningGe3 = ge3.filter((p) => p.raw_wr >= 0.45);
+                            const winningGe3 = ge3.filter((p) => p.wins > 0);
                             const zeroWrTraps = ge3.filter((p) => p.wins === 0);
                             if (ge3.length > 0 && winningGe3.length < ge3.length) {
                               const exclNote =
@@ -1076,9 +1076,9 @@ export function ScoutingWorkspace({
                                       .map((z) => `0W–${z.games}L ${z.champion}`)
                                       .join(", ")}`
                                   : "";
-                              return `Only ${winningGe3.length} winning comfort champions (${ge3.length} total 3+ games${exclNote}) in active era (${card.played_distinct} distinct played).`;
+                              return `Only ${winningGe3.length} winning comfort ${winningGe3.length === 1 ? "champion" : "champions"} (${ge3.length} total 3+ games${exclNote}) in active era (${card.played_distinct} distinct played).`;
                             }
-                            return `Only ${card.comfort_count_ge3} comfort champions (3+ games) in active era (${card.played_distinct} distinct played).`;
+                            return `Only ${card.comfort_count_ge3} comfort ${card.comfort_count_ge3 === 1 ? "champion" : "champions"} (3+ games) in active era (${card.played_distinct} distinct played).`;
                           })()}
                         </p>
                         {card.key_champions && card.key_champions.length > 0 && (

@@ -5347,5 +5347,84 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(getChampionPortraitUrl("Wukong")).toContain("key=MonkeyKing");
     expect(getChampionPortraitUrl("Renata Glasc")).toContain("key=Renata");
     expect(g2.team_id).toBeTruthy();
+
+    // Final 5 Surgical Fixes Regression Guards:
+    // 1. Optimal Spend/Save/Deny beats or matches Comfort First & Save on Series Win% with 0 Err · 0 Warn
+    const seriesWinProbOf = (
+      plans: ReturnType<typeof autoFillBo5Series>,
+      ourT: TeamDossier,
+      oppT: TeamDossier,
+      fmt: "bo3" | "bo5"
+    ) => {
+      const burned = new Set<string>();
+      const gProbs = plans.map((gp, gi) => {
+        const ours = Object.values(gp.ourPicks).filter((x): x is string => Boolean(x));
+        const opps = Object.values(gp.oppExpected).filter((x): x is string => Boolean(x));
+        const res = computeEloDeconfoundedDraftEdge({
+          ourTeam: ourT,
+          oppTeam: oppT,
+          ourLineup: ourT.active_lineup,
+          oppLineup: oppT.active_lineup,
+          ourMapSide: gp.ourMapSide ?? (gp.gameNumber % 2 === 1 ? "blue" : "red"),
+          ourIsFirstPick: gp.ourIsFirstPick ?? gp.gameNumber % 2 === 1,
+          gameNumber: gi + 1,
+          ourPicks: ours,
+          oppPicks: opps,
+          burnedFearless: new Set(burned),
+          model,
+        });
+        for (const ch of [...ours, ...opps]) burned.add(ch);
+        return res.projectedProb;
+      });
+      return computeSeriesOutcomeProbs(fmt, gProbs).seriesWinProb;
+    };
+
+    for (const [ourT, oppT, fmt] of [
+      [c9, lyon, "bo5"],
+      [c9, lyon, "bo3"],
+      [g2, kc, "bo3"],
+      [g2, kc, "bo5"],
+    ] as const) {
+      const opt = solveOptimalBo5SpendSaveDeny({ ourTeam: ourT, oppTeam: oppT, model, format: fmt });
+      const cf = autoFillBo5Series("comfort_first", ourT, oppT, model, undefined, undefined, fmt);
+      const sv = autoFillBo5Series("save_comfort_g45", ourT, oppT, model, undefined, undefined, fmt);
+      const optP = seriesWinProbOf(opt.plans, ourT, oppT, fmt);
+      const cfP = seriesWinProbOf(cf, ourT, oppT, fmt);
+      const svP = seriesWinProbOf(sv, ourT, oppT, fmt);
+      const issues = lintBo5Series(opt.plans, ourT, oppT, model);
+      expect(issues.filter((i) => i.severity === "error" || i.severity === "warning")).toHaveLength(0);
+      expect(optP, `${ourT.team_name} vs ${oppT.team_name} ${fmt} Optimal must beat/tie CF & SV`).toBeGreaterThanOrEqual(
+        Math.max(cfP, svP) - 0.002
+      );
+    }
+
+    // 2. Phase-2 Closed-Role Ban Guard: dominant single-role ADCs (Jinx/Caitlyn) demoted when LYON locked Varus BOT
+    const lyonP1 = ["Varus", "Orianna", "Wukong"];
+    const lyonRes = resolveTeamRolesAndFlex(lyonP1, model, lyon, lyon.active_lineup, "en");
+    const p2Guarded = applyCoachBanDisplayGuard({
+      suggestions: [
+        { champion: "Jinx", role: "bot", score: 4.9, probability: 0.24, tags: ["Meta"], reason: "raw" },
+        { champion: "Caitlyn", role: "bot", score: 4.6, probability: 0.19, tags: ["Meta"], reason: "raw" },
+        { champion: "Bard", role: "support", score: 3.9, probability: 0.12, tags: ["Target"], reason: "raw" },
+        { champion: "Gnar", role: "top", score: 3.8, probability: 0.11, tags: ["Target"], reason: "raw" },
+      ],
+      ourTeam: c9,
+      ourLineup: c9.active_lineup,
+      oppTeam: lyon,
+      oppLineup: lyon.active_lineup,
+      oppOpenRoleProbs: lyonRes.openRoleProbs,
+      ourPicks: ["Azir", "Vi", "K'Sante"],
+      oppPicks: lyonP1,
+      unavailable: new Set([...lyonP1, "Azir", "Vi", "K'Sante"]),
+      slotPhase: 2,
+      model,
+      limit: 6,
+    });
+    expect(p2Guarded.slice(0, 3).map((s) => s.champion)).not.toContain("Jinx");
+    expect(p2Guarded.slice(0, 3).map((s) => s.champion)).not.toContain("Caitlyn");
+
+    // 3. Season 15 Whiteboard includes 20:00 Atakhan & 25:00 Baron
+    const s15Cards = buildSeason16Whiteboard({ oppTeam: t1, oppLineup: t1.active_lineup, locale: "en" });
+    expect(s15Cards.some((c) => c.detail.includes("20:00 Atakhan") && c.detail.includes("25:00 Baron"))).toBe(true);
   });
 });

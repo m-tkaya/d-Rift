@@ -931,7 +931,7 @@ export function DraftCockpitView({
       const guardPen =
         s.compGuardNote && /warning|tankless|without a primary tank|0-carry/i.test(s.compGuardNote) ? 4.0 : 0;
       const blindPen = s.volatileBlindWarning ? 1.2 : 0;
-      const planPen = plannedOwnChamps.has(s.champion) ? 12.0 : 0;
+      const planPen = plannedOwnChamps.has(s.champion) || s.safeToBan === false ? 12.0 : 0;
       return ev + probTerm - guardPen - blindPen - planPen;
     };
     return [...baseList].sort(
@@ -3409,7 +3409,7 @@ export function DraftCockpitView({
             waitingLineup={waitingLineup}
             actingPicks={actingPicks}
             waitingPicks={waitingPicks}
-            slotSuggestions={enrichedDisplayedSuggestions}
+            slotSuggestions={activeHeroSuggestions}
             deniedFallbacks={deniedFallbacks}
             stealRisk={topPickStealRisk}
             twoPlyReply={twoPlyReply}

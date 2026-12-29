@@ -284,8 +284,8 @@ export function RiftMacroMap({
                 ? "border-white/25 bg-white/12 text-white font-semibold shadow-sm"
                 : "border-white/10 bg-white/[0.03] text-[#94A3B8] hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
               : active
-                ? "border-[#0E1014] bg-[#0E1014] text-white font-semibold shadow-sm"
-                : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:bg-[#EEF0F4] hover:text-[#0F172A]"
+                ? "border-[#38BDF8]/40 bg-[#38BDF8]/15 text-white font-semibold shadow-sm"
+                : "border-white/12 bg-white/[0.04] text-[#94A3B8] hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
           }`}
         >
           <span
@@ -611,9 +611,13 @@ export function RiftMacroMap({
           <>
             <g
               transform="translate(105, 102)"
+              role="button"
+              tabIndex={0}
+              aria-label="Inspect Voidgrubs zone"
               onClick={() => setActiveZone(activeZone === "grubs" ? "overview" : "grubs")}
               onMouseEnter={() => setActiveZone("grubs")}
-              className="cursor-pointer"
+              pointerEvents="all"
+              className="cursor-pointer pointer-events-auto"
             >
               <circle r="18" fill="#0B0D14" fillOpacity="0.92" stroke="#272A3A" strokeWidth="2.4" />
               <circle
@@ -635,9 +639,13 @@ export function RiftMacroMap({
 
             <g
               transform="translate(196, 198)"
+              role="button"
+              tabIndex={0}
+              aria-label="Inspect Dragon zone"
               onClick={() => setActiveZone(activeZone === "dragon" ? "overview" : "dragon")}
               onMouseEnter={() => setActiveZone("dragon")}
-              className="cursor-pointer"
+              pointerEvents="all"
+              className="cursor-pointer pointer-events-auto"
             >
               <circle r="18" fill="#0B0D14" fillOpacity="0.92" stroke="#272A3A" strokeWidth="2.4" />
               <circle
@@ -677,9 +685,13 @@ export function RiftMacroMap({
               <g
                 key={lane}
                 transform={`translate(${lx}, ${ly})`}
+                role="button"
+                tabIndex={0}
+                aria-label={`Inspect ${roleLabel(lane, locale)} lane plates`}
                 onClick={() => setActiveZone(activeZone === lane ? "overview" : lane)}
                 onMouseEnter={() => setActiveZone(lane)}
-                className="cursor-pointer"
+                pointerEvents="all"
+                className="cursor-pointer pointer-events-auto"
               >
                 <rect
                   x="-37"

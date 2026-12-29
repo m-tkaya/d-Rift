@@ -336,7 +336,8 @@ export const AiCallCard = memo(function AiCallCard({
       const guardPen =
         s.compGuardNote && /warning|tankless|without a primary tank|0-carry/i.test(s.compGuardNote) ? 4.0 : 0;
       const blindPen = s.volatileBlindWarning ? 1.2 : 0;
-      return ev + probTerm - guardPen - blindPen;
+      const safeBanPen = s.safeToBan === false ? 12.0 : 0;
+      return ev + probTerm - guardPen - blindPen - safeBanPen;
     };
     return [...slotSuggestions].sort((a, b) => evComposite(b) - evComposite(a) || b.probability - a.probability);
   }, [hasTwoPlyEv, rankMode, slotSuggestions]);

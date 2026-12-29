@@ -2762,6 +2762,44 @@ export function applyCoachBanDisplayGuard(params: {
     }
   }
 
+  // In Phase 2, track opponent roles already locked with >=60% confidence (e.g., Varus locked BOT)
+  // so dominant single-role champions (>=70% meta share like Jinx BOT) are never suggested as P2 bans
+  // unless an opponent starter in another genuinely open role plays them >=2 games.
+  const oppLockedPrimaryRoles = new Set<Role>();
+  if (checkPhase2LockedRole && oppPicks.length > 0 && model) {
+    const oppRes = resolveTeamRolesAndFlex(oppPicks, model, oppTeam, oppLineup, "en").resolvedPicks;
+    for (const rr of oppRes) {
+      if (rr.confidence >= 0.65 && (oppOpenRoleProbs?.[rr.primaryRole] ?? 1) < 0.35) {
+        oppLockedPrimaryRoles.add(rr.primaryRole);
+      }
+    }
+  }
+  const isClosedOppRoleBan = (champ: string): boolean => {
+    if (!checkPhase2LockedRole || !oppOpenRoleProbs || !model) return false;
+    const cm = model.champions[champ];
+    if (!cm) return false;
+    const openRoleFit = ROLES.reduce(
+      (acc, r) => acc + (cm.role_probs[r] ?? 0) * (oppOpenRoleProbs[r] ?? 0),
+      0
+    );
+    if (openRoleFit < 0.24) return true;
+    if (oppLockedPrimaryRoles.size > 0) {
+      const dominantInLocked = ROLES.some(
+        (r) => oppLockedPrimaryRoles.has(r) && (cm.role_probs[r] ?? 0) >= 0.7
+      );
+      if (dominantInLocked) {
+        const effectiveOpp = oppLineup ?? oppTeam?.active_lineup;
+        const playedInOpenRole = ROLES.some((r) => {
+          if (oppLockedPrimaryRoles.has(r) || (oppOpenRoleProbs[r] ?? 0) < 0.35) return false;
+          const hit = effectiveOpp?.[r]?.pool?.find((p) => p.champion === champ);
+          return (hit?.games ?? 0) >= 2;
+        });
+        if (!playedInOpenRole) return true;
+      }
+    }
+    return false;
+  };
+
   const poolByChamp = new Map<string, ActionSuggestion>();
   for (const rec of suggestions) {
     poolByChamp.set(rec.champion, {
@@ -2798,11 +2836,7 @@ export function applyCoachBanDisplayGuard(params: {
       if (overrideOwnWarn) ownWarningByChamp.delete(champ);
       const cm = model.champions[champ];
       if (!cm) return;
-      const openFit = ROLES.reduce(
-        (acc, r) => acc + (cm.role_probs[r] ?? 0) * (oppOpenRoleProbs[r] ?? 0),
-        0
-      );
-      if (openFit < 0.24) return;
+      if (isClosedOppRoleBan(champ)) return;
       const existing = poolByChamp.get(champ);
       if (existing) {
         existing.score = Number((existing.score + delta).toFixed(5));
@@ -3178,19 +3212,7 @@ export function applyCoachBanDisplayGuard(params: {
 
   for (const rec of poolByChamp.values()) {
     const ownWarning = ownWarningByChamp.get(rec.champion);
-    let isLockedRoleBan = false;
-    if (checkPhase2LockedRole && oppOpenRoleProbs && model) {
-      const cm = model.champions[rec.champion];
-      if (cm) {
-        const openRoleFit = ROLES.reduce(
-          (acc, r) => acc + (cm.role_probs[r] ?? 0) * (oppOpenRoleProbs[r] ?? 0),
-          0
-        );
-        if (openRoleFit < 0.24) {
-          isLockedRoleBan = true;
-        }
-      }
-    }
+    const isLockedRoleBan = isClosedOppRoleBan(rec.champion);
 
     if (ownWarning) {
       demotedOwnCalls.push({
@@ -5235,7 +5257,9 @@ export function solveOptimalBo5SpendSaveDeny(params: {
 
   const oppP1Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {} : {};
   const ourProtectMap = new Map<string, number>(
-    (ourTeam?.protect_our_picks ?? []).map((p) => [p.champion, p.ban_against_rate])
+    (ourTeam?.protect_our_picks ?? [])
+      .filter((p) => p.player_wr >= 0.5)
+      .map((p) => [p.champion, p.ban_against_rate])
   );
   // Mirror lintBo5Series's full starter target-ban map so Hungarian never blindly schedules heavy ban magnets
   const ourAllSliceOpt = ourTeam?.explorer?.scenarios?.all;
@@ -5294,8 +5318,17 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       });
     for (const pe of ourPool) {
       const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
-      if (!usedGlobal.has(pe.champion) && (rp >= BO5_ROLE_PROB_MIN || (pe.games >= 3 && pe.raw_wr >= 0.5))) {
+      const isLowWrTrap = pe.games >= 2 && pe.raw_wr < 0.35;
+      if (!usedGlobal.has(pe.champion) && !isLowWrTrap && (rp >= BO5_ROLE_PROB_MIN || (pe.games >= 3 && pe.raw_wr >= 0.5))) {
         candSet.add(pe.champion);
+      }
+    }
+    if (candSet.size < numGames + 2) {
+      for (const pe of ourPool) {
+        const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
+        if (!usedGlobal.has(pe.champion) && (rp >= BO5_ROLE_PROB_MIN || (pe.games >= 3 && pe.raw_wr >= 0.5))) {
+          candSet.add(pe.champion);
+        }
       }
     }
     for (const pe of rankedWinAnchors) {
@@ -5304,11 +5337,13 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         topAnchorsByRole[r].add(pe.champion);
       }
     }
-    const metaFallback = allChamps
-      .filter((ch) => !usedGlobal.has(ch) && (model.champions[ch]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
-      .sort((a, b) => (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0))
-      .slice(0, 16);
-    for (const ch of metaFallback) candSet.add(ch);
+    if (candSet.size < numGames + 2) {
+      const metaFallback = allChamps
+        .filter((ch) => !usedGlobal.has(ch) && (model.champions[ch]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
+        .sort((a, b) => (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0))
+        .slice(0, 12);
+      for (const ch of metaFallback) candSet.add(ch);
+    }
     const candidates = Array.from(candSet);
 
     if (candidates.length >= numGames) {
@@ -5927,11 +5962,13 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     const hungarianOpt = optimizePlanSchedule(plans, usedGlobal, minLateAnchorFloor);
     let bestSeriesProb = hungarianOpt.seriesProb;
 
-    // Dominance check vs Comfort First / Save seeds (using the exact same opponent lineup so Win% comparison is apples-to-apples!)
-    // Ensures Optimal Spend/Save/Deny NEVER loses on Series Win% to a simpler baseline while keeping 0 Err/0 Warn & saved anchors!
-    const seedStrategies: Array<"comfort_first" | "save_comfort_g45"> = isBo3
-      ? ["comfort_first"]
-      : ["comfort_first", "save_comfort_g45"];
+    // Dominance check vs Comfort First / Save seeds (preserving each seed's chronological opponent response!)
+    // Ensures Optimal Spend/Save/Deny strictly beats or ties simpler baselines on Series Win%
+    // while keeping 0 Err / 0 Warn, Hard Fearless uniqueness, and required late-series saves & denies!
+    const seedStrategies: Array<"comfort_first" | "save_comfort_g45"> = [
+      "comfort_first",
+      "save_comfort_g45",
+    ];
     for (const strat of seedStrategies) {
       const seedRaw = autoFillBo5Series(
         strat,
@@ -5942,10 +5979,10 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         oppLineupOverride,
         format
       );
-      const seedPlans: Bo5GamePlan[] = seedRaw.map((gp, gi) => ({
+      const seedPlans: Bo5GamePlan[] = seedRaw.map((gp) => ({
         ...gp,
         ourPicks: { ...gp.ourPicks },
-        oppExpected: { ...plans[gi].oppExpected },
+        oppExpected: { ...gp.oppExpected },
       }));
       const seedUsed = new Set<string>();
       for (const gp of seedPlans) {
@@ -5973,33 +6010,92 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         if (!seedValid) break;
       }
       if (!seedValid) continue;
-      if (countLateAnchors(seedPlans) < minLateAnchorFloor) continue;
-      const seedRes = optimizePlanSchedule(seedPlans, seedUsed, minLateAnchorFloor);
+      // Ensure every game in seedPlans satisfies compLegal before optimizing schedule
+      let seedRes = optimizePlanSchedule(seedPlans, seedUsed, 0);
+      const minDeniesReq = isBo3 ? 0 : 1;
+      const minSavesReq = isBo3 ? 2 : 4;
+      const minEvReq = isBo3 ? 0 : 10.5;
+      const lateStartIdx = isBo3 ? 2 : 3;
+
+      const evalSeedMetrics = () => {
+        const st = classifyBo5SpendSaveDeny({
+          plans: seedPlans,
+          ourTeam,
+          oppTeam,
+          model,
+          ourLineupOverride,
+          oppLineupOverride,
+          format,
+        });
+        let denies = 0;
+        let saves = 0;
+        let ev = 0;
+        for (let gi = 0; gi < numGames; gi++) {
+          for (const rl of ROLES) {
+            const cell = st[gi + 1]?.[rl];
+            if (!cell) continue;
+            ev += cell.expectedValue;
+            if (cell.tag === "deny") denies++;
+            if (cell.tag === "save_g45") saves++;
+          }
+        }
+        return { denies, saves, ev };
+      };
+
+      // If high-Win% seed has fewer than minSavesReq late-game anchors, greedily promote
+      // the highest-Win% legal same-role anchor swaps from early games into late games (G4-5 / G3).
+      let metrics = evalSeedMetrics();
+      for (let promo = 0; promo < 4 && metrics.saves < minSavesReq; promo++) {
+        let bestSwap: { rl: Role; gEarly: number; gLate: number; prob: number; nextGProbs: number[] } | null = null;
+        for (const rl of ROLES) {
+          for (let gEarly = 0; gEarly < lateStartIdx; gEarly++) {
+            const cEarly = seedPlans[gEarly].ourPicks[rl];
+            if (!cEarly || !topAnchorsByRole[rl].has(cEarly)) continue;
+            for (let gLate = lateStartIdx; gLate < numGames; gLate++) {
+              const cLate = seedPlans[gLate].ourPicks[rl];
+              if (!cLate || topAnchorsByRole[rl].has(cLate)) continue;
+              seedPlans[gEarly].ourPicks[rl] = cLate;
+              seedPlans[gLate].ourPicks[rl] = cEarly;
+              if (compLegal(seedPlans[gEarly].ourPicks) && compLegal(seedPlans[gLate].ourPicks)) {
+                const nextGProbs = [...seedRes.gameProbs];
+                nextGProbs[gEarly] = evalGameWinProbFor(seedPlans, gEarly);
+                nextGProbs[gLate] = evalGameWinProbFor(seedPlans, gLate);
+                const prob = computeSeriesOutcomeProbs(format, nextGProbs).seriesWinProb;
+                if (!bestSwap || prob > bestSwap.prob) {
+                  bestSwap = { rl, gEarly, gLate, prob, nextGProbs };
+                }
+              }
+              seedPlans[gEarly].ourPicks[rl] = cEarly;
+              seedPlans[gLate].ourPicks[rl] = cLate;
+            }
+          }
+        }
+        if (!bestSwap) break;
+        const { rl, gEarly, gLate, prob, nextGProbs } = bestSwap;
+        const tmp = seedPlans[gEarly].ourPicks[rl];
+        seedPlans[gEarly].ourPicks[rl] = seedPlans[gLate].ourPicks[rl];
+        seedPlans[gLate].ourPicks[rl] = tmp;
+        seedRes = { seriesProb: prob, gameProbs: nextGProbs };
+        metrics = evalSeedMetrics();
+      }
+
       const seedAllLegal = seedPlans.every((gp) => compLegal(gp.ourPicks));
-      if (!seedAllLegal || seedRes.seriesProb <= bestSeriesProb + 0.001) continue;
-      const seedTags = classifyBo5SpendSaveDeny({
-        plans: seedPlans,
+      if (!seedAllLegal || seedRes.seriesProb <= bestSeriesProb + 0.0005) continue;
+      const seedIssues = lintBo5Series(
+        seedPlans,
         ourTeam,
         oppTeam,
         model,
-        ourLineupOverride,
-        oppLineupOverride,
-        format,
-      });
-      let seedDenies = 0;
-      let seedSaves = 0;
-      for (let gi = 0; gi < numGames; gi++) {
-        for (const rl of ROLES) {
-          const tg = seedTags[gi + 1]?.[rl]?.tag;
-          if (tg === "deny") seedDenies++;
-          if (tg === "save_g45") seedSaves++;
-        }
+        "en",
+        ourLineupOverride
+      );
+      if (seedIssues.some((iss) => iss.severity === "error" || iss.severity === "warning")) {
+        continue;
       }
-      const minDeniesReq = isBo3 ? 0 : 1;
-      const minSavesReq = isBo3 ? 2 : 4;
-      if (seedDenies >= minDeniesReq && seedSaves >= minSavesReq) {
+      if (metrics.denies >= minDeniesReq && metrics.saves >= minSavesReq && metrics.ev >= minEvReq) {
         for (let gi = 0; gi < numGames; gi++) {
           plans[gi].ourPicks = { ...seedPlans[gi].ourPicks };
+          plans[gi].oppExpected = { ...seedPlans[gi].oppExpected };
         }
         bestSeriesProb = seedRes.seriesProb;
       }

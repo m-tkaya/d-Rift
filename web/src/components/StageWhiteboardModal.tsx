@@ -538,56 +538,104 @@ export function StageWhiteboardModal({
               )}
             </div>
 
-            {/* Col 4: 2026 First Selection (Side vs Pick Order Minimax) */}
-            <div className="rounded-2xl border border-[#10B981]/25 bg-[#10B981]/[0.04] p-4 space-y-2.5">
-              <div
-                title="2-Stage Right of First Selection (Side vs. Pick Order) Minimax"
-                className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6EE7B7] cursor-help"
-              >
-                <Scale className="h-3.5 w-3.5" />
-                <span>
-                  {resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
-                    ? "4. 2026 First Selection"
-                    : "4. Side & Pick Order (2025)"}
-                </span>
-              </div>
-              <div className="rounded-xl bg-black/35 border border-[#10B981]/30 p-3 space-y-1.5">
-                <div className="flex items-center justify-between font-mono text-[10px] text-[#6EE7B7]">
-                  <span>OPTIMAL</span>
-                  <span className="font-bold text-white">
-                    {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}%{" "}
-                    {t(locale, "rofs_minimax_floor")}
-                  </span>
+            {/* Col 4: 2026 First Selection (Side vs Pick Order Minimax) or 2025 Era Ruleset */}
+            {(() => {
+              const is2026Era = resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026;
+              const sideSplitRec = (team: TeamDossier) => {
+                const sm = team.explorer?.side_order_matrix;
+                const bG = (sm?.blue_fp?.games ?? 0) + (sm?.blue_sp?.games ?? 0);
+                const bW = (sm?.blue_fp?.wins ?? 0) + (sm?.blue_sp?.wins ?? 0);
+                const rG = (sm?.red_fp?.games ?? 0) + (sm?.red_sp?.games ?? 0);
+                const rW = (sm?.red_fp?.wins ?? 0) + (sm?.red_sp?.wins ?? 0);
+                const bStr = bG > 0 ? `${bW}W–${bG - bW}L (${Math.round((bW / bG) * 100)}%)` : "—";
+                const rStr = rG > 0 ? `${rW}W–${rG - rW}L (${Math.round((rW / rG) * 100)}%)` : "—";
+                return { bStr, rStr };
+              };
+              const our2025 = sideSplitRec(ourTeam);
+              const opp2025 = sideSplitRec(oppTeam);
+              return (
+                <div className="rounded-2xl border border-[#10B981]/25 bg-[#10B981]/[0.04] p-4 space-y-2.5">
+                  <div
+                    title={
+                      is2026Era
+                        ? "2-Stage Right of First Selection (Side vs. Pick Order) Minimax"
+                        : "2025 Era Ruleset: Blue Side always receives 1st Pick (no separate Red+FP / Blue+SP split)"
+                    }
+                    className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6EE7B7] cursor-help"
+                  >
+                    <Scale className="h-3.5 w-3.5" />
+                    <span>
+                      {is2026Era ? "4. 2026 First Selection" : "4. Side & Pick Order (2025)"}
+                    </span>
+                  </div>
+                  {is2026Era ? (
+                    <>
+                      <div className="rounded-xl bg-black/35 border border-[#10B981]/30 p-3 space-y-1.5">
+                        <div className="flex items-center justify-between font-mono text-[10px] text-[#6EE7B7]">
+                          <span>OPTIMAL</span>
+                          <span className="font-bold text-white">
+                            {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}%{" "}
+                            {t(locale, "rofs_minimax_floor")}
+                          </span>
+                        </div>
+                        <div className="text-[13px] font-bold text-white leading-snug">
+                          {rofsMinimax.recommended.choiceLabel}
+                        </div>
+                        <div className="text-[11px] text-[#CBD5E1] leading-snug">
+                          {rofsMinimax.recommended.oppCounterLabel} →{" "}
+                          <strong className="text-white">{rofsMinimax.recommended.resultingCellLabel}</strong>
+                        </div>
+                      </div>
+                      <div className="space-y-1 text-[10.5px] font-mono text-[#94A3B8] tabular-nums">
+                        <div>
+                          {ourTeam.team_name} ({rofsMinimax.recommended.resultingCellLabel}):{" "}
+                          <strong className="text-white">{rofsMinimax.recommended.ourEmpiricalRecord}</strong>
+                        </div>
+                        <div>
+                          {oppTeam.team_name} (
+                          {rofsMinimax.recommended.resultingCellLabel === "Blue + 1st Pick"
+                            ? "Red + 2nd Pick"
+                            : rofsMinimax.recommended.resultingCellLabel === "Blue + 2nd Pick"
+                              ? "Red + 1st Pick"
+                              : rofsMinimax.recommended.resultingCellLabel === "Red + 1st Pick"
+                                ? "Blue + 2nd Pick"
+                                : rofsMinimax.recommended.resultingCellLabel === "Red + 2nd Pick"
+                                  ? "Blue + 1st Pick"
+                                  : "opp side/order"}
+                          ):{" "}
+                          <strong className="text-white">{rofsMinimax.recommended.oppEmpiricalRecord}</strong>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="rounded-xl bg-black/35 border border-[#10B981]/30 p-3 space-y-1.5">
+                        <div className="flex items-center justify-between font-mono text-[10px] text-[#6EE7B7]">
+                          <span>2025 ERA RULESET</span>
+                          <span className="font-bold text-white">Blue = 1st Pick</span>
+                        </div>
+                        <div className="text-[13px] font-bold text-white leading-snug">
+                          Classic Side Selection (Blue FP1 · Red R5 Counter)
+                        </div>
+                        <div className="text-[11px] text-[#CBD5E1] leading-snug">
+                          2026 First Selection (Red+FP / Blue+SP) does not apply to 2025 splits.
+                        </div>
+                      </div>
+                      <div className="space-y-1 text-[10.5px] font-mono text-[#94A3B8] tabular-nums">
+                        <div>
+                          {ourTeam.team_name}: Blue <strong className="text-white">{our2025.bStr}</strong> · Red{" "}
+                          <strong className="text-white">{our2025.rStr}</strong>
+                        </div>
+                        <div>
+                          {oppTeam.team_name}: Blue <strong className="text-white">{opp2025.bStr}</strong> · Red{" "}
+                          <strong className="text-white">{opp2025.rStr}</strong>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
-                <div className="text-[13px] font-bold text-white leading-snug">
-                  {rofsMinimax.recommended.choiceLabel}
-                </div>
-                <div className="text-[11px] text-[#CBD5E1] leading-snug">
-                  {rofsMinimax.recommended.oppCounterLabel} →{" "}
-                  <strong className="text-white">{rofsMinimax.recommended.resultingCellLabel}</strong>
-                </div>
-              </div>
-              <div className="space-y-1 text-[10.5px] font-mono text-[#94A3B8] tabular-nums">
-                <div>
-                  {ourTeam.team_name} ({rofsMinimax.recommended.resultingCellLabel}):{" "}
-                  <strong className="text-white">{rofsMinimax.recommended.ourEmpiricalRecord}</strong>
-                </div>
-                <div>
-                  {oppTeam.team_name} (
-                  {rofsMinimax.recommended.resultingCellLabel === "Blue + 1st Pick"
-                    ? "Red + 2nd Pick"
-                    : rofsMinimax.recommended.resultingCellLabel === "Blue + 2nd Pick"
-                      ? "Red + 1st Pick"
-                      : rofsMinimax.recommended.resultingCellLabel === "Red + 1st Pick"
-                        ? "Blue + 2nd Pick"
-                        : rofsMinimax.recommended.resultingCellLabel === "Red + 2nd Pick"
-                          ? "Blue + 1st Pick"
-                          : "opp side/order"}
-                  ):{" "}
-                  <strong className="text-white">{rofsMinimax.recommended.oppEmpiricalRecord}</strong>
-                </div>
-              </div>
-            </div>
+              );
+            })()}
           </div>
 
           {/* ROW 2: TIMESTAMPED SEASON 16 EARLY-GAME WHITEBOARD (0:55 -> 2:55 -> 3:30 -> 8:00) */}
@@ -597,7 +645,7 @@ export function StageWhiteboardModal({
                 <Clock className="h-4 w-4 text-[#38BDF8]" />
                 <span>
                   {oppTeam.has_2026 === false
-                    ? "Season 15 Early-Game Whiteboard (1:30 → 6:00/8:00)"
+                    ? "Season 15 Whiteboard (1:30 Camps · 3:30 Scuttle · 6:00/8:00 Grubs · 20:00 Atakhan · 25:00 Baron)"
                     : t(locale, "whiteboard_timeline")}{" "}
                   — {oppTeam.team_name}
                 </span>
