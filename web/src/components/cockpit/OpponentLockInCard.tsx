@@ -188,7 +188,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                     <strong className="font-sans font-bold text-[#0F172A]">{m.playerName}</strong>
                     <span>{roleLabel(m.role, locale)}</span>
                     <span className="text-[#64748B]">
-                      {m.games}g · {m.wrPct}%
+                      {m.games} {m.games === 1 ? "game" : "games"} · {m.wrPct}%
                     </span>
                     {m.isOffMetaRole && (
                       <span className="rounded bg-[#A21CAF] px-1 text-[9px] font-bold uppercase text-white">
@@ -274,14 +274,14 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                                     : "text-[#64748B]"
                                 }`}
                               >
-                                {ctr.games}g{ctr.lowSample ? "!" : ""}
+                                {ctr.games} games{ctr.lowSample ? "!" : ""}
                               </span>
                             </div>
                             <div className="break-words font-mono text-[9.5px] text-[#475569] tabular-nums">
                               {ctr.ourPlayerName} ({roleLabel(ctr.role, locale)}) ·{" "}
                               {ctr.ourPlayerGames > 0
-                                ? `${ctr.ourPlayerGames}g ${ctr.ourPlayerWrPct}%`
-                                : "Meta counter (0g)"}
+                                ? `${ctr.ourPlayerGames} games · ${ctr.ourPlayerWrPct}%`
+                                : "Meta counter (0 games)"}
                             </div>
                           </div>
                         </>
@@ -329,7 +329,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               <>
                                 {matchedLane.directPro.eloEdgePp >= 0 ? "+" : ""}
                                 {matchedLane.directPro.eloEdgePp}
-                                <Pp /> · {matchedLane.directPro.games}g H2H
+                                <Pp /> · {matchedLane.directPro.games} games H2H
                               </>
                             ) : (
                               matchedLane.verdictBadge
@@ -340,7 +340,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                     }
                     return (
                       <div className="text-[10.5px] text-[#64748B]">
-                        No ≥4g verified open-role lane counters available.
+                        No ≥4 games verified open-role lane counters available.
                       </div>
                     );
                   })()
@@ -375,13 +375,13 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                             <div className="flex flex-wrap items-center gap-x-1 gap-y-0 text-[11px] font-bold text-[#0F172A]">
                               <span className="break-words">+{th.partner}</span>
                               <span className="font-mono text-[9.5px] text-[#B45309] tabular-nums">
-                                {th.lift.toFixed(1)}× ({th.games}g)
+                                {th.lift.toFixed(1)}× ({th.games} games)
                               </span>
                             </div>
                             <div className="break-words font-mono text-[9.5px] text-[#475569] tabular-nums">
                               {th.oppPlayerName} ({roleLabel(th.partnerRole, locale)})
                               {th.oppPlayerGames > 0
-                                ? ` · ${th.oppPlayerGames}g ${th.oppPlayerWrPct}%`
+                                ? ` · ${th.oppPlayerGames} games · ${th.oppPlayerWrPct}%`
                                 : ""}
                             </div>
                           </div>
@@ -424,7 +424,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                   0–14m Jungler Plan (
                   {intel.junglerMacro.isChampionSpecific
                     ? `${intel.junglerMacro.junglerName}${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""}`
-                    : `Team Baseline${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.rosterGames}g on ${intel.junglerMacro.junglerName}`}
+                    : `Team Baseline${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.rosterGames} games on ${intel.junglerMacro.junglerName}`}
                   )
                 </span>
               </div>

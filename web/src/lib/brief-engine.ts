@@ -1044,7 +1044,7 @@ export function buildOpponentBrief({
         n: jgStart.n,
         wilson90: startWilson,
         grade: gradeFromSample(jgStart.n),
-        label: `${startsTop ? "Top" : "Bot"} start: ${startK} of ${jgStart.n}g`,
+        label: `${startsTop ? "Top" : "Bot"} start: ${startK} of ${jgStart.n} games`,
         teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
         receiptIds: recentReceipts,

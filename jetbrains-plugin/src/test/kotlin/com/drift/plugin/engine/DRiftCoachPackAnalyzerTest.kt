@@ -811,11 +811,11 @@ class DRiftCoachPackAnalyzerTest {
         val c9VsLyon = DRiftCoachPackAnalyzer.analyzeFirstSelectionStrategy(c9, lyon, gameNumber = 1, weights = weights)
         assertEquals("blue_map", c9VsLyon.recommendedChoiceId, "C9 vs LYON must recommend Claim Blue Map Side (matching Web)")
         assertEquals("Claim Blue Map Side", c9VsLyon.recommended.choiceLabel)
-        assertEquals(0.4869, c9VsLyon.terminalMatrix["blue_fp"]!!, 1e-4)
-        assertEquals(0.4924, c9VsLyon.terminalMatrix["blue_sp"]!!, 1e-4)
-        assertEquals(0.4373, c9VsLyon.terminalMatrix["red_fp"]!!, 1e-4)
-        assertEquals(0.3621, c9VsLyon.terminalMatrix["red_sp"]!!, 1e-4)
-        assertEquals(0.4869, c9VsLyon.recommended.floorProb, 1e-4)
+        assertEquals(0.4871, c9VsLyon.terminalMatrix["blue_fp"]!!, 1e-4)
+        assertEquals(0.4926, c9VsLyon.terminalMatrix["blue_sp"]!!, 1e-4)
+        assertEquals(0.4375, c9VsLyon.terminalMatrix["red_fp"]!!, 1e-4)
+        assertEquals(0.3623, c9VsLyon.terminalMatrix["red_sp"]!!, 1e-4)
+        assertEquals(0.4871, c9VsLyon.recommended.floorProb, 1e-4)
         assertEquals("blue_fp", c9VsLyon.recommended.chosenCell)
 
         // Also preserve exact formula regression lock against the prior 9-feature snapshot weights

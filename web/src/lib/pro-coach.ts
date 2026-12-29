@@ -8402,7 +8402,7 @@ export function computeRolePriorityAdvisor(params: {
       priorityScore += 0.85;
       whyParts.push(
         enemyStarterHit && enemyStarterHit.games >= 3
-          ? `Contested by ${enemyStarterSameRole?.player_name} (${enemyStarterHit.games}g)`
+          ? `Contested by ${enemyStarterSameRole?.player_name} (${enemyStarterHit.games} games)`
           : `High patch contest (${Math.round(cm.patch_presence * 100)}%) — likely taken`
       );
     }

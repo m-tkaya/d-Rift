@@ -103,11 +103,11 @@ data class OutcomePriors(
 
 data class RoFsLogisticWeights(
     val eloDiff400: Double = 0.0,
-    val mapSideBlue: Double = 0.1337,
+    val mapSideBlue: Double = 0.1334,
     val firstPickOrder: Double = 0.0,
-    val playerEloDiff: Double = 1.1568,
-    val whrTeamDiff: Double = 0.2839,
-    val srsGd14Diff: Double = 0.4274,
+    val playerEloDiff: Double = 1.1527,
+    val whrTeamDiff: Double = 0.2866,
+    val srsGd14Diff: Double = 0.4279,
     val outcomePriors: OutcomePriors = OutcomePriors()
 )
 

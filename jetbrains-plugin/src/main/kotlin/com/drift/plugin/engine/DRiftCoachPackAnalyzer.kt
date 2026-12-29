@@ -605,7 +605,7 @@ object DRiftCoachPackAnalyzer {
             val logisticWeights = if (w != null) {
                 RoFsLogisticWeights(
                     eloDiff400 = w.get("elo_diff_400")?.asDouble ?: 0.0,
-                    mapSideBlue = w.get("map_side_blue")?.asDouble ?: 0.1337,
+                    mapSideBlue = w.get("map_side_blue")?.asDouble ?: 0.1334,
                     firstPickOrder = w.get("first_pick_order")?.asDouble ?: 0.0,
                     playerEloDiff = w.get("player_elo_diff")?.asDouble ?: 0.0,
                     whrTeamDiff = w.get("whr_team_diff")?.asDouble ?: 0.0,

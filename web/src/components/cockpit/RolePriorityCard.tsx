@@ -108,7 +108,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
           </div>
           {report.counterBudget.sampleGames > 0 && (
             <span className="font-mono text-[9.5px] text-[#94A3B8] tabular-nums shrink-0">
-              n={report.counterBudget.sampleGames}g
+              n={report.counterBudget.sampleGames} games
             </span>
           )}
         </div>

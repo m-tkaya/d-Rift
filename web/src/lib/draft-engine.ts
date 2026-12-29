@@ -4672,7 +4672,7 @@ export function computeDynamicBo5ReachProbs(
     // Canonical Elo logistic slope ln(10) so 1/(1+exp(-ln(10)*d/400)) === 1/(1+10^(-d/400)).
     const rawWElo = model.logistic_weights.elo_diff_400 ?? 0;
     const wElo = rawWElo > 0.1 ? rawWElo : Math.LN10;
-    const wSide = model.logistic_weights.map_side_blue ?? 0.1337;
+    const wSide = model.logistic_weights.map_side_blue ?? 0.1334;
     const eloLogit = wElo * (eloDiff / 400.0);
     pBlue = 1 / (1 + Math.exp(-(eloLogit + wSide)));
     pRed = 1 / (1 + Math.exp(-(eloLogit - wSide)));

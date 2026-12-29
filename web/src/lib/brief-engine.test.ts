@@ -695,7 +695,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(protect.detail).not.toMatch(/\d+pp/);
 
     const macro = items.find((i) => i.kind === "macro")!;
-    expect(macro.evidence.label).toContain("Top start: 44 of 61g");
+    expect(macro.evidence.label).toContain("Top start: 44 of 61 games");
 
     const fearless = items.find((i) => i.kind === "fearless")!;
     expect(fearless.evidence.label).toContain("proven champs");
