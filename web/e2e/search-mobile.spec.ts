@@ -85,11 +85,11 @@ test.describe("Global Ctrl+K Omni-Search & Mobile 390x844 Craft", () => {
       await assertMobileTouchTargets(page);
     });
 
-    test("29. Mobile 390x844 Proof Lab renders 54.84% hero, Meta + Open Role & B=24 CI with 0px overflow", async ({
+    test("29. Mobile 390x844 Proof Lab renders 56.12% hero, Meta + Open Role & B=24 CI with 0px overflow", async ({
       strictPage: page,
     }) => {
       await gotoWorkspace(page, "proof");
-      await expect(page.locator("h1")).toContainText("54.84%");
+      await expect(page.locator("h1")).toContainText("56.12%");
       await expect(page.locator("main")).toContainText("Meta + Open Role");
       await expect(page.locator("main")).toContainText("B=24 Series Block-Bootstrap 90% CI");
       await assertMobileTouchTargets(page);

@@ -233,10 +233,17 @@ export const IntelTabs = memo(function IntelTabs({
                             { p: oppP, name: oppTeam.team_name },
                           ].map((side, sIdx) => (
                             <div key={sIdx} className="space-y-1.5">
-                              <div className="flex items-center justify-between font-mono text-[10.5px]">
-                                <span className="text-[#F5B963]">AD {side.p.adPct}%</span>
-                                <span className="text-[#A5B4FC]">AP {side.p.apPct}%</span>
-                              </div>
+                              {side.p.adPct === 0 && side.p.apPct === 0 ? (
+                                <div className="flex items-center justify-between font-mono text-[10.5px]">
+                                  <span className="text-[#F87171]">No Carry Damage</span>
+                                  <span className="text-[#64748B]">AD 0% · AP 0%</span>
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-between font-mono text-[10.5px]">
+                                  <span className="text-[#F5B963]">AD {side.p.adPct}%</span>
+                                  <span className="text-[#A5B4FC]">AP {side.p.apPct}%</span>
+                                </div>
+                              )}
                               <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
                                 <div className="bg-[#F59E0B] transition-[width] duration-200" style={{ width: `${side.p.adPct}%` }} />
                                 <div className="bg-[#818CF8] transition-[width] duration-200" style={{ width: `${side.p.apPct}%` }} />

@@ -911,6 +911,7 @@ def build_all_bundles(
         "draft_model.json": {
             "model_version": model_bundle["model_version"],
             "policy_weights": model_bundle["policy_weights"],
+            "policy_residual_gbdt": model_bundle["policy_residual_gbdt"],
             "logistic_weights": model_bundle["logistic_weights"],
             "outcome_bootstrap": model_bundle["outcome_bootstrap"],
             "outcome_priors": model_bundle["outcome_priors"],

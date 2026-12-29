@@ -725,7 +725,20 @@ export interface TeamHabitsEntry {
   p2_bans: Record<string, number>;
   p1_picks: Record<string, number>;
   all_picks: Record<string, number>;
+  open_picks?: Record<string, number>;
   bans_against: Record<string, number>;
+}
+
+export type CompactTreeNode =
+  | number
+  | [featureIdx: number, threshold: number, left: CompactTreeNode, right: CompactTreeNode];
+
+export interface PolicyResidualGbdt {
+  lr: number;
+  top_k: number;
+  pick: CompactTreeNode[];
+  ban1: CompactTreeNode[];
+  ban2: CompactTreeNode[];
 }
 
 export interface EarlyMacroPriors {
@@ -748,6 +761,7 @@ export interface EarlyMacroPriors {
 export interface DraftModelBundle {
   model_version: string;
   policy_weights: Record<string, number>;
+  policy_residual_gbdt?: PolicyResidualGbdt;
   early_macro_weights?: Record<string, Record<string, number>>;
   early_macro_priors?: EarlyMacroPriors;
   logistic_weights: {
@@ -1126,6 +1140,14 @@ export interface EarlyMacroBacktestBundle {
   first_dragon: EarlyMacroTaskMetrics;
 }
 
+export interface OutcomeCalibrationBin {
+  label: string;
+  n: number;
+  mean_pred: number;
+  obs_wr: number;
+  abs_gap: number;
+}
+
 export interface OutcomeSliceMetrics {
   holdout_games: number;
   coinflip_50_logloss: number;
@@ -1138,7 +1160,10 @@ export interface OutcomeSliceMetrics {
   draftedge_full_logloss: number;
   draftedge_full_brier: number;
   draftedge_holdout_accuracy: number;
+  outcome_ece?: number;
+  calibration_bins?: OutcomeCalibrationBin[];
   paired_logloss_diff_ci95?: [number, number];
+  paired_logloss_diff_method?: string;
   bootstrap_ensemble_logloss?: number;
   bootstrap_ensemble_brier?: number;
 }
@@ -1204,7 +1229,10 @@ export interface ValidationReportBundle {
       draftedge_full_logloss: number;
       draftedge_full_brier: number;
       draftedge_holdout_accuracy: number;
+      outcome_ece?: number;
+      calibration_bins?: OutcomeCalibrationBin[];
       paired_logloss_diff_ci95?: [number, number];
+      paired_logloss_diff_method?: string;
       bootstrap_b?: number;
       bootstrap_ensemble_logloss?: number;
       bootstrap_ensemble_brier?: number;

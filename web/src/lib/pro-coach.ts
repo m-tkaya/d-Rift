@@ -8914,7 +8914,7 @@ export function buildTurnCalibrationReceipt(params: {
   const overlayPart = overlayActive ? " · Heuristic overlay active" : "";
   const compactBadge = `${turnKindLabel} · ${top5Pct.toFixed(1)}% Top-5 (2026)`;
   const fullReceipt = `2026 holdout · ${turnKindLabel}: ${top5Pct.toFixed(1)}% Top-5 (n=${sampleN.toLocaleString("en-US")})${g3Part} · ECE\u00A0${eceTop5Pct.toFixed(1)}%${caveat}${overlayPart}`;
-  const tooltip = `Chronological 2026 out-of-sample V4.1 FISTA accuracy on ${turnKindLabel} (${top5Pct.toFixed(1)}% Top-5 across ${sampleN.toLocaleString("en-US")} held-out pro turns; overall Top-5 ${(full.top5 * 100).toFixed(2)}%, Top-5 ECE ${eceTop5Pct.toFixed(1)}%).${overlayActive ? " Note: live display rank includes a heuristic Comp Guard, Coach Focus, Scrim Intel, or slider override." : ""}`;
+  const tooltip = `Chronological 2026 out-of-sample V4.2 FISTA+GBDT accuracy on ${turnKindLabel} (${top5Pct.toFixed(1)}% Top-5 across ${sampleN.toLocaleString("en-US")} held-out pro turns; overall Top-5 ${(full.top5 * 100).toFixed(2)}%, Top-5 ECE ${eceTop5Pct.toFixed(1)}%).${overlayActive ? " Note: live display rank includes a heuristic Comp Guard, Coach Focus, Scrim Intel, or slider override." : ""}`;
 
   return {
     turnKindLabel,

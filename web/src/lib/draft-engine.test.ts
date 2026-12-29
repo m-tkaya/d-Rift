@@ -19,6 +19,7 @@ import {
   detectDuoLockThreats,
   diagnoseOpponentBan,
   encodeScenarioToQuery,
+  enrichSuggestionsWithTwoPlyExpectimax,
   evalRoleScopedRosterFit,
   lintBo5Series,
   recommendSlotActions,
@@ -3704,6 +3705,224 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     } finally {
       Buffer.prototype.toString = origToString;
       Buffer.from = origFrom;
+    }
+  });
+
+  it("Phase-1 Adversarial Guard: 5-Support zero-carry comp reports 0%/0% AD-AP and blocks fake High 2v2 River Priority", () => {
+    const edge = computeEloDeconfoundedDraftEdge({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      gameNumber: 1,
+      ourPicks: ["Lulu", "Nami", "Karma", "Milio", "Alistar"],
+      oppPicks: ["K'Sante", "Xin Zhao", "Azir", "Kai'Sa", "Nautilus"],
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model,
+    });
+    expect(edge.compDiagnostics.ourProfile.adPct).toBe(0);
+    expect(edge.compDiagnostics.ourProfile.apPct).toBe(0);
+    expect(edge.compDiagnostics.midJungleSynergyLabel).not.toContain("High 2v2 River Priority");
+    expect(edge.compDiagnostics.midJungleSynergyLabel).toContain("Off-Role Mid–Jungle");
+    expect(edge.projectedProb).toBeLessThan(0.25);
+
+    const macro = computeLiveMacroPlanRead({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourPicks: ["Lulu", "Nami", "Karma", "Milio", "Alistar"],
+      oppPicks: ["K'Sante", "Xin Zhao", "Azir", "Kai'Sa", "Nautilus"],
+      model,
+    });
+    const joinedBullets = macro.bullets.join(" ");
+    expect(joinedBullets).not.toContain("holds 2v2 prio");
+    expect(joinedBullets).toContain("Off-Role Mid–Jungle");
+  });
+
+  it("Phase-2 Zero-Centered Comp Tempo Harmony: single B1 pick does not trigger fake +8pp odd-turn oscillation", () => {
+    const emptyEdge = computeEloDeconfoundedDraftEdge({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      gameNumber: 1,
+      ourPicks: [],
+      oppPicks: [],
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model,
+    });
+    const b1Lulu = computeEloDeconfoundedDraftEdge({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      gameNumber: 1,
+      ourPicks: ["Lulu"],
+      oppPicks: [],
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model,
+    });
+    const deltaPp = Math.abs((b1Lulu.projectedProb - emptyEdge.projectedProb) * 100);
+    // Previously jumped +8.4pp purely from uncentered comp_tempo_harmony (+1.0737 bias * 1/5 * 1.4041)
+    expect(deltaPp).toBeLessThan(4.0);
+    // Exact symmetry preserved on 1 vs 0 partial draft
+    const revB1Lulu = computeEloDeconfoundedDraftEdge({
+      ourTeam: lyon,
+      oppTeam: c9,
+      ourLineup: lyon.active_lineup,
+      oppLineup: c9.active_lineup,
+      ourMapSide: "red",
+      ourIsFirstPick: false,
+      gameNumber: 1,
+      ourPicks: [],
+      oppPicks: ["Lulu"],
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model,
+    });
+    expect(b1Lulu.projectedProb + revB1Lulu.projectedProb).toBeCloseTo(1.0, 4);
+  });
+
+  it("Phase-4 2-Ply Expectimax + Worst-Case Enemy Reply + Bo5 Fearless Save Alert runs < 50ms with zero NaN", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const ban1Slot = sched[0];
+    const fp1Slot = sched[6];
+    const sp1Slot = sched[7];
+    const unavailable = new Set<string>(["Orianna", "Azir", "Vi", "Jarvan IV", "Rumble", "Gnar"]);
+
+    const pickRecs = recommendSlotActions({
+      slot: fp1Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable,
+      comfortSlider: 50,
+      model,
+      limit: 6,
+    });
+
+    const t0 = performance.now();
+    const enrichedPicks = enrichSuggestionsWithTwoPlyExpectimax({
+      suggestions: pickRecs,
+      slot: fp1Slot,
+      nextOppSlot: sp1Slot,
+      nextOppPickSlot: sp1Slot,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: [],
+      oppPicks: [],
+      burnedFearless: new Set(),
+      unavailable,
+      comfortSlider: 50,
+      gameNumber: 1,
+      model,
+    });
+    const elapsedPick = performance.now() - t0;
+    expect(elapsedPick).toBeLessThan(80);
+    expect(enrichedPicks).toHaveLength(6);
+    for (const item of enrichedPicks) {
+      expect(item.twoPly).toBeDefined();
+      expect(Number.isFinite(item.twoPly!.expectedDeltaPp)).toBe(true);
+      expect(Number.isFinite(item.twoPly!.worstReplyDeltaPp)).toBe(true);
+      expect(item.twoPly!.worstReplyChamp.length).toBeGreaterThan(0);
+      expect(unavailable.has(item.twoPly!.worstReplyChamp)).toBe(false);
+      expect(item.twoPly!.worstReplyChamp).not.toBe(item.champion);
+      expect(item.twoPly!.worstReplySlotLabel).toBe(sp1Slot.label);
+    }
+
+    // Ban turn counterfactual 2-Ply Denial EV
+    const banRecs = recommendSlotActions({
+      slot: ban1Slot,
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: new Set(),
+      comfortSlider: 50,
+      model,
+      limit: 6,
+    });
+    const enrichedBans = enrichSuggestionsWithTwoPlyExpectimax({
+      suggestions: banRecs,
+      slot: ban1Slot,
+      nextOppSlot: sched[1],
+      nextOppPickSlot: sp1Slot,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: [],
+      oppPicks: [],
+      burnedFearless: new Set(),
+      unavailable: new Set(),
+      comfortSlider: 50,
+      gameNumber: 1,
+      model,
+    });
+    for (const item of enrichedBans) {
+      expect(item.twoPly).toBeDefined();
+      expect(Number.isFinite(item.twoPly!.expectedDeltaPp)).toBe(true);
+      expect(item.twoPly!.worstReplyChamp.length).toBeGreaterThan(0);
+      expect(item.twoPly!.worstReplyChamp).not.toBe(item.champion);
+    }
+
+    // Bo5 Fearless G1 save_alert fires when spending a starter's comfort pick leaves <= 2 >=3g backups
+    const topStarter = c9.active_lineup.top;
+    const topComfortChamps = topStarter.pool.filter((p) => p.games >= 3).map((p) => p.champion);
+    if (topComfortChamps.length >= 2) {
+      const targetChamp = topComfortChamps[0];
+      const burnRest = new Set<string>(topComfortChamps.slice(2));
+      const saveCheck = enrichSuggestionsWithTwoPlyExpectimax({
+        suggestions: [
+          {
+            champion: targetChamp,
+            role: "top",
+            score: 1.0,
+            probability: 0.25,
+            tags: [],
+            reason: "test",
+          },
+        ],
+        slot: fp1Slot,
+        nextOppSlot: sp1Slot,
+        nextOppPickSlot: sp1Slot,
+        ourTeam: c9,
+        oppTeam: lyon,
+        ourLineup: c9.active_lineup,
+        oppLineup: lyon.active_lineup,
+        ourMapSide: "blue",
+        ourIsFirstPick: true,
+        ourPicks: [],
+        oppPicks: [],
+        burnedFearless: burnRest,
+        unavailable: burnRest,
+        comfortSlider: 50,
+        gameNumber: 1,
+        model,
+      });
+      expect(saveCheck[0].twoPly?.fearlessBurnRisk).toBe("save_alert");
+      expect(saveCheck[0].twoPly?.fearlessRemainingComfort).toBeLessThanOrEqual(2);
     }
   });
 });

@@ -91,6 +91,7 @@ import {
   computeLiveMacroPlanRead,
   detectDuoLockThreats,
   diagnoseOpponentBan,
+  enrichSuggestionsWithTwoPlyExpectimax,
   recommendSlotActions,
   resolveTeamRolesAndFlex,
   ROLES,
@@ -249,6 +250,7 @@ export function DraftCockpitView({
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number | null>(null);
   const [redoStack, setRedoStack] = useState<string[][]>([]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchLockGuardUntilRef = useRef<number>(0);
   const [clockResetNonce, setClockResetNonce] = useState(0);
   const [localBranches, setLocalBranches] = useState<
     Partial<Record<DraftBranchId, DraftBranchSnapshot>>
@@ -812,6 +814,69 @@ export function DraftCockpitView({
     return schedule.slice(activeIdx + 1).find((s) => s.teamId === oppTeam.team_id);
   }, [isOurTurn, activeSlot, isDraftComplete, schedule, activeIdx, oppTeam.team_id]);
 
+  const nextOppPickSlot = useMemo(() => {
+    return schedule
+      .slice(activeIdx + 1)
+      .find((s) => s.teamId === oppTeam.team_id && s.type === "pick");
+  }, [schedule, activeIdx, oppTeam.team_id]);
+
+  // 2-Ply Expectimax + Worst-Case Enemy Reply + Bo5 Spend/Save on our displayed Top-6 calls
+  const enrichedDisplayedSuggestions: CoachFocusAwareSuggestion[] = useMemo(() => {
+    if (isDraftComplete || !isOurTurn || !activeSlot || displayedSuggestions.length === 0) {
+      return displayedSuggestions;
+    }
+    return enrichSuggestionsWithTwoPlyExpectimax({
+      suggestions: displayedSuggestions,
+      slot: activeSlot,
+      nextOppSlot,
+      nextOppPickSlot,
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      ourMapSide,
+      ourIsFirstPick,
+      ourPicks,
+      oppPicks,
+      oppBans,
+      ourRoleOverrides: activeOurRoleOverrides,
+      oppRoleOverrides: activeOppRoleOverrides,
+      priorSeriesBansByOpp: new Set(priorSeriesBans[oppTeam.team_id] ?? []),
+      burnedFearless: burnedSet,
+      unavailable,
+      comfortSlider,
+      gameNumber,
+      model,
+      locale,
+      maxCandidates: 6,
+    });
+  }, [
+    isDraftComplete,
+    isOurTurn,
+    activeSlot,
+    displayedSuggestions,
+    nextOppSlot,
+    nextOppPickSlot,
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    ourMapSide,
+    ourIsFirstPick,
+    ourPicks,
+    oppPicks,
+    oppBans,
+    activeOurRoleOverrides,
+    activeOppRoleOverrides,
+    priorSeriesBans,
+    burnedSet,
+    unavailable,
+    comfortSlider,
+    gameNumber,
+    model,
+    locale,
+  ]);
+
   const { oppNextPreview, aiSparringNext } = useMemo<{
     oppNextPreview: ScrimAwareSuggestion[];
     aiSparringNext: { champion: string; categoryLabel: string; reason: string } | null;
@@ -1355,6 +1420,11 @@ export function DraftCockpitView({
     (champName: string) => {
       if (unavailable.has(champName)) return;
       if (!activeSlot || (isDraftComplete && selectedSlotIdx === null)) return;
+      // Record timestamp when a search-filtered lock clears searchText so stray second
+      // clicks on newly shifted ChampionGrid tiles within 260ms are safely ignored.
+      if (searchText.trim().length > 0) {
+        searchLockGuardUntilRef.current = Date.now() + 260;
+      }
       setRedoStack([]);
       setActions((prev) => {
         const next = prev.slice();
@@ -1365,7 +1435,17 @@ export function DraftCockpitView({
       setSelectedSlotIdx(null);
       setSearchText("");
     },
-    [unavailable, activeSlot, isDraftComplete, selectedSlotIdx, activeIdx, setActions]
+    [unavailable, activeSlot, isDraftComplete, selectedSlotIdx, activeIdx, setActions, searchText]
+  );
+
+  const handleGridLockChampion = useCallback(
+    (champName: string) => {
+      if (searchText.trim().length === 0 && Date.now() < searchLockGuardUntilRef.current) {
+        return;
+      }
+      lockChampion(champName);
+    },
+    [searchText, lockChampion]
   );
 
   const handleClearSelectedSlot = useCallback(() => {
@@ -2099,6 +2179,7 @@ export function DraftCockpitView({
         setOurIsFirstPick={setOurIsFirstPick}
         gameNumber={gameNumber}
         filledCount={filledCount}
+        burnedFearless={burnedFearless}
         draftEdge={draftEdge}
         oppNextSlot={nextOppSlot}
         oppNextMoves={oppNextPreview}
@@ -3047,7 +3128,7 @@ export function DraftCockpitView({
             waitingLineup={waitingLineup}
             actingPicks={actingPicks}
             waitingPicks={waitingPicks}
-            slotSuggestions={displayedSuggestions}
+            slotSuggestions={enrichedDisplayedSuggestions}
             deniedFallbacks={deniedFallbacks}
             stealRisk={topPickStealRisk}
             twoPlyReply={twoPlyReply}
@@ -3128,7 +3209,7 @@ export function DraftCockpitView({
             openRoleProbs={gridTargetOpenRoles}
             isBanTurn={isBanTurnNow}
             isDraftComplete={isDraftComplete}
-            onLockChampion={lockChampion}
+            onLockChampion={handleGridLockChampion}
             top5Pct={top5Pct}
             model={model}
             locale={locale}

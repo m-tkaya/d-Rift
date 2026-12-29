@@ -20,6 +20,8 @@ from .policy_core import (
     PICK_V4_FEATURES,
     POLICY_WEIGHTS,
     _softmax,
+    apply_residual_gbdt_to_logits,
+    compute_owner_remaining_pool_share,
     elo_expected,
     infer_open_roles_distribution,
     log_sub,
@@ -47,6 +49,7 @@ class OnlineDraftHistory:
         self.team_p2_bans_log: dict[str, list[tuple[Any, str]]] = collections.defaultdict(list)
         self.team_p1_picks_log: dict[str, list[tuple[Any, str]]] = collections.defaultdict(list)
         self.team_all_picks_log: dict[str, list[tuple[Any, str]]] = collections.defaultdict(list)
+        self.team_blocked_log: dict[str, list[tuple[Any, str]]] = collections.defaultdict(list)
         self.bans_against_log: dict[str, list[tuple[Any, str]]] = collections.defaultdict(list)
         self.team_game_dts: dict[str, list[Any]] = collections.defaultdict(list)
 
@@ -219,6 +222,49 @@ class OnlineDraftHistory:
         self._team_rates_cache[ckey] = val
         return val
 
+    def recency_open_pick_rates(
+        self,
+        tid: str,
+        ref_dt: Any,
+        prior_denom: float = 5.0,
+    ) -> dict[str, float]:
+        """
+        V4.2 Conditional Open-Pick Rate: `picked_w / (max(picked_w, g_w - blocked_w) + prior_denom)`.
+        Measures how often a team locks a champion WHEN it is actually left open (not Fearless-burned,
+        not Phase-1 banned, and not taken by enemy FP1), using the exact 85-day recency half-life.
+        """
+        dts = self.team_game_dts.get(tid, [])
+        picks_log = self.team_all_picks_log.get(tid, [])
+        if not dts or not picks_log:
+            return {}
+        hl = POLICY_WEIGHTS["team_half_life_days"]
+        g_w = sum(recency_weight(dt_g, ref_dt, half_life_days=hl) for dt_g in dts)
+        p_w: dict[str, float] = collections.defaultdict(float)
+        for dt_e, cn in picks_log:
+            p_w[cn] += recency_weight(dt_e, ref_dt, half_life_days=hl)
+        b_w: dict[str, float] = collections.defaultdict(float)
+        for dt_b, cn in self.team_blocked_log.get(tid, []):
+            if cn in p_w:
+                b_w[cn] += recency_weight(dt_b, ref_dt, half_life_days=hl)
+        out: dict[str, float] = {}
+        for cn, pw_v in p_w.items():
+            open_w = max(pw_v, g_w - b_w.get(cn, 0.0))
+            rate = pw_v / (open_w + prior_denom)
+            if rate >= 0.005:
+                out[cn] = rate
+        return out
+
+    def _cached_open_pick_rates(
+        self, tid: str, ref_dt: Any, prior_denom: float = 5.0
+    ) -> dict[str, float]:
+        ckey = ("openp", tid, ref_dt, prior_denom)
+        cached = self._team_rates_cache.get(ckey)
+        if cached is not None:
+            return cached
+        val = self.recency_open_pick_rates(tid, ref_dt, prior_denom=prior_denom)
+        self._team_rates_cache[ckey] = val
+        return val
+
     def player_affinity_single(
         self, pid: str, ref_dt: Any
     ) -> tuple[dict[str, float], dict[str, float]]:
@@ -352,29 +398,37 @@ class OnlineDraftHistory:
         meta_ban: dict[str, float],
         meta_pres: dict[str, float],
         meta_fp1: dict[str, float],
+        prior_series_ban_recency_by_acting: Optional[dict[str, float]] = None,
     ) -> tuple[np.ndarray, tuple[str, ...], dict[str, float]]:
         """
-        Build the exact V4 sublinear feature matrix `(len(available_champs), D)` and
-        return `(F_mat, feature_names, opp_aff_map)` for both FISTA training & exact-parity scoring.
+        Build the exact V4.2 sublinear feature matrix `(len(available_champs), D)` and
+        return `(F_mat, feature_names, opp_aff_map)` for both FISTA/GBDT training & exact-parity scoring.
         """
         our_open_roles = infer_open_roles_distribution(our_picks_so_far, role_probs)
         opp_open_roles = infer_open_roles_distribution(opp_picks_so_far, role_probs)
+        avail_set = set(available_champs)
 
-        def _player_affinity_map(pids: list[str]) -> tuple[dict[str, float], dict[str, float]]:
+        def _player_affinity_map(
+            pids: list[str],
+        ) -> tuple[dict[str, float], dict[str, float], list[dict[str, float]]]:
             aff: dict[str, float] = collections.defaultdict(float)
             hot: dict[str, float] = collections.defaultdict(float)
+            per_player: list[dict[str, float]] = []
             for pid_item in pids:
                 p_aff, p_hot = self.player_affinity_single(pid_item, game_dt)
+                per_player.append(p_aff)
                 for ch_h, val_h in p_aff.items():
                     if val_h > aff[ch_h]:
                         aff[ch_h] = val_h
                 for ch_h, val_h in p_hot.items():
                     if val_h > hot[ch_h]:
                         hot[ch_h] = val_h
-            return aff, hot
+            return aff, hot, per_player
 
-        our_aff, our_hot = _player_affinity_map(acting_pids)
-        opp_aff, opp_hot = _player_affinity_map(opp_pids)
+        our_aff, our_hot, our_per_player = _player_affinity_map(acting_pids)
+        opp_aff, opp_hot, opp_per_player = _player_affinity_map(opp_pids)
+        our_owner_share = compute_owner_remaining_pool_share(our_per_player, avail_set)
+        opp_owner_share = compute_owner_remaining_pool_share(opp_per_player, avail_set)
 
         act_dts = self.team_game_dts.get(acting_team_id, [])
         opp_dts = self.team_game_dts.get(opp_team_id, [])
@@ -384,12 +438,14 @@ class OnlineDraftHistory:
         our_all_picks = self._cached_team_rates(
             "allp", self.team_all_picks_log.get(acting_team_id, []), act_dts, acting_team_id, game_dt, 8.0
         )
+        our_open_picks = self._cached_open_pick_rates(acting_team_id, game_dt, 5.0)
         opp_p1_picks = self._cached_team_rates(
             "p1p", self.team_p1_picks_log.get(opp_team_id, []), opp_dts, opp_team_id, game_dt, 8.0
         )
         opp_all_picks = self._cached_team_rates(
             "allp", self.team_all_picks_log.get(opp_team_id, []), opp_dts, opp_team_id, game_dt, 8.0
         )
+        opp_open_picks = self._cached_open_pick_rates(opp_team_id, game_dt, 5.0)
         p1_ban_rates = self._cached_team_rates(
             "p1b", self.team_p1_bans_log.get(acting_team_id, []), act_dts, acting_team_id, game_dt, 8.0
         )
@@ -550,6 +606,8 @@ class OnlineDraftHistory:
                     c_true_tank_need,
                     c_carry_dmg_bal,
                     c_anti_sidelane,
+                    log_sub(our_open_picks.get(cn, 0.0), 15.0),
+                    log_sub(our_owner_share.get(cn, 0.0), 10.0),
                 ])
         elif seq_num <= 6:
             f_names = BAN1_V4_FEATURES
@@ -563,6 +621,11 @@ class OnlineDraftHistory:
                 ro = resp_opp_rates.get(cn, 0.0)
                 self_p = -oa if (acting_is_fp_ban and oa >= 0.05 and oa >= ea * 0.85) else 0.0
                 ls_mpr15 = log_sub(mpr, 15.0)
+                s_rec = (
+                    float(prior_series_ban_recency_by_acting.get(cn, 0.0))
+                    if prior_series_ban_recency_by_acting is not None
+                    else (1.0 if cn in prior_series_bans_by_acting else 0.0)
+                )
                 rows.append([
                     mb,
                     log_sub(mb, 20.0),
@@ -582,6 +645,9 @@ class OnlineDraftHistory:
                     opp_all_picks.get(cn, 0.0),
                     self_p,
                     1.0 if cn in prior_series_bans_by_acting else 0.0,
+                    log_sub(opp_open_picks.get(cn, 0.0), 15.0),
+                    log_sub(opp_owner_share.get(cn, 0.0), 10.0),
+                    s_rec,
                 ])
         else:
             f_names = BAN2_V4_FEATURES
@@ -616,6 +682,11 @@ class OnlineDraftHistory:
                         if sl > 0.0:
                             duo_b += sl if sl < 1.6 else 1.6
                 ls_mpr15 = log_sub(mpr, 15.0)
+                s_rec = (
+                    float(prior_series_ban_recency_by_acting.get(cn, 0.0))
+                    if prior_series_ban_recency_by_acting is not None
+                    else (1.0 if cn in prior_series_bans_by_acting else 0.0)
+                )
                 rows.append([
                     math.log(opp_role_fit if opp_role_fit > 0.015 else 0.015),
                     mp,
@@ -633,6 +704,9 @@ class OnlineDraftHistory:
                     opp_all_picks.get(cn, 0.0),
                     duo_b,
                     1.0 if cn in prior_series_bans_by_acting else 0.0,
+                    log_sub(opp_open_picks.get(cn, 0.0), 15.0),
+                    log_sub(opp_owner_share.get(cn, 0.0), 10.0),
+                    s_rec,
                 ])
 
         return np.asarray(rows, dtype=np.float32), f_names, dict(opp_aff)
@@ -660,7 +734,9 @@ class OnlineDraftHistory:
         meta_pres: dict[str, float],
         meta_fp1: dict[str, float],
         prior_series_bans_by_opp: Optional[set] = None,
+        prior_series_ban_recency_by_acting: Optional[dict[str, float]] = None,
         policy_weights: Optional[dict] = None,
+        residual_gbdt: Optional[dict[str, Any]] = None,
     ) -> dict[str, float]:
         """Compute exact un-normalized V4 candidate scores over `available_champs`."""
         pw = policy_weights or POLICY_WEIGHTS
@@ -719,7 +795,7 @@ class OnlineDraftHistory:
                     )
             return scores
 
-        # === Full d-Rift V4 Sublinear Fitted Policy (BIT-FOR-BIT PARITY with TS & MCP!) ===
+        # === Full d-Rift V4.2 Sublinear Fitted Policy + Residual GBDT (BIT-FOR-BIT PARITY with TS & MCP!) ===
         f_mat, f_names, _ = self.extract_v4_feature_matrix(
             action_type=action_type,
             seq_num=seq_num,
@@ -733,6 +809,7 @@ class OnlineDraftHistory:
             our_bans_so_far=our_bans_so_far,
             prior_series_bans_by_acting=prior_series_bans_by_acting,
             prior_series_bans_by_opp=prior_series_bans_by_opp or set(),
+            prior_series_ban_recency_by_acting=prior_series_ban_recency_by_acting,
             game_dt=game_dt,
             patch_major=patch_major,
             role_probs=role_probs,
@@ -742,14 +819,29 @@ class OnlineDraftHistory:
             meta_fp1=meta_fp1,
         )
         w_vec: Any = np.asarray([float(pw.get(fn, 0.0)) for fn in f_names], dtype=np.float64)
-        f_mat_a: Any = f_mat
-        logits: Any = f_mat_a.astype(np.float64) @ w_vec
-        return {cn: float(logits[idx_c]) for idx_c, cn in enumerate(available_champs)}
+        f_mat_f64: Any = f_mat.astype(np.float64)
+        logits: Any = f_mat_f64 @ w_vec
+        logits_list = [float(x) for x in logits]
+        if residual_gbdt:
+            bkey = "pick" if action_type == "pick" else ("ban1" if seq_num <= 6 else "ban2")
+            trees = residual_gbdt.get(bkey) or []
+            if trees:
+                logits_list = apply_residual_gbdt_to_logits(
+                    available_champs,
+                    f_mat_f64.tolist(),
+                    logits_list,
+                    trees,
+                    float(residual_gbdt.get("lr", 0.12)),
+                    int(residual_gbdt.get("top_k", 40)),
+                )
+        return {cn: logits_list[idx_c] for idx_c, cn in enumerate(available_champs)}
 
     def score_candidates_for_step(self, **kwargs: Any) -> dict[str, float]:
         return _softmax(self.score_candidates_raw(**kwargs), temp=1.0)
 
-    def update_with_finished_game(self, game: dict[str, Any]) -> None:
+    def update_with_finished_game(
+        self, game: dict[str, Any], burned_prior: Optional[set[str]] = None
+    ) -> None:
         """Ingest one completed game into the online state (called STRICTLY AFTER scoring)."""
         self._team_rates_cache.clear()
         self._player_aff_cache.clear()
@@ -851,8 +943,23 @@ class OnlineDraftHistory:
             res = resid1 if rtid == t1 else resid2
             self.champ_resid_sum[cn] += res
 
-        # Record exact 1..10 pick slot & true same-role blind-pick telemetry on clean 20-action drafts
+        # Record exact 1..10 pick slot, true same-role blind-pick telemetry, and V4.2 blocked-at-first-pick log
         if len(da) == 20:
+            p1_bans_set = {
+                s["character_name"]
+                for s in da
+                if s["type"] == "ban" and s["seq"] <= 6 and s["character_name"]
+            }
+            fp1_step = next((s for s in da if s["type"] == "pick" and s["seq"] == 7), None)
+            fp1_ch_b = fp1_step["character_name"] if fp1_step else ""
+            fp1_tid_b = fp1_step["team_id"] if fp1_step else ""
+            for tid_u in (t1, t2):
+                blk = set(burned_prior or ()) | p1_bans_set
+                if fp1_ch_b and fp1_tid_b and tid_u != fp1_tid_b:
+                    blk.add(fp1_ch_b)
+                for ch_b in blk:
+                    self.team_blocked_log[tid_u].append((dt, ch_b))
+
             pick_slot_by_team_champ: dict[tuple[str, str], int] = {}
             for step in da:
                 if step["type"] == "pick" and step["character_name"] and step["team_id"] in (t1, t2):

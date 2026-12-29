@@ -189,9 +189,12 @@ export function Bo5SeriesPlanner({
     const reqId = ++mcReqIdRef.current;
     const targetKey = mcKey;
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+    let settled = false;
 
     const scheduleSyncUpgrade = () => {
-      if (fallbackTimer !== null) return;
+      if (settled || fallbackTimer !== null) return;
+      settled = true;
       fallbackTimer = setTimeout(() => {
         if (mcReqIdRef.current !== reqId) return;
         setWorkerMcState({
@@ -241,6 +244,11 @@ export function Bo5SeriesPlanner({
 
     const handleMessage = (event: MessageEvent<Bo5ErosionWorkerResponse>) => {
       if (event.data?.id !== reqId) return;
+      settled = true;
+      if (watchdogTimer !== null) {
+        clearTimeout(watchdogTimer);
+        watchdogTimer = null;
+      }
       setWorkerMcState({
         key: targetKey,
         runtime: "worker",
@@ -249,12 +257,23 @@ export function Bo5SeriesPlanner({
       });
     };
     const handleError = () => {
+      if (watchdogTimer !== null) {
+        clearTimeout(watchdogTimer);
+        watchdogTimer = null;
+      }
       mcWorkerRef.current?.terminate();
       mcWorkerRef.current = null;
       scheduleSyncUpgrade();
     };
     worker.addEventListener("message", handleMessage);
     worker.addEventListener("error", handleError);
+    worker.addEventListener("messageerror", handleError);
+    // Guarantee N=2,000 resolution even if a browser silently stalls module Workers
+    watchdogTimer = setTimeout(() => {
+      if (!settled && mcReqIdRef.current === reqId) {
+        handleError();
+      }
+    }, 1200);
     worker.postMessage({
       id: reqId,
       ourTeam,
@@ -266,8 +285,10 @@ export function Bo5SeriesPlanner({
     });
     return () => {
       if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+      if (watchdogTimer !== null) clearTimeout(watchdogTimer);
       worker?.removeEventListener("message", handleMessage);
       worker?.removeEventListener("error", handleError);
+      worker?.removeEventListener("messageerror", handleError);
     };
   }, [mcKey, ourTeam, oppTeam, activeOurLineup, activeOppLineup, model]);
 

@@ -40,6 +40,9 @@ PICK_V4_FEATURES: tuple[str, ...] = (
     "pick_true_tank_need_w",
     "pick_carry_dmg_balance_w",
     "pick_anti_sidelane_w",
+    # V4.2 Conditional Open-Pick Rate & Fearless Pool Concentration
+    "pick_team_open_rate_w",
+    "pick_owner_pool_share_w",
 )
 
 BAN1_V4_FEATURES: tuple[str, ...] = (
@@ -61,6 +64,10 @@ BAN1_V4_FEATURES: tuple[str, ...] = (
     "ban1_opp_all_pick_w",
     "ban1_fp_self_protect_w",
     "ban1_series_repeat_w",
+    # V4.2 Open-Pick Threat, Fearless Pool Concentration & Series Ban Recency
+    "ban1_opp_open_rate_w",
+    "ban1_owner_pool_share_w",
+    "ban1_series_ban_recency_w",
 )
 
 BAN2_V4_FEATURES: tuple[str, ...] = (
@@ -80,6 +87,10 @@ BAN2_V4_FEATURES: tuple[str, ...] = (
     "ban2_opp_all_pick_w",
     "ban2_duo_block_w",
     "ban2_series_repeat_w",
+    # V4.2 Open-Pick Threat, Fearless Pool Concentration & Series Ban Recency
+    "ban2_opp_open_rate_w",
+    "ban2_owner_pool_share_w",
+    "ban2_series_ban_recency_w",
 )
 
 POLICY_WEIGHTS: dict[str, float] = {
@@ -114,6 +125,8 @@ POLICY_WEIGHTS: dict[str, float] = {
     "pick_true_tank_need_w": 0.35,
     "pick_carry_dmg_balance_w": 0.25,
     "pick_anti_sidelane_w": 0.15,
+    "pick_team_open_rate_w": 0.45,
+    "pick_owner_pool_share_w": 1.20,
     # V4 Phase-1 Ban fallback defaults
     "ban1_meta_ban_lin_w": 0.30,
     "ban1_meta_ban_log_w": 1.35,
@@ -133,6 +146,9 @@ POLICY_WEIGHTS: dict[str, float] = {
     "ban1_opp_all_pick_w": 0.35,
     "ban1_fp_self_protect_w": 0.30,
     "ban1_series_repeat_w": 0.75,
+    "ban1_opp_open_rate_w": 0.0,
+    "ban1_owner_pool_share_w": 0.80,
+    "ban1_series_ban_recency_w": 0.25,
     # V4 Phase-2 Ban fallback defaults
     "ban2_role_log_w": 1.25,
     "ban2_meta_pick_lin_w": 0.20,
@@ -150,10 +166,14 @@ POLICY_WEIGHTS: dict[str, float] = {
     "ban2_opp_all_pick_w": 0.30,
     "ban2_duo_block_w": 1.05,
     "ban2_series_repeat_w": 0.45,
+    "ban2_opp_open_rate_w": 0.0,
+    "ban2_owner_pool_share_w": 1.20,
+    "ban2_series_ban_recency_w": 0.20,
 }
 
 
 _LOG1P_DENOM_CACHE: dict[float, float] = {
+    10.0: math.log1p(10.0),
     15.0: math.log1p(15.0),
     20.0: math.log1p(20.0),
     25.0: math.log1p(25.0),
@@ -221,3 +241,69 @@ def infer_open_roles_distribution(
     if total_mass <= 1e-12:
         return {r: 1.0 for r in ROLES}
     return {r: open_mass[r] / total_mass for r in ROLES}
+
+
+def compute_owner_remaining_pool_share(
+    per_player_affs: list[dict[str, float]],
+    avail_set: set[str],
+) -> dict[str, float]:
+    """
+    Fearless Pool Concentration signal: max over active roster of
+    `aff(p, c) / (sum_{u in avail} aff(p, u) + 0.12)` for players with `avail_sum >= 0.08`.
+    Pure stdlib, zero extra JSON bytes, identical across Python ETL, TS & MCP.
+    """
+    out: dict[str, float] = {}
+    for p_aff in per_player_affs:
+        if not p_aff:
+            continue
+        avail_sum = 0.0
+        for ch_p, val in p_aff.items():
+            if ch_p in avail_set and val > 0.0:
+                avail_sum += val
+        if avail_sum < 0.08:
+            continue
+        denom = avail_sum + 0.12
+        for ch_p, val in p_aff.items():
+            if ch_p in avail_set and val > 0.0:
+                sh = val / denom
+                if sh > out.get(ch_p, 0.0):
+                    out[ch_p] = sh
+    return out
+
+
+def eval_compact_tree(node: object, feat_row: list[float] | tuple[float, ...]) -> float:
+    """Evaluate a compact list-encoded decision tree (`leaf = float`, `split = [f, thr, l, r]`)."""
+    cur: object = node
+    while isinstance(cur, list):
+        cur = cur[2] if feat_row[cur[0]] <= cur[1] else cur[3]
+    return float(cur)  # type: ignore[arg-type]
+
+
+def apply_residual_gbdt_to_logits(
+    avail: list[str],
+    feat_rows: list[list[float]],
+    base_logits: list[float],
+    trees: list[object],
+    lr: float,
+    top_k: int = 40,
+) -> list[float]:
+    """
+    Stage-2 Top-K Residual GBDT reranker on top of base FISTA linear logits.
+    Uses deterministic `(-base_logit, champion_name)` tie-breaking for bit-for-bit
+    3-way parity across Python ETL, TypeScript live engine, and pure-stdlib MCP.
+    """
+    out = [float(x) for x in base_logits]
+    if not trees or lr <= 0.0 or not avail:
+        return out
+    n = len(avail)
+    if top_k > 0 and n > top_k:
+        idxs = sorted(range(n), key=lambda i: (-out[i], avail[i]))[:top_k]
+    else:
+        idxs = list(range(n))
+    for i in idxs:
+        row = feat_rows[i]
+        delta = 0.0
+        for tr in trees:
+            delta += eval_compact_tree(tr, row)
+        out[i] += lr * delta
+    return out

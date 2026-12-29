@@ -1365,6 +1365,65 @@ def test_all_44_team_dossiers_ship_exact_unpruned_recent_form_wr() -> None:
         assert -0.5 <= float(val) <= 0.5, f"Out-of-range recent_form_wr in {fp.name}: {val}"
 
 
+def test_phase2_outcome_calibration_bins_and_series_block_paired_ci() -> None:
+    """Phase 2 regression: 2026 outcome evaluation ships 5-bin reliability calibration, ECE, and B=2000 series-block paired CI."""
+    val_path = REPO_ROOT / "web" / "public" / "data" / "validation_report.json"
+    val = json.loads(val_path.read_text(encoding="utf-8"))
+    out = val["backtest_2026"]["outcome_draft_edge_model"]
+    assert out.get("paired_logloss_diff_method") == "series_block_bootstrap_b2000"
+    ece = out.get("outcome_ece")
+    assert isinstance(ece, (int, float)) and 0.0 <= float(ece) <= 0.12, f"Unexpected outcome_ece={ece}"
+    bins = out.get("calibration_bins")
+    assert isinstance(bins, list) and len(bins) == 5
+    assert sum(int(b["n"]) for b in bins) == int(out["holdout_games_2026"])
+    ci = out.get("paired_logloss_diff_ci95")
+    assert isinstance(ci, list) and len(ci) == 2 and ci[0] < ci[1] < 0.0, f"Expected strictly negative paired LL diff CI, got {ci}"
+
+
+def test_v42_open_pick_pool_share_and_residual_gbdt_lift() -> None:
+    """Phase 3 regression: V4.2 open-pick rate, Fearless pool concentration, series ban recency, and compact Stage-2 Residual GBDT lift."""
+    data_dir = REPO_ROOT / "web" / "public" / "data"
+    mdl = json.loads((data_dir / "draft_model.json").read_text(encoding="utf-8"))
+    val = json.loads((data_dir / "validation_report.json").read_text(encoding="utf-8"))
+
+    # 1. Compact Stage-2 Residual GBDT present and strictly < 12 KiB
+    gbdt = mdl.get("policy_residual_gbdt")
+    assert isinstance(gbdt, dict), "Missing policy_residual_gbdt in draft_model.json"
+    assert float(gbdt.get("lr", 0.0)) > 0.0
+    assert int(gbdt.get("top_k", 0)) == 40
+    for bkey in ("pick", "ban1", "ban2"):
+        assert isinstance(gbdt.get(bkey), list) and len(gbdt[bkey]) >= 10, (bkey, len(gbdt.get(bkey) or []))
+    gbdt_bytes = len(json.dumps(gbdt, separators=(",", ":")).encode("utf-8"))
+    assert gbdt_bytes < 12 * 1024, f"policy_residual_gbdt too large: {gbdt_bytes} B"
+
+    # 2. V4.2 features learned non-negative and active
+    pw = mdl["policy_weights"]
+    for key in (
+        "pick_team_open_rate_w",
+        "pick_owner_pool_share_w",
+        "ban1_owner_pool_share_w",
+        "ban1_series_ban_recency_w",
+        "ban2_owner_pool_share_w",
+        "ban2_series_ban_recency_w",
+    ):
+        assert float(pw.get(key, 0.0)) > 0.0, (key, pw.get(key))
+
+    # 3. Conditional open_picks exported in team_habits for active teams (Cloud9 Kia = 47351)
+    c9_hab = (mdl.get("team_habits") or {}).get("47351") or {}
+    assert isinstance(c9_hab.get("open_picks"), dict) and len(c9_hab["open_picks"]) >= 10
+
+    # 4. Blind 2026 Holdout: V4.2 FISTA+GBDT strictly beats linear-only V4.2 FISTA on Top-5, LogLoss & ECE
+    na26 = val["backtest_2026"]["next_action_prediction"]
+    full = na26["draftedge_full"]
+    lin = na26["v42_linear_fista_only"]
+    assert float(full["top5"]) >= 0.555, full
+    assert float(full["top5"]) > float(lin["top5"]), (full["top5"], lin["top5"])
+    assert float(full["logloss"]) < float(lin["logloss"]) - 0.02, (full["logloss"], lin["logloss"])
+    assert float(full["ece_top5"]) < float(lin["ece_top5"]), (full["ece_top5"], lin["ece_top5"])
+
+
+
+
 
 
 

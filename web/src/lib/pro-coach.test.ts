@@ -3937,12 +3937,33 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       }
     }
 
-    // 4. Turn calibration ECE rounding (0.0515 -> "5.2%" without IEEE-754 5.1% truncation)
+    // 4. Turn calibration ECE rounding (0.0515 -> "5.2%" without IEEE-754 5.1% truncation) + live V4.2 ECE check
     const valReport = JSON.parse(fs.readFileSync(path.join(dataDir, "validation_report.json"), "utf-8"));
-    const receipt = buildTurnCalibrationReceipt({
+    const liveReceipt = buildTurnCalibrationReceipt({
       slot: sched[6],
       gameNumber: 1,
       validation: valReport,
+    });
+    expect(liveReceipt).not.toBeNull();
+    expect(liveReceipt!.fullReceipt).toContain("ECE");
+    expect(valReport.backtest_2026.next_action_prediction.draftedge_full.ece_top5).toBeLessThan(0.05);
+    const syntheticValReport = {
+      ...valReport,
+      backtest_2026: {
+        ...valReport.backtest_2026,
+        next_action_prediction: {
+          ...valReport.backtest_2026.next_action_prediction,
+          draftedge_full: {
+            ...valReport.backtest_2026.next_action_prediction.draftedge_full,
+            ece_top5: 0.0515,
+          },
+        },
+      },
+    };
+    const receipt = buildTurnCalibrationReceipt({
+      slot: sched[6],
+      gameNumber: 1,
+      validation: syntheticValReport,
     });
     expect(receipt).not.toBeNull();
     expect(receipt!.fullReceipt).toContain("5.2%");

@@ -25,7 +25,13 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .ontology import ROLES, get_champ_trait
-from .policy_core import POLICY_WEIGHTS, infer_open_roles_distribution, log_sub
+from .policy_core import (
+    POLICY_WEIGHTS,
+    apply_residual_gbdt_to_logits,
+    compute_owner_remaining_pool_share,
+    infer_open_roles_distribution,
+    log_sub,
+)
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 SUPPORTED_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18"}
@@ -468,7 +474,7 @@ class DRiftMcpServer:
     @staticmethod
     def _team_player_maps(
         team_doc: dict[str, Any], explicit_pids: Optional[list] = None
-    ) -> tuple[dict[str, float], dict[str, float]]:
+    ) -> tuple[dict[str, float], dict[str, float], list[dict[str, float]]]:
         by_pid: dict[str, dict[str, Any]] = {}
         by_name: dict[str, dict[str, Any]] = {}
         active_lineup = team_doc.get("active_lineup") or {}
@@ -502,16 +508,20 @@ class DRiftMcpServer:
 
         aff: dict[str, float] = {}
         hot: dict[str, float] = {}
+        per_player_affs: list[dict[str, float]] = []
         for pl in players:
+            pl_aff: dict[str, float] = {}
             for ch_n, val in (pl.get("affinity_live") or {}).items():
                 fv = float(val)
+                pl_aff[ch_n] = fv
                 if fv > aff.get(ch_n, 0.0):
                     aff[ch_n] = fv
+            per_player_affs.append(pl_aff)
             for ch_n, val in (pl.get("hot_live") or {}).items():
                 fv = float(val)
                 if fv > hot.get(ch_n, 0.0):
                     hot[ch_n] = fv
-        return aff, hot
+        return aff, hot, per_player_affs
 
     def _score_slot_exact(
         self,
@@ -536,16 +546,22 @@ class DRiftMcpServer:
         our_open = infer_open_roles_distribution(our_picks, role_probs)
         opp_open = infer_open_roles_distribution(opp_picks, role_probs)
 
-        our_aff, our_hot = self._team_player_maps(acting_team, acting_pids)
-        opp_aff, opp_hot = self._team_player_maps(opp_team, opp_pids)
+        our_aff, our_hot, our_per_player = self._team_player_maps(acting_team, acting_pids)
+        opp_aff, opp_hot, opp_per_player = self._team_player_maps(opp_team, opp_pids)
+        avail_champs = [cn for cn in sorted(champs_map.keys()) if cn not in unavailable]
+        avail_set = set(avail_champs)
+        our_owner_share = compute_owner_remaining_pool_share(our_per_player, avail_set)
+        opp_owner_share = compute_owner_remaining_pool_share(opp_per_player, avail_set)
 
         hab_all = mdl.get("team_habits") or {}
         act_hab = hab_all.get(str(acting_team["team_id"])) or {}
         opp_hab = hab_all.get(str(opp_team["team_id"])) or {}
         our_p1_picks = act_hab.get("p1_picks") or {}
         our_all_picks = act_hab.get("all_picks") or {}
+        our_open_picks = act_hab.get("open_picks") or {}
         opp_p1_picks = opp_hab.get("p1_picks") or {}
         opp_all_picks = opp_hab.get("all_picks") or {}
+        opp_open_picks = opp_hab.get("open_picks") or {}
         p1_ban_rates = act_hab.get("p1_bans") or {}
         p2_ban_rates = act_hab.get("p2_bans") or {}
         resp_opp_rates = opp_hab.get("bans_against") or {}
@@ -606,10 +622,9 @@ class DRiftMcpServer:
         def _w(key: str) -> float:
             return float(pw.get(key, 0.0))
 
-        raw_scores: dict[str, float] = {}
-        for cn in sorted(champs_map.keys()):
-            if cn in unavailable:
-                continue
+        feat_rows: list[list[float]] = []
+        base_logits: list[float] = []
+        for cn in avail_champs:
             cm = champs_map[cn]
             rp = cm["role_probs"]
             mp = float(cm.get("patch_pick_rate", 0.0))
@@ -650,33 +665,70 @@ class DRiftMcpServer:
                 else:
                     c_carry_dmg_bal = 0.0
                 c_anti_sidelane = (tr.sidelane / 3.0) if (need_sidelane_flag and tr.sidelane >= 2) else 0.0
-                raw_scores[cn] = (
-                    _w("pick_role_log_w") * math.log(max(0.015, role_fit))
-                    + _w("pick_meta_pick_lin_w") * mp
-                    + _w("pick_meta_pick_log_w") * log_sub(mp, 20.0)
-                    + _w("pick_meta_pres_lin_w") * mpr
-                    + _w("pick_meta_pres_log_w") * log_sub(mpr, 15.0)
-                    + (_w("pick_fp1_meta_log_w") * log_sub(mfp, 25.0) if is_fp1 else 0.0)
-                    + (_w("pick_early_fp1_log_w") * log_sub(mfp, 25.0) if (is_early_pick and not is_fp1) else 0.0)
-                    + _w("pick_comfort_lin_w") * oa
-                    + _w("pick_comfort_log_w") * log_sub(oa, 20.0)
-                    + _w("pick_comfort_x_meta_w") * (log_sub(oa, 15.0) * log_sub(mpr, 15.0))
-                    + _w("pick_hot_w") * our_hot.get(cn, 0.0)
-                    + _w("pick_team_p1_habit_w") * float(our_p1_picks.get(cn, 0.0))
-                    + _w("pick_team_all_habit_w") * float(our_all_picks.get(cn, 0.0))
-                    + _w("pick_resp_our_w") * log_sub(float(resp_our_rates.get(cn, 0.0)), 20.0)
-                    + _w("pick_syn_w") * syn_s
-                    + _w("pick_ctr_w") * ctr_s
-                    + _w("pick_setup_tell_w") * set_s
-                    + _w("pick_comp_dmg_w") * c_dmg
-                    + _w("pick_comp_front_w") * c_frt
-                    + (_w("pick_series_opp_banned_w") if cn in opp_prior_bans else 0.0)
-                    + _w("pick_anti_tank_shred_w") * c_anti_tank_shred
-                    + _w("pick_anti_dive_peel_w") * c_anti_dive_peel
-                    + _w("pick_anti_poke_engage_w") * c_anti_poke_engage
-                    + _w("pick_true_tank_need_w") * c_true_tank_need
-                    + _w("pick_carry_dmg_balance_w") * c_carry_dmg_bal
-                    + _w("pick_anti_sidelane_w") * c_anti_sidelane
+                ls_mpr15 = log_sub(mpr, 15.0)
+                ls_mfp25 = log_sub(mfp, 25.0) if is_early_pick else 0.0
+                open_r = log_sub(float(our_open_picks.get(cn, 0.0)), 15.0)
+                own_sh = log_sub(our_owner_share.get(cn, 0.0), 10.0)
+                f_row = [
+                    math.log(max(0.015, role_fit)),
+                    mp,
+                    log_sub(mp, 20.0),
+                    mpr,
+                    ls_mpr15,
+                    ls_mfp25 if is_fp1 else 0.0,
+                    ls_mfp25 if (is_early_pick and not is_fp1) else 0.0,
+                    oa,
+                    log_sub(oa, 20.0),
+                    log_sub(oa, 15.0) * ls_mpr15,
+                    our_hot.get(cn, 0.0),
+                    float(our_p1_picks.get(cn, 0.0)),
+                    float(our_all_picks.get(cn, 0.0)),
+                    log_sub(float(resp_our_rates.get(cn, 0.0)), 20.0),
+                    syn_s,
+                    ctr_s,
+                    set_s,
+                    c_dmg,
+                    c_frt,
+                    1.0 if cn in opp_prior_bans else 0.0,
+                    c_anti_tank_shred,
+                    c_anti_dive_peel,
+                    c_anti_poke_engage,
+                    c_true_tank_need,
+                    c_carry_dmg_bal,
+                    c_anti_sidelane,
+                    open_r,
+                    own_sh,
+                ]
+                feat_rows.append(f_row)
+                base_logits.append(
+                    _w("pick_role_log_w") * f_row[0]
+                    + _w("pick_meta_pick_lin_w") * f_row[1]
+                    + _w("pick_meta_pick_log_w") * f_row[2]
+                    + _w("pick_meta_pres_lin_w") * f_row[3]
+                    + _w("pick_meta_pres_log_w") * f_row[4]
+                    + _w("pick_fp1_meta_log_w") * f_row[5]
+                    + _w("pick_early_fp1_log_w") * f_row[6]
+                    + _w("pick_comfort_lin_w") * f_row[7]
+                    + _w("pick_comfort_log_w") * f_row[8]
+                    + _w("pick_comfort_x_meta_w") * f_row[9]
+                    + _w("pick_hot_w") * f_row[10]
+                    + _w("pick_team_p1_habit_w") * f_row[11]
+                    + _w("pick_team_all_habit_w") * f_row[12]
+                    + _w("pick_resp_our_w") * f_row[13]
+                    + _w("pick_syn_w") * f_row[14]
+                    + _w("pick_ctr_w") * f_row[15]
+                    + _w("pick_setup_tell_w") * f_row[16]
+                    + _w("pick_comp_dmg_w") * f_row[17]
+                    + _w("pick_comp_front_w") * f_row[18]
+                    + _w("pick_series_opp_banned_w") * f_row[19]
+                    + _w("pick_anti_tank_shred_w") * f_row[20]
+                    + _w("pick_anti_dive_peel_w") * f_row[21]
+                    + _w("pick_anti_poke_engage_w") * f_row[22]
+                    + _w("pick_true_tank_need_w") * f_row[23]
+                    + _w("pick_carry_dmg_balance_w") * f_row[24]
+                    + _w("pick_anti_sidelane_w") * f_row[25]
+                    + _w("pick_team_open_rate_w") * f_row[26]
+                    + _w("pick_owner_pool_share_w") * f_row[27]
                 )
             elif seq_num <= 6:
                 ea = opp_aff.get(cn, 0.0)
@@ -684,25 +736,54 @@ class DRiftMcpServer:
                 cb1 = float(p1_ban_rates.get(cn, 0.0))
                 ro = float(resp_opp_rates.get(cn, 0.0))
                 self_p = -oa if (acting_is_fp_ban and oa >= 0.05 and oa >= ea * 0.85) else 0.0
-                raw_scores[cn] = (
-                    _w("ban1_meta_ban_lin_w") * mb
-                    + _w("ban1_meta_ban_log_w") * log_sub(mb, 20.0)
-                    + _w("ban1_meta_pres_lin_w") * mpr
-                    + _w("ban1_meta_pres_log_w") * log_sub(mpr, 15.0)
-                    + (0.0 if acting_is_fp_ban else _w("ban1_sp_fp1_op_w") * mfp)
-                    + (0.0 if acting_is_fp_ban else _w("ban1_sp_fp1_log_w") * log_sub(mfp, 25.0))
-                    + _w("ban1_target_lin_w") * ea
-                    + _w("ban1_target_log_w") * log_sub(ea, 20.0)
-                    + _w("ban1_target_x_meta_w") * (log_sub(ea, 15.0) * log_sub(mpr, 15.0))
-                    + _w("ban1_target_hot_w") * opp_hot.get(cn, 0.0)
-                    + _w("ban1_coach_hab_lin_w") * cb1
-                    + _w("ban1_coach_hab_log_w") * log_sub(cb1, 20.0)
-                    + _w("ban1_respect_opp_lin_w") * ro
-                    + _w("ban1_respect_opp_log_w") * log_sub(ro, 20.0)
-                    + _w("ban1_opp_p1_pick_w") * float(opp_p1_picks.get(cn, 0.0))
-                    + _w("ban1_opp_all_pick_w") * float(opp_all_picks.get(cn, 0.0))
-                    + _w("ban1_fp_self_protect_w") * self_p
-                    + (_w("ban1_series_repeat_w") if cn in prior_series_bans else 0.0)
+                ls_mpr15 = log_sub(mpr, 15.0)
+                is_rep = 1.0 if cn in prior_series_bans else 0.0
+                f_row = [
+                    mb,
+                    log_sub(mb, 20.0),
+                    mpr,
+                    ls_mpr15,
+                    0.0 if acting_is_fp_ban else mfp,
+                    0.0 if acting_is_fp_ban else log_sub(mfp, 25.0),
+                    ea,
+                    log_sub(ea, 20.0),
+                    log_sub(ea, 15.0) * ls_mpr15,
+                    opp_hot.get(cn, 0.0),
+                    cb1,
+                    log_sub(cb1, 20.0),
+                    ro,
+                    log_sub(ro, 20.0),
+                    float(opp_p1_picks.get(cn, 0.0)),
+                    float(opp_all_picks.get(cn, 0.0)),
+                    self_p,
+                    is_rep,
+                    log_sub(float(opp_open_picks.get(cn, 0.0)), 15.0),
+                    log_sub(opp_owner_share.get(cn, 0.0), 10.0),
+                    is_rep,
+                ]
+                feat_rows.append(f_row)
+                base_logits.append(
+                    _w("ban1_meta_ban_lin_w") * f_row[0]
+                    + _w("ban1_meta_ban_log_w") * f_row[1]
+                    + _w("ban1_meta_pres_lin_w") * f_row[2]
+                    + _w("ban1_meta_pres_log_w") * f_row[3]
+                    + _w("ban1_sp_fp1_op_w") * f_row[4]
+                    + _w("ban1_sp_fp1_log_w") * f_row[5]
+                    + _w("ban1_target_lin_w") * f_row[6]
+                    + _w("ban1_target_log_w") * f_row[7]
+                    + _w("ban1_target_x_meta_w") * f_row[8]
+                    + _w("ban1_target_hot_w") * f_row[9]
+                    + _w("ban1_coach_hab_lin_w") * f_row[10]
+                    + _w("ban1_coach_hab_log_w") * f_row[11]
+                    + _w("ban1_respect_opp_lin_w") * f_row[12]
+                    + _w("ban1_respect_opp_log_w") * f_row[13]
+                    + _w("ban1_opp_p1_pick_w") * f_row[14]
+                    + _w("ban1_opp_all_pick_w") * f_row[15]
+                    + _w("ban1_fp_self_protect_w") * f_row[16]
+                    + _w("ban1_series_repeat_w") * f_row[17]
+                    + _w("ban1_opp_open_rate_w") * f_row[18]
+                    + _w("ban1_owner_pool_share_w") * f_row[19]
+                    + _w("ban1_series_ban_recency_w") * f_row[20]
                 )
             else:
                 opp_role_fit = sum(float(rp.get(rl, 0.0)) * opp_open[rl] for rl in ROLES)
@@ -713,24 +794,68 @@ class DRiftMcpServer:
                     min(1.6, max(0.0, float(syn_lifts.get(f"{min(cn, el)}|{max(cn, el)}", 0.0))))
                     for el in opp_picks
                 )
-                raw_scores[cn] = (
-                    _w("ban2_role_log_w") * math.log(max(0.015, opp_role_fit))
-                    + _w("ban2_meta_pick_lin_w") * mp
-                    + _w("ban2_meta_pick_log_w") * log_sub(mp, 20.0)
-                    + _w("ban2_meta_ban_lin_w") * mb
-                    + _w("ban2_meta_ban_log_w") * log_sub(mb, 20.0)
-                    + _w("ban2_meta_pres_log_w") * log_sub(mpr, 15.0)
-                    + _w("ban2_target_lin_w") * ea
-                    + _w("ban2_target_log_w") * log_sub(ea, 20.0)
-                    + _w("ban2_target_x_meta_w") * (log_sub(ea, 15.0) * log_sub(mpr, 15.0))
-                    + _w("ban2_target_hot_w") * opp_hot.get(cn, 0.0)
-                    + _w("ban2_coach_hab_lin_w") * cb2
-                    + _w("ban2_coach_hab_log_w") * log_sub(cb2, 20.0)
-                    + _w("ban2_respect_opp_log_w") * log_sub(ro, 20.0)
-                    + _w("ban2_opp_all_pick_w") * float(opp_all_picks.get(cn, 0.0))
-                    + _w("ban2_duo_block_w") * duo_b
-                    + (_w("ban2_series_repeat_w") if cn in prior_series_bans else 0.0)
+                ls_mpr15 = log_sub(mpr, 15.0)
+                is_rep = 1.0 if cn in prior_series_bans else 0.0
+                f_row = [
+                    math.log(max(0.015, opp_role_fit)),
+                    mp,
+                    log_sub(mp, 20.0),
+                    mb,
+                    log_sub(mb, 20.0),
+                    ls_mpr15,
+                    ea,
+                    log_sub(ea, 20.0),
+                    log_sub(ea, 15.0) * ls_mpr15,
+                    opp_hot.get(cn, 0.0),
+                    cb2,
+                    log_sub(cb2, 20.0),
+                    log_sub(ro, 20.0),
+                    float(opp_all_picks.get(cn, 0.0)),
+                    duo_b,
+                    is_rep,
+                    log_sub(float(opp_open_picks.get(cn, 0.0)), 15.0),
+                    log_sub(opp_owner_share.get(cn, 0.0), 10.0),
+                    is_rep,
+                ]
+                feat_rows.append(f_row)
+                base_logits.append(
+                    _w("ban2_role_log_w") * f_row[0]
+                    + _w("ban2_meta_pick_lin_w") * f_row[1]
+                    + _w("ban2_meta_pick_log_w") * f_row[2]
+                    + _w("ban2_meta_ban_lin_w") * f_row[3]
+                    + _w("ban2_meta_ban_log_w") * f_row[4]
+                    + _w("ban2_meta_pres_log_w") * f_row[5]
+                    + _w("ban2_target_lin_w") * f_row[6]
+                    + _w("ban2_target_log_w") * f_row[7]
+                    + _w("ban2_target_x_meta_w") * f_row[8]
+                    + _w("ban2_target_hot_w") * f_row[9]
+                    + _w("ban2_coach_hab_lin_w") * f_row[10]
+                    + _w("ban2_coach_hab_log_w") * f_row[11]
+                    + _w("ban2_respect_opp_log_w") * f_row[12]
+                    + _w("ban2_opp_all_pick_w") * f_row[13]
+                    + _w("ban2_duo_block_w") * f_row[14]
+                    + _w("ban2_series_repeat_w") * f_row[15]
+                    + _w("ban2_opp_open_rate_w") * f_row[16]
+                    + _w("ban2_owner_pool_share_w") * f_row[17]
+                    + _w("ban2_series_ban_recency_w") * f_row[18]
                 )
+
+        gbdt = mdl.get("policy_residual_gbdt")
+        if isinstance(gbdt, dict):
+            bkey = "pick" if action_type == "pick" else ("ban1" if seq_num <= 6 else "ban2")
+            trees = gbdt.get(bkey) or []
+            if trees:
+                base_logits = apply_residual_gbdt_to_logits(
+                    avail_champs,
+                    feat_rows,
+                    base_logits,
+                    trees,
+                    float(gbdt.get("lr", 0.12)),
+                    int(gbdt.get("top_k", 40)),
+                )
+        raw_scores: dict[str, float] = {
+            avail_champs[i]: base_logits[i] for i in range(len(avail_champs))
+        }
 
         probs = _softmax(raw_scores, temp=float(pw.get("policy_temperature", 1.0)))
         return raw_scores, probs, our_open, opp_open

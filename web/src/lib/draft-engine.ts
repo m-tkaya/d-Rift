@@ -1,6 +1,7 @@
 import type {
   Bo5GamePlan,
   ChampionModelEntry,
+  CompactTreeNode,
   DraftModelBundle,
   DraftTurnSlot,
   Empirical2026FirstSelection,
@@ -782,8 +783,8 @@ function buildTeamCompProfileAndGuard(
   }
 
   const dmgTotal = comp.ad + comp.ap;
-  const adPct = dmgTotal > 0 ? Math.round((comp.ad / dmgTotal) * 100) : 50;
-  const apPct = dmgTotal > 0 ? 100 - adPct : 50;
+  const adPct = dmgTotal > 0 ? Math.round((comp.ad / dmgTotal) * 100) : 0;
+  const apPct = dmgTotal > 0 ? 100 - adPct : 0;
 
   const avgOf = (vals: number[]) =>
     vals.length > 0 ? Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1)) : 0;
@@ -825,6 +826,10 @@ function computeRecentFormWr(team: TeamDossier | undefined): number {
   return (wins + 3.0) / (tail.length + 6.0) - 0.5;
 }
 
+// Exact empirical mean of (early_prio * 0.25 + scaling * 0.25) across all 173 champions
+// so partial drafts (e.g. 1 pick vs 0 picks) stay zero-centered with zero odd-turn oscillation.
+const NEUTRAL_TEMPO_HARMONY = 1.0737;
+
 function computeCompTempoHarmony(picks: string[], model: DraftModelBundle): number {
   if (picks.length === 0) return 0;
   let earlySum = 0;
@@ -845,7 +850,7 @@ function computeCompTempoHarmony(picks: string[], model: DraftModelBundle): numb
   const earlyAvg = earlySum / count;
   const scaleAvg = scaleSum / count;
   const clashPen = earlyOnly >= 2 && lateOnly >= 2 ? 0.35 : 0;
-  const raw = earlyAvg * 0.25 + scaleAvg * 0.25 - clashPen;
+  const raw = earlyAvg * 0.25 + scaleAvg * 0.25 - NEUTRAL_TEMPO_HARMONY - clashPen;
   return raw * Math.min(1, count / 5);
 }
 
@@ -1132,12 +1137,17 @@ export function computeEloDeconfoundedDraftEdge(params: {
   const ourJgl = ourResolved.find((x) => x.primaryRole === "jungle")?.champion;
   const ourMid = ourResolved.find((x) => x.primaryRole === "mid")?.champion;
   const isSeason16Edge = ourTeam?.has_2026 !== false || oppTeam?.has_2026 !== false;
+  const midJglHasOffRole = ourGuardInfo.profile.offRoleChamps.some(
+    (o) => o.role === "jungle" || o.role === "mid"
+  );
   let midJungleLabel = "Awaiting Mid + Jungle lock";
   if (ourJgl && ourMid) {
     const jc = model.champions[ourJgl];
     const mc = model.champions[ourMid];
     const pairPrio = (jc?.early_prio ?? 1) + (mc?.early_prio ?? 1);
-    if (pairPrio >= 5) {
+    if (midJglHasOffRole) {
+      midJungleLabel = `${ourJgl} + ${ourMid}: Off-Role Mid–Jungle — No 2v2 River Priority`;
+    } else if (pairPrio >= 5) {
       midJungleLabel = `${ourJgl} + ${ourMid}: High 2v2 River Priority (${isSeason16Edge ? "8:00" : "6:00"} Voidgrubs ready)`;
     } else if ((jc?.early_prio ?? 1) >= 3 && (mc?.early_prio ?? 1) <= 1) {
       midJungleLabel = `${ourJgl} + ${ourMid}: Tempo Mismatch (Proactive jungler with low-prio mid)`;
@@ -1248,6 +1258,20 @@ export type RosterFitStatus =
   | "off_meta_comfort"
   | "meta_reach";
 
+export interface TwoPlyExpectimaxMetrics {
+  /** Expected win-probability delta (pp) across opponent's Top-3 V4.2 replies. */
+  expectedDeltaPp: number;
+  /** Most punishing enemy reply among their Top-3 V4.2 responses. */
+  worstReplyChamp: string;
+  worstReplySlotLabel: string;
+  worstReplyProbPct: number;
+  worstReplyDeltaPp: number;
+  /** Bo5 Fearless G1-2 comfort burn alert when locking leaves <=2 >=3g backups for G3-5. */
+  fearlessBurnRisk?: "save_alert" | "safe_spend";
+  fearlessRemainingComfort?: number;
+  fearlessBurnNote?: string;
+}
+
 export interface ActionSuggestion {
   champion: string;
   role: Role;
@@ -1262,6 +1286,7 @@ export interface ActionSuggestion {
     status: RosterFitStatus;
     label: string;
   };
+  twoPly?: TwoPlyExpectimaxMetrics;
 }
 
 export interface RoleScopedRosterEval {
@@ -1429,11 +1454,17 @@ export function evalRoleScopedRosterFit(params: {
 
 function buildLineupAffinityMaps(
   lineup: Record<Role, PlayerProfile> | undefined
-): { aff: Map<string, number>; hot: Map<string, number>; owner: Map<string, { player: string; role: Role; games: number; wr: number; hot: boolean }> } {
+): {
+  aff: Map<string, number>;
+  hot: Map<string, number>;
+  perPlayerAffs: Array<Record<string, number>>;
+  owner: Map<string, { player: string; role: Role; games: number; wr: number; hot: boolean }>;
+} {
   const aff = new Map<string, number>();
   const hot = new Map<string, number>();
+  const perPlayerAffs: Array<Record<string, number>> = [];
   const owner = new Map<string, { player: string; role: Role; games: number; wr: number; hot: boolean }>();
-  if (!lineup) return { aff, hot, owner };
+  if (!lineup) return { aff, hot, perPlayerAffs, owner };
 
   for (const r of ROLES) {
     const pl = lineup[r];
@@ -1441,6 +1472,7 @@ function buildLineupAffinityMaps(
 
     // Exact Python parity: consume pre-decayed 72-day `affinity_live` & last-8 `hot_live` directly!
     if (pl.affinity_live && Object.keys(pl.affinity_live).length > 0) {
+      perPlayerAffs.push(pl.affinity_live);
       for (const [ch, val] of Object.entries(pl.affinity_live)) {
         if (val > (aff.get(ch) ?? 0)) aff.set(ch, val);
       }
@@ -1451,15 +1483,18 @@ function buildLineupAffinityMaps(
       }
     } else {
       const denom = pl.games + 4.0;
+      const synthAff: Record<string, number> = {};
       for (const pe of pl.pool) {
         const wrMult = pe.raw_wr >= 0.5 ? 1.08 : 0.92;
         const val = (pe.games * wrMult) / denom;
+        synthAff[pe.champion] = val;
         if (val > (aff.get(pe.champion) ?? 0)) aff.set(pe.champion, val);
         if (pe.hot_streak) {
           const hVal = 0.35 + 0.15 * Math.min(3, pe.recent_wins);
           if (hVal > (hot.get(pe.champion) ?? 0)) hot.set(pe.champion, hVal);
         }
       }
+      perPlayerAffs.push(synthAff);
     }
 
     for (const pe of pl.pool) {
@@ -1475,7 +1510,43 @@ function buildLineupAffinityMaps(
       }
     }
   }
-  return { aff, hot, owner };
+  return { aff, hot, perPlayerAffs, owner };
+}
+
+/**
+ * Fearless Pool Concentration signal: max over active roster of
+ * `aff(p, c) / (sum_{u in avail} aff(p, u) + 0.12)` for players with `availSum >= 0.08`.
+ * Bit-for-bit identical to Python `compute_owner_remaining_pool_share`.
+ */
+function computeOwnerRemainingPoolShare(
+  perPlayerAffs: Array<Record<string, number>>,
+  availSet: Set<string>
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const pAff of perPlayerAffs) {
+    let availSum = 0;
+    for (const [ch, val] of Object.entries(pAff)) {
+      if (val > 0 && availSet.has(ch)) availSum += val;
+    }
+    if (availSum < 0.08) continue;
+    const denom = availSum + 0.12;
+    for (const [ch, val] of Object.entries(pAff)) {
+      if (val > 0 && availSet.has(ch)) {
+        const sh = val / denom;
+        if (sh > (out.get(ch) ?? 0)) out.set(ch, sh);
+      }
+    }
+  }
+  return out;
+}
+
+/** Evaluate a compact list-encoded decision tree (`leaf = number`, `split = [f, thr, l, r]`). */
+function evalCompactTree(node: CompactTreeNode, featRow: number[]): number {
+  let cur: CompactTreeNode = node;
+  while (Array.isArray(cur)) {
+    cur = featRow[cur[0]] <= cur[1] ? cur[2] : cur[3];
+  }
+  return cur;
 }
 
 /** Bounded sublinear log transform in [0, 1]; identical to Python `log_sub`. */
@@ -1501,6 +1572,7 @@ export function recommendSlotActions(params: {
   actingBans?: string[];
   priorSeriesBansByActing?: Set<string>;
   priorSeriesBansByOpp?: Set<string>;
+  priorSeriesBanRecencyByActing?: Record<string, number>;
   unavailable: Set<string>;
   comfortSlider: number; // 0..100 (50 = exact backtested weights!)
   model: DraftModelBundle;
@@ -1520,6 +1592,7 @@ export function recommendSlotActions(params: {
     actingBans = [],
     priorSeriesBansByActing,
     priorSeriesBansByOpp,
+    priorSeriesBanRecencyByActing,
     unavailable,
     comfortSlider,
     model,
@@ -1549,6 +1622,10 @@ export function recommendSlotActions(params: {
 
   const ourMaps = buildLineupAffinityMaps(actingLineup ?? actingTeam?.active_lineup);
   const oppMaps = buildLineupAffinityMaps(oppLineup ?? oppTeam?.active_lineup);
+  const availChamps = Object.keys(model.champions).filter((cn) => !unavailable.has(cn));
+  const availSet = new Set(availChamps);
+  const ourOwnerShare = computeOwnerRemainingPoolShare(ourMaps.perPlayerAffs, availSet);
+  const oppOwnerShare = computeOwnerRemainingPoolShare(oppMaps.perPlayerAffs, availSet);
 
   const actHabits = actingTeam ? model.team_habits?.[actingTeam.team_id] : undefined;
   const oppHabits = oppTeam ? model.team_habits?.[oppTeam.team_id] : undefined;
@@ -1616,6 +1693,8 @@ export function recommendSlotActions(params: {
     champion: string;
     role: Role;
     rawLogit: number;
+    baseFistaLogit: number;
+    featRow: number[];
     tags: string[];
     reason: string;
     factors: Array<{ label: string; value: number }>;
@@ -1624,8 +1703,7 @@ export function recommendSlotActions(params: {
     rosterFit?: ActionSuggestion["rosterFit"];
   }> = [];
 
-  for (const cn of Object.keys(model.champions)) {
-    if (unavailable.has(cn)) continue;
+  for (const cn of availChamps) {
     const cm = model.champions[cn];
     const tags: string[] = [];
     const reasons: string[] = [];
@@ -1662,13 +1740,18 @@ export function recommendSlotActions(params: {
 
       const p1Hab = actHabits?.p1_picks?.[cn] ?? 0;
       const allHab = actHabits?.all_picks?.[cn] ?? 0;
+      const openHab = actHabits?.open_picks?.[cn] ?? 0;
       const respOur = actHabits?.bans_against?.[cn] ?? 0;
+      const ourShare = ourOwnerShare.get(cn) ?? 0;
       const seriesOppBanned = priorSeriesBansByOpp?.has(cn) ? w("pick_series_opp_banned_w") : 0;
+      const openRateTerm = w("pick_team_open_rate_w") * logSub(openHab, 15);
+      const ownerShareTerm = comfortScale * w("pick_owner_pool_share_w") * logSub(ourShare, 10);
       const habitTerm =
         w("pick_team_p1_habit_w") * p1Hab +
         w("pick_team_all_habit_w") * allHab +
         w("pick_resp_our_w") * logSub(respOur, 20) +
-        seriesOppBanned;
+        seriesOppBanned +
+        openRateTerm;
 
       // Strictly role-scoped player evaluation (never leaks locked Mid's games into open Top!)
       const roleEval = evalRoleScopedRosterFit({
@@ -1769,18 +1852,23 @@ export function recommendSlotActions(params: {
 
       // Phase-2 Composition Structural Repair + V4.1 Learned Factorized Trait-Cross Terms
       let compTerm = 0;
+      let cDmgFlag = 0;
+      let cFrtFlag = 0;
       if (actingPicks.length >= 3) {
         const needsAp = adPicked >= 3 || (adPicked >= 2 && apPicked === 0 && mixPicked === 0);
         const needsAd = apPicked >= 3 || (apPicked >= 2 && adPicked === 0 && mixPicked === 0);
         if (needsAp && cm.damage === "AP") {
           compTerm += w("pick_comp_dmg_w");
+          cDmgFlag = 1;
           tags.push("Fixes AP Gap");
         } else if (needsAd && cm.damage === "AD") {
           compTerm += w("pick_comp_dmg_w");
+          cDmgFlag = 1;
           tags.push("Fixes AD Gap");
         }
         if (frontPicked <= 2 && cm.frontline >= 2) {
           compTerm += w("pick_comp_front_w");
+          cFrtFlag = 1;
           tags.push("Adds Frontline");
         }
       }
@@ -1840,6 +1928,7 @@ export function recommendSlotActions(params: {
         roleTerm +
         metaTerm +
         comfortTerm +
+        ownerShareTerm +
         habitTerm +
         synTerm +
         ctrTerm +
@@ -1848,13 +1937,72 @@ export function recommendSlotActions(params: {
         compTerm +
         sliderQualityAdj;
 
+      const lsMpr15 = logSub(mpr, 15);
+      const lsMfp25 = isEarlyPick ? logSub(mfp, 25) : 0;
+      const synRaw = actingPicks.reduce((acc, ally) => {
+        const key = cn < ally ? `${cn}|${ally}` : `${ally}|${cn}`;
+        return acc + (synLifts[key] ?? 0);
+      }, 0);
+      const ctrRaw = oppPicks.reduce((acc, enemy) => acc + (ctrLifts[`${enemy}|${cn}`] ?? 0), 0);
+      const setupRaw = actingBans.reduce((acc, bCh) => {
+        const ll = setupLifts[`${bCh}|${cn}`] ?? 0;
+        return acc + (ll > 0 ? ll : 0);
+      }, 0);
+      const pickFeatRow = [
+        Math.log(Math.max(0.015, roleFit)),
+        mp,
+        logSub(mp, 20),
+        mpr,
+        lsMpr15,
+        isFp1 ? lsMfp25 : 0,
+        isEarlyPick && !isFp1 ? lsMfp25 : 0,
+        ourA,
+        logSub(ourA, 20),
+        logSub(ourA, 15) * lsMpr15,
+        ourH,
+        p1Hab,
+        allHab,
+        logSub(respOur, 20),
+        synRaw,
+        ctrRaw,
+        setupRaw,
+        cDmgFlag,
+        cFrtFlag,
+        priorSeriesBansByOpp?.has(cn) ? 1 : 0,
+        cAntiTankShred,
+        cAntiDivePeel,
+        cAntiPokeEngage,
+        cTrueTankNeed,
+        cCarryDmgBal,
+        cAntiSidelane,
+        logSub(openHab, 15),
+        logSub(ourShare, 10),
+      ];
+      const baseFistaLogit = isCustomSlider
+        ? roleTerm +
+          (metaTerm / metaScale) +
+          (comfortTerm / comfortScale) +
+          (ownerShareTerm / comfortScale) +
+          habitTerm +
+          synTerm +
+          ctrTerm +
+          setupTerm +
+          compTerm
+        : totalLogit;
+
       // Keep `totalLogit` 100% bit-for-bit identical for Python===TS===MCP parity,
       // while NEVER displaying leaked cross-role comfort on a 0g Meta Reach player card!
-      const displayedComfortVal = roleEval.isMetaReach ? sliderQualityAdj : comfortTerm + sliderQualityAdj;
+      const displayedComfortVal = roleEval.isMetaReach
+        ? sliderQualityAdj
+        : comfortTerm + sliderQualityAdj;
+      const displayedPoolShareVal = roleEval.isMetaReach ? 0 : ownerShareTerm;
+      const baseHabitDisplayVal = habitTerm - openRateTerm;
       const pickFactors = [
         { label: "Meta", value: metaTerm },
         { label: "Comfort", value: displayedComfortVal },
-        { label: "Team Habit", value: habitTerm },
+        { label: "Pool Share", value: displayedPoolShareVal },
+        { label: "Open-Pick", value: openRateTerm },
+        { label: "Team Habit", value: baseHabitDisplayVal },
         { label: "2v2 Synergy", value: synTerm },
         { label: "Counter", value: ctrTerm },
         { label: "Setup Tell", value: setupTerm },
@@ -1863,13 +2011,15 @@ export function recommendSlotActions(params: {
       ]
         .filter((f) => Math.abs(f.value) >= 0.08)
         .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
-        .slice(0, 4)
+        .slice(0, 5)
         .map((f) => ({ label: f.label, value: Number(f.value.toFixed(2)) }));
 
       rawItems.push({
         champion: cn,
         role: targetRole,
         rawLogit: totalLogit,
+        baseFistaLogit,
+        featRow: pickFeatRow,
         tags: tags.slice(0, 3),
         reason: reasons.slice(0, 2).join(" · "),
         factors: pickFactors,
@@ -1908,12 +2058,23 @@ export function recommendSlotActions(params: {
         !isOurProtectedPick &&
         (!ourOwner || ourOwner.games <= 2 || oppA > ourA * 1.15);
 
+      const seriesRecencyVal =
+        priorSeriesBanRecencyByActing !== undefined
+          ? (priorSeriesBanRecencyByActing[cn] ?? 0)
+          : priorSeriesBansByActing?.has(cn)
+            ? 1
+            : 0;
+      const oppShare = oppOwnerShare.get(cn) ?? 0;
+      const oppOpenPick = oppHabits?.open_picks?.[cn] ?? 0;
+      const isRep = priorSeriesBansByActing?.has(cn) ? 1 : 0;
+
       const repeatBonus =
-        priorSeriesBansByActing?.has(cn)
-          ? slot.phase === 1
-            ? w("ban1_series_repeat_w")
-            : w("ban2_series_repeat_w")
-          : 0;
+        isRep *
+          (slot.phase === 1 ? w("ban1_series_repeat_w") : w("ban2_series_repeat_w")) +
+        seriesRecencyVal *
+          (slot.phase === 1
+            ? w("ban1_series_ban_recency_w")
+            : w("ban2_series_ban_recency_w"));
       if (repeatBonus > 0) {
         tags.push("Series Repeat Ban");
       }
@@ -1922,8 +2083,11 @@ export function recommendSlotActions(params: {
       const mb = cm.patch_ban_rate ?? 0;
       const mpr = cm.patch_presence ?? 0;
       const mfp = cm.patch_fp1_rate ?? 0;
+      const lsMpr15 = logSub(mpr, 15);
 
       let totalLogit = 0;
+      let baseFistaLogit = 0;
+      let banFeatRow: number[] = [];
       let banFactors: Array<{ label: string; value: number }> = [];
       if (slot.phase === 1) {
         const metaTerm =
@@ -1931,7 +2095,7 @@ export function recommendSlotActions(params: {
           (w("ban1_meta_ban_lin_w") * mb +
             w("ban1_meta_ban_log_w") * logSub(mb, 20) +
             w("ban1_meta_pres_lin_w") * mpr +
-            w("ban1_meta_pres_log_w") * logSub(mpr, 15) +
+            w("ban1_meta_pres_log_w") * lsMpr15 +
             (actingIsFpBan
               ? 0
               : w("ban1_sp_fp1_op_w") * mfp + w("ban1_sp_fp1_log_w") * logSub(mfp, 25)));
@@ -1939,16 +2103,19 @@ export function recommendSlotActions(params: {
           comfortScale *
           (w("ban1_target_lin_w") * oppA +
             w("ban1_target_log_w") * logSub(oppA, 20) +
-            w("ban1_target_x_meta_w") * (logSub(oppA, 15) * logSub(mpr, 15)) +
-            w("ban1_target_hot_w") * oppH);
+            w("ban1_target_x_meta_w") * (logSub(oppA, 15) * lsMpr15) +
+            w("ban1_target_hot_w") * oppH +
+            w("ban1_owner_pool_share_w") * logSub(oppShare, 10));
         const coachHab = actHabits?.p1_bans?.[cn] ?? 0;
         const respOpp = oppHabits?.bans_against?.[cn] ?? 0;
         const oppP1Pick = oppHabits?.p1_picks?.[cn] ?? 0;
         const oppAllPick = oppHabits?.all_picks?.[cn] ?? 0;
 
         let selfPen = 0;
+        let selfPenRaw = 0;
         if (actingIsFpBan && ourA >= 0.05 && ourA >= oppA * 0.85) {
-          selfPen = -w("ban1_fp_self_protect_w") * ourA;
+          selfPenRaw = -ourA;
+          selfPen = w("ban1_fp_self_protect_w") * selfPenRaw;
         }
 
         const coachTerm = w("ban1_coach_hab_lin_w") * coachHab + w("ban1_coach_hab_log_w") * logSub(coachHab, 20);
@@ -1956,7 +2123,8 @@ export function recommendSlotActions(params: {
           w("ban1_respect_opp_lin_w") * respOpp +
           w("ban1_respect_opp_log_w") * logSub(respOpp, 20) +
           w("ban1_opp_p1_pick_w") * oppP1Pick +
-          w("ban1_opp_all_pick_w") * oppAllPick;
+          w("ban1_opp_all_pick_w") * oppAllPick +
+          w("ban1_opp_open_rate_w") * logSub(oppOpenPick, 15);
         totalLogit =
           metaTerm +
           targetTerm +
@@ -1964,10 +2132,38 @@ export function recommendSlotActions(params: {
           respTerm +
           selfPen +
           repeatBonus;
+        baseFistaLogit = isCustomSlider
+          ? metaTerm / metaScale + targetTerm / comfortScale + coachTerm + respTerm + selfPen + repeatBonus
+          : totalLogit;
+        banFeatRow = [
+          mb,
+          logSub(mb, 20),
+          mpr,
+          lsMpr15,
+          actingIsFpBan ? 0 : mfp,
+          actingIsFpBan ? 0 : logSub(mfp, 25),
+          oppA,
+          logSub(oppA, 20),
+          logSub(oppA, 15) * lsMpr15,
+          oppH,
+          coachHab,
+          logSub(coachHab, 20),
+          respOpp,
+          logSub(respOpp, 20),
+          oppP1Pick,
+          oppAllPick,
+          selfPenRaw,
+          isRep,
+          logSub(oppOpenPick, 15),
+          logSub(oppShare, 10),
+          seriesRecencyVal,
+        ];
 
+        const ban1ShareTerm = comfortScale * w("ban1_owner_pool_share_w") * logSub(oppShare, 10);
         banFactors = [
           { label: "Meta OP", value: metaTerm },
-          { label: "Target Pool", value: targetTerm },
+          { label: "Target Pool", value: targetTerm - ban1ShareTerm },
+          { label: "Pool Share", value: ban1ShareTerm },
           { label: "Coach Habit", value: coachTerm },
           { label: "Respect Opp", value: respTerm },
           { label: "FP1 Protect", value: selfPen },
@@ -1975,7 +2171,7 @@ export function recommendSlotActions(params: {
         ]
           .filter((f) => Math.abs(f.value) >= 0.08)
           .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
-          .slice(0, 4)
+          .slice(0, 5)
           .map((f) => ({ label: f.label, value: Number(f.value.toFixed(2)) }));
 
         if (!actingIsFpBan && mfp >= 0.08) {
@@ -1989,23 +2185,27 @@ export function recommendSlotActions(params: {
             w("ban2_meta_pick_log_w") * logSub(mp, 20) +
             w("ban2_meta_ban_lin_w") * mb +
             w("ban2_meta_ban_log_w") * logSub(mb, 20) +
-            w("ban2_meta_pres_log_w") * logSub(mpr, 15));
+            w("ban2_meta_pres_log_w") * lsMpr15);
         const targetTerm =
           comfortScale *
           (w("ban2_target_lin_w") * oppA +
             w("ban2_target_log_w") * logSub(oppA, 20) +
-            w("ban2_target_x_meta_w") * (logSub(oppA, 15) * logSub(mpr, 15)) +
-            w("ban2_target_hot_w") * oppH);
+            w("ban2_target_x_meta_w") * (logSub(oppA, 15) * lsMpr15) +
+            w("ban2_target_hot_w") * oppH +
+            w("ban2_owner_pool_share_w") * logSub(oppShare, 10));
         const coachP2Hab = actHabits?.p2_bans?.[cn] ?? 0;
         const respOpp = oppHabits?.bans_against?.[cn] ?? 0;
         const oppAllPick = oppHabits?.all_picks?.[cn] ?? 0;
 
         let duoBlock = 0;
+        let duoBlockRaw = 0;
         for (const enLocked of oppPicks) {
           const key = cn < enLocked ? `${cn}|${enLocked}` : `${enLocked}|${cn}`;
           const ll = synLifts[key] ?? 0;
           if (ll > 0) {
-            duoBlock += w("ban2_duo_block_w") * Math.min(1.6, ll);
+            const capped = Math.min(1.6, ll);
+            duoBlockRaw += capped;
+            duoBlock += w("ban2_duo_block_w") * capped;
           }
           const sp = synLookup.get(`${cn}|${enLocked}`);
           if (sp && sp.lift >= 1.5) {
@@ -2018,7 +2218,8 @@ export function recommendSlotActions(params: {
           w("ban2_coach_hab_lin_w") * coachP2Hab +
           w("ban2_coach_hab_log_w") * logSub(coachP2Hab, 20) +
           w("ban2_respect_opp_log_w") * logSub(respOpp, 20) +
-          w("ban2_opp_all_pick_w") * oppAllPick;
+          w("ban2_opp_all_pick_w") * oppAllPick +
+          w("ban2_opp_open_rate_w") * logSub(oppOpenPick, 15);
         totalLogit =
           roleTerm +
           metaTerm +
@@ -2026,17 +2227,43 @@ export function recommendSlotActions(params: {
           coachP2Term +
           duoBlock +
           repeatBonus;
+        baseFistaLogit = isCustomSlider
+          ? roleTerm + metaTerm / metaScale + targetTerm / comfortScale + coachP2Term + duoBlock + repeatBonus
+          : totalLogit;
+        banFeatRow = [
+          Math.log(Math.max(0.015, oppFit)),
+          mp,
+          logSub(mp, 20),
+          mb,
+          logSub(mb, 20),
+          lsMpr15,
+          oppA,
+          logSub(oppA, 20),
+          logSub(oppA, 15) * lsMpr15,
+          oppH,
+          coachP2Hab,
+          logSub(coachP2Hab, 20),
+          logSub(respOpp, 20),
+          oppAllPick,
+          duoBlockRaw,
+          isRep,
+          logSub(oppOpenPick, 15),
+          logSub(oppShare, 10),
+          seriesRecencyVal,
+        ];
 
+        const ban2ShareTerm = comfortScale * w("ban2_owner_pool_share_w") * logSub(oppShare, 10);
         banFactors = [
           { label: "Meta OP", value: metaTerm },
-          { label: "P2 Target", value: targetTerm },
+          { label: "P2 Target", value: targetTerm - ban2ShareTerm },
+          { label: "Pool Share", value: ban2ShareTerm },
           { label: "Duo Block", value: duoBlock },
           { label: "Coach P2", value: coachP2Term },
           { label: "Series Repeat", value: repeatBonus },
         ]
           .filter((f) => Math.abs(f.value) >= 0.08)
           .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
-          .slice(0, 4)
+          .slice(0, 5)
           .map((f) => ({ label: f.label, value: Number(f.value.toFixed(2)) }));
 
         const oppPl = (oppLineup ?? oppTeam?.active_lineup)?.[targetOppRole];
@@ -2081,6 +2308,8 @@ export function recommendSlotActions(params: {
         champion: cn,
         role: targetOppRole,
         rawLogit: totalLogit,
+        baseFistaLogit,
+        featRow: banFeatRow,
         tags: tags.slice(0, 3),
         reason: reasons.slice(0, 2).join(" · "),
         factors: banFactors,
@@ -2090,8 +2319,51 @@ export function recommendSlotActions(params: {
     }
   }
 
-  // Secondary alphabetical tie-break matches Python `sorted(champs_map.keys())` stable sort order!
-  rawItems.sort((a, b) => b.rawLogit - a.rawLogit || a.champion.localeCompare(b.champion));
+  // Stage-2 Top-K Residual GBDT Rerank (BIT-FOR-BIT parity with Python ETL & Zero-NumPy MCP!)
+  const gbdt = model.policy_residual_gbdt;
+  if (gbdt && gbdt.lr > 0) {
+    const bkey = slot.type === "pick" ? "pick" : slot.phase === 1 ? "ban1" : "ban2";
+    const trees = gbdt[bkey] ?? [];
+    if (trees.length > 0 && rawItems.length > 0) {
+      const topK = gbdt.top_k > 0 ? Math.min(gbdt.top_k, rawItems.length) : rawItems.length;
+      const topIdxs = rawItems
+        .map((_, idx) => idx)
+        .sort(
+          (a, b) =>
+            rawItems[b].baseFistaLogit - rawItems[a].baseFistaLogit ||
+            (rawItems[a].champion < rawItems[b].champion
+              ? -1
+              : rawItems[a].champion > rawItems[b].champion
+                ? 1
+                : 0)
+        )
+        .slice(0, topK);
+      for (const idx of topIdxs) {
+        const item = rawItems[idx];
+        let delta = 0;
+        for (const tr of trees) {
+          delta += evalCompactTree(tr, item.featRow);
+        }
+        const scaled = gbdt.lr * delta;
+        item.rawLogit += scaled;
+        if (Math.abs(scaled) >= 0.14) {
+          item.factors = [
+            ...item.factors,
+            { label: "GBDT Rerank", value: Number(scaled.toFixed(2)) },
+          ]
+            .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
+            .slice(0, 5);
+        }
+      }
+    }
+  }
+
+  // Secondary ASCII tie-break matches Python `sorted(champs_map.keys())` stable sort order!
+  rawItems.sort(
+    (a, b) =>
+      b.rawLogit - a.rawLogit ||
+      (a.champion < b.champion ? -1 : a.champion > b.champion ? 1 : 0)
+  );
   const maxL = rawItems[0]?.rawLogit ?? 0;
   const policyTemp = Math.max(0.1, pw.policy_temperature ?? 1.0);
   const exps = rawItems.map((x) => Math.exp(Math.max(-30, (x.rawLogit - maxL) / policyTemp)));
@@ -2109,6 +2381,246 @@ export function recommendSlotActions(params: {
     volatileBlindWarning: item.volatileBlindWarning,
     rosterFit: item.rosterFit,
   }));
+}
+
+/**
+ * 2-Ply Expectimax + Worst-Case Enemy Reply + Bo5 Fearless Spend/Save Evaluator.
+ * Strictly layered AFTER `recommendSlotActions` so 40/40 Golden Parity remains bit-for-bit untouched.
+ * For each Top-K candidate `a`, simulates locking/banning `a`, predicts opponent's Top-3 V4.2 replies
+ * `b_1..b_3`, evaluates `computeEloDeconfoundedDraftEdge` on each `(s ∘ a ∘ b_j)` branch, and reports:
+ *   - Pick turn: `E[ΔWin(s ∘ a ∘ b)]` and worst-case enemy reply `min_b ΔWin(a, b)`
+ *   - Ban turn:  counterfactual win% saved `E[P_win(s ∘ b_pivot)] - P_win(s ∘ opp_gets_a)`
+ *   - Bo5 G1–2:  whether spending `a` leaves our starter with `<= 2` comfort picks (`>=3g`) for G3–5.
+ */
+export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion>(params: {
+  suggestions: T[];
+  slot: DraftTurnSlot;
+  nextOppSlot?: DraftTurnSlot;
+  nextOppPickSlot?: DraftTurnSlot;
+  ourTeam: TeamDossier;
+  oppTeam: TeamDossier;
+  ourLineup: Record<Role, PlayerProfile>;
+  oppLineup: Record<Role, PlayerProfile>;
+  ourMapSide: MapSide;
+  ourIsFirstPick: boolean;
+  ourPicks: string[];
+  oppPicks: string[];
+  oppBans?: string[];
+  ourRoleOverrides?: Partial<Record<string, Role>>;
+  oppRoleOverrides?: Partial<Record<string, Role>>;
+  priorSeriesBansByOpp?: Set<string>;
+  burnedFearless: Set<string>;
+  unavailable: Set<string>;
+  comfortSlider: number;
+  gameNumber: number;
+  model: DraftModelBundle;
+  locale?: Locale;
+  maxCandidates?: number;
+}): Array<T & { twoPly?: TwoPlyExpectimaxMetrics }> {
+  const {
+    suggestions,
+    slot,
+    nextOppSlot,
+    nextOppPickSlot,
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    ourMapSide,
+    ourIsFirstPick,
+    ourPicks,
+    oppPicks,
+    oppBans = [],
+    ourRoleOverrides,
+    oppRoleOverrides,
+    priorSeriesBansByOpp,
+    burnedFearless,
+    unavailable,
+    comfortSlider,
+    gameNumber,
+    model,
+    locale = "en",
+    maxCandidates = 6,
+  } = params;
+
+  if (suggestions.length === 0) return suggestions;
+
+  const evalEdgeProb = (nextOur: string[], nextOpp: string[]): number =>
+    computeEloDeconfoundedDraftEdge({
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      ourMapSide,
+      ourIsFirstPick,
+      ourPicks: nextOur,
+      oppPicks: nextOpp,
+      ourRoleOverrides,
+      oppRoleOverrides,
+      burnedFearless,
+      comfortSlider,
+      model,
+      gameNumber,
+      locale,
+    }).projectedProb;
+
+  const baseProb = evalEdgeProb(ourPicks, oppPicks);
+  const replySlotForPick = nextOppSlot;
+  const replySlotForBan = nextOppPickSlot ?? nextOppSlot;
+
+  return suggestions.map((cand, idx) => {
+    if (idx >= maxCandidates) return cand;
+
+    const unavailAfter = new Set<string>(unavailable);
+    unavailAfter.add(cand.champion);
+
+    if (slot.type === "pick") {
+      const ourPicksAfter = [...ourPicks, cand.champion];
+      let expectedDeltaPp = 0;
+      let worstReplyChamp = "";
+      let worstReplySlotLabel = "";
+      let worstReplyProbPct = 0;
+      let worstReplyDeltaPp = 0;
+
+      if (replySlotForPick) {
+        const replies = recommendSlotActions({
+          slot: replySlotForPick,
+          actingTeam: oppTeam,
+          oppTeam: ourTeam,
+          actingLineup: oppLineup,
+          oppLineup: ourLineup,
+          actingPicks: oppPicks,
+          oppPicks: ourPicksAfter,
+          actingRoleOverrides: oppRoleOverrides,
+          oppRoleOverrides: ourRoleOverrides,
+          actingBans: oppBans,
+          priorSeriesBansByActing: priorSeriesBansByOpp,
+          unavailable: unavailAfter,
+          comfortSlider: 50,
+          model,
+          limit: 3,
+          locale,
+        });
+        const sumP = replies.reduce((acc, r) => acc + Math.max(0, r.probability), 0) || 1;
+        let evSum = 0;
+        let worstVal = Infinity;
+        for (const rep of replies) {
+          const oppPicksAfter =
+            replySlotForPick.type === "pick" ? [...oppPicks, rep.champion] : oppPicks;
+          const pReply = evalEdgeProb(ourPicksAfter, oppPicksAfter);
+          const deltaPp = (pReply - baseProb) * 100;
+          const normW = Math.max(0, rep.probability) / sumP;
+          evSum += normW * deltaPp;
+          if (deltaPp < worstVal - 1e-6) {
+            worstVal = deltaPp;
+            worstReplyChamp = rep.champion;
+            worstReplySlotLabel = replySlotForPick.label;
+            worstReplyProbPct = Math.round(rep.probability * 100);
+            worstReplyDeltaPp = deltaPp;
+          }
+        }
+        expectedDeltaPp = replies.length > 0 ? evSum : (evalEdgeProb(ourPicksAfter, oppPicks) - baseProb) * 100;
+      } else {
+        expectedDeltaPp = (evalEdgeProb(ourPicksAfter, oppPicks) - baseProb) * 100;
+      }
+
+      // Bo5 Hard Fearless Spend/Save Comfort Check (Games 1–2)
+      let fearlessBurnRisk: TwoPlyExpectimaxMetrics["fearlessBurnRisk"];
+      let fearlessRemainingComfort: number | undefined;
+      let fearlessBurnNote: string | undefined;
+      if (gameNumber <= 2) {
+        const starter = ourLineup[cand.role];
+        const isStarterComfort = Boolean(
+          starter?.pool?.some((p) => p.champion === cand.champion && p.games >= 3)
+        );
+        if (starter && isStarterComfort) {
+          const remAfter = starter.pool.filter(
+            (p) => p.games >= 3 && !unavailAfter.has(p.champion)
+          ).length;
+          fearlessRemainingComfort = remAfter;
+          if (remAfter <= 2) {
+            fearlessBurnRisk = "save_alert";
+            fearlessBurnNote = `Burns ${starter.player_name}'s comfort (leaves ${remAfter} for G3–5)`;
+          } else if (remAfter >= 4) {
+            fearlessBurnRisk = "safe_spend";
+          }
+        }
+      }
+
+      return {
+        ...cand,
+        twoPly: {
+          expectedDeltaPp: Number(expectedDeltaPp.toFixed(2)),
+          worstReplyChamp,
+          worstReplySlotLabel,
+          worstReplyProbPct,
+          worstReplyDeltaPp: Number(worstReplyDeltaPp.toFixed(2)),
+          fearlessBurnRisk,
+          fearlessRemainingComfort,
+          fearlessBurnNote,
+        },
+      };
+    }
+
+    // BAN turn: counterfactual 2-Ply Denial EV = E[P_win(opp pivots to b_j)] - P_win(opp gets a)
+    const pOppGetsCand = evalEdgeProb(ourPicks, [...oppPicks, cand.champion]);
+    let expectedDeltaPp = (baseProb - pOppGetsCand) * 100;
+    let worstReplyChamp = "";
+    let worstReplySlotLabel = "";
+    let worstReplyProbPct = 0;
+    let worstReplyDeltaPp = 0;
+
+    if (replySlotForBan) {
+      const pivots = recommendSlotActions({
+        slot: replySlotForBan,
+        actingTeam: oppTeam,
+        oppTeam: ourTeam,
+        actingLineup: oppLineup,
+        oppLineup: ourLineup,
+        actingPicks: oppPicks,
+        oppPicks: ourPicks,
+        actingRoleOverrides: oppRoleOverrides,
+        oppRoleOverrides: ourRoleOverrides,
+        actingBans: oppBans,
+        priorSeriesBansByActing: priorSeriesBansByOpp,
+        unavailable: unavailAfter,
+        comfortSlider: 50,
+        model,
+        limit: 3,
+        locale,
+      });
+      const sumP = pivots.reduce((acc, r) => acc + Math.max(0, r.probability), 0) || 1;
+      let evSaved = 0;
+      let worstPivotProb = Infinity;
+      for (const piv of pivots) {
+        const pPivot = evalEdgeProb(ourPicks, [...oppPicks, piv.champion]);
+        const savedPp = (pPivot - pOppGetsCand) * 100;
+        const normW = Math.max(0, piv.probability) / sumP;
+        evSaved += normW * savedPp;
+        if (pPivot < worstPivotProb - 1e-6) {
+          worstPivotProb = pPivot;
+          worstReplyChamp = piv.champion;
+          worstReplySlotLabel = replySlotForBan.label;
+          worstReplyProbPct = Math.round(piv.probability * 100);
+          worstReplyDeltaPp = (pPivot - baseProb) * 100;
+        }
+      }
+      if (pivots.length > 0) {
+        expectedDeltaPp = evSaved;
+      }
+    }
+
+    return {
+      ...cand,
+      twoPly: {
+        expectedDeltaPp: Number(expectedDeltaPp.toFixed(2)),
+        worstReplyChamp,
+        worstReplySlotLabel,
+        worstReplyProbPct,
+        worstReplyDeltaPp: Number(worstReplyDeltaPp.toFixed(2)),
+      },
+    };
+  });
 }
 
 export interface CoachGuardedSuggestion extends ActionSuggestion {
@@ -3309,9 +3821,21 @@ export function computeLiveMacroPlanRead(params: {
   const ourMid = ourResolved.find((r) => r.primaryRole === "mid")?.champion;
   const ourJgl = ourResolved.find((r) => r.primaryRole === "jungle")?.champion;
   const hasFullMidJgl = Boolean(ourMid && ourJgl);
-  const our2v2Prio = hasFullMidJgl
-    ? (model.champions[ourMid!]?.early_prio ?? 2) + (model.champions[ourJgl!]?.early_prio ?? 2)
-    : 0;
+  const ourMidOffRole = Boolean(
+    ourMid &&
+      (model.champions[ourMid]?.role_probs.mid ?? 0) < 0.05 &&
+      !(ourTeam?.active_lineup?.mid?.pool.some((p) => p.champion === ourMid && p.games > 0))
+  );
+  const ourJglOffRole = Boolean(
+    ourJgl &&
+      (model.champions[ourJgl]?.role_probs.jungle ?? 0) < 0.05 &&
+      !(ourTeam?.active_lineup?.jungle?.pool.some((p) => p.champion === ourJgl && p.games > 0))
+  );
+  const hasOffRoleMidJgl = ourMidOffRole || ourJglOffRole;
+  const our2v2Prio =
+    hasFullMidJgl && !hasOffRoleMidJgl
+      ? (model.champions[ourMid!]?.early_prio ?? 2) + (model.champions[ourJgl!]?.early_prio ?? 2)
+      : 0;
 
   const gankLabel = primaryGank ? roleLabel(primaryGank, locale) : "low sample";
   const sideTag = mapSideConditioned ? (mapSideConditioned === "blue" ? "Blue Side" : "Red Side") : null;
@@ -3326,9 +3850,11 @@ export function computeLiveMacroPlanRead(params: {
         : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → primary first gank ${gankLabel}.`,
     !hasFullMidJgl
       ? `${grubsTime} Objective Call: Awaiting full Mid–Jungle lock — opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}%.`
-      : our2v2Prio >= 5
-        ? `${grubsTime} Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest ${isSeason16 ? "single-spawn " : ""}Voidgrubs (opponent takes ${Math.round(grubsProb * 100)}%).`
-        : `${grubsTime} Objective Call: Opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}% — trade cross-map Dragon if mid pushes late.`,
+      : hasOffRoleMidJgl
+        ? `${grubsTime} Objective Call: Off-Role Mid–Jungle (${ourJgl} + ${ourMid}) lacks 2v2 river prio — avoid blind ${isSeason16 ? "single-spawn " : ""}Voidgrubs contests (opponent takes ${Math.round(grubsProb * 100)}%).`
+        : our2v2Prio >= 5
+          ? `${grubsTime} Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest ${isSeason16 ? "single-spawn " : ""}Voidgrubs (opponent takes ${Math.round(grubsProb * 100)}%).`
+          : `${grubsTime} Objective Call: Opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}% — trade cross-map Dragon if mid pushes late.`,
     `0–14m Outer Plates: Opponent funnels ${Math.round(plateShares[strongPlateLane] * 100)}% of outer plates into ${strongPlateLane.toUpperCase()} (avg GD@14m: ${oppTeam?.macro.avg_gd14 !== null && oppTeam?.macro.avg_gd14 !== undefined ? `${oppTeam.macro.avg_gd14 >= 0 ? "+" : ""}${oppTeam.macro.avg_gd14}g` : "n/a"}).`,
   ];
 

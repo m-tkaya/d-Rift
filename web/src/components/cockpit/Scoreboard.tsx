@@ -34,6 +34,7 @@ import { roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
   DraftTurnSlot,
+  FearlessBurnRecord,
   Locale,
   MapSide,
   ShowcaseSeries,
@@ -49,6 +50,7 @@ interface ScoreboardProps {
   setOurIsFirstPick: (fp: boolean) => void;
   gameNumber: number;
   filledCount: number;
+  burnedFearless?: FearlessBurnRecord[];
   draftEdge: DraftEdgeBreakdown;
   oppNextSlot: DraftTurnSlot | undefined;
   oppNextMoves: ScrimAwareSuggestion[];
@@ -269,6 +271,7 @@ export const Scoreboard = memo(function Scoreboard({
   setOurIsFirstPick,
   gameNumber,
   filledCount,
+  burnedFearless = [],
   draftEdge,
   oppNextSlot,
   oppNextMoves,
@@ -304,7 +307,7 @@ export const Scoreboard = memo(function Scoreboard({
   savedBranchCount,
   branchDrawerOpen,
   onToggleBranchDrawer,
-  top5Pct = "54.84",
+  top5Pct = "56.12",
   oppNextCalibration,
   winLogLoss = "0.6380",
   eloSideLogLoss = "0.6516",
@@ -312,15 +315,20 @@ export const Scoreboard = memo(function Scoreboard({
   locale,
 }: ScoreboardProps) {
   const [replayMenuOpen, setReplayMenuOpen] = useState(false);
+  const [fearlessPopoverOpen, setFearlessPopoverOpen] = useState(false);
   const [winPopoverOpen, setWinPopoverOpen] = useState(false);
   const [winPopoverPinned, setWinPopoverPinned] = useState(false);
   const [stageFocus, setStageFocus] = useState(false);
   const replayMenuRef = useRef<HTMLDivElement>(null);
+  const fearlessPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
       if (replayMenuRef.current && !replayMenuRef.current.contains(e.target as Node)) {
         setReplayMenuOpen(false);
+      }
+      if (fearlessPopoverRef.current && !fearlessPopoverRef.current.contains(e.target as Node)) {
+        setFearlessPopoverOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocClick);
@@ -404,6 +412,126 @@ export const Scoreboard = memo(function Scoreboard({
               Game {gameNumber} · {filledCount}/20
             </span>
           </span>
+
+          {/* Above-the-fold Hard Fearless Vault Pill & 1-Click G3/G4 Fearless Jump */}
+          <div className="relative" ref={fearlessPopoverRef}>
+            <button
+              type="button"
+              data-testid="scoreboard-fearless-pill"
+              onClick={() => setFearlessPopoverOpen((o) => !o)}
+              aria-expanded={fearlessPopoverOpen}
+              title="Hard Fearless rules: prior games' picked champions are locked for both teams; bans reset each game."
+              className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10.5px] font-bold cursor-pointer tabular-nums ${
+                burnedFearless.length > 0
+                  ? "border-amber-400/70 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                  : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]"
+              }`}
+            >
+              <Flame
+                className={`h-3 w-3 shrink-0 ${
+                  burnedFearless.length > 0 ? "text-amber-600" : "text-[#64748B]"
+                }`}
+              />
+              <span>
+                Hard Fearless · {burnedFearless.length} burned
+              </span>
+            </button>
+
+            {fearlessPopoverOpen && (
+              <div className="absolute left-1/2 -translate-x-1/2 top-full z-40 mt-1.5 w-[310px] sm:w-[340px] rounded-2xl border border-[#CBD5E1] bg-white p-3.5 shadow-2xl space-y-2.5 text-left">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Flame className="h-3.5 w-3.5 text-amber-600" />
+                    <span className="text-[12px] font-bold text-[#0F172A]">
+                      Hard Fearless Vault ({burnedFearless.length})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFearlessPopoverOpen(false)}
+                    aria-label="Close Hard Fearless popover"
+                    className="rounded p-0.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p className="text-[11px] leading-snug text-[#475569]">
+                  Every champion picked in prior games is permanently locked for both teams; bans reset each game.
+                </p>
+
+                {burnedFearless.length > 0 ? (
+                  <div className="max-h-[210px] overflow-y-auto space-y-2 pr-0.5">
+                    {Array.from(new Set(burnedFearless.map((b) => b.gameNumber)))
+                      .sort((a, b) => a - b)
+                      .map((gn) => {
+                        const items = burnedFearless.filter((b) => b.gameNumber === gn);
+                        return (
+                          <div key={`fv-g-${gn}`} className="space-y-1">
+                            <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-700">
+                              Game {gn} Locks ({items.length})
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {items.map((item) => (
+                                <span
+                                  key={`fv-${gn}-${item.champion}`}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#E2E5EC] bg-[#F8F9FB] px-1.5 py-0.5 text-[10.5px] font-medium text-[#334155]"
+                                >
+                                  <ChampAvatar
+                                    name={item.champion}
+                                    ddKey={model.champions[item.champion]?.dd_key}
+                                    size="xs"
+                                    className="!h-3.5 !w-3.5 opacity-80"
+                                  />
+                                  <span>{item.champion}</span>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                ) : (
+                  (() => {
+                    const quickJumps: Array<{ series: ShowcaseSeries; gameIdx: number; label: string; burned: number }> = [];
+                    for (const s of showcaseSeries) {
+                      if (s.games.length >= 3 && quickJumps.length < 2) {
+                        const gIdx = s.games.length >= 4 && quickJumps.length === 1 ? 3 : 2;
+                        quickJumps.push({
+                          series: s,
+                          gameIdx: gIdx,
+                          label: `${s.team1_name} vs ${s.team2_name} · Game ${gIdx + 1}`,
+                          burned: gIdx * 10,
+                        });
+                      }
+                    }
+                    return (
+                      <div className="space-y-1.5 border-t border-[#E2E5EC] pt-2">
+                        <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                          Jump Into Deep Hard Fearless (Real 2026 Pro Bo5)
+                        </div>
+                        {quickJumps.map((qj) => (
+                          <button
+                            key={`${qj.series.series_id}-g${qj.gameIdx}`}
+                            type="button"
+                            onClick={() => {
+                              onLoadShowcaseGame(qj.series, qj.gameIdx);
+                              setFearlessPopoverOpen(false);
+                            }}
+                            className="tactical-btn w-full flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/70 px-2.5 py-1.5 text-left text-[11px] font-semibold text-[#0F172A] hover:bg-amber-100 cursor-pointer"
+                          >
+                            <span className="truncate">{qj.label}</span>
+                            <span className="shrink-0 font-mono text-[10px] text-amber-800">
+                              {qj.burned} burned →
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()
+                )}
+              </div>
+            )}
+          </div>
 
           <div
             className="relative"
@@ -975,15 +1103,15 @@ export const Scoreboard = memo(function Scoreboard({
                 oppNextCalibration
                   ? oppNextCalibration.tooltip
                   : autoOpponent && !activeReplayActive && aiSparringNext
-                    ? `Live 2-ply lookahead AI sparring preview blended with calibrated full-pool V4.1 FISTA pro forecast (${top5Pct}% Top-5).`
-                    : `Calibrated full-pool normalized V4.1 FISTA pro forecast (${top5Pct}% Top-5 on 2026 pro moves; +4.42pp over fitted Patch-Meta + Open-Role baseline).`
+                    ? `Live 2-ply lookahead AI sparring preview blended with calibrated full-pool V4.2 FISTA+GBDT pro forecast (${top5Pct}% Top-5).`
+                    : `Calibrated full-pool normalized V4.2 FISTA+GBDT pro forecast (${top5Pct}% Top-5 on 2026 pro moves; +5.70pp over fitted Patch-Meta + Open-Role baseline).`
               }
             >
               {autoOpponent && !activeReplayActive && aiSparringNext
-                ? `2-Ply AI · ${oppNextCalibration ? oppNextCalibration.compactBadge : `V4.1 FISTA ${top5Pct}% Top-5`}`
+                ? `2-Ply AI · ${oppNextCalibration ? oppNextCalibration.compactBadge : `V4.2 FISTA+GBDT ${top5Pct}% Top-5`}`
                 : oppNextCalibration
-                  ? `V4.1 FISTA · ${oppNextCalibration.compactBadge}`
-                  : `V4.1 FISTA Pro Forecast · ${top5Pct}% Top-5 (2026)`}
+                  ? `V4.2 FISTA+GBDT · ${oppNextCalibration.compactBadge}`
+                  : `V4.2 FISTA+GBDT Pro Forecast · ${top5Pct}% Top-5 (2026)`}
             </span>
           </div>
 

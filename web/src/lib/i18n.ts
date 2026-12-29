@@ -7,7 +7,7 @@ export const DICTIONARY = {
     // Primary Navigation + Methodology Drawer (V6 Prep -> Plan -> Draft + Proof + Deep Analysis)
     nav_home: "Prep",
     nav_prep: "Prep",
-    nav_plan: "Series Plan",
+    nav_plan: "Fearless Bo5",
     nav_draft: "Live Draft",
     nav_proof: "Proof",
     nav_deep_analysis: "Deep Analysis",
@@ -18,7 +18,7 @@ export const DICTIONARY = {
     nav_methodology: "Backtest & Proof",
     nav_demo_btn: "Demo",
     prep_value_tagline:
-      "60-second Fearless Bo5 prep: opponent brief, series plan, and a live draft assistant predicting 54.84% of pro moves — backed by 1,697 official GRID matches.",
+      "60-second Fearless Bo5 prep: opponent brief, series plan, and a live draft assistant predicting 56.12% of pro moves — backed by 1,697 official GRID matches.",
     prep_gameplan_title: "60-Second Game Plan",
     prep_gameplan_sub: "5 verified calls computed directly from official GRID match telemetry — click any evidence chip for receipts.",
     prep_cta_plan: "Plan Bo5 Series",
@@ -31,7 +31,7 @@ export const DICTIONARY = {
     prep_deep_tools_title: "Quick Launch & Recent Official Pro Drafts",
     draft_pregame_est_label: "Pre-game est. (Elo + side)",
     draft_enemy_next_title: "Enemy Next Move",
-    draft_enemy_next_proof_note: "54.84% Top-5 on 2026 pro moves",
+    draft_enemy_next_proof_note: "56.12% Top-5 on 2026 pro moves",
     draft_fearless_pressure_title: "Fearless Pressure",
     draft_model_details_toggle: "Model factor details",
     draft_deep_intel_accordion: "Deep Tactical Intel",
@@ -105,7 +105,7 @@ export const DICTIONARY = {
     // Global Controls
     our_team: "Our Team",
     opponent: "Opponent",
-    swap_teams: "Swap Sides",
+    swap_teams: "Swap Teams",
     search_teams: "Filter teams, leagues, or coaches...",
     active_patch_scope: "Patch Window",
     era_2026_active: "2026 Active",

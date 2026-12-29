@@ -2467,11 +2467,11 @@ export function DRiftApp({
 
             {/* Quiet Hairline Prep & Research Sub-Navigation (zero heavy box chrome so eye hits Hero + 5 Cards first) */}
             {isPrepHub && (
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5EC] pb-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5EC] pb-2 max-w-full">
                 <div
                   role="tablist"
                   aria-label={t(locale, "nav_prep")}
-                  className="flex flex-wrap items-center gap-1"
+                  className="no-scrollbar flex max-w-full flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto"
                 >
                   {(
                     [
@@ -2773,6 +2773,22 @@ export function DRiftApp({
                     ?
                   </kbd>
                 </button>
+                <a
+                  href="https://github.com/m-tkaya/d-Rift"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#475569] hover:text-[#0F172A]"
+                >
+                  <span>GitHub (MIT)</span>
+                </a>
+                <a
+                  href="https://github.com/m-tkaya/d-Rift/tree/main/jetbrains-plugin"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#475569] hover:text-[#0F172A]"
+                >
+                  <span>JetBrains Plugin &amp; MCP</span>
+                </a>
                 <button
                   type="button"
                   onClick={() => setMethodologyOpen(true)}

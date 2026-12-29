@@ -49,6 +49,7 @@ from .fista_core import (
     _fit_block_bootstrap_outcome_ensemble,
     _fit_nonneg_symmetric_l2_logistic,
     _fit_outcome_win_model,
+    _fit_policy_residual_gbdt,
     _fit_softmax_nonneg_fista,
     _fit_softmax_nonneg_fista_packed,
     _fit_temperature_scale,
@@ -65,6 +66,7 @@ from .policy_core import (
     PICK_V4_FEATURES,
     POLICY_WEIGHTS,
     _softmax,
+    apply_residual_gbdt_to_logits,
     elo_expected,
     infer_open_roles_distribution,
     log_sub,
@@ -108,6 +110,7 @@ def _export_live_model_tables(
     team_tiers: Optional[dict],
     tier1_meta_override: Optional[dict],
     prod_policy_weights: dict[str, float],
+    prod_policy_gbdt: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     # Export Final Trained Matrices for Bit-for-Bit Backtest === Live Parity in TypeScript!
     final_meta_pick, final_meta_ban, final_meta_pres, final_meta_fp1 = hist.patch_meta_scores("")
@@ -336,12 +339,16 @@ def _export_live_model_tables(
         p2b = hist.recency_team_rates(hist.team_p2_bans_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
         p1p = hist.recency_team_rates(hist.team_p1_picks_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
         allp = hist.recency_team_rates(hist.team_all_picks_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
+        openp = hist.recency_open_pick_rates(tid, team_ref_dt, prior_denom=5.0)
         bag = hist.recency_team_rates(hist.bans_against_log.get(tid, []), dts, team_ref_dt, prior_denom=8.0)
+        min_keep_open = 0.005 if is_recent_active else 0.025
+        open_dec = 4 if is_recent_active else 3
         team_habits[tid] = {
             "p1_bans": {c: round(v, 4) for c, v in p1b.items() if v >= min_keep},
             "p2_bans": {c: round(v, 4) for c, v in p2b.items() if v >= min_keep},
             "p1_picks": {c: round(v, 4) for c, v in p1p.items() if v >= min_keep},
             "all_picks": {c: round(v, 4) for c, v in allp.items() if v >= min_keep},
+            "open_picks": {c: round(v, open_dec) for c, v in openp.items() if v >= min_keep_open},
             "bans_against": {c: round(v, 4) for c, v in bag.items() if v >= min_keep},
         }
 
@@ -552,6 +559,7 @@ def _export_live_model_tables(
                 meta_pres=mpr_export,
                 meta_fp1=mfp1_export,
                 policy_weights=prod_policy_weights,
+                residual_gbdt=prod_policy_gbdt,
             )
             probs_s = _softmax(raw_sc, temp=float(prod_policy_weights.get("policy_temperature", 1.0)))
             top8 = sorted(raw_sc.items(), key=lambda x: x[1], reverse=True)[:8]
@@ -616,6 +624,9 @@ def run_models_and_walkforward_backtest(
     series_prior_bans: dict[str, dict[str, set[str]]] = collections.defaultdict(
         lambda: collections.defaultdict(set)
     )
+    series_ban_last_game: dict[str, dict[str, dict[str, int]]] = collections.defaultdict(
+        lambda: collections.defaultdict(dict)
+    )
 
     policies = (
         "patch_meta_only",
@@ -661,6 +672,57 @@ def run_models_and_walkforward_backtest(
     weights_meta_fit_2026: Optional[dict] = None
     weights_meta_role_2025: Optional[dict] = None
     weights_meta_role_2026: Optional[dict] = None
+    gbdt_holdout_2026: Optional[dict[str, Any]] = None
+    gbdt_best_n: dict[str, int] = {"pick": 0, "ban1": 0, "ban2": 0}
+    gbdt_val_summary: dict[str, Any] = {}
+    v42_linear_2026_recs: list[dict[str, Any]] = []
+
+    def _fit_v4_gbdt_bundle(
+        train_pools: list[dict[str, list[tuple[np.ndarray, int]]]],
+        val_pool: Optional[dict[str, list[tuple[np.ndarray, int]]]],
+        w_dict: dict[str, float],
+        *,
+        fixed_n: Optional[dict[str, int]] = None,
+        max_trees: int = 20,
+        lr: float = 0.12,
+        top_k: int = 40,
+    ) -> tuple[dict[str, Any], dict[str, int], dict[str, Any]]:
+        out: dict[str, Any] = {"lr": lr, "top_k": top_k}
+        chosen_n: dict[str, int] = {}
+        summary: dict[str, Any] = {}
+        for bkey, fnames in (
+            ("pick", PICK_V4_FEATURES),
+            ("ban1", BAN1_V4_FEATURES),
+            ("ban2", BAN2_V4_FEATURES),
+        ):
+            comb: list[tuple[np.ndarray, int]] = []
+            for pool_d in train_pools:
+                comb.extend(pool_d[bkey])
+            target_n = fixed_n[bkey] if fixed_n is not None else max_trees
+            if len(comb) < 120 or target_n <= 0:
+                out[bkey] = []
+                chosen_n[bkey] = 0
+                continue
+            w_init = np.asarray([float(w_dict.get(fn_k, 0.0)) for fn_k in fnames], dtype=np.float64)
+            v_rows = val_pool[bkey] if (val_pool is not None and fixed_n is None) else None
+            trees_b, bn, ll0, llb = _fit_policy_residual_gbdt(
+                comb,
+                v_rows,
+                w_init=w_init,
+                n_trees=target_n,
+                max_depth=3,
+                min_leaf=140,
+                l2=30.0,
+                lr=lr,
+                n_bins=10,
+                top_k_rerank=top_k,
+                patience=5,
+            )
+            out[bkey] = trees_b
+            chosen_n[bkey] = bn
+            if v_rows:
+                summary[bkey] = {"trees": bn, "h2_ll_before": ll0, "h2_ll_after": llb}
+        return out, chosen_n, summary
 
     def _fit_v4_policy_dict(
         pools: list[dict[str, list[tuple[np.ndarray, int]]]],
@@ -725,8 +787,13 @@ def run_models_and_walkforward_backtest(
         if gnum == 1:
             series_burned[sid] = set()
             series_prior_bans[sid] = collections.defaultdict(set)
+            series_ban_last_game[sid] = collections.defaultdict(dict)
         burned_prior = set(series_burned[sid])
         prior_bans_snap = {k_t: set(v_b) for k_t, v_b in series_prior_bans[sid].items()}
+        prior_ban_recency_snap = {
+            k_t: {ch_b: round(1.0 / max(1, gnum - lg_b), 4) for ch_b, lg_b in v_map.items()}
+            for k_t, v_map in series_ban_last_game[sid].items()
+        }
 
         is_2026_eval = g["started_at"] >= eval_start_date
         is_2025_val = (val_2025_start_date <= g["started_at"] < eval_start_date)
@@ -765,12 +832,30 @@ def run_models_and_walkforward_backtest(
             weights_meta_role_2026 = _fit_v4_policy_dict(
                 [fit_pool_pre_val, fit_pool_val_h2], l2_val=6.0, allowed_feats=patch_meta_open_role_feats
             )
-            # Strictly causal Temperature Scaling fitted ONLY on out-of-sample 2025-H2 validation logits!
-            causal_temp_2026 = (
-                _fit_temperature_scale(fit_pool_val_h2, weights_val_2025)
-                if weights_val_2025 is not None
-                else 1.0
-            )
+            # Strictly causal Stage-2 Residual GBDT: select tree count ONLY on out-of-sample 2025-H2!
+            if weights_val_2025 is not None:
+                gbdt_h1_for_h2, gbdt_best_n, gbdt_val_summary = _fit_v4_gbdt_bundle(
+                    [fit_pool_pre_val],
+                    fit_pool_val_h2,
+                    weights_val_2025,
+                    max_trees=20,
+                    lr=0.12,
+                    top_k=40,
+                )
+                gbdt_holdout_2026, _, _ = _fit_v4_gbdt_bundle(
+                    [fit_pool_pre_val, fit_pool_val_h2],
+                    None,
+                    weights_holdout_2026,
+                    fixed_n=gbdt_best_n,
+                    lr=0.12,
+                    top_k=40,
+                )
+                causal_temp_2026 = _fit_temperature_scale(
+                    fit_pool_val_h2, weights_val_2025, val_gbdt=gbdt_h1_for_h2
+                )
+            else:
+                gbdt_holdout_2026 = {"lr": 0.12, "top_k": 40, "pick": [], "ban1": [], "ban2": []}
+                causal_temp_2026 = 1.0
             weights_holdout_2026["policy_temperature"] = causal_temp_2026
 
         pids_by_team: dict[str, list[str]] = {t1: [], t2: []}
@@ -832,6 +917,7 @@ def run_models_and_walkforward_backtest(
                     our_bans_so_far=bans_so_far[act_tid],
                     prior_series_bans_by_acting=prior_bans_snap.get(act_tid, set()),
                     prior_series_bans_by_opp=prior_bans_snap.get(opp_tid, set()),
+                    prior_series_ban_recency_by_acting=prior_ban_recency_snap.get(act_tid, {}),
                     game_dt=dt,
                     patch_major=patch_major,
                     role_probs=role_probs,
@@ -861,10 +947,51 @@ def run_models_and_walkforward_backtest(
                                 [float(pol_w.get(fn_k, 0.0)) for fn_k in f_names],
                                 dtype=np.float64,
                             )
-                            f_mat_a: Any = f_mat
-                            logits_v4: Any = f_mat_a.astype(np.float64) @ w_vec
-                            raw_map = {avail[ci]: float(logits_v4[ci]) for ci in range(len(avail))}
+                            f_mat_f64: Any = f_mat.astype(np.float64)
+                            logits_v4: Any = f_mat_f64 @ w_vec
                             step_temp = float(pol_w.get("policy_temperature", 1.0))
+                            if pol == "draftedge_full" and is_2026_eval:
+                                # Track linear-only V4.2 FISTA ablation cleanly alongside Stage-2 GBDT
+                                lin_map = {avail[ci]: float(logits_v4[ci]) for ci in range(len(avail))}
+                                lin_probs = _softmax(lin_map, temp=step_temp)
+                                lin_ranked = sorted(lin_probs.items(), key=lambda x: x[1], reverse=True)
+                                v42_linear_2026_recs.append(
+                                    {
+                                        "top1": 1.0 if lin_ranked[0][0] == true_ch else 0.0,
+                                        "top3": 1.0 if any(c == true_ch for c, _ in lin_ranked[:3]) else 0.0,
+                                        "top5": 1.0 if any(c == true_ch for c, _ in lin_ranked[:5]) else 0.0,
+                                        "p_top1": float(lin_ranked[0][1]) if lin_ranked else 0.0,
+                                        "p_top5": min(1.0, sum(float(pr_k) for _, pr_k in lin_ranked[:5])),
+                                        "logloss": -math.log(max(1e-6, lin_probs.get(true_ch, 1e-6))),
+                                        "type": act_type,
+                                        "is_g3_plus": gnum >= 3,
+                                    }
+                                )
+                                b_trees = (gbdt_holdout_2026 or {}).get(bkey) or []
+                                if b_trees:
+                                    gb_lr = float((gbdt_holdout_2026 or {}).get("lr", 0.12))
+                                    gb_topk = int((gbdt_holdout_2026 or {}).get("top_k", 40))
+                                    n_av = len(avail)
+                                    base_list = [float(x) for x in logits_v4]
+                                    if gb_topk > 0 and n_av > gb_topk:
+                                        top_idxs = sorted(
+                                            range(n_av), key=lambda i: (-base_list[i], avail[i])
+                                        )[:gb_topk]
+                                    else:
+                                        top_idxs = list(range(n_av))
+                                    sub_avail = [avail[i] for i in top_idxs]
+                                    sub_rows = f_mat_f64[top_idxs].tolist()
+                                    sub_base = [base_list[i] for i in top_idxs]
+                                    sub_upd = apply_residual_gbdt_to_logits(
+                                        sub_avail, sub_rows, sub_base, b_trees, gb_lr, 0
+                                    )
+                                    raw_map = dict(lin_map)
+                                    for k_i, idx_orig in enumerate(top_idxs):
+                                        raw_map[avail[idx_orig]] = sub_upd[k_i]
+                                else:
+                                    raw_map = lin_map
+                            else:
+                                raw_map = {avail[ci]: float(logits_v4[ci]) for ci in range(len(avail))}
                             probs = _softmax(raw_map, temp=step_temp)
                         else:
                             probs = hist.score_candidates_for_step(
@@ -1085,6 +1212,7 @@ def run_models_and_walkforward_backtest(
         for step in da:
             if step["type"] == "ban" and step["character_name"] and step["team_id"] in (t1, t2):
                 series_prior_bans[sid][step["team_id"]].add(step["character_name"])
+                series_ban_last_game[sid][step["team_id"]][step["character_name"]] = gnum
         y1_upd = 1.0 if g.get("winner_team_id") == t1 else 0.0
         team_recent_results[t1].append(y1_upd)
         team_recent_results[t2].append(1.0 - y1_upd)
@@ -1101,9 +1229,11 @@ def run_models_and_walkforward_backtest(
         m1_gd = float(((g.get("macro") or {}).get(t1) or {}).get("gd14") or 0.0)
         is_b_upd = 1.0 if g.get("team1_side") == "blue" else -1.0
         whr_sid_buffer.append((dt, t1, t2, y1_upd, m1_gd, is_b_upd))
-        hist.update_with_finished_game(g)
+        hist.update_with_finished_game(g, burned_prior=burned_prior)
 
     next_action_benchmark_2026 = {pol: _summarize_policy_records(bt_records_2026[pol]) for pol in policies}
+    if v42_linear_2026_recs:
+        next_action_benchmark_2026["v42_linear_fista_only"] = _summarize_policy_records(v42_linear_2026_recs)
     next_action_validation_2025_h2 = {
         pol: _summarize_policy_records(bt_records_2025_h2[pol]) for pol in policies
     }
@@ -1121,13 +1251,23 @@ def run_models_and_walkforward_backtest(
         full_2026_top5,
         full_2026_ll,
         temp_2026_eval,
+        gbdt_holdout_2026=gbdt_holdout_2026,
     )
 
-    # Fit final production V4.1 policy weights across all official games (strictly non-negative, 4-dec rounded)
+    # Fit final production V4.2 policy weights + Stage-2 Residual GBDT across all official games
+    # using exact 2025-H2 selected tree counts (zero 2026 hyperparameter peeking!)
     prod_policy_weights = _fit_v4_policy_dict(
         [fit_pool_pre_val, fit_pool_val_h2, fit_pool_2026], l2_val=6.0
     )
     prod_policy_weights["policy_temperature"] = temp_2026_eval
+    prod_policy_gbdt, _, _ = _fit_v4_gbdt_bundle(
+        [fit_pool_pre_val, fit_pool_val_h2, fit_pool_2026],
+        None,
+        prod_policy_weights,
+        fixed_n=gbdt_best_n,
+        lr=0.12,
+        top_k=40,
+    )
 
     # Fit STRICTLY SYMMETRIC NON-NEGATIVE Elo-Deconfounded Draft Win-Impact Model + B=24 Block-Bootstrap!
     weights_dict, outcome_eval, outcome_bootstrap, outcome_val_2025_h2 = _fit_outcome_win_model(
@@ -1151,6 +1291,7 @@ def run_models_and_walkforward_backtest(
         team_tiers=team_tiers,
         tier1_meta_override=tier1_meta_override,
         prod_policy_weights=prod_policy_weights,
+        prod_policy_gbdt=prod_policy_gbdt,
     )
 
     if whr_sid_buffer:
@@ -1167,8 +1308,9 @@ def run_models_and_walkforward_backtest(
     }
 
     return {
-        "model_version": "d-rift-v4-fista-softmax-exact-parity",
+        "model_version": "d-rift-v4.2-fista-gbdt-exact-parity",
         "policy_weights": prod_policy_weights,
+        "policy_residual_gbdt": prod_policy_gbdt,
         "team_elos": {tid: round(hist.get_elo(tid), 1) for tid in hist.team_game_dts},
         "logistic_weights": weights_dict,
         "outcome_bootstrap": outcome_bootstrap,
@@ -1191,6 +1333,7 @@ def run_models_and_walkforward_backtest(
             "eval_window": f"{val_2025_start_date}..2025-12-31",
             "next_action_prediction": next_action_validation_2025_h2,
             "ban_rerank_benchmark": ban_rerank_validation_2025_h2,
+            "residual_gbdt_selection": gbdt_val_summary,
             "outcome_draft_edge_model": outcome_val_2025_h2,
         },
         "backtest_2026": {

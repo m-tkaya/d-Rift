@@ -319,8 +319,19 @@ export const AiCallCard = memo(function AiCallCard({
   locale,
 }: AiCallCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [rankMode, setRankMode] = useState<"policy" | "ev">("policy");
 
-  const topRec = slotSuggestions[0];
+  const hasTwoPlyEv = isOurTurn && slotSuggestions.some((s) => s.twoPly !== undefined);
+  const orderedSuggestions = useMemo(() => {
+    if (!hasTwoPlyEv || rankMode !== "ev") return slotSuggestions;
+    return [...slotSuggestions].sort(
+      (a, b) =>
+        (b.twoPly?.expectedDeltaPp ?? -999) - (a.twoPly?.expectedDeltaPp ?? -999) ||
+        b.probability - a.probability
+    );
+  }, [hasTwoPlyEv, rankMode, slotSuggestions]);
+
+  const topRec = orderedSuggestions[0];
   const isBanTurn = activeSlot?.type === "ban";
   const actingIsFpBan =
     isBanTurn && (activeSlot.seq === 1 || activeSlot.seq === 3 || activeSlot.seq === 5);
@@ -336,7 +347,7 @@ export const AiCallCard = memo(function AiCallCard({
     if (!topRec || !activeSlot) return [];
     return buildPlainCoachSentences({
       rec: topRec,
-      alternatives: slotSuggestions.slice(1, 5),
+      alternatives: orderedSuggestions.slice(1, 5),
       isBan: isBanTurn,
       isOurTurn,
       actingTeam,
@@ -350,7 +361,7 @@ export const AiCallCard = memo(function AiCallCard({
     });
   }, [
     topRec,
-    slotSuggestions,
+    orderedSuggestions,
     activeSlot,
     isBanTurn,
     isOurTurn,
@@ -637,7 +648,7 @@ export const AiCallCard = memo(function AiCallCard({
                 <span
                   title={
                     topRec.compGuardNote ??
-                    "Structural Comp Guard adjusted this pick on top of V4.1 ML to protect team composition balance."
+                    "Structural Comp Guard adjusted this pick on top of V4.2 ML to protect team composition balance."
                   }
                   className="inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC]"
                 >
@@ -740,7 +751,46 @@ export const AiCallCard = memo(function AiCallCard({
               ))}
             </div>
 
-            {/* Concrete 2-Ply Counter-Reply & Reserve Read (grounded in V4.1 FISTA + untruncated GRID comfort pools) */}
+            {/* Concrete 2-Ply Expectimax EV + Counter-Reply & Bo5 Save Read */}
+            {isOurTurn && (topRec.twoPly || twoPlyReply) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {topRec.twoPly && (
+                  <div
+                    data-testid="two-ply-ev-chip"
+                    className={`inline-flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10.5px] tabular-nums ${
+                      topRec.twoPly.expectedDeltaPp >= 0.4
+                        ? "border-[#10B981]/35 bg-[#10B981]/12 text-[#A7F3D0]"
+                        : topRec.twoPly.expectedDeltaPp <= -0.4
+                          ? "border-[#F43F5E]/35 bg-[#F43F5E]/12 text-[#FECDD3]"
+                          : "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#E0F2FE]"
+                    }`}
+                  >
+                    <span className="font-bold uppercase tracking-wide text-[9.5px] opacity-85">
+                      {isBanTurn ? "2-Ply Ban EV" : "2-Ply EV"}
+                    </span>
+                    <strong className="text-white">
+                      {topRec.twoPly.expectedDeltaPp >= 0 ? "+" : ""}
+                      {topRec.twoPly.expectedDeltaPp.toFixed(1)}pp
+                    </strong>
+                    {topRec.twoPly.worstReplyChamp && (
+                      <span className="text-[#CBD5E1]">
+                        · {isBanTurn ? "Top Pivot" : "Worst Reply"}:{" "}
+                        <strong className="text-white">
+                          {topRec.twoPly.worstReplySlotLabel} {topRec.twoPly.worstReplyChamp}
+                        </strong>{" "}
+                        ({topRec.twoPly.worstReplyDeltaPp >= 0 ? "+" : ""}
+                        {topRec.twoPly.worstReplyDeltaPp.toFixed(1)}pp)
+                      </span>
+                    )}
+                  </div>
+                )}
+                {topRec.twoPly?.fearlessBurnRisk === "save_alert" && topRec.twoPly.fearlessBurnNote && (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-amber-200">
+                    Bo5 Save: {topRec.twoPly.fearlessBurnNote}
+                  </span>
+                )}
+              </div>
+            )}
             {isOurTurn && twoPlyReply && (
               <div
                 className={`inline-flex items-start gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] leading-snug max-w-[64ch] ${
@@ -793,39 +843,71 @@ export const AiCallCard = memo(function AiCallCard({
                   </span>
                 )}
               </div>
-              {onComfortSliderChange && (
-                <div
-                  role="group"
-                  aria-label="Recommendation bias"
-                  className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[10px] font-semibold"
-                >
-                  {(
-                    [
-                      [10, "Meta", comfortSlider < 35],
-                      [50, "Balanced", comfortSlider >= 35 && comfortSlider <= 65],
-                      [90, "Comfort", comfortSlider > 65],
-                    ] as const
-                  ).map(([val, lbl, active]) => (
-                    <button
-                      key={lbl}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => onComfortSliderChange(val)}
-                      className={`tactical-btn rounded-md px-2 py-0.5 cursor-pointer ${
-                        active
-                          ? val === 10
-                            ? "bg-[#2563EB] text-white"
-                            : val === 90
-                              ? "bg-[#059669] text-white"
+              <div className="flex flex-wrap items-center gap-1.5">
+                {hasTwoPlyEv && (
+                  <div
+                    role="group"
+                    aria-label="Ranking mode"
+                    className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[10px] font-semibold"
+                  >
+                    {(
+                      [
+                        ["policy", "Policy"],
+                        ["ev", "2-Ply EV"],
+                      ] as const
+                    ).map(([mode, lbl]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={rankMode === mode}
+                        onClick={() => setRankMode(mode)}
+                        className={`tactical-btn rounded-md px-2 py-0.5 cursor-pointer ${
+                          rankMode === mode
+                            ? mode === "ev"
+                              ? "bg-[#0284C7] text-white"
                               : "bg-white/18 text-white"
-                          : "text-[#94A3B8] hover:text-white"
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              )}
+                            : "text-[#94A3B8] hover:text-white"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {onComfortSliderChange && (
+                  <div
+                    role="group"
+                    aria-label="Recommendation bias"
+                    className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[10px] font-semibold"
+                  >
+                    {(
+                      [
+                        [10, "Meta", comfortSlider < 35],
+                        [50, "Balanced", comfortSlider >= 35 && comfortSlider <= 65],
+                        [90, "Comfort", comfortSlider > 65],
+                      ] as const
+                    ).map(([val, lbl, active]) => (
+                      <button
+                        key={lbl}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onComfortSliderChange(val)}
+                        className={`tactical-btn rounded-md px-2 py-0.5 cursor-pointer ${
+                          active
+                            ? val === 10
+                              ? "bg-[#2563EB] text-white"
+                              : val === 90
+                                ? "bg-[#059669] text-white"
+                                : "bg-white/18 text-white"
+                            : "text-[#94A3B8] hover:text-white"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
             {topRec.factors && topRec.factors.length > 0 && detailsOpen && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
@@ -873,7 +955,7 @@ export const AiCallCard = memo(function AiCallCard({
 
       {/* Runner-Up Strip (#2..#5) */}
       <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2.5 border-t border-white/[0.1]">
-        {slotSuggestions.slice(1, 5).map((rec, idx) => (
+        {orderedSuggestions.slice(1, 5).map((rec, idx) => (
           <button
             key={rec.champion}
             type="button"
@@ -922,6 +1004,20 @@ export const AiCallCard = memo(function AiCallCard({
                     <span>
                       {roleLabel(rec.role, locale)} · {Math.round(rec.probability * 100)}%
                     </span>
+                    {isOurTurn && rec.twoPly && (
+                      <span
+                        className={`truncate font-semibold ${
+                          rec.twoPly.expectedDeltaPp >= 0.3
+                            ? "text-[#6EE7B7]"
+                            : rec.twoPly.expectedDeltaPp <= -0.3
+                              ? "text-[#FDA4AF]"
+                              : "text-[#7DD3FC]"
+                        }`}
+                      >
+                        · {rec.twoPly.expectedDeltaPp >= 0 ? "+" : ""}
+                        {rec.twoPly.expectedDeltaPp.toFixed(1)}pp
+                      </span>
+                    )}
                     {isBanTurn && rec.tags.includes("Comp Deny") && (
                       <span className="truncate font-semibold text-[#7DD3FC]">
                         · Comp Deny
