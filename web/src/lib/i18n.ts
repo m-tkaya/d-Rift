@@ -255,7 +255,7 @@ export const DICTIONARY = {
     second_pick: "2nd Pick (SP)",
     fearless_vault: "Hard Fearless Vault",
     no_burned_yet: "Game 1 — Prior-game locks appear here (all 173 open)",
-    search_placeholder: "Filter champion...",
+    search_placeholder: "Search...",
     undo_btn: "Undo",
     reset_game_btn: "Reset",
     next_game_our_win: "Lock Result: Win → Next Game",

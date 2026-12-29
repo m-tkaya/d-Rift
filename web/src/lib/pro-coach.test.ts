@@ -5221,6 +5221,35 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(optIssues.filter((i) => i.severity === "error")).toHaveLength(0);
     expect(optIssues.filter((i) => i.title.includes("High Ban Risk"))).toHaveLength(0);
 
+    // Bo3 Optimal keeps 0 Tankless & 0 Low Waveclear warnings on C9 vs LYON and G2 vs KC
+    for (const [ourT, oppT] of [[c9, lyon], [g2, kc]] as const) {
+      const optBo3 = solveOptimalBo5SpendSaveDeny({ ourTeam: ourT, oppTeam: oppT, model, format: "bo3" });
+      const bo3Issues = lintBo5Series(optBo3.plans, ourT, oppT, model, "en");
+      expect(bo3Issues.filter((i) => i.severity === "error")).toHaveLength(0);
+      expect(bo3Issues.filter((i) => i.title.includes("Tankless") || i.title.includes("Low Waveclear"))).toHaveLength(0);
+    }
+
+    // Dhokla TOP Role Pinch excludes off-role 2-game Anivia
+    const lyonPinch = computeAllRolePinchSummary({
+      team: lyon,
+      lineup: lyon.active_lineup,
+      plans: optC9.plans,
+      gameNumber: 4,
+      banCount: 3,
+      model,
+      locale: "en",
+    });
+    const dhoklaAllShown = [
+      ...lyonPinch.top.simulatedBans.map((b) => b.champion),
+      ...lyonPinch.top.survivingComfort.map((c) => c.champion),
+      ...lyonPinch.top.survivingFallback.map((f) => f.champion),
+    ];
+    expect(dhoklaAllShown).not.toContain("Anivia");
+
+    // Zero "Gen.G Esports's" double-s possessive anywhere in T1 vs Gen.G brief
+    const t1GenBrief = buildOpponentBrief({ ourTeam: t1, oppTeam: geng, model, teamsIndex, locale: "en" });
+    expect(t1GenBrief.map((b) => `${b.headline} ${b.detail}`).join(" ")).not.toContain("Gen.G Esports's");
+
     // Pillar 3: Low-sample starter (Shopify Rebellion Zeyzal 6g) NEVER emits "pool thins by Game 1"
     const srBrief = buildOpponentBrief({ ourTeam: c9, oppTeam: sr, model, teamsIndex, locale: "en" });
     const srFearless = srBrief.find((it) => it.kind === "fearless");

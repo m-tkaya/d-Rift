@@ -432,19 +432,19 @@ export const AiCallCard = memo(function AiCallCard({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {onCopyDraftReview && (
               <button
                 type="button"
                 onClick={onCopyDraftReview}
-                className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.14] bg-white/[0.06] px-3 py-2 text-[12px] font-semibold text-white hover:bg-white/[0.14] cursor-pointer"
+                className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.14] bg-white/[0.06] px-2.5 py-1.5 text-[11.5px] font-semibold text-white whitespace-nowrap hover:bg-white/[0.14] cursor-pointer"
               >
                 <ClipboardCopy className="h-3.5 w-3.5 text-[#38BDF8]" />
                 <span>{t(locale, "draft_review_copy_btn")}</span>
               </button>
             )}
             {gameNumber >= 5 ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 py-1.5 text-[12px] font-medium text-white">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-1.5 text-[11.5px] font-medium text-white">
                 <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
                 {t(locale, "series_complete_badge")}
               </span>
@@ -455,7 +455,7 @@ export const AiCallCard = memo(function AiCallCard({
                   onClick={() =>
                     onOpenTransitionModal ? onOpenTransitionModal(true) : onCompleteGame(true)
                   }
-                  className="tactical-btn rounded-xl bg-[#10B981]/20 border border-[#10B981]/35 px-3.5 py-2 text-[12px] font-semibold text-[#34D399] hover:bg-[#10B981]/30 cursor-pointer"
+                  className="tactical-btn rounded-xl bg-[#10B981]/20 border border-[#10B981]/35 px-2.5 py-1.5 text-[11.5px] font-semibold text-[#34D399] whitespace-nowrap hover:bg-[#10B981]/30 cursor-pointer"
                 >
                   {t(locale, "next_game_our_win")}
                 </button>
@@ -464,7 +464,7 @@ export const AiCallCard = memo(function AiCallCard({
                   onClick={() =>
                     onOpenTransitionModal ? onOpenTransitionModal(false) : onCompleteGame(false)
                   }
-                  className="tactical-btn rounded-xl bg-[#F43F5E]/18 border border-[#F43F5E]/35 px-3.5 py-2 text-[12px] font-semibold text-[#FDA4AF] hover:bg-[#F43F5E]/28 cursor-pointer"
+                  className="tactical-btn rounded-xl bg-[#F43F5E]/18 border border-[#F43F5E]/35 px-2.5 py-1.5 text-[11.5px] font-semibold text-[#FDA4AF] whitespace-nowrap hover:bg-[#F43F5E]/28 cursor-pointer"
                 >
                   {t(locale, "next_game_opp_win")}
                 </button>

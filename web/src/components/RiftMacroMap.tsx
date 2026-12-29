@@ -470,6 +470,41 @@ export function RiftMacroMap({
           </g>
         )}
 
+        {/* Live Draft-Shift Lane Override Pill on SVG Canvas (visible in both inline & expanded 2D Telestrator!) */}
+        {showGanks && draftShiftNote && computedPrimaryGank && (() => {
+          const shiftPos: Record<"top" | "mid" | "bot", [number, number]> = {
+            top: [62, 56],
+            mid: [150, 148],
+            bot: [236, 238],
+          };
+          const [sx, sy] = shiftPos[computedPrimaryGank];
+          return (
+            <g transform={`translate(${sx}, ${sy})`}>
+              <rect
+                x="-42"
+                y="-9"
+                width="84"
+                height="18"
+                rx="4"
+                fill="#1C1406"
+                fillOpacity="0.96"
+                stroke="#F59E0B"
+                strokeWidth="1.4"
+              />
+              <text
+                y="2.8"
+                textAnchor="middle"
+                fill="#FDE68A"
+                fontSize="6.8"
+                fontFamily="var(--font-mono), monospace"
+                fontWeight="800"
+              >
+                {draftShiftNote.toUpperCase()}
+              </text>
+            </g>
+          );
+        })()}
+
         {/* Mirrored Base Anchors with explicit BLUE / RED labels & active-side glow */}
         <g transform="translate(27, 273)">
           {!isRedPerspectiveSlice && (
@@ -781,6 +816,11 @@ export function RiftMacroMap({
                     {isRedPerspectiveSlice ? "Red Side" : "Blue Side"}
                     {conditionedJungler ? ` · ${conditionedJungler}` : ""}
                   </span>
+                  {draftShiftNote && (
+                    <span className="ml-1.5 inline-flex items-center rounded-full border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 font-mono text-[10.5px] font-bold text-amber-200">
+                      {draftShiftNote}
+                    </span>
+                  )}
                 </h3>
                 <p className="font-mono text-[11px] text-[#94A3B8] mt-0.5">
                   Season {season} ({campStartLabel} camps · {grubsTimerLabel} Grubs) · Click any objective pit or lane pill to inspect
@@ -795,6 +835,13 @@ export function RiftMacroMap({
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {draftShiftNote && (
+              <div className="rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-2 text-[11.5px] text-amber-100">
+                <strong className="font-mono text-amber-300">{draftShiftNote}:</strong> Live lane matchups override the yellow historical pathing curve — track opposite-quad clear &amp; early dive setup on{" "}
+                <strong className="text-white">{computedPrimaryGank ? roleLabel(computedPrimaryGank, locale) : "target lane"}</strong>.
+              </div>
+            )}
 
             {renderLayerTogglePills()}
             {renderMapCanvas("max-w-[520px]", "modal")}

@@ -5392,7 +5392,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     }
   }
 
-  // Structural comp-integrity repair pass: ensure 0 tankless, 0 Full-AD, 0 Full-AP, 0 0-carry across Games 1..N
+  // Structural comp-integrity repair pass: ensure 0 tankless, 0 Low Waveclear, 0 Full-AD, 0 Full-AP, 0 0-carry across Games 1..N
   for (let gi = 0; gi < numGames; gi++) {
     const gp = plans[gi];
     const checkComps = () => {
@@ -5401,6 +5401,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       let ap = 0;
       let tanks = 0;
       let carries = 0;
+      let waveSum = 0;
       for (const ch of picks) {
         const cm = model.champions[ch];
         if (!cm) continue;
@@ -5412,27 +5413,31 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         }
         if (isTruePrimaryTank(cm)) tanks++;
         if (isTrueCarryThreat(cm)) carries++;
+        waveSum += cm.waveclear ?? cm.range_poke ?? 1;
       }
-      return { ad, ap, tanks, carries };
+      return { ad, ap, tanks, carries, waveSum };
     };
 
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < 4; pass++) {
       const st = checkComps();
-      if (st.tanks >= 1 && st.ad >= 1 && st.ap >= 1 && st.carries >= 1) break;
+      if (st.tanks >= 1 && st.ad >= 1 && st.ap >= 1 && st.carries >= 1 && st.waveSum >= 5) break;
       const repairRoles: Role[] =
         st.tanks === 0
           ? ["support", "top", "jungle"]
-          : st.ap < 1
-            ? ["mid", "jungle", "top"]
-            : st.ad < 1
-              ? ["bot", "top", "jungle"]
-              : ["bot", "mid"];
+          : st.waveSum < 5
+            ? ["mid", "bot", "top"]
+            : st.ap < 1
+              ? ["mid", "jungle", "top"]
+              : st.ad < 1
+                ? ["bot", "top", "jungle"]
+                : ["bot", "mid"];
+      let repaired = false;
       for (const rr of repairRoles) {
         const prevCh = gp.ourPicks[rr];
         const withoutPrev = { ...gp.ourPicks };
         delete withoutPrev[rr];
         const avoidTemp = new Set(usedGlobal);
-        const replacement = pickBestMultiObjectiveBo5Candidate({
+        let replacement = pickBestMultiObjectiveBo5Candidate({
           role: rr,
           allyMap: withoutPrev,
           enemyMap: gp.oppExpected,
@@ -5443,27 +5448,88 @@ export function solveOptimalBo5SpendSaveDeny(params: {
           avoidBanRisk: true,
           model,
         });
+        // Hard-guarantee true tank or waveclear repair if general scorer didn't pick one
+        if (st.tanks === 0 && (!replacement || !isTruePrimaryTank(model.champions[replacement]))) {
+          const pl = ourLineupOverride?.[rr] ?? ourTeam?.active_lineup[rr];
+          const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
+          const tankCand = allChamps
+            .filter((ch) => {
+              if (avoidTemp.has(ch)) return false;
+              const cm = model.champions[ch];
+              if (!cm || !isTruePrimaryTank(cm)) return false;
+              if ((cm.role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
+              const oppB = oppP1Bans[ch] ?? 0;
+              const ag = ourProtectMap.get(ch) ?? 0;
+              return oppB < 0.14 && ag < 0.24;
+            })
+            .sort((a, b) => {
+              const ga = poolMap.get(a)?.games ?? 0;
+              const gb = poolMap.get(b)?.games ?? 0;
+              if (ga !== gb) return gb - ga;
+              return (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0);
+            })[0];
+          if (tankCand) replacement = tankCand;
+        } else if (st.waveSum < 5 && (!replacement || (model.champions[replacement]?.waveclear ?? 1) < 2)) {
+          const pl = ourLineupOverride?.[rr] ?? ourTeam?.active_lineup[rr];
+          const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
+          const waveCand = allChamps
+            .filter((ch) => {
+              if (avoidTemp.has(ch)) return false;
+              const cm = model.champions[ch];
+              if (!cm || (cm.waveclear ?? cm.range_poke ?? 1) < 2) return false;
+              if ((cm.role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
+              const oppB = oppP1Bans[ch] ?? 0;
+              const ag = ourProtectMap.get(ch) ?? 0;
+              return oppB < 0.14 && ag < 0.24;
+            })
+            .sort((a, b) => {
+              const ga = poolMap.get(a)?.games ?? 0;
+              const gb = poolMap.get(b)?.games ?? 0;
+              if (ga !== gb) return gb - ga;
+              return (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0);
+            })[0];
+          if (waveCand) replacement = waveCand;
+        }
         if (replacement && replacement !== prevCh) {
           if (prevCh) usedGlobal.delete(prevCh);
           gp.ourPicks[rr] = replacement;
           usedGlobal.add(replacement);
+          repaired = true;
           break;
         }
       }
+      if (!repaired) break;
     }
   }
 
-  // Pair-integrity pass 1: Kalista + engage/save support cross-game swap
+  // Pair-integrity pass 1: Kalista + engage/save support cross-game swap (tank-floor preserving!)
   const isKalistaSupOk = (sup: string | undefined) =>
     Boolean(sup && (ENGAGE_TANK_SUPS.has(sup) || sup === "Renata Glasc" || sup === "Neeko" || sup === "Taric"));
+  const hasPrimaryTankAfterSup = (picks: Partial<Record<Role, string>>, nextSup: string | undefined) =>
+    ROLES.some((rl) => {
+      const ch = rl === "support" ? nextSup : picks[rl];
+      return Boolean(ch && isTruePrimaryTank(model.champions[ch]));
+    });
   for (let gi = 0; gi < numGames; gi++) {
     if (plans[gi].ourPicks.bot === "Kalista" && !isKalistaSupOk(plans[gi].ourPicks.support)) {
-      const donorIdx = plans.findIndex(
+      const curSup = plans[gi].ourPicks.support;
+      const tankSafeDonor = plans.findIndex(
         (other, oi) =>
           oi !== gi &&
           other.ourPicks.bot !== "Kalista" &&
-          isKalistaSupOk(other.ourPicks.support)
+          isKalistaSupOk(other.ourPicks.support) &&
+          hasPrimaryTankAfterSup(plans[gi].ourPicks, other.ourPicks.support) &&
+          hasPrimaryTankAfterSup(other.ourPicks, curSup)
       );
+      const donorIdx =
+        tankSafeDonor >= 0
+          ? tankSafeDonor
+          : plans.findIndex(
+              (other, oi) =>
+                oi !== gi &&
+                other.ourPicks.bot !== "Kalista" &&
+                isKalistaSupOk(other.ourPicks.support)
+            );
       if (donorIdx >= 0) {
         const tmpSup = plans[gi].ourPicks.support;
         plans[gi].ourPicks.support = plans[donorIdx].ourPicks.support;
@@ -5495,11 +5561,50 @@ export function solveOptimalBo5SpendSaveDeny(params: {
           const chAfter = rl === swapRole ? curCh : other.ourPicks[rl];
           return Boolean(chAfter && isTruePrimaryTank(model.champions[chAfter]));
         }).length;
-        return donorTanksAfter >= 1;
+        const targetTanksAfter = ROLES.filter((rl) => {
+          const chAfter = rl === swapRole ? dCh : plans[gi].ourPicks[rl];
+          return Boolean(chAfter && isTruePrimaryTank(model.champions[chAfter]));
+        }).length;
+        return donorTanksAfter >= 1 && targetTanksAfter >= 1;
       });
       if (donorIdx >= 0) {
         plans[gi].ourPicks[swapRole] = plans[donorIdx].ourPicks[swapRole];
         plans[donorIdx].ourPicks[swapRole] = curCh;
+      }
+    }
+  }
+
+  // Post-pair safety net: if Kalista fallback left any game tankless, repair TOP/JGL/SUP with a non-ban-risk tank
+  for (let gi = 0; gi < numGames; gi++) {
+    const gp = plans[gi];
+    const hasTank = ROLES.some((rl) => gp.ourPicks[rl] && isTruePrimaryTank(model.champions[gp.ourPicks[rl]!]));
+    if (!hasTank) {
+      const repairRoles: Role[] = gp.ourPicks.bot === "Kalista" ? ["top", "jungle", "support"] : ["support", "top", "jungle"];
+      for (const rr of repairRoles) {
+        const prevCh = gp.ourPicks[rr];
+        const pl = ourLineupOverride?.[rr] ?? ourTeam?.active_lineup[rr];
+        const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
+        const tankCand = allChamps
+          .filter((ch) => {
+            if (usedGlobal.has(ch)) return false;
+            const cm = model.champions[ch];
+            if (!cm || !isTruePrimaryTank(cm)) return false;
+            if ((cm.role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
+            if (rr === "support" && gp.ourPicks.bot === "Kalista" && !isKalistaSupOk(ch)) return false;
+            return (oppP1Bans[ch] ?? 0) < 0.14 && (ourProtectMap.get(ch) ?? 0) < 0.24;
+          })
+          .sort((a, b) => {
+            const ga = poolMap.get(a)?.games ?? 0;
+            const gb = poolMap.get(b)?.games ?? 0;
+            if (ga !== gb) return gb - ga;
+            return (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0);
+          })[0];
+        if (tankCand) {
+          if (prevCh) usedGlobal.delete(prevCh);
+          gp.ourPicks[rr] = tankCand;
+          usedGlobal.add(tankCand);
+          break;
+        }
       }
     }
   }
@@ -5536,6 +5641,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       let ap = 0;
       let tanks = 0;
       let carries = 0;
+      let waveSum = 0;
       for (const rl of ROLES) {
         const ch = picks[rl];
         if (!ch) continue;
@@ -5549,8 +5655,9 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         }
         if (isTruePrimaryTank(cm)) tanks++;
         if (isTrueCarryThreat(cm)) carries++;
+        waveSum += cm.waveclear ?? cm.range_poke ?? 1;
       }
-      if (tanks < 1 || ad < 1 || ap < 1 || carries < 1) return false;
+      if (tanks < 1 || ad < 1 || ap < 1 || carries < 1 || waveSum < 5) return false;
       if (picks.bot === "Kalista" && !isKalistaSupOk(picks.support)) return false;
       if (ROLES.some((rl) => picks[rl] === "Sejuani") && countMeleeAllies(picks) < 2) return false;
       return true;
@@ -5637,6 +5744,106 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         }
       }
       if (!improved) break;
+    }
+
+    // Pass B: Single-slot Win%-maximizing upgrade over all unburned, non-High-Ban-Risk role-legal
+    // candidates (replaces low-WR filler/trap picks like 33% Caitlyn/Leona with real winning comfort/meta picks
+    // while strictly preserving 0 Fearless conflicts, 0 High Ban Risk, 0 Tankless/Low Waveclear & >=4 G4–5 anchors!)
+    const isSafeFromBan = (ch: string) =>
+      (oppP1Bans[ch] ?? 0) < 0.14 && (ourProtectMap.get(ch) ?? 0) < 0.24;
+    const roleUpgradePool: Record<Role, string[]> = {
+      top: [],
+      jungle: [],
+      mid: [],
+      bot: [],
+      support: [],
+    };
+    for (const rl of ROLES) {
+      const pl = ourLineupOverride?.[rl] ?? ourTeam.active_lineup[rl];
+      const poolChamps = (pl?.pool ?? [])
+        .filter((p) => {
+          const rp = model.champions[p.champion]?.role_probs[rl] ?? 0;
+          return isSafeFromBan(p.champion) && (rp >= BO5_ROLE_PROB_MIN || (p.games >= 3 && p.raw_wr >= 0.5));
+        })
+        .sort((a, b) => b.games * (0.4 + b.raw_wr) - a.games * (0.4 + a.raw_wr))
+        .slice(0, 12)
+        .map((p) => p.champion);
+      const metaChamps = allChamps
+        .filter(
+          (ch) =>
+            isSafeFromBan(ch) &&
+            (model.champions[ch]?.role_probs[rl] ?? 0) >= 0.45 &&
+            (model.champions[ch]?.patch_presence ?? 0) >= 0.08
+        )
+        .sort((a, b) => (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0))
+        .slice(0, 8);
+      roleUpgradePool[rl] = Array.from(new Set([...poolChamps, ...metaChamps]));
+    }
+
+    for (let gi = 0; gi < numGames; gi++) {
+      for (const rl of ROLES) {
+        const curCh = plans[gi].ourPicks[rl];
+        if (!curCh) continue;
+        // Never downgrade a conserved G4–5 top anchor if doing so drops below the late-anchor floor
+        const curWasAnchor = topAnchorsByRole[rl].has(curCh);
+        const isLateSlot = isBo3 ? gi === 2 : gi >= 3;
+        let bestCh = curCh;
+        let bestGameProb = gameProbs[gi];
+        for (const cand of roleUpgradePool[rl]) {
+          if (cand === curCh || usedGlobal.has(cand)) continue;
+          if (isLateSlot && curWasAnchor && !topAnchorsByRole[rl].has(cand) && countLateAnchors() <= minLateAnchorFloor) {
+            continue;
+          }
+          plans[gi].ourPicks[rl] = cand;
+          if (compLegal(plans[gi].ourPicks)) {
+            const nextP = evalGameWinProb(gi);
+            if (nextP > bestGameProb + 0.002) {
+              bestGameProb = nextP;
+              bestCh = cand;
+            }
+          }
+        }
+        plans[gi].ourPicks[rl] = bestCh;
+        if (bestCh !== curCh) {
+          usedGlobal.delete(curCh);
+          usedGlobal.add(bestCh);
+          gameProbs[gi] = bestGameProb;
+          curSeriesProb = computeSeriesOutcomeProbs(format, gameProbs).seriesWinProb;
+        }
+      }
+    }
+
+    // Pass C: One final cross-game swap after upgrades so our highest-Win% upgraded picks land in Games 1–3
+    for (const rl of ROLES) {
+      for (let g1 = 0; g1 < numGames; g1++) {
+        for (let g2 = g1 + 1; g2 < numGames; g2++) {
+          const c1 = plans[g1].ourPicks[rl];
+          const c2 = plans[g2].ourPicks[rl];
+          if (!c1 || !c2 || c1 === c2) continue;
+          plans[g1].ourPicks[rl] = c2;
+          plans[g2].ourPicks[rl] = c1;
+          if (
+            countLateAnchors() >= minLateAnchorFloor &&
+            compLegal(plans[g1].ourPicks) &&
+            compLegal(plans[g2].ourPicks)
+          ) {
+            const p1 = evalGameWinProb(g1);
+            const p2 = evalGameWinProb(g2);
+            const nextProbs = [...gameProbs];
+            nextProbs[g1] = p1;
+            nextProbs[g2] = p2;
+            const nextSeriesProb = computeSeriesOutcomeProbs(format, nextProbs).seriesWinProb;
+            if (nextSeriesProb > curSeriesProb + 0.0005) {
+              gameProbs[g1] = p1;
+              gameProbs[g2] = p2;
+              curSeriesProb = nextSeriesProb;
+              continue;
+            }
+          }
+          plans[g1].ourPicks[rl] = c1;
+          plans[g2].ourPicks[rl] = c2;
+        }
+      }
     }
   }
 

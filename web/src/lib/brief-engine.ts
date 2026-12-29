@@ -375,7 +375,7 @@ export function buildOpponentBrief({
   );
   const crossEraTag = (playerName: string) =>
     crossEraSharedNames.has(playerName)
-      ? ` (Cross-era roster overlap: ${playerName} also starts on ${ourTeam.team_name}'s lineup in another split.)`
+      ? ` (Cross-era roster overlap: ${playerName} also starts on ${possessive(ourTeam.team_name)} lineup in another split.)`
       : "";
 
 function possessive(name: string): string {
@@ -552,7 +552,7 @@ function possessive(name: string): string {
       const r2 = fullRoleName(secondaryDenial.role);
 
       headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} & ${secondaryDenial.player_name}'s ${secondaryDenial.champion}`;
-      detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR) on ${primaryDenial.champion}${withoutClause}, and ${secondaryDenial.player_name} is ${k2}W–${l2}L (${wr2}%) on ${secondaryDenial.champion}. Removing both squeezes ${oppTeam.team_name}'s ${r1}–${r2} comfort.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${secondaryDenial.player_name !== primaryDenial.player_name ? crossEraTag(secondaryDenial.player_name) : ""}${n1 < 8 ? " (Low sample)" : ""}`;
+      detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR) on ${primaryDenial.champion}${withoutClause}, and ${secondaryDenial.player_name} is ${k2}W–${l2}L (${wr2}%) on ${secondaryDenial.champion}. Removing both squeezes ${possessive(oppTeam.team_name)} ${r1}–${r2} comfort.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${secondaryDenial.player_name !== primaryDenial.player_name ? crossEraTag(secondaryDenial.player_name) : ""}${n1 < 8 ? " (Low sample)" : ""}`;
     } else {
       headline = `Ban ${primaryDenial.player_name}'s ${primaryDenial.champion} in Phase 1`;
       detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR) on ${primaryDenial.champion}${withoutClause}.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${n1 < 8 ? " (Low sample)" : ""}`;
@@ -968,7 +968,7 @@ function possessive(name: string): string {
   const jgStart = oppTeam.macro.jungle_start_top;
   const ganks = oppTeam.macro.first_gank_shares;
   const gankN = oppTeam.macro.first_gank_n;
-  const junglerName = oppLineup.jungle?.player_name ?? `${oppTeam.team_name}'s jungler`;
+  const junglerName = oppLineup.jungle?.player_name ?? `${possessive(oppTeam.team_name)} jungler`;
 
   if (jgStart && jgStart.n > 0) {
     const topRate = jgStart.rate;
@@ -1154,7 +1154,7 @@ function possessive(name: string): string {
         ourEdge = ` ${ourSameRole.playerName} holds ${ourSameRole.totalComfort} comfort ${ourSameRole.totalComfort === 1 ? "pick" : "picks"} in ${roleName} (${ourTotalComfort} vs ${oppTotalComfort} team-wide), so dragging the series deep favors ${ourTeam.team_name}.`;
       } else if (ourSameRole && sameLaneEdge > 0 && ourNarrowest) {
         const ourNarRole = roleLabel(ourNarrowest.role, locale);
-        ourEdge = ` ${ourSameRole.playerName} has a ${roleName} edge (${ourSameRole.totalComfort} vs ${tightest.totalComfort}), but ${oppTeam.team_name} is deeper overall (${oppTotalComfort} vs ${ourTotalComfort} total; ${ourTeam.team_name}'s ${ourNarRole} ${ourNarrowest.playerName} has ${ourNarrowest.totalComfort}) — attack ${roleName} via targeted bans rather than stalling to Game 5.`;
+        ourEdge = ` ${ourSameRole.playerName} has a ${roleName} edge (${ourSameRole.totalComfort} vs ${tightest.totalComfort}), but ${oppTeam.team_name} is deeper overall (${oppTotalComfort} vs ${ourTotalComfort} total; ${possessive(ourTeam.team_name)} ${ourNarRole} ${ourNarrowest.playerName} has ${ourNarrowest.totalComfort}) — attack ${roleName} via targeted bans rather than stalling to Game 5.`;
       } else {
         ourEdge = ` Pinching ${roleName} in Games 1–2 forces them onto off-comfort picks by Game ${hitGame}.`;
       }
@@ -1200,8 +1200,8 @@ function possessive(name: string): string {
         ? `Deep Fearless pools across all 5 lanes (narrowest: ${tightest.playerName}, ${roleName})`
         : `Pinch ${tightest.playerName} (${roleName}) — pool thins by Game ${hitGame}`;
       const detail = isDeepRoster
-        ? `Even ${oppTeam.team_name}'s narrowest role (${tightest.playerName}, ${displayComfortCount} comfort ${pickWord}) keeps ${remG5} proven picks through Game 5 — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.${crossEraTag(tightest.playerName)}`
-        : hasDrop
+        ? `Even ${possessive(oppTeam.team_name)} narrowest role (${tightest.playerName}, ${displayComfortCount} comfort ${pickWord}) keeps ${remG5} proven picks through Game 5 — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.${crossEraTag(tightest.playerName)}`
+        : hasDrop && displayComfortCount >= 2
           ? `${tightest.playerName} has ${displayComfortCount} ${winlessComfort.length > 0 ? "winning" : "proven"} comfort ${pickWord} (3+ games${winlessNote}), ${dropTrajectory}.${ourEdge}${crossEraTag(tightest.playerName)}`
           : `${tightest.playerName} holds only ${displayComfortCount} ${winlessComfort.length > 0 ? "winning" : "proven"} comfort ${pickWord} (3+ games${winlessNote}) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses their Game 4–5 pool.${ourEdge}${crossEraTag(tightest.playerName)}`;
 

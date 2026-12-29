@@ -4466,11 +4466,18 @@ export function simulateRolePinchStressTest(params: {
     }
   }
 
-  // Filter pool to role-legal champions (>=25% lane share or >=3 starter games) so 1-2 game off-role picks
-  // (e.g. Anivia/Galio/Varus TOP) never hijack Role Pinch target bans or fallbacks.
-  const roleLegalPool = pool.filter(
-    (p) => (model.champions[p.champion]?.role_probs[role] ?? 0) >= 0.25 || p.games >= 3
-  );
+  // Filter pool to genuinely role-legal champions so 1-2 game off-role pockets (e.g. Anivia/Galio/Varus TOP)
+  // never hijack Role Pinch target bans or fallbacks even if low global sample inflates secondary role_probs.
+  const roleLegalPool = pool.filter((p) => {
+    const rp = model.champions[p.champion]?.role_probs;
+    const roleP = rp?.[role] ?? 0;
+    const maxOtherRoleP = Math.max(
+      0,
+      ...ROLES.filter((r) => r !== role).map((r) => rp?.[r] ?? 0)
+    );
+    if (p.games >= 3) return roleP >= 0.15 || p.games >= 4;
+    return roleP >= 0.35 && roleP >= maxOtherRoleP * 0.65;
+  });
   const burnedPrior = roleLegalPool.filter((p) => priorBurnSet.has(p.champion)).map((p) => p.champion);
 
   // Rank remaining unburned pool picks by real coaching ban threat:
