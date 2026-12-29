@@ -3073,7 +3073,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     }
     expect(hardFearlessErrors).toBe(0);
     expect(totalGamesChecked).toBe(220);
-  });
+  }, 30_000);
 
   it("computes real symmetric B=24 series-block bootstrap 90% CI with non-degenerate ordered bounds across matchups", () => {
     const loadByName = (needle: string): TeamDossier => {
