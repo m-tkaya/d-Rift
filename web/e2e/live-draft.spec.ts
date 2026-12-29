@@ -79,8 +79,8 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     }
     await expect(page.locator("main")).toContainText("Game 1 · 20/20");
 
-    // Open BetweenGameModal via Win button in Draft Complete card
-    await page.getByRole("button", { name: /Won|Win/i }).first().click();
+    // Open BetweenGameModal via Lock Result: Win button in Draft Complete card
+    await page.getByRole("button", { name: /Lock Result: Win/i }).first().click();
     const confirmBtn = page.getByRole("button", { name: /Lock Game 1 & Start Game 2/i });
     await expect(confirmBtn).toBeVisible();
     await confirmBtn.click();
@@ -326,5 +326,33 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
 
     // On our Phase-2 Ban turn against 3-AD Ambessa/Vi/Varus, Comp Deny tag must surface on an open-lane AP threat
     await expect(page.locator("main")).toContainText("Comp Deny");
+  });
+
+  test("38. surfaces Live Macro Strip, stable Patch-order grid coordinates, and live Hover Win% delta", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    // Always-visible Live Macro & Jungle Pathing Strip renders cleanly on Turn 1
+    const macroStrip = page.getByTestId("live-macro-strip");
+    await expect(macroStrip).toBeVisible();
+    await expect(macroStrip).toContainText(/Live Macro/i);
+    await expect(macroStrip).toContainText(/2D Rift Map/i);
+
+    // Default Patch order keeps champion grid coordinates fixed across turns
+    const patchBtn = page
+      .getByRole("group", { name: "Champion grid sort order" })
+      .getByRole("button", { name: "Patch" });
+    await expect(patchBtn).toHaveAttribute("aria-pressed", "true");
+    const gridTiles = page.locator('.drawer-scroll button[title*="presence"]');
+    const firstChampBefore = (await gridTiles.first().innerText()).trim();
+    await lockTopCall(page);
+    const firstChampAfter = (await gridTiles.first().innerText()).trim();
+    expect(firstChampAfter).toBe(firstChampBefore);
+
+    // Hovering an open champion shows real-time Hover Win% / Ban EV preview
+    const firstOpenTile = page.locator('.drawer-scroll button[title*="presence"]:not([disabled])').first();
+    await firstOpenTile.hover();
+    await expect(page.getByTestId("hover-win-delta")).toBeVisible();
   });
 });

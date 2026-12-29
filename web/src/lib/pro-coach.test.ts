@@ -4495,4 +4495,158 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       if (r.g35Games < 3) expect(r.verdict).toBe("low_sample");
     }
   });
+
+  it("Regression: Post-Draft 5-Axis Verdict never prints 'Even' or 'cleaner' for 5-ADC or multi-off-role troll comps (strictly symmetric)", () => {
+    const fiveAdcs = ["Jinx", "Caitlyn", "Ashe", "Ezreal", "Jhin"];
+    const balancedMeta = ["Ornn", "Jarvan IV", "Orianna", "Varus", "Nautilus"];
+
+    const auditUsTroll = computeFiveAxisCompAudit({
+      ourPicks: fiveAdcs,
+      oppPicks: balancedMeta,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const auditOppTroll = computeFiveAxisCompAudit({
+      ourPicks: balancedMeta,
+      oppPicks: fiveAdcs,
+      ourTeam: lyon,
+      oppTeam: c9,
+      model,
+      locale: "en",
+    });
+
+    expect(auditUsTroll.verdictTone).toBe("opp");
+    expect(auditUsTroll.verdictHeadline.toLowerCase()).not.toContain("even 5-axis");
+    expect(auditUsTroll.verdictHeadline.toLowerCase()).toContain("structural edge");
+    expect(auditUsTroll.redFlags.some((f) => f.side === "our" && f.label.includes("off-role"))).toBe(true);
+
+    // Strict symmetry when sides swap
+    expect(auditOppTroll.verdictTone).toBe("our");
+    expect(auditOppTroll.verdictHeadline.toLowerCase()).toContain("structural edge");
+    for (let i = 0; i < 5; i++) {
+      expect(auditUsTroll.axes[i].ourScore).toBe(auditOppTroll.axes[i].oppScore);
+    }
+
+    // 2+ off-role picks (e.g. Annie JGL + Rumble BOT style draft) must also never claim cleaner structure
+    const multiOffRole = ["K'Sante", "Annie", "Taliyah", "Rumble", "Nautilus"];
+    const auditOffRole = computeFiveAxisCompAudit({
+      ourPicks: multiOffRole,
+      oppPicks: balancedMeta,
+      ourResolved: [
+        { champion: "K'Sante", primaryRole: "top", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["top"], roleDistribution: { top: 1, jungle: 0, mid: 0, bot: 0, support: 0 } },
+        { champion: "Annie", primaryRole: "jungle", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["mid"], roleDistribution: { top: 0, jungle: 0, mid: 1, bot: 0, support: 0 } },
+        { champion: "Taliyah", primaryRole: "mid", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["mid"], roleDistribution: { top: 0, jungle: 0, mid: 1, bot: 0, support: 0 } },
+        { champion: "Rumble", primaryRole: "bot", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["top"], roleDistribution: { top: 1, jungle: 0, mid: 0, bot: 0, support: 0 } },
+        { champion: "Nautilus", primaryRole: "support", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["support"], roleDistribution: { top: 0, jungle: 0, mid: 0, bot: 0, support: 1 } },
+      ],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(auditOffRole.verdictTone).toBe("opp");
+    expect(auditOffRole.verdictHeadline.toLowerCase()).not.toContain("cleaner draft structure");
+
+    // Legitimate pro flex/pocket picks (e.g., Neeko Mid, Poppy Support, Pantheon Jungle, Jayce Mid) must NOT trigger off-role red flags
+    const flexMetaOurs = ["K'Sante", "Pantheon", "Neeko", "Varus", "Poppy"];
+    const auditProFlex = computeFiveAxisCompAudit({
+      ourPicks: flexMetaOurs,
+      oppPicks: balancedMeta,
+      ourResolved: [
+        { champion: "K'Sante", primaryRole: "top", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["top"], roleDistribution: { top: 1, jungle: 0, mid: 0, bot: 0, support: 0 } },
+        { champion: "Pantheon", primaryRole: "jungle", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["jungle", "support"], roleDistribution: { top: 0, jungle: 0.7, mid: 0, bot: 0, support: 0.3 } },
+        { champion: "Neeko", primaryRole: "mid", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["support", "mid"], roleDistribution: { top: 0, jungle: 0, mid: 0.3, bot: 0, support: 0.7 } },
+        { champion: "Varus", primaryRole: "bot", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["bot"], roleDistribution: { top: 0, jungle: 0, mid: 0, bot: 1, support: 0 } },
+        { champion: "Poppy", primaryRole: "support", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["support", "jungle"], roleDistribution: { top: 0, jungle: 0.4, mid: 0, bot: 0, support: 0.6 } },
+      ],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(auditProFlex.redFlags.some((f) => f.side === "our" && f.label.includes("off-role"))).toBe(false);
+    expect(auditProFlex.verdictHeadline.toLowerCase()).not.toContain("decisive structural edge");
+
+    // Even if starter-weighted auto-roles permute Pantheon -> MID / Neeko -> SUP / Poppy -> JGL,
+    // exact min-off-role matching recognizes the valid Pantheon JGL / Neeko MID / Poppy SUP flex assignment!
+    const auditProFlexAutoPermuted = computeFiveAxisCompAudit({
+      ourPicks: flexMetaOurs,
+      oppPicks: balancedMeta,
+      ourResolved: [
+        { champion: "K'Sante", primaryRole: "top", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["top"], roleDistribution: { top: 1, jungle: 0, mid: 0, bot: 0, support: 0 } },
+        { champion: "Poppy", primaryRole: "jungle", confidence: 0.6, flexBadge: "meta_flex", flexNote: "", viableRoles: ["support", "jungle"], roleDistribution: { top: 0, jungle: 0.4, mid: 0, bot: 0, support: 0.6 } },
+        { champion: "Pantheon", primaryRole: "mid", confidence: 0.3, flexBadge: "meta_flex", flexNote: "", viableRoles: ["jungle", "support"], roleDistribution: { top: 0, jungle: 0.9, mid: 0.01, bot: 0, support: 0.06 } },
+        { champion: "Varus", primaryRole: "bot", confidence: 1, flexBadge: "locked", flexNote: "", viableRoles: ["bot"], roleDistribution: { top: 0, jungle: 0, mid: 0, bot: 1, support: 0 } },
+        { champion: "Neeko", primaryRole: "support", confidence: 0.9, flexBadge: "meta_flex", flexNote: "", viableRoles: ["support", "mid"], roleDistribution: { top: 0, jungle: 0, mid: 0.03, bot: 0, support: 0.96 } },
+      ],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(auditProFlexAutoPermuted.redFlags.some((f) => f.side === "our" && f.label.includes("off-role"))).toBe(false);
+
+    // Phase 1 regression: 5-ADC and 5-Support comps emit deduplicated off-role red flags (no double counting)
+    // AND computeCompWinCondition prints honest structural-collapse headlines instead of "Clock favors X".
+    const fiveSupps = ["Nautilus", "Alistar", "Rell", "Braum", "Leona"];
+    const audit5Adc = computeFiveAxisCompAudit({
+      ourPicks: fiveAdcs,
+      oppPicks: balancedMeta,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const ourOffRoleFlagsAdc = audit5Adc.redFlags.filter(
+      (f) => f.side === "our" && f.label.toLowerCase().includes("off-role")
+    );
+    expect(ourOffRoleFlagsAdc).toHaveLength(1);
+
+    const wc5Supp = computeCompWinCondition({
+      ourPicks: fiveSupps,
+      oppPicks: balancedMeta,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(wc5Supp.headline.toLowerCase()).toContain("0-carry");
+    expect(wc5Supp.headline.toLowerCase()).not.toContain("build a lead before 25");
+
+    const wc5Adc = computeCompWinCondition({
+      ourPicks: fiveAdcs,
+      oppPicks: balancedMeta,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(wc5Adc.headline.toLowerCase()).toContain("off-role");
+    expect(wc5Adc.headline.toLowerCase()).not.toContain("build a lead before 25");
+
+    // Legitimate pro flex (Neeko Mid 3.2%) must NOT trip severe off-role collapse headline, callout, or 1v1 Off-Role Mismatch
+    const wcProFlex = computeCompWinCondition({
+      ourPicks: flexMetaOurs,
+      oppPicks: balancedMeta,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(wcProFlex.headline.toLowerCase()).not.toContain("off-role");
+    expect(wcProFlex.headline.toLowerCase()).not.toContain("0-carry");
+    expect(wcProFlex.callouts.some((c) => c.label.toLowerCase().includes("off-role"))).toBe(false);
+
+    const lanesProFlex = computeLaneMatchupReads({
+      ourResolved: resolveTeamRolesAndFlex(flexMetaOurs, model, c9, c9.active_lineup, "en").resolvedPicks,
+      oppResolved: resolveTeamRolesAndFlex(balancedMeta, model, lyon, lyon.active_lineup, "en").resolvedPicks,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      model,
+      locale: "en",
+    });
+    expect(lanesProFlex.some((l) => l.verdictBadge.toLowerCase().includes("off-role"))).toBe(false);
+  });
 });

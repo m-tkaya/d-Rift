@@ -15,9 +15,20 @@ import type {
   Role,
 } from "@/lib/types";
 
+export type GridSortMode = "patch" | "alpha" | "smart";
+
+export interface HoverWinPreview {
+  deltaPct: number;
+  label: string;
+  tag?: string;
+  tone: "pos" | "neg" | "neutral";
+}
+
 interface ChampionGridProps {
   roleFilter: Role | "all";
   onRoleFilterChange: (rf: Role | "all") => void;
+  gridSortMode?: GridSortMode;
+  onGridSortModeChange?: (mode: GridSortMode) => void;
   coachFilter?: CoachGridFilter;
   onCoachFilterChange?: (cf: CoachGridFilter) => void;
   coachFilterCounts?: Record<CoachGridFilter, number>;
@@ -35,6 +46,7 @@ interface ChampionGridProps {
   isBanTurn?: boolean;
   isDraftComplete: boolean;
   onLockChampion: (champ: string) => void;
+  getHoverWinPreview?: (champ: string) => HoverWinPreview | null;
   top5Pct?: string;
   model: DraftModelBundle;
   locale: Locale;
@@ -43,6 +55,8 @@ interface ChampionGridProps {
 export const ChampionGrid = memo(function ChampionGrid({
   roleFilter,
   onRoleFilterChange,
+  gridSortMode = "patch",
+  onGridSortModeChange,
   coachFilter = "all",
   onCoachFilterChange,
   coachFilterCounts,
@@ -60,6 +74,7 @@ export const ChampionGrid = memo(function ChampionGrid({
   isBanTurn = false,
   isDraftComplete,
   onLockChampion,
+  getHoverWinPreview,
   top5Pct = "54.84",
   model,
   locale,
@@ -115,12 +130,17 @@ export const ChampionGrid = memo(function ChampionGrid({
     })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => Number(b.isOpen) - Number(a.isOpen) || b.games - a.games);
+    const winPreview =
+      !isDraftComplete && !unavailable.has(cm.name) && getHoverWinPreview
+        ? getHoverWinPreview(cm.name)
+        : null;
     return {
       cm,
       burnedG,
       bestStarter: starterHits[0] ?? null,
+      winPreview,
     };
-  }, [hoveredChamp, model.champions, burnedGameByChamp, activeRoster, openRoleProbs]);
+  }, [hoveredChamp, model.champions, burnedGameByChamp, activeRoster, openRoleProbs, isDraftComplete, unavailable, getHoverWinPreview]);
 
   return (
     <div className="bento-card rounded-2xl p-4 space-y-3">
@@ -195,9 +215,43 @@ export const ChampionGrid = memo(function ChampionGrid({
           )}
         </div>
 
+        {onGridSortModeChange && (
+          <div
+            role="group"
+            aria-label="Champion grid sort order"
+            title="Fixed Patch or A–Z keeps champion positions locked under your cursor across every turn; Turn Smart live-sorts by active player comfort."
+            className="inline-flex items-center gap-0.5 rounded-lg bg-[#EEF0F4] p-0.5 border border-[#E2E5EC]"
+          >
+            {(
+              [
+                ["patch", "Patch"],
+                ["alpha", "A–Z"],
+                ["smart", "Smart"],
+              ] as const
+            ).map(([mode, lbl]) => {
+              const active = gridSortMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onGridSortModeChange(mode)}
+                  className={`tactical-btn rounded-md px-2 py-1 text-[10.5px] font-semibold cursor-pointer ${
+                    active
+                      ? "bg-[#0E1014] text-white shadow-xs"
+                      : "text-[#475569] hover:text-[#0F172A]"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div
           className="flex items-center gap-1.5 text-[11px] text-[#475569]"
-          title={`0 = Pure Patch Meta, 50 = Balanced (${top5Pct}% V4.2 Backtest), 100 = Proven Player Comfort. Live-sorts both AI calls and the champion grid below.`}
+          title={`0 = Pure Patch Meta, 50 = Balanced (${top5Pct}% verified Top-5), 100 = Proven Player Comfort. Tunes AI recommendations (and grid order in Smart mode).`}
         >
           <button
             type="button"
@@ -480,11 +534,28 @@ export const ChampionGrid = memo(function ChampionGrid({
                 <span className="text-[#64748B]">0 logged games on active starters</span>
               )}
             </div>
-            {hoveredIntel.burnedG && (
-              <span className="rounded bg-[#FEF3C7] border border-[#FCD34D] px-1.5 py-px font-mono text-[10px] font-bold text-[#B45309]">
-                Burned Game {hoveredIntel.burnedG}
-              </span>
-            )}
+              {hoveredIntel.winPreview && (
+                <span
+                  data-testid="hover-win-delta"
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-px font-mono text-[10px] font-bold border ${
+                    hoveredIntel.winPreview.tone === "pos"
+                      ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]"
+                      : hoveredIntel.winPreview.tone === "neg"
+                        ? "bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]"
+                        : "bg-[#F1F5F9] border-[#CBD5E1] text-[#334155]"
+                  }`}
+                >
+                  <span>{hoveredIntel.winPreview.label}</span>
+                  {hoveredIntel.winPreview.tag && (
+                    <span className="opacity-85">· {hoveredIntel.winPreview.tag}</span>
+                  )}
+                </span>
+              )}
+              {hoveredIntel.burnedG && (
+                <span className="rounded bg-[#FEF3C7] border border-[#FCD34D] px-1.5 py-px font-mono text-[10px] font-bold text-[#B45309]">
+                  Burned Game {hoveredIntel.burnedG}
+                </span>
+              )}
           </>
         ) : (
           <div className="flex w-full items-center justify-between gap-2 text-[#64748B]">

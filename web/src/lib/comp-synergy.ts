@@ -274,20 +274,41 @@ export function assignBestRoleMap(
   const entries = picks
     .filter((ch) => !assignedChamps.has(ch))
     .map((ch) => ({ ch, cm: model.champions[ch] }))
-    .filter((x): x is { ch: string; cm: ChampionModelEntry } => Boolean(x.cm))
-    .sort((a, b) => {
-      const maxA = Math.max(...ROLES.map((r) => a.cm.role_probs[r] ?? 0));
-      const maxB = Math.max(...ROLES.map((r) => b.cm.role_probs[r] ?? 0));
-      return maxB - maxA;
-    });
-  for (const { ch, cm } of entries) {
-    const bestR = [...ROLES]
-      .filter((r) => !taken.has(r))
-      .sort((a, b) => (cm.role_probs[b] ?? 0) - (cm.role_probs[a] ?? 0))[0];
-    if (bestR) {
-      taken.add(bestR);
-      out[bestR] = ch;
+    .filter((x): x is { ch: string; cm: ChampionModelEntry } => Boolean(x.cm));
+  const openRoles = ROLES.filter((r) => !taken.has(r));
+  const k = Math.min(entries.length, openRoles.length);
+  if (k === 0) return out;
+
+  // Exact joint optimal role assignment (<= 5! = 120 permutations) with smooth flex floor matching resolveTeamRolesAndFlex
+  const flexWeight = (cm: ChampionModelEntry, r: Role): number => {
+    const gp = cm.role_probs[r] ?? 0;
+    return gp >= 0.04 ? gp : gp >= 0.015 ? gp * 0.45 : gp > 0 ? gp * 0.08 : 0.0002;
+  };
+  let bestScore = -1;
+  const bestPerm: Role[] = [];
+  const used = new Array<boolean>(openRoles.length).fill(false);
+  const cur: Role[] = [];
+  const dfs = (idx: number, prod: number) => {
+    if (idx === k) {
+      if (prod > bestScore) {
+        bestScore = prod;
+        bestPerm.splice(0, bestPerm.length, ...cur);
+      }
+      return;
     }
+    for (let ri = 0; ri < openRoles.length; ri++) {
+      if (used[ri]) continue;
+      used[ri] = true;
+      const r = openRoles[ri];
+      cur.push(r);
+      dfs(idx + 1, prod * flexWeight(entries[idx].cm, r));
+      cur.pop();
+      used[ri] = false;
+    }
+  };
+  dfs(0, 1);
+  for (let i = 0; i < Math.min(k, bestPerm.length); i++) {
+    out[bestPerm[i]] = entries[i].ch;
   }
   return out;
 }

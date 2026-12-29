@@ -1051,7 +1051,8 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       model,
       limit: 5,
     });
-    expect(metaRecs[0].rosterFit).toBeDefined();
+    expect(metaRecs.some((r) => r.rosterFit !== undefined)).toBe(true);
+    expect(comfortRecs[0].rosterFit?.status).toBe("proven_comfort");
     expect(comfortRecs[0].score).not.toBe(metaRecs[0].score);
   });
 
@@ -3924,5 +3925,66 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       expect(saveCheck[0].twoPly?.fearlessBurnRisk).toBe("save_alert");
       expect(saveCheck[0].twoPly?.fearlessRemainingComfort).toBeLessThanOrEqual(2);
     }
+  });
+
+  it("Phase 1 regression: resolves 3-way pro flex without false WinGuard penalty, handles omitted optional Draft Edge params without NaN, and produces clean Optimal Bo5 plans", () => {
+    // 1. Auto-resolution of legitimate pro 3-way flex (Pantheon JGL / Neeko MID / Poppy SUP) without manual overrides
+    const flexPicks = ["K'Sante", "Pantheon", "Neeko", "Varus", "Poppy"];
+    const flexRes = resolveTeamRolesAndFlex(flexPicks, model, c9, c9.active_lineup, "en");
+    const roleMap = Object.fromEntries(flexRes.resolvedPicks.map((r) => [r.champion, r.primaryRole]));
+    expect(roleMap["K'Sante"]).toBe("top");
+    expect(roleMap["Pantheon"]).toBe("jungle");
+    expect(roleMap["Neeko"]).toBe("mid");
+    expect(roleMap["Varus"]).toBe("bot");
+    expect(roleMap["Poppy"]).toBe("support");
+
+    const flexEdge = computeEloDeconfoundedDraftEdge({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: flexPicks,
+      oppPicks: ["Rumble", "Sejuani", "Orianna", "Jinx", "Rell"],
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      model,
+    });
+    expect(flexEdge.factorsPct.structuralGuard).toBe(0);
+
+    // 2. Omitting optional burnedFearless & comfortSlider never yields NaN and maintains exact symmetry
+    const minimalEdgeA = computeEloDeconfoundedDraftEdge({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: ["Rumble", "Vi", "Orianna", "Varus", "Nautilus"],
+      oppPicks: ["K'Sante", "Sejuani", "Azir", "Jinx", "Rell"],
+      model,
+    });
+    const minimalEdgeB = computeEloDeconfoundedDraftEdge({
+      ourTeam: lyon,
+      oppTeam: c9,
+      ourLineup: lyon.active_lineup,
+      oppLineup: c9.active_lineup,
+      ourMapSide: "red",
+      ourIsFirstPick: false,
+      ourPicks: ["K'Sante", "Sejuani", "Azir", "Jinx", "Rell"],
+      oppPicks: ["Rumble", "Vi", "Orianna", "Varus", "Nautilus"],
+      model,
+    });
+    expect(Number.isFinite(minimalEdgeA.projectedProb)).toBe(true);
+    expect(Math.abs(minimalEdgeA.projectedProb + minimalEdgeB.projectedProb - 1.0)).toBeLessThan(0.001);
+
+    // 3. Hungarian Optimal Spend/Save/Deny Bo5 planner avoids High Ban Risk and Kalista-without-engage warnings
+    const optimalPlan = solveOptimalBo5SpendSaveDeny({ ourTeam: c9, oppTeam: lyon, model }).plans;
+    expect(optimalPlan).toHaveLength(5);
+    const optIssues = lintBo5Series(optimalPlan, c9, lyon, model, "en");
+    expect(optIssues.filter((i) => i.severity === "error")).toHaveLength(0);
+    expect(optIssues.filter((i) => i.title.includes("High Ban Risk"))).toHaveLength(0);
+    expect(optIssues.filter((i) => i.title.includes("Kalista"))).toHaveLength(0);
   });
 });

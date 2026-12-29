@@ -115,6 +115,7 @@ export function Bo5SeriesPlanner({
   } | null>(null);
   const [pickerSearch, setPickerSearch] = useState("");
   const [showOppRows, setShowOppRows] = useState(true);
+  const [bo5View, setBo5View] = useState<"budget" | "pinch" | "sim">("budget");
   const [pinchSide, setPinchSide] = useState<"opp" | "our">("opp");
   const [pinchGame, setPinchGame] = useState<number>(4);
   const [pinchRole, setPinchRole] = useState<Role | null>(null);
@@ -742,9 +743,9 @@ export function Bo5SeriesPlanner({
     null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2.5">
       {/* Compact High-Signal Obsidian Blueprint Stage Header (fits 5 lanes cleanly above the fold!) */}
-      <div className="obsidian-stage relative overflow-hidden rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 space-y-2.5">
+      <div className="obsidian-stage relative overflow-hidden rounded-2xl px-4 py-2.5 sm:px-5 sm:py-3 space-y-2">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[2px] bg-gradient-to-r from-[#38BDF8] via-[#A78BFA] to-[#FB7185]"
@@ -781,7 +782,7 @@ export function Bo5SeriesPlanner({
 
         {/* Plain-Language Fearless Cliff Strategic Strip (single unified CTA in action bar below — zero duplication!) */}
         {fearlessHeadlineCallout && (
-          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 rounded-xl border border-[#A78BFA]/30 bg-[#A78BFA]/[0.09] px-3 py-2">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 rounded-xl border border-[#A78BFA]/30 bg-[#A78BFA]/[0.09] px-3 py-1.5">
             <div data-testid="bo5-fearless-callout-text" className="flex items-start gap-2 min-w-0 flex-1">
               <Flame className="h-3.5 w-3.5 shrink-0 text-[#C4B5FD] mt-0.5" />
               <div className="min-w-0 text-[12px] text-[#F1F5F9] leading-snug">
@@ -825,27 +826,22 @@ export function Bo5SeriesPlanner({
             <button
               type="button"
               data-testid="bo5-exec-strip"
-              onClick={() => {
-                document
-                  .querySelector('[data-testid="bo5-monte-carlo-scrim-section"]')
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
-              title="Jump to N=2,000 Monte Carlo Pool Erosion curve & 4-Champion Scrim Prescription below"
+              onClick={() => setBo5View("sim")}
+              title="Open 2,000-series Pool Erosion curve & 4-Champion Scrim Prescription"
               className="tactical-btn inline-flex w-full lg:w-auto flex-wrap items-center justify-center gap-1.5 rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#E0F2FE] hover:bg-[#38BDF8]/22 cursor-pointer shrink-0 tabular-nums"
             >
               <Activity className="h-3 w-3 text-[#38BDF8]" />
               <span>
-                MC {monteCarloErosion.games[0]?.totalComfortMedian ?? 0}→
+                G1→G5 Pool {monteCarloErosion.games[0]?.totalComfortMedian ?? 0}→
                 {monteCarloErosion.games[4]?.totalComfortMedian ?? 0}
               </span>
               {topThinIceRole && (
                 <span className="text-[#FCA5A5]">
-                  · {topThinIceRole.playerName} {Math.round(topThinIceRole.thinPickRiskPct)}% &lt;5g
+                  · G4–5 Risk: {topThinIceRole.playerName} {Math.round(topThinIceRole.thinPickRiskPct)}% thin
                 </span>
               )}
               <span className="text-[#6EE7B7]">
-                · 4 Scrims −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}
-                <Pp insideButton />
+                · 4 Scrims −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}%
               </span>
               <ArrowDown className="h-3 w-3 text-[#7DD3FC]" />
             </button>
@@ -853,7 +849,7 @@ export function Bo5SeriesPlanner({
         )}
 
         {/* Unified Action & Strategy Bar */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2.5">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2">
           <div data-tour="plan-autofill" className="scroll-mt-24 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -988,12 +984,68 @@ export function Bo5SeriesPlanner({
         </div>
       </div>
 
-      {/* Main 2-Column Bento Layout: 5-Game Matrix + Live Fearless Linter */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 min-w-0">
-        {/* Left 8 Cols: 5-Game Hard Fearless Role Matrix */}
-        <div className="xl:col-span-8 space-y-5 min-w-0">
-          <div className="bento-card rounded-2xl p-3.5 sm:p-4 max-w-full overflow-x-auto">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+      {/* Top-Level Bo5 Sub-View Switcher (Surfaces Role Pinch, Pool Cliff & Pool Erosion in 1 Click Above the Fold!) */}
+      <div
+        role="tablist"
+        aria-label="Bo5 Series Planner views"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1.5"
+      >
+        <div className="inline-flex flex-wrap items-center gap-1">
+          {(() => {
+            const pinchAlertCount = Object.values(pinchSummaryByRole).filter(
+              (r) => r.severity !== "safe"
+            ).length;
+            return (
+              [
+                ["budget", "Series Budget (G1–5)", `${plans.length * 5} slots`],
+                [
+                  "pinch",
+                  "Role Pinch & Pool Cliff",
+                  pinchAlertCount > 0 ? `${pinchAlertCount} strained` : "5 roles",
+                ],
+                ["sim", "Pool Erosion & Scrim Plan", "2,000 sims"],
+              ] as const
+            );
+          })().map(([id, label, badge]) => {
+            const active = bo5View === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`bo5-tab-${id}`}
+                onClick={() => setBo5View(id)}
+                className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer ${
+                  active
+                    ? "bg-[#0E1014] text-white shadow-xs"
+                    : "text-[#475569] hover:bg-white hover:text-[#0F172A]"
+                }`}
+              >
+                <span>{label}</span>
+                <span
+                  className={`rounded-md px-1.5 py-px font-mono text-[9.5px] font-bold tabular-nums ${
+                    active ? "bg-white/15 text-[#E2E8F0]" : "bg-[#EEF0F4] text-[#475569]"
+                  }`}
+                >
+                  {badge}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <span className="hidden md:inline text-[11px] text-[#64748B]">
+          Sticky Fearless Linter &amp; Series Summary stay live on the right across all views
+        </span>
+      </div>
+
+      {/* Main 2-Column Bento Layout: Active Bo5 View + Sticky Live Fearless Linter */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 min-w-0">
+        {/* Left 8 Cols: Active Bo5 Sub-View */}
+        <div className="xl:col-span-8 space-y-4 min-w-0">
+          {bo5View === "budget" && (
+          <div className="bento-card rounded-2xl p-3 sm:p-3.5 max-w-full overflow-x-auto">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
               <div>
                 <h2 className="font-display text-[15px] font-bold text-[#0F172A]">
                   {ourTeam.team_name} — 5-Game Lane Budget
@@ -1001,7 +1053,7 @@ export function Bo5SeriesPlanner({
                 <p className="text-[11.5px] text-[#64748B]">
                   Click any cell to swap, or jump into Game k with prior games burned ·{" "}
                   <span className="font-mono text-[10.5px]">
-                    <strong className="text-[#B45309]">DENY</strong> = early burn ·{" "}
+                    <strong className="text-[#B45309]">STEAL</strong> = early burn to deny opp ·{" "}
                     <strong className="text-[#6D28D9]">SAVE</strong> = G4–5 anchor ·{" "}
                     <strong className="text-[#475569]">SPEND</strong> = stage staple
                   </span>
@@ -1014,7 +1066,7 @@ export function Bo5SeriesPlanner({
 
             <div className="min-w-[640px]">
               {/* Compact Single-Row Column Headers (Game 1..5) */}
-              <div className="grid grid-cols-[118px_repeat(5,1fr)] gap-2 mb-2">
+              <div className="grid grid-cols-[118px_repeat(5,1fr)] gap-1.5 mb-1.5">
                 <div className="font-mono text-[10px] uppercase tracking-wider text-[#64748B] self-end pb-1">
                   Lane / Starter
                 </div>
@@ -1047,15 +1099,15 @@ export function Bo5SeriesPlanner({
                   return (
                     <div
                       key={gp.gameNumber}
-                      className={`studio-tile flex flex-col gap-1 rounded-xl px-2 py-1.5 ${stageEdgeCls}`}
+                      className={`studio-tile min-w-0 overflow-hidden flex flex-col gap-1 rounded-xl px-1.5 py-1.5 ${stageEdgeCls}`}
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="inline-flex items-center gap-1 font-broadcast text-[15px] font-bold uppercase tracking-wide text-white leading-none">
+                      <div className="flex items-center justify-between gap-1 min-w-0">
+                        <span className="inline-flex items-center gap-0.5 font-broadcast text-[14px] font-bold uppercase tracking-wide text-white leading-none shrink-0">
                           <span>G{gp.gameNumber}</span>
                           {gi === 4 && (
                             <span
                               title="Game 5 Decider (Silver Scrapes — 40 prior picks burned)"
-                              className="rounded bg-[#F43F5E]/20 px-1 py-px font-mono text-[8px] font-bold tracking-wider text-[#FDA4AF] cursor-help"
+                              className="rounded bg-[#F43F5E]/20 px-1 py-px font-mono text-[7.5px] font-bold tracking-wider text-[#FDA4AF] cursor-help"
                             >
                               FINAL
                             </span>
@@ -1065,7 +1117,7 @@ export function Bo5SeriesPlanner({
                           type="button"
                           onClick={() => handleLaunchGame(gp.gameNumber)}
                           title={`Open Game ${gp.gameNumber} in Live Draft (${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)}) with Games 1–${gp.gameNumber - 1} auto-burned`}
-                          className="tactical-btn inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#38BDF8]/55 bg-[#38BDF8]/22 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
+                          className="tactical-btn inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 rounded-full border border-[#38BDF8]/55 bg-[#38BDF8]/22 px-1.5 py-0.5 text-[9.5px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
                         >
                           <Play className="h-2.5 w-2.5 fill-current shrink-0" />
                           <span>Draft</span>
@@ -1137,17 +1189,17 @@ export function Bo5SeriesPlanner({
               </div>
 
               {/* 5 Compact Lane Rows (ALL 5 Lanes fit above the fold on 1440×900!) */}
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 {ROLES.map((r) => {
                   const ourPl = activeOurLineup[r];
                   const oppPl = activeOppLineup[r];
                   return (
                     <div
                       key={r}
-                      className="grid grid-cols-[118px_repeat(5,1fr)] gap-2 items-stretch"
+                      className="grid grid-cols-[118px_repeat(5,1fr)] gap-1.5 items-stretch"
                     >
                       {/* Lane Label */}
-                      <div className="studio-tile rounded-xl px-2.5 py-1.5 flex flex-col justify-center">
+                      <div className="studio-tile rounded-xl px-2.5 py-1 flex flex-col justify-center">
                         <div className="flex items-center justify-between gap-1">
                           <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#38BDF8]">
                             {roleLabel(r, locale)}
@@ -1182,7 +1234,7 @@ export function Bo5SeriesPlanner({
                           editingCell.role === r;
 
                         return (
-                          <div key={gp.gameNumber} className="flex flex-col gap-1">
+                          <div key={gp.gameNumber} className="flex flex-col gap-0.5">
                             {/* Our Pick Slot */}
                             <button
                               type="button"
@@ -1191,7 +1243,7 @@ export function Bo5SeriesPlanner({
                                 setEditingCell({ gameIdx: gi, side: "our", role: r });
                                 setPickerSearch("");
                               }}
-                              className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left cursor-pointer ${
+                              className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-1 text-left cursor-pointer ${
                                 isEditingOur
                                   ? "border-[#38BDF8] bg-[#38BDF8]/18 shadow-[0_0_20px_-6px_rgba(56,189,248,0.6)]"
                                   : cellIssue?.severity === "error"
@@ -1232,7 +1284,11 @@ export function Bo5SeriesPlanner({
                                                 : "bg-white/[0.08] text-[#94A3B8]"
                                           }`}
                                         >
-                                          {allocTag.tag === "save_g45" ? "SAVE" : allocTag.label}
+                                          {allocTag.tag === "deny"
+                                            ? "STEAL"
+                                            : allocTag.tag === "save_g45"
+                                              ? "SAVE"
+                                              : allocTag.label}
                                         </span>
                                       ) : null}
                                     </div>
@@ -1253,7 +1309,7 @@ export function Bo5SeriesPlanner({
                                   setEditingCell({ gameIdx: gi, side: "opp", role: r });
                                   setPickerSearch("");
                                 }}
-                                className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-1 text-left cursor-pointer ${
+                                className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-0.5 text-left cursor-pointer ${
                                   isEditingOpp
                                     ? "border-[#F43F5E] bg-[#F43F5E]/15"
                                     : "border-white/[0.06] bg-white/[0.02] hover:border-white/20"
@@ -1379,8 +1435,10 @@ export function Bo5SeriesPlanner({
               </StageReveal>
             )}
           </div>
+          )}
 
-          {/* Paket 2 + Package C: Deterministic N=2,000 Web Worker Monte Carlo Pool Erosion (G1->G5) + Weekly 4-Champ Scrim Rx */}
+          {/* Paket 2 + Package C: 2,000-Series Pool Erosion (G1->G5) + Weekly 4-Champ Scrim Rx */}
+          {bo5View === "sim" && (
           <div
             className="bento-card rounded-[28px] p-6 space-y-5"
             data-testid="bo5-monte-carlo-scrim-section"
@@ -1393,14 +1451,17 @@ export function Bo5SeriesPlanner({
                   <div className="flex items-center gap-2">
                     <Activity className="h-4 w-4 text-[#38BDF8]" />
                     <h2 className="font-display text-[17px] font-bold text-white">
-                      Monte Carlo Pool Erosion (G1 → G5)
+                      Series Pool Erosion (G1 → G5)
                     </h2>
-                    <span className="rounded-full border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums">
-                      N={monteCarloErosion.simulations.toLocaleString("en-US")} · {mcWorkerActive ? "Web Worker" : "Seeded"}
+                    <span
+                      title="Deterministic Mulberry32 Monte Carlo Web Worker engine"
+                      className="rounded-full border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums"
+                    >
+                      {monteCarloErosion.simulations.toLocaleString("en-US")} Series · {mcWorkerActive ? "Live Worker" : "Seeded"}
                     </span>
                   </div>
                   <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-                    Deterministic Mulberry32 Hard Fearless simulation of {ourTeam.team_name}&apos;s remaining 3+g comfort pool (median + P10–P90 band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
+                    Simulates 2,000 Hard Fearless series to forecast {ourTeam.team_name}&apos;s remaining 3+g comfort picks (median + 10th–90th percentile band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
                   </p>
                 </div>
 
@@ -1863,8 +1924,11 @@ export function Bo5SeriesPlanner({
               </div>
             </div>
           </div>
+          )}
 
-          {/* Interactive 3-Ban Role Pinch Stress Test (V7.1 Phase 2) */}
+          {/* Interactive 3-Ban Role Pinch Stress Test + Pool Cliffs (V7.1 Phase 2) */}
+          {bo5View === "pinch" && (
+          <>
           <div className="bento-card rounded-[28px] p-6 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
@@ -2157,6 +2221,31 @@ export function Bo5SeriesPlanner({
                   )}
                 </div>
               </div>
+
+              {/* 2nd-Order Counter-Adaptation Watch ("What if the opponent sees this pinch coming?") */}
+              {pinchSide === "opp" && (() => {
+                const secondaryLane = Object.values(pinchSummaryByRole)
+                  .filter((p) => p.role !== activePinch.role)
+                  .sort((a, b) => a.survivingComfort.length - b.survivingComfort.length)[0];
+                const protectedPick = activePinch.survivingComfort[0]?.champion;
+                return (
+                  <div
+                    data-testid="pinch-counter-adaptation"
+                    className="rounded-xl border border-amber-400/30 bg-amber-500/[0.08] px-3.5 py-2.5 text-[11.5px] text-amber-100 leading-snug"
+                  >
+                    <strong className="text-amber-300">Counter-Adaptation Watch:</strong>{" "}
+                    If {oppTeam.team_name} anticipates this {roleLabel(activePinch.role, locale)} pinch and claims{" "}
+                    <strong>First Selection (B1/FP1)</strong> in Game {pinchGame} to blind-lock{" "}
+                    <strong className="text-white">
+                      {protectedPick ?? `${activePinch.playerName}'s top comfort`}
+                    </strong>
+                    ,
+                    {secondaryLane
+                      ? ` pivot your Phase-1 bans onto ${secondaryLane.playerName} (${roleLabel(secondaryLane.role, locale)} — ${secondaryLane.survivingComfort.length} comfort left).`
+                      : " shift Phase-1 bans to their secondary carry lane."}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -2271,6 +2360,8 @@ export function Bo5SeriesPlanner({
               })}
             </div>
           </div>
+          </>
+          )}
         </div>
 
         {/* Right 4 Cols: Sticky Real-Time Fearless Draft Linter + Compact Series Summary */}

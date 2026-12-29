@@ -1,6 +1,6 @@
 "use client";
 
-import React, { memo, useMemo, useState } from "react";
+import React, { memo, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ChevronDown, Clock, Layers, ShieldAlert, TrendingUp } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
 import { RiftMacroMap } from "../RiftMacroMap";
@@ -57,6 +57,7 @@ interface IntelTabsProps {
   oppRoleRes: TeamRoleResolution;
   top5Pct?: string;
   winLogLoss?: string;
+  externalOpenRequest?: { nonce: number; tab: "comp" | "win" | "ban" } | null;
   model: DraftModelBundle;
   locale: Locale;
 }
@@ -82,12 +83,24 @@ export const IntelTabs = memo(function IntelTabs({
   oppRoleRes,
   top5Pct = "54.84",
   winLogLoss = "0.6380",
+  externalOpenRequest = null,
   model,
   locale,
 }: IntelTabsProps) {
   const [expanded, setExpanded] = useState(false);
   const [lowerTab, setLowerTab] = useState<"comp" | "win" | "ban">("comp");
   const [rofsSelector, setRofsSelector] = useState<"us" | "opp">("us");
+
+  useEffect(() => {
+    if (!externalOpenRequest || externalOpenRequest.nonce === 0) return;
+    setExpanded(true);
+    setLowerTab(externalOpenRequest.tab);
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById("live-deep-tactical-intel")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, [externalOpenRequest]);
 
   const rofsMinimax = useMemo(
     () =>
@@ -131,7 +144,7 @@ export const IntelTabs = memo(function IntelTabs({
   const alertCount = duoThreats.length + oppBanDiagnoses.length;
 
   return (
-    <div className="bento-card rounded-[24px] overflow-hidden">
+    <div id="live-deep-tactical-intel" className="scroll-mt-20 bento-card rounded-[24px] overflow-hidden">
       {/* Accordion Header Bar */}
       <button
         type="button"

@@ -6,6 +6,7 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Crosshair,
   Flame,
   Layers,
@@ -21,7 +22,11 @@ import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
 import { ScrimIntelBar } from "./ScrimIntelBar";
 import { AiCallCard } from "./cockpit/AiCallCard";
-import { ChampionGrid } from "./cockpit/ChampionGrid";
+import {
+  ChampionGrid,
+  type GridSortMode,
+  type HoverWinPreview,
+} from "./cockpit/ChampionGrid";
 import { IntelTabs } from "./cockpit/IntelTabs";
 import { OpponentLockInCard } from "./cockpit/OpponentLockInCard";
 import { PickColumn } from "./cockpit/PickColumn";
@@ -268,6 +273,11 @@ export function DraftCockpitView({
   const [compareLeft, setCompareLeft] = useState<DraftBranchId | "live">("A");
   const [compareRight, setCompareRight] = useState<DraftBranchId | "live">("live");
   const [auditOpen, setAuditOpen] = useState(initialAuditOpen);
+  const [gridSortMode, setGridSortMode] = useState<GridSortMode>("patch");
+  const [intelOpenReq, setIntelOpenReq] = useState<{
+    nonce: number;
+    tab: "comp" | "win" | "ban";
+  } | null>(null);
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [scrimPanelOpen, setScrimPanelOpen] = useState(false);
   const [scenarioBarOpen, setScenarioBarOpen] = useState(false);
@@ -2114,6 +2124,15 @@ export function DraftCockpitView({
     };
 
     if (!q) {
+      if (gridSortMode === "patch") {
+        // Stable fixed coordinates across turns & phases: champions NEVER jump under the coach's cursor!
+        return [...coachFiltered].sort(
+          (a, b) => b.patch_presence - a.patch_presence || a.name.localeCompare(b.name)
+        );
+      }
+      if (gridSortMode === "alpha") {
+        return [...coachFiltered].sort((a, b) => a.name.localeCompare(b.name));
+      }
       return [...coachFiltered].sort((a, b) => {
         const aUn = unavailable.has(a.name) ? 1 : 0;
         const bUn = unavailable.has(b.name) ? 1 : 0;
@@ -2141,6 +2160,7 @@ export function DraftCockpitView({
     roleScopedChampions,
     roleFilter,
     coachFilter,
+    gridSortMode,
     ourLineup,
     oppLineup,
     gridTargetLineup,
@@ -2151,6 +2171,135 @@ export function DraftCockpitView({
     searchText,
     unavailable,
   ]);
+
+  // Live pre-click hover Win% & composition preview (answers Next-Level spec directly on cursor hover!)
+  const getHoverWinPreview = useCallback(
+    (champ: string): HoverWinPreview | null => {
+      if (isDraftComplete || !activeSlot || unavailable.has(champ)) return null;
+      const cm = model.champions[champ];
+      if (!cm) return null;
+
+      if (activeSlot.type === "ban") {
+        const hit = enrichedDisplayedSuggestions.find((s) => s.champion === champ);
+        if (isOurTurn && hit?.twoPly) {
+          const ev = hit.twoPly.expectedDeltaPp;
+          return {
+            deltaPct: ev,
+            label: `If banned: ${ev >= 0 ? "+" : ""}${ev.toFixed(1)}% EV`,
+            tag: hit.twoPly.worstReplyChamp ? `Opp → ${hit.twoPly.worstReplyChamp}` : undefined,
+            tone: ev >= 0.3 ? "pos" : ev <= -0.3 ? "neg" : "neutral",
+          };
+        }
+        // Check target team starter pool threat
+        const bestTarget = ROLES.map((r) => {
+          const pl = waitingLineup[r];
+          const p = pl?.pool?.find((e) => e.champion === champ && e.games >= 1);
+          return p ? { player: pl.player_name, wr: Math.round(p.raw_wr * 100), games: p.games } : null;
+        })
+          .filter((x): x is NonNullable<typeof x> => x !== null)
+          .sort((a, b) => b.games - a.games)[0];
+        if (bestTarget) {
+          return {
+            deltaPct: 0,
+            label: `Denies ${bestTarget.player} (${bestTarget.wr}% · ${bestTarget.games}g)`,
+            tone: bestTarget.wr >= 55 && bestTarget.games >= 2 ? "pos" : "neutral",
+          };
+        }
+        // Warn if banning our own team's proven comfort pick
+        if (isOurTurn) {
+          const ownComfort = ROLES.map((r) => {
+            const pl = ourLineup[r];
+            const p = pl?.pool?.find((e) => e.champion === champ && e.games >= 3 && e.raw_wr >= 0.5);
+            return p ? { player: pl.player_name, wr: Math.round(p.raw_wr * 100), games: p.games } : null;
+          })
+            .filter((x): x is NonNullable<typeof x> => x !== null)
+            .sort((a, b) => b.games - a.games)[0];
+          if (ownComfort) {
+            return {
+              deltaPct: -0.5,
+              label: `Own comfort: ${ownComfort.player} (${ownComfort.games}g · ${ownComfort.wr}%)`,
+              tone: "neg",
+            };
+          }
+        }
+        const metaPct = Math.round((cm.patch_presence ?? 0) * 100);
+        return {
+          deltaPct: 0,
+          label: `Meta ban · ${metaPct}% presence`,
+          tone: "neutral",
+        };
+      }
+
+      // PICK TURN: compute exact marginal live Win% shift from adding (or replacing into) this slot
+      const replacedChamp = actions[activeIdx];
+      const baseOurPicks = replacedChamp ? ourPicks.filter((c) => c !== replacedChamp) : ourPicks;
+      const baseOppPicks = replacedChamp ? oppPicks.filter((c) => c !== replacedChamp) : oppPicks;
+      const nextOurPicks = isOurTurn ? [...baseOurPicks, champ] : baseOurPicks;
+      const nextOppPicks = isOurTurn ? baseOppPicks : [...baseOppPicks, champ];
+      const nextEdge = computeEloDeconfoundedDraftEdge({
+        ourTeam,
+        oppTeam,
+        ourLineup,
+        oppLineup,
+        ourMapSide,
+        ourIsFirstPick,
+        ourPicks: nextOurPicks,
+        oppPicks: nextOppPicks,
+        ourRoleOverrides: activeOurRoleOverrides,
+        oppRoleOverrides: activeOppRoleOverrides,
+        burnedFearless: burnedSet,
+        comfortSlider,
+        model,
+        locale,
+        gameNumber,
+      });
+      const deltaPct = Number(((nextEdge.projectedProb - draftEdge.projectedProb) * 100).toFixed(1));
+      const tags: string[] = [];
+      if (cm.is_tank || (cm.frontline ?? 0) >= 2.5) tags.push("+Frontline");
+      else if (cm.damage === "AP" && draftEdge.compDiagnostics.ourDamageSplit.ap === 0 && isOurTurn) {
+        tags.push("+AP Threat");
+      } else if ((cm.engage ?? 0) >= 2.5) {
+        tags.push("+Engage");
+      }
+      if (deltaPct <= -3.0 && isOurTurn) {
+        tags.unshift("Off-role / Comp risk");
+      }
+      const prefix = isOurTurn ? "If picked" : "If enemy picks";
+      return {
+        deltaPct,
+        label: `${prefix}: ${deltaPct >= 0 ? "+" : ""}${deltaPct.toFixed(1)}% Win`,
+        tag: tags[0],
+        tone: deltaPct >= 0.2 ? "pos" : deltaPct <= -0.2 ? "neg" : "neutral",
+      };
+    },
+    [
+      isDraftComplete,
+      activeSlot,
+      activeIdx,
+      actions,
+      unavailable,
+      model,
+      enrichedDisplayedSuggestions,
+      isOurTurn,
+      waitingLineup,
+      ourPicks,
+      oppPicks,
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      ourMapSide,
+      ourIsFirstPick,
+      activeOurRoleOverrides,
+      activeOppRoleOverrides,
+      burnedSet,
+      comfortSlider,
+      locale,
+      gameNumber,
+      draftEdge.projectedProb,
+      draftEdge.compDiagnostics.ourDamageSplit.ap,
+    ]
+  );
 
   const { ourSlotsBans, ourSlotsPicks, oppSlotsBans, oppSlotsPicks } = useMemo(() => {
     const indexed = schedule.map((s, i) => ({ s, i }));
@@ -3147,7 +3296,35 @@ export function DraftCockpitView({
             locale={locale}
           />
 
-          {/* Compact 1-line Quick-Peek Jump Strip for Live Opp Read & Role Priority (zero scroll hide, zero lost features!) */}
+          <ChampionGrid
+            roleFilter={roleFilter}
+            onRoleFilterChange={setRoleFilter}
+            gridSortMode={gridSortMode}
+            onGridSortModeChange={setGridSortMode}
+            coachFilter={coachFilter}
+            onCoachFilterChange={setCoachFilter}
+            coachFilterCounts={coachFilterCounts}
+            searchText={searchText}
+            onSearchTextChange={setSearchText}
+            searchInputRef={searchInputRef}
+            comfortSlider={comfortSlider}
+            onComfortSliderChange={setComfortSlider}
+            filteredChampions={filteredChampions}
+            unavailable={unavailable}
+            burnedGameByChamp={burnedGameByChamp}
+            burnedFearless={burnedFearless}
+            activeRoster={gridTargetLineup}
+            openRoleProbs={gridTargetOpenRoles}
+            isBanTurn={isBanTurnNow}
+            isDraftComplete={isDraftComplete}
+            onLockChampion={handleGridLockChampion}
+            getHoverWinPreview={getHoverWinPreview}
+            top5Pct={top5Pct}
+            model={model}
+            locale={locale}
+          />
+
+          {/* Compact 1-line Quick-Peek Jump Strip placed BELOW ChampionGrid so the grid never shifts downward mid-draft */}
           {(oppLockInIntel || rolePriorityReport) && (
             <div className="flex flex-wrap items-center gap-1.5 px-0.5 text-[11px]" data-quick-peek-strip="true">
               {oppLockInIntel && (
@@ -3189,31 +3366,6 @@ export function DraftCockpitView({
               )}
             </div>
           )}
-
-          <ChampionGrid
-            roleFilter={roleFilter}
-            onRoleFilterChange={setRoleFilter}
-            coachFilter={coachFilter}
-            onCoachFilterChange={setCoachFilter}
-            coachFilterCounts={coachFilterCounts}
-            searchText={searchText}
-            onSearchTextChange={setSearchText}
-            searchInputRef={searchInputRef}
-            comfortSlider={comfortSlider}
-            onComfortSliderChange={setComfortSlider}
-            filteredChampions={filteredChampions}
-            unavailable={unavailable}
-            burnedGameByChamp={burnedGameByChamp}
-            burnedFearless={burnedFearless}
-            activeRoster={gridTargetLineup}
-            openRoleProbs={gridTargetOpenRoles}
-            isBanTurn={isBanTurnNow}
-            isDraftComplete={isDraftComplete}
-            onLockChampion={handleGridLockChampion}
-            top5Pct={top5Pct}
-            model={model}
-            locale={locale}
-          />
         </div>
 
         {/* RIGHT 3 COLS: Opponent Picks + Bans */}
@@ -3259,6 +3411,79 @@ export function DraftCockpitView({
           model={model}
           locale={locale}
         />
+      </div>
+
+      {/* ================= 2A-1. ALWAYS-VISIBLE LIVE MACRO & JUNGLE READ STRIP (ZERO GRID SHIFT!) ================= */}
+      <div
+        data-testid="live-macro-strip"
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-[11.5px] transition-colors ${
+          liveMacro.conditionedOnJungler
+            ? "obsidian-stage border-[#10B981]/45 !text-[#E2E8F0]"
+            : "border-[#E2E5EC] bg-[#F8F9FB] text-[#334155]"
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide shrink-0 ${
+              liveMacro.conditionedOnJungler
+                ? "border-[#10B981]/50 bg-[#10B981]/20 text-[#6EE7B7]"
+                : "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+            }`}
+          >
+            <Compass className="h-3 w-3 shrink-0" />
+            <span>
+              {liveMacro.conditionedOnJungler
+                ? `Jungle Lock · ${liveMacro.conditionedOnJungler} (${oppMapSide === "blue" ? "Blue" : "Red"}, n=${liveMacro.junglerSampleN})`
+                : `Live Macro · ${oppTeam.team_name}${
+                    liveMacro.mapSideConditioned
+                      ? ` (${liveMacro.mapSideConditioned === "blue" ? "Blue" : "Red"})`
+                      : ""
+                  }`}
+            </span>
+          </span>
+          <span className="tabular-nums">
+            <strong className={liveMacro.conditionedOnJungler ? "text-white" : "text-[#0F172A]"}>
+              {Math.round(liveMacro.startTopProb * 100)}% Top-start
+            </strong>
+            {liveMacro.primaryGankLane && (
+              <>
+                {" → 1st Gank "}
+                <strong className={liveMacro.conditionedOnJungler ? "text-[#7DD3FC]" : "text-[#1D4ED8]"}>
+                  {roleLabel(liveMacro.primaryGankLane, locale)}
+                </strong>
+              </>
+            )}
+          </span>
+          <span className="opacity-35 hidden sm:inline">·</span>
+          <span className="tabular-nums">
+            {oppTeam.has_2026 === false ? "6:00" : "8:00"} Grubs{" "}
+            <strong className={liveMacro.conditionedOnJungler ? "text-white" : "text-[#0F172A]"}>
+              {Math.round(liveMacro.grubsProb * 100)}%
+            </strong>{" "}
+            vs Drake{" "}
+            <strong className={liveMacro.conditionedOnJungler ? "text-white" : "text-[#0F172A]"}>
+              {Math.round(liveMacro.drakeProb * 100)}%
+            </strong>
+          </span>
+          <span className="opacity-35 hidden md:inline">·</span>
+          <span className="hidden md:inline tabular-nums">
+            Plates →{" "}
+            <strong className={liveMacro.conditionedOnJungler ? "text-white" : "text-[#0F172A]"}>
+              {liveMacro.strongPlateLane.toUpperCase()}
+            </strong>
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setIntelOpenReq({ nonce: Date.now(), tab: "comp" })}
+          className={`tactical-btn shrink-0 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+            liveMacro.conditionedOnJungler
+              ? "border-[#38BDF8]/45 bg-[#38BDF8]/15 text-[#7DD3FC] hover:bg-[#38BDF8]/25"
+              : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]"
+          }`}
+        >
+          <span>2D Rift Map →</span>
+        </button>
       </div>
 
       {/* ================= 2A-2. FULL-WIDTH 2-COLUMN LIVE READ ROW (OPP PICK READ + ROLE PRIORITY) ================= */}
@@ -3364,6 +3589,7 @@ export function DraftCockpitView({
         oppRoleRes={oppRoleRes}
         top5Pct={top5Pct}
         winLogLoss={winLogLoss}
+        externalOpenRequest={intelOpenReq}
         model={model}
         locale={locale}
       />

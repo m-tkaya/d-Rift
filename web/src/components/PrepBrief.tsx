@@ -400,9 +400,9 @@ export function PrepBrief({
   }, [briefItems]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* ================= 1. DRAMATIC OBSIDIAN CINEMATIC MATCHUP STAGE ================= */}
-      <section className="obsidian-stage relative overflow-hidden rounded-2xl px-4 py-3.5 sm:px-6 sm:py-4">
+      <section className="obsidian-stage relative overflow-hidden rounded-2xl px-4 py-2.5 sm:px-5 sm:py-3">
         <div aria-hidden="true" className="broadcast-hero-beam pointer-events-none absolute inset-x-0 top-0 z-20 h-[2px]" />
         {heroChamp && (
           <ChampSplashBackdrop
@@ -413,7 +413,7 @@ export function PrepBrief({
           />
         )}
 
-        <div className="relative z-10 space-y-2.5">
+        <div className="relative z-10 space-y-2">
           {/* Quick Preset Matchup Pills + Patch Version */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -502,8 +502,8 @@ export function PrepBrief({
             transitionKey={`${ourTeam.team_id}-${oppTeam.team_id}`}
             className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
           >
-            <div className="space-y-1.5 min-w-0">
-              <h1 className="font-broadcast text-[30px] sm:text-[38px] font-extrabold uppercase tracking-[-0.015em] text-white leading-[0.98]">
+            <div className="space-y-1 min-w-0">
+              <h1 className="font-broadcast text-[26px] sm:text-[33px] font-extrabold uppercase tracking-[-0.015em] text-white leading-[0.98]">
                 <span>{ourTeam.team_name}</span>{" "}
                 <span className="text-[#64748B] font-semibold px-1 text-[0.65em] align-middle">VS</span>{" "}
                 <span className="text-[#F8FAFC]">{oppTeam.team_name}</span>
@@ -620,12 +620,12 @@ export function PrepBrief({
         data-tour="prep-gameplan"
         className="scroll-mt-24 bento-card rounded-2xl overflow-hidden"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEF0F4] px-5 py-2.5 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#EEF0F4] px-5 py-2 sm:px-6">
           <div>
-            <h2 className="font-display text-[20px] font-extrabold tracking-[-0.02em] text-[#0F172A]">
+            <h2 className="font-display text-[18px] font-extrabold tracking-[-0.02em] text-[#0F172A]">
               {t(locale, "prep_gameplan_title")}
             </h2>
-            <p className="mt-0.5 text-[12.5px] text-[#64748B]">
+            <p className="text-[12px] text-[#64748B]">
               {t(locale, "prep_gameplan_sub")}
             </p>
           </div>
@@ -761,11 +761,11 @@ export function PrepBrief({
             return (
               <div
                 key={item.kind}
-                className="flex flex-col md:flex-row md:items-center justify-between gap-3 px-5 py-2.5 sm:px-6 broadcast-row-hover transition-colors"
+                className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 px-5 py-2 sm:px-6 broadcast-row-hover transition-colors"
               >
-                <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
                   {/* Category Tag + Avatars */}
-                  <div className="flex flex-col items-start gap-2 shrink-0 w-[108px] sm:w-[116px]">
+                  <div className="flex flex-col items-start gap-1.5 shrink-0 w-[108px] sm:w-[116px]">
                     <span
                       className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10.5px] font-bold tracking-wide ${style.pillCls}`}
                     >
@@ -814,14 +814,14 @@ export function PrepBrief({
 
                   {/* Plain-Language Call */}
                   <div className="min-w-0 flex-1 max-w-[68ch]">
-                    <h3 className="text-[15px] font-bold text-[#0F172A] leading-snug">
+                    <h3 className="text-[14.5px] font-bold text-[#0F172A] leading-snug">
                       {item.headline}
                     </h3>
-                    <p className="mt-1 text-[13px] text-[#475569] leading-relaxed">
+                    <p className="mt-0.5 text-[12.5px] text-[#475569] leading-snug">
                       {item.detail}
                     </p>
                     {item.kind === "ban" && item.fallbacks && item.fallbacks.length > 0 && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wide text-[#64748B]">
                           Likely backups when {item.fallbacks[0].forChampion} is gone
                           {!isSelfScout && (

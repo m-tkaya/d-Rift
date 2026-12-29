@@ -63,6 +63,8 @@ from .online_draft_history import OnlineDraftHistory
 from .policy_core import (
     BAN1_V4_FEATURES,
     BAN2_V4_FEATURES,
+    PICK1_V4_FEATURES,
+    PICK2_V4_FEATURES,
     PICK_V4_FEATURES,
     POLICY_WEIGHTS,
     _softmax,
@@ -641,7 +643,7 @@ def run_models_and_walkforward_backtest(
     ban_rerank_2026: list[dict[str, Any]] = []
 
     # Fair non-strawman baseline feature subsets (strictly fitted on past splits only!)
-    patch_meta_feats = {
+    patch_meta_feats_base = {
         "pick_meta_pick_lin_w",
         "pick_meta_pick_log_w",
         "pick_meta_pres_lin_w",
@@ -660,12 +662,22 @@ def run_models_and_walkforward_backtest(
         "ban2_meta_ban_log_w",
         "ban2_meta_pres_log_w",
     }
-    patch_meta_open_role_feats = patch_meta_feats | {"pick_role_log_w", "ban2_role_log_w"}
+    patch_meta_feats = set(patch_meta_feats_base)
+    for _pf in patch_meta_feats_base:
+        if _pf.startswith("pick_"):
+            patch_meta_feats.add(_pf.replace("pick_", "pick1_", 1))
+            patch_meta_feats.add(_pf.replace("pick_", "pick2_", 1))
+    patch_meta_open_role_feats = patch_meta_feats | {
+        "pick_role_log_w",
+        "pick1_role_log_w",
+        "pick2_role_log_w",
+        "ban2_role_log_w",
+    }
 
-    # Strictly causal 3-stage FISTA Softmax L2 fitting pools (zero future leakage!)
-    fit_pool_pre_val: dict[str, list[tuple[np.ndarray, int]]] = {"pick": [], "ban1": [], "ban2": []}
-    fit_pool_val_h2: dict[str, list[tuple[np.ndarray, int]]] = {"pick": [], "ban1": [], "ban2": []}
-    fit_pool_2026: dict[str, list[tuple[np.ndarray, int]]] = {"pick": [], "ban1": [], "ban2": []}
+    # Strictly causal 3-stage FISTA Softmax L2 fitting pools (V4.3 Phase-Split Pick1/Pick2 + Ban1/Ban2, zero future leakage!)
+    fit_pool_pre_val: dict[str, list[tuple[np.ndarray, int]]] = {"pick1": [], "pick2": [], "ban1": [], "ban2": []}
+    fit_pool_val_h2: dict[str, list[tuple[np.ndarray, int]]] = {"pick1": [], "pick2": [], "ban1": [], "ban2": []}
+    fit_pool_2026: dict[str, list[tuple[np.ndarray, int]]] = {"pick1": [], "pick2": [], "ban1": [], "ban2": []}
     weights_val_2025: Optional[dict] = None
     weights_holdout_2026: Optional[dict] = None
     weights_meta_fit_2025: Optional[dict] = None
@@ -673,7 +685,7 @@ def run_models_and_walkforward_backtest(
     weights_meta_role_2025: Optional[dict] = None
     weights_meta_role_2026: Optional[dict] = None
     gbdt_holdout_2026: Optional[dict] = None
-    gbdt_best_n: dict[str, int] = {"pick": 0, "ban1": 0, "ban2": 0}
+    gbdt_best_n: dict[str, int] = {"pick1": 0, "pick2": 0, "ban1": 0, "ban2": 0}
     gbdt_val_summary: dict[str, Any] = {}
     v42_linear_2026_recs: list[dict[str, Any]] = []
 
@@ -683,15 +695,16 @@ def run_models_and_walkforward_backtest(
         w_dict: dict[str, float],
         *,
         fixed_n: Optional[dict] = None,
-        max_trees: int = 20,
-        lr: float = 0.12,
+        max_trees: int = 40,
+        lr: float = 0.08,
         top_k: int = 40,
     ) -> tuple[dict[str, Any], dict[str, int], dict[str, Any]]:
         out: dict[str, Any] = {"lr": lr, "top_k": top_k}
         chosen_n: dict[str, int] = {}
         summary: dict[str, Any] = {}
         for bkey, fnames in (
-            ("pick", PICK_V4_FEATURES),
+            ("pick1", PICK1_V4_FEATURES),
+            ("pick2", PICK2_V4_FEATURES),
             ("ban1", BAN1_V4_FEATURES),
             ("ban2", BAN2_V4_FEATURES),
         ):
@@ -716,7 +729,7 @@ def run_models_and_walkforward_backtest(
                 lr=lr,
                 n_bins=10,
                 top_k_rerank=top_k,
-                patience=5,
+                patience=6,
             )
             out[bkey] = trees_b
             chosen_n[bkey] = bn
@@ -732,7 +745,8 @@ def run_models_and_walkforward_backtest(
         merged = dict(POLICY_WEIGHTS) if allowed_feats is None else {k: 0.0 for k in POLICY_WEIGHTS}
         merged["policy_temperature"] = 1.0
         bucket_spec = (
-            ("pick", PICK_V4_FEATURES),
+            ("pick1", PICK1_V4_FEATURES),
+            ("pick2", PICK2_V4_FEATURES),
             ("ban1", BAN1_V4_FEATURES),
             ("ban2", BAN2_V4_FEATURES),
         )
@@ -750,6 +764,12 @@ def run_models_and_walkforward_backtest(
                 for fn_item, wv_item in zip(fnames, w_fit):
                     if allowed_feats is None or fn_item in allowed_feats:
                         merged[fn_item] = round(max(0.0, float(wv_item)), 4)
+        # Keep legacy pick_* keys populated as average of fitted pick1_/pick2_ for graceful backwards compatibility
+        for pfn in PICK_V4_FEATURES:
+            k1 = pfn.replace("pick_", "pick1_", 1)
+            k2 = pfn.replace("pick_", "pick2_", 1)
+            if allowed_feats is None or pfn in allowed_feats:
+                merged[pfn] = round(0.5 * (merged.get(k1, 0.0) + merged.get(k2, 0.0)), 4)
         return merged
 
     # Symmetrized 15-feature matrix (NO intercept col! intercept = 0.0 guaranteed!)
@@ -838,8 +858,8 @@ def run_models_and_walkforward_backtest(
                     [fit_pool_pre_val],
                     fit_pool_val_h2,
                     weights_val_2025,
-                    max_trees=20,
-                    lr=0.12,
+                    max_trees=40,
+                    lr=0.08,
                     top_k=40,
                 )
                 gbdt_holdout_2026, _, _ = _fit_v4_gbdt_bundle(
@@ -847,14 +867,14 @@ def run_models_and_walkforward_backtest(
                     None,
                     weights_holdout_2026,
                     fixed_n=gbdt_best_n,
-                    lr=0.12,
+                    lr=0.08,
                     top_k=40,
                 )
                 causal_temp_2026 = _fit_temperature_scale(
                     fit_pool_val_h2, weights_val_2025, val_gbdt=gbdt_h1_for_h2
                 )
             else:
-                gbdt_holdout_2026 = {"lr": 0.12, "top_k": 40, "pick": [], "ban1": [], "ban2": []}
+                gbdt_holdout_2026 = {"lr": 0.08, "top_k": 40, "pick1": [], "pick2": [], "ban1": [], "ban2": []}
                 causal_temp_2026 = 1.0
             weights_holdout_2026["policy_temperature"] = causal_temp_2026
 
@@ -902,7 +922,7 @@ def run_models_and_walkforward_backtest(
                 if true_ch not in avail:
                     avail.append(true_ch)
                 y_idx = avail.index(true_ch)
-                bkey = "pick" if act_type == "pick" else ("ban1" if seq_num <= 6 else "ban2")
+                bkey = ("pick1" if seq_num <= 12 else "pick2") if act_type == "pick" else ("ban1" if seq_num <= 6 else "ban2")
 
                 f_mat, f_names, opp_aff_step = hist.extract_v4_feature_matrix(
                     action_type=act_type,
@@ -969,7 +989,7 @@ def run_models_and_walkforward_backtest(
                                 )
                                 b_trees = (gbdt_holdout_2026 or {}).get(bkey) or []
                                 if b_trees:
-                                    gb_lr = float((gbdt_holdout_2026 or {}).get("lr", 0.12))
+                                    gb_lr = float((gbdt_holdout_2026 or {}).get("lr", 0.08))
                                     gb_topk = int((gbdt_holdout_2026 or {}).get("top_k", 40))
                                     n_av = len(avail)
                                     base_list = [float(x) for x in logits_v4]
@@ -1254,7 +1274,7 @@ def run_models_and_walkforward_backtest(
         gbdt_holdout_2026=gbdt_holdout_2026,
     )
 
-    # Fit final production V4.2 policy weights + Stage-2 Residual GBDT across all official games
+    # Fit final production V4.3 phase-split policy weights + Stage-2 Residual GBDT across all official games
     # using exact 2025-H2 selected tree counts (zero 2026 hyperparameter peeking!)
     prod_policy_weights = _fit_v4_policy_dict(
         [fit_pool_pre_val, fit_pool_val_h2, fit_pool_2026], l2_val=6.0
@@ -1265,7 +1285,7 @@ def run_models_and_walkforward_backtest(
         None,
         prod_policy_weights,
         fixed_n=gbdt_best_n,
-        lr=0.12,
+        lr=0.08,
         top_k=40,
     )
 
@@ -1308,7 +1328,7 @@ def run_models_and_walkforward_backtest(
     }
 
     return {
-        "model_version": "d-rift-v4.2-fista-gbdt-exact-parity",
+        "model_version": "d-rift-v4.3-phase-split-fista-gbdt-exact-parity",
         "policy_weights": prod_policy_weights,
         "policy_residual_gbdt": prod_policy_gbdt,
         "team_elos": {tid: round(hist.get_elo(tid), 1) for tid in hist.team_game_dts},

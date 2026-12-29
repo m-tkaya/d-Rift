@@ -167,9 +167,10 @@ export const PickColumn = memo(function PickColumn({
           </div>
         )}
         <span
-          className={`max-w-full truncate leading-tight ${
+          title={ch || s.label}
+          className={`max-w-full truncate px-0.5 leading-tight tracking-tight ${
             ch
-              ? "text-[9.5px] font-semibold text-[#475569]"
+              ? "text-[8.5px] font-semibold text-[#475569]"
               : "font-mono text-[9.5px] font-bold text-[#475569]"
           }`}
         >

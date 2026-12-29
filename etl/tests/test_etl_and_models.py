@@ -1386,21 +1386,22 @@ def test_v42_open_pick_pool_share_and_residual_gbdt_lift() -> None:
     mdl = json.loads((data_dir / "draft_model.json").read_text(encoding="utf-8"))
     val = json.loads((data_dir / "validation_report.json").read_text(encoding="utf-8"))
 
-    # 1. Compact Stage-2 Residual GBDT present and strictly < 12 KiB
+    # 1. Compact Stage-2 Phase-Split Residual GBDT present and strictly < 28 KiB
     gbdt = mdl.get("policy_residual_gbdt")
     assert isinstance(gbdt, dict), "Missing policy_residual_gbdt in draft_model.json"
     assert float(gbdt.get("lr", 0.0)) > 0.0
     assert int(gbdt.get("top_k", 0)) == 40
-    for bkey in ("pick", "ban1", "ban2"):
+    for bkey in ("pick1", "pick2", "ban1", "ban2"):
         assert isinstance(gbdt.get(bkey), list) and len(gbdt[bkey]) >= 10, (bkey, len(gbdt.get(bkey) or []))
     gbdt_bytes = len(json.dumps(gbdt, separators=(",", ":")).encode("utf-8"))
-    assert gbdt_bytes < 12 * 1024, f"policy_residual_gbdt too large: {gbdt_bytes} B"
+    assert gbdt_bytes < 28 * 1024, f"policy_residual_gbdt too large: {gbdt_bytes} B"
 
-    # 2. V4.2 features learned non-negative and active
+    # 2. V4.3 phase-split features learned non-negative and active
     pw = mdl["policy_weights"]
     for key in (
-        "pick_team_open_rate_w",
-        "pick_owner_pool_share_w",
+        "pick1_team_open_rate_w",
+        "pick1_owner_pool_share_w",
+        "pick2_owner_pool_share_w",
         "ban1_owner_pool_share_w",
         "ban1_series_ban_recency_w",
         "ban2_owner_pool_share_w",

@@ -16,7 +16,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
 
     await expect(page.locator("h1")).toContainText(/Bo5|Series Plan/i);
     await expect(page.getByTestId("bo5-exec-strip")).toBeVisible();
-    await expect(page.getByTestId("bo5-exec-strip")).toContainText(/MC \d+→\d+/);
+    await expect(page.getByTestId("bo5-exec-strip")).toContainText(/G1→G5 Pool \d+→\d+/);
     const lanes = ["TOP", "JGL", "MID", "BOT", "SUP"];
     const laneHeaders = page.locator("main").locator("div.grid.grid-cols-\\[118px_repeat\\(5\\,1fr\\)\\].items-stretch");
     await expect(laneHeaders).toHaveCount(5);
@@ -50,11 +50,17 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(page.locator("main")).toContainText("50/50");
     await expect(page.locator("main")).toContainText("0 Err");
 
-    // Monte Carlo Pool Erosion (G1 -> G5) SVG + Web Worker execution + Elo-linked P(G4) / P(G5)
+    // Verify Role Pinch & Pool Cliff tab + 2nd-Order Counter-Adaptation Watch
+    await page.getByTestId("bo5-tab-pinch").click();
+    await expect(page.getByTestId("pinch-counter-adaptation")).toBeVisible();
+    await expect(page.getByTestId("pinch-counter-adaptation")).toContainText("Counter-Adaptation Watch");
+
+    // Switch to Pool Erosion & Scrim Plan tab -> Monte Carlo SVG + Web Worker + Elo-linked P(G4)/P(G5)
+    await page.getByTestId("bo5-tab-sim").click();
     const mcSection = page.getByTestId("bo5-monte-carlo-scrim-section");
     await expect(mcSection).toBeVisible();
     await expect(mcSection).toHaveAttribute("data-mc-runtime", "worker", { timeout: 6_000 });
-    await expect(mcSection).toContainText("N=2,000 · Web Worker");
+    await expect(mcSection).toContainText("2,000 Series · Live Worker");
     await expect(mcSection).toContainText(/P\(G4\)/);
     await expect(mcSection).toContainText(/P\(G5\)/);
 
@@ -188,6 +194,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
       });
     });
 
+    await page.getByTestId("bo5-tab-sim").click();
     const copyBtn = page.getByTestId("copy-scrim-plan-btn");
     await copyBtn.scrollIntoViewIfNeeded();
     await expect(copyBtn).toBeVisible();
@@ -208,7 +215,8 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
   }) => {
     await gotoWorkspace(page, "plan");
 
-    // 1. Deep-Series Reality Check renders real G1-2 -> Fearless G3-5 splits
+    // 1. Deep-Series Reality Check renders real G1-2 -> Fearless G3-5 splits inside Pool Erosion tab
+    await page.getByTestId("bo5-tab-sim").click();
     const decayCard = page.getByTestId("bo5-deep-series-decay");
     await decayCard.scrollIntoViewIfNeeded();
     await expect(decayCard).toBeVisible();
@@ -216,7 +224,8 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(decayCard).toContainText(/G1–2:/);
     await expect(decayCard).toContainText(/G3–5:/);
 
-    // 2. Decouple Game 3 to Red + 1st Pick (FP) independently
+    // 2. Return to Series Budget tab and decouple Game 3 to Red + 1st Pick (FP) independently
+    await page.getByTestId("bo5-tab-budget").click();
     await page.evaluate(() => window.scrollTo(0, 0));
     const g3SideBtn = page.getByTestId("bo5-g3-side-btn");
     const g3OrderBtn = page.getByTestId("bo5-g3-order-btn");

@@ -307,7 +307,7 @@ export const Scoreboard = memo(function Scoreboard({
   savedBranchCount,
   branchDrawerOpen,
   onToggleBranchDrawer,
-  top5Pct = "56.12",
+  top5Pct = "56.67",
   oppNextCalibration,
   winLogLoss = "0.6380",
   eloSideLogLoss = "0.6516",
@@ -334,6 +334,13 @@ export const Scoreboard = memo(function Scoreboard({
     document.addEventListener("mousedown", onDocClick);
     return () => document.removeEventListener("mousedown", onDocClick);
   }, []);
+
+  useEffect(() => {
+    if (scenarioBarOpen || notesPanelOpen || scrimPanelOpen || branchDrawerOpen) {
+      setWinPopoverPinned(false);
+      setWinPopoverOpen(false);
+    }
+  }, [scenarioBarOpen, notesPanelOpen, scrimPanelOpen, branchDrawerOpen]);
 
   const ourWinPct = Number((draftEdge.projectedProb * 100).toFixed(1));
   const oppWinPct = Number((100 - ourWinPct).toFixed(1));
@@ -546,6 +553,17 @@ export const Scoreboard = memo(function Scoreboard({
               const shownOpp = hasLiveDelta ? oppWinPct : pregameOppPct;
               const shownOurInt = Math.round(shownOur);
               const shownOppInt = 100 - shownOurInt;
+              const topDriverLabel = (() => {
+                if (!hasLiveDelta) return null;
+                const drivers: Array<[string, number]> = [
+                  ["Comp Guard", Math.abs(draftEdge.factorsPct.structuralGuard)],
+                  ["Comfort", Math.abs(draftEdge.factorsPct.comfortForm)],
+                  ["Lane", Math.abs(draftEdge.factorsPct.laneGd14)],
+                  ["Tempo", Math.abs(draftEdge.factorsPct.compStructure)],
+                ];
+                drivers.sort((a, b) => b[1] - a[1]);
+                return drivers[0] && drivers[0][1] >= 0.15 ? drivers[0][0] : "Draft";
+              })();
               return (
                 <button
                   type="button"
@@ -560,7 +578,7 @@ export const Scoreboard = memo(function Scoreboard({
                   className="tactical-btn relative overflow-hidden inline-flex items-center gap-1.5 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1 text-[11px] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A] cursor-pointer tabular-nums"
                 >
                   <span className="font-medium text-[#64748B]">
-                    {hasLiveDelta ? "Live Est.:" : "Pre-game:"}
+                    {hasLiveDelta ? "Live Win%:" : "Pre-game:"}
                   </span>
                   <span className="font-mono font-bold text-[#0F172A]">
                     <span className="text-[#1D4ED8]">
@@ -573,13 +591,15 @@ export const Scoreboard = memo(function Scoreboard({
                   </span>
                   {hasLiveDelta && (
                     <span
-                      className={`rounded px-1 py-px font-mono text-[10px] font-bold ${
+                      className={`rounded px-1.5 py-px font-mono text-[10px] font-bold ${
                         draftEdge.netDraftEdgePct >= 0
                           ? "bg-[#ECFDF5] text-[#047857]"
                           : "bg-[#FEF2F2] text-[#DC2626]"
                       }`}
                     >
-                      <SignedPp value={draftEdge.netDraftEdgePct} insideButton /> draft
+                      {draftEdge.netDraftEdgePct >= 0 ? "+" : ""}
+                      {draftEdge.netDraftEdgePct.toFixed(1)}%
+                      {topDriverLabel ? ` · ${topDriverLabel}` : ""}
                     </span>
                   )}
                   <Info className="h-3 w-3 text-[#64748B]" />
@@ -737,13 +757,7 @@ export const Scoreboard = memo(function Scoreboard({
                     </div>
                   )}
                   <div className="flex items-center justify-between gap-3 border-t border-[#E2E5EC] pt-1.5 text-[#334155] font-medium">
-                    <span>
-                      <Term id="draft_band" locale={locale}>
-                        {draftEdge.probBandSource === "block_bootstrap_b24"
-                          ? "Total Win% · B=24 Block-Bootstrap 90% CI"
-                          : "Total Win% · Draft Uncertainty Spread"}
-                      </Term>
-                    </span>
+                    <span>Expected Win% Range (90% CI)</span>
                     <span className="shrink-0 font-mono font-semibold text-[#0F172A]">
                       {(draftEdge.probBand[0] * 100).toFixed(1)}%–
                       {(draftEdge.probBand[1] * 100).toFixed(1)}%
@@ -753,16 +767,10 @@ export const Scoreboard = memo(function Scoreboard({
 
                 <div className="rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-2 text-[11px] leading-relaxed text-[#1E3A8A] space-y-1">
                   <div>
-                    <strong>Honest Model Note:</strong> Causal 5-player Elo + Team WHR + GD@14m SRS beats Elo+Side on blind 2026 holdout
-                    (LogLoss <span className="font-mono">{winLogLoss}</span> vs <span className="font-mono">{eloSideLogLoss}</span>),
-                    and Live Draft displays it with a{" "}
-                    <span className="font-mono">
-                      {draftEdge.probBandSource === "block_bootstrap_b24" ? "B=24 series-block bootstrap 90% CI" : "draft spread"}
-                    </span>{" "}
-                    as context alongside #1 tactical draft calls.
+                    <strong>Coach Note:</strong> Pre-game odds combine active-roster Elo, map side, and 2026 pick order; live draft shifts track comfort, lane gold lead, and structural off-role/comp penalties.
                   </div>
-                  <div className="border-t border-[#BFDBFE]/70 pt-1 text-[10.5px] text-[#1E40AF]/90">
-                    Weak-signal terms L2-shrunk to 0.0 in the symmetric model (all w ≥ 0, intercept = 0) are audited separately in 5-Axis Comp Audit; <Term id="delta2" locale={locale}>Δ₂ lane counters</Term> &amp; Off-Role/Comp Guard run as transparent live overlays.
+                  <div className="border-t border-[#BFDBFE]/70 pt-1 font-mono text-[10px] text-[#1E40AF]/85">
+                    Verified 2026 holdout: LogLoss {winLogLoss} vs {eloSideLogLoss} baseline · B=24 Block-Bootstrap 90% CI · Proof tab.
                   </div>
                 </div>
               </div>

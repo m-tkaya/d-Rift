@@ -46,6 +46,10 @@ PICK_V4_FEATURES: tuple[str, ...] = (
     "pick_owner_pool_share_w",
 )
 
+# V4.3 Phase-Split Pick Buckets: Phase-1 blind/flex picks (seq 7-12) vs Phase-2 counter/comp picks (seq 17-20)
+PICK1_V4_FEATURES: tuple[str, ...] = tuple(f.replace("pick_", "pick1_", 1) for f in PICK_V4_FEATURES)
+PICK2_V4_FEATURES: tuple[str, ...] = tuple(f.replace("pick_", "pick2_", 1) for f in PICK_V4_FEATURES)
+
 BAN1_V4_FEATURES: tuple[str, ...] = (
     "ban1_meta_ban_lin_w",
     "ban1_meta_ban_log_w",
@@ -171,6 +175,11 @@ POLICY_WEIGHTS: dict[str, float] = {
     "ban2_owner_pool_share_w": 1.20,
     "ban2_series_ban_recency_w": 0.20,
 }
+
+# Populate V4.3 phase-split pick1_/pick2_ fallback defaults from pick_ defaults
+for _fn in PICK_V4_FEATURES:
+    POLICY_WEIGHTS[_fn.replace("pick_", "pick1_", 1)] = POLICY_WEIGHTS[_fn]
+    POLICY_WEIGHTS[_fn.replace("pick_", "pick2_", 1)] = POLICY_WEIGHTS[_fn]
 
 
 _LOG1P_DENOM_CACHE: dict[float, float] = {

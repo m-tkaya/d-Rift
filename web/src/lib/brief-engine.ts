@@ -376,6 +376,40 @@ export function buildOpponentBrief({
       ? ` (Cross-era roster overlap: ${playerName} also starts on ${ourTeam.team_name}'s lineup in another split.)`
       : "";
 
+  // Pre-compute our active starter PROTECT priorities BEFORE Section 1 (BAN)
+  // so BAN and PROTECT NEVER contradict each other on the same shared champion across all 1,892 pairs!
+  const starterNames = new Set(Object.values(ourLineup).map((p) => p.player_name));
+  const activeProtects = ourTeam.protect_our_picks.filter(
+    (p) => starterNames.has(p.player_name) && p.games_n > 0 && p.player_wr >= 0.5
+  );
+  const protectCandidates = activeProtects
+    .slice()
+    .sort((a, b) => {
+      const scoreA = a.ban_against_rate + (a.games_n >= 40 ? 0.03 : 0) + (a.player_wr - 0.5) * 0.15;
+      const scoreB = b.ban_against_rate + (b.games_n >= 40 ? 0.03 : 0) + (b.player_wr - 0.5) * 0.15;
+      return scoreB - scoreA;
+    });
+  const topProtect = protectCandidates[0];
+  const secondProtect = protectCandidates.find((p) => p.champion !== topProtect?.champion);
+  const fallbackBestStarterPick = !topProtect
+    ? Object.values(ourLineup)
+        .flatMap((pl) => pl.pool.map((entry) => ({ pl, entry })))
+        .filter(({ entry }) => entry.games >= 2 && entry.raw_wr >= 0.5 && entry.wins >= 1)
+        .sort(
+          (a, b) =>
+            b.entry.wins - a.entry.wins ||
+            b.entry.raw_wr - a.entry.raw_wr ||
+            b.entry.games - a.entry.games
+        )[0]
+    : undefined;
+  const ourProtectedChamps = new Set<string>(
+    [
+      topProtect?.champion,
+      secondProtect?.champion,
+      fallbackBestStarterPick?.entry.champion,
+    ].filter((c): c is string => Boolean(c))
+  );
+
   // ── 1. BAN — Priority Denials against active opponent lineup (require rawWr >= 0.50 & proven wins!) ──
   const activeOppNames = new Set(Object.values(oppLineup).map((p) => p.player_name));
   const rawDenials = oppTeam.how_to_win.filter((c) => {
@@ -423,11 +457,25 @@ export function buildOpponentBrief({
   const qualifiedDenials = allDenials.filter((c) => (c.with_n ?? 0) >= 4);
   const denialPool = qualifiedDenials.length > 0 ? qualifiedDenials : allDenials;
 
-  const primaryDenial = denialPool[0];
+  // Deconflict shared priorities with our PROTECT card:
+  // If opponent's threat is one of our own protected picks (e.g. Ezreal in C9 vs FlyQuest, Azir in T1 vs BFX),
+  // prefer clean non-overlapping ban targets here and surface the contested FP/SP split on PROTECT!
+  const cleanDenials = denialPool.filter(
+    (c) => c.champion && !ourProtectedChamps.has(c.champion)
+  );
+  const contestedPrimaryThreat = denialPool.find(
+    (c) => c.champion && ourProtectedChamps.has(c.champion)
+  );
+  const banSourcePool = cleanDenials.length > 0 ? cleanDenials : denialPool;
+  const isContestedOnlyBan =
+    cleanDenials.length === 0 &&
+    Boolean(banSourcePool[0]?.champion && ourProtectedChamps.has(banSourcePool[0].champion));
+
+  const primaryDenial = banSourcePool[0];
   const secondaryDenial =
-    denialPool.find(
+    banSourcePool.find(
       (c) => c.champion !== primaryDenial?.champion && c.role !== primaryDenial?.role
-    ) ?? denialPool.find((c) => c.champion !== primaryDenial?.champion);
+    ) ?? banSourcePool.find((c) => c.champion !== primaryDenial?.champion);
 
   if (primaryDenial && primaryDenial.champion) {
     const k1 = primaryDenial.with_k ?? 0;
@@ -483,7 +531,10 @@ export function buildOpponentBrief({
     let headline: string;
     let detail: string;
 
-    if (secondaryDenial && secondaryDenial.champion) {
+    if (isContestedOnlyBan) {
+      headline = `Contest ${primaryDenial.champion} on 1st Pick (ban on 2nd Pick vs ${primaryDenial.player_name})`;
+      detail = `Shared #1 priority: ${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR) on ${primaryDenial.champion}${withoutClause}, while ${ourTeam.team_name} also prioritizes it. Claim ${primaryDenial.champion} on 1st Pick (FP) or ban it when picking 2nd (SP).${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${n1 < 8 ? " (Low sample)" : ""}`;
+    } else if (secondaryDenial && secondaryDenial.champion) {
       champs.push(secondaryDenial.champion);
       const k2 = secondaryDenial.with_k ?? 0;
       const n2 = secondaryDenial.with_n ?? 1;
@@ -566,15 +617,22 @@ export function buildOpponentBrief({
       )
       .sort((a, b) => b.wins - a.wins || b.picks * b.wr - a.picks * a.wr);
 
-    const topPick = lineupPoolPicks[0] ?? scenarioFallbackPicks[0];
+    const cleanLineupPick = lineupPoolPicks.find((p) => !ourProtectedChamps.has(p.champion));
+    const cleanScenarioPick = scenarioFallbackPicks.find((p) => !ourProtectedChamps.has(p.champion));
+    const topPick = cleanLineupPick ?? cleanScenarioPick ?? lineupPoolPicks[0] ?? scenarioFallbackPicks[0];
     if (topPick) {
       const wr = Math.round(topPick.wr * 100);
+      const isContestedFallback = ourProtectedChamps.has(topPick.champion);
       items.push({
         kind: "ban",
         tag: "BAN",
-        headline: `Contest ${topPick.player}'s ${topPick.champion} priority`,
-        detail: `${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}. Ban it in Phase 1 unless you have a prepared lane answer.${topPick.picks < 8 ? " (Low sample)" : ""}`,
-        champions: [topPick.champion],
+        headline: isContestedFallback
+          ? `Contest ${topPick.champion} on 1st Pick (ban on 2nd Pick vs ${topPick.player})`
+          : `Contest ${topPick.player}'s ${topPick.champion} priority`,
+        detail: isContestedFallback
+          ? `Shared priority: ${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}, while ${ourTeam.team_name} also protects it. Claim on 1st Pick or ban when picking 2nd.${topPick.picks < 8 ? " (Low sample)" : ""}`
+          : `${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}. Ban it in Phase 1 unless you have a prepared lane answer.${topPick.picks < 8 ? " (Low sample)" : ""}`,
+        champions: isContestedFallback ? [] : [topPick.champion],
         evidence: {
           k: topPick.wins,
           n: topPick.picks,
@@ -646,68 +704,66 @@ export function buildOpponentBrief({
   }
 
   // ── 2. PROTECT — Our most target-banned active starter WINNING pick (≥50% WR) ─
-  const starterNames = new Set(Object.values(ourLineup).map((p) => p.player_name));
-  const activeProtects = ourTeam.protect_our_picks.filter(
-    (p) => starterNames.has(p.player_name) && p.games_n > 0 && p.player_wr >= 0.5
-  );
-  const protectCandidates = activeProtects
-    .slice()
-    .sort((a, b) => {
-      const scoreA = a.ban_against_rate + (a.games_n >= 40 ? 0.03 : 0) + (a.player_wr - 0.5) * 0.15;
-      const scoreB = b.ban_against_rate + (b.games_n >= 40 ? 0.03 : 0) + (b.player_wr - 0.5) * 0.15;
-      return scoreB - scoreA;
-    });
+  // If `isContestedOnlyBan` already covered `topProtect` in Card 1, promote `secondProtect` if available
+  // so Cards 1 and 2 never duplicate or contradict each other on the exact same champion!
+  const effectiveTopProtect =
+    isContestedOnlyBan && secondProtect ? secondProtect : topProtect;
+  const effectiveSecondProtect =
+    isContestedOnlyBan && secondProtect
+      ? protectCandidates.find(
+          (p) => p.champion !== secondProtect.champion && p.champion !== topProtect?.champion
+        )
+      : secondProtect;
 
-  const topProtect = protectCandidates[0];
-  const secondProtect = protectCandidates.find((p) => p.champion !== topProtect?.champion);
+  if (effectiveTopProtect) {
+    const ratePct = Math.round(effectiveTopProtect.ban_against_rate * 100);
+    const excessPp = Math.round(effectiveTopProtect.excess_ban_rate * 100);
+    const protectChamps = [effectiveTopProtect.champion];
+    if (effectiveSecondProtect) protectChamps.push(effectiveSecondProtect.champion);
 
-  if (topProtect) {
-    const ratePct = Math.round(topProtect.ban_against_rate * 100);
-    const excessPp = Math.round(topProtect.excess_ban_rate * 100);
-    const protectChamps = [topProtect.champion];
-    if (secondProtect) protectChamps.push(secondProtect.champion);
-
-    const secondNote = secondProtect
-      ? ` ${secondProtect.player_name}'s ${secondProtect.champion} (${Math.round(secondProtect.ban_against_rate * 100)}%) is your backup protection priority.`
+    const secondNote = effectiveSecondProtect
+      ? ` ${effectiveSecondProtect.player_name}'s ${effectiveSecondProtect.champion} (${Math.round(effectiveSecondProtect.ban_against_rate * 100)}%) is your backup protection priority.`
       : "";
 
-    const topWrPct = Math.round(topProtect.player_wr * 100);
+    const contestedNote =
+      !isContestedOnlyBan &&
+      contestedPrimaryThreat &&
+      contestedPrimaryThreat.champion &&
+      protectChamps.includes(contestedPrimaryThreat.champion)
+        ? ` Contested priority: ${oppTeam.team_name}'s ${contestedPrimaryThreat.player_name} is also ${contestedPrimaryThreat.with_k ?? 0}W–${Math.max(0, (contestedPrimaryThreat.with_n ?? 0) - (contestedPrimaryThreat.with_k ?? 0))}L (${Math.round((contestedPrimaryThreat.with_wr ?? 0) * 100)}%) on ${contestedPrimaryThreat.champion} — claim on 1st Pick (FP) or ban on 2nd Pick (SP).`
+        : "";
+
+    const topWrPct = Math.round(effectiveTopProtect.player_wr * 100);
     items.push({
       kind: "protect",
       tag: "PROTECT",
-      headline: `Protect ${topProtect.player_name}'s ${topProtect.champion} early`,
-      detail: `Across all opponents, teams target-ban ${topProtect.champion} in ${ratePct}% of games (${topProtect.banned_against_k} of ${topProtect.games_n} games, +${excessPp}% above global meta; ${topProtect.player_name} ${topWrPct}% WR). Take it on 1st Pick or lock it early if left open.${secondNote}`,
+      headline: `Protect ${effectiveTopProtect.player_name}'s ${effectiveTopProtect.champion} early`,
+      detail: `Across all opponents, teams target-ban ${effectiveTopProtect.champion} in ${ratePct}% of games (${effectiveTopProtect.banned_against_k} of ${effectiveTopProtect.games_n} games, +${excessPp}% above global meta; ${effectiveTopProtect.player_name} ${topWrPct}% WR). Take it on 1st Pick or lock it early if left open.${contestedNote}${secondNote}`,
       champions: protectChamps,
       evidence: {
-        k: topProtect.banned_against_k,
-        n: topProtect.games_n,
-        wilson90: topProtect.wilson_90 ?? wilsonInterval90(topProtect.banned_against_k, topProtect.games_n),
-        grade: gradeFromSample(topProtect.games_n),
-        label: `Banned ${topProtect.banned_against_k} of ${topProtect.games_n} games`,
+        k: effectiveTopProtect.banned_against_k,
+        n: effectiveTopProtect.games_n,
+        wilson90:
+          effectiveTopProtect.wilson_90 ??
+          wilsonInterval90(effectiveTopProtect.banned_against_k, effectiveTopProtect.games_n),
+        grade: gradeFromSample(effectiveTopProtect.games_n),
+        label: `Banned ${effectiveTopProtect.banned_against_k} of ${effectiveTopProtect.games_n} games`,
         teamId: ourTeam.team_id,
         teamName: ourTeam.team_name,
-        champion: topProtect.champion,
-        receiptIds: topProtect.receipt_ids ?? [],
+        champion: effectiveTopProtect.champion,
+        receiptIds: effectiveTopProtect.receipt_ids ?? [],
         gameLog: ourTeam.game_log,
       },
       drillDown: {
         workspace: "scouting",
         subTab: "overview",
-        champion: topProtect.champion,
+        champion: effectiveTopProtect.champion,
         label: "See protection plan →",
       },
     });
   } else {
     // Never recommend "protecting" a sub-50% WR losing pick in Phase 1!
-    const bestStarterPick = Object.values(ourLineup)
-      .flatMap((pl) => pl.pool.map((entry) => ({ pl, entry })))
-      .filter(({ entry }) => entry.games >= 2 && entry.raw_wr >= 0.5 && entry.wins >= 1)
-      .sort(
-        (a, b) =>
-          b.entry.wins - a.entry.wins ||
-          b.entry.raw_wr - a.entry.raw_wr ||
-          b.entry.games - a.entry.games
-      )[0];
+    const bestStarterPick = fallbackBestStarterPick;
 
     if (bestStarterPick) {
       const { pl, entry } = bestStarterPick;
@@ -746,7 +802,10 @@ export function buildOpponentBrief({
       const patchPool = Object.values(model.champions)
         .filter((cm) => cm.patch_presence >= 0.25 && cm.blind_safety >= 0.52)
         .sort((a, b) => b.patch_presence - a.patch_presence);
-      const cleanPatchAnchors = patchPool.filter((cm) => !starterLosingChamps.has(cm.name));
+      const alreadyBanned = new Set(items.find((i) => i.kind === "ban")?.champions ?? []);
+      const cleanPatchAnchors = patchPool.filter(
+        (cm) => !starterLosingChamps.has(cm.name) && !alreadyBanned.has(cm.name)
+      );
       const patchAnchors = (cleanPatchAnchors.length >= 2 ? cleanPatchAnchors : patchPool)
         .slice(0, 2)
         .map((cm) => cm.name);
@@ -842,11 +901,17 @@ export function buildOpponentBrief({
       (bestCell.key === "blue_sp" && (rec.choiceId === "blue_map" || rec.choiceId === "second_pick")) ||
       (bestCell.key === "red_sp" && (rec.choiceId === "red_map" || rec.choiceId === "second_pick"));
 
+    const counterOppRec = rec.oppEmpiricalRecord;
+    const counterSplitNote =
+      counterOppRec && counterOppRec !== "0g"
+        ? `${rec.oppCounterLabel.replace(/[()]/g, "")} (${oppTeam.team_name} ${counterOppRec})`
+        : rec.oppCounterLabel.replace(/[()]/g, "");
+
     const minimaxDirective = !oppHasDangerousSide
-      ? `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${rec.oppCounterLabel.replace(/[()]/g, "")}) to lock in our strongest side/order edge.`
+      ? `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${counterSplitNote}) to lock in our strongest side/order edge.`
       : denialMatchesMinimax
         ? `${rec.choiceLabel} (Minimax optimal, ${recFloorPct}% floor) — denying their ${bestLabel} split.`
-        : `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${rec.oppCounterLabel.replace(/[()]/g, "")}) while respecting their ${bestLabel} split.`;
+        : `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; worst-case ${counterSplitNote}) while respecting their ${bestLabel} split.`;
 
     const weakNote =
       weakestCell && weakestCell.games >= 5 && weakestCell.wr <= bestCell.wr - 0.04
@@ -1041,32 +1106,74 @@ export function buildOpponentBrief({
       });
     } else {
       const ourSameRole = ourCliffs.find((c) => c.role === tightest.role);
+      const ourTotalComfort = ourCliffs.reduce((sum, c) => sum + c.totalComfort, 0);
+      const oppTotalComfort = oppCliffs.reduce((sum, c) => sum + c.totalComfort, 0);
+      const ourNarrowest = [...ourCliffs].sort((a, b) => a.totalComfort - b.totalComfort)[0];
+
       const remG3 = tightest.byGameRemaining[2] ?? tightest.totalComfort;
       const remG4 = tightest.byGameRemaining[3] ?? tightest.totalComfort;
       const remG5 = tightest.byGameRemaining[4] ?? tightest.totalComfort;
       const hitGame = tightest.cliffGame ?? (remG4 <= 3 ? 4 : 5);
-      const ourEdge =
-        ourSameRole && ourSameRole.totalComfort > tightest.totalComfort
-          ? ` ${ourSameRole.playerName} holds ${ourSameRole.totalComfort} comfort picks in the same lane, so dragging the series deep favors ${ourTeam.team_name}.`
-          : ` Pinching ${roleName} in Games 1–2 forces them onto off-comfort picks by Game ${hitGame}.`;
+
+      const sameLaneEdge = ourSameRole ? ourSameRole.totalComfort - tightest.totalComfort : 0;
+      const teamTrulyFavoredDeep =
+        sameLaneEdge > 0 &&
+        ourTotalComfort >= oppTotalComfort &&
+        (ourNarrowest?.totalComfort ?? 0) >= tightest.totalComfort;
+
+      let ourEdge: string;
+      if (ourSameRole && teamTrulyFavoredDeep) {
+        ourEdge = ` ${ourSameRole.playerName} holds ${ourSameRole.totalComfort} comfort ${ourSameRole.totalComfort === 1 ? "pick" : "picks"} in ${roleName} (${ourTotalComfort} vs ${oppTotalComfort} team-wide), so dragging the series deep favors ${ourTeam.team_name}.`;
+      } else if (ourSameRole && sameLaneEdge > 0 && ourNarrowest) {
+        const ourNarRole = roleLabel(ourNarrowest.role, locale);
+        ourEdge = ` ${ourSameRole.playerName} has a ${roleName} edge (${ourSameRole.totalComfort} vs ${tightest.totalComfort}), but ${oppTeam.team_name} is deeper overall (${oppTotalComfort} vs ${ourTotalComfort} total; ${ourTeam.team_name}'s ${ourNarRole} ${ourNarrowest.playerName} has ${ourNarrowest.totalComfort}) — attack ${roleName} via targeted bans rather than stalling to Game 5.`;
+      } else {
+        ourEdge = ` Pinching ${roleName} in Games 1–2 forces them onto off-comfort picks by Game ${hitGame}.`;
+      }
 
       const denom = Math.max(1, tightest.playedDistinct, tightest.totalComfort);
       const kSafe = Math.min(tightest.totalComfort, denom);
 
       const isDeepRoster = remG5 >= 4;
       const hasDrop = remG4 < tightest.totalComfort || remG5 < tightest.totalComfort;
-      const dropTrajectory =
-        hitGame <= 3
-          ? `dropping to ${remG3} left by Game 3, ${remG4} by Game 4, and ${remG5} by Game 5`
-          : `dropping to ${remG4} left by Game 4 and ${remG5} by Game 5`;
+
+      // Monotonic, non-redundant drop trajectory (never prints "2 by Game 4 and 2 by Game 5" or "1, 1, 1"!)
+      let dropTrajectory: string;
+      if (hitGame <= 3) {
+        if (remG3 === remG5) {
+          dropTrajectory = `dropping to ${remG3} left by Game 3`;
+        } else if (remG4 === remG5) {
+          dropTrajectory = `dropping to ${remG3} left by Game 3 and ${remG4} by Game 4`;
+        } else if (remG3 === remG4) {
+          dropTrajectory = `dropping to ${remG3} left by Game 3 and ${remG5} by Game 5`;
+        } else {
+          dropTrajectory = `dropping to ${remG3} left by Game 3, ${remG4} by Game 4, and ${remG5} by Game 5`;
+        }
+      } else {
+        dropTrajectory =
+          remG4 === remG5
+            ? `dropping to ${remG4} left by Game 4`
+            : `dropping to ${remG4} left by Game 4 and ${remG5} by Game 5`;
+      }
+
+      const winlessComfort = (oppLineup[tightest.role]?.pool ?? []).filter(
+        (p) => p.games >= 3 && p.wins === 0
+      );
+      const winlessNote =
+        winlessComfort.length > 0
+          ? `, incl. 0W–${winlessComfort[0].games}L ${winlessComfort[0].champion}`
+          : "";
+      const pickWord = tightest.totalComfort === 1 ? "pick" : "picks";
+      const champWord = tightest.totalComfort === 1 ? "champ" : "champs";
+
       const headline = isDeepRoster
         ? `Deep Fearless pools across all 5 lanes (narrowest: ${tightest.playerName}, ${roleName})`
         : `Pinch ${tightest.playerName} (${roleName}) — pool thins by Game ${hitGame}`;
       const detail = isDeepRoster
-        ? `Even ${oppTeam.team_name}'s narrowest role (${tightest.playerName}, ${tightest.totalComfort} comfort picks) keeps ${remG5} proven picks through Game 5 — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.${crossEraTag(tightest.playerName)}`
+        ? `Even ${oppTeam.team_name}'s narrowest role (${tightest.playerName}, ${tightest.totalComfort} comfort ${pickWord}) keeps ${remG5} proven picks through Game 5 — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.${crossEraTag(tightest.playerName)}`
         : hasDrop
-          ? `${tightest.playerName} has ${tightest.totalComfort} proven comfort picks (3+ games), ${dropTrajectory}.${ourEdge}${crossEraTag(tightest.playerName)}`
-          : `${tightest.playerName} holds only ${tightest.totalComfort} proven comfort picks (3+ games) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses their Game 4–5 pool.${ourEdge}${crossEraTag(tightest.playerName)}`;
+          ? `${tightest.playerName} has ${tightest.totalComfort} proven comfort ${pickWord} (3+ games${winlessNote}), ${dropTrajectory}.${ourEdge}${crossEraTag(tightest.playerName)}`
+          : `${tightest.playerName} holds only ${tightest.totalComfort} proven comfort ${pickWord} (3+ games${winlessNote}) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses their Game 4–5 pool.${ourEdge}${crossEraTag(tightest.playerName)}`;
 
       items.push({
         kind: "fearless",
@@ -1078,7 +1185,7 @@ export function buildOpponentBrief({
           k: kSafe,
           n: denom,
           grade: gradeFromSample(tightest.playerGames),
-          label: `${tightest.totalComfort} proven champs (${tightest.playerGames} games)`,
+          label: `${tightest.totalComfort} proven ${champWord} (${tightest.playerGames} games)`,
           teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
           champion: tightest.topChamps[0],

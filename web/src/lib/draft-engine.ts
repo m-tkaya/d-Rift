@@ -208,17 +208,25 @@ export function resolveTeamRolesAndFlex(
       let val: number;
       if (totalRosterGames >= 2) {
         // Active starter(s) on this team have real pro games on `cn`:
-        // give proven starter lanes decisive priority over 0-game meta lanes while preserving meta ambiguity!
+        // give proven starter lanes decisive priority while keeping genuine pro flexes
+        // (1.5%..4% such as Neeko Mid 3.2%) far above 0%-share off-role assignments!
         val =
           rg >= 1
             ? gp * 0.45 + Math.min(2.0, 0.35 + rg * 0.32)
-            : gp < 0.04
-              ? 0.001
-              : gp * 0.45;
+            : gp >= 0.015
+              ? gp * 0.45
+              : gp > 0
+                ? gp * 0.08
+                : 0.0002;
       } else {
-        val = gp < 0.04 && rg === 0 ? 0.001 : gp + rg * 0.12;
+        val =
+          gp >= 0.015 || rg > 0
+            ? gp + rg * 0.12
+            : gp > 0
+              ? gp * 0.15
+              : 0.0002;
       }
-      w[r] = Math.max(0.001, val);
+      w[r] = Math.max(0.0002, val);
     }
     return w;
   });
@@ -746,8 +754,9 @@ function buildTeamCompProfileAndGuard(
     );
     champPhases.push({ champion: rp.champion, role: rp.primaryRole, early, mid, late });
 
-    // Only penalize unproven off-role assignments (starters with >=1 real pro stage game in our untruncated pool get pocket-pick immunity)
-    if (playerGames === 0 && roleProb < 0.05) {
+    // Only penalize unproven severe off-role assignments (<1.5% pro role fit, unified across WinGuard, 5-Axis & Win Condition;
+    // legitimate pro secondary flexes like Neeko MID 3.2% or Jayce MID and starters with >=1 stage game are exempt)
+    if (playerGames === 0 && roleProb < 0.015) {
       offRoleChamps.push({ champion: rp.champion, role: rp.primaryRole, roleProb });
       const isJungle = rp.primaryRole === "jungle";
       const pen =
@@ -755,11 +764,9 @@ function buildTeamCompProfileAndGuard(
           ? isJungle
             ? -0.45
             : -0.32
-          : roleProb < 0.015
-            ? isJungle
-              ? -0.34
-              : -0.22
-            : -0.1;
+          : isJungle
+            ? -0.34
+            : -0.22;
       offRoleLogit += pen;
       offRoleWarnings.push(
         `Off-Role Alert: ${rp.champion} in ${rp.primaryRole.toUpperCase()} (${(roleProb * 100).toFixed(1)}% pro role fit)`
@@ -949,8 +956,8 @@ export function computeEloDeconfoundedDraftEdge(params: {
   oppPicks: string[];
   ourRoleOverrides?: Partial<Record<string, Role>>;
   oppRoleOverrides?: Partial<Record<string, Role>>;
-  burnedFearless: Set<string>;
-  comfortSlider: number; // 0..100 (50 = exact fitted weights!)
+  burnedFearless?: Set<string>;
+  comfortSlider?: number; // 0..100 (50 = exact fitted weights!)
   model: DraftModelBundle;
   locale?: Locale;
 }): DraftEdgeBreakdown {
@@ -966,8 +973,8 @@ export function computeEloDeconfoundedDraftEdge(params: {
     oppPicks,
     ourRoleOverrides,
     oppRoleOverrides,
-    burnedFearless,
-    comfortSlider,
+    burnedFearless = new Set<string>(),
+    comfortSlider = 50,
     model,
     locale = "en",
   } = params;
@@ -1719,37 +1726,42 @@ export function recommendSlotActions(params: {
       const mfp = cm.patch_fp1_rate ?? 0;
       const isFp1 = slot.seq === 7;
       const isEarlyPick = slot.seq <= 12;
+      const pickPref = isEarlyPick ? "pick1_" : "pick2_";
+      const wp = (suf: string): number => {
+        const phased = pw[`${pickPref}${suf}`];
+        return typeof phased === "number" ? phased : w(`pick_${suf}`);
+      };
 
-      const roleTerm = w("pick_role_log_w") * Math.log(Math.max(0.015, roleFit));
+      const roleTerm = wp("role_log_w") * Math.log(Math.max(0.015, roleFit));
       const metaTerm =
         metaScale *
-        (w("pick_meta_pick_lin_w") * mp +
-          w("pick_meta_pick_log_w") * logSub(mp, 20) +
-          w("pick_meta_pres_lin_w") * mpr +
-          w("pick_meta_pres_log_w") * logSub(mpr, 15) +
-          (isFp1 ? w("pick_fp1_meta_log_w") * logSub(mfp, 25) : 0) +
-          (isEarlyPick && !isFp1 ? w("pick_early_fp1_log_w") * logSub(mfp, 25) : 0));
+        (wp("meta_pick_lin_w") * mp +
+          wp("meta_pick_log_w") * logSub(mp, 20) +
+          wp("meta_pres_lin_w") * mpr +
+          wp("meta_pres_log_w") * logSub(mpr, 15) +
+          (isFp1 ? wp("fp1_meta_log_w") * logSub(mfp, 25) : 0) +
+          (isEarlyPick && !isFp1 ? wp("early_fp1_log_w") * logSub(mfp, 25) : 0));
       const ourA = ourMaps.aff.get(cn) ?? 0;
       const ourH = ourMaps.hot.get(cn) ?? 0;
       const comfortTerm =
         comfortScale *
-        (w("pick_comfort_lin_w") * ourA +
-          w("pick_comfort_log_w") * logSub(ourA, 20) +
-          w("pick_comfort_x_meta_w") * (logSub(ourA, 15) * logSub(mpr, 15)) +
-          w("pick_hot_w") * ourH);
+        (wp("comfort_lin_w") * ourA +
+          wp("comfort_log_w") * logSub(ourA, 20) +
+          wp("comfort_x_meta_w") * (logSub(ourA, 15) * logSub(mpr, 15)) +
+          wp("hot_w") * ourH);
 
       const p1Hab = actHabits?.p1_picks?.[cn] ?? 0;
       const allHab = actHabits?.all_picks?.[cn] ?? 0;
       const openHab = actHabits?.open_picks?.[cn] ?? 0;
       const respOur = actHabits?.bans_against?.[cn] ?? 0;
       const ourShare = ourOwnerShare.get(cn) ?? 0;
-      const seriesOppBanned = priorSeriesBansByOpp?.has(cn) ? w("pick_series_opp_banned_w") : 0;
-      const openRateTerm = w("pick_team_open_rate_w") * logSub(openHab, 15);
-      const ownerShareTerm = comfortScale * w("pick_owner_pool_share_w") * logSub(ourShare, 10);
+      const seriesOppBanned = priorSeriesBansByOpp?.has(cn) ? wp("series_opp_banned_w") : 0;
+      const openRateTerm = wp("team_open_rate_w") * logSub(openHab, 15);
+      const ownerShareTerm = comfortScale * wp("owner_pool_share_w") * logSub(ourShare, 10);
       const habitTerm =
-        w("pick_team_p1_habit_w") * p1Hab +
-        w("pick_team_all_habit_w") * allHab +
-        w("pick_resp_our_w") * logSub(respOur, 20) +
+        wp("team_p1_habit_w") * p1Hab +
+        wp("team_all_habit_w") * allHab +
+        wp("resp_our_w") * logSub(respOur, 20) +
         seriesOppBanned +
         openRateTerm;
 
@@ -1786,7 +1798,7 @@ export function recommendSlotActions(params: {
         const key = cn < ally ? `${cn}|${ally}` : `${ally}|${cn}`;
         const ll = synLifts[key] ?? 0;
         if (ll !== 0) {
-          synTerm += pw.pick_syn_w * ll;
+          synTerm += wp("syn_w") * ll;
         }
         const sp = synLookup.get(`${cn}|${ally}`);
         if (sp && sp.lift >= 1.55) {
@@ -1800,7 +1812,7 @@ export function recommendSlotActions(params: {
       for (const enemy of oppPicks) {
         const ll = ctrLifts[`${enemy}|${cn}`] ?? 0;
         if (ll !== 0) {
-          ctrTerm += pw.pick_ctr_w * ll;
+          ctrTerm += wp("ctr_w") * ll;
         }
       }
 
@@ -1839,7 +1851,7 @@ export function recommendSlotActions(params: {
       for (const bCh of actingBans) {
         const ll = setupLifts[`${bCh}|${cn}`] ?? 0;
         if (ll > 0) {
-          setupTerm += pw.pick_setup_tell_w * ll;
+          setupTerm += wp("setup_tell_w") * ll;
         }
       }
 
@@ -1858,16 +1870,16 @@ export function recommendSlotActions(params: {
         const needsAp = adPicked >= 3 || (adPicked >= 2 && apPicked === 0 && mixPicked === 0);
         const needsAd = apPicked >= 3 || (apPicked >= 2 && adPicked === 0 && mixPicked === 0);
         if (needsAp && cm.damage === "AP") {
-          compTerm += w("pick_comp_dmg_w");
+          compTerm += wp("comp_dmg_w");
           cDmgFlag = 1;
           tags.push("Fixes AP Gap");
         } else if (needsAd && cm.damage === "AD") {
-          compTerm += w("pick_comp_dmg_w");
+          compTerm += wp("comp_dmg_w");
           cDmgFlag = 1;
           tags.push("Fixes AD Gap");
         }
         if (frontPicked <= 2 && cm.frontline >= 2) {
-          compTerm += w("pick_comp_front_w");
+          compTerm += wp("comp_front_w");
           cFrtFlag = 1;
           tags.push("Adds Frontline");
         }
@@ -1889,12 +1901,12 @@ export function recommendSlotActions(params: {
           : 0.0;
       const cAntiSidelane = needSidelaneV41 && candSidelane >= 2 ? candSidelane / 3.0 : 0.0;
       compTerm +=
-        w("pick_anti_tank_shred_w") * cAntiTankShred +
-        w("pick_anti_dive_peel_w") * cAntiDivePeel +
-        w("pick_anti_poke_engage_w") * cAntiPokeEngage +
-        w("pick_true_tank_need_w") * cTrueTankNeed +
-        w("pick_carry_dmg_balance_w") * cCarryDmgBal +
-        w("pick_anti_sidelane_w") * cAntiSidelane;
+        wp("anti_tank_shred_w") * cAntiTankShred +
+        wp("anti_dive_peel_w") * cAntiDivePeel +
+        wp("anti_poke_engage_w") * cAntiPokeEngage +
+        wp("true_tank_need_w") * cTrueTankNeed +
+        wp("carry_dmg_balance_w") * cCarryDmgBal +
+        wp("anti_sidelane_w") * cAntiSidelane;
 
       // Honest Blind-Pick Safety Tag / Warning (Phase 1 when lane opponent not shown)
       let volatileWarning: string | undefined;
@@ -2322,8 +2334,15 @@ export function recommendSlotActions(params: {
   // Stage-2 Top-K Residual GBDT Rerank (BIT-FOR-BIT parity with Python ETL & Zero-NumPy MCP!)
   const gbdt = model.policy_residual_gbdt;
   if (gbdt && gbdt.lr > 0) {
-    const bkey = slot.type === "pick" ? "pick" : slot.phase === 1 ? "ban1" : "ban2";
-    const trees = gbdt[bkey] ?? [];
+    const bkey =
+      slot.type === "pick"
+        ? slot.seq <= 12
+          ? "pick1"
+          : "pick2"
+        : slot.phase === 1
+          ? "ban1"
+          : "ban2";
+    const trees = gbdt[bkey] ?? (slot.type === "pick" ? gbdt.pick : undefined) ?? [];
     if (trees.length > 0 && rawItems.length > 0) {
       const topK = gbdt.top_k > 0 ? Math.min(gbdt.top_k, rawItems.length) : rawItems.length;
       const topIdxs = rawItems
@@ -4005,8 +4024,15 @@ function pickBestMultiObjectiveBo5Candidate(params: {
   const isFrontRole = role === "top" || role === "jungle" || role === "support";
   const mustSupplyTank =
     isFrontRole && allyTanks === 0 && remainingFrontRolesAfter === 0;
+  // Only enforce heavy tank pressure when <=1 other frontline role remains open!
+  // When TOP is drafted 3rd (before both JGL and SUP), let star carries like Rumble/Jayce/Gwen
+  // shine naturally while JGL/SUP cover the team's tank/frontline floor!
   const needsFrontline =
-    isFrontRole && (mustSupplyTank || (allyCount >= 2 && (allyFront <= 2 || allyTanks === 0)));
+    isFrontRole &&
+    (mustSupplyTank ||
+      (remainingFrontRolesAfter <= 1 && allyCount >= 2 && (allyFront <= 2 || allyTanks === 0)));
+  const softFrontlineNudge =
+    isFrontRole && !needsFrontline && remainingFrontRolesAfter >= 2 && allyTanks === 0;
   const needsAp =
     isCarryRole &&
     allyAp < 0.5 &&
@@ -4053,7 +4079,7 @@ function pickBestMultiObjectiveBo5Candidate(params: {
 
       let sc = 0;
 
-      // 1. Hard Tank / Frontline Structural Floor (prevents 0-tank comps!)
+      // 1. Hard Tank / Frontline Structural Floor (prevents 0-tank comps without suppressing TOP carries early!)
       const isTank = isTrueTankChamp(cm);
       if (mustSupplyTank) {
         if (isTank) sc += 4.6;
@@ -4065,6 +4091,9 @@ function pickBestMultiObjectiveBo5Candidate(params: {
         else if (cm.frontline === 2) sc += 1.25;
         else if (cm.frontline === 1) sc -= 1.2;
         else sc -= 3.2;
+      } else if (softFrontlineNudge) {
+        if (isTank) sc += 0.55;
+        else if (cm.frontline === 2) sc += 0.35;
       }
 
       // 2. Hard Damage Balance & 0-Carry Protection (including 3-tank + 1-AD!)
@@ -4167,9 +4196,11 @@ function pickBestMultiObjectiveBo5Candidate(params: {
 
       if (pe && pe.games > 0) {
         const wrQual = pe.games >= 4 && pe.raw_wr < 0.36 ? -0.45 : 1.9 * (pe.eb_wr - 0.5);
+        const signatureBonus = pe.games >= 5 && pe.raw_wr >= 0.55 ? 0.65 : 0;
         sc +=
           0.65 * Math.log1p(pe.games) +
           wrQual +
+          signatureBonus +
           0.0007 * Math.max(-400, Math.min(400, pe.avg_gd14 ?? 0)) +
           (pe.hot_streak ? 0.45 : 0);
       }
@@ -4796,6 +4827,9 @@ export function solveOptimalBo5SpendSaveDeny(params: {
   }));
 
   const oppP1Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {} : {};
+  const ourProtectMap = new Map(
+    (ourTeam?.protect_our_picks ?? []).map((p) => [p.champion, p.ban_against_rate])
+  );
   const allChamps = Object.keys(model.champions);
   const usedGlobal = new Set<string>();
 
@@ -4861,8 +4895,13 @@ export function solveOptimalBo5SpendSaveDeny(params: {
                 ? -0.45
                 : 0;
 
-          // Penalize high opponent Phase-1 ban risk slightly more in Game 1 where opponent ban sheet is fresh
-          const banPenalty = oppBan >= 0.14 ? oppBan * (gi === 0 ? 1.2 : 0.75) : 0;
+          // Penalize high opponent Phase-1 ban risk (or heavy target-ban rate against us) so the solver
+          // avoids fragile ban-magnet plans when comparable safe comfort picks exist
+          const againstUs = ourProtectMap.get(ch) ?? 0;
+          const isHighBanRisk = oppBan >= 0.14 || againstUs >= 0.24;
+          const banPenalty = isHighBanRisk
+            ? 1.15 + oppBan * (gi === 0 ? 1.5 : 0.9) + againstUs * 0.8
+            : 0;
 
           rowUtils.push(reachP * baseScore + denyBonus + saveG45Bonus - banPenalty);
         }
@@ -4937,6 +4976,26 @@ export function solveOptimalBo5SpendSaveDeny(params: {
           usedGlobal.add(replacement);
           break;
         }
+      }
+    }
+  }
+
+  // Pair-integrity pass: if any planned game has Kalista paired with a passive non-engage support,
+  // swap supports with another game in the same series that holds an engage/save Kalista partner!
+  const isKalistaSupOk = (sup: string | undefined) =>
+    Boolean(sup && (ENGAGE_TANK_SUPS.has(sup) || sup === "Renata Glasc" || sup === "Neeko" || sup === "Taric"));
+  for (let gi = 0; gi < 5; gi++) {
+    if (plans[gi].ourPicks.bot === "Kalista" && !isKalistaSupOk(plans[gi].ourPicks.support)) {
+      const donorIdx = plans.findIndex(
+        (other, oi) =>
+          oi !== gi &&
+          other.ourPicks.bot !== "Kalista" &&
+          isKalistaSupOk(other.ourPicks.support)
+      );
+      if (donorIdx >= 0) {
+        const tmpSup = plans[gi].ourPicks.support;
+        plans[gi].ourPicks.support = plans[donorIdx].ourPicks.support;
+        plans[donorIdx].ourPicks.support = tmpSup;
       }
     }
   }
@@ -5801,20 +5860,34 @@ export function computeScrimPrescription(params: {
   allCands.sort((a, b) => b.screenCombinedScore - a.screenCombinedScore);
 
   // Select 4 distinct champions (preferring role diversity: first pass max 1 per role, second pass max 2 per role)
-  // Guarantee our #1 most vulnerable Monte Carlo lane (`screenBase.mostVulnerableRole`) is represented first
-  // whenever a legal under-5g candidate exists for it (prevents high-tail roles like 97% <5g Mid from being skipped!).
+  // Pass 0 (Critical-Risk Priority): Guarantee ALL critical-risk roles (>=70% G4-5 thin-pick risk,
+  // plus #1 mostVulnerableRole) are represented in descending risk order BEFORE low-risk 10+ comfort roles!
   const chosen: ShortlistedCand[] = [];
   const usedChamps = new Set<string>();
   const roleCounts: Record<Role, number> = { top: 0, jungle: 0, mid: 0, bot: 0, support: 0 };
 
-  const mostVulnRole = screenBase.mostVulnerableRole;
-  const topVulnCand = allCands.find(
-    (c) => c.role === mostVulnRole && (c.screenRoleDropPp > 0 || screenBase.g45ByRoleThinPickRiskPct[mostVulnRole] >= 50)
+  const rolesByRiskDesc = [...ROLES].sort(
+    (a, b) =>
+      (screenBase.g45ByRoleThinPickRiskPct[b] ?? 0) -
+      (screenBase.g45ByRoleThinPickRiskPct[a] ?? 0)
   );
-  if (topVulnCand) {
-    chosen.push(topVulnCand);
-    usedChamps.add(topVulnCand.champion);
-    roleCounts[topVulnCand.role]++;
+  const criticalRoles = rolesByRiskDesc.filter(
+    (r, idx) =>
+      idx === 0 || (screenBase.g45ByRoleThinPickRiskPct[r] ?? 0) >= 70
+  );
+  for (const critRole of criticalRoles) {
+    if (chosen.length >= 4) break;
+    const roleRisk = screenBase.g45ByRoleThinPickRiskPct[critRole] ?? 0;
+    const bestForCrit =
+      allCands.find((c) => c.role === critRole && !usedChamps.has(c.champion) && c.screenRoleDropPp > 0) ??
+      (roleRisk >= 50
+        ? allCands.find((c) => c.role === critRole && !usedChamps.has(c.champion))
+        : undefined);
+    if (bestForCrit) {
+      chosen.push(bestForCrit);
+      usedChamps.add(bestForCrit.champion);
+      roleCounts[bestForCrit.role]++;
+    }
   }
 
   for (const maxPerRole of [1, 2]) {

@@ -1,12 +1,12 @@
 import { test, expect, gotoWorkspace } from "./fixtures";
 
 test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Autoplay (1440x900)", () => {
-  test("21. displays verified 56.12% Top-5 accuracy and fair Meta + Open Role comparison bars", async ({
+  test("21. displays verified 56.67% Top-5 accuracy and fair Meta + Open Role comparison bars", async ({
     strictPage: page,
   }) => {
     await gotoWorkspace(page, "proof");
 
-    await expect(page.locator("h1")).toContainText("56.12%");
+    await expect(page.locator("h1")).toContainText("56.67%");
     const metaOpenRoleBars = page.locator("main").getByText("Meta + Open Role");
     await expect(metaOpenRoleBars).toHaveCount(2); // All 2026 Pro Drafts + Fearless Games 3-5
     await expect(page.locator("main")).toContainText("Team Habits");
@@ -75,5 +75,19 @@ test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Au
     }
     await page.locator('button[title^="Turn 12 "]').click();
     await expect(page.locator("main")).toContainText("Turn 12 ·");
+  });
+
+  test("39. header IDE + MCP pill jumps straight to promoted JetBrains IDE & 3-Way Exact Parity section", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "prep");
+
+    const ideBtn = page.getByTestId("header-jetbrains-ide-btn");
+    await expect(ideBtn).toBeVisible();
+    await ideBtn.click();
+
+    const companion = page.getByTestId("proof-jetbrains-companion");
+    await expect(companion).toBeVisible();
+    await expect(companion).toContainText(/3-Way Exact Parity/i);
   });
 });

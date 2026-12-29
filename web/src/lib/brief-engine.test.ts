@@ -701,4 +701,48 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(fearless.evidence.label).toContain("proven champs");
     expect(fearless.evidence.label).toContain("games)");
   });
+
+  it("Global 1,892-pair Coaching Integrity Gate: 0 BAN/PROTECT contradictions, 0 duplicate Fearless G4/G5 drops, 0 false deep-series favor claims, 0 singular/plural bugs", () => {
+    const allTeams: TeamDossier[] = teamsIndex.teams.map((card) =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8"))
+    );
+    const totalComfort = (t: TeamDossier) =>
+      ROLES.reduce((sum, r) => sum + (t.active_lineup[r]?.comfort_count_ge3 ?? 0), 0);
+
+    for (const our of allTeams) {
+      const ourTot = totalComfort(our);
+      for (const opp of allTeams) {
+        if (our.team_id === opp.team_id) continue;
+        const oppTot = totalComfort(opp);
+        const brief = buildOpponentBrief({ ourTeam: our, oppTeam: opp, model, teamsIndex, locale: "en" });
+        const ban = brief.find((i) => i.kind === "ban");
+        const prot = brief.find((i) => i.kind === "protect");
+        const fear = brief.find((i) => i.kind === "fearless");
+
+        if (ban && prot) {
+          const overlap = ban.champions.filter((c) => prot.champions.includes(c));
+          if (overlap.length > 0) {
+            expect(ban.headline.startsWith("Contest ")).toBe(true);
+          }
+        }
+        if (fear) {
+          const m45 = fear.detail.match(/(\d+) left by Game 4 and (\d+) by Game 5/);
+          if (m45) expect(m45[1]).not.toBe(m45[2]);
+          const m34 = fear.detail.match(/(\d+) left by Game 3 and (\d+) by Game 4/);
+          if (m34) expect(m34[1]).not.toBe(m34[2]);
+          const m345 = fear.detail.match(/(\d+) left by Game 3, (\d+) by Game 4, and (\d+) by Game 5/);
+          if (m345) {
+            expect(m345[1]).not.toBe(m345[2]);
+            expect(m345[2]).not.toBe(m345[3]);
+          }
+          if (fear.detail.includes("dragging the series deep favors")) {
+            expect(ourTot).toBeGreaterThanOrEqual(oppTot);
+          }
+          expect(fear.detail + " " + fear.evidence.label).not.toMatch(
+            /\b1 proven comfort picks\b|\b1 comfort picks\b|\b1 proven champs\b/
+          );
+        }
+      }
+    }
+  }, 25_000);
 });

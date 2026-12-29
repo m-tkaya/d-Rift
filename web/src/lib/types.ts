@@ -736,7 +736,9 @@ export type CompactTreeNode =
 export interface PolicyResidualGbdt {
   lr: number;
   top_k: number;
-  pick: CompactTreeNode[];
+  pick?: CompactTreeNode[];
+  pick1?: CompactTreeNode[];
+  pick2?: CompactTreeNode[];
   ban1: CompactTreeNode[];
   ban2: CompactTreeNode[];
 }

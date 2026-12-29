@@ -17,7 +17,8 @@ from .coaching_registry import is_promotion_event
 from .policy_core import (
     BAN1_V4_FEATURES,
     BAN2_V4_FEATURES,
-    PICK_V4_FEATURES,
+    PICK1_V4_FEATURES,
+    PICK2_V4_FEATURES,
     POLICY_WEIGHTS,
     _softmax,
     apply_residual_gbdt_to_logits,
@@ -512,7 +513,7 @@ class OnlineDraftHistory:
         setup_fn = self.setup_ban_log_lift
         rows: list[list[float]] = []
         if action_type == "pick":
-            f_names = PICK_V4_FEATURES
+            f_names = PICK1_V4_FEATURES if is_early_pick else PICK2_V4_FEATURES
             or_top = our_open_roles["top"]
             or_jgl = our_open_roles["jungle"]
             or_mid = our_open_roles["mid"]
@@ -818,20 +819,35 @@ class OnlineDraftHistory:
             meta_pres=meta_pres,
             meta_fp1=meta_fp1,
         )
-        w_vec: Any = np.asarray([float(pw.get(fn, 0.0)) for fn in f_names], dtype=np.float64)
+        w_vec: Any = np.asarray(
+            [
+                float(
+                    pw.get(
+                        fn,
+                        pw.get(fn.replace("pick1_", "pick_", 1).replace("pick2_", "pick_", 1), 0.0),
+                    )
+                )
+                for fn in f_names
+            ],
+            dtype=np.float64,
+        )
         f_mat_f64: Any = f_mat.astype(np.float64)
         logits: Any = f_mat_f64 @ w_vec
         logits_list = [float(x) for x in logits]
         if residual_gbdt:
-            bkey = "pick" if action_type == "pick" else ("ban1" if seq_num <= 6 else "ban2")
-            trees = residual_gbdt.get(bkey) or []
+            bkey = (
+                ("pick1" if seq_num <= 12 else "pick2")
+                if action_type == "pick"
+                else ("ban1" if seq_num <= 6 else "ban2")
+            )
+            trees = residual_gbdt.get(bkey) or (residual_gbdt.get("pick") if action_type == "pick" else []) or []
             if trees:
                 logits_list = apply_residual_gbdt_to_logits(
                     available_champs,
                     f_mat_f64.tolist(),
                     logits_list,
                     trees,
-                    float(residual_gbdt.get("lr", 0.12)),
+                    float(residual_gbdt.get("lr", 0.08)),
                     int(residual_gbdt.get("top_k", 40)),
                 )
         return {cn: logits_list[idx_c] for idx_c, cn in enumerate(available_champs)}

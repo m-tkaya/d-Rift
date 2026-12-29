@@ -751,35 +751,47 @@ export const AiCallCard = memo(function AiCallCard({
               ))}
             </div>
 
-            {/* Concrete 2-Ply Expectimax EV + Counter-Reply & Bo5 Save Read */}
-            {isOurTurn && (topRec.twoPly || twoPlyReply) && (
+            {/* Concrete Next-Turn Impact (2-Ply Expectimax) + Counter-Reply & Bo5 Save Read */}
+            {isOurTurn && (topRec.twoPly || twoPlyReply) && (() => {
+              const evPeers = orderedSuggestions
+                .slice(0, 5)
+                .map((s) => s.twoPly?.expectedDeltaPp)
+                .filter((v): v is number => v !== undefined);
+              const peerAvgEv =
+                evPeers.length > 0 ? evPeers.reduce((a, b) => a + b, 0) / evPeers.length : 0;
+              const rawEv = topRec.twoPly?.expectedDeltaPp ?? 0;
+              const relVsAlt = rawEv - peerAvgEv;
+              const isNegativeAbsolute = rawEv < -0.2 && relVsAlt >= 0;
+              return (
               <div className="flex flex-wrap items-center gap-1.5">
                 {topRec.twoPly && (
                   <div
                     data-testid="two-ply-ev-chip"
+                    title={`2-Ply Expectimax expected win% shift after enemy response: ${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}% (${relVsAlt >= 0 ? "+" : ""}${relVsAlt.toFixed(1)}% vs average Top-5 alternative).`}
                     className={`inline-flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10.5px] tabular-nums ${
-                      topRec.twoPly.expectedDeltaPp >= 0.4
+                      rawEv >= 0.4 || (isNegativeAbsolute && relVsAlt >= 0.4)
                         ? "border-[#10B981]/35 bg-[#10B981]/12 text-[#A7F3D0]"
-                        : topRec.twoPly.expectedDeltaPp <= -0.4
+                        : rawEv <= -0.4 && !isNegativeAbsolute
                           ? "border-[#F43F5E]/35 bg-[#F43F5E]/12 text-[#FECDD3]"
                           : "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#E0F2FE]"
                     }`}
                   >
                     <span className="font-bold uppercase tracking-wide text-[9.5px] opacity-85">
-                      {isBanTurn ? "2-Ply Ban EV" : "2-Ply EV"}
+                      {isBanTurn ? "Ban Impact" : isNegativeAbsolute ? "Best vs Reply" : "Next-Turn Impact"}
                     </span>
                     <strong className="text-white">
-                      {topRec.twoPly.expectedDeltaPp >= 0 ? "+" : ""}
-                      {topRec.twoPly.expectedDeltaPp.toFixed(1)}pp
+                      {isNegativeAbsolute
+                        ? `+${relVsAlt.toFixed(1)}% vs alt`
+                        : `${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
                     </strong>
                     {topRec.twoPly.worstReplyChamp && (
                       <span className="text-[#CBD5E1]">
-                        · {isBanTurn ? "Top Pivot" : "Worst Reply"}:{" "}
+                        · {isBanTurn ? "Enemy Pivot" : "Watch Reply"}:{" "}
                         <strong className="text-white">
                           {topRec.twoPly.worstReplySlotLabel} {topRec.twoPly.worstReplyChamp}
                         </strong>{" "}
                         ({topRec.twoPly.worstReplyDeltaPp >= 0 ? "+" : ""}
-                        {topRec.twoPly.worstReplyDeltaPp.toFixed(1)}pp)
+                        {topRec.twoPly.worstReplyDeltaPp.toFixed(1)}%)
                       </span>
                     )}
                   </div>
@@ -790,7 +802,8 @@ export const AiCallCard = memo(function AiCallCard({
                   </span>
                 )}
               </div>
-            )}
+              );
+            })()}
             {isOurTurn && twoPlyReply && (
               <div
                 className={`inline-flex items-start gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] leading-snug max-w-[64ch] ${
@@ -852,8 +865,8 @@ export const AiCallCard = memo(function AiCallCard({
                   >
                     {(
                       [
-                        ["policy", "Policy"],
-                        ["ev", "2-Ply EV"],
+                        ["policy", "Model"],
+                        ["ev", "Best vs Reply"],
                       ] as const
                     ).map(([mode, lbl]) => (
                       <button
@@ -1004,20 +1017,34 @@ export const AiCallCard = memo(function AiCallCard({
                     <span>
                       {roleLabel(rec.role, locale)} · {Math.round(rec.probability * 100)}%
                     </span>
-                    {isOurTurn && rec.twoPly && (
-                      <span
-                        className={`truncate font-semibold ${
-                          rec.twoPly.expectedDeltaPp >= 0.3
-                            ? "text-[#6EE7B7]"
-                            : rec.twoPly.expectedDeltaPp <= -0.3
-                              ? "text-[#FDA4AF]"
-                              : "text-[#7DD3FC]"
-                        }`}
-                      >
-                        · {rec.twoPly.expectedDeltaPp >= 0 ? "+" : ""}
-                        {rec.twoPly.expectedDeltaPp.toFixed(1)}pp
-                      </span>
-                    )}
+                    {isOurTurn && rec.twoPly && (() => {
+                      const peerVals = orderedSuggestions
+                        .slice(0, 5)
+                        .map((s) => s.twoPly?.expectedDeltaPp)
+                        .filter((v): v is number => v !== undefined);
+                      const allNeg = peerVals.length > 0 && peerVals.every((v) => v < -0.2);
+                      const avgV =
+                        peerVals.length > 0
+                          ? peerVals.reduce((a, b) => a + b, 0) / peerVals.length
+                          : 0;
+                      const displayVal = allNeg
+                        ? rec.twoPly.expectedDeltaPp - avgV
+                        : rec.twoPly.expectedDeltaPp;
+                      return (
+                        <span
+                          className={`truncate font-semibold ${
+                            displayVal >= 0.3
+                              ? "text-[#6EE7B7]"
+                              : displayVal <= -0.3
+                                ? "text-[#FDA4AF]"
+                                : "text-[#7DD3FC]"
+                          }`}
+                        >
+                          · {displayVal >= 0 ? "+" : ""}
+                          {displayVal.toFixed(1)}%
+                        </span>
+                      );
+                    })()}
                     {isBanTurn && rec.tags.includes("Comp Deny") && (
                       <span className="truncate font-semibold text-[#7DD3FC]">
                         · Comp Deny

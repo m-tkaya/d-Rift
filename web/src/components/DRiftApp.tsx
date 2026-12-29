@@ -10,6 +10,7 @@ import {
   BarChart3,
   ChevronDown,
   ChevronRight,
+  Code2,
   Compass,
   FileText,
   Film,
@@ -2175,6 +2176,24 @@ export function DRiftApp({
                   >
                     ⌘K
                   </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="header-jetbrains-ide-btn"
+                  onClick={() => {
+                    navigateWorkspace("proof");
+                    window.setTimeout(() => {
+                      document
+                        .getElementById("proof-jetbrains-companion")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }, 120);
+                  }}
+                  title="Native Kotlin IntelliJ/PyCharm IDE Plugin (.drift DSL) + 10-Tool MCP Server"
+                  className="hidden xl:inline-flex tactical-btn items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#DDD6FE] hover:border-[#A78BFA]/60 hover:bg-[#A78BFA]/22 hover:text-white cursor-pointer"
+                >
+                  <Code2 className="h-3.5 w-3.5 shrink-0 text-[#C4B5FD]" aria-hidden="true" />
+                  <span>IDE + MCP</span>
                 </button>
 
                 <button

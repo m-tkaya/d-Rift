@@ -14,6 +14,8 @@ from .ontology import get_champ_trait
 from .policy_core import (
     BAN1_V4_FEATURES,
     BAN2_V4_FEATURES,
+    PICK1_V4_FEATURES,
+    PICK2_V4_FEATURES,
     PICK_V4_FEATURES,
     POLICY_WEIGHTS,
 )
@@ -418,11 +420,11 @@ def _fit_temperature_scale(
     probability calibration (ECE) and NLL on 2026 holdout.
     """
     bucket_spec = (
-        ("pick", PICK_V4_FEATURES),
-        ("ban1", BAN1_V4_FEATURES),
-        ("ban2", BAN2_V4_FEATURES),
+        (("pick1", PICK1_V4_FEATURES), ("pick2", PICK2_V4_FEATURES), ("ban1", BAN1_V4_FEATURES), ("ban2", BAN2_V4_FEATURES))
+        if ("pick1" in val_pools or "pick2" in val_pools)
+        else (("pick", PICK_V4_FEATURES), ("ban1", BAN1_V4_FEATURES), ("ban2", BAN2_V4_FEATURES))
     )
-    gbdt_lr = float((val_gbdt or {}).get("lr", 0.12))
+    gbdt_lr = float((val_gbdt or {}).get("lr", 0.08))
     gbdt_topk = int((val_gbdt or {}).get("top_k", 40))
     logit_samples: list[tuple[Any, int]] = []
     for bkey, fnames in bucket_spec:
@@ -837,14 +839,15 @@ def _run_causal_feature_ablation(
         ),
     )
     feature_ablation_2026: list[dict[str, Any]] = []
-    if sum(len(fit_pool_2026[k]) for k in ("pick", "ban1", "ban2")) < 100:
+    use_split_picks = "pick1" in fit_pool_2026 or "pick2" in fit_pool_2026
+    bucket_spec_ab = (
+        (("pick1", PICK1_V4_FEATURES), ("pick2", PICK2_V4_FEATURES), ("ban1", BAN1_V4_FEATURES), ("ban2", BAN2_V4_FEATURES))
+        if use_split_picks
+        else (("pick", PICK_V4_FEATURES), ("ban1", BAN1_V4_FEATURES), ("ban2", BAN2_V4_FEATURES))
+    )
+    if sum(len(fit_pool_2026.get(k, ())) for k, _ in bucket_spec_ab) < 100:
         return feature_ablation_2026
 
-    bucket_spec_ab = (
-        ("pick", PICK_V4_FEATURES),
-        ("ban1", BAN1_V4_FEATURES),
-        ("ban2", BAN2_V4_FEATURES),
-    )
     packed_ab_train: dict[str, tuple[Any, Any, Any, int, int, int]] = {}
     for bkey, _fnames in bucket_spec_ab:
         tr_comb = fit_pool_pre_val[bkey] + fit_pool_val_h2[bkey]
@@ -852,9 +855,14 @@ def _run_causal_feature_ablation(
             packed_ab_train[bkey] = _pack_fista_batch(tr_comb)
 
     inv_t_ab = 1.0 / max(1e-6, temp_2026_eval)
-    gbdt_lr = float((gbdt_holdout_2026 or {}).get("lr", 0.12))
+    gbdt_lr = float((gbdt_holdout_2026 or {}).get("lr", 0.08))
     gbdt_topk = int((gbdt_holdout_2026 or {}).get("top_k", 40))
-    for grp_id, grp_label, drop_feats in ablation_groups:
+    for grp_id, grp_label, drop_feats_raw in ablation_groups:
+        drop_feats = set(drop_feats_raw)
+        for df in drop_feats_raw:
+            if df.startswith("pick_"):
+                drop_feats.add(df.replace("pick_", "pick1_", 1))
+                drop_feats.add(df.replace("pick_", "pick2_", 1))
         t5_hits = 0
         ll_sum = 0.0
         n_tot = 0

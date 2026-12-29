@@ -526,19 +526,27 @@ export function ProofLab({
               <div className="text-[#94A3B8]">
                 {(() => {
                   const learned = Object.entries(model.policy_weights ?? {}).filter(
-                    ([k]) => k.startsWith("pick_") || k.startsWith("ban1_") || k.startsWith("ban2_")
+                    ([k]) =>
+                      k.startsWith("pick1_") ||
+                      k.startsWith("pick2_") ||
+                      k.startsWith("ban1_") ||
+                      k.startsWith("ban2_")
                   );
                   const activeN = learned.filter(([, v]) => v > 0).length;
                   const zeroN = learned.length - activeN;
                   const gb = model.policy_residual_gbdt;
                   const gbTrees = gb
-                    ? (gb.pick?.length ?? 0) + (gb.ban1?.length ?? 0) + (gb.ban2?.length ?? 0)
+                    ? (gb.pick1?.length ?? 0) +
+                      (gb.pick2?.length ?? 0) +
+                      (gb.pick?.length ?? 0) +
+                      (gb.ban1?.length ?? 0) +
+                      (gb.ban2?.length ?? 0)
                     : 0;
                   const gbNote =
                     gbTrees > 0
-                      ? ` + Stage-2 Top-${gb?.top_k ?? 40} Residual GBDT (${gbTrees} depth-3 trees, lr=${gb?.lr ?? 0.12})`
+                      ? ` + Stage-2 Top-${gb?.top_k ?? 40} Residual GBDT (${gbTrees} depth-3 trees, lr=${gb?.lr ?? 0.08})`
                       : "";
-                  return `V4.2 Causal Non-Negative FISTA Softmax L2 (${learned.length} weights ≥ 0: ${activeN} active / ${zeroN} zeroed)${gbNote} · T=${(model.policy_weights?.policy_temperature ?? 1.0).toFixed(2)}`;
+                  return `V4.3 Phase-Split Causal FISTA Softmax L2 (${learned.length} weights ≥ 0: ${activeN} active / ${zeroN} zeroed)${gbNote} · T=${(model.policy_weights?.policy_temperature ?? 1.0).toFixed(2)}`;
                 })()}
               </div>
             </div>
@@ -588,6 +596,55 @@ export function ProofLab({
               </div>
             )}
         </details>
+      </section>
+
+      {/* ================= 1B. 3-WAY EXACT PARITY & JETBRAINS IDE COMPANION STRIP (ELEVATED ABOVE THE FOLD!) ================= */}
+      <section
+        id="proof-jetbrains-companion"
+        data-testid="proof-jetbrains-companion"
+        className="scroll-mt-24 bento-card rounded-[24px] p-5 border-[#38BDF8]/30"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-[#34D399] shrink-0" />
+              <h2 className="font-display text-[15px] font-bold text-white">
+                3-Way Exact Parity &amp; JetBrains IDE Companion
+              </h2>
+              <span className="rounded-full border border-[#10B981]/35 bg-[#10B981]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#6EE7B7] tabular-nums">
+                {parityVecs.length * 8}/{parityVecs.length * 8} Exact Ranks · ≤ 0.0005 Prob Diff
+              </span>
+            </div>
+            <p className="text-[12px] text-[#94A3B8] max-w-[78ch]">
+              Python ETL, browser TypeScript engine, and our pure-stdlib zero-NumPy{" "}
+              <strong className="text-[#E2E8F0]">10-Tool MCP Server</strong> score every V4.2 FISTA + Stage-2 Residual GBDT turn bit-for-bit identically — paired with a standalone offline{" "}
+              <strong className="text-[#E2E8F0]">Native Kotlin PyCharm / IntelliJ Plugin</strong>{" "}
+              (<code className="font-mono text-[11px] text-[#7DD3FC]">.drift</code> Bo5 DSL,{" "}
+              <code className="font-mono text-[11px] text-[#7DD3FC]">Alt+Enter</code> safe pivots, and{" "}
+              <code className="font-mono text-[11px] text-[#7DD3FC]">d-Rift Scout</code> Tool Window).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href="https://github.com/m-tkaya/d-Rift/tree/main/jetbrains-plugin"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.14] bg-white/[0.05] px-3 py-1.5 text-[11.5px] font-semibold text-[#E2E8F0] hover:border-[#38BDF8]/50 hover:text-white cursor-pointer"
+            >
+              <span>Kotlin IDE Plugin</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+            <a
+              href="https://github.com/m-tkaya/d-Rift/blob/main/scripts/drift_mcp.py"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-3 py-1.5 text-[11.5px] font-semibold text-[#6EE7B7] hover:bg-[#10B981]/22 hover:text-white cursor-pointer"
+            >
+              <span>10-Tool MCP Server</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        </div>
       </section>
 
       {/* ================= 2. CINEMATIC REAL 2026 MATCH AUTOPLAY DEMO ================= */}
@@ -1464,54 +1521,6 @@ export function ProofLab({
           </details>
         </section>
       )}
-
-      {/* ================= 5. 3-WAY EXACT PARITY & JETBRAINS IDE COMPANION STRIP ================= */}
-      <section
-        data-testid="proof-jetbrains-companion"
-        className="bento-card rounded-[24px] p-5 border-white/[0.08]"
-      >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-[#34D399] shrink-0" />
-              <h2 className="font-display text-[15px] font-bold text-white">
-                3-Way Exact Parity &amp; JetBrains IDE Companion
-              </h2>
-              <span className="rounded-full border border-[#10B981]/35 bg-[#10B981]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#6EE7B7] tabular-nums">
-                {parityVecs.length * 8}/{parityVecs.length * 8} Exact Ranks · ≤ 0.0005 Prob Diff
-              </span>
-            </div>
-            <p className="text-[12px] text-[#94A3B8] max-w-[78ch]">
-              Python ETL, browser TypeScript engine, and our pure-stdlib zero-NumPy{" "}
-              <strong className="text-[#E2E8F0]">10-Tool MCP Server</strong> score every V4.2 FISTA + Stage-2 Residual GBDT turn bit-for-bit identically — paired with a standalone offline{" "}
-              <strong className="text-[#E2E8F0]">Native Kotlin PyCharm / IntelliJ Plugin</strong>{" "}
-              (<code className="font-mono text-[11px] text-[#7DD3FC]">.drift</code> Bo5 DSL,{" "}
-              <code className="font-mono text-[11px] text-[#7DD3FC]">Alt+Enter</code> safe pivots, and{" "}
-              <code className="font-mono text-[11px] text-[#7DD3FC]">d-Rift Scout</code> Tool Window).
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <a
-              href="https://github.com/m-tkaya/d-Rift/tree/main/jetbrains-plugin"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.14] bg-white/[0.05] px-3 py-1.5 text-[11.5px] font-semibold text-[#E2E8F0] hover:border-[#38BDF8]/50 hover:text-white cursor-pointer"
-            >
-              <span>Kotlin IDE Plugin</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-            <a
-              href="https://github.com/m-tkaya/d-Rift/blob/main/scripts/drift_mcp.py"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-3 py-1.5 text-[11.5px] font-semibold text-[#6EE7B7] hover:bg-[#10B981]/22 hover:text-white cursor-pointer"
-            >
-              <span>10-Tool MCP Server</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          </div>
-        </div>
-      </section>
     </div>
   );
 }

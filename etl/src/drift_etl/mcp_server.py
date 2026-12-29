@@ -622,6 +622,14 @@ class DRiftMcpServer:
         def _w(key: str) -> float:
             return float(pw.get(key, 0.0))
 
+        pick_pref = "pick1_" if is_early_pick else "pick2_"
+
+        def _wp(suf: str) -> float:
+            k_ph = pick_pref + suf
+            if k_ph in pw:
+                return float(pw[k_ph])
+            return _w("pick_" + suf)
+
         feat_rows: list[list[float]] = []
         base_logits: list[float] = []
         for cn in avail_champs:
@@ -701,34 +709,34 @@ class DRiftMcpServer:
                 ]
                 feat_rows.append(f_row)
                 base_logits.append(
-                    _w("pick_role_log_w") * f_row[0]
-                    + _w("pick_meta_pick_lin_w") * f_row[1]
-                    + _w("pick_meta_pick_log_w") * f_row[2]
-                    + _w("pick_meta_pres_lin_w") * f_row[3]
-                    + _w("pick_meta_pres_log_w") * f_row[4]
-                    + _w("pick_fp1_meta_log_w") * f_row[5]
-                    + _w("pick_early_fp1_log_w") * f_row[6]
-                    + _w("pick_comfort_lin_w") * f_row[7]
-                    + _w("pick_comfort_log_w") * f_row[8]
-                    + _w("pick_comfort_x_meta_w") * f_row[9]
-                    + _w("pick_hot_w") * f_row[10]
-                    + _w("pick_team_p1_habit_w") * f_row[11]
-                    + _w("pick_team_all_habit_w") * f_row[12]
-                    + _w("pick_resp_our_w") * f_row[13]
-                    + _w("pick_syn_w") * f_row[14]
-                    + _w("pick_ctr_w") * f_row[15]
-                    + _w("pick_setup_tell_w") * f_row[16]
-                    + _w("pick_comp_dmg_w") * f_row[17]
-                    + _w("pick_comp_front_w") * f_row[18]
-                    + _w("pick_series_opp_banned_w") * f_row[19]
-                    + _w("pick_anti_tank_shred_w") * f_row[20]
-                    + _w("pick_anti_dive_peel_w") * f_row[21]
-                    + _w("pick_anti_poke_engage_w") * f_row[22]
-                    + _w("pick_true_tank_need_w") * f_row[23]
-                    + _w("pick_carry_dmg_balance_w") * f_row[24]
-                    + _w("pick_anti_sidelane_w") * f_row[25]
-                    + _w("pick_team_open_rate_w") * f_row[26]
-                    + _w("pick_owner_pool_share_w") * f_row[27]
+                    _wp("role_log_w") * f_row[0]
+                    + _wp("meta_pick_lin_w") * f_row[1]
+                    + _wp("meta_pick_log_w") * f_row[2]
+                    + _wp("meta_pres_lin_w") * f_row[3]
+                    + _wp("meta_pres_log_w") * f_row[4]
+                    + _wp("fp1_meta_log_w") * f_row[5]
+                    + _wp("early_fp1_log_w") * f_row[6]
+                    + _wp("comfort_lin_w") * f_row[7]
+                    + _wp("comfort_log_w") * f_row[8]
+                    + _wp("comfort_x_meta_w") * f_row[9]
+                    + _wp("hot_w") * f_row[10]
+                    + _wp("team_p1_habit_w") * f_row[11]
+                    + _wp("team_all_habit_w") * f_row[12]
+                    + _wp("resp_our_w") * f_row[13]
+                    + _wp("syn_w") * f_row[14]
+                    + _wp("ctr_w") * f_row[15]
+                    + _wp("setup_tell_w") * f_row[16]
+                    + _wp("comp_dmg_w") * f_row[17]
+                    + _wp("comp_front_w") * f_row[18]
+                    + _wp("series_opp_banned_w") * f_row[19]
+                    + _wp("anti_tank_shred_w") * f_row[20]
+                    + _wp("anti_dive_peel_w") * f_row[21]
+                    + _wp("anti_poke_engage_w") * f_row[22]
+                    + _wp("true_tank_need_w") * f_row[23]
+                    + _wp("carry_dmg_balance_w") * f_row[24]
+                    + _wp("anti_sidelane_w") * f_row[25]
+                    + _wp("team_open_rate_w") * f_row[26]
+                    + _wp("owner_pool_share_w") * f_row[27]
                 )
             elif seq_num <= 6:
                 ea = opp_aff.get(cn, 0.0)
@@ -842,15 +850,19 @@ class DRiftMcpServer:
 
         gbdt = mdl.get("policy_residual_gbdt")
         if isinstance(gbdt, dict):
-            bkey = "pick" if action_type == "pick" else ("ban1" if seq_num <= 6 else "ban2")
-            trees = gbdt.get(bkey) or []
+            bkey = (
+                ("pick1" if seq_num <= 12 else "pick2")
+                if action_type == "pick"
+                else ("ban1" if seq_num <= 6 else "ban2")
+            )
+            trees = gbdt.get(bkey) or (gbdt.get("pick") if action_type == "pick" else []) or []
             if trees:
                 base_logits = apply_residual_gbdt_to_logits(
                     avail_champs,
                     feat_rows,
                     base_logits,
                     trees,
-                    float(gbdt.get("lr", 0.12)),
+                    float(gbdt.get("lr", 0.08)),
                     int(gbdt.get("top_k", 40)),
                 )
         raw_scores: dict[str, float] = {

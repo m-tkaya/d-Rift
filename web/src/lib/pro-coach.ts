@@ -571,8 +571,8 @@ export function computeLaneMatchupReads(params: {
       const oppRoleProb = oppMeta?.role_probs[role] ?? 0;
       const ourRosterGames = ourLineup[role]?.pool.find((p) => p.champion === ourChamp)?.games ?? 0;
       const oppRosterGames = oppLineup[role]?.pool.find((p) => p.champion === oppChamp)?.games ?? 0;
-      const ourSevereOffRole = ourRoleProb < 0.05 && ourRosterGames === 0;
-      const oppSevereOffRole = oppRoleProb < 0.05 && oppRosterGames === 0;
+      const ourSevereOffRole = ourRoleProb < 0.015 && ourRosterGames === 0;
+      const oppSevereOffRole = oppRoleProb < 0.015 && oppRosterGames === 0;
 
       const gd = directPro?.avgGd14 ?? null;
       if (ourSevereOffRole && !oppSevereOffRole) {
@@ -612,8 +612,8 @@ export function computeLaneMatchupReads(params: {
       const oppRoleProb = oppMeta?.role_probs[role] ?? 0;
       const ourRosterGames = ourLineup[role]?.pool.find((p) => p.champion === ourChamp)?.games ?? 0;
       const oppRosterGames = oppLineup[role]?.pool.find((p) => p.champion === oppChamp)?.games ?? 0;
-      const ourSevereOffRole = ourRoleProb < 0.05 && ourRosterGames === 0;
-      const oppSevereOffRole = oppRoleProb < 0.05 && oppRosterGames === 0;
+      const ourSevereOffRole = ourRoleProb < 0.015 && ourRosterGames === 0;
+      const oppSevereOffRole = oppRoleProb < 0.015 && oppRosterGames === 0;
 
       if (ourSevereOffRole && !oppSevereOffRole) {
         summaryLine = `Severe off-role lane alert: ${ourChamp} has ${Math.round(ourRoleProb * 100)}% pro ${role.toUpperCase()} share (0 starter games) into standard ${oppChamp}.`;
@@ -1520,7 +1520,7 @@ export function computeCompWinCondition(params: {
     let cnt = 0;
     for (const r of ROLES) {
       const ch = rm[r];
-      if (ch && (model.champions[ch]?.role_probs[r] ?? 0) < 0.05) cnt++;
+      if (ch && (model.champions[ch]?.role_probs[r] ?? 0) < 0.015) cnt++;
     }
     return cnt;
   };
@@ -1621,6 +1621,22 @@ export function computeCompWinCondition(params: {
     headline = "Win Condition: Activates once both sides lock 2+ champions";
     clashPlan =
       "As picks lock in, d-Rift classifies both comps' win conditions and identifies who owns the late-game clock.";
+  } else if (ourStructuralCollapse && !oppStructuralCollapse) {
+    headline = ourZeroCarry
+      ? `0-carry comp — lacks sustained DPS to contest ${oppName} in teamfights`
+      : ourOffRoleCnt >= 2
+        ? `Severe off-role comp (${ourOffRoleCnt} off-role) — structural deficit vs ${oppName}`
+        : `Fragile comp structure (0 frontline) — cannot contest front-to-back vs ${oppName}`;
+    clashPlan = ourZeroCarry
+      ? `Without a primary AD/AP carry, prolonged 5v5 fights and Baron takes heavily favor ${oppName} (${oppIdentity.label}). Force picks, early towers, and heavy tempo snowballing before resistances come online.`
+      : `Severe draft structure flaw (${ourIdentity.label}) hands standard 5v5 objective setups to ${oppName} (${oppIdentity.label}). Avoid fair river facechecks; play for isolated picks, side-lane trades, and flank vision.`;
+  } else if (oppStructuralCollapse && !ourStructuralCollapse) {
+    headline = oppZeroCarry
+      ? `${oppName} drafted 0 primary carries — stack resistances & force 5v5 Baron fights`
+      : oppOffRoleCnt >= 2
+        ? `${oppName} carries ${oppOffRoleCnt} off-role picks — punish via disciplined 5v5 setups`
+        : `${oppName} has 0 frontline — control river vision and force objective setups`;
+    clashPlan = `${oppName} (${oppIdentity.label}) lacks viable standard teamfight structure. Avoid chaotic early coin-flips; set up ${grubsClock} Voidgrubs, Dragon, and Baron cleanly where your ${ourIdentity.label} wins every fair 5v5.`;
   } else if (clockOwner === "opp") {
     headline = `Clock favors ${oppName} — build a lead before 25 minutes`;
     clashPlan = `Press early tempo with ${ourIdentity.label} through ${grubsClock} Voidgrubs, plates, and river skirmishes; letting ${oppName} (${oppIdentity.label}) reach 3 items hands them 5v5 fights.`;
@@ -3284,6 +3300,97 @@ export function computeFiveAxisCompAudit(params: {
     redFlags.push({ side: "opp", label: `${oppName}: ${w}` });
   }
 
+  // Off-role detection (strictly symmetric across both sides — catches troll/forced off-role comps
+  // such as 5 ADCs or Annie JGL / Rumble BOT without false-flagging legal pro flex comps like
+  // K'Sante + Pantheon + Neeko + Varus + Poppy even if starter-weighted auto-roles permute them!)
+  const detectOffRolePicks = (
+    picks: string[],
+    explicitRoles?: Partial<Record<Role, string>>,
+    team?: TeamDossier
+  ): Array<{ champ: string; role: Role }> => {
+    const isLegalRole = (champ: string, role: Role): boolean => {
+      const cm = model.champions[champ];
+      if (!cm) return true;
+      const share = cm.role_probs?.[role] ?? 0;
+      if (share >= 0.015) return true;
+      return Boolean(
+        team?.active_lineup?.[role]?.pool?.some((p) => p.champion === champ && p.games >= 1)
+      );
+    };
+
+    const explicitOff: Array<{ champ: string; role: Role }> = [];
+    if (explicitRoles) {
+      for (const r of ROLES) {
+        const ch = explicitRoles[r];
+        if (ch && !isLegalRole(ch, r)) {
+          explicitOff.push({ champ: ch, role: r });
+        }
+      }
+      if (explicitOff.length === 0) return [];
+    }
+
+    const activePicks = picks.filter((c) => Boolean(model.champions[c])).slice(0, 5);
+    if (activePicks.length === 0) return explicitOff;
+
+    // Exact min-off-role matching across all valid 1-to-1 assignments to ROLES (<= 5! = 120 states)
+    let bestOff: Array<{ champ: string; role: Role }> | null = null;
+    let bestLegalShareSum = -1;
+    const used = new Set<Role>();
+    const curOff: Array<{ champ: string; role: Role }> = [];
+
+    const search = (idx: number, shareSum: number) => {
+      if (bestOff && curOff.length > bestOff.length) return;
+      if (idx === activePicks.length) {
+        if (
+          !bestOff ||
+          curOff.length < bestOff.length ||
+          (curOff.length === bestOff.length && shareSum > bestLegalShareSum)
+        ) {
+          bestOff = curOff.slice();
+          bestLegalShareSum = shareSum;
+        }
+        return;
+      }
+      const ch = activePicks[idx];
+      const probs = model.champions[ch]?.role_probs;
+      for (const r of ROLES) {
+        if (used.has(r)) continue;
+        used.add(r);
+        const legal = isLegalRole(ch, r);
+        if (!legal) curOff.push({ champ: ch, role: r });
+        search(idx + 1, shareSum + (probs?.[r] ?? 0));
+        if (!legal) curOff.pop();
+        used.delete(r);
+      }
+    };
+    search(0, 0);
+    return bestOff ?? explicitOff;
+  };
+  const ourOffRoleList = detectOffRolePicks(ourPicks, explicitOurRoles, ourTeam);
+  const oppOffRoleList = detectOffRolePicks(oppPicks, explicitOppRoles, oppTeam);
+  const ourOffRoleCount = ourOffRoleList.length;
+  const oppOffRoleCount = oppOffRoleList.length;
+  if (ourOffRoleCount >= 1) {
+    const sample = ourOffRoleList
+      .slice(0, 3)
+      .map((x) => `${x.champ} ${roleLabel(x.role, locale)}`)
+      .join(", ");
+    redFlags.push({
+      side: "our",
+      label: `${ourName}: ${ourOffRoleCount} off-role pick${ourOffRoleCount === 1 ? "" : "s"} (${sample})`,
+    });
+  }
+  if (oppOffRoleCount >= 1) {
+    const sample = oppOffRoleList
+      .slice(0, 3)
+      .map((x) => `${x.champ} ${roleLabel(x.role, locale)}`)
+      .join(", ");
+    redFlags.push({
+      side: "opp",
+      label: `${oppName}: ${oppOffRoleCount} off-role pick${oppOffRoleCount === 1 ? "" : "s"} (${sample})`,
+    });
+  }
+
   // Deduplicate overlapping red flags from compSynergy.warnings vs five-axis checks on the same team
   const dedupedRedFlags: FiveAxisCompAudit["redFlags"] = [];
   for (const side of ["our", "opp"] as const) {
@@ -3291,10 +3398,12 @@ export function computeFiveAxisCompAudit(params: {
     const hasTankless = sideFlags.some((f) => f.label.includes("Tankless 5-man comp"));
     const hasLowTankShred = sideFlags.some((f) => f.label.includes("Low tank-shred DPS"));
     const hasZeroPrimaryCarries = sideFlags.some((f) => f.label.includes("Zero primary carries"));
+    const hasExactOffRole = sideFlags.some((f) => /\boff-role pick/.test(f.label));
     for (const f of sideFlags) {
       if (hasTankless && f.label.includes("Thin/zero frontline (facecheck risk)")) continue;
       if (hasLowTankShred && f.label.includes("Slow Baron/Dragon burn")) continue;
       if (hasZeroPrimaryCarries && f.label.includes("0-carry composition")) continue;
+      if (hasExactOffRole && f.label.includes("Off-role structure (")) continue;
       dedupedRedFlags.push(f);
     }
   }
@@ -3309,9 +3418,29 @@ export function computeFiveAxisCompAudit(params: {
 
   const ourRedCount = redFlags.filter((f) => f.side === "our").length;
   const oppRedCount = redFlags.filter((f) => f.side === "opp").length;
-  let netEdge = ourAxesWon - oppAxesWon + (oppRedCount - ourRedCount) * 0.6;
+
+  // Severe structural collapse detector (symmetric): 2+ off-role picks, or tankless full-AD/AP comp with broken synergy
+  const ourSevereCollapse =
+    ourZeroCarry ||
+    ourOffRoleCount >= 2 ||
+    (ours.n >= 4 && ourRedCount >= 3 && ourSyn.score <= 2.5) ||
+    (ours.n >= 4 && ours.scores.frontline <= 0.8 && ours.dmg.ap === 0 && ours.dmg.mix === 0 && ourSyn.score <= 2.5);
+  const oppSevereCollapse =
+    oppZeroCarry ||
+    oppOffRoleCount >= 2 ||
+    (opps.n >= 4 && oppRedCount >= 3 && oppSyn.score <= 2.5) ||
+    (opps.n >= 4 && opps.scores.frontline <= 0.8 && opps.dmg.ap === 0 && opps.dmg.mix === 0 && oppSyn.score <= 2.5);
+
+  let netEdge =
+    ourAxesWon -
+    oppAxesWon +
+    (oppRedCount - ourRedCount) * 0.65 +
+    (oppOffRoleCount - ourOffRoleCount) * 1.45 +
+    (synReady ? synDelta * 0.35 : 0);
   if (ourZeroCarry && !oppZeroCarry) netEdge -= 2.5;
   else if (oppZeroCarry && !ourZeroCarry) netEdge += 2.5;
+  if (ourSevereCollapse && !oppSevereCollapse) netEdge -= 2.2;
+  else if (oppSevereCollapse && !ourSevereCollapse) netEdge += 2.2;
 
   let verdictTone: FiveAxisCompAudit["verdictTone"] = "even";
   let verdictHeadline = "5-axis comp audit activates once both sides lock 2+ picks.";
@@ -3331,6 +3460,23 @@ export function computeFiveAxisCompAudit(params: {
     if (ourZeroCarry && oppZeroCarry) {
       verdictTone = "even";
       verdictHeadline = "Both drafts lack a primary carry (0-carry mirror — no sustained DPS)";
+    } else if (ourSevereCollapse && oppSevereCollapse) {
+      verdictTone = "even";
+      verdictHeadline = `Severe structural flaws on both sides (${ourRedCount} vs ${oppRedCount} red flags)`;
+    } else if (ourSevereCollapse && !oppSevereCollapse) {
+      verdictTone = "opp";
+      const reasonParts: string[] = [];
+      if (ourOffRoleCount > 0) reasonParts.push(`${ourOffRoleCount} off-role`);
+      if (ourRedCount > 0) reasonParts.push(`${ourRedCount} red flag${ourRedCount === 1 ? "" : "s"}`);
+      if (ourSyn.score <= 2.0 && synReady) reasonParts.push(`Synergy ${ourSyn.score.toFixed(1)}`);
+      verdictHeadline = `${oppTeam?.team_name ?? "Opponent"} holds decisive structural edge (we carry ${reasonParts.join(" · ")})`;
+    } else if (oppSevereCollapse && !ourSevereCollapse) {
+      verdictTone = "our";
+      const reasonParts: string[] = [];
+      if (oppOffRoleCount > 0) reasonParts.push(`${oppOffRoleCount} off-role`);
+      if (oppRedCount > 0) reasonParts.push(`${oppRedCount} red flag${oppRedCount === 1 ? "" : "s"}`);
+      if (oppSyn.score <= 2.0 && synReady) reasonParts.push(`Synergy ${oppSyn.score.toFixed(1)}`);
+      verdictHeadline = `${ourTeam?.team_name ?? "Our side"} holds decisive structural edge (opponent carries ${reasonParts.join(" · ")})`;
     } else if (netEdge >= 0.8 && !ourZeroCarry) {
       verdictTone = "our";
       verdictHeadline =
@@ -9459,10 +9605,16 @@ export function computeDeepSeriesDecayRead(team: TeamDossier): TeamDeepSeriesDec
     const gdSurge = (gd14Delta ?? 0) >= 250;
     if ((wrDrop && (gd14Delta ?? 0) <= 0) || (gdDrop && (wrDeltaPp ?? 0) <= 2)) {
       verdict = "decays";
-      verdictLabel = "Decays in G3–5";
+      verdictLabel =
+        wrDrop || (wrDeltaPp ?? 0) <= -5
+          ? "Decays in G3–5"
+          : "Early-game dips (WR steady)";
     } else if ((wrSurge && (gd14Delta ?? 0) >= 0) || (gdSurge && (wrDeltaPp ?? 0) >= -2)) {
       verdict = "surges";
-      verdictLabel = "Surges in G3–5";
+      verdictLabel =
+        wrSurge || (wrDeltaPp ?? 0) >= 5
+          ? "Surges in G3–5"
+          : "Early-game surges (WR steady)";
     } else {
       verdict = "steady";
       verdictLabel = "Steady in G3–5";
@@ -9545,7 +9697,11 @@ export function computeMatchupDeepSeriesComparison(
       ours.verdict === "surges"
         ? `${ours.teamName} improves (${fmtDeltaPp(ours.wrDeltaPp)}, ${fmtGd(ours.gd14Delta)} @14m)`
         : `${ours.teamName} holds ${ours.g35WrPct ?? "—"}% (${fmtGd(ours.g35AvgGd14)} @14m)`;
-    summaryLine = `Deep-series edge: ${oppDropNote}, while ${ourHoldNote} — dragging past Game 2 favors ${ours.teamName}.`;
+    const wrEdgeClear =
+      Math.abs(ours.wrDeltaPp ?? 0) >= 5 || Math.abs(opp.wrDeltaPp ?? 0) >= 5;
+    summaryLine = wrEdgeClear
+      ? `Deep-series history: ${oppDropNote}, while ${ourHoldNote} — historical G3–5 split favors ${ours.teamName}.`
+      : `Early-game G3–5 trend: ${oppDropNote}, while ${ourHoldNote} — historical G3–5 gold trend favors ${ours.teamName} (weigh alongside G4–5 pool depth above).`;
   } else if (edgeSide === "opp") {
     const ourDropNote =
       ours.verdict === "decays"
