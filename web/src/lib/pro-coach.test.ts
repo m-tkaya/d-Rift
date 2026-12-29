@@ -7,6 +7,7 @@ import {
   autoFillBo5Series,
   build20TurnSchedule,
   chooseContextualAiMove,
+  classifyBo5SpendSaveDeny,
   computeDynamicBo5ReachProbs,
   computeEloDeconfoundedDraftEdge,
   computeLiveMacroPlanRead,
@@ -5048,5 +5049,27 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(dslBo3).toContain("Bo3 Hard Fearless");
     expect(dslBo3).toContain("game 3:");
     expect(dslBo3).not.toContain("game 4:");
+
+    // 5. Selective DENY & SAVE badge discipline: Comfort First on Bo5 never floods board with false STEAL/SAVE wallpaper
+    const bo5Comfort = autoFillBo5Series("comfort_first", lyon, c9, model);
+    const comfortTags = classifyBo5SpendSaveDeny({ plans: bo5Comfort, ourTeam: lyon, oppTeam: c9, model });
+    let denyTotal = 0;
+    let saveTotal = 0;
+    for (const gp of bo5Comfort) {
+      for (const r of ["top", "jungle", "mid", "bot", "support"] as const) {
+        const tag = comfortTags[gp.gameNumber]?.[r]?.tag;
+        if (tag === "deny") {
+          denyTotal++;
+          // Early deny window strictly Games 1-2 in Bo5
+          expect(gp.gameNumber).toBeLessThanOrEqual(2);
+        }
+        if (tag === "save_g45") {
+          saveTotal++;
+          expect(gp.gameNumber).toBeGreaterThanOrEqual(4);
+        }
+      }
+    }
+    expect(denyTotal).toBeLessThanOrEqual(6);
+    expect(saveTotal).toBeLessThanOrEqual(3);
   });
 });

@@ -1145,11 +1145,10 @@ export function Bo5SeriesPlanner({
                   {ourTeam.team_name} — {numGames}-Game Lane Budget
                 </h2>
                 <p className="text-[11.5px] text-[#64748B]">
-                  Click any cell to swap or click G1–G{numGames} to inspect bans, Win% &amp; comp clash below ·{" "}
+                  Click any cell to swap or G1–G{numGames} to inspect bans, Win% &amp; comp clash below ·{" "}
                   <span className="font-mono text-[10.5px]">
-                    <strong className="text-[#B45309]">STEAL</strong> = early burn to deny opp ·{" "}
-                    <strong className="text-[#6D28D9]">SAVE</strong> = {isBo3 ? "G3 decider" : "G4–5"} anchor ·{" "}
-                    <strong className="text-[#475569]">SPEND</strong> = stage staple
+                    <strong className="text-[#B45309]">DENY</strong> = steals opp signature (≥55% WR) ·{" "}
+                    <strong className="text-[#6D28D9]">SAVE</strong> = top winning anchor held for {isBo3 ? "G3" : "G4–5"}
                   </span>
                 </p>
               </div>
@@ -1361,6 +1360,15 @@ export function Bo5SeriesPlanner({
                           editingCell.side === "opp" &&
                           editingCell.role === r;
 
+                        const ourCellPoolHit = chOur
+                          ? ourPl?.pool.find((p) => p.champion === chOur)
+                          : undefined;
+                        const ourCellPresPct = chOur
+                          ? Math.round((model.champions[chOur]?.patch_presence ?? 0) * 100)
+                          : 0;
+                        const isSpecialTag = Boolean(allocTag && allocTag.tag !== "spend");
+                        const cellWrPct = ourCellPoolHit ? Math.round(ourCellPoolHit.raw_wr * 100) : null;
+
                         return (
                           <div key={gp.gameNumber} className="flex flex-col gap-0.5">
                             {/* Our Pick Slot */}
@@ -1390,35 +1398,48 @@ export function Bo5SeriesPlanner({
                                     className="!h-6 !w-6 shrink-0"
                                   />
                                   <div className="min-w-0 flex-1">
-                                    <div className="truncate text-[11.5px] font-semibold text-white leading-tight">
-                                      {chOur}
+                                    <div className="flex items-center justify-between gap-1">
+                                      <div className="truncate text-[11.5px] font-semibold text-white leading-tight">
+                                        {chOur}
+                                      </div>
+                                      {!cellIssue && isSpecialTag && allocTag && (
+                                        <span
+                                          className={`shrink-0 rounded px-1 py-px font-mono text-[7.5px] font-bold uppercase tracking-tight ${
+                                            allocTag.tag === "deny"
+                                              ? "bg-amber-500/22 text-amber-200"
+                                              : "bg-[#A78BFA]/25 text-[#DDD6FE]"
+                                          }`}
+                                        >
+                                          {allocTag.tag === "deny" ? "DENY" : "SAVE"}
+                                        </span>
+                                      )}
                                     </div>
-                                    <div className="flex items-center gap-1 mt-0.5">
+                                    <div className="flex items-center gap-1 mt-0.5 font-mono text-[8.5px] tabular-nums">
                                       {cellIssue ? (
                                         <span
-                                          className={`truncate font-mono text-[8.5px] font-bold ${
+                                          className={`truncate font-bold ${
                                             cellIssue.severity === "error" ? "text-[#FB7185]" : "text-amber-300"
                                           }`}
                                         >
                                           {cellIssue.severity === "error" ? "Conflict!" : "Ban risk"}
                                         </span>
-                                      ) : allocTag ? (
+                                      ) : ourCellPoolHit && cellWrPct !== null ? (
                                         <span
-                                          className={`rounded px-1 py-px font-mono text-[8px] font-bold uppercase tracking-tight ${
-                                            allocTag.tag === "deny"
-                                              ? "bg-amber-500/22 text-amber-200"
-                                              : allocTag.tag === "save_g45"
-                                                ? "bg-[#A78BFA]/25 text-[#DDD6FE]"
-                                                : "bg-white/[0.08] text-[#94A3B8]"
+                                          className={`truncate ${
+                                            cellWrPct >= 55
+                                              ? "text-[#6EE7B7]"
+                                              : cellWrPct < 45 && ourCellPoolHit.games >= 3
+                                                ? "text-amber-300"
+                                                : "text-[#94A3B8]"
                                           }`}
                                         >
-                                          {allocTag.tag === "deny"
-                                            ? "STEAL"
-                                            : allocTag.tag === "save_g45"
-                                              ? "SAVE"
-                                              : allocTag.label}
+                                          {ourCellPoolHit.wins}W–{ourCellPoolHit.games - ourCellPoolHit.wins}L · {cellWrPct}%
                                         </span>
-                                      ) : null}
+                                      ) : (
+                                        <span className="truncate text-[#94A3B8]">
+                                          {ourCellPresPct}% P+B
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
                                 </>
