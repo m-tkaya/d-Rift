@@ -259,9 +259,9 @@ class DRiftMcpServer:
         bt26 = vr.get("backtest_2026") or {}
         na26 = (bt26.get("next_action_prediction") or {}).get("draftedge_full") or {}
         om26 = bt26.get("outcome_draft_edge_model") or {}
-        t5_pct = f"{float(na26.get('top5', 0.5484)) * 100:.2f}%"
-        g35_pct = f"{float(na26.get('fearless_g3_plus_top5', 0.5425)) * 100:.2f}%"
-        ll_str = f"{float(om26.get('draftedge_full_logloss', 0.6380)):.4f}"
+        t5_pct = f"{float(na26.get('top5', 0.5700)) * 100:.2f}%"
+        g35_pct = f"{float(na26.get('fearless_g3_plus_top5', 0.5665)) * 100:.2f}%"
+        ll_str = f"{float(om26.get('draftedge_full_logloss', 0.6382)):.4f}"
         read_only_ann = {
             "readOnlyHint": True,
             "destructiveHint": False,

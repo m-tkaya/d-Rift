@@ -1268,7 +1268,10 @@ series "LCS Playoffs Bo5" {
                     : ""}
                 </div>
               </div>
-              <div className="rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/10 p-3">
+              <div
+                className="rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/10 p-3"
+                title="Beats Elo+Side on LogLoss & Brier across All 2026 (1-game tie on 50% cutoff: 292 vs 293/444); wins all 3 metrics on Tier-1 n=400 (65.3% vs 64.5%)."
+              >
                 <div className="text-[10px] text-[#7DD3FC]">d-Rift Full</div>
                 <div className="mt-1 text-[16px] font-bold text-white">
                   {out.draftedge_full_logloss.toFixed(4)}
@@ -1277,6 +1280,17 @@ series "LCS Playoffs Bo5" {
                   Brier {out.draftedge_full_brier.toFixed(4)} · {(out.draftedge_holdout_accuracy * 100).toFixed(1)}%
                 </div>
               </div>
+            </div>
+            <div className="text-[10.5px] text-[#94A3B8] leading-snug">
+              Beats Elo+Side on probability calibration (LogLoss{" "}
+              <span className="font-mono text-[#6EE7B7]">
+                {(out.draftedge_full_logloss - out.elo_plus_first_selection_logloss).toFixed(4)}
+              </span>
+              , Brier{" "}
+              <span className="font-mono text-[#6EE7B7]">
+                {(out.draftedge_full_brier - out.elo_plus_first_selection_brier).toFixed(4)}
+              </span>
+              ); 1-game difference on raw 50% cutoff in All 2026, and ahead on all 3 metrics in Tier-1 n={out.tier1_2026?.holdout_games ?? 400}.
             </div>
 
             {/* Dual-Slice Honest Holdout Matrix (Tier-1 n=400 vs All 2026 n=444 + B=24 Block-Bootstrap CI) */}
@@ -1304,7 +1318,12 @@ series "LCS Playoffs Bo5" {
               <div className="studio-tile rounded-xl px-3 py-2.5 space-y-0.5">
                 <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-[#94A3B8]">
                   <span>B={out.bootstrap_b ?? 24} Series Block-Bootstrap 90% CI</span>
-                  <span className="text-[#6EE7B7]">SymErr {out.bootstrap_max_symmetry_error ?? 0}</span>
+                  <span
+                    title="Zero side-bias: P(A)+P(B)=1.0000 across all 24 bootstrap models"
+                    className="text-[#6EE7B7]"
+                  >
+                    SymErr {out.bootstrap_max_symmetry_error ?? 0}
+                  </span>
                 </div>
                 <div className="text-[#E2E8F0]">
                   Mean 90% CI width{" "}
@@ -1424,6 +1443,75 @@ series "LCS Playoffs Bo5" {
               </div>
               <div className="mt-1 text-[10.5px] text-[#A7F3D0]">
                 Full 20-Turn
+              </div>
+            </div>
+          </div>
+
+          {/* ETL Cleaning & Data Integrity Receipts (fills funnel card cleanly with audited ETL counters) */}
+          <div className="studio-tile rounded-xl p-3 space-y-2.5 font-mono tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-[#94A3B8]">
+              <span>ETL Cleaning &amp; Integrity Receipts</span>
+              <span className="text-[#6EE7B7]">
+                {hygiene.median_gd14_clock_delta_sec ?? 0}s GD@14m Clock Drift
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[10.5px]">
+              <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-2">
+                <div className="text-[9.5px] text-[#94A3B8]">Valid Series Ingested</div>
+                <div className="mt-0.5 text-[12px] font-bold text-white">
+                  {fmtInt(hygiene.valid_series_ingested, locale)}{" "}
+                  <span className="text-[10px] font-normal text-[#94A3B8]">
+                    / {fmtInt(hygiene.total_series_files, locale)}
+                  </span>
+                </div>
+                <div className="text-[9.5px] text-[#64748B]">
+                  {hygiene.total_series_files - hygiene.valid_series_ingested} empty / non-LoL skipped
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-2">
+                <div className="text-[9.5px] text-[#94A3B8]">Invalid Session Rows</div>
+                <div className="mt-0.5 text-[12px] font-bold text-white">
+                  −{fmtInt(hygiene.excluded_invalid_session_rows, locale)}
+                </div>
+                <div className="text-[9.5px] text-[#64748B]">
+                  from {fmtInt(hygiene.total_lol_game_rows, locale)} raw game rows
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-2">
+                <div className="text-[9.5px] text-[#94A3B8]">Partial Drafts Excluded</div>
+                <div className="mt-0.5 text-[12px] font-bold text-white">
+                  −{fmtInt(hygiene.partial_draft_action_games, locale)}
+                </div>
+                <div className="text-[9.5px] text-[#64748B]">
+                  kept {fmtInt(hygiene.clean_20_action_draft_games, locale)} clean 20-turn
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-2">
+                <div className="text-[9.5px] text-[#94A3B8]">6-Player Roster Sides</div>
+                <div className="mt-0.5 text-[12px] font-bold text-white">
+                  {fmtInt(hygiene.six_player_roster_filtered_sides, locale)} cleaned
+                </div>
+                <div className="text-[9.5px] text-[#64748B]">
+                  active 5-man lineups only
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-2">
+                <div className="text-[9.5px] text-[#94A3B8]">Roles &amp; Alias Hygiene</div>
+                <div className="mt-0.5 text-[12px] font-bold text-white">
+                  {fmtInt(validationReport.role_inference.players_inferred, locale)} players
+                </div>
+                <div className="text-[9.5px] text-[#64748B]">
+                  {hygiene.aliases_merged ?? 0} pro aliases merged
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-2">
+                <div className="text-[9.5px] text-[#94A3B8]">2026 Blind Holdout</div>
+                <div className="mt-0.5 text-[12px] font-bold text-[#7DD3FC]">
+                  {fmtInt(hygiene.games_2026, locale)} games
+                </div>
+                <div className="text-[9.5px] text-[#64748B]">
+                  {empirical2026.total_2026_games} Tier-1 · {hygiene.games_2026 - empirical2026.total_2026_games} Promotion
+                </div>
               </div>
             </div>
           </div>

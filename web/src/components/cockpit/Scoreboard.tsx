@@ -309,7 +309,7 @@ export const Scoreboard = memo(function Scoreboard({
   onToggleBranchDrawer,
   top5Pct = "57.00",
   oppNextCalibration,
-  winLogLoss = "0.6380",
+  winLogLoss = "0.6382",
   eloSideLogLoss = "0.6516",
   model,
   locale,
