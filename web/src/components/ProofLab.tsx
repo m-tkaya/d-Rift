@@ -298,8 +298,8 @@ export function ProofLab({
               <span>Zero future leakage</span>
             </div>
 
-            <div className="flex items-baseline gap-3">
-              <h1 className="font-broadcast text-[64px] sm:text-[78px] font-extrabold tracking-[-0.02em] text-[#34D399] drop-shadow-[0_4px_24px_rgba(16,185,129,0.35)] leading-[0.9] tabular-nums">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+              <h1 className="font-broadcast text-[56px] sm:text-[78px] font-extrabold tracking-[-0.02em] text-[#34D399] drop-shadow-[0_4px_24px_rgba(16,185,129,0.35)] leading-[0.9] tabular-nums">
                 {(na.draftedge_full.top5 * 100).toFixed(2)}%
               </h1>
               <div className="space-y-0.5 font-mono text-[11.5px] text-[#94A3B8] tabular-nums">
@@ -732,7 +732,7 @@ export function ProofLab({
                   onClick={() => setGameIdx(idx)}
                   className={`tactical-btn rounded-lg px-2.5 py-1 font-mono text-[11.5px] font-semibold cursor-pointer ${
                     idx === gameIdx
-                      ? "bg-[#38BDF8] text-[#05070B]"
+                      ? "bg-[#0284C7] !text-white shadow-xs"
                       : "bg-white/[0.05] text-[#94A3B8] hover:bg-white/[0.1] hover:text-white"
                   }`}
                 >

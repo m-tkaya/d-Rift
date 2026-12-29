@@ -513,7 +513,7 @@ export function CommandSearchModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 px-3 sm:px-5 pt-10 sm:pt-14 pb-6 backdrop-blur-[4px]"
+      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/75 px-3 sm:px-5 pt-10 sm:pt-14 pb-6 backdrop-blur-[4px]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

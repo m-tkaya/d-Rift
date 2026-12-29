@@ -516,7 +516,7 @@ export const PickColumn = memo(function PickColumn({
                           <span>
                             {poolHit && poolHit.games > 0
                               ? `${poolHit.wins}W–${poolHit.games - poolHit.wins}L`
-                              : "0g"}
+                              : "0 games"}
                           </span>
                           <ChevronDown
                             className={`h-2.5 w-2.5 transition-transform ${

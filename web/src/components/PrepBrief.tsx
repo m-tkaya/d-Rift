@@ -643,7 +643,7 @@ export function PrepBrief({
                 className={`tactical-btn inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-semibold cursor-pointer ${
                   !isSelfScout
                     ? "bg-[#0E1014] text-white shadow-xs"
-                    : "text-[#475569] hover:text-[#0F172A]"
+                    : "text-[#334155] hover:text-[#0F172A]"
                 }`}
               >
                 <span>
@@ -1022,7 +1022,7 @@ export function PrepBrief({
               <Layers className="h-4.5 w-4.5" />
             </span>
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-[#BAE6FD]">
+              <div className="text-[11px] font-semibold text-white/90">
                 Step 2
               </div>
               <div className="text-[15px] font-bold truncate">{t(locale, "prep_cta_plan")}</div>

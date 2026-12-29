@@ -120,6 +120,8 @@ export const OBJECTIVE_ZONE_CONTROLLERS = new Set([
   "Anivia", "Orianna", "Rumble", "Viktor", "Taliyah", "Hwei", "Ziggs", "Aurora", "Maokai",
   "Renata Glasc", "Braum", "Azir", "Cassiopeia", "Zyra", "Brand", "Gangplank", "Heimerdinger", "Veigar", "Syndra",
   "Gragas", "Poppy", "Jarvan IV", "Bard", "Neeko", "Karma", "Seraphine",
+  "Ornn", "Sejuani", "Leona", "Alistar", "Rell", "Skarner", "Amumu", "Malphite", "Sion", "Gnar",
+  "Wukong", "Zac", "Kennen", "Fiddlesticks", "Swain",
 ]);
 export const OBJECTIVE_BURN_DPS = new Set([
   "Azir", "Cassiopeia", "Kalista", "Kai'Sa", "Jinx", "Aphelios", "Kog'Maw", "Vayne", "Brand",

@@ -1711,10 +1711,22 @@ export function DraftCockpitView({
     });
   }, [coachNotes, ourTeam.team_name, oppTeam.team_name, ourLineup, oppLineup, ourPicks, oppPicks, ourBans, oppBans]);
 
-  const replayTop5Rank = useMemo(() => {
-    if (!replayActualNext) return -1;
-    return slotSuggestions.slice(0, 5).findIndex((s) => s.champion === replayActualNext.champion);
-  }, [replayActualNext, slotSuggestions]);
+  const replayNextRankInfo = useMemo<{ rank: number; isCausal: boolean } | null>(() => {
+    if (!replayActualNext) return null;
+    const causalRow = replayGameObj?.causal_replay?.find(
+      (row) => Array.isArray(row) && row.length >= 4 && row[0] === replayActualNext.seq
+    );
+    if (causalRow && typeof causalRow[1] === "number" && causalRow[1] > 0) {
+      return { rank: causalRow[1], isCausal: true };
+    }
+    const liveIdx = slotSuggestions.slice(0, 5).findIndex((s) => s.champion === replayActualNext.champion);
+    if (liveIdx >= 0) {
+      return { rank: liveIdx + 1, isCausal: false };
+    }
+    return null;
+  }, [replayActualNext, replayGameObj, slotSuggestions]);
+
+  const replayTop5Rank = replayNextRankInfo && replayNextRankInfo.rank <= 5 ? replayNextRankInfo.rank - 1 : -1;
 
   const proAudit = useMemo(() => {
     if (!replayGameObj || !auditOpen) return null;
@@ -2868,11 +2880,15 @@ export function DraftCockpitView({
                   <strong className="text-white">
                     {replayActualNext.type === "ban" ? "BAN" : "PICK"} {replayActualNext.champion}
                   </strong>
-                  {replayTop5Rank >= 0 && (
+                  {replayTop5Rank >= 0 ? (
                     <span className="rounded bg-[#10B981]/16 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#34D399]">
-                      Top-5 HIT (#{replayTop5Rank + 1})
+                      {replayNextRankInfo?.isCausal ? "Causal " : ""}Top-5 HIT (#{replayTop5Rank + 1})
                     </span>
-                  )}
+                  ) : replayNextRankInfo?.isCausal ? (
+                    <span className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#94A3B8]">
+                      Causal #{replayNextRankInfo.rank}
+                    </span>
+                  ) : null}
                 </span>
               )}
             </div>

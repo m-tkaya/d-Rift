@@ -366,8 +366,8 @@ export const ChampionGrid = memo(function ChampionGrid({
             />
             <span>
               {isBanTurn
-                ? "Opp Threat (≥3g · ≥50% WR)"
-                : "Our Comfort (≥3g · ≥50% WR)"}
+                ? "Opp Threat (≥3 games · ≥50% WR)"
+                : "Our Comfort (≥3 games · ≥50% WR)"}
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -376,7 +376,7 @@ export const ChampionGrid = memo(function ChampionGrid({
               className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400 ring-1 ring-amber-600/40"
             />
             <span>
-              {isBanTurn ? "Opp Low-WR (≥3g · <45%)" : "Low-WR Trap (≥3g · <45%)"}
+              {isBanTurn ? "Opp Low-WR (≥3 games · <45%)" : "Low-WR Trap (≥3 games · <45%)"}
             </span>
           </span>
           {burnedFearless.length > 0 && (

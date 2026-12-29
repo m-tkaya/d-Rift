@@ -235,6 +235,11 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                   type="text"
                   value={inputVal}
                   onChange={(e) => onChangeBranchName(id, e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === "Escape") {
+                      e.currentTarget.blur();
+                    }
+                  }}
                   maxLength={32}
                   aria-label={`Branch ${id} scenario label`}
                   placeholder={placeholders[id]}

@@ -1476,7 +1476,8 @@ function classifySideIdentity(
   } else if (avgEarly >= 2.25 && avgEarly - avgScaling >= 0.45) {
     key = "early_snowball";
   } else if (
-    diveArch >= 2 ||
+    (diveArch >= 2 && avgEngage >= 1.85) ||
+    diveArch >= 3 ||
     (diveArch >= 1 && avgEngage >= 2.15 && avgEarly >= 1.9 && f2bArch <= 2)
   ) {
     key = "hard_dive";
@@ -1795,7 +1796,7 @@ export function solve2026RoFsMinimax(params: {
   };
 
   const fmtRec = (wins: number, games: number) => {
-    if (games <= 0) return "0g";
+    if (games <= 0) return "0 games";
     const pct = Math.round((wins / games) * 100);
     return `${wins}W–${games - wins}L (${pct}%)`;
   };
@@ -3055,6 +3056,7 @@ const HIGH_EXECUTION_CHAMPS = new Set([
   "Aphelios",
   "Azir",
   "Bard",
+  "Cassiopeia",
   "Draven",
   "Ezreal",
   "Fiora",
@@ -3069,6 +3071,26 @@ const HIGH_EXECUTION_CHAMPS = new Set([
   "Qiyana",
   "Riven",
   "Vayne",
+  "Yasuo",
+  "Zed",
+  "Zoe",
+]);
+
+const FLANK_OR_MECHANICAL_EXEC = new Set([
+  "Akali",
+  "Bard",
+  "Draven",
+  "Fiora",
+  "Gangplank",
+  "Irelia",
+  "Jayce",
+  "Kalista",
+  "Kindred",
+  "LeBlanc",
+  "Lee Sin",
+  "Nidalee",
+  "Qiyana",
+  "Riven",
   "Yasuo",
   "Zed",
   "Zoe",
@@ -3090,6 +3112,8 @@ function assessExecutionDifficulty(
   const mustSnowball = m.avgs.prio - m.avgs.scaling >= 0.65;
   const glassPoke = m.avgs.range >= 2.1 && m.avgs.peel < 1.1 && thinFront;
   const highExecChamps = picks.filter((p) => HIGH_EXECUTION_CHAMPS.has(p)).length;
+  const hasFlankExec = picks.some((p) => FLANK_OR_MECHANICAL_EXEC.has(p));
+  const hasTankFortress = m.trueTanks >= 2 && m.sumFront >= 7;
   const lowSynergy = synergyScore !== undefined && synergyScore < 6.2;
 
   const hardFlags = [zeroCarry, thinFront, lowEngage, mustSnowball, glassPoke].filter(Boolean).length;
@@ -3109,7 +3133,8 @@ function assessExecutionDifficulty(
     m.avgs.engage >= 1.45 &&
     m.dmg.ad < 4 &&
     !(m.dmg.ap >= 4 && m.dmg.ad === 0) &&
-    highExecChamps <= 1 &&
+    !hasFlankExec &&
+    (highExecChamps === 0 || (highExecChamps === 1 && hasTankFortress)) &&
     !lowSynergy
   ) {
     return { level: "low", label: "Forgiving / Reliable" };
@@ -4406,8 +4431,9 @@ export function simulateRolePinchStressTest(params: {
   const bannedSet = new Set(simulatedBans.map((b) => b.champion));
   const remainingAfterPinch = openPool.filter((p) => !bannedSet.has(p.champion));
 
-  const survivingComfort = remainingAfterPinch.filter((p) => p.games >= 3).map(toSnap);
-  const survivingFallback = remainingAfterPinch.filter((p) => p.games < 3).map(toSnap);
+  // Exclude winless 0%-WR picks (e.g. 0W-3L Gwen) from "proven comfort" threats — keep them as fallbacks!
+  const survivingComfort = remainingAfterPinch.filter((p) => p.games >= 3 && p.wins > 0).map(toSnap);
+  const survivingFallback = remainingAfterPinch.filter((p) => p.games < 3 || p.wins === 0).map(toSnap);
 
   const severity: RolePinchStressResult["severity"] =
     survivingComfort.length === 0
@@ -4424,13 +4450,16 @@ export function simulateRolePinchStressTest(params: {
       : `${actualBans} ${roleStr} ${actualBans === 1 ? "ban" : "bans"} in Game ${safeGame}`;
   let verdictLine = "";
   if (severity === "broken") {
+    const winlessLeft = survivingFallback.filter((p) => p.games >= 3 && p.wins === 0);
     const fallbackClause =
-      survivingFallback.length > 0
-        ? "forced onto 1–2g fallbacks or off-pool."
-        : "zero logged fallbacks remain — forced completely off-pool.";
-    verdictLine = `${banPhrase} exhaust all of ${player.player_name}'s 3+g comfort picks — ${fallbackClause}`;
+      winlessLeft.length > 0
+        ? `only winless 0%-WR trap (${winlessLeft[0].champion} 0W–${winlessLeft[0].games}L) or 1–2 game fallbacks remain.`
+        : survivingFallback.length > 0
+          ? "forced onto 1–2 game fallbacks or off-pool."
+          : "zero logged fallbacks remain — forced completely off-pool.";
+    verdictLine = `${banPhrase} exhaust all of ${player.player_name}'s winning 3+ game comfort picks — ${fallbackClause}`;
   } else if (severity === "strained") {
-    verdictLine = `${banPhrase} squeeze ${player.player_name} down to 1 comfort pick (${survivingComfort[0].champion}) — prime Rotation 1 deny/steal target.`;
+    verdictLine = `${banPhrase} squeeze ${player.player_name} down to 1 winning comfort pick (${survivingComfort[0].champion}, ${survivingComfort[0].wins}W–${survivingComfort[0].games - survivingComfort[0].wins}L) — prime Rotation 1 deny/steal target.`;
   } else {
     verdictLine = `${player.player_name} survives a ${actualBans}-ban ${roleStr} pinch in Game ${safeGame} with ${survivingComfort.length} proven comfort picks still open.`;
   }
@@ -4472,11 +4501,11 @@ export function formatRolePinchDirective(result: RolePinchStressResult, locale: 
   const role = roleLabel(result.role, locale);
 
   if (provenPicksLeft === 0 && targetedComfortBans === 0) {
-    return `${result.playerName} (${role}) enters Game ${result.gameNumber} with no proven 3+g picks left — no targeted bans needed.`;
+    return `${result.playerName} (${role}) enters Game ${result.gameNumber} with no proven 3+ game picks left — no targeted bans needed.`;
   }
 
   if (provenPicksLeft === 0) {
-    return `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban closes" : "bans close"} ${result.playerName} (${role})'s proven 3+g pool by Game ${result.gameNumber} — 0 proven picks left.`;
+    return `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban closes" : "bans close"} ${result.playerName} (${role})'s winning 3+ game pool by Game ${result.gameNumber} — 0 proven picks left.`;
   }
 
   return `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban leaves" : "bans leave"} ${result.playerName} (${role}) with ${provenPicksLeft} proven ${provenPicksLeft === 1 ? "pick" : "picks"} by Game ${result.gameNumber}.`;
@@ -5548,9 +5577,19 @@ export function applyCoachPickCompGuard(params: {
     allyMix < 0.5 &&
     allyAp >= (nPicked >= 4 ? 1.0 : 1.75) &&
     openCarryRoles.length > 0;
+  const allyCarryTankShredCount = actingPicks.filter((c) => {
+    const cmA = model.champions[c];
+    if (!cmA || isTruePrimaryTank(cmA)) return false;
+    const rA = actingResolved?.find((x) => x.champion === c)?.primaryRole ?? primaryRoleOfChampion(cmA);
+    return rA !== "support" && (cmA.tank_shred ?? 1) >= 2 && (rA === "bot" || (cmA.tank_shred ?? 1) >= 3);
+  }).length;
   const needsWaveclear =
     nPicked >= 3 && allyWave <= 3 && (openRoles.includes("mid") || openRoles.includes("bot"));
-  const needsTankShred = nPicked >= 2 && enemyTanks >= 2 && allyShred <= 3 && openCarryRoles.length > 0;
+  const needsTankShred =
+    nPicked >= 2 &&
+    enemyTanks >= 2 &&
+    openCarryRoles.length > 0 &&
+    (allyShred <= 3 || (enemyTanks >= 3 && allyCarryTankShredCount === 0) || (nPicked >= 3 && allyCarryTankShredCount === 0 && openRoles.includes("bot")));
   const needsLockdown = enemyMobility >= 3 && allyLockdown <= 5;
   const needsAntiDivePeel = enemyEngage >= 9 && allyPeel <= 3;
 
@@ -5666,7 +5705,7 @@ export function applyCoachPickCompGuard(params: {
         (cm.name === "Galio" || cm.name === "Dr. Mundo" || isTruePrimaryTank(cm))
     );
   }
-  if (hasLowShredBotVsTanks) {
+  if (hasLowShredBotVsTanks || (needsTankShred && enemyTanks >= 2)) {
     injectStructuralCandidates(
       (cm, r) => r !== "support" && cm.damage !== "TANK" && (cm.tank_shred ?? 1) >= 2
     );
@@ -5945,24 +5984,31 @@ export function applyCoachPickCompGuard(params: {
     }
 
     if ((needsTankShred || hasLowShredBotVsTanks) && isCarryRole && !isUnprovenSecondaryFlex) {
+      const strongTankStack = enemyTanks >= 3 || hasLowShredBotVsTanks;
       if (shred >= 3) {
-        if (hasLowShredBotVsTanks) {
-          hardDelta += 1.65 * nichePosScale;
+        if (strongTankStack) {
+          hardDelta += (enemyTanks >= 3 ? 1.85 : 1.65) * nichePosScale;
         } else {
-          softDelta += 0.8 * nichePosScale;
+          hardDelta += 0.95 * nichePosScale;
         }
         notes.push(`High tank-shred vs ${enemyTanks} tanks`);
+        item.tags = ["Tank Shred", ...item.tags.filter((x) => x !== "Tank Shred")].slice(0, 3);
       } else if (shred === 2) {
-        if (hasLowShredBotVsTanks) {
-          hardDelta += 0.9 * nichePosScale;
+        if (strongTankStack) {
+          hardDelta += 0.95 * nichePosScale;
+          notes.push(`Sustained DPS vs ${enemyTanks} tanks`);
         } else {
-          softDelta += 0.35 * nichePosScale;
+          softDelta += 0.45 * nichePosScale;
         }
       } else if (enemyTanks >= 2 && shred <= 1) {
-        if (hasLowShredBotVsTanks) {
-          hardDelta -= 1.05;
+        const isLowDpsAdc = item.champion === "Jhin" || (resolvedRole === "bot" && cm.damage === "AD");
+        if (item.champion === "Jhin") {
+          hardDelta -= enemyTanks >= 3 ? 1.85 : 1.25;
+          warn = warn ?? `Low tank-shred DPS (${item.champion}) into ${enemyTanks} enemy tanks`;
+        } else if (strongTankStack) {
+          hardDelta -= isLowDpsAdc ? 1.25 : 0.95;
         } else {
-          softDelta -= 0.35;
+          softDelta -= 0.45;
         }
       }
     }

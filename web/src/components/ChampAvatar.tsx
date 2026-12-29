@@ -45,12 +45,14 @@ export const ChampAvatar = memo(function ChampAvatar({
 }: ChampAvatarProps) {
   const [imgStep, setImgStep] = useState<0 | 1 | 2 | 3>(0);
   const [retrying, setRetrying] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const retryTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setImgStep(0);
     setRetrying(false);
+    setImgLoaded(false);
     return () => {
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);
@@ -75,10 +77,13 @@ export const ChampAvatar = memo(function ChampAvatar({
     }, fromStep === 0 ? 350 : 900);
   };
 
-  // Catch SSR pre-hydration CDN drops where onError already fired before React attached listeners
+  // Catch SSR pre-hydration CDN drops & already-cached images before React attached listeners
   useEffect(() => {
     const el = imgRef.current;
-    if (el && el.complete && el.naturalWidth === 0 && imgStep < 3 && !retrying) {
+    if (!el || !el.complete) return;
+    if (el.naturalWidth > 0) {
+      setImgLoaded(true);
+    } else if (imgStep < 3 && !retrying) {
       scheduleNextRetry(imgStep);
     }
   }, [imgStep, retrying, name, ddKey]);
@@ -102,8 +107,8 @@ export const ChampAvatar = memo(function ChampAvatar({
           : name
       }
     >
-      {/* Fallback monogram rendered while retrying a dropped CDN request or if unavailable */}
-      {!url && (
+      {/* Styled monogram backdrop sits behind img until loaded so burst CDN loads NEVER show blank boxes */}
+      {!imgLoaded && (
         <div
           aria-hidden="true"
           className={`absolute inset-0 flex h-full w-full items-center justify-center bg-[#172033] font-display font-bold text-[#E2E8F0] ${
@@ -122,13 +127,19 @@ export const ChampAvatar = memo(function ChampAvatar({
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => scheduleNextRetry(imgStep)}
-          className={`relative z-[1] h-full w-full object-cover scale-[1.08] transition-transform duration-300 ${
-            burnedGame
-              ? "grayscale-[55%] brightness-90 opacity-85"
-              : banned
-                ? "grayscale-[65%] brightness-75 opacity-80"
-                : ""
+          onLoad={() => setImgLoaded(true)}
+          onError={() => {
+            setImgLoaded(false);
+            scheduleNextRetry(imgStep);
+          }}
+          className={`relative z-[1] h-full w-full object-cover scale-[1.08] transition-[transform,opacity] duration-200 ${
+            !imgLoaded
+              ? "opacity-0"
+              : burnedGame
+                ? "grayscale-[55%] brightness-90 opacity-85"
+                : banned
+                  ? "grayscale-[65%] brightness-75 opacity-80"
+                  : "opacity-100"
           }`}
         />
       )}

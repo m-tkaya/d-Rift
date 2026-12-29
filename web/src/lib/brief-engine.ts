@@ -902,10 +902,11 @@ export function buildOpponentBrief({
       (bestCell.key === "red_sp" && (rec.choiceId === "red_map" || rec.choiceId === "second_pick"));
 
     const counterOppRec = rec.oppEmpiricalRecord;
+    const flatOppRec = counterOppRec ? counterOppRec.replace(/\s*\(([^)]+)\)/, ", $1") : "";
     const counterSplitNote =
-      counterOppRec && counterOppRec !== "0g"
-        ? `${rec.oppCounterLabel.replace(/[()]/g, "")} (${oppTeam.team_name} ${counterOppRec})`
-        : rec.oppCounterLabel.replace(/[()]/g, "");
+      flatOppRec && flatOppRec !== "0g" && flatOppRec !== "0 games"
+        ? `${rec.oppCounterLabel.replace(/[()]/g, "").trim()} — ${oppTeam.team_name} ${flatOppRec}`
+        : rec.oppCounterLabel.replace(/[()]/g, "").trim();
 
     const minimaxDirective = !oppHasDangerousSide
       ? `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${recFloorPct}% floor → ${rec.resultingCellLabel}; ${counterSplitNote}) to lock in our strongest side/order edge.`
@@ -1085,7 +1086,7 @@ export function buildOpponentBrief({
         kind: "fearless",
         tag: "FEARLESS",
         headline: `Low sample (${oppTeam.macro.games} games total) — scout ${oppTeam.team_name}'s Fearless depth`,
-        detail: `${oppTeam.team_name} has only ${oppTeam.macro.games} official GRID games recorded (${tightest.playerName} has ${tightest.playerGames}g / ${tightest.playedDistinct} distinct picks in ${roleName}), so 3+ game comfort thresholds are not populated yet. Check Scrim Intel / SoloQ pools before committing to an early Fearless pinch.`,
+        detail: `${oppTeam.team_name} has only ${oppTeam.macro.games} official GRID games recorded (${tightest.playerName} has ${tightest.playerGames} ${tightest.playerGames === 1 ? "game" : "games"} / ${tightest.playedDistinct} distinct picks in ${roleName}), so 3+ game comfort thresholds are not populated yet. Check Scrim Intel / SoloQ pools before committing to an early Fearless pinch.`,
         champions: tightest.topChamps.slice(0, 2),
         evidence: {
           k: playerGamesK,
@@ -1159,21 +1160,23 @@ export function buildOpponentBrief({
       const winlessComfort = (oppLineup[tightest.role]?.pool ?? []).filter(
         (p) => p.games >= 3 && p.wins === 0
       );
+      const winningComfortCount = Math.max(0, tightest.totalComfort - winlessComfort.length);
+      const displayComfortCount = winlessComfort.length > 0 ? winningComfortCount : tightest.totalComfort;
       const winlessNote =
         winlessComfort.length > 0
-          ? `, incl. 0W–${winlessComfort[0].games}L ${winlessComfort[0].champion}`
+          ? `; excl. 0W–${winlessComfort[0].games}L ${winlessComfort[0].champion}`
           : "";
-      const pickWord = tightest.totalComfort === 1 ? "pick" : "picks";
-      const champWord = tightest.totalComfort === 1 ? "champ" : "champs";
+      const pickWord = displayComfortCount === 1 ? "pick" : "picks";
+      const champWord = displayComfortCount === 1 ? "champ" : "champs";
 
       const headline = isDeepRoster
         ? `Deep Fearless pools across all 5 lanes (narrowest: ${tightest.playerName}, ${roleName})`
         : `Pinch ${tightest.playerName} (${roleName}) — pool thins by Game ${hitGame}`;
       const detail = isDeepRoster
-        ? `Even ${oppTeam.team_name}'s narrowest role (${tightest.playerName}, ${tightest.totalComfort} comfort ${pickWord}) keeps ${remG5} proven picks through Game 5 — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.${crossEraTag(tightest.playerName)}`
+        ? `Even ${oppTeam.team_name}'s narrowest role (${tightest.playerName}, ${displayComfortCount} comfort ${pickWord}) keeps ${remG5} proven picks through Game 5 — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.${crossEraTag(tightest.playerName)}`
         : hasDrop
-          ? `${tightest.playerName} has ${tightest.totalComfort} proven comfort ${pickWord} (3+ games${winlessNote}), ${dropTrajectory}.${ourEdge}${crossEraTag(tightest.playerName)}`
-          : `${tightest.playerName} holds only ${tightest.totalComfort} proven comfort ${pickWord} (3+ games${winlessNote}) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses their Game 4–5 pool.${ourEdge}${crossEraTag(tightest.playerName)}`;
+          ? `${tightest.playerName} has ${displayComfortCount} ${winlessComfort.length > 0 ? "winning" : "proven"} comfort ${pickWord} (3+ games${winlessNote}), ${dropTrajectory}.${ourEdge}${crossEraTag(tightest.playerName)}`
+          : `${tightest.playerName} holds only ${displayComfortCount} ${winlessComfort.length > 0 ? "winning" : "proven"} comfort ${pickWord} (3+ games${winlessNote}) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses their Game 4–5 pool.${ourEdge}${crossEraTag(tightest.playerName)}`;
 
       items.push({
         kind: "fearless",
@@ -1185,7 +1188,7 @@ export function buildOpponentBrief({
           k: kSafe,
           n: denom,
           grade: gradeFromSample(tightest.playerGames),
-          label: `${tightest.totalComfort} proven ${champWord} (${tightest.playerGames} games)`,
+          label: `${displayComfortCount} proven ${champWord} (${tightest.playerGames} games)`,
           teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
           champion: tightest.topChamps[0],

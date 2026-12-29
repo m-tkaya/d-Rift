@@ -2184,9 +2184,12 @@ export function DRiftApp({
                   onClick={() => {
                     navigateWorkspace("proof");
                     window.setTimeout(() => {
-                      document
-                        .getElementById("proof-jetbrains-companion")
-                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      const el = document.getElementById("proof-jetbrains-companion");
+                      if (el) {
+                        el.scrollIntoView({ behavior: "smooth", block: "center" });
+                        el.classList.add("ring-2", "ring-[#38BDF8]");
+                        window.setTimeout(() => el.classList.remove("ring-2", "ring-[#38BDF8]"), 1400);
+                      }
                     }, 120);
                   }}
                   title="Native Kotlin IntelliJ/PyCharm IDE Plugin (.drift DSL) + 10-Tool MCP Server"
@@ -2490,7 +2493,7 @@ export function DRiftApp({
                 <div
                   role="tablist"
                   aria-label={t(locale, "nav_prep")}
-                  className="no-scrollbar flex max-w-full flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto"
+                  className="flex max-w-full flex-wrap items-center gap-1"
                 >
                   {(
                     [

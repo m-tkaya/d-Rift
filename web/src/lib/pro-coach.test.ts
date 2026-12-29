@@ -11,6 +11,7 @@ import {
   computeEloDeconfoundedDraftEdge,
   computeLiveMacroPlanRead,
   computeScrimPrescription,
+  diagnoseOpponentBan,
   lintBo5Series,
   recommendSlotActions,
   resolveTeamRolesAndFlex,
@@ -1439,7 +1440,7 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     const closedPool = result();
 
     expect(formatRolePinchDirective(closedPool, "en")).toBe(
-      "3 targeted bans close Saint (MID)'s proven 3+g pool by Game 4 — 0 proven picks left."
+      "3 targeted bans close Saint (MID)'s winning 3+ game pool by Game 4 — 0 proven picks left."
     );
   });
 
@@ -1454,7 +1455,7 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     });
 
     expect(formatRolePinchDirective(smallPool, "en")).toBe(
-      "1 targeted ban closes Saint (MID)'s proven 3+g pool by Game 4 — 0 proven picks left."
+      "1 targeted ban closes Saint (MID)'s winning 3+ game pool by Game 4 — 0 proven picks left."
     );
   });
 
@@ -1485,7 +1486,7 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     });
 
     expect(formatRolePinchDirective(alreadyExhausted, "en")).toBe(
-      "Saint (MID) enters Game 4 with no proven 3+g picks left — no targeted bans needed."
+      "Saint (MID) enters Game 4 with no proven 3+ game picks left — no targeted bans needed."
     );
   });
 });
@@ -4828,5 +4829,115 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     });
     expect(rcEdge.compDiagnostics.midJungleSynergyLabel).not.toContain("Scaling 2v2 Tempo");
     expect(rcEdge.compDiagnostics.midJungleSynergyLabel).toContain("Lv6 Engage");
+  });
+
+  it("Deep Adversarial Audit P1 Regressions: 3-Tank Shred guard, Ornn/Sej/Leona pit control, single high-exec floor, 0W-3L pinch guard, off-meta ban, and monotonic Scrim Rx", () => {
+    // 1. Enemy 3-Tank Stack (Ornn+Sejuani+Leona+Ahri) with Bot open -> pushes Tank-Shred DPS (>=2) into Top-3 and blocks Jhin
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const ourPicks3T = ["K'Sante", "Wukong", "Orianna", "Braum"];
+    const oppPicks3T = ["Ornn", "Sejuani", "Ahri", "Leona"];
+    const bans3T = ["Vi", "Rumble", "Nautilus", "Azir", "Lucian", "Caitlyn"];
+    const unavail3T = new Set([...ourPicks3T, ...oppPicks3T, ...bans3T]);
+    const ourRes3T = resolveTeamRolesAndFlex(ourPicks3T, model, c9);
+    const raw3T = recommendSlotActions({
+      slot: sched[18],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: ourPicks3T,
+      oppPicks: oppPicks3T,
+      unavailable: unavail3T,
+      comfortSlider: 50,
+      model,
+      limit: 14,
+    });
+    const guarded3T = applyCoachPickCompGuard({
+      suggestions: raw3T,
+      actingPicks: ourPicks3T,
+      oppPicks: oppPicks3T,
+      actingResolved: ourRes3T.resolvedPicks,
+      actingLineup: c9.active_lineup,
+      actingOpenRoleProbs: ourRes3T.openRoleProbs,
+      slotPhase: 2,
+      unavailable: unavail3T,
+      comfortSlider: 50,
+      model,
+      limit: 5,
+    });
+    const top3ShredCount = guarded3T
+      .slice(0, 3)
+      .filter((s) => (model.champions[s.champion]?.tank_shred ?? 1) >= 2).length;
+    expect(top3ShredCount).toBeGreaterThanOrEqual(2);
+    expect(guarded3T.slice(0, 3).some((s) => s.champion === "Jhin")).toBe(false);
+
+    // 2. Ornn + Sejuani + Akali + Ezreal + Leona MUST NOT trigger "0 objective pit zone control"
+    const lyonTankSyn = evaluateCompSynergySide(
+      ["Ornn", "Sejuani", "Akali", "Ezreal", "Leona"],
+      ["Lucian", "Wukong", "Jayce", "Cassiopeia", "Nautilus"],
+      model
+    );
+    expect(lyonTankSyn.warnings.some((w) => w.includes("0 objective pit zone control"))).toBe(false);
+
+    // 3. Lucian + Wukong + Jayce + Cassiopeia + Nautilus is NOT Hard Dive & NOT Forgiving / Reliable
+    const tempoComp = ["Lucian", "Wukong", "Jayce", "Cassiopeia", "Nautilus"];
+    const tempoWinCond = computeCompWinCondition({
+      ourPicks: tempoComp,
+      oppPicks: ["Ornn", "Sejuani", "Akali", "Ezreal", "Leona"],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+    });
+    const tempoAudit = computeFiveAxisCompAudit({
+      ourPicks: tempoComp,
+      oppPicks: ["Ornn", "Sejuani", "Akali", "Ezreal", "Leona"],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+    });
+    expect(tempoWinCond.ourIdentity.key).not.toBe("hard_dive");
+    expect(tempoAudit.executionDifficulty.oursLabel).not.toBe("Forgiving / Reliable");
+
+    // 4. Off-meta 0%-presence ban (Yuumi) is diagnosed as Off-Meta / Pocket Ban, not Standard active-patch priority
+    const yuumiDiag = diagnoseOpponentBan(
+      "Yuumi",
+      1,
+      c9.active_lineup,
+      { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      model,
+      "en"
+    );
+    expect(yuumiDiag.headline).toContain("Off-Meta");
+    expect(yuumiDiag.detail).not.toContain("Standard active-patch priority");
+
+    // 5. Winless 0W-3L picks (e.g. Dhokla 0W-3L Gwen) MUST NEVER appear in survivingComfort pinch targets
+    const bo5Plans = autoFillBo5Series("comfort_first", c9, lyon, model);
+    const dhoklaPinch = simulateRolePinchStressTest({
+      team: lyon,
+      lineup: lyon.active_lineup,
+      plans: bo5Plans,
+      gameNumber: 4,
+      role: "top",
+      banCount: 3,
+      model,
+    });
+    expect(dhoklaPinch.survivingComfort.every((c) => c.wins > 0)).toBe(true);
+
+    // 6. Scrim Prescription is monotonically ordered by single-champ riskReductionPp & never prints "1 scrim reps"
+    const rx = computeScrimPrescription({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineupOverride: c9.active_lineup,
+      oppLineupOverride: lyon.active_lineup,
+      model,
+      simulations: 400,
+    });
+    for (let i = 1; i < rx.items.length; i++) {
+      expect(rx.items[i - 1].riskReductionPp).toBeGreaterThanOrEqual(rx.items[i].riskReductionPp);
+    }
+    for (const item of rx.items) {
+      expect(item.rationale).not.toContain("1 scrim reps");
+      expect(item.rationale).not.toMatch(/\b\d+g\b/);
+    }
   });
 });

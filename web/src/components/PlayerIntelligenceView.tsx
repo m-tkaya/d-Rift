@@ -1115,7 +1115,7 @@ export function PlayerIntelligenceView({
                 title="Exact Laning, Economy & Combat Metrics"
                 right={
                   <span className="font-mono text-[10.5px] text-[#8E8E99]">
-                    {ourPl.games}g vs {oppPl.games}g
+                    {ourPl.games} vs {oppPl.games} games
                   </span>
                 }
               />
@@ -1671,7 +1671,7 @@ export function PlayerIntelligenceView({
                       </span>
                       {inspectedPlayerFilm && inspectedPlayerFilm.totalGamesAll > 0 && (
                         <span className="rounded-md border border-amber-400/35 bg-amber-500/14 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-amber-200 tabular-nums">
-                          Showcase Replays Only ({inspectedPlayerFilm.totalGamesAll}g of {inspectedGlobal.player.games}g) — Full season pool shown below
+                          Showcase Replays Only ({inspectedPlayerFilm.totalGamesAll} of {inspectedGlobal.player.games} games) — Full season pool shown below
                         </span>
                       )}
                     </div>
@@ -1807,7 +1807,7 @@ export function PlayerIntelligenceView({
                         >
                           {ev.event}{" "}
                           <span className="text-[10.5px] text-[#8E8E99]">
-                            {ev.games}g · {Math.round(ev.wr * 100)}%
+                            {ev.games} games · {Math.round(ev.wr * 100)}%
                           </span>
                         </button>
                       );
@@ -2055,7 +2055,7 @@ export function PlayerIntelligenceView({
                             )}
                           </div>
                           <div className="font-mono text-[10px] text-[#8E8E99]">
-                            {roleLabel(lc.role, locale)} · n={lc.games}g
+                            {roleLabel(lc.role, locale)} · {lc.games} games
                           </div>
                         </div>
                       </button>
@@ -2125,7 +2125,7 @@ export function PlayerIntelligenceView({
                             )}
                           </div>
                           <div className="font-mono text-[10px] text-[#8E8E99]">
-                            {roleLabel(lc.role, locale)} · n={lc.games}g
+                            {roleLabel(lc.role, locale)} · {lc.games} games
                           </div>
                         </div>
                       </button>

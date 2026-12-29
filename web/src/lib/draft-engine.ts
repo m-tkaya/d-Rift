@@ -464,6 +464,16 @@ export function diagnoseOpponentBan(
     };
   }
 
+  if (patchBan < 0.05 && patchPres < 0.08) {
+    return {
+      champion: bannedChamp,
+      phase,
+      category: "meta_op",
+      headline: `${bannedChamp}: Off-Meta / Pocket Ban (${Math.round(patchPres * 100)}% presence)`,
+      detail: `Off-meta or scrim-prep denial on ${bannedChamp} (${Math.round(patchBan * 100)}% ban rate, ${Math.round((cm?.patch_pick_rate ?? 0) * 100)}% pick rate in pro data).`,
+    };
+  }
+
   return {
     champion: bannedChamp,
     phase,
@@ -6002,11 +6012,12 @@ export function computeScrimPrescription(params: {
     );
 
     const synNote = c.synergyPartner
-      ? `Pairs with ${c.synergyPartner.teammateName}'s ${c.synergyPartner.partnerChampion} (${c.synergyPartner.synergyGames}g pro synergy, ${c.synergyPartner.synergyLift.toFixed(1)}× lift).`
+      ? `Pairs with ${c.synergyPartner.teammateName}'s ${c.synergyPartner.partnerChampion} (${c.synergyPartner.synergyGames} games pro synergy, ${c.synergyPartner.synergyLift.toFixed(1)}× lift).`
       : `${c.patchPresencePct.toFixed(0)}% active-patch presence (${c.proPicks} pro picks).`;
+    const repsAway = Math.max(1, 5 - c.currentGames);
     const expNote =
       c.currentGames > 0
-        ? `Currently ${c.currentGames}g (${c.currentWrPct ?? 50}% WR) — ${5 - c.currentGames} scrim reps away from stage-ready comfort.`
+        ? `Currently ${c.currentGames} ${c.currentGames === 1 ? "game" : "games"} (${c.currentWrPct ?? 50}% WR) — ${repsAway} scrim ${repsAway === 1 ? "rep" : "reps"} away from stage-ready comfort.`
         : `0 stage games yet — expands ${c.playerName}'s Game 4–5 Hard Fearless safety net.`;
 
     return {
@@ -6026,6 +6037,17 @@ export function computeScrimPrescription(params: {
       teamRiskReductionPp,
       rationale: `${expNote} ${synNote}`,
     };
+  });
+
+  // Order final prescription cards strictly by verified single-champ role risk impact descending
+  items.sort((a, b) => {
+    if (Math.abs(b.riskReductionPp - a.riskReductionPp) > 1e-6) {
+      return b.riskReductionPp - a.riskReductionPp;
+    }
+    return b.teamRiskReductionPp - a.teamRiskReductionPp;
+  });
+  items.forEach((it, idx) => {
+    it.rank = idx + 1;
   });
 
   const combinedSim = simulateBo5PoolErosion({
