@@ -1205,7 +1205,7 @@ export function Bo5SeriesPlanner({
                             {roleLabel(r, locale)}
                           </span>
                           <span
-                            title={`${ourPl?.comfort_count_ge3 ?? 0} proven 3+g comfort champions`}
+                            title={`${ourPl?.comfort_count_ge3 ?? 0} proven 3+ game comfort champions`}
                             className="font-mono text-[9.5px] text-[#94A3B8]"
                           >
                             {ourPl?.comfort_count_ge3 ?? 0} pool
@@ -1461,7 +1461,7 @@ export function Bo5SeriesPlanner({
                     </span>
                   </div>
                   <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-                    Simulates 2,000 Hard Fearless series to forecast {ourTeam.team_name}&apos;s remaining 3+g comfort picks (median + 10th–90th percentile band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
+                    Simulates 2,000 Hard Fearless series to forecast {ourTeam.team_name}&apos;s remaining 3+ game comfort picks (median + 10th–90th percentile band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
                   </p>
                 </div>
 
@@ -1896,7 +1896,7 @@ export function Bo5SeriesPlanner({
                           <Pp /> risk
                         </div>
                         <div className="mt-0.5 text-[9.5px] text-[#94A3B8]">
-                          {roleLabel(item.role, locale)} lane · {item.currentGames}g now · {item.patchPresencePct.toFixed(0)}% meta
+                          {roleLabel(item.role, locale)} lane · {item.currentGames} games now · {item.patchPresencePct.toFixed(0)}% meta
                         </div>
                       </div>
                     </div>
@@ -1909,11 +1909,11 @@ export function Bo5SeriesPlanner({
                             {item.synergyPartner.teammateName}&apos;s {item.synergyPartner.partnerChampion}
                           </strong>{" "}
                           <span className="text-[#94A3B8]">
-                            ({item.synergyPartner.partnerGames}g {item.synergyPartner.partnerGames >= 3 ? "comfort" : "stage"})
+                            ({item.synergyPartner.partnerGames} games {item.synergyPartner.partnerGames >= 3 ? "comfort" : "stage"})
                           </span>
                         </span>
                         <span className="shrink-0 font-mono text-[10px] font-bold text-[#7DD3FC] tabular-nums">
-                          {item.synergyPartner.synergyGames}g · {item.synergyPartner.synergyLift.toFixed(1)}×
+                          {item.synergyPartner.synergyGames} games · {item.synergyPartner.synergyLift.toFixed(1)}×
                         </span>
                       </div>
                     )}
@@ -2174,7 +2174,7 @@ export function Bo5SeriesPlanner({
                 {/* Col 3: Surviving Comfort & Fallbacks */}
                 <div className="rounded-xl border border-white/[0.07] bg-black/35 p-3 space-y-2">
                   <div className="font-mono text-[10px] uppercase tracking-wider text-[#6EE7B7]">
-                    Surviving Comfort (≥3g) ({activePinch.survivingComfort.length})
+                    Surviving Comfort (≥3 games) ({activePinch.survivingComfort.length})
                   </div>
                   {activePinch.survivingComfort.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
