@@ -405,7 +405,7 @@ export function diagnoseOpponentBan(
         phase,
         category: "role_pinch",
         headline: `Phase-2 Pinch on ${bestTarget.player} (${bestTarget.role.toUpperCase()})`,
-        detail: `${bestTarget.player} holds ${bestTarget.games}g (${Math.round(bestTarget.wr * 100)}% WR) on ${bannedChamp}; opponent is squeezing open ${bestTarget.role.toUpperCase()} pool.`,
+        detail: `${bestTarget.player} holds ${bestTarget.games} games (${Math.round(bestTarget.wr * 100)}% WR) on ${bannedChamp}; opponent is squeezing open ${bestTarget.role.toUpperCase()} pool.`,
       };
     }
   }
@@ -416,7 +416,7 @@ export function diagnoseOpponentBan(
       phase,
       category: "target_hot",
       headline: `Hot-Form Target Ban: ${bannedChamp} → ${bestTarget.player}`,
-      detail: `${bestTarget.player} is on a recent hot streak with ${bannedChamp} (${bestTarget.games}g, ${Math.round(bestTarget.wr * 100)}% WR vs ${Math.round(patchBan * 100)}% patch ban).`,
+      detail: `${bestTarget.player} is on a recent hot streak with ${bannedChamp} (${bestTarget.games} games, ${Math.round(bestTarget.wr * 100)}% WR vs ${Math.round(patchBan * 100)}% patch ban).`,
     };
   }
 
@@ -425,7 +425,7 @@ export function diagnoseOpponentBan(
       champion: bannedChamp,
       phase,
       category: "target_comfort",
-      headline: `Target Ban: ${bannedChamp} → ${bestTarget.player} (${bestTarget.games}g)`,
+      headline: `Target Ban: ${bannedChamp} → ${bestTarget.player} (${bestTarget.games} games)`,
       detail: `Targets ${bestTarget.player}'s comfort pool (${Math.round(bestTarget.wr * 100)}% WR vs ${Math.round(patchBan * 100)}% global patch ban).`,
     };
   }
@@ -459,7 +459,7 @@ export function diagnoseOpponentBan(
       headline: `Empirical Setup Tell → ${empTells[0].pick} (${empTells[0].lift.toFixed(1)}x)`,
       detail: `In official GRID drafts, banning ${bannedChamp} precedes ${empTells
         .slice(0, 3)
-        .map((e) => `${e.pick} (${e.games}g, ${e.lift.toFixed(1)}x)`)
+        .map((e) => `${e.pick} (${e.games} games, ${e.lift.toFixed(1)}x)`)
         .join(", ")}.`,
     };
   }
@@ -468,8 +468,8 @@ export function diagnoseOpponentBan(
     champion: bannedChamp,
     phase,
     category: "meta_op",
-    headline: `Patch Meta Denial (${Math.round(patchPres * 100)}% presence)`,
-    detail: `Standard active-patch priority ban (${Math.round(patchBan * 100)}% ban rate, ${Math.round((cm?.patch_pick_rate ?? 0) * 100)}% pick rate).`,
+    headline: `${bannedChamp}: Patch Meta Denial (${Math.round(patchPres * 100)}% presence)`,
+    detail: `Standard active-patch priority ban on ${bannedChamp} (${Math.round(patchBan * 100)}% ban rate, ${Math.round((cm?.patch_pick_rate ?? 0) * 100)}% pick rate).`,
   };
 }
 
@@ -835,7 +835,7 @@ function computeRecentFormWr(team: TeamDossier | undefined): number {
 
 // Exact empirical mean of (early_prio * 0.25 + scaling * 0.25) across all 173 champions
 // so partial drafts (e.g. 1 pick vs 0 picks) stay zero-centered with zero odd-turn oscillation.
-const NEUTRAL_TEMPO_HARMONY = 1.0737;
+const NEUTRAL_TEMPO_HARMONY = 1.0621;
 
 function computeCompTempoHarmony(picks: string[], model: DraftModelBundle): number {
   if (picks.length === 0) return 0;
@@ -1152,6 +1152,8 @@ export function computeEloDeconfoundedDraftEdge(params: {
     const jc = model.champions[ourJgl];
     const mc = model.champions[ourMid];
     const pairPrio = (jc?.early_prio ?? 1) + (mc?.early_prio ?? 1);
+    const pairEngage = (jc?.engage ?? 0) + (mc?.engage ?? 0);
+    const pairScale = (jc?.scaling ?? 2) + (mc?.scaling ?? 2);
     if (midJglHasOffRole) {
       midJungleLabel = `${ourJgl} + ${ourMid}: Off-Role Mid–Jungle — No 2v2 River Priority`;
     } else if (pairPrio >= 5) {
@@ -1159,8 +1161,12 @@ export function computeEloDeconfoundedDraftEdge(params: {
     } else if ((jc?.early_prio ?? 1) >= 3 && (mc?.early_prio ?? 1) <= 1) {
       midJungleLabel = `${ourJgl} + ${ourMid}: Tempo Mismatch (Proactive jungler with low-prio mid)`;
       ourComp.warnings.push("Mid–Jungle Tempo Mismatch: proactive jungler lacks mid wave shove");
+    } else if (pairEngage >= 4) {
+      midJungleLabel = `${ourJgl} + ${ourMid}: Lv6 Engage & Skirmish 2v2 (play around ultimate spike)`;
+    } else if (pairScale >= 5) {
+      midJungleLabel = `${ourJgl} + ${ourMid}: Controlled Scaling 2v2 (concede early river, spike at 2 items)`;
     } else {
-      midJungleLabel = `${ourJgl} + ${ourMid}: Controlled / Scaling 2v2 Tempo`;
+      midJungleLabel = `${ourJgl} + ${ourMid}: Balanced 2v2 Skirmish (wave-state dependent)`;
     }
   }
 
@@ -3863,17 +3869,17 @@ export function computeLiveMacroPlanRead(params: {
 
   const bullets: string[] = [
     oppJungler && jRead
-      ? `Jungler Lock (${oppJungler}, n=${jRead.games}${hasStrongSideSplit && sideTag ? ` · ${sideTag} adj.` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → primary first gank ${gankLabel}.`
+      ? `Jungler Lock (${oppJungler}, ${jRead.games} games${hasStrongSideSplit && sideTag ? ` · ${sideTag} adj.` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → primary first gank ${gankLabel}.`
       : !mapSideConditioned && sideSplitParadox
-        ? `Team Baseline (${oppTeam?.team_name ?? "Opponent"} · Side-Split): Blue ${sideSplitParadox.blueTopPct}% Top (n=${sideSplitParadox.blueN}) vs Red ${sideSplitParadox.redTopPct}% Top (n=${sideSplitParadox.redN}, ${campTime} camps) → primary first gank ${gankLabel}.`
+        ? `Team Baseline (${oppTeam?.team_name ?? "Opponent"} · Side-Split): Blue ${sideSplitParadox.blueTopPct}% Top (${sideSplitParadox.blueN} games) vs Red ${sideSplitParadox.redTopPct}% Top (${sideSplitParadox.redN} games, ${campTime} camps) → primary first gank ${gankLabel}.`
         : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → primary first gank ${gankLabel}.`,
     !hasFullMidJgl
-      ? `${grubsTime} Objective Call: Awaiting full Mid–Jungle lock — opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}%.`
+      ? `Early Objective Profile: Opponent secures 5:00 1st Drake ${Math.round(drakeProb * 100)}% · ${grubsTime} Grubs ${Math.round(grubsProb * 100)}% (awaiting full Mid–Jungle lock).`
       : hasOffRoleMidJgl
         ? `${grubsTime} Objective Call: Off-Role Mid–Jungle (${ourJgl} + ${ourMid}) lacks 2v2 river prio — avoid blind ${isSeason16 ? "single-spawn " : ""}Voidgrubs contests (opponent takes ${Math.round(grubsProb * 100)}%).`
         : our2v2Prio >= 5
-          ? `${grubsTime} Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest ${isSeason16 ? "single-spawn " : ""}Voidgrubs (opponent takes ${Math.round(grubsProb * 100)}%).`
-          : `${grubsTime} Objective Call: Opponent takes Voidgrubs ${Math.round(grubsProb * 100)}% vs First Dragon ${Math.round(drakeProb * 100)}% — trade cross-map Dragon if mid pushes late.`,
+          ? `${grubsTime} Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest ${isSeason16 ? "single-spawn " : ""}Voidgrubs (opponent secures ${Math.round(grubsProb * 100)}%).`
+          : `Early Objective Profile: Opponent secures 5:00 1st Drake ${Math.round(drakeProb * 100)}% · ${grubsTime} Grubs ${Math.round(grubsProb * 100)}% — track Mid wave state before contesting river objectives.`,
     `0–14m Outer Plates: Opponent funnels ${Math.round(plateShares[strongPlateLane] * 100)}% of outer plates into ${strongPlateLane.toUpperCase()} (avg GD@14m: ${oppTeam?.macro.avg_gd14 !== null && oppTeam?.macro.avg_gd14 !== undefined ? `${oppTeam.macro.avg_gd14 >= 0 ? "+" : ""}${oppTeam.macro.avg_gd14}g` : "n/a"}).`,
   ];
 
@@ -4827,9 +4833,29 @@ export function solveOptimalBo5SpendSaveDeny(params: {
   }));
 
   const oppP1Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {} : {};
-  const ourProtectMap = new Map(
+  const ourProtectMap = new Map<string, number>(
     (ourTeam?.protect_our_picks ?? []).map((p) => [p.champion, p.ban_against_rate])
   );
+  // Mirror lintBo5Series's full starter target-ban map so Hungarian never blindly schedules heavy ban magnets
+  const ourAllSliceOpt = ourTeam?.explorer?.scenarios?.all;
+  const ourDraft20NOpt = ourAllSliceOpt?.draft_flow?.draft_20_n ?? 0;
+  if (ourTeam && ourAllSliceOpt && ourDraft20NOpt > 0) {
+    const starterChampGamesOpt = new Map<string, number>();
+    for (const rl of ROLES) {
+      const pl = ourLineupOverride?.[rl] ?? ourTeam.active_lineup[rl];
+      for (const pe of pl?.pool ?? []) {
+        const prev = starterChampGamesOpt.get(pe.champion) ?? 0;
+        if (pe.games > prev) starterChampGamesOpt.set(pe.champion, pe.games);
+      }
+    }
+    for (const row of ourAllSliceOpt.champion_picks ?? []) {
+      if (row.bans_against > 0 && (starterChampGamesOpt.get(row.champion) ?? 0) >= 6) {
+        const rate = row.bans_against / ourDraft20NOpt;
+        const prev = ourProtectMap.get(row.champion) ?? 0;
+        if (rate > prev) ourProtectMap.set(row.champion, rate);
+      }
+    }
+  }
   const allChamps = Object.keys(model.champions);
   const usedGlobal = new Set<string>();
 
@@ -4895,12 +4921,12 @@ export function solveOptimalBo5SpendSaveDeny(params: {
                 ? -0.45
                 : 0;
 
-          // Penalize high opponent Phase-1 ban risk (or heavy target-ban rate against us) so the solver
-          // avoids fragile ban-magnet plans when comparable safe comfort picks exist
+          // Penalize high opponent Phase-1 ban risk (or heavy target-ban rate against us) strongly enough
+          // to outrank base comfort + save bonuses whenever safe role comfort alternatives exist
           const againstUs = ourProtectMap.get(ch) ?? 0;
           const isHighBanRisk = oppBan >= 0.14 || againstUs >= 0.24;
           const banPenalty = isHighBanRisk
-            ? 1.15 + oppBan * (gi === 0 ? 1.5 : 0.9) + againstUs * 0.8
+            ? 2.85 + oppBan * (gi === 0 ? 1.8 : 1.1) + againstUs * 1.2
             : 0;
 
           rowUtils.push(reachP * baseScore + denyBonus + saveG45Bonus - banPenalty);
@@ -4980,8 +5006,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     }
   }
 
-  // Pair-integrity pass: if any planned game has Kalista paired with a passive non-engage support,
-  // swap supports with another game in the same series that holds an engage/save Kalista partner!
+  // Pair-integrity pass 1: Kalista + engage/save support cross-game swap
   const isKalistaSupOk = (sup: string | undefined) =>
     Boolean(sup && (ENGAGE_TANK_SUPS.has(sup) || sup === "Renata Glasc" || sup === "Neeko" || sup === "Taric"));
   for (let gi = 0; gi < 5; gi++) {
@@ -4996,6 +5021,38 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         const tmpSup = plans[gi].ourPicks.support;
         plans[gi].ourPicks.support = plans[donorIdx].ourPicks.support;
         plans[donorIdx].ourPicks.support = tmpSup;
+      }
+    }
+  }
+
+  // Pair-integrity pass 2: Sejuani requires >=2 melee allies for E Permafrost — swap support/top/mid across games cleanly
+  const countMeleeAllies = (picks: Partial<Record<Role, string>>, excludeRole?: Role) =>
+    ROLES.filter(
+      (rl) => rl !== excludeRole && picks[rl] && picks[rl] !== "Sejuani" && MELEE_CHAMPS.has(picks[rl]!)
+    ).length;
+  for (let gi = 0; gi < 5; gi++) {
+    const sejRole = ROLES.find((rl) => plans[gi].ourPicks[rl] === "Sejuani");
+    if (!sejRole) continue;
+    for (const swapRole of ["support", "top", "mid"] as Role[]) {
+      if (countMeleeAllies(plans[gi].ourPicks, sejRole) >= 2) break;
+      const curCh = plans[gi].ourPicks[swapRole];
+      if (!curCh || MELEE_CHAMPS.has(curCh)) continue;
+      const donorIdx = plans.findIndex((other, oi) => {
+        if (oi === gi) return false;
+        const dCh = other.ourPicks[swapRole];
+        if (!dCh || !MELEE_CHAMPS.has(dCh)) return false;
+        // Do not break Kalista support or another game's Sejuani or tankless floor
+        if (swapRole === "support" && other.ourPicks.bot === "Kalista" && !isKalistaSupOk(curCh)) return false;
+        if (ROLES.some((rl) => other.ourPicks[rl] === "Sejuani") && countMeleeAllies(other.ourPicks) <= 2) return false;
+        const donorTanksAfter = ROLES.filter((rl) => {
+          const chAfter = rl === swapRole ? curCh : other.ourPicks[rl];
+          return Boolean(chAfter && isTruePrimaryTank(model.champions[chAfter]));
+        }).length;
+        return donorTanksAfter >= 1;
+      });
+      if (donorIdx >= 0) {
+        plans[gi].ourPicks[swapRole] = plans[donorIdx].ourPicks[swapRole];
+        plans[donorIdx].ourPicks[swapRole] = curCh;
       }
     }
   }
@@ -6259,8 +6316,8 @@ export function lintBo5Series(
           gameNumber: gp.gameNumber,
           role: pivotRole,
           champion: gp.ourPicks[pivotRole],
-          title: `Game ${gp.gameNumber} Tankless / Fragile Frontline (${frontSum}/15)`,
-          detail: "Lacks a true primary frontline tank (frontline ≥ 3) to facecheck objectives and absorb engage.",
+          title: `Game ${gp.gameNumber} Tankless / Fragile Frontline (team total ${frontSum}/15)`,
+          detail: "No single primary tank (frontline ≥ 3/3) to facecheck objectives and absorb engage.",
           suggestedSwap: findSafeSwap(gp, pivotRole, allPlanned),
         });
       }

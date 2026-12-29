@@ -137,20 +137,23 @@ class OnlineDraftHistory:
     def patch_meta_scores(
         self, current_patch: str = ""
     ) -> tuple[dict[str, float], dict[str, float], dict[str, float], dict[str, float]]:
-        """Team-capped (<=20% per team) Tier-1 rolling meta + causal current-patch blend."""
+        """Team-capped (<=20% per team) recency-decayed Tier-1 rolling meta + causal current-patch blend."""
         win_len = len(self.recent_meta_window)
         t_counts: Counter[str] = Counter()
         for _ps, _bs, _fp, t1, t2 in self.recent_meta_window:
             t_counts[t1] += 1
             t_counts[t2] += 1
         team_cap = max(8.0, win_len * 0.20)
+        meta_hl = float(POLICY_WEIGHTS.get("meta_half_life_games", 20.0))
 
         pick_r: dict[str, float] = collections.defaultdict(float)
         ban_r: dict[str, float] = collections.defaultdict(float)
         fp1_r: dict[str, float] = collections.defaultdict(float)
         w_sum = 0.0
-        for pset, bset, fp1, t1, t2 in self.recent_meta_window:
-            gw = 0.5 * (
+        for idx, (pset, bset, fp1, t1, t2) in enumerate(self.recent_meta_window):
+            age_g = (win_len - 1) - idx
+            tw = math.pow(0.5, age_g / meta_hl) if meta_hl > 0.0 else 1.0
+            gw = tw * 0.5 * (
                 min(1.0, team_cap / max(1, t_counts[t1]))
                 + min(1.0, team_cap / max(1, t_counts[t2]))
             )

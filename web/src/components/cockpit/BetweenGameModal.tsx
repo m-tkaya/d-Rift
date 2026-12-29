@@ -276,7 +276,7 @@ export function BetweenGameModal({
                   </div>
                   <div className="text-[10.5px] text-[#CBD5E1]">
                     {burnAdaptation.oppTightest.burnedNow.length > 0
-                      ? `Just burned: ${burnAdaptation.oppTightest.burnedNow.join(", ")} · `
+                      ? `Burned in G${gameNumber} (both teams): ${burnAdaptation.oppTightest.burnedNow.join(", ")} · `
                       : ""}
                     {burnAdaptation.oppTightest.topOpen.length > 0
                       ? `Ban/deny next: ${burnAdaptation.oppTightest.topOpen.join(", ")}`
@@ -297,7 +297,7 @@ export function BetweenGameModal({
                   </div>
                   <div className="text-[10.5px] text-[#CBD5E1]">
                     {burnAdaptation.ourTightest.burnedNow.length > 0
-                      ? `Just burned: ${burnAdaptation.ourTightest.burnedNow.join(", ")} · `
+                      ? `Burned in G${gameNumber} (both teams): ${burnAdaptation.ourTightest.burnedNow.join(", ")} · `
                       : ""}
                     {burnAdaptation.ourTightest.topOpen.length > 0
                       ? `Protect next: ${burnAdaptation.ourTightest.topOpen.join(", ")}`

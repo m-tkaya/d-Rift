@@ -26,6 +26,7 @@ import { roleLabel, t } from "@/lib/i18n";
 import {
   computeDraftToMacroLinkages,
   solve2026RoFsMinimax,
+  type FiveAxisCompAudit,
 } from "@/lib/pro-coach";
 import type {
   DraftModelBundle,
@@ -49,6 +50,7 @@ interface IntelTabsProps {
   gameNumber?: number;
   burnedFearless?: Set<string>;
   oppPicks?: string[];
+  fiveAxis?: FiveAxisCompAudit;
   draftEdge: DraftEdgeBreakdown;
   liveMacro: LiveMacroPlanRead;
   fsAdvice: FirstSelectionAdvice;
@@ -75,14 +77,15 @@ export const IntelTabs = memo(function IntelTabs({
   gameNumber = 1,
   burnedFearless,
   oppPicks = [],
+  fiveAxis,
   draftEdge,
   liveMacro,
   fsAdvice,
   duoThreats,
   oppBanDiagnoses,
   oppRoleRes,
-  top5Pct = "54.84",
-  winLogLoss = "0.6380",
+  top5Pct = "57.00",
+  winLogLoss = "0.6382",
   externalOpenRequest = null,
   model,
   locale,
@@ -225,18 +228,40 @@ export const IntelTabs = memo(function IntelTabs({
                     const oppP = draftEdge.compDiagnostics.oppProfile;
                     const ourBarBg = ourMapSide === "blue" ? "bg-[#38BDF8]" : "bg-[#F43F5E]";
                     const oppBarBg = ourMapSide === "blue" ? "bg-[#F43F5E]" : "bg-[#38BDF8]";
-                    const rows: Array<{ label: string; ourVal: number; oppVal: number }> = [
-                      { label: "Early Power", ourVal: ourP.earlyPower, oppVal: oppP.earlyPower },
-                      { label: "Mid Power", ourVal: ourP.midPower, oppVal: oppP.midPower },
-                      { label: "Late Scaling", ourVal: ourP.latePower, oppVal: oppP.latePower },
-                      { label: "Tankiness", ourVal: ourP.tankiness, oppVal: oppP.tankiness },
-                      { label: "Engage", ourVal: ourP.engage, oppVal: oppP.engage },
-                    ];
+                    // Use the unified 0–10 Five-Axis metrics when available so Comp Profile NEVER contradicts 5-Axis Comp Audit!
+                    const useUnified10 = Boolean(fiveAxis && fiveAxis.axes.length > 0);
+                    const scaleMax = useUnified10 ? 10 : 5;
+                    const rows: Array<{ label: string; ourVal: number; oppVal: number }> = useUnified10
+                      ? [
+                          ...fiveAxis!.axes.map((a) => ({
+                            label: a.label,
+                            ourVal: a.ourScore,
+                            oppVal: a.oppScore,
+                          })),
+                          ...(fiveAxis!.combatMatrix?.ready
+                            ? [
+                                {
+                                  label: "Anti-Dive / Peel",
+                                  ourVal: fiveAxis!.combatMatrix.ourPeel,
+                                  oppVal: fiveAxis!.combatMatrix.oppPeel,
+                                },
+                              ]
+                            : []),
+                        ]
+                      : [
+                          { label: "Early Power", ourVal: ourP.earlyPower, oppVal: oppP.earlyPower },
+                          { label: "Mid Power", ourVal: ourP.midPower, oppVal: oppP.midPower },
+                          { label: "Late Scaling", ourVal: ourP.latePower, oppVal: oppP.latePower },
+                          { label: "Frontline", ourVal: ourP.tankiness, oppVal: oppP.tankiness },
+                          { label: "Engage", ourVal: ourP.engage, oppVal: oppP.engage },
+                        ];
                     return (
                       <div className="studio-tile rounded-2xl p-4 space-y-3 text-[12px]">
                         <div className="flex items-center justify-between font-semibold">
                           <span className={`truncate max-w-[44%] ${ourSideColor}`}>{ourTeam.team_name}</span>
-                          <span className="font-mono text-[10.5px] text-[#64748B]">0–5.0</span>
+                          <span className="font-mono text-[10.5px] text-[#64748B]">
+                            {useUnified10 ? "0–10.0" : "0–5.0"}
+                          </span>
                           <span className={`truncate max-w-[44%] text-right ${oppSideColor}`}>{oppTeam.team_name}</span>
                         </div>
 
@@ -278,7 +303,7 @@ export const IntelTabs = memo(function IntelTabs({
                               <div className="flex h-2 justify-end overflow-hidden rounded-full bg-white/[0.06]">
                                 <div
                                   className={`rounded-full transition-[width] duration-200 ${ourBarBg}`}
-                                  style={{ width: `${Math.min(100, (r.ourVal / 5) * 100)}%` }}
+                                  style={{ width: `${Math.min(100, (r.ourVal / scaleMax) * 100)}%` }}
                                 />
                               </div>
                               <span className="text-center text-[11px] font-medium text-[#94A3B8] truncate">
@@ -287,7 +312,7 @@ export const IntelTabs = memo(function IntelTabs({
                               <div className="flex h-2 justify-start overflow-hidden rounded-full bg-white/[0.06]">
                                 <div
                                   className={`rounded-full transition-[width] duration-200 ${oppBarBg}`}
-                                  style={{ width: `${Math.min(100, (r.oppVal / 5) * 100)}%` }}
+                                  style={{ width: `${Math.min(100, (r.oppVal / scaleMax) * 100)}%` }}
                                 />
                               </div>
                               <span
@@ -358,7 +383,7 @@ export const IntelTabs = memo(function IntelTabs({
                                 className="!h-5 !w-5"
                               />
                               <span className="truncate">
-                                {activeOppCausalHits.jgHit.champion} ({activeOppCausalHits.jgHit.games}g)
+                                {activeOppCausalHits.jgHit.champion} ({activeOppCausalHits.jgHit.games} games)
                               </span>
                             </span>
                             <span className="font-mono text-[10.5px] text-[#6EE7B7] shrink-0">
@@ -382,7 +407,7 @@ export const IntelTabs = memo(function IntelTabs({
                                 className="!h-5 !w-5"
                               />
                               <span className="truncate">
-                                {g.champion} ({g.player}, {g.games}g)
+                                {g.champion} ({g.player}, {g.games} games)
                               </span>
                             </span>
                             <span
@@ -420,7 +445,7 @@ export const IntelTabs = memo(function IntelTabs({
                         />
                         <span>{oppSideBadgeLabel}</span>
                         {useOppSideSlice && oppSideSlice ? (
-                          <span className="opacity-80">· n={oppSideSlice.summary.games}g</span>
+                          <span className="opacity-80">· {oppSideSlice.summary.games} games</span>
                         ) : (
                           <span className="opacity-75">· All-side fallback</span>
                         )}
@@ -432,6 +457,7 @@ export const IntelTabs = memo(function IntelTabs({
                     macro={oppTeam.macro}
                     scenarioSummary={useOppSideSlice ? oppSideSlice?.summary : undefined}
                     scenarioLabel={useOppSideSlice ? oppSideBadgeLabel : undefined}
+                    perspectiveSide={oppMapSide}
                     conditionedJungler={liveMacro?.conditionedOnJungler ?? undefined}
                     overrideStartTopProb={
                       liveMacro?.conditionedOnJungler
@@ -439,6 +465,15 @@ export const IntelTabs = memo(function IntelTabs({
                         : useOppSideSlice
                           ? undefined
                           : liveMacro?.startTopProb
+                    }
+                    overrideGrubRate={
+                      liveMacro?.conditionedOnJungler ? liveMacro.grubsProb : undefined
+                    }
+                    overrideDrakeRate={
+                      liveMacro?.conditionedOnJungler ? liveMacro.drakeProb : undefined
+                    }
+                    overrideSampleN={
+                      liveMacro?.conditionedOnJungler ? liveMacro.junglerSampleN : undefined
                     }
                     overridePrimaryGank={
                       liveMacro?.conditionedOnJungler ? liveMacro.primaryGankLane : undefined
@@ -482,8 +517,20 @@ export const IntelTabs = memo(function IntelTabs({
                   <div className="space-y-2 pt-3 border-t border-white/[0.07] text-[12.5px] tabular-nums">
                     {(
                       [
-                        [t(locale, "factor_comfort"), draftEdge.factorsPct.comfortForm],
-                        [t(locale, "factor_gd14"), draftEdge.factorsPct.laneGd14],
+                        ["Comp Tempo & Structure", draftEdge.factorsPct.compStructure],
+                        ["Comfort & Champ Edge", draftEdge.factorsPct.comfortForm],
+                        ...(Math.abs(draftEdge.factorsPct.laneGd14) >= 0.05
+                          ? ([[t(locale, "factor_gd14"), draftEdge.factorsPct.laneGd14]] as const)
+                          : []),
+                        ...(Math.abs(draftEdge.factorsPct.duoSynergy) >= 0.05
+                          ? ([["2v2 Synergy", draftEdge.factorsPct.duoSynergy]] as const)
+                          : []),
+                        ...(Math.abs(draftEdge.factorsPct.laneCounter) >= 0.05
+                          ? ([["Lane Counters", draftEdge.factorsPct.laneCounter]] as const)
+                          : []),
+                        ...(Math.abs(draftEdge.factorsPct.fearlessPoolHealth) >= 0.05
+                          ? ([["Fearless Depth", draftEdge.factorsPct.fearlessPoolHealth]] as const)
+                          : []),
                         ...(Math.abs(draftEdge.factorsPct.structuralGuard) >= 0.05
                           ? ([[t(locale, "factor_structural_guard"), draftEdge.factorsPct.structuralGuard]] as const)
                           : []),
@@ -507,7 +554,7 @@ export const IntelTabs = memo(function IntelTabs({
                       </div>
                     ))}
                     <p className="pt-2 text-[11.5px] text-[#94A3B8] leading-relaxed">
-                      Transparency: Pre-game win probability improves blind 2026 LogLoss over Elo+Side ({winLogLoss} vs 0.6516), but in-game execution still drives most variance — shown as context while our {top5Pct}% Top-5 V4.1 FISTA predictor drives live draft calls.
+                      Transparency: Pre-game win probability improves blind 2026 LogLoss over Elo+Side ({winLogLoss} vs 0.6516), but in-game execution still drives most variance — shown as context while our {top5Pct}% Top-5 V4.4 Recency Phase-Split FISTA+GBDT predictor drives live draft calls.
                     </p>
                   </div>
                 </div>

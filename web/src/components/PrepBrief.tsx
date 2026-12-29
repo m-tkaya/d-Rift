@@ -252,10 +252,10 @@ export function PrepBrief({
         return {
           ...ourProtectItem,
           tag: "TARGET-BAN RISK",
-          headline: ourProtectItem.headline.replace(/^Protect\s+/i, "Defend "),
+          headline: ourProtectItem.headline.replace(/^Protect\s+/i, "Opponents target-ban "),
           detail: ourProtectItem.detail
-            .replace(/Take it on 1st Pick or lock it early if left open\./i, `${ourTeam.team_name} must prioritize it on 1st Pick or prep a fallback.`)
-            .replace(/is your backup protection priority\./i, `is ${ourTeam.team_name}'s secondary target-ban risk.`),
+            .replace(/Take it on 1st Pick or lock it early if left open\./i, `Expect ${oppTeam.team_name} to target-ban it — prioritize 1st Pick or prep a backup.`)
+            .replace(/is your backup protection priority\./i, `is ${ourTeam.team_name}'s secondary target-ban exposure.`),
         };
       }
       return {
@@ -481,7 +481,7 @@ export function PrepBrief({
                   className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/18 border border-amber-400/35 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-200 hover:bg-amber-500/28 cursor-pointer"
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
-                  2025 Era · Patch {patchIntel.latest_patch}
+                  2025 Era · v15.x Roster
                 </button>
               ) : (
                 <button

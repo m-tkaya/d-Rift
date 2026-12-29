@@ -893,17 +893,20 @@ def build_team_dossiers_and_dna(corpus: IngestedCorpus) -> dict[str, Any]:
         team_app_in_pool[g["team1_id"]] += 1
         team_app_in_pool[g["team2_id"]] += 1
 
-    # Cap any single team's influence at <= 15% of total games so C9's Split 3 playoffs can't hijack global meta
+    # Cap any single team's influence at <= 15% of total games so C9's Split 3 playoffs can't hijack global meta,
+    # and apply the exact V4.4 2025-H2 selected exponential recency half-life (20 Tier-1 games) for zero train-serve skew.
     max_team_cap = max(8.0, len(meta_pool) * 0.15)
+    meta_pool_len = len(meta_pool)
     patch_pick_w: dict[str, float] = defaultdict(float)
     patch_ban_w: dict[str, float] = defaultdict(float)
     patch_pres_w: dict[str, float] = defaultdict(float)
     patch_fp1_w: dict[str, float] = defaultdict(float)
     patch_total_w = 0.0
-    for g in meta_pool:
+    for idx_m, g in enumerate(meta_pool):
         w1 = min(1.0, max_team_cap / max(1, team_app_in_pool[g["team1_id"]]))
         w2 = min(1.0, max_team_cap / max(1, team_app_in_pool[g["team2_id"]]))
-        gw = 0.5 * (w1 + w2)
+        rec_w = 0.5 ** (((meta_pool_len - 1) - idx_m) / 20.0)
+        gw = rec_w * 0.5 * (w1 + w2)
         patch_total_w += gw
         seen_p: set[str] = set()
         seen_b: set[str] = set()

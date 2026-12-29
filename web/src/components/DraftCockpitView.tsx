@@ -62,6 +62,7 @@ import {
   computeBot2v2MatchupRead,
   computeCompWinCondition,
   computeCoordinatedCompPackages,
+  computeCrossLaneMapPressure,
   computeCrossRoleCompBlueprints,
   computeFiveAxisCompAudit,
   computeLaneMatchupReads,
@@ -253,6 +254,7 @@ export function DraftCockpitView({
   const [roleFilter, setRoleFilter] = useState<Role | "all">("all");
   const [coachFilter, setCoachFilter] = useState<CoachGridFilter>("all");
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number | null>(null);
+  const [slotOrderMode, setSlotOrderMode] = useState<"pick" | "lane">("pick");
   const [redoStack, setRedoStack] = useState<string[][]>([]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchLockGuardUntilRef = useRef<number>(0);
@@ -273,6 +275,7 @@ export function DraftCockpitView({
   const [compareLeft, setCompareLeft] = useState<DraftBranchId | "live">("A");
   const [compareRight, setCompareRight] = useState<DraftBranchId | "live">("live");
   const [auditOpen, setAuditOpen] = useState(initialAuditOpen);
+  const [aiRankMode, setAiRankMode] = useState<"policy" | "ev">("policy");
   const [gridSortMode, setGridSortMode] = useState<GridSortMode>("patch");
   const [intelOpenReq, setIntelOpenReq] = useState<{
     nonce: number;
@@ -887,6 +890,25 @@ export function DraftCockpitView({
     locale,
   ]);
 
+  // Synchronize active #1 candidate across AiCallCard, 2-Ply box, Pick Steal Risk, and Turn Calibration
+  // so toggling "Best vs Reply" NEVER desyncs the 2-Ply explanation from the displayed #1 hero champion!
+  const activeHeroSuggestions: CoachFocusAwareSuggestion[] = useMemo(() => {
+    if (!isOurTurn || aiRankMode !== "ev" || !enrichedDisplayedSuggestions.some((s) => s.twoPly !== undefined)) {
+      return enrichedDisplayedSuggestions;
+    }
+    const evComposite = (s: CoachFocusAwareSuggestion): number => {
+      const ev = s.twoPly?.expectedDeltaPp ?? -999;
+      const probTerm = 0.9 * Math.log(Math.max(0.025, s.probability));
+      const guardPen =
+        s.compGuardNote && /warning|tankless|without a primary tank|0-carry/i.test(s.compGuardNote) ? 4.0 : 0;
+      const blindPen = s.volatileBlindWarning ? 1.2 : 0;
+      return ev + probTerm - guardPen - blindPen;
+    };
+    return [...enrichedDisplayedSuggestions].sort(
+      (a, b) => evComposite(b) - evComposite(a) || b.probability - a.probability
+    );
+  }, [isOurTurn, aiRankMode, enrichedDisplayedSuggestions]);
+
   const { oppNextPreview, aiSparringNext } = useMemo<{
     oppNextPreview: ScrimAwareSuggestion[];
     aiSparringNext: { champion: string; categoryLabel: string; reason: string } | null;
@@ -989,7 +1011,7 @@ export function DraftCockpitView({
 
   const topPickStealRisk: PickStealRisk | null = useMemo(() => {
     if (isDraftComplete || !isOurTurn || activeSlot?.type !== "pick") return null;
-    const topChamp = displayedSuggestions[0]?.champion;
+    const topChamp = activeHeroSuggestions[0]?.champion;
     if (!topChamp) return null;
     return computePickStealRisk({
       champion: topChamp,
@@ -1012,7 +1034,7 @@ export function DraftCockpitView({
     isDraftComplete,
     isOurTurn,
     activeSlot?.type,
-    displayedSuggestions,
+    activeHeroSuggestions,
     activeIdx,
     schedule,
     ourTeam,
@@ -1030,8 +1052,8 @@ export function DraftCockpitView({
   ]);
 
   const twoPlyReply: TwoPlyReplyRead | null = useMemo(() => {
-    if (isDraftComplete || !isOurTurn || !activeSlot || !displayedSuggestions[0]) return null;
-    const topRec = displayedSuggestions[0];
+    if (isDraftComplete || !isOurTurn || !activeSlot || !activeHeroSuggestions[0]) return null;
+    const topRec = activeHeroSuggestions[0];
     const nextUnavailable = new Set(unavailable);
     nextUnavailable.add(topRec.champion);
     return computeTwoPlyCounterReply({
@@ -1051,7 +1073,7 @@ export function DraftCockpitView({
     isDraftComplete,
     isOurTurn,
     activeSlot,
-    displayedSuggestions,
+    activeHeroSuggestions,
     unavailable,
     oppTeam,
     ourLineup,
@@ -1063,11 +1085,12 @@ export function DraftCockpitView({
   ]);
 
   const turnCalibration: TurnCalibrationReceipt | null = useMemo(() => {
-    const topRec = displayedSuggestions[0];
+    const topRec = activeHeroSuggestions[0];
     const overlayActive = Boolean(
       topRec?.compGuardApplied ||
         topRec?.focusNote ||
         topRec?.scrimAlert ||
+        aiRankMode === "ev" ||
         comfortSlider !== 50
     );
     return buildTurnCalibrationReceipt({
@@ -1076,7 +1099,7 @@ export function DraftCockpitView({
       validation,
       overlayActive,
     });
-  }, [activeSlot, gameNumber, validation, displayedSuggestions, comfortSlider]);
+  }, [activeSlot, gameNumber, validation, activeHeroSuggestions, aiRankMode, comfortSlider]);
 
   const oppNextCalibration: TurnCalibrationReceipt | null = useMemo(
     () =>
@@ -1358,6 +1381,11 @@ export function DraftCockpitView({
         locale,
       }),
     [ourTeam, oppTeam, ourLineup, oppLineup, ourPicks, oppPicks, oppMapSide, activeOurRoleOverrides, activeOppRoleOverrides, model, locale]
+  );
+
+  const liveMapPressure = useMemo(
+    () => computeCrossLaneMapPressure(laneMatchups, model, ourTeam, oppTeam),
+    [laneMatchups, model, ourTeam, oppTeam]
   );
 
   // Auto-spotlight the newest opponent pick whenever a new opponent champion locks in
@@ -3240,24 +3268,67 @@ export function DraftCockpitView({
           onCycleFlexRole={(ch) => handleCycleFlexRole("our", ch)}
           onSetFlexRole={(ch, role) => handleSetFlexRole("our", ch, role)}
           resolvedPicks={ourRoleRes.resolvedPicks}
+          slotOrderMode={slotOrderMode}
+          onToggleSlotOrderMode={() =>
+            setSlotOrderMode((m) => (m === "pick" ? "lane" : "pick"))
+          }
           compFooter={
-            <div className="flex items-center justify-between gap-1.5 rounded-xl bg-white/[0.035] border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
-              <span>
-                AD {draftEdge.compDiagnostics.ourDamageSplit.ad} · AP{" "}
-                {draftEdge.compDiagnostics.ourDamageSplit.ap}
-                {(() => {
-                  const u = ourPicks.filter((c) => model.champions[c]?.damage === "UTIL").length;
-                  return u > 0 ? ` · Util ${u}` : "";
-                })()}{" "}
-                · Tank {draftEdge.compDiagnostics.ourDamageSplit.tank}
-              </span>
-              <span className="text-white font-semibold">
-                {fiveAxis.synergyAudit?.ready
-                  ? `Syn ${fiveAxis.synergyAudit.ours.score.toFixed(1)} · `
-                  : ""}
-                Front {(fiveAxis.axes.find((a) => a.key === "frontline")?.ourScore ?? 0).toFixed(1)}
-              </span>
-            </div>
+            ourPicks.length === 0 ? null : (
+              <div className="rounded-xl bg-white/[0.035] border border-white/[0.06] px-2.5 py-2 space-y-1 font-mono text-[10px] text-[#94A3B8] tabular-nums">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span>
+                    AD {draftEdge.compDiagnostics.ourDamageSplit.ad} · AP{" "}
+                    {draftEdge.compDiagnostics.ourDamageSplit.ap}
+                    {(() => {
+                      const u = ourPicks.filter((c) => model.champions[c]?.damage === "UTIL").length;
+                      return u > 0 ? ` · Util ${u}` : "";
+                    })()}{" "}
+                    ·{" "}
+                    <span
+                      className={
+                        ourPicks.length >= 3 && draftEdge.compDiagnostics.ourDamageSplit.tank === 0
+                          ? "text-amber-300 font-bold"
+                          : ""
+                      }
+                    >
+                      Tank {draftEdge.compDiagnostics.ourDamageSplit.tank}
+                    </span>
+                  </span>
+                  {fiveAxis.synergyAudit?.ready && (
+                    <span className="text-white font-semibold">
+                      Syn {fiveAxis.synergyAudit.ours.score.toFixed(1)}/10
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9.5px] text-[#CBD5E1]">
+                  <span>
+                    Front{" "}
+                    <strong className="text-white">
+                      {(fiveAxis.axes.find((a) => a.key === "frontline")?.ourScore ?? 0).toFixed(1)}
+                    </strong>
+                    /10
+                  </span>
+                  <span>
+                    Eng{" "}
+                    <strong className="text-white">
+                      {(fiveAxis.axes.find((a) => a.key === "engage")?.ourScore ?? 0).toFixed(1)}
+                    </strong>
+                  </span>
+                  <span>
+                    Peel{" "}
+                    <strong className="text-white">
+                      {(fiveAxis.combatMatrix?.ourPeel ?? 0).toFixed(1)}
+                    </strong>
+                  </span>
+                  <span>
+                    CC{" "}
+                    <strong className="text-white">
+                      {(fiveAxis.combatMatrix?.ourCc ?? 0).toFixed(1)}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+            )
           }
           model={model}
           locale={locale}
@@ -3292,6 +3363,8 @@ export function DraftCockpitView({
             onCopyDraftReview={handleCopyDraftReview}
             ourTeam={ourTeam}
             oppTeam={oppTeam}
+            rankMode={aiRankMode}
+            onRankModeChange={setAiRankMode}
             model={model}
             locale={locale}
           />
@@ -3389,102 +3462,320 @@ export function DraftCockpitView({
           onCycleFlexRole={(ch) => handleCycleFlexRole("opp", ch)}
           onSetFlexRole={(ch, role) => handleSetFlexRole("opp", ch, role)}
           resolvedPicks={oppRoleRes.resolvedPicks}
+          slotOrderMode={slotOrderMode}
+          onToggleSlotOrderMode={() =>
+            setSlotOrderMode((m) => (m === "pick" ? "lane" : "pick"))
+          }
           compFooter={
-            <div className="flex items-center justify-between gap-1.5 rounded-xl bg-white/[0.035] border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
-              <span>
-                AD {draftEdge.compDiagnostics.oppDamageSplit.ad} · AP{" "}
-                {draftEdge.compDiagnostics.oppDamageSplit.ap}
-                {(() => {
-                  const u = oppPicks.filter((c) => model.champions[c]?.damage === "UTIL").length;
-                  return u > 0 ? ` · Util ${u}` : "";
-                })()}{" "}
-                · Tank {draftEdge.compDiagnostics.oppDamageSplit.tank}
-              </span>
-              <span className="text-white font-semibold">
-                {fiveAxis.synergyAudit?.ready
-                  ? `Syn ${fiveAxis.synergyAudit.opp.score.toFixed(1)} · `
-                  : ""}
-                Front {(fiveAxis.axes.find((a) => a.key === "frontline")?.oppScore ?? 0).toFixed(1)}
-              </span>
-            </div>
+            oppPicks.length === 0 ? null : (
+              <div className="rounded-xl bg-white/[0.035] border border-white/[0.06] px-2.5 py-2 space-y-1 font-mono text-[10px] text-[#94A3B8] tabular-nums">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span>
+                    AD {draftEdge.compDiagnostics.oppDamageSplit.ad} · AP{" "}
+                    {draftEdge.compDiagnostics.oppDamageSplit.ap}
+                    {(() => {
+                      const u = oppPicks.filter((c) => model.champions[c]?.damage === "UTIL").length;
+                      return u > 0 ? ` · Util ${u}` : "";
+                    })()}{" "}
+                    ·{" "}
+                    <span
+                      className={
+                        oppPicks.length >= 3 && draftEdge.compDiagnostics.oppDamageSplit.tank === 0
+                          ? "text-amber-300 font-bold"
+                          : ""
+                      }
+                    >
+                      Tank {draftEdge.compDiagnostics.oppDamageSplit.tank}
+                    </span>
+                  </span>
+                  {fiveAxis.synergyAudit?.ready && (
+                    <span className="text-white font-semibold">
+                      Syn {fiveAxis.synergyAudit.opp.score.toFixed(1)}/10
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9.5px] text-[#CBD5E1]">
+                  <span>
+                    Front{" "}
+                    <strong className="text-white">
+                      {(fiveAxis.axes.find((a) => a.key === "frontline")?.oppScore ?? 0).toFixed(1)}
+                    </strong>
+                    /10
+                  </span>
+                  <span>
+                    Eng{" "}
+                    <strong className="text-white">
+                      {(fiveAxis.axes.find((a) => a.key === "engage")?.oppScore ?? 0).toFixed(1)}
+                    </strong>
+                  </span>
+                  <span>
+                    Peel{" "}
+                    <strong className="text-white">
+                      {(fiveAxis.combatMatrix?.oppPeel ?? 0).toFixed(1)}
+                    </strong>
+                  </span>
+                  <span>
+                    CC{" "}
+                    <strong className="text-white">
+                      {(fiveAxis.combatMatrix?.oppCc ?? 0).toFixed(1)}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+            )
           }
           model={model}
           locale={locale}
         />
       </div>
 
-      {/* ================= 2A-1. ALWAYS-VISIBLE LIVE MACRO & JUNGLE READ STRIP (ZERO GRID SHIFT!) ================= */}
-      <div
-        data-testid="live-macro-strip"
-        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-[11.5px] transition-colors ${
-          liveMacro.conditionedOnJungler
-            ? "obsidian-stage border-[#10B981]/45 !text-[#E2E8F0]"
-            : "border-[#E2E5EC] bg-[#F8F9FB] text-[#334155]"
-        }`}
-      >
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide shrink-0 ${
-              liveMacro.conditionedOnJungler
-                ? "border-[#10B981]/50 bg-[#10B981]/20 text-[#6EE7B7]"
-                : "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+      {/* ================= 2A-1. TRULY LIVE 4-TILE MACRO & OBJECTIVE COMMAND BAR ================= */}
+      {(() => {
+        const oppJglName = oppLineup.jungle?.player_name ?? "Opp JGL";
+        const topStartPct = Math.round(liveMacro.startTopProb * 100);
+        const grubsPct = Math.round(liveMacro.grubsProb * 100);
+        const drakePct = Math.round(liveMacro.drakeProb * 100);
+        const fbPct = Math.round((oppTeam.macro.first_blood?.rate ?? 0.5) * 100);
+        const isS16 = oppTeam.has_2026 !== false;
+        const grubsTimer = isS16 ? "8:00" : "6:00";
+        const gankLaneLabel = liveMacro.primaryGankLane
+          ? roleLabel(liveMacro.primaryGankLane, locale)
+          : topStartPct >= 55
+            ? "BOT"
+            : "TOP";
+        const wardAction =
+          liveMacro.primaryGankLane === "bot" || (!liveMacro.primaryGankLane && topStartPct >= 55)
+            ? isS16
+              ? "Ward BOT 2:35"
+              : "Ward BOT 3:15"
+            : liveMacro.primaryGankLane === "top" || (!liveMacro.primaryGankLane && topStartPct <= 45)
+              ? isS16
+                ? "Ward TOP 2:35"
+                : "Ward TOP 3:15"
+              : isS16
+                ? "Ward MID 2:25"
+                : "Ward MID 3:00";
+        const isLockedJgl = Boolean(liveMacro.conditionedOnJungler);
+        const hasLiveBoard = liveMapPressure.ready;
+        const gd14Pct =
+          liveMacro.gd14LeadProb !== undefined ? Math.round(liveMacro.gd14LeadProb * 100) : null;
+        const ownerPillCls = (owner: "ours" | "opp" | "even") =>
+          owner === "ours"
+            ? isLockedJgl
+              ? "border-[#10B981]/40 bg-[#10B981]/18 text-[#6EE7B7]"
+              : "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+            : owner === "opp"
+              ? isLockedJgl
+                ? "border-[#F43F5E]/40 bg-[#F43F5E]/18 text-[#FDA4AF]"
+                : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+              : isLockedJgl
+                ? "border-white/15 bg-white/[0.06] text-[#CBD5E1]"
+                : "border-[#CBD5E1] bg-[#F8F9FB] text-[#475569]";
+        const tileBgCls = isLockedJgl
+          ? "border-white/[0.09] bg-white/[0.04] hover:border-[#38BDF8]/40"
+          : "border-[#E2E5EC] bg-white hover:border-[#CBD5E1]";
+        const mutedCls = isLockedJgl ? "text-[#94A3B8]" : "text-[#64748B]";
+        const strongCls = isLockedJgl ? "text-white" : "text-[#0F172A]";
+        const jumpToBoardOrMap = () => {
+          const boardEl = document.getElementById("tactical-board-read");
+          if (hasLiveBoard && boardEl) {
+            boardEl.scrollIntoView({ behavior: "smooth", block: "start" });
+          } else {
+            setIntelOpenReq({ nonce: Date.now(), tab: "comp" });
+          }
+        };
+
+        return (
+          <div
+            data-testid="live-macro-strip"
+            className={`rounded-xl border px-3.5 py-2.5 space-y-2 text-[11.5px] transition-colors ${
+              isLockedJgl
+                ? "obsidian-stage border-[#10B981]/45 !text-[#E2E8F0]"
+                : "border-[#E2E5EC] bg-[#F8F9FB] text-[#334155]"
             }`}
           >
-            <Compass className="h-3 w-3 shrink-0" />
-            <span>
-              {liveMacro.conditionedOnJungler
-                ? `Jungle Lock · ${liveMacro.conditionedOnJungler} (${oppMapSide === "blue" ? "Blue" : "Red"}, n=${liveMacro.junglerSampleN})`
-                : `Live Macro · ${oppTeam.team_name}${
-                    liveMacro.mapSideConditioned
-                      ? ` (${liveMacro.mapSideConditioned === "blue" ? "Blue" : "Red"})`
-                      : ""
+            {/* Header Row: Live Status + Verified GD@14 Lead ML Read + 2D Rift Map CTA */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide shrink-0 ${
+                    isLockedJgl
+                      ? "border-[#10B981]/50 bg-[#10B981]/20 text-[#6EE7B7]"
+                      : hasLiveBoard
+                        ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
+                        : "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
                   }`}
-            </span>
-          </span>
-          <span className="tabular-nums">
-            <strong className={liveMacro.conditionedOnJungler ? "text-white" : "text-[#0F172A]"}>
-              {Math.round(liveMacro.startTopProb * 100)}% Top-start
-            </strong>
-            {liveMacro.primaryGankLane && (
-              <>
-                {" → 1st Gank "}
-                <strong className={liveMacro.conditionedOnJungler ? "text-[#7DD3FC]" : "text-[#1D4ED8]"}>
-                  {roleLabel(liveMacro.primaryGankLane, locale)}
-                </strong>
-              </>
-            )}
-          </span>
-          <span className="opacity-35 hidden sm:inline">·</span>
-          <span className="tabular-nums">
-            {oppTeam.has_2026 === false ? "6:00" : "8:00"} Grubs{" "}
-            <strong className={liveMacro.conditionedOnJungler ? "text-white" : "text-[#0F172A]"}>
-              {Math.round(liveMacro.grubsProb * 100)}%
-            </strong>{" "}
-            vs Drake{" "}
-            <strong className={liveMacro.conditionedOnJungler ? "text-white" : "text-[#0F172A]"}>
-              {Math.round(liveMacro.drakeProb * 100)}%
-            </strong>
-          </span>
-          <span className="opacity-35 hidden md:inline">·</span>
-          <span className="hidden md:inline tabular-nums">
-            Plates →{" "}
-            <strong className={liveMacro.conditionedOnJungler ? "text-white" : "text-[#0F172A]"}>
-              {liveMacro.strongPlateLane.toUpperCase()}
-            </strong>
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setIntelOpenReq({ nonce: Date.now(), tab: "comp" })}
-          className={`tactical-btn shrink-0 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
-            liveMacro.conditionedOnJungler
-              ? "border-[#38BDF8]/45 bg-[#38BDF8]/15 text-[#7DD3FC] hover:bg-[#38BDF8]/25"
-              : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]"
-          }`}
-        >
-          <span>2D Rift Map →</span>
-        </button>
-      </div>
+                  title={
+                    isLockedJgl
+                      ? `Live jungler-conditioned early macro forecast for ${oppTeam.team_name} on ${oppMapSide.toUpperCase()} side (${liveMacro.junglerSampleN} games)`
+                      : `Live macro & objective read combining ${oppTeam.team_name}'s ${oppMapSide.toUpperCase()}-side scouting profile with drafted lane matchups`
+                  }
+                >
+                  <Compass className="h-3 w-3 shrink-0" />
+                  <span>
+                    {isLockedJgl
+                      ? `Live Macro · ${liveMacro.conditionedOnJungler} Locked (${oppMapSide === "blue" ? "Blue" : "Red"}, ${liveMacro.junglerSampleN} games)`
+                      : hasLiveBoard
+                        ? `Live Macro · Live Draft Read (${oppTeam.team_name} ${oppMapSide === "blue" ? "Blue" : "Red"})`
+                        : `Live Macro · Pre-Draft (${oppTeam.team_name} ${oppMapSide === "blue" ? "Blue" : "Red"})`}
+                  </span>
+                </span>
+
+                {gd14Pct !== null && (
+                  <span
+                    title="Verified 2026 GD@14m Lead model (61.0% out-of-sample) — updates live as paired lane matchups lock"
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                      gd14Pct >= 54
+                        ? isLockedJgl
+                          ? "border-[#10B981]/35 bg-[#10B981]/14 text-[#6EE7B7]"
+                          : "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                        : gd14Pct <= 46
+                          ? isLockedJgl
+                            ? "border-[#F43F5E]/35 bg-[#F43F5E]/14 text-[#FDA4AF]"
+                            : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                          : isLockedJgl
+                            ? "border-white/15 bg-white/[0.06] text-[#CBD5E1]"
+                            : "border-[#CBD5E1] bg-white text-[#475569]"
+                    }`}
+                  >
+                    <span>GD@14 Lead Est.:</span>
+                    <strong>
+                      {ourTeam.team_name.split(" ")[0]} {gd14Pct}%
+                    </strong>
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIntelOpenReq({ nonce: Date.now(), tab: "comp" })}
+                className={`tactical-btn shrink-0 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  isLockedJgl
+                    ? "border-[#38BDF8]/45 bg-[#38BDF8]/15 text-[#7DD3FC] hover:bg-[#38BDF8]/25"
+                    : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]"
+                }`}
+              >
+                <span>2D Rift Map →</span>
+              </button>
+            </div>
+
+            {/* 4 Structured Pick-Responsive Macro Tiles (Zero Floating / Cramped Objective Text!) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2 tabular-nums">
+              {/* Tile 1: 0-4m Jungle Pathing + Season-Accurate Ward Call */}
+              <button
+                type="button"
+                onClick={() => setIntelOpenReq({ nonce: Date.now(), tab: "comp" })}
+                className={`text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer space-y-1 ${tileBgCls}`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className={`font-mono text-[9.5px] font-bold uppercase tracking-wider ${mutedCls}`}>
+                    0–4m Jungle Path
+                  </span>
+                  <span
+                    className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${
+                      isLockedJgl
+                        ? "border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#7DD3FC]"
+                        : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
+                    }`}
+                  >
+                    {wardAction}
+                  </span>
+                </div>
+                <div className={`text-[11px] font-semibold truncate ${strongCls}`}>
+                  {oppJglName} {topStartPct}% Top → 1st {gankLaneLabel}
+                </div>
+              </button>
+
+              {/* Tile 2: 5:00 First Drake & Bot Lane Control */}
+              <button
+                type="button"
+                onClick={jumpToBoardOrMap}
+                className={`text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer space-y-1 ${tileBgCls}`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className={`font-mono text-[9.5px] font-bold uppercase tracking-wider ${mutedCls}`}>
+                    5:00 Drake &amp; Bot
+                  </span>
+                  {hasLiveBoard ? (
+                    <span className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${ownerPillCls(liveMapPressure.botDiveDrake.owner)}`}>
+                      {liveMapPressure.botDiveDrake.badge}
+                    </span>
+                  ) : (
+                    <span className={`font-mono text-[10px] font-bold ${strongCls}`}>
+                      Opp {drakePct}%
+                    </span>
+                  )}
+                </div>
+                <div className={`text-[10.5px] truncate ${mutedCls}`}>
+                  {hasLiveBoard
+                    ? liveMapPressure.botDiveDrake.diveTag
+                      ? `${liveMapPressure.botDiveDrake.diveTag.label} · Opp hist. ${drakePct}%`
+                      : `Opp 1st Drake hist. ${drakePct}%`
+                    : `Opp Plates: ${liveMacro.strongPlateLane.toUpperCase()} · ${drakePct >= 60 ? "Bot focus" : "Balanced"}`}
+                </div>
+              </button>
+
+              {/* Tile 3: 8:00 Voidgrubs & Top River Control */}
+              <button
+                type="button"
+                onClick={jumpToBoardOrMap}
+                className={`text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer space-y-1 ${tileBgCls}`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className={`font-mono text-[9.5px] font-bold uppercase tracking-wider ${mutedCls}`}>
+                    {grubsTimer} Grubs &amp; Top
+                  </span>
+                  {hasLiveBoard ? (
+                    <span className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${ownerPillCls(liveMapPressure.topGrubs.owner)}`}>
+                      {liveMapPressure.topGrubs.badge}
+                    </span>
+                  ) : (
+                    <span className={`font-mono text-[10px] font-bold ${strongCls}`}>
+                      Opp {grubsPct}%
+                    </span>
+                  )}
+                </div>
+                <div className={`text-[10.5px] truncate ${mutedCls}`}>
+                  {hasLiveBoard
+                    ? liveMapPressure.topGrubs.diveTag
+                      ? `${liveMapPressure.topGrubs.diveTag.label} · Opp hist. ${grubsPct}%`
+                      : `Opp Grubs hist. ${grubsPct}%`
+                    : grubsPct <= 35
+                      ? `Low opp Grubs prio — contestable`
+                      : `Opp secures ${grubsTimer} Grubs ${grubsPct}%`}
+                </div>
+              </button>
+
+              {/* Tile 4: Mid-Jgl 2v2 River & 20:00 Baron Setup */}
+              <button
+                type="button"
+                onClick={jumpToBoardOrMap}
+                className={`text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer space-y-1 ${tileBgCls}`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className={`font-mono text-[9.5px] font-bold uppercase tracking-wider ${mutedCls}`}>
+                    {hasLiveBoard ? "2v2 River & 20:00 Baron" : "Opp Early Tendencies"}
+                  </span>
+                  {hasLiveBoard ? (
+                    <span className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${ownerPillCls(liveMapPressure.midJgl2v2.owner)}`}>
+                      {liveMapPressure.midJgl2v2.badge}
+                    </span>
+                  ) : (
+                    <span className={`font-mono text-[10px] font-bold ${strongCls}`}>
+                      FB {fbPct}%
+                    </span>
+                  )}
+                </div>
+                <div className={`text-[10.5px] truncate ${mutedCls}`}>
+                  {hasLiveBoard
+                    ? `${liveMapPressure.midJgl2v2.diveTag ? `${liveMapPressure.midJgl2v2.diveTag.label} · ` : ""}Baron: ${liveMapPressure.baronSiege.badge}`
+                    : `Opp Plates: ${liveMacro.strongPlateLane.toUpperCase()} · Awaiting picks`}
+                </div>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ================= 2A-2. FULL-WIDTH 2-COLUMN LIVE READ ROW (OPP PICK READ + ROLE PRIORITY) ================= */}
       {(oppLockInIntel || rolePriorityReport) && (
@@ -3581,6 +3872,7 @@ export function DraftCockpitView({
         gameNumber={gameNumber}
         burnedFearless={burnedSet}
         oppPicks={oppPicks}
+        fiveAxis={fiveAxis}
         draftEdge={draftEdge}
         liveMacro={liveMacro}
         fsAdvice={fsAdvice}

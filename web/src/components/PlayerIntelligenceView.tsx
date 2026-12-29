@@ -401,7 +401,10 @@ export function PlayerIntelligenceView({
     const weightedCounterScore = (lc: DraftModelBundle["lane_counters"][number]) => {
       const sampleW = lc.games / (lc.games + 8);
       const gdTerm = Math.max(-250, Math.min(500, lc.avg_gd14 ?? 0)) / 80;
-      return sampleW * (lc.elo_edge * 100 + gdTerm);
+      const pres = model.champions[lc.champ]?.patch_presence ?? 0;
+      // Dampen dead-patch (<5% presence) small-sample (n<6) counters like 4g Aurelion Sol (-707g) below active meta counters
+      const deadPatchDamp = lc.games < 6 && pres < 0.05 ? 0.35 : 1.0;
+      return sampleW * (lc.elo_edge * 100 + gdTerm) * deadPatchDamp;
     };
     const countersAgainstTarget = (model.lane_counters ?? [])
       .filter((lc) => lc.vs === target && lc.games >= 4 && weightedCounterScore(lc) > 0)
@@ -2023,7 +2026,7 @@ export function PlayerIntelligenceView({
             <div className="bento-card rounded-[26px] p-5 space-y-3 min-w-0">
               <SectionHeading
                 title={`${t(locale, "matrix_best_counters")} ${matrixChamp}`}
-                subtitle="Elo-deconfounded win edge & lane GD@14m (n≥4)"
+                subtitle="Elo-deconfounded win edge & lane GD@14m (n≥4 · Scaling Counter flagged when <−150g @14m)"
               />
               {matrixDetails.countersAgainstTarget.length === 0 ? (
                 <p className="text-[12px] text-[#71717A]">
@@ -2043,7 +2046,14 @@ export function PlayerIntelligenceView({
                       >
                         <ChampAvatar name={lc.champ} ddKey={model.champions[lc.champ]?.dd_key} size="sm" />
                         <div className="min-w-0">
-                          <div className="truncate text-[13px] font-medium text-[#F6F5F1]">{lc.champ}</div>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="truncate text-[13px] font-medium text-[#F6F5F1]">{lc.champ}</span>
+                            {lc.avg_gd14 !== null && lc.avg_gd14 <= -150 && (
+                              <span className="shrink-0 rounded bg-amber-500/20 border border-amber-400/35 px-1 py-px font-mono text-[8.5px] font-bold uppercase text-amber-200">
+                                Scaling
+                              </span>
+                            )}
+                          </div>
                           <div className="font-mono text-[10px] text-[#8E8E99]">
                             {roleLabel(lc.role, locale)} · n={lc.games}g
                           </div>
@@ -2085,8 +2095,8 @@ export function PlayerIntelligenceView({
             {/* Column 2: Matchups matrixChamp Beats */}
             <div className="bento-card rounded-[26px] p-5 space-y-3 min-w-0">
               <SectionHeading
-                title={`${matrixChamp} Favorable Lane Matchups`}
-                subtitle="Lane matchups where this champion excels"
+                title={`${matrixChamp} Favorable Matchups`}
+                subtitle="Matchups won by Elo-adj edge (Lane win vs Scaling outscale @14m)"
               />
               {matrixDetails.targetGoodInto.length === 0 ? (
                 <p className="text-[12px] text-[#71717A]">
@@ -2106,7 +2116,14 @@ export function PlayerIntelligenceView({
                       >
                         <ChampAvatar name={lc.vs} ddKey={model.champions[lc.vs]?.dd_key} size="sm" />
                         <div className="min-w-0">
-                          <div className="truncate text-[13px] font-medium text-[#F6F5F1]">vs {lc.vs}</div>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="truncate text-[13px] font-medium text-[#F6F5F1]">vs {lc.vs}</span>
+                            {lc.avg_gd14 !== null && lc.avg_gd14 <= -150 && (
+                              <span className="shrink-0 rounded bg-amber-500/20 border border-amber-400/35 px-1 py-px font-mono text-[8.5px] font-bold uppercase text-amber-200">
+                                Outscales
+                              </span>
+                            )}
+                          </div>
                           <div className="font-mono text-[10px] text-[#8E8E99]">
                             {roleLabel(lc.role, locale)} · n={lc.games}g
                           </div>

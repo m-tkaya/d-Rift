@@ -983,7 +983,7 @@ export function buildOpponentBrief({
 
     const recentReceipts = matchingGameLogIndices(oppTeam.game_log, () => true, 10);
     const grubsTime = oppTeam.has_2026 !== false ? "8:00" : "6:00/8:00";
-    const wardDeadline = oppTeam.has_2026 !== false ? "3:00" : "3:25";
+    const wardDeadline = oppTeam.has_2026 !== false ? "2:40" : "3:15";
 
     const sideSplit = detectJungleSideSplitParadox(oppTeam);
 

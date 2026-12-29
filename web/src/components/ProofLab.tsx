@@ -546,7 +546,7 @@ export function ProofLab({
                     gbTrees > 0
                       ? ` + Stage-2 Top-${gb?.top_k ?? 40} Residual GBDT (${gbTrees} depth-3 trees, lr=${gb?.lr ?? 0.08})`
                       : "";
-                  return `V4.3 Phase-Split Causal FISTA Softmax L2 (${learned.length} weights ≥ 0: ${activeN} active / ${zeroN} zeroed)${gbNote} · T=${(model.policy_weights?.policy_temperature ?? 1.0).toFixed(2)}`;
+                  return `V4.4 Recency Phase-Split Causal FISTA Softmax L2 (${learned.length} weights ≥ 0: ${activeN} active / ${zeroN} zeroed)${gbNote} · T=${(model.policy_weights?.policy_temperature ?? 1.0).toFixed(2)}`;
                 })()}
               </div>
             </div>
@@ -617,7 +617,7 @@ export function ProofLab({
             </div>
             <p className="text-[12px] text-[#94A3B8] max-w-[78ch]">
               Python ETL, browser TypeScript engine, and our pure-stdlib zero-NumPy{" "}
-              <strong className="text-[#E2E8F0]">10-Tool MCP Server</strong> score every V4.2 FISTA + Stage-2 Residual GBDT turn bit-for-bit identically — paired with a standalone offline{" "}
+              <strong className="text-[#E2E8F0]">10-Tool MCP Server</strong> score every V4.4 Recency Phase-Split FISTA + Stage-2 Residual GBDT turn bit-for-bit identically — paired with a standalone offline{" "}
               <strong className="text-[#E2E8F0]">Native Kotlin PyCharm / IntelliJ Plugin</strong>{" "}
               (<code className="font-mono text-[11px] text-[#7DD3FC]">.drift</code> Bo5 DSL,{" "}
               <code className="font-mono text-[11px] text-[#7DD3FC]">Alt+Enter</code> safe pivots, and{" "}

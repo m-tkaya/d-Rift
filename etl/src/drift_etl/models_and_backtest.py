@@ -1328,7 +1328,7 @@ def run_models_and_walkforward_backtest(
     }
 
     return {
-        "model_version": "d-rift-v4.3-phase-split-fista-gbdt-exact-parity",
+        "model_version": "d-rift-v4.4-recency-phase-split-fista-gbdt-exact-parity",
         "policy_weights": prod_policy_weights,
         "policy_residual_gbdt": prod_policy_gbdt,
         "team_elos": {tid: round(hist.get_elo(tid), 1) for tid in hist.team_game_dts},

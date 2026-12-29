@@ -474,7 +474,7 @@ def _fit_temperature_scale(
 
 
 
-NEUTRAL_TEMPO_HARMONY = 1.0737  # Exact mean of (early_prio*0.25 + scaling*0.25) across 173 champions
+NEUTRAL_TEMPO_HARMONY = 1.0621  # Exact mean of (early_prio*0.25 + scaling*0.25) across 173 champions
 
 
 def _comp_tempo_harmony_score(champs: list[str]) -> float:

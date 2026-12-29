@@ -1540,7 +1540,13 @@ export function ScoutingWorkspace({
 
             {/* 2x2 Side x Order Matrix & Recent Series */}
             <div className="bento-card rounded-[26px] p-5 space-y-4">
-              <SectionHeading title={t(locale, "side_order_matrix_heading")} />
+              <SectionHeading
+                title={
+                  (compareMode ? ourTeam : focusedTeam).has_2026
+                    ? t(locale, "side_order_matrix_heading")
+                    : "2025 Side Matrix (Blue vs. Red)"
+                }
+              />
               <div className="grid grid-cols-2 gap-2.5 font-mono">
                 {(
                   [
@@ -2811,6 +2817,7 @@ export function ScoutingWorkspace({
                 macro={focusedTeam.macro}
                 scenarioSummary={summ}
                 scenarioLabel={scenarioLabel(scenario, locale)}
+                perspectiveSide={scenario === "red" ? "red" : scenario === "blue" ? "blue" : undefined}
                 season={focusedTeam.has_2026 ? 16 : 15}
                 locale={locale}
               />

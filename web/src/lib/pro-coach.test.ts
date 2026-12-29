@@ -4649,4 +4649,184 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     });
     expect(lanesProFlex.some((l) => l.verdictBadge.toLowerCase().includes("off-role"))).toBe(false);
   });
+
+  it("Round-2 Coach & Combat Matrix hardening: Pinch losing-pool guard, AP-Mid package guard, and symmetric Anti-Dive / Peel / CC / Obj-Burn matrix", () => {
+    // 1. Pinch MID must NEVER elevate a 0% WR (0W-1L) low-presence trap pick into #1 BAN CALL
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const trapOppLineup = {
+      ...lyon.active_lineup,
+      mid: {
+        ...lyon.active_lineup.mid,
+        player_name: "Saint",
+        pool: [
+          {
+            champion: "Zoe",
+            games: 1,
+            wins: 0,
+            raw_wr: 0.0,
+            eb_wr: 0.44,
+            wilson_90: [0.0, 0.78] as [number, number],
+            avg_gd14: -320,
+            avg_kda: 1.2,
+            recent_games: 1,
+            recent_wins: 0,
+            hot_streak: false,
+            pocket_flex: false,
+            tier: "pocket" as const,
+          },
+          {
+            champion: "Orianna",
+            games: 8,
+            wins: 6,
+            raw_wr: 0.75,
+            eb_wr: 0.62,
+            wilson_90: [0.46, 0.92] as [number, number],
+            avg_gd14: 260,
+            avg_kda: 4.5,
+            recent_games: 3,
+            recent_wins: 2,
+            hot_streak: false,
+            pocket_flex: false,
+            tier: "comfort" as const,
+          },
+        ],
+      },
+    };
+    const rawBans = recommendSlotActions({
+      slot: sched[0],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: trapOppLineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: new Set(),
+      comfortSlider: 50,
+      model,
+      limit: 16,
+      locale: "en",
+    });
+    const pinchMid = applyCoachFocusOverlay({
+      suggestions: rawBans,
+      focus: "pinch_mid",
+      mode: "our_ban",
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: trapOppLineup,
+      ourOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      oppOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      unavailable: new Set(),
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(pinchMid[0].champion).not.toBe("Zoe");
+
+    // 2. computeCoordinatedCompPackages must NEVER label a locked AP midlaner (Orianna / Aurora) as "AD Mid"
+    const apMidPkgs = computeCoordinatedCompPackages({
+      currentPicks: { top: "Rumble", mid: "Orianna" },
+      oppPicks: ["K'Sante", "Vi"],
+      ourLineup: c9.active_lineup,
+      unavailable: new Set(["Rumble", "Orianna", "K'Sante", "Vi"]),
+      model,
+      locale: "en",
+    });
+    for (const pkg of apMidPkgs) {
+      expect(pkg.title.toLowerCase()).not.toContain("ap top + ad mid");
+      expect(pkg.rationale.toLowerCase()).not.toContain("orianna (ad mid)");
+    }
+
+    // 3. FiveAxisCompAudit combatMatrix (Anti-Dive / Peel, Hard CC, Objective Burn) is strictly symmetric & detects Dive Danger
+    const diveComp = ["Camille", "Vi", "Galio", "Kai'Sa", "Nautilus"];
+    const zeroPeelPoke = ["Jayce", "Nidalee", "Xerath", "Ezreal", "Lux"];
+    const fwdAudit = computeFiveAxisCompAudit({
+      ourPicks: zeroPeelPoke,
+      oppPicks: diveComp,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const revAudit = computeFiveAxisCompAudit({
+      ourPicks: diveComp,
+      oppPicks: zeroPeelPoke,
+      ourTeam: lyon,
+      oppTeam: c9,
+      model,
+      locale: "en",
+    });
+    expect(fwdAudit.combatMatrix).toBeDefined();
+    expect(revAudit.combatMatrix).toBeDefined();
+    const fwdCm = fwdAudit.combatMatrix!;
+    const revCm = revAudit.combatMatrix!;
+    expect(fwdCm.ready).toBe(true);
+    expect(fwdCm.ourPeel).toBe(revCm.oppPeel);
+    expect(fwdCm.oppPeel).toBe(revCm.ourPeel);
+    expect(fwdCm.ourCc).toBe(revCm.oppCc);
+    expect(fwdCm.oppCc).toBe(revCm.ourCc);
+    expect(fwdCm.ourObjBurn).toBe(revCm.oppObjBurn);
+    expect(fwdCm.oppObjBurn).toBe(revCm.ourObjBurn);
+    expect(fwdCm.diveVsPeelTone).toBe("opp");
+    expect(fwdCm.diveVsPeelVerdict.toLowerCase()).toContain("dive");
+    expect(revCm.diveVsPeelTone).toBe("our");
+    expect(revCm.diveVsPeelVerdict.toLowerCase()).toContain("dive");
+
+    // 4. Root-Cause Audit invariants: Single-Source Scaling parity (5-Axis === Win Condition clockOwner),
+    //    no false Hard Dive on Front-to-Back comps, Akali+Bard never Forgiving, realistic Range/Peel scales.
+    const c9FrontToBack = ["Orianna", "Wukong", "K'Sante", "Renata Glasc", "Varus"];
+    const lyonAkaliBard = ["Akali", "Jarvan IV", "Bard", "Malphite", "Yunara"];
+    const rcAudit = computeFiveAxisCompAudit({
+      ourPicks: c9FrontToBack,
+      oppPicks: lyonAkaliBard,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const rcWinCond = computeCompWinCondition({
+      ourPicks: c9FrontToBack,
+      oppPicks: lyonAkaliBard,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const scalingAxis = rcAudit.axes.find((a) => a.key === "scaling")!;
+    expect(scalingAxis.winner).toBe(rcWinCond.clockOwner);
+    expect(rcWinCond.ourIdentity.key).toBe("front_to_back_scale");
+    expect(rcWinCond.oppIdentity.key).toBe("hard_dive");
+    expect(rcAudit.executionDifficulty.oppLabel).not.toBe("Forgiving / Reliable");
+    const rangeAxis = rcAudit.axes.find((a) => a.key === "range")!;
+    expect(rangeAxis.ourScore - rangeAxis.oppScore).toBeGreaterThanOrEqual(1.5);
+    expect(rcAudit.combatMatrix!.ourPeel).toBeLessThan(9.0);
+
+    // 5. Dive & Mid-Jgl 2v2 sanity: never call 2v2 Dive onto full-tank Malphite, never tag Renata Glasc as Dive Setup,
+    //    and never label Wukong+Orianna as contradictory "Controlled / Scaling 2v2 Tempo".
+    const rcLanes = computeLaneMatchupReads({
+      ourResolved: resolveTeamRolesAndFlex(c9FrontToBack, model, c9, c9.active_lineup, "en").resolvedPicks,
+      oppResolved: resolveTeamRolesAndFlex(lyonAkaliBard, model, lyon, lyon.active_lineup, "en").resolvedPicks,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(rcLanes.find((l) => l.role === "top")?.crossLaneTag?.label).not.toBe("2v2 Dive");
+    expect(rcLanes.find((l) => l.role === "support")?.crossLaneTag?.label).not.toBe("Dive Setup");
+    const rcEdge = computeEloDeconfoundedDraftEdge({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: c9FrontToBack,
+      oppPicks: lyonAkaliBard,
+      model,
+    });
+    expect(rcEdge.compDiagnostics.midJungleSynergyLabel).not.toContain("Scaling 2v2 Tempo");
+    expect(rcEdge.compDiagnostics.midJungleSynergyLabel).toContain("Lv6 Engage");
+  });
 });

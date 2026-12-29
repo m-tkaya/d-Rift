@@ -39,6 +39,8 @@ interface PickColumnProps {
   onCycleFlexRole?: (champion: string) => void;
   onSetFlexRole?: (champion: string, role: Role | null) => void;
   resolvedPicks: ResolvedPickRole[];
+  slotOrderMode?: "pick" | "lane";
+  onToggleSlotOrderMode?: () => void;
   compFooter?: React.ReactNode;
   model: DraftModelBundle;
   locale: Locale;
@@ -64,6 +66,8 @@ export const PickColumn = memo(function PickColumn({
   onCycleFlexRole,
   onSetFlexRole,
   resolvedPicks,
+  slotOrderMode = "pick",
+  onToggleSlotOrderMode,
   compFooter,
   model,
   locale,
@@ -199,14 +203,35 @@ export const PickColumn = memo(function PickColumn({
             <SideBadge side={mapSide} locale={locale} />
             <OrderBadge isFp={isFirstPick} />
           </div>
-          <span className={`font-mono text-[12px] font-bold tabular-nums shrink-0 ${sideText}`}>
-            {lockedCount}/5
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleSlotOrderMode && lockedCount >= 2 && (
+              <button
+                type="button"
+                onClick={onToggleSlotOrderMode}
+                title={
+                  slotOrderMode === "pick"
+                    ? "Currently ordered by draft pick sequence (P1→P5) — click to align both teams by lane (TOP→SUP)"
+                    : "Currently aligned by lane (TOP→SUP) — click to restore draft pick sequence (P1→P5)"
+                }
+                className="tactical-btn rounded-md border border-[#CBD5E1] bg-[#F8F9FB] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#475569] hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] cursor-pointer"
+              >
+                {slotOrderMode === "pick" ? "P1–P5" : "TOP–SUP"}
+              </button>
+            )}
+            <span className={`font-mono text-[12px] font-bold tabular-nums ${sideText}`}>
+              {lockedCount}/5
+            </span>
+          </div>
         </div>
 
         {/* 5 Crisp Sculpted White Pick Slots with Official-Style LoL Lane Icons */}
         <div className="space-y-2 flex-1">
-          {pickSlots.map(({ s, i }, slotOrderIdx) => {
+          {(slotOrderMode === "lane"
+            ? pickSlots
+                .map((entry, slotOrderIdx) => ({ entry, slotOrderIdx }))
+                .sort((a, b) => ROLES.indexOf(slotRoles[a.slotOrderIdx]) - ROLES.indexOf(slotRoles[b.slotOrderIdx]))
+            : pickSlots.map((entry, slotOrderIdx) => ({ entry, slotOrderIdx }))
+          ).map(({ entry: { s, i }, slotOrderIdx }) => {
             const ch = actions[i];
             const isAct = i === activeIdx && !isDraftComplete;
             const resolved = ch ? resolvedPicks.find((r) => r.champion === ch) : undefined;

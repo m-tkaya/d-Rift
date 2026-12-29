@@ -17,6 +17,7 @@ import {
   isTruePrimaryTank,
   KNOCKUP_ENABLERS,
   MELEE_CHAMPS,
+  OBJECTIVE_BURN_DPS,
   OBJECTIVE_ZONE_CONTROLLERS,
   PASSIVE_ENCHANTERS,
   PEEL_WARDEN_SUPS,
@@ -783,10 +784,11 @@ export function computeLaneMatchupReads(params: {
       (oppJglM ? oppJglM.engage + (oppJglM.lockdown_cc ?? 1) + oppJglM.frontline * 0.6 : 0);
     const ourTopVuln = ourTopM.frontline <= 1 && ourTopM.peel <= 1 && (ourTopM.waveclear ?? 1) <= 2;
     const oppTopVuln = oppTopM.frontline <= 1 && oppTopM.peel <= 1 && (oppTopM.waveclear ?? 1) <= 2;
-    if (oppJglM && oppTopDivePower >= 7.8 && (ourTopVuln || topD <= -1)) {
+    // Never flag a full frontline >= 3 primary tank (e.g. Malphite / Ornn / Sion / K'Sante) as an easy 2v2 dive target!
+    if (oppJglM && oppTopDivePower >= 7.8 && ourTopM.frontline < 3 && (ourTopVuln || (topD <= -1 && ourTopM.frontline <= 1))) {
       topLane.crossLaneTag = { label: "Dive Risk", tone: "warn" };
       topLane.objectiveNote = `${topLane.objectiveNote} Watch Lv3/Lv6 tower dive from ${byRole.jungle.oppChamp} + ${topLane.oppChamp} — keep jungle cover or thin crashing waves.`;
-    } else if (ourJglM && ourTopDivePower >= 7.8 && (oppTopVuln || topD >= 1)) {
+    } else if (ourJglM && ourTopDivePower >= 7.8 && oppTopM.frontline < 3 && (oppTopVuln || (topD >= 1 && oppTopM.frontline <= 1))) {
       topLane.crossLaneTag = { label: "2v2 Dive", tone: "our" };
       topLane.objectiveNote = `${topLane.objectiveNote} ${byRole.jungle.ourChamp} + ${topLane.ourChamp} can crash 3rd-wave / Lv6 tower dives onto ${topLane.oppChamp}.`;
     }
@@ -838,12 +840,26 @@ export function computeLaneMatchupReads(params: {
     const ourBotResist = calcDiveResist(ourBotM, ourSupM, botWaveDelta);
     const oppBotResist = calcDiveResist(oppBotM, oppSupM, -botWaveDelta);
 
-    if (oppJglM && oppSupM && oppBotDivePower >= 10.5 && ourBotResist <= 4.5) {
+    // Require a genuine engage/turret-tanking support or hard-engage duo — never tag squishy anti-dive enchanters (Renata/Lulu/Janna/Milio) as "Dive Setup"!
+    const oppHasRealBotDiver = Boolean(
+      oppJglM &&
+        oppSupM &&
+        ((oppSupM.frontline >= 2 && oppSupM.engage >= 2) ||
+          (oppSupM.engage >= 2 && oppJglM.frontline >= 2))
+    );
+    const ourHasRealBotDiver = Boolean(
+      ourJglM &&
+        ourSupM &&
+        ((ourSupM.frontline >= 2 && ourSupM.engage >= 2) ||
+          (ourSupM.engage >= 2 && ourJglM.frontline >= 2))
+    );
+
+    if (oppHasRealBotDiver && oppBotDivePower >= 10.5 && ourBotResist <= 4.5) {
       botLane.crossLaneTag = { label: "3v2 Dive Risk", tone: "warn" };
       supLane.crossLaneTag = { label: "Anti-Dive", tone: "warn" };
       const diverStr = `${byRole.jungle.oppChamp} + ${byRole.support.oppChamp}`;
       botLane.objectiveNote = `High 3v2 tower-dive risk from ${diverStr} into ${botLane.ourChamp} — track enemy jungle pathing & clear waves before crash.`;
-    } else if (ourJglM && ourSupM && ourBotDivePower >= 10.5 && oppBotResist <= 4.5) {
+    } else if (ourHasRealBotDiver && ourBotDivePower >= 10.5 && oppBotResist <= 4.5) {
       botLane.crossLaneTag = { label: "3v2 Dive", tone: "our" };
       supLane.crossLaneTag = { label: "Dive Setup", tone: "our" };
       const diverStr = `${byRole.jungle.ourChamp} + ${byRole.support.ourChamp}`;
@@ -1375,15 +1391,18 @@ function countTrueCarries(picks: string[], model: DraftModelBundle): number {
   return trueCarries;
 }
 
-function computeCarryWeightedLateScore(picks: string[], model: DraftModelBundle): number {
-  const roleMap = assignBestRoleMap(picks, model);
+function computeCarryWeightedScaling10(
+  picks: string[],
+  model: DraftModelBundle,
+  roleOverrides?: Partial<Record<string, Role>>
+): number {
+  const roleMap = assignBestRoleMap(picks, model, roleOverrides);
   const champToRole = new Map<string, Role>();
   for (const r of ROLES) {
     if (roleMap[r]) champToRole.set(roleMap[r]!, r);
   }
   let wSum = 0;
   let scaleSum = 0;
-  let earlySum = 0;
   let earlyCliffBotPenalty = 0;
 
   for (const ch of picks) {
@@ -1392,25 +1411,27 @@ function computeCarryWeightedLateScore(picks: string[], model: DraftModelBundle)
     const role = champToRole.get(ch);
     const w =
       role === "bot"
-        ? 1.5
+        ? 1.45
         : role === "mid"
           ? 1.3
           : role === "top"
             ? isTruePrimaryTank(cm)
-              ? 0.9
-              : 1.1
+              ? 0.85
+              : 1.15
             : role === "support"
               ? 0.55
               : 0.9;
     wSum += w;
     scaleSum += cm.scaling * w;
-    earlySum += cm.early_prio * w;
     if (role === "bot" && cm.scaling <= 1 && cm.early_prio >= 3) {
-      earlyCliffBotPenalty = 0.28;
+      earlyCliffBotPenalty = 0.6;
     }
   }
   if (wSum <= 0) return 0;
-  return scaleSum / wSum - (earlySum / wSum) * 0.35 - earlyCliffBotPenalty;
+  const raw10 = Math.max(0, Math.min(10, (scaleSum / (wSum * 3.0)) * 10 - earlyCliffBotPenalty));
+  const trueCarries = countTrueCarries(picks, model);
+  const capped = picks.length >= 4 && trueCarries === 0 ? Math.min(4.5, raw10) : raw10;
+  return Number(capped.toFixed(1));
 }
 
 function classifySideIdentity(
@@ -1438,6 +1459,8 @@ function classifySideIdentity(
 
   let key: CompIdentityKey = "balanced_skirmish";
   const sidelaneDuelists = entries.filter((c) => (c.sidelane ?? 0) >= 3).length;
+  const diveArch = archCounts.dive ?? 0;
+  const f2bArch = archCounts.front_to_back ?? 0;
   if (entries.length === 0) {
     key = "balanced_skirmish";
   } else if (entries.length >= 4 && trueCarries === 0) {
@@ -1452,10 +1475,13 @@ function classifySideIdentity(
     key = "poke_siege";
   } else if (avgEarly >= 2.25 && avgEarly - avgScaling >= 0.45) {
     key = "early_snowball";
-  } else if ((archCounts.dive ?? 0) >= 2 || (avgEngage >= 1.9 && avgEarly >= 1.9)) {
+  } else if (
+    diveArch >= 2 ||
+    (diveArch >= 1 && avgEngage >= 2.15 && avgEarly >= 1.9 && f2bArch <= 2)
+  ) {
     key = "hard_dive";
   } else if (
-    (archCounts.front_to_back ?? 0) >= 2 ||
+    f2bArch >= 2 ||
     (avgScaling >= 2.15 && avgFrontline >= 1.35)
   ) {
     key = "front_to_back_scale";
@@ -1550,16 +1576,17 @@ export function computeCompWinCondition(params: {
   const ourStructuralCollapse = hasStructuralCollapse(ourPicks, ourSumFront, ourZeroCarry, ourOffRoleCnt);
   const oppStructuralCollapse = hasStructuralCollapse(oppPicks, oppSumFront, oppZeroCarry, oppOffRoleCnt);
 
-  const ourLateScore = computeCarryWeightedLateScore(ourPicks, model);
-  const oppLateScore = computeCarryWeightedLateScore(oppPicks, model);
-  const lateDiff = ourLateScore - oppLateScore;
+  // Single Source of Truth with 5-Axis Scaling (exact same carry-weighted 0..10 scale & 0.8 threshold -> zero UI contradiction!)
+  const ourScale10 = computeCarryWeightedScaling10(ourPicks, model, ourRoleOverrides);
+  const oppScale10 = computeCarryWeightedScaling10(oppPicks, model, oppRoleOverrides);
+  const scaleDelta10 = Number((ourScale10 - oppScale10).toFixed(1));
 
   let clockOwner: "ours" | "opp" | "even" = "even";
   if (ready) {
     if (ourStructuralCollapse && !oppStructuralCollapse) clockOwner = "opp";
     else if (oppStructuralCollapse && !ourStructuralCollapse) clockOwner = "ours";
     else if (ourStructuralCollapse && oppStructuralCollapse) clockOwner = "even";
-    else clockOwner = lateDiff >= 0.3 ? "ours" : lateDiff <= -0.3 ? "opp" : "even";
+    else clockOwner = scaleDelta10 >= 0.8 ? "ours" : scaleDelta10 <= -0.8 ? "opp" : "even";
   }
 
   const callouts: CompWinConditionRead["callouts"] = [];
@@ -2734,6 +2761,17 @@ export interface FiveAxisCompAudit {
     oursLabel: string;
     oppLabel: string;
   };
+  combatMatrix?: {
+    ready: boolean;
+    ourPeel: number;
+    oppPeel: number;
+    ourCc: number;
+    oppCc: number;
+    ourObjBurn: number;
+    oppObjBurn: number;
+    diveVsPeelTone: "our" | "opp" | "even";
+    diveVsPeelVerdict: string;
+  };
   verdictTone: "our" | "opp" | "even";
   verdictHeadline: string;
 }
@@ -2935,6 +2973,18 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
     0
   );
   const sumLockdownCc = entries.reduce((a, c) => a + (c.lockdown_cc ?? c.engage), 0);
+  const sumObjBurn = entries.reduce(
+    (a, c) =>
+      a +
+      (OBJECTIVE_BURN_DPS.has(c.name)
+        ? 3.0
+        : (c.tank_shred ?? 1) >= 3
+          ? 2.2
+          : (c.tank_shred ?? 1) >= 2 && (c.damage === "AD" || c.damage === "AP" || c.damage === "MIX")
+            ? 1.2
+            : 0.4),
+    0
+  );
   const soloHealers = picks.filter((p) => SOLO_ANTI_HEAL_CHAMPS.has(p));
   const healers = picks.filter((p) => HEAVY_SUSTAIN_CHAMPS.has(p));
   const shielders = picks.filter((p) => HEAVY_SHIELD_CHAMPS.has(p));
@@ -2951,9 +3001,8 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
   const sidelaneAnswers = entries.filter((c) => (c.sidelane ?? 0) >= 2).length;
   const carryCount = dmg.ad + dmg.ap + dmg.mix;
   const trueCarries = countTrueCarries(picks, model);
-  // A 0-carry 5-tank/support comp cannot scale into late-game teamfights like real hyper-carries!
-  const rawScaling10 = scale10(sumScale, 15.0);
-  const scaling10 = n >= 4 && trueCarries === 0 ? Math.min(4.5, rawScaling10) : rawScaling10;
+  // Unified carry-weighted scaling (matches computeCompWinCondition 1-to-1 so 5-Axis & Win Condition never contradict!)
+  const scaling10 = computeCarryWeightedScaling10(picks, model);
 
   return {
     n,
@@ -2967,6 +3016,8 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
     sumTankShred,
     sumLockdownCc,
     hardCc10: scale10(sumLockdownCc, 12.0),
+    peel10: scale10(sumPeel, 12.0),
+    objBurn10: scale10(sumObjBurn, 9.0),
     soloHealers,
     healers,
     shielders,
@@ -2999,9 +3050,35 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
   };
 }
 
+const HIGH_EXECUTION_CHAMPS = new Set([
+  "Akali",
+  "Aphelios",
+  "Azir",
+  "Bard",
+  "Draven",
+  "Ezreal",
+  "Fiora",
+  "Gangplank",
+  "Irelia",
+  "Jayce",
+  "Kalista",
+  "Kindred",
+  "LeBlanc",
+  "Lee Sin",
+  "Nidalee",
+  "Qiyana",
+  "Riven",
+  "Vayne",
+  "Yasuo",
+  "Zed",
+  "Zoe",
+]);
+
 function assessExecutionDifficulty(
   m: ReturnType<typeof summarizeCompMetrics>,
-  _locale: Locale = "en"
+  _locale: Locale = "en",
+  picks: string[] = [],
+  synergyScore?: number
 ): { level: "low" | "medium" | "high"; label: string } {
   if (m.n < 3) {
     return { level: "medium", label: "Developing" };
@@ -3012,9 +3089,17 @@ function assessExecutionDifficulty(
   const lowEngage = m.avgs.engage < 0.95;
   const mustSnowball = m.avgs.prio - m.avgs.scaling >= 0.65;
   const glassPoke = m.avgs.range >= 2.1 && m.avgs.peel < 1.1 && thinFront;
+  const highExecChamps = picks.filter((p) => HIGH_EXECUTION_CHAMPS.has(p)).length;
+  const lowSynergy = synergyScore !== undefined && synergyScore < 6.2;
 
   const hardFlags = [zeroCarry, thinFront, lowEngage, mustSnowball, glassPoke].filter(Boolean).length;
-  if (hardFlags >= 2 || glassPoke || zeroCarry) {
+  if (
+    hardFlags >= 2 ||
+    glassPoke ||
+    zeroCarry ||
+    highExecChamps >= 3 ||
+    (highExecChamps >= 2 && (hardFlags >= 1 || lowSynergy))
+  ) {
     return { level: "high", label: "High Execution" };
   }
   if (
@@ -3023,7 +3108,9 @@ function assessExecutionDifficulty(
     m.sumFront >= 5 &&
     m.avgs.engage >= 1.45 &&
     m.dmg.ad < 4 &&
-    !(m.dmg.ap >= 4 && m.dmg.ad === 0)
+    !(m.dmg.ap >= 4 && m.dmg.ad === 0) &&
+    highExecChamps <= 1 &&
+    !lowSynergy
   ) {
     return { level: "low", label: "Forgiving / Reliable" };
   }
@@ -3410,8 +3497,8 @@ export function computeFiveAxisCompAudit(params: {
   redFlags.length = 0;
   redFlags.push(...dedupedRedFlags);
 
-  const ourExec = assessExecutionDifficulty(ours, locale);
-  const oppExec = assessExecutionDifficulty(opps, locale);
+  const ourExec = assessExecutionDifficulty(ours, locale, ourPicks, synReady ? ourSyn.score : undefined);
+  const oppExec = assessExecutionDifficulty(opps, locale, oppPicks, synReady ? oppSyn.score : undefined);
 
   const ourZeroCarry = ours.n >= 4 && ours.trueCarries === 0;
   const oppZeroCarry = opps.n >= 4 && opps.trueCarries === 0;
@@ -3505,6 +3592,42 @@ export function computeFiveAxisCompAudit(params: {
     winner: !ready || Math.abs(ccDelta) < 0.8 ? "even" : ccDelta > 0 ? "ours" : "opp",
   };
 
+  // Symmetric Dive / Engage vs Anti-Dive / Peel matchup read (uses real champion peel & engage traits!)
+  const ourEng = ours.scores.engage;
+  const oppEng = opps.scores.engage;
+  const ourPeel = ours.peel10;
+  const oppPeel = opps.peel10;
+  const ourDiveMargin = Number((ourEng - oppPeel).toFixed(1));
+  const oppDiveMargin = Number((oppEng - ourPeel).toFixed(1));
+  let diveVsPeelTone: "our" | "opp" | "even" = "even";
+  let diveVsPeelVerdict = "Even Engage vs Anti-Dive balance — front-to-back positioning decides";
+  if (ready) {
+    if (oppEng >= 5.8 && oppDiveMargin >= 1.8 && oppDiveMargin > ourDiveMargin + 0.8) {
+      diveVsPeelTone = "opp";
+      diveVsPeelVerdict = `Dive Danger: ${oppName} Engage (${oppEng.toFixed(1)}) overwhelms our Anti-Dive / Peel (${ourPeel.toFixed(1)})`;
+    } else if (ourEng >= 5.8 && ourDiveMargin >= 1.8 && ourDiveMargin > oppDiveMargin + 0.8) {
+      diveVsPeelTone = "our";
+      diveVsPeelVerdict = `Dive Window: our Engage (${ourEng.toFixed(1)}) punishes ${oppName}'s light Peel (${oppPeel.toFixed(1)})`;
+    } else if (oppEng >= 5.5 && ourPeel >= oppEng && ourPeel - oppPeel >= 1.2) {
+      diveVsPeelTone = "our";
+      diveVsPeelVerdict = `Anti-Dive Ready: our Peel (${ourPeel.toFixed(1)}) cleanly absorbs ${oppName} Engage (${oppEng.toFixed(1)})`;
+    } else if (ourEng >= 5.5 && oppPeel >= ourEng && oppPeel - ourPeel >= 1.2) {
+      diveVsPeelTone = "opp";
+      diveVsPeelVerdict = `Disengage Wall: ${oppName} Peel (${oppPeel.toFixed(1)}) blunts our Engage (${ourEng.toFixed(1)})`;
+    }
+  }
+  const combatMatrix: NonNullable<FiveAxisCompAudit["combatMatrix"]> = {
+    ready,
+    ourPeel,
+    oppPeel,
+    ourCc: ours.hardCc10,
+    oppCc: opps.hardCc10,
+    ourObjBurn: ours.objBurn10,
+    oppObjBurn: opps.objBurn10,
+    diveVsPeelTone,
+    diveVsPeelVerdict,
+  };
+
   return {
     ready,
     axes,
@@ -3514,6 +3637,7 @@ export function computeFiveAxisCompAudit(params: {
     ourDamage: ours.dmg,
     oppDamage: opps.dmg,
     hardCc,
+    combatMatrix,
     redFlags,
     tacticalAdvisories,
     synergyAudit,
@@ -4961,11 +5085,16 @@ export function applyCoachFocusOverlay(params: {
 
         const games = poolHit?.games ?? 0;
         const wrPct = poolHit ? Math.round(poolHit.raw_wr * 100) : null;
-        const poolStrength = poolHit
-          ? Math.min(2.6, 0.85 + poolHit.games * 0.2 + (poolHit.raw_wr >= 0.55 ? 0.55 : 0) + (poolHit.hot_streak ? 0.35 : 0))
-          : Math.min(1.55, 0.55 + cm.patch_presence * 1.1 + cm.patch_ban_rate * 0.6);
+        // Never spend a targeted focus ban on an opponent's losing (<45% WR) pick (e.g. 1g 0% WR Sylas!)
+        // unless the champion itself is a major active-patch threat (>=28% presence)
+        const isLosingPoolTrap = Boolean(poolHit && games >= 1 && poolHit.raw_wr < 0.45);
+        if (isLosingPoolTrap && cm.patch_presence < 0.28) continue;
+        const poolStrength =
+          poolHit && !isLosingPoolTrap
+            ? Math.min(2.6, 0.85 + poolHit.games * 0.2 + (poolHit.raw_wr >= 0.55 ? 0.55 : 0) + (poolHit.hot_streak ? 0.35 : 0))
+            : Math.min(1.55, 0.55 + cm.patch_presence * 1.1 + cm.patch_ban_rate * 0.6);
         const note =
-          poolHit && games >= 1
+          poolHit && !isLosingPoolTrap && games >= 1
             ? `Focus (${pinchRole.toUpperCase()}): ${oppStarter.player_name} ${games}g ${wrPct}% WR.`
             : `Focus (${pinchRole.toUpperCase()}): ${Math.round(cm.patch_presence * 100)}% patch threat.`;
         focusCands.push({ champ: cm.name, boost: poolStrength, note });
@@ -5636,9 +5765,17 @@ export function applyCoachPickCompGuard(params: {
       hardDelta -= 1.25;
     }
 
-    // 1. Eliminate cross-role flex comfort leakage on 0g Meta Reach picks & penalize low-WR traps
+    // 1. Eliminate cross-role flex comfort leakage on 0g Meta Reach picks & penalize low-WR traps.
+    //    In Phase 2 (P4/P5), apply a firmer brake on 0g meta-reaches when the starter still has an
+    //    open proven winning champion (>=3g, >=50% WR) in that exact lane.
     if (roleEval.isMetaReach && comfortSlider >= 35) {
-      hardDelta -= 0.62;
+      const hasOpenProvenWin = Boolean(
+        nPicked >= 3 &&
+          actingLineup?.[resolvedRole]?.pool?.some(
+            (p) => p.games >= 3 && p.raw_wr >= 0.5 && !unavailable.has(p.champion)
+          )
+      );
+      hardDelta -= hasOpenProvenWin && comfortSlider >= 40 ? 1.08 : 0.62;
       if (item.factors) {
         item.factors = item.factors.filter((f) => f.label !== "Comfort");
       }
@@ -6747,7 +6884,9 @@ export function computeCoordinatedCompPackages(params: {
     );
     const changes = extractChanges({ mid: adMid, bot: apBot, support: fitSup });
     const cnt = Object.keys(changes).length;
-    if (adMid && apBot && fitSup && cnt >= minOpenSlotCount) {
+    // Verify locked mid is actually AD (never brand locked AP Orianna/Aurora/Katarina as "AD Mid"!)
+    const midIsTrulyAd = Boolean(adMid && model.champions[adMid]?.damage === "AD");
+    if (adMid && midIsTrulyAd && apBot && fitSup && cnt >= minOpenSlotCount) {
       registerPkg(
         {
           id: "pkg_3slot_ad_mid_ap_bot_sup",
@@ -6966,7 +7105,9 @@ export function computeCoordinatedCompPackages(params: {
     );
     const changes = extractChanges({ top: apTop, mid: adMid, bot: shredBot, support: peelTankSup });
     const cnt = Object.keys(changes).length;
-    if (apTop && adMid && shredBot && peelTankSup && cnt >= Math.min(3, Math.max(minOpenSlotCount, openRoleCount))) {
+    const topIsTrulyAp = Boolean(apTop && model.champions[apTop]?.damage === "AP");
+    const midIsTrulyAd = Boolean(adMid && model.champions[adMid]?.damage === "AD");
+    if (apTop && topIsTrulyAp && adMid && midIsTrulyAd && shredBot && peelTankSup && cnt >= Math.min(3, Math.max(minOpenSlotCount, openRoleCount))) {
       registerPkg(
         {
           id: "pkg_4slot_ap_top_ad_mid_duo",
@@ -8724,10 +8865,10 @@ export function computeBot2v2MatchupRead(params: {
           : ourStyle === "Hyper-Scale / Peel"
             ? "Scale 2v2"
             : "2v2 Locked";
-    summaryLine = `${ourPairStr} (${ourStyle}) locked${ourPairSynergy ? ` · ${ourPairSynergy.lift.toFixed(1)}× pro duo (${ourPairSynergy.games}g)` : ""} — opponent bot lane still open.`;
+    summaryLine = `${ourPairStr} (${ourStyle}) locked${ourPairSynergy ? ` · ${ourPairSynergy.lift.toFixed(1)}× pro duo (${ourPairSynergy.games} games)` : ""} — opponent bot lane still open.`;
   } else if (ourCount === 0) {
     verdictBadge = oppDuoEval?.warning ? "Opp 2v2 Clash" : "Opp 2v2 Shown";
-    summaryLine = `${oppTeam?.team_name ?? "Opponent"} showed ${oppPairStr} (${oppStyle})${oppDuoEval?.warning ? ` · ${oppDuoEval.warning}` : oppPairSynergy ? ` · ${oppPairSynergy.lift.toFixed(1)}× pro duo (${oppPairSynergy.games}g)` : ""} — answer with lane counter or 2v2 match.`;
+    summaryLine = `${oppTeam?.team_name ?? "Opponent"} showed ${oppPairStr} (${oppStyle})${oppDuoEval?.warning ? ` · ${oppDuoEval.warning}` : oppPairSynergy ? ` · ${oppPairSynergy.lift.toFixed(1)}× pro duo (${oppPairSynergy.games} games)` : ""} — answer with lane counter or 2v2 match.`;
   } else if (prioOwner === "ours") {
     verdictBadge =
       ourStyle === "Poke / Push"
@@ -8735,10 +8876,10 @@ export function computeBot2v2MatchupRead(params: {
         : ourStyle === "Hard Engage / All-In"
           ? "All-In Kill Threat"
           : "2v2 Push Prio";
-    summaryLine = `${ourPairStr} (${ourStyle}) holds Lv2 wave & First Drake prio over ${oppPairStr} (${oppStyle})${oppDuoEval?.warning ? ` (punish enemy ${oppDuoEval.warning.replace(/^Bot–Sup mismatch:\s*|^Weak Bot–Sup:\s*/i, "")})` : oppStyle === "Hard Engage / All-In" ? " — respect Lv2/Lv6 all-in windows" : ""}${ourPairSynergy ? ` · ${ourPairSynergy.lift.toFixed(1)}× pro duo (${ourPairSynergy.games}g)` : ""}.`;
+    summaryLine = `${ourPairStr} (${ourStyle}) holds Lv2 wave & First Drake prio over ${oppPairStr} (${oppStyle})${oppDuoEval?.warning ? ` (punish enemy ${oppDuoEval.warning.replace(/^Bot–Sup mismatch:\s*|^Weak Bot–Sup:\s*/i, "")})` : oppStyle === "Hard Engage / All-In" ? " — respect Lv2/Lv6 all-in windows" : ""}${ourPairSynergy ? ` · ${ourPairSynergy.lift.toFixed(1)}× pro duo (${ourPairSynergy.games} games)` : ""}.`;
   } else if (prioOwner === "opp") {
     verdictBadge = ourStyle === "Hyper-Scale / Peel" ? "Scale 2v2" : "Opp 2v2 Prio ↓";
-    summaryLine = `${oppPairStr} (${oppStyle}) holds early Lv2 & Drake push prio over ${ourPairStr} (${ourStyle})${ourStyle === "Hyper-Scale / Peel" ? " — absorb waves and scale to 2+ items" : " — track jungle proximity before contesting wave"}${oppPairSynergy ? ` · opp ${oppPairSynergy.lift.toFixed(1)}× duo (${oppPairSynergy.games}g)` : ""}.`;
+    summaryLine = `${oppPairStr} (${oppStyle}) holds early Lv2 & Drake push prio over ${ourPairStr} (${ourStyle})${ourStyle === "Hyper-Scale / Peel" ? " — absorb waves and scale to 2+ items" : " — track jungle proximity before contesting wave"}${oppPairSynergy ? ` · opp ${oppPairSynergy.lift.toFixed(1)}× duo (${oppPairSynergy.games} games)` : ""}.`;
   } else {
     verdictBadge =
       ourStyle === "Hard Engage / All-In"
@@ -8746,7 +8887,7 @@ export function computeBot2v2MatchupRead(params: {
         : ourStyle === "Hyper-Scale / Peel"
           ? "Scale 2v2"
           : "Even 2v2 Clash";
-    summaryLine = `${ourPairStr} (${ourStyle}) vs ${oppPairStr} (${oppStyle}) — contested Lv2 wave & First Drake prio${ourPairSynergy ? ` · our ${ourPairSynergy.lift.toFixed(1)}× pro duo (${ourPairSynergy.games}g)` : ""}.`;
+    summaryLine = `${ourPairStr} (${ourStyle}) vs ${oppPairStr} (${oppStyle}) — contested Lv2 wave & First Drake prio${ourPairSynergy ? ` · our ${ourPairSynergy.lift.toFixed(1)}× pro duo (${ourPairSynergy.games} games)` : ""}.`;
   }
 
   return {
@@ -9060,7 +9201,7 @@ export function buildTurnCalibrationReceipt(params: {
   const overlayPart = overlayActive ? " · Heuristic overlay active" : "";
   const compactBadge = `${turnKindLabel} · ${top5Pct.toFixed(1)}% Top-5 (2026)`;
   const fullReceipt = `2026 holdout · ${turnKindLabel}: ${top5Pct.toFixed(1)}% Top-5 (n=${sampleN.toLocaleString("en-US")})${g3Part} · ECE\u00A0${eceTop5Pct.toFixed(1)}%${caveat}${overlayPart}`;
-  const tooltip = `Chronological 2026 out-of-sample V4.2 FISTA+GBDT accuracy on ${turnKindLabel} (${top5Pct.toFixed(1)}% Top-5 across ${sampleN.toLocaleString("en-US")} held-out pro turns; overall Top-5 ${(full.top5 * 100).toFixed(2)}%, Top-5 ECE ${eceTop5Pct.toFixed(1)}%).${overlayActive ? " Note: live display rank includes a heuristic Comp Guard, Coach Focus, Scrim Intel, or slider override." : ""}`;
+  const tooltip = `Chronological 2026 out-of-sample V4.4 Recency Phase-Split FISTA+GBDT accuracy on ${turnKindLabel} (${top5Pct.toFixed(1)}% Top-5 across ${sampleN.toLocaleString("en-US")} held-out pro turns; overall Top-5 ${(full.top5 * 100).toFixed(2)}%, Top-5 ECE ${eceTop5Pct.toFixed(1)}%).${overlayActive ? " Note: live display rank includes a heuristic Comp Guard, Coach Focus, Scrim Intel, or slider override." : ""}`;
 
   return {
     turnKindLabel,

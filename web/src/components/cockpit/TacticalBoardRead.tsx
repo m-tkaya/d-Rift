@@ -452,6 +452,83 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
               ))}
             </div>
 
+            {/* 1B. COMBAT & OBJECTIVE CAPACITY (Anti-Dive / Peel, Hard CC, Baron/Drake Burn + Engage vs Peel Read) */}
+            {fiveAxis.combatMatrix && fiveAxis.combatMatrix.ready && (
+              <div className="space-y-2 pt-1.5 border-t border-white/[0.05]">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      {
+                        label: "Anti-Dive / Peel",
+                        ours: fiveAxis.combatMatrix.ourPeel,
+                        opp: fiveAxis.combatMatrix.oppPeel,
+                      },
+                      {
+                        label: "Hard CC / Lockdown",
+                        ours: fiveAxis.combatMatrix.ourCc,
+                        opp: fiveAxis.combatMatrix.oppCc,
+                      },
+                      {
+                        label: "Baron / Drake Burn",
+                        ours: fiveAxis.combatMatrix.ourObjBurn,
+                        opp: fiveAxis.combatMatrix.oppObjBurn,
+                      },
+                    ] as const
+                  ).map((cmRow) => {
+                    const diff = cmRow.ours - cmRow.opp;
+                    const winSide = Math.abs(diff) < 0.8 ? "even" : diff > 0 ? "ours" : "opp";
+                    return (
+                      <div
+                        key={cmRow.label}
+                        className="rounded-lg bg-white/[0.025] border border-white/[0.06] px-2.5 py-1.5 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-1 text-[10px]">
+                          <span className="font-semibold text-[#94A3B8] truncate">{cmRow.label}</span>
+                          <span className="font-mono font-bold tabular-nums shrink-0">
+                            <span className={winSide === "ours" ? "text-[#7DD3FC]" : "text-[#E2E8F0]"}>
+                              {cmRow.ours.toFixed(1)}
+                            </span>
+                            <span className="text-white/25 mx-0.5">/</span>
+                            <span className={winSide === "opp" ? "text-[#FDA4AF]" : "text-[#94A3B8]"}>
+                              {cmRow.opp.toFixed(1)}
+                            </span>
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1">
+                          <div className="h-1 rounded-full bg-white/[0.08] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#38BDF8]"
+                              style={{ width: `${Math.min(100, cmRow.ours * 10)}%` }}
+                            />
+                          </div>
+                          <div className="h-1 rounded-full bg-white/[0.08] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#FB7185]"
+                              style={{ width: `${Math.min(100, cmRow.opp * 10)}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
+                    fiveAxis.combatMatrix.diveVsPeelTone === "our"
+                      ? "border-[#10B981]/30 bg-[#10B981]/[0.08] text-[#A7F3D0]"
+                      : fiveAxis.combatMatrix.diveVsPeelTone === "opp"
+                        ? "border-amber-400/35 bg-amber-500/[0.08] text-amber-200"
+                        : "border-white/[0.07] bg-white/[0.02] text-[#CBD5E1]"
+                  }`}
+                >
+                  <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider opacity-80 mr-1.5">
+                    Engage vs Anti-Dive:
+                  </span>
+                  {fiveAxis.combatMatrix.diveVsPeelVerdict}
+                </div>
+              </div>
+            )}
+
             {(fiveAxis.redFlags.length > 0 || (fiveAxis.tacticalAdvisories?.length ?? 0) > 0) && (
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
                 {fiveAxis.redFlags.map((rf) => (
@@ -668,7 +745,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     {bot2v2Read.ourPairSynergy && (
                       <span className="rounded-md border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 font-semibold text-[#6EE7B7]">
                         Our Pro Duo {bot2v2Read.ourPairSynergy.lift.toFixed(1)}× (
-                        {bot2v2Read.ourPairSynergy.games}g
+                        {bot2v2Read.ourPairSynergy.games} games
                         {bot2v2Read.ourPairSynergy.eloEdgePct !== 0 && (
                           <>
                             , <SignedPp value={bot2v2Read.ourPairSynergy.eloEdgePct} decimals={0} />
@@ -680,7 +757,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     {bot2v2Read.oppPairSynergy && (
                       <span className="rounded-md border border-[#F43F5E]/35 bg-[#F43F5E]/14 px-2 py-0.5 font-semibold text-[#FDA4AF]">
                         Opp Pro Duo {bot2v2Read.oppPairSynergy.lift.toFixed(1)}× (
-                        {bot2v2Read.oppPairSynergy.games}g
+                        {bot2v2Read.oppPairSynergy.games} games
                         {bot2v2Read.oppPairSynergy.eloEdgePct !== 0 && (
                           <>
                             , <SignedPp value={bot2v2Read.oppPairSynergy.eloEdgePct} decimals={0} />

@@ -3986,5 +3986,17 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(optIssues.filter((i) => i.severity === "error")).toHaveLength(0);
     expect(optIssues.filter((i) => i.title.includes("High Ban Risk"))).toHaveLength(0);
     expect(optIssues.filter((i) => i.title.includes("Kalista"))).toHaveLength(0);
+    expect(optIssues.filter((i) => i.title.includes("Sejuani"))).toHaveLength(0);
+
+    // 4. Round-2 Ban Diagnosis names the banned champion on Patch Meta Denial (no vague anonymous headline)
+    const metaDiag = diagnoseOpponentBan(
+      "Varus",
+      1,
+      undefined,
+      { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      model,
+      "en"
+    );
+    expect(metaDiag.headline).toContain("Varus");
   });
 });

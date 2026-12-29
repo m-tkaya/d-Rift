@@ -61,6 +61,8 @@ interface AiCallCardProps {
   onCopyDraftReview?: () => void;
   ourTeam?: TeamDossier;
   oppTeam?: TeamDossier;
+  rankMode?: "policy" | "ev";
+  onRankModeChange?: (mode: "policy" | "ev") => void;
   model: DraftModelBundle;
   locale: Locale;
 }
@@ -315,20 +317,28 @@ export const AiCallCard = memo(function AiCallCard({
   onCopyDraftReview,
   ourTeam,
   oppTeam,
+  rankMode: controlledRankMode,
+  onRankModeChange,
   model,
   locale,
 }: AiCallCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [rankMode, setRankMode] = useState<"policy" | "ev">("policy");
+  const [internalRankMode, setInternalRankMode] = useState<"policy" | "ev">("policy");
+  const rankMode = controlledRankMode ?? internalRankMode;
+  const setRankMode = onRankModeChange ?? setInternalRankMode;
 
   const hasTwoPlyEv = isOurTurn && slotSuggestions.some((s) => s.twoPly !== undefined);
   const orderedSuggestions = useMemo(() => {
     if (!hasTwoPlyEv || rankMode !== "ev") return slotSuggestions;
-    return [...slotSuggestions].sort(
-      (a, b) =>
-        (b.twoPly?.expectedDeltaPp ?? -999) - (a.twoPly?.expectedDeltaPp ?? -999) ||
-        b.probability - a.probability
-    );
+    const evComposite = (s: CoachFocusAwareSuggestion): number => {
+      const ev = s.twoPly?.expectedDeltaPp ?? -999;
+      const probTerm = 0.9 * Math.log(Math.max(0.025, s.probability));
+      const guardPen =
+        s.compGuardNote && /warning|tankless|without a primary tank|0-carry/i.test(s.compGuardNote) ? 4.0 : 0;
+      const blindPen = s.volatileBlindWarning ? 1.2 : 0;
+      return ev + probTerm - guardPen - blindPen;
+    };
+    return [...slotSuggestions].sort((a, b) => evComposite(b) - evComposite(a) || b.probability - a.probability);
   }, [hasTwoPlyEv, rankMode, slotSuggestions]);
 
   const topRec = orderedSuggestions[0];
@@ -648,7 +658,7 @@ export const AiCallCard = memo(function AiCallCard({
                 <span
                   title={
                     topRec.compGuardNote ??
-                    "Structural Comp Guard adjusted this pick on top of V4.2 ML to protect team composition balance."
+                    "Structural Comp Guard adjusted this pick on top of V4.4 ML to protect team composition balance."
                   }
                   className="inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC]"
                 >

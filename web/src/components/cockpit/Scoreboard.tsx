@@ -307,7 +307,7 @@ export const Scoreboard = memo(function Scoreboard({
   savedBranchCount,
   branchDrawerOpen,
   onToggleBranchDrawer,
-  top5Pct = "56.67",
+  top5Pct = "57.00",
   oppNextCalibration,
   winLogLoss = "0.6380",
   eloSideLogLoss = "0.6516",
@@ -1099,7 +1099,7 @@ export const Scoreboard = memo(function Scoreboard({
                 <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" />
               )}
               <span>{t(locale, "draft_enemy_next_title")}</span>
-              {oppNextSlot && (
+              {!isDraftComplete && oppNextSlot && (
                 <span className="rounded bg-white border border-[#E2E5EC] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]">
                   {oppTeam.team_name} · {oppNextSlot.label}
                 </span>
@@ -1108,18 +1108,20 @@ export const Scoreboard = memo(function Scoreboard({
             <span
               className="text-[10.5px] text-[#047857] font-semibold"
               title={
-                oppNextCalibration
+                !isDraftComplete && oppNextCalibration
                   ? oppNextCalibration.tooltip
                   : autoOpponent && !activeReplayActive && aiSparringNext
-                    ? `Live 2-ply lookahead AI sparring preview blended with calibrated full-pool V4.2 FISTA+GBDT pro forecast (${top5Pct}% Top-5).`
-                    : `Calibrated full-pool normalized V4.2 FISTA+GBDT pro forecast (${top5Pct}% Top-5 on 2026 pro moves; +5.70pp over fitted Patch-Meta + Open-Role baseline).`
+                    ? `Live 2-ply lookahead AI sparring preview blended with calibrated full-pool V4.4 Recency Phase-Split FISTA+GBDT pro forecast (${top5Pct}% Top-5).`
+                    : `Calibrated full-pool normalized V4.4 Recency Phase-Split FISTA+GBDT pro forecast (${top5Pct}% Top-5 on 2026 pro moves; +6.07pp over fitted Patch-Meta + Open-Role baseline).`
               }
             >
-              {autoOpponent && !activeReplayActive && aiSparringNext
-                ? `2-Ply AI · ${oppNextCalibration ? oppNextCalibration.compactBadge : `V4.2 FISTA+GBDT ${top5Pct}% Top-5`}`
-                : oppNextCalibration
-                  ? `V4.2 FISTA+GBDT · ${oppNextCalibration.compactBadge}`
-                  : `V4.2 FISTA+GBDT Pro Forecast · ${top5Pct}% Top-5 (2026)`}
+              {isDraftComplete
+                ? `V4.4 FISTA+GBDT · ${top5Pct}% Top-5 (2026)`
+                : autoOpponent && !activeReplayActive && aiSparringNext
+                  ? `2-Ply AI · ${oppNextCalibration ? oppNextCalibration.compactBadge : `V4.4 FISTA+GBDT ${top5Pct}% Top-5`}`
+                  : oppNextCalibration
+                    ? `V4.4 FISTA+GBDT · ${oppNextCalibration.compactBadge}`
+                    : `V4.4 FISTA+GBDT Pro Forecast · ${top5Pct}% Top-5 (2026)`}
             </span>
           </div>
 
