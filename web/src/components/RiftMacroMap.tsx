@@ -626,8 +626,11 @@ export function RiftMacroMap({
               }}
               onMouseEnter={() => setActiveZone("grubs")}
               pointerEvents="all"
-              className="cursor-pointer pointer-events-auto"
+              className="cursor-pointer pointer-events-auto outline-none focus:outline-none"
             >
+              {activeZone === "grubs" && (
+                <circle r="21" fill="none" stroke="#C4B5FD" strokeWidth="1.6" strokeOpacity="0.9" />
+              )}
               <circle r="18" fill="#0B0D14" fillOpacity="0.92" stroke="#272A3A" strokeWidth="2.4" />
               <circle
                 r="16"
@@ -663,8 +666,11 @@ export function RiftMacroMap({
               }}
               onMouseEnter={() => setActiveZone("dragon")}
               pointerEvents="all"
-              className="cursor-pointer pointer-events-auto"
+              className="cursor-pointer pointer-events-auto outline-none focus:outline-none"
             >
+              {activeZone === "dragon" && (
+                <circle r="21" fill="none" stroke="#6EE7B7" strokeWidth="1.6" strokeOpacity="0.9" />
+              )}
               <circle r="18" fill="#0B0D14" fillOpacity="0.92" stroke="#272A3A" strokeWidth="2.4" />
               <circle
                 r="16"
@@ -718,7 +724,7 @@ export function RiftMacroMap({
                 }}
                 onMouseEnter={() => setActiveZone(lane)}
                 pointerEvents="all"
-                className="cursor-pointer pointer-events-auto"
+                className="cursor-pointer pointer-events-auto outline-none focus:outline-none"
               >
                 <rect
                   x="-37"
@@ -728,8 +734,8 @@ export function RiftMacroMap({
                   rx="3.5"
                   fill="#0A0B10"
                   fillOpacity="0.93"
-                  stroke={isStrongest ? "#D9B36C" : "#343746"}
-                  strokeWidth="1.1"
+                  stroke={activeZone === lane ? "#38BDF8" : isStrongest ? "#D9B36C" : "#343746"}
+                  strokeWidth={activeZone === lane ? "1.6" : "1.1"}
                 />
                 <text
                   y="3"

@@ -884,6 +884,60 @@ export function buildOpponentBrief({
         ? ` After a loss, they take 1st Pick ${Math.round(fs.retained_first_pick_rate * 100)}% of the time.`
         : "";
 
+    const isPure2025Era = ourTeam.has_2026 === false && oppTeam.has_2026 === false;
+    if (isPure2025Era) {
+      const sumSide = (m: typeof mat, side: "blue" | "red") => {
+        const a = side === "blue" ? m.blue_fp : m.red_fp;
+        const b = side === "blue" ? m.blue_sp : m.red_sp;
+        const games = (a?.games ?? 0) + (b?.games ?? 0);
+        const wins = (a?.wins ?? 0) + (b?.wins ?? 0);
+        return { games, wins, losses: games - wins, pct: games > 0 ? Math.round((wins / games) * 100) : 50 };
+      };
+      const oppBlue = sumSide(mat, "blue");
+      const oppRed = sumSide(mat, "red");
+      const ourMat = ourTeam.explorer.side_order_matrix;
+      const ourBlue = sumSide(ourMat, "blue");
+      const ourRed = sumSide(ourMat, "red");
+      const oppStrongerBlue = oppBlue.pct >= oppRed.pct;
+      const ourPrefersRed = ourRed.pct >= ourBlue.pct + 5 && !oppStrongerBlue;
+      const callSide = ourPrefersRed ? "Red Side (R5 Counter)" : "Blue Side (FP1)";
+      const oppStrongLabel = oppStrongerBlue ? "Blue Side (FP1)" : "Red Side (R5)";
+      const oppStrongRec = oppStrongerBlue ? oppBlue : oppRed;
+      const oppWeakLabel = oppStrongerBlue ? "Red Side (R5)" : "Blue Side (FP1)";
+      const oppWeakRec = oppStrongerBlue ? oppRed : oppBlue;
+      const receipts2025 = matchingGameLogIndices(
+        oppTeam.game_log,
+        (row) => row[3] === (oppStrongerBlue ? "B" : "R"),
+        10
+      );
+
+      items.push({
+        kind: "side",
+        tag: "SIDE / ORDER",
+        headline: oppStrongRec.pct >= 50
+          ? `Deny ${oppTeam.team_name} ${oppStrongLabel} → Claim ${callSide}`
+          : `Claim ${callSide} vs ${oppTeam.team_name} (2025 Era)`,
+        detail: `${oppTeam.team_name} is ${oppStrongRec.wins}–${oppStrongRec.losses} (${oppStrongRec.pct}%) on ${oppStrongLabel} vs ${oppWeakRec.wins}–${oppWeakRec.losses} (${oppWeakRec.pct}%) on ${oppWeakLabel} in 2025 splits. 2025 Era Ruleset (Blue = 1st Pick): ${ourTeam.team_name} sits at ${ourBlue.pct}% Blue (${ourBlue.wins}–${ourBlue.losses}) vs ${ourRed.pct}% Red (${ourRed.wins}–${ourRed.losses}) — claim ${callSide} when holding side selection.`,
+        champions: [],
+        evidence: {
+          k: oppStrongRec.wins,
+          n: oppStrongRec.games,
+          wilson90: wilsonInterval90(oppStrongRec.wins, oppStrongRec.games),
+          grade: gradeFromSample(oppStrongRec.games),
+          label: `${oppStrongRec.wins}W–${oppStrongRec.losses}L (${oppStrongRec.pct}%)`,
+          teamId: oppTeam.team_id,
+          teamName: oppTeam.team_name,
+          receiptIds: receipts2025,
+          gameLog: oppTeam.game_log,
+        },
+        drillDown: {
+          workspace: "scouting",
+          subTab: "flow",
+          scenario: scenarioForSideKey(oppStrongerBlue ? "blue_fp" : "red_sp"),
+          label: "See side matrix →",
+        },
+      });
+    } else {
     const oppHasDangerousSide = bestCell.wr >= 0.5 && bestCell.wins > 0;
     // Align Prep Brief directly with the exact symmetric 2026 RoFS 2-Stage Minimax solver
     // so Prep Brief, Stage Whiteboard, Scouting RoFS Minimax, and Live Draft NEVER contradict!
@@ -958,6 +1012,7 @@ export function buildOpponentBrief({
         label: "See side matrix →",
       },
     });
+    }
   }
 
   // ── 4. MACRO — Early-game jungle start & first gank lane ───────────────────

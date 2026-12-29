@@ -5451,5 +5451,18 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     });
     expect(gengT1Rules.some((r) => /Blue \+ 2nd Pick|Red \+ 1st Pick/i.test(r.thenAction))).toBe(false);
     expect(gengT1Rules.some((r) => /2025/i.test(r.ifCondition) && /Blue|Red/i.test(r.thenAction))).toBe(true);
+
+    // 5. Gen.G vs T1 (2025 Era) 60s Brief SIDE/ORDER uses 2025 Era Ruleset (never 2026 Minimax / Blue + 2nd Pick)
+    const gengT1Brief = buildOpponentBrief({
+      ourTeam: geng,
+      oppTeam: t1,
+      teamsIndex,
+      model,
+      locale: "en",
+    });
+    const gengSideCard = gengT1Brief.find((it) => it.kind === "side");
+    expect(gengSideCard).toBeDefined();
+    expect(gengSideCard!.detail).toContain("2025 Era Ruleset");
+    expect(gengSideCard!.detail).not.toMatch(/Minimax|Blue \+ 2nd Pick|Red \+ 1st Pick/i);
   });
 });

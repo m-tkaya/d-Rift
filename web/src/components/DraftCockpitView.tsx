@@ -923,8 +923,10 @@ export function DraftCockpitView({
         : enrichedDisplayedSuggestions;
 
     if (!isOurTurn || aiRankMode !== "ev" || !baseList.some((s) => s.twoPly !== undefined)) {
-      // On Phase-2 BAN turns in Model mode, demote strongly negative-EV bans (<= -0.75% same-role counterfactual,
-      // where banning X pushes opponent onto a noticeably stronger same-role pivot) below non-negative clean bans!
+      // On Phase-2 BAN turns in Model mode:
+      // 1) Demote strongly negative-EV bans (<= -0.75% same-role counterfactual) below clean non-negative bans.
+      // 2) If #1 still has negative same-role EV (<= -0.15%) and a near-tied clean Top-4 ban (within 3pp prob)
+      //    delivers strongly positive EV (>= +1.2%), promote the highest-EV near-tied ban to #1!
       if (isOurTurn && activeSlot?.type === "ban" && activeSlot.phase === 2) {
         const cleanNonNeg = baseList.filter(
           (s) => s.safeToBan !== false && (s.twoPly === undefined || s.twoPly.expectedDeltaPp > -0.75)
@@ -933,9 +935,23 @@ export function DraftCockpitView({
           (s) => s.safeToBan !== false && s.twoPly !== undefined && s.twoPly.expectedDeltaPp <= -0.75
         );
         const unsafeBans = baseList.filter((s) => s.safeToBan === false);
-        if (cleanNonNeg.length > 0 && negEvBans.length > 0) {
-          return [...cleanNonNeg, ...negEvBans, ...unsafeBans];
+        const ordered = cleanNonNeg.length > 0 ? [...cleanNonNeg, ...negEvBans, ...unsafeBans] : baseList;
+        const top = ordered[0];
+        if (top?.safeToBan !== false && top?.twoPly && top.twoPly.expectedDeltaPp <= -0.15) {
+          const topCleanWindow = cleanNonNeg.slice(1, 5);
+          const bestNearTie = topCleanWindow
+            .filter(
+              (c) =>
+                c.twoPly !== undefined &&
+                c.twoPly.expectedDeltaPp >= 1.2 &&
+                top.probability - c.probability <= 0.03
+            )
+            .sort((a, b) => (b.twoPly?.expectedDeltaPp ?? 0) - (a.twoPly?.expectedDeltaPp ?? 0))[0];
+          if (bestNearTie) {
+            return [bestNearTie, ...ordered.filter((x) => x.champion !== bestNearTie.champion)];
+          }
         }
+        return ordered;
       }
       return baseList;
     }
@@ -2410,10 +2426,17 @@ export function DraftCockpitView({
   }, [schedule, ourTeam.team_id, oppTeam.team_id]);
 
   return (
-    <div className="space-y-2.5">
-      <h1 className="sr-only">
-        Live Draft Cockpit — {ourTeam.team_name} vs {oppTeam.team_name} · Game {gameNumber}
-      </h1>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <h1 className="font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#94A3B8] leading-none">
+          Live Draft Cockpit · <span className="text-[#E2E8F0]">{ourTeam.team_name} vs {oppTeam.team_name}</span> · Game {gameNumber}
+        </h1>
+        <span className="hidden sm:inline font-mono text-[10px] text-[#64748B] leading-none">
+          {resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
+            ? "2026 Hard Fearless · Decoupled First Selection"
+            : "2025 Hard Fearless · Blue = 1st Pick"}
+        </span>
+      </div>
       <h2 className="sr-only">Draft Scoreboard, Shot Clock &amp; Fearless Pressure</h2>
 
       {/* ================= 1. DECISION-FIRST SCOREBOARD (ENEMY NEXT MOVE + FEARLESS PRESSURE) ================= */}
