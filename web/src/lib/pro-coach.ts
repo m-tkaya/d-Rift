@@ -2483,16 +2483,38 @@ export function generateAutoStageRules(params: {
   }
 
   const isPureSeason15 = ourTeam.has_2026 === false && oppTeam.has_2026 === false;
-  rules.push({
-    id: `auto-rofs-${oppTeam.team_id}`,
-    teamId: oppTeam.team_id,
-    ifCondition: isPureSeason15
-      ? "We hold post-loss Side Selection (or First Selection sim)"
-      : "We hold 2026 First Selection after a loss",
-    thenAction: `${rofsMinimax.recommended.choiceLabel} → ${rofsMinimax.recommended.resultingCellLabel} (${(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% Minimax floor)`,
-    createdAt: "GRID",
-    auto: true,
-  });
+  if (isPureSeason15) {
+    const sm = ourTeam.explorer?.side_order_matrix;
+    const bG = (sm?.blue_fp?.games ?? 0) + (sm?.blue_sp?.games ?? 0);
+    const bW = (sm?.blue_fp?.wins ?? 0) + (sm?.blue_sp?.wins ?? 0);
+    const rG = (sm?.red_fp?.games ?? 0) + (sm?.red_sp?.games ?? 0);
+    const rW = (sm?.red_fp?.wins ?? 0) + (sm?.red_sp?.wins ?? 0);
+    const bPct = bG > 0 ? Math.round((bW / bG) * 100) : null;
+    const rPct = rG > 0 ? Math.round((rW / rG) * 100) : null;
+    const pickRed = bPct !== null && rPct !== null && rPct >= bPct + 5;
+    rules.push({
+      id: `auto-rofs-${oppTeam.team_id}`,
+      teamId: oppTeam.team_id,
+      ifCondition: "We hold post-loss Side Selection (2025 Era Ruleset)",
+      thenAction:
+        bPct !== null && rPct !== null
+          ? pickRed
+            ? `Claim Red Side for R5 counter-pick (${ourTeam.team_name} Red ${rPct}% vs Blue ${bPct}% in 2025)`
+            : `Claim Blue Side for FP1 priority (${ourTeam.team_name} Blue ${bPct}% vs Red ${rPct}% in 2025)`
+          : "Claim Blue Side (FP1) when strong meta OPs are open; Red Side for R5 solo-lane counter",
+      createdAt: "GRID",
+      auto: true,
+    });
+  } else {
+    rules.push({
+      id: `auto-rofs-${oppTeam.team_id}`,
+      teamId: oppTeam.team_id,
+      ifCondition: "We hold 2026 First Selection after a loss",
+      thenAction: `${rofsMinimax.recommended.choiceLabel} → ${rofsMinimax.recommended.resultingCellLabel} (${(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% Minimax floor)`,
+      createdAt: "GRID",
+      auto: true,
+    });
+  }
 
   return rules;
 }
@@ -8934,11 +8956,14 @@ function classifyBot2v2Style(
       return "Skirmish / Pick";
     }
     // 4. Poke / Push (high range-poke duos, Ziggs tower-siege lanes like Ziggs+Alistar, or poke-siege ADCs
-    //    with peel/poke supports like Varus+Poppy; excludes Ezreal/Varus paired with pure hard-engage hook
-    //    supports like Nautilus/Leona/Rell which play as kill/skirmish lanes!)
+    //    with poke/engage-peel supports like Varus+Poppy; excludes pure melee Peel Wardens like Braum/Taric/Tahm Kench
+    //    and pure hard-engage hook supports like Nautilus/Leona/Rell on non-Ziggs bots!)
     const isEngageWithNonZiggs = isEngageSup && bot !== "Ziggs";
+    const isPurePeelWarden =
+      supCm.range_poke === 0 && supCm.engage <= 1 && supCm.peel >= 3 && supCm.frontline >= 2;
     if (
       !isEngageWithNonZiggs &&
+      !(isPurePeelWarden && bot !== "Ziggs") &&
       (sumPoke >= 5 ||
         (botCm.archetype === "poke_siege" &&
           botCm.range_poke >= 3 &&
@@ -8947,6 +8972,9 @@ function classifyBot2v2Style(
         (sumPoke >= 4 && sumEng <= 2 && POKE_PUSH_SUPS.has(sup!)))
     ) {
       return "Poke / Push";
+    }
+    if (isPurePeelWarden) {
+      return "Peel / Counter-Engage";
     }
     // 5. Hard Engage / All-In requires actual engage support commitment (not Peel Wardens like Braum/Poppy)
     if (

@@ -2627,13 +2627,17 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
         unavailable: unavailAfter,
         comfortSlider: 50,
         model,
-        limit: 3,
+        limit: 18,
         locale,
       });
-      const sumP = pivots.reduce((acc, r) => acc + Math.max(0, r.probability), 0) || 1;
+      // Compare apples-to-apples within the banned champion's role when that role is open:
+      // banning an enemy Support forces them onto their next-best Support (not onto a Top pick!).
+      const sameRolePivots = pivots.filter((r) => r.role === cand.role).slice(0, 3);
+      const evalPivots = sameRolePivots.length > 0 ? sameRolePivots : pivots.slice(0, 3);
+      const sumP = evalPivots.reduce((acc, r) => acc + Math.max(0, r.probability), 0) || 1;
       let evSaved = 0;
       let worstPivotProb = Infinity;
-      for (const piv of pivots) {
+      for (const piv of evalPivots) {
         const pPivot = evalEdgeProb(ourPicks, [...oppPicks, piv.champion]);
         const savedPp = (pPivot - pOppGetsCand) * 100;
         const normW = Math.max(0, piv.probability) / sumP;
@@ -2646,7 +2650,7 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
           worstReplyDeltaPp = (pPivot - baseProb) * 100;
         }
       }
-      if (pivots.length > 0) {
+      if (evalPivots.length > 0) {
         expectedDeltaPp = evSaved;
       }
     }
@@ -5318,12 +5322,12 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       });
     for (const pe of ourPool) {
       const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
-      const isLowWrTrap = pe.games >= 2 && pe.raw_wr < 0.35;
+      const isLowWrTrap = (pe.games >= 2 && pe.raw_wr < 0.35) || (pe.games === 1 && pe.wins === 0);
       if (!usedGlobal.has(pe.champion) && !isLowWrTrap && (rp >= BO5_ROLE_PROB_MIN || (pe.games >= 3 && pe.raw_wr >= 0.5))) {
         candSet.add(pe.champion);
       }
     }
-    if (candSet.size < numGames + 2) {
+    if (candSet.size < numGames + 1) {
       for (const pe of ourPool) {
         const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
         if (!usedGlobal.has(pe.champion) && (rp >= BO5_ROLE_PROB_MIN || (pe.games >= 3 && pe.raw_wr >= 0.5))) {
@@ -5472,6 +5476,55 @@ export function solveOptimalBo5SpendSaveDeny(params: {
                 ? ["bot", "top", "jungle"]
                 : ["bot", "mid"];
       let repaired = false;
+      if (st.tanks === 0) {
+        // Evaluate ALL of support/top/jungle and pick the tank with the highest starter-pool games
+        // so we NEVER put Keria on 0-game Shen when Top or Jungle has an open proven starter tank!
+        let bestTank: { rr: Role; champ: string; games: number; wr: number; presence: number } | null = null;
+        for (const rr of repairRoles) {
+          const pl = ourLineupOverride?.[rr] ?? ourTeam?.active_lineup[rr];
+          const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
+          const avoidTemp = new Set(usedGlobal);
+          const tankCand = allChamps
+            .filter((ch) => {
+              if (avoidTemp.has(ch)) return false;
+              const cm = model.champions[ch];
+              if (!cm || !isTruePrimaryTank(cm)) return false;
+              if ((cm.role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
+              const oppB = oppP1Bans[ch] ?? 0;
+              const ag = ourProtectMap.get(ch) ?? 0;
+              return oppB < 0.14 && ag < 0.24;
+            })
+            .sort((a, b) => {
+              const ga = poolMap.get(a)?.games ?? 0;
+              const gb = poolMap.get(b)?.games ?? 0;
+              if (ga !== gb) return gb - ga;
+              return (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0);
+            })[0];
+          if (tankCand) {
+            const hit = poolMap.get(tankCand);
+            const games = hit?.games ?? 0;
+            const wr = hit?.raw_wr ?? 0.5;
+            const presence = model.champions[tankCand]?.patch_presence ?? 0;
+            if (
+              !bestTank ||
+              games > bestTank.games ||
+              (games === bestTank.games && wr > bestTank.wr + 0.05) ||
+              (games === bestTank.games && Math.abs(wr - bestTank.wr) <= 0.05 && presence > bestTank.presence)
+            ) {
+              bestTank = { rr, champ: tankCand, games, wr, presence };
+            }
+          }
+        }
+        if (bestTank && bestTank.champ !== gp.ourPicks[bestTank.rr]) {
+          const prevCh = gp.ourPicks[bestTank.rr];
+          if (prevCh) usedGlobal.delete(prevCh);
+          gp.ourPicks[bestTank.rr] = bestTank.champ;
+          usedGlobal.add(bestTank.champ);
+          repaired = true;
+        }
+        if (!repaired) break;
+        continue;
+      }
       for (const rr of repairRoles) {
         const prevCh = gp.ourPicks[rr];
         const withoutPrev = { ...gp.ourPicks };
@@ -5614,14 +5667,16 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     }
   }
 
-  // Post-pair safety net: if Kalista fallback left any game tankless, repair TOP/JGL/SUP with a non-ban-risk tank
+  // Post-pair safety net: if Kalista fallback left any game tankless, evaluate ALL of TOP/JGL/SUP
+  // and choose the tank with the highest starter-pool games (never forcing 0-game Shen when another
+  // role has an open proven starter tank!).
   for (let gi = 0; gi < numGames; gi++) {
     const gp = plans[gi];
     const hasTank = ROLES.some((rl) => gp.ourPicks[rl] && isTruePrimaryTank(model.champions[gp.ourPicks[rl]!]));
     if (!hasTank) {
       const repairRoles: Role[] = gp.ourPicks.bot === "Kalista" ? ["top", "jungle", "support"] : ["support", "top", "jungle"];
+      let bestChoice: { rr: Role; champ: string; games: number; wr: number; presence: number } | null = null;
       for (const rr of repairRoles) {
-        const prevCh = gp.ourPicks[rr];
         const pl = ourLineupOverride?.[rr] ?? ourTeam?.active_lineup[rr];
         const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
         const tankCand = allChamps
@@ -5640,11 +5695,25 @@ export function solveOptimalBo5SpendSaveDeny(params: {
             return (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0);
           })[0];
         if (tankCand) {
-          if (prevCh) usedGlobal.delete(prevCh);
-          gp.ourPicks[rr] = tankCand;
-          usedGlobal.add(tankCand);
-          break;
+          const hit = poolMap.get(tankCand);
+          const games = hit?.games ?? 0;
+          const wr = hit?.raw_wr ?? 0.5;
+          const presence = model.champions[tankCand]?.patch_presence ?? 0;
+          if (
+            !bestChoice ||
+            games > bestChoice.games ||
+            (games === bestChoice.games && wr > bestChoice.wr + 0.05) ||
+            (games === bestChoice.games && Math.abs(wr - bestChoice.wr) <= 0.05 && presence > bestChoice.presence)
+          ) {
+            bestChoice = { rr, champ: tankCand, games, wr, presence };
+          }
         }
+      }
+      if (bestChoice) {
+        const prevCh = gp.ourPicks[bestChoice.rr];
+        if (prevCh) usedGlobal.delete(prevCh);
+        gp.ourPicks[bestChoice.rr] = bestChoice.champ;
+        usedGlobal.add(bestChoice.champ);
       }
     }
   }
@@ -5800,18 +5869,34 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       for (const p of pl?.pool ?? []) {
         roleStarterGames[rl].set(p.champion, { games: p.games, raw_wr: p.raw_wr });
       }
-      const poolChamps = (pl?.pool ?? [])
+      const winningPoolChamps = (pl?.pool ?? [])
         .filter((p) => {
           const rp = model.champions[p.champion]?.role_probs[rl] ?? 0;
           return (
             isSafeFromBan(p.champion) &&
             (rp >= BO5_ROLE_PROB_MIN || (p.games >= 3 && p.raw_wr >= 0.5)) &&
-            !(p.games >= 2 && p.raw_wr < 0.35)
+            !(p.games >= 2 && p.raw_wr < 0.35) &&
+            !(p.games === 1 && p.wins === 0)
           );
         })
         .sort((a, b) => b.games * (0.4 + b.raw_wr) - a.games * (0.4 + a.raw_wr))
         .slice(0, 12)
         .map((p) => p.champion);
+      const poolChamps =
+        winningPoolChamps.length >= numGames + 1
+          ? winningPoolChamps
+          : (pl?.pool ?? [])
+              .filter((p) => {
+                const rp = model.champions[p.champion]?.role_probs[rl] ?? 0;
+                return (
+                  isSafeFromBan(p.champion) &&
+                  (rp >= BO5_ROLE_PROB_MIN || (p.games >= 3 && p.raw_wr >= 0.5)) &&
+                  !(p.games >= 2 && p.raw_wr < 0.35)
+                );
+              })
+              .sort((a, b) => b.games * (0.4 + b.raw_wr) - a.games * (0.4 + a.raw_wr))
+              .slice(0, 12)
+              .map((p) => p.champion);
       // Only include 0-game meta fallbacks when starter has fewer than (numGames + 2) safe pool picks!
       // Prevents forcing Loki/Faker onto 0-game Anivia or Hans Sama onto 0-game Ziggs!
       const needMetaFill = poolChamps.length < numGames + 2;
@@ -5893,33 +5978,42 @@ export function solveOptimalBo5SpendSaveDeny(params: {
 
       runCrossSwaps(2);
 
-      // Pass B: Single-slot Win% upgrade — prefer proven starter comfort over 0-game crutches!
+      // Pass B: Single-slot Win% upgrade — strictly protect played & proven staples from 0g / 1-game noise!
+      const poolReliabilityTier = (stat: { games: number; raw_wr: number } | undefined): number => {
+        if (!stat || stat.games === 0) return 0;
+        const wins = Math.round(stat.games * stat.raw_wr);
+        if (wins === 0 || (stat.games >= 2 && stat.raw_wr < 0.35)) return 1;
+        if (stat.games === 1) return 2;
+        return 3;
+      };
       for (let gi = 0; gi < numGames; gi++) {
         for (const rl of ROLES) {
           const curCh = candidatePlans[gi].ourPicks[rl];
           if (!curCh) continue;
           const curWasAnchor = topAnchorsByRole[rl].has(curCh);
           const isLateSlot = isBo3 ? gi === 2 : gi >= 3;
-          const curStat = roleStarterGames[rl].get(curCh);
-          const curIsZeroGame = !curStat || curStat.games === 0;
-          const curIsLowWrTrap = Boolean(curStat && curStat.games >= 2 && curStat.raw_wr < 0.35);
+          const curTier = poolReliabilityTier(roleStarterGames[rl].get(curCh));
           const curLegal = compLegal(candidatePlans[gi].ourPicks);
           let bestCh = curCh;
           let bestGameProb = gProbs[gi];
           for (const cand of roleUpgradePool[rl]) {
             if (cand === curCh || usedSet.has(cand)) continue;
-            const candStat = roleStarterGames[rl].get(cand);
-            const candIsZeroGame = !candStat || candStat.games === 0;
-            // Never replace a proven starter pick (>=2g, >=35% WR) with a 0-game off-pool pick when comp is already legal
-            if (candIsZeroGame && !curIsZeroGame && !curIsLowWrTrap && curLegal) continue;
+            const candTier = poolReliabilityTier(roleStarterGames[rl].get(cand));
+            // Never overwrite a proven multi-game starter pick (tier 2) with a 1-game pocket (tier 1) or 0g/0W pick (tier 0)
+            if (curLegal && candTier < curTier) continue;
             if (isLateSlot && curWasAnchor && !topAnchorsByRole[rl].has(cand) && countAnchors() <= anchorFloor) {
               continue;
             }
             candidatePlans[gi].ourPicks[rl] = cand;
             if (compLegal(candidatePlans[gi].ourPicks)) {
               const nextP = evalGameWinProbFor(candidatePlans, gi);
-              const replacingZeroOrTrapWithProven = (curIsZeroGame || curIsLowWrTrap || !curLegal) && !candIsZeroGame;
-              const threshold = replacingZeroOrTrapWithProven ? -0.008 : 0.002;
+              const promotingReliability = (candTier > curTier) || !curLegal;
+              const threshold =
+                curTier === 0 && candTier >= 2
+                  ? -0.025
+                  : promotingReliability
+                    ? -0.006
+                    : 0.002;
               if (nextP > bestGameProb + threshold) {
                 bestGameProb = nextP;
                 bestCh = cand;
@@ -5991,12 +6085,19 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         }
       }
       // Sanitize any collision with oppExpected or High Ban Risk in ourPicks
+      // Always prefer starter's own played pool (>=1 game) before falling back to 0-game meta picks!
       let seedValid = true;
       for (let gi = 0; gi < numGames; gi++) {
         for (const rl of ROLES) {
           const ch = seedPlans[gi].ourPicks[rl];
           if (!ch || seedUsed.has(ch) || !isSafeFromBan(ch)) {
-            const repl = roleUpgradePool[rl].find((c) => !seedUsed.has(c));
+            const pl = ourLineupOverride?.[rl] ?? ourTeam.active_lineup[rl];
+            const playedRepl =
+              roleUpgradePool[rl].find((c) => !seedUsed.has(c) && (roleStarterGames[rl].get(c)?.games ?? 0) >= 1) ??
+              (pl?.pool ?? [])
+                .filter((p) => !seedUsed.has(p.champion) && isSafeFromBan(p.champion) && (model.champions[p.champion]?.role_probs[rl] ?? 0) >= BO5_ROLE_PROB_MIN)
+                .sort((a, b) => b.wins - a.wins || b.games - a.games)[0]?.champion;
+            const repl = playedRepl ?? roleUpgradePool[rl].find((c) => !seedUsed.has(c));
             if (!repl) {
               seedValid = false;
               break;

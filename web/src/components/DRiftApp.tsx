@@ -2320,20 +2320,30 @@ export function DRiftApp({
                   onClick={() => {
                     const alreadyOnProof = workspace === "proof";
                     if (!alreadyOnProof) navigateWorkspace("proof");
-                    window.setTimeout(() => {
+                    const scrollToCompanion = (attemptsLeft: number) => {
                       const el = document.getElementById("proof-jetbrains-companion");
-                      if (el) {
-                        el.scrollIntoView({ behavior: "smooth", block: "start" });
+                      if (el && el.getBoundingClientRect().height > 40) {
+                        el.scrollIntoView({ behavior: alreadyOnProof ? "smooth" : "auto", block: "start" });
                         el.classList.add("ring-2", "ring-[#38BDF8]");
                         window.setTimeout(() => el.classList.remove("ring-2", "ring-[#38BDF8]"), 1400);
+                        // Re-settle once after dynamic workspace entrance/fonts finish so y lands cleanly at ~96px
+                        if (!alreadyOnProof) {
+                          window.setTimeout(() => {
+                            document
+                              .getElementById("proof-jetbrains-companion")
+                              ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          }, 260);
+                        } else {
+                          toast.info("Jumped to 3-Way Exact Parity & JetBrains IDE Companion", {
+                            id: "ide-mcp-jump",
+                            duration: 1800,
+                          });
+                        }
+                      } else if (attemptsLeft > 0) {
+                        window.setTimeout(() => scrollToCompanion(attemptsLeft - 1), 60);
                       }
-                      if (alreadyOnProof) {
-                        toast.info("Jumped to 3-Way Exact Parity & JetBrains IDE Companion", {
-                          id: "ide-mcp-jump",
-                          duration: 1800,
-                        });
-                      }
-                    }, alreadyOnProof ? 20 : 180);
+                    };
+                    window.setTimeout(() => scrollToCompanion(24), alreadyOnProof ? 20 : 80);
                   }}
                   title="Native Kotlin IntelliJ/PyCharm IDE Plugin (.drift DSL) + 10-Tool MCP Server"
                   className="hidden xl:inline-flex tactical-btn items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#DDD6FE] hover:border-[#A78BFA]/60 hover:bg-[#A78BFA]/22 hover:text-white cursor-pointer"

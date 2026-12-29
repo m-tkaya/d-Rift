@@ -923,6 +923,20 @@ export function DraftCockpitView({
         : enrichedDisplayedSuggestions;
 
     if (!isOurTurn || aiRankMode !== "ev" || !baseList.some((s) => s.twoPly !== undefined)) {
+      // On Phase-2 BAN turns in Model mode, demote strongly negative-EV bans (<= -0.75% same-role counterfactual,
+      // where banning X pushes opponent onto a noticeably stronger same-role pivot) below non-negative clean bans!
+      if (isOurTurn && activeSlot?.type === "ban" && activeSlot.phase === 2) {
+        const cleanNonNeg = baseList.filter(
+          (s) => s.safeToBan !== false && (s.twoPly === undefined || s.twoPly.expectedDeltaPp > -0.75)
+        );
+        const negEvBans = baseList.filter(
+          (s) => s.safeToBan !== false && s.twoPly !== undefined && s.twoPly.expectedDeltaPp <= -0.75
+        );
+        const unsafeBans = baseList.filter((s) => s.safeToBan === false);
+        if (cleanNonNeg.length > 0 && negEvBans.length > 0) {
+          return [...cleanNonNeg, ...negEvBans, ...unsafeBans];
+        }
+      }
       return baseList;
     }
     const evComposite = (s: CoachFocusAwareSuggestion): number => {

@@ -5426,5 +5426,30 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     // 3. Season 15 Whiteboard includes 20:00 Atakhan & 25:00 Baron
     const s15Cards = buildSeason16Whiteboard({ oppTeam: t1, oppLineup: t1.active_lineup, locale: "en" });
     expect(s15Cards.some((c) => c.detail.includes("20:00 Atakhan") && c.detail.includes("25:00 Baron"))).toBe(true);
+
+    // 4. Deep Root-Cause Fixes: Varus + Braum is Peel / Counter-Engage (never Poke / Push),
+    //    2025 Era generateAutoStageRules never emits Blue + 2nd Pick, and Phase-2 same-role 2-Ply ban EV compares same-role pivots!
+    const varusBraumRead = computeBot2v2MatchupRead({
+      ourResolved: resolveTeamRolesAndFlex(["Varus", "Braum"], model, lyon).resolvedPicks,
+      oppResolved: resolveTeamRolesAndFlex(["Varus", "Poppy"], model, undefined, undefined, "en", {
+        Varus: "bot",
+        Poppy: "support",
+      }).resolvedPicks,
+      ourTeam: lyon,
+      oppTeam: c9,
+      model,
+      locale: "en",
+    });
+    expect(varusBraumRead?.ourStyle).toBe("Peel / Counter-Engage");
+    expect(varusBraumRead?.oppStyle).toBe("Poke / Push");
+
+    const gengT1Rules = generateAutoStageRules({
+      ourTeam: geng,
+      oppTeam: t1,
+      rofsMinimax: solve2026RoFsMinimax({ ourTeam: geng, oppTeam: t1, gameNumber: 1, model, selector: "us" }),
+      locale: "en",
+    });
+    expect(gengT1Rules.some((r) => /Blue \+ 2nd Pick|Red \+ 1st Pick/i.test(r.thenAction))).toBe(false);
+    expect(gengT1Rules.some((r) => /2025/i.test(r.ifCondition) && /Blue|Red/i.test(r.thenAction))).toBe(true);
   });
 });

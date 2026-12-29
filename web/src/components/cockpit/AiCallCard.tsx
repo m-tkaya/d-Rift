@@ -184,8 +184,23 @@ function buildPlainCoachSentences(params: {
       .sort((a, b) => b.lift - a.lift)[0];
     if (synergyThreat) {
       const partner = synergyThreat.a === rec.champion ? synergyThreat.b : synergyThreat.a;
+      const partnerCm = model.champions[partner];
+      const partnerRole = partnerCm
+        ? (Object.entries(partnerCm.role_probs) as Array<[Role, number]>).sort((a, b) => b[1] - a[1])[0]?.[0]
+        : undefined;
+      const isBotDuo =
+        (rec.role === "bot" && partnerRole === "support") ||
+        (rec.role === "support" && partnerRole === "bot");
+      const isMidJglDuo =
+        (rec.role === "mid" && partnerRole === "jungle") ||
+        (rec.role === "jungle" && partnerRole === "mid");
+      const pairKind = isBotDuo
+        ? "bot 2v2 pairing"
+        : isMidJglDuo
+          ? "mid–jungle 2v2 pairing"
+          : "combo pairing";
       sentences.push(
-        `Breaks a high-synergy 2v2 pairing with ${possessive(waitingTeam.team_name)} locked ${partner} (${synergyThreat.games} pro games).`
+        `Breaks a high-synergy ${pairKind} with ${possessive(waitingTeam.team_name)} locked ${partner} (${synergyThreat.games} pro games).`
       );
     }
 

@@ -614,7 +614,16 @@ export function RiftMacroMap({
               role="button"
               tabIndex={0}
               aria-label="Inspect Voidgrubs zone"
-              onClick={() => setActiveZone(activeZone === "grubs" ? "overview" : "grubs")}
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveZone("grubs");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setActiveZone("grubs");
+                }
+              }}
               onMouseEnter={() => setActiveZone("grubs")}
               pointerEvents="all"
               className="cursor-pointer pointer-events-auto"
@@ -642,7 +651,16 @@ export function RiftMacroMap({
               role="button"
               tabIndex={0}
               aria-label="Inspect Dragon zone"
-              onClick={() => setActiveZone(activeZone === "dragon" ? "overview" : "dragon")}
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveZone("dragon");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setActiveZone("dragon");
+                }
+              }}
               onMouseEnter={() => setActiveZone("dragon")}
               pointerEvents="all"
               className="cursor-pointer pointer-events-auto"
@@ -688,7 +706,16 @@ export function RiftMacroMap({
                 role="button"
                 tabIndex={0}
                 aria-label={`Inspect ${roleLabel(lane, locale)} lane plates`}
-                onClick={() => setActiveZone(activeZone === lane ? "overview" : lane)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveZone(lane);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setActiveZone(lane);
+                  }
+                }}
                 onMouseEnter={() => setActiveZone(lane)}
                 pointerEvents="all"
                 className="cursor-pointer pointer-events-auto"

@@ -189,21 +189,32 @@ export const PickColumn = memo(function PickColumn({
       <div className={`h-1.5 w-full rounded-t-2xl ${isBlue ? "broadcast-beam-blue" : "broadcast-beam-red"}`} />
 
       <div className="p-3.5 space-y-2.5 flex-1 flex flex-col">
-        {/* Header */}
-        <div
-          className={`flex items-center justify-between gap-1.5 pb-2 border-b border-[#EEF0F4] ${
-            isOpp ? "flex-row-reverse" : ""
-          }`}
-        >
-          <div className={`flex items-center gap-1.5 min-w-0 ${isOpp ? "flex-row-reverse" : ""}`}>
-            <TeamCrest name={team.team_name} region={team.explorer.region} size="xs" />
-            <span className="truncate font-broadcast text-[15px] font-extrabold uppercase tracking-tight text-[#0F172A]">
-              {team.team_name}
+        {/* Header (2 tidy micro-rows so team names like CLOUD9 KIA never truncate at 1440px) */}
+        <div className="space-y-1.5 pb-2 border-b border-[#EEF0F4]">
+          <div
+            className={`flex items-center justify-between gap-1.5 ${
+              isOpp ? "flex-row-reverse" : ""
+            }`}
+          >
+            <div className={`flex items-center gap-1.5 min-w-0 ${isOpp ? "flex-row-reverse" : ""}`}>
+              <TeamCrest name={team.team_name} region={team.explorer.region} size="xs" />
+              <span className="truncate font-broadcast text-[15.5px] font-extrabold uppercase tracking-tight text-[#0F172A]">
+                {team.team_name}
+              </span>
+            </div>
+            <span className={`font-mono text-[12px] font-bold tabular-nums shrink-0 ${sideText}`}>
+              {lockedCount}/5
             </span>
-            <SideBadge side={mapSide} locale={locale} />
-            <OrderBadge isFp={isFirstPick} />
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className={`flex items-center justify-between gap-1.5 ${
+              isOpp ? "flex-row-reverse" : ""
+            }`}
+          >
+            <div className={`flex items-center gap-1 ${isOpp ? "flex-row-reverse" : ""}`}>
+              <SideBadge side={mapSide} locale={locale} />
+              <OrderBadge isFp={isFirstPick} />
+            </div>
             {onToggleSlotOrderMode && lockedCount >= 2 && (
               <button
                 type="button"
@@ -218,9 +229,6 @@ export const PickColumn = memo(function PickColumn({
                 {slotOrderMode === "pick" ? "P1–P5" : "TOP–SUP"}
               </button>
             )}
-            <span className={`font-mono text-[12px] font-bold tabular-nums ${sideText}`}>
-              {lockedCount}/5
-            </span>
           </div>
         </div>
 
