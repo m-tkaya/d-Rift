@@ -5072,4 +5072,99 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(denyTotal).toBeLessThanOrEqual(6);
     expect(saveTotal).toBeLessThanOrEqual(3);
   });
+
+  it("Live Pro-Coach Audit Regressions: Vi knockup excluded from Cleanse/QSS, Vault actual drafted roles, single-lane SP5, Draft-Aware 1st Gank, same-game ban/pick disjointness & Pyke Bot 2v2", () => {
+    // 1. Vi R is an unstoppable knockup/airborne — NEVER emit "Cleanse / QSS tax" for Vi alone!
+    const auditVsVi = computeFiveAxisCompAudit({
+      ourPicks: ["Gnar", "Poppy", "Syndra", "Ezreal", "Karma"],
+      oppPicks: ["Sion", "Vi", "Orianna", "Sivir", "Lulu"],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(
+      (auditVsVi.tacticalAdvisories ?? []).some(
+        (a) => a.kind === "cleanse_tax" && a.label.includes("Vi")
+      )
+    ).toBe(false);
+
+    // 2. Hard Fearless Vault honors explicit drafted role (`Poppy JGL` counted under JGL, not SUP!)
+    const vault = computeFearlessVaultEconomy({
+      burnedFearless: [
+        { champion: "Gnar", gameNumber: 1, teamId: c9.team_id, role: "top" },
+        { champion: "Poppy", gameNumber: 1, teamId: c9.team_id, role: "jungle" },
+        { champion: "Syndra", gameNumber: 1, teamId: c9.team_id, role: "mid" },
+        { champion: "Ezreal", gameNumber: 1, teamId: c9.team_id, role: "bot" },
+        { champion: "Karma", gameNumber: 1, teamId: c9.team_id, role: "support" },
+      ],
+      unavailable: new Set(["Gnar", "Poppy", "Syndra", "Ezreal", "Karma"]),
+      model,
+    });
+    expect(vault.burnedCounts).toEqual({ top: 1, jungle: 1, mid: 1, bot: 1, support: 1 });
+
+    // 3. Single open lane SP5 Counter Watch never says "Balanced closing distribution across open lanes"
+    const singleLaneSp5 = computeCounterPickBudgetRead({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourIsFirstPick: true,
+      ourOpenRoleProbs: { top: 0, jungle: 1, mid: 0, bot: 0, support: 0 },
+      oppOpenRoleProbs: { top: 0, jungle: 1, mid: 0, bot: 0, support: 0 },
+      locale: "en",
+    });
+    expect(singleLaneSp5).not.toBeNull();
+    expect(singleLaneSp5!.headline).toContain("ONLY");
+    expect(singleLaneSp5!.actionableNote).not.toContain("Balanced closing distribution");
+
+    // 4. Draft-Aware 1st Gank Synthesis reacts to live TOP/BOT setups (e.g. Renekton TOP dive vs Kayle + safe Ezreal/Braum BOT)
+    const liveMacroShift = computeLiveMacroPlanRead({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourPicks: ["Kayle", "Sejuani", "Orianna", "Ezreal", "Braum"],
+      oppPicks: ["Renekton", "Jarvan IV", "Sylas", "Smolder", "Milio"],
+      oppMapSide: "red",
+      model,
+      locale: "en",
+    });
+    expect(liveMacroShift.draftGankRead).not.toBeNull();
+    expect(liveMacroShift.draftGankRead!.targetLane).toBe("top");
+    expect(liveMacroShift.bullets.some((b) => b.includes("Live Draft Path Read"))).toBe(true);
+
+    // 5. Bo3/Bo5 Blueprints NEVER ban a champion shown as opponent's planned pick in that same game & block 0% P+B pivots
+    const bpCheck = computeSeriesGameBlueprints({
+      plans: autoFillBo5Series("comfort_first", c9, lyon, model),
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      format: "bo5",
+      locale: "en",
+    });
+    for (const g of bpCheck.games) {
+      const planRow = autoFillBo5Series("comfort_first", c9, lyon, model)[g.gameNumber - 1];
+      const oppPickedThisGame = new Set(Object.values(planRow.oppExpected).filter(Boolean));
+      for (const b of g.ourPredictedBans) {
+        expect(oppPickedThisGame.has(b.champion)).toBe(false);
+      }
+      if (g.contingencyPivot) {
+        const cm = model.champions[g.contingencyPivot.backupChamp];
+        const starterPool = c9.active_lineup[g.contingencyPivot.role]?.pool ?? [];
+        const hasStarterHistory = starterPool.some((p) => p.champion === g.contingencyPivot!.backupChamp && p.games >= 3);
+        expect((cm?.patch_presence ?? 0) >= 0.03 || hasStarterHistory).toBe(true);
+      }
+    }
+
+    // 6. Bot 2v2 classifier never labels Ezreal + Pyke as "Poke / Push"
+    const pykeBot = computeBot2v2MatchupRead({
+      ourResolved: resolveTeamRolesAndFlex(["Ezreal", "Pyke"], model, c9, c9.active_lineup, "en").resolvedPicks,
+      oppResolved: resolveTeamRolesAndFlex(["Sivir", "Lulu"], model, lyon, lyon.active_lineup, "en").resolvedPicks,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(pykeBot).not.toBeNull();
+    expect(pykeBot!.ourStyle).not.toBe("Poke / Push");
+  });
 });

@@ -233,12 +233,13 @@ export function evaluateBotSupDuo(
     } else if (
       POKE_PUSH_SUPS.has(supChamp) ||
       supChamp === "Braum" ||
-      supChamp === "Nautilus" ||
-      supChamp === "Leona" ||
       supChamp === "Poppy"
     ) {
       delta += 0.9;
       note = `${botChamp} + ${supChamp} lane prio / siege`;
+    } else if ((supChamp === "Nautilus" || supChamp === "Leona") && delta >= 0) {
+      delta += 0.55;
+      note = `${botChamp} + ${supChamp} pick / lane skirmish`;
     }
   } else if (botCm.range_poke >= 3 && (POKE_PUSH_SUPS.has(supChamp) || supChamp === "Braum" || supChamp === "Poppy")) {
     delta += 0.85;

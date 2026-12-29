@@ -1228,7 +1228,9 @@ export function computeCrossLaneMapPressure(
             ? `Your Bot 2v2 holds push prio, but enemy Mid+Jgl threaten bot river — ward tri-bush/river before forcing 5:00 Dragon or deep plate pushes.`
             : botOwner === "ours"
               ? `Convert bot wave & river control into 5:00 First Dragon and ${isSeason16 ? "permanent outer plates (11:00–15:00 armor decay + Crystalline Overgrowth)" : "early turret plates"}.`
-              : `Concede risky 5:00 Dragon flips if Bot+Mid lack wave prio; absorb waves toward your 2–3 item ${isSeason16 ? "Bot Role Quest" : ""} power spike.`,
+              : (ourBotM?.scaling ?? 2) > (oppBotM?.scaling ?? 2)
+                ? `Concede risky 5:00 Dragon flips if Bot+Mid lack wave prio; absorb waves toward your 2–3 item ${isSeason16 ? "Bot Role Quest" : ""} power spike.`
+                : `Avoid blind 5:00 Dragon flips without Mid+Jgl river control — play for bot wave push or trade cross-map ${isSeason16 ? "8:00 Voidgrubs" : "top-side"} tempo.`,
   };
 
   // === ZONE 4: 20:00 BARON, SIEGE, TANK-SHRED & 1-3-1 SPLIT ===
@@ -2433,20 +2435,29 @@ export function generateAutoStageRules(params: {
       id: `auto-denial-${oppTeam.team_id}`,
       teamId: oppTeam.team_id,
       ifCondition: `${denial.champion} is banned or burned vs ${oppTeam.team_name}`,
-      thenAction: `Prep for ${denial.player_name}'s ${allProven ? "proven" : "most frequent"} fallback: ${fb}`,
+      thenAction: `Prep for ${denial.player_name}'s ${allProven ? "proven" : "most frequent"} fallback (in ${denial.champion}-denied games: ${fb})`,
       createdAt: "GRID",
       auto: true,
     });
   }
 
-  const protect = ourTeam.protect_our_picks.find(
-    (p) => activeOurNames.has(p.player_name) && p.player_wr >= 0.5
+  const oppBanTargetSet = new Set(
+    oppTeam.how_to_win
+      .filter((c) => c.type === "priority_denial" && c.champion && activeOppNames.has(c.player_name))
+      .slice(0, 4)
+      .map((c) => c.champion!)
   );
+  const protect = [...ourTeam.protect_our_picks]
+    .filter((p) => activeOurNames.has(p.player_name) && p.player_wr >= 0.5)
+    .sort((a, b) => b.ban_against_rate - a.ban_against_rate)[0];
   if (protect) {
     const ourPl = Object.values(effOurLineup).find((p) => p.player_name === protect.player_name);
-    const backup = ourPl?.pool.find(
-      (p) => p.champion !== protect.champion && p.games >= 2 && p.raw_wr >= 0.5
+    const cleanBackup = ourPl?.pool.find(
+      (p) => p.champion !== protect.champion && !oppBanTargetSet.has(p.champion) && p.games >= 2 && p.raw_wr >= 0.5
     );
+    const backup =
+      cleanBackup ??
+      ourPl?.pool.find((p) => p.champion !== protect.champion && p.games >= 2 && p.raw_wr >= 0.5);
     rules.push({
       id: `auto-protect-${ourTeam.team_id}`,
       teamId: oppTeam.team_id,
@@ -2895,7 +2906,6 @@ const DASH_DIVE_COMMIT_CHAMPS = new Set<string>([
 ]);
 
 const HARD_POINT_CLICK_PICK_CHAMPS = new Set<string>([
-  "Vi",
   "Skarner",
   "Lissandra",
   "Malzahar",
@@ -3525,6 +3535,18 @@ export function computeFiveAxisCompAudit(params: {
     }
   }
   redFlags.length = 0;
+  // Prioritize critical structural comp-breakers (Full AD / Tankless / 0-carry / off-role)
+  // ahead of secondary warnings so header strips (.slice(0, 3)) NEVER hide 4-AD / 0-AP before Pick 5!
+  const redFlagPriority = (label: string): number => {
+    if (
+      /Full AD \(0 AP\)|Heavy AP \(0 AD\)|Tankless|0-carry|Zero primary carries|off-role/i.test(label)
+    ) {
+      return 0;
+    }
+    if (/Heavy AD|Heavy AP|Low tank-shred|Thin\/zero frontline/i.test(label)) return 1;
+    return 2;
+  };
+  dedupedRedFlags.sort((a, b) => redFlagPriority(a.label) - redFlagPriority(b.label));
   redFlags.push(...dedupedRedFlags);
 
   const ourExec = assessExecutionDifficulty(ours, locale, ourPicks, synReady ? ourSyn.score : undefined);
@@ -3553,7 +3575,7 @@ export function computeFiveAxisCompAudit(params: {
     oppAxesWon +
     (oppRedCount - ourRedCount) * 0.65 +
     (oppOffRoleCount - ourOffRoleCount) * 1.45 +
-    (synReady ? synDelta * 0.35 : 0);
+    (synReady ? synDelta * 0.55 : 0);
   if (ourZeroCarry && !oppZeroCarry) netEdge -= 2.5;
   else if (oppZeroCarry && !ourZeroCarry) netEdge += 2.5;
   if (ourSevereCollapse && !oppSevereCollapse) netEdge -= 2.2;
@@ -3563,16 +3585,25 @@ export function computeFiveAxisCompAudit(params: {
   let verdictHeadline = "5-axis comp audit activates once both sides lock 2+ picks.";
 
   if (ready) {
-    const ourWonNames = axes
-      .filter((a) => a.winner === "ours")
-      .map((a) => a.label)
-      .slice(0, 2)
-      .join(" & ");
-    const oppWonNames = axes
-      .filter((a) => a.winner === "opp")
-      .map((a) => a.label)
-      .slice(0, 2)
-      .join(" & ");
+    const formatAxisList = (names: string[]): string => {
+      if (names.length <= 1) return names[0] ?? "";
+      if (names.length === 2) return `${names[0]} & ${names[1]}`;
+      return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+    };
+    const ourWonNames = formatAxisList(
+      axes
+        .filter((a) => a.winner === "ours")
+        .map((a) => a.label)
+        .slice(0, 3)
+    );
+    const oppWonNames = formatAxisList(
+      axes
+        .filter((a) => a.winner === "opp")
+        .map((a) => a.label)
+        .slice(0, 3)
+    );
+    const ourSynTrailsHeavy = synReady && oppSyn.score - ourSyn.score >= 1.1;
+    const oppSynTrailsHeavy = synReady && ourSyn.score - oppSyn.score >= 1.1;
 
     if (ourZeroCarry && oppZeroCarry) {
       verdictTone = "even";
@@ -3594,13 +3625,13 @@ export function computeFiveAxisCompAudit(params: {
       if (oppRedCount > 0) reasonParts.push(`${oppRedCount} red flag${oppRedCount === 1 ? "" : "s"}`);
       if (oppSyn.score <= 2.0 && synReady) reasonParts.push(`Synergy ${oppSyn.score.toFixed(1)}`);
       verdictHeadline = `${ourTeam?.team_name ?? "Our side"} holds decisive structural edge (opponent carries ${reasonParts.join(" · ")})`;
-    } else if (netEdge >= 0.8 && !ourZeroCarry) {
+    } else if (netEdge >= 0.8 && !ourZeroCarry && !ourSynTrailsHeavy) {
       verdictTone = "our";
       verdictHeadline =
         ourAxesWon > oppAxesWon
           ? `${ourTeam?.team_name ?? "Our side"} holds cleaner draft structure (${ourAxesWon}–${oppAxesWon} axes${ourWonNames ? `: ${ourWonNames}` : ""})`
           : `${ourTeam?.team_name ?? "Our side"} holds safer draft structure (${ourAxesWon}–${oppAxesWon} axes, opponent has ${oppRedCount} structural red flag${oppRedCount === 1 ? "" : "s"})`;
-    } else if (netEdge <= -0.8 && !oppZeroCarry) {
+    } else if (netEdge <= -0.8 && !oppZeroCarry && !oppSynTrailsHeavy) {
       verdictTone = "opp";
       verdictHeadline =
         oppAxesWon > ourAxesWon
@@ -3611,7 +3642,12 @@ export function computeFiveAxisCompAudit(params: {
       verdictHeadline = "Severe structural flaws on both sides (0-carry comp vs opponent red flags)";
     } else {
       verdictTone = "even";
-      verdictHeadline = `Even 5-axis draft (${ourAxesWon}–${oppAxesWon}) — execution & objective setup decide`;
+      verdictHeadline =
+        ourSynTrailsHeavy && ourAxesWon > oppAxesWon
+          ? `Split draft — ${ourTeam?.team_name ?? "Our side"} wins ${ourAxesWon}–${oppAxesWon} axes (${ourWonNames}), but ${oppTeam?.team_name ?? "Opponent"} owns 5v5 synergy (${oppSyn.score.toFixed(1)} vs ${ourSyn.score.toFixed(1)})`
+          : oppSynTrailsHeavy && oppAxesWon > ourAxesWon
+            ? `Split draft — ${oppTeam?.team_name ?? "Opponent"} wins ${oppAxesWon}–${ourAxesWon} axes (${oppWonNames}), but ${ourTeam?.team_name ?? "Our side"} owns 5v5 synergy (${ourSyn.score.toFixed(1)} vs ${oppSyn.score.toFixed(1)})`
+            : `Even 5-axis draft (${ourAxesWon}–${oppAxesWon}) — execution & objective setup decide`;
     }
   }
 
@@ -4213,7 +4249,7 @@ export function computeFearlessVaultEconomy(params: {
     if (seenBurned.has(b.champion)) continue;
     seenBurned.add(b.champion);
     uniqueBurned.push(b);
-    const role = primaryRoleOfChampion(model.champions[b.champion]);
+    const role = b.role ?? primaryRoleOfChampion(model.champions[b.champion]);
     burnedByRole[role].push(b);
   }
 
@@ -4404,7 +4440,12 @@ export function simulateRolePinchStressTest(params: {
     }
   }
 
-  const burnedPrior = pool.filter((p) => priorBurnSet.has(p.champion)).map((p) => p.champion);
+  // Filter pool to role-legal champions (>=15% lane share or >=3 starter games) so 1-2 game off-role memes
+  // (e.g. Anivia/Varus TOP) never hijack Role Pinch target bans or fallbacks.
+  const roleLegalPool = pool.filter(
+    (p) => (model.champions[p.champion]?.role_probs[role] ?? 0) >= 0.15 || p.games >= 3
+  );
+  const burnedPrior = roleLegalPool.filter((p) => priorBurnSet.has(p.champion)).map((p) => p.champion);
 
   // Rank remaining unburned pool picks by real coaching ban threat:
   // Proven winning comfort picks first, then volume comfort, deprioritizing 0%-WR traps unless no threats remain.
@@ -4415,7 +4456,7 @@ export function simulateRolePinchStressTest(params: {
     const volBonus = Math.min(8, p.games) * 0.45;
     return (isZeroWrTrap ? -5.0 : 0) + winBonus + volBonus + pres * 1.5;
   };
-  const openPool = pool
+  const openPool = roleLegalPool
     .filter((p) => !priorBurnSet.has(p.champion))
     .sort((a, b) => {
       const sa = banThreatScore(a);
@@ -4464,7 +4505,8 @@ export function simulateRolePinchStressTest(params: {
           : "zero logged fallbacks remain — forced completely off-pool.";
     verdictLine = `${banPhrase} exhaust all of ${player.player_name}'s winning 3+ game comfort picks — ${fallbackClause}`;
   } else if (severity === "strained") {
-    verdictLine = `${banPhrase} squeeze ${player.player_name} down to 1 winning comfort pick (${survivingComfort[0].champion}, ${survivingComfort[0].wins}W–${survivingComfort[0].games - survivingComfort[0].wins}L) — prime Rotation 1 deny/steal target.`;
+    const topQual = survivingComfort[0].wrPct > 50 ? "winning" : "proven";
+    verdictLine = `${banPhrase} squeeze ${player.player_name} down to 1 ${topQual} comfort pick (${survivingComfort[0].champion}, ${survivingComfort[0].wins}W–${survivingComfort[0].games - survivingComfort[0].wins}L) — prime Rotation 1 deny/steal target.`;
   } else {
     verdictLine = `${player.player_name} survives a ${actualBans}-ban ${roleStr} pinch in Game ${safeGame} with ${survivingComfort.length} proven comfort picks still open.`;
   }
@@ -5494,9 +5536,9 @@ export function applyCoachPickCompGuard(params: {
   const enemyHeavyAd = enemyAd >= 2.75 && enemyAp < 0.5 && enemyMix < 0.5;
   const enemyHeavyAp = enemyAp >= 2.75 && enemyAd < 0.5 && enemyMix < 0.5;
 
-  // Occupied-Role Flex Guard: if a role already holds a locked pick (`openRoleProb < 0.35`)
-  // whose champion is NOT a real flex on this team (0 starter games in another open role AND
-  // minor alt role prob < 0.38, e.g. Nidalee 75% JGL / 25% TOP on a 0g-Nidalee-Top roster),
+  // Occupied-Role Flex Guard: if a role already holds a locked pick (`openRoleProb < 0.60`)
+  // whose champion is NOT a real roster flex on this team (starter has <2 games in another open role AND
+  // minor alt role prob < 0.40, e.g. Jayce 72% TOP / 28% MID when Caps has 0 Jayce games),
   // prevent Comp Guard from injecting or boosting a duplicate champion into that occupied role!
   const openRoles = ROLES.filter((r) => (actingOpenRoleProbs[r] ?? 0) >= 0.35);
   const softLockedRoles = new Set<Role>();
@@ -5504,20 +5546,21 @@ export function applyCoachPickCompGuard(params: {
     const lockedCh = lockedByRole[r];
     if (!lockedCh) continue;
     const openP = actingOpenRoleProbs[r] ?? 0;
-    if (openP >= 0.35) continue;
+    if (openP >= 0.6) continue;
     const cmLocked = model.champions[lockedCh];
     const hasLegitAltOpenRole = openRoles.some((altR) => {
       if (altR === r) return false;
       const altRp = cmLocked?.role_probs[altR] ?? 0;
       const altRosterG = actingLineup?.[altR]?.pool.find((p) => p.champion === lockedCh)?.games ?? 0;
-      return altRosterG >= 1 || altRp >= 0.38;
+      return altRosterG >= 2 || altRp >= 0.4;
     });
     if (!hasLegitAltOpenRole) {
       softLockedRoles.add(r);
     }
   }
-  const openFrontRoles = openRoles.filter((r) => r === "top" || r === "jungle" || r === "support");
-  const openCarryRoles = openRoles.filter((r) => r !== "support");
+  const effectiveOpenRoles = openRoles.filter((r) => !softLockedRoles.has(r));
+  const openFrontRoles = effectiveOpenRoles.filter((r) => r === "top" || r === "jungle" || r === "support");
+  const openCarryRoles = effectiveOpenRoles.filter((r) => r !== "support");
 
   const allyHasKalista = lockedBotChamp === "Kalista" || actingPicks.includes("Kalista");
   const allyHasYasuo = actingPicks.includes("Yasuo");
@@ -7186,7 +7229,11 @@ export function computeCoordinatedCompPackages(params: {
     const tankJgl = resolveRole(
       "jungle",
       ex,
-      (cm) => isTruePrimaryTank(cm) && (cm.name !== "Sejuani" || lockedMelees >= 2 || openRoleCount >= 2),
+      (cm) =>
+        isTruePrimaryTank(cm) &&
+        (cm.role_probs.jungle ?? 0) >= 0.45 &&
+        cm.patch_presence >= 0.04 &&
+        (cm.name !== "Sejuani" || lockedMelees >= 2 || openRoleCount >= 2),
       (cm) =>
         cm.engage * 0.4 +
         (lockedMid === "Orianna" && BALL_DELIVERY_PARTNERS.has(cm.name) ? 0.85 : 0) +
@@ -8211,13 +8258,20 @@ export function computeCounterPickBudgetRead(params: {
           .join(", ")}`
       : "";
 
-  const headline =
-    holderSide === "opp"
+  const isSingleOpenLane = openRoles.length === 1;
+  const headline = isSingleOpenLane
+    ? holderSide === "opp"
+      ? `${holderTeam.team_name} holds SP5 → ${roleTag} ONLY (${primaryTarget.playerName} · final open lane)`
+      : `We hold SP5 → ${roleTag} ONLY (${primaryTarget.playerName} · final open lane)`
+    : holderSide === "opp"
       ? `${holderTeam.team_name} holds SP5 → ${roleTag} (${primaryTarget.playerName} · ${primaryTarget.counterSharePct}% counter share${slotNote})`
       : `We hold SP5 → ${roleTag} (${primaryTarget.playerName} · ${primaryTarget.counterSharePct}% counter share${slotNote})`;
 
-  const actionableNote =
-    holderSide === "opp"
+  const actionableNote = isSingleOpenLane
+    ? holderSide === "opp"
+      ? `${primaryTarget.playerName} gets guaranteed last-pick counter in ${roleTag}${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`
+      : `${primaryTarget.playerName} holds guaranteed last-pick counter in ${roleTag}${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`
+    : holderSide === "opp"
       ? primaryTarget.counterSharePct >= 28
         ? `Avoid blind-picking fragile ${roleTag} before they reveal ${primaryTarget.playerName}${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`
         : `Balanced closing distribution across open lanes${sp5ChampsText ? ` · ${sp5ChampsText}` : ""}.`
@@ -8771,6 +8825,14 @@ function classifyBot2v2Style(
       return "Skirmish / Pick";
     }
     const isEngageSup = HARD_CC_ENGAGE_SUPS.has(sup!) && !PEEL_WARDEN_SUPS.has(sup!);
+    const isHookOrPickSup =
+      sup === "Pyke" ||
+      sup === "Blitzcrank" ||
+      sup === "Thresh" ||
+      (supCm.archetype === "pick_catch" && supCm.engage >= 2 && supCm.range_poke <= 1);
+    if (isHookOrPickSup && !POKE_PUSH_SUPS.has(sup!)) {
+      return "Skirmish / Pick";
+    }
     // 4. Poke / Push (high range-poke duos, or poke-siege bots like Ziggs/Caitlyn/Ezreal/Varus+Poppy;
     //    excludes hard-engage bot+sup kill lanes like Varus R + Nautilus where bot also has engage >= 2)
     if (
@@ -9796,12 +9858,14 @@ export function computeDeepSeriesDecayRead(team: TeamDossier): TeamDeepSeriesDec
     const gdDrop = (gd14Delta ?? 0) <= -300;
     const wrSurge = (wrDeltaPp ?? 0) >= 6;
     const gdSurge = (gd14Delta ?? 0) >= 250;
-    if ((wrDrop && (gd14Delta ?? 0) <= 0) || (gdDrop && (wrDeltaPp ?? 0) <= 2)) {
+    if ((wrDrop && (gd14Delta ?? 0) <= 0) || (gdDrop && (wrDeltaPp ?? 0) <= 2) || (wrDeltaPp ?? 0) <= -10) {
       verdict = "decays";
       verdictLabel =
-        wrDrop || (wrDeltaPp ?? 0) <= -5
-          ? "Decays in G3–5"
-          : "Early-game dips (WR steady)";
+        (wrDeltaPp ?? 0) <= -10 && (gd14Delta ?? 0) > 0
+          ? "WR dips in G3–5"
+          : wrDrop || (wrDeltaPp ?? 0) <= -5
+            ? "Decays in G3–5"
+            : "Early-game dips (WR steady)";
     } else if ((wrSurge && (gd14Delta ?? 0) >= 0) || (gdSurge && (wrDeltaPp ?? 0) >= -2)) {
       verdict = "surges";
       verdictLabel =
@@ -10076,9 +10140,12 @@ export function computeSeriesGameBlueprints(params: {
       locale,
     });
     const ourPlannedSet = new Set(ourPicks);
-    // Avoid suggesting banning our own planned Game k picks unless no safe bans exist
+    const oppPlannedSet = new Set(oppPicks);
+    const gamePlayedSet = new Set([...ourPicks, ...oppPicks]);
+    // Never recommend banning a champion that we simultaneously show either team playing in this exact game
     const ourCleanBans = [
-      ...ourBanGuarded.filter((b) => !ourPlannedSet.has(b.champion)),
+      ...ourBanGuarded.filter((b) => !gamePlayedSet.has(b.champion)),
+      ...ourBanGuarded.filter((b) => !ourPlannedSet.has(b.champion) && oppPlannedSet.has(b.champion)),
       ...ourBanGuarded.filter((b) => ourPlannedSet.has(b.champion)),
     ].slice(0, 3);
     const formatBlueprintBanReason = (champ: string, rawReason: string): string => {
@@ -10208,6 +10275,7 @@ export function computeSeriesGameBlueprints(params: {
           if (blocked.has(p.champion)) return false;
           const cm = model.champions[p.champion];
           if (!cm) return false;
+          if (cm.patch_presence < 0.03 && p.games < 3) return false;
           const roleOk = (cm.role_probs[r] ?? 0) >= 0.35 || (p.games >= 3 && p.raw_wr >= 0.5);
           if (!roleOk) return false;
           if (origCm && isTruePrimaryTank(origCm) && !isTruePrimaryTank(cm)) return false;
@@ -10228,7 +10296,7 @@ export function computeSeriesGameBlueprints(params: {
         const metaBackup = Object.values(model.champions)
           .filter((cm) => {
             if (blocked.has(cm.name)) return false;
-            if ((cm.role_probs[r] ?? 0) < 0.4 || cm.pro_picks < 5) return false;
+            if ((cm.role_probs[r] ?? 0) < 0.4 || cm.pro_picks < 5 || cm.patch_presence < 0.05) return false;
             if (origCm && isTruePrimaryTank(origCm) && !isTruePrimaryTank(cm)) return false;
             return true;
           })

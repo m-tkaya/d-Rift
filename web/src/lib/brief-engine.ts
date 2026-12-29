@@ -970,6 +970,7 @@ export function buildOpponentBrief({
     const startsTop = topRate >= 0.5;
     const startK = startsTop ? jgStart.k : jgStart.n - jgStart.k;
     const startPct = Math.round((startK / jgStart.n) * 100);
+    const splitLabel = `${startPct}/${100 - startPct}`;
     const startWilson = startsTop
       ? jgStart.wilson_90
       : wilsonInterval90(startK, jgStart.n);
@@ -1021,8 +1022,8 @@ export function buildOpponentBrief({
     } else {
       headline = isEvenSplit
         ? gankN >= 5
-          ? `Scout ${junglerName} Lv1 — splits starts 50/50, ${gankPct}% first gank ${gankLaneText}`
-          : `Scout ${junglerName} Lv1 — splits top/bot starts 50/50`
+          ? `Scout ${junglerName} Lv1 — splits starts ${splitLabel}, ${gankPct}% first gank ${gankLaneText}`
+          : `Scout ${junglerName} Lv1 — splits top/bot starts ${splitLabel}`
         : gankN >= 5
           ? `Track ${junglerName} ${startsTop ? "top-start" : "bot-start"} into ${gankLaneText} (${gankPct}%)`
           : `${junglerName} starts ${startsTop ? "top-side" : "bot-side"} camps ${startPct}% of games`;

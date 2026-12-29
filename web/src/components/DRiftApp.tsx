@@ -714,11 +714,14 @@ export function DRiftApp({
         navigateWorkspace("prep");
       } else if (e.key === "2") {
         e.preventDefault();
-        navigateWorkspace("plan");
+        navigateWorkspace("bo3");
       } else if (e.key === "3") {
         e.preventDefault();
-        navigateWorkspace("draft");
+        navigateWorkspace("plan");
       } else if (e.key === "4") {
+        e.preventDefault();
+        navigateWorkspace("draft");
+      } else if (e.key === "5") {
         e.preventDefault();
         navigateWorkspace("proof");
       }
@@ -1418,18 +1421,6 @@ export function DRiftApp({
       [oppTeam.team_id]: [...(priorSeriesBans[oppTeam.team_id] ?? [])],
     };
 
-    schedule.forEach((slot, idx) => {
-      const ch = actions[idx];
-      if (!ch) return;
-      if (slot.type === "pick") {
-        newBurns.push({ champion: ch, gameNumber, teamId: slot.teamId });
-      } else if (slot.type === "ban") {
-        const arr = nextPriorBans[slot.teamId] ?? [];
-        if (!arr.includes(ch)) arr.push(ch);
-        nextPriorBans[slot.teamId] = arr;
-      }
-    });
-
     const nextGameNum = Math.min(5, gameNumber + 1);
     const completedOurPicks = schedule
       .map((s, idx) => (s.type === "pick" && s.teamId === ourTeam.team_id ? actions[idx] : ""))
@@ -1438,13 +1429,31 @@ export function DRiftApp({
       .map((s, idx) => (s.type === "pick" && s.teamId === oppTeam.team_id ? actions[idx] : ""))
       .filter(Boolean);
     const ourRoleMap: Partial<Record<Role, string>> = {};
+    const ourChampToRole = new Map<string, Role>();
     for (const r of resolveTeamRolesAndFlex(completedOurPicks, model, ourTeam, ourLineup, locale).resolvedPicks) {
       ourRoleMap[r.primaryRole] = r.champion;
+      ourChampToRole.set(r.champion, r.primaryRole);
     }
     const oppRoleMap: Partial<Record<Role, string>> = {};
+    const oppChampToRole = new Map<string, Role>();
     for (const r of resolveTeamRolesAndFlex(completedOppPicks, model, oppTeam, oppLineup, locale).resolvedPicks) {
       oppRoleMap[r.primaryRole] = r.champion;
+      oppChampToRole.set(r.champion, r.primaryRole);
     }
+
+    schedule.forEach((slot, idx) => {
+      const ch = actions[idx];
+      if (!ch) return;
+      if (slot.type === "pick") {
+        const resolvedRole =
+          slot.teamId === ourTeam.team_id ? ourChampToRole.get(ch) : oppChampToRole.get(ch);
+        newBurns.push({ champion: ch, gameNumber, teamId: slot.teamId, role: resolvedRole });
+      } else if (slot.type === "ban") {
+        const arr = nextPriorBans[slot.teamId] ?? [];
+        if (!arr.includes(ch)) arr.push(ch);
+        nextPriorBans[slot.teamId] = arr;
+      }
+    });
     const newlyBurnedSet = new Set(newBurns.map((b) => b.champion));
     const syncedBo5Plans = bo5Plans.map((gp) => {
       if (gp.gameNumber === gameNumber) {
@@ -1731,9 +1740,10 @@ export function DRiftApp({
         burn: burnedFearless,
         cw: comfortSlider,
       });
-      const url = `${window.location.origin}${window.location.pathname}?s=${encoded}`;
+      const wsParam = workspace !== "prep" ? `ws=${workspace}&` : "";
+      const url = `${window.location.origin}${window.location.pathname}?${wsParam}s=${encoded}`;
       try {
-        window.history.replaceState(null, "", `?s=${encoded}`);
+        window.history.replaceState(null, "", `?${wsParam}s=${encoded}`);
       } catch {
         // Ignore history restrictions in sandboxed iframes
       }
@@ -2209,7 +2219,8 @@ export function DRiftApp({
                   type="button"
                   data-testid="header-jetbrains-ide-btn"
                   onClick={() => {
-                    navigateWorkspace("proof");
+                    const alreadyOnProof = workspace === "proof";
+                    if (!alreadyOnProof) navigateWorkspace("proof");
                     window.setTimeout(() => {
                       const el = document.getElementById("proof-jetbrains-companion");
                       if (el) {
@@ -2217,7 +2228,13 @@ export function DRiftApp({
                         el.classList.add("ring-2", "ring-[#38BDF8]");
                         window.setTimeout(() => el.classList.remove("ring-2", "ring-[#38BDF8]"), 1400);
                       }
-                    }, 120);
+                      if (alreadyOnProof) {
+                        toast.info("Jumped to 3-Way Exact Parity & JetBrains IDE Companion", {
+                          id: "ide-mcp-jump",
+                          duration: 1800,
+                        });
+                      }
+                    }, alreadyOnProof ? 20 : 120);
                   }}
                   title="Native Kotlin IntelliJ/PyCharm IDE Plugin (.drift DSL) + 10-Tool MCP Server"
                   className="hidden xl:inline-flex tactical-btn items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#DDD6FE] hover:border-[#A78BFA]/60 hover:bg-[#A78BFA]/22 hover:text-white cursor-pointer"

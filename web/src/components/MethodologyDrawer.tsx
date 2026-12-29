@@ -230,8 +230,8 @@ export function MethodologyDrawer({
                       </td>
                       <td className="py-2 px-2">{(m.picks_top5 * 100).toFixed(1)}%</td>
                       <td className="py-2 px-2">{(m.bans_top5 * 100).toFixed(1)}%</td>
-                      <td className="py-2 px-2">{(m.fearless_g3_plus_top5 * 100).toFixed(1)}%</td>
-                      <td className="py-2 pl-2">{m.logloss.toFixed(3)}</td>
+                      <td className="py-2 px-2">{(m.fearless_g3_plus_top5 * 100).toFixed(2)}%</td>
+                      <td className="py-2 pl-2">{m.logloss.toFixed(4)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -293,13 +293,19 @@ export function MethodologyDrawer({
                   srs_gd14_diff: "Schedule-Adj GD@14m SRS",
                   recent_form_wr: "Recent Form WR",
                   comfort_diff: "Player Comfort",
+                  comfort_form: "Player Comfort & Form",
                   synergy_diff: "2v2 Synergy",
+                  duo_synergy: "2v2 Duo Synergy",
                   counter_diff: "Lane Counter Δ₂",
+                  lane_counter: "Lane Counter Δ₂",
                   lane_gd14_diff: "Lane GD@14m",
+                  lane_gd14: "Lane GD@14m",
                   comp_balance_diff: "Comp Balance",
+                  comp_structure: "Comp Structure",
                   comp_tempo_harmony: "Tempo Harmony",
                   champ_elo_resid: "Champ Elo Residual",
                   pool_health_diff: "Fearless Pool Depth",
+                  fearless_pool_health: "Fearless Pool Health",
                 };
                 return (
                   <span
@@ -412,7 +418,9 @@ export function MethodologyDrawer({
               </div>
               <div className="luxury-card rounded-lg p-3">
                 <div className="text-[10px] text-[#8E8E99]">Clean 20-Action Drafts</div>
-                <div className="mt-0.5 text-[16px] text-[#34D399]">{hygiene.clean_20_action_draft_games}</div>
+                <div className="mt-0.5 text-[16px] text-[#34D399]">
+                  {fmtInt(hygiene.clean_20_action_draft_games, locale)}
+                </div>
               </div>
               <div className="luxury-card rounded-lg p-3">
                 <div className="text-[10px] text-[#8E8E99]">GD@14m Clock Sync Delta</div>

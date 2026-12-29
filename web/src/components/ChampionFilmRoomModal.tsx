@@ -754,7 +754,13 @@ export function ChampionFilmRoomModal({
     );
 
     return (
-      <div className="drawer-scroll flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
+      <div
+        key={`match-screen-${m.gameId}`}
+        ref={(el) => {
+          if (el) el.scrollTop = 0;
+        }}
+        className="drawer-scroll flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5"
+      >
         {/* Top Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button

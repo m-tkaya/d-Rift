@@ -739,7 +739,7 @@ export function Bo5SeriesPlanner({
   }, [plans, targetPackageGameIdx, activeOurLineup, model, locale]);
 
   const handleLaunchGame = (gameNumber: number) => {
-    const priorBurns: Array<{ champion: string; gameNumber: number; teamId: string }> = [];
+    const priorBurns: Array<{ champion: string; gameNumber: number; teamId: string; role?: Role }> = [];
     const seenBurn = new Set<string>();
     for (const gp of plans) {
       if (gp.gameNumber >= gameNumber) break;
@@ -747,12 +747,12 @@ export function Bo5SeriesPlanner({
         const ourCh = gp.ourPicks[r];
         if (ourCh && !seenBurn.has(ourCh)) {
           seenBurn.add(ourCh);
-          priorBurns.push({ champion: ourCh, gameNumber: gp.gameNumber, teamId: ourTeam.team_id });
+          priorBurns.push({ champion: ourCh, gameNumber: gp.gameNumber, teamId: ourTeam.team_id, role: r });
         }
         const oppCh = gp.oppExpected[r];
         if (oppCh && !seenBurn.has(oppCh)) {
           seenBurn.add(oppCh);
-          priorBurns.push({ champion: oppCh, gameNumber: gp.gameNumber, teamId: oppTeam.team_id });
+          priorBurns.push({ champion: oppCh, gameNumber: gp.gameNumber, teamId: oppTeam.team_id, role: r });
         }
       }
     }
@@ -772,8 +772,12 @@ export function Bo5SeriesPlanner({
     return Object.values(model.champions)
       .filter((c) => {
         if (q) return c.name.toLowerCase().includes(q);
+        const pe = poolMap.get(c.name);
+        const isRoleLegalPool = Boolean(
+          pe && ((c.role_probs[editingCell.role] ?? 0) >= 0.15 || pe.games >= 3)
+        );
         return (
-          poolMap.has(c.name) ||
+          isRoleLegalPool ||
           ((c.role_probs[editingCell.role] ?? 0) >= 0.35 && c.pro_picks >= 5)
         );
       })
@@ -891,7 +895,11 @@ export function Bo5SeriesPlanner({
                   <>
                     comfort thins by Game {isBo3 ? Math.min(3, fearlessHeadlineCallout.hitGame) : fearlessHeadlineCallout.hitGame} (
                     {fearlessHeadlineCallout.totalComfort} → {fearlessHeadlineCallout.remG4} left by {isBo3 ? "G3" : "G4"}).
-                    {fearlessHeadlineCallout.saveChamp && (
+                    {fearlessHeadlineCallout.saveChamp && (() => {
+                      const earlySpentIdx = plans
+                        .slice(0, isBo3 ? 2 : 3)
+                        .findIndex((gp) => gp.ourPicks[fearlessHeadlineCallout.role] === fearlessHeadlineCallout.saveChamp);
+                      return (
                       <>
                         {" "}
                         {fearlessHeadlineCallout.savedInG45 ? (
@@ -902,16 +910,21 @@ export function Bo5SeriesPlanner({
                               : ""}
                             .
                           </>
+                        ) : earlySpentIdx >= 0 ? (
+                          <>
+                            <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> spent in G{earlySpentIdx + 1} — consider saving for {isBo3 ? "Game 3" : "G4–5"}.
+                          </>
                         ) : (
                           <>
                             Save <strong className="text-[#C4B5FD]">{fearlessHeadlineCallout.saveChamp}</strong> for {isBo3 ? "Game 3" : "G4–5"}.
                           </>
                         )}
                       </>
-                    )}
+                      );
+                    })()}
                   </>
-                )}
-                <span className="ml-2 font-mono text-[10.5px] tabular-nums text-[#C4B5FD]">
+                )}{" "}
+                <span className="ml-1.5 font-mono text-[10.5px] tabular-nums text-[#C4B5FD]">
                   · {formatRolePinchDirective(fearlessDirectivePinchByRole[fearlessHeadlineCallout.role], locale)}
                 </span>
               </div>
@@ -1112,14 +1125,14 @@ export function Bo5SeriesPlanner({
                 onClick={() => setBo5View(id)}
                 className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer ${
                   active
-                    ? "bg-[#0E1014] text-white shadow-xs"
-                    : "text-[#475569] hover:bg-white hover:text-[#0F172A]"
+                    ? "bg-[#1D4ED8] text-white shadow-xs"
+                    : "text-[#475569] hover:bg-white/80 hover:text-[#0F172A]"
                 }`}
               >
                 <span>{label}</span>
                 <span
                   className={`rounded-md px-1.5 py-px font-mono text-[9.5px] font-bold tabular-nums ${
-                    active ? "bg-white/15 text-[#E2E8F0]" : "bg-[#EEF0F4] text-[#475569]"
+                    active ? "bg-white/20 text-white" : "bg-[#E2E8F0] text-[#334155]"
                   }`}
                 >
                   {badge}
@@ -1157,7 +1170,7 @@ export function Bo5SeriesPlanner({
               </span>
             </div>
 
-            <div className={isBo3 ? "min-w-[480px]" : "min-w-[640px]"}>
+            <div className={isBo3 ? "min-w-[540px] lg:min-w-[480px]" : "min-w-[740px] lg:min-w-[640px]"}>
               {/* Compact Single-Row Column Headers (Game 1..N) */}
               <div
                 className={`grid gap-1.5 mb-1.5 ${
@@ -1283,7 +1296,14 @@ export function Bo5SeriesPlanner({
                               title={gc.fullLabel}
                               className="truncate rounded bg-white/[0.06] px-1 py-px font-mono text-[8.5px] font-semibold text-[#E2E8F0]"
                             >
-                              {gc.shortLabel}
+                              {!isBo3
+                                ? gc.shortLabel
+                                    .replace("Hard Dive", "Dive")
+                                    .replace("5v5 Scale", "Scale")
+                                    .replace("1-3-1 Split", "Split")
+                                    .replace("Poke Siege", "Poke")
+                                    .replace("Snowball", "Tempo")
+                                : gc.shortLabel}
                             </span>
                             {gc.warnings.length > 0 ? (
                               <span
@@ -1402,7 +1422,14 @@ export function Bo5SeriesPlanner({
                                       <div className="truncate text-[11.5px] font-semibold text-white leading-tight">
                                         {chOur}
                                       </div>
-                                      {!cellIssue && isSpecialTag && allocTag && (
+                                      {cellIssue?.severity === "warning" ? (
+                                        <span
+                                          title={cellIssue.detail}
+                                          className="shrink-0 rounded px-1 py-px font-mono text-[7.5px] font-bold uppercase tracking-tight bg-amber-500/25 text-amber-200"
+                                        >
+                                          BAN?
+                                        </span>
+                                      ) : !cellIssue && isSpecialTag && allocTag ? (
                                         <span
                                           className={`shrink-0 rounded px-1 py-px font-mono text-[7.5px] font-bold uppercase tracking-tight ${
                                             allocTag.tag === "deny"
@@ -1412,16 +1439,12 @@ export function Bo5SeriesPlanner({
                                         >
                                           {allocTag.tag === "deny" ? "DENY" : "SAVE"}
                                         </span>
-                                      )}
+                                      ) : null}
                                     </div>
                                     <div className="flex items-center gap-1 mt-0.5 font-mono text-[8.5px] tabular-nums">
-                                      {cellIssue ? (
-                                        <span
-                                          className={`truncate font-bold ${
-                                            cellIssue.severity === "error" ? "text-[#FB7185]" : "text-amber-300"
-                                          }`}
-                                        >
-                                          {cellIssue.severity === "error" ? "Conflict!" : "Ban risk"}
+                                      {cellIssue?.severity === "error" ? (
+                                        <span className="truncate font-bold text-[#FB7185]">
+                                          Conflict!
                                         </span>
                                       ) : ourCellPoolHit && cellWrPct !== null ? (
                                         <span
@@ -1878,7 +1901,7 @@ export function Bo5SeriesPlanner({
                               >
                                 {ax.ourScore.toFixed(1)}
                               </span>
-                              <span className="text-[#475569]">/</span>
+                              <span className="text-[#64748B] mx-0.5 text-[8px]">vs</span>
                               <span
                                 className={
                                   ax.winner === "opp" ? "text-[#FDA4AF]" : "text-[#94A3B8]"
@@ -1905,8 +1928,15 @@ export function Bo5SeriesPlanner({
                           </span>
                         )}
                         <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[#CBD5E1]">
-                          AD {inspectedGameBp.fiveAxis.ourDamage.ad} · AP {inspectedGameBp.fiveAxis.ourDamage.ap} · Tank{" "}
-                          {inspectedGameBp.fiveAxis.ourDamage.tank}
+                          {(() => {
+                            const d = inspectedGameBp.fiveAxis.ourDamage;
+                            const util = Math.max(0, 5 - (d.ad + d.ap + d.mix + d.tank));
+                            const parts = [`AD ${d.ad}`, `AP ${d.ap}`];
+                            if (d.mix > 0) parts.push(`Mix ${d.mix}`);
+                            parts.push(`Tank ${d.tank}`);
+                            if (util > 0) parts.push(`Util ${util}`);
+                            return parts.join(" · ");
+                          })()}
                         </span>
                         <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[#94A3B8]">
                           {inspectedGameBp.ourExecutionLabel}
@@ -2418,13 +2448,13 @@ export function Bo5SeriesPlanner({
                     </h3>
                   </div>
                   <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-                    4 strictly role-legal (&ge;25% lane share), under-5 game pro-meta champions paired with verified teammate pro synergies that cut {ourTeam.team_name}&apos;s Game 4–5 Thin-Pick Risk the most.
+                    4 strictly role-legal (&ge;25% lane share), under-5 game pro-meta champions paired with verified teammate pro synergies that cut {ourTeam.team_name}&apos;s {isBo3 ? "Game 3 Decider" : "Game 4–5"} Thin-Pick Risk the most.
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex items-center gap-2 rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-3 py-1.5 font-mono text-[11px] tabular-nums">
-                    <span className="text-[#94A3B8]">G4–5 Thin-Pick Risk:</span>
+                    <span className="text-[#94A3B8]">{isBo3 ? "G3" : "G4–5"} Thin-Pick Risk:</span>
                     <span className="text-[#CBD5E1]">{scrimPrescription.baselineTeamG45RiskPct.toFixed(1)}%</span>
                     <span className="text-[#64748B]">→</span>
                     <strong className="text-[#34D399]">{scrimPrescription.projectedTeamG45RiskPct.toFixed(1)}%</strong>

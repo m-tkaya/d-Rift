@@ -252,10 +252,16 @@ export function PrepBrief({
         return {
           ...ourProtectItem,
           tag: "TARGET-BAN RISK",
-          headline: ourProtectItem.headline.replace(/^Protect\s+/i, "Opponents target-ban "),
+          headline: ourProtectItem.headline.replace(/^Protect\s+/i, `${oppTeam.team_name} can target-ban `),
           detail: ourProtectItem.detail
-            .replace(/Take it on 1st Pick or lock it early if left open\./i, `Expect ${oppTeam.team_name} to target-ban it — prioritize 1st Pick or prep a backup.`)
-            .replace(/is your backup protection priority\./i, `is ${ourTeam.team_name}'s secondary target-ban exposure.`),
+            .replace(
+              /Take it on 1st Pick or lock it early if left open\./i,
+              `Target-banning this in Phase 1 forces ${ourTeam.team_name} onto secondary comfort or a 1st-Pick tax.`
+            )
+            .replace(
+              /is your backup protection priority\./i,
+              `is ${ourTeam.team_name}'s secondary target-ban vulnerability.`
+            ),
         };
       }
       return {

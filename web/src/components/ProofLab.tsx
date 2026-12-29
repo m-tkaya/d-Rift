@@ -502,7 +502,7 @@ export function ProofLab({
                     <span className="text-[#93C5FD]">Top-5 {(br.sheet_rerank_v4_top5 * 100).toFixed(1)}%</span> vs {(br.sheet_rerank_baseline_top5 * 100).toFixed(1)}% · Phase-1 Ban {(br.phase1_top5 * 100).toFixed(1)}%
                   </div>
                   <div className="text-[#94A3B8]">
-                    All 156 Pro-Seen Static Sheet → V4 Top-5: {(br.static_sheet_all156_top5 * 100).toFixed(1)}% → {(br.v4_all156_top5 * 100).toFixed(1)}%
+                    All 156 Pro-Seen Static Sheet → V4.4 Top-5: {(br.static_sheet_all156_top5 * 100).toFixed(1)}% → {(br.v4_all156_top5 * 100).toFixed(1)}%
                   </div>
                 </div>
               );
@@ -617,7 +617,7 @@ export function ProofLab({
             </div>
             <p className="text-[12px] text-[#94A3B8] max-w-[78ch]">
               Python ETL, browser TypeScript engine, and our pure-stdlib zero-NumPy{" "}
-              <strong className="text-[#E2E8F0]">10-Tool MCP Server</strong> score every V4.4 Recency Phase-Split FISTA + Stage-2 Residual GBDT turn bit-for-bit identically — paired with a standalone offline{" "}
+              <strong className="text-[#E2E8F0]">10-Tool MCP Server</strong> score every V4.4 Recency Phase-Split FISTA + Stage-2 Residual GBDT turn with exact 40/40 rank parity (≤ 0.0005 prob diff) — paired with a standalone offline{" "}
               <strong className="text-[#E2E8F0]">Native Kotlin PyCharm / IntelliJ Plugin</strong>{" "}
               (<code className="font-mono text-[11px] text-[#7DD3FC]">.drift</code> Bo5 DSL,{" "}
               <code className="font-mono text-[11px] text-[#7DD3FC]">Alt+Enter</code> safe pivots, and{" "}
@@ -841,7 +841,7 @@ export function ProofLab({
         {/* Historical Match Roster Strip (Exact 5-player roster from that GRID match date) */}
         {auditResult && auditResult.historicalRosterLabel && selectedSeries && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-white/[0.025] px-3.5 py-2 text-[11.5px] text-[#CBD5E1]">
-            <span className="truncate">
+            <span className="break-words">
               <strong className="text-white">
                 {selectedSeries.team1_id === "47351"
                   ? selectedSeries.team1_name
@@ -1328,8 +1328,8 @@ export function ProofLab({
                   <span className="text-[13.5px] font-bold text-white">
                     Jungle Start Side
                   </span>
-                  <span className="font-mono text-[10.5px] text-[#94A3B8]">
-                    n={fmtInt(em26.jungle_start.n, locale)}
+                  <span className="font-mono text-[10.5px] text-[#94A3B8]" title="Evaluated per team-side (2 sides per game across 444 games)">
+                    n={fmtInt(em26.jungle_start.n, locale)} sides
                   </span>
                 </div>
                 <p className="text-[12px] text-[#94A3B8]">

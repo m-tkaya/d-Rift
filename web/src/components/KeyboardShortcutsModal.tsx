@@ -36,9 +36,10 @@ export function KeyboardShortcutsModal({
 
   const navShortcuts: Array<[string[], string]> = [
     [["1"], "Go to Prep (60s Brief)"],
-    [["2"], "Go to Bo5 Series Plan"],
-    [["3"], "Go to Live Draft Cockpit"],
-    [["4"], "Go to Proof & 2026 Backtest"],
+    [["2"], "Go to Fearless Bo3 Series Plan"],
+    [["3"], "Go to Fearless Bo5 Series Plan"],
+    [["4"], "Go to Live Draft Cockpit"],
+    [["5"], "Go to Proof & 2026 Backtest"],
     [["Ctrl", "K"], "Global Omni-Search (Teams / Players / Matches)"],
     [["Alt", "←"], "Go back to previous screen (Browser Back)"],
     [["?"], "Toggle this keyboard shortcuts sheet"],

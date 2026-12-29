@@ -3856,6 +3856,168 @@ export function computeLiveMacroPlanRead(params: {
 
   const ourMid = ourResolved.find((r) => r.primaryRole === "mid")?.champion;
   const ourJgl = ourResolved.find((r) => r.primaryRole === "jungle")?.champion;
+  const ourTop = ourResolved.find((r) => r.primaryRole === "top")?.champion;
+  const ourBot = ourResolved.find((r) => r.primaryRole === "bot")?.champion;
+  const ourSup = ourResolved.find((r) => r.primaryRole === "support")?.champion;
+  const oppTop = oppResolved.find((r) => r.primaryRole === "top")?.champion;
+  const oppMid = oppResolved.find((r) => r.primaryRole === "mid")?.champion;
+  const oppBot = oppResolved.find((r) => r.primaryRole === "bot")?.champion;
+  const oppSup = oppResolved.find((r) => r.primaryRole === "support")?.champion;
+
+  // Draft-Aware 1st Gank & Pathing Synthesis:
+  // Combines opponent's historical start/gank tendency with live drafted TOP/MID/BOT prio,
+  // hard-CC gank setup, dive vs peel survivability, and our jungler's 2v2/invade pressure.
+  let draftGankRead: {
+    targetLane: "top" | "mid" | "bot";
+    status: "confirms_hist" | "pivots_from_hist" | "draft_only";
+    shortLabel: string;
+    detail: string;
+    ourJglNote?: string;
+  } | null = null;
+
+  const hasTopSignal = Boolean(oppTop || ourTop);
+  const hasMidSignal = Boolean(oppMid || ourMid);
+  const hasBotSignal = Boolean(oppBot || oppSup || ourBot || ourSup);
+  if ((hasTopSignal || hasMidSignal || hasBotSignal) && ourPicks.length + oppPicks.length >= 2) {
+    const oppTopM = oppTop ? model.champions[oppTop] : undefined;
+    const ourTopM = ourTop ? model.champions[ourTop] : undefined;
+    const oppMidM = oppMid ? model.champions[oppMid] : undefined;
+    const ourMidM = ourMid ? model.champions[ourMid] : undefined;
+    const oppBotM = oppBot ? model.champions[oppBot] : undefined;
+    const oppSupM = oppSup ? model.champions[oppSup] : undefined;
+    const ourBotM = ourBot ? model.champions[ourBot] : undefined;
+    const ourSupM = ourSup ? model.champions[ourSup] : undefined;
+    const oppJglM = oppJungler ? model.champions[oppJungler] : undefined;
+    const ourJglM = ourJgl ? model.champions[ourJgl] : undefined;
+
+    // 1) BOT gank/dive pull score (enemy CC/dive setup + wave shove vs our bot peel/safety)
+    let botPull = 0;
+    if (hasBotSignal) {
+      const oppBotSetup =
+        (oppSupM ? oppSupM.engage * 1.25 + (oppSupM.lockdown_cc ?? oppSupM.engage) * 1.15 : 1.5) +
+        (oppBotM ? oppBotM.early_prio * 0.75 + (oppBotM.engage >= 2 ? 0.8 : 0) : 1.2);
+      const ourBotSafety =
+        (ourSupM ? ourSupM.peel * 1.35 + (ourSupM.frontline >= 2 ? 0.8 : 0) : 1.5) +
+        (ourBotM ? (ourBotM.early_prio >= 3 ? 0.4 : 0) + (ourBotM.name === "Ezreal" || ourBotM.name === "Xayah" || ourBotM.name === "Tristana" ? 1.4 : 0) : 0.8);
+      const oppBotPushAdvantage =
+        oppBotM && ourBotM
+          ? ((oppBotM.early_prio + (oppSupM?.early_prio ?? 2)) - (ourBotM.early_prio + (ourSupM?.early_prio ?? 2))) * 0.35
+          : 0;
+      botPull = oppBotSetup - ourBotSafety + oppBotPushAdvantage + (oppJglM && oppJglM.engage >= 2 ? 0.4 : 0);
+    }
+
+    // 2) TOP gank/dive pull score (enemy melee/CC setup + push vs our top fragility/scaling)
+    let topPull = 0;
+    if (hasTopSignal) {
+      const oppTopSetup = oppTopM
+        ? (oppTopM.lockdown_cc ?? oppTopM.engage) * 1.35 +
+          oppTopM.engage * 1.05 +
+          oppTopM.early_prio * 0.85 +
+          (oppTopM.frontline >= 2 ? 0.5 : 0)
+        : 2.0;
+      const ourTopSafety = ourTopM
+        ? ourTopM.frontline * 0.95 +
+          ourTopM.peel * 0.75 +
+          (ourTopM.early_prio >= 3 ? 0.5 : 0) -
+          (ourTopM.scaling >= 3 && ourTopM.early_prio <= 1 ? 1.45 : 0)
+        : 2.0;
+      const oppTopPushAdv =
+        oppTopM && ourTopM ? (oppTopM.early_prio - ourTopM.early_prio) * 0.4 : 0;
+      topPull = oppTopSetup - ourTopSafety + oppTopPushAdv;
+    }
+
+    // 3) MID gank pull score (enemy point-click/setup mid vs our immobile mid)
+    let midPull = 0;
+    if (hasMidSignal) {
+      const oppMidSetup = oppMidM
+        ? (oppMidM.lockdown_cc ?? oppMidM.engage) * 1.4 + oppMidM.engage * 0.95
+        : 1.4;
+      const ourMidSafety = ourMidM
+        ? ourMidM.peel * 0.85 + ourMidM.frontline * 0.8 + (ourMidM.early_prio >= 3 ? 0.5 : 0)
+        : 1.8;
+      midPull = (oppMidSetup - ourMidSafety) * 0.85;
+    }
+
+    const histTarget: "top" | "mid" | "bot" =
+      primaryGank ?? (startTopProb >= 0.55 ? "bot" : "top");
+    const laneScores: Array<{ lane: "top" | "mid" | "bot"; score: number; hasData: boolean }> = (
+      [
+        { lane: "top", score: topPull, hasData: hasTopSignal },
+        { lane: "mid", score: midPull, hasData: hasMidSignal },
+        { lane: "bot", score: botPull, hasData: hasBotSignal },
+      ] as const
+    ).filter((x) => x.hasData);
+
+    laneScores.sort((a, b) => b.score - a.score);
+    const bestDraft = laneScores[0];
+    const histEntry = laneScores.find((x) => x.lane === histTarget);
+
+    let ourJglNote: string | undefined;
+    if (ourJglM && oppJglM) {
+      const our2v2 = ourJglM.early_prio + (ourMidM?.early_prio ?? 2);
+      const opp2v2 = oppJglM.early_prio + (oppMidM?.early_prio ?? 2);
+      if (our2v2 - opp2v2 >= 2) {
+        ourJglNote = `${ourJgl} holds 2v2/invade tempo over ${oppJungler} — watch opposite-side split-map or ${isSeason16 ? "2:55" : "3:30"} Scuttle pressure`;
+      } else if (opp2v2 - our2v2 >= 2) {
+        ourJglNote = `${oppJungler} holds 2v2 river tempo over ${ourJgl} — respect Lv3 invade / same-side Scuttle`;
+      }
+    }
+
+    if (bestDraft) {
+      const laneReason = (lane: "top" | "mid" | "bot"): string => {
+        if (lane === "bot") {
+          const oppPair = [oppBot, oppSup].filter(Boolean).join("+");
+          const ourPair = [ourBot, ourSup].filter(Boolean).join("+");
+          return oppPair && ourPair
+            ? `${oppPair} setup vs ${ourPair}`
+            : oppPair
+              ? `${oppPair} bot pressure`
+              : `${ourPair || "bot"} lane state`;
+        }
+        if (lane === "top") {
+          return oppTop && ourTop
+            ? `${oppTop} setup/dive vs ${ourTop}`
+            : oppTop
+              ? `${oppTop} top dive setup`
+              : `${ourTop || "top"} lane exposure`;
+        }
+        return oppMid && ourMid
+          ? `${oppMid} CC setup vs ${ourMid}`
+          : `${oppMid || ourMid || "mid"} river setup`;
+      };
+
+      const strongPivot =
+        bestDraft.lane !== histTarget &&
+        bestDraft.score >= 1.6 &&
+        bestDraft.score - (histEntry?.score ?? 0) >= 1.5;
+
+      if (strongPivot) {
+        draftGankRead = {
+          targetLane: bestDraft.lane,
+          status: "pivots_from_hist",
+          shortLabel: `Draft → ${roleLabel(bestDraft.lane, locale)}`,
+          detail: `Hist. favors ${roleLabel(histTarget, locale)}, but live draft shifts gank/dive pressure to ${roleLabel(bestDraft.lane, locale)} (${laneReason(bestDraft.lane)}) — expect possible opposite-quad start.`,
+          ourJglNote,
+        };
+      } else {
+        const target = bestDraft.lane === histTarget ? histTarget : histTarget;
+        draftGankRead = {
+          targetLane: target,
+          status: primaryGank ? "confirms_hist" : "draft_only",
+          shortLabel:
+            bestDraft.lane === histTarget
+              ? `Draft + Hist: ${roleLabel(target, locale)}`
+              : `Hist: ${roleLabel(target, locale)}`,
+          detail:
+            bestDraft.lane === histTarget
+              ? `Draft confirms ${roleLabel(target, locale)} target (${laneReason(target)}) on top of ${oppTeam?.team_name ?? "opponent"}'s ${Math.round(startTopProb * 100)}% Top-start tendency.`
+              : `Matchup prios stay close across lanes — ${oppTeam?.team_name ?? "opponent"} likely defaults to historical ${roleLabel(target, locale)} pathing (${laneReason(target)}).`,
+          ourJglNote,
+        };
+      }
+    }
+  }
+
   const hasFullMidJgl = Boolean(ourMid && ourJgl);
   const ourMidOffRole = Boolean(
     ourMid &&
@@ -3880,10 +4042,15 @@ export function computeLiveMacroPlanRead(params: {
 
   const bullets: string[] = [
     oppJungler && jRead
-      ? `Jungler Lock (${oppJungler}, ${jRead.games} games${hasStrongSideSplit && sideTag ? ` · ${sideTag} adj.` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → primary first gank ${gankLabel}.`
+      ? `Jungler Lock (${oppJungler}, ${jRead.games} games${hasStrongSideSplit && sideTag ? ` · ${sideTag} adj.` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → historical 1st gank ${gankLabel}.`
       : !mapSideConditioned && sideSplitParadox
-        ? `Team Baseline (${oppTeam?.team_name ?? "Opponent"} · Side-Split): Blue ${sideSplitParadox.blueTopPct}% Top (${sideSplitParadox.blueN} games) vs Red ${sideSplitParadox.redTopPct}% Top (${sideSplitParadox.redN} games, ${campTime} camps) → primary first gank ${gankLabel}.`
-        : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → primary first gank ${gankLabel}.`,
+        ? `Team Baseline (${oppTeam?.team_name ?? "Opponent"} · Side-Split): Blue ${sideSplitParadox.blueTopPct}% Top (${sideSplitParadox.blueN} games) vs Red ${sideSplitParadox.redTopPct}% Top (${sideSplitParadox.redN} games, ${campTime} camps) → historical 1st gank ${gankLabel}.`
+        : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → historical 1st gank ${gankLabel}.`,
+    ...(draftGankRead
+      ? [
+          `Live Draft Path Read (${draftGankRead.shortLabel}): ${draftGankRead.detail}${draftGankRead.ourJglNote ? ` ${draftGankRead.ourJglNote}.` : ""}`,
+        ]
+      : []),
     !hasFullMidJgl
       ? `Early Objective Profile: Opponent secures 5:00 1st Drake ${Math.round(drakeProb * 100)}% · ${grubsTime} Grubs ${Math.round(grubsProb * 100)}% (awaiting full Mid–Jungle lock).`
       : hasOffRoleMidJgl
@@ -3904,6 +4071,7 @@ export function computeLiveMacroPlanRead(params: {
     gd14LeadProb,
     firstDragonProb,
     primaryGankLane: primaryGank,
+    draftGankRead,
     strongPlateLane,
     bullets,
   };

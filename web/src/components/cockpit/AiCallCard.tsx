@@ -772,25 +772,42 @@ export const AiCallCard = memo(function AiCallCard({
               const rawEv = topRec.twoPly?.expectedDeltaPp ?? 0;
               const relVsAlt = rawEv - peerAvgEv;
               const isNegativeAbsolute = rawEv < -0.2 && relVsAlt >= 0;
+              const bestPositiveBanPeer =
+                isBanTurn && rawEv < -0.2
+                  ? orderedSuggestions
+                      .slice(1, 5)
+                      .filter((s) => s.safeToBan !== false && (s.twoPly?.expectedDeltaPp ?? -99) >= 0.4)
+                      .sort((a, b) => (b.twoPly?.expectedDeltaPp ?? -99) - (a.twoPly?.expectedDeltaPp ?? -99))[0]
+                  : undefined;
               return (
               <div className="flex flex-wrap items-center gap-1.5">
                 {topRec.twoPly && (
                   <div
                     data-testid="two-ply-ev-chip"
-                    title={`2-Ply Expectimax expected win% shift after enemy response: ${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}% (${relVsAlt >= 0 ? "+" : ""}${relVsAlt.toFixed(1)}% vs average Top-5 alternative).`}
+                    title={
+                      isBanTurn
+                        ? `Counterfactual 2-Ply shift if opponent pivots after banning ${topRec.champion}: ${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}% (${relVsAlt >= 0 ? "+" : ""}${relVsAlt.toFixed(1)}% vs Top-5 peers).`
+                        : `2-Ply Expectimax expected win% shift after enemy response: ${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}% (${relVsAlt >= 0 ? "+" : ""}${relVsAlt.toFixed(1)}% vs average Top-5 alternative).`
+                    }
                     className={`inline-flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10.5px] tabular-nums ${
                       rawEv >= 0.4 || (isNegativeAbsolute && relVsAlt >= 0.4)
                         ? "border-[#10B981]/35 bg-[#10B981]/12 text-[#A7F3D0]"
-                        : rawEv <= -0.4 && !isNegativeAbsolute
+                        : rawEv <= -0.4 && !isNegativeAbsolute && !isBanTurn
                           ? "border-[#F43F5E]/35 bg-[#F43F5E]/12 text-[#FECDD3]"
                           : "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#E0F2FE]"
                     }`}
                   >
                     <span className="font-bold uppercase tracking-wide text-[9.5px] opacity-85">
-                      {isBanTurn ? "Ban Impact" : isNegativeAbsolute ? "Best vs Reply" : "Next-Turn Impact"}
+                      {isBanTurn
+                        ? rawEv < -0.2
+                          ? "Pivot Shift"
+                          : "Ban Impact"
+                        : isNegativeAbsolute
+                          ? "Best vs Reply"
+                          : "Next-Turn Impact"}
                     </span>
                     <strong className="text-white">
-                      {isNegativeAbsolute
+                      {!isBanTurn && isNegativeAbsolute
                         ? `+${relVsAlt.toFixed(1)}% vs alt`
                         : `${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
                     </strong>
@@ -805,6 +822,19 @@ export const AiCallCard = memo(function AiCallCard({
                       </span>
                     )}
                   </div>
+                )}
+                {bestPositiveBanPeer && bestPositiveBanPeer.twoPly && (
+                  <button
+                    type="button"
+                    onClick={() => onLockChampion(bestPositiveBanPeer.champion)}
+                    title={`Stage priority #1 is ${topRec.champion}, but banning ${bestPositiveBanPeer.champion} yields the highest counterfactual Win% impact (+${bestPositiveBanPeer.twoPly.expectedDeltaPp.toFixed(1)}%). Click to ban.`}
+                    className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#10B981]/40 bg-[#10B981]/14 px-2 py-1 font-mono text-[10px] font-bold text-[#6EE7B7] hover:bg-[#10B981]/25 cursor-pointer tabular-nums"
+                  >
+                    <span>
+                      Highest Win% Ban: {bestPositiveBanPeer.champion} (+
+                      {bestPositiveBanPeer.twoPly.expectedDeltaPp.toFixed(1)}%)
+                    </span>
+                  </button>
                 )}
                 {topRec.twoPly?.fearlessBurnRisk === "save_alert" && topRec.twoPly.fearlessBurnNote && (
                   <span className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-amber-200">
@@ -1006,10 +1036,32 @@ export const AiCallCard = memo(function AiCallCard({
               banned={isBanTurn}
             />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[11.5px] font-semibold text-white">
-                #{idx + 2} {rec.champion}
+              <div className="flex items-center justify-between gap-1">
+                <div className="truncate text-[11.5px] font-semibold text-white">
+                  #{idx + 2} {rec.champion}
+                </div>
+                {!isBanTurn && rec.rosterFit && !rec.ownComfortWarning && !rec.scrimAlert && !rec.focusNote && (
+                  <span
+                    className={`shrink-0 font-mono text-[9px] font-semibold ${
+                      rec.rosterFit.status === "proven_comfort"
+                        ? "text-[#6EE7B7]"
+                        : rec.rosterFit.status === "low_wr_comfort" ||
+                            rec.rosterFit.status === "off_meta_comfort"
+                          ? "text-amber-300"
+                          : "text-[#A5B4FC]"
+                    }`}
+                  >
+                    {rec.rosterFit.status === "meta_reach"
+                      ? "Meta"
+                      : rec.rosterFit.status === "low_wr_comfort"
+                        ? "LoWR"
+                        : rec.rosterFit.status === "off_meta_comfort"
+                          ? "Off"
+                          : "Fit"}
+                  </span>
+                )}
               </div>
-              <div className="flex items-center gap-1 font-mono text-[10px] text-[#94A3B8] truncate">
+              <div className="flex items-center gap-1 font-mono text-[9.5px] text-[#94A3B8] tabular-nums">
                 {rec.ownComfortWarning ? (
                   <span className="truncate text-amber-300 font-semibold">
                     Own pool — protect
@@ -1024,7 +1076,7 @@ export const AiCallCard = memo(function AiCallCard({
                   </span>
                 ) : (
                   <>
-                    <span>
+                    <span className="shrink-0">
                       {roleLabel(rec.role, locale)} · {Math.round(rec.probability * 100)}%
                     </span>
                     {isOurTurn && rec.twoPly && (() => {
@@ -1042,7 +1094,7 @@ export const AiCallCard = memo(function AiCallCard({
                         : rec.twoPly.expectedDeltaPp;
                       return (
                         <span
-                          className={`truncate font-semibold ${
+                          className={`shrink-0 font-semibold ${
                             displayVal >= 0.3
                               ? "text-[#6EE7B7]"
                               : displayVal <= -0.3
@@ -1063,27 +1115,6 @@ export const AiCallCard = memo(function AiCallCard({
                     {isBanTurn && !rec.tags.includes("Comp Deny") && rec.tags.includes("Combo Breaker") && (
                       <span className="truncate font-semibold text-[#FDE68A]">
                         · Combo
-                      </span>
-                    )}
-                    {!isBanTurn && rec.rosterFit && (
-                      <span
-                        className={`truncate ${
-                          rec.rosterFit.status === "proven_comfort"
-                            ? "text-[#6EE7B7]"
-                            : rec.rosterFit.status === "low_wr_comfort" ||
-                                rec.rosterFit.status === "off_meta_comfort"
-                              ? "text-amber-300"
-                              : "text-[#A5B4FC]"
-                        }`}
-                      >
-                        ·{" "}
-                        {rec.rosterFit.status === "meta_reach"
-                          ? "0 games"
-                          : rec.rosterFit.status === "low_wr_comfort"
-                            ? "LoWR"
-                            : rec.rosterFit.status === "off_meta_comfort"
-                              ? "Off"
-                              : "Fit"}
                       </span>
                     )}
                   </>

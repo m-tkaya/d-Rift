@@ -497,14 +497,7 @@ export function CommandSearchModal({
     if (q === "fuzzy") {
       return (
         <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-300">
-          ~fuzzy
-        </span>
-      );
-    }
-    if (q === "alias") {
-      return (
-        <span className="rounded bg-[#3B82F6]/16 px-1.5 py-0.5 text-[9.5px] font-medium text-[#93C5FD]">
-          tag
+          Similar
         </span>
       );
     }
@@ -1034,6 +1027,69 @@ export function CommandSearchModal({
             </section>
           )}
 
+          {/* 1b. Exact Champion Hit (promoted above Pro Players when query directly names a champion like "orianna") */}
+          {showSection("champions") &&
+            champHits.length > 0 &&
+            trimmed.length > 0 &&
+            champHits[0].quality === "exact" && (
+              <section className="space-y-2">
+                <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-[#8E8E99]">
+                  <Sparkles className="h-3.5 w-3.5 text-[#A5B4FC]" />
+                  <span>Champions</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {champHits.map(({ item: cm, quality }) => {
+                    const isActive = activeId === `champ-${cm.name}`;
+                    return (
+                      <div
+                        key={`top-champ-${cm.name}`}
+                        className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition-colors ${
+                          isActive
+                            ? "bg-white/[0.1] ring-1 ring-inset ring-[#3B82F6]/50"
+                            : "bg-white/[0.03] hover:bg-white/[0.06]"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            saveRecent(trimmed || cm.name);
+                            onOpenFilmRoom({ champion: cm.name });
+                            onClose();
+                          }}
+                          className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <ChampAvatar name={cm.name} ddKey={cm.dd_key} size="xs" />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1">
+                              <span className="truncate text-[12.5px] font-semibold text-white">
+                                {cm.name}
+                              </span>
+                              {renderQualityChip(quality)}
+                            </div>
+                            <div className="text-[10.5px] text-[#8E8E99] tabular-nums">
+                              {Math.round(cm.patch_presence * 100)}% P+B · {cm.pro_picks} {cm.pro_picks === 1 ? "game" : "games"}
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            saveRecent(trimmed || cm.name);
+                            onSelectChampionMatrix(cm.name);
+                            onClose();
+                          }}
+                          title="Open Counter & 2v2 Matrix"
+                          className="shrink-0 rounded-md bg-white/[0.05] p-1 text-[#A1A1AA] hover:bg-white/12 hover:text-white cursor-pointer"
+                        >
+                          <Swords className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
           {/* 2. Players */}
           {showSection("players") && playerHits.length > 0 && (
             <section className="space-y-2">
@@ -1044,6 +1100,11 @@ export function CommandSearchModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {playerHits.map(({ item: pl, quality }) => {
                   const isActive = activeId === `player-${pl.team_id}-${pl.player_id}`;
+                  const matchedChamp =
+                    trimmed.length >= 2 &&
+                    !pl.player_name.toLowerCase().includes(trimmed.toLowerCase())
+                      ? pl.top_champs.find((c) => c.toLowerCase().includes(trimmed.toLowerCase()))
+                      : undefined;
                   return (
                     <div
                       key={`${pl.team_id}-${pl.player_id}-${pl.role}`}
@@ -1070,6 +1131,11 @@ export function CommandSearchModal({
                             <span className="truncate text-[13px] font-semibold text-white">
                               {pl.player_name}
                             </span>
+                            {matchedChamp && (
+                              <span className="shrink-0 rounded bg-[#38BDF8]/15 px-1.5 py-px font-mono text-[9.5px] text-[#7DD3FC]">
+                                {matchedChamp}
+                              </span>
+                            )}
                             {renderQualityChip(quality)}
                           </div>
                           <div className="truncate text-[11px] text-[#8E8E99] tabular-nums">
@@ -1175,8 +1241,10 @@ export function CommandSearchModal({
             </section>
           )}
 
-          {/* 4. Champions */}
-          {showSection("champions") && champHits.length > 0 && (
+          {/* 4. Champions (shown here unless already promoted above Pro Players for exact match) */}
+          {showSection("champions") &&
+            champHits.length > 0 &&
+            !(trimmed.length > 0 && champHits[0].quality === "exact") && (
             <section className="space-y-2">
               <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-[#8E8E99]">
                 <Sparkles className="h-3.5 w-3.5 text-[#A5B4FC]" />

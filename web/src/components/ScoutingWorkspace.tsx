@@ -2520,31 +2520,37 @@ export function ScoutingWorkspace({
             {/* Archetype Win Rate Recharts Visual */}
             <div className="lg:col-span-5 bento-card rounded-[26px] p-5">
               <SectionHeading title={t(locale, "archetype_dist_heading")} />
-              <div className="h-[220px] w-full">
-                <ResponsiveContainer width="100%" height={220}>
-                  <BarChart data={archetypeChartData} layout="vertical" margin={{ left: 8, right: 20, top: 4, bottom: 4 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" horizontal={false} />
-                    <XAxis type="number" domain={[0, 100]} tick={{ fill: "#8E8E99", fontSize: 10.5 }} tickFormatter={(v) => `${v}%`} />
-                    <YAxis type="category" dataKey="name" width={115} tick={{ fill: "#E4E4E7", fontSize: 11 }} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "#121218",
-                        border: "1px solid rgba(255,255,255,0.12)",
-                        borderRadius: "8px",
-                        fontSize: "12px",
-                      }}
-                      labelStyle={{ color: "#F4F5F7", fontWeight: 600 }}
-                      itemStyle={{ color: "#E2E8F0" }}
-                      formatter={(val, _nm, props) => [`${val}% (${props?.payload?.games ?? 0} games)`, "WR"]}
-                    />
-                    <Bar dataKey="wr" radius={[0, 5, 5, 0]} barSize={20} isAnimationActive={false}>
-                      {archetypeChartData.map((entry, idx) => (
-                        <Cell key={idx} fill={entry.wr >= 55 ? "#10B981" : entry.wr < 45 ? "#E5485E" : "#38BDF8"} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              {archetypeChartData.length === 0 ? (
+                <p className="py-8 text-center text-[12px] text-[#71717A]">
+                  No 2+ game composition archetype splits logged in this filter slice.
+                </p>
+              ) : (
+                <div className="h-[220px] w-full">
+                  <ResponsiveContainer width="100%" height={220}>
+                    <BarChart data={archetypeChartData} layout="vertical" margin={{ left: 8, right: 20, top: 4, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" horizontal={false} />
+                      <XAxis type="number" domain={[0, 100]} tick={{ fill: "#8E8E99", fontSize: 10.5 }} tickFormatter={(v) => `${v}%`} />
+                      <YAxis type="category" dataKey="name" width={115} tick={{ fill: "#E4E4E7", fontSize: 11 }} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#121218",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          borderRadius: "8px",
+                          fontSize: "12px",
+                        }}
+                        labelStyle={{ color: "#F4F5F7", fontWeight: 600 }}
+                        itemStyle={{ color: "#E2E8F0" }}
+                        formatter={(val, _nm, props) => [`${val}% (${props?.payload?.games ?? 0} games)`, "WR"]}
+                      />
+                      <Bar dataKey="wr" radius={[0, 5, 5, 0]} barSize={20} isAnimationActive={false}>
+                        {archetypeChartData.map((entry, idx) => (
+                          <Cell key={idx} fill={entry.wr >= 55 ? "#10B981" : entry.wr < 45 ? "#E5485E" : "#38BDF8"} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
             </div>
 
             {/* 2v2 Mid+Jungle & Bot+Support Cores */}

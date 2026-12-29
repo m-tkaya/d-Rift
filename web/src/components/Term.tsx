@@ -88,9 +88,13 @@ export function Term({ id, children, className = "" }: TermProps) {
   useEffect(() => {
     if (!coords) return;
     window.addEventListener("scroll", closeTooltip, true);
+    window.addEventListener("wheel", closeTooltip, { passive: true });
+    window.addEventListener("touchmove", closeTooltip, { passive: true });
     window.addEventListener("resize", closeTooltip);
     return () => {
       window.removeEventListener("scroll", closeTooltip, true);
+      window.removeEventListener("wheel", closeTooltip);
+      window.removeEventListener("touchmove", closeTooltip);
       window.removeEventListener("resize", closeTooltip);
     };
   }, [coords, closeTooltip]);
@@ -155,9 +159,13 @@ export function Pp({
   useEffect(() => {
     if (!coords) return;
     window.addEventListener("scroll", closeTooltip, true);
+    window.addEventListener("wheel", closeTooltip, { passive: true });
+    window.addEventListener("touchmove", closeTooltip, { passive: true });
     window.addEventListener("resize", closeTooltip);
     return () => {
       window.removeEventListener("scroll", closeTooltip, true);
+      window.removeEventListener("wheel", closeTooltip);
+      window.removeEventListener("touchmove", closeTooltip);
       window.removeEventListener("resize", closeTooltip);
     };
   }, [coords, closeTooltip]);

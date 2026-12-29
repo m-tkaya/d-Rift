@@ -585,7 +585,7 @@ export function PlayerIntelligenceView({
       ourVal: ourPl.avg_control_wards,
       oppVal: oppPl.avg_control_wards,
       baseVal: roleBase.avg_control_wards,
-      fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(1)}/g` : "—"),
+      fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(1)}/game` : "—"),
     },
     {
       label: t(locale, "metric_wards_cleared"),
@@ -625,7 +625,7 @@ export function PlayerIntelligenceView({
       oppVal: oppPl.avg_early_deaths_14m,
       baseVal: roleBase.avg_early_deaths_14m,
       lowerIsBetter: true,
-      fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(2)}/g` : "—"),
+      fmt: (v) => (v !== null && v !== undefined ? `${v.toFixed(2)}/game` : "—"),
     },
     {
       label: t(locale, "metric_kp"),
@@ -796,7 +796,7 @@ export function PlayerIntelligenceView({
   const oppTopChamp = oppPl.pool[0]?.champion;
 
   return (
-    <div className="space-y-7 min-w-0 max-w-full">
+    <div className="space-y-7 min-w-0 max-w-full overflow-x-hidden">
       {/* Header + Mode Switcher */}
       <div className="flex flex-wrap items-end justify-between gap-4 min-w-0">
         <div className="max-w-2xl min-w-0">
@@ -1344,7 +1344,7 @@ export function PlayerIntelligenceView({
                 <option value="avg_gd14">{t(locale, "sort_by_label")}: GD@14m</option>
                 <option value="avg_gpm">{t(locale, "sort_by_label")}: GPM</option>
                 <option value="avg_cs_per_min">{t(locale, "sort_by_label")}: CS/Min</option>
-                <option value="avg_control_wards">{t(locale, "sort_by_label")}: Ctrl Wards/g</option>
+                <option value="avg_control_wards">{t(locale, "sort_by_label")}: Ctrl Wards/game</option>
                 <option value="avg_solo_kills">{t(locale, "sort_by_label")}: Solo Kills/g</option>
                 <option value="avg_kp">{t(locale, "sort_by_label")}: KP%</option>
                 <option value="avg_kda">{t(locale, "sort_by_label")}: KDA</option>
@@ -1807,7 +1807,7 @@ export function PlayerIntelligenceView({
                         >
                           {ev.event}{" "}
                           <span className="text-[10.5px] text-[#8E8E99]">
-                            {ev.games} games · {Math.round(ev.wr * 100)}%
+                            {ev.games} {ev.games === 1 ? "game" : "games"} · {Math.round(ev.wr * 100)}%
                           </span>
                         </button>
                       );

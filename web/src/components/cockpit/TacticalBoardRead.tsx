@@ -488,7 +488,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                             <span className={winSide === "ours" ? "text-[#7DD3FC]" : "text-[#E2E8F0]"}>
                               {cmRow.ours.toFixed(1)}
                             </span>
-                            <span className="text-white/25 mx-0.5">/</span>
+                            <span className="text-white/35 mx-1 text-[8.5px]">vs</span>
                             <span className={winSide === "opp" ? "text-[#FDA4AF]" : "text-[#94A3B8]"}>
                               {cmRow.opp.toFixed(1)}
                             </span>

@@ -457,7 +457,7 @@ export const ChampionGrid = memo(function ChampionGrid({
               title={tipText}
               className={`tactical-btn group relative flex flex-col items-center gap-1 rounded-xl border p-1.5 cursor-pointer disabled:cursor-not-allowed ${
                 isUnavail
-                  ? "border-transparent opacity-25"
+                  ? "border-transparent opacity-45 grayscale-[55%]"
                   : "border-transparent hover:border-[#1D4ED8]/40 hover:bg-[#EFF6FF] hover:-translate-y-0.5"
               }`}
             >

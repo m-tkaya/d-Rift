@@ -624,7 +624,7 @@ export function DraftCockpitView({
       unavailable,
       comfortSlider,
       model,
-      limit: activeSlot.type === "pick" ? 24 : 16,
+      limit: activeSlot.type === "pick" ? 24 : 32,
       locale,
     });
   }, [
@@ -1238,8 +1238,8 @@ export function DraftCockpitView({
         oppLineup,
         bannedOrBurned: new Set([...ourBans, ...oppBans, ...burnedSet]),
         unavailable,
-      }),
-    [oppTeam, oppLineup, ourBans, oppBans, burnedSet, unavailable]
+      }).filter((alert) => (oppRoleRes.openRoleProbs[alert.role] ?? 1) >= 0.35),
+    [oppTeam, oppLineup, ourBans, oppBans, burnedSet, unavailable, oppRoleRes.openRoleProbs]
   );
 
   const winCondition = useMemo(
@@ -2494,7 +2494,7 @@ export function DraftCockpitView({
                     <span className="rounded bg-white/10 px-1.5 py-px text-[10px] font-semibold text-[#6EE7B7] shrink-0">
                       {lastAiMove.categoryLabel}
                     </span>
-                    <span className="text-[#A1A1AA] truncate hidden md:inline">— {lastAiMove.reason}</span>
+                    <span className="text-[#A1A1AA] truncate hidden md:inline"> — {lastAiMove.reason}</span>
                   </span>
                 ) : (
                   <span className="text-[#A1A1AA] truncate">
@@ -3237,7 +3237,7 @@ export function DraftCockpitView({
                 <span>{fiveAxis.synergyAudit.ours.highlights[0]}</span>
               </span>
             )}
-            {fiveAxis.redFlags.slice(0, 2).map((rf) => (
+            {fiveAxis.redFlags.slice(0, 3).map((rf) => (
               <span
                 key={`${rf.side}-${rf.label}`}
                 className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/14 px-2 py-0.5 text-[10.5px] font-semibold text-amber-200"
@@ -3552,19 +3552,25 @@ export function DraftCockpitView({
         const grubsPct = Math.round(liveMacro.grubsProb * 100);
         const drakePct = Math.round(liveMacro.drakeProb * 100);
         const fbPct = Math.round((oppTeam.macro.first_blood?.rate ?? 0.5) * 100);
-        const isS16 = oppTeam.has_2026 !== false;
+        // When either team is active 2026 Patch 16.x, coach timers follow Season 16 (0:55 / 2:35 ward / 8:00 Grubs);
+        // only fall back to Season 15 (1:30 / 3:15 / 6:00) when BOTH teams are 2025 historical rosters.
+        const isS16 = ourTeam.has_2026 !== false || oppTeam.has_2026 !== false;
         const grubsTimer = isS16 ? "8:00" : "6:00";
-        const gankLaneLabel = liveMacro.primaryGankLane
-          ? roleLabel(liveMacro.primaryGankLane, locale)
+        const effectiveGankLane =
+          liveMacro.draftGankRead?.status === "pivots_from_hist"
+            ? liveMacro.draftGankRead.targetLane
+            : liveMacro.primaryGankLane;
+        const gankLaneLabel = effectiveGankLane
+          ? roleLabel(effectiveGankLane, locale)
           : topStartPct >= 55
             ? "BOT"
             : "TOP";
         const wardAction =
-          liveMacro.primaryGankLane === "bot" || (!liveMacro.primaryGankLane && topStartPct >= 55)
+          effectiveGankLane === "bot" || (!effectiveGankLane && topStartPct >= 55)
             ? isS16
               ? "Ward BOT 2:35"
               : "Ward BOT 3:15"
-            : liveMacro.primaryGankLane === "top" || (!liveMacro.primaryGankLane && topStartPct <= 45)
+            : effectiveGankLane === "top" || (!effectiveGankLane && topStartPct <= 45)
               ? isS16
                 ? "Ward TOP 2:35"
                 : "Ward TOP 3:15"
@@ -3572,6 +3578,7 @@ export function DraftCockpitView({
                 ? "Ward MID 2:25"
                 : "Ward MID 3:00";
         const isLockedJgl = Boolean(liveMacro.conditionedOnJungler);
+        const hasAnyPicks = ourPicks.length + oppPicks.length > 0;
         const hasLiveBoard = liveMapPressure.ready;
         const gd14Pct =
           liveMacro.gd14LeadProb !== undefined ? Math.round(liveMacro.gd14LeadProb * 100) : null;
@@ -3631,7 +3638,7 @@ export function DraftCockpitView({
                   <span>
                     {isLockedJgl
                       ? `Live Macro · ${liveMacro.conditionedOnJungler} Locked (${oppMapSide === "blue" ? "Blue" : "Red"}, ${liveMacro.junglerSampleN} games)`
-                      : hasLiveBoard
+                      : hasLiveBoard || hasAnyPicks
                         ? `Live Macro · Live Draft Read (${oppTeam.team_name} ${oppMapSide === "blue" ? "Blue" : "Red"})`
                         : `Live Macro · Pre-Draft (${oppTeam.team_name} ${oppMapSide === "blue" ? "Blue" : "Red"})`}
                   </span>
@@ -3677,28 +3684,43 @@ export function DraftCockpitView({
 
             {/* 4 Structured Pick-Responsive Macro Tiles (Zero Floating / Cramped Objective Text!) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2 tabular-nums">
-              {/* Tile 1: 0-4m Jungle Pathing + Season-Accurate Ward Call */}
+              {/* Tile 1: 0-4m Jungle Pathing + Draft-Aware 1st Gank + Season-Accurate Ward Call */}
               <button
                 type="button"
-                onClick={() => setIntelOpenReq({ nonce: Date.now(), tab: "comp" })}
+                onClick={jumpToBoardOrMap}
+                title={
+                  liveMacro.draftGankRead
+                    ? `${liveMacro.draftGankRead.detail}${liveMacro.draftGankRead.ourJglNote ? ` ${liveMacro.draftGankRead.ourJglNote}.` : ""}`
+                    : undefined
+                }
                 className={`text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer space-y-1 ${tileBgCls}`}
               >
                 <div className="flex items-center justify-between gap-1.5">
                   <span className={`font-mono text-[9.5px] font-bold uppercase tracking-wider ${mutedCls}`}>
-                    0–4m Jungle Path
+                    {liveMacro.draftGankRead?.status === "pivots_from_hist"
+                      ? `Draft Shift → ${gankLaneLabel}`
+                      : "0–4m Jungle Path"}
                   </span>
                   <span
                     className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${
-                      isLockedJgl
-                        ? "border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#7DD3FC]"
-                        : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
+                      liveMacro.draftGankRead?.status === "pivots_from_hist"
+                        ? isLockedJgl
+                          ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
+                          : "border-amber-300 bg-amber-50 text-amber-800"
+                        : isLockedJgl
+                          ? "border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#7DD3FC]"
+                          : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
                     }`}
                   >
                     {wardAction}
                   </span>
                 </div>
                 <div className={`text-[11px] font-semibold truncate ${strongCls}`}>
-                  {oppJglName} {topStartPct}% Top → 1st {gankLaneLabel}
+                  {liveMacro.draftGankRead?.status === "pivots_from_hist"
+                    ? `Hist ${topStartPct}% Top · Draft → ${gankLaneLabel}`
+                    : liveMacro.draftGankRead?.status === "confirms_hist"
+                      ? `${oppJglName} ${topStartPct}% Top → ${gankLaneLabel} (Draft✓)`
+                      : `${oppJglName} ${topStartPct}% Top → 1st ${gankLaneLabel} (Hist)`}
                 </div>
               </button>
 

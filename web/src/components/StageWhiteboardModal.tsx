@@ -189,9 +189,9 @@ export function StageWhiteboardModal({
       .filter(Boolean)
       .map((p) => p.player_name)
   );
-  const filteredProtects = ourTeam.protect_our_picks.filter(
-    (p) => activeStarterNames.has(p.player_name) && p.player_wr >= 0.5
-  );
+  const filteredProtects = [...ourTeam.protect_our_picks]
+    .filter((p) => activeStarterNames.has(p.player_name) && p.player_wr >= 0.5)
+    .sort((a, b) => b.ban_against_rate - a.ban_against_rate);
   const protectPicks = filteredProtects.slice(0, 4);
 
   const handleAddRule = (e: React.FormEvent) => {

@@ -191,13 +191,13 @@ export const PickColumn = memo(function PickColumn({
       <div className="p-3.5 space-y-2.5 flex-1 flex flex-col">
         {/* Header */}
         <div
-          className={`flex items-center justify-between gap-2 pb-2 border-b border-[#EEF0F4] ${
+          className={`flex items-center justify-between gap-1.5 pb-2 border-b border-[#EEF0F4] ${
             isOpp ? "flex-row-reverse" : ""
           }`}
         >
-          <div className={`flex items-center gap-2 min-w-0 ${isOpp ? "flex-row-reverse" : ""}`}>
+          <div className={`flex items-center gap-1.5 min-w-0 ${isOpp ? "flex-row-reverse" : ""}`}>
             <TeamCrest name={team.team_name} region={team.explorer.region} size="xs" />
-            <span className="truncate font-broadcast text-[17px] font-extrabold uppercase tracking-tight text-[#0F172A]">
+            <span className="truncate font-broadcast text-[15px] font-extrabold uppercase tracking-tight text-[#0F172A]">
               {team.team_name}
             </span>
             <SideBadge side={mapSide} locale={locale} />

@@ -280,7 +280,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                             <div className="break-words font-mono text-[9.5px] text-[#475569] tabular-nums">
                               {ctr.ourPlayerName} ({roleLabel(ctr.role, locale)}) ·{" "}
                               {ctr.ourPlayerGames > 0
-                                ? `${ctr.ourPlayerGames} games · ${ctr.ourPlayerWrPct}%`
+                                ? `${ctr.ourPlayerGames} ${ctr.ourPlayerGames === 1 ? "game" : "games"} · ${ctr.ourPlayerWrPct}%`
                                 : "Meta counter (0 games)"}
                             </div>
                           </div>
@@ -381,7 +381,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                             <div className="break-words font-mono text-[9.5px] text-[#475569] tabular-nums">
                               {th.oppPlayerName} ({roleLabel(th.partnerRole, locale)})
                               {th.oppPlayerGames > 0
-                                ? ` · ${th.oppPlayerGames} games · ${th.oppPlayerWrPct}%`
+                                ? ` · ${th.oppPlayerGames} ${th.oppPlayerGames === 1 ? "game" : "games"} · ${th.oppPlayerWrPct}%`
                                 : ""}
                             </div>
                           </div>
