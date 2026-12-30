@@ -333,4 +333,32 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(pickerDrawer).not.toContainText(/\b\d+g\b/);
     await expect(pickerDrawer).not.toContainText("Nasus");
   });
+
+  test("41. Audit F-08/F-21: Optimal Spend strategy survives F5 reload via sessionStorage and Bo3 Reality Check uses G3 (never G3-5)", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "plan");
+
+    const optBtn = page.getByRole("button", { name: /Optimal Spend/i });
+    await optBtn.click();
+    await expect(optBtn).toHaveAttribute("aria-pressed", "true");
+    const firstRowBefore = await page.getByTestId("bo5-lane-row").first().innerText();
+
+    // Reload page (F5) -> Optimal Spend strategy and board must persist
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("button", { name: /Optimal Spend/i })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    const firstRowAfter = await page.getByTestId("bo5-lane-row").first().innerText();
+    expect(firstRowAfter).toBe(firstRowBefore);
+
+    // F-21: Bo3 Deep-Series Reality Check must display G3: and never stale G3-5:
+    await gotoWorkspace(page, "bo3");
+    await page.getByTestId("bo5-tab-sim").click();
+    const decayCard = page.getByTestId("bo5-deep-series-decay");
+    await expect(decayCard).toBeVisible();
+    await expect(decayCard).toContainText("G3:");
+    await expect(decayCard).not.toContainText("G3–5:");
+  });
 });

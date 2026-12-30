@@ -70,6 +70,7 @@ import {
   computeRolePriorityAdvisor,
   computeTwoPlyCounterReply,
   findDeniedOpponentFallbacks,
+  findMirrorPlayers,
   formatDraftReviewMarkdown,
   getCoachFocusLabel,
   getTeamScrimIntel,
@@ -142,6 +143,14 @@ export interface DraftCockpitViewProps {
   schedule: DraftTurnSlot[];
   actions: string[];
   setActions: React.Dispatch<React.SetStateAction<string[]>>;
+  undoStack?: string[][];
+  setUndoStack?: React.Dispatch<React.SetStateAction<string[][]>>;
+  redoStack?: string[][];
+  setRedoStack?: React.Dispatch<React.SetStateAction<string[][]>>;
+  coachFocus?: CoachDraftFocus;
+  setCoachFocus?: React.Dispatch<React.SetStateAction<CoachDraftFocus>>;
+  aiRankMode?: "policy" | "ev";
+  setAiRankMode?: React.Dispatch<React.SetStateAction<"policy" | "ev">>;
   ourRoleOverrides?: Partial<Record<string, Role>>;
   setOurRoleOverrides?: React.Dispatch<React.SetStateAction<Partial<Record<string, Role>>>>;
   oppRoleOverrides?: Partial<Record<string, Role>>;
@@ -227,6 +236,14 @@ export function DraftCockpitView({
   schedule,
   actions,
   setActions,
+  undoStack: externalUndoStack,
+  setUndoStack: externalSetUndoStack,
+  redoStack: externalRedoStack,
+  setRedoStack: externalSetRedoStack,
+  coachFocus: externalCoachFocus,
+  setCoachFocus: externalSetCoachFocus,
+  aiRankMode: externalAiRankMode,
+  setAiRankMode: externalSetAiRankMode,
   ourRoleOverrides: externalOurRoleOverrides,
   setOurRoleOverrides: externalSetOurRoleOverrides,
   oppRoleOverrides: externalOppRoleOverrides,
@@ -274,8 +291,12 @@ export function DraftCockpitView({
   const [coachFilter, setCoachFilter] = useState<CoachGridFilter>("all");
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number | null>(null);
   const [slotOrderMode, setSlotOrderMode] = useState<"pick" | "lane">("lane");
-  const [undoStack, setUndoStack] = useState<string[][]>([]);
-  const [redoStack, setRedoStack] = useState<string[][]>([]);
+  const [localUndoStack, setLocalUndoStack] = useState<string[][]>([]);
+  const [localRedoStack, setLocalRedoStack] = useState<string[][]>([]);
+  const undoStack = externalUndoStack ?? localUndoStack;
+  const setUndoStack = externalSetUndoStack ?? setLocalUndoStack;
+  const redoStack = externalRedoStack ?? localRedoStack;
+  const setRedoStack = externalSetRedoStack ?? setLocalRedoStack;
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchLockGuardUntilRef = useRef<number>(0);
   const [clockResetNonce, setClockResetNonce] = useState(0);
@@ -295,7 +316,9 @@ export function DraftCockpitView({
   const [compareLeft, setCompareLeft] = useState<DraftBranchId | "live">("A");
   const [compareRight, setCompareRight] = useState<DraftBranchId | "live">("live");
   const [auditOpen, setAuditOpen] = useState(initialAuditOpen);
-  const [aiRankMode, setAiRankMode] = useState<"policy" | "ev">("policy");
+  const [localAiRankMode, setLocalAiRankMode] = useState<"policy" | "ev">("policy");
+  const aiRankMode = externalAiRankMode ?? localAiRankMode;
+  const setAiRankMode = externalSetAiRankMode ?? setLocalAiRankMode;
   const [gridSortMode, setGridSortMode] = useState<GridSortMode>("patch");
   const [intelOpenReq, setIntelOpenReq] = useState<{
     nonce: number;
@@ -304,7 +327,9 @@ export function DraftCockpitView({
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [scrimPanelOpen, setScrimPanelOpen] = useState(false);
   const [scenarioBarOpen, setScenarioBarOpen] = useState(false);
-  const [coachFocus, setCoachFocus] = useState<CoachDraftFocus>("balanced");
+  const [localCoachFocus, setLocalCoachFocus] = useState<CoachDraftFocus>("balanced");
+  const coachFocus = externalCoachFocus ?? localCoachFocus;
+  const setCoachFocus = externalSetCoachFocus ?? setLocalCoachFocus;
   const [aiStrategy, setAiStrategy] = useState<AiOpponentStrategy>("team_dna");
   const [aiVarietySeed, setAiVarietySeed] = useState<number>(0);
   const [focusedOppChamp, setFocusedOppChamp] = useState<string | null>(null);
@@ -339,7 +364,16 @@ export function DraftCockpitView({
     if (initialAuditOpen) setAuditOpen(true);
   }, [initialAuditOpen, activeReplayGame]);
 
+  const matchGameKey = `${ourTeam.team_id}:${oppTeam.team_id}:${gameNumber}`;
+  const prevMatchGameKeyRef = useRef<string>(matchGameKey);
+  const hasExternalBranchesRef = useRef<boolean>(Boolean(externalBranches));
+  hasExternalBranchesRef.current = Boolean(externalBranches);
+
   useEffect(() => {
+    // Only reset live board state when matchup or gameNumber ACTUALLY changes —
+    // never on tab-return remount or when saving Draft Branches A/B/C!
+    if (prevMatchGameKeyRef.current === matchGameKey) return;
+    prevMatchGameKeyRef.current = matchGameKey;
     toast.dismiss("branch-load");
     setLastAiMove(null);
     setFocusedOppChamp(null);
@@ -348,13 +382,13 @@ export function DraftCockpitView({
     setUndoStack([]);
     setRedoStack([]);
     setCoachFilter("all");
-    if (!externalBranches) {
+    if (!hasExternalBranchesRef.current) {
       setLocalBranches({});
       setLocalBranchNames({ A: "", B: "", C: "" });
     }
     setCompareLeft("A");
     setCompareRight("live");
-  }, [ourTeam.team_id, oppTeam.team_id, gameNumber, externalBranches, setOurRoleOverrides, setOppRoleOverrides]);
+  }, [matchGameKey, setOurRoleOverrides, setOppRoleOverrides, setUndoStack, setRedoStack]);
 
   useEffect(() => {
     if (activeReplayGame) {
@@ -1803,6 +1837,7 @@ export function DraftCockpitView({
         onToggleAutoOpponent?.(false);
       }
 
+      setUndoStack((prev) => [...prev.slice(-29), prevActions]);
       setRedoStack([]);
       setLastAiMove(null);
       setActions(snap.actions.slice());
@@ -2461,12 +2496,34 @@ export function DraftCockpitView({
         </div>
       )}
 
+      {(() => {
+        const mirrorList = findMirrorPlayers(ourLineup, oppLineup);
+        if (mirrorList.length === 0) return null;
+        return (
+          <div
+            role="note"
+            data-testid="mirror-player-warning"
+            className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-1.5 text-[11.5px] text-amber-200"
+          >
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span>
+              <strong>Cross-Era Roster Overlap:</strong>{" "}
+              {mirrorList.map((m) => `${m.playerName} (${roleLabel(m.ourRole, locale)})`).join(", ")}{" "}
+              appears on both active rosters across different splits — interpret lane matchups accordingly.
+            </span>
+          </div>
+        );
+      })()}
+
       {/* Compact Unified Status Ribbon: AI Opponent (2-Ply) + Active Tactical Focus/Scenario + Collapsed Pinned Coach Notes */}
       {((autoOpponent && !activeReplayGame) ||
         (relevantCoachNotes.length > 0 && !notesPanelOpen) ||
         (!scenarioBarOpen && activeScenarioCount > 0)) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.09] bg-[#0B101C]/90 px-3 py-1.5 text-[11.5px]">
-          <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+        <div
+          data-testid="cockpit-status-ribbon"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.09] bg-[#0B101C]/90 px-3 py-2 sm:py-1.5 text-[11.5px]"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 basis-full sm:basis-auto">
             {autoOpponent && !activeReplayGame && (
               <>
                 <span
@@ -2479,7 +2536,7 @@ export function DraftCockpitView({
                     : `AI · ${oppTeam.team_name} (Live Sim)`}
                 </span>
                 {lastAiMove ? (
-                  <span className="inline-flex items-center gap-1.5 text-[#D4D4D8] min-w-0 truncate">
+                  <span className="inline-flex flex-wrap items-center gap-1.5 text-[#D4D4D8] min-w-0">
                     <strong className="text-white shrink-0">
                       {lastAiMove.label} {lastAiMove.champion}
                     </strong>
@@ -2489,7 +2546,7 @@ export function DraftCockpitView({
                     <span className="text-[#A1A1AA] truncate hidden md:inline"> — {lastAiMove.reason}</span>
                   </span>
                 ) : (
-                  <span className="text-[#A1A1AA] truncate">
+                  <span className="text-[#A1A1AA] break-words sm:truncate">
                     You: {ourTeam.team_name} · AI: {oppTeam.team_name} (reacts to live board)
                   </span>
                 )}
@@ -2560,7 +2617,7 @@ export function DraftCockpitView({
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0">
             {autoOpponent && !activeReplayGame && (
               <button
                 type="button"
@@ -2569,7 +2626,7 @@ export function DraftCockpitView({
                   setAiVarietySeed((prev) => (prev > 0 ? 0 : ((Date.now() % 997) + 1)))
                 }
                 title="Switch between deterministic sparring (exact repeatable opponent) and realistic near-tie draft variety across games."
-                className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold cursor-pointer ${
+                className={`rounded-md border px-2 py-1 sm:py-0.5 font-mono text-[10px] font-semibold cursor-pointer ${
                   aiVarietySeed > 0
                     ? "border-emerald-400/50 bg-emerald-500/18 text-emerald-200"
                     : "border-white/[0.1] bg-white/[0.05] text-[#CBD5E1] hover:bg-white/12"
@@ -2582,7 +2639,7 @@ export function DraftCockpitView({
               <button
                 type="button"
                 onClick={() => onOpenTeamPicker("opp")}
-                className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] font-medium text-[#E4E4E7] hover:bg-white/12 cursor-pointer"
+                className="rounded-md bg-white/[0.06] px-2 py-1 sm:py-0.5 text-[10.5px] font-medium text-[#E4E4E7] hover:bg-white/12 cursor-pointer"
               >
                 Switch AI
               </button>
@@ -2591,7 +2648,7 @@ export function DraftCockpitView({
               <button
                 type="button"
                 onClick={() => onToggleAutoOpponent?.(false)}
-                className="text-[10.5px] font-medium text-[#A1A1AA] hover:text-white cursor-pointer"
+                className="rounded-md px-2 py-1 sm:px-1 sm:py-0.5 text-[10.5px] font-medium text-[#A1A1AA] hover:text-white cursor-pointer"
               >
                 Pause AI
               </button>
@@ -2600,7 +2657,7 @@ export function DraftCockpitView({
               <button
                 type="button"
                 onClick={() => setNotesPanelOpen(true)}
-                className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] font-medium text-[#D4D4D8] hover:bg-white/12 cursor-pointer"
+                className="rounded-md bg-white/[0.06] px-2 py-1 sm:py-0.5 text-[10.5px] font-medium text-[#D4D4D8] hover:bg-white/12 cursor-pointer"
               >
                 Manage Notes
               </button>

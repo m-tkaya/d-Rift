@@ -141,9 +141,10 @@ export function PlayerIntelligenceView({
   } | null>(null);
   const [loadingGlobal, setLoadingGlobal] = useState(false);
 
-  // Per-Player Inline Season & Tournament Split Filter (powered by 1,697-game GRID corpus!)
+  // Per-Player Inline Season, Tournament & Role-Scope Filter (powered by 1,697-game GRID corpus!)
   const [playerSeasonFilter, setPlayerSeasonFilter] = useState<"all" | "2026" | "2025">("all");
   const [playerEventFilter, setPlayerEventFilter] = useState<string>("ALL");
+  const [includeOffRoleFilm, setIncludeOffRoleFilm] = useState<boolean>(false);
 
   // Champion Counter & 2v2 Matrix state
   const [matrixQuery, setMatrixQuery] = useState("");
@@ -187,13 +188,16 @@ export function PlayerIntelligenceView({
 
   // Ensure full 1,697-game match corpus loads whenever inspecting a single player dossier
   useEffect(() => {
+    setIncludeOffRoleFilm(false);
     if (inspectedGlobal) {
       onEnsureFilmLoaded?.();
     }
   }, [inspectedGlobal, onEnsureFilmLoaded]);
 
   // Compute live tournament splits & tournament-filtered champion pool for `inspectedGlobal`
-  // Strictly scope by `teamId` first so transferred players (e.g. Berserker LYON vs 2025 DNF) never mix old-team rows into current-team KPIs!
+  // Strictly scope by `teamId` first (so transferred players never mix old-team rows) AND
+  // default-scope by primary `role` (so off-role cameos like Malrang Support / Teddy Support never
+  // create Header !== Table mismatches unless the coach opts into "+N off-role").
   const inspectedPlayerFilm = useMemo(() => {
     if (!inspectedGlobal || filmMatches.length === 0) return null;
     const teamScopedById = filterFilmPerspectiveRows(filmMatches, {
@@ -207,10 +211,20 @@ export function PlayerIntelligenceView({
             playerName: inspectedGlobal.player.player_name,
             teamId: inspectedGlobal.team.team_id,
           });
-    // Strictly scope by teamId — never fall back to unscoped playerId so transferred players
-    // (e.g. Berserker 2025 DNF -> 2026 LYON, Dhokla 2025 100T -> 2026 LYON) never leak prior-team film!
-    const rows = teamScopedByName;
-    if (rows.length === 0) return null;
+    if (teamScopedByName.length === 0) return null;
+
+    const primaryRole = inspectedGlobal.player.role;
+    const offRoleGames = teamScopedByName.filter(
+      (r) =>
+        (playerSeasonFilter === "all" || r.match.date.startsWith(playerSeasonFilter)) &&
+        r.focalPlayer &&
+        r.focalPlayer.role !== primaryRole
+    ).length;
+    const primaryRoleRows = teamScopedByName.filter(
+      (r) => !r.focalPlayer || r.focalPlayer.role === primaryRole
+    );
+    const rows =
+      includeOffRoleFilm || primaryRoleRows.length === 0 ? teamScopedByName : primaryRoleRows;
 
     let n2026 = 0;
     let n2025 = 0;
@@ -259,6 +273,10 @@ export function PlayerIntelligenceView({
     let totK = 0;
     let totD = 0;
     let totA = 0;
+    let totCsm = 0;
+    let totCtrl = 0;
+    let totVisM = 0;
+    let totSoloK = 0;
     const allGds: number[] = [];
 
     for (const r of scopedRows) {
@@ -271,6 +289,10 @@ export function PlayerIntelligenceView({
       if (fp.gd14 !== null) allGds.push(fp.gd14);
 
       const durMin = Math.max(10, r.match.durationSec / 60);
+      totCsm += fp.cs / durMin;
+      totCtrl += fp.controlWards;
+      totVisM += fp.visionScore / durMin;
+      totSoloK += fp.soloKills;
       const cur = champMap.get(fp.champion) ?? {
         games: 0,
         wins: 0,
@@ -310,8 +332,10 @@ export function PlayerIntelligenceView({
       }))
       .sort((a, b) => b.games - a.games || b.wr - a.wr);
 
+    const gN = Math.max(1, scopedRows.length);
     return {
       totalGamesAll: rows.length,
+      offRoleGames,
       n2026,
       n2025,
       tournaments,
@@ -319,11 +343,20 @@ export function PlayerIntelligenceView({
       scopedWins: totW,
       scopedWr: scopedRows.length > 0 ? totW / scopedRows.length : 0,
       scopedKda: Number(((totK + totA) / Math.max(1, totD)).toFixed(2)),
+      scopedAvgKills: Number((totK / gN).toFixed(1)),
+      scopedAvgDeaths: Number((totD / gN).toFixed(1)),
+      scopedAvgAssists: Number((totA / gN).toFixed(1)),
       scopedGd14:
         allGds.length > 0 ? Math.round(allGds.reduce((s, x) => s + x, 0) / allGds.length) : null,
+      scopedAvgCsm: Number((totCsm / gN).toFixed(1)),
+      scopedAvgControlWards: Number((totCtrl / gN).toFixed(1)),
+      scopedAvgVisionPerMin: Number((totVisM / gN).toFixed(2)),
+      scopedAvgSoloKills: Number((totSoloK / gN).toFixed(2)),
+      scopedComfortGe3: poolRows.filter((p) => p.games >= 3).length,
+      scopedDistinct: poolRows.length,
       poolRows,
     };
-  }, [inspectedGlobal, filmMatches, playerSeasonFilter, playerEventFilter]);
+  }, [inspectedGlobal, filmMatches, playerSeasonFilter, playerEventFilter, includeOffRoleFilm]);
 
   const ourPl = ourLineup[selectedRole];
   const oppPl = oppLineup[selectedRole];
@@ -1598,36 +1631,99 @@ export function PlayerIntelligenceView({
           </button>
 
           <div className="bento-card rounded-[26px] p-5 space-y-5">
+            {(() => {
+              const useScopedFilm =
+                filmMode === "full_corpus" &&
+                inspectedPlayerFilm !== null &&
+                inspectedPlayerFilm.scopedGames > 0;
+              const isCustomFilmSlice =
+                useScopedFilm &&
+                (playerEventFilter !== "ALL" ||
+                  playerSeasonFilter !== (inspectedGlobal.team.has_2026 ? "2026" : "2025"));
+              const hdrEraLabel = useScopedFilm
+                ? playerEventFilter !== "ALL"
+                  ? playerEventFilter
+                  : playerSeasonFilter === "all"
+                    ? inspectedPlayerFilm.n2025 > 0 && inspectedPlayerFilm.n2026 > 0
+                      ? "All Splits (2025–2026)"
+                      : inspectedGlobal.team.active_era_label
+                    : `${playerSeasonFilter} Season`
+                : inspectedGlobal.team.active_era_label;
+              const hdrWr = useScopedFilm
+                ? inspectedPlayerFilm.scopedWr
+                : inspectedGlobal.player.win_rate;
+              const hdrWins = useScopedFilm
+                ? inspectedPlayerFilm.scopedWins
+                : inspectedGlobal.player.wins;
+              const hdrGames = useScopedFilm
+                ? inspectedPlayerFilm.scopedGames
+                : inspectedGlobal.player.games;
+              const hdrKda = useScopedFilm
+                ? inspectedPlayerFilm.scopedKda
+                : inspectedGlobal.player.avg_kda;
+              const hdrK = useScopedFilm
+                ? inspectedPlayerFilm.scopedAvgKills
+                : inspectedGlobal.player.avg_kills;
+              const hdrD = useScopedFilm
+                ? inspectedPlayerFilm.scopedAvgDeaths
+                : inspectedGlobal.player.avg_deaths;
+              const hdrA = useScopedFilm
+                ? inspectedPlayerFilm.scopedAvgAssists
+                : inspectedGlobal.player.avg_assists;
+              const hdrGd14 = useScopedFilm
+                ? inspectedPlayerFilm.scopedGd14
+                : inspectedGlobal.player.avg_gd14;
+              const hdrCsm = useScopedFilm
+                ? inspectedPlayerFilm.scopedAvgCsm
+                : inspectedGlobal.player.avg_cs_per_min;
+              const kpiCtrlWards = useScopedFilm
+                ? `${inspectedPlayerFilm.scopedAvgControlWards.toFixed(1)}/g`
+                : inspectedGlobal.player.avg_control_wards !== null &&
+                    inspectedGlobal.player.avg_control_wards !== undefined
+                  ? `${inspectedGlobal.player.avg_control_wards.toFixed(1)}/g`
+                  : "—";
+              const kpiSoloKills = useScopedFilm
+                ? `${inspectedPlayerFilm.scopedAvgSoloKills.toFixed(2)}/g`
+                : `${inspectedGlobal.player.avg_solo_kills?.toFixed(2) ?? "—"} / ${inspectedGlobal.player.avg_solo_deaths?.toFixed(2) ?? "—"}`;
+              const kpiVisPerMin = useScopedFilm
+                ? inspectedPlayerFilm.scopedAvgVisionPerMin.toFixed(2)
+                : (inspectedGlobal.player.avg_vision_per_min?.toFixed(2) ?? "—");
+              const eraSuffix = isCustomFilmSlice ? " (Era)" : "";
+              return (
+              <>
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#38BDF8]">
                   {roleLabel(inspectedGlobal.player.role, locale)} · {inspectedGlobal.team.team_name} ·{" "}
-                  {inspectedGlobal.team.active_era_label}
+                  {hdrEraLabel}
                 </div>
                 <h2 className="mt-1 font-display text-[34px] font-semibold uppercase text-[#F6F5F1] leading-none">
                   {inspectedGlobal.player.player_name}
                 </h2>
               </div>
-              <div className="flex flex-wrap gap-2 font-mono text-[11px] tabular-nums">
+              <div
+                data-testid="player-dossier-header-kpis"
+                className="flex flex-wrap gap-2 font-mono text-[11px] tabular-nums"
+              >
                 <span className="luxury-card rounded-lg px-3 py-1.5">
-                  WR <strong className="text-[#34D399]">{Math.round(inspectedGlobal.player.win_rate * 100)}%</strong> (
-                  {inspectedGlobal.player.wins}–{inspectedGlobal.player.games - inspectedGlobal.player.wins})
+                  WR <strong className="text-[#34D399]">{Math.round(hdrWr * 100)}%</strong> (
+                  {hdrWins}–{hdrGames - hdrWins})
                 </span>
                 <span className="luxury-card rounded-lg px-3 py-1.5">
-                  KDA <strong className="text-[#7DD3FC]">{inspectedGlobal.player.avg_kda?.toFixed(2) ?? "—"}</strong> (
-                  {inspectedGlobal.player.avg_kills}/{inspectedGlobal.player.avg_deaths}/{inspectedGlobal.player.avg_assists})
+                  KDA <strong className="text-[#7DD3FC]">{hdrKda?.toFixed(2) ?? "—"}</strong> (
+                  {hdrK}/{hdrD}/{hdrA})
                 </span>
                 <span className="luxury-card rounded-lg px-3 py-1.5">
                   GD@14m{" "}
                   <strong
-                    className={(inspectedGlobal.player.avg_gd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}
+                    className={(hdrGd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}
                   >
-                    {fmtVal(inspectedGlobal.player.avg_gd14, "g", true)}
+                    {fmtVal(hdrGd14, "g", true)}
                   </strong>
                 </span>
                 <span className="luxury-card rounded-lg px-3 py-1.5">
-                  GPM <strong className="text-[#F6F5F1]">{inspectedGlobal.player.avg_gpm ?? "—"}</strong> · CS/m{" "}
-                  <strong className="text-[#7DD3FC]">{inspectedGlobal.player.avg_cs_per_min?.toFixed(1) ?? "—"}</strong>
+                  GPM{eraSuffix} <strong className="text-[#F6F5F1]">{inspectedGlobal.player.avg_gpm ?? "—"}</strong> · CS/m{" "}
+                  <strong className="text-[#7DD3FC]">{hdrCsm?.toFixed(1) ?? "—"}</strong>
                 </span>
               </div>
             </div>
@@ -1636,25 +1732,17 @@ export function PlayerIntelligenceView({
               {(
                 [
                   [
-                    t(locale, "metric_wards_cleared"),
+                    `${t(locale, "metric_wards_cleared")}${eraSuffix}`,
                     inspectedGlobal.player.avg_wards_cleared_per_min !== null &&
                     inspectedGlobal.player.avg_wards_cleared_per_min !== undefined
                       ? `${inspectedGlobal.player.avg_wards_cleared_per_min.toFixed(2)}/m`
                       : "—",
                   ],
-                  [t(locale, "metric_gold_pct"), fmtVal(inspectedGlobal.player.avg_gold_pct, "%")],
-                  [
-                    t(locale, "metric_ctrl_wards"),
-                    inspectedGlobal.player.avg_control_wards !== null && inspectedGlobal.player.avg_control_wards !== undefined
-                      ? `${inspectedGlobal.player.avg_control_wards.toFixed(1)}/g`
-                      : "—",
-                  ],
-                  [
-                    t(locale, "metric_solo_kills"),
-                    `${inspectedGlobal.player.avg_solo_kills?.toFixed(2) ?? "—"} / ${inspectedGlobal.player.avg_solo_deaths?.toFixed(2) ?? "—"}`,
-                  ],
-                  [t(locale, "metric_kp"), fmtVal(inspectedGlobal.player.avg_kp, "%")],
-                  [t(locale, "metric_vis_m"), inspectedGlobal.player.avg_vision_per_min?.toFixed(2) ?? "—"],
+                  [`${t(locale, "metric_gold_pct")}${eraSuffix}`, fmtVal(inspectedGlobal.player.avg_gold_pct, "%")],
+                  [t(locale, "metric_ctrl_wards"), kpiCtrlWards],
+                  [useScopedFilm ? "Solo Kills" : t(locale, "metric_solo_kills"), kpiSoloKills],
+                  [`${t(locale, "metric_kp")}${eraSuffix}`, fmtVal(inspectedGlobal.player.avg_kp, "%")],
+                  [t(locale, "metric_vis_m"), kpiVisPerMin],
                 ] as const
               ).map(([lbl, val]) => (
                 <div key={lbl} className="luxury-card rounded-lg p-3">
@@ -1663,6 +1751,9 @@ export function PlayerIntelligenceView({
                 </div>
               ))}
             </div>
+              </>
+              );
+            })()}
 
             <div className="space-y-4">
               {filmMode === "loading" && !inspectedPlayerFilm && (
@@ -1763,6 +1854,22 @@ export function PlayerIntelligenceView({
                           </button>
                         ))}
                       </div>
+                      {inspectedPlayerFilm.offRoleGames > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setIncludeOffRoleFilm((v) => !v)}
+                          title="Toggle off-role cameo games played on this roster"
+                          className={`rounded-lg border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold cursor-pointer ${
+                            includeOffRoleFilm
+                              ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
+                              : "border-white/15 bg-white/[0.04] text-[#94A3B8] hover:text-white"
+                          }`}
+                        >
+                          {includeOffRoleFilm
+                            ? `Showing +${inspectedPlayerFilm.offRoleGames} off-role`
+                            : `+${inspectedPlayerFilm.offRoleGames} off-role ${inspectedPlayerFilm.offRoleGames === 1 ? "game" : "games"} hidden`}
+                        </button>
+                      )}
                     </div>
 
                     <button
@@ -1869,7 +1976,15 @@ export function PlayerIntelligenceView({
                       ? `${playerEventFilter} — Champion Pool`
                       : "Complete Champion Pool & Match Receipts"
                   }
-                  subtitle={`${inspectedGlobal.player.comfort_count_ge3} comfort (3+ games) · ${inspectedGlobal.player.played_distinct} distinct champions · Click any champion for full matches & draft order`}
+                  subtitle={`${
+                    filmMode === "full_corpus" && inspectedPlayerFilm && inspectedPlayerFilm.scopedGames > 0
+                      ? inspectedPlayerFilm.scopedComfortGe3
+                      : inspectedGlobal.player.comfort_count_ge3
+                  } comfort (3+ games) · ${
+                    filmMode === "full_corpus" && inspectedPlayerFilm && inspectedPlayerFilm.scopedGames > 0
+                      ? inspectedPlayerFilm.scopedDistinct
+                      : inspectedGlobal.player.played_distinct
+                  } distinct champions · Click any champion for full matches & draft order`}
                 />
 
                 {filmMode === "full_corpus" &&

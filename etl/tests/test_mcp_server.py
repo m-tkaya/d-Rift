@@ -1164,6 +1164,158 @@ def test_mcp_v46_recency_outcome_validation_and_bo5_linter_hardening(mcp_server:
     assert len(dup_iss) == 1 and dup_iss[0]["game"] == 2
 
 
+def test_audit_f12_f13_mcp_outcome_structural_guard_and_lint_parity(
+    mcp_server: DRiftMcpServer,
+) -> None:
+    """
+    TDD regressions for F-12 & F-13:
+      - F-12: evaluate_draft_outcome applies structuralGuard (troll/Full-AD comps penalized heavily),
+              accepts burned_champions for Fearless burn stress, and returns 0.0pp on empty drafts.
+      - F-13: lint_bo5_plan emits structured DRIFT_UNKNOWN_CHAMPION (never crashes with isError:true),
+              normalizes JSON games[] role aliases (TOP/jgl/adc/sup), and catches Sejuani/Kalista/
+              Low-Engage/Low-Waveclear/Protect-Ban/Partial-Slot/Galio-Zero-Carry rules matching TS.
+    """
+    # F-12 (1): Troll Full-AD tankless vs real pro tank comp must be penalized well below 42% (structuralGuard active)
+    troll_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 801,
+            "method": "tools/call",
+            "params": {
+                "name": "evaluate_draft_outcome",
+                "arguments": {
+                    "our_team": "Cloud9 Kia",
+                    "opponent_team": "LYON",
+                    "our_map_side": "blue",
+                    "our_is_first_pick": True,
+                    "our_picks": ["Jayce", "Lee Sin", "Zed", "Caitlyn", "Pyke"],
+                    "opp_picks": ["K'Sante", "Sejuani", "Orianna", "Jinx", "Braum"],
+                    "burned_champions": ["Orianna", "Azir", "Ryze"],
+                },
+            },
+        }
+    )
+    assert troll_resp is not None and troll_resp["result"]["isError"] is False
+    troll_sc = troll_resp["result"]["structuredContent"]
+    assert troll_sc["projected_win_prob"] < 0.40, troll_sc
+    assert troll_sc["net_draft_edge_pp"] < -5.0, troll_sc
+
+    # F-12 (2): 5-Support troll comp must drop below 25% and stay symmetric under side swap
+    sup_a = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 802,
+            "method": "tools/call",
+            "params": {
+                "name": "evaluate_draft_outcome",
+                "arguments": {
+                    "our_team": "Cloud9 Kia",
+                    "opponent_team": "LYON",
+                    "our_map_side": "blue",
+                    "our_is_first_pick": True,
+                    "our_picks": ["Lulu", "Janna", "Soraka", "Milio", "Yuumi"],
+                    "opp_picks": ["K'Sante", "Sejuani", "Orianna", "Jinx", "Braum"],
+                },
+            },
+        }
+    )
+    sup_b = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 803,
+            "method": "tools/call",
+            "params": {
+                "name": "evaluate_draft_outcome",
+                "arguments": {
+                    "our_team": "LYON",
+                    "opponent_team": "Cloud9 Kia",
+                    "our_map_side": "red",
+                    "our_is_first_pick": False,
+                    "our_picks": ["K'Sante", "Sejuani", "Orianna", "Jinx", "Braum"],
+                    "opp_picks": ["Lulu", "Janna", "Soraka", "Milio", "Yuumi"],
+                },
+            },
+        }
+    )
+    assert sup_a is not None and sup_a["result"]["isError"] is False
+    assert sup_b is not None and sup_b["result"]["isError"] is False
+    pa = sup_a["result"]["structuredContent"]["projected_win_prob"]
+    pb = sup_b["result"]["structuredContent"]["projected_win_prob"]
+    assert pa < 0.25, sup_a["result"]["structuredContent"]
+    assert abs((pa + pb) - 1.0) <= 0.0002, (pa, pb)
+
+    # F-13 (1): Unknown champion emits structured DRIFT_UNKNOWN_CHAMPION, NOT tool crash
+    unk_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 804,
+            "method": "tools/call",
+            "params": {
+                "name": "lint_bo5_plan",
+                "arguments": {
+                    "drift_dsl": "match Cloud9 Kia vs LYON\ngame 1: top FakeChampXYZ | jgl Vi | mid Orianna | bot Ezreal | sup Karma\n"
+                },
+            },
+        }
+    )
+    assert unk_resp is not None and unk_resp["result"]["isError"] is False, unk_resp
+    unk_codes = {i["code"] for i in unk_resp["result"]["structuredContent"]["issues"]}
+    assert "DRIFT_UNKNOWN_CHAMPION" in unk_codes
+
+    # F-13 (2): JSON games[] path normalizes TOP/jgl/adc/sup aliases and detects Sejuani + Kalista + Low-Engage/Waveclear
+    alias_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 805,
+            "method": "tools/call",
+            "params": {
+                "name": "lint_bo5_plan",
+                "arguments": {
+                    "our_team": "Cloud9 Kia",
+                    "opponent_team": "LYON",
+                    "games": [
+                        {
+                            "gameNumber": 1,
+                            "ourPicks": {
+                                "TOP": "Jayce",
+                                "jgl": "Sejuani",
+                                "MID": "Orianna",
+                                "adc": "Kalista",
+                                "sup": "Karma",
+                            },
+                            "oppExpected": {},
+                        }
+                    ],
+                },
+            },
+        }
+    )
+    assert alias_resp is not None and alias_resp["result"]["isError"] is False
+    alias_sc = alias_resp["result"]["structuredContent"]
+    alias_codes = {i["code"] for i in alias_sc["issues"]}
+    assert "DRIFT_SEJUANI_MELEE" in alias_codes, alias_sc["issues"]
+    assert "DRIFT_KALISTA_SUPPORT" in alias_codes, alias_sc["issues"]
+
+    # F-13 (3): 5-Tank comp with Galio Mid must still flag DRIFT_ZERO_CARRY (Galio is low-DPS warden, not primary carry)
+    galio_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 806,
+            "method": "tools/call",
+            "params": {
+                "name": "lint_bo5_plan",
+                "arguments": {
+                    "drift_dsl": "match Cloud9 Kia vs LYON\ngame 1: top Ornn | jgl Maokai | mid Galio | bot Tahm Kench | sup Braum\n"
+                },
+            },
+        }
+    )
+    assert galio_resp is not None and galio_resp["result"]["isError"] is False
+    galio_codes = {i["code"] for i in galio_resp["result"]["structuredContent"]["issues"]}
+    assert "DRIFT_ZERO_CARRY" in galio_codes, galio_resp["result"]["structuredContent"]["issues"]
+
+
+
 
 
 

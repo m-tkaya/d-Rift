@@ -813,11 +813,11 @@ class DRiftCoachPackAnalyzerTest {
         val c9VsLyon = DRiftCoachPackAnalyzer.analyzeFirstSelectionStrategy(c9, lyon, gameNumber = 1, weights = weights)
         assertEquals("blue_map", c9VsLyon.recommendedChoiceId, "C9 vs LYON must recommend Claim Blue Map Side (matching Web)")
         assertEquals("Claim Blue Map Side", c9VsLyon.recommended.choiceLabel)
-        assertEquals(0.4871, c9VsLyon.terminalMatrix["blue_fp"]!!, 1e-4)
-        assertEquals(0.4926, c9VsLyon.terminalMatrix["blue_sp"]!!, 1e-4)
-        assertEquals(0.4375, c9VsLyon.terminalMatrix["red_fp"]!!, 1e-4)
-        assertEquals(0.3623, c9VsLyon.terminalMatrix["red_sp"]!!, 1e-4)
-        assertEquals(0.4871, c9VsLyon.recommended.floorProb, 1e-4)
+        assertEquals(0.4878, c9VsLyon.terminalMatrix["blue_fp"]!!, 1e-4)
+        assertEquals(0.4932, c9VsLyon.terminalMatrix["blue_sp"]!!, 1e-4)
+        assertEquals(0.4380, c9VsLyon.terminalMatrix["red_fp"]!!, 1e-4)
+        assertEquals(0.3627, c9VsLyon.terminalMatrix["red_sp"]!!, 1e-4)
+        assertEquals(0.4878, c9VsLyon.recommended.floorProb, 1e-4)
         assertEquals("blue_fp", c9VsLyon.recommended.chosenCell)
 
         // Also preserve exact formula regression lock against the prior 9-feature snapshot weights
@@ -833,7 +833,7 @@ class DRiftCoachPackAnalyzerTest {
         // Formatted recommendation call matches Web headline ("Claim Blue Map Side vs LYON")
         val recText = DRiftCoachPackAnalyzer.buildFirstSelectionRecommendation(c9, "LYON", lyon, weights)
         assertTrue(recText.startsWith("Claim Blue Map Side vs LYON"), "Expected Claim Blue Map Side vs LYON, got: $recText")
-        assertTrue(recText.contains("48.7%"), "Expected 48.7% Minimax floor in call: $recText")
+        assertTrue(recText.contains("48.8%"), "Expected 48.8% Minimax floor in call: $recText")
         assertFalse(recText.startsWith("Deny LYON Red + 1st Pick"), "Must not override Minimax Blue Side call with legacy single-axis denial: $recText")
 
         // 2. Strict mathematical symmetry P_us(side, fp) + P_opp(!side, !fp) == 1.0000 across Games 1 & 5
@@ -1114,5 +1114,58 @@ class DRiftCoachPackAnalyzerTest {
             report.firstSelectionCall.contains("Minimax floor"),
             "Standalone plugin must compute real 2026 RoFS Minimax floor, got: ${report.firstSelectionCall}"
         )
+    }
+
+    @Test
+    fun `F-14 regression - 0W-2L+ losing traps (Blaber Skarner 0W-4L, Loki Aurora 0W-2L) never outrank healthy picks in safe swaps or packages`() {
+        val dataDir = findRepoDataDir()
+
+        // 1. Trigger a jungle safe-swap recommendation for Cloud9 Kia (Blaber is 0W-4L on Skarner!)
+        val jglConflictDsl = """
+            match Cloud9 Kia vs LYON
+            game 1: top K'Sante | jg Vi | mid Orianna | bot Ezreal | sup Rell
+            opp  1: top Rumble | jg Nocturne | mid Ryze | bot Varus | sup Nautilus
+            game 2: top Ornn | jg Vi | mid Azir | bot Jinx | sup Braum
+            opp  2: top Gnar | jg Sejuani | mid Viktor | bot Kai'Sa | sup Alistar
+        """.trimIndent()
+        val jglReport = DRiftCoachPackAnalyzer.analyzeDriftDsl(jglConflictDsl, dataDir)!!
+        val jglDup = jglReport.diagnostics.first {
+            it.gameNumber == 2 && it.role == "jungle" && it.code == DiagnosticCode.DRIFT_FEARLESS_CONFLICT
+        }
+        assertTrue(jglDup.suggestedSwaps.isNotEmpty())
+        assertTrue(
+            jglDup.suggestedSwaps.none { it.champion == "Skarner" },
+            "Blaber's 0W-4L Skarner trap must NEVER appear in Top-3 safe swaps: ${jglDup.suggestedSwaps}"
+        )
+
+        // 2. Trigger a mid safe-swap recommendation for Cloud9 Kia (Loki is 0W-2L on Aurora!)
+        val midConflictDsl = """
+            match Cloud9 Kia vs LYON
+            game 1: top K'Sante | jg Vi | mid Orianna | bot Ezreal | sup Rell
+            opp  1: top Rumble | jg Nocturne | mid Ryze | bot Varus | sup Nautilus
+            game 2: top Ornn | jg Xin Zhao | mid Orianna | bot Jinx | sup Braum
+            opp  2: top Gnar | jg Sejuani | mid Viktor | bot Kai'Sa | sup Alistar
+        """.trimIndent()
+        val midReport = DRiftCoachPackAnalyzer.analyzeDriftDsl(midConflictDsl, dataDir)!!
+        val midDup = midReport.diagnostics.first {
+            it.gameNumber == 2 && it.role == "mid" && it.code == DiagnosticCode.DRIFT_FEARLESS_CONFLICT
+        }
+        assertTrue(midDup.suggestedSwaps.isNotEmpty())
+        assertTrue(
+            midDup.suggestedSwaps.none { it.champion == "Aurora" },
+            "Loki's 0W-2L Aurora trap must NEVER appear in Top-3 safe swaps: ${midDup.suggestedSwaps}"
+        )
+
+        // 3. No coordinated package should inject a 0W-2L+ starter trap (Skarner/Aurora/Lucian/Malphite for C9)
+        val c9 = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "47351")!!
+        for (pkg in midReport.coordinatedPackages) {
+            for ((role, champ) in pkg.changes) {
+                val pe = c9.activeLineup[role]?.pool?.find { it.champion == champ }
+                assertFalse(
+                    DRiftCoachPackAnalyzer.isZeroWinTrap(pe),
+                    "Coordinated package ${pkg.title} injected 0W-2L+ trap $champ ($role): $pe"
+                )
+            }
+        }
     }
 }

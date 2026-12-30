@@ -1,6 +1,5 @@
 import { ImageResponse } from "next/og";
 
-export const runtime = "edge";
 export const alt = "d-Rift — 2026 LoL Fearless & First-Selection Coaching Studio";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
@@ -15,44 +14,47 @@ export default function OpenGraphImage() {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          padding: "56px 64px",
+          padding: "54px 64px",
           background:
-            "radial-gradient(ellipse 70% 70% at 10% 0%, rgba(37, 99, 235, 0.34), transparent 60%), radial-gradient(ellipse 60% 70% at 95% 15%, rgba(220, 38, 38, 0.24), transparent 55%), linear-gradient(145deg, #070A12 0%, #0E1525 55%, #070A12 100%)",
+            "radial-gradient(ellipse 68% 68% at 6% 0%, rgba(29, 78, 216, 0.34), transparent 60%), radial-gradient(ellipse 62% 68% at 96% 12%, rgba(220, 38, 38, 0.24), transparent 56%), linear-gradient(155deg, #0E1014 0%, #141925 52%, #0A0D14 100%)",
           color: "#F8FAFC",
           fontFamily: "system-ui, -apple-system, sans-serif",
         }}
       >
+        {/* Top Row: Split-Diamond Rift Monolith + Competition Pill */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            <div
-              style={{
-                width: 48,
-                height: 48,
-                borderRadius: 12,
-                background: "linear-gradient(135deg, #2563EB 0%, #38BDF8 100%)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 900,
-                fontSize: 26,
-                color: "#070A12",
-              }}
+            <svg
+              width="52"
+              height="52"
+              viewBox="0 0 64 64"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
             >
-              d
+              <polygon points="32,4 45.2,20.5 22.8,48.5 9.6,32" fill="#FFFFFF" />
+              <polygon points="48.8,25 54.4,32 32,60 26.4,53" fill="#FFFFFF" />
+              <polygon points="32,4 28.4,11.6 15.6,27.8 9.6,32" fill="#2563EB" />
+              <polygon points="54.4,32 48.4,36.2 35.6,52.4 32,60" fill="#DC2626" />
+            </svg>
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <span style={{ fontSize: 36, fontWeight: 900, letterSpacing: "-0.03em", lineHeight: 1 }}>
+                d-Rift
+              </span>
+              <span style={{ fontSize: 13, color: "#94A3B8", marginTop: 4, letterSpacing: "0.08em" }}>
+                STUDIO CONTRAST · HARD FEARLESS INTELLIGENCE
+              </span>
             </div>
-            <span style={{ fontSize: 34, fontWeight: 800, letterSpacing: "-0.03em" }}>
-              d-Rift
-            </span>
           </div>
+
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              padding: "8px 18px",
+              padding: "9px 20px",
               borderRadius: 999,
               border: "1px solid rgba(56, 189, 248, 0.4)",
-              background: "rgba(56, 189, 248, 0.14)",
-              color: "#7DD3FC",
+              background: "rgba(29, 78, 216, 0.18)",
+              color: "#93C5FD",
               fontSize: 18,
               fontWeight: 700,
             }}
@@ -61,30 +63,32 @@ export default function OpenGraphImage() {
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 980 }}>
+        {/* Center Hero */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1020 }}>
           <div
             style={{
-              fontSize: 58,
+              fontSize: 56,
               fontWeight: 900,
-              lineHeight: 1.06,
+              lineHeight: 1.05,
               letterSpacing: "-0.035em",
             }}
           >
-            60-Second Pro LoL Prep &amp; Bo5 Hard Fearless Studio
+            60-Second Pro LoL Prep &amp; Bo3 / Bo5 Hard Fearless Studio
           </div>
-          <div style={{ fontSize: 25, color: "#CBD5E1", lineHeight: 1.38 }}>
-            Decoupled 2026 First Selection, 2D GRID Macro Scouting, Coach Draft DNA, and
-            walk-forward ML Draft Intelligence across 1,697 official pro matches.
+          <div style={{ fontSize: 24, color: "#CBD5E1", lineHeight: 1.38 }}>
+            Decoupled 2026 First Selection, 2D GRID Macro Scouting, 4-Layer Python/TS/MCP/Kotlin
+            Parity &amp; walk-forward ML Draft Intelligence across 1,697 official pro matches.
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: 20 }}>
+        {/* Bottom 4 Proof Telemetry Tiles */}
+        <div style={{ display: "flex", gap: 18 }}>
           {[
-            ["57.92%", "2026 Holdout Top-5"],
-            ["82.9%", "Ban-Sheet Rerank"],
-            ["1,697", "Official GRID Games"],
-            ["44 Teams", "LCK · LEC · LCS · LTA"],
-          ].map(([val, lbl]) => (
+            ["57.98%", "2026 Holdout Top-5", "#34D399"],
+            ["82.9%", "Ban-Sheet Rerank", "#38BDF8"],
+            ["1,697", "Official GRID Games", "#F8FAFC"],
+            ["44 Teams", "LCK · LEC · LCS · LTA", "#F8FAFC"],
+          ].map(([val, lbl, accent]) => (
             <div
               key={lbl}
               style={{
@@ -93,12 +97,16 @@ export default function OpenGraphImage() {
                 flex: 1,
                 padding: "16px 20px",
                 borderRadius: 16,
-                border: "1px solid rgba(148, 163, 184, 0.24)",
-                background: "rgba(15, 23, 42, 0.72)",
+                border: "1px solid rgba(148, 163, 184, 0.22)",
+                background: "rgba(15, 20, 32, 0.86)",
               }}
             >
-              <span style={{ fontSize: 32, fontWeight: 800, color: "#38BDF8" }}>{val}</span>
-              <span style={{ fontSize: 15, color: "#94A3B8", marginTop: 4 }}>{lbl}</span>
+              <span style={{ fontSize: 34, fontWeight: 900, color: accent, letterSpacing: "-0.02em" }}>
+                {val}
+              </span>
+              <span style={{ fontSize: 15, color: "#94A3B8", marginTop: 4, fontWeight: 600 }}>
+                {lbl}
+              </span>
             </div>
           ))}
         </div>

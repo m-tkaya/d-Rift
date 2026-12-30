@@ -163,6 +163,7 @@ export const PickColumn = memo(function PickColumn({
         {ch && onClearSlot && (
           <button
             type="button"
+            data-compact-touch="true"
             aria-label={`Clear ${s.label} (${ch})`}
             title="Clear slot"
             onClick={(e) => {
@@ -439,6 +440,7 @@ export const PickColumn = memo(function PickColumn({
                 {ch && onClearSlot && (
                   <button
                     type="button"
+                    data-compact-touch="true"
                     aria-label={`Clear ${s.label} (${ch})`}
                     title="Clear slot (Backspace)"
                     onClick={(e) => {

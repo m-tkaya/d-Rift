@@ -535,7 +535,7 @@ export function buildOpponentBrief({
     const primaryPres = model.champions[primaryDenial.champion]?.patch_presence ?? 0;
     const metaBridgeNote =
       primaryPres < 0.15
-        ? " (Off-meta target denial — prioritize active-patch OPs first on Turn 1 unless opponent shows this look.)"
+        ? ` (Off-meta target denial — prioritize active-patch OPs first on Turn 1 unless ${oppTeam.team_name} shows this look.)`
         : "";
 
     const withoutClause =
@@ -651,7 +651,7 @@ export function buildOpponentBrief({
                 ? "Claim on Blue (FP1) or ban on Red (R5)."
                 : "Claim on 1st Pick or ban when picking 2nd."
             }${topPick.picks < 8 ? " (Low sample)" : ""}`
-          : `${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}. Ban it in Phase 1 unless you have a prepared lane answer.${topPick.picks < 8 ? " (Low sample)" : ""}`,
+          : `${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}. Ban it in Phase 1 unless ${ourTeam.team_name} has a prepared lane answer.${topPick.picks < 8 ? " (Low sample)" : ""}`,
         champions: isContestedFallback ? [] : [topPick.champion],
         evidence: {
           k: topPick.wins,
@@ -696,18 +696,23 @@ export function buildOpponentBrief({
       const totalN = Math.max(1, oppTeam.macro.games);
       const totalK = Math.min(totalN, Math.max(0, oppTeam.macro.wins));
       const opNames = patchOps.map((c) => c.name);
+      const isSmallSample = oppTeam.macro.games < 8;
       items.push({
         kind: "ban",
         tag: "BAN",
-        headline: `Default to active patch OPs vs ${oppTeam.team_name} (low sample)`,
+        headline: isSmallSample
+          ? `Default to active patch OPs vs ${oppTeam.team_name} (low sample)`
+          : `Default to active patch OPs vs ${oppTeam.team_name}`,
         detail: `${oppTeam.team_name} has no proven winning signature pick (≥2 wins) in ${oppTeam.macro.games} official GRID games (${oppTeam.macro.wins}W–${Math.max(0, oppTeam.macro.games - oppTeam.macro.wins)}L). Default Phase-1 bans to top patch priorities${opNames.length > 0 ? ` (${opNames.join(" / ")})` : ""} or live Scrim Intel threats.`,
         champions: opNames,
         evidence: {
           k: totalK,
           n: totalN,
           wilson90: wilsonInterval90(totalK, totalN),
-          grade: "low_sample",
-          label: `Low sample (${oppTeam.macro.games} games)`,
+          grade: gradeFromSample(oppTeam.macro.games),
+          label: isSmallSample
+            ? `Low sample (${oppTeam.macro.games} games)`
+            : `${oppTeam.macro.wins}W–${Math.max(0, oppTeam.macro.games - oppTeam.macro.wins)}L (${oppTeam.macro.games} games)`,
           teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
           champion: opNames[0],
@@ -836,8 +841,11 @@ export function buildOpponentBrief({
             k: oppK,
             n: oppN,
             wilson90: wilsonInterval90(oppK, oppN),
-            grade: "low_sample",
-            label: `Low sample (${oppTeam.macro.games} games)`,
+            grade: gradeFromSample(oppTeam.macro.games),
+            label:
+              oppTeam.macro.games < 8
+                ? `Low sample (${oppTeam.macro.games} games)`
+                : `${oppTeam.macro.wins}W–${Math.max(0, oppTeam.macro.games - oppTeam.macro.wins)}L (${oppTeam.macro.games} games)`,
             teamId: oppTeam.team_id,
             teamName: oppTeam.team_name,
             receiptIds: matchingGameLogIndices(oppTeam.game_log, () => true, 6),
@@ -852,14 +860,13 @@ export function buildOpponentBrief({
       }
     }
   } else {
-  const effectiveTopProtect =
-    isContestedOnlyBan && secondProtect ? secondProtect : topProtect;
-  const effectiveSecondProtect =
-    isContestedOnlyBan && secondProtect
-      ? protectCandidates.find(
-          (p) => p.champion !== secondProtect.champion && p.champion !== topProtect?.champion
-        )
-      : secondProtect;
+  const nonBannedProtects = isContestedOnlyBan
+    ? protectCandidates.filter((p) => p.champion !== primaryDenial?.champion)
+    : protectCandidates.filter((p) => !card1BanChamps.has(p.champion));
+  const effectiveTopProtect = nonBannedProtects[0] ?? (isContestedOnlyBan ? secondProtect : undefined);
+  const effectiveSecondProtect = nonBannedProtects.find(
+    (p) => p.champion !== effectiveTopProtect?.champion
+  );
 
   if (effectiveTopProtect) {
     const ratePct = Math.round(effectiveTopProtect.ban_against_rate * 100);
@@ -971,8 +978,11 @@ export function buildOpponentBrief({
           k: ourK,
           n: ourN,
           wilson90: wilsonInterval90(ourK, ourN),
-          grade: "low_sample",
-          label: `Low sample (${ourTeam.macro.games} games)`,
+          grade: gradeFromSample(ourTeam.macro.games),
+          label:
+            ourTeam.macro.games < 8
+              ? `Low sample (${ourTeam.macro.games} games)`
+              : `${ourTeam.macro.wins}W–${Math.max(0, ourTeam.macro.games - ourTeam.macro.wins)}L (${ourTeam.macro.games} games)`,
           teamId: ourTeam.team_id,
           teamName: ourTeam.team_name,
           champion: patchAnchors[0],

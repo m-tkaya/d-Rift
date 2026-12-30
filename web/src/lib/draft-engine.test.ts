@@ -21,6 +21,7 @@ import {
   encodeScenarioToQuery,
   enrichSuggestionsWithTwoPlyExpectimax,
   evalRoleScopedRosterFit,
+  getChampionPortraitUrl,
   lintBo5Series,
   recommendSlotActions,
   resolveTeamRolesAndFlex,
@@ -4245,4 +4246,295 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(optBo3.plans[1].ourMapSide).toBe("blue");
     expect(optBo3.plans[1].ourIsFirstPick).toBe(false);
   });
+
+  it("Audit Regressions F-02/F-03/F-04/F-08/F-10/F-11/F-21/F-22/F-24: Worker parity, Troll vs Pro Win%, Ban Guard SSoT, Smooth Tempo, Empty Draft 0pp, Optimal 0 Bot-Sup warnings & 173 dd_key allowlist", async () => {
+    const { CANONICAL_CHAMPION_DD_KEYS, VALID_CHAMPION_DD_KEYS } = await import("./champion-dd-keys");
+    const { evaluateBotSupDuo } = await import("./comp-synergy");
+
+    // F-22: 173/173 canonical DataDragon dd_key parity with draft_model.json + case-insensitive URL resolution
+    const modelDdKeys = Object.values(model.champions)
+      .map((c) => c.dd_key)
+      .sort();
+    expect(CANONICAL_CHAMPION_DD_KEYS.length).toBe(173);
+    expect([...VALID_CHAMPION_DD_KEYS].sort()).toEqual(modelDdKeys);
+    expect(getChampionPortraitUrl("wukong")).toContain("key=MonkeyKing");
+    expect(getChampionPortraitUrl("k'sante")).toContain("key=KSante");
+
+    // F-08: CompactUrlScenario encodes & decodes strategy `st` and preserves optional `e`
+    const encoded = encodeScenarioToQuery({
+      our: c9.team_id,
+      opp: lyon.team_id,
+      g: 1,
+      side: "blue",
+      fp: 1,
+      acts: [],
+      burn: [],
+      cw: 50,
+      st: "optimal_hungarian",
+      bp: [{ o: { top: "Ornn" } }],
+    });
+    const decoded = decodeScenarioFromQuery(encoded)!;
+    expect(decoded.st).toBe("optimal_hungarian");
+    expect(decoded.bp?.[0].e).toBeUndefined();
+
+    // F-24: Empty draft Gen.G (Blue) vs Fuego (Red) has EXACT 0.00pp netDraftEdgePct and exact symmetry
+    const allTeams: TeamDossier[] = teamsIndex.teams.map((tc) =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${tc.team_id}.json`), "utf-8"))
+    );
+    const geng = allTeams.find((t) => t.team_name.includes("Gen.G"))!;
+    const fuego = allTeams.find((t) => t.team_name.includes("Fuego"))!;
+    const emptyAB = computeEloDeconfoundedDraftEdge({
+      ourTeam: geng,
+      oppTeam: fuego,
+      ourLineup: geng.active_lineup,
+      oppLineup: fuego.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: [],
+      oppPicks: [],
+      model,
+    });
+    const emptyBA = computeEloDeconfoundedDraftEdge({
+      ourTeam: fuego,
+      oppTeam: geng,
+      ourLineup: fuego.active_lineup,
+      oppLineup: geng.active_lineup,
+      ourMapSide: "red",
+      ourIsFirstPick: false,
+      ourPicks: [],
+      oppPicks: [],
+      model,
+    });
+    expect(emptyAB.netDraftEdgePct).toBe(0);
+    expect(emptyBA.netDraftEdgePct).toBe(0);
+    expect(emptyAB.projectedProb + emptyBA.projectedProb).toBeCloseTo(1.0, 4);
+
+    // F-02: SlimWorkerTeam payload (with tier + recent_form_wr + game_log) matches full TeamDossier 0.00pp!
+    const navi = allTeams.find((t) => t.team_name === "Natus Vincere")!;
+    const dsg = allTeams.find((t) => t.team_name === "Disguised")!;
+    const fullSim = simulateBo5PoolErosion({ ourTeam: navi, oppTeam: dsg, model, simulations: 200 });
+    const slimSim = simulateBo5PoolErosion({
+      ourTeam: {
+        team_id: navi.team_id,
+        team_name: navi.team_name,
+        elo: navi.elo,
+        tier: navi.tier,
+        recent_form_wr: navi.recent_form_wr,
+        game_log: navi.game_log.slice(-10),
+        active_lineup: navi.active_lineup,
+      } as TeamDossier,
+      oppTeam: {
+        team_id: dsg.team_id,
+        team_name: dsg.team_name,
+        elo: dsg.elo,
+        tier: dsg.tier,
+        recent_form_wr: dsg.recent_form_wr,
+        game_log: dsg.game_log.slice(-10),
+        active_lineup: dsg.active_lineup,
+      } as TeamDossier,
+      model,
+      simulations: 200,
+    });
+    expect(slimSim.reach.ourSeriesWinProb).toBe(fullSim.reach.ourSeriesWinProb);
+    expect(slimSim.g45AvgThinPickRiskPct).toBe(fullSim.g45AvgThinPickRiskPct);
+
+    // F-03: Full-AD Tankless Troll MUST lose clearly to Pro Poke/Siege & Pro Protect-Kog, and 5-Support/Full-AD Tankless compStructure <= 0
+    const oppStd = ["K'Sante", "Sejuani", "Orianna", "Jinx", "Braum"];
+    const proPoke = computeEloDeconfoundedDraftEdge({
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: ["Jayce", "Nidalee", "Azir", "Varus", "Karma"],
+      oppPicks: oppStd,
+      model,
+    });
+    const proProtectKog = computeEloDeconfoundedDraftEdge({
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: ["Shen", "Maokai", "Karma", "Kog'Maw", "Braum"],
+      oppPicks: oppStd,
+      ourRoleOverrides: { Shen: "top", Maokai: "jungle", Karma: "mid", "Kog'Maw": "bot", Braum: "support" },
+      model,
+    });
+    const trollFullAd = computeEloDeconfoundedDraftEdge({
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: ["Jayce", "Lee Sin", "Zed", "Caitlyn", "Pyke"],
+      oppPicks: oppStd,
+      model,
+    });
+    const troll5Sup = computeEloDeconfoundedDraftEdge({
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: ["Lulu", "Janna", "Soraka", "Milio", "Yuumi"],
+      oppPicks: oppStd,
+      model,
+    });
+    expect(proPoke.projectedProb).toBeGreaterThan(trollFullAd.projectedProb + 0.05);
+    expect(proProtectKog.projectedProb).toBeGreaterThan(trollFullAd.projectedProb + 0.05);
+    expect(trollFullAd.factorsPct.compStructure).toBeLessThanOrEqual(0);
+    expect(troll5Sup.factorsPct.compStructure).toBeLessThanOrEqual(0);
+    // Karma MID (prior_role) must NOT get hit by off-role penalty!
+    expect(proProtectKog.factorsPct.structuralGuard).toBe(0);
+
+    // F-10: G2 vs HLE Ezreal -> Aphelios single-pick swap must be smooth (delta <= 4.0pp, NOT -12.7pp cliff!)
+    const g2 = allTeams.find((t) => t.team_name === "G2 Esports")!;
+    const hle = allTeams.find((t) => t.team_name === "Hanwha Life Esports")!;
+    const baseG5 = computeEloDeconfoundedDraftEdge({
+      ourTeam: g2,
+      oppTeam: hle,
+      ourLineup: g2.active_lineup,
+      oppLineup: hle.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      gameNumber: 5,
+      ourPicks: ["Sion", "Lee Sin", "Anivia", "Ezreal", "Karma"],
+      oppPicks: ["Ornn", "Xin Zhao", "Viktor", "Jinx", "Braum"],
+      model,
+    });
+    const swapG5 = computeEloDeconfoundedDraftEdge({
+      ourTeam: g2,
+      oppTeam: hle,
+      ourLineup: g2.active_lineup,
+      oppLineup: hle.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      gameNumber: 5,
+      ourPicks: ["Sion", "Lee Sin", "Anivia", "Aphelios", "Karma"],
+      oppPicks: ["Ornn", "Xin Zhao", "Viktor", "Jinx", "Braum"],
+      model,
+    });
+    expect(Math.abs((swapG5.projectedProb - baseG5.projectedProb) * 100)).toBeLessThanOrEqual(4.5);
+
+    // F-04: C9 vs LYON B1 top-3 bans must NEVER show misleading "33% WR" or "40% WR" trap ban reason,
+    // and Pain Gaming Corki (Roamer Mid 67% WR) must NOT be false-demoted as a trap!
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const c9B1Raw = recommendSlotActions({
+      slot: sched[0],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: new Set(),
+      comfortSlider: 50,
+      model,
+      limit: 12,
+    });
+    const c9B1Guard = applyCoachBanDisplayGuard({
+      suggestions: c9B1Raw,
+      ourTeam: c9,
+      ourLineup: c9.active_lineup,
+      oppTeam: lyon,
+      oppLineup: lyon.active_lineup,
+      slotPhase: 1,
+      unavailable: new Set(),
+      model,
+      limit: 6,
+    });
+    for (const topBan of c9B1Guard.slice(0, 3)) {
+      expect(topBan.lowWrTrapWarning).toBeUndefined();
+      expect(topBan.reason).not.toMatch(/33% WR|40% WR/);
+    }
+    const pain = allTeams.find((t) => t.team_name === "Pain Gaming")!;
+    const painSched = build20TurnSchedule(c9.team_id, pain.team_id);
+    const painB1 = applyCoachBanDisplayGuard({
+      suggestions: recommendSlotActions({
+        slot: painSched[0],
+        actingTeam: c9,
+        oppTeam: pain,
+        actingLineup: c9.active_lineup,
+        oppLineup: pain.active_lineup,
+        actingPicks: [],
+        oppPicks: [],
+        unavailable: new Set(),
+        comfortSlider: 50,
+        model,
+        limit: 16,
+      }),
+      ourTeam: c9,
+      ourLineup: c9.active_lineup,
+      oppTeam: pain,
+      oppLineup: pain.active_lineup,
+      slotPhase: 1,
+      unavailable: new Set(),
+      model,
+      limit: 12,
+    });
+    const painCorki = painB1.find((b) => b.champion === "Corki");
+    if (painCorki) {
+      expect(painCorki.lowWrTrapWarning).toBeUndefined();
+    }
+
+    // F-21: Optimal Spend/Save/Deny across representative Bo3 & Bo5 pairs emits 0 Bot-Sup anti-synergies!
+    for (const teamName of ["Disguised", "FlyQuest", "Rogue", "G2 Esports", "Cloud9 Kia", "Shopify Rebellion"]) {
+      const td = allTeams.find((t) => t.team_name === teamName)!;
+      const oppT = td.team_id === lyon.team_id ? c9 : lyon;
+      for (const fmt of ["bo3", "bo5"] as const) {
+        const res = solveOptimalBo5SpendSaveDeny({ ourTeam: td, oppTeam: oppT, model, format: fmt });
+        for (const gp of res.plans) {
+          if (gp.ourPicks.bot && gp.ourPicks.support) {
+            const oppEng = Object.values(gp.oppExpected).reduce(
+              (a, c) => a + (c ? (model.champions[c]?.engage ?? 0) : 0),
+              0
+            );
+            const duo = evaluateBotSupDuo(
+              gp.ourPicks.bot,
+              gp.ourPicks.support,
+              oppEng,
+              Object.values(gp.ourPicks).filter((x): x is string => Boolean(x)),
+              model
+            );
+            expect(duo.warning, `${teamName} ${fmt} G${gp.gameNumber} ${gp.ourPicks.bot}+${gp.ourPicks.support}`).toBeUndefined();
+          }
+        }
+      }
+    }
+    // Adversarial Self-Break Regressions:
+    // 1. Strength Rating half-spread must match true Elo-equiv difference (not 2x inflated!)
+    const gfEdge = computeEloDeconfoundedDraftEdge({
+      ourTeam: geng,
+      oppTeam: fuego,
+      ourLineup: geng.active_lineup,
+      oppLineup: fuego.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: [],
+      oppPicks: [],
+      model,
+    });
+    const ratingGap =
+      (gfEdge.pregameBreakdown.ourStrengthRating ?? 0) -
+      (gfEdge.pregameBreakdown.oppStrengthRating ?? 0);
+    // Gen.G vs Fuego strength gap must be realistic (~400-460 Elo, never doubled ~860!)
+    expect(ratingGap).toBeGreaterThan(250);
+    expect(ratingGap).toBeLessThan(550);
+
+    // 2. 4-layer Bo5 Linter SSoT parity: Ambessa/Vi/Orianna/Kai'Sa/Rakan NOT tankless,
+    //    Ornn/Xin Zhao/Corki/Seraphine(BOT)/Nautilus NOT Full-AD, Sett MID legal via prior_roles
+    const parityPlans: Parameters<typeof lintBo5Series>[0] = [
+      {
+        gameNumber: 1,
+        ourPicks: { top: "Ambessa", jungle: "Vi", mid: "Orianna", bot: "Kai'Sa", support: "Rakan" },
+        oppExpected: { top: "Gnar", jungle: "Jarvan IV", mid: "Azir", bot: "Varus", support: "Nautilus" },
+        notes: "",
+      },
+      {
+        gameNumber: 2,
+        ourPicks: { top: "Ornn", jungle: "Xin Zhao", mid: "Corki", bot: "Seraphine", support: "Leona" },
+        oppExpected: { top: "Sion", jungle: "Sejuani", mid: "Viktor", bot: "Ezreal", support: "Rell" },
+        notes: "",
+      },
+      {
+        gameNumber: 3,
+        ourPicks: { top: "K'Sante", jungle: "Nocturne", mid: "Sett", bot: "Ziggs", support: "Braum" },
+        oppExpected: { top: "Rumble", jungle: "Wukong", mid: "Syndra", bot: "Jhin", support: "Karma" },
+        notes: "",
+      },
+    ];
+    const parityLint = lintBo5Series(parityPlans, c9, lyon, model);
+    expect(parityLint.some((i) => i.gameNumber === 1 && i.id.startsWith("frontline-"))).toBe(false);
+    expect(parityLint.some((i) => i.gameNumber === 2 && i.id.startsWith("dmg-"))).toBe(false);
+    expect(parityLint.some((i) => i.gameNumber === 3 && i.id.startsWith("offrole-3-mid-Sett"))).toBe(false);
+  }, 30_000);
 });

@@ -240,7 +240,7 @@ function DraftShotClock({
         disabled={secondsLeft === clockDuration && !timerOn}
         aria-label={`Reset shot clock to ${clockDuration}s`}
         title={`Reset shot clock to ${clockDuration}s`}
-        className="tactical-btn rounded-md p-1 text-[#64748B] hover:bg-white hover:text-[#0F172A] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+        className="tactical-btn inline-flex items-center justify-center rounded-md p-1.5 sm:p-1 text-[#64748B] hover:bg-white hover:text-[#0F172A] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
       >
         <RotateCcw className="h-3 w-3" />
       </button>
@@ -373,10 +373,11 @@ export const Scoreboard = memo(function Scoreboard({
           <button
             type="button"
             onClick={() => onOpenTeamPicker?.("our")}
+            title={ourTeam.team_name}
             className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] px-2 2xl:px-2.5 py-1 hover:bg-[#EEF0F4] hover:border-[#CBD5E1] cursor-pointer"
           >
             <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
-            <span className="font-broadcast text-[15px] 2xl:text-[17.5px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none max-w-[148px] 2xl:max-w-none truncate">
+            <span className="font-broadcast text-[15px] 2xl:text-[17.5px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none max-w-[180px] xl:max-w-[210px] 2xl:max-w-none truncate">
               {ourTeam.team_name}
             </span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
@@ -805,9 +806,13 @@ export const Scoreboard = memo(function Scoreboard({
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3 text-[#475569]">
-                    <span className="min-w-0">
-                      Strength Rating — 5-Player Elo + WHR + SRS ({draftEdge.pregameBreakdown.ourElo} vs{" "}
-                      {draftEdge.pregameBreakdown.oppElo})
+                    <span
+                      className="min-w-0"
+                      title={`Model uses 5-Starter Elo (${draftEdge.pregameBreakdown.ourPlayerElo ?? draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppPlayerElo ?? draftEdge.pregameBreakdown.oppElo}) + WHR + SRS; raw Team Elo is ${draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppElo}`}
+                    >
+                      Strength Rating — 5-Starter Elo + WHR + SRS (
+                      {draftEdge.pregameBreakdown.ourStrengthRating ?? draftEdge.pregameBreakdown.ourElo} vs{" "}
+                      {draftEdge.pregameBreakdown.oppStrengthRating ?? draftEdge.pregameBreakdown.oppElo})
                     </span>
                     <span
                       className={`shrink-0 font-mono font-semibold ${
@@ -886,10 +891,12 @@ export const Scoreboard = memo(function Scoreboard({
                       <span className="shrink-0 font-mono"><SignedPp value={draftEdge.factorsPct.compStructure} /></span>
                     </div>
                   )}
-                  <div className="flex items-center justify-between gap-3 text-[#475569]">
-                    <span>{t(locale, "factor_gd14")}</span>
-                    <span className="shrink-0 font-mono"><SignedPp value={draftEdge.factorsPct.laneGd14} /></span>
-                  </div>
+                  {Math.abs(draftEdge.factorsPct.laneGd14) >= 0.05 && (
+                    <div className="flex items-center justify-between gap-3 text-[#475569]">
+                      <span>{t(locale, "factor_gd14")}</span>
+                      <span className="shrink-0 font-mono"><SignedPp value={draftEdge.factorsPct.laneGd14} /></span>
+                    </div>
+                  )}
                   {Math.abs(draftEdge.factorsPct.structuralGuard) >= 0.05 && (
                     <div className="flex items-center justify-between gap-3 border-t border-[#E2E5EC] pt-1.5 font-medium">
                       <span className="text-[#B91C1C]">{t(locale, "factor_structural_guard")}</span>
@@ -957,10 +964,11 @@ export const Scoreboard = memo(function Scoreboard({
           <button
             type="button"
             onClick={() => onOpenTeamPicker?.("opp")}
+            title={oppTeam.team_name}
             className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] px-2 2xl:px-2.5 py-1 hover:bg-[#EEF0F4] hover:border-[#CBD5E1] cursor-pointer"
           >
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
-            <span className="font-broadcast text-[15px] 2xl:text-[17.5px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none max-w-[148px] 2xl:max-w-none truncate">
+            <span className="font-broadcast text-[15px] 2xl:text-[17.5px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none max-w-[180px] xl:max-w-[210px] 2xl:max-w-none truncate">
               {oppTeam.team_name}
             </span>
             <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />

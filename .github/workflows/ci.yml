@@ -51,8 +51,11 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
-      - name: Install Playwright Chromium for E2E verification
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright Chromium system dependencies
+        run: npx playwright install-deps chromium
+      - name: Install Playwright Chromium browser (on cache miss)
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium
       - name: Run Playwright E2E suite against Next.js production build
         run: npx playwright test
 

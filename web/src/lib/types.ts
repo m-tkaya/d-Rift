@@ -669,6 +669,7 @@ export interface ChampionModelEntry {
   is_tank?: boolean;
   power_window?: "early" | "mid" | "late";
   archetype: "dive" | "front_to_back" | "poke_siege" | "split_131" | "pick_catch" | "skirmish";
+  prior_roles?: Role[];
   role_probs: Record<Role, number>;
   pro_picks: number;
   pro_p1_picks: number;

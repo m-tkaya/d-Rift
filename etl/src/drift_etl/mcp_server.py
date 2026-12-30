@@ -445,6 +445,12 @@ class DRiftMcpServer:
                         "game_number": {"type": "integer", "minimum": 1, "maximum": 5, "default": 1},
                         "our_picks": {"type": "array", "items": {"type": "string"}, "default": []},
                         "opp_picks": {"type": "array", "items": {"type": "string"}, "default": []},
+                        "burned_champions": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "default": [],
+                            "description": "Optional prior-game Hard Fearless burned champions.",
+                        },
                     },
                     "required": ["our_team", "opponent_team"],
                 },
@@ -1715,6 +1721,7 @@ class DRiftMcpServer:
             raise ValueError("game_number must be between 1 and 5.")
         our_picks = self._canon_champ_list(args.get("our_picks"), "our_picks", strict=True)
         opp_picks = self._canon_champ_list(args.get("opp_picks"), "opp_picks", strict=True)
+        burned_set = set(self._canon_champ_list(args.get("burned_champions"), "burned_champions", strict=False))
         if len(our_picks) > 5 or len(opp_picks) > 5:
             raise ValueError("Invalid draft state: a team cannot have more than 5 locked picks.")
         if len(set(our_picks)) != len(our_picks) or len(set(opp_picks)) != len(opp_picks):
@@ -1733,26 +1740,43 @@ class DRiftMcpServer:
         fp_sign = (1.0 if our_fp else -1.0) * (0.65 if game_num >= 3 else 1.0)
         form_diff = self._team_recent_form(our) - self._team_recent_form(opp)
 
-        def _assign_roles(picks: list[str]) -> dict[str, str]:
-            """Exact bijective role assignment over up to 5 picks (matches TS assignBestRoleMap)."""
+        def _is_true_carry_cm(cm: dict[str, Any] | None) -> bool:
+            if not cm:
+                return False
+            if int(cm.get("frontline", 0)) >= 3:
+                return False
+            if cm.get("damage") not in ("AD", "AP", "MIX"):
+                return False
+            if int(cm.get("frontline", 0)) >= 2 and int(cm.get("peel", 0)) >= 3 and int(cm.get("tank_shred", 1)) <= 1:
+                return False
+            return True
+
+        def _assign_roles(picks: list[str], team_doc: dict[str, Any]) -> dict[str, str]:
+            """Exact bijective role assignment over up to 5 picks (incorporating starter pools + prior_roles)."""
             if not picks:
                 return {}
             from itertools import permutations
 
+            al = team_doc.get("active_lineup") or {}
             best_score = -1e9
             best_map: dict[str, str] = {}
             for perm in permutations(ROLES, len(picks)):
                 sc = 0.0
                 for ch, rl in zip(picks, perm):
-                    rp = (champs.get(ch) or {}).get("role_probs") or {}
-                    sc += math.log(max(0.005, float(rp.get(rl, 0.0))))
+                    cm = champs.get(ch) or {}
+                    rp = float((cm.get("role_probs") or {}).get(rl, 0.0))
+                    pool = (al.get(rl) or {}).get("pool") or []
+                    pg = next((int(pe.get("games", 0)) for pe in pool if pe.get("champion") == ch), 0)
+                    prior_roles = cm.get("prior_roles") or ()
+                    eff = rp + (0.28 if pg >= 2 else 0.10 if pg >= 1 else 0.0) + (0.04 if rl in prior_roles else 0.0)
+                    sc += math.log(max(0.005, eff))
                 if sc > best_score:
                     best_score = sc
                     best_map = {rl: ch for ch, rl in zip(picks, perm)}
             return best_map
 
-        our_rm = _assign_roles(our_picks)
-        opp_rm = _assign_roles(opp_picks)
+        our_rm = _assign_roles(our_picks, our)
+        opp_rm = _assign_roles(opp_picks, opp)
 
         def _tempo_harmony(picks: list[str]) -> float:
             if not picks:
@@ -1773,7 +1797,7 @@ class DRiftMcpServer:
                     l_only += 1
             if cnt == 0:
                 return 0.0
-            clash = 0.35 if (e_only >= 2 and l_only >= 2) else 0.0
+            clash = 0.08 * min(e_only, l_only)
             neutral_tempo_harmony = 1.0621
             return (
                 ((e_sum / cnt) * 0.25 + (s_sum / cnt) * 0.25 - neutral_tempo_harmony) - clash
@@ -1782,16 +1806,21 @@ class DRiftMcpServer:
         def _champ_resid(picks: list[str]) -> float:
             return sum(float((champs.get(ch) or {}).get("elo_adj_edge", 0.0)) for ch in picks)
 
-        def _comfort(rm: dict[str, str], doc: dict[str, Any]) -> float:
+        def _comfort_and_stress(rm: dict[str, str], doc: dict[str, Any]) -> tuple[float, float]:
             al = doc.get("active_lineup") or {}
             total = 0.0
+            stress = 0.0
             for rl, ch in rm.items():
                 pool = (al.get(rl) or {}).get("pool") or []
                 hit = next((pe for pe in pool if pe.get("champion") == ch), None)
                 g = int(hit.get("games", 0)) if hit else 0
                 eb = float(hit.get("eb_wr", 0.5)) if hit else 0.5
                 total += (eb - 0.5) + min(1.0, g / 5.0) * 0.12
-            return total
+                if pool and g == 0 and burned_set:
+                    top3_burned = sum(1 for x in pool[:3] if x.get("champion") in burned_set)
+                    if top3_burned >= 2:
+                        stress -= 0.12 * top3_burned
+            return total, stress
 
         syn_map: dict[tuple[str, str], float] = {}
         for sp in mdl.get("synergy_pairs") or []:
@@ -1814,7 +1843,9 @@ class DRiftMcpServer:
             c_c = str(lc.get("champ", ""))
             v_c = str(lc.get("vs", ""))
             ee = float(lc.get("elo_edge", 0.0))
-            gd = float(lc.get("avg_gd14") or 0.0) / 1000.0
+            gn = float(lc.get("games") or 0.0)
+            shrink = gn / (gn + 6.0) if gn > 0.0 else 0.0
+            gd = (float(lc.get("avg_gd14") or 0.0) * shrink) / 1000.0
             lc_map[(rl_c, c_c, v_c)] = (ee, gd)
 
         lane_ctr_diff = 0.0
@@ -1832,31 +1863,146 @@ class DRiftMcpServer:
                     lane_ctr_diff -= ee
                     lane_gd14_diff -= gd
 
-        def _comp_struct(picks: list[str]) -> float:
+        def _comp_struct_and_guard(
+            picks: list[str], rm: dict[str, str], doc: dict[str, Any], enemy_picks: list[str]
+        ) -> tuple[float, float, bool]:
             if not picks:
-                return 0.0
-            ad_c = sum(1 for c in picks if (champs.get(c) or {}).get("damage") == "AD")
-            ap_c = sum(1 for c in picks if (champs.get(c) or {}).get("damage") == "AP")
-            mix_c = sum(1 for c in picks if (champs.get(c) or {}).get("damage") == "MIX")
-            front = sum(int((champs.get(c) or {}).get("frontline", 0)) for c in picks)
-            eng = sum(int((champs.get(c) or {}).get("engage", 0)) for c in picks)
-            dmg_bal = 1.0 if ((ad_c + mix_c) >= 1 and (ap_c + mix_c) >= 1) else 0.0
-            return (dmg_bal * 0.4 + min(1.0, front / 5.0) * 0.35 + min(1.0, eng / 6.0) * 0.25) * min(1.0, len(picks) / 5.0)
+                return 0.0, 0.0, False
+            c2r = {ch: rl for rl, ch in rm.items()}
+            ad_w = ap_w = 0.0
+            ad_raw = ap_raw = mix_raw = 0
+            true_tanks = max_front = front = eng = peel = rng = prio = scale = wave = true_carries = 0
+            for c in picks:
+                cm = champs.get(c)
+                if not cm:
+                    continue
+                rl = c2r.get(c)
+                is_sup = rl == "support"
+                d_scale = 0.25 if is_sup else 1.0
+                eff_dmg = "AP" if (c == "Seraphine" and rl == "bot") else cm.get("damage")
+                if eff_dmg == "AD":
+                    ad_w += d_scale
+                    ad_raw += 1
+                elif eff_dmg == "AP":
+                    ap_w += d_scale
+                    ap_raw += 1
+                elif eff_dmg == "MIX":
+                    ad_w += 0.5 * d_scale
+                    ap_w += 0.5 * d_scale
+                    mix_raw += 1
+                f_v = int(cm.get("frontline", 0))
+                if f_v >= 3:
+                    true_tanks += 1
+                if f_v > max_front:
+                    max_front = f_v
+                front += f_v
+                eng += int(cm.get("engage", 0))
+                peel += int(cm.get("peel", 0))
+                rng += int(cm.get("range_poke", 0))
+                prio += int(cm.get("early_prio", 2))
+                scale += int(cm.get("scaling", 2))
+                wave += int(cm.get("waveclear", cm.get("range_poke", 1)))
+                if not is_sup and (_is_true_carry_cm(cm) or (c == "Seraphine" and rl == "bot")):
+                    true_carries += 1
 
-        def _pool_health(doc: dict[str, Any]) -> float:
+            # Mirror fista_core._comp_structure_score in [-0.5, +0.5]
+            score = 0.0
+            if len(picks) >= 3:
+                if (ad_w >= 0.75 or mix_raw >= 1) and (ap_w >= 0.75 or mix_raw >= 2):
+                    score += 0.16
+                elif true_carries == 0 and len(picks) >= 4:
+                    score -= 0.28
+                elif ad_w >= 4.0 or ap_w >= 4.0 or (len(picks) >= 4 and (ad_w >= 1.5 and ap_w < 0.5 and mix_raw == 0)) or (len(picks) >= 4 and (ap_w >= 1.5 and ad_w < 0.5 and mix_raw == 0)):
+                    score -= 0.22
+            if len(picks) >= 4:
+                if front >= 4 and (true_tanks >= 1 or (front >= 5 and max_front >= 2)):
+                    score += 0.12
+                elif front <= 2 or (true_tanks == 0 and (front < 5 or max_front <= 1)):
+                    score -= 0.18
+                if eng >= 5:
+                    score += 0.10
+                elif eng <= 2:
+                    score -= 0.12
+                if prio <= 5:
+                    score -= 0.12
+                elif prio >= 9:
+                    score += 0.08
+                if scale >= 10 and true_carries >= 1:
+                    score += 0.06
+            comp_score = round(max(-0.5, min(0.5, score)), 4)
+
+            # Mirror TS buildTeamCompProfileAndGuard (offRoleLogit + extremeCompLogit)
             al = doc.get("active_lineup") or {}
-            tot_c = 0
-            for rl in ROLES:
+            off_logit = 0.0
+            for rl, ch in rm.items():
+                cm = champs.get(ch)
+                if not cm:
+                    continue
+                rp = float((cm.get("role_probs") or {}).get(rl, 0.0))
+                prior_roles = cm.get("prior_roles") or ()
                 pool = (al.get(rl) or {}).get("pool") or []
-                tot_c += sum(1 for p in pool if int(p.get("games", 0)) >= 3 and float(p.get("raw_wr", 0.0)) >= 0.45)
-            return min(1.0, tot_c / 25.0)
+                pg = next((int(pe.get("games", 0)) for pe in pool if pe.get("champion") == ch), 0)
+                if pg == 0 and rp < 0.015 and rl not in prior_roles:
+                    is_jgl = rl == "jungle"
+                    if rp < 0.005:
+                        off_logit += -0.45 if is_jgl else -0.32
+                    else:
+                        off_logit += -0.34 if is_jgl else -0.22
+            off_logit = max(-1.25, off_logit)
 
-        comfort_diff = _comfort(our_rm, our) - _comfort(opp_rm, opp)
+            ext_logit = 0.0
+            n = len(picks)
+            if n >= 4:
+                enemy_tanks = sum(1 for ec in enemy_picks if int((champs.get(ec) or {}).get("frontline", 0)) >= 3)
+                is_pro_poke = (
+                    ad_w >= 0.75
+                    and ap_w >= 0.75
+                    and true_carries >= 2
+                    and rng >= 10
+                    and (peel >= 3 or wave >= 10)
+                    and off_logit == 0.0
+                )
+                is_mono_ad = true_carries > 0 and (
+                    (ad_w >= 4.0 and ap_w < 0.5) or (n >= 5 and ad_w >= 1.0 and ap_w < 0.5 and mix_raw == 0)
+                )
+                is_mono_ap = true_carries > 0 and (
+                    (ap_w >= 4.0 and ad_w < 0.5) or (n >= 5 and ap_w >= 1.0 and ad_w < 0.5 and mix_raw == 0)
+                )
+                if true_carries == 0:
+                    ext_logit -= 0.42
+                elif is_mono_ad:
+                    ext_logit -= 0.34 + (0.12 if enemy_tanks >= 2 else 0.0)
+                elif is_mono_ap:
+                    ext_logit -= 0.34 + (0.08 if enemy_tanks >= 2 else 0.0)
+                if front == 0 and not is_pro_poke:
+                    ext_logit -= 0.32
+                elif n >= 5 and (is_mono_ad or is_mono_ap) and true_tanks == 0 and front <= 2 and max_front <= 1:
+                    ext_logit -= 0.24
+                if eng <= 1 and not is_pro_poke:
+                    ext_logit -= 0.12
+
+            return comp_score, off_logit + ext_logit, (ext_logit <= -0.34 or off_logit <= -0.64)
+
+        our_c, our_stress = _comfort_and_stress(our_rm, our)
+        opp_c, opp_stress = _comfort_and_stress(opp_rm, opp)
+        our_comp_s, our_guard, our_broken = _comp_struct_and_guard(our_picks, our_rm, our, opp_picks)
+        opp_comp_s, opp_guard, opp_broken = _comp_struct_and_guard(opp_picks, opp_rm, opp, our_picks)
+
+        comfort_diff = our_c - opp_c
         syn_diff = _duo_syn(our_picks) - _duo_syn(opp_picks)
-        comp_diff = _comp_struct(our_picks) - _comp_struct(opp_picks)
-        pool_diff = _pool_health(our) - _pool_health(opp)
-        tempo_diff = _tempo_harmony(our_picks) - _tempo_harmony(opp_picks)
+        comp_diff = our_comp_s - opp_comp_s
+        pool_diff = our_stress - opp_stress
+        our_tempo_raw = _tempo_harmony(our_picks)
+        opp_tempo_raw = _tempo_harmony(opp_picks)
+        tempo_diff = (min(0.0, our_tempo_raw) if our_broken else our_tempo_raw) - (
+            min(0.0, opp_tempo_raw) if opp_broken else opp_tempo_raw
+        )
+        if our_broken and not opp_broken:
+            tempo_diff = min(0.0, tempo_diff)
+        elif not our_broken and opp_broken:
+            tempo_diff = max(0.0, tempo_diff)
         resid_diff = _champ_resid(our_picks) - _champ_resid(opp_picks)
+        guard_diff = our_guard - opp_guard
 
         base_z_raw = (
             st["strength_logit"]
@@ -1874,6 +2020,7 @@ class DRiftMcpServer:
             + float(w.get("fearless_pool_health", 0.0)) * pool_diff
             + float(w.get("comp_tempo_harmony", 0.0)) * tempo_diff
             + float(w.get("champ_elo_resid", 0.0)) * resid_diff
+            + guard_diff
         )
         tot_z = max(-3.0, min(3.0, base_z_raw + draft_z))
         pregame_p = 1.0 / (1.0 + math.exp(-base_z))
@@ -1903,7 +2050,19 @@ class DRiftMcpServer:
             }
             x_vec = [float(fmap.get(fn, 0.0)) for fn in b_order]
             probs_b = sorted(
-                1.0 / (1.0 + math.exp(-max(-3.0, min(3.0, sum(float(wr[i]) * x_vec[i] for i in range(len(x_vec)))))))
+                1.0
+                / (
+                    1.0
+                    + math.exp(
+                        -max(
+                            -3.0,
+                            min(
+                                3.0,
+                                guard_diff + sum(float(wr[i]) * x_vec[i] for i in range(len(x_vec))),
+                            ),
+                        )
+                    )
+                )
                 for wr in b_weights
             )
 
@@ -1914,7 +2073,12 @@ class DRiftMcpServer:
                 frac = pos - lo
                 return vals[lo] + frac * (vals[hi] - vals[lo])
 
-            ci90 = [round(min(_interp_q(probs_b, 0.05), proj_p), 4), round(max(_interp_q(probs_b, 0.95), proj_p), 4)]
+            lo_b = min(_interp_q(probs_b, 0.05), proj_p)
+            hi_b = max(_interp_q(probs_b, 0.95), proj_p)
+            if hi_b - lo_b < 0.004:
+                lo_b = max(0.02, proj_p - 0.01)
+                hi_b = min(0.98, proj_p + 0.01)
+            ci90 = [round(max(0.02, lo_b), 4), round(min(0.98, hi_b), 4)]
 
         return {
             "our_team": our["team_name"],
@@ -1998,17 +2162,103 @@ class DRiftMcpServer:
                     gobj[slot_key][r_canon] = parts[1].strip()
             parsed_games = [by_gn[k] for k in sorted(by_gn.keys())]
         elif isinstance(games_in, list):
-            parsed_games = sorted(
-                [g for g in games_in if isinstance(g, dict)],
-                key=lambda g: int(g.get("gameNumber", 1)),
-            )
+            parsed_games = []
+            seen_gns: set[int] = set()
+            for raw_g in games_in:
+                if not isinstance(raw_g, dict):
+                    issues.append({"severity": "error", "code": "DRIFT_SYNTAX", "message": "Invalid game entry in games array (expected object)."})
+                    continue
+                try:
+                    gn = int(raw_g.get("gameNumber", 1))
+                except (TypeError, ValueError):
+                    issues.append({"severity": "error", "code": "DRIFT_GAME_RANGE", "message": f"Invalid gameNumber: {raw_g.get('gameNumber')!r}."})
+                    continue
+                if gn < 1 or gn > 5:
+                    issues.append({"severity": "error", "game": gn, "code": "DRIFT_GAME_RANGE", "message": f"Game number {gn} out of Bo5 range (1..5)."})
+                if gn in seen_gns:
+                    issues.append({"severity": "error", "game": gn, "code": "DRIFT_DUPLICATE_GAME", "message": f"Duplicate Game {gn} entry in games array."})
+                seen_gns.add(gn)
+                norm_g: dict[str, Any] = {"gameNumber": gn, "ourPicks": {}, "oppExpected": {}}
+                for sk in ("ourPicks", "oppExpected"):
+                    raw_map = raw_g.get(sk)
+                    if raw_map is None:
+                        continue
+                    if not isinstance(raw_map, dict):
+                        issues.append({"severity": "error", "game": gn, "code": "DRIFT_SYNTAX", "message": f"Expected object for {sk} in Game {gn}."})
+                        continue
+                    for rk, rv in raw_map.items():
+                        r_canon = role_alias.get(str(rk).strip().lower())
+                        if not r_canon:
+                            issues.append({"severity": "error", "game": gn, "code": "DRIFT_UNKNOWN_ROLE", "message": f"Unknown role '{rk}' in Game {gn} ({sk})."})
+                            continue
+                        if r_canon in norm_g[sk]:
+                            issues.append({"severity": "error", "game": gn, "role": r_canon, "code": "DRIFT_DUPLICATE_ROLE", "message": f"Duplicate role '{r_canon}' in Game {gn} ({sk})."})
+                        if rv is not None and str(rv).strip():
+                            norm_g[sk][r_canon] = str(rv).strip()
+                parsed_games.append(norm_g)
+            parsed_games.sort(key=lambda g: int(g.get("gameNumber", 1)))
         else:
             raise ValueError("Provide either 'drift_dsl' string or 'games' array.")
 
-        our_doc = self.store.get_team(self.store.resolve_team_id(our_q)) if our_q else None
-        opp_doc = self.store.get_team(self.store.resolve_team_id(opp_q)) if opp_q else None
+        our_doc = None
+        if our_q:
+            try:
+                our_doc = self.store.get_team(self.store.resolve_team_id(our_q))
+            except ValueError:
+                issues.append({"severity": "warning", "code": "DRIFT_UNKNOWN_TEAM", "message": f"Unrecognized our_team '{our_q}' — skipping starter pool checks."})
+        opp_doc = None
+        if opp_q:
+            try:
+                opp_doc = self.store.get_team(self.store.resolve_team_id(opp_q))
+            except ValueError:
+                issues.append({"severity": "warning", "code": "DRIFT_UNKNOWN_TEAM", "message": f"Unrecognized opponent_team '{opp_q}' — skipping opponent ban-risk checks."})
+
         champs = self.store.draft_model.get("champions") or {}
         opp_p1_bans = ((self.store.draft_model.get("team_habits") or {}).get(str(opp_doc["team_id"])) or {}).get("p1_bans", {}) if opp_doc else {}
+        our_protect_ban_rate: dict[str, float] = {}
+        if our_doc:
+            active_our_names = {
+                str((pl or {}).get("player_name", ""))
+                for pl in (our_doc.get("active_lineup") or {}).values()
+                if pl
+            }
+            for pr in our_doc.get("protect_our_picks") or []:
+                if (
+                    pr.get("champion")
+                    and pr.get("player_name") in active_our_names
+                    and float(pr.get("player_wr", 0.0)) >= 0.50
+                ):
+                    c_nm = str(pr["champion"])
+                    our_protect_ban_rate[c_nm] = max(
+                        our_protect_ban_rate.get(c_nm, 0.0), float(pr.get("ban_against_rate", 0.0))
+                    )
+
+        melee_champs = {
+            "Aatrox", "Akali", "Alistar", "Ambessa", "Amumu", "Bel'Veth", "Blitzcrank", "Braum", "Briar",
+            "Camille", "Cho'Gath", "Darius", "Diana", "Dr. Mundo", "Ekko", "Evelynn", "Fiora", "Fizz", "Galio",
+            "Gangplank", "Garen", "Gragas", "Gwen", "Hecarim", "Illaoi", "Irelia", "Jarvan IV",
+            "Jax", "K'Sante", "Kassadin", "Katarina", "Kayn", "Kha'Zix", "Kled", "Lee Sin", "Leona", "Lillia", "Locke",
+            "Malphite", "Maokai", "Master Yi", "Mordekaiser", "Naafiri", "Nasus", "Nautilus", "Nilah",
+            "Nocturne", "Nunu & Willump", "Olaf", "Ornn", "Pantheon", "Poppy", "Pyke", "Qiyana",
+            "Rakan", "Rammus", "Rek'Sai", "Rell", "Renekton", "Rengar", "Riven", "Rumble", "Sejuani", "Sett",
+            "Shaco", "Shen", "Shyvana", "Singed", "Sion", "Skarner", "Sylas", "Tahm Kench", "Talon",
+            "Taric", "Trundle", "Tryndamere", "Udyr", "Vi", "Viego", "Volibear", "Warwick", "Wukong",
+            "Xin Zhao", "Yasuo", "Yone", "Yorick", "Zaahen", "Zac", "Zed",
+        }
+        kalista_valid_sups = {
+            "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Poppy", "Tahm Kench",
+            "Thresh", "Blitzcrank", "Maokai", "Amumu", "Renata Glasc", "Neeko", "Taric",
+        }
+
+        def _is_true_carry(cm: dict[str, Any]) -> bool:
+            if int(cm.get("frontline", 0)) >= 3:
+                return False
+            if cm.get("damage") not in ("AD", "AP", "MIX"):
+                return False
+            if int(cm.get("frontline", 0)) >= 2 and int(cm.get("peel", 0)) >= 3 and int(cm.get("tank_shred", 1)) <= 1:
+                return False
+            return True
+
         first_seen: dict[str, int] = {}
 
         for gp in parsed_games:
@@ -2016,49 +2266,92 @@ class DRiftMcpServer:
             canon_our: dict[str, str] = {}
             for side_key in ("ourPicks", "oppExpected"):
                 picks_map = gp.get(side_key) or {}
+                side_lbl = "our" if side_key == "ourPicks" else "opp"
                 for r in ROLES:
                     raw_ch = str(picks_map.get(r) or "").strip()
                     if not raw_ch:
                         continue
-                    ch = self.store.resolve_champion(raw_ch) or raw_ch
+                    try:
+                        ch = self.store.resolve_champion(raw_ch)
+                    except ValueError:
+                        issues.append({"severity": "error", "game": gn, "side": side_lbl, "role": r, "champion": raw_ch, "code": "DRIFT_UNKNOWN_CHAMPION", "message": f"Unknown champion '{raw_ch}' in Game {gn} ({r.upper()})."})
+                        continue
                     if ch not in champs:
-                        issues.append({"severity": "error", "game": gn, "role": r, "champion": raw_ch, "code": "DRIFT_UNKNOWN_CHAMPION", "message": f"Unknown champion '{raw_ch}' in Game {gn} ({r.upper()})."})
+                        issues.append({"severity": "error", "game": gn, "side": side_lbl, "role": r, "champion": raw_ch, "code": "DRIFT_UNKNOWN_CHAMPION", "message": f"Unknown champion '{raw_ch}' in Game {gn} ({r.upper()})."})
                         continue
                     if side_key == "ourPicks":
                         canon_our[r] = ch
                     if ch in first_seen:
-                        issues.append({"severity": "error", "game": gn, "role": r, "champion": ch, "code": "DRIFT_FEARLESS_DUPLICATE", "message": f"Hard Fearless violation: '{ch}' already burned in Game {first_seen[ch]}."})
+                        issues.append({"severity": "error", "game": gn, "side": side_lbl, "role": r, "champion": ch, "code": "DRIFT_FEARLESS_DUPLICATE", "message": f"Hard Fearless violation: '{ch}' already burned in Game {first_seen[ch]}."})
                     else:
                         first_seen[ch] = gn
                     if side_key == "ourPicks":
                         cm = champs[ch]
                         rp = float((cm.get("role_probs") or {}).get(r, 0.0))
+                        prior_roles = cm.get("prior_roles") or ()
                         st_games = 0
                         if our_doc:
                             pl = (our_doc.get("active_lineup") or {}).get(r)
                             st_games = next((int(p.get("games", 0)) for p in (pl.get("pool") or []) if p.get("champion") == ch), 0) if pl else 0
-                        if rp < 0.15 and st_games < 2:
-                            issues.append({"severity": "warning", "game": gn, "role": r, "champion": ch, "code": "DRIFT_ROLE_MISMATCH", "message": f"Off-role pick: '{ch}' ({int(round(rp*100))}% pro {r.upper()} share)."})
-                        if float(opp_p1_bans.get(ch, 0.0)) >= 0.14:
-                            issues.append({"severity": "warning", "game": gn, "role": r, "champion": ch, "code": "DRIFT_BAN_RISK", "message": f"High ban risk: {opp_doc['team_name'] if opp_doc else 'Opponent'} P1-bans '{ch}' {int(round(float(opp_p1_bans[ch])*100))}% of games."})
+                        if rp < 0.15 and st_games < 2 and r not in prior_roles:
+                            issues.append({"severity": "warning", "game": gn, "side": "our", "role": r, "champion": ch, "code": "DRIFT_ROLE_MISMATCH", "message": f"Off-role pick: '{ch}' ({int(round(rp*100))}% pro {r.upper()} share)."})
+                        opp_p1_r = float(opp_p1_bans.get(ch, 0.0))
+                        prot_r = float(our_protect_ban_rate.get(ch, 0.0))
+                        if opp_p1_r >= 0.14:
+                            issues.append({"severity": "warning", "game": gn, "side": "our", "role": r, "champion": ch, "code": "DRIFT_BAN_RISK", "message": f"High ban risk: {opp_doc['team_name'] if opp_doc else 'Opponent'} P1-bans '{ch}' {int(round(opp_p1_r*100))}% of games."})
+                        elif prot_r >= 0.24:
+                            issues.append({"severity": "warning", "game": gn, "side": "our", "role": r, "champion": ch, "code": "DRIFT_BAN_RISK", "message": f"Target-ban risk: opponents ban '{ch}' vs {our_doc['team_name'] if our_doc else 'us'} in {int(round(prot_r*100))}% of games."})
 
             filled = [canon_our[r] for r in ROLES if r in canon_our]
+            if 1 <= len(filled) < 5:
+                open_roles = [r.upper() for r in ROLES if r not in canon_our]
+                issues.append({"severity": "warning", "game": gn, "side": "our", "code": "DRIFT_OPEN_SLOT", "message": f"Game {gn}: incomplete blueprint ({len(filled)}/5 slots; open: {', '.join(open_roles)})."})
             if len(filled) == 5:
                 true_tanks = sum(1 for c in filled if int(champs[c].get("frontline", 0)) >= 3)
                 front_sum = sum(int(champs[c].get("frontline", 0)) for c in filled)
                 max_front = max((int(champs[c].get("frontline", 0)) for c in filled), default=0)
-                carries = sum(1 for c in filled if champs[c].get("damage") in ("AD", "AP", "MIX"))
-                ad_w = sum((0.25 if r == "support" else 1.0) for r in ROLES if r in canon_our and champs[canon_our[r]].get("damage") == "AD")
-                ap_w = sum((0.25 if r == "support" else 1.0) for r in ROLES if r in canon_our and champs[canon_our[r]].get("damage") == "AP")
-                mix_w = sum(1 for r in ROLES if r in canon_our and champs[canon_our[r]].get("damage") == "MIX")
-                if carries == 0:
-                    issues.append({"severity": "warning", "game": gn, "code": "DRIFT_ZERO_CARRY", "message": f"Game {gn}: 0 primary carry threats (all TANK/UTIL)."})
+                eng_sum = sum(int(champs[c].get("engage", 0)) for c in filled)
+                wave_sum = sum(int(champs[c].get("waveclear", champs[c].get("range_poke", 1))) for c in filled)
+                true_carries = sum(
+                    1
+                    for r in ROLES
+                    if r != "support"
+                    and r in canon_our
+                    and (_is_true_carry(champs[canon_our[r]]) or (canon_our[r] == "Seraphine" and r == "bot"))
+                )
+                ad_w = ap_w = 0.0
+                mix_w = 0
+                for r in ROLES:
+                    ch_r = canon_our[r]
+                    scale = 0.25 if r == "support" else 1.0
+                    eff_d = "AP" if (ch_r == "Seraphine" and r == "bot") else champs[ch_r].get("damage")
+                    if eff_d == "AD":
+                        ad_w += scale
+                    elif eff_d == "AP":
+                        ap_w += scale
+                    elif eff_d == "MIX":
+                        ad_w += 0.5 * scale
+                        ap_w += 0.5 * scale
+                        mix_w += 1
+                if true_carries == 0:
+                    issues.append({"severity": "warning", "game": gn, "side": "our", "code": "DRIFT_ZERO_CARRY", "message": f"Game {gn}: 0 primary carry threats (all TANK/UTIL/warden)."})
+                else:
+                    if (ad_w >= 4.0) or (ad_w >= 1.0 and ap_w < 0.5 and mix_w == 0):
+                        issues.append({"severity": "warning", "game": gn, "side": "our", "code": "DRIFT_FULL_AD", "message": f"Game {gn}: Full/Heavy-AD ({ad_w:.1f} AD / {ap_w:.1f} AP) damage profile."})
+                    elif (ap_w >= 4.0) or (ap_w >= 1.0 and ad_w < 0.5 and mix_w == 0):
+                        issues.append({"severity": "warning", "game": gn, "side": "our", "code": "DRIFT_FULL_AP", "message": f"Game {gn}: Full/Heavy-AP ({ap_w:.1f} AP / {ad_w:.1f} AD) damage profile."})
                 if true_tanks == 0 and (front_sum < 5 or max_front <= 1):
-                    issues.append({"severity": "warning", "game": gn, "code": "DRIFT_TANKLESS", "message": f"Game {gn}: 0 primary frontline tanks (frontline sum {front_sum})."})
-                if ad_w >= 1.0 and ap_w < 0.5 and mix_w == 0:
-                    issues.append({"severity": "warning", "game": gn, "code": "DRIFT_FULL_AD", "message": f"Game {gn}: Full-AD (0 AP) damage profile."})
-                elif ap_w >= 1.0 and ad_w < 0.5 and mix_w == 0:
-                    issues.append({"severity": "warning", "game": gn, "code": "DRIFT_FULL_AP", "message": f"Game {gn}: Full-AP (0 AD) damage profile."})
+                    issues.append({"severity": "warning", "game": gn, "side": "our", "code": "DRIFT_TANKLESS", "message": f"Game {gn}: 0 primary frontline tanks (frontline sum {front_sum})."})
+                if eng_sum <= 4:
+                    issues.append({"severity": "warning", "game": gn, "side": "our", "code": "DRIFT_LOW_ENGAGE", "message": f"Game {gn}: low hard engage (sum {eng_sum} <= 4)."})
+                if wave_sum <= 4:
+                    issues.append({"severity": "warning", "game": gn, "side": "our", "code": "DRIFT_LOW_WAVECLEAR", "message": f"Game {gn}: low waveclear (sum {wave_sum} <= 4)."})
+                if "Sejuani" in filled:
+                    melee_allies = sum(1 for c in filled if c != "Sejuani" and c in melee_champs)
+                    if melee_allies < 2:
+                        issues.append({"severity": "warning", "game": gn, "side": "our", "role": next(r for r in ROLES if canon_our[r] == "Sejuani"), "champion": "Sejuani", "code": "DRIFT_SEJUANI_MELEE", "message": f"Game {gn}: Sejuani has only {melee_allies} melee ally (needs >=2 for fast E stacks)."})
+                if canon_our.get("bot") == "Kalista" and canon_our.get("support") not in kalista_valid_sups:
+                    issues.append({"severity": "warning", "game": gn, "side": "our", "role": "support", "champion": canon_our.get("support"), "code": "DRIFT_KALISTA_SUPPORT", "message": f"Game {gn}: Kalista paired with non-engage support '{canon_our.get('support')}' (weak R synergy)."})
 
         err_n = sum(1 for x in issues if x["severity"] == "error")
         warn_n = sum(1 for x in issues if x["severity"] == "warning")

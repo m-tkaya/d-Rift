@@ -86,11 +86,11 @@ test.describe("Global Ctrl+K Omni-Search & Mobile 390x844 Craft", () => {
       await assertMobileTouchTargets(page);
     });
 
-    test("29. Mobile 390x844 Proof Lab renders 57.92% hero, Meta + Open Role & B=24 CI with 0px overflow", async ({
+    test("29. Mobile 390x844 Proof Lab renders 57.98% hero, Meta + Open Role & B=24 CI with 0px overflow", async ({
       strictPage: page,
     }) => {
       await gotoWorkspace(page, "proof");
-      await expect(page.locator("h1")).toContainText("57.92%");
+      await expect(page.locator("h1")).toContainText("57.98%");
       await expect(page.locator("main")).toContainText("Meta + Open Role");
       await expect(page.locator("main")).toContainText("B=24 Series Block-Bootstrap 90% CI");
       await assertMobileTouchTargets(page);
@@ -113,5 +113,41 @@ test.describe("Global Ctrl+K Omni-Search & Mobile 390x844 Craft", () => {
       expect(textBox!.width).toBeGreaterThan(240);
       expect(stripBox!.y).toBeGreaterThanOrEqual(textBox!.y + textBox!.height - 2);
     });
+
+    test("43. Audit F-19: Mobile 390x844 Live Draft AI status ribbon wraps cleanly with 0px overflow & >=36px header targets", async ({
+      strictPage: page,
+    }) => {
+      await gotoWorkspace(page, "draft");
+      const aiToggle = page.getByRole("button", { name: /AI Opponent|Live AI/i }).first();
+      await aiToggle.click();
+      const ribbon = page.getByTestId("cockpit-status-ribbon");
+      await expect(ribbon).toBeVisible();
+      const box = await ribbon.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+      const headerBtns = await page.locator("header button").evaluateAll((els) =>
+        els
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            return { lbl: (el.getAttribute("aria-label") || el.textContent || "").trim(), w: Math.round(r.width), h: Math.round(r.height) };
+          })
+          .filter((b) => b.w > 0 && b.h > 0)
+      );
+      for (const b of headerBtns) {
+        expect(b.h, `Header button '${b.lbl}' height ${b.h}px < 36px`).toBeGreaterThanOrEqual(36);
+      }
+    });
+  });
+
+  test("44. Audit F-22: /api/art rejects non-canonical champion keys with 400 and serves canonical keys cleanly", async ({
+    request,
+  }) => {
+    const badRes = await request.get("/api/art?kind=portrait&key=InvalidChamp999");
+    expect(badRes.status()).toBe(400);
+    const badKind = await request.get("/api/art?kind=evil&key=Ahri");
+    expect(badKind.status()).toBe(400);
+    const okRes = await request.get("/api/art?kind=portrait&key=Ahri");
+    expect(okRes.status()).toBe(200);
+    expect(okRes.headers()["content-type"]).toContain("image/");
   });
 });

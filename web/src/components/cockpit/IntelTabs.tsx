@@ -495,9 +495,12 @@ export const IntelTabs = memo(function IntelTabs({
                   />
                   <div className="space-y-2 text-[13px] tabular-nums">
                     <div className="flex items-center justify-between text-[#94A3B8]">
-                      <span>
-                        {t(locale, "pregame_elo_prior")} ({draftEdge.pregameBreakdown.ourElo} vs{" "}
-                        {draftEdge.pregameBreakdown.oppElo})
+                      <span
+                        title={`Active 5-Starter Elo (${draftEdge.pregameBreakdown.ourPlayerElo ?? draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppPlayerElo ?? draftEdge.pregameBreakdown.oppElo}) + WHR + SRS composite; raw Team Elo is ${draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppElo}`}
+                      >
+                        {t(locale, "pregame_elo_prior")} (
+                        {draftEdge.pregameBreakdown.ourStrengthRating ?? draftEdge.pregameBreakdown.ourElo} vs{" "}
+                        {draftEdge.pregameBreakdown.oppStrengthRating ?? draftEdge.pregameBreakdown.oppElo})
                       </span>
                       <span className="font-mono font-semibold text-white">
                         {(draftEdge.pregameBaseProb * 100).toFixed(1)}%

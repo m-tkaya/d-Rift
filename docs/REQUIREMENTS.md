@@ -77,7 +77,7 @@
 
 - **NFR-01 (Sub-50ms Client Reactivity):** Every draft action, undo, slider drag, and branch toggle MUST recompute in **< 50 ms** client-side.
 - **NFR-02 (Lean Zero-Cold-Start Bundle):** Static/edge deployable Next.js build; public aggregate JSON bundle `< 4.00 MiB` uncompressed (`< 900 KiB` gzipped).
-- **NFR-03 (Fast Deterministic ETL):** Full Python ETL + V4 FISTA + 2026 backtests over all 745 `.jsonl.zst` series MUST finish deterministically in **< 180 s** with fixed random seeds and reproducible outputs.
+- **NFR-03 (Fast Deterministic ETL):** Full Python ETL + V4.6 FISTA/GBDT + 2026 backtests over all 745 `.jsonl.zst` series MUST finish deterministically in **< 180 s** with fixed random seeds and reproducible outputs.
 - **NFR-04 (Automated Test Suites):**
   - `etl/`: `pytest` verifying rollback `!`, `session_valid` & `2885343`, 2026 First Selection `mapSide != pickOrder`, role inference on C9 Kia & LYON, zero future leakage in backtest, MCP server hardening, and zero raw data leakage.
   - `web/`: `vitest` verifying exact 20-step `FP/SP` sequence, decoupled Map Side vs. Pick Order, Hard Fearless cross-game lockouts, constraint-propagated flex locking, Duo-Lock trap trigger, Draft Edge decomposition consistency, URL state round-trip, and English copy integrity.

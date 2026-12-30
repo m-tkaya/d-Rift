@@ -196,6 +196,7 @@ export const ChampionGrid = memo(function ChampionGrid({
           {searchText ? (
             <button
               type="button"
+              data-compact-touch="true"
               onClick={() => {
                 onSearchTextChange("");
                 window.requestAnimationFrame(() => {

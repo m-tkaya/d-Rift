@@ -92,7 +92,7 @@ function HorizontalComparisonBar({
 
 /**
  * Dedicated Proof & Real-Match Verification Lab (P0-3 / FR-14).
- * Leads with our verified V4.1 Top-5 next-action accuracy, lets judges watch a real 2026 pro match
+ * Leads with our verified V4.6 Top-5 next-action accuracy, lets judges watch a real 2026 pro match
  * auto-play turn-by-turn with live hit counters synced to `auditProDraftReplay`, discloses the honest
  * win-model baseline, and presents the GRID hygiene funnel + 2026 First Selection empirical matrix.
  */
@@ -293,7 +293,7 @@ export function ProofLab({
           className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#34D399] to-transparent"
         />
         <div className="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-7 items-center">
-          {/* Left 5 cols: Hero V4.1 headline */}
+          {/* Left 5 cols: Hero V4.6 headline */}
           <div className="xl:col-span-5 space-y-3">
             <div
               title={model.model_version.replace(/^draftedge/i, "d-rift")}
@@ -315,7 +315,7 @@ export function ProofLab({
                   {fmtInt(na.draftedge_full.actions_n, locale)} 2026 pro moves
                 </div>
                 <div className="text-[10.5px] text-[#6EE7B7]">
-                  out of 156 pro champs · 17× vs random (3.2%)
+                  out of 156 pro champs · {(na.draftedge_full.top5 / (5 / 156)).toFixed(1)}× vs random (3.2%)
                 </div>
               </div>
             </div>
@@ -1430,7 +1430,7 @@ opp  2: top Ambessa | jgl Xin Zhao | mid Taliyah | bot Kai'Sa | sup Rell
             <button
               type="button"
               onClick={onOpenMethodologyDrawer}
-              className="font-medium text-[#7DD3FC] hover:text-white cursor-pointer"
+              className="rounded-md px-1.5 py-1 -mx-1.5 font-medium text-[#7DD3FC] hover:text-white cursor-pointer"
             >
               Full weight table →
             </button>

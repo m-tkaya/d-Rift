@@ -33,6 +33,7 @@ interface PrintableStageSheetProps {
   gameNumber: number;
   ourMapSide: MapSide;
   ourIsFirstPick: boolean;
+  isOurTurn?: boolean;
   activeSlotType?: "ban" | "pick";
   activeSlotLabel?: string;
   burnedFearless: FearlessBurnRecord[];
@@ -64,6 +65,7 @@ export function PrintableStageSheet({
   gameNumber,
   ourMapSide,
   ourIsFirstPick,
+  isOurTurn = true,
   activeSlotType = "pick",
   activeSlotLabel = "FP P1",
   burnedFearless,
@@ -92,13 +94,20 @@ export function PrintableStageSheet({
   const actionTag = activeSlotType === "ban" ? "BAN" : "PICK";
   const isDraftComplete = ourPicks.length >= 5 && oppPicks.length >= 5;
 
-  // Sub-swap propagation: filter Priority Denials & Target-Ban Protections by active starters
+  // Sub-swap propagation: filter Priority Denials & Target-Ban Protections by active starters.
+  // Sort unburned cards ahead of burned ones so deep Fearless sheets lead with live threats.
   const activeOppNames = new Set(
     Object.values(oppLineup)
       .filter(Boolean)
       .map((p) => p.player_name)
   );
-  const filteredHowToWin = oppTeam.how_to_win.filter((c) => activeOppNames.has(c.player_name));
+  const filteredHowToWin = oppTeam.how_to_win
+    .filter((c) => activeOppNames.has(c.player_name))
+    .sort((a, b) => {
+      const aBurn = a.champion && burnedSet.has(a.champion) ? 1 : 0;
+      const bBurn = b.champion && burnedSet.has(b.champion) ? 1 : 0;
+      return aBurn - bBurn;
+    });
   // Never leak benched/swapped-out starters onto the printed stage sheet
   const printedHowToWin = filteredHowToWin.slice(0, 3);
 
@@ -109,8 +118,16 @@ export function PrintableStageSheet({
   );
   const printedProtects = [...ourTeam.protect_our_picks]
     .filter((p) => activeOurNames.has(p.player_name) && p.player_wr >= 0.5)
-    .sort((a, b) => b.ban_against_rate - a.ban_against_rate)
+    .sort((a, b) => {
+      const aBurn = burnedSet.has(a.champion) ? 1 : 0;
+      const bBurn = burnedSet.has(b.champion) ? 1 : 0;
+      if (aBurn !== bBurn) return aBurn - bBurn;
+      return b.ban_against_rate - a.ban_against_rate;
+    })
     .slice(0, 3);
+  const liveProtectChamps = new Set(
+    printedProtects.filter((p) => !burnedSet.has(p.champion)).map((p) => p.champion)
+  );
 
   const printedRules = stageRules.slice(0, 3);
   const printedScrim = scrimIntel.slice(0, 3);
@@ -150,20 +167,24 @@ export function PrintableStageSheet({
             <ul className="list-disc pl-3.5 space-y-0.5">
               {printedHowToWin.map((c, i) => {
                 const isBurned = Boolean(c.champion && burnedSet.has(c.champion));
+                const isContestedOwnProtect = Boolean(c.champion && liveProtectChamps.has(c.champion));
+                const activeFallback = c.when_burned_fallbacks?.find(
+                  (fb) => !burnedSet.has(fb.champion)
+                );
                 return (
                 <li key={i} className={isBurned ? "line-through text-gray-500" : undefined}>
                   {c.type === "priority_denial" ? (
                     <>
                       <strong>
-                        Deny {c.champion} ({c.player_name})
+                        {isContestedOwnProtect ? "Contested (FP1 / Flex)" : "Deny"} {c.champion} ({c.player_name})
                       </strong>
                       {isBurned && <span className="font-mono font-bold"> [BURNED]</span>}
                       : {Math.round((c.with_wr ?? 0) * 100)}% WR ({c.with_k}/{c.with_n} games), −
                       {Math.round((c.wr_drop_when_denied ?? 0) * 100)} pts.
-                      {c.when_burned_fallbacks && c.when_burned_fallbacks.length > 0 && (
+                      {activeFallback && (
                         <span>
                           {" "}
-                          [Fallback: {c.when_burned_fallbacks[0].champion}]
+                          [Fallback: {activeFallback.champion}]
                         </span>
                       )}
                     </>
@@ -254,7 +275,7 @@ export function PrintableStageSheet({
           <h2 className="font-bold uppercase text-[10px] border-b border-black pb-0.5 mb-1">
             {isDraftComplete
               ? "4. Active Draft Board — Draft Complete (20/20 locked)"
-              : `4. Active Draft Board & ${activeSlotLabel} (${actionTag}) Calls`}
+              : `4. Active Draft Board & ${activeSlotLabel} (${isOurTurn ? `Our ${actionTag}` : `Predicted Opp ${actionTag}`}) Calls`}
           </h2>
           <div className="font-mono text-[9.5px] mb-1">
             <div>

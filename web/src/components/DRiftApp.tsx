@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -151,6 +151,7 @@ import {
   saveScrimIntel,
   saveStageRules,
   solve2026RoFsMinimax,
+  type CoachDraftFocus,
   type CoachPackExport,
   type CoachTierOverride,
   type DraftBranchId,
@@ -802,8 +803,16 @@ export function DRiftApp({
     }
   }, []);
 
-  const pendingImportedBo5Ref = useRef<{ pairKey: string; plans: Bo5GamePlan[] } | null>(null);
-  const pendingImportedBo3Ref = useRef<{ pairKey: string; plans: Bo5GamePlan[] } | null>(null);
+  const pendingImportedBo5Ref = useRef<{
+    pairKey: string;
+    plans: Bo5GamePlan[];
+    strategy?: "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null;
+  } | null>(null);
+  const pendingImportedBo3Ref = useRef<{
+    pairKey: string;
+    plans: Bo5GamePlan[];
+    strategy?: "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null;
+  } | null>(null);
 
   const handleImportCoachPack = useCallback(
     (pack: CoachPackExport) => {
@@ -1122,11 +1131,13 @@ export function DRiftApp({
   >("comfort_first");
 
   const handleChangeBo5Plans = useCallback((next: Bo5GamePlan[]) => {
+    pendingImportedBo5Ref.current = null;
     bo5UserEditedRef.current = true;
     setBo5Plans(next);
   }, []);
 
   const handleChangeBo3Plans = useCallback((next: Bo5GamePlan[]) => {
+    pendingImportedBo3Ref.current = null;
     bo3UserEditedRef.current = true;
     setBo3Plans(next);
   }, []);
@@ -1141,10 +1152,11 @@ export function DRiftApp({
     if (hasPendingBo3 || hasPendingBo5) {
       if (hasPendingBo3 && pendingImportedBo3Ref.current) {
         const importedBo3 = pendingImportedBo3Ref.current.plans;
+        const importedBo3Strategy = pendingImportedBo3Ref.current.strategy ?? null;
         pendingImportedBo3Ref.current = null;
         bo3UserEditedRef.current = true;
         setBo3Plans(importedBo3);
-        setBo3FillStrategy(null);
+        setBo3FillStrategy(importedBo3Strategy);
       } else if (matchupChanged) {
         bo3UserEditedRef.current = false;
         setBo3Plans(
@@ -1154,10 +1166,11 @@ export function DRiftApp({
       }
       if (hasPendingBo5 && pendingImportedBo5Ref.current) {
         const importedBo5 = pendingImportedBo5Ref.current.plans;
+        const importedBo5Strategy = pendingImportedBo5Ref.current.strategy ?? null;
         pendingImportedBo5Ref.current = null;
         bo5UserEditedRef.current = true;
         setBo5Plans(importedBo5);
-        setBo5FillStrategy(null);
+        setBo5FillStrategy(importedBo5Strategy);
       } else if (matchupChanged) {
         bo5UserEditedRef.current = false;
         setBo5Plans(
@@ -1168,6 +1181,8 @@ export function DRiftApp({
       return;
     }
     if (matchupChanged) {
+      pendingImportedBo5Ref.current = null;
+      pendingImportedBo3Ref.current = null;
       bo5UserEditedRef.current = false;
       bo3UserEditedRef.current = false;
       setBo5Plans(
@@ -1203,6 +1218,10 @@ export function DRiftApp({
   const [ourMapSide, setOurMapSide] = useState<MapSide>("blue");
   const [ourIsFirstPick, setOurIsFirstPick] = useState<boolean>(true);
   const [actions, setActions] = useState<string[]>(() => Array(20).fill(""));
+  const [draftUndoStack, setDraftUndoStack] = useState<string[][]>([]);
+  const [draftRedoStack, setDraftRedoStack] = useState<string[][]>([]);
+  const [draftCoachFocus, setDraftCoachFocus] = useState<CoachDraftFocus>("balanced");
+  const [draftAiRankMode, setDraftAiRankMode] = useState<"policy" | "ev">("policy");
   const [ourRoleOverrides, setOurRoleOverrides] = useState<Partial<Record<string, Role>>>({});
   const [oppRoleOverrides, setOppRoleOverrides] = useState<Partial<Record<string, Role>>>({});
   const [burnedFearless, setBurnedFearless] = useState<FearlessBurnRecord[]>([]);
@@ -1240,7 +1259,42 @@ export function DRiftApp({
   useEffect(() => {
     setDraftBranches({});
     setDraftBranchNames({ A: "", B: "", C: "" });
+    setDraftUndoStack([]);
+    setDraftRedoStack([]);
   }, [ourTeamId, oppTeamId, gameNumber]);
+
+  // Persist matchup-scoped Bo3 & Bo5 series plans + active strategy across same-tab F5 reloads
+  useEffect(() => {
+    if (typeof window === "undefined" || !liveSessionHydratedRef.current) return;
+    const currentPair = `${ourTeamId}:${oppTeamId}`;
+    if (pendingHydratePairRef.current && pendingHydratePairRef.current !== currentPair) return;
+    try {
+      const hasCustomBo5 = bo5UserEditedRef.current || bo5FillStrategy !== "comfort_first";
+      const hasCustomBo3 = bo3UserEditedRef.current || bo3FillStrategy !== "comfort_first";
+      if (!hasCustomBo5 && !hasCustomBo3) {
+        const existingRaw = window.sessionStorage.getItem("drift_series_plans_v1");
+        if (existingRaw) {
+          const existing = JSON.parse(existingRaw) as { key?: string };
+          if (existing.key !== currentPair) {
+            window.sessionStorage.removeItem("drift_series_plans_v1");
+          }
+        }
+        return;
+      }
+      window.sessionStorage.setItem(
+        "drift_series_plans_v1",
+        JSON.stringify({
+          key: currentPair,
+          bo5Plans: hasCustomBo5 ? bo5Plans : null,
+          bo5FillStrategy: hasCustomBo5 ? bo5FillStrategy : null,
+          bo3Plans: hasCustomBo3 ? bo3Plans : null,
+          bo3FillStrategy: hasCustomBo3 ? bo3FillStrategy : null,
+        })
+      );
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [ourTeamId, oppTeamId, bo5Plans, bo5FillStrategy, bo3Plans, bo3FillStrategy]);
 
   // Persist active Live Draft game, format, score, prior bans, blueprint & Fearless vault across same-tab reloads
   const liveSessionHydratedRef = useRef(false);
@@ -1379,22 +1433,49 @@ export function DRiftApp({
                   ...(restoredFp !== undefined ? { ourIsFirstPick: restoredFp } : {}),
                 };
               });
+              const decodedStrategy =
+                decoded.st === "comfort_first" ||
+                decoded.st === "save_comfort_g45" ||
+                decoded.st === "optimal_hungarian"
+                  ? decoded.st
+                  : null;
+              const decodedPairKey = `${clean.ourId}:${clean.oppId}`;
               if (isBo3Url) {
-                pendingImportedBo3Ref.current = {
-                  pairKey: `${clean.ourId}:${clean.oppId}`,
-                  plans: restoredPlans,
-                };
+                if (decodedPairKey !== bo5PairKeyRef.current) {
+                  pendingImportedBo3Ref.current = {
+                    pairKey: decodedPairKey,
+                    plans: restoredPlans,
+                    strategy: decodedStrategy,
+                  };
+                }
                 bo3UserEditedRef.current = true;
                 setBo3Plans(restoredPlans);
-                setBo3FillStrategy(null);
+                setBo3FillStrategy(decodedStrategy);
               } else {
-                pendingImportedBo5Ref.current = {
-                  pairKey: `${clean.ourId}:${clean.oppId}`,
-                  plans: restoredPlans,
-                };
+                if (decodedPairKey !== bo5PairKeyRef.current) {
+                  pendingImportedBo5Ref.current = {
+                    pairKey: decodedPairKey,
+                    plans: restoredPlans,
+                    strategy: decodedStrategy,
+                  };
+                }
                 bo5UserEditedRef.current = true;
                 setBo5Plans(restoredPlans);
-                setBo5FillStrategy(null);
+                setBo5FillStrategy(decodedStrategy);
+              }
+              try {
+                window.sessionStorage.setItem(
+                  "drift_series_plans_v1",
+                  JSON.stringify({
+                    key: `${clean.ourId}:${clean.oppId}`,
+                    bo5Plans: !isBo3Url ? restoredPlans : null,
+                    bo5FillStrategy: !isBo3Url ? decodedStrategy : null,
+                    bo3Plans: isBo3Url ? restoredPlans : null,
+                    bo3FillStrategy: isBo3Url ? decodedStrategy : null,
+                  })
+                );
+              } catch {
+                // ignore storage errors
               }
             }
             const restoredWs: ActiveWorkspace = wsParam
@@ -1448,6 +1529,72 @@ export function DRiftApp({
     const cleanInit = sanitizeMatchupPair(targetOur, targetOpp, allTeamIds);
     targetOur = cleanInit.ourId;
     targetOpp = cleanInit.oppId;
+
+    // Restore matchup-scoped Bo3 & Bo5 series plans across same-tab F5 reloads on ALL workspaces
+    try {
+      const seriesRaw = window.sessionStorage.getItem("drift_series_plans_v1");
+      if (seriesRaw) {
+        const savedSeries = JSON.parse(seriesRaw) as {
+          key?: string;
+          bo5Plans?: Bo5GamePlan[] | null;
+          bo5FillStrategy?: "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null;
+          bo3Plans?: Bo5GamePlan[] | null;
+          bo3FillStrategy?: "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null;
+        };
+        const pairKey = `${targetOur}:${targetOpp}`;
+        if (savedSeries.key === pairKey) {
+          const sanitizePlans = (arr: Bo5GamePlan[] | null | undefined, expectedLen: 3 | 5): Bo5GamePlan[] | null => {
+            if (!Array.isArray(arr) || arr.length !== expectedLen) return null;
+            return arr.map((gp, idx) => {
+              const cleanOur: Partial<Record<Role, string>> = {};
+              const cleanOpp: Partial<Record<Role, string>> = {};
+              for (const r of ["top", "jungle", "mid", "bot", "support"] as const) {
+                const oc = gp?.ourPicks?.[r];
+                const ec = gp?.oppExpected?.[r];
+                if (typeof oc === "string" && model.champions[oc]) cleanOur[r] = oc;
+                if (typeof ec === "string" && model.champions[ec]) cleanOpp[r] = ec;
+              }
+              return {
+                gameNumber: (idx + 1) as 1 | 2 | 3 | 4 | 5,
+                ourPicks: cleanOur,
+                oppExpected: cleanOpp,
+                notes: typeof gp?.notes === "string" ? gp.notes : "",
+                ...(gp?.ourMapSide === "blue" || gp?.ourMapSide === "red"
+                  ? { ourMapSide: gp.ourMapSide }
+                  : {}),
+                ...(typeof gp?.ourIsFirstPick === "boolean"
+                  ? { ourIsFirstPick: gp.ourIsFirstPick }
+                  : {}),
+              };
+            });
+          };
+          const cleanBo5 = sanitizePlans(savedSeries.bo5Plans, 5);
+          const cleanBo3 = sanitizePlans(savedSeries.bo3Plans, 3);
+          const validStrat = (s: unknown): "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null =>
+            s === "comfort_first" || s === "save_comfort_g45" || s === "optimal_hungarian" ? s : null;
+          if (cleanBo5) {
+            const st5 = validStrat(savedSeries.bo5FillStrategy);
+            if (pairKey !== bo5PairKeyRef.current) {
+              pendingImportedBo5Ref.current = { pairKey, plans: cleanBo5, strategy: st5 };
+            }
+            bo5UserEditedRef.current = true;
+            setBo5Plans(cleanBo5);
+            setBo5FillStrategy(st5);
+          }
+          if (cleanBo3) {
+            const st3 = validStrat(savedSeries.bo3FillStrategy);
+            if (pairKey !== bo5PairKeyRef.current) {
+              pendingImportedBo3Ref.current = { pairKey, plans: cleanBo3, strategy: st3 };
+            }
+            bo3UserEditedRef.current = true;
+            setBo3Plans(cleanBo3);
+            setBo3FillStrategy(st3);
+          }
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
 
     // Restore active Bo5 game & Fearless vault on reload when returning directly to Live Draft
     if (initialWs === "draft") {
@@ -1812,6 +1959,10 @@ export function DRiftApp({
     const hadAny = snapshot.some(Boolean);
     const capturedCtx = `${ourTeamIdRef.current}:${oppTeamIdRef.current}:${gameNumberRef.current}`;
     setActions(Array(20).fill(""));
+    setDraftUndoStack([]);
+    setDraftRedoStack([]);
+    setOurRoleOverrides({});
+    setOppRoleOverrides({});
     setActiveReplayGame(null);
     if (hadAny) {
       toast.info(`Game ${gameNumber} draft reset`, {
@@ -1837,6 +1988,12 @@ export function DRiftApp({
 
   const handleResetSeries = useCallback(() => {
     setActions(Array(20).fill(""));
+    setDraftUndoStack([]);
+    setDraftRedoStack([]);
+    setDraftBranches({});
+    setDraftBranchNames({ A: "", B: "", C: "" });
+    setOurRoleOverrides({});
+    setOppRoleOverrides({});
     setBurnedFearless([]);
     setPriorSeriesBans({});
     setSeriesScore({ our: 0, opp: 0 });
@@ -2208,6 +2365,12 @@ export function DRiftApp({
               : {}),
           }))
         : undefined;
+      const activeSeriesStrategy =
+        workspace === "bo3"
+          ? bo3FillStrategy
+          : workspace === "plan"
+            ? bo5FillStrategy
+            : null;
       const encoded = encodeScenarioToQuery({
         our: ourTeam.team_id,
         opp: oppTeam.team_id,
@@ -2218,6 +2381,7 @@ export function DRiftApp({
         burn: burnedFearless,
         cw: comfortSlider,
         ...(bpPayload ? { bp: bpPayload } : {}),
+        ...(bpPayload && activeSeriesStrategy ? { st: activeSeriesStrategy } : {}),
       });
       const wsParam = workspace !== "prep" ? `ws=${workspace}&` : "";
       const url = `${window.location.origin}${window.location.pathname}?${wsParam}s=${encoded}`;
@@ -2321,8 +2485,10 @@ export function DRiftApp({
       nextOppSlot,
       nextOppPickSlot,
       oppScrimIntel: oppScrimList,
+      coachFocus: draftCoachFocus,
       activeBlueprint,
       activeBlueprintFormat,
+      aiRankMode: draftAiRankMode,
       model,
       locale,
       displayLimit: 6,
@@ -2396,6 +2562,10 @@ export function DRiftApp({
       oppPicks: oppP,
       ourTeam,
       oppTeam,
+      ourResolved: ourRoleRes.resolvedPicks,
+      oppResolved: oppRoleRes.resolvedPicks,
+      ourRoleOverrides,
+      oppRoleOverrides,
       model,
       locale,
     });
@@ -2425,6 +2595,7 @@ export function DRiftApp({
       ourB,
       oppB,
       activeSlot,
+      isOurAct,
       suggestions,
       duoThreats,
       rofsMinimax,
@@ -2449,6 +2620,8 @@ export function DRiftApp({
     liveSeriesFormat,
     activeBlueprint,
     activeBlueprintFormat,
+    draftCoachFocus,
+    draftAiRankMode,
     ourRoleOverrides,
     oppRoleOverrides,
     lastGameWinner,
@@ -2485,7 +2658,7 @@ export function DRiftApp({
   const isFullStage = workspace === "draft";
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       {/* Global Cobalt Top Loading Shimmer Bar */}
       {loadingTeamId && (
         <div className="fixed inset-x-0 top-0 z-50 h-[2.5px] overflow-hidden bg-[#2563EB]/20 print:hidden">
@@ -2535,7 +2708,7 @@ export function DRiftApp({
                     onClick={() => setGlobalSwitcherSide("our")}
                     aria-label={`${getTeamTag(ourTeam.team_name)} — ${ourTeam.team_name} (Switch our team)`}
                     title={`Coaching (You): ${ourTeam.team_name} — Click to switch our team`}
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-md px-1.5 py-1 bg-[#1D4ED8]/30 border border-[#3B82F6]/45 text-[10.5px] font-extrabold text-white cursor-pointer"
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-md px-1.5 py-1 bg-[#1D4ED8]/30 border border-[#3B82F6]/45 text-[10.5px] font-extrabold text-white cursor-pointer"
                   >
                     <span
                       aria-hidden="true"
@@ -2548,7 +2721,7 @@ export function DRiftApp({
                     onClick={handleSwapTeams}
                     aria-label={`Swap — ${t(locale, "swap_teams")}`}
                     title={t(locale, "swap_teams")}
-                    className="tactical-btn inline-flex min-h-[34px] min-w-[26px] items-center justify-center rounded-md border border-white/[0.12] bg-white/[0.06] px-1 py-1 text-[#CBD5E1] hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/18 hover:text-[#7DD3FC] cursor-pointer"
+                    className="tactical-btn inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md border border-white/[0.12] bg-white/[0.06] px-1 py-1 text-[#CBD5E1] hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/18 hover:text-[#7DD3FC] cursor-pointer"
                   >
                     <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
                   </button>
@@ -2557,7 +2730,7 @@ export function DRiftApp({
                     onClick={() => setGlobalSwitcherSide("opp")}
                     aria-label={`${getTeamTag(oppTeam.team_name)} — ${oppTeam.team_name} (Switch opponent)`}
                     title={`Opponent: ${oppTeam.team_name} — Click to switch opponent`}
-                    className="inline-flex min-h-[34px] items-center rounded-md px-1.5 py-1 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[10.5px] font-extrabold text-white cursor-pointer"
+                    className="inline-flex min-h-[36px] items-center rounded-md px-1.5 py-1 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[10.5px] font-extrabold text-white cursor-pointer"
                   >
                     <span>{getTeamTag(oppTeam.team_name)}</span>
                   </button>
@@ -2620,9 +2793,8 @@ export function DRiftApp({
                     >
                       <span className="whitespace-nowrap">{label}</span>
                       {active && (
-                        <motion.span
-                          layoutId="primary-top-underline"
-                          transition={{ type: "spring", duration: 0.24, bounce: 0.08 }}
+                        <span
+                          aria-hidden="true"
                           className="broadcast-nav-beam absolute inset-x-1 bottom-0 h-[2.5px] rounded-t-full"
                         />
                       )}
@@ -2642,9 +2814,8 @@ export function DRiftApp({
                   <ShieldCheck className="h-3.5 w-3.5 text-[#34D399]" />
                   <span className="whitespace-nowrap">{t(locale, "nav_proof")}</span>
                   {workspace === "proof" && (
-                    <motion.span
-                      layoutId="primary-top-underline"
-                      transition={{ type: "spring", duration: 0.24, bounce: 0.08 }}
+                    <span
+                      aria-hidden="true"
                       className="broadcast-nav-beam-proof absolute inset-x-1 bottom-0 h-[2.5px] rounded-t-full"
                     />
                   )}
@@ -2658,7 +2829,7 @@ export function DRiftApp({
                   onClick={handleOpenCommandSearch}
                   aria-label="Global Search (Ctrl+K)"
                   title="Global Search (Ctrl+K)"
-                  className="tactical-btn inline-flex h-[34px] w-[34px] sm:h-auto sm:w-auto justify-center items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] sm:px-2.5 sm:py-1.5 text-[12px] text-[#94A3B8] hover:border-white/25 hover:text-white cursor-pointer"
+                  className="tactical-btn inline-flex h-[36px] w-[36px] sm:h-auto sm:w-auto justify-center items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] sm:px-2.5 sm:py-1.5 text-[12px] text-[#94A3B8] hover:border-white/25 hover:text-white cursor-pointer"
                 >
                   <Search className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
                   <span aria-hidden="true" className="hidden 2xl:inline">Search...</span>
@@ -2713,7 +2884,7 @@ export function DRiftApp({
                   onClick={handleStartTour}
                   aria-label="60-Second Guided Demo"
                   title="60-Second Guided Demo (Walk through Prep -> Series Plan -> Live Draft -> Proof)"
-                  className={`tactical-btn relative inline-flex h-[34px] w-[34px] sm:h-auto sm:w-auto justify-center items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg sm:px-2.5 sm:py-1.5 text-[12px] font-medium cursor-pointer ${
+                  className={`tactical-btn relative inline-flex h-[36px] w-[36px] sm:h-auto sm:w-auto justify-center items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg sm:px-2.5 sm:py-1.5 text-[12px] font-medium cursor-pointer ${
                     showTourInvite
                       ? "border border-[#38BDF8]/40 bg-[#38BDF8]/12 text-white hover:bg-[#38BDF8]/22"
                       : "text-[#CBD5E1] hover:bg-white/[0.08] hover:text-white"
@@ -2737,7 +2908,7 @@ export function DRiftApp({
                       ? "Switch to Obsidian Dark Mode"
                       : "Switch to Studio Light Mode"
                   }
-                  className="tactical-btn inline-flex h-[34px] w-[34px] sm:h-8 sm:w-8 items-center justify-center shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] text-[#CBD5E1] hover:border-white/25 hover:text-white cursor-pointer"
+                  className="tactical-btn inline-flex h-[36px] w-[36px] sm:h-8 sm:w-8 items-center justify-center shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] text-[#CBD5E1] hover:border-white/25 hover:text-white cursor-pointer"
                 >
                   {theme === "light" ? (
                     <Moon className="h-3.5 w-3.5" />
@@ -2753,7 +2924,7 @@ export function DRiftApp({
                     aria-expanded={toolsMenuOpen}
                     aria-label={t(locale, "nav_tools_menu")}
                     onClick={() => setToolsMenuOpen((o) => !o)}
-                    className={`tactical-btn inline-flex h-[34px] w-[34px] sm:h-auto sm:w-auto justify-center items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border sm:px-2.5 sm:py-1.5 text-[12px] font-medium cursor-pointer ${
+                    className={`tactical-btn inline-flex h-[36px] w-[36px] sm:h-auto sm:w-auto justify-center items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border sm:px-2.5 sm:py-1.5 text-[12px] font-medium cursor-pointer ${
                       toolsMenuOpen
                         ? "border-white/30 bg-white/12 text-white"
                         : "border-white/[0.1] bg-[#161922] text-[#E2E8F0] hover:border-white/25 hover:text-white"
@@ -3251,6 +3422,14 @@ export function DRiftApp({
                 schedule={schedule}
                 actions={actions}
                 setActions={setActions}
+                undoStack={draftUndoStack}
+                setUndoStack={setDraftUndoStack}
+                redoStack={draftRedoStack}
+                setRedoStack={setDraftRedoStack}
+                coachFocus={draftCoachFocus}
+                setCoachFocus={setDraftCoachFocus}
+                aiRankMode={draftAiRankMode}
+                setAiRankMode={setDraftAiRankMode}
                 ourRoleOverrides={ourRoleOverrides}
                 setOurRoleOverrides={setOurRoleOverrides}
                 oppRoleOverrides={oppRoleOverrides}
@@ -3634,6 +3813,7 @@ export function DRiftApp({
           gameNumber={gameNumber}
           ourMapSide={ourMapSide}
           ourIsFirstPick={ourIsFirstPick}
+          isOurTurn={stageSheetData.isOurAct}
           activeSlotType={stageSheetData.activeSlot.type}
           activeSlotLabel={stageSheetData.activeSlot.label}
           burnedFearless={burnedFearless}
@@ -3679,6 +3859,6 @@ export function DRiftApp({
           richColors
         />
       </div>
-    </>
+    </MotionConfig>
   );
 }

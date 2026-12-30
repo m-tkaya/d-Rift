@@ -147,13 +147,14 @@ class DRiftChampionCompletionContributor : CompletionContributor(), DumbAware {
                         if (champName in burned) continue
                         val roleProb = cm.roleProbs[roleName] ?: 0.0
                         val poolHit = starterPoolMap[champName]
-                        val isComfort = poolHit != null && poolHit.games >= 3
-                        val isRoleLegal = roleProb >= 0.10 || isComfort
+                        val isZeroWinTrap = DRiftCoachPackAnalyzer.isZeroWinTrap(poolHit)
+                        val isComfort = poolHit != null && poolHit.games >= 3 && poolHit.rawWr >= 0.45 && !isZeroWinTrap
+                        val isRoleLegal = roleProb >= 0.10 || (poolHit != null && poolHit.games >= 2 && !isZeroWinTrap)
 
-                        val priority = (if (isComfort) 2000.0 else if (isRoleLegal) 1000.0 else 0.0) +
+                        val priority = (if (isZeroWinTrap) -500.0 else if (isComfort) 2000.0 else if (isRoleLegal) 1000.0 else 0.0) +
                             roleProb * 400.0 +
                             cm.patchPresence * 250.0 +
-                            (poolHit?.games?.toDouble() ?: 0.0) * 18.0 +
+                            (if (isZeroWinTrap) 0.0 else (poolHit?.games?.toDouble() ?: 0.0) * 18.0) +
                             (poolHit?.rawWr ?: 0.0) * 40.0
 
                         val rolePct = (roleProb * 100.0).roundToInt()

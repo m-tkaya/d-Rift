@@ -39,13 +39,14 @@ import {
   type CoachNoteScope,
 } from "@/lib/coach-notes";
 import {
+  findMirrorPlayers,
   getTeamScrimIntel,
   shortTeamLabel,
   summarizeScrimIntelLine,
   type ScrimIntelEntry,
   type ScrimThreatLevel,
 } from "@/lib/pro-coach";
-import { fmtWL, possessive, t } from "@/lib/i18n";
+import { fmtWL, possessive, roleLabel, t } from "@/lib/i18n";
 import type { ScoutingSubTab } from "@/lib/search-engine";
 import type {
   ActiveWorkspace,
@@ -538,6 +539,7 @@ export function PrepBrief({
               <button
                 type="button"
                 onClick={() => onOpenTeamPicker("our")}
+                title={ourTeam.team_name}
                 className="tactical-btn inline-flex items-center gap-1.5 sm:gap-2 rounded-xl px-2 sm:px-2.5 py-1.5 text-left hover:bg-white/[0.1] cursor-pointer min-w-0"
               >
                 <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="sm" />
@@ -545,7 +547,7 @@ export function PrepBrief({
                   <div className="text-[9px] sm:text-[9.5px] uppercase tracking-wider text-[#7DD3FC] font-semibold">
                     {t(locale, "our_team")}
                   </div>
-                  <div className="text-[12px] sm:text-[12.5px] font-semibold text-white truncate sm:max-w-[130px]">
+                  <div className="text-[12px] sm:text-[12.5px] font-semibold text-white truncate sm:max-w-[180px] xl:max-w-[210px]">
                     {ourTeam.team_name}
                   </div>
                 </div>
@@ -565,6 +567,7 @@ export function PrepBrief({
               <button
                 type="button"
                 onClick={() => onOpenTeamPicker("opp")}
+                title={oppTeam.team_name}
                 className="tactical-btn inline-flex items-center gap-1.5 sm:gap-2 rounded-xl px-2 sm:px-2.5 py-1.5 text-left hover:bg-white/[0.1] cursor-pointer min-w-0"
               >
                 <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="sm" />
@@ -572,7 +575,7 @@ export function PrepBrief({
                   <div className="text-[9px] sm:text-[9.5px] uppercase tracking-wider text-[#FDA4AF] font-semibold">
                     {t(locale, "opponent")}
                   </div>
-                  <div className="text-[12px] sm:text-[12.5px] font-semibold text-white truncate sm:max-w-[130px]">
+                  <div className="text-[12px] sm:text-[12.5px] font-semibold text-white truncate sm:max-w-[180px] xl:max-w-[210px]">
                     {oppTeam.team_name}
                   </div>
                 </div>
@@ -596,6 +599,25 @@ export function PrepBrief({
           </span>
         </div>
       )}
+
+      {(() => {
+        const mirrorList = findMirrorPlayers(ourLineup, oppLineup);
+        if (mirrorList.length === 0) return null;
+        return (
+          <div
+            role="note"
+            data-testid="mirror-player-warning"
+            className="flex flex-wrap items-center gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2 text-[12px] text-[#92400E]"
+          >
+            <ShieldAlert className="h-4 w-4 shrink-0 text-[#D97706]" />
+            <span>
+              <strong>Cross-Era Roster Overlap:</strong>{" "}
+              {mirrorList.map((m) => `${m.playerName} (${roleLabel(m.ourRole, locale)})`).join(", ")}{" "}
+              appears on both active rosters across different splits — swap a sub or compare same-split rosters for a live match.
+            </span>
+          </div>
+        );
+      })()}
 
       {/* ================= 2. 60-SECOND GAME PLAN CARD (5 PLAIN-LANGUAGE CALLS) ================= */}
       <section
@@ -898,7 +920,7 @@ export function PrepBrief({
                         workspace: item.drillDown.workspace,
                         subTab: item.drillDown.subTab,
                         scenario: item.drillDown.scenario,
-                        focusSide: isSelfScout ? "our" : "opp",
+                        focusSide: isSelfScout || item.kind === "protect" ? "our" : "opp",
                       })
                     }
                     className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11.5px] font-semibold text-[#1D4ED8] hover:border-[#93C5FD] hover:bg-[#DBEAFE] transition-colors cursor-pointer"
@@ -945,7 +967,7 @@ export function PrepBrief({
                       type="button"
                       onClick={() => onDeleteCoachNote(note.id)}
                       aria-label="Delete note"
-                      className="text-[#94A3B8] hover:text-[#FB7185] cursor-pointer"
+                      className="inline-flex items-center justify-center rounded p-1.5 -m-1 sm:p-0.5 sm:m-0 text-[#94A3B8] hover:text-[#FB7185] cursor-pointer"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
@@ -992,12 +1014,31 @@ export function PrepBrief({
         </div>
       </section>
 
-      {/* ================= 3. THREE PRIMARY WORKFLOW ACTION BUTTONS ================= */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+      {/* ================= 3. PRIMARY WORKFLOW ACTION BUTTONS (BO3 + BO5 + LIVE DRAFT + WHITEBOARD) ================= */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <button
+          type="button"
+          onClick={() => onNavigate("bo3")}
+          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl border border-[#38BDF8]/40 bg-[#1D4ED8]/18 px-4 py-4 text-left text-white hover:bg-[#1D4ED8]/28 cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#38BDF8]/20 text-[#7DD3FC]">
+              <Layers className="h-4.5 w-4.5" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-[#7DD3FC]">
+                Step 2 · 3 Games
+              </div>
+              <div className="text-[15px] font-bold truncate">Plan Bo3 Series</div>
+            </div>
+          </div>
+          <ArrowRight className="h-4.5 w-4.5 shrink-0 text-[#7DD3FC]" />
+        </button>
+
         <button
           type="button"
           onClick={() => onNavigate("plan")}
-          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#2563EB] to-[#0284C7] px-5 py-4 text-left text-white shadow-[0_10px_28px_-8px_rgba(37,99,235,0.55)] hover:from-[#1D4ED8] hover:to-[#0369A1] cursor-pointer"
+          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#2563EB] to-[#0284C7] px-4 py-4 text-left text-white shadow-[0_10px_28px_-8px_rgba(37,99,235,0.55)] hover:from-[#1D4ED8] hover:to-[#0369A1] cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/18 text-white">
@@ -1005,7 +1046,7 @@ export function PrepBrief({
             </span>
             <div className="min-w-0">
               <div className="text-[11px] font-semibold text-white/90">
-                Step 2
+                Step 2 · 5 Games
               </div>
               <div className="text-[15px] font-bold truncate">{t(locale, "prep_cta_plan")}</div>
             </div>
@@ -1016,7 +1057,7 @@ export function PrepBrief({
         <button
           type="button"
           onClick={() => onNavigate("draft")}
-          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl border border-[#38BDF8]/40 bg-[#38BDF8]/14 px-5 py-4 text-left text-white hover:bg-[#38BDF8]/22 cursor-pointer"
+          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl border border-[#38BDF8]/40 bg-[#38BDF8]/14 px-4 py-4 text-left text-white hover:bg-[#38BDF8]/22 cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#38BDF8]/20 text-[#7DD3FC]">
@@ -1035,7 +1076,7 @@ export function PrepBrief({
         <button
           type="button"
           onClick={onPrintStageSheet}
-          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl border border-white/[0.12] bg-white/[0.045] px-5 py-4 text-left text-white hover:bg-white/[0.09] cursor-pointer"
+          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl border border-white/[0.12] bg-white/[0.045] px-4 py-4 text-left text-white hover:bg-white/[0.09] cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-[#CBD5E1]">
@@ -1061,7 +1102,8 @@ export function PrepBrief({
             </h3>
             {ourTeam.team_id !== "47351" && oppTeam.team_id !== "47351" && (
               <p className="text-[11px] text-[#94A3B8]">
-                Official 2026 Showcase Film (Cloud9 Kia · 4 Series · 17 Games) — click any game to replay turn-by-turn
+                Official 2026 Showcase Film (Cloud9 Kia · {showcaseSeries.length} Series ·{" "}
+                {showcaseSeries.reduce((sum, s) => sum + s.games.length, 0)} Games) — click any game to replay turn-by-turn
               </p>
             )}
           </div>

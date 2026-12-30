@@ -153,6 +153,9 @@ object DRiftCoachPackAnalyzer {
     /** True primary tank requires frontline >= 3 (excludes Rakan [1] and Blitzcrank/Thresh/Taric [2]). */
     fun isPrimaryTank(cm: ChampionEntry?): Boolean = cm != null && cm.frontline >= 3 && cm.isTank
 
+    /** Unified 0W-2L+ winless-trap predicate matching TypeScript `draft-engine.ts` (never reward 0-win volume!). */
+    fun isZeroWinTrap(pe: PoolEntry?): Boolean = pe != null && pe.games >= 2 && pe.wins == 0
+
     /** Official LoL melee classification (Rakan changed to melee in Riot Patch 12.22 and triggers Sejuani E; Thresh is 450-range ranged; Lillia/Evelynn/Locke are melee). */
     fun isMeleeChampion(champion: String): Boolean = champion in MELEE_CHAMPS
 
@@ -528,6 +531,14 @@ object DRiftCoachPackAnalyzer {
                 val front = co.get("frontline")?.asInt ?: 0
                 val rPoke = co.get("range_poke")?.asInt ?: 1
                 val arch = co.get("archetype")?.asString ?: "front_to_back"
+                val priorArr = co.getAsJsonArray("prior_roles")
+                val priorRolesSet = buildSet {
+                    if (priorArr != null) {
+                        for (pr in priorArr) {
+                            if (pr.isJsonPrimitive) add(pr.asString.lowercase(Locale.ROOT))
+                        }
+                    }
+                }
                 champions[name] = ChampionEntry(
                     name = name,
                     damage = dmg,
@@ -548,7 +559,8 @@ object DRiftCoachPackAnalyzer {
                     tankShred = co.get("tank_shred")?.asInt ?: if (dmg == "AD" || dmg == "MIX") 2 else 1,
                     lockdownCc = co.get("lockdown_cc")?.asInt ?: eng,
                     sidelane = co.get("sidelane")?.asInt ?: if (arch == "split_131") 3 else 0,
-                    isTank = front >= 3 && (co.get("is_tank")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: true)
+                    isTank = front >= 3 && (co.get("is_tank")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: true),
+                    priorRoles = priorRolesSet
                 )
             }
 
@@ -861,8 +873,11 @@ object DRiftCoachPackAnalyzer {
 
             if (model == null) {
                 val player = team?.activeLineup?.get(role)
-                return player?.pool.orEmpty()
-                    .filter { isSafeSwapCandidate(it.champion, avoid, isOurSide) }
+                val safePool = player?.pool.orEmpty().filter { isSafeSwapCandidate(it.champion, avoid, isOurSide) }
+                val nonTraps = safePool.filterNot { isZeroWinTrap(it) }
+                val ranked = (if (nonTraps.isNotEmpty()) nonTraps else safePool)
+                    .sortedWith(compareByDescending<PoolEntry> { it.rawWr >= 0.45 }.thenByDescending { it.games * it.ebWr })
+                return ranked
                     .take(limit)
                     .map {
                         PivotRecommendation(
@@ -1130,13 +1145,30 @@ object DRiftCoachPackAnalyzer {
                 }
 
                 // 9. Starter player comfort, Empirical Bayes WR, lane GD@14 & hot streak
+                // Exact TS parity: NEVER reward 0W-2L+ winless traps or <36% WR 4+g volume traps with positive volume bonus!
                 if (pe != null && pe.games > 0) {
-                    score += 0.60 * ln(1.0 + pe.games) +
-                        2.00 * (pe.ebWr - 0.50) +
-                        0.0008 * pe.avgGd14.coerceIn(-400.0, 400.0) +
-                        if (pe.hotStreak) 0.45 else 0.0
                     val wrPct = (pe.rawWr * 100.0).roundToInt()
-                    tags.add("${player?.playerName ?: role.uppercase(Locale.ROOT)} ${pe.games}g ($wrPct%)")
+                    when {
+                        isZeroWinTrap(pe) -> {
+                            score -= 2.85 + minOf(1.0, (pe.games - 2) * 0.35)
+                            tags.add("${player?.playerName ?: role.uppercase(Locale.ROOT)} 0W-${pe.games}L")
+                        }
+                        pe.games == 1 && pe.wins == 0 -> {
+                            score -= 0.45
+                            tags.add("${player?.playerName ?: role.uppercase(Locale.ROOT)} 0W-1L")
+                        }
+                        pe.games >= 4 && pe.rawWr < 0.36 -> {
+                            score += -0.75 + 2.00 * (pe.ebWr - 0.50)
+                            tags.add("${player?.playerName ?: role.uppercase(Locale.ROOT)} ${pe.games}g ($wrPct%)")
+                        }
+                        else -> {
+                            score += 0.60 * ln(1.0 + pe.games) +
+                                2.00 * (pe.ebWr - 0.50) +
+                                0.0008 * pe.avgGd14.coerceIn(-400.0, 400.0) +
+                                if (pe.hotStreak) 0.45 else 0.0
+                            tags.add("${player?.playerName ?: role.uppercase(Locale.ROOT)} ${pe.games}g ($wrPct%)")
+                        }
+                    }
                 }
 
                 // 10. Team organizational draft DNA (`all_picks` & `p1_picks`)
@@ -1256,16 +1288,18 @@ object DRiftCoachPackAnalyzer {
                     .mapNotNull { cm ->
                         val rp = cm.roleProbs[r] ?: 0.0
                         val pe = poolByChamp[cm.name]
+                        if (isZeroWinTrap(pe)) return@mapNotNull null
                         val minRp = if (r == "bot" && needDamage == "AP") 0.16 else if (r == "jungle") 0.35 else 0.20
-                        val legal = rp >= minRp || (pe != null && pe.games >= 2)
+                        val legal = rp >= minRp || (pe != null && pe.games >= 2 && pe.wins >= 1)
                         if (!legal) return@mapNotNull null
                         if (cm.patchPresence < 0.015 && cm.proPicks < 12 && (pe == null || pe.games < 2)) return@mapNotNull null
                         // EB-calibrated starter affinity (NO flat +2.2 handout so 0% WR / 30% WR volume traps never outrank proven meta!)
-                        val starterBoost = if (pe != null) {
-                            ln(1.0 + pe.games) * (0.30 + 1.45 * maxOf(0.0, pe.ebWr - 0.38)) +
+                        val starterBoost = when {
+                            pe == null -> 0.0
+                            pe.games == 1 && pe.wins == 0 -> -0.45
+                            pe.games >= 4 && pe.rawWr < 0.36 -> -0.75 + (pe.ebWr - 0.50) * 2.5
+                            else -> ln(1.0 + pe.games) * (0.30 + 1.45 * maxOf(0.0, pe.ebWr - 0.38)) +
                                 (pe.ebWr - 0.50) * 3.4
-                        } else {
-                            0.0
                         }
                         val rolePriority = when {
                             needDamage == "AP" && r == "bot" -> if (cm.damage == "AP") 0.85 else 0.40
@@ -1324,6 +1358,9 @@ object DRiftCoachPackAnalyzer {
 
             fun starterAffinity(role: String, champ: String): Double {
                 val pe = team?.activeLineup?.get(role)?.pool?.find { it.champion == champ } ?: return 0.0
+                if (isZeroWinTrap(pe)) return -3.0 - minOf(1.0, (pe.games - 2) * 0.35)
+                if (pe.games == 1 && pe.wins == 0) return -0.45
+                if (pe.games >= 4 && pe.rawWr < 0.36) return -0.75 + (pe.ebWr - 0.50) * 2.5
                 return ln(1.0 + pe.games) * (0.45 + 1.85 * maxOf(0.0, pe.ebWr - 0.36)) +
                     (pe.ebWr - 0.50) * 4.2 +
                     if (pe.hotStreak) 0.35 else 0.0
@@ -1348,8 +1385,9 @@ object DRiftCoachPackAnalyzer {
                     .mapNotNull { cm ->
                         val rp = cm.roleProbs[role] ?: 0.0
                         val pe = poolByChamp[cm.name]
+                        if (isZeroWinTrap(pe)) return@mapNotNull null
                         val minRp = if (role == "bot" && cm.damage == "AP") 0.16 else if (role == "jungle") 0.35 else 0.20
-                        if (rp < minRp && (pe == null || pe.games < 2)) return@mapNotNull null
+                        if (rp < minRp && (pe == null || pe.games < 2 || pe.wins < 1)) return@mapNotNull null
                         if (cm.patchPresence < 0.015 && cm.proPicks < 12 && (pe == null || pe.games < 2)) return@mapNotNull null
                         // Reject 0g fringe picks like Blitzcrank (32 pro games, 0% Vulcan pool) when real pro picks exist!
                         val isFringeNoPool = pe == null && cm.patchPresence < 0.06 && cm.proPicks < 55
@@ -1870,13 +1908,14 @@ object DRiftCoachPackAnalyzer {
                         }
                     }
 
-                    // 4. Off-role mismatch check (unproven champion in assigned role)
+                    // 4. Off-role mismatch check (unproven champion in assigned role — respects ontology prior_roles SSoT)
                     if (model != null) {
                         val cm = model.champions[champ]
                         val roleProb = cm?.roleProbs?.get(role) ?: 0.0
+                        val isPriorProRole = cm != null && role in cm.priorRoles
                         val starterEntry = targetTeam?.activeLineup?.get(role)?.pool?.find { it.champion == champ }
                         val isProvenPocket = starterEntry != null && starterEntry.games >= 3 && starterEntry.rawWr >= 0.45
-                        if (cm != null && roleProb < MIN_ROLE_PROB_FOR_LEGAL_BO5 && !isProvenPocket) {
+                        if (cm != null && roleProb < MIN_ROLE_PROB_FOR_LEGAL_BO5 && !isPriorProRole && !isProvenPocket) {
                             val swaps = findSafeSwaps(gp, sideField, role, allPlanned, targetTeam)
                             val starterDetail = if (starterEntry != null && starterEntry.games >= 3) {
                                 "and only ${(starterEntry.rawWr * 100.0).roundToInt()}% starter WR (${starterEntry.games}g)"
@@ -1930,15 +1969,20 @@ object DRiftCoachPackAnalyzer {
                 for ((r, ch) in gp.ourPicks) {
                     val cm = model.champions[ch] ?: continue
                     val roleDmgScale = if (r == "support") 0.25 else 1.0
-                    when (cm.damage) {
-                        "AD" -> adCount += 1.0 * roleDmgScale
-                        "AP" -> apCount += 1.0 * roleDmgScale
-                        "MIX" -> {
-                            adCount += 0.5 * roleDmgScale
-                            apCount += 0.5 * roleDmgScale
+                    val isSeraBot = r == "bot" && ch == "Seraphine"
+                    if (isSeraBot) {
+                        apCount += 1.0
+                    } else {
+                        when (cm.damage) {
+                            "AD" -> adCount += 1.0 * roleDmgScale
+                            "AP" -> apCount += 1.0 * roleDmgScale
+                            "MIX" -> {
+                                adCount += 0.5 * roleDmgScale
+                                apCount += 0.5 * roleDmgScale
+                            }
                         }
                     }
-                    if (r != "support" && isTrueCarryThreat(cm)) trueCarryCount++
+                    if (r != "support" && (isSeraBot || isTrueCarryThreat(cm))) trueCarryCount++
                     if (isPrimaryTank(cm)) trueTankCount++
                     if (cm.frontline > maxFrontline) maxFrontline = cm.frontline
                     frontlineSum += cm.frontline
@@ -2104,8 +2148,8 @@ object DRiftCoachPackAnalyzer {
                     }
                 }
 
-                // 5b. Independent Structural Comp Holes (Zero/Tankless Frontline — aligned with Web `trueTankCount == 0 && maxFrontline <= 2`!)
-                if (trueTankCount == 0 && maxFrontline <= 2) {
+                // 5b. Independent Structural Comp Holes (4-layer SSoT: frontSum <= 2 OR 0 primary tanks with frontSum < 5 or maxFront <= 1)
+                if (frontlineSum <= 2 || (trueTankCount == 0 && (frontlineSum < 5 || maxFrontline <= 1))) {
                     val pivotRole = pickPresentRole(listOf("support", "top", "jungle")) { r ->
                         (model.champions[gp.ourPicks[r]]?.frontline ?: 0) <= 1
                     }

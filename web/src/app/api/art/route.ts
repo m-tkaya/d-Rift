@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { VALID_CHAMPION_DD_KEYS } from "@/lib/champion-dd-keys";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +14,15 @@ interface CachedArt {
   contentType: string;
 }
 
-const MAX_CACHE_ENTRIES = 450;
+interface LoadArtOutcome {
+  data: CachedArt | null;
+  notFound: boolean;
+}
+
+// 768 covers all 173 portraits + centered + loading + splash + map without LRU thrash on heavy browse sessions
+const MAX_CACHE_ENTRIES = 768;
 const artCache = new Map<string, CachedArt>();
-const inflight = new Map<string, Promise<CachedArt | null>>();
+const inflight = new Map<string, Promise<LoadArtOutcome>>();
 
 // Cap concurrent upstream fetches to Riot DataDragon CDN to prevent Akamai TCP-RST storms on burst loads
 const MAX_UPSTREAM_CONCURRENCY = 6;
@@ -118,18 +125,22 @@ async function loadArt(
   cacheKey: string,
   kind: string,
   key: string
-): Promise<{ data: CachedArt | null; notFound: boolean }> {
+): Promise<LoadArtOutcome> {
   const existing = artCache.get(cacheKey);
-  if (existing) return { data: existing, notFound: false };
+  if (existing) {
+    // True LRU recency refresh (Map preserves insertion order)
+    artCache.delete(cacheKey);
+    artCache.set(cacheKey, existing);
+    return { data: existing, notFound: false };
+  }
 
   const running = inflight.get(cacheKey);
   if (running) {
-    const hit = await running;
-    return { data: hit, notFound: false };
+    return await running;
   }
 
-  let allNotFound = true;
-  const task = (async () => {
+  const task: Promise<LoadArtOutcome> = (async () => {
+    let allNotFound = true;
     await acquireSlot();
     try {
       const candidates = buildUpstreamUrls(kind, key);
@@ -142,13 +153,13 @@ async function loadArt(
             if (oldestKey) artCache.delete(oldestKey);
           }
           artCache.set(cacheKey, result.data);
-          return result.data;
+          return { data: result.data, notFound: false };
         }
         if (result.status !== "not_found") {
           allNotFound = false;
         }
       }
-      return null;
+      return { data: null, notFound: allNotFound };
     } finally {
       releaseSlot();
       inflight.delete(cacheKey);
@@ -156,14 +167,14 @@ async function loadArt(
   })();
 
   inflight.set(cacheKey, task);
-  const data = await task;
-  return { data, notFound: data === null && allNotFound };
+  return await task;
 }
 
 /**
  * Same-origin cached Riot DataDragon art proxy (`/api/art`).
  * Eliminates browser-side Akamai TCP-RST (`ERR_CONNECTION_RESET`) failures on 173-champion
- * burst loads via strict allowlist validation, concurrency throttling, 5x retry, and immutable caching.
+ * burst loads via strict 173-key canonical allowlist validation, concurrency throttling,
+ * coalesced 404 propagation, 5x retry, and immutable LRU caching.
  */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -173,7 +184,7 @@ export async function GET(request: Request) {
   if (!ALLOWED_KINDS.has(kind)) {
     return NextResponse.json({ error: "Invalid kind" }, { status: 400 });
   }
-  if (kind !== "map" && !KEY_RE.test(key)) {
+  if (kind !== "map" && (!KEY_RE.test(key) || !VALID_CHAMPION_DD_KEYS.has(key))) {
     return NextResponse.json({ error: "Invalid champion key" }, { status: 400 });
   }
 

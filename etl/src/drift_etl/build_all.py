@@ -715,14 +715,21 @@ def build_all_bundles(
     pl_aff_all = model_bundle["player_live_affinity"]
     pl_hot_all = model_bundle["player_live_hot"]
 
-    def _compute_team_scoped_affinity(team_id: str, player_id: str, team_last_seen: str) -> tuple[dict[str, float], dict[str, float]]:
+    def _compute_team_scoped_affinity(
+        team_id: str, player_id: str, team_last_seen: str, role: Optional[str] = None
+    ) -> tuple[dict[str, float], dict[str, float]]:
         import math as _math
         from collections import Counter as _Counter
         from datetime import datetime as _dt, timedelta as _td
         team_p_games = [
             g for g in corpus.games
             if team_id in (g["team1_id"], g["team2_id"])
-            and any(r["team_id"] == team_id and r["player_id"] == player_id for r in g.get("roster") or ())
+            and any(
+                r["team_id"] == team_id
+                and r["player_id"] == player_id
+                and (role is None or r.get("role") == role)
+                for r in g.get("roster") or ()
+            )
         ]
         if not team_p_games:
             return {}, {}
@@ -738,7 +745,12 @@ def build_all_bundles(
             dec = _math.exp(-_math.log(2.0) * age_d / 72.0)
             won_g = g.get("winner_team_id") == team_id
             for r in g.get("roster") or ():
-                if r["team_id"] == team_id and r["player_id"] == player_id and r.get("character_name"):
+                if (
+                    r["team_id"] == team_id
+                    and r["player_id"] == player_id
+                    and (role is None or r.get("role") == role)
+                    and r.get("character_name")
+                ):
                     cn = r["character_name"]
                     aff_w[cn] = aff_w.get(cn, 0.0) + dec * (1.15 if won_g else 0.90)
                     tot_w += dec
@@ -772,7 +784,7 @@ def build_all_bundles(
             if pl:
                 pid = pl["player_id"]
                 if is_legacy_2025_team:
-                    sc_aff, sc_hot = _compute_team_scoped_affinity(tid, pid, t_last_seen)
+                    sc_aff, sc_hot = _compute_team_scoped_affinity(tid, pid, t_last_seen, role=rl)
                     pl["affinity_live"] = sc_aff
                     pl["hot_live"] = sc_hot
                 else:
@@ -781,7 +793,7 @@ def build_all_bundles(
         for sub in td.get("substitutes", []):
             pid = sub["player_id"]
             if is_legacy_2025_team:
-                sc_aff, sc_hot = _compute_team_scoped_affinity(tid, pid, t_last_seen)
+                sc_aff, sc_hot = _compute_team_scoped_affinity(tid, pid, t_last_seen, role=sub.get("role"))
                 sub["affinity_live"] = sc_aff
                 sub["hot_live"] = sc_hot
             else:
@@ -1009,12 +1021,15 @@ def build_all_bundles(
     )
 
     # Write gitignored local full-corpus Match Film Room cache (`web/.local-data/match_film.json`, COMP-01 safe!)
-    # Only isolate beside `out_dir` when `--out-dir` targets a non-default scratch directory outside `web/public/data`,
+    # Only isolate beside `out_dir` when `--out-dir` targets a non-default scratch directory strictly outside `web/public/`,
     # NEVER inside `web/public/` (which would expose full-corpus film cache statically & violate COMP-01!).
-    default_public_dir = (repo_root / "web" / "public" / "data").resolve()
+    repo_public_root = (repo_root / "web" / "public").resolve()
+    is_inside_web_public = (
+        public_data_dir == repo_public_root or repo_public_root in public_data_dir.parents
+    )
     local_data_dir = (
         (repo_root / "web" / ".local-data")
-        if (out_dir is None or public_data_dir == default_public_dir)
+        if (out_dir is None or is_inside_web_public)
         else (public_data_dir.parent / ".local-data")
     )
     local_data_dir.mkdir(parents=True, exist_ok=True)
@@ -1025,7 +1040,11 @@ def build_all_bundles(
         encoding="utf-8",
     )
     film_kb = film_path.stat().st_size / 1024.0
-    print(f"      Local gitignored Film Room cache: web/.local-data/match_film.json ({film_kb:.1f} KB, {len(corpus.games)} games)")
+    try:
+        film_display = str(film_path.relative_to(repo_root)).replace("\\", "/")
+    except ValueError:
+        film_display = str(film_path)
+    print(f"      Local gitignored Film Room cache: {film_display} ({film_kb:.1f} KB, {len(corpus.games)} games)")
 
     tot_mb = sum(written_sizes.values()) / (1024.0 * 1024.0)
     idx_kb = written_sizes["teams_index.json"] / 1024.0
@@ -1039,7 +1058,7 @@ def build_all_bundles(
     gd_26 = em_26.get("early_gold_lead_14m", {})
     fd_26 = em_26.get("first_dragon", {})
     print(
-        f"\n=== ETL V3 COMPLETE in {elapsed}s | Total: {tot_mb:.2f} MiB "
+        f"\n=== ETL V4.6 COMPLETE in {elapsed}s | Total: {tot_mb:.2f} MiB "
         f"(index={idx_kb:.1f} KiB, model={mdl_kb:.1f} KiB, {len(team_index_cards)} split team JSONs) ==="
     )
     print(

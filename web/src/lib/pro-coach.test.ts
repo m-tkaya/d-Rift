@@ -6720,9 +6720,39 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       },
     };
     const pairedPlans = autoFillBo5Series("comfort_first", c9, lyon, model, undefined, undefined, "bo3");
+    const desiredG1: Record<Role, string> = {
+      top: "K'Sante",
+      jungle: "Jarvan IV",
+      mid: "Orianna",
+      bot: "Ezreal",
+      support: "Karma",
+    };
+    // Swap any overlapping slot cleanly with Game 1's original pick (preserving primary frontline tank if moved)
+    const allRoles: Role[] = ["top", "jungle", "mid", "bot", "support"];
+    const usedAcrossBo3 = new Set<string>(Object.values(desiredG1));
+    for (const p of pairedPlans.slice(1)) {
+      for (const ch of Object.values(p.ourPicks)) if (ch) usedAcrossBo3.add(ch);
+      for (const ch of Object.values(p.oppExpected)) if (ch) usedAcrossBo3.add(ch);
+    }
+    for (const r of allRoles) {
+      const targetCh = desiredG1[r];
+      const origG1Ch = pairedPlans[0].ourPicks[r];
+      for (let gi = 1; gi < pairedPlans.length; gi++) {
+        if (pairedPlans[gi].ourPicks[r] === targetCh && origG1Ch && origG1Ch !== targetCh) {
+          const movedWasTank = Boolean(model.champions[targetCh]?.is_tank || (model.champions[targetCh]?.frontline ?? 0) >= 3);
+          const replIsTank = Boolean(model.champions[origG1Ch]?.is_tank || (model.champions[origG1Ch]?.frontline ?? 0) >= 3);
+          const safeReplacement =
+            movedWasTank && !replIsTank && r === "top"
+              ? (["Ornn", "Sion", "Poppy", "Gragas"].find((c) => !usedAcrossBo3.has(c)) ?? origG1Ch)
+              : origG1Ch;
+          usedAcrossBo3.add(safeReplacement);
+          pairedPlans[gi] = { ...pairedPlans[gi], ourPicks: { ...pairedPlans[gi].ourPicks, [r]: safeReplacement } };
+        }
+      }
+    }
     pairedPlans[0] = {
       ...pairedPlans[0],
-      ourPicks: { top: "K'Sante", jungle: "Jarvan IV", mid: "Orianna", bot: "Ezreal", support: "Karma" },
+      ourPicks: desiredG1,
     };
     const pairedBp = computeSeriesGameBlueprints({
       plans: pairedPlans,
@@ -6754,4 +6784,79 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     );
     expect(lintBo5Series(afterPairedApply, pairedBotOnlyZiggs, lyon, model, "en")).toEqual([]);
   }, 45_000);
+
+  it("Audit Regressions F-03/F-17/F-21: 5-OffRole TROLL_4 capped scaling/broken identity, Ambessa/Vi NOT tankless, Braum NOT dive initiator, Bo3 zero G3-5 leakage", async () => {
+    const { evaluateCompSynergySide } = await import("./comp-synergy");
+
+    // F-03: TROLL_4 (Yuumi TOP / Sona JGL / Soraka MID / Braum BOT / Nasus SUP) must NOT get SCALE 9.7, Front-to-Back, or Standard Execution!
+    const troll4Picks = ["Yuumi", "Sona", "Soraka", "Braum", "Nasus"];
+    const troll4Ov = {
+      Yuumi: "top" as const,
+      Sona: "jungle" as const,
+      Soraka: "mid" as const,
+      Braum: "bot" as const,
+      Nasus: "support" as const,
+    };
+    const stdOpp = ["K'Sante", "Sejuani", "Orianna", "Jinx", "Braum"];
+    const auditTroll4 = computeFiveAxisCompAudit({
+      ourPicks: troll4Picks,
+      oppPicks: stdOpp,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourRoleOverrides: troll4Ov,
+      model,
+      locale: "en",
+    });
+    const troll4ScaleAxis = auditTroll4.axes.find((a) => a.key === "scaling")!;
+    expect(troll4ScaleAxis.ourScore).toBeLessThanOrEqual(4.5);
+    expect(auditTroll4.executionDifficulty.ours).toBe("high");
+    expect(auditTroll4.redFlags.some((f) => f.side === "our" && f.label.includes("5 off-role"))).toBe(true);
+
+    // Exact 5-Axis reverse symmetry with roleOverrides forwarded!
+    const auditRev = computeFiveAxisCompAudit({
+      ourPicks: stdOpp,
+      oppPicks: troll4Picks,
+      ourTeam: lyon,
+      oppTeam: c9,
+      oppRoleOverrides: troll4Ov,
+      model,
+      locale: "en",
+    });
+    const revScaleAxis = auditRev.axes.find((a) => a.key === "scaling")!;
+    expect(troll4ScaleAxis.ourScore).toBe(revScaleAxis.oppScore);
+    expect(troll4ScaleAxis.oppScore).toBe(revScaleAxis.ourScore);
+
+    // F-17: Ambessa/Vi/Orianna/Kai'Sa/Rakan dive comp must NOT trigger Tankless warning, and Braum must NOT say "enables team dive"!
+    const diveSyn = evaluateCompSynergySide(
+      ["Ambessa", "Vi", "Orianna", "Kai'Sa", "Rakan"],
+      stdOpp,
+      model,
+      "en"
+    );
+    expect(diveSyn.warnings.some((w) => w.toLowerCase().includes("tankless"))).toBe(false);
+
+    const braumTankSyn = evaluateCompSynergySide(
+      ["Ornn", "Maokai", "Galio", "Tahm Kench", "Braum"],
+      stdOpp,
+      model,
+      "en"
+    );
+    expect(braumTankSyn.teamSupLabel ?? "").not.toMatch(/enables team dive/i);
+
+    // F-17: Pro flexes (Karma MID, Seraphine BOT, Gragas JGL, Taliyah JGL) must NOT trigger off-role warnings!
+    const karmaMidSyn = evaluateCompSynergySide(
+      ["Shen", "Maokai", "Karma", "Kog'Maw", "Braum"],
+      stdOpp,
+      model,
+      "en",
+      { top: "Shen", jungle: "Maokai", mid: "Karma", bot: "Kog'Maw", support: "Braum" }
+    );
+    expect(karmaMidSyn.warnings.some((w) => w.toLowerCase().includes("off-role"))).toBe(false);
+
+    // F-21: Bo3 computeDeepSeriesDecayRead & computeMatchupDeepSeriesComparison MUST say "G3" and NEVER leak "G3–5"!
+    const bo3Decay = computeDeepSeriesDecayRead(lyon, "bo3");
+    const bo3Comp = computeMatchupDeepSeriesComparison(c9, lyon, "bo3");
+    expect(bo3Decay.verdictLabel).not.toContain("G3–5");
+    expect(bo3Comp.summaryLine).not.toContain("G3–5");
+  });
 });

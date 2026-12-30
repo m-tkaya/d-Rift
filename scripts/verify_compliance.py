@@ -239,7 +239,7 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
         pw = mdl.get("policy_weights", {})
         neg_pw = {k: v for k, v in pw.items() if float(v) < 0}
         if neg_pw:
-            errors.append(f"[ML] Negative inverted V4.1 policy weights detected: {neg_pw}")
+            errors.append(f"[ML] Negative inverted V4.6 policy weights detected: {neg_pw}")
         emw = mdl.get("early_macro_weights", {})
         if isinstance(emw, dict):
             for model_key, wmap in emw.items():
@@ -346,6 +346,8 @@ def check_attributions(errors: list[str], warnings: list[str]) -> None:
         ntext = notice_md.read_text(encoding="utf-8", errors="ignore").lower()
         if RIOT_DISCLAIMER_FRAGMENT not in ntext or GRID_DISCLAIMER_FRAGMENT not in ntext:
             errors.append("[COMP-04] web/public/data/NOTICE.md is missing Riot Games / GRID attribution disclaimer.")
+        if "teams_index.json" not in ntext or "teams/*.json" not in ntext:
+            errors.append("[COMP-04] web/public/data/NOTICE.md must explicitly cover bundled plugin teams_index.json and teams/*.json copies.")
 
     gradlew = REPO_ROOT / "jetbrains-plugin" / "gradlew"
     if gradlew.is_file() and b"\r\n" in gradlew.read_bytes():
@@ -407,8 +409,8 @@ def check_tests(errors: list[str], warnings: list[str], skip_web_tests: bool = F
                 pm = re.search(r"(\d+)\s+passed", summary_lines[-1])
                 if not pm:
                     errors.append(f"[NFR-04] Could not parse pytest passed count from: {summary_lines[-1]}")
-                elif int(pm.group(1)) < 43:
-                    errors.append(f"[NFR-04] Pytest passed count dropped unexpectedly: {pm.group(1)} < 43")
+                elif int(pm.group(1)) < 49:
+                    errors.append(f"[NFR-04] Pytest passed count dropped unexpectedly: {pm.group(1)} < 49")
         # Verify pure-stdlib MCP server boots with zero numpy dependency
         mcp_check_code = (
             "import builtins, pathlib, sys; "
@@ -469,8 +471,8 @@ def check_tests(errors: list[str], warnings: list[str], skip_web_tests: bool = F
                     vm = re.search(r"(\d+)\s+passed", v_lines[-1])
                     if not vm:
                         errors.append(f"[NFR-04] Could not parse Vitest passed count from: {v_lines[-1]}")
-                    elif int(vm.group(1)) < 138:
-                        errors.append(f"[NFR-04] Vitest passed count dropped unexpectedly: {vm.group(1)} < 138")
+                    elif int(vm.group(1)) < 144:
+                        errors.append(f"[NFR-04] Vitest passed count dropped unexpectedly: {vm.group(1)} < 144")
     else:
         warnings.append("[NFR-04] web/ not scaffolded yet.")
 

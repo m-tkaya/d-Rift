@@ -52,6 +52,7 @@ import {
   computeSeriesGameBlueprints,
   downloadCsvFile,
   downloadTextFile,
+  findMirrorPlayers,
   formatBo5SelectionShort,
   formatRolePinchDirective,
   formatBo5SeriesPlanCsv,
@@ -218,8 +219,9 @@ export function Bo5SeriesPlanner({
         oppLineupOverride: activeOppLineup,
         model,
         simulations: SYNC_PREVIEW_SIMS,
+        format,
       }),
-    [ourTeam, oppTeam, activeOurLineup, activeOppLineup, model]
+    [ourTeam, oppTeam, activeOurLineup, activeOppLineup, model, format]
   );
 
   const syncScrimPrescription = useMemo(
@@ -267,6 +269,7 @@ export function Bo5SeriesPlanner({
           oppLineupOverride: activeOppLineup,
           model,
           simulations: 2000,
+          format,
         });
         setWorkerMcState({
           key: targetKey,
@@ -353,12 +356,18 @@ export function Bo5SeriesPlanner({
         team_id: ourTeam.team_id,
         team_name: ourTeam.team_name,
         elo: ourTeam.elo,
+        tier: ourTeam.tier,
+        recent_form_wr: ourTeam.recent_form_wr,
+        game_log: ourTeam.game_log.slice(-10),
         active_lineup: ourTeam.active_lineup,
       },
       oppTeam: {
         team_id: oppTeam.team_id,
         team_name: oppTeam.team_name,
         elo: oppTeam.elo,
+        tier: oppTeam.tier,
+        recent_form_wr: oppTeam.recent_form_wr,
+        game_log: oppTeam.game_log.slice(-10),
         active_lineup: oppTeam.active_lineup,
       },
       ourLineupOverride: activeOurLineup,
@@ -734,8 +743,13 @@ export function Bo5SeriesPlanner({
   };
 
   const deepSeriesComparison = useMemo(
-    () => computeMatchupDeepSeriesComparison(ourTeam, oppTeam),
-    [ourTeam, oppTeam]
+    () => computeMatchupDeepSeriesComparison(ourTeam, oppTeam, format),
+    [ourTeam, oppTeam, format]
+  );
+
+  const mirrorPlayers = useMemo(
+    () => findMirrorPlayers(activeOurLineup, activeOppLineup),
+    [activeOurLineup, activeOppLineup]
   );
 
   const handleClear = () => {
@@ -977,19 +991,24 @@ export function Bo5SeriesPlanner({
           model,
           locale,
         });
-        const newSyn = evaluateCompSynergySide(ourPicks, oppPicks, model, locale, merged).score;
+        const newSynSide = evaluateCompSynergySide(ourPicks, oppPicks, model, locale, merged);
+        const newSyn = newSynSide.score;
+        const curSynWarnings = targetBp.fiveAxis.synergyAudit?.ours.warnings.length ?? 0;
+        const newSynWarnings = newSynSide.warnings.length;
         const winDeltaPp = Number(((edgeAfter.projectedProb - targetBp.winProb) * 100).toFixed(1));
         const synDelta = Number((newSyn - curSyn).toFixed(1));
-        return { pkg, winDeltaPp, curSyn, newSyn, synDelta };
+        return { pkg, winDeltaPp, curSyn, newSyn, synDelta, curSynWarnings, newSynWarnings };
       });
 
-    // When the target game already has 0 Linter issues and 0 comp warnings, never push net Win% or 5v5 Synergy downgrades as "Upgrades"!
+    // When the target game already has 0 Linter issues and 0 comp warnings, never push net Win%,
+    // 5v5 Synergy downgrades, or new 5v5 comp warnings as "Upgrades"!
     const filtered = targetPackageHasProblems
       ? evaluated
       : evaluated.filter(
           (item) =>
             item.winDeltaPp >= 0 &&
             item.synDelta >= 0 &&
+            item.newSynWarnings <= item.curSynWarnings &&
             (item.winDeltaPp >= 0.4 || item.synDelta >= 0.5)
         );
     filtered.sort(
@@ -1160,6 +1179,24 @@ export function Bo5SeriesPlanner({
             </span>
           </div>
         </div>
+
+        {/* Mirror-Player Cross-Era Roster Warning (F-20: e.g. 2025 vs 2026 transferred starter) */}
+        {mirrorPlayers.length > 0 && (
+          <div
+            role="note"
+            data-testid="mirror-player-warning"
+            className="relative z-10 flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-1.5 text-[11.5px] text-amber-200"
+          >
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span>
+              <strong>Cross-Era Roster Overlap:</strong>{" "}
+              {mirrorPlayers
+                .map((m) => `${m.playerName} (${roleLabel(m.ourRole, locale)})`)
+                .join(", ")}{" "}
+              appears on both active rosters across different splits — swap a sub or compare same-split rosters for a live matchup.
+            </span>
+          </div>
+        )}
 
         {/* Plain-Language Fearless Cliff Strategic Strip (single unified CTA in action bar below — zero duplication!) */}
         {fearlessHeadlineCallout && (
@@ -2937,7 +2974,7 @@ export function Bo5SeriesPlanner({
                           </span>
                           <span className="text-[#64748B]">→</span>
                           <span>
-                            <span className="text-[#94A3B8]">G3–5:</span>{" "}
+                            <span className="text-[#94A3B8]">{isBo3 ? "G3:" : "G3–5:"}</span>{" "}
                             <strong>{data.g35WrPct !== null ? `${data.g35WrPct}%` : "—"}</strong>{" "}
                             <span className="text-[#94A3B8]">
                               ({data.g35Wins}–{data.g35Games - data.g35Wins}) · {fmtGd(data.g35AvgGd14)}

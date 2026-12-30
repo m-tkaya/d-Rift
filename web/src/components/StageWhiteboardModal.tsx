@@ -13,6 +13,7 @@ import {
   Scale,
   Shield,
   ShieldAlert,
+  StickyNote,
   Swords,
   Trash2,
   Upload,
@@ -855,6 +856,41 @@ export function StageWhiteboardModal({
                 <span>Add Rule</span>
               </button>
             </form>
+          </div>
+
+          {/* ROW 4: PINNED COACH NOTES (SYNCED FROM PREP BRIEF & LIVE DRAFT TO A4 PRINT & COACH PACK) */}
+          <div
+            data-testid="whiteboard-coach-notes"
+            className="rounded-2xl border border-white/[0.1] bg-white/[0.02] p-4 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 font-display text-[14.5px] font-bold text-white">
+                <StickyNote className="h-4 w-4 text-[#FBBF24]" />
+                <span>Pinned Coach Notes ({coachNotes.length})</span>
+              </span>
+              <span className="text-[11px] text-[#94A3B8]">
+                Synced from Prep Brief &amp; Live Draft — included on A4 print &amp; .drift.json export.
+              </span>
+            </div>
+            {coachNotes.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {coachNotes.map((note) => (
+                  <div
+                    key={note.id}
+                    className="flex items-start gap-2 rounded-xl border border-[#FBBF24]/30 bg-[#FBBF24]/[0.07] px-3 py-2 text-[12px] text-[#F1F5F9]"
+                  >
+                    <span className="shrink-0 rounded bg-[#FBBF24]/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FDE68A]">
+                      {note.target}
+                    </span>
+                    <span className="leading-snug break-words">{note.text}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[12px] text-[#94A3B8]">
+                No pinned coach notes for this matchup yet — save a note in Prep Brief or Live Draft to include it here.
+              </p>
+            )}
           </div>
         </div>
       </div>

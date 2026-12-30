@@ -809,4 +809,63 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(card12Duplicates).toBe(0);
     expect(pronounLeaks).toBe(0);
   }, 45_000);
+
+  it("F-16 Audit Regressions: 0 'opponent'/'you' leaks in Self-Scout, 0 BAN/PROTECT duplicates in Attack Brief (incl. VKS vs SR Annie), and accurate high-sample labels (Fluxo W7M 30g)", () => {
+    const allTeams: TeamDossier[] = teamsIndex.teams.map((t) =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${t.team_id}.json`), "utf-8"))
+    );
+
+    // 1. All 1,892 Self-Scout pairs: zero "unless opponent shows this look" or "unless you have" leaks
+    let selfOppLeaks = 0;
+    for (const opp of allTeams) {
+      for (const us of allTeams) {
+        if (opp.team_id === us.team_id) continue;
+        const brief = buildOpponentBrief({
+          ourTeam: opp,
+          oppTeam: us,
+          teamsIndex,
+          model,
+          locale: "en",
+          perspective: "self_scout",
+        });
+        for (const item of brief) {
+          const txt = `${item.headline} ${item.detail}`;
+          if (/\bunless opponent shows\b|\bunless you have\b/i.test(txt)) {
+            selfOppLeaks++;
+          }
+        }
+      }
+    }
+    expect(selfOppLeaks).toBe(0);
+
+    // 2. Attack Brief: VKS vs Shopify Rebellion must NEVER list Annie on both Card 1 (BAN) and Card 2 (PROTECT)
+    // and across all 1,892 Attack pairs, non-Contest BAN cards never duplicate Card 2 PROTECT champions
+    const vks = allTeams.find((t) => t.team_name === "Vivo Keyd Stars")!;
+    const sr = allTeams.find((t) => t.team_name === "Shopify Rebellion")!;
+    const vksSr = buildOpponentBrief({ ourTeam: vks, oppTeam: sr, teamsIndex, model, locale: "en" });
+    const vksBan = vksSr.find((i) => i.kind === "ban")!;
+    const vksProt = vksSr.find((i) => i.kind === "protect")!;
+    expect(vksBan.champions.filter((c) => vksProt.champions.includes(c))).toEqual([]);
+
+    let attackDups = 0;
+    for (const our of allTeams) {
+      for (const opp of allTeams) {
+        if (our.team_id === opp.team_id) continue;
+        const brief = buildOpponentBrief({ ourTeam: our, oppTeam: opp, teamsIndex, model, locale: "en" });
+        const ban = brief.find((i) => i.kind === "ban");
+        const prot = brief.find((i) => i.kind === "protect");
+        if (ban && prot && !ban.headline.startsWith("Contest ")) {
+          if (ban.champions.some((c) => prot.champions.includes(c))) attackDups++;
+        }
+      }
+    }
+    expect(attackDups).toBe(0);
+
+    // 3. Fluxo W7M (30 games) must NEVER be tagged "Low sample (30 games)"
+    const fluxo = allTeams.find((t) => t.team_name.includes("Fluxo"))!;
+    const fluxoBrief = buildOpponentBrief({ ourTeam: c9, oppTeam: fluxo, teamsIndex, model, locale: "en" });
+    const fluxoBan = fluxoBrief.find((i) => i.kind === "ban")!;
+    expect(fluxoBan.evidence.label).not.toMatch(/Low sample \(30 games\)/i);
+    expect(fluxoBan.evidence.grade).not.toBe("low_sample");
+  }, 45_000);
 });

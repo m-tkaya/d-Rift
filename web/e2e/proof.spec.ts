@@ -1,12 +1,13 @@
 import { test, expect, gotoWorkspace } from "./fixtures";
 
 test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Autoplay (1440x900)", () => {
-  test("21. displays verified 57.92% Top-5 accuracy and fair Meta + Open Role comparison bars", async ({
+  test("21. displays verified 57.98% Top-5 accuracy and fair Meta + Open Role comparison bars", async ({
     strictPage: page,
   }) => {
     await gotoWorkspace(page, "proof");
 
-    await expect(page.locator("h1")).toContainText("57.92%");
+    await expect(page.locator("h1")).toContainText("57.98%");
+    await expect(page.locator("main")).toContainText("18.1× vs random");
     const metaOpenRoleBars = page.locator("main").getByText("Meta + Open Role");
     await expect(metaOpenRoleBars).toHaveCount(2); // All 2026 Pro Drafts + Fearless Games 3-5
     await expect(page.locator("main")).toContainText("Team Habits");
@@ -24,11 +25,11 @@ test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Au
     await gotoWorkspace(page, "proof");
 
     await expect(page.locator("main")).toContainText("All 2026 n=444");
-    await expect(page.locator("main")).toContainText("0.6382");
+    await expect(page.locator("main")).toContainText("0.6381");
     await expect(page.locator("main")).toContainText("0.6516");
     await expect(page.locator("main")).toContainText("Tier-1 2026 Blind Holdout");
     await expect(page.locator("main")).toContainText("n=400");
-    await expect(page.locator("main")).toContainText("0.6372");
+    await expect(page.locator("main")).toContainText("0.6369");
     await expect(page.locator("main")).toContainText("B=24 Series Block-Bootstrap 90% CI");
     await expect(page.locator("main")).toContainText("SymErr 0");
   });

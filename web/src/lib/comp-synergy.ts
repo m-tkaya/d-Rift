@@ -55,6 +55,25 @@ export function isProvenComfort(entry: { games: number; raw_wr: number } | undef
 }
 
 /**
+ * Single Source of Truth pro-role legality check shared across 5-Axis, Comp Synergy, Win Guard, and Linter.
+ * Exempts empirical >=1.5% pro roles, canonical ontology `prior_roles` (e.g. Karma MID, Gragas JGL,
+ * Taliyah JGL, Seraphine BOT, Sett MID), and active starter pockets (`>= 1` official stage game).
+ */
+export function isLegalProRole(
+  champ: string,
+  role: Role,
+  model: DraftModelBundle,
+  lineup?: Partial<Record<Role, { pool?: Array<{ champion: string; games: number }> }>>
+): boolean {
+  const cm = model.champions[champ];
+  if (!cm) return true;
+  if ((cm.role_probs?.[role] ?? 0) >= 0.015) return true;
+  if (cm.prior_roles?.includes(role)) return true;
+  const starterGames = lineup?.[role]?.pool?.find((p) => p.champion === champ)?.games ?? 0;
+  return starterGames >= 1;
+}
+
+/**
  * Single Source of Truth structural comp analysis (unified 0.25 support damage weight,
  * Seraphine AP Bot awareness, multi-frontline bruiser/warden threshold `frontSum >= 5`,
  * Zero-ADC Double-AP detection, and starter-exempt off-role check).
@@ -100,8 +119,7 @@ export function analyzeCompStructure(params: {
     }
     if (role) {
       const rp = cm.role_probs[role] ?? 0;
-      const starterGames = lineup?.[role]?.pool?.find((p) => p.champion === ch)?.games ?? 0;
-      if (rp < 0.05 && starterGames < 2) {
+      if (!isLegalProRole(ch, role, model, lineup)) {
         offRolePicks.push({ champ: ch, role, rp });
       }
     }
@@ -140,8 +158,12 @@ export const HEAL_SHIELD_ENCHANTERS = new Set(["Soraka", "Janna", "Sona", "Milio
 export const ENGAGE_TANK_SUPS = new Set([
   "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Poppy", "Tahm Kench", "Thresh", "Blitzcrank", "Maokai", "Amumu",
 ]);
+/** True dive/hard-engage initiators (excludes peel/anti-dive wardens Braum, Poppy, Tahm Kench so Braum never gets labeled a dive initiator). */
+export const HARD_DIVE_ENGAGE_SUPS = new Set([
+  "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Blitzcrank", "Thresh", "Maokai", "Amumu",
+]);
 export const HARD_CC_ENGAGE_SUPS = new Set([
-  "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Blitzcrank", "Poppy", "Thresh", "Maokai", "Amumu",
+  "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Blitzcrank", "Thresh", "Maokai", "Amumu",
 ]);
 export const POKE_PUSH_SUPS = new Set(["Karma", "Lux", "Bard", "Neeko", "Heimerdinger", "Zyra", "Vel'Koz"]);
 export const HYPER_CARRY_BOTS = new Set(["Jinx", "Aphelios", "Kog'Maw", "Zeri", "Twitch", "Smolder", "Vayne", "Sivir", "Yunara"]);
@@ -320,6 +342,9 @@ export function evaluateBotSupDuo(
     if (PEEL_WARDEN_SUPS.has(supChamp)) {
       delta += 1.25;
       note = `${botChamp} + ${supChamp} protect-the-carry`;
+    } else if (HARD_DIVE_ENGAGE_SUPS.has(supChamp)) {
+      delta += 0.9;
+      note = `${botChamp} + ${supChamp} frontline engage / peel`;
     } else if ((supChamp === "Pyke" || supChamp === "Elise") && enemyEngage >= 7) {
       delta -= 1.5;
       warning = `Bot–Sup risk: ${botChamp} hyper-carry left exposed by 0-peel ${supChamp} vs dive`;
@@ -466,7 +491,8 @@ export function evaluateCompSynergySide(
     const hyperCount = others.filter((c) => c.scaling >= 3 && c.frontline === 0).length;
 
     if (supCm) {
-      if (diveCount >= 2 && (supCm.archetype === "dive" || HARD_CC_ENGAGE_SUPS.has(supCh))) {
+      const f2bCount = others.filter((c) => c.archetype === "front_to_back").length;
+      if (diveCount >= 2 && (supCm.archetype === "dive" || HARD_DIVE_ENGAGE_SUPS.has(supCh))) {
         score += 1.05;
         teamSupTone = "strong";
         teamSupLabel = `${supCh} enables team dive`;
@@ -475,6 +501,11 @@ export function evaluateCompSynergySide(
         score += 1.05;
         teamSupTone = "strong";
         teamSupLabel = `${supCh} peels late carries`;
+        highlights.push(teamSupLabel);
+      } else if (f2bCount >= 2 && isTruePrimaryTank(supCm)) {
+        score += 0.9;
+        teamSupTone = "strong";
+        teamSupLabel = `${supCh} anchors 5v5 front-to-back`;
         highlights.push(teamSupLabel);
       } else if (pokeCount >= 2 && (POKE_PUSH_SUPS.has(supCh) || supCm.peel >= 3)) {
         score += 0.9;
@@ -565,6 +596,14 @@ export function evaluateCompSynergySide(
   if (globals.length >= 2) {
     score += 0.85;
     highlights.push(`Global Collapse: ${globals.slice(0, 2).join(" + ")}`);
+  } else if (globals.length === 1) {
+    const splitAnchor = validPicks.find(
+      (c) => c !== globals[0] && (model.champions[c]?.sidelane ?? 0) >= 3 && !isTruePrimaryTank(model.champions[c])
+    );
+    if (splitAnchor) {
+      score += 0.7;
+      highlights.push(`1-3-1 Split + Global: ${splitAnchor} + ${globals[0]}`);
+    }
   }
   const resetCarry = validPicks.find((c) => RESET_CARRIES.has(c));
   const pickEnabler = validPicks.find((c) => c !== resetCarry && BURST_PICK_ENABLERS.has(c));
@@ -642,25 +681,8 @@ export function evaluateCompSynergySide(
         const ch = roleMap[r];
         if (ch) champToRole.set(ch, r);
       }
-
-      let trueCarries = 0;
-      let adCount = 0;
-      let apCount = 0;
-      for (const c of validPicks) {
-        const cm = model.champions[c];
-        if (!cm) continue;
-        const isSup = champToRole.get(c) === "support";
-        const dmgScale = isSup ? 0.25 : 1.0;
-        if (cm.damage === "AD") adCount += dmgScale;
-        else if (cm.damage === "AP") apCount += dmgScale;
-        else if (cm.damage === "MIX") {
-          adCount += 0.5 * dmgScale;
-          apCount += 0.5 * dmgScale;
-        }
-        if (!isSup && isTrueCarryThreat(cm)) {
-          trueCarries++;
-        }
-      }
+      const struct = analyzeCompStructure({ picks: validPicks, roleMap, model });
+      const { adW: adCount, apW: apCount, trueCarries, isTankless } = struct;
 
       if (trueCarries === 0) {
         score -= 2.4;
@@ -670,16 +692,7 @@ export function evaluateCompSynergySide(
         );
       }
 
-      const trueTanks = validPicks.filter((c) => isTruePrimaryTank(model.champions[c])).length;
-      const maxFront = validPicks.reduce(
-        (mx, c) => Math.max(mx, model.champions[c]?.frontline ?? 0),
-        0
-      );
-      const frontSum = validPicks.reduce(
-        (s, c) => s + (model.champions[c]?.frontline ?? 0),
-        0
-      );
-      if (trueTanks === 0 && (frontSum < 5 || maxFront <= 1)) {
+      if (isTankless) {
         score -= 2.0;
         maxScoreCap = Math.min(maxScoreCap, 7.2);
         warnings.push(
@@ -739,23 +752,14 @@ export function evaluateCompSynergySide(
       }
     }
 
-    // Off-role structural penalty (prevents off-role troll/5-flex cheese like Gragas Bot or Yuumi Jgl from inflating synergy!)
-    const offRolePicks: Array<{ champ: string; role: Role; rp: number }> = [];
-    for (const r of ROLES) {
-      const ch = roleMap[r];
-      if (!ch) continue;
-      const cm = model.champions[ch];
-      if (!cm) continue;
-      const rp = cm.role_probs[r] ?? 0;
-      if (rp < 0.05) {
-        offRolePicks.push({ champ: ch, role: r, rp });
-      }
-    }
+    // Off-role structural penalty (unified via isLegalProRole so real pro flexes like Karma MID,
+    // Gragas JGL, Taliyah JGL, and Seraphine BOT never trigger false off-role penalties!)
+    const offRolePicks = analyzeCompStructure({ picks: validPicks, roleMap, model }).offRolePicks;
     if (offRolePicks.length >= 2) {
       score -= Math.min(3.5, 1.15 * offRolePicks.length);
       maxScoreCap = Math.min(maxScoreCap, 4.2);
       warnings.push(
-        `Off-role structure (${offRolePicks.length} picks <5% pro role fit: ${offRolePicks
+        `Off-role structure (${offRolePicks.length} picks <1.5% pro role fit: ${offRolePicks
           .slice(0, 2)
           .map((x) => `${x.champ} ${x.role.toUpperCase()}`)
           .join(", ")})`
@@ -763,7 +767,12 @@ export function evaluateCompSynergySide(
     } else if (botCh) {
       const botCmCheck = model.champions[botCh];
       const botRp = botCmCheck?.role_probs.bot ?? 0;
-      if (botCmCheck && botRp < 0.05 && botCmCheck.damage !== "AD" && botCmCheck.range_poke < 3) {
+      if (
+        botCmCheck &&
+        !isLegalProRole(botCh, "bot", model) &&
+        botCmCheck.damage !== "AD" &&
+        botCmCheck.range_poke < 3
+      ) {
         score -= 1.6;
         maxScoreCap = Math.min(maxScoreCap, 6.2);
         warnings.push(`Off-role Bot lane (${botCh} — ${Math.round(botRp * 100)}% pro Bot fit)`);

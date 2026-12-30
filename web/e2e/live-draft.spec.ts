@@ -419,4 +419,38 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     await expect(page.getByTestId("live-series-score")).toHaveText("2–0");
     await expect(page.getByRole("button", { name: "New Series", exact: true })).toBeVisible();
   });
+
+  test("42. Audit F-09/F-11: Undo stack survives Branch save & workspace tab switches, and Pre-Game breakdown shows active 5-Starter strength", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    // Lock 2 moves on the board
+    const lockBtn = page.getByRole("button", { name: /Click to Ban|Click to Pick/i }).first();
+    await lockBtn.click();
+    await expect(page.locator("main")).toContainText("Game 1 · 1/20");
+    await lockBtn.click();
+    await expect(page.locator("main")).toContainText("Game 1 · 2/20");
+
+    // F-09a: Open Branches drawer and save Branch A -> Undo stack MUST NOT be wiped
+    await page.getByRole("button", { name: /Branch|Branches/i }).first().click();
+    const saveABtn = page.getByRole("button", { name: /Save.*A|Snapshot A/i }).first();
+    await expect(saveABtn).toBeVisible();
+    await saveABtn.click();
+
+    // F-09b: Switch away to Prep and back to Live Draft -> Undo must still unwind 2/20 -> 1/20
+    await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: "Prep" }).click();
+    await expect(page.locator('[data-tour="prep-gameplan"]')).toBeVisible();
+    await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: "Live Draft" }).click();
+    await expect(page.locator("main")).toContainText("Game 1 · 2/20");
+
+    const undoBtn = page.getByRole("button", { name: /Undo/i }).first();
+    await expect(undoBtn).toBeEnabled();
+    await undoBtn.click();
+    await expect(page.locator("main")).toContainText("Game 1 · 1/20");
+
+    // F-11: Pre-Game breakdown displays 5-Starter Elo + WHR + SRS composite rating cleanly
+    await page.getByRole("button", { name: /Pre-game|Win Prob|Breakdown|est\./i }).first().click();
+    await expect(page.locator("main")).toContainText(/Strength Rating — 5-Starter Elo \+ WHR \+ SRS/i);
+  });
 });

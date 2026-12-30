@@ -3,7 +3,7 @@ import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 plugins {
     id("java")
     id("org.jetbrains.kotlin.jvm") version "2.1.20"
-    id("org.jetbrains.intellij.platform") version "2.6.0"
+    id("org.jetbrains.intellij.platform") version "2.20.1"
 }
 
 group = "com.drift.esports"
@@ -48,14 +48,6 @@ intellijPlatform {
         id = "com.drift.esports.jetbrains"
         name = "d-Rift - Pro LoL Fearless Draft Coach & Linter"
         version = project.version.toString()
-        description = """
-            Native JetBrains IDE companion for d-Rift (Cloud9 x JetBrains Sky's The Limit Hackathon 2026).
-            Full custom .drift DSL language support (Lexer, PSI Parser, Syntax Highlighter, Color Settings,
-            Structure View, Offline Annotator, Gutter Markers, and 173-Champion Fearless Autocomplete) plus
-            live Hard Fearless inspection on both *.drift and *.drift.json Bo5 Coach Packs directly inside
-            PyCharm, IntelliJ IDEA, and WebStorm with Alt+Enter single/multi-slot safe champion pivot
-            quick-fixes and the d-Rift Scout Tool Window (100% offline, $0 runtime).
-        """.trimIndent()
 
         vendor {
             name = "d-Rift Esports"

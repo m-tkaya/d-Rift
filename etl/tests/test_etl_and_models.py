@@ -1426,6 +1426,48 @@ def test_v42_open_pick_pool_share_and_residual_gbdt_lift() -> None:
     assert float(full["ece_top5"]) < float(lin["ece_top5"]), (full["ece_top5"], lin["ece_top5"])
 
 
+def test_audit_f10_f17_f20_smooth_tempo_ontology_prior_roles_and_role_scoped_affinity() -> None:
+    """
+    TDD regressions for F-10, F-17, F-20:
+      - F-10: _comp_tempo_harmony_score uses smooth clash penalty (no 0.35 cliff on Ezreal -> Aphelios)
+      - F-17: Factual kit traits (Ambessa/Vi frontline=2, Mel peel=0, Sett prior_roles includes mid)
+              and all 173 champions in draft_model.json export non-empty prior_roles
+      - F-20: Rogue Malrang (Jungle) affinity_live contains 0 off-role Support leaks (Rell/Karma)
+    """
+    from drift_etl.fista_core import _comp_tempo_harmony_score
+    from drift_etl.ontology import CHAMP_TRAITS
+
+    # F-10: Ezreal -> Aphelios single-pick swap must be smooth (delta <= 0.12, NOT 0.35 cliff!)
+    base_comp = ["Sion", "Lee Sin", "Anivia", "Ezreal", "Karma"]
+    swapped_comp = ["Sion", "Lee Sin", "Anivia", "Aphelios", "Karma"]
+    t_base = _comp_tempo_harmony_score(base_comp)
+    t_swap = _comp_tempo_harmony_score(swapped_comp)
+    assert abs(t_base - t_swap) <= 0.12, f"Discontinuous tempo cliff: {t_base} -> {t_swap}"
+
+    # F-17: Factual pro LoL kit corrections in ontology + prior_roles exported in draft_model.json
+    assert CHAMP_TRAITS["Ambessa"].frontline == 2
+    assert CHAMP_TRAITS["Vi"].frontline == 2
+    assert CHAMP_TRAITS["Mel"].peel == 0
+    assert "mid" in CHAMP_TRAITS["Sett"].prior_roles
+
+    data_dir = REPO_ROOT / "web" / "public" / "data"
+    mdl = json.loads((data_dir / "draft_model.json").read_text(encoding="utf-8"))
+    for cn, cm in mdl["champions"].items():
+        pr = cm.get("prior_roles")
+        assert isinstance(pr, list) and len(pr) >= 1, f"Missing prior_roles on {cn}"
+    assert mdl["champions"]["Ambessa"]["frontline"] == 2
+    assert mdl["champions"]["Vi"]["frontline"] == 2
+    assert mdl["champions"]["Mel"]["peel"] == 0
+    assert "mid" in mdl["champions"]["Karma"]["prior_roles"]
+    assert "bot" in mdl["champions"]["Seraphine"]["prior_roles"]
+
+    # F-20: Rogue Malrang (team 106, jungle) affinity_live must not leak his 2 off-role Support games (Rell/Karma)
+    rogue = json.loads((data_dir / "teams" / "106.json").read_text(encoding="utf-8"))
+    malrang_aff = rogue["active_lineup"]["jungle"].get("affinity_live") or {}
+    assert "Rell" not in malrang_aff and "Karma" not in malrang_aff, malrang_aff
+
+
+
 
 
 

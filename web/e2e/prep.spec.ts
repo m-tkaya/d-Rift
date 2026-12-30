@@ -110,4 +110,33 @@ test.describe("Prep Brief — 60-Second Matchup Prep (1440x900)", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
   });
+
+  test("40. Audit F-06/F-07/F-16: Prep Brief surfaces Bo3 CTA, syncs saved Coach Notes into StageWhiteboardModal, and Card 2 Protect drills into Our Team", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "prep");
+
+    // F-06: Fearless Bo3 CTA is a first-class workflow button alongside Bo5 & Live Draft
+    await expect(page.getByRole("button", { name: /Plan Bo3 Series/i })).toBeVisible();
+
+    // F-07: Save a Coach Note and verify it visibly renders inside StageWhiteboardModal
+    const noteText = "Audit-F07: Force Red FP1 Azir denial";
+    await page.getByRole("button", { name: /Save Note/i }).click();
+    const noteInput = page.locator("#prep-brief-coach-note");
+    await expect(noteInput).toBeVisible();
+    await noteInput.fill(noteText);
+    await noteInput.press("Enter");
+    await expect(page.locator("main")).toContainText(noteText);
+
+    await page.locator('[data-tour="prep-print"]').click();
+    const wbNotes = page.getByTestId("whiteboard-coach-notes");
+    await expect(wbNotes).toBeVisible();
+    await expect(wbNotes).toContainText(noteText);
+    await page.keyboard.press("Escape");
+
+    // F-16: Card 2 (PROTECT) drill-down must open Team Scouting focused on OUR team (Cloud9 Kia), not opponent
+    const card2 = page.locator('[data-tour="prep-gameplan"] .divide-y > div').nth(1);
+    await card2.getByRole("button", { name: /See protection plan|See roster pools/i }).click();
+    await expect(page.locator("main")).toContainText("Cloud9 Kia");
+  });
 });

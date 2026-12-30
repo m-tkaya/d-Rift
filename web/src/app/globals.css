@@ -795,6 +795,14 @@ samp {
   transition: none !important;
 }
 
+@media (max-width: 639px) {
+  header button,
+  main button:not([data-compact-touch="true"]),
+  main [role="tab"] {
+    min-height: 36px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tactical-btn,
   .interactive-card,

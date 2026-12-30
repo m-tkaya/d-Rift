@@ -8,7 +8,10 @@ import {
 } from "./draft-engine";
 import type { DraftModelBundle, PlayerProfile, Role, SeriesFormat, TeamDossier } from "./types";
 
-export type SlimWorkerTeam = Pick<TeamDossier, "team_id" | "team_name" | "elo" | "active_lineup">;
+export type SlimWorkerTeam = Pick<
+  TeamDossier,
+  "team_id" | "team_name" | "elo" | "tier" | "recent_form_wr" | "game_log" | "active_lineup"
+>;
 
 export interface Bo5ErosionWorkerRequest {
   id: number;
@@ -44,7 +47,7 @@ workerScope.onmessage = (event: MessageEvent<Bo5ErosionWorkerRequest>) => {
 
   const rosterKey = (ln: Record<Role, PlayerProfile>) =>
     `${ln.top?.player_id ?? ""}|${ln.jungle?.player_id ?? ""}|${ln.mid?.player_id ?? ""}|${ln.bot?.player_id ?? ""}|${ln.support?.player_id ?? ""}`;
-  const cacheKey = `${ourTeam.team_id}:${oppTeam.team_id}:${rosterKey(ourLineupOverride)}:${rosterKey(oppLineupOverride)}:${simulations}`;
+  const cacheKey = `${format}:${ourTeam.team_id}:${oppTeam.team_id}:${rosterKey(ourLineupOverride)}:${rosterKey(oppLineupOverride)}:${simulations}`;
 
   let erosion = erosionCache.get(cacheKey);
   if (!erosion) {
@@ -55,6 +58,7 @@ workerScope.onmessage = (event: MessageEvent<Bo5ErosionWorkerRequest>) => {
       oppLineupOverride,
       model: activeModel,
       simulations,
+      format,
     });
     if (erosionCache.size >= 12) {
       const oldestKey = erosionCache.keys().next().value;

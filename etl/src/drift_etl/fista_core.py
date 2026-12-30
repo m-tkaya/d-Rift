@@ -623,7 +623,8 @@ def _comp_tempo_harmony_score(champs: list[str]) -> float:
     scale_avg = sum(tr.scaling for tr in traits) / n_c
     early_only = sum(1 for tr in traits if tr.early_prio >= 3 and tr.scaling <= 1)
     late_only = sum(1 for tr in traits if tr.scaling >= 3 and tr.early_prio <= 1)
-    clash_pen = 0.35 if (early_only >= 2 and late_only >= 2) else 0.0
+    # Smooth continuous tempo clash penalty (0.08 per matched early-cliff/late-stacker pair; eliminates -12pp cliff!)
+    clash_pen = 0.08 * min(early_only, late_only)
     return round((early_avg * 0.25 + scale_avg * 0.25 - NEUTRAL_TEMPO_HARMONY) - clash_pen, 4)
 
 
