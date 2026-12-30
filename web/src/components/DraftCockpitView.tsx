@@ -135,6 +135,9 @@ export interface DraftCockpitViewProps {
   onSelectOppTeam: (id: string) => void;
   onSwapTeams: () => void;
   gameNumber: number;
+  seriesFormat?: "bo3" | "bo5";
+  onChangeSeriesFormat?: (fmt: "bo3" | "bo5") => void;
+  seriesScore?: { our: number; opp: number };
   ourMapSide: MapSide;
   setOurMapSide: (side: MapSide) => void;
   ourIsFirstPick: boolean;
@@ -213,6 +216,9 @@ export function DraftCockpitView({
   onOpenFilmRoom,
   onSwapTeams,
   gameNumber,
+  seriesFormat = "bo5",
+  onChangeSeriesFormat,
+  seriesScore = { our: 0, opp: 0 },
   ourMapSide,
   setOurMapSide,
   ourIsFirstPick,
@@ -2536,6 +2542,9 @@ export function DraftCockpitView({
         ourIsFirstPick={ourIsFirstPick}
         setOurIsFirstPick={handleToggleFirstPickSafe}
         gameNumber={gameNumber}
+        seriesFormat={seriesFormat}
+        onChangeSeriesFormat={onChangeSeriesFormat}
+        seriesScore={seriesScore}
         filledCount={filledCount}
         burnedFearless={burnedFearless}
         draftEdge={draftEdge}
@@ -3577,6 +3586,9 @@ export function DraftCockpitView({
             onLockChampion={lockChampion}
             onCompleteGame={onCompleteGame}
             onOpenTransitionModal={(won) => setTransitionModal({ open: true, ourWon: won })}
+            onResetSeries={onResetSeries}
+            seriesFormat={seriesFormat}
+            seriesScore={seriesScore}
             fiveAxis={fiveAxis}
             winCondition={winCondition}
             onCopyDraftReview={handleCopyDraftReview}
@@ -4128,6 +4140,8 @@ export function DraftCockpitView({
           open={transitionModal.open}
           initialOurWon={transitionModal.ourWon}
           gameNumber={gameNumber}
+          seriesFormat={seriesFormat}
+          seriesScore={seriesScore}
           ourTeam={ourTeam}
           oppTeam={oppTeam}
           ourLineup={ourLineup}

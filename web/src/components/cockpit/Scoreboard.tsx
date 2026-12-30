@@ -50,6 +50,9 @@ interface ScoreboardProps {
   ourIsFirstPick: boolean;
   setOurIsFirstPick: (fp: boolean) => void;
   gameNumber: number;
+  seriesFormat?: "bo3" | "bo5";
+  onChangeSeriesFormat?: (fmt: "bo3" | "bo5") => void;
+  seriesScore?: { our: number; opp: number };
   filledCount: number;
   burnedFearless?: FearlessBurnRecord[];
   draftEdge: DraftEdgeBreakdown;
@@ -272,6 +275,9 @@ export const Scoreboard = memo(function Scoreboard({
   ourIsFirstPick,
   setOurIsFirstPick,
   gameNumber,
+  seriesFormat = "bo5",
+  onChangeSeriesFormat,
+  seriesScore = { our: 0, opp: 0 },
   filledCount,
   burnedFearless = [],
   draftEdge,
@@ -448,8 +454,36 @@ export const Scoreboard = memo(function Scoreboard({
           </div>
         </div>
 
-        {/* Center: Game Progress + Live Win Projection */}
+        {/* Center: Series Format (Bo3/Bo5) + Live Score + Game Progress + Live Win Projection */}
         <div className="flex flex-wrap items-center gap-1.5">
+          {onChangeSeriesFormat && (
+            <div
+              role="group"
+              aria-label="Live series format"
+              data-testid="live-series-format-toggle"
+              className="inline-flex items-center rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] p-0.5 font-mono text-[10px] font-bold"
+            >
+              {(["bo3", "bo5"] as const).map((fmt) => {
+                const active = seriesFormat === fmt;
+                return (
+                  <button
+                    key={fmt}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChangeSeriesFormat(fmt)}
+                    className={`tactical-btn rounded-md px-1.5 py-0.5 uppercase cursor-pointer ${
+                      active
+                        ? "bg-[#0E1014] text-white"
+                        : "text-[#64748B] hover:text-[#0F172A]"
+                    }`}
+                  >
+                    {fmt === "bo3" ? "Bo3" : "Bo5"}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <span
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums ${
               isDraftComplete
@@ -463,6 +497,15 @@ export const Scoreboard = memo(function Scoreboard({
             <span>
               Game {gameNumber} · {filledCount}/20
             </span>
+            {(seriesScore.our > 0 || seriesScore.opp > 0) && (
+              <span
+                data-testid="live-series-score"
+                title={`${seriesFormat.toUpperCase()} series score: ${ourTeam.team_name} ${seriesScore.our} – ${seriesScore.opp} ${oppTeam.team_name}`}
+                className="rounded bg-[#0E1014]/10 px-1.5 py-px text-[10px] font-extrabold"
+              >
+                {seriesScore.our}–{seriesScore.opp}
+              </span>
+            )}
           </span>
 
           {/* Above-the-fold Hard Fearless Vault Pill & 1-Click G3/G4 Fearless Jump */}
@@ -512,32 +555,66 @@ export const Scoreboard = memo(function Scoreboard({
                 </p>
 
                 {burnedFearless.length > 0 ? (
-                  <div className="max-h-[210px] overflow-y-auto space-y-2 pr-0.5">
+                  <div className="max-h-[240px] overflow-y-auto space-y-2.5 pr-0.5">
                     {Array.from(new Set(burnedFearless.map((b) => b.gameNumber)))
                       .sort((a, b) => a - b)
                       .map((gn) => {
                         const items = burnedFearless.filter((b) => b.gameNumber === gn);
+                        const ourItems = items.filter((b) => b.teamId === ourTeam.team_id);
+                        const oppItems = items.filter((b) => b.teamId === oppTeam.team_id);
+                        const otherItems = items.filter(
+                          (b) => b.teamId !== ourTeam.team_id && b.teamId !== oppTeam.team_id
+                        );
+                        const hasTeamSplit = ourItems.length > 0 || oppItems.length > 0;
+                        const renderChip = (item: FearlessBurnRecord) => (
+                          <span
+                            key={`fv-${gn}-${item.champion}`}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#E2E5EC] bg-[#F8F9FB] px-1.5 py-0.5 text-[10.5px] font-medium text-[#334155]"
+                          >
+                            <ChampAvatar
+                              name={item.champion}
+                              ddKey={model.champions[item.champion]?.dd_key}
+                              size="xs"
+                              className="!h-3.5 !w-3.5 opacity-80"
+                            />
+                            <span>{item.champion}</span>
+                            {item.role && (
+                              <span className="font-mono text-[8.5px] uppercase text-[#64748B]">
+                                {roleLabel(item.role, locale)}
+                              </span>
+                            )}
+                          </span>
+                        );
                         return (
-                          <div key={`fv-g-${gn}`} className="space-y-1">
+                          <div key={`fv-g-${gn}`} className="space-y-1.5">
                             <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-700">
-                              Game {gn} Locks ({items.length})
+                              Game {gn} Locks ({items.length} · Both Teams Locked)
                             </div>
-                            <div className="flex flex-wrap gap-1">
-                              {items.map((item) => (
-                                <span
-                                  key={`fv-${gn}-${item.champion}`}
-                                  className="inline-flex items-center gap-1 rounded-md border border-[#E2E5EC] bg-[#F8F9FB] px-1.5 py-0.5 text-[10.5px] font-medium text-[#334155]"
-                                >
-                                  <ChampAvatar
-                                    name={item.champion}
-                                    ddKey={model.champions[item.champion]?.dd_key}
-                                    size="xs"
-                                    className="!h-3.5 !w-3.5 opacity-80"
-                                  />
-                                  <span>{item.champion}</span>
-                                </span>
-                              ))}
-                            </div>
+                            {hasTeamSplit ? (
+                              <div className="space-y-1">
+                                {ourItems.length > 0 && (
+                                  <div className="space-y-0.5">
+                                    <div className="font-mono text-[9px] font-bold uppercase text-[#1D4ED8]">
+                                      {ourTeam.team_name} ({ourItems.length})
+                                    </div>
+                                    <div className="flex flex-wrap gap-1">{ourItems.map(renderChip)}</div>
+                                  </div>
+                                )}
+                                {oppItems.length > 0 && (
+                                  <div className="space-y-0.5">
+                                    <div className="font-mono text-[9px] font-bold uppercase text-[#DC2626]">
+                                      {oppTeam.team_name} ({oppItems.length})
+                                    </div>
+                                    <div className="flex flex-wrap gap-1">{oppItems.map(renderChip)}</div>
+                                  </div>
+                                )}
+                                {otherItems.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">{otherItems.map(renderChip)}</div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">{items.map(renderChip)}</div>
+                            )}
                           </div>
                         );
                       })}

@@ -58,6 +58,9 @@ interface AiCallCardProps {
   onLockChampion: (champ: string) => void;
   onCompleteGame: (ourWon: boolean) => void;
   onOpenTransitionModal?: (ourWon: boolean) => void;
+  onResetSeries?: () => void;
+  seriesFormat?: "bo3" | "bo5";
+  seriesScore?: { our: number; opp: number };
   fiveAxis?: FiveAxisCompAudit;
   winCondition?: CompWinConditionRead;
   onCopyDraftReview?: () => void;
@@ -403,6 +406,9 @@ export const AiCallCard = memo(function AiCallCard({
   onLockChampion,
   onCompleteGame,
   onOpenTransitionModal,
+  onResetSeries,
+  seriesFormat = "bo5",
+  seriesScore = { our: 0, opp: 0 },
   fiveAxis,
   winCondition,
   onCopyDraftReview,
@@ -614,33 +620,62 @@ export const AiCallCard = memo(function AiCallCard({
                 <span>{t(locale, "draft_review_copy_btn")}</span>
               </button>
             )}
-            {gameNumber >= 5 ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-1.5 text-[11.5px] font-medium text-white">
-                <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
-                {t(locale, "series_complete_badge")}
-              </span>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenTransitionModal ? onOpenTransitionModal(true) : onCompleteGame(true)
-                  }
-                  className="tactical-btn rounded-xl bg-[#10B981]/20 border border-[#10B981]/35 px-2.5 py-1.5 text-[11.5px] font-semibold text-[#34D399] whitespace-nowrap hover:bg-[#10B981]/30 cursor-pointer"
-                >
-                  {t(locale, "next_game_our_win")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenTransitionModal ? onOpenTransitionModal(false) : onCompleteGame(false)
-                  }
-                  className="tactical-btn rounded-xl bg-[#F43F5E]/18 border border-[#F43F5E]/35 px-2.5 py-1.5 text-[11.5px] font-semibold text-[#FDA4AF] whitespace-nowrap hover:bg-[#F43F5E]/28 cursor-pointer"
-                >
-                  {t(locale, "next_game_opp_win")}
-                </button>
-              </>
-            )}
+            {(() => {
+              const winsToClinch = seriesFormat === "bo3" ? 2 : 3;
+              const isSeriesOver =
+                seriesScore.our >= winsToClinch || seriesScore.opp >= winsToClinch;
+              if (isSeriesOver) {
+                const weWonSeries = seriesScore.our >= winsToClinch;
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      data-testid="series-complete-badge"
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-bold ${
+                        weWonSeries
+                          ? "border-[#10B981]/40 bg-[#10B981]/18 text-[#6EE7B7]"
+                          : "border-[#F43F5E]/40 bg-[#F43F5E]/18 text-[#FDA4AF]"
+                      }`}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>
+                        {seriesFormat.toUpperCase()} Series Complete ({seriesScore.our}–{seriesScore.opp})
+                      </span>
+                    </span>
+                    {onResetSeries && (
+                      <button
+                        type="button"
+                        onClick={onResetSeries}
+                        className="tactical-btn rounded-xl border border-white/[0.16] bg-white/[0.08] px-2.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-white/[0.16] cursor-pointer"
+                      >
+                        New Series
+                      </button>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenTransitionModal ? onOpenTransitionModal(true) : onCompleteGame(true)
+                    }
+                    className="tactical-btn rounded-xl bg-[#10B981]/20 border border-[#10B981]/35 px-2.5 py-1.5 text-[11.5px] font-semibold text-[#34D399] whitespace-nowrap hover:bg-[#10B981]/30 cursor-pointer"
+                  >
+                    {t(locale, "next_game_our_win")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenTransitionModal ? onOpenTransitionModal(false) : onCompleteGame(false)
+                    }
+                    className="tactical-btn rounded-xl bg-[#F43F5E]/18 border border-[#F43F5E]/35 px-2.5 py-1.5 text-[11.5px] font-semibold text-[#FDA4AF] whitespace-nowrap hover:bg-[#F43F5E]/28 cursor-pointer"
+                  >
+                    {t(locale, "next_game_opp_win")}
+                  </button>
+                </>
+              );
+            })()}
           </div>
         </div>
 

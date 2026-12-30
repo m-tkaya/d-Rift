@@ -23,6 +23,8 @@ interface BetweenGameModalProps {
   open: boolean;
   initialOurWon: boolean;
   gameNumber: number;
+  seriesFormat?: "bo3" | "bo5";
+  seriesScore?: { our: number; opp: number };
   ourTeam: TeamDossier;
   oppTeam: TeamDossier;
   ourLineup: Record<Role, PlayerProfile>;
@@ -50,6 +52,8 @@ export function BetweenGameModal({
   open,
   initialOurWon,
   gameNumber,
+  seriesFormat = "bo5",
+  seriesScore = { our: 0, opp: 0 },
   ourTeam,
   oppTeam,
   ourLineup,
@@ -82,7 +86,15 @@ export function BetweenGameModal({
     return s;
   }, [priorBurnedSet, ourPicksThisGame, oppPicksThisGame]);
 
-  const nextGameNumber = Math.min(5, gameNumber + 1);
+  const maxGames = seriesFormat === "bo3" ? 3 : 5;
+  const winsToClinch = seriesFormat === "bo3" ? 2 : 3;
+  const nextGameNumber = Math.min(maxGames, gameNumber + 1);
+  const projectedOurWins = seriesScore.our + (ourWon ? 1 : 0);
+  const projectedOppWins = seriesScore.opp + (ourWon ? 0 : 1);
+  const clinchesSeries =
+    projectedOurWins >= winsToClinch ||
+    projectedOppWins >= winsToClinch ||
+    gameNumber >= maxGames;
 
   // 60-Second Between-Game Fearless Burn Impact: spot which enemy lane just hit a pinch cliff
   // and which of our lanes needs protection entering Game k+1.
@@ -189,11 +201,15 @@ export function BetweenGameModal({
             <div className="inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
               <Flame className="h-3 w-3" />
               <span>
-                60s Between-Game Transition · Game {gameNumber} → Game {nextGameNumber}
+                {clinchesSeries
+                  ? `${seriesFormat.toUpperCase()} Series Clincher · Final Score ${projectedOurWins}–${projectedOppWins}`
+                  : `60s Between-Game Transition · ${seriesFormat.toUpperCase()} Game ${gameNumber}/${maxGames} → Game ${nextGameNumber}/${maxGames} (${projectedOurWins}–${projectedOppWins})`}
               </span>
             </div>
             <h2 className="font-display text-[20px] font-bold text-white">
-              Lock Game {gameNumber} & Prep Game {nextGameNumber}
+              {clinchesSeries
+                ? `Lock Game ${gameNumber} & Finish ${seriesFormat.toUpperCase()} Series`
+                : `Lock Game ${gameNumber} & Prep Game ${nextGameNumber}`}
             </h2>
           </div>
           <button
@@ -376,7 +392,15 @@ export function BetweenGameModal({
             })}
           </div>
 
-          {/* Configure Next Game Side & Pick Order */}
+          {/* Configure Next Game Side & Pick Order (hidden when this result clinches the Bo3/Bo5 series!) */}
+          {clinchesSeries ? (
+            <div className="rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-3.5 py-2.5 text-[12px] text-[#D1FAE5]">
+              <strong className="text-white">
+                {ourWon ? ourTeam.team_name : oppTeam.team_name} clinches the {seriesFormat.toUpperCase()} series ({projectedOurWins}–{projectedOppWins}).
+              </strong>{" "}
+              Confirming locks Game {gameNumber}&apos;s draft into your {seriesFormat.toUpperCase()} planner and marks the series complete.
+            </div>
+          ) : (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.1]">
             <span className="text-[11.5px] font-medium text-[#94A3B8]">
               Game {nextGameNumber} Setup:
@@ -425,6 +449,7 @@ export function BetweenGameModal({
               </div>
             </div>
           </div>
+          )}
         </div>
 
         {/* Footer Actions */}
@@ -443,7 +468,9 @@ export function BetweenGameModal({
           >
             <CheckCircle2 className="h-4 w-4 text-[#0284C7]" />
             <span>
-              Lock Game {gameNumber} & Start Game {nextGameNumber}
+              {clinchesSeries
+                ? `Lock Game ${gameNumber} & Finish ${seriesFormat.toUpperCase()} (${projectedOurWins}–${projectedOppWins})`
+                : `Lock Game ${gameNumber} & Start Game ${nextGameNumber}`}
             </span>
             <ArrowRight className="h-4 w-4" />
           </button>

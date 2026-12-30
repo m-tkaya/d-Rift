@@ -355,4 +355,56 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     await firstOpenTile.hover();
     await expect(page.getByTestId("hover-win-delta")).toBeVisible();
   });
+
+  test("41. runs a complete Bo3 Hard Fearless series (Game 1 -> Game 2 with 10 burned split Us vs Opp -> 2-0 Series Complete)", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    // 1. Toggle Live Draft directly into Bo3 format
+    const fmtGroup = page.getByTestId("live-series-format-toggle");
+    await expect(fmtGroup).toBeVisible();
+    await fmtGroup.getByRole("button", { name: "Bo3", exact: true }).click();
+    await expect(fmtGroup.getByRole("button", { name: "Bo3", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // 2. Complete Game 1 (20/20) and lock Win -> Game 2
+    for (let i = 0; i < 20; i++) {
+      await lockTopCall(page);
+    }
+    await page.getByRole("button", { name: /Lock Result: Win/i }).click();
+    const g1Modal = page.getByRole("dialog", { name: /Between-Game Transition/i });
+    await expect(g1Modal).toBeVisible();
+    await expect(g1Modal).toContainText(/BO3 Game 1\/3 → Game 2\/3/i);
+    await g1Modal.getByRole("button", { name: /Lock Game 1 & Start Game 2/i }).click();
+
+    // 3. Verify Game 2 starts at 1-0 with 10 Hard Fearless picks burned & Vault splits Us (5) vs Opp (5)
+    await expect(page.locator("main")).toContainText("Game 2 · 0/20");
+    await expect(page.getByTestId("live-series-score")).toHaveText("1–0");
+    const fearlessPill = page.getByTestId("scoreboard-fearless-pill");
+    await expect(fearlessPill).toContainText("10 burned");
+    await fearlessPill.click();
+    await expect(page.locator("main")).toContainText("Game 1 Locks (10 · Both Teams Locked)");
+    await expect(page.locator("main")).toContainText("Cloud9 Kia (5)");
+    await expect(page.locator("main")).toContainText("LYON (5)");
+    await page.keyboard.press("Escape");
+
+    // 4. Complete Game 2 (20/20) and lock Win -> Bo3 Series Clincher (2-0) finishes cleanly without Game 3
+    for (let i = 0; i < 20; i++) {
+      await lockTopCall(page);
+    }
+    await page.getByRole("button", { name: /Lock Result: Win/i }).click();
+    const g2Modal = page.getByRole("dialog", { name: /Between-Game Transition/i });
+    await expect(g2Modal).toBeVisible();
+    await expect(g2Modal).toContainText(/BO3 Series Clincher · Final Score 2–0/i);
+    await g2Modal.getByRole("button", { name: /Lock Game 2 & Finish BO3 \(2–0\)/i }).click();
+
+    await expect(page.getByTestId("series-complete-badge")).toContainText(
+      "BO3 Series Complete (2–0)"
+    );
+    await expect(page.getByTestId("live-series-score")).toHaveText("2–0");
+    await expect(page.getByRole("button", { name: "New Series", exact: true })).toBeVisible();
+  });
 });
