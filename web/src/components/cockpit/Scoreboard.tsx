@@ -423,6 +423,7 @@ export const Scoreboard = memo(function Scoreboard({
             </button>
             <button
               type="button"
+              aria-label={ourIsFirstPick ? "1st Pick (FP)" : "2nd Pick (SP)"}
               title={
                 is2026Era
                   ? "Toggle 1st Pick (FP) / 2nd Pick (SP) independently from Blue/Red map side"
