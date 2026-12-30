@@ -3349,7 +3349,7 @@ export function DraftCockpitView({
               <button
                 type="button"
                 onClick={onClearBlueprint}
-                aria-label="Clear Bo5 Blueprint"
+                aria-label={`Clear ${activeBlueprintFormat === "bo3" ? "Bo3" : "Bo5"} Blueprint`}
                 className="rounded p-1 text-[#71717A] hover:text-white cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />

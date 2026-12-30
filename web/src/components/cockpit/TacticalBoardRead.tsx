@@ -433,9 +433,13 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   key={ax.key}
                   className={`rounded-xl border px-2.5 py-1.5 space-y-1 ${
                     ax.winner === "ours"
-                      ? "border-[#38BDF8]/30 bg-[#38BDF8]/[0.06]"
+                      ? ourIsBlue
+                        ? "border-[#38BDF8]/30 bg-[#38BDF8]/[0.06]"
+                        : "border-[#F43F5E]/30 bg-[#F43F5E]/[0.06]"
                       : ax.winner === "opp"
-                        ? "border-[#F43F5E]/30 bg-[#F43F5E]/[0.06]"
+                        ? ourIsBlue
+                          ? "border-[#F43F5E]/30 bg-[#F43F5E]/[0.06]"
+                          : "border-[#38BDF8]/30 bg-[#38BDF8]/[0.06]"
                         : "border-white/[0.07] bg-black/25"
                   }`}
                 >
@@ -585,22 +589,26 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     label: shortTeamLabel(ourTeam, oppTeam, "Us"),
                     syn: fiveAxis.synergyAudit.ours,
                     isWin: fiveAxis.synergyAudit.winner === "ours",
-                    accentCls: "text-[#7DD3FC]",
+                    accentCls: ourAccentText,
                     borderCls:
                       fiveAxis.synergyAudit.ours.warnings.length > 0
                         ? "border-amber-400/35 bg-amber-500/[0.05]"
-                        : "border-[#38BDF8]/25 bg-[#38BDF8]/[0.05]",
+                        : ourIsBlue
+                          ? "border-[#38BDF8]/25 bg-[#38BDF8]/[0.05]"
+                          : "border-[#F43F5E]/25 bg-[#F43F5E]/[0.05]",
                   },
                   {
                     side: "opp" as const,
                     label: shortTeamLabel(oppTeam, ourTeam, "Opp"),
                     syn: fiveAxis.synergyAudit.opp,
                     isWin: fiveAxis.synergyAudit.winner === "opp",
-                    accentCls: "text-[#FDA4AF]",
+                    accentCls: oppAccentText,
                     borderCls:
                       fiveAxis.synergyAudit.opp.warnings.length > 0
                         ? "border-amber-400/35 bg-amber-500/[0.05]"
-                        : "border-[#F43F5E]/25 bg-[#F43F5E]/[0.05]",
+                        : ourIsBlue
+                          ? "border-[#F43F5E]/25 bg-[#F43F5E]/[0.05]"
+                          : "border-[#38BDF8]/25 bg-[#38BDF8]/[0.05]",
                   },
                 ].map(({ side, label, syn, accentCls, borderCls }) => (
                   <div
@@ -1103,7 +1111,13 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {/* OUR LANER */}
-              <div className="rounded-xl border border-[#38BDF8]/20 bg-[#38BDF8]/[0.05] p-3 space-y-2">
+              <div
+                className={`rounded-xl border p-3 space-y-2 ${
+                  ourIsBlue
+                    ? "border-[#38BDF8]/20 bg-[#38BDF8]/[0.05]"
+                    : "border-[#F43F5E]/20 bg-[#F43F5E]/[0.05]"
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     {activeLane.ourChamp && (
@@ -1114,7 +1128,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       />
                     )}
                     <div className="min-w-0">
-                      <div className="text-[10px] font-semibold uppercase text-[#7DD3FC]">
+                      <div className={`text-[10px] font-semibold uppercase ${ourAccentText}`}>
                         {ourTeam.team_name} · {activeLane.ourPool?.playerName ?? roleLabel(activeLane.role, locale)}
                       </div>
                       <div className="truncate font-broadcast text-[20px] font-bold uppercase text-white leading-tight">
@@ -1263,7 +1277,13 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
               </div>
 
               {/* OPP LANER */}
-              <div className="rounded-xl border border-[#F43F5E]/20 bg-[#F43F5E]/[0.05] p-3 space-y-2">
+              <div
+                className={`rounded-xl border p-3 space-y-2 ${
+                  ourIsBlue
+                    ? "border-[#F43F5E]/20 bg-[#F43F5E]/[0.05]"
+                    : "border-[#38BDF8]/20 bg-[#38BDF8]/[0.05]"
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     {activeLane.oppChamp && (
@@ -1274,7 +1294,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       />
                     )}
                     <div className="min-w-0">
-                      <div className="text-[10px] font-semibold uppercase text-[#FDA4AF]">
+                      <div className={`text-[10px] font-semibold uppercase ${oppAccentText}`}>
                         {oppTeam.team_name} · {activeLane.oppPool?.playerName ?? roleLabel(activeLane.role, locale)}
                       </div>
                       <div className="truncate font-broadcast text-[20px] font-bold uppercase text-white leading-tight">

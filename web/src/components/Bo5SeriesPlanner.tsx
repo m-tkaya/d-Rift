@@ -758,11 +758,20 @@ export function Bo5SeriesPlanner({
       for (const ch of Object.values(other.ourPicks)) if (ch) burnedElsewhere.add(ch);
       for (const ch of Object.values(other.oppExpected)) if (ch) burnedElsewhere.add(ch);
     });
-    // Avoid suggesting any high-ban-risk champion from opponent's predicted Phase-1 bans (prevents self-inflicted Linter warnings!)
+    // Avoid suggesting any high-ban-risk champion from opponent's predicted Phase-1 bans OR
+    // historical Linter ban-risk thresholds (oppP1Bans >= 14% / banned vs us >= 24%) so applying
+    // a suggested Multi-Lane Package NEVER triggers a self-inflicted Fearless Draft Linter warning!
     for (const oppBan of seriesBlueprint.games[targetPackageGameIdx]?.oppPredictedBans ?? []) {
       if (oppBan.probabilityPct >= 10) {
         burnedElsewhere.add(oppBan.champion);
       }
+    }
+    const oppP1Bans = model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {};
+    for (const [ch, rate] of Object.entries(oppP1Bans)) {
+      if (rate >= 0.14) burnedElsewhere.add(ch);
+    }
+    for (const prot of ourTeam.protect_our_picks ?? []) {
+      if (prot.ban_against_rate >= 0.24) burnedElsewhere.add(prot.champion);
     }
     const rawPackages = computeCoordinatedCompPackages({
       currentPicks: gp.ourPicks,
@@ -778,7 +787,7 @@ export function Bo5SeriesPlanner({
       const vals = Object.values(merged).filter((x): x is string => Boolean(x));
       return new Set(vals).size === vals.length;
     });
-  }, [plans, targetPackageGameIdx, activeOurLineup, model, locale, seriesBlueprint]);
+  }, [plans, targetPackageGameIdx, activeOurLineup, model, locale, seriesBlueprint, oppTeam.team_id, ourTeam.protect_our_picks]);
 
   const handleLaunchGame = (gameNumber: number) => {
     const priorBurns: Array<{ champion: string; gameNumber: number; teamId: string; role?: Role }> = [];
