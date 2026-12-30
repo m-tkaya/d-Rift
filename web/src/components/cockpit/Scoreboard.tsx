@@ -379,13 +379,13 @@ export const Scoreboard = memo(function Scoreboard({
           <button
             type="button"
             onClick={() => onOpenTeamPicker?.("our")}
-            className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] px-2.5 py-1 hover:bg-[#EEF0F4] hover:border-[#CBD5E1] cursor-pointer"
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] px-2 2xl:px-2.5 py-1 hover:bg-[#EEF0F4] hover:border-[#CBD5E1] cursor-pointer"
           >
             <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
-            <span className="font-broadcast text-[17px] sm:text-[18px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none">
+            <span className="font-broadcast text-[15px] 2xl:text-[17.5px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none max-w-[148px] 2xl:max-w-none truncate">
               {ourTeam.team_name}
             </span>
-            <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
           </button>
 
           <div className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0F4] p-0.5 border border-[#E2E5EC]">
@@ -449,7 +449,15 @@ export const Scoreboard = memo(function Scoreboard({
                 ourIsFirstPick ? "bg-[#0E1014] text-white" : "text-[#475569] hover:text-[#0F172A]"
               }`}
             >
-              {ourIsFirstPick ? "1st Pick (FP)" : "2nd Pick (SP)"}
+              {ourIsFirstPick ? (
+                <>
+                  1st Pick<span className="hidden 2xl:inline"> (FP)</span>
+                </>
+              ) : (
+                <>
+                  2nd Pick<span className="hidden 2xl:inline"> (SP)</span>
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -528,7 +536,7 @@ export const Scoreboard = memo(function Scoreboard({
                 }`}
               />
               <span>
-                Hard Fearless · {burnedFearless.length} burned
+                <span className="hidden 2xl:inline">Hard </span>Fearless · {burnedFearless.length} burned
               </span>
             </button>
 
@@ -716,7 +724,7 @@ export const Scoreboard = memo(function Scoreboard({
                     });
                   }}
                   aria-expanded={winPopoverOpen}
-                  className="tactical-btn relative overflow-hidden inline-flex items-center gap-1.5 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1 text-[11px] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A] cursor-pointer tabular-nums"
+                  className="tactical-btn relative overflow-hidden inline-flex items-center gap-1.5 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2 2xl:px-2.5 py-1 text-[11px] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A] cursor-pointer tabular-nums"
                 >
                   <span className="font-medium text-[#64748B]">
                     {showLiveLabel ? "Live Win%:" : "Pre-game:"}
@@ -740,7 +748,9 @@ export const Scoreboard = memo(function Scoreboard({
                     >
                       {draftEdge.netDraftEdgePct >= 0 ? "+" : ""}
                       {draftEdge.netDraftEdgePct.toFixed(1)}%
-                      {topDriverLabel ? ` · ${topDriverLabel}` : ""}
+                      {topDriverLabel && (
+                        <span className="hidden 2xl:inline">{` · ${topDriverLabel}`}</span>
+                      )}
                     </span>
                   )}
                   <Info className="h-3 w-3 text-[#64748B]" />
@@ -937,17 +947,25 @@ export const Scoreboard = memo(function Scoreboard({
                 !ourIsFirstPick ? "bg-[#0E1014] text-white" : "text-[#475569]"
               }`}
             >
-              {!ourIsFirstPick ? "1st Pick (FP)" : "2nd Pick (SP)"}
+              {!ourIsFirstPick ? (
+                <>
+                  1st Pick<span className="hidden 2xl:inline"> (FP)</span>
+                </>
+              ) : (
+                <>
+                  2nd Pick<span className="hidden 2xl:inline"> (SP)</span>
+                </>
+              )}
             </span>
           </div>
 
           <button
             type="button"
             onClick={() => onOpenTeamPicker?.("opp")}
-            className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] px-2.5 py-1 hover:bg-[#EEF0F4] hover:border-[#CBD5E1] cursor-pointer"
+            className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] px-2 2xl:px-2.5 py-1 hover:bg-[#EEF0F4] hover:border-[#CBD5E1] cursor-pointer"
           >
-            <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" />
-            <span className="font-broadcast text-[17px] sm:text-[18px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none">
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+            <span className="font-broadcast text-[15px] 2xl:text-[17.5px] font-extrabold uppercase tracking-tight text-[#0F172A] leading-none max-w-[148px] 2xl:max-w-none truncate">
               {oppTeam.team_name}
             </span>
             <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
