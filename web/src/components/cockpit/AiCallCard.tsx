@@ -263,22 +263,34 @@ function buildPlainCoachSentences(params: {
       );
     }
 
-    // 3. Patch priority / safety context (ONLY say safe-to-ban if truly safe & NOT in acting team's own comfort pool!)
-    // Explicitly name the active patch (e.g. Patch 16.17) on 2025-era matchups so coaches see why active-patch presence applies.
+    // 3. Patch priority / safety context (ONLY say "without touching comfort pool" if acting starter truly lacks >=3g volume!)
+    // On asymmetric overrides (e.g. Canyon 13W-2L 87% Vi vs Oner 3W-3L 50% Vi), honestly disclose the trade-off!
     const trulySafe = Boolean(rec.safeToBan) && !rec.ownComfortWarning;
+    const actingRoleStarter = actingLineup[rec.role];
+    const actingOwnHit = actingRoleStarter?.pool?.find((p) => p.champion === rec.champion);
+    const actingHasOwnVolume = Boolean(
+      actingOwnHit && actingOwnHit.games >= 3 && actingOwnHit.raw_wr >= 0.4
+    );
     if (presencePct >= 25) {
-      const safeClause = trulySafe
-        ? isOurTurn
-          ? ` without touching ${possessive(actingTeam.team_name)} comfort pool`
-          : ` without hurting ${possessive(actingTeam.team_name)} own lineup`
-        : "";
       const patchClause =
         actingTeam.has_2026 === false || waitingTeam.has_2026 === false
           ? `on Patch ${latestPatch}`
           : "on the current patch";
-      sentences.push(
-        `Sits at ${presencePct}% presence ${patchClause}${safeClause}.`
-      );
+      if (trulySafe && actingHasOwnVolume && actingOwnHit && actingRoleStarter) {
+        const ownWrPct = Math.round(actingOwnHit.raw_wr * 100);
+        sentences.push(
+          `Sits at ${presencePct}% presence ${patchClause} — ${possessive(waitingTeam.team_name)} threat outweighs ${possessive(actingRoleStarter.player_name)} ${actingOwnHit.wins}W–${actingOwnHit.games - actingOwnHit.wins}L (${ownWrPct}%) sample.`
+        );
+      } else {
+        const safeClause = trulySafe
+          ? isOurTurn
+            ? ` without touching ${possessive(actingTeam.team_name)} comfort pool`
+            : ` without hurting ${possessive(actingTeam.team_name)} own lineup`
+          : "";
+        sentences.push(
+          `Sits at ${presencePct}% presence ${patchClause}${safeClause}.`
+        );
+      }
     }
   } else {
     // PICK explanation
@@ -830,12 +842,28 @@ export const AiCallCard = memo(function AiCallCard({
               <span className="font-mono text-[16px] font-bold text-[#CBD5E1] tabular-nums">
                 {Math.round(topRec.probability * 100)}%
               </span>
-              {isOurTurn && isBanTurn && topRec.safeToBan && !topRec.ownComfortWarning && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#059669]/22 border border-[#10B981]/30 px-2 py-0.5 text-[10px] font-semibold text-[#6EE7B7]">
-                  <Shield className="h-3 w-3" />
-                  {t(locale, "safe_to_ban_badge")}
-                </span>
-              )}
+              {isOurTurn && isBanTurn && topRec.safeToBan && !topRec.ownComfortWarning && (() => {
+                const ownRoleHit = actingLineup[topRec.role]?.pool?.find(
+                  (p) => p.champion === topRec.champion && p.games >= 3 && p.raw_wr >= 0.4
+                );
+                if (ownRoleHit) {
+                  return (
+                    <span
+                      title={`Opponent dominates this champion far more than ${actingLineup[topRec.role]?.player_name ?? "our starter"} (${ownRoleHit.wins}W–${ownRoleHit.games - ownRoleHit.wins}L, ${Math.round(ownRoleHit.raw_wr * 100)}%)`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 text-[10px] font-semibold text-[#7DD3FC]"
+                    >
+                      <Shield className="h-3 w-3" />
+                      Opp Threat &gt; Own Pool
+                    </span>
+                  );
+                }
+                return (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#059669]/22 border border-[#10B981]/30 px-2 py-0.5 text-[10px] font-semibold text-[#6EE7B7]">
+                    <Shield className="h-3 w-3" />
+                    {t(locale, "safe_to_ban_badge")}
+                  </span>
+                );
+              })()}
               {!isBanTurn && topRec.compGuardApplied && (
                 <span
                   title={
