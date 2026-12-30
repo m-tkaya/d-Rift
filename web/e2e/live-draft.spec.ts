@@ -356,9 +356,10 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     await expect(page.getByTestId("hover-win-delta")).toBeVisible();
   });
 
-  test("41. runs a complete Bo3 Hard Fearless series (Game 1 -> Game 2 with 10 burned split Us vs Opp -> 2-0 Series Complete)", async ({
+  test("41. runs a complete Bo3 Hard Fearless series (Game 1 -> Game 2 reload + 10 burned split Us vs Opp -> 2-0 Series Complete)", async ({
     strictPage: page,
   }) => {
+    test.setTimeout(90_000);
     await gotoWorkspace(page, "draft");
 
     // 1. Toggle Live Draft directly into Bo3 format
@@ -391,7 +392,16 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     await expect(page.locator("main")).toContainText("LYON (5)");
     await page.keyboard.press("Escape");
 
-    // 4. Complete Game 2 (20/20) and lock Win -> Bo3 Series Clincher (2-0) finishes cleanly without Game 3
+    // 3b. Reload page on Game 2 and confirm Bo3 format, 1-0 score & 10 burned Fearless locks persist cleanly
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.locator("main")).toContainText("Game 2 · 0/20");
+    await expect(page.getByTestId("live-series-score")).toHaveText("1–0");
+    await expect(
+      page.getByTestId("live-series-format-toggle").getByRole("button", { name: "Bo3", exact: true })
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("scoreboard-fearless-pill")).toContainText("10 burned");
+
+    // 4. Complete Game 2 (20/20) and lock Win -> Bo3 Series Clincher (2-0) hides Game 3 advisor & finishes cleanly
     for (let i = 0; i < 20; i++) {
       await lockTopCall(page);
     }
@@ -399,6 +409,8 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     const g2Modal = page.getByRole("dialog", { name: /Between-Game Transition/i });
     await expect(g2Modal).toBeVisible();
     await expect(g2Modal).toContainText(/BO3 Series Clincher · Final Score 2–0/i);
+    await expect(g2Modal).not.toContainText(/2026 First Selection Advisor/i);
+    await expect(g2Modal).not.toContainText(/Game 3 Setup/i);
     await g2Modal.getByRole("button", { name: /Lock Game 2 & Finish BO3 \(2–0\)/i }).click();
 
     await expect(page.getByTestId("series-complete-badge")).toContainText(

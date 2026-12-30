@@ -277,7 +277,7 @@ export function BetweenGameModal({
               </div>
             ))}
           </div>
-          {(burnAdaptation.oppTightest || burnAdaptation.ourTightest) && (
+          {!clinchesSeries && (burnAdaptation.oppTightest || burnAdaptation.ourTightest) && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-white/[0.08] text-[11px]">
               {burnAdaptation.oppTightest && (
                 <div className="rounded-xl border border-[#F43F5E]/25 bg-[#F43F5E]/[0.07] px-3 py-2 space-y-0.5">
@@ -325,7 +325,24 @@ export function BetweenGameModal({
           )}
         </div>
 
-        {/* 3. 2026 RoFS 2-Stage Minimax Game-Theory Solver for Game k+1 */}
+        {/* 3. Series Clincher Summary OR 2026 RoFS 2-Stage Minimax Solver for Game k+1 */}
+        {clinchesSeries ? (
+          <div className="rounded-2xl border border-[#10B981]/35 bg-[#10B981]/[0.1] p-4 space-y-2">
+            <div className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#6EE7B7]">
+              <Trophy className="h-4 w-4" />
+              <span>
+                {seriesFormat.toUpperCase()} Series Clinched · Final Score {projectedOurWins}–{projectedOppWins}
+              </span>
+            </div>
+            <p className="text-[12.5px] text-[#D1FAE5] leading-relaxed">
+              <strong className="text-white">
+                {ourWon ? ourTeam.team_name : oppTeam.team_name} wins the {seriesFormat.toUpperCase()} series ({projectedOurWins}–{projectedOppWins}).
+              </strong>{" "}
+              Confirming locks Game {gameNumber}&apos;s draft ({nextBurnedSet.size} total Hard Fearless picks across the series) into your{" "}
+              {seriesFormat.toUpperCase()} planner and marks the series complete.
+            </p>
+          </div>
+        ) : (
         <div className="rounded-2xl border border-[#38BDF8]/30 bg-[#38BDF8]/[0.08] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#7DD3FC]">
@@ -392,15 +409,6 @@ export function BetweenGameModal({
             })}
           </div>
 
-          {/* Configure Next Game Side & Pick Order (hidden when this result clinches the Bo3/Bo5 series!) */}
-          {clinchesSeries ? (
-            <div className="rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-3.5 py-2.5 text-[12px] text-[#D1FAE5]">
-              <strong className="text-white">
-                {ourWon ? ourTeam.team_name : oppTeam.team_name} clinches the {seriesFormat.toUpperCase()} series ({projectedOurWins}–{projectedOppWins}).
-              </strong>{" "}
-              Confirming locks Game {gameNumber}&apos;s draft into your {seriesFormat.toUpperCase()} planner and marks the series complete.
-            </div>
-          ) : (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.1]">
             <span className="text-[11.5px] font-medium text-[#94A3B8]">
               Game {nextGameNumber} Setup:
@@ -449,8 +457,8 @@ export function BetweenGameModal({
               </div>
             </div>
           </div>
-          )}
         </div>
+        )}
 
         {/* Footer Actions */}
         <div className="flex items-center justify-end gap-2.5 pt-1">

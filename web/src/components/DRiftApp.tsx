@@ -1192,13 +1192,19 @@ export function DRiftApp({
     return () => window.removeEventListener("beforeprint", onBeforePrint);
   }, []);
 
-  // Persist active Live Draft game, format, score, prior bans & Fearless vault across same-tab reloads
+  // Persist active Live Draft game, format, score, prior bans, blueprint & Fearless vault across same-tab reloads
   const liveSessionHydratedRef = useRef(false);
+  const pendingHydratePairRef = useRef<string | null>(null);
   useEffect(() => {
     if (typeof window === "undefined" || !liveSessionHydratedRef.current) return;
+    const currentPair = `${ourTeamId}:${oppTeamId}`;
+    if (pendingHydratePairRef.current) {
+      if (pendingHydratePairRef.current !== currentPair) return;
+      pendingHydratePairRef.current = null;
+    }
     try {
       const payload = {
-        key: `${ourTeamId}:${oppTeamId}`,
+        key: currentPair,
         g: gameNumber,
         fmt: liveSeriesFormat,
         sc: seriesScore,
@@ -1207,6 +1213,7 @@ export function DRiftApp({
         acts: actions,
         burn: burnedFearless,
         pb: priorSeriesBans,
+        bp: activeBlueprint ?? null,
         cw: comfortSlider,
       };
       window.sessionStorage.setItem("drift_live_session_v1", JSON.stringify(payload));
@@ -1224,6 +1231,7 @@ export function DRiftApp({
     actions,
     burnedFearless,
     priorSeriesBans,
+    activeBlueprint,
     comfortSlider,
   ]);
 
@@ -1373,6 +1381,7 @@ export function DRiftApp({
             acts?: string[];
             burn?: FearlessBurnRecord[];
             pb?: Record<string, string[]>;
+            bp?: Partial<Record<Role, string>> | null;
             cw?: number;
           };
           if (sess.key === `${targetOur}:${targetOpp}`) {
@@ -1426,6 +1435,16 @@ export function DRiftApp({
               });
               setActions(padded);
             }
+            if (sess.bp && typeof sess.bp === "object") {
+              const cleanBp: Partial<Record<Role, string>> = {};
+              for (const r of ["top", "jungle", "mid", "bot", "support"] as const) {
+                const c = sess.bp[r];
+                if (typeof c === "string" && c && model.champions[c]) cleanBp[r] = c;
+              }
+              if (Object.keys(cleanBp).length > 0) {
+                setActiveBlueprint(cleanBp);
+              }
+            }
             if (typeof sess.cw === "number" && Number.isFinite(sess.cw)) {
               setComfortSlider(Math.max(0, Math.min(100, Math.round(sess.cw))));
             }
@@ -1434,6 +1453,11 @@ export function DRiftApp({
       } catch {
         // ignore storage errors
       }
+    }
+    const needsAsyncTeamFetch =
+      targetOur !== defaultOurTeamId || targetOpp !== defaultOppTeamId;
+    if (needsAsyncTeamFetch) {
+      pendingHydratePairRef.current = `${targetOur}:${targetOpp}`;
     }
     liveSessionHydratedRef.current = true;
 
@@ -1444,7 +1468,7 @@ export function DRiftApp({
       initUrl
     );
 
-    if (targetOur !== defaultOurTeamId || targetOpp !== defaultOppTeamId) {
+    if (needsAsyncTeamFetch) {
       void (async () => {
         const [ourLoaded, oppLoaded] = await Promise.all([
           fetchTeamIfNeeded(targetOur),
@@ -1452,6 +1476,9 @@ export function DRiftApp({
         ]);
         if (ourLoaded) setOurTeamId(targetOur);
         if (oppLoaded) setOppTeamId(targetOpp);
+        if (!ourLoaded || !oppLoaded) {
+          pendingHydratePairRef.current = null;
+        }
       })();
     }
   }, [fetchTeamIfNeeded, defaultOurTeamId, defaultOppTeamId, teamsIndex.teams]);
