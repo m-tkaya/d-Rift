@@ -2208,10 +2208,10 @@ export function Bo5SeriesPlanner({
                       <span>Predicted Phase-1 Bans (G{inspectedGameBp.gameNumber})</span>
                     </span>
                     <span
-                      title="2026 chronological out-of-sample Phase-1 Ban Top-5 accuracy (64.41%)"
+                      title="2026 chronological out-of-sample Phase-1 Ban Top-5 accuracy (64.45%)"
                       className="font-mono text-[9px] text-[#64748B] whitespace-nowrap shrink-0"
                     >
-                      V4.6 · 64.4%
+                      V4.6 · 64.5%
                     </span>
                   </div>
 
