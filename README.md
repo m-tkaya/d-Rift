@@ -8,7 +8,7 @@ Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 (Category 2:
 ![Top-5 Accuracy](https://img.shields.io/badge/2026%20Holdout%20Top--5-57.92%25-059669?style=flat-square)
 ![Ban-Sheet Rerank](https://img.shields.io/badge/Ban--Sheet%20Rerank%20Top--5-83.0%25%20(68.8%25%20cov)-1D4ED8?style=flat-square)
 ![GRID Matches](https://img.shields.io/badge/Official%20GRID%20Games-1%2C697%20(44%20Teams)-0E1014?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-140%20Vitest%20%2B%2041%20E2E%20%2B%2048%20Pytest%20%2B%2044%20Kotlin%20(273)-059669?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-141%20Vitest%20%2B%2041%20E2E%20%2B%2048%20Pytest%20%2B%2044%20Kotlin%20(274)-059669?style=flat-square)
 ![Runtime Cost](https://img.shields.io/badge/Runtime%20Cost-%240%20%C2%B7%20Zero%20API%20Keys-0E1014?style=flat-square)
 ![JetBrains](https://img.shields.io/badge/JetBrains-Kotlin%20IDE%20Plugin%20%2B%2010--Tool%20MCP%20%2B%20Qodana%20%2B%20Air-000000?style=flat-square)
 
@@ -58,7 +58,7 @@ All models and statistics are computed directly from the official GRID starter c
 | **Post-Draft / Pre-Game Early-Macro Holdout (`n = 885 / 444 / 444`)** | Fair Side / Elo+Side Priors | **GD@14 Lead `61.0%` vs `59.7%` Elo+Side / `57.2%` Side (LL `0.6675` vs `0.6779`) · Jungle Start `75.6%` (ties Side majority; High-Conf `79.05%` vs `76.65%`, LL `0.5538` vs `0.5626`) · First Dragon `60.1%` vs `60.1%` Side (LL `0.6699` vs `0.6745`, High-Conf `70.4%` on `n=27` / `6.1%` cov; `2025-H2` LL `0.6615` vs `0.6608`)** |
 | **Python Backtest === Live TS === MCP Parity** (`5` golden slots / `40` ranks) | — | **40/40 Exact Rank Match · Max Prob Diff `≤ 0.0005` (`pure-stdlib zero-NumPy 10-tool MCP + V4.6 Fearless Full-Vocab Phase-Split Residual GBDT`)** |
 | **GRID Telemetry Sync, ETL Speed & Bundle Budget (`NFR-02/03`)** | `< 4.00 MiB` raw / `< 900 KiB` gz / `< 180 s` | **Median GD@14 `±0s` · Rebuild `153.8s` · Public Split JSONs `3.78 MiB` raw (`723.9 KiB` gz · `173` DataDragon `16.24.1` champs via same-origin cached `/api/art` · `n=80` active meta `v16.10–v16.17` with `hl=20g` recency decay · Stage-2 Full-Vocab Phase-Split GBDT `26.1 KB` · `B=24` bootstrap `2.5 KB` · WHR/SRS/Player-Elo priors `5.6 KB`) · First Load JS `431 kB`** |
-| **Automated Verification Suite (3 Languages + Real Browser E2E)** | — | **`48/48 pytest` · `140/140 vitest` · `41/41 Playwright E2E` · `44/44 Kotlin` (`25` JUnit 5 + `7` JSON PSI + `12` `.drift` DSL PSI) (**`273` tests**) · `verifyPluginStructure` PASS · `verify_compliance.py` PASS (`0/0`)** |
+| **Automated Verification Suite (3 Languages + Real Browser E2E)** | — | **`48/48 pytest` · `141/141 vitest` · `41/41 Playwright E2E` · `44/44 Kotlin` (`25` JUnit 5 + `7` JSON PSI + `12` `.drift` DSL PSI) (**`274` tests**) · `verifyPluginStructure` PASS · `verify_compliance.py` PASS (`0/0`)** |
 
 ### Scientific Honesty: Why Win Probability Is Context, Not the Headline
 

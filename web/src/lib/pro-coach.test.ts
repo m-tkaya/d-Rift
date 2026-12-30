@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildOpponentBrief, formatBriefMarkdown } from "./brief-engine";
+import { buildOpponentBrief, computeFearlessRoleCliff, formatBriefMarkdown } from "./brief-engine";
 import {
   applyCoachBanDisplayGuard,
   autoFillBo5Series,
@@ -6544,4 +6544,106 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(AA_BUFF_ENCHANTERS.has("Yuumi")).toBe(true);
     expect(AA_BUFF_ENCHANTERS.has("Karma")).toBe(false);
   });
+
+  it("Bo5 & Bo3 44-team integrity: 0 Linter Err/Warn, 0 Optimal 0W-2L+ traps, 0 Plan-B lint regressions, exact Cliff=Pinch parity & Opp duplicate swap", () => {
+    const allTeams: TeamDossier[] = teamsIndex.teams.map((t) =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${t.team_id}.json`), "utf-8"))
+    );
+    const findTeam = (needle: string) =>
+      allTeams.find((tm) => tm.team_name.toLowerCase().includes(needle.toLowerCase())) ?? lyon;
+    const oppRefs = [lyon, findTeam("gen.g"), findTeam("t1"), findTeam("g2 esports"), c9];
+
+    const lintDetails: string[] = [];
+    let totalOptZeroWinTraps = 0;
+    let totalPivotRegressions = 0;
+    let totalCliffPinchDrift = 0;
+
+    for (let i = 0; i < allTeams.length; i++) {
+      const ourT = allTeams[i];
+      const oppT =
+        oppRefs[i % oppRefs.length].team_id === ourT.team_id
+          ? oppRefs[(i + 1) % oppRefs.length]
+          : oppRefs[i % oppRefs.length];
+
+      for (const strat of ["comfort_first", "save_comfort_g45", "optimal_hungarian"] as const) {
+        const plans =
+          strat === "optimal_hungarian"
+            ? solveOptimalBo5SpendSaveDeny({ ourTeam: ourT, oppTeam: oppT, model, format: "bo5" }).plans
+            : autoFillBo5Series(strat, ourT, oppT, model, undefined, undefined, "bo5");
+        const issues = lintBo5Series(plans, ourT, oppT, model, "en");
+        for (const is of issues) {
+          lintDetails.push(`[${strat}] ${ourT.team_name} vs ${oppT.team_name} G${is.gameNumber}: ${is.title}`);
+        }
+
+        if (strat === "optimal_hungarian") {
+          for (const gp of plans) {
+            for (const r of ["top", "jungle", "mid", "bot", "support"] as const) {
+              const ch = gp.ourPicks[r];
+              if (!ch) continue;
+              const hit = ourT.active_lineup[r]?.pool.find((p) => p.champion === ch);
+              if (hit && hit.games >= 2 && hit.wins === 0) totalOptZeroWinTraps++;
+            }
+          }
+        }
+
+        // Verify Plan-B Contingency Pivot never introduces new Linter errors/warnings on sampled matchups
+        if (i < 16 && strat === "optimal_hungarian") {
+          const bp = computeSeriesGameBlueprints({
+            plans,
+            ourTeam: ourT,
+            oppTeam: oppT,
+            model,
+            format: "bo5",
+            locale: "en",
+          });
+          for (let gi = 0; gi < plans.length; gi++) {
+            const pv = bp.games[gi]?.contingencyPivot;
+            if (!pv) continue;
+            const mutated = plans.map((p, idx) =>
+              idx === gi ? { ...p, ourPicks: { ...p.ourPicks, [pv.role]: pv.backupChamp } } : p
+            );
+            const after = lintBo5Series(mutated, ourT, oppT, model, "en");
+            const added = after.filter((a) => !issues.some((b) => b.id === a.id));
+            totalPivotRegressions += added.length;
+          }
+        }
+
+        // Verify computeFearlessRoleCliff === simulateRolePinchStressTest before bans at G4
+        if (strat === "save_comfort_g45") {
+          const cliff = computeFearlessRoleCliff(oppT.active_lineup, plans);
+          const pinchG4 = computeAllRolePinchSummary({
+            team: oppT,
+            lineup: oppT.active_lineup,
+            plans,
+            gameNumber: 4,
+            banCount: 3,
+            model,
+          });
+          for (const lane of cliff) {
+            const p = pinchG4[lane.role];
+            const pinchBefore =
+              p.survivingComfort.length +
+              p.simulatedBans.filter((b) => b.games >= 3 && b.wrPct >= 45).length;
+            if (lane.byGameRemaining[3] !== pinchBefore) totalCliffPinchDrift++;
+          }
+        }
+      }
+    }
+
+    expect(lintDetails).toEqual([]);
+    expect(totalOptZeroWinTraps).toBe(0);
+    expect(totalPivotRegressions).toBe(0);
+    expect(totalCliffPinchDrift).toBe(0);
+
+    // Opponent duplicate conflict detection exposes side="opp", role, and a legal unburned suggestedSwap
+    const dupPlans = autoFillBo5Series("comfort_first", c9, lyon, model, undefined, undefined, "bo5");
+    const g1OppMid = dupPlans[0].oppExpected.mid!;
+    dupPlans[3].oppExpected.mid = g1OppMid;
+    const dupIssues = lintBo5Series(dupPlans, c9, lyon, model, "en", c9.active_lineup, lyon.active_lineup);
+    const oppDup = dupIssues.find((it) => it.side === "opp" && it.gameNumber === 4 && it.role === "mid");
+    expect(oppDup).toBeDefined();
+    expect(oppDup!.severity).toBe("error");
+    expect(oppDup!.suggestedSwap).toBeTruthy();
+    expect(oppDup!.suggestedSwap).not.toBe(g1OppMid);
+  }, 45_000);
 });

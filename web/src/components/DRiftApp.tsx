@@ -818,10 +818,12 @@ export function DRiftApp({
         if (importedBo5) {
           bo5UserEditedRef.current = true;
           setBo5Plans(importedBo5);
+          setBo5FillStrategy(null);
         }
         if (importedBo3) {
           bo3UserEditedRef.current = true;
           setBo3Plans(importedBo3);
+          setBo3FillStrategy(null);
         }
         if (pack.format === "bo3" || pack.format === "bo5") {
           setLiveSeriesFormat(pack.format);
@@ -1108,10 +1110,16 @@ export function DRiftApp({
   const [bo5Plans, setBo5Plans] = useState<Bo5GamePlan[]>(() =>
     autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
   );
+  const [bo5FillStrategy, setBo5FillStrategy] = useState<
+    "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
+  >("comfort_first");
   const bo3UserEditedRef = useRef<boolean>(false);
   const [bo3Plans, setBo3Plans] = useState<Bo5GamePlan[]>(() =>
     autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
   );
+  const [bo3FillStrategy, setBo3FillStrategy] = useState<
+    "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
+  >("comfort_first");
 
   const handleChangeBo5Plans = useCallback((next: Bo5GamePlan[]) => {
     bo5UserEditedRef.current = true;
@@ -1128,29 +1136,34 @@ export function DRiftApp({
     const matchupChanged = bo5PairKeyRef.current !== pairKey;
     bo5PairKeyRef.current = pairKey;
 
-    if (pendingImportedBo3Ref.current?.pairKey === pairKey) {
-      const importedBo3 = pendingImportedBo3Ref.current.plans;
-      pendingImportedBo3Ref.current = null;
-      bo3UserEditedRef.current = true;
-      setBo3Plans(importedBo3);
-      if (matchupChanged && !pendingImportedBo5Ref.current) {
-        bo5UserEditedRef.current = false;
-        setBo5Plans(
-          autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
-        );
-      }
-      return;
-    }
-    if (pendingImportedBo5Ref.current?.pairKey === pairKey) {
-      const imported = pendingImportedBo5Ref.current.plans;
-      pendingImportedBo5Ref.current = null;
-      bo5UserEditedRef.current = true;
-      setBo5Plans(imported);
-      if (matchupChanged) {
+    const hasPendingBo3 = pendingImportedBo3Ref.current?.pairKey === pairKey;
+    const hasPendingBo5 = pendingImportedBo5Ref.current?.pairKey === pairKey;
+    if (hasPendingBo3 || hasPendingBo5) {
+      if (hasPendingBo3 && pendingImportedBo3Ref.current) {
+        const importedBo3 = pendingImportedBo3Ref.current.plans;
+        pendingImportedBo3Ref.current = null;
+        bo3UserEditedRef.current = true;
+        setBo3Plans(importedBo3);
+        setBo3FillStrategy(null);
+      } else if (matchupChanged) {
         bo3UserEditedRef.current = false;
         setBo3Plans(
           autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
         );
+        setBo3FillStrategy("comfort_first");
+      }
+      if (hasPendingBo5 && pendingImportedBo5Ref.current) {
+        const importedBo5 = pendingImportedBo5Ref.current.plans;
+        pendingImportedBo5Ref.current = null;
+        bo5UserEditedRef.current = true;
+        setBo5Plans(importedBo5);
+        setBo5FillStrategy(null);
+      } else if (matchupChanged) {
+        bo5UserEditedRef.current = false;
+        setBo5Plans(
+          autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
+        );
+        setBo5FillStrategy("comfort_first");
       }
       return;
     }
@@ -1160,20 +1173,24 @@ export function DRiftApp({
       setBo5Plans(
         autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
       );
+      setBo5FillStrategy("comfort_first");
       setBo3Plans(
         autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
       );
+      setBo3FillStrategy("comfort_first");
       return;
     }
     if (!bo5UserEditedRef.current) {
       setBo5Plans(
         autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
       );
+      setBo5FillStrategy("comfort_first");
     }
     if (!bo3UserEditedRef.current) {
       setBo3Plans(
         autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
       );
+      setBo3FillStrategy("comfort_first");
     }
   }, [ourTeam, oppTeam, ourLineup, oppLineup, model]);
 
@@ -1338,13 +1355,17 @@ export function DRiftApp({
                 const row = decoded.bp?.[idx];
                 if (!row) return gp;
                 const cleanOur: Partial<Record<Role, string>> = {};
-                const cleanOpp: Partial<Record<Role, string>> = { ...gp.oppExpected };
+                const hasExplicitOpp = row.e !== undefined;
+                const cleanOpp: Partial<Record<Role, string>> = hasExplicitOpp
+                  ? {}
+                  : { ...gp.oppExpected };
                 for (const r of ["top", "jungle", "mid", "bot", "support"] as const) {
                   const oc = row.o?.[r];
                   if (oc && model.champions[oc]) cleanOur[r] = oc;
-                  else if (gp.ourPicks[r]) cleanOur[r] = gp.ourPicks[r];
-                  const ec = row.e?.[r];
-                  if (ec && model.champions[ec]) cleanOpp[r] = ec;
+                  if (hasExplicitOpp) {
+                    const ec = row.e?.[r];
+                    if (ec && model.champions[ec]) cleanOpp[r] = ec;
+                  }
                 }
                 const restoredSide: MapSide | undefined =
                   row.ms === "r" ? "red" : row.ms === "b" ? "blue" : gp.ourMapSide;
@@ -1365,6 +1386,7 @@ export function DRiftApp({
                 };
                 bo3UserEditedRef.current = true;
                 setBo3Plans(restoredPlans);
+                setBo3FillStrategy(null);
               } else {
                 pendingImportedBo5Ref.current = {
                   pairKey: `${clean.ourId}:${clean.oppId}`,
@@ -1372,6 +1394,7 @@ export function DRiftApp({
                 };
                 bo5UserEditedRef.current = true;
                 setBo5Plans(restoredPlans);
+                setBo5FillStrategy(null);
               }
             }
             const restoredWs: ActiveWorkspace = wsParam
@@ -1735,11 +1758,13 @@ export function DRiftApp({
       if (gameNumber <= 3) {
         bo3UserEditedRef.current = true;
         setBo3Plans(syncedActivePlans);
+        setBo3FillStrategy(null);
       }
     } else {
       syncedActivePlans = syncPlanList(bo5Plans);
       bo5UserEditedRef.current = true;
       setBo5Plans(syncedActivePlans);
+      setBo5FillStrategy(null);
     }
 
     setSeriesScore({ our: nextOurWins, opp: nextOppWins });
@@ -2141,11 +2166,20 @@ export function DRiftApp({
     setBurnedFearless(safePriorBurns);
     setPriorSeriesBans({});
     setActions(Array(20).fill(""));
+    setOurRoleOverrides({});
+    setOppRoleOverrides({});
     setActiveReplayGame(null);
     setActiveBlueprint(plannedOurPicks ?? null);
     setActiveBlueprintFormat(launchedFmt);
     setLiveSeriesFormat(launchedFmt);
-    setSeriesScore({ our: 0, opp: 0 });
+    // Exact mathematically forced decider score when jumping straight to Silver Scrapes (Bo3 G3 = 1-1, Bo5 G5 = 2-2)
+    if (launchedFmt === "bo3" && clampedGameNum === 3) {
+      setSeriesScore({ our: 1, opp: 1 });
+    } else if (launchedFmt === "bo5" && clampedGameNum === 5) {
+      setSeriesScore({ our: 2, opp: 2 });
+    } else {
+      setSeriesScore({ our: 0, opp: 0 });
+    }
     setLastGameWinner(null);
     navigateWorkspace("draft");
     const selLabel = selection
@@ -2571,7 +2605,7 @@ export function DRiftApp({
               {/* Center: Crisp Architectural Single-Row Navigation (Solid White 2px Indicator) */}
               <nav
                 aria-label="Primary workflow"
-                className="hidden lg:flex h-14 shrink-0 items-stretch gap-2"
+                className="hidden lg:flex h-14 shrink-0 items-stretch gap-1 xl:gap-1.5"
               >
                 {stepNavItems.map(([id, , label]) => {
                   const active = id === "prep" ? isPrepHub : workspace === id;
@@ -2580,7 +2614,7 @@ export function DRiftApp({
                       key={id}
                       type="button"
                       onClick={() => navigateWorkspace(id)}
-                      className={`relative inline-flex items-center px-3 text-[13px] font-medium transition-colors cursor-pointer ${
+                      className={`relative inline-flex items-center px-2.5 xl:px-3 text-[13px] font-medium transition-colors cursor-pointer ${
                         active ? "text-white font-semibold" : "text-[#8E96A4] hover:text-[#E2E8F0]"
                       }`}
                     >
@@ -2599,7 +2633,7 @@ export function DRiftApp({
                 <button
                   type="button"
                   onClick={() => navigateWorkspace("proof")}
-                  className={`relative inline-flex items-center gap-1.5 px-3.5 text-[13px] font-medium transition-colors cursor-pointer ${
+                  className={`relative inline-flex items-center gap-1.5 px-2.5 xl:px-3 text-[13px] font-medium transition-colors cursor-pointer ${
                     workspace === "proof"
                       ? "text-white font-semibold"
                       : "text-[#8E96A4] hover:text-[#E2E8F0]"
@@ -2627,7 +2661,7 @@ export function DRiftApp({
                   className="tactical-btn inline-flex h-[34px] w-[34px] sm:h-auto sm:w-auto justify-center items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-white/[0.1] bg-[#161922] sm:px-2.5 sm:py-1.5 text-[12px] text-[#94A3B8] hover:border-white/25 hover:text-white cursor-pointer"
                 >
                   <Search className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-                  <span aria-hidden="true" className="hidden xl:inline">Search...</span>
+                  <span aria-hidden="true" className="hidden 2xl:inline">Search...</span>
                   <kbd
                     aria-hidden="true"
                     className="hidden sm:inline rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-[#CBD5E1]"
@@ -3183,6 +3217,8 @@ export function DRiftApp({
                 onSelectOppTeam={handleSelectOppTeam}
                 plans={workspace === "bo3" ? bo3Plans : bo5Plans}
                 onChangePlans={workspace === "bo3" ? handleChangeBo3Plans : handleChangeBo5Plans}
+                activeFillStrategy={workspace === "bo3" ? bo3FillStrategy : bo5FillStrategy}
+                onChangeFillStrategy={workspace === "bo3" ? setBo3FillStrategy : setBo5FillStrategy}
                 liveGameNumber={gameNumber}
                 liveSeriesFormat={liveSeriesFormat}
                 liveBurnedCount={burnedFearless.length}
@@ -3636,7 +3672,7 @@ export function DRiftApp({
       <div className="print:hidden">
         <Toaster
           theme={theme}
-          position="bottom-center"
+          position="bottom-right"
           closeButton
           offset={{ bottom: 16 }}
           mobileOffset={{ bottom: 12 }}

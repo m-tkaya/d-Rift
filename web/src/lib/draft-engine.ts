@@ -4618,6 +4618,7 @@ export interface Bo5LintIssue {
   id: string;
   severity: "error" | "warning";
   gameNumber: number;
+  side?: "our" | "opp";
   role?: Role;
   champion?: string;
   title: string;
@@ -4642,6 +4643,46 @@ function isTrueTankChamp(cm: ChampionModelEntry | undefined): boolean {
  * (aligned 1-to-1 with Kotlin `DRiftCoachPackAnalyzer.findSafeSwaps`).
  * Guarantees a swap NEVER solves one defect while creating a tankless, Full-AD, 0-carry, or zero-waveclear comp!
  */
+/**
+ * Single Source of Truth for starter-scoped target-ban risk rates (`ban_against_rate >= 0.24`),
+ * shared identically by `lintBo5Series`, `pickBestMultiObjectiveBo5Candidate`,
+ * `solveOptimalBo5SpendSaveDeny`, `computeSeriesGameBlueprints`, and `Bo5SeriesPlanner`,
+ * and aligned 1-to-1 with Kotlin `DRiftCoachPackAnalyzer`.
+ */
+export function buildTeamProtectBanRiskMap(
+  team: TeamDossier | undefined,
+  lineupOverride?: Partial<Record<Role, PlayerProfile>>
+): Map<string, number> {
+  const map = new Map<string, number>();
+  if (!team) return map;
+  for (const p of team.protect_our_picks ?? []) {
+    if (p.player_wr >= 0.5) {
+      const prev = map.get(p.champion) ?? 0;
+      if (p.ban_against_rate > prev) map.set(p.champion, p.ban_against_rate);
+    }
+  }
+  const allSlice = team.explorer?.scenarios?.all;
+  const draft20N = allSlice?.draft_flow?.draft_20_n ?? 0;
+  if (allSlice && draft20N > 0) {
+    const starterChampGames = new Map<string, number>();
+    for (const r of ROLES) {
+      const pl = lineupOverride?.[r] ?? team.active_lineup?.[r];
+      for (const pe of pl?.pool ?? []) {
+        const prev = starterChampGames.get(pe.champion) ?? 0;
+        if (pe.games > prev) starterChampGames.set(pe.champion, pe.games);
+      }
+    }
+    for (const row of allSlice.champion_picks ?? []) {
+      if (row.bans_against > 0 && (starterChampGames.get(row.champion) ?? 0) >= 6) {
+        const rate = row.bans_against / draft20N;
+        const prev = map.get(row.champion) ?? 0;
+        if (rate > prev) map.set(row.champion, rate);
+      }
+    }
+  }
+  return map;
+}
+
 function pickBestMultiObjectiveBo5Candidate(params: {
   role: Role;
   allyMap: Partial<Record<Role, string>>;
@@ -4671,9 +4712,7 @@ function pickBestMultiObjectiveBo5Candidate(params: {
 
   const oppP1Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {} : {};
   const oppP2Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p2_bans ?? {} : {};
-  const ourProtectMap = new Map(
-    (team?.protect_our_picks ?? []).map((p) => [p.champion, p.ban_against_rate])
-  );
+  const ourProtectMap = buildTeamProtectBanRiskMap(team, lineup);
   const teamHab = team ? model.team_habits?.[team.team_id] : undefined;
   const player = lineup?.[role] ?? team?.active_lineup[role];
   const poolByChamp = new Map((player?.pool ?? []).map((p) => [p.champion, p]));
@@ -4768,8 +4807,9 @@ function pickBestMultiObjectiveBo5Candidate(params: {
   const needsEngage =
     (isFrontRole || role === "mid") && allyCount >= 2 && allyEng <= 4;
   const needsWaveclear =
-    (role === "mid" || role === "bot") &&
-    ((allyCount >= 2 && allyWave <= 4) || (role === "bot" && allyCount >= 1 && allyWave <= 1));
+    ((role === "mid" || role === "bot") &&
+      ((allyCount >= 2 && allyWave <= 4) || (role === "bot" && allyCount >= 1 && allyWave <= 1))) ||
+    (role === "top" && allyCount >= 2 && allyWave <= 3);
   const needsTankShred =
     isCarryRole && enemyTanks >= 2 && allyShred <= 4;
   const needsLockdown = enemyMobility >= 3;
@@ -4840,7 +4880,7 @@ function pickBestMultiObjectiveBo5Candidate(params: {
       const cc = cm.lockdown_cc ?? cm.engage;
 
       if (needsWaveclear) {
-        sc += wc >= 2 ? 0.65 * (wc - 1) : -1.1;
+        sc += allyWave <= 3 ? (wc >= 2 ? 1.15 * (wc - 1) : -1.85) : (wc >= 2 ? 0.65 * (wc - 1) : -1.1);
       }
       if (needsEngage) {
         sc += cm.engage >= 2 ? 0.55 * cm.engage : -0.9;
@@ -4916,17 +4956,20 @@ function pickBestMultiObjectiveBo5Candidate(params: {
 
       if (pe && pe.games > 0) {
         const isZeroWinTrap = pe.games >= 2 && pe.wins === 0;
+        const isSingleLoss = pe.games === 1 && pe.wins === 0;
         // Skip 0W-2L+ losing traps on the primary pass so healthy comfort/meta picks always win;
         // fallback passes (`allowBanRisk=true`) still rescue exhausted Game 5 pools.
         if (isZeroWinTrap && !allowBanRisk) continue;
         const wrQual = isZeroWinTrap
           ? -2.85 - Math.min(1.0, (pe.games - 2) * 0.35)
-          : pe.games >= 4 && pe.raw_wr < 0.36
-            ? -0.75
-            : 1.9 * (pe.eb_wr - 0.5);
+          : isSingleLoss
+            ? -0.45
+            : pe.games >= 4 && pe.raw_wr < 0.36
+              ? -0.75
+              : 1.9 * (pe.eb_wr - 0.5);
         const signatureBonus = pe.games >= 5 && pe.raw_wr >= 0.55 ? 0.65 : 0;
         sc +=
-          (isZeroWinTrap ? 0 : 0.65 * Math.log1p(pe.games)) +
+          (isZeroWinTrap || isSingleLoss ? 0 : 0.65 * Math.log1p(pe.games)) +
           wrQual +
           signatureBonus +
           0.0007 * Math.max(-400, Math.min(400, pe.avg_gd14 ?? 0)) +
@@ -5714,31 +5757,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
   }));
 
   const oppP1Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {} : {};
-  const ourProtectMap = new Map<string, number>(
-    (ourTeam?.protect_our_picks ?? [])
-      .filter((p) => p.player_wr >= 0.5)
-      .map((p) => [p.champion, p.ban_against_rate])
-  );
-  // Mirror lintBo5Series's full starter target-ban map so Hungarian never blindly schedules heavy ban magnets
-  const ourAllSliceOpt = ourTeam?.explorer?.scenarios?.all;
-  const ourDraft20NOpt = ourAllSliceOpt?.draft_flow?.draft_20_n ?? 0;
-  if (ourTeam && ourAllSliceOpt && ourDraft20NOpt > 0) {
-    const starterChampGamesOpt = new Map<string, number>();
-    for (const rl of ROLES) {
-      const pl = ourLineupOverride?.[rl] ?? ourTeam.active_lineup[rl];
-      for (const pe of pl?.pool ?? []) {
-        const prev = starterChampGamesOpt.get(pe.champion) ?? 0;
-        if (pe.games > prev) starterChampGamesOpt.set(pe.champion, pe.games);
-      }
-    }
-    for (const row of ourAllSliceOpt.champion_picks ?? []) {
-      if (row.bans_against > 0 && (starterChampGamesOpt.get(row.champion) ?? 0) >= 6) {
-        const rate = row.bans_against / ourDraft20NOpt;
-        const prev = ourProtectMap.get(row.champion) ?? 0;
-        if (rate > prev) ourProtectMap.set(row.champion, rate);
-      }
-    }
-  }
+  const ourProtectMap = buildTeamProtectBanRiskMap(ourTeam, ourLineupOverride);
   const allChamps = Object.keys(model.champions);
   const usedGlobal = new Set<string>();
 
@@ -5774,6 +5793,14 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         if (a4 !== b4) return b4 - a4;
         return b.games * (0.5 + b.raw_wr) - a.games * (0.5 + a.raw_wr);
       });
+    const ourPoolMap = new Map(ourPool.map((p) => [p.champion, p]));
+    const isZeroWin2L = (ch: string): boolean => {
+      const hit = ourPoolMap.get(ch);
+      return Boolean(hit && hit.games >= 2 && hit.wins === 0);
+    };
+    const isBanSafe = (ch: string): boolean =>
+      (oppP1Bans[ch] ?? 0) < 0.14 && (ourProtectMap.get(ch) ?? 0) < 0.24;
+
     for (const pe of ourPool) {
       const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
       const isLowWrTrap = (pe.games >= 2 && pe.raw_wr < 0.35) || (pe.games === 1 && pe.wins === 0);
@@ -5781,10 +5808,26 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         candSet.add(pe.champion);
       }
     }
+    // Pull healthy, ban-safe active-patch meta staples BEFORE ever considering 0W-2L+ losing traps!
+    const safeWinningCount = Array.from(candSet).filter(isBanSafe).length;
+    if (safeWinningCount < numGames + 2) {
+      const metaFallback = allChamps
+        .filter(
+          (ch) =>
+            !usedGlobal.has(ch) &&
+            !isZeroWin2L(ch) &&
+            isBanSafe(ch) &&
+            (model.champions[ch]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN
+        )
+        .sort((a, b) => (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0))
+        .slice(0, 12);
+      for (const ch of metaFallback) candSet.add(ch);
+    }
+    // Only pull low-WR / 0W-1L pool picks (still excluding 0W-2L+ traps) if pool is still thin
     if (candSet.size < numGames + 1) {
       for (const pe of ourPool) {
         const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
-        if (!usedGlobal.has(pe.champion) && (rp >= BO5_ROLE_PROB_MIN || (pe.games >= 3 && pe.raw_wr >= 0.5))) {
+        if (!usedGlobal.has(pe.champion) && !(pe.games >= 2 && pe.wins === 0) && (rp >= BO5_ROLE_PROB_MIN || (pe.games >= 3 && pe.raw_wr >= 0.5))) {
           candSet.add(pe.champion);
         }
       }
@@ -5796,16 +5839,15 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       }
     }
     if (candSet.size < numGames + 2) {
-      const metaFallback = allChamps
-        .filter((ch) => !usedGlobal.has(ch) && (model.champions[ch]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
+      const metaFallbackAny = allChamps
+        .filter((ch) => !usedGlobal.has(ch) && !isZeroWin2L(ch) && (model.champions[ch]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
         .sort((a, b) => (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0))
         .slice(0, 12);
-      for (const ch of metaFallback) candSet.add(ch);
+      for (const ch of metaFallbackAny) candSet.add(ch);
     }
     const candidates = Array.from(candSet);
 
     if (candidates.length >= numGames) {
-      const ourPoolMap = new Map(ourPool.map((p) => [p.champion, p]));
       const utilityMatrix: number[][] = [];
       for (let gi = 0; gi < numGames; gi++) {
         const reachP = dynamicReachProbs[gi] ?? 1.0;
@@ -5820,9 +5862,12 @@ export function solveOptimalBo5SpendSaveDeny(params: {
           const bayesianWr = ourHit
             ? (ourHit.wins + 2.5) / (ourHit.games + 5.0)
             : 0.48;
-          const comfortVal = ourHit
-            ? (0.48 + Math.log1p(ourHit.games) * 0.42) * (0.42 + 1.15 * bayesianWr)
-            : 0.16;
+          const zeroWinTrap = Boolean(ourHit && ourHit.games >= 2 && ourHit.wins === 0);
+          const comfortVal = zeroWinTrap
+            ? -2.85
+            : ourHit
+              ? (0.48 + Math.log1p(ourHit.games) * 0.42) * (0.42 + 1.15 * bayesianWr)
+              : 0.16;
           const metaVal = presence * 0.65;
           const baseScore = comfortVal + metaVal;
 
@@ -5894,41 +5939,54 @@ export function solveOptimalBo5SpendSaveDeny(params: {
   for (let gi = 0; gi < numGames; gi++) {
     const gp = plans[gi];
     const checkComps = () => {
-      const picks = Object.values(gp.ourPicks).filter((x): x is string => Boolean(x));
       let ad = 0;
       let ap = 0;
+      let mixW = 0;
       let tanks = 0;
       let carries = 0;
       let waveSum = 0;
-      for (const ch of picks) {
+      for (const rl of ROLES) {
+        const ch = gp.ourPicks[rl];
+        if (!ch) continue;
         const cm = model.champions[ch];
         if (!cm) continue;
-        if (cm.damage === "AD") ad++;
-        else if (cm.damage === "AP") ap++;
+        const dmgScale = rl === "support" ? 0.25 : 1.0;
+        if (cm.damage === "AD") ad += dmgScale;
+        else if (cm.damage === "AP") ap += dmgScale;
         else if (cm.damage === "MIX") {
-          ad += 0.5;
-          ap += 0.5;
+          ad += 0.5 * dmgScale;
+          ap += 0.5 * dmgScale;
+          mixW += 1;
         }
         if (isTruePrimaryTank(cm)) tanks++;
-        if (isTrueCarryThreat(cm)) carries++;
+        if (rl !== "support" && isTrueCarryThreat(cm)) carries++;
         waveSum += cm.waveclear ?? cm.range_poke ?? 1;
       }
-      return { ad, ap, tanks, carries, waveSum };
+      return { ad, ap, mixW, tanks, carries, waveSum };
     };
 
     for (let pass = 0; pass < 4; pass++) {
       const st = checkComps();
-      if (st.tanks >= 1 && st.ad >= 1 && st.ap >= 1 && st.carries >= 1 && st.waveSum >= 5) break;
+      const dmgBalanced =
+        st.ad < 4.0 &&
+        st.ap < 4.0 &&
+        (st.ad >= 0.5 || st.mixW > 0) &&
+        (st.ap >= 0.5 || st.mixW > 0);
+      if (st.tanks >= 1 && dmgBalanced && st.carries >= 1 && st.waveSum >= 5) break;
       const repairRoles: Role[] =
         st.tanks === 0
           ? ["support", "top", "jungle"]
           : st.waveSum < 5
             ? ["mid", "bot", "top"]
-            : st.ap < 1
+            : st.ap < 0.5 && st.mixW === 0
               ? ["mid", "jungle", "top"]
-              : st.ad < 1
+              : st.ad < 0.5 && st.mixW === 0
                 ? ["bot", "top", "jungle"]
-                : ["bot", "mid"];
+                : st.ad >= 4.0
+                  ? ["mid", "jungle", "top"]
+                  : st.ap >= 4.0
+                    ? ["bot", "top", "jungle"]
+                    : ["bot", "mid"];
       let repaired = false;
       if (st.tanks === 0) {
         // Evaluate ALL of support/top/jungle and pick the tank with the strongest winning starter track record
@@ -6208,33 +6266,37 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     const compLegal = (picks: Partial<Record<Role, string>>): boolean => {
       let ad = 0;
       let ap = 0;
+      let mixW = 0;
       let tanks = 0;
       let carries = 0;
       let frontSum = 0;
       let waveSum = 0;
-      let engageMax = 0;
       let engageSum = 0;
       for (const rl of ROLES) {
         const ch = picks[rl];
         if (!ch) continue;
         const cm = model.champions[ch];
         if (!cm) continue;
-        if (cm.damage === "AD") ad++;
-        else if (cm.damage === "AP") ap++;
+        const dmgScale = rl === "support" ? 0.25 : 1.0;
+        if (cm.damage === "AD") ad += dmgScale;
+        else if (cm.damage === "AP") ap += dmgScale;
         else if (cm.damage === "MIX") {
-          ad += 0.5;
-          ap += 0.5;
+          ad += 0.5 * dmgScale;
+          ap += 0.5 * dmgScale;
+          mixW += 1;
         }
         if (isTruePrimaryTank(cm)) tanks++;
-        if (isTrueCarryThreat(cm)) carries++;
+        if (rl !== "support" && isTrueCarryThreat(cm)) carries++;
         frontSum += cm.frontline ?? 0;
         waveSum += cm.waveclear ?? cm.range_poke ?? 1;
         engageSum += cm.engage ?? 0;
-        if ((cm.engage ?? 0) > engageMax) engageMax = cm.engage ?? 0;
       }
-      if (tanks < 1 || frontSum < 3 || ad < 1 || ap < 1 || carries < 1 || waveSum < 5) return false;
+      if (tanks < 1 || frontSum < 3 || carries < 1 || waveSum < 5) return false;
+      if (ad >= 4.0 || ap >= 4.0 || (ad < 0.5 && mixW === 0) || (ap < 0.5 && mixW === 0)) {
+        return false;
+      }
       // Match summarizeBo5GameComps's avgs.engage >= 0.9 (sumEngage >= 5 on 5-man comp) so 5/5 Balanced === 0 Warn!
-      if (engageSum < 5 || engageMax < 2) return false;
+      if (engageSum < 5) return false;
       // Avoid Zero-ADC Double-AP comps (if BOT is AP mage like Ziggs, MID must be AD!)
       if (
         picks.bot &&
@@ -6360,6 +6422,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
                 return (
                   isSafeFromBan(p.champion) &&
                   (rp >= BO5_ROLE_PROB_MIN || (p.games >= 3 && p.raw_wr >= 0.5)) &&
+                  !(p.games >= 2 && p.wins === 0) &&
                   !(p.games >= 2 && p.raw_wr < 0.35)
                 );
               })
@@ -6367,16 +6430,20 @@ export function solveOptimalBo5SpendSaveDeny(params: {
               .slice(0, 12)
               .map((p) => p.champion);
       // Only include 0-game meta fallbacks when starter has fewer than (numGames + 2) safe pool picks!
-      // Prevents forcing Loki/Faker onto 0-game Anivia or Hans Sama onto 0-game Ziggs!
+      // Also exclude any starter 0W-2L+ losing traps that happen to be popular in active patch meta.
       const needMetaFill = poolChamps.length < numGames + 2;
       const metaChamps = needMetaFill
         ? allChamps
-            .filter(
-              (ch) =>
+            .filter((ch) => {
+              const st = roleStarterGames[rl].get(ch);
+              const isZeroTrap = Boolean(st && st.games >= 2 && Math.round(st.games * st.raw_wr) === 0);
+              return (
+                !isZeroTrap &&
                 isSafeFromBan(ch) &&
                 (model.champions[ch]?.role_probs[rl] ?? 0) >= 0.45 &&
                 (model.champions[ch]?.patch_presence ?? 0) >= 0.08
-            )
+              );
+            })
             .sort((a, b) => (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0))
             .slice(0, 6)
         : [];
@@ -6447,10 +6514,12 @@ export function solveOptimalBo5SpendSaveDeny(params: {
 
       runCrossSwaps(2);
 
-      // Pass B: Single-slot Win% upgrade — strictly protect played & proven staples from 0g / 1-game noise!
+      // Pass B: Single-slot Win% upgrade — strictly protect played picks over 0g meta,
+      // while ALWAYS demoting winless 0W-2L+ traps (-1) BELOW healthy 0g meta (0)!
       const poolReliabilityTier = (stat: { games: number; raw_wr: number } | undefined): number => {
         if (!stat || stat.games === 0) return 0;
         const wins = Math.round(stat.games * stat.raw_wr);
+        if (stat.games >= 2 && wins === 0) return -1;
         if (wins === 0 || (stat.games >= 2 && stat.raw_wr < 0.35)) return 1;
         if (stat.games === 1) return 2;
         return 3;
@@ -6478,11 +6547,13 @@ export function solveOptimalBo5SpendSaveDeny(params: {
               const nextP = evalGameWinProbFor(candidatePlans, gi);
               const promotingReliability = (candTier > curTier) || !curLegal;
               const threshold =
-                curTier <= 1 && candTier >= 2
-                  ? -0.025
-                  : promotingReliability
-                    ? -0.006
-                    : 0.002;
+                curTier < 0 && candTier >= 0
+                  ? -0.04
+                  : curTier <= 1 && candTier >= 2
+                    ? -0.025
+                    : promotingReliability
+                      ? -0.006
+                      : 0.002;
               if (nextP > bestGameProb + threshold) {
                 bestGameProb = nextP;
                 bestCh = cand;
@@ -6526,8 +6597,43 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       ? Math.min(2, countLateAnchors(plans))
       : Math.min(4, countLateAnchors(plans));
 
+    const evalPlanMetrics = (targetPlans: Bo5GamePlan[]) => {
+      const st = classifyBo5SpendSaveDeny({
+        plans: targetPlans,
+        ourTeam,
+        oppTeam,
+        model,
+        ourLineupOverride,
+        oppLineupOverride,
+        format,
+      });
+      let denies = 0;
+      let saves = 0;
+      let ev = 0;
+      let zeroWinTraps = 0;
+      for (let gi = 0; gi < numGames; gi++) {
+        for (const rl of ROLES) {
+          const cell = st[gi + 1]?.[rl];
+          if (cell) {
+            ev += cell.expectedValue;
+            if (cell.tag === "deny") denies++;
+            if (cell.tag === "save_g45") saves++;
+          }
+          const ch = targetPlans[gi]?.ourPicks[rl];
+          if (ch) {
+            const stat = roleStarterGames[rl].get(ch);
+            if (stat && stat.games >= 2 && Math.round(stat.games * stat.raw_wr) === 0) {
+              zeroWinTraps++;
+            }
+          }
+        }
+      }
+      return { denies, saves, ev, zeroWinTraps };
+    };
+
     const hungarianOpt = optimizePlanSchedule(plans, usedGlobal, minLateAnchorFloor);
     let bestSeriesProb = hungarianOpt.seriesProb;
+    const baseHungMetrics = evalPlanMetrics(plans);
 
     // Dominance check vs Comfort First / Save seeds (preserving each seed's chronological opponent response!)
     // Ensures Optimal Spend/Save/Deny strictly beats or ties simpler baselines on Series Win%
@@ -6564,7 +6670,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         }
       }
       // Sanitize any collision with oppExpected or High Ban Risk in ourPicks
-      // Always prefer starter's own played pool (>=1 game) before falling back to 0-game meta picks!
+      // Always prefer starter's own winning played pool (>=1 game, non-0W-2L+) before 0-game meta!
       let seedValid = true;
       for (let gi = 0; gi < numGames; gi++) {
         for (const rl of ROLES) {
@@ -6574,7 +6680,13 @@ export function solveOptimalBo5SpendSaveDeny(params: {
             const playedRepl =
               roleUpgradePool[rl].find((c) => !seedUsed.has(c) && (roleStarterGames[rl].get(c)?.games ?? 0) >= 1) ??
               (pl?.pool ?? [])
-                .filter((p) => !seedUsed.has(p.champion) && isSafeFromBan(p.champion) && (model.champions[p.champion]?.role_probs[rl] ?? 0) >= BO5_ROLE_PROB_MIN)
+                .filter(
+                  (p) =>
+                    !seedUsed.has(p.champion) &&
+                    !(p.games >= 2 && p.wins === 0) &&
+                    isSafeFromBan(p.champion) &&
+                    (model.champions[p.champion]?.role_probs[rl] ?? 0) >= BO5_ROLE_PROB_MIN
+                )
                 .sort((a, b) => b.wins - a.wins || b.games - a.games)[0]?.champion;
             const repl = playedRepl ?? roleUpgradePool[rl].find((c) => !seedUsed.has(c));
             if (!repl) {
@@ -6591,9 +6703,9 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       }
       if (!seedValid) continue;
       const totalAvailAnchors = ROLES.reduce((acc, rl) => acc + topAnchorsByRole[rl].size, 0);
-      const minDeniesReq = isBo3 ? 0 : 1;
-      const minSavesReq = Math.min(isBo3 ? 2 : 4, totalAvailAnchors);
-      const minEvReq = isBo3 ? 0 : 10.5;
+      const minDeniesReq = Math.min(isBo3 ? 0 : 1, baseHungMetrics.denies);
+      const minSavesReq = Math.min(isBo3 ? 2 : 4, totalAvailAnchors, baseHungMetrics.saves);
+      const minEvReq = isBo3 ? 0 : Math.min(10.5, baseHungMetrics.ev * 0.92);
       const lateStartIdx = isBo3 ? 2 : 3;
 
       // Preserve anchor floor if the seed already satisfies late-series saves (e.g. save_comfort_g45)
@@ -6604,30 +6716,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         initialSeedAnchors >= minSavesReq ? minSavesReq : 0
       );
 
-      const evalSeedMetrics = () => {
-        const st = classifyBo5SpendSaveDeny({
-          plans: seedPlans,
-          ourTeam,
-          oppTeam,
-          model,
-          ourLineupOverride,
-          oppLineupOverride,
-          format,
-        });
-        let denies = 0;
-        let saves = 0;
-        let ev = 0;
-        for (let gi = 0; gi < numGames; gi++) {
-          for (const rl of ROLES) {
-            const cell = st[gi + 1]?.[rl];
-            if (!cell) continue;
-            ev += cell.expectedValue;
-            if (cell.tag === "deny") denies++;
-            if (cell.tag === "save_g45") saves++;
-          }
-        }
-        return { denies, saves, ev };
-      };
+      const evalSeedMetrics = () => evalPlanMetrics(seedPlans);
 
       // If high-Win% seed has fewer than minSavesReq late-game anchors, greedily promote
       // the highest-Win% legal same-role anchor swaps from early games into late games (G4-5 / G3).
@@ -6679,7 +6768,12 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       if (seedIssues.some((iss) => iss.severity === "error" || iss.severity === "warning")) {
         continue;
       }
-      if (metrics.denies >= minDeniesReq && metrics.saves >= minSavesReq && metrics.ev >= minEvReq) {
+      if (
+        metrics.zeroWinTraps <= baseHungMetrics.zeroWinTraps &&
+        metrics.denies >= minDeniesReq &&
+        metrics.saves >= minSavesReq &&
+        metrics.ev >= minEvReq
+      ) {
         for (let gi = 0; gi < numGames; gi++) {
           plans[gi].ourPicks = { ...seedPlans[gi].ourPicks };
           plans[gi].oppExpected = { ...seedPlans[gi].oppExpected };
@@ -7752,7 +7846,8 @@ export function lintBo5Series(
   oppTeam: TeamDossier | undefined,
   model: DraftModelBundle,
   _locale: Locale = "en",
-  ourLineupOverride?: Record<Role, PlayerProfile>
+  ourLineupOverride?: Record<Role, PlayerProfile>,
+  oppLineupOverride?: Record<Role, PlayerProfile>
 ): Bo5LintIssue[] {
   const issues: Bo5LintIssue[] = [];
   const allPlanned = new Set<string>();
@@ -7776,6 +7871,19 @@ export function lintBo5Series(
       model,
     });
 
+  const findSafeOppSwap = (gp: Bo5GamePlan, r: Role, avoidSet: Set<string>): string | undefined =>
+    pickBestMultiObjectiveBo5Candidate({
+      role: r,
+      allyMap: gp.oppExpected,
+      enemyMap: gp.ourPicks,
+      team: oppTeam,
+      lineup: oppLineupOverride,
+      oppTeam: ourTeam,
+      avoidSet,
+      avoidBanRisk: false,
+      model,
+    });
+
   // 1. Hard Fearless Duplicate Burn detection (across both teams!)
   const firstSeen = new Map<string, { game: number; side: string }>();
   for (const gp of plans) {
@@ -7792,11 +7900,15 @@ export function lintBo5Series(
             id: `dup-${gp.gameNumber}-${side}-${r}-${ch}`,
             severity: "error",
             gameNumber: gp.gameNumber,
-            role: side === "our" ? r : undefined,
+            side,
+            role: r,
             champion: ch,
-            title: `Game ${gp.gameNumber} Fearless Conflict: ${ch}`,
+            title: `Game ${gp.gameNumber} Fearless Conflict${side === "opp" ? " (Opp)" : ""}: ${ch}`,
             detail: `${ch} was already locked in Game ${prev.game} — permanently burned for Game ${gp.gameNumber} under Hard Fearless.`,
-            suggestedSwap: side === "our" ? findSafeSwap(gp, r, allPlanned) : undefined,
+            suggestedSwap:
+              side === "our"
+                ? findSafeSwap(gp, r, allPlanned)
+                : findSafeOppSwap(gp, r, allPlanned),
           });
         } else {
           firstSeen.set(ch, { game: gp.gameNumber, side });
@@ -7806,33 +7918,9 @@ export function lintBo5Series(
   }
 
   // 2. Opponent Phase-1 Ban Risk + Respect Ban Risk + Off-Role Check on our planned picks
-  // Aligned 1-to-1 with Kotlin `DRiftCoachPackAnalyzer`: combine winning `protect_our_picks` (`player_wr >= 0.50`)
-  // with active-starter `bans_against / draft_20_n` (for starters with >= 6 games on that champ) so Web & IDE match!
+  // Shared SSoT `buildTeamProtectBanRiskMap` (aligned 1-to-1 with Kotlin `DRiftCoachPackAnalyzer`)
   const oppP1Bans = oppTeam ? model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {} : {};
-  const ourProtectMap = new Map(
-    (ourTeam?.protect_our_picks ?? [])
-      .filter((p) => p.player_wr >= 0.5)
-      .map((p) => [p.champion, p.ban_against_rate])
-  );
-  const ourAllSlice = ourTeam?.explorer?.scenarios?.all;
-  const ourDraft20N = ourAllSlice?.draft_flow?.draft_20_n ?? 0;
-  if (ourTeam && ourAllSlice && ourDraft20N > 0) {
-    const starterChampGames = new Map<string, number>();
-    for (const r of ROLES) {
-      const pl = ourLineupOverride?.[r] ?? ourTeam.active_lineup[r];
-      for (const pe of pl?.pool ?? []) {
-        const prev = starterChampGames.get(pe.champion) ?? 0;
-        if (pe.games > prev) starterChampGames.set(pe.champion, pe.games);
-      }
-    }
-    for (const row of ourAllSlice.champion_picks ?? []) {
-      if (row.bans_against > 0 && (starterChampGames.get(row.champion) ?? 0) >= 6) {
-        const rate = row.bans_against / ourDraft20N;
-        const prev = ourProtectMap.get(row.champion) ?? 0;
-        if (rate > prev) ourProtectMap.set(row.champion, rate);
-      }
-    }
-  }
+  const ourProtectMap = buildTeamProtectBanRiskMap(ourTeam, ourLineupOverride);
 
   for (const gp of plans) {
     const ourList: string[] = [];

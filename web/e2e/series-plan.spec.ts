@@ -18,7 +18,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(page.getByTestId("bo5-exec-strip")).toBeVisible();
     await expect(page.getByTestId("bo5-exec-strip")).toContainText(/G1→G5 Pool \d+→\d+/);
     const lanes = ["TOP", "JGL", "MID", "BOT", "SUP"];
-    const laneHeaders = page.locator("main").locator("div.grid.grid-cols-\\[118px_repeat\\(5\\,1fr\\)\\].items-stretch");
+    const laneHeaders = page.getByTestId("bo5-lane-row");
     await expect(laneHeaders).toHaveCount(5);
 
     for (let i = 0; i < 5; i++) {
@@ -45,6 +45,12 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     const optimalBtn = page.getByRole("button", { name: /Optimal Spend \/ Save \/ Deny/i });
     await optimalBtn.click();
     await expect(optimalBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Verify strategy state persists across Prep -> Fearless Bo5 navigation (never falsely resets to Comfort First)
+    await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: "Prep" }).click();
+    await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: "Fearless Bo5" }).click();
+    await expect(page.getByRole("button", { name: /Optimal Spend \/ Save \/ Deny/i })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: /Auto-Fill: Comfort First/i })).toHaveAttribute("aria-pressed", "false");
 
     // 50/50 unique champions budgeted with 0 Hard Fearless errors
     await expect(page.locator("main")).toContainText("50/50");
@@ -85,15 +91,18 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
   }) => {
     await gotoWorkspace(page, "plan");
 
-    const midRow = page
-      .locator("div.grid.grid-cols-\\[118px_repeat\\(5\\,1fr\\)\\].items-stretch")
-      .nth(2);
+    const midRow = page.getByTestId("bo5-lane-row").nth(2);
     // Game 2 Our MID cell button (index 2 in row's buttons: G1 our, G1 opp, G2 our)
     const g2OurBtn = midRow.locator("button").nth(2);
     const beforeText = await g2OurBtn.innerText();
     await g2OurBtn.click();
 
     const filterInput = page.locator("#bo5-cell-champion-filter");
+    await expect(filterInput).toBeVisible();
+    // Escape cleanly dismisses inline picker drawer
+    await page.keyboard.press("Escape");
+    await expect(filterInput).toBeHidden();
+    await g2OurBtn.click();
     await expect(filterInput).toBeVisible();
     await filterInput.fill("Ahri");
     await page.getByRole("button", { name: /^Ahri/i }).first().click();
@@ -110,9 +119,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await gotoWorkspace(page, "plan");
 
     // Read Game 1 MID champion name from our cell
-    const midRow = page
-      .locator("div.grid.grid-cols-\\[118px_repeat\\(5\\,1fr\\)\\].items-stretch")
-      .nth(2);
+    const midRow = page.getByTestId("bo5-lane-row").nth(2);
     const g1MidBtn = midRow.locator("button").nth(0);
     const g1Champ = (await g1MidBtn.locator("div.truncate").first().innerText()).trim();
     expect(g1Champ.length).toBeGreaterThan(1);
@@ -317,10 +324,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
 
     // 4. Open Game 1 MID inline picker -> shows explicit 'games' / '% P+B' and NEVER leaks Nasus into default MID
     await page.evaluate(() => window.scrollTo(0, 0));
-    const midRow = page
-      .locator("main")
-      .locator("div.grid.grid-cols-\\[118px_repeat\\(3\\,1fr\\)\\].items-stretch")
-      .nth(2);
+    const midRow = page.getByTestId("bo5-lane-row").nth(2);
     await midRow.getByRole("button").first().click();
     const filterInput = page.locator("#bo5-cell-champion-filter");
     await expect(filterInput).toBeVisible();

@@ -31,6 +31,7 @@ import { computeFearlessRoleCliff } from "@/lib/brief-engine";
 import { evaluateCompSynergySide } from "@/lib/comp-synergy";
 import {
   autoFillBo5Series,
+  buildTeamProtectBanRiskMap,
   classifyBo5SpendSaveDeny,
   computeEloDeconfoundedDraftEdge,
   computeScrimPrescription,
@@ -85,6 +86,10 @@ interface Bo5SeriesPlannerProps {
   onSelectOppTeam: (id: string) => void;
   plans: Bo5GamePlan[];
   onChangePlans: (next: Bo5GamePlan[]) => void;
+  activeFillStrategy?: "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null;
+  onChangeFillStrategy?: (
+    next: "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
+  ) => void;
   liveGameNumber?: number;
   liveSeriesFormat?: SeriesFormat;
   liveBurnedCount?: number;
@@ -112,6 +117,8 @@ export function Bo5SeriesPlanner({
   oppLineup,
   plans,
   onChangePlans,
+  activeFillStrategy: controlledFillStrategy,
+  onChangeFillStrategy,
   liveGameNumber = 1,
   liveSeriesFormat = "bo5",
   liveBurnedCount = 0,
@@ -139,9 +146,17 @@ export function Bo5SeriesPlanner({
   const safePinchGame = Math.max(1, Math.min(numGames, pinchGame));
   const [pinchRole, setPinchRole] = useState<Role | null>(null);
   const [pinchBanCount, setPinchBanCount] = useState<number>(3);
-  const [activeFillStrategy, setActiveFillStrategy] = useState<
+  const [localFillStrategy, setLocalFillStrategy] = useState<
     "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
   >("comfort_first");
+  const activeFillStrategy =
+    onChangeFillStrategy !== undefined ? (controlledFillStrategy ?? null) : localFillStrategy;
+  const setActiveFillStrategy = (
+    next: "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
+  ) => {
+    if (onChangeFillStrategy) onChangeFillStrategy(next);
+    else setLocalFillStrategy(next);
+  };
   const [copiedScrimPlan, setCopiedScrimPlan] = useState(false);
 
   const activeOurLineup = ourLineup ?? ourTeam.active_lineup;
@@ -390,8 +405,22 @@ export function Bo5SeriesPlanner({
   useEffect(() => {
     setPinchRole(null);
     setEditingCell(null);
-    setActiveFillStrategy("comfort_first");
-  }, [ourTeam.team_id, oppTeam.team_id]);
+    if (!onChangeFillStrategy) {
+      setLocalFillStrategy("comfort_first");
+    }
+  }, [ourTeam.team_id, oppTeam.team_id, onChangeFillStrategy]);
+
+  useEffect(() => {
+    if (!editingCell) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setEditingCell(null);
+        setPickerSearch("");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editingCell]);
 
   const gameComps = useMemo(
     () => summarizeBo5GameComps({ plans, model, locale }),
@@ -437,8 +466,17 @@ export function Bo5SeriesPlanner({
   const activePinch = pinchSummaryByRole[activePinchRole];
 
   const issues = useMemo(
-    () => lintBo5Series(plans, ourTeam, oppTeam, model, locale, activeOurLineup),
-    [plans, ourTeam, oppTeam, model, locale, activeOurLineup]
+    () =>
+      lintBo5Series(
+        plans,
+        ourTeam,
+        oppTeam,
+        model,
+        locale,
+        activeOurLineup,
+        activeOppLineup
+      ),
+    [plans, ourTeam, oppTeam, model, locale, activeOurLineup, activeOppLineup]
   );
 
   const errorCount = issues.filter((i) => i.severity === "error").length;
@@ -711,10 +749,14 @@ export function Bo5SeriesPlanner({
     );
     const clearGameNums = (isBo3 ? [1, 2, 3] : [1, 2, 3, 4, 5]) as Array<1 | 2 | 3 | 4 | 5>;
     onChangePlans(
-      clearGameNums.map((gn) => ({
+      clearGameNums.map((gn, idx) => ({
         gameNumber: gn,
         ourPicks: {},
         oppExpected: {},
+        ...(plans[idx]?.ourMapSide ? { ourMapSide: plans[idx].ourMapSide } : {}),
+        ...(plans[idx]?.ourIsFirstPick !== undefined
+          ? { ourIsFirstPick: plans[idx].ourIsFirstPick }
+          : {}),
         notes: "",
       }))
     );
@@ -855,8 +897,9 @@ export function Bo5SeriesPlanner({
     for (const [ch, rate] of Object.entries(oppP1Bans)) {
       if (rate >= 0.14) burnedElsewhere.add(ch);
     }
-    for (const prot of ourTeam.protect_our_picks ?? []) {
-      if (prot.ban_against_rate >= 0.24) burnedElsewhere.add(prot.champion);
+    const ourProtectMap = buildTeamProtectBanRiskMap(ourTeam, activeOurLineup);
+    for (const [ch, rate] of ourProtectMap.entries()) {
+      if (rate >= 0.24) burnedElsewhere.add(ch);
     }
     const oppPicks = Object.values(gp.oppExpected).filter((x): x is string => Boolean(x));
     const hasLockedSave = Object.keys(protectedSaveRolesForTarget).length > 0;
@@ -875,12 +918,40 @@ export function Bo5SeriesPlanner({
     }
     const curSyn = targetBp.fiveAxis.synergyAudit?.ours.score ?? 0;
 
-    // Guarantee zero intra-game duplicate champion collisions AND attach transparent Win% + 5v5 Syn impact!
+    const baseGameIssues = issues.filter((it) => it.gameNumber === gp.gameNumber);
+    const baseGameErrors = baseGameIssues.filter((it) => it.severity === "error").length;
+
+    // Guarantee zero intra-game duplicate champion collisions, zero self-inflicted Linter warnings,
+    // and attach transparent Win% + 5v5 Syn impact!
     const evaluated = rawPackages
       .filter((pkg) => {
         const merged = { ...gp.ourPicks, ...pkg.changes };
         const vals = Object.values(merged).filter((x): x is string => Boolean(x));
-        return new Set(vals).size === vals.length;
+        if (new Set(vals).size !== vals.length) return false;
+        const nextPlans = plans.map((p, idx) =>
+          idx === targetPackageGameIdx ? { ...p, ourPicks: merged } : p
+        );
+        const afterIssues = lintBo5Series(
+          nextPlans,
+          ourTeam,
+          oppTeam,
+          model,
+          locale,
+          activeOurLineup,
+          activeOppLineup
+        );
+        const afterGameIssues = afterIssues.filter((it) => it.gameNumber === gp.gameNumber);
+        const afterGameErrors = afterGameIssues.filter((it) => it.severity === "error").length;
+        if (!targetPackageHasProblems) {
+          // Never let an optional "Synergy Upgrade" introduce a new Linter error or warning!
+          if (afterGameIssues.length > 0 || afterIssues.length > issues.length) return false;
+        } else {
+          // Fix packages must never worsen errors or increase issue count
+          if (afterGameErrors > baseGameErrors || afterGameIssues.length > baseGameIssues.length) {
+            return false;
+          }
+        }
+        return true;
       })
       .map((pkg) => {
         const merged: Partial<Record<Role, string>> = { ...gp.ourPicks, ...pkg.changes };
@@ -912,13 +983,14 @@ export function Bo5SeriesPlanner({
         return { pkg, winDeltaPp, curSyn, newSyn, synDelta };
       });
 
-    // When the target game already has 0 Linter issues and 0 comp warnings, never push net downgrades as "Upgrades"!
+    // When the target game already has 0 Linter issues and 0 comp warnings, never push net Win% or 5v5 Synergy downgrades as "Upgrades"!
     const filtered = targetPackageHasProblems
       ? evaluated
       : evaluated.filter(
           (item) =>
-            item.winDeltaPp >= 0.4 ||
-            (item.synDelta >= 0.6 && item.winDeltaPp >= -0.3)
+            item.winDeltaPp >= 0 &&
+            item.synDelta >= 0 &&
+            (item.winDeltaPp >= 0.4 || item.synDelta >= 0.5)
         );
     filtered.sort(
       (a, b) =>
@@ -927,6 +999,7 @@ export function Bo5SeriesPlanner({
     return filtered;
   }, [
     plans,
+    issues,
     targetPackageGameIdx,
     targetPackageHasProblems,
     protectedSaveRolesForTarget,
@@ -1106,8 +1179,9 @@ export function Bo5SeriesPlanner({
                     <strong className="text-white">
                       {possessive(fearlessHeadlineCallout.oppPlayer)} ({roleLabel(fearlessHeadlineCallout.role, locale)})
                     </strong>{" "}
-                    comfort thins by Game {fearlessHeadlineCallout.hitGame} (
-                    {fearlessHeadlineCallout.totalComfort} → {fearlessHeadlineCallout.remG4} left by G{fearlessHeadlineCallout.hitGame}).
+                    {fearlessHeadlineCallout.remG4 < fearlessHeadlineCallout.totalComfort
+                      ? `comfort thins by Game ${fearlessHeadlineCallout.hitGame} (${fearlessHeadlineCallout.totalComfort} → ${fearlessHeadlineCallout.remG4} left by G${fearlessHeadlineCallout.hitGame}).`
+                      : `comfort pool is already shallow (${fearlessHeadlineCallout.totalComfort} proven ${fearlessHeadlineCallout.totalComfort === 1 ? "pick" : "picks"} entering G${fearlessHeadlineCallout.hitGame}).`}
                     {fearlessHeadlineCallout.saveChamp && (() => {
                       const earlySpentIdx = plans
                         .slice(0, isBo3 ? 2 : 3)
@@ -1122,7 +1196,7 @@ export function Bo5SeriesPlanner({
                             {fearlessHeadlineCallout.hasMatrixSaveBadge ? "saved (SAVE) for" : "planned for"}{" "}
                             {isBo3 ? "Game 3" : "G4–5"}
                             {activeFillStrategy === "save_comfort_g45" && !isBo3 && savedComfortStats.reservedTotal > 0
-                              ? ` (${savedComfortStats.savedCount}/${savedComfortStats.reservedTotal})`
+                              ? ` (${savedComfortStats.savedCount}/${savedComfortStats.reservedTotal} top-2 saved)`
                               : ""}
                             .
                           </>
@@ -1179,10 +1253,10 @@ export function Bo5SeriesPlanner({
               type="button"
               aria-pressed={activeFillStrategy === "comfort_first"}
               onClick={() => handleAutoFill("comfort_first")}
-              className={`tactical-btn inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[12px] cursor-pointer ${
+              className={`active:scale-[0.97] inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-[12px] cursor-pointer ${
                 activeFillStrategy === "comfort_first"
-                  ? "bg-white font-bold text-[#05070B] shadow-sm hover:bg-[#F1F5F9]"
-                  : "bento-glass font-semibold text-white hover:bg-white/[0.14]"
+                  ? "border-white bg-white font-bold text-[#05070B] shadow-sm hover:bg-[#F1F5F9]"
+                  : "border-white/15 bg-[#0E1014]/75 font-semibold text-white hover:bg-white/[0.14]"
               }`}
             >
               <Sparkles
@@ -1196,10 +1270,10 @@ export function Bo5SeriesPlanner({
               type="button"
               aria-pressed={activeFillStrategy === "save_comfort_g45"}
               onClick={() => handleAutoFill("save_comfort_g45")}
-              className={`tactical-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] cursor-pointer ${
+              className={`active:scale-[0.97] inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[12px] cursor-pointer ${
                 activeFillStrategy === "save_comfort_g45"
-                  ? "bg-white font-bold text-[#05070B] shadow-sm hover:bg-[#F1F5F9]"
-                  : "bento-glass font-semibold text-white hover:bg-white/[0.14]"
+                  ? "border-white bg-white font-bold text-[#05070B] shadow-sm hover:bg-[#F1F5F9]"
+                  : "border-white/15 bg-[#0E1014]/75 font-semibold text-white hover:bg-white/[0.14]"
               }`}
             >
               <RefreshCw
@@ -1219,10 +1293,10 @@ export function Bo5SeriesPlanner({
               aria-pressed={activeFillStrategy === "optimal_hungarian"}
               onClick={() => handleAutoFill("optimal_hungarian")}
               title={`Exact ${maxTeamSlots}-slot Kuhn-Munkres (Hungarian) linear assignment balancing early DENY burns against ${isBo3 ? "Game 3 decider" : "Game 4–5"} comfort insurance.`}
-              className={`tactical-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] cursor-pointer ${
+              className={`active:scale-[0.97] inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[12px] cursor-pointer ${
                 activeFillStrategy === "optimal_hungarian"
-                  ? "bg-[#10B981] font-bold text-[#05070B] shadow-sm hover:bg-[#34D399]"
-                  : "border border-[#10B981]/45 bg-[#10B981]/14 font-semibold text-[#A7F3D0] hover:bg-[#10B981]/24 hover:text-white"
+                  ? "border-[#10B981] bg-[#10B981] font-bold text-[#05070B] shadow-sm hover:bg-[#34D399]"
+                  : "border-[#10B981]/45 bg-[#10B981]/14 font-semibold text-[#A7F3D0] hover:bg-[#10B981]/24 hover:text-white"
               }`}
             >
               <Layers className="h-3.5 w-3.5" />
@@ -1394,11 +1468,13 @@ export function Bo5SeriesPlanner({
               </span>
             </div>
 
-            <div className={isBo3 ? "min-w-[540px] lg:min-w-[480px]" : "min-w-[740px] lg:min-w-[640px]"}>
+            <div className={isBo3 ? "min-w-[540px] lg:min-w-[480px]" : "min-w-[740px] lg:min-w-[660px]"}>
               {/* Compact Single-Row Column Headers (Game 1..N) */}
               <div
-                className={`grid gap-1.5 mb-1.5 ${
-                  isBo3 ? "grid-cols-[118px_repeat(3,1fr)]" : "grid-cols-[118px_repeat(5,1fr)]"
+                className={`grid mb-1.5 ${
+                  isBo3
+                    ? "gap-1.5 grid-cols-[118px_repeat(3,minmax(0,1fr))]"
+                    : "gap-1 grid-cols-[96px_repeat(5,minmax(0,1fr))]"
                 }`}
               >
                 <div className="font-mono text-[10px] uppercase tracking-wider text-[#64748B] self-end pb-1">
@@ -1456,7 +1532,7 @@ export function Bo5SeriesPlanner({
                                     : "bg-white/[0.1] text-[#E2E8F0]"
                               }`}
                             >
-                              {isBo3 ? `${ourTag} ${winPct}%` : `${winPct}%`}
+                              {ourTag} {winPct}%
                             </span>
                           )}
                         </span>
@@ -1503,8 +1579,8 @@ export function Bo5SeriesPlanner({
                               isBo3 ? "px-1.5 py-px text-[8.5px]" : "px-1 py-px text-[8px]"
                             } ${
                               sel.ourIsFirstPick
-                                ? "bg-white/95 text-[#0E1014] border border-black/15 hover:bg-white"
-                                : "bg-white/[0.1] text-[#CBD5E1] border border-white/[0.18] hover:bg-white/[0.18]"
+                                ? "bg-[#0E1014] text-white border border-[#0E1014] hover:opacity-90"
+                                : "bg-[#EEF0F4] text-[#334155] border border-[#CBD5E1] hover:bg-[#E2E8F0]"
                             }`}
                           >
                             {isBo3
@@ -1517,10 +1593,12 @@ export function Bo5SeriesPlanner({
                           </button>
                         </div>
                         {gc && gc.ready ? (
-                          <div className="flex items-center gap-1 min-w-0">
+                          <div className="flex items-center gap-0.5 min-w-0">
                             <span
                               title={gc.fullLabel}
-                              className="truncate rounded bg-white/[0.06] px-1 py-px font-mono text-[8.5px] font-semibold text-[#E2E8F0]"
+                              className={`shrink-0 rounded bg-white/[0.06] px-1 py-px font-mono font-semibold text-[#E2E8F0] ${
+                                isBo3 ? "text-[8.5px]" : "text-[7.5px]"
+                              }`}
                             >
                               {!isBo3
                                 ? gc.shortLabel
@@ -1536,7 +1614,7 @@ export function Bo5SeriesPlanner({
                             {gc.warnings.length > 0 ? (
                               <span
                                 title={gc.warnings.map((w) => w.label).join(" · ")}
-                                className="inline-flex items-center gap-0.5 shrink-0 rounded border border-amber-400/40 bg-amber-500/15 px-1 py-px font-mono text-[8px] font-bold text-amber-200"
+                                className="inline-flex items-center gap-0.5 shrink-0 rounded border border-amber-400/40 bg-amber-500/15 px-1 py-px font-mono text-[7.5px] font-bold text-amber-200"
                               >
                                 <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
                                 <span>{gc.warnings.length}</span>
@@ -1544,7 +1622,7 @@ export function Bo5SeriesPlanner({
                             ) : (
                               <span
                                 title="Frontline, engage & damage balanced"
-                                className="shrink-0 rounded border border-[#10B981]/35 bg-[#10B981]/14 px-1 py-px font-mono text-[8px] font-bold text-[#6EE7B7]"
+                                className="shrink-0 rounded border border-[#10B981]/35 bg-[#10B981]/14 px-1 py-px font-mono text-[7.5px] font-bold text-[#6EE7B7]"
                               >
                                 OK
                               </span>
@@ -1569,12 +1647,15 @@ export function Bo5SeriesPlanner({
                   return (
                     <div
                       key={r}
-                      className={`grid gap-1.5 items-stretch ${
-                        isBo3 ? "grid-cols-[118px_repeat(3,1fr)]" : "grid-cols-[118px_repeat(5,1fr)]"
+                      data-testid="bo5-lane-row"
+                      className={`grid items-stretch ${
+                        isBo3
+                          ? "gap-1.5 grid-cols-[118px_repeat(3,minmax(0,1fr))]"
+                          : "gap-1 grid-cols-[96px_repeat(5,minmax(0,1fr))]"
                       }`}
                     >
                       {/* Lane Label */}
-                      <div className="studio-tile rounded-xl px-2.5 py-1 flex flex-col justify-center">
+                      <div className={`studio-tile rounded-xl py-1 flex flex-col justify-center ${isBo3 ? "px-2.5" : "px-2"}`}>
                         <div className="flex items-center justify-between gap-1">
                           <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#38BDF8]">
                             {roleLabel(r, locale)}
@@ -1596,7 +1677,18 @@ export function Bo5SeriesPlanner({
                         const chOur = gp.ourPicks[r];
                         const chOpp = gp.oppExpected[r];
                         const cellIssue = issues.find(
-                          (is) => is.gameNumber === gp.gameNumber && is.role === r && is.champion === chOur
+                          (is) =>
+                            is.gameNumber === gp.gameNumber &&
+                            (is.side ?? "our") === "our" &&
+                            is.role === r &&
+                            is.champion === chOur
+                        );
+                        const oppCellIssue = issues.find(
+                          (is) =>
+                            is.gameNumber === gp.gameNumber &&
+                            is.side === "opp" &&
+                            is.role === r &&
+                            is.champion === chOpp
                         );
                         const allocTag = cellAllocationTags[gp.gameNumber]?.[r];
                         const isEditingOur =
@@ -1712,7 +1804,9 @@ export function Bo5SeriesPlanner({
                                 className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-0.5 text-left cursor-pointer ${
                                   isEditingOpp
                                     ? "border-[#F43F5E] bg-[#F43F5E]/15"
-                                    : "border-white/[0.06] bg-white/[0.02] hover:border-white/20"
+                                    : oppCellIssue?.severity === "error"
+                                      ? "border-[#F43F5E]/75 bg-[#F43F5E]/14"
+                                      : "border-white/[0.06] bg-white/[0.02] hover:border-white/20"
                                 }`}
                               >
                                 {chOpp ? (
@@ -1723,8 +1817,14 @@ export function Bo5SeriesPlanner({
                                       size="xs"
                                       className="!w-4 !h-4"
                                     />
-                                    <span className="truncate font-mono text-[10px] text-[#94A3B8]">
-                                      vs {chOpp}
+                                    <span
+                                      className={`truncate font-mono text-[10px] ${
+                                        oppCellIssue?.severity === "error"
+                                          ? "font-bold text-[#FB7185]"
+                                          : "text-[#94A3B8]"
+                                      }`}
+                                    >
+                                      {oppCellIssue?.severity === "error" ? `! ${chOpp}` : `vs ${chOpp}`}
                                     </span>
                                   </>
                                 ) : (
@@ -2494,7 +2594,7 @@ export function Bo5SeriesPlanner({
                     </span>
                   </div>
                   <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-                    Simulates 2,000 Hard Fearless {formatTag} series to forecast {possessive(ourTeam.team_name)} remaining 3+ game comfort picks (median + 10th–90th percentile band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
+                    Simulates 2,000 Hard Fearless {formatTag} series to forecast {possessive(ourTeam.team_name)} remaining 3+ game played champions (all WR; median + 10th–90th percentile band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
                   </p>
                 </div>
 
@@ -3327,7 +3427,7 @@ export function Bo5SeriesPlanner({
                     ? "Opponent Fearless Pool Cliff (Games 1 → 3)"
                     : t(locale, "enemy_pool_cliff_heading")
               }`}
-              subtitle={`Remaining unburned 3+ game comfort champions for each ${
+              subtitle={`Remaining unburned winning comfort picks (≥3 games, ≥45% WR) for each ${
                 pinchSide === "our" ? "of our starters" : "opposing starter"
               } before Phase-1 bans as your ${formatTag} plan progresses.`}
             />
@@ -3502,9 +3602,14 @@ export function Bo5SeriesPlanner({
                       <button
                         type="button"
                         onClick={() => {
-                          setCellChamp(issue.gameNumber - 1, "our", issue.role!, issue.suggestedSwap!);
+                          setCellChamp(
+                            issue.gameNumber - 1,
+                            issue.side ?? "our",
+                            issue.role!,
+                            issue.suggestedSwap!
+                          );
                           toast.success(
-                            `Swapped Game ${issue.gameNumber} ${roleLabel(issue.role!, locale)} → ${issue.suggestedSwap}`
+                            `Swapped Game ${issue.gameNumber}${issue.side === "opp" ? " (Opp)" : ""} ${roleLabel(issue.role!, locale)} → ${issue.suggestedSwap}`
                           );
                         }}
                         className="tactical-btn mt-1 inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/40 bg-[#38BDF8]/15 px-3 py-1 font-mono text-[11px] font-semibold text-[#7DD3FC] hover:bg-[#38BDF8]/28 cursor-pointer"
@@ -3567,10 +3672,21 @@ export function Bo5SeriesPlanner({
                       data-testid="bo5-packages-optimal-note"
                       className="rounded-xl border border-[#10B981]/30 bg-[#10B981]/[0.07] px-3 py-2.5 text-[11.5px] text-[#A7F3D0] leading-snug"
                     >
-                      Game {targetPackageGameIdx + 1} comp is already synergy-balanced
-                      {curSynScore !== undefined ? ` (${curSynScore.toFixed(1)}/10)` : ""} with 0
-                      issues — no multi-lane overhaul improves Win% or 5v5 synergy
-                      {savedChamps.length > 0 ? ` while protecting SAVE ${savedChamps.join(", ")}` : ""}.
+                      {curSynScore !== undefined && curSynScore < 6.0 ? (
+                        <>
+                          Game {targetPackageGameIdx + 1} has 0 structural/Fearless issues (5v5 Syn{" "}
+                          {curSynScore.toFixed(1)}/10) — no available unburned multi-lane swap
+                          improves both Win% and 5v5 synergy
+                          {savedChamps.length > 0 ? ` while protecting SAVE ${savedChamps.join(", ")}` : ""}.
+                        </>
+                      ) : (
+                        <>
+                          Game {targetPackageGameIdx + 1} comp is already synergy-balanced
+                          {curSynScore !== undefined ? ` (${curSynScore.toFixed(1)}/10)` : ""} with 0
+                          issues — no multi-lane overhaul improves both Win% and 5v5 synergy
+                          {savedChamps.length > 0 ? ` while protecting SAVE ${savedChamps.join(", ")}` : ""}.
+                        </>
+                      )}
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -3691,8 +3807,11 @@ export function Bo5SeriesPlanner({
                   <span className="text-[#94A3B8]">Our tightest pool</span>
                   <span className="font-semibold text-white truncate">
                     {seriesSummary.ourShallowest.playerName} ({roleLabel(seriesSummary.ourShallowest.role, locale)}) ·{" "}
-                    <span className="font-mono text-[#7DD3FC]">
-                      {seriesSummary.ourShallowest.totalComfort} champs
+                    <span
+                      title="Proven winning comfort picks (≥3 games, ≥45% WR)"
+                      className="font-mono text-[#7DD3FC]"
+                    >
+                      {seriesSummary.ourShallowest.totalComfort} proven
                     </span>
                   </span>
                 </div>
@@ -3702,7 +3821,12 @@ export function Bo5SeriesPlanner({
                   <span className="text-[#94A3B8]">Opp tightest pool</span>
                   <span className="font-semibold text-[#FDA4AF] truncate">
                     {fearlessHeadlineCallout.oppPlayer} ({roleLabel(fearlessHeadlineCallout.role, locale)}) ·{" "}
-                    <span className="font-mono">{fearlessHeadlineCallout.totalComfort} champs</span>
+                    <span
+                      title="Proven winning comfort picks (≥3 games, ≥45% WR)"
+                      className="font-mono"
+                    >
+                      {fearlessHeadlineCallout.totalComfort} proven
+                    </span>
                   </span>
                 </div>
               )}
@@ -3720,7 +3844,7 @@ export function Bo5SeriesPlanner({
             </div>
 
             {liveBurnedCount > 0 && liveSeriesFormat === format && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#A78BFA]/30 bg-[#A78BFA]/10 px-3 py-2 text-[11.5px] text-[#E9D5FF]">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#A78BFA]/40 bg-[#A78BFA]/12 px-3 py-2 text-[11.5px] font-medium text-[#DDD6FE]">
                 <span>Live Draft Synced</span>
                 <span className="font-mono font-semibold tabular-nums">
                   Game {Math.min(numGames, liveGameNumber)} active · {liveBurnedCount} Fearless burned

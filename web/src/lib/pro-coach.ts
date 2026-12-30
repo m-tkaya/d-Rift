@@ -37,6 +37,7 @@ import type {
 import {
   applyCoachBanDisplayGuard,
   build20TurnSchedule,
+  buildTeamProtectBanRiskMap,
   compute2026RoFsMinimaxCore,
   computeEloDeconfoundedDraftEdge,
   computeSeriesOutcomeProbs,
@@ -4576,7 +4577,26 @@ export function summarizeBo5GameComps(params: {
     const warnings: Bo5GameCompRead["warnings"] = [];
 
     if (ready) {
-      if (metrics.n >= 4 && metrics.trueCarries === 0) {
+      let adW = 0;
+      let apW = 0;
+      let mixW = 0;
+      let roleTrueCarries = 0;
+      for (const r of ROLES) {
+        const ch = gp.ourPicks[r];
+        const cm = ch ? model.champions[ch] : undefined;
+        if (!cm) continue;
+        const dmgScale = r === "support" ? 0.25 : 1.0;
+        if (cm.damage === "AD") adW += dmgScale;
+        else if (cm.damage === "AP") apW += dmgScale;
+        else if (cm.damage === "MIX") {
+          adW += 0.5 * dmgScale;
+          apW += 0.5 * dmgScale;
+          mixW += 1;
+        }
+        if (r !== "support" && isTrueCarryThreat(cm)) roleTrueCarries++;
+      }
+
+      if (metrics.n >= 4 && (metrics.trueCarries === 0 || (metrics.n >= 5 && roleTrueCarries === 0))) {
         warnings.push({ code: "zero_carry", label: "0 Carries" });
       }
       if (
@@ -4591,16 +4611,19 @@ export function summarizeBo5GameComps(params: {
       if (metrics.n >= 4 && metrics.sumWaveclear <= 4) {
         warnings.push({ code: "low_waveclear", label: "Low Clear" });
       }
+      const hasCarry = metrics.carryCount > 0 && !(metrics.n >= 5 && roleTrueCarries === 0);
       if (
-        metrics.carryCount > 0 &&
-        ((metrics.n >= 4 && metrics.dmg.ad >= 4 && metrics.dmg.ap === 0) ||
-          (metrics.n >= 5 && metrics.dmg.ad >= 1 && metrics.dmg.ap === 0 && metrics.dmg.mix === 0))
+        hasCarry &&
+        (adW >= 4.0 ||
+          (metrics.n >= 4 && metrics.dmg.ad >= 4 && metrics.dmg.ap === 0) ||
+          (metrics.n >= 5 && adW >= 1.0 && apW < 0.5 && mixW === 0))
       ) {
         warnings.push({ code: "all_ad", label: "Full AD" });
       } else if (
-        metrics.carryCount > 0 &&
-        ((metrics.n >= 4 && metrics.dmg.ap >= 4 && metrics.dmg.ad === 0) ||
-          (metrics.n >= 5 && metrics.dmg.ap >= 1 && metrics.dmg.ad === 0 && metrics.dmg.mix === 0))
+        hasCarry &&
+        (apW >= 4.0 ||
+          (metrics.n >= 4 && metrics.dmg.ap >= 4 && metrics.dmg.ad === 0) ||
+          (metrics.n >= 5 && apW >= 1.0 && adW < 0.5 && mixW === 0))
       ) {
         warnings.push({ code: "heavy_ap", label: "Heavy AP" });
       }
@@ -4678,7 +4701,7 @@ export function simulateRolePinchStressTest(params: {
       0,
       ...ROLES.filter((r) => r !== role).map((r) => rp?.[r] ?? 0)
     );
-    if (p.games >= 3) return roleP >= 0.15 || p.games >= 4;
+    if (p.games >= 3) return true;
     return roleP >= 0.35 && roleP >= maxOtherRoleP * 0.65;
   });
   const burnedPrior = roleLegalPool.filter((p) => priorBurnSet.has(p.champion)).map((p) => p.champion);
@@ -4793,7 +4816,9 @@ export function computeAllRolePinchSummary(params: {
 }
 
 export function formatRolePinchDirective(result: RolePinchStressResult, locale: Locale = "en"): string {
-  const targetedComfortBans = result.simulatedBans.filter((ban) => ban.games >= 3).length;
+  const targetedComfortBans = result.simulatedBans.filter(
+    (ban) => ban.games >= 3 && ban.wrPct >= 45
+  ).length;
   const provenPicksLeft = result.survivingComfort.length;
   const role = roleLabel(result.role, locale);
 
@@ -6915,6 +6940,8 @@ export function computeCrossRoleCompBlueprints(params: {
     for (const cm of Object.values(model.champions)) {
       if (unavailable.has(cm.name)) continue;
       const pe = poolMap.get(cm.name);
+      // Never suggest a starter's proven 0W-2L+ losing trap inside an optional Synergy Upgrade package!
+      if (pe && pe.games >= 2 && pe.wins === 0) continue;
       const rp = cm.role_probs[role] ?? 0;
       const legalRole =
         (pe !== undefined && pe.games >= 2) ||
@@ -7326,6 +7353,8 @@ export function computeCoordinatedCompPackages(params: {
     for (const cm of Object.values(model.champions)) {
       if (exclude.has(cm.name)) continue;
       const pe = poolMap.get(cm.name);
+      // Never suggest a starter's proven 0W-2L+ losing trap inside an optional Synergy Upgrade package!
+      if (pe && pe.games >= 2 && pe.wins === 0) continue;
       const rp = cm.role_probs[role] ?? 0;
       const minRp = role === "bot" && cm.damage === "AP" ? 0.16 : role === "jungle" ? 0.35 : 0.3;
       if (rp < minRp && (!pe || pe.games < 2)) continue;
@@ -10864,9 +10893,7 @@ export function computeSeriesGameBlueprints(params: {
 
   const ourP1Bans = model.team_habits?.[ourTeam.team_id]?.p1_bans ?? {};
   const oppP1Bans = model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {};
-  const ourProtectMap = new Map<string, number>(
-    (ourTeam.protect_our_picks ?? []).map((p) => [p.champion, p.ban_against_rate])
-  );
+  const ourProtectMap = buildTeamProtectBanRiskMap(ourTeam, ourLineup);
   const allPlannedChamps = new Set<string>();
   for (const gp of scopedPlans) {
     for (const r of ROLES) {
@@ -11099,6 +11126,13 @@ export function computeSeriesGameBlueprints(params: {
         ...ourPredictedBans.map((b) => b.champion),
         ...oppPredictedBans.map((b) => b.champion),
       ]);
+      // Never pivot into a champion that immediately triggers a High Ban Risk Linter warning!
+      for (const [ch, rate] of Object.entries(oppP1Bans)) {
+        if (rate >= 0.14) blocked.add(ch);
+      }
+      for (const [ch, rate] of ourProtectMap.entries()) {
+        if (rate >= 0.24) blocked.add(ch);
+      }
       const starter = ourLineup[r];
       const origCm = model.champions[threatenedEntry.champ];
       const otherRolePicks: Partial<Record<Role, string>> = {};
@@ -11111,6 +11145,13 @@ export function computeSeriesGameBlueprints(params: {
       const calcDmgWeights = (picksByRole: Partial<Record<Role, string>>) => {
         let adW = 0;
         let apW = 0;
+        let mixW = 0;
+        let frontSum = 0;
+        let engSum = 0;
+        let waveSum = 0;
+        let trueCarries = 0;
+        let trueTanks = 0;
+        let maxFront = 0;
         for (const rr of ROLES) {
           const ch = picksByRole[rr];
           if (!ch) continue;
@@ -11122,37 +11163,72 @@ export function computeSeriesGameBlueprints(params: {
           else if (cm.damage === "MIX") {
             adW += 0.5 * w;
             apW += 0.5 * w;
+            mixW += 1;
           }
+          if (rr !== "support" && isTrueCarryThreat(cm)) trueCarries++;
+          if (isTruePrimaryTank(cm)) trueTanks++;
+          if (cm.frontline > maxFront) maxFront = cm.frontline;
+          frontSum += cm.frontline;
+          engSum += cm.engage;
+          waveSum += cm.waveclear ?? cm.range_poke;
         }
-        return { adW, apW };
+        return { adW, apW, mixW, frontSum, engSum, waveSum, trueCarries, trueTanks, maxFront };
       };
-      const origDmg = calcDmgWeights(gp.ourPicks);
+      const origStats = calcDmgWeights(gp.ourPicks);
       const oppEngageSum = oppPicks.reduce((a, ch) => a + (model.champions[ch]?.engage ?? 0), 0);
+      const isKalistaSupCompat = (sup: string | undefined): boolean =>
+        Boolean(
+          sup &&
+            (ENGAGE_TANK_SUPS.has(sup) ||
+              sup === "Renata Glasc" ||
+              sup === "Neeko" ||
+              sup === "Taric")
+        );
       const isCompSafeBackup = (candName: string): boolean => {
         const cm = model.champions[candName];
         if (!cm) return false;
         const hypothetical: Partial<Record<Role, string>> = { ...otherRolePicks, [r]: candName };
         const hypPicks = Object.values(hypothetical).filter((x): x is string => Boolean(x));
-        const hypDmg = calcDmgWeights(hypothetical);
+        const hyp = calcDmgWeights(hypothetical);
         // Zero-ADC Double-AP guard: never pivot an AD BOT into an AP Bot when Mid is AP or team lacks AD carry damage!
         const midDmg = otherRolePicks.mid ? model.champions[otherRolePicks.mid]?.damage : undefined;
         if (
           r === "bot" &&
           cm.damage === "AP" &&
           origCm?.damage !== "AP" &&
-          (midDmg === "AP" || hypDmg.adW <= 1.0)
+          (midDmg === "AP" || hyp.adW <= 1.0)
         ) {
           return false;
         }
-        // Preserve mixed AD/AP balance whenever original 5-man comp had balanced damage
-        if (hypPicks.length >= 4 && origDmg.adW >= 0.5 && origDmg.apW >= 0.5) {
-          if (hypDmg.adW < 0.5 || hypDmg.apW < 0.5) return false;
+        // Preserve mixed AD/AP & carry balance whenever original 5-man comp had balanced damage
+        if (hypPicks.length >= 4) {
+          if (origStats.trueCarries >= 1 && hyp.trueCarries === 0) return false;
+          if (origStats.adW >= 0.5 && origStats.apW >= 0.5) {
+            if ((hyp.adW < 0.5 && hyp.mixW === 0) || (hyp.apW < 0.5 && hyp.mixW === 0)) return false;
+            if (hyp.adW >= 4.0 || hyp.apW >= 4.0) return false;
+          }
+          // Preserve frontline / tank floor whenever original comp had frontline
+          if (origStats.frontSum > 2 && (origStats.trueTanks >= 1 || origStats.maxFront > 2)) {
+            if (hyp.frontSum <= 2 || (hyp.trueTanks === 0 && hyp.maxFront <= 2)) return false;
+          }
+          // Preserve hard engage & waveclear floors so Plan-B Swap NEVER triggers Linter warnings
+          if (origStats.engSum >= 5 && hyp.engSum <= 4) return false;
+          if (origStats.waveSum >= 5 && hyp.waveSum <= 4) return false;
+        }
+        // Preserve Kalista + engage/save support rule
+        if (r === "support" && otherRolePicks.bot === "Kalista" && !isKalistaSupCompat(candName)) {
+          return false;
+        }
+        if (r === "bot" && candName === "Kalista" && otherRolePicks.support && !isKalistaSupCompat(otherRolePicks.support)) {
+          return false;
         }
         // Preserve Sejuani 2-melee ally threshold
-        if (otherChamps.includes("Sejuani")) {
+        if (otherChamps.includes("Sejuani") || candName === "Sejuani") {
           const origMelees = ourPicks.filter((c) => c !== "Sejuani" && MELEE_CHAMPS.has(c)).length;
           const nextMelees = hypPicks.filter((c) => c !== "Sejuani" && MELEE_CHAMPS.has(c)).length;
-          if (origMelees >= 2 && nextMelees < 2) return false;
+          if ((otherChamps.includes("Sejuani") && origMelees >= 2 && nextMelees < 2) || (candName === "Sejuani" && nextMelees < 2)) {
+            return false;
+          }
         }
         // Reject explicit Bot-Sup anti-synergy warnings (e.g. Kalista + Karma, Ezreal + Lulu, Ziggs + Lulu)
         if (r === "bot" && otherRolePicks.support) {
@@ -11192,17 +11268,10 @@ export function computeSeriesGameBlueprints(params: {
       );
       const effectiveSafePool = provenCompSafePool.length > 0 ? provenCompSafePool : compSafePool;
 
-      // Prefer comp-safe primary tank backup when replacing the sole tank, then starter's proven comp-safe comfort
-      const bestTankBackup = needTankBackup
+      // When replacing the sole tank, ONLY accept a comp-safe primary tank from starter pool (otherwise fall through to tank meta backup!)
+      const bestBackup = needTankBackup
         ? sortPoolBest(effectiveSafePool.filter((p) => isTruePrimaryTank(model.champions[p.champion])))
-        : undefined;
-      const bestBackup =
-        bestTankBackup ??
-        sortPoolBest(
-          needTankBackup
-            ? effectiveSafePool.filter((p) => p.games >= 3 && p.raw_wr >= 0.5)
-            : effectiveSafePool
-        );
+        : sortPoolBest(effectiveSafePool);
 
       if (bestBackup) {
         contingencyPivot = {
@@ -11216,12 +11285,14 @@ export function computeSeriesGameBlueprints(params: {
       } else {
         const metaCandidates = Object.values(model.champions).filter((cm) => {
           if (blocked.has(cm.name)) return false;
-          if ((cm.role_probs[r] ?? 0) < 0.55 || cm.pro_picks < 20 || cm.patch_presence < 0.06) return false;
+          if ((cm.role_probs[r] ?? 0) < 0.45 || cm.pro_picks < 15 || cm.patch_presence < 0.04) return false;
           if (needTankBackup && !isTruePrimaryTank(cm)) return false;
+          const stHit = starter?.pool?.find((p) => p.champion === cm.name);
+          if (stHit && stHit.games >= 2 && stHit.wins === 0) return false;
           return true;
         });
         const safeMetaCandidates = metaCandidates.filter((cm) => isCompSafeBackup(cm.name));
-        const rankedMeta = (safeMetaCandidates.length > 0 ? safeMetaCandidates : metaCandidates).sort(
+        const rankedMeta = safeMetaCandidates.sort(
           (a, b) => b.patch_presence * (b.role_probs[r] ?? 0) - a.patch_presence * (a.role_probs[r] ?? 0)
         );
         const metaBackup = rankedMeta[0];

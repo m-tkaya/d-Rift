@@ -485,7 +485,7 @@ samp {
   color: #b45309;
 }
 
-.studio-light-scope :where([class*="text-[#EDE9FE]"], [class*="text-[#DDD6FE]"], [class*="text-[#C4B5FD]"], [class*="text-[#A78BFA]"], [class*="text-[#C7D2FE]"], [class*="text-[#A5B4FC]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.studio-light-scope :where([class*="text-[#EDE9FE]"], [class*="text-[#E9D5FF]"], [class*="text-[#DDD6FE]"], [class*="text-[#C4B5FD]"], [class*="text-[#A78BFA]"], [class*="text-[#C7D2FE]"], [class*="text-[#A5B4FC]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   color: #6d28d9;
 }
 
