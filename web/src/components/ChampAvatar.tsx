@@ -225,6 +225,7 @@ export const ChampSplashBackdrop = memo(function ChampSplashBackdrop({
     };
   }, [splashUrl]);
 
+  const slotDir = align === "right" ? "270deg" : "90deg";
   const scrimGradient =
     variant === "hero"
       ? "linear-gradient(100deg, rgba(14,16,20,0.96) 0%, rgba(14,16,20,0.84) 42%, rgba(14,16,20,0.28) 72%, rgba(14,16,20,0.44) 100%), linear-gradient(180deg, rgba(14,16,20,0.16) 0%, rgba(14,16,20,0.1) 45%, rgba(14,16,20,0.92) 100%)"
@@ -237,12 +238,10 @@ export const ChampSplashBackdrop = memo(function ChampSplashBackdrop({
             : variant === "split-right"
               ? "linear-gradient(270deg, rgba(14,16,20,0.42) 0%, rgba(14,16,20,0.78) 72%, rgba(14,16,20,0.98) 100%), linear-gradient(180deg, rgba(14,16,20,0.15) 0%, rgba(14,16,20,0.88) 100%)"
               : tone === "ruby"
-                ? "linear-gradient(270deg, rgba(28,10,18,0.92) 0%, rgba(18,10,16,0.72) 52%, rgba(14,10,16,0.22) 100%)"
+                ? `linear-gradient(${slotDir}, rgba(24,10,18,0.88) 0%, rgba(18,10,16,0.58) 48%, rgba(14,10,16,0.14) 100%)`
                 : tone === "blue"
-                  ? "linear-gradient(90deg, rgba(8,18,34,0.92) 0%, rgba(10,16,28,0.72) 52%, rgba(10,16,28,0.22) 100%)"
-                  : align === "left"
-                    ? "linear-gradient(90deg, rgba(14,16,20,0.92) 0%, rgba(14,16,20,0.72) 52%, rgba(14,16,20,0.22) 100%)"
-                    : "linear-gradient(270deg, rgba(14,16,20,0.92) 0%, rgba(14,16,20,0.72) 52%, rgba(14,16,20,0.22) 100%)";
+                  ? `linear-gradient(${slotDir}, rgba(8,18,34,0.88) 0%, rgba(10,16,28,0.58) 48%, rgba(10,16,28,0.14) 100%)`
+                  : `linear-gradient(${slotDir}, rgba(14,16,20,0.88) 0%, rgba(14,16,20,0.58) 48%, rgba(14,16,20,0.14) 100%)`;
 
   const bgPosition =
     variant === "hero"

@@ -458,8 +458,9 @@ export const PickColumn = memo(function PickColumn({
                 )}
 
                 <div
+                  style={ch ? { background: "none" } : undefined}
                   className={`relative z-10 flex items-center gap-2.5 min-w-0 w-full ${
-                    ch ? "obsidian-stage !bg-transparent !border-0 !shadow-none !p-0" : ""
+                    ch ? "obsidian-stage !bg-transparent !bg-none !border-0 !shadow-none !p-0" : ""
                   } ${isOpp ? "flex-row-reverse justify-start" : ""}`}
                 >
                   {/* Crisp Lane Glyph Indicator (locked picks click to assign ANY of 5 roles!) */}
