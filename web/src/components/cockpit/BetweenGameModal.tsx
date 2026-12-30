@@ -97,14 +97,18 @@ export function BetweenGameModal({
     gameNumber >= maxGames;
 
   // 60-Second Between-Game Fearless Burn Impact: spot which enemy lane just hit a pinch cliff
-  // and which of our lanes needs protection entering Game k+1.
+  // and which of our lanes needs protection entering Game k+1 (strictly winning >=45% WR comfort picks).
   const burnAdaptation = useMemo(() => {
     const newThisGame = new Set<string>([...ourPicksThisGame, ...oppPicksThisGame]);
     const evalLineup = (lineup: Record<Role, PlayerProfile>) => {
       const rows = MODAL_ROLES.map((r) => {
         const pl = lineup[r];
-        const comfort = (pl?.pool ?? []).filter((p) => p.games >= 3);
-        const remaining = comfort.filter((p) => !nextBurnedSet.has(p.champion));
+        const rawPool = pl?.pool ?? [];
+        const winningComfort = rawPool.filter((p) => p.games >= 3 && p.raw_wr >= 0.45);
+        const comfort = winningComfort.length > 0 ? winningComfort : rawPool.filter((p) => p.games >= 3);
+        const remaining = [...comfort]
+          .filter((p) => !nextBurnedSet.has(p.champion))
+          .sort((a, b) => b.raw_wr - a.raw_wr || b.games - a.games);
         const burnedNow = comfort.filter((p) => newThisGame.has(p.champion)).map((p) => p.champion);
         return {
           role: r,

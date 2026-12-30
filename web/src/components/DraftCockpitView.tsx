@@ -300,6 +300,7 @@ export function DraftCockpitView({
   const [scenarioBarOpen, setScenarioBarOpen] = useState(false);
   const [coachFocus, setCoachFocus] = useState<CoachDraftFocus>("balanced");
   const [aiStrategy, setAiStrategy] = useState<AiOpponentStrategy>("team_dna");
+  const [aiVarietySeed, setAiVarietySeed] = useState<number>(0);
   const [focusedOppChamp, setFocusedOppChamp] = useState<string | null>(null);
   const [ourRoleOverrides, setOurRoleOverrides] = useState<Partial<Record<string, Role>>>({});
   const [oppRoleOverrides, setOppRoleOverrides] = useState<Partial<Record<string, Role>>>({});
@@ -349,6 +350,8 @@ export function DraftCockpitView({
       toast.dismiss("branch-load");
       setLastAiMove(null);
       setRedoStack([]);
+      setCoachFocus("balanced");
+      setAiStrategy("team_dna");
     }
   }, [activeReplayGame]);
 
@@ -678,6 +681,7 @@ export function DraftCockpitView({
       priorSeriesBansByOpp: new Set(priorSeriesBans[waitingTeam.team_id] ?? []),
       unavailable,
       comfortSlider,
+      gameNumber,
       model,
       limit: activeSlot.type === "pick" ? 24 : 32,
       locale,
@@ -698,6 +702,7 @@ export function DraftCockpitView({
     priorSeriesBans,
     unavailable,
     comfortSlider,
+    gameNumber,
     model,
     locale,
   ]);
@@ -916,6 +921,7 @@ export function DraftCockpitView({
       unavailable,
       comfortSlider,
       gameNumber,
+      seriesFormat,
       model,
       locale,
       maxCandidates: 6,
@@ -943,6 +949,7 @@ export function DraftCockpitView({
     unavailable,
     comfortSlider,
     gameNumber,
+    seriesFormat,
     model,
     locale,
   ]);
@@ -977,23 +984,53 @@ export function DraftCockpitView({
 
     if (!isOurTurn || aiRankMode !== "ev" || !baseList.some((s) => s.twoPly !== undefined)) {
       // On our BAN turns (Phase 1 & Phase 2) in Model mode:
-      // 1) In Phase 2, demote strongly negative-EV bans (<= -0.75% same-role counterfactual) below clean non-negative bans.
-      // 2) If #1 still has negative same-role EV (<= -0.15%) and a near-tied clean Top-4 ban (within 3pp prob)
-      //    delivers strongly positive EV (>= +1.2%), promote the highest-EV near-tied ban to #1!
+      // 1) In Phase 2, demote strongly negative-EV bans (<= -0.75% same-role counterfactual) below clean non-negative bans,
+      //    EXCEPT explicitly guarded tactical bans (Combo Breaker, Protect Pick, Comp Deny, Fearless Pinch, Class Choke, Scrim Intel),
+      //    because the symmetric win model zeroes duo_synergy/lane_counter/comp_structure.
+      // 2) If #1 still has negative same-role EV (<= -0.15%) and is not a protected tactical ban, and a near-tied clean Top-4 ban
+      //    (within 3pp prob) delivers strongly positive EV (>= +1.2%), promote the highest-EV near-tied ban to #1!
       if (isOurTurn && activeSlot?.type === "ban") {
         const isPhase2 = activeSlot.phase === 2;
+        const isProtectedTacticalBan = (s: CoachFocusAwareSuggestion): boolean =>
+          Boolean(
+            s.scrimAlert ||
+              s.fearlessBanNote ||
+              s.tags?.some(
+                (tag) =>
+                  tag === "Combo Breaker" ||
+                  tag === "Protect Pick" ||
+                  tag === "Comp Deny" ||
+                  tag === "Fearless Pinch" ||
+                  tag === "Class Choke" ||
+                  tag === "Must-Ban"
+              )
+          );
         const cleanNonNeg = baseList.filter(
-          (s) => s.safeToBan !== false && (!isPhase2 || s.twoPly === undefined || s.twoPly.expectedDeltaPp > -0.75)
+          (s) =>
+            s.safeToBan !== false &&
+            (!isPhase2 ||
+              isProtectedTacticalBan(s) ||
+              s.twoPly === undefined ||
+              s.twoPly.expectedDeltaPp > -0.75)
         );
         const negEvBans = isPhase2
           ? baseList.filter(
-              (s) => s.safeToBan !== false && s.twoPly !== undefined && s.twoPly.expectedDeltaPp <= -0.75
+              (s) =>
+                s.safeToBan !== false &&
+                !isProtectedTacticalBan(s) &&
+                s.twoPly !== undefined &&
+                s.twoPly.expectedDeltaPp <= -0.75
             )
           : [];
         const unsafeBans = baseList.filter((s) => s.safeToBan === false);
         const ordered = cleanNonNeg.length > 0 ? [...cleanNonNeg, ...negEvBans, ...unsafeBans] : baseList;
         const top = ordered[0];
-        if (top?.safeToBan !== false && top?.twoPly && top.twoPly.expectedDeltaPp <= -0.15) {
+        if (
+          top?.safeToBan !== false &&
+          !isProtectedTacticalBan(top) &&
+          top?.twoPly &&
+          top.twoPly.expectedDeltaPp <= -0.15
+        ) {
           const topCleanWindow = cleanNonNeg.slice(1, 5);
           const bestNearTie = topCleanWindow
             .filter(
@@ -1084,6 +1121,7 @@ export function DraftCockpitView({
             priorSeriesBansByOpp: new Set(priorSeriesBans[ourTeam.team_id] ?? []),
             unavailable: nextUnavailable,
             comfortSlider,
+            gameNumber,
             model,
             limit: nextOppSlot.type === "pick" ? 14 : 10,
             locale,
@@ -1797,12 +1835,15 @@ export function DraftCockpitView({
             gameNumber,
             aiPicks: oppPicks,
             userPicks: ourPicks,
+            aiRoleOverrides: activeOppRoleOverrides,
+            userRoleOverrides: activeOurRoleOverrides,
             aiBans: oppBans,
             userBans: ourBans,
             burnedFearless: burnedSet,
             unavailable,
             comfortSlider,
             aiStrategy,
+            variationSeed: aiVarietySeed > 0 ? aiVarietySeed + gameNumber * 17 : 0,
             model,
             locale,
           });
@@ -1846,12 +1887,15 @@ export function DraftCockpitView({
     gameNumber,
     oppPicks,
     ourPicks,
+    activeOppRoleOverrides,
+    activeOurRoleOverrides,
     oppBans,
     ourBans,
     burnedSet,
     unavailable,
     comfortSlider,
     aiStrategy,
+    aiVarietySeed,
     model,
     locale,
     onToggleAutoOpponent,
@@ -2946,6 +2990,21 @@ export function DraftCockpitView({
                 </button>
               );
             })}
+            <button
+              type="button"
+              aria-pressed={aiVarietySeed > 0}
+              onClick={() => {
+                setAiVarietySeed((prev) => (prev > 0 ? 0 : ((Date.now() % 997) + 1)));
+              }}
+              title="Switch between deterministic sparring (exact repeatable opponent) and realistic near-tie draft variety across games."
+              className={`ml-auto tactical-btn rounded-lg border px-2 py-1 font-mono text-[10.5px] font-semibold cursor-pointer ${
+                aiVarietySeed > 0
+                  ? "border-emerald-400/55 bg-emerald-500/20 text-emerald-200"
+                  : "border-white/[0.08] bg-white/[0.03] text-[#94A3B8] hover:bg-white/[0.09] hover:text-white"
+              }`}
+            >
+              {aiVarietySeed > 0 ? "AI Variety: Realistic" : "AI Variety: Fixed"}
+            </button>
           </div>
         </div>
       )}
@@ -3945,7 +4004,6 @@ export function DraftCockpitView({
                 isDraftComplete={isDraftComplete}
                 onLockChampion={lockChampion}
                 laneMatchups={laneMatchups}
-                draftGankRead={liveMacro.draftGankRead}
                 model={model}
                 locale={locale}
               />

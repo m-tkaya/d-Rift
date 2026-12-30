@@ -61,6 +61,7 @@ import type {
   PlayerDirectoryEntry,
   PlayerProfile,
   Role,
+  SeriesFormat,
   TeamDossier,
   ValidationReportBundle,
 } from "./types";
@@ -4229,9 +4230,9 @@ export function buildMatchupPoolMatrix(params: {
         autoBadge = "flex";
       } else if (entry.pocket_flex || (presence < 0.14 && entry.games >= 2 && entry.raw_wr >= 0.55)) {
         autoBadge = "pocket";
-      } else if (blind && entry.games >= 2 && entry.raw_wr >= 0.4) {
+      } else if (blind && entry.games >= 2 && entry.raw_wr >= 0.45) {
         autoBadge = "blind";
-      } else if ((entry.games >= 3 && entry.raw_wr < 0.4) || entry.raw_wr === 0) {
+      } else if ((entry.games >= 3 && entry.raw_wr < 0.45) || entry.raw_wr === 0) {
         autoBadge = "low_wr";
       }
 
@@ -4630,7 +4631,13 @@ export function simulateRolePinchStressTest(params: {
   const burnedPrior = roleLegalPool.filter((p) => priorBurnSet.has(p.champion)).map((p) => p.champion);
 
   // Rank remaining unburned pool picks by real coaching ban threat:
-  // Proven winning comfort picks first, then volume comfort, deprioritizing 0%-WR traps unless no threats remain.
+  // Strictly prioritize proven winning 3+ game comfort picks before 1-2 game picks or 0%-WR traps!
+  const pinchTier = (p: (typeof pool)[number]): number => {
+    if (p.games >= 3 && p.raw_wr >= 0.45) return 2;
+    if (p.games >= 3 && p.wins > 0) return 1;
+    if (p.games >= 2 && p.wins === 0) return -1;
+    return 0;
+  };
   const banThreatScore = (p: (typeof pool)[number]): number => {
     const pres = model.champions[p.champion]?.patch_presence ?? 0;
     const isZeroWrTrap = p.games >= 2 && p.wins === 0;
@@ -4641,6 +4648,9 @@ export function simulateRolePinchStressTest(params: {
   const openPool = roleLegalPool
     .filter((p) => !priorBurnSet.has(p.champion))
     .sort((a, b) => {
+      const ta = pinchTier(a);
+      const tb = pinchTier(b);
+      if (tb !== ta) return tb - ta;
       const sa = banThreatScore(a);
       const sb = banThreatScore(b);
       if (Math.abs(sb - sa) > 1e-6) return sb - sa;
@@ -8242,20 +8252,24 @@ export function buildOpponentLockInIntel(params: {
     verdict = "pocket_offrole";
     verdictBadge = "PLAYER POCKET OFF-ROLE";
     verdictSummary = `Off-role pocket watch: pro meta mostly plays ${targetChamp} ${metaRoles[0]?.role.toUpperCase() ?? "elsewhere"} (${metaRoles[0]?.pct ?? 0}%), but ${offMetaMatch.playerName} has ${offMetaMatch.games} pro games on it in ${offMetaMatch.role.toUpperCase()} (${offMetaMatch.wrPct}% WR).`;
-  } else if (isGlobalMetaFlex && rosterMatches.length === 1) {
+  } else if (isGlobalMetaFlex && activeViableMatches.length === 1) {
     verdict = "fake_flex";
-    const only = rosterMatches[0];
+    const only = activeViableMatches[0];
     const unusedRole = metaRoles.find((mr) => mr.role !== only.role)?.role;
     const unusedPlayer = unusedRole ? oppLineup[unusedRole]?.player_name : null;
     verdictBadge = "FAKE FLEX (1 PLAYER)";
     verdictSummary = `Pro meta flexes ${targetChamp} across ${metaRoles.slice(0, 2).map((m) => m.role.toUpperCase()).join("/")}, but ${unusedPlayer ? `${unusedPlayer} (${unusedRole!.toUpperCase()}) has 0 pro games — ` : ""}reads as ${only.playerName} (${only.role.toUpperCase()}, ${only.games} ${only.games === 1 ? "game" : "games"} ${only.wrPct}% WR).`;
-  } else if (rosterMatches.length === 0) {
+  } else if (activeViableMatches.length === 0) {
     verdict = "meta_unproven";
-    verdictBadge = "0 GAMES ROSTER · META REACH";
-    verdictSummary = `No ${oppTeam.team_name} starter has official pro games on ${targetChamp} — reads as a patch-meta or scrim pocket pull for ${primaryStarter?.player_name ?? primaryRole.toUpperCase()} (${Math.round((cm?.patch_presence ?? 0) * 100)}% patch presence).`;
+    verdictBadge = rosterMatches.length > 0 ? "NEW ROLE FLEX · 0G" : "0 GAMES ROSTER · META REACH";
+    const priorNote =
+      rosterMatches.length > 0
+        ? `${rosterMatches[0].playerName} plays it in locked ${rosterMatches[0].role.toUpperCase()}, not open ${primaryRole.toUpperCase()} — `
+        : `No ${oppTeam.team_name} starter has official pro games on ${targetChamp} — `;
+    verdictSummary = `${priorNote}reads as a patch-meta or scrim pull for ${primaryStarter?.player_name ?? primaryRole.toUpperCase()} (${Math.round((cm?.patch_presence ?? 0) * 100)}% patch presence).`;
   } else {
     verdict = "single_role_lock";
-    const main = rosterMatches[0];
+    const main = activeViableMatches[0];
     verdictBadge =
       primaryConfidencePct >= 95
         ? `CONFIRMED ${main.role.toUpperCase()}`
@@ -9006,16 +9020,24 @@ export function computeRolePriorityAdvisor(params: {
       topGuarded && topGuarded.champion === champ && topGuarded.role === role
     );
 
-    // 1. Check direct lane counter advantage if enemy already showed this lane!
+    // 1. Check direct lane counter advantage (bidirectional) if enemy already showed this lane!
     let directCounterEdge = 0;
     let directCounterGd14: number | null = null;
     if (enemyLaneChamp) {
       const lc = model.lane_counters.find(
         (x) => x.role === role && x.champ === champ && x.vs === enemyLaneChamp && x.games >= 4
       );
+      const lcRev = !lc
+        ? model.lane_counters.find(
+            (x) => x.role === role && x.champ === enemyLaneChamp && x.vs === champ && x.games >= 4
+          )
+        : undefined;
       if (lc) {
         directCounterEdge = lc.elo_edge;
         directCounterGd14 = lc.avg_gd14;
+      } else if (lcRev) {
+        directCounterEdge = -lcRev.elo_edge;
+        directCounterGd14 = lcRev.avg_gd14 !== null ? -lcRev.avg_gd14 : null;
       }
     }
 
@@ -9932,7 +9954,7 @@ export function buildTurnCalibrationReceipt(params: {
   const overlayPart = overlayActive ? " · Heuristic overlay active" : "";
   const compactBadge = `${turnKindLabel} · ${top5Pct.toFixed(1)}% Top-5 (2026)`;
   const fullReceipt = `2026 holdout · ${turnKindLabel}: ${top5Pct.toFixed(1)}% Top-5 (n=${sampleN.toLocaleString("en-US")})${g3Part} · ECE\u00A0${eceTop5Pct.toFixed(1)}%${caveat}${overlayPart}`;
-  const tooltip = `Chronological 2026 out-of-sample V4.4 Recency Phase-Split FISTA+GBDT accuracy on ${turnKindLabel} (${top5Pct.toFixed(1)}% Top-5 across ${sampleN.toLocaleString("en-US")} held-out pro turns; overall Top-5 ${(full.top5 * 100).toFixed(2)}%, Top-5 ECE ${eceTop5Pct.toFixed(1)}%).${overlayActive ? " Note: live display rank includes a heuristic Comp Guard, Coach Focus, Scrim Intel, or slider override." : ""}`;
+  const tooltip = `Chronological 2026 out-of-sample V4.5 Fearless Full-Vocab Phase-Split FISTA+GBDT accuracy on ${turnKindLabel} (${top5Pct.toFixed(1)}% Top-5 across ${sampleN.toLocaleString("en-US")} held-out pro turns; overall Top-5 ${(full.top5 * 100).toFixed(2)}%, Top-5 ECE ${eceTop5Pct.toFixed(1)}%).${overlayActive ? " Note: live display rank includes a heuristic Comp Guard, Coach Focus, Scrim Intel, or slider override." : ""}`;
 
   return {
     turnKindLabel,
@@ -10352,15 +10374,32 @@ export function formatScrimPrescriptionMarkdown(params: {
   oppTeamName: string;
   prescription: ScrimPrescriptionReport;
   reach?: DynamicBo5ReachProbs;
+  outcomeProbs?: { reachProbs: number[]; expectedGames: number };
+  format?: SeriesFormat;
   locale?: Locale;
 }): string {
-  const { ourTeamName, oppTeamName, prescription, reach, locale = "en" } = params;
-  const lines: string[] = [
-    `**d-Rift Weekly 4-Champion Scrim Plan — ${ourTeamName} vs ${oppTeamName}**`,
-    `G4–5 Thin-Pick Risk: ${prescription.baselineTeamG45RiskPct.toFixed(1)}% → **${prescription.projectedTeamG45RiskPct.toFixed(1)}%** (**−${prescription.totalTeamRiskReductionPp.toFixed(1)}pp**)` +
-      (reach
+  const {
+    ourTeamName,
+    oppTeamName,
+    prescription,
+    reach,
+    outcomeProbs,
+    format = "bo5",
+    locale = "en",
+  } = params;
+  const isBo3 = format === "bo3";
+  const reachSegment = isBo3
+    ? outcomeProbs
+      ? ` | Bo3 Reach: Game 3 ${((outcomeProbs.reachProbs[2] ?? 0.5) * 100).toFixed(1)}%, Avg Length ${outcomeProbs.expectedGames.toFixed(1)} games`
+      : ""
+    : outcomeProbs
+      ? ` | Bo5 Reach: Game 4 ${((outcomeProbs.reachProbs[3] ?? reach?.reachProbs[3] ?? 0) * 100).toFixed(1)}%, Game 5 ${((outcomeProbs.reachProbs[4] ?? reach?.reachProbs[4] ?? 0) * 100).toFixed(1)}%, Avg Length ${outcomeProbs.expectedGames.toFixed(1)} games`
+      : reach
         ? ` | Bo5 Reach: Game 4 ${(reach.reachProbs[3] * 100).toFixed(1)}%, Game 5 ${(reach.reachProbs[4] * 100).toFixed(1)}%, Avg Length ${reach.expectedGames.toFixed(1)} games`
-        : ""),
+        : "";
+  const lines: string[] = [
+    `**d-Rift Weekly 4-Champion Scrim Plan (${isBo3 ? "Bo3" : "Bo5"}) — ${ourTeamName} vs ${oppTeamName}**`,
+    `${isBo3 ? "G3" : "G4–5"} Thin-Pick Risk: ${prescription.baselineTeamG45RiskPct.toFixed(1)}% → **${prescription.projectedTeamG45RiskPct.toFixed(1)}%** (**−${prescription.totalTeamRiskReductionPp.toFixed(1)}pp**)${reachSegment}`,
     "",
   ];
 
@@ -10651,7 +10690,7 @@ export interface SeriesFullBlueprintReport {
 
 /**
  * Computes full coach-grade tactical intelligence for every game in a Fearless Bo3 (3 games)
- * or Fearless Bo5 (5 games) blueprint using our live V4.4 FISTA+GBDT ban predictor, symmetric
+ * or Fearless Bo5 (5 games) blueprint using our live V4.5 FISTA+GBDT ban predictor, symmetric
  * 15-feature Win% model, 5-Axis Comp Audit, 5v5 Synergy engine, and Hard Fearless prior burns.
  */
 export function computeSeriesGameBlueprints(params: {
@@ -10729,6 +10768,11 @@ export function computeSeriesGameBlueprints(params: {
     const ourBanSlot = sched.find((s) => s.type === "ban" && s.teamId === ourTeam.team_id) ?? sched[0];
     const oppBanSlot = sched.find((s) => s.type === "ban" && s.teamId === oppTeam.team_id) ?? sched[1];
 
+    const ourPlannedSet = new Set(ourPicks);
+    const oppPlannedSet = new Set(oppPicks);
+    const gamePlayedSet = new Set([...ourPicks, ...oppPicks]);
+    const ourBanUnavail = new Set<string>([...priorBurned, ...gamePlayedSet]);
+
     const ourBanRaw = recommendSlotActions({
       slot: ourBanSlot,
       actingTeam: ourTeam,
@@ -10739,7 +10783,7 @@ export function computeSeriesGameBlueprints(params: {
       oppPicks: [],
       priorSeriesBansByActing: new Set(priorBansUs),
       priorSeriesBansByOpp: new Set(priorBansOpp),
-      unavailable: new Set(priorBurned),
+      unavailable: ourBanUnavail,
       comfortSlider: 50,
       model,
       limit: 10,
@@ -10752,14 +10796,11 @@ export function computeSeriesGameBlueprints(params: {
       oppTeam,
       oppLineup,
       slotPhase: 1,
-      unavailable: new Set(priorBurned),
+      unavailable: ourBanUnavail,
       burnedCount: priorBurned.size,
       model,
       locale,
     });
-    const ourPlannedSet = new Set(ourPicks);
-    const oppPlannedSet = new Set(oppPicks);
-    const gamePlayedSet = new Set([...ourPicks, ...oppPicks]);
     // Never recommend banning a champion that we simultaneously show either team playing in this exact game
     const ourCleanBans = [
       ...ourBanGuarded.filter((b) => !gamePlayedSet.has(b.champion)),
@@ -10782,7 +10823,11 @@ export function computeSeriesGameBlueprints(params: {
       reason: formatBlueprintBanReason(b.champion, b.reason),
     }));
 
-    const oppBanUnavail = new Set<string>([...priorBurned, ...ourPredictedBans.map((b) => b.champion)]);
+    const oppBanUnavail = new Set<string>([
+      ...priorBurned,
+      ...oppPlannedSet,
+      ...ourPredictedBans.map((b) => b.champion),
+    ]);
     const oppBanRaw = recommendSlotActions({
       slot: oppBanSlot,
       actingTeam: oppTeam,

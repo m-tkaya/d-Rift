@@ -66,8 +66,9 @@ object DRiftCoachPackAnalyzer {
     private val LUCIAN_ENABLERS: Set<String> = setOf("Nami", "Milio", "Braum", "Sona", "Karma", "Yuumi")
     private val PEEL_WARDEN_SUPS: Set<String> = setOf("Braum", "Tahm Kench", "Renata Glasc", "Milio", "Lulu", "Poppy", "Janna", "Thresh", "Taric", "Yuumi")
     private val KNOCKUP_ENABLERS: Set<String> = setOf(
-        "Alistar", "Rakan", "Ornn", "Gragas", "Wukong", "Jarvan IV", "Vi", "Diana", "Malphite",
-        "Nautilus", "Poppy", "Azir", "Rek'Sai", "Sion", "Xin Zhao", "Zac", "Cho'Gath", "Braum", "Aatrox", "Blitzcrank", "Lee Sin"
+        "Alistar", "Rakan", "Rell", "Ornn", "Gragas", "Wukong", "Jarvan IV", "Vi", "Diana", "Malphite",
+        "Nautilus", "Poppy", "Azir", "Rek'Sai", "Sion", "Xin Zhao", "Zac", "Cho'Gath", "Braum", "Aatrox", "Blitzcrank", "Lee Sin",
+        "Yone", "K'Sante", "Taliyah", "Sejuani", "Maokai", "Nami", "Janna"
     )
     private val RELIABLE_CC_SETUP: Set<String> = setOf(
         "Renekton", "Pantheon", "Twisted Fate", "Lissandra", "Galio", "Nautilus", "Leona", "Maokai",
@@ -86,7 +87,7 @@ object DRiftCoachPackAnalyzer {
         "Xin Zhao", "Yasuo", "Yone", "Yorick", "Zaahen", "Zac", "Zed"
     )
     private val BALL_DELIVERY_PARTNERS: Set<String> = setOf(
-        "Jarvan IV", "Wukong", "Nocturne", "Vi", "Rakan", "Alistar", "Ambessa", "Malphite",
+        "Jarvan IV", "Wukong", "Nocturne", "Vi", "Xin Zhao", "Maokai", "Rakan", "Alistar", "Ambessa", "Malphite",
         "Zac", "Camille", "Diana", "Hecarim", "Lee Sin", "Rek'Sai"
     )
     private val PRIMARY_INITIATORS: Set<String> = setOf(
@@ -122,7 +123,9 @@ object DRiftCoachPackAnalyzer {
     private val OBJECTIVE_ZONE_CONTROLLERS: Set<String> = setOf(
         "Anivia", "Orianna", "Rumble", "Viktor", "Taliyah", "Hwei", "Ziggs", "Aurora", "Maokai",
         "Renata Glasc", "Braum", "Azir", "Cassiopeia", "Zyra", "Brand", "Gangplank", "Heimerdinger", "Veigar", "Syndra",
-        "Gragas", "Poppy", "Jarvan IV", "Bard", "Neeko", "Karma", "Seraphine"
+        "Gragas", "Poppy", "Jarvan IV", "Bard", "Neeko", "Karma", "Seraphine",
+        "Ornn", "Sejuani", "Leona", "Alistar", "Rell", "Skarner", "Amumu", "Malphite", "Sion", "Gnar",
+        "Wukong", "Zac", "Kennen", "Fiddlesticks", "Swain"
     )
     private val OBJECTIVE_BURN_DPS: Set<String> = setOf(
         "Azir", "Cassiopeia", "Kalista", "Kai'Sa", "Jinx", "Aphelios", "Kog'Maw", "Vayne", "Brand",
@@ -149,7 +152,7 @@ object DRiftCoachPackAnalyzer {
     /** True primary tank requires frontline >= 3 (excludes Rakan [1] and Blitzcrank/Thresh/Taric [2]). */
     fun isPrimaryTank(cm: ChampionEntry?): Boolean = cm != null && cm.frontline >= 3 && cm.isTank
 
-    /** Official LoL melee classification (Rakan is ranged; Lillia and Evelynn are melee). */
+    /** Official LoL melee classification (Rakan melee since Patch 12.14 and triggers Sejuani E; Lillia and Evelynn are melee). */
     fun isMeleeChampion(champion: String): Boolean = champion in MELEE_CHAMPS
 
     private val CANONICAL_TEAM_NAME_TO_ID: Map<String, Pair<String, String>> = mapOf(

@@ -1070,6 +1070,7 @@ export interface PolicyMetrics {
 export interface ParityVector {
   action_type: "ban" | "pick";
   seq_num: number;
+  game_number?: number;
   acting_team_id: string;
   opp_team_id: string;
   acting_pids: string[];
@@ -1160,6 +1161,10 @@ export interface OutcomeSliceMetrics {
   elo_plus_first_selection_logloss: number;
   elo_plus_first_selection_brier: number;
   elo_plus_first_selection_accuracy: number;
+  pre_draft_only_logloss?: number;
+  pre_draft_only_brier?: number;
+  pre_draft_only_accuracy?: number;
+  paired_vs_predraft_ci95?: [number, number];
   draftedge_full_logloss: number;
   draftedge_full_brier: number;
   draftedge_holdout_accuracy: number;
@@ -1229,6 +1234,10 @@ export interface ValidationReportBundle {
       elo_plus_first_selection_logloss: number;
       elo_plus_first_selection_brier: number;
       elo_plus_first_selection_accuracy?: number;
+      pre_draft_only_logloss?: number;
+      pre_draft_only_brier?: number;
+      pre_draft_only_accuracy?: number;
+      paired_vs_predraft_ci95?: [number, number];
       draftedge_full_logloss: number;
       draftedge_full_brier: number;
       draftedge_holdout_accuracy: number;

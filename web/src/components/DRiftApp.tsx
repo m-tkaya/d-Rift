@@ -1332,6 +1332,7 @@ export function DRiftApp({
             ? normalizeWorkspace(wsParam)
             : "draft";
           setWorkspace(restoredWs);
+          liveSessionHydratedRef.current = true;
           window.history.replaceState(
             { drift: true, ws: restoredWs, our: clean.ourId, opp: clean.oppId },
             "",
@@ -1642,14 +1643,18 @@ export function DRiftApp({
         return gp;
       });
 
-    const syncedBo5Plans = syncPlanList(bo5Plans);
-    bo5UserEditedRef.current = true;
-    setBo5Plans(syncedBo5Plans);
-
-    const syncedBo3Plans = gameNumber <= 3 ? syncPlanList(bo3Plans) : bo3Plans;
-    if (gameNumber <= 3) {
-      bo3UserEditedRef.current = true;
-      setBo3Plans(syncedBo3Plans);
+    // Strictly isolate Bo3 vs Bo5 plan mutations to the active live series format
+    let syncedActivePlans: Bo5GamePlan[];
+    if (liveSeriesFormat === "bo3") {
+      syncedActivePlans = gameNumber <= 3 ? syncPlanList(bo3Plans) : bo3Plans;
+      if (gameNumber <= 3) {
+        bo3UserEditedRef.current = true;
+        setBo3Plans(syncedActivePlans);
+      }
+    } else {
+      syncedActivePlans = syncPlanList(bo5Plans);
+      bo5UserEditedRef.current = true;
+      setBo5Plans(syncedActivePlans);
     }
 
     setSeriesScore({ our: nextOurWins, opp: nextOppWins });
@@ -1672,8 +1677,7 @@ export function DRiftApp({
     setActiveReplayGame(null);
     // Advance Blueprint cleanly from the matching Bo3 or Bo5 plan (never pull Bo5 picks into a Bo3 series!)
     if (activeBlueprint) {
-      const targetPlans = liveSeriesFormat === "bo3" ? syncedBo3Plans : syncedBo5Plans;
-      const nextPlanPicks = targetPlans[nextGameNum - 1]?.ourPicks;
+      const nextPlanPicks = syncedActivePlans[nextGameNum - 1]?.ourPicks;
       const hasAnyNextPick = Boolean(nextPlanPicks && Object.values(nextPlanPicks).some(Boolean));
       setActiveBlueprint(hasAnyNextPick && nextPlanPicks ? nextPlanPicks : null);
     }
@@ -1786,8 +1790,12 @@ export function DRiftApp({
 
     const priorBurns: FearlessBurnRecord[] = [];
     const priorBans: Record<string, string[]> = { [ourId]: [], [oppId]: [] };
+    let priorOurWins = 0;
+    let priorOppWins = 0;
     for (let gi = 0; gi < gameIdx; gi++) {
       const prevG = series.games[gi];
+      if (prevG.winner_team_id === ourId) priorOurWins += 1;
+      else if (prevG.winner_team_id === oppId) priorOppWins += 1;
       for (const da of prevG.draft_actions) {
         if (da.type === "pick") {
           priorBurns.push({ champion: da.champion, gameNumber: prevG.game_number, teamId: da.team_id });
@@ -1798,6 +1806,15 @@ export function DRiftApp({
     }
     setBurnedFearless(priorBurns);
     setPriorSeriesBans(priorBans);
+    setLiveSeriesFormat(series.games.length <= 3 ? "bo3" : "bo5");
+    setSeriesScore({ our: priorOurWins, opp: priorOppWins });
+    setLastGameWinner(
+      gameIdx > 0
+        ? series.games[gameIdx - 1]?.winner_team_id === ourId
+          ? "us"
+          : "opp"
+        : null
+    );
     setActiveBlueprint(null);
     setAutoOpponent(false);
     setDraftBranches({});
@@ -1847,8 +1864,12 @@ export function DRiftApp({
 
     const priorBurns: FearlessBurnRecord[] = [];
     const priorBans: Record<string, string[]> = { [ourId]: [], [oppId]: [] };
+    let priorOurWins = 0;
+    let priorOppWins = 0;
     for (const prevM of orderedGames) {
       if (prevM.gameNumber >= match.gameNumber) continue;
+      if (prevM.winnerTeamId === ourId) priorOurWins += 1;
+      else if (prevM.winnerTeamId === oppId) priorOppWins += 1;
       for (const da of prevM.draftActions) {
         if (da.type === "pick") {
           priorBurns.push({
@@ -1866,6 +1887,9 @@ export function DRiftApp({
 
     setBurnedFearless(priorBurns);
     setPriorSeriesBans(priorBans);
+    setLiveSeriesFormat(match.gameNumber > 3 || orderedGames.length > 3 ? "bo5" : "bo3");
+    setSeriesScore({ our: priorOurWins, opp: priorOppWins });
+    setLastGameWinner(null);
     setActiveBlueprint(null);
 
     const syntheticSeries: ShowcaseSeries = {
@@ -1938,17 +1962,20 @@ export function DRiftApp({
     plannedOurPicks?: Partial<Record<Role, string>>,
     selection?: { ourMapSide: MapSide; ourIsFirstPick: boolean }
   ) => {
-    setGameNumber(targetGameNum);
+    const launchedFmt = workspace === "bo3" ? "bo3" : "bo5";
+    const maxGamesForFmt = launchedFmt === "bo3" ? 3 : 5;
+    const clampedGameNum = Math.max(1, Math.min(maxGamesForFmt, targetGameNum));
+    const safePriorBurns = priorBurns.filter((b) => b.gameNumber < clampedGameNum);
+    setGameNumber(clampedGameNum);
     if (selection) {
       setOurMapSide(selection.ourMapSide);
       setOurIsFirstPick(selection.ourIsFirstPick);
     }
-    setBurnedFearless(priorBurns);
+    setBurnedFearless(safePriorBurns);
     setPriorSeriesBans({});
     setActions(Array(20).fill(""));
     setActiveReplayGame(null);
     setActiveBlueprint(plannedOurPicks ?? null);
-    const launchedFmt = workspace === "bo3" ? "bo3" : "bo5";
     setActiveBlueprintFormat(launchedFmt);
     setLiveSeriesFormat(launchedFmt);
     setSeriesScore({ our: 0, opp: 0 });
@@ -1958,7 +1985,7 @@ export function DRiftApp({
       ? `${selection.ourMapSide === "blue" ? "Blue" : "Red"} + ${selection.ourIsFirstPick ? "FP" : "SP"} · `
       : "";
     toast.success(
-      `Launched Game ${targetGameNum} in Live Draft (${selLabel}${priorBurns.length} prior champions burned).`
+      `Launched Game ${clampedGameNum} in Live Draft (${selLabel}${safePriorBurns.length} prior champions burned).`
     );
   };
 
@@ -3010,6 +3037,7 @@ export function DRiftApp({
                 plans={workspace === "bo3" ? bo3Plans : bo5Plans}
                 onChangePlans={workspace === "bo3" ? handleChangeBo3Plans : handleChangeBo5Plans}
                 liveGameNumber={gameNumber}
+                liveSeriesFormat={liveSeriesFormat}
                 liveBurnedCount={burnedFearless.length}
                 model={model}
                 locale={locale}

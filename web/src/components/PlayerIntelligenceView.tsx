@@ -193,16 +193,25 @@ export function PlayerIntelligenceView({
   }, [inspectedGlobal, onEnsureFilmLoaded]);
 
   // Compute live tournament splits & tournament-filtered champion pool for `inspectedGlobal`
+  // Strictly scope by `teamId` first so transferred players (e.g. Berserker LYON vs 2025 DNF) never mix old-team rows into current-team KPIs!
   const inspectedPlayerFilm = useMemo(() => {
     if (!inspectedGlobal || filmMatches.length === 0) return null;
-    const allRows = filterFilmPerspectiveRows(filmMatches, {
+    const teamScopedById = filterFilmPerspectiveRows(filmMatches, {
       playerId: inspectedGlobal.player.player_id,
+      teamId: inspectedGlobal.team.team_id,
     });
-    const rows =
-      allRows.length > 0
-        ? allRows
+    const teamScopedByName =
+      teamScopedById.length > 0
+        ? teamScopedById
         : filterFilmPerspectiveRows(filmMatches, {
             playerName: inspectedGlobal.player.player_name,
+            teamId: inspectedGlobal.team.team_id,
+          });
+    const rows =
+      teamScopedByName.length > 0
+        ? teamScopedByName
+        : filterFilmPerspectiveRows(filmMatches, {
+            playerId: inspectedGlobal.player.player_id,
           });
     if (rows.length === 0) return null;
 

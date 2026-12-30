@@ -83,6 +83,7 @@ interface Bo5SeriesPlannerProps {
   plans: Bo5GamePlan[];
   onChangePlans: (next: Bo5GamePlan[]) => void;
   liveGameNumber?: number;
+  liveSeriesFormat?: SeriesFormat;
   liveBurnedCount?: number;
   model: DraftModelBundle;
   locale: Locale;
@@ -109,6 +110,7 @@ export function Bo5SeriesPlanner({
   plans,
   onChangePlans,
   liveGameNumber = 1,
+  liveSeriesFormat = "bo5",
   liveBurnedCount = 0,
   model,
   locale,
@@ -205,8 +207,9 @@ export function Bo5SeriesPlanner({
         model,
         simulations: SYNC_PREVIEW_SIMS,
         format,
+        precomputedBaseline: syncMonteCarloErosion,
       }),
-    [ourTeam, oppTeam, activeOurLineup, activeOppLineup, model, format]
+    [ourTeam, oppTeam, activeOurLineup, activeOppLineup, model, format, syncMonteCarloErosion]
   );
 
   const [workerMcState, setWorkerMcState] = useState<{
@@ -216,6 +219,7 @@ export function Bo5SeriesPlanner({
     prescription: ScrimPrescriptionReport;
   } | null>(null);
   const mcWorkerRef = useRef<Worker | null>(null);
+  const mcWorkerModelRef = useRef<DraftModelBundle | null>(null);
   const mcReqIdRef = useRef(0);
   const mcKey = `${format}:${ourTeam.team_id}:${oppTeam.team_id}:${ROLES.map((r) => activeOurLineup[r]?.player_id ?? "").join(",")}:${ROLES.map((r) => activeOppLineup[r]?.player_id ?? "").join(",")}`;
 
@@ -231,17 +235,18 @@ export function Bo5SeriesPlanner({
       settled = true;
       fallbackTimer = setTimeout(() => {
         if (mcReqIdRef.current !== reqId) return;
+        const exactErosion = simulateBo5PoolErosion({
+          ourTeam,
+          oppTeam,
+          ourLineupOverride: activeOurLineup,
+          oppLineupOverride: activeOppLineup,
+          model,
+          simulations: 2000,
+        });
         setWorkerMcState({
           key: targetKey,
           runtime: "sync",
-          erosion: simulateBo5PoolErosion({
-            ourTeam,
-            oppTeam,
-            ourLineupOverride: activeOurLineup,
-            oppLineupOverride: activeOppLineup,
-            model,
-            simulations: 2000,
-          }),
+          erosion: exactErosion,
           prescription: computeScrimPrescription({
             ourTeam,
             oppTeam,
@@ -250,6 +255,7 @@ export function Bo5SeriesPlanner({
             model,
             simulations: 2000,
             format,
+            precomputedBaseline: exactErosion,
           }),
         });
       }, 0);
@@ -269,6 +275,7 @@ export function Bo5SeriesPlanner({
           type: "module",
         });
         mcWorkerRef.current = worker;
+        mcWorkerModelRef.current = null;
       } catch {
         scheduleSyncUpgrade();
         return () => {
@@ -298,6 +305,7 @@ export function Bo5SeriesPlanner({
       }
       mcWorkerRef.current?.terminate();
       mcWorkerRef.current = null;
+      mcWorkerModelRef.current = null;
       scheduleSyncUpgrade();
     };
     worker.addEventListener("message", handleMessage);
@@ -310,13 +318,17 @@ export function Bo5SeriesPlanner({
         handleError();
       }
     }, 4500);
+    const sendModel = mcWorkerModelRef.current !== model;
+    if (sendModel) {
+      mcWorkerModelRef.current = model;
+    }
     worker.postMessage({
       id: reqId,
       ourTeam,
       oppTeam,
       ourLineupOverride: activeOurLineup,
       oppLineupOverride: activeOppLineup,
-      model,
+      ...(sendModel ? { model } : {}),
       simulations: 2000,
       format,
     });
@@ -486,7 +498,22 @@ export function Bo5SeriesPlanner({
       ? Math.min(3, tightestOpp.cliffGame ?? 3)
       : tightestOpp.cliffGame ?? (remLate <= 3 ? 4 : 5);
     const hitIdx = Math.max(0, Math.min(tightestOpp.byGameRemaining.length - 1, hitGame - 1));
-    const remAtHit = tightestOpp.byGameRemaining[hitIdx] ?? remLate;
+    // Align headline comfort counts with winning >=45% WR proven comfort (matching Role Pinch directive so "5 -> 1 ... 1 ban = 0" stays consistent!)
+    const oppRolePool = activeOppLineup[tightestOpp.role]?.pool ?? [];
+    const oppWinningComfort = oppRolePool.filter((p) => p.games >= 3 && p.raw_wr >= 0.45);
+    const priorBurnedBeforeHit = new Set<string>();
+    for (let gi = 0; gi < hitIdx; gi++) {
+      for (const rr of ROLES) {
+        if (plans[gi]?.ourPicks?.[rr]) priorBurnedBeforeHit.add(plans[gi].ourPicks[rr]!);
+        if (plans[gi]?.oppExpected?.[rr]) priorBurnedBeforeHit.add(plans[gi].oppExpected[rr]!);
+      }
+    }
+    const displayTotalComfort =
+      oppWinningComfort.length > 0 ? oppWinningComfort.length : tightestOpp.totalComfort;
+    const remAtHit =
+      oppWinningComfort.length > 0
+        ? oppWinningComfort.filter((p) => !priorBurnedBeforeHit.has(p.champion)).length
+        : (tightestOpp.byGameRemaining[hitIdx] ?? remLate);
     const ourSameRolePl = activeOurLineup[tightestOpp.role];
     const oppPlannedInRole = new Set(
       plans.map((gp) => gp.oppExpected?.[tightestOpp.role]).filter((x): x is string => Boolean(x))
@@ -530,7 +557,7 @@ export function Bo5SeriesPlanner({
     return {
       oppPlayer: tightestOpp.playerName,
       role: tightestOpp.role,
-      totalComfort: tightestOpp.totalComfort,
+      totalComfort: displayTotalComfort,
       remG4: remAtHit,
       hitGame,
       ourPlayer: ourSameRolePl?.player_name ?? roleLabel(tightestOpp.role, locale),
@@ -605,6 +632,10 @@ export function Bo5SeriesPlanner({
         ourLineupOverride: activeOurLineup,
         oppLineupOverride: activeOppLineup,
         format,
+        existingSelections: plans.map((gp) => ({
+          ourMapSide: gp.ourMapSide,
+          ourIsFirstPick: gp.ourIsFirstPick,
+        })),
       });
       onChangePlans(mergeSelections(solved.plans));
       setActiveFillStrategy("optimal_hungarian");
@@ -1811,7 +1842,7 @@ export function Bo5SeriesPlanner({
                       <span>Predicted Phase-1 Bans (G{inspectedGameBp.gameNumber})</span>
                     </span>
                     <span className="font-mono text-[9px] text-[#64748B] whitespace-nowrap shrink-0">
-                      V4.4 · 64.7%
+                      V4.5 · 64.5%
                     </span>
                   </div>
 
@@ -2314,9 +2345,8 @@ export function Bo5SeriesPlanner({
                       {visibleGames.map((g, i) => {
                         const cx = xFor(i);
                         const cy = yFor(g.totalComfortMedian);
-                        const reachVal = isBo3
-                          ? (seriesBlueprint.outcomeProbs.reachProbs[i] ?? g.reachProb)
-                          : g.reachProb;
+                        // Unified post-draft series reach probabilities across BOTH header pills and SVG x-axis
+                        const reachVal = seriesBlueprint.outcomeProbs.reachProbs[i] ?? g.reachProb;
                         const reachPct = Math.round(reachVal * 100);
                         return (
                           <g key={`pt-${g.gameNumber}`}>
@@ -2570,6 +2600,8 @@ export function Bo5SeriesPlanner({
                         oppTeamName: oppTeam.team_name,
                         prescription: scrimPrescription,
                         reach: monteCarloErosion.reach,
+                        outcomeProbs: seriesBlueprint.outcomeProbs,
+                        format,
                         locale,
                       });
                       try {
@@ -3339,28 +3371,37 @@ export function Bo5SeriesPlanner({
               )}
             </div>
 
-            {liveBurnedCount > 0 && (
+            {liveBurnedCount > 0 && liveSeriesFormat === format && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-[#A78BFA]/30 bg-[#A78BFA]/10 px-3 py-2 text-[11.5px] text-[#E9D5FF]">
                 <span>Live Draft Synced</span>
                 <span className="font-mono font-semibold tabular-nums">
-                  Game {liveGameNumber} active · {liveBurnedCount} Fearless burned
+                  Game {Math.min(numGames, liveGameNumber)} active · {liveBurnedCount} Fearless burned
                 </span>
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => handleLaunchGame(liveGameNumber > 1 ? liveGameNumber : 1)}
-              className="tactical-btn flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#2563EB] to-[#0284C7] px-4 py-2.5 text-[13px] font-bold text-white shadow-[0_10px_28px_-8px_rgba(37,99,235,0.55)] hover:from-[#1D4ED8] hover:to-[#0369A1] cursor-pointer"
-            >
-              <Play className="h-3.5 w-3.5 fill-current text-white" />
-              <span>
-                {liveGameNumber > 1
-                  ? `Continue Game ${liveGameNumber} Live Draft`
-                  : "Launch Game 1 Live Draft"}
-              </span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            {(() => {
+              const canContinueSameFormat =
+                liveSeriesFormat === format && liveGameNumber > 1 && liveGameNumber <= numGames;
+              const launchGameNum = canContinueSameFormat
+                ? Math.min(numGames, liveGameNumber)
+                : 1;
+              return (
+                <button
+                  type="button"
+                  onClick={() => handleLaunchGame(launchGameNum)}
+                  className="tactical-btn flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#2563EB] to-[#0284C7] px-4 py-2.5 text-[13px] font-bold text-white shadow-[0_10px_28px_-8px_rgba(37,99,235,0.55)] hover:from-[#1D4ED8] hover:to-[#0369A1] cursor-pointer"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current text-white" />
+                  <span>
+                    {canContinueSameFormat
+                      ? `Continue Game ${launchGameNum} Live Draft`
+                      : "Launch Game 1 Live Draft"}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              );
+            })()}
           </div>
         </div>
       </div>

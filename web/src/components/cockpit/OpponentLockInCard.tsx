@@ -26,13 +26,6 @@ interface OpponentLockInCardProps {
   isDraftComplete: boolean;
   onLockChampion: (champ: string) => void;
   laneMatchups?: LaneMatchupRead[];
-  draftGankRead?: {
-    targetLane: "top" | "mid" | "bot";
-    status: "confirms_hist" | "pivots_from_hist" | "draft_only";
-    shortLabel: string;
-    detail: string;
-    ourJglNote?: string;
-  } | null;
   model: DraftModelBundle;
   locale: Locale;
 }
@@ -63,7 +56,6 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
   isDraftComplete,
   onLockChampion,
   laneMatchups,
-  draftGankRead,
   model,
   locale,
 }: OpponentLockInCardProps) {

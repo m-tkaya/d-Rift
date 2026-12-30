@@ -27,6 +27,7 @@ V3 Scientific & Parity Guarantees:
 from __future__ import annotations
 
 import collections
+from concurrent.futures import ThreadPoolExecutor
 import math
 from collections import Counter
 from datetime import timedelta
@@ -42,6 +43,7 @@ from .stats_utils import parse_iso_utc, parse_patch_tuple
 # fitted via non-negative FISTA Softmax L2 and exported to `draft_model.json["policy_weights"]`).
 from .fista_core import (
     OUTCOME_FEATURE_NAMES,
+    _apply_residual_gbdt_to_matrix,
     _bootstrap_ci_95,
     _comp_structure_score,
     _comp_tempo_harmony_score,
@@ -530,13 +532,13 @@ def _export_live_model_tables(
         mfp1_export = {cn: cm["patch_fp1_rate"] for cn, cm in champ_metrics.items()}
 
         sample_configs = [
-            ("ban", 1, [], [], [], [], [], []),
-            ("ban", 2, [], [], ["Cassiopeia"], [], ["Orianna"], []),
-            ("pick", 7, [], [], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Gnar"], [], ["Rumble"]),
-            ("ban", 13, ["Renekton", "Xin Zhao", "Taliyah"], ["Gnar", "Sejuani", "Viktor"], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Kalista"], ["Rumble"], []),
-            ("pick", 18, ["Renekton", "Xin Zhao", "Ezreal"], ["Gnar", "Sejuani", "Orianna", "Varus"], ["Cassiopeia", "Vi", "Nocturne", "Nautilus"], ["Azir", "Kalista", "Rumble", "Rell"], [], ["Poppy"]),
+            ("ban", 1, [], [], [], [], [], [], 1),
+            ("ban", 2, [], [], ["Cassiopeia"], [], ["Orianna"], [], 1),
+            ("pick", 7, [], [], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Gnar"], [], ["Rumble"], 1),
+            ("ban", 13, ["Renekton", "Xin Zhao", "Taliyah"], ["Gnar", "Sejuani", "Viktor"], ["Cassiopeia", "Vi", "Nocturne"], ["Orianna", "Azir", "Kalista"], ["Rumble"], [], 4),
+            ("pick", 18, ["Renekton", "Xin Zhao", "Ezreal"], ["Gnar", "Sejuani", "Orianna", "Varus"], ["Cassiopeia", "Vi", "Nocturne", "Nautilus"], ["Azir", "Kalista", "Rumble", "Rell"], [], ["Poppy"], 4),
         ]
-        for act_t, sq, opks, epks, obns, ebns, pbns, pbns_opp in sample_configs:
+        for act_t, sq, opks, epks, obns, ebns, pbns, pbns_opp, gn_s in sample_configs:
             used_s = set(opks + epks + obns + ebns)
             avail_s = [c for c in champ_metrics if c not in used_s]
             raw_sc = hist.score_candidates_raw(
@@ -562,6 +564,7 @@ def _export_live_model_tables(
                 meta_fp1=mfp1_export,
                 policy_weights=prod_policy_weights,
                 residual_gbdt=prod_policy_gbdt,
+                game_number=gn_s,
             )
             probs_s = _softmax(raw_sc, temp=float(prod_policy_weights.get("policy_temperature", 1.0)))
             top8 = sorted(raw_sc.items(), key=lambda x: x[1], reverse=True)[:8]
@@ -569,6 +572,7 @@ def _export_live_model_tables(
                 {
                     "action_type": act_t,
                     "seq_num": sq,
+                    "game_number": gn_s,
                     "acting_team_id": t1_a,
                     "opp_team_id": t2_a,
                     "acting_pids": pids1,
@@ -702,20 +706,21 @@ def run_models_and_walkforward_backtest(
         out: dict[str, Any] = {"lr": lr, "top_k": top_k}
         chosen_n: dict[str, int] = {}
         summary: dict[str, Any] = {}
-        for bkey, fnames in (
+        b_specs = (
             ("pick1", PICK1_V4_FEATURES),
             ("pick2", PICK2_V4_FEATURES),
             ("ban1", BAN1_V4_FEATURES),
             ("ban2", BAN2_V4_FEATURES),
-        ):
+        )
+
+        def _fit_one_gbdt(spec: tuple[str, tuple[str, ...]]) -> tuple[str, list[Any], int, Optional[dict]]:
+            bkey, fnames = spec
             comb: list[tuple[np.ndarray, int]] = []
             for pool_d in train_pools:
                 comb.extend(pool_d[bkey])
             target_n = fixed_n[bkey] if fixed_n is not None else max_trees
             if len(comb) < 120 or target_n <= 0:
-                out[bkey] = []
-                chosen_n[bkey] = 0
-                continue
+                return bkey, [], 0, None
             w_init = np.asarray([float(w_dict.get(fn_k, 0.0)) for fn_k in fnames], dtype=np.float64)
             v_rows = val_pool[bkey] if (val_pool is not None and fixed_n is None) else None
             trees_b, bn, ll0, llb = _fit_policy_residual_gbdt(
@@ -731,16 +736,34 @@ def run_models_and_walkforward_backtest(
                 top_k_rerank=top_k,
                 patience=6,
             )
-            out[bkey] = trees_b
-            chosen_n[bkey] = bn
-            if v_rows:
-                summary[bkey] = {"trees": bn, "h2_ll_before": ll0, "h2_ll_after": llb}
+            summ = {"trees": bn, "h2_ll_before": ll0, "h2_ll_after": llb} if v_rows else None
+            return bkey, trees_b, bn, summ
+
+        with ThreadPoolExecutor(max_workers=4) as ex_g:
+            for bkey, trees_b, bn, summ in ex_g.map(_fit_one_gbdt, b_specs):
+                out[bkey] = trees_b
+                chosen_n[bkey] = bn
+                if summ is not None:
+                    summary[bkey] = summ
         return out, chosen_n, summary
+
+    def _pack_pools_once(
+        pools: list[dict[str, list[tuple[np.ndarray, int]]]],
+    ) -> dict[str, tuple[Any, Any, Any, int, int, int]]:
+        packed_map: dict[str, tuple[Any, Any, Any, int, int, int]] = {}
+        for bkey in ("pick1", "pick2", "ban1", "ban2"):
+            comb: list[tuple[np.ndarray, int]] = []
+            for pool_d in pools:
+                comb.extend(pool_d[bkey])
+            if len(comb) >= 120:
+                packed_map[bkey] = _pack_fista_batch(comb)
+        return packed_map
 
     def _fit_v4_policy_dict(
         pools: list[dict[str, list[tuple[np.ndarray, int]]]],
         l2_val: float = 6.0,
         allowed_feats: Optional[set] = None,
+        packed_cache: Optional[dict] = None,
     ) -> dict[str, float]:
         merged = dict(POLICY_WEIGHTS) if allowed_feats is None else {k: 0.0 for k in POLICY_WEIGHTS}
         merged["policy_temperature"] = 1.0
@@ -750,17 +773,28 @@ def run_models_and_walkforward_backtest(
             ("ban1", BAN1_V4_FEATURES),
             ("ban2", BAN2_V4_FEATURES),
         )
-        for bkey, fnames in bucket_spec:
+        def _fit_one_fista(spec: tuple[str, tuple[str, ...]]) -> tuple[tuple[str, ...], Optional[np.ndarray]]:
+            bkey, fnames = spec
+            km = (
+                np.asarray([1.0 if fn_k in allowed_feats else 0.0 for fn_k in fnames], dtype=np.float64)
+                if allowed_feats is not None
+                else None
+            )
+            if packed_cache is not None and bkey in packed_cache:
+                return fnames, _fit_softmax_nonneg_fista_packed(
+                    packed_cache[bkey], l2_reg=l2_val, steps=180, keep_mask=km
+                )
             comb: list[tuple[np.ndarray, int]] = []
             for pool_d in pools:
                 comb.extend(pool_d[bkey])
-            if len(comb) >= 120:
-                km = (
-                    np.asarray([1.0 if fn_k in allowed_feats else 0.0 for fn_k in fnames], dtype=np.float64)
-                    if allowed_feats is not None
-                    else None
-                )
-                w_fit = _fit_softmax_nonneg_fista(comb, l2_reg=l2_val, steps=180, keep_mask=km)
+            if len(comb) < 120:
+                return fnames, None
+            return fnames, _fit_softmax_nonneg_fista(comb, l2_reg=l2_val, steps=180, keep_mask=km)
+
+        with ThreadPoolExecutor(max_workers=4) as ex_f:
+            for fnames, w_fit in ex_f.map(_fit_one_fista, bucket_spec):
+                if w_fit is None:
+                    continue
                 for fn_item, wv_item in zip(fnames, w_fit):
                     if allowed_feats is None or fn_item in allowed_feats:
                         merged[fn_item] = round(max(0.0, float(wv_item)), 4)
@@ -835,22 +869,24 @@ def run_models_and_walkforward_backtest(
 
         # Fit strictly causal split weights the moment we cross each temporal boundary!
         if is_2025_val and weights_val_2025 is None:
-            weights_val_2025 = _fit_v4_policy_dict([fit_pool_pre_val], l2_val=6.0)
+            packed_h1 = _pack_pools_once([fit_pool_pre_val])
+            weights_val_2025 = _fit_v4_policy_dict([fit_pool_pre_val], l2_val=6.0, packed_cache=packed_h1)
             weights_meta_fit_2025 = _fit_v4_policy_dict(
-                [fit_pool_pre_val], l2_val=6.0, allowed_feats=patch_meta_feats
+                [fit_pool_pre_val], l2_val=6.0, allowed_feats=patch_meta_feats, packed_cache=packed_h1
             )
             weights_meta_role_2025 = _fit_v4_policy_dict(
-                [fit_pool_pre_val], l2_val=6.0, allowed_feats=patch_meta_open_role_feats
+                [fit_pool_pre_val], l2_val=6.0, allowed_feats=patch_meta_open_role_feats, packed_cache=packed_h1
             )
         if is_2026_eval and weights_holdout_2026 is None:
+            packed_pre26 = _pack_pools_once([fit_pool_pre_val, fit_pool_val_h2])
             weights_holdout_2026 = _fit_v4_policy_dict(
-                [fit_pool_pre_val, fit_pool_val_h2], l2_val=6.0
+                [fit_pool_pre_val, fit_pool_val_h2], l2_val=6.0, packed_cache=packed_pre26
             )
             weights_meta_fit_2026 = _fit_v4_policy_dict(
-                [fit_pool_pre_val, fit_pool_val_h2], l2_val=6.0, allowed_feats=patch_meta_feats
+                [fit_pool_pre_val, fit_pool_val_h2], l2_val=6.0, allowed_feats=patch_meta_feats, packed_cache=packed_pre26
             )
             weights_meta_role_2026 = _fit_v4_policy_dict(
-                [fit_pool_pre_val, fit_pool_val_h2], l2_val=6.0, allowed_feats=patch_meta_open_role_feats
+                [fit_pool_pre_val, fit_pool_val_h2], l2_val=6.0, allowed_feats=patch_meta_open_role_feats, packed_cache=packed_pre26
             )
             # Strictly causal Stage-2 Residual GBDT: select tree count ONLY on out-of-sample 2025-H2!
             if weights_val_2025 is not None:
@@ -858,7 +894,7 @@ def run_models_and_walkforward_backtest(
                     [fit_pool_pre_val],
                     fit_pool_val_h2,
                     weights_val_2025,
-                    max_trees=40,
+                    max_trees=56,
                     lr=0.08,
                     top_k=40,
                 )
@@ -945,6 +981,7 @@ def run_models_and_walkforward_backtest(
                     meta_ban=meta_ban,
                     meta_pres=meta_pres,
                     meta_fp1=meta_fp1,
+                    game_number=gnum,
                 )
 
                 if is_2025_h1_train:
@@ -955,7 +992,10 @@ def run_models_and_walkforward_backtest(
                     fit_pool_2026[bkey].append((f_mat, y_idx))
 
                 if is_2025_val or is_2026_eval:
+                    f_mat_f64_shared: Any = f_mat.astype(np.float64)
                     for pol in policies:
+                        probs: Optional[dict[str, float]] = None
+                        ranked: Optional[list[tuple[str, float]]] = None
                         if pol in ("draftedge_full", "patch_meta_fitted", "patch_meta_open_role"):
                             if pol == "draftedge_full":
                                 pol_w = active_w or POLICY_WEIGHTS
@@ -967,22 +1007,23 @@ def run_models_and_walkforward_backtest(
                                 [float(pol_w.get(fn_k, 0.0)) for fn_k in f_names],
                                 dtype=np.float64,
                             )
-                            f_mat_f64: Any = f_mat.astype(np.float64)
-                            logits_v4: Any = f_mat_f64 @ w_vec
-                            step_temp = float(pol_w.get("policy_temperature", 1.0))
+                            logits_v4: Any = f_mat_f64_shared @ w_vec
+                            step_temp = max(1e-6, float(pol_w.get("policy_temperature", 1.0)))
                             if pol == "draftedge_full" and is_2026_eval:
-                                # Track linear-only V4.2 FISTA ablation cleanly alongside Stage-2 GBDT
-                                lin_map = {avail[ci]: float(logits_v4[ci]) for ci in range(len(avail))}
-                                lin_probs = _softmax(lin_map, temp=step_temp)
-                                lin_ranked = sorted(lin_probs.items(), key=lambda x: x[1], reverse=True)
+                                # Fast NumPy linear-only V4.5 FISTA ablation (bit-for-bit identical to dict softmax!)
+                                sc_lin: Any = logits_v4 / step_temp
+                                ex_lin: Any = np.exp(sc_lin - float(np.max(sc_lin)))
+                                pr_lin: Any = ex_lin / float(np.sum(ex_lin))
+                                ord_lin: Any = np.argsort(-pr_lin, kind="mergesort")
+                                top5_lin = ord_lin[:5]
                                 v42_linear_2026_recs.append(
                                     {
-                                        "top1": 1.0 if lin_ranked[0][0] == true_ch else 0.0,
-                                        "top3": 1.0 if any(c == true_ch for c, _ in lin_ranked[:3]) else 0.0,
-                                        "top5": 1.0 if any(c == true_ch for c, _ in lin_ranked[:5]) else 0.0,
-                                        "p_top1": float(lin_ranked[0][1]) if lin_ranked else 0.0,
-                                        "p_top5": min(1.0, sum(float(pr_k) for _, pr_k in lin_ranked[:5])),
-                                        "logloss": -math.log(max(1e-6, lin_probs.get(true_ch, 1e-6))),
+                                        "top1": 1.0 if int(ord_lin[0]) == y_idx else 0.0,
+                                        "top3": 1.0 if (y_idx in ord_lin[:3]) else 0.0,
+                                        "top5": 1.0 if (y_idx in top5_lin) else 0.0,
+                                        "p_top1": float(pr_lin[ord_lin[0]]) if len(ord_lin) else 0.0,
+                                        "p_top5": min(1.0, float(np.sum(pr_lin[top5_lin]))),
+                                        "logloss": -math.log(max(1e-6, float(pr_lin[y_idx]))),
                                         "type": act_type,
                                         "is_g3_plus": gnum >= 3,
                                     }
@@ -991,28 +1032,28 @@ def run_models_and_walkforward_backtest(
                                 if b_trees:
                                     gb_lr = float((gbdt_holdout_2026 or {}).get("lr", 0.08))
                                     gb_topk = int((gbdt_holdout_2026 or {}).get("top_k", 40))
-                                    n_av = len(avail)
-                                    base_list = [float(x) for x in logits_v4]
-                                    if 0 < gb_topk < n_av:
-                                        top_idxs = sorted(
-                                            range(n_av), key=lambda i: (-base_list[i], avail[i])
-                                        )[:gb_topk]
-                                    else:
-                                        top_idxs = list(range(n_av))
-                                    sub_avail = [avail[i] for i in top_idxs]
-                                    sub_rows = f_mat_f64[top_idxs].tolist()
-                                    sub_base = [base_list[i] for i in top_idxs]
-                                    sub_upd = apply_residual_gbdt_to_logits(
-                                        sub_avail, sub_rows, sub_base, b_trees, gb_lr, 0
+                                    logits_eff: Any = _apply_residual_gbdt_to_matrix(
+                                        f_mat_f64_shared, logits_v4, b_trees, gb_lr, gb_topk
                                     )
-                                    raw_map = dict(lin_map)
-                                    for k_i, idx_orig in enumerate(top_idxs):
-                                        raw_map[avail[idx_orig]] = sub_upd[k_i]
                                 else:
-                                    raw_map = lin_map
+                                    logits_eff = logits_v4
                             else:
-                                raw_map = {avail[ci]: float(logits_v4[ci]) for ci in range(len(avail))}
-                            probs = _softmax(raw_map, temp=step_temp)
+                                logits_eff = logits_v4
+
+                            sc_eff: Any = logits_eff / step_temp
+                            ex_eff: Any = np.exp(sc_eff - float(np.max(sc_eff)))
+                            pr_eff: Any = ex_eff / float(np.sum(ex_eff))
+                            ord_eff: Any = np.argsort(-pr_eff, kind="mergesort")
+                            top5_idx = ord_eff[:5]
+                            top1 = int(ord_eff[0]) == y_idx
+                            top3 = bool(y_idx in ord_eff[:3])
+                            top5 = bool(y_idx in top5_idx)
+                            p_true = max(1e-6, float(pr_eff[y_idx]))
+                            p_top1 = float(pr_eff[ord_eff[0]]) if len(ord_eff) else 0.0
+                            p_top5 = min(1.0, float(np.sum(pr_eff[top5_idx])))
+                            if pol == "draftedge_full" and (act_type == "ban" or sid in trace_sids):
+                                probs = {avail[ci]: float(pr_eff[ci]) for ci in range(len(avail))}
+                                ranked = [(avail[int(oi)], float(pr_eff[int(oi)])) for oi in ord_eff]
                         else:
                             probs = hist.score_candidates_for_step(
                                 mode=pol,
@@ -1036,13 +1077,13 @@ def run_models_and_walkforward_backtest(
                                 meta_pres=meta_pres,
                                 meta_fp1=meta_fp1,
                             )
-                        ranked = sorted(probs.items(), key=lambda x: x[1], reverse=True)
-                        top1 = ranked[0][0] == true_ch
-                        top3 = any(c == true_ch for c, _ in ranked[:3])
-                        top5 = any(c == true_ch for c, _ in ranked[:5])
-                        p_true = max(1e-6, probs.get(true_ch, 1e-6))
-                        p_top1 = float(ranked[0][1]) if ranked else 0.0
-                        p_top5 = min(1.0, sum(float(pr_k) for _, pr_k in ranked[:5]))
+                            ranked = sorted(probs.items(), key=lambda x: x[1], reverse=True)
+                            top1 = ranked[0][0] == true_ch
+                            top3 = any(c == true_ch for c, _ in ranked[:3])
+                            top5 = any(c == true_ch for c, _ in ranked[:5])
+                            p_true = max(1e-6, probs.get(true_ch, 1e-6))
+                            p_top1 = float(ranked[0][1]) if ranked else 0.0
+                            p_top5 = min(1.0, sum(float(pr_k) for _, pr_k in ranked[:5]))
                         target_bucket[pol].append(
                             {
                                 "top1": 1.0 if top1 else 0.0,
@@ -1056,7 +1097,8 @@ def run_models_and_walkforward_backtest(
                             }
                         )
                         if pol == "draftedge_full":
-                            if act_type == "ban":
+                            assert probs is not None or act_type != "ban"
+                            if act_type == "ban" and probs is not None:
                                 # Apple-to-apple Ban-Sheet Rerank benchmark:
                                 # Pre-match static ban sheet = Patch Ban Meta + Opponent Comfort (no live turn/role/synergy/repeat reranking)
                                 sheet_scores = {
@@ -1087,7 +1129,7 @@ def run_models_and_walkforward_backtest(
                                         "v4_in12_t5": 1.0 if v4_t5_in12 else 0.0,
                                     }
                                 )
-                            if sid in trace_sids:
+                            if sid in trace_sids and ranked is not None:
                                 actual_rank = next(
                                     (idx_r + 1 for idx_r, (ch_r, _) in enumerate(ranked) if ch_r == true_ch),
                                     len(ranked),
@@ -1328,7 +1370,7 @@ def run_models_and_walkforward_backtest(
     }
 
     return {
-        "model_version": "d-rift-v4.4-recency-phase-split-fista-gbdt-exact-parity",
+        "model_version": "d-rift-v4.5-fearless-fullvocab-gbdt-exact-parity",
         "policy_weights": prod_policy_weights,
         "policy_residual_gbdt": prod_policy_gbdt,
         "team_elos": {tid: round(hist.get_elo(tid), 1) for tid in hist.team_game_dts},

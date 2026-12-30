@@ -77,6 +77,9 @@ function humanizeMethodologyText(raw: string): string {
 }
 
 function formatModelVersionBadge(version: string): string {
+  if (/v4\.5/i.test(version)) {
+    return "d-Rift V4.5 · Fearless Full-Vocab Phase-Split FISTA + Residual GBDT";
+  }
   if (/v4\.4/i.test(version)) {
     return "d-Rift V4.4 · Recency Phase-Split FISTA + Residual GBDT";
   }

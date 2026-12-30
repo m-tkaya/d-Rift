@@ -15,6 +15,7 @@ Targets evaluated against fair recency-weighted map-side baselines (never strawm
 from __future__ import annotations
 
 import collections
+from datetime import timedelta
 import math
 from typing import Any, Optional
 
@@ -542,7 +543,13 @@ def run_early_macro_walkforward_backtest(
             all_dts = [dt_e for lst in sides.values() for dt_e, _ in lst]
             ent_last = max(all_dts)
             is_26_ent = ent_last.year >= 2026
-            ent_ref = ref_dt_2026 if is_26_ent else min(ref_dt_2025, ent_last)
+            # Anchor each entity within <=30d of its own last observed match so teams whose split
+            # concluded earlier (e.g. LEC summer vs LCS autumn) do not artificially decay into prior!
+            ent_ref = (
+                min(ref_dt_2026, ent_last + timedelta(days=30))
+                if is_26_ent
+                else min(ref_dt_2025, ent_last)
+            )
             era_side = side_top_2026 if is_26_ent else side_top_2025
             pair: dict[str, float] = {}
             for mside in ("blue", "red"):
@@ -609,8 +616,36 @@ def run_early_macro_walkforward_backtest(
         "first_dragon": {"blue_fd_rate": blue_fd_rate},
     }
 
+    # Production deploy weights refitted across ALL official 2025+2026 games (strictly non-negative,
+    # zero-intercept); validation metrics in `val_2025_h2` and `holdout_2026` remain strictly causal!
+    def _fit_deploy_weights(
+        rows: list[dict[str, Any]],
+        feat_names: list[str],
+        *,
+        l2_reg: float = 25.0,
+    ) -> dict[str, float]:
+        if len(rows) < 40:
+            return {fn: 0.0 for fn in feat_names}
+        x_all = np.asarray([row["x"] for row in rows], dtype=np.float64)
+        y_all = np.asarray([row["y"] for row in rows], dtype=np.float64)
+        w_all = _fit_nonneg_symmetric_l2_logistic(x_all, y_all, l2_reg=l2_reg)
+        return {fn: round(max(0.0, float(wv)), 4) for fn, wv in zip(feat_names, w_all)}
+
+    deploy_weights = {
+        "jungle_start": _fit_deploy_weights(
+            pre26_js + buckets["holdout_2026"]["jungle_start"], js_feats, l2_reg=25.0
+        ),
+        "early_gold_lead_14m": _fit_deploy_weights(
+            pre26_gd + buckets["holdout_2026"]["early_gold_lead_14m"], gd_feats, l2_reg=25.0
+        ),
+        "first_dragon": _fit_deploy_weights(
+            pre26_fd + buckets["holdout_2026"]["first_dragon"], fd_feats, l2_reg=25.0
+        ),
+    }
+
     return {
         "live_priors": live_priors,
+        "deploy_weights": deploy_weights,
         "val_2025_h2": {
             "jungle_start": _fit_and_eval(
                 "jungle_start",

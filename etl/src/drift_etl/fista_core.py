@@ -5,6 +5,7 @@ and Calibration Helpers for d-Rift V4.1 Draft Policy & Outcome Models.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import math
 from typing import Any, Optional
 
@@ -159,53 +160,69 @@ def _fit_policy_residual_gbdt(
     max_depth: int = 3,
     min_leaf: int = 140,
     l2: float = 30.0,
-    lr: float = 0.12,
+    lr: float = 0.08,
     n_bins: int = 10,
     top_k_rerank: int = 40,
-    patience: int = 5,
+    patience: int = 6,
+    keep_mask: Optional[Any] = None,
 ) -> tuple[list[Any], int, float, float]:
     """
-    Fast pure-NumPy Histogram-Subtraction Stage-2 Residual GBDT on Top-K FISTA candidates.
+    Fast pure-NumPy Histogram-Subtraction Stage-2 Residual GBDT on Top-K FISTA candidates
+    with EXACT full-vocabulary `log_Z_tail` softmax normalization (zero train-serve mismatch!).
+    - Never injects the true target into Top-K; includes exact tail log-sum-exp in the denominator
+      so gradients (`p_tr - y_tr_b`) and out-of-sample `2025-H2` NLL match full-vocab serving 1:1.
     - Uses pre-transposed uint8 bins + histogram subtraction (`right = parent - left`).
-    - When `val_samples` is provided (2025-H2), early-stops strictly on out-of-sample NLL.
-    - When `val_samples` is None (fixed-count refit), trains exact `n_trees` with zero val overhead.
+    - Rounds split thresholds & leaf values to 3 decimals to keep bundle JSON compact (<4.00 MiB).
     """
     if not train_samples or n_trees <= 0:
         return [], 0, 0.0, 0.0
     dim = int(train_samples[0][0].shape[1])
+    km_f32: Optional[Any] = (
+        np.asarray(keep_mask, dtype=np.float32) if keep_mask is not None else None
+    )
 
     def _pack_gbdt(samples: list[tuple[np.ndarray, int]]) -> tuple[Any, ...]:
         n = len(samples)
         x_list: list[Any] = []
         z_list: list[Any] = []
-        y_local: list[int] = []
         lens: list[int] = []
-        for mat, yi in samples:
-            z0: Any = mat.astype(np.float64) @ w_init
-            if 0 < top_k_rerank < len(z0):
-                top_idx = np.argpartition(-z0, top_k_rerank)[:top_k_rerank]
-                if yi not in top_idx:
-                    worst_pos = int(np.argmin(z0[top_idx]))
-                    top_idx[worst_pos] = yi
-                top_idx.sort()
-                x_list.append(mat[top_idx].astype(np.float32))
+        y_in_top = np.full(n, -1, dtype=np.int32)
+        z_true_tail = np.zeros(n, dtype=np.float64)
+        z_tail_lse = np.full(n, -1e9, dtype=np.float64)
+        for i, (mat, yi) in enumerate(samples):
+            mat_eff = (mat * km_f32[None, :]) if km_f32 is not None else mat
+            z0: Any = mat_eff.astype(np.float64) @ w_init
+            k_tot = len(z0)
+            if 0 < top_k_rerank < k_tot:
+                order = np.argsort(-z0, kind="mergesort")
+                top_idx = order[:top_k_rerank]
+                tail_idx = order[top_k_rerank:]
+                zt = z0[tail_idx]
+                mt = float(np.max(zt))
+                z_tail_lse[i] = mt + math.log(float(np.sum(np.exp(zt - mt))))
+                pos = np.where(top_idx == yi)[0]
+                if len(pos) > 0:
+                    y_in_top[i] = int(pos[0])
+                else:
+                    z_true_tail[i] = float(z0[yi])
+                x_list.append(mat_eff[top_idx].astype(np.float32))
                 z_list.append(z0[top_idx])
-                y_local.append(int(np.searchsorted(top_idx, yi)))
                 lens.append(len(top_idx))
             else:
-                x_list.append(mat.astype(np.float32))
+                y_in_top[i] = yi
+                x_list.append(mat_eff.astype(np.float32))
                 z_list.append(z0)
-                y_local.append(yi)
-                lens.append(len(z0))
+                lens.append(k_tot)
         lens_arr = np.asarray(lens, dtype=np.int32)
         max_k = int(lens_arr.max())
         x_all = np.vstack(x_list)
         z_init = np.concatenate(z_list)
         offsets = np.zeros(n + 1, dtype=np.int32)
         np.cumsum(lens_arr, out=offsets[1:])
-        y_idx = np.asarray(y_local, dtype=np.int32)
         y_bin = np.zeros(len(x_all), dtype=np.float64)
-        y_bin[offsets[:-1] + y_idx] = 1.0
+        for i in range(n):
+            if y_in_top[i] >= 0:
+                y_bin[offsets[i] + y_in_top[i]] = 1.0
         pad_mask = np.full((n, max_k), -1e9, dtype=np.float64)
         flat_rows = np.empty(len(x_all), dtype=np.int32)
         flat_cols = np.empty(len(x_all), dtype=np.int32)
@@ -214,9 +231,23 @@ def _fit_policy_residual_gbdt(
             pad_mask[i, : b - a] = 0.0
             flat_rows[a:b] = i
             flat_cols[a:b] = np.arange(b - a, dtype=np.int32)
-        return x_all, z_init, y_idx, y_bin, n, max_k, pad_mask, flat_rows, flat_cols
+        return (
+            x_all,
+            z_init,
+            y_in_top,
+            y_bin,
+            z_true_tail,
+            z_tail_lse,
+            n,
+            max_k,
+            pad_mask,
+            flat_rows,
+            flat_cols,
+        )
 
-    x_tr, z_tr0, y_tr_i, y_tr_b, n_tr, _mk_tr, mask_tr, r_tr, c_tr = _pack_gbdt(train_samples)
+    x_tr, z_tr0, y_tr_i, y_tr_b, z_tr_tt, z_tr_tail, n_tr, _mk_tr, mask_tr, r_tr, c_tr = _pack_gbdt(
+        train_samples
+    )
     row_ar_tr = np.arange(n_tr)
 
     edges_list: list[Any] = []
@@ -235,37 +266,64 @@ def _fit_policy_residual_gbdt(
         b_tr_t[d] = np.searchsorted(qs, col, side="right").astype(np.uint8)
     nb_list = [len(q) + 1 for q in edges_list]
     max_nb = max(2, max(nb_list))
-    b_off = b_tr_t.astype(np.int32) + (np.arange(dim, dtype=np.int32) * max_nb)[:, None]
-    tot_bins = dim * max_nb
+    b_tr_intp: Any = b_tr_t.astype(np.intp)
     valid_bin_mask = np.zeros((dim, max_nb - 1), dtype=bool)
+    active_dims: list[int] = []
     for f in range(dim):
-        if nb_list[f] > 1:
+        if nb_list[f] > 1 and (km_f32 is None or float(km_f32[f]) > 0.0):
             valid_bin_mask[f, : nb_list[f] - 1] = True
+            active_dims.append(f)
+    root_cnt: Any = np.zeros((dim, max_nb), dtype=np.int64)
+    for d in active_dims:
+        root_cnt[d] = np.bincount(b_tr_intp[d], minlength=max_nb)
 
     def _eval_vec(
         logits_flat: Any,
-        pad_mask: Any,
+        work_mat: Any,
         f_r: Any,
         f_c: Any,
-        y_idx: Any,
+        y_top: Any,
+        z_tt: Any,
+        z_tail: Any,
         row_ar: Any,
     ) -> tuple[Any, float]:
-        mat = pad_mask.copy()
-        mat[f_r, f_c] = logits_flat
-        mx = mat.max(axis=1, keepdims=True)
-        ex = np.exp(mat - mx)
-        probs_mat = ex / ex.sum(axis=1, keepdims=True)
-        p_true = np.maximum(1e-6, probs_mat[row_ar, y_idx])
-        return probs_mat[f_r, f_c], float(-np.mean(np.log(p_true)))
+        work_mat[f_r, f_c] = logits_flat
+        mx_top = work_mat.max(axis=1)
+        mx = np.maximum(mx_top, z_tail)
+        ex_top = np.exp(work_mat - mx[:, None])
+        ex_tail = np.exp(z_tail - mx)
+        denom = ex_top.sum(axis=1) + ex_tail
+        probs_mat = ex_top / denom[:, None]
+        in_m = y_top >= 0
+        nll_vec = np.empty(len(row_ar), dtype=np.float64)
+        if in_m.any():
+            p_in = np.maximum(1e-6, probs_mat[row_ar[in_m], y_top[in_m]])
+            nll_vec[in_m] = -np.log(p_in)
+        if (~in_m).any():
+            log_denom = mx[~in_m] + np.log(np.maximum(1e-12, denom[~in_m]))
+            p_out = np.maximum(1e-6, np.exp(np.clip(z_tt[~in_m] - log_denom, -20.0, 0.0)))
+            nll_vec[~in_m] = -np.log(p_out)
+        return probs_mat[f_r, f_c], float(np.mean(nll_vec))
 
-    def _compute_hists(idxs: Any, g: Any, h: Any) -> tuple[Any, Any, Any]:
-        n_s = len(idxs)
-        flat_b = b_off[:, idxs].ravel()
-        g_rep = np.broadcast_to(g[idxs], (dim, n_s)).ravel()
-        h_rep = np.broadcast_to(h[idxs], (dim, n_s)).ravel()
-        cnt = np.bincount(flat_b, minlength=tot_bins).reshape(dim, max_nb)
-        gs = np.bincount(flat_b, weights=g_rep, minlength=tot_bins).reshape(dim, max_nb)
-        hs = np.bincount(flat_b, weights=h_rep, minlength=tot_bins).reshape(dim, max_nb)
+    def _compute_hists(
+        idxs: Any, g: Any, h: Any, *, is_root: bool = False
+    ) -> tuple[Any, Any, Any]:
+        gs = np.zeros((dim, max_nb), dtype=np.float64)
+        hs = np.zeros((dim, max_nb), dtype=np.float64)
+        if is_root:
+            for d in active_dims:
+                bd = b_tr_intp[d]
+                gs[d] = np.bincount(bd, weights=g, minlength=max_nb)
+                hs[d] = np.bincount(bd, weights=h, minlength=max_nb)
+            return root_cnt, gs, hs
+        cnt = np.zeros((dim, max_nb), dtype=np.int64)
+        g_sub = g[idxs]
+        h_sub = h[idxs]
+        for d in active_dims:
+            bd = b_tr_intp[d, idxs]
+            cnt[d] = np.bincount(bd, minlength=max_nb)
+            gs[d] = np.bincount(bd, weights=g_sub, minlength=max_nb)
+            hs[d] = np.bincount(bd, weights=h_sub, minlength=max_nb)
         return cnt, gs, hs
 
     def _sub_hists(
@@ -283,7 +341,7 @@ def _fit_policy_residual_gbdt(
         n_sub = len(idxs)
         g_sum = float(g[idxs].sum())
         h_sum = float(h[idxs].sum())
-        leaf_val = round(-g_sum / (h_sum + l2), 4)
+        leaf_val = round(-g_sum / (h_sum + l2), 3)
         if depth >= max_depth or n_sub < 2 * min_leaf:
             return leaf_val
         base_gain = (g_sum * g_sum) / (h_sum + l2)
@@ -302,13 +360,13 @@ def _fit_policy_residual_gbdt(
         best_f, best_b = divmod(flat_best, max_nb - 1)
         if float(gains[best_f, best_b]) <= 1e-4:
             return leaf_val
-        thr = round(float(edges_list[best_f][best_b]), 4)
+        thr = round(float(edges_list[best_f][best_b]), 3)
         left_m = b_tr_t[best_f, idxs] <= best_b
         l_idxs = idxs[left_m]
         r_idxs = idxs[~left_m]
         if depth + 1 >= max_depth:
-            l_val = round(-float(g[l_idxs].sum()) / (float(h[l_idxs].sum()) + l2), 4)
-            r_val = round(-float(g[r_idxs].sum()) / (float(h[r_idxs].sum()) + l2), 4)
+            l_val = round(-float(g[l_idxs].sum()) / (float(h[l_idxs].sum()) + l2), 3)
+            r_val = round(-float(g[r_idxs].sum()) / (float(h[r_idxs].sum()) + l2), 3)
             return [best_f, thr, l_val, r_val]
         if len(l_idxs) <= len(r_idxs):
             l_h = _compute_hists(l_idxs, g, h)
@@ -328,22 +386,28 @@ def _fit_policy_residual_gbdt(
     trees: list[Any] = []
 
     if val_samples:
-        x_va, z_va0, y_va_i, _y_va_b, n_va, _mk_va, mask_va, r_va, c_va = _pack_gbdt(val_samples)
+        x_va, z_va0, y_va_i, _y_va_b, z_va_tt, z_va_tail, n_va, _mk_va, mask_va, r_va, c_va = (
+            _pack_gbdt(val_samples)
+        )
         row_ar_va = np.arange(n_va)
         va_logits = z_va0.copy()
-        _, ll_0 = _eval_vec(va_logits, mask_va, r_va, c_va, y_va_i, row_ar_va)
+        _, ll_0 = _eval_vec(va_logits, mask_va, r_va, c_va, y_va_i, z_va_tt, z_va_tail, row_ar_va)
         best_va_ll = ll_0
         best_n = 0
         no_imp = 0
         for _ in range(n_trees):
-            p_tr, _ = _eval_vec(tr_logits, mask_tr, r_tr, c_tr, y_tr_i, row_ar_tr)
+            p_tr, _ = _eval_vec(
+                tr_logits, mask_tr, r_tr, c_tr, y_tr_i, z_tr_tt, z_tr_tail, row_ar_tr
+            )
             g = p_tr - y_tr_b
             h = np.maximum(1e-4, p_tr * (1.0 - p_tr))
-            tree = _build_node(all_idx, g, h, 0, _compute_hists(all_idx, g, h))
+            tree = _build_node(all_idx, g, h, 0, _compute_hists(all_idx, g, h, is_root=True))
             tr_logits += lr * _pred_compact_tree_matrix(tree, x_tr)
             va_logits += lr * _pred_compact_tree_matrix(tree, x_va)
             trees.append(tree)
-            _, va_ll = _eval_vec(va_logits, mask_va, r_va, c_va, y_va_i, row_ar_va)
+            _, va_ll = _eval_vec(
+                va_logits, mask_va, r_va, c_va, y_va_i, z_va_tt, z_va_tail, row_ar_va
+            )
             if va_ll < best_va_ll - 1e-4:
                 best_va_ll = va_ll
                 best_n = len(trees)
@@ -356,10 +420,10 @@ def _fit_policy_residual_gbdt(
 
     # Fixed-count refit (no validation overhead)
     for _ in range(n_trees):
-        p_tr, _ = _eval_vec(tr_logits, mask_tr, r_tr, c_tr, y_tr_i, row_ar_tr)
+        p_tr, _ = _eval_vec(tr_logits, mask_tr, r_tr, c_tr, y_tr_i, z_tr_tt, z_tr_tail, row_ar_tr)
         g = p_tr - y_tr_b
         h = np.maximum(1e-4, p_tr * (1.0 - p_tr))
-        tree = _build_node(all_idx, g, h, 0, _compute_hists(all_idx, g, h))
+        tree = _build_node(all_idx, g, h, 0, _compute_hists(all_idx, g, h, is_root=True))
         tr_logits += lr * _pred_compact_tree_matrix(tree, x_tr)
         trees.append(tree)
     return trees, len(trees), 0.0, 0.0
@@ -744,8 +808,14 @@ def _run_causal_feature_ablation(
     ablation_groups: tuple[tuple[str, str, set[str]], ...] = (
         (
             "open_role_propagation",
-            "Open-Role Constraint Propagation",
-            {"pick_role_log_w", "ban2_role_log_w"},
+            "Open-Role Constraint & Meta Depletion",
+            {
+                "pick_role_log_w",
+                "ban2_role_log_w",
+                "pick_role_meta_share_w",
+                "ban1_role_meta_share_w",
+                "ban2_role_meta_share_w",
+            },
         ),
         (
             "player_comfort_form",
@@ -756,17 +826,20 @@ def _run_causal_feature_ablation(
                 "pick_comfort_x_meta_w",
                 "pick_hot_w",
                 "pick_owner_pool_share_w",
+                "pick_fearless_comfort_w",
                 "ban1_target_lin_w",
                 "ban1_target_log_w",
                 "ban1_target_x_meta_w",
                 "ban1_target_hot_w",
                 "ban1_fp_self_protect_w",
                 "ban1_owner_pool_share_w",
+                "ban1_fearless_comfort_w",
                 "ban2_target_lin_w",
                 "ban2_target_log_w",
                 "ban2_target_x_meta_w",
                 "ban2_target_hot_w",
                 "ban2_owner_pool_share_w",
+                "ban2_fearless_comfort_w",
             },
         ),
         (
@@ -779,17 +852,20 @@ def _run_causal_feature_ablation(
                 "pick_meta_pres_log_w",
                 "pick_fp1_meta_log_w",
                 "pick_early_fp1_log_w",
+                "pick_role_meta_share_w",
                 "ban1_meta_ban_lin_w",
                 "ban1_meta_ban_log_w",
                 "ban1_meta_pres_lin_w",
                 "ban1_meta_pres_log_w",
                 "ban1_sp_fp1_op_w",
                 "ban1_sp_fp1_log_w",
+                "ban1_role_meta_share_w",
                 "ban2_meta_pick_lin_w",
                 "ban2_meta_pick_log_w",
                 "ban2_meta_ban_lin_w",
                 "ban2_meta_ban_log_w",
                 "ban2_meta_pres_log_w",
+                "ban2_role_meta_share_w",
             },
         ),
         (
@@ -849,15 +925,21 @@ def _run_causal_feature_ablation(
         return feature_ablation_2026
 
     packed_ab_train: dict[str, tuple[Any, Any, Any, int, int, int]] = {}
+    raw_ab_train: dict[str, list[tuple[np.ndarray, int]]] = {}
     for bkey, _fnames in bucket_spec_ab:
         tr_comb = fit_pool_pre_val[bkey] + fit_pool_val_h2[bkey]
         if len(tr_comb) >= 120:
             packed_ab_train[bkey] = _pack_fista_batch(tr_comb)
+            raw_ab_train[bkey] = tr_comb
 
     inv_t_ab = 1.0 / max(1e-6, temp_2026_eval)
     gbdt_lr = float((gbdt_holdout_2026 or {}).get("lr", 0.08))
     gbdt_topk = int((gbdt_holdout_2026 or {}).get("top_k", 40))
-    for grp_id, grp_label, drop_feats_raw in ablation_groups:
+
+    def _eval_ablation_group(
+        spec: tuple[str, str, set[str]],
+    ) -> Optional[dict[str, Any]]:
+        grp_id, grp_label, drop_feats_raw = spec
         drop_feats = set(drop_feats_raw)
         for df in drop_feats_raw:
             if df.startswith("pick_"):
@@ -887,9 +969,26 @@ def _run_causal_feature_ablation(
                     ],
                     dtype=np.float64,
                 )
-            b_trees = (gbdt_holdout_2026 or {}).get(bkey) or []
+            orig_trees = (gbdt_holdout_2026 or {}).get(bkey) or []
+            if orig_trees and bkey in raw_ab_train:
+                ab_n_trees = min(8, len(orig_trees))
+                b_trees, _, _, _ = _fit_policy_residual_gbdt(
+                    raw_ab_train[bkey],
+                    None,
+                    w_init=w_ab,
+                    n_trees=ab_n_trees,
+                    max_depth=3,
+                    min_leaf=140,
+                    l2=30.0,
+                    lr=0.12,
+                    n_bins=8,
+                    top_k_rerank=gbdt_topk,
+                    keep_mask=keep_m,
+                )
+            else:
+                b_trees = []
             scored_batch = _apply_residual_gbdt_batch(
-                eval_rows, w_ab, b_trees, gbdt_lr, gbdt_topk, keep_mask=keep_m
+                eval_rows, w_ab, b_trees, 0.12 if b_trees else gbdt_lr, gbdt_topk, keep_mask=keep_m
             )
             for logits_raw, y_idx_e in scored_batch:
                 logits_e: Any = logits_raw * inv_t_ab
@@ -901,19 +1000,23 @@ def _run_causal_feature_ablation(
                     t5_hits += 1
                 ll_sum += -math.log(p_true_e)
                 n_tot += 1
-        if n_tot > 0:
-            ab_t5 = round(t5_hits / n_tot, 4)
-            ab_ll = round(ll_sum / n_tot, 4)
-            feature_ablation_2026.append(
-                {
-                    "id": grp_id,
-                    "label": grp_label,
-                    "top5": ab_t5,
-                    "delta_top5_pp": round((full_2026_top5 - ab_t5) * 100.0, 2),
-                    "logloss": ab_ll,
-                    "delta_logloss": round(ab_ll - full_2026_ll, 4),
-                }
-            )
+        if n_tot <= 0:
+            return None
+        ab_t5 = round(t5_hits / n_tot, 4)
+        ab_ll = round(ll_sum / n_tot, 4)
+        return {
+            "id": grp_id,
+            "label": grp_label,
+            "top5": ab_t5,
+            "delta_top5_pp": round((full_2026_top5 - ab_t5) * 100.0, 2),
+            "logloss": ab_ll,
+            "delta_logloss": round(ab_ll - full_2026_ll, 4),
+        }
+
+    with ThreadPoolExecutor(max_workers=min(5, len(ablation_groups))) as ex_ab:
+        for row_ab in ex_ab.map(_eval_ablation_group, ablation_groups):
+            if row_ab is not None:
+                feature_ablation_2026.append(row_ab)
     feature_ablation_2026.sort(key=lambda row: row["delta_top5_pp"], reverse=True)
     return feature_ablation_2026
 
@@ -1092,6 +1195,7 @@ def _summarize_outcome_slice(
     p_side_only_s: Any,
     p_boot_mean_s: Optional[Any] = None,
     series_ids_slice: Optional[list] = None,
+    p_pre_draft_s: Optional[Any] = None,
 ) -> dict[str, Any]:
     p_coin_s: Any = np.full_like(y_slice, 0.5)
 
@@ -1131,6 +1235,16 @@ def _summarize_outcome_slice(
         ),
         "paired_logloss_diff_method": "series_block_bootstrap_b2000",
     }
+    if p_pre_draft_s is not None:
+        pd_diffs = (_ll_per_game(p_full_s) - _ll_per_game(p_pre_draft_s)).tolist()
+        res["pre_draft_only_logloss"] = round(_ll(p_pre_draft_s), 4)
+        res["pre_draft_only_brier"] = round(_brier(p_pre_draft_s), 4)
+        res["pre_draft_only_accuracy"] = round(
+            float(np.mean((p_pre_draft_s >= 0.5) == (y_slice >= 0.5))), 4
+        )
+        res["paired_vs_predraft_ci95"] = _series_block_bootstrap_ci_95(
+            pd_diffs, series_ids_slice, n_boot=2000, seed=42
+        )
     if p_boot_mean_s is not None:
         res["bootstrap_ensemble_logloss"] = round(_ll(p_boot_mean_s), 4)
         res["bootstrap_ensemble_brier"] = round(_brier(p_boot_mean_s), 4)
@@ -1174,6 +1288,11 @@ def _fit_outcome_win_model(
     s_tr = series_train if (series_train and len(series_train) == len(y_tr)) else [f"tr_{i}" for i in range(len(y_tr))]
     s_te = series_test if (series_test and len(series_test) == len(y_te)) else [f"te_{i}" for i in range(len(y_te))]
 
+    # Pre-draft-only feature indices (zero champions!):
+    # elo_diff_400(0), map_side_blue(1), first_pick_order(2), recent_form_wr(9),
+    # player_elo_diff(12), whr_team_diff(13), srs_gd14_diff(14)
+    pre_draft_cols = [0, 1, 2, 9, 12, 13, 14]
+
     # Strictly causal 2025-H2 validation readout (fitted ONLY on 2025-H1, zero 2026 data)
     if x_train_h1 and y_train_h1 and x_val_h2 and y_val_h2 and len(y_train_h1) >= 100 and len(y_val_h2) >= 50:
         xh1: Any = np.asarray(x_train_h1, dtype=np.float64)
@@ -1181,17 +1300,22 @@ def _fit_outcome_win_model(
         xh2: Any = np.asarray(x_val_h2, dtype=np.float64)
         yh2: Any = np.asarray(y_val_h2, dtype=np.float64)
         w_h1_full: Any = _fit_nonneg_symmetric_l2_logistic(xh1, yh1, l2_reg=25.0)
+        w_h1_pd: Any = _fit_nonneg_symmetric_l2_logistic(xh1[:, pre_draft_cols], yh1, l2_reg=25.0)
         w_h1_es: Any = _fit_nonneg_symmetric_l2_logistic(xh1[:, :3], yh1, l2_reg=25.0)
         w_h1_side: Any = _fit_nonneg_symmetric_l2_logistic(xh1[:, 1:2], yh1, l2_reg=15.0)
         p_h2_full: Any = 1.0 / (1.0 + np.exp(-np.clip(xh2 @ w_h1_full, -20.0, 20.0)))
+        p_h2_pd: Any = 1.0 / (1.0 + np.exp(-np.clip(xh2[:, pre_draft_cols] @ w_h1_pd, -20.0, 20.0)))
         p_h2_es: Any = 1.0 / (1.0 + np.exp(-np.clip(xh2[:, :3] @ w_h1_es, -20.0, 20.0)))
         p_h2_side: Any = 1.0 / (1.0 + np.exp(-np.clip(xh2[:, 1:2] @ w_h1_side, -20.0, 20.0)))
-        val_2025_h2_eval = _summarize_outcome_slice(yh2, p_h2_full, p_h2_es, p_h2_side)
+        val_2025_h2_eval = _summarize_outcome_slice(
+            yh2, p_h2_full, p_h2_es, p_h2_side, p_pre_draft_s=p_h2_pd
+        )
         val_2025_h2_eval["train_games_2025_h1"] = int(len(yh1))
         val_2025_h2_eval["val_games_2025_h2"] = int(len(yh2))
 
     # Blind 2026 holdout evaluation (strictly fitted on pre-2026 training set only!)
     w_pre26: Any = _fit_nonneg_symmetric_l2_logistic(x_tr, y_tr, l2_reg=25.0)
+    w_pd_pre26: Any = _fit_nonneg_symmetric_l2_logistic(x_tr[:, pre_draft_cols], y_tr, l2_reg=25.0)
     w_elo_side: Any = _fit_nonneg_symmetric_l2_logistic(x_tr[:, :3], y_tr, l2_reg=25.0)
     w_side_only: Any = _fit_nonneg_symmetric_l2_logistic(x_tr[:, 1:2], y_tr, l2_reg=15.0)
     w_boot_pre26: Any = _fit_block_bootstrap_outcome_ensemble(
@@ -1200,16 +1324,19 @@ def _fit_outcome_win_model(
 
     p_full_list: list[float] = []
     p_full_rev_list: list[float] = []
+    p_pd_list: list[float] = []
     p_elo_side_list: list[float] = []
     p_boot_fwd_rows: list[np.ndarray] = []
     p_boot_rev_rows: list[np.ndarray] = []
     blue_w_run = blue_n_run = fp_w_run = fp_n_run = 0
     w_joint_pre26 = float(w_pre26[1] + w_pre26[2])
+    w_joint_pd_pre26 = float(w_pd_pre26[1] + w_pd_pre26[2])
     w_joint_elo_pre26 = float(w_elo_side[1] + w_elo_side[2])
     w_boot_joint_pre26: Any = w_boot_pre26[:, 1] + w_boot_pre26[:, 2]
 
     for i_te in range(len(y_te)):
         w_cur: Any = w_pre26.copy()
+        w_pd_cur: Any = w_pd_pre26.copy()
         w_base_cur: Any = w_elo_side.copy()
         w_boot_cur: Any = w_boot_pre26.copy()
         if blue_n_run >= 40:
@@ -1220,6 +1347,8 @@ def _fit_outcome_win_model(
             share_b = l_b / max(1e-6, l_b + l_f)
             w_cur[1] = w_joint_pre26 * share_b
             w_cur[2] = w_joint_pre26 * (1.0 - share_b)
+            w_pd_cur[1] = w_joint_pd_pre26 * share_b
+            w_pd_cur[2] = w_joint_pd_pre26 * (1.0 - share_b)
             w_base_cur[1] = w_joint_elo_pre26 * share_b
             w_base_cur[2] = w_joint_elo_pre26 * (1.0 - share_b)
             w_boot_cur[:, 1] = w_boot_joint_pre26 * share_b
@@ -1228,6 +1357,9 @@ def _fit_outcome_win_model(
         z_i = float(np.clip(x_te[i_te] @ w_cur, -20.0, 20.0))
         p_full_list.append(1.0 / (1.0 + math.exp(-z_i)))
         p_full_rev_list.append(1.0 / (1.0 + math.exp(z_i)))
+
+        z_pd_i = float(np.clip(x_te[i_te, pre_draft_cols] @ w_pd_cur, -20.0, 20.0))
+        p_pd_list.append(1.0 / (1.0 + math.exp(-z_pd_i)))
 
         z_base_i = float(np.clip(x_te[i_te, :3] @ w_base_cur, -20.0, 20.0))
         p_elo_side_list.append(1.0 / (1.0 + math.exp(-z_base_i)))
@@ -1246,6 +1378,7 @@ def _fit_outcome_win_model(
 
     p_full: Any = np.asarray(p_full_list, dtype=np.float64)
     p_full_rev: Any = np.asarray(p_full_rev_list, dtype=np.float64)
+    p_pre_draft: Any = np.asarray(p_pd_list, dtype=np.float64)
     max_sym_err = float(np.max(np.abs((p_full + p_full_rev) - 1.0)))
 
     p_boot_fwd: Any = np.asarray(p_boot_fwd_rows, dtype=np.float64)
@@ -1260,7 +1393,13 @@ def _fit_outcome_win_model(
     p_side_only: Any = 1.0 / (1.0 + np.exp(-np.clip(x_te[:, 1:2] @ w_side_only, -20.0, 20.0)))
 
     all_slice = _summarize_outcome_slice(
-        y_te, p_full, p_elo_side, p_side_only, p_boot_mean, series_ids_slice=s_te
+        y_te,
+        p_full,
+        p_elo_side,
+        p_side_only,
+        p_boot_mean,
+        series_ids_slice=s_te,
+        p_pre_draft_s=p_pre_draft,
     )
 
     tier1_slice: dict[str, Any] = {}
@@ -1275,6 +1414,7 @@ def _fit_outcome_win_model(
                 p_side_only[t1_mask],
                 p_boot_mean[t1_mask],
                 series_ids_slice=s_te_t1,
+                p_pre_draft_s=p_pre_draft[t1_mask],
             )
 
     # Fit deployed production weights & deployed B=24 series-block bootstrap ensemble on all games.
@@ -1312,6 +1452,10 @@ def _fit_outcome_win_model(
         "elo_plus_first_selection_logloss": all_slice["elo_plus_first_selection_logloss"],
         "elo_plus_first_selection_brier": all_slice["elo_plus_first_selection_brier"],
         "elo_plus_first_selection_accuracy": all_slice["elo_plus_first_selection_accuracy"],
+        "pre_draft_only_logloss": all_slice.get("pre_draft_only_logloss"),
+        "pre_draft_only_brier": all_slice.get("pre_draft_only_brier"),
+        "pre_draft_only_accuracy": all_slice.get("pre_draft_only_accuracy"),
+        "paired_vs_predraft_ci95": all_slice.get("paired_vs_predraft_ci95"),
         "draftedge_full_logloss": all_slice["draftedge_full_logloss"],
         "draftedge_full_brier": all_slice["draftedge_full_brier"],
         "draftedge_holdout_accuracy": all_slice["draftedge_holdout_accuracy"],

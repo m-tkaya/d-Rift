@@ -259,6 +259,7 @@ def test_mcp_predict_draft_turn_exact_40_of_40_golden_parity(mcp_server: DRiftMc
                         "opp_team": vec["opp_team_id"],
                         "action_type": vec["action_type"],
                         "seq_num": vec["seq_num"],
+                        "game_number": vec.get("game_number", 1),
                         "our_picks": vec["our_picks"],
                         "opp_picks": vec["opp_picks"],
                         "our_bans": vec["our_bans"],
@@ -968,6 +969,53 @@ def test_mcp_v2_tools_rofs_patch_outcome_lint_and_strict_protocol(
         check=False,
     )
     assert bad_cli.returncode == 2
+
+
+def test_mcp_zero_centered_tempo_fp1_and_prooflab_dsl_validity(mcp_server: DRiftMcpServer) -> None:
+    # 1. Single-pick FP1 (1v0) MUST NOT inject a fake +7pp tempo_harmony jump (exact -1.0621 centering)
+    fp1_out = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 720,
+            "method": "tools/call",
+            "params": {
+                "name": "evaluate_draft_outcome",
+                "arguments": {
+                    "our_team": "c9",
+                    "opponent_team": "lyon",
+                    "our_map_side": "blue",
+                    "our_is_first_pick": True,
+                    "our_picks": ["Orianna"],
+                    "opp_picks": [],
+                },
+            },
+        }
+    )
+    assert fp1_out is not None and fp1_out["result"]["isError"] is False
+    sc = fp1_out["result"]["structuredContent"]
+    assert abs(sc["net_draft_edge_pp"]) < 3.0, f"Fake FP1 tempo jump detected: {sc}"
+
+    # 2. Exact `.drift` sample displayed on ProofLab parses & passes lint_bo5_plan with 0 errors
+    prooflab_dsl = (
+        "# d-Rift Hard Fearless Bo5 Coach Pack (.drift DSL)\n"
+        "match Cloud9 Kia vs LYON\n"
+        "game 1: top K'Sante | jgl Jarvan IV | mid Orianna | bot Ezreal | sup Karma\n"
+        "opp  1: top Rumble | jgl Vi | mid Ryze | bot Varus | sup Nautilus\n"
+        "game 2: top Gnar | jgl Sejuani | mid Azir | bot Corki | sup Alistar\n"
+        "opp  2: top Ambessa | jgl Xin Zhao | mid Taliyah | bot Kai'Sa | sup Rell\n"
+    )
+    lint_ok = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 721,
+            "method": "tools/call",
+            "params": {"name": "lint_bo5_plan", "arguments": {"drift_dsl": prooflab_dsl}},
+        }
+    )
+    assert lint_ok is not None and lint_ok["result"]["isError"] is False
+    errs = [i for i in lint_ok["result"]["structuredContent"]["issues"] if i.get("severity") == "error"]
+    assert errs == [], errs
+
 
 
 

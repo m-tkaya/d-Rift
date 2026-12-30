@@ -1187,13 +1187,22 @@ export function ScoutingWorkspace({
                             </span>
                           )}
                         </div>
-                        {rg.our_picks && rg.our_picks.length > 0 && (
-                          <div className="flex items-center gap-1" title={`${ourTeam.team_name} draft`}>
-                            {rg.our_picks.slice(0, 5).map((ch) => (
-                              <ChampAvatar key={ch} name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" className="!w-5 !h-5" />
-                            ))}
-                          </div>
-                        )}
+                        {(() => {
+                          const focusPicks = viewingOpp
+                            ? (rg.opp_picks && rg.opp_picks.length > 0 ? rg.opp_picks : rg.our_picks)
+                            : rg.our_picks;
+                          const picksOwner =
+                            viewingOpp && rg.opp_picks && rg.opp_picks.length > 0
+                              ? focusName
+                              : ourTeam.team_name;
+                          return focusPicks && focusPicks.length > 0 ? (
+                            <div className="flex items-center gap-1" title={`${picksOwner} draft`}>
+                              {focusPicks.slice(0, 5).map((ch) => (
+                                <ChampAvatar key={ch} name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" className="!w-5 !h-5" />
+                              ))}
+                            </div>
+                          ) : null;
+                        })()}
                       </button>
                       );
                     })}
@@ -1611,7 +1620,7 @@ export function ScoutingWorkspace({
                 title={
                   eraScope === "all_time"
                     ? "All-Time Side × Pick Order Matrix"
-                    : (compareMode ? ourTeam : focusedTeam).has_2026
+                    : focusedTeam.has_2026
                       ? t(locale, "side_order_matrix_heading")
                       : "2025 Side Matrix (Blue vs. Red)"
                 }

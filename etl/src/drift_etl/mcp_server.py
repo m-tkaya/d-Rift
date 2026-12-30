@@ -29,6 +29,7 @@ from .policy_core import (
     POLICY_WEIGHTS,
     apply_residual_gbdt_to_logits,
     compute_owner_remaining_pool_share,
+    compute_role_avail_meta_share,
     infer_open_roles_distribution,
     log_sub,
 )
@@ -342,6 +343,7 @@ class DRiftMcpServer:
                         "opp_team": {"type": "string", "description": "Opponent team ID or name."},
                         "action_type": {"type": "string", "enum": ["ban", "pick"]},
                         "seq_num": {"type": "integer", "minimum": 1, "maximum": 20},
+                        "game_number": {"type": "integer", "minimum": 1, "maximum": 5, "default": 1, "description": "Series game number (1..5) for Hard Fearless scaling."},
                         "our_picks": {"type": "array", "items": {"type": "string"}, "default": []},
                         "opp_picks": {"type": "array", "items": {"type": "string"}, "default": []},
                         "our_bans": {"type": "array", "items": {"type": "string"}, "default": []},
@@ -538,11 +540,13 @@ class DRiftMcpServer:
         prior_series_bans_opp: Optional[set] = None,
         acting_pids: Optional[list] = None,
         opp_pids: Optional[list] = None,
+        game_number: int = 1,
     ) -> tuple[dict[str, float], dict[str, float], dict[str, float], dict[str, float]]:
         mdl = self.store.draft_model
         pw = mdl.get("policy_weights") or POLICY_WEIGHTS
         champs_map = mdl["champions"]
         role_probs = {cn: cm["role_probs"] for cn, cm in champs_map.items()}
+        meta_pres = {cn: float(cm.get("patch_presence", 0.0)) for cn, cm in champs_map.items()}
         our_open = infer_open_roles_distribution(our_picks, role_probs)
         opp_open = infer_open_roles_distribution(opp_picks, role_probs)
 
@@ -552,6 +556,13 @@ class DRiftMcpServer:
         avail_set = set(avail_champs)
         our_owner_share = compute_owner_remaining_pool_share(our_per_player, avail_set)
         opp_owner_share = compute_owner_remaining_pool_share(opp_per_player, avail_set)
+        role_meta_share = compute_role_avail_meta_share(
+            avail_champs,
+            our_open if action_type == "pick" else opp_open,
+            role_probs,
+            meta_pres,
+        )
+        g_norm = min(1.0, max(0.0, float(game_number - 1) / 4.0))
 
         hab_all = mdl.get("team_habits") or {}
         act_hab = hab_all.get(str(acting_team["team_id"])) or {}
@@ -706,6 +717,8 @@ class DRiftMcpServer:
                     c_anti_sidelane,
                     open_r,
                     own_sh,
+                    role_meta_share.get(cn, 0.0),
+                    g_norm * log_sub(oa, 20.0),
                 ]
                 feat_rows.append(f_row)
                 base_logits.append(
@@ -737,6 +750,8 @@ class DRiftMcpServer:
                     + _wp("anti_sidelane_w") * f_row[25]
                     + _wp("team_open_rate_w") * f_row[26]
                     + _wp("owner_pool_share_w") * f_row[27]
+                    + _wp("role_meta_share_w") * f_row[28]
+                    + _wp("fearless_comfort_w") * f_row[29]
                 )
             elif seq_num <= 6:
                 ea = opp_aff.get(cn, 0.0)
@@ -768,6 +783,8 @@ class DRiftMcpServer:
                     log_sub(float(opp_open_picks.get(cn, 0.0)), 15.0),
                     log_sub(opp_owner_share.get(cn, 0.0), 10.0),
                     is_rep,
+                    role_meta_share.get(cn, 0.0),
+                    g_norm * log_sub(ea, 20.0),
                 ]
                 feat_rows.append(f_row)
                 base_logits.append(
@@ -792,6 +809,8 @@ class DRiftMcpServer:
                     + _w("ban1_opp_open_rate_w") * f_row[18]
                     + _w("ban1_owner_pool_share_w") * f_row[19]
                     + _w("ban1_series_ban_recency_w") * f_row[20]
+                    + _w("ban1_role_meta_share_w") * f_row[21]
+                    + _w("ban1_fearless_comfort_w") * f_row[22]
                 )
             else:
                 opp_role_fit = sum(float(rp.get(rl, 0.0)) * opp_open[rl] for rl in ROLES)
@@ -824,6 +843,8 @@ class DRiftMcpServer:
                     log_sub(float(opp_open_picks.get(cn, 0.0)), 15.0),
                     log_sub(opp_owner_share.get(cn, 0.0), 10.0),
                     is_rep,
+                    role_meta_share.get(cn, 0.0),
+                    g_norm * log_sub(ea, 20.0),
                 ]
                 feat_rows.append(f_row)
                 base_logits.append(
@@ -846,6 +867,8 @@ class DRiftMcpServer:
                     + _w("ban2_opp_open_rate_w") * f_row[16]
                     + _w("ban2_owner_pool_share_w") * f_row[17]
                     + _w("ban2_series_ban_recency_w") * f_row[18]
+                    + _w("ban2_role_meta_share_w") * f_row[19]
+                    + _w("ban2_fearless_comfort_w") * f_row[20]
                 )
 
         gbdt = mdl.get("policy_residual_gbdt")
@@ -1238,6 +1261,9 @@ class DRiftMcpServer:
         if raw_top_k < 1 or raw_top_k > 15:
             raise ValueError("top_k must be between 1 and 15.")
         top_k = raw_top_k
+        game_number = _parse_int_arg(args.get("game_number"), "game_number", default=1)
+        if not (1 <= game_number <= 5):
+            raise ValueError("game_number must be between 1 and 5.")
 
         unavailable = set(our_picks + opp_picks + our_bans + opp_bans + burned)
         raw_scores, probs, our_open, opp_open = self._score_slot_exact(
@@ -1253,6 +1279,7 @@ class DRiftMcpServer:
             prior_series_bans_opp=prior_bans_opp,
             acting_pids=acting_pids,
             opp_pids=opp_pids,
+            game_number=game_number,
         )
         ranked = sorted(raw_scores.items(), key=lambda kv: (-kv[1], kv[0]))[:top_k]
 
@@ -1290,6 +1317,7 @@ class DRiftMcpServer:
                         prior_series_bans_opp=prior_bans,
                         acting_pids=opp_pids,
                         opp_pids=acting_pids,
+                        game_number=game_number,
                     )
                     p_slot = min(0.85, max(0.0, opp_probs.get(top_champ, 0.0)))
                     survival *= 1.0 - p_slot
@@ -1686,7 +1714,11 @@ class DRiftMcpServer:
             if cnt == 0:
                 return 0.0
             clash = 0.35 if (e_only >= 2 and l_only >= 2) else 0.0
-            return ((e_sum / cnt) * 0.25 + (s_sum / cnt) * 0.25 - clash) * min(1.0, cnt / 5.0)
+            # Exact zero-centered parity with fista_core._comp_tempo_harmony_score & TS computeCompTempoHarmony
+            neutral_tempo_harmony = 1.0621
+            return (
+                ((e_sum / cnt) * 0.25 + (s_sum / cnt) * 0.25 - neutral_tempo_harmony) - clash
+            ) * min(1.0, cnt / 5.0)
 
         def _champ_resid(picks: list[str]) -> float:
             return sum(float((champs.get(ch) or {}).get("elo_adj_edge", 0.0)) for ch in picks)

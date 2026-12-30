@@ -915,7 +915,8 @@ def build_all_bundles(
             "logistic_weights": model_bundle["logistic_weights"],
             "outcome_bootstrap": model_bundle["outcome_bootstrap"],
             "outcome_priors": model_bundle["outcome_priors"],
-            "early_macro_weights": {
+            "early_macro_weights": early_macro_bt.get("deploy_weights")
+            or {
                 m_key: m_val.get("weights", {})
                 for m_key, m_val in (early_macro_bt.get("holdout_2026") or {}).items()
                 if isinstance(m_val, dict) and isinstance(m_val.get("weights"), dict)

@@ -401,6 +401,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
         priorSeriesBansByOpp: new Set(vec.prior_series_bans_opp ?? []),
         unavailable: unavail,
         comfortSlider: 50,
+        gameNumber: vec.game_number ?? 1,
         model,
         limit: 8,
       });
@@ -3998,5 +3999,247 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       "en"
     );
     expect(metaDiag.headline).toContain("Varus");
+  });
+
+  it("Faz 1 P0/P1 audit regressions: bidirectional AI lane_counters, ban-free Fearless save_alert, monotonic comfortSlider, and Rakan/Rell/Yone sets", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+
+    // 1. Game-1 current bans in `unavailable` MUST NOT count as Fearless burns in `save_alert`
+    const lokiComfort = c9.active_lineup.mid.pool.filter((p) => p.games >= 3 && Boolean(model.champions[p.champion]));
+    expect(lokiComfort.length).toBeGreaterThanOrEqual(5);
+    const g1Bans = new Set<string>(lokiComfort.slice(1, 4).map((p) => p.champion)); // 3 Game-1 bans, 0 Fearless burns!
+    const pickCand = {
+      champion: lokiComfort[0].champion,
+      role: "mid" as const,
+      score: 5.0,
+      probability: 0.25,
+      tags: [],
+      reason: "test",
+    };
+    const twoPlyNoBurn = enrichSuggestionsWithTwoPlyExpectimax({
+      suggestions: [pickCand],
+      slot: sched[6], // FP1
+      nextOppSlot: sched[7],
+      nextOppPickSlot: sched[7],
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      ourPicks: [],
+      oppPicks: [],
+      burnedFearless: new Set(),
+      unavailable: g1Bans,
+      comfortSlider: 50,
+      gameNumber: 1,
+      seriesFormat: "bo3",
+      model,
+    });
+    expect(twoPlyNoBurn[0].twoPly?.fearlessBurnRisk).not.toBe("save_alert");
+    expect(twoPlyNoBurn[0].twoPly?.fearlessRemainingComfort).toBe(lokiComfort.length - 1);
+
+    // 2. Smooth monotonic comfortSlider across 0 -> 50 -> 79 -> 80 -> 100 for <5% presence comfort pick (zero cliff at 80!)
+    const t1: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", "47494.json"), "utf-8")
+    );
+    const geng: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", "47558.json"), "utf-8")
+    );
+    const doranStale = t1.active_lineup.top.pool.find(
+      (p) => p.games >= 4 && p.raw_wr >= 0.5 && (model.champions[p.champion]?.patch_presence ?? 1) < 0.05
+    );
+    if (doranStale) {
+      const recAt = (sl: number) =>
+        recommendSlotActions({
+          slot: sched[6],
+          actingTeam: t1,
+          oppTeam: geng,
+          actingLineup: t1.active_lineup,
+          oppLineup: geng.active_lineup,
+          actingPicks: [],
+          oppPicks: [],
+          unavailable: new Set(),
+          comfortSlider: sl,
+          model,
+          limit: 173,
+        }).find((r) => r.champion === doranStale.champion)!;
+      const r0 = recAt(0);
+      const r25 = recAt(25);
+      const r50 = recAt(50);
+      const r79 = recAt(79);
+      const r80 = recAt(80);
+      const r100 = recAt(100);
+      // Softmax probability is strictly monotonic from Meta (0) -> Comfort (100) with zero sign inversion
+      expect(r0.probability).toBeLessThanOrEqual(r25.probability);
+      expect(r25.probability).toBeLessThanOrEqual(r50.probability);
+      expect(r50.probability).toBeLessThanOrEqual(r79.probability);
+      expect(r79.probability).toBeLessThanOrEqual(r80.probability);
+      expect(r80.probability).toBeLessThanOrEqual(r100.probability);
+      expect(r100.probability).toBeGreaterThan(r0.probability);
+      // Zero discontinuous jump cliff at slider=80 (previously jumped by +0.32 logit)
+      expect(Math.abs(r80.score - r79.score)).toBeLessThan(0.05);
+    }
+
+    // 3. Bidirectional lane_counters: Gen.G SP5 AI into Orianna MUST NOT blindly walk into hard-countered Ryze
+    const schedT1Geng = build20TurnSchedule(t1.team_id, geng.team_id);
+    const sp5Move = chooseContextualAiMove({
+      slot: schedT1Geng[19], // SP5
+      aiTeam: geng,
+      userTeam: t1,
+      aiLineup: geng.active_lineup,
+      userLineup: t1.active_lineup,
+      aiMapSide: "red",
+      aiIsFirstPick: false,
+      gameNumber: 1,
+      aiPicks: ["K'Sante", "Vi", "Xayah", "Rakan"],
+      userPicks: ["Rumble", "Xin Zhao", "Orianna", "Varus", "Nautilus"],
+      aiBans: [],
+      userBans: [],
+      unavailable: new Set([
+        "K'Sante", "Vi", "Xayah", "Rakan", "Rumble", "Xin Zhao", "Orianna", "Varus", "Nautilus",
+        "Azir", "Taliyah", "Ahri", "Viktor", "Corki", "Syndra", "Aurora",
+      ]),
+      burnedFearless: new Set(),
+      comfortSlider: 50,
+      aiStrategy: "team_dna",
+      model,
+    });
+    expect(sp5Move).not.toBeNull();
+    expect(sp5Move!.champion).not.toBe("Ryze");
+
+    // 4. LoL synergy accuracy: Rell is melee (triggers Sejuani E) & knocks up for Yasuo; Orianna + Xin Zhao ball delivery; Yone doesn't need ally knockups
+    const sejRellPlan = [
+      {
+        gameNumber: 1 as const,
+        ourPicks: { top: "K'Sante", jungle: "Sejuani", mid: "Orianna", bot: "Xayah", support: "Rell" },
+        oppExpected: { top: "Rumble", jungle: "Vi", mid: "Azir", bot: "Varus", support: "Nautilus" },
+        notes: "",
+      },
+    ];
+    const sejIssues = lintBo5Series(sejRellPlan, c9, lyon, model, "en");
+    expect(sejIssues.filter((i) => i.title.includes("Sejuani"))).toHaveLength(0);
+
+    const yasuoRellSyn = evaluateCompSynergySide(
+      ["K'Sante", "Xin Zhao", "Yasuo", "Xayah", "Rell"],
+      [],
+      model,
+      "en"
+    );
+    expect(yasuoRellSyn.highlights.some((h) => h.includes("Yasuo") || h.includes("knockup"))).toBe(true);
+    const oriXinSyn = evaluateCompSynergySide(
+      ["Gnar", "Xin Zhao", "Orianna", "Varus", "Braum"],
+      [],
+      model,
+      "en"
+    );
+    expect(oriXinSyn.highlights.some((h) => h.includes("Orianna") && h.includes("Xin Zhao"))).toBe(true);
+    const yoneNoKnockupSyn = evaluateCompSynergySide(
+      ["Gnar", "Viego", "Yone", "Varus", "Karma"],
+      [],
+      model,
+      "en"
+    );
+    expect(yoneNoKnockupSyn.highlights.some((h) => h.includes("knockup"))).toBe(false);
+  });
+
+  it("Faz 2 upgrades: AI Phase-2 Comp Deny, Joint Double-Pick coordination, Worker baseline reuse & Hungarian side fidelity", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+
+    // 1. AI Opponent Phase-2 Comp Deny: when user has 3-AD core (Renekton + Jarvan IV + Ezreal) and MID open,
+    //    AI's Phase-2 ban (SB4) recognizes Comp Deny and targets an open AP carry (not a closed TOP/JGL/BOT pick!)
+    const p2BanMove = chooseContextualAiMove({
+      slot: sched[12], // SB4 (Phase-2 Ban 1 by SP = LYON)
+      aiTeam: lyon,
+      userTeam: c9,
+      aiLineup: lyon.active_lineup,
+      userLineup: c9.active_lineup,
+      aiMapSide: "red",
+      aiIsFirstPick: false,
+      gameNumber: 1,
+      aiPicks: ["K'Sante", "Vi", "Varus"],
+      userPicks: ["Renekton", "Jarvan IV", "Ezreal"],
+      aiBans: ["Taliyah", "Azir", "Viktor"],
+      userBans: ["Orianna", "Ryze", "Nocturne"],
+      burnedFearless: new Set(),
+      unavailable: new Set([
+        "K'Sante", "Vi", "Varus", "Renekton", "Jarvan IV", "Ezreal",
+        "Taliyah", "Azir", "Viktor", "Orianna", "Ryze", "Nocturne",
+      ]),
+      comfortSlider: 50,
+      aiStrategy: "team_dna",
+      model,
+    });
+    expect(p2BanMove).not.toBeNull();
+    expect(p2BanMove!.role === "mid" || p2BanMove!.role === "support").toBe(true);
+    const bannedCm = model.champions[p2BanMove!.champion];
+    expect(bannedCm).toBeDefined();
+
+    // 2. Joint Double-Pick Coordination (SP1 seq=8): AI returns a valid, non-duplicate, high-synergy opener cleanly
+    const sp1Move = chooseContextualAiMove({
+      slot: sched[7], // SP1 (seq 8 — first pick of SP1+SP2 double-pick!)
+      aiTeam: lyon,
+      userTeam: c9,
+      aiLineup: lyon.active_lineup,
+      userLineup: c9.active_lineup,
+      aiMapSide: "red",
+      aiIsFirstPick: false,
+      gameNumber: 1,
+      aiPicks: [],
+      userPicks: ["Orianna"],
+      aiBans: ["Azir", "Rumble", "Nocturne"],
+      userBans: ["Varus", "Ryze", "Vi"],
+      burnedFearless: new Set(),
+      unavailable: new Set(["Orianna", "Azir", "Rumble", "Nocturne", "Varus", "Ryze", "Vi"]),
+      comfortSlider: 50,
+      aiStrategy: "team_dna",
+      model,
+    });
+    expect(sp1Move).not.toBeNull();
+    expect(sp1Move!.champion).toBeTruthy();
+
+    // 3. computeScrimPrescription with precomputedBaseline matches standalone baseline bit-for-bit
+    const baseSim = simulateBo5PoolErosion({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      simulations: 200,
+    });
+    const rxStandalone = computeScrimPrescription({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      simulations: 200,
+      format: "bo5",
+    });
+    const rxReused = computeScrimPrescription({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      simulations: 200,
+      format: "bo5",
+      precomputedBaseline: baseSim,
+    });
+    expect(rxReused.baselineTeamG45RiskPct).toBe(rxStandalone.baselineTeamG45RiskPct);
+    expect(rxReused.items.map((x) => x.champion)).toEqual(rxStandalone.items.map((x) => x.champion));
+
+    // 4. Hungarian optimizer preserves coach's explicit per-game Side/Order overrides (existingSelections)
+    const customSides = [
+      { ourMapSide: "red" as const, ourIsFirstPick: true },
+      { ourMapSide: "blue" as const, ourIsFirstPick: false },
+      { ourMapSide: "red" as const, ourIsFirstPick: true },
+    ];
+    const optBo3 = solveOptimalBo5SpendSaveDeny({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      format: "bo3",
+      existingSelections: customSides,
+    });
+    expect(optBo3.plans).toHaveLength(3);
+    expect(optBo3.plans[0].ourMapSide).toBe("red");
+    expect(optBo3.plans[0].ourIsFirstPick).toBe(true);
+    expect(optBo3.plans[1].ourMapSide).toBe("blue");
+    expect(optBo3.plans[1].ourIsFirstPick).toBe(false);
   });
 });

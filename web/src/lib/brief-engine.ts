@@ -1203,18 +1203,30 @@ export function buildOpponentBrief({
       const remG5 = tightest.byGameRemaining[4] ?? tightest.totalComfort;
       const hitGame = Math.max(2, tightest.cliffGame ?? (remG4 <= 3 ? 4 : 5));
 
-      const sameLaneEdge = ourSameRole ? ourSameRole.totalComfort - tightest.totalComfort : 0;
+      const winlessComfort = (oppLineup[tightest.role]?.pool ?? []).filter(
+        (p) => p.games >= 3 && p.wins === 0
+      );
+      const winningComfortCount = Math.max(0, tightest.totalComfort - winlessComfort.length);
+      const displayComfortCount = winlessComfort.length > 0 ? winningComfortCount : tightest.totalComfort;
+      const winlessNote =
+        winlessComfort.length > 0
+          ? `; excl. 0W–${winlessComfort[0].games}L ${winlessComfort[0].champion}`
+          : "";
+      const pickWord = displayComfortCount === 1 ? "pick" : "picks";
+      const champWord = displayComfortCount === 1 ? "champ" : "champs";
+
+      const sameLaneEdge = ourSameRole ? ourSameRole.totalComfort - displayComfortCount : 0;
       const teamTrulyFavoredDeep =
         sameLaneEdge > 0 &&
         ourTotalComfort >= oppTotalComfort &&
-        (ourNarrowest?.totalComfort ?? 0) >= tightest.totalComfort;
+        (ourNarrowest?.totalComfort ?? 0) >= displayComfortCount;
 
       let ourEdge: string;
       if (ourSameRole && teamTrulyFavoredDeep) {
         ourEdge = ` ${ourSameRole.playerName} holds ${ourSameRole.totalComfort} comfort ${ourSameRole.totalComfort === 1 ? "pick" : "picks"} in ${roleName} (${ourTotalComfort} vs ${oppTotalComfort} team-wide), so dragging the series deep favors ${ourTeam.team_name}.`;
       } else if (ourSameRole && sameLaneEdge > 0 && ourNarrowest) {
         const ourNarRole = roleLabel(ourNarrowest.role, locale);
-        ourEdge = ` ${ourSameRole.playerName} has a ${roleName} edge (${ourSameRole.totalComfort} vs ${tightest.totalComfort}), but ${oppTeam.team_name} is deeper overall (${oppTotalComfort} vs ${ourTotalComfort} total; ${possessive(ourTeam.team_name)} ${ourNarRole} ${ourNarrowest.playerName} has ${ourNarrowest.totalComfort}) — attack ${roleName} via targeted bans rather than stalling to Game 5.`;
+        ourEdge = ` ${ourSameRole.playerName} has a ${roleName} edge (${ourSameRole.totalComfort} vs ${displayComfortCount}), but ${oppTeam.team_name} is deeper overall (${oppTotalComfort} vs ${ourTotalComfort} total; ${possessive(ourTeam.team_name)} ${ourNarRole} ${ourNarrowest.playerName} has ${ourNarrowest.totalComfort}) — attack ${roleName} via targeted bans rather than stalling to Game 5.`;
       } else {
         ourEdge = ` Pinching ${roleName} in Games 1–2 forces them onto off-comfort picks by Game ${hitGame}.`;
       }
@@ -1243,18 +1255,6 @@ export function buildOpponentBrief({
             ? `dropping to ${remG4} left by Game 4`
             : `dropping to ${remG4} left by Game 4 and ${remG5} by Game 5`;
       }
-
-      const winlessComfort = (oppLineup[tightest.role]?.pool ?? []).filter(
-        (p) => p.games >= 3 && p.wins === 0
-      );
-      const winningComfortCount = Math.max(0, tightest.totalComfort - winlessComfort.length);
-      const displayComfortCount = winlessComfort.length > 0 ? winningComfortCount : tightest.totalComfort;
-      const winlessNote =
-        winlessComfort.length > 0
-          ? `; excl. 0W–${winlessComfort[0].games}L ${winlessComfort[0].champion}`
-          : "";
-      const pickWord = displayComfortCount === 1 ? "pick" : "picks";
-      const champWord = displayComfortCount === 1 ? "champ" : "champs";
 
       const headline = isDeepRoster
         ? `Deep Fearless pools across all 5 lanes (narrowest: ${tightest.playerName}, ${roleName})`

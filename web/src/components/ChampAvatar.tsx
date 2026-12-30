@@ -131,7 +131,7 @@ export const ChampAvatar = memo(function ChampAvatar({
           }}
           src={url}
           alt={name}
-          loading={size === "xs" || size === "sm" ? "eager" : "lazy"}
+          loading={size === "xs" || size === "sm" || size === "xl" ? "eager" : "lazy"}
           decoding="async"
           referrerPolicy="no-referrer"
           onLoad={() => setLoadedUrl(url)}

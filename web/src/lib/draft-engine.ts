@@ -1463,11 +1463,14 @@ export function evalRoleScopedRosterFit(params: {
   const normAff = openFitSum > 0.01 ? weightedRawAff / openFitSum : 0;
   let qualityComfort = openFitSum > 0.01 ? weightedQuality / openFitSum : 0;
 
-  // Stale-patch dampening (protects 2025 LCK teams from drafting dead 0% v16.17 meta picks unless coach maxed Comfort >=80)
+  // Smooth, kink-free stale-patch dampening (no discontinuous cliff at slider=80!)
+  // At Balanced/Meta (slider <= 50), dampens <5% presence comfort to 0.45x with -0.55 stalePatchPenalty;
+  // smoothly relaxes to 1.0x and 0 penalty at Pure Comfort (100).
+  const comfortRelax = Math.max(0, Math.min(1, (comfortSlider - 50) / 50));
   let stalePatchPenalty = 0;
-  if (patchPresence < 0.05 && comfortSlider < 80) {
-    if (qualityComfort > 0) qualityComfort *= 0.45;
-    stalePatchPenalty = -0.55;
+  if (patchPresence < 0.05) {
+    if (qualityComfort > 0) qualityComfort *= 0.45 + 0.55 * comfortRelax;
+    stalePatchPenalty = -0.55 * (1 - comfortRelax);
   }
 
   const games = targetPe?.games ?? 0;
@@ -1610,6 +1613,48 @@ function computeOwnerRemainingPoolShare(
   return out;
 }
 
+/**
+ * V4.5 Zero-Byte Fearless Meta-Depletion signal:
+ * For each available champion, computes its weighted share of SURVIVING Tier-1 meta presence
+ * inside currently open roles. Bit-for-bit identical to Python `compute_role_avail_meta_share`.
+ */
+function computeRoleAvailMetaShare(
+  availChamps: string[],
+  openRoles: Record<Role, number>,
+  model: DraftModelBundle
+): Map<string, number> {
+  const availRoleMeta: Record<Role, number> = { top: 0, jungle: 0, mid: 0, bot: 0, support: 0 };
+  for (let i = 0; i < availChamps.length; i++) {
+    const cm = model.champions[availChamps[i]];
+    const mpr = cm?.patch_presence ?? 0;
+    if (mpr > 0 && cm?.role_probs) {
+      for (const r of ROLES) {
+        availRoleMeta[r] += mpr * (cm.role_probs[r] ?? 0);
+      }
+    }
+  }
+  const out = new Map<string, number>();
+  for (let i = 0; i < availChamps.length; i++) {
+    const cn = availChamps[i];
+    const cm = model.champions[cn];
+    const mpr = cm?.patch_presence ?? 0;
+    if (mpr <= 0 || !cm?.role_probs) {
+      out.set(cn, 0);
+      continue;
+    }
+    let rmShare = 0;
+    for (const r of ROLES) {
+      const orv = openRoles[r] ?? 0;
+      if (orv > 0.01) {
+        const denom = availRoleMeta[r] > 0.15 ? availRoleMeta[r] : 0.15;
+        rmShare += (orv * (mpr * (cm.role_probs[r] ?? 0))) / denom;
+      }
+    }
+    out.set(cn, logSub(rmShare > 1 ? 1 : rmShare, 10));
+  }
+  return out;
+}
+
 /** Evaluate a compact list-encoded decision tree (`leaf = number`, `split = [f, thr, l, r]`). */
 function evalCompactTree(node: CompactTreeNode, featRow: number[]): number {
   let cur: CompactTreeNode = node;
@@ -1645,6 +1690,7 @@ export function recommendSlotActions(params: {
   priorSeriesBanRecencyByActing?: Record<string, number>;
   unavailable: Set<string>;
   comfortSlider: number; // 0..100 (50 = exact backtested weights!)
+  gameNumber?: number; // 1..5 for V4.5 Hard Fearless scaling (default 1)
   model: DraftModelBundle;
   limit?: number;
   locale?: Locale;
@@ -1665,6 +1711,7 @@ export function recommendSlotActions(params: {
     priorSeriesBanRecencyByActing,
     unavailable,
     comfortSlider,
+    gameNumber = 1,
     model,
     limit = 5,
     locale = "en",
@@ -1696,6 +1743,12 @@ export function recommendSlotActions(params: {
   const availSet = new Set(availChamps);
   const ourOwnerShare = computeOwnerRemainingPoolShare(ourMaps.perPlayerAffs, availSet);
   const oppOwnerShare = computeOwnerRemainingPoolShare(oppMaps.perPlayerAffs, availSet);
+  const roleMetaShareMap = computeRoleAvailMetaShare(
+    availChamps,
+    slot.type === "pick" ? ourOpen : oppOpen,
+    model
+  );
+  const gNorm = Math.min(1, Math.max(0, (gameNumber - 1) / 4));
 
   const actHabits = actingTeam ? model.team_habits?.[actingTeam.team_id] : undefined;
   const oppHabits = oppTeam ? model.team_habits?.[oppTeam.team_id] : undefined;
@@ -1712,6 +1765,18 @@ export function recommendSlotActions(params: {
   const ctrLookup = new Map<string, LaneCounter>();
   for (const lc of model.lane_counters) {
     ctrLookup.set(`${lc.role}|${lc.champ}|${lc.vs}`, lc);
+    // Bidirectional counter index: penalizes AI/Minimax from walking blindly into known hard counters!
+    const revKey = `${lc.role}|${lc.vs}|${lc.champ}`;
+    if (!ctrLookup.has(revKey)) {
+      ctrLookup.set(revKey, {
+        role: lc.role,
+        champ: lc.vs,
+        vs: lc.champ,
+        games: lc.games,
+        elo_edge: -lc.elo_edge,
+        avg_gd14: lc.avg_gd14 !== null ? -lc.avg_gd14 : null,
+      });
+    }
   }
 
   const adPicked = actingPicks.filter((c) => model.champions[c]?.damage === "AD").length;
@@ -1987,23 +2052,31 @@ export function recommendSlotActions(params: {
         );
       }
 
-      // Smooth linear tilt in [-1, +1] (zero kink at slider=50!) guarantees strictly monotonic
-      // pairwise log-odds across 0 -> 50 -> 100 while preserving exact bit-for-bit parity at slider=50.
+      // Smooth monotonic tilt in [-1, +1] (zero kink at slider=50, zero cliff at 80!) guarantees
+      // monotonic pairwise log-odds across 0 -> 50 -> 100 while preserving exact parity at slider=50.
       let sliderQualityAdj = 0;
       if (isCustomSlider) {
         const tilt = (comfortSlider - 50) / 50; // -1 (Pure Meta) .. +1 (Pure Comfort)
         const linearQualitySignal =
-          roleEval.qualityComfort * 0.95 +
-          (roleEval.isMetaReach ? -0.45 : 0) -
-          roleEval.stalePatchPenalty * 0.55;
-        sliderQualityAdj = tilt * linearQualitySignal;
+          roleEval.qualityComfort * 0.95 + (roleEval.isMetaReach ? -0.45 : 0);
+        // Apply stalePatchPenalty (< 0) strictly on the Meta side (slider < 50) with smooth ramp;
+        // never reward dead-meta picks on the Comfort side and preserve exact 0 at slider = 50.
+        const staleMetaAdj = tilt < 0 ? Math.abs(tilt) * roleEval.stalePatchPenalty * 0.55 : 0;
+        sliderQualityAdj = tilt * linearQualitySignal + staleMetaAdj;
       }
+
+      const roleMetaShareVal = roleMetaShareMap.get(cn) ?? 0;
+      const fearlessComfortVal = gNorm * logSub(ourA, 20);
+      const roleMetaShareTerm = metaScale * wp("role_meta_share_w") * roleMetaShareVal;
+      const fearlessComfortTerm = comfortScale * wp("fearless_comfort_w") * fearlessComfortVal;
 
       const totalLogit =
         roleTerm +
         metaTerm +
         comfortTerm +
         ownerShareTerm +
+        roleMetaShareTerm +
+        fearlessComfortTerm +
         habitTerm +
         synTerm +
         ctrTerm +
@@ -2052,12 +2125,13 @@ export function recommendSlotActions(params: {
         cAntiSidelane,
         logSub(openHab, 15),
         logSub(ourShare, 10),
+        roleMetaShareVal,
+        fearlessComfortVal,
       ];
       const baseFistaLogit = isCustomSlider
         ? roleTerm +
-          (metaTerm / metaScale) +
-          (comfortTerm / comfortScale) +
-          (ownerShareTerm / comfortScale) +
+          (metaTerm + roleMetaShareTerm) / metaScale +
+          (comfortTerm + ownerShareTerm + fearlessComfortTerm) / comfortScale +
           habitTerm +
           synTerm +
           ctrTerm +
@@ -2200,15 +2274,26 @@ export function recommendSlotActions(params: {
           w("ban1_opp_p1_pick_w") * oppP1Pick +
           w("ban1_opp_all_pick_w") * oppAllPick +
           w("ban1_opp_open_rate_w") * logSub(oppOpenPick, 15);
+        const roleMetaShareVal = roleMetaShareMap.get(cn) ?? 0;
+        const fearlessComfortVal = gNorm * logSub(oppA, 20);
+        const ban1MetaShareTerm = metaScale * w("ban1_role_meta_share_w") * roleMetaShareVal;
+        const ban1FearlessTerm = comfortScale * w("ban1_fearless_comfort_w") * fearlessComfortVal;
         totalLogit =
           metaTerm +
           targetTerm +
+          ban1MetaShareTerm +
+          ban1FearlessTerm +
           coachTerm +
           respTerm +
           selfPen +
           repeatBonus;
         baseFistaLogit = isCustomSlider
-          ? metaTerm / metaScale + targetTerm / comfortScale + coachTerm + respTerm + selfPen + repeatBonus
+          ? (metaTerm + ban1MetaShareTerm) / metaScale +
+            (targetTerm + ban1FearlessTerm) / comfortScale +
+            coachTerm +
+            respTerm +
+            selfPen +
+            repeatBonus
           : totalLogit;
         banFeatRow = [
           mb,
@@ -2232,6 +2317,8 @@ export function recommendSlotActions(params: {
           logSub(oppOpenPick, 15),
           logSub(oppShare, 10),
           seriesRecencyVal,
+          roleMetaShareVal,
+          fearlessComfortVal,
         ];
 
         const ban1ShareTerm = comfortScale * w("ban1_owner_pool_share_w") * logSub(oppShare, 10);
@@ -2295,15 +2382,26 @@ export function recommendSlotActions(params: {
           w("ban2_respect_opp_log_w") * logSub(respOpp, 20) +
           w("ban2_opp_all_pick_w") * oppAllPick +
           w("ban2_opp_open_rate_w") * logSub(oppOpenPick, 15);
+        const roleMetaShareVal = roleMetaShareMap.get(cn) ?? 0;
+        const fearlessComfortVal = gNorm * logSub(oppA, 20);
+        const ban2MetaShareTerm = metaScale * w("ban2_role_meta_share_w") * roleMetaShareVal;
+        const ban2FearlessTerm = comfortScale * w("ban2_fearless_comfort_w") * fearlessComfortVal;
         totalLogit =
           roleTerm +
           metaTerm +
           targetTerm +
+          ban2MetaShareTerm +
+          ban2FearlessTerm +
           coachP2Term +
           duoBlock +
           repeatBonus;
         baseFistaLogit = isCustomSlider
-          ? roleTerm + metaTerm / metaScale + targetTerm / comfortScale + coachP2Term + duoBlock + repeatBonus
+          ? roleTerm +
+            (metaTerm + ban2MetaShareTerm) / metaScale +
+            (targetTerm + ban2FearlessTerm) / comfortScale +
+            coachP2Term +
+            duoBlock +
+            repeatBonus
           : totalLogit;
         banFeatRow = [
           Math.log(Math.max(0.015, oppFit)),
@@ -2325,6 +2423,8 @@ export function recommendSlotActions(params: {
           logSub(oppOpenPick, 15),
           logSub(oppShare, 10),
           seriesRecencyVal,
+          roleMetaShareVal,
+          fearlessComfortVal,
         ];
 
         const ban2ShareTerm = comfortScale * w("ban2_owner_pool_share_w") * logSub(oppShare, 10);
@@ -2495,6 +2595,7 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
   unavailable: Set<string>;
   comfortSlider: number;
   gameNumber: number;
+  seriesFormat?: "bo3" | "bo5";
   model: DraftModelBundle;
   locale?: Locale;
   maxCandidates?: number;
@@ -2520,6 +2621,7 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
     unavailable,
     comfortSlider,
     gameNumber,
+    seriesFormat = "bo5",
     model,
     locale = "en",
     maxCandidates = 6,
@@ -2609,23 +2711,29 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
         expectedDeltaPp = (evalEdgeProb(ourPicksAfter, oppPicks) - baseProb) * 100;
       }
 
-      // Bo5 Hard Fearless Spend/Save Comfort Check (Games 1–2)
+      // Hard Fearless Spend/Save Comfort Check (G1 in Bo3, G1–2 in Bo5).
+      // Strictly excludes current-game BANS: only prior burnedFearless + picks in this game burn for later games!
       let fearlessBurnRisk: TwoPlyExpectimaxMetrics["fearlessBurnRisk"];
       let fearlessRemainingComfort: number | undefined;
       let fearlessBurnNote: string | undefined;
-      if (gameNumber <= 2) {
+      const maxEarlySaveGame = seriesFormat === "bo3" ? 1 : 2;
+      const lateGamesLabel = seriesFormat === "bo3" ? "G2–3" : "G3–5";
+      if (gameNumber <= maxEarlySaveGame) {
         const starter = ourLineup[cand.role];
         const isStarterComfort = Boolean(
           starter?.pool?.some((p) => p.champion === cand.champion && p.games >= 3)
         );
         if (starter && isStarterComfort) {
+          const burnedAfterPick = new Set<string>(burnedFearless);
+          for (const ch of ourPicksAfter) burnedAfterPick.add(ch);
+          for (const ch of oppPicks) burnedAfterPick.add(ch);
           const remAfter = starter.pool.filter(
-            (p) => p.games >= 3 && !unavailAfter.has(p.champion)
+            (p) => p.games >= 3 && !burnedAfterPick.has(p.champion)
           ).length;
           fearlessRemainingComfort = remAfter;
           if (remAfter <= 2) {
             fearlessBurnRisk = "save_alert";
-            fearlessBurnNote = `Burns ${possessive(starter.player_name)} comfort (leaves ${remAfter} for G3–5)`;
+            fearlessBurnNote = `Burns ${possessive(starter.player_name)} comfort (leaves ${remAfter} for ${lateGamesLabel})`;
           } else if (remAfter >= 4) {
             fearlessBurnRisk = "safe_spend";
           }
@@ -4793,15 +4901,24 @@ function pickBestMultiObjectiveBo5Candidate(params: {
         sc += 2.6 * (teamHab.all_picks?.[cn] ?? 0) + 1.4 * (teamHab.p1_picks?.[cn] ?? 0);
       }
 
-      // 5. Direct Lane Matchup + 5v5 Counter Lifts + Ally 2v2 Synergies
+      // 5. Direct Lane Matchup (bidirectional: rewards countering AND penalizes walking into hard counters!)
       if (enemySameRole) {
-        const lc = model.lane_counters.find(
+        const lcDirect = model.lane_counters.find(
           (x) => x.role === role && x.champ === cn && x.vs === enemySameRole && x.games >= 4
         );
-        if (lc) {
+        const lcReverse = !lcDirect
+          ? model.lane_counters.find(
+              (x) => x.role === role && x.champ === enemySameRole && x.vs === cn && x.games >= 4
+            )
+          : undefined;
+        if (lcDirect) {
           sc +=
-            3.0 * Math.max(-0.2, Math.min(0.2, lc.elo_edge)) +
-            0.0009 * Math.max(-500, Math.min(500, lc.avg_gd14 ?? 0));
+            3.0 * Math.max(-0.2, Math.min(0.2, lcDirect.elo_edge)) +
+            0.0009 * Math.max(-500, Math.min(500, lcDirect.avg_gd14 ?? 0));
+        } else if (lcReverse) {
+          sc +=
+            3.0 * Math.max(-0.2, Math.min(0.2, -lcReverse.elo_edge)) +
+            0.0009 * Math.max(-500, Math.min(500, lcReverse.avg_gd14 !== null ? -lcReverse.avg_gd14 : 0));
         }
       }
       let synSum = 0;
@@ -5519,6 +5636,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
   ourLineupOverride?: Record<Role, PlayerProfile>;
   oppLineupOverride?: Record<Role, PlayerProfile>;
   format?: SeriesFormat;
+  existingSelections?: Array<{ ourMapSide?: MapSide; ourIsFirstPick?: boolean }>;
 }): {
   plans: Bo5GamePlan[];
   cellTags: Record<number, Partial<Record<Role, Bo5CellAllocationTag>>>;
@@ -5527,7 +5645,15 @@ export function solveOptimalBo5SpendSaveDeny(params: {
   savedG45Count: number;
   reach: DynamicBo5ReachProbs;
 } {
-  const { ourTeam, oppTeam, model, ourLineupOverride, oppLineupOverride, format = "bo5" } = params;
+  const {
+    ourTeam,
+    oppTeam,
+    model,
+    ourLineupOverride,
+    oppLineupOverride,
+    format = "bo5",
+    existingSelections,
+  } = params;
   const isBo3 = format === "bo3";
   const numGames = isBo3 ? 3 : 5;
   const reach = computeDynamicBo5ReachProbs(ourTeam, oppTeam, model, {
@@ -5542,10 +5668,12 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       ]).reachProbs
     : reach.reachProbs;
   const gameNums = (isBo3 ? [1, 2, 3] : [1, 2, 3, 4, 5]) as Array<1 | 2 | 3 | 4 | 5>;
-  const plans: Bo5GamePlan[] = gameNums.map((gn) => ({
+  const plans: Bo5GamePlan[] = gameNums.map((gn, idx) => ({
     gameNumber: gn,
     ourPicks: {},
     oppExpected: {},
+    ourMapSide: existingSelections?.[idx]?.ourMapSide,
+    ourIsFirstPick: existingSelections?.[idx]?.ourIsFirstPick,
     notes: "",
   }));
 
@@ -6675,6 +6803,18 @@ function getCachedAiLookups(model: DraftModelBundle) {
   const ctrLookup = new Map<string, LaneCounter>();
   for (const lc of model.lane_counters) {
     ctrLookup.set(`${lc.role}|${lc.champ}|${lc.vs}`, lc);
+    // Bidirectional counter index: penalizes AI/Minimax from walking blindly into known hard counters!
+    const revKey = `${lc.role}|${lc.vs}|${lc.champ}`;
+    if (!ctrLookup.has(revKey)) {
+      ctrLookup.set(revKey, {
+        role: lc.role,
+        champ: lc.vs,
+        vs: lc.champ,
+        games: lc.games,
+        elo_edge: -lc.elo_edge,
+        avg_gd14: lc.avg_gd14 !== null ? -lc.avg_gd14 : null,
+      });
+    }
   }
   const champNames = Object.keys(model.champions);
   const allChamps = champNames.map((n) => model.champions[n]);
@@ -7159,6 +7299,8 @@ export function computeScrimPrescription(params: {
   seed?: number;
   simulations?: number;
   format?: SeriesFormat;
+  /** Optional precomputed baseline report (same seed & simulation count) to eliminate duplicate MC work in Worker. */
+  precomputedBaseline?: Bo5PoolErosionReport;
 }): ScrimPrescriptionReport {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   const {
@@ -7399,16 +7541,20 @@ export function computeScrimPrescription(params: {
     usedChamps.add(cand.champion);
   }
 
-  // Exact N=2,000 verification for baseline, each individual prescription, and combined 4-champ plan!
-  const exactBase = simulateBo5PoolErosion({
-    ourTeam,
-    oppTeam,
-    ourLineupOverride: ourLineup,
-    oppLineupOverride: oppLineup,
-    model,
-    simulations,
-    seed,
-  });
+  // Exact N=2,000 verification for baseline (reusing precomputed Worker baseline when identical!),
+  // each individual prescription, and combined 4-champ plan!
+  const exactBase =
+    params.precomputedBaseline && params.precomputedBaseline.simulations === simulations
+      ? params.precomputedBaseline
+      : simulateBo5PoolErosion({
+          ourTeam,
+          oppTeam,
+          ourLineupOverride: ourLineup,
+          oppLineupOverride: oppLineup,
+          model,
+          simulations,
+          seed,
+        });
 
   const combinedAdditions: Partial<Record<Role, string[]>> = {};
   const items: ScrimPrescriptionItem[] = chosen.map((c, idx) => {
@@ -8519,6 +8665,7 @@ export function chooseContextualAiMove(params: {
 
   // Live composition profiles for both teams
   const aiComp = evalCompScoreAndDiag(aiPicks, model, locale);
+  const userCompNow = evalCompScoreAndDiag(userPicks, model, locale);
   const aiArchCounts: Record<string, number> = {};
   for (const c of aiPicks) {
     const a = model.champions[c]?.archetype;
@@ -8825,11 +8972,35 @@ export function chooseContextualAiMove(params: {
         }
       }
 
-      // C. Comp-Archetype Defense (Phase 2: protect AI's live win condition!)
+      // C. Comp-Archetype Defense & Phase-2 Comp Deny (cut enemy's missing AP/AD/Tank glue!)
       let compDefScore = 0;
       let compDefNote = "";
       if (slot.phase === 2 && aiPicks.length >= 3) {
-        if ((aiArchCounts.poke_siege ?? 0) >= 1 && aiComp.front <= 2 && cm.engage >= 2) {
+        const userNeedsApCarry =
+          userPicks.length >= 3 &&
+          userCompNow.adRaw >= 2 &&
+          userCompNow.apRaw === 0 &&
+          userCompNow.mixRaw === 0;
+        const userNeedsAdCarry =
+          userPicks.length >= 3 &&
+          userCompNow.apRaw >= 2 &&
+          userCompNow.adRaw === 0 &&
+          userCompNow.mixRaw === 0;
+        const userNeedsTank =
+          userPicks.length >= 3 &&
+          userCompNow.trueTanks === 0 &&
+          userCompNow.maxFront <= 2;
+
+        if (userNeedsApCarry && cm.damage === "AP" && targetRole !== "support" && isActiveOrUserChamp) {
+          compDefScore = 1.65;
+          compDefNote = "Phase-2 Comp Deny — traps your 3-AD core without AP threat";
+        } else if (userNeedsAdCarry && cm.damage === "AD" && targetRole !== "support" && isActiveOrUserChamp) {
+          compDefScore = 1.55;
+          compDefNote = "Phase-2 Comp Deny — traps your AP-heavy core without AD carry DPS";
+        } else if (userNeedsTank && isTruePrimaryTank(cm) && isActiveOrUserChamp) {
+          compDefScore = 1.45;
+          compDefNote = "Phase-2 Comp Deny — pinches remaining primary tank frontline";
+        } else if ((aiArchCounts.poke_siege ?? 0) >= 1 && aiComp.front <= 2 && cm.engage >= 2) {
           compDefScore = 1.15 * cm.engage * 0.5;
           compDefNote = "cuts hard-engage threat against our poke/backline";
         } else if (((aiArchCounts.dive ?? 0) >= 2 || aiComp.eng >= 5) && cm.peel >= 2) {
@@ -9091,7 +9262,6 @@ export function chooseContextualAiMove(params: {
     reason: string;
   };
 
-  const userCompNow = evalCompScoreAndDiag(userPicks, model, locale);
   const userMobilityCount = userPicks.filter((c) => HIGH_MOBILITY_THREATS_WEB.has(c)).length;
   const aiLockedByRole: Partial<Record<Role, string>> = {};
   for (const r of aiResolved) aiLockedByRole[r.primaryRole] = r.champion;
@@ -9248,6 +9418,18 @@ export function chooseContextualAiMove(params: {
         } else if (cm.damage === "AP") {
           hardCompScore -= 2.8;
         }
+      }
+
+      // Zero-ADC Double-AP Bot Guard: prevent AI from drafting mage bot (e.g. Ziggs) alongside an AP Mid
+      // with 0 AD carries into a frontline unless team already holds a primary AD carry in Top/Jungle!
+      if (
+        targetRole === "bot" &&
+        cm.damage === "AP" &&
+        aiComp.apRaw >= 1 &&
+        aiComp.adRaw === 0 &&
+        (userCompNow.trueTanks >= 1 || aiPicks.length >= 2)
+      ) {
+        hardCompScore -= 1.85;
       }
 
       // Tightened tanklessCritical: triggers whenever 0 true primary tanks (frontline >= 3) & maxFront <= 2!
@@ -9515,10 +9697,12 @@ export function chooseContextualAiMove(params: {
   }
   pickCands.sort((a, b) => b.baseScore - a.baseScore);
 
-  // Stage 2: Deduplicated Fast 2-Ply Minimax Lookahead (Top-8 AI picks × Top-3 user replies + hard counter!)
+  // Stage 2: Joint Double-Pick Coordination (`SP1+SP2`, `FP2+FP3`, `FP4+FP5`) OR 2-Ply Minimax Enemy Reply!
+  const isFirstOfDoublePick =
+    (slot.seq === 8 || slot.seq === 10 || slot.seq === 18) && aiPicks.length < 4;
   const topAiPicks = pickCands.slice(0, 8);
   const userReplyPool: string[] =
-    userPicks.length < 5
+    !isFirstOfDoublePick && userPicks.length < 5
       ? Object.values(model.champions)
           .filter((cm) => {
             if (unavailable.has(cm.name)) return false;
@@ -9553,14 +9737,47 @@ export function chooseContextualAiMove(params: {
   let bestPick = topAiPicks[0];
   let bestTwoPlyScore = -Infinity;
   let bestTwoPlyEdge = 0;
+  const scoredTopPicks: Array<{ cand: PickCand; total: number; edge: number }> = [];
 
   for (const cand of topAiPicks) {
     const aiPicksAfter = [...aiPicks, cand.champion];
     const baseEval = evaluateTacticalBoardDelta(aiPicksAfter, userPicks);
-    let worstCaseTactical = baseEval.tactical;
-    let worstCaseOutcomeEdge = baseEval.outcomeEdge;
+    let evalTactical = baseEval.tactical;
+    let evalOutcomeEdge = baseEval.outcomeEdge;
 
-    if (userPicks.length < 5) {
+    if (isFirstOfDoublePick) {
+      // AI owns the NEXT consecutive pick too (`SP1->SP2`, `FP2->FP3`, `FP4->FP5`):
+      // evaluate the strongest complementary joint pair `(cand, partner)` across distinct open roles!
+      const partnerCands = pickCands
+        .filter((p) => p.champion !== cand.champion && p.role !== cand.role)
+        .slice(0, 4);
+      if (partnerCands.length > 0) {
+        let bestPairTactical = -Infinity;
+        let bestPairEdge = baseEval.outcomeEdge;
+        for (const partner of partnerCands) {
+          const pairBoard = evaluateTacticalBoardDelta(
+            [...aiPicksAfter, partner.champion],
+            userPicks
+          );
+          const pairSyn = evaluateIncrementalPickSynergy({
+            candidate: partner.champion,
+            role: partner.role,
+            lockedByRole: { ...aiLockedByRole, [cand.role]: cand.champion },
+            allyPicks: aiPicksAfter,
+            oppPicks: userPicks,
+            model,
+            locale,
+          });
+          const jointVal = pairBoard.tactical + pairSyn.delta * 0.45 + partner.baseScore * 0.12;
+          if (jointVal > bestPairTactical) {
+            bestPairTactical = jointVal;
+            bestPairEdge = pairBoard.outcomeEdge;
+          }
+        }
+        evalTactical = bestPairTactical;
+        evalOutcomeEdge = bestPairEdge;
+      }
+    } else if (userPicks.length < 5) {
       const replies = new Set<string>(userReplyPool.filter((r) => r !== cand.champion).slice(0, 3));
       if (userOpen[cand.role] >= 0.45) {
         const hardCounter = model.lane_counters
@@ -9576,20 +9793,36 @@ export function chooseContextualAiMove(params: {
         if (hardCounter) replies.add(hardCounter.champ);
       }
 
-      for (const reply of replies) {
-        const afterReply = evaluateTacticalBoardDelta(aiPicksAfter, [...userPicks, reply]);
-        if (afterReply.tactical < worstCaseTactical) {
-          worstCaseTactical = afterReply.tactical;
-          worstCaseOutcomeEdge = afterReply.outcomeEdge;
+      if (replies.size > 0) {
+        evalTactical = Infinity;
+        for (const reply of replies) {
+          const afterReply = evaluateTacticalBoardDelta(aiPicksAfter, [...userPicks, reply]);
+          if (afterReply.tactical < evalTactical) {
+            evalTactical = afterReply.tactical;
+            evalOutcomeEdge = afterReply.outcomeEdge;
+          }
         }
       }
     }
 
-    const total = cand.baseScore + worstCaseTactical * 0.42;
+    const total = cand.baseScore + evalTactical * 0.42;
+    scoredTopPicks.push({ cand, total, edge: Number(evalOutcomeEdge.toFixed(1)) });
     if (total > bestTwoPlyScore) {
       bestTwoPlyScore = total;
       bestPick = cand;
-      bestTwoPlyEdge = Number(worstCaseOutcomeEdge.toFixed(1));
+      bestTwoPlyEdge = Number(evalOutcomeEdge.toFixed(1));
+    }
+  }
+
+  // Optional near-tie variety when coach enables Realistic Sparring Variety (`variationSeed > 0`)
+  if (variationSeed > 0 && scoredTopPicks.length >= 2) {
+    scoredTopPicks.sort((a, b) => b.total - a.total);
+    if (
+      scoredTopPicks[0].total - scoredTopPicks[1].total <= 0.55 &&
+      (variationSeed + slot.seq * 13) % 2 === 1
+    ) {
+      bestPick = scoredTopPicks[1].cand;
+      bestTwoPlyEdge = scoredTopPicks[1].edge;
     }
   }
 

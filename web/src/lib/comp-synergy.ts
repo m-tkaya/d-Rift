@@ -65,8 +65,9 @@ export const PEEL_WARDEN_SUPS = new Set([
   "Braum", "Tahm Kench", "Renata Glasc", "Milio", "Lulu", "Poppy", "Janna", "Thresh", "Taric", "Yuumi",
 ]);
 export const KNOCKUP_ENABLERS = new Set([
-  "Alistar", "Rakan", "Ornn", "Gragas", "Wukong", "Jarvan IV", "Vi", "Diana", "Malphite",
+  "Alistar", "Rakan", "Rell", "Ornn", "Gragas", "Wukong", "Jarvan IV", "Vi", "Diana", "Malphite",
   "Nautilus", "Poppy", "Azir", "Rek'Sai", "Sion", "Xin Zhao", "Zac", "Cho'Gath", "Braum", "Aatrox", "Blitzcrank", "Lee Sin",
+  "Yone", "K'Sante", "Taliyah", "Sejuani", "Maokai", "Nami", "Janna",
 ]);
 export const RELIABLE_CC_SETUP = new Set([
   "Renekton", "Pantheon", "Twisted Fate", "Lissandra", "Galio", "Nautilus", "Leona", "Maokai",
@@ -85,7 +86,7 @@ export const MELEE_CHAMPS = new Set([
   "Xin Zhao", "Yasuo", "Yone", "Yorick", "Zaahen", "Zac", "Zed",
 ]);
 export const BALL_DELIVERY_PARTNERS = new Set([
-  "Jarvan IV", "Wukong", "Nocturne", "Vi", "Rakan", "Alistar", "Ambessa", "Malphite",
+  "Jarvan IV", "Wukong", "Nocturne", "Vi", "Xin Zhao", "Maokai", "Rakan", "Alistar", "Ambessa", "Malphite",
   "Zac", "Camille", "Diana", "Hecarim", "Lee Sin", "Rek'Sai",
 ]);
 export const PRIMARY_INITIATORS = new Set([
@@ -764,10 +765,10 @@ export function evaluateIncrementalPickSynergy(params: {
     }
   }
 
-  if (allyPicks.includes("Yasuo") || allyPicks.includes("Yone")) {
-    const wb = allyPicks.includes("Yasuo") ? "Yasuo" : "Yone";
+  // Only Yasuo's R requires ally knockup setup (Yone creates his own knockups via Q3/R)
+  if (allyPicks.includes("Yasuo")) {
     if (KNOCKUP_ENABLERS.has(candidate)) {
-      trackPos(0.45, `${wb} knockup setup`, "team_mech");
+      trackPos(0.45, "Yasuo knockup setup", "team_mech");
     }
   } else if (candidate === "Yasuo" && allyPicks.length >= 3) {
     const knockups = allyPicks.filter((c) => KNOCKUP_ENABLERS.has(c)).length;

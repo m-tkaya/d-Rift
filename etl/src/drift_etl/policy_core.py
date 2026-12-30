@@ -44,6 +44,9 @@ PICK_V4_FEATURES: tuple[str, ...] = (
     # V4.2 Conditional Open-Pick Rate & Fearless Pool Concentration
     "pick_team_open_rate_w",
     "pick_owner_pool_share_w",
+    # V4.5 Zero-Byte Fearless Role-Meta Depletion & Deep-Series Comfort Boost
+    "pick_role_meta_share_w",
+    "pick_fearless_comfort_w",
 )
 
 # V4.3 Phase-Split Pick Buckets: Phase-1 blind/flex picks (seq 7-12) vs Phase-2 counter/comp picks (seq 17-20)
@@ -73,6 +76,9 @@ BAN1_V4_FEATURES: tuple[str, ...] = (
     "ban1_opp_open_rate_w",
     "ban1_owner_pool_share_w",
     "ban1_series_ban_recency_w",
+    # V4.5 Zero-Byte Fearless Role-Meta Depletion & Deep-Series Comfort Boost
+    "ban1_role_meta_share_w",
+    "ban1_fearless_comfort_w",
 )
 
 BAN2_V4_FEATURES: tuple[str, ...] = (
@@ -96,6 +102,9 @@ BAN2_V4_FEATURES: tuple[str, ...] = (
     "ban2_opp_open_rate_w",
     "ban2_owner_pool_share_w",
     "ban2_series_ban_recency_w",
+    # V4.5 Zero-Byte Fearless Role-Meta Depletion & Deep-Series Comfort Boost
+    "ban2_role_meta_share_w",
+    "ban2_fearless_comfort_w",
 )
 
 POLICY_WEIGHTS: dict[str, float] = {
@@ -133,6 +142,8 @@ POLICY_WEIGHTS: dict[str, float] = {
     "pick_anti_sidelane_w": 0.15,
     "pick_team_open_rate_w": 0.45,
     "pick_owner_pool_share_w": 1.20,
+    "pick_role_meta_share_w": 0.65,
+    "pick_fearless_comfort_w": 0.35,
     # V4 Phase-1 Ban fallback defaults
     "ban1_meta_ban_lin_w": 0.30,
     "ban1_meta_ban_log_w": 1.35,
@@ -155,6 +166,8 @@ POLICY_WEIGHTS: dict[str, float] = {
     "ban1_opp_open_rate_w": 0.0,
     "ban1_owner_pool_share_w": 0.80,
     "ban1_series_ban_recency_w": 0.25,
+    "ban1_role_meta_share_w": 0.45,
+    "ban1_fearless_comfort_w": 0.25,
     # V4 Phase-2 Ban fallback defaults
     "ban2_role_log_w": 1.25,
     "ban2_meta_pick_lin_w": 0.20,
@@ -175,6 +188,8 @@ POLICY_WEIGHTS: dict[str, float] = {
     "ban2_opp_open_rate_w": 0.0,
     "ban2_owner_pool_share_w": 1.20,
     "ban2_series_ban_recency_w": 0.20,
+    "ban2_role_meta_share_w": 0.50,
+    "ban2_fearless_comfort_w": 0.25,
 }
 
 # Populate V4.3 phase-split pick1_/pick2_ fallback defaults from pick_ defaults
@@ -279,6 +294,65 @@ def compute_owner_remaining_pool_share(
                 sh = val / denom
                 if sh > out.get(ch_p, 0.0):
                     out[ch_p] = sh
+    return out
+
+
+def compute_role_avail_meta_share(
+    avail_champs: list[str],
+    open_roles: dict[str, float],
+    role_probs: dict[str, dict[str, float]],
+    meta_pres: dict[str, float],
+) -> dict[str, float]:
+    """
+    V4.5 Zero-Byte Fearless Meta-Depletion signal:
+    For each available champion, computes its weighted share of SURVIVING Tier-1 meta presence
+    inside currently open roles. As Hard Fearless Games 2–5 burn top meta picks in a lane,
+    surviving viable picks automatically surge in conditional share.
+    Pure stdlib, zero extra JSON bytes, identical across Python ETL, TS & MCP.
+    """
+    m_top = m_jgl = m_mid = m_bot = m_sup = 0.0
+    mp_get = meta_pres.get
+    rp_get = role_probs.get
+    for cn_a in avail_champs:
+        mpr_a = mp_get(cn_a, 0.0)
+        if mpr_a > 0.0:
+            rp_a = rp_get(cn_a)
+            if rp_a is not None:
+                m_top += mpr_a * rp_a.get("top", 0.0)
+                m_jgl += mpr_a * rp_a.get("jungle", 0.0)
+                m_mid += mpr_a * rp_a.get("mid", 0.0)
+                m_bot += mpr_a * rp_a.get("bot", 0.0)
+                m_sup += mpr_a * rp_a.get("support", 0.0)
+
+    o_top = open_roles.get("top", 0.0)
+    o_jgl = open_roles.get("jungle", 0.0)
+    o_mid = open_roles.get("mid", 0.0)
+    o_bot = open_roles.get("bot", 0.0)
+    o_sup = open_roles.get("support", 0.0)
+    inv_top = (o_top / (m_top if m_top > 0.15 else 0.15)) if o_top > 0.01 else 0.0
+    inv_jgl = (o_jgl / (m_jgl if m_jgl > 0.15 else 0.15)) if o_jgl > 0.01 else 0.0
+    inv_mid = (o_mid / (m_mid if m_mid > 0.15 else 0.15)) if o_mid > 0.01 else 0.0
+    inv_bot = (o_bot / (m_bot if m_bot > 0.15 else 0.15)) if o_bot > 0.01 else 0.0
+    inv_sup = (o_sup / (m_sup if m_sup > 0.15 else 0.15)) if o_sup > 0.01 else 0.0
+
+    out: dict[str, float] = {}
+    for cn_a in avail_champs:
+        mpr_a = mp_get(cn_a, 0.0)
+        if mpr_a <= 0.0:
+            out[cn_a] = 0.0
+            continue
+        rp_a = rp_get(cn_a)
+        if rp_a is None:
+            out[cn_a] = 0.0
+            continue
+        rm_share = mpr_a * (
+            rp_a.get("top", 0.0) * inv_top
+            + rp_a.get("jungle", 0.0) * inv_jgl
+            + rp_a.get("mid", 0.0) * inv_mid
+            + rp_a.get("bot", 0.0) * inv_bot
+            + rp_a.get("support", 0.0) * inv_sup
+        )
+        out[cn_a] = log_sub(1.0 if rm_share > 1.0 else rm_share, 10.0)
     return out
 
 

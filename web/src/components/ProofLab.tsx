@@ -507,7 +507,7 @@ export function ProofLab({
                     <span className="text-[#93C5FD]">Top-5 {(br.sheet_rerank_v4_top5 * 100).toFixed(1)}%</span> vs {(br.sheet_rerank_baseline_top5 * 100).toFixed(1)}% · Phase-1 Ban {(br.phase1_top5 * 100).toFixed(1)}%
                   </div>
                   <div className="text-[#94A3B8]">
-                    All 156 Pro-Seen Static Sheet → V4.4 Top-5: {(br.static_sheet_all156_top5 * 100).toFixed(1)}% → {(br.v4_all156_top5 * 100).toFixed(1)}%
+                    All 156 Pro-Seen Static Sheet → V4.5 Top-5: {(br.static_sheet_all156_top5 * 100).toFixed(1)}% → {(br.v4_all156_top5 * 100).toFixed(1)}%
                   </div>
                 </div>
               );
@@ -549,9 +549,9 @@ export function ProofLab({
                     : 0;
                   const gbNote =
                     gbTrees > 0
-                      ? ` + Stage-2 Top-${gb?.top_k ?? 40} Residual GBDT (${gbTrees} depth-3 trees, lr=${gb?.lr ?? 0.08})`
+                      ? ` + Stage-2 Top-${gb?.top_k ?? 40} Full-Vocab Residual GBDT (${gbTrees} depth-3 trees, lr=${gb?.lr ?? 0.08})`
                       : "";
-                  return `V4.4 Recency Phase-Split Causal FISTA Softmax L2 (${learned.length} weights ≥ 0: ${activeN} active / ${zeroN} zeroed)${gbNote} · T=${(model.policy_weights?.policy_temperature ?? 1.0).toFixed(2)}`;
+                  return `V4.5 Fearless Full-Vocab Phase-Split FISTA Softmax L2 (${learned.length} weights ≥ 0: ${activeN} active / ${zeroN} zeroed)${gbNote} · T=${(model.policy_weights?.policy_temperature ?? 1.0).toFixed(2)}`;
                 })()}
               </div>
             </div>
@@ -691,18 +691,15 @@ export function ProofLab({
               type="button"
               onClick={() => {
                 const sample = [
-                  `// d-Rift Hard Fearless Bo5 Coach Pack (.drift DSL)`,
-                  `series "LCS Playoffs Bo5" {`,
-                  `  matchup "Cloud9 Kia" vs "LYON"`,
-                  `  game 1 (Blue, 1stPick) {`,
-                  `    our: TOP=Rumble, JGL=Wukong, MID=Orianna, BOT=Varus, SUP=Renata Glasc`,
-                  `    opp: TOP=K'Sante, JGL=Jarvan IV, MID=Akali, BOT=Yunara, SUP=Bard`,
-                  `  }`,
-                  `  game 2 (Red, 2ndPick) {`,
-                  `    our: TOP=Gnar, JGL=Vi, MID=Ryze, BOT=Ezreal, SUP=Nautilus`,
-                  `    // PSI Linter: zero prior-game burns, balanced AD/AP/Frontline`,
-                  `  }`,
-                  `}`,
+                  `# d-Rift Hard Fearless Bo5 Coach Pack (.drift DSL)`,
+                  `# Open in PyCharm / IntelliJ IDEA / WebStorm with the d-Rift plugin for live PSI checks & Alt+Enter pivots`,
+                  `match Cloud9 Kia vs LYON`,
+                  ``,
+                  `game 1: top K'Sante | jgl Jarvan IV | mid Orianna | bot Ezreal | sup Karma`,
+                  `opp  1: top Rumble | jgl Vi | mid Ryze | bot Varus | sup Nautilus`,
+                  ``,
+                  `game 2: top Gnar | jgl Sejuani | mid Azir | bot Corki | sup Alistar`,
+                  `opp  2: top Ambessa | jgl Xin Zhao | mid Taliyah | bot Kai'Sa | sup Rell`,
                 ].join("\n");
                 if (typeof navigator !== "undefined" && navigator.clipboard) {
                   void navigator.clipboard.writeText(sample);
@@ -721,18 +718,15 @@ export function ProofLab({
         {ideTab === "dsl" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
             <pre className="obsidian-stage lg:col-span-8 overflow-x-auto whitespace-pre-wrap break-words sm:whitespace-pre rounded-xl border border-white/[0.08] bg-[#070A10] p-3.5 font-mono text-[10.5px] sm:text-[11px] leading-relaxed text-[#E2E8F0]">
-              <code>{`// JetBrains PyCharm / IntelliJ .drift DSL — live PSI inspection & Alt+Enter quick-fixes
-series "LCS Playoffs Bo5" {
-  matchup "Cloud9 Kia" vs "LYON"
-  game 1 (Blue, 1stPick) {
-    our: TOP=Rumble, JGL=Wukong, MID=Orianna, BOT=Varus, SUP=Renata Glasc
-    opp: TOP=K'Sante, JGL=Jarvan IV, MID=Akali, BOT=Yunara, SUP=Bard
-  }
-  game 2 (Red, 2ndPick) {
-    our: TOP=Gnar, JGL=Vi, MID=Ryze, BOT=Ezreal, SUP=Nautilus
-    // ✓ 0 Hard Fearless duplicates · ✓ Tank + AD + AP balanced · ✓ 0 High Ban Risk
-  }
-}`}</code>
+              <code>{`# JetBrains PyCharm / IntelliJ .drift DSL — live PSI inspection & Alt+Enter quick-fixes
+match Cloud9 Kia vs LYON
+
+game 1: top K'Sante | jgl Jarvan IV | mid Orianna | bot Ezreal | sup Karma
+opp  1: top Rumble | jgl Vi | mid Ryze | bot Varus | sup Nautilus
+
+game 2: top Gnar | jgl Sejuani | mid Azir | bot Corki | sup Alistar
+opp  2: top Ambessa | jgl Xin Zhao | mid Taliyah | bot Kai'Sa | sup Rell
+# ✓ 0 Hard Fearless duplicates · ✓ Tank + AD + AP balanced · ✓ Validated by DriftParser`}</code>
             </pre>
             <div className="studio-tile lg:col-span-4 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] p-3.5 space-y-2 text-[11.5px]">
               <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#1D4ED8]">
@@ -761,7 +755,7 @@ series "LCS Playoffs Bo5" {
                   ["list_teams", "Filter 44 pro teams by region, tier, coach"],
                   ["scout_matchup", "60s dossier: Elo, starters, macro, H2H, DNA"],
                   ["fearless_role_pinch", "Bo5 G3–5 burn + ban pool collapse stress test"],
-                  ["predict_draft_turn", "Exact 20-turn V4.4 FISTA+GBDT predictions"],
+                  ["predict_draft_turn", "Exact 20-turn V4.5 FISTA+GBDT predictions"],
                   ["lookup_champion_intel", "Patch presence, Δ₂ counters, 2v2 synergies"],
                   ["get_validation_proof", "Zero-leakage 2025-H2 & 2026 benchmarks"],
                   ["analyze_rofs_minimax", "2026 Side vs Pick Order 2-stage Minimax"],
@@ -1241,7 +1235,7 @@ series "LCS Playoffs Bo5" {
                 Lower is better
               </span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono tabular-nums">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 font-mono tabular-nums">
               <div className="studio-tile rounded-xl p-3">
                 <div className="text-[10px] text-[#94A3B8]">50% Coinflip</div>
                 <div className="mt-1 text-[16px] font-bold text-[#CBD5E1]">
@@ -1268,9 +1262,26 @@ series "LCS Playoffs Bo5" {
                     : ""}
                 </div>
               </div>
+              {typeof out.pre_draft_only_logloss === "number" && (
+                <div
+                  className="studio-tile rounded-xl p-3"
+                  title="Pre-Draft-Only baseline: WHR + GD@14 SRS + 5-Starter Elo + Recent Form + Side (0 champions). Separates pre-game team strength from marginal draft signal."
+                >
+                  <div className="text-[10px] text-[#CBD5E1]">Pre-Draft Only</div>
+                  <div className="mt-1 text-[16px] font-bold text-[#A5B4FC]">
+                    {out.pre_draft_only_logloss.toFixed(4)}
+                  </div>
+                  <div className="text-[10px] text-[#64748B]">
+                    Brier {(out.pre_draft_only_brier ?? 0).toFixed(4)}
+                    {typeof out.pre_draft_only_accuracy === "number"
+                      ? ` · ${(out.pre_draft_only_accuracy * 100).toFixed(1)}%`
+                      : ""}
+                  </div>
+                </div>
+              )}
               <div
                 className="rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/10 p-3"
-                title="Beats Elo+Side on LogLoss & Brier across All 2026 (1-game tie on 50% cutoff: 292 vs 293/444); wins all 3 metrics on Tier-1 n=400 (65.3% vs 64.5%)."
+                title="Full 15-feature symmetric model (Pre-Draft ratings + Draft features). Honest disclosure: most LogLoss lift comes from WHR/SRS/Player-Elo pre-draft ratings; marginal draft lift over Pre-Draft-Only is shown transparently below."
               >
                 <div className="text-[10px] text-[#7DD3FC]">d-Rift Full</div>
                 <div className="mt-1 text-[16px] font-bold text-white">
@@ -1290,7 +1301,22 @@ series "LCS Playoffs Bo5" {
               <span className="font-mono text-[#6EE7B7]">
                 {(out.draftedge_full_brier - out.elo_plus_first_selection_brier).toFixed(4)}
               </span>
-              ); 1-game difference on raw 50% cutoff in All 2026, and ahead on all 3 metrics in Tier-1 n={out.tier1_2026?.holdout_games ?? 400}.
+              ).
+              {typeof out.pre_draft_only_logloss === "number" && (
+                <>
+                  {" "}
+                  Honest attribution: vs{" "}
+                  <strong className="text-[#CBD5E1]">Pre-Draft Only</strong> (WHR + SRS + Player Elo + Form + Side, 0 champions),
+                  marginal draft LogLoss delta is{" "}
+                  <span className="font-mono text-[#A5B4FC]">
+                    {(out.draftedge_full_logloss - out.pre_draft_only_logloss).toFixed(4)}
+                  </span>
+                  {out.paired_vs_predraft_ci95
+                    ? ` (95% CI [${out.paired_vs_predraft_ci95[0].toFixed(4)}, ${out.paired_vs_predraft_ci95[1].toFixed(4)}])`
+                    : ""}
+                  {" "}— confirming pre-game team strength drives most win calibration while live draft shapes win conditions.
+                </>
+              )}
             </div>
 
             {/* Dual-Slice Honest Holdout Matrix (Tier-1 n=400 vs All 2026 n=444 + B=24 Block-Bootstrap CI) */}

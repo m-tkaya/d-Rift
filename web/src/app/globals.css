@@ -549,7 +549,7 @@ samp {
   stroke: rgba(15, 23, 42, 0.35) !important;
 }
 
-.studio-light-scope :where([class*="text-white/"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.studio-light-scope :where([class*="text-white/"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="from-[#2563EB]"] *):not([class~="bg-[#2563EB]"] *):not([class~="bg-[#1D4ED8]"] *):not([class~="bg-[#DC2626]"] *):not([class~="bg-[#059669]"] *) {
   color: #64748b;
 }
 

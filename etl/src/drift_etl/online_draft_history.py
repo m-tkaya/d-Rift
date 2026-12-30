@@ -23,6 +23,7 @@ from .policy_core import (
     _softmax,
     apply_residual_gbdt_to_logits,
     compute_owner_remaining_pool_share,
+    compute_role_avail_meta_share,
     elo_expected,
     infer_open_roles_distribution,
     log_sub,
@@ -73,6 +74,7 @@ class OnlineDraftHistory:
         self.champ_blind_wins: Counter[str] = Counter()
         self.champ_blind_resid_sum: dict[str, float] = collections.defaultdict(float)
         self.counter_pick_after: Counter[tuple[str, str]] = Counter()
+        self.champ_opp_picks_after: Counter[str] = Counter()
 
         # Patch-major stratified setup ban -> pick (prevents 2025 era co-occurrence artifacts!)
         self.ban_then_pick_by_major: dict[int, Counter[tuple[str, str]]] = collections.defaultdict(Counter)
@@ -340,10 +342,13 @@ class OnlineDraftHistory:
         if rn < 3:
             self._ctr_lift_cache[ckey] = 0.0
             return 0.0
-        # `counter_pick_after` counts ONLY games where `response` was picked strictly AFTER `enemy`
-        # (~50% of opposite-team games), so expected co-occurrence under independence is 0.5 * en_tot * p_base.
+        # `counter_pick_after` counts ONLY games where `response` was picked strictly AFTER `enemy`.
+        # Use exact tracked `champ_opp_picks_after[enemy] / 5.0` instead of a flat 0.5*en_tot guess
+        # so early FP1 blind picks do not suffer systematic counter-lift inflation!
         p_base = r_tot / (2.0 * max(1, self.total_games))
-        expected_after = 0.5 * en_tot * p_base
+        opp_after_cnt = self.champ_opp_picks_after[enemy]
+        eff_en_after = (opp_after_cnt / 5.0) if opp_after_cnt > 0 else (0.5 * en_tot)
+        expected_after = eff_en_after * p_base
         lift_c = (rn + 0.8) / (expected_after + 1.6)
         ll = max(-0.4, min(1.5, math.log(lift_c)))
         out = ll if abs(ll) >= 0.08 else 0.0
@@ -403,6 +408,7 @@ class OnlineDraftHistory:
         meta_pres: dict[str, float],
         meta_fp1: dict[str, float],
         prior_series_ban_recency_by_acting: Optional[dict] = None,
+        game_number: int = 1,
     ) -> tuple[np.ndarray, tuple[str, ...], dict[str, float]]:
         """
         Build the exact V4.2 sublinear feature matrix `(len(available_champs), D)` and
@@ -433,6 +439,13 @@ class OnlineDraftHistory:
         opp_aff, opp_hot, opp_per_player = _player_affinity_map(opp_pids)
         our_owner_share = compute_owner_remaining_pool_share(our_per_player, avail_set)
         opp_owner_share = compute_owner_remaining_pool_share(opp_per_player, avail_set)
+        role_meta_share = compute_role_avail_meta_share(
+            available_champs,
+            our_open_roles if action_type == "pick" else opp_open_roles,
+            role_probs,
+            meta_pres,
+        )
+        g_norm = min(1.0, max(0.0, float(game_number - 1) / 4.0))
 
         act_dts = self.team_game_dts.get(acting_team_id, [])
         opp_dts = self.team_game_dts.get(opp_team_id, [])
@@ -612,6 +625,8 @@ class OnlineDraftHistory:
                     c_anti_sidelane,
                     log_sub(our_open_picks.get(cn, 0.0), 15.0),
                     log_sub(our_owner_share.get(cn, 0.0), 10.0),
+                    role_meta_share.get(cn, 0.0),
+                    g_norm * log_sub(oa, 20.0),
                 ])
         elif seq_num <= 6:
             f_names = BAN1_V4_FEATURES
@@ -652,6 +667,8 @@ class OnlineDraftHistory:
                     log_sub(opp_open_picks.get(cn, 0.0), 15.0),
                     log_sub(opp_owner_share.get(cn, 0.0), 10.0),
                     s_rec,
+                    role_meta_share.get(cn, 0.0),
+                    g_norm * log_sub(ea, 20.0),
                 ])
         else:
             f_names = BAN2_V4_FEATURES
@@ -711,6 +728,8 @@ class OnlineDraftHistory:
                     log_sub(opp_open_picks.get(cn, 0.0), 15.0),
                     log_sub(opp_owner_share.get(cn, 0.0), 10.0),
                     s_rec,
+                    role_meta_share.get(cn, 0.0),
+                    g_norm * log_sub(ea, 20.0),
                 ])
 
         return np.asarray(rows, dtype=np.float32), f_names, dict(opp_aff)
@@ -741,6 +760,7 @@ class OnlineDraftHistory:
         prior_series_ban_recency_by_acting: Optional[dict] = None,
         policy_weights: Optional[dict] = None,
         residual_gbdt: Optional[dict] = None,
+        game_number: int = 1,
     ) -> dict[str, float]:
         """Compute exact un-normalized V4 candidate scores over `available_champs`."""
         pw = policy_weights or POLICY_WEIGHTS
@@ -821,6 +841,7 @@ class OnlineDraftHistory:
             meta_ban=meta_ban,
             meta_pres=meta_pres,
             meta_fp1=meta_fp1,
+            game_number=game_number,
         )
         w_vec: Any = np.asarray(
             [
@@ -922,6 +943,7 @@ class OnlineDraftHistory:
                     self.champ_p1_resid_sum[cn] += res
                 for en_prev in seen_picks_by_team[other_tid]:
                     self.counter_pick_after[(en_prev, cn)] += 1
+                    self.champ_opp_picks_after[en_prev] += 1
                 for b_prev in p1_bans_by_team[stid]:
                     self.ban_then_pick_by_major[patch_major][(b_prev, cn)] += 1
                 seen_picks_by_team[stid].append(cn)

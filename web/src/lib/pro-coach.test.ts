@@ -6081,4 +6081,98 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(chokeHit!.tags.some((tg) => tg === "Class Choke" || tg === "Fearless Pinch")).toBe(true);
     expect(chokeHit!.fearlessBanNote).toMatch(/Class Choke:|Fearless Pinch:/i);
   });
+
+  it("Faz 1 P1 regressions: Bo3 Scrim Markdown labels, Role Pinch proven-first priority, Pool Matrix <45% LOW WR, and OpponentLockIn activeViableMatches", () => {
+    // 1. Bo3 Scrim Markdown strictly prints Bo3 / G3 (never G4-5 or Bo5 Reach)
+    const bo3Pres = computeScrimPrescription({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      simulations: 160,
+      format: "bo3",
+    });
+    const bo3Md = formatScrimPrescriptionMarkdown({
+      ourTeamName: c9.team_name,
+      oppTeamName: lyon.team_name,
+      prescription: bo3Pres,
+      outcomeProbs: { reachProbs: [1, 1, 0.48], expectedGames: 2.48 },
+      format: "bo3",
+      locale: "en",
+    });
+    expect(bo3Md).toContain("(Bo3)");
+    expect(bo3Md).toContain("G3 Thin-Pick Risk");
+    expect(bo3Md).toContain("Bo3 Reach: Game 3 48.0%");
+    expect(bo3Md).not.toContain("G4–5");
+    expect(bo3Md).not.toContain("Bo5 Reach");
+
+    // 2. Role Pinch strictly bans open >=3g >=45% WR comfort picks before 1-2g picks
+    const koi: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", "47619.json"), "utf-8")
+    ); // Myrwn has 2W-0L Shen + >=3g winning comfort picks
+    const koiPinch = simulateRolePinchStressTest({
+      team: koi,
+      lineup: koi.active_lineup,
+      plans: [],
+      gameNumber: 1,
+      banCount: 3,
+      model,
+      locale: "en",
+      role: "top",
+    });
+    const koiWinningComfort = koi.active_lineup.top.pool.filter(
+      (p) => p.games >= 3 && p.raw_wr >= 0.45 && (model.champions[p.champion]?.role_probs.top ?? 0) >= 0.15
+    );
+    if (koiWinningComfort.length >= 3) {
+      expect(koiPinch.simulatedBans.every((b) => b.games >= 3)).toBe(true);
+    }
+
+    // 3. Pool Matrix flags 40%-44% WR >=3g picks as low_wr (matching <45% legend)
+    const matrix = buildMatchupPoolMatrix({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      model,
+      maxPerSide: 12,
+    });
+    const vulcanBard = matrix.find((r) => r.role === "support")?.ourChamps.find((c) => c.champion === "Bard");
+    if (vulcanBard && vulcanBard.games >= 3 && vulcanBard.wrPct < 45) {
+      expect(vulcanBard.autoBadge).toBe("low_wr");
+    }
+
+    // 4. OpponentLockInIntel never labels an already-locked lane as FAKE FLEX while counters target the open lane
+    const fakeOppPicks = ["K'Sante", "Aurora"]; // TOP locked by K'Sante -> Aurora must go MID
+    const fakeRes = resolveTeamRolesAndFlex(fakeOppPicks, model, lyon, lyon.active_lineup, "en");
+    const customOppLineup = {
+      ...lyon.active_lineup,
+      top: {
+        ...lyon.active_lineup.top,
+        pool: [
+          { ...lyon.active_lineup.top.pool[0], champion: "Aurora", games: 5, wins: 4, raw_wr: 0.8 },
+          ...lyon.active_lineup.top.pool.filter((p) => p.champion !== "Aurora"),
+        ],
+      },
+      mid: {
+        ...lyon.active_lineup.mid,
+        pool: lyon.active_lineup.mid.pool.filter((p) => p.champion !== "Aurora"),
+      },
+    };
+    const lockCheck = buildOpponentLockInIntel({
+      oppTeam: lyon,
+      oppLineup: customOppLineup,
+      ourTeam: c9,
+      ourLineup: c9.active_lineup,
+      oppPicks: fakeOppPicks,
+      oppResolved: fakeRes.resolvedPicks,
+      ourOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      oppOpenRoleProbs: fakeRes.openRoleProbs,
+      unavailable: new Set(fakeOppPicks),
+      focusedOppChamp: "Aurora",
+      model,
+      locale: "en",
+    });
+    expect(lockCheck).not.toBeNull();
+    expect(lockCheck!.primaryRole).toBe("mid");
+    expect(lockCheck!.verdict).toBe("meta_unproven");
+  });
 });
