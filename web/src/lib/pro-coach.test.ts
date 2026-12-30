@@ -77,6 +77,7 @@ import {
   poolOverrideKey,
   primaryRoleOfChampion,
   resolveBo5GameSelection,
+  roundProbsTo100,
   serializeCoachPack,
   shortTeamLabel,
   simulateRolePinchStressTest,
@@ -6174,5 +6175,157 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(lockCheck).not.toBeNull();
     expect(lockCheck!.primaryRole).toBe("mid");
     expect(lockCheck!.verdict).toBe("meta_unproven");
+  });
+
+  it("enforces Bo3/Bo5 coaching integrity: Zero-ADC Plan-B guard, SAVE-locked & hypercarry-validated packages, uninflated 5v5 Syn, and exact 100% scoreline rounding", () => {
+    // 1. Largest-remainder (Hamilton) scoreline rounding ALWAYS sums to exactly 100%
+    const trickyBo3 = [0.154, 0.272, 0.224, 0.35]; // floors: 15+27+22+35=99, largest frac 0.4 at idx 0 -> [16,27,22,35]=100
+    const roundedBo3 = roundProbsTo100(trickyBo3);
+    expect(roundedBo3.reduce((a, b) => a + b, 0)).toBe(100);
+    expect(roundedBo3).toEqual([16, 27, 22, 35]);
+
+    const trickyBo5 = [0.114, 0.164, 0.164, 0.164, 0.164, 0.230];
+    const roundedBo5 = roundProbsTo100(trickyBo5);
+    expect(roundedBo5.reduce((a, b) => a + b, 0)).toBe(100);
+
+    // 2. evaluateCompSynergySide never double-counts (Jarvan IV, Orianna) across Ball Delivery + 5v5 Wombo
+    //    and never double-counts Bot+Sup GRID synergy_pairs lift
+    const g1Syn = evaluateCompSynergySide(
+      ["K'Sante", "Jarvan IV", "Orianna", "Ezreal", "Karma"],
+      ["Gnar", "Wukong", "Akali", "Sivir", "Nautilus"],
+      model,
+      "en"
+    );
+    expect(g1Syn.highlights.some((h) => h.includes("Ball Delivery: Jarvan IV + Orianna"))).toBe(true);
+    expect(g1Syn.highlights.some((h) => h.includes("5v5 Wombo: Jarvan IV → Orianna"))).toBe(false);
+    expect(g1Syn.score).toBeLessThan(9.5);
+
+    // 3. Plan-B Contingency Pivot NEVER creates Zero-ADC Double-AP when replacing an AD Bot (e.g. Ezreal -> Ziggs into Orianna+Karma)
+    const zeroAdcPlans = [
+      {
+        gameNumber: 1 as const,
+        ourMapSide: "blue" as const,
+        ourIsFirstPick: true,
+        ourPicks: {
+          top: "K'Sante",
+          jungle: "Jarvan IV",
+          mid: "Orianna",
+          bot: "Ezreal",
+          support: "Karma",
+        },
+        oppExpected: {
+          top: "Gnar",
+          jungle: "Wukong",
+          mid: "Akali",
+          bot: "Sivir",
+          support: "Nautilus",
+        },
+        notes: "",
+      },
+      {
+        gameNumber: 2 as const,
+        ourMapSide: "red" as const,
+        ourIsFirstPick: false,
+        ourPicks: {
+          top: "Renekton",
+          jungle: "Sejuani",
+          mid: "Syndra",
+          bot: "Kalista",
+          support: "Alistar",
+        },
+        oppExpected: {
+          top: "Rumble",
+          jungle: "Skarner",
+          mid: "Ryze",
+          bot: "Yunara",
+          support: "Lulu",
+        },
+        notes: "",
+      },
+      {
+        gameNumber: 3 as const,
+        ourMapSide: "blue" as const,
+        ourIsFirstPick: true,
+        ourPicks: {
+          top: "Ambessa",
+          jungle: "Poppy",
+          mid: "Sylas",
+          bot: "Caitlyn",
+          support: "Bard",
+        },
+        oppExpected: {
+          top: "Sion",
+          jungle: "Nocturne",
+          mid: "Cassiopeia",
+          bot: "Varus",
+          support: "Seraphine",
+        },
+        notes: "",
+      },
+    ];
+    // Force Ezreal to be the highest-threatened planned pick in G1 via synthetic protect_our_picks rate
+    const baseProtect = c9.protect_our_picks[0];
+    const c9EzrealThreat: TeamDossier = {
+      ...c9,
+      protect_our_picks: [
+        {
+          ...baseProtect,
+          champion: "Ezreal",
+          ban_against_rate: 0.92,
+          banned_against_k: 20,
+          games_n: 22,
+          role: "bot",
+        },
+      ],
+    };
+    const bpEz = computeSeriesGameBlueprints({
+      plans: zeroAdcPlans,
+      ourTeam: c9EzrealThreat,
+      oppTeam: lyon,
+      model,
+      format: "bo3",
+    });
+    const g1Bp = bpEz.games[0];
+    expect(g1Bp.contingencyPivot).not.toBeNull();
+    expect(g1Bp.contingencyPivot!.role).toBe("bot");
+    expect(g1Bp.contingencyPivot!.threatenedChamp).toBe("Ezreal");
+    expect(model.champions[g1Bp.contingencyPivot!.backupChamp]?.damage).not.toBe("AP");
+    expect(g1Bp.contingencyPivot!.backupChamp).not.toBe("Ziggs");
+    // Transparent Win% driver fields are populated on every SeriesGameBlueprint
+    expect(typeof g1Bp.pregameBreakdown.eloDeltaPct).toBe("number");
+    expect(typeof g1Bp.factorsPct.compStructure).toBe("number");
+
+    // 4. computeCoordinatedCompPackages respects locked SAVE anchors, never mislabels Sylas as AoE wombo payoff,
+    //    and NEVER labels poke-siege Caitlyn (1W-2L 33% WR) as a Protect-the-Carry late hyper-carry
+    const g3Burned = new Set<string>([
+      "K'Sante", "Jarvan IV", "Orianna", "Ezreal", "Karma",
+      "Gnar", "Wukong", "Akali", "Sivir", "Nautilus",
+      "Renekton", "Sejuani", "Syndra", "Kalista", "Alistar",
+      "Rumble", "Skarner", "Ryze", "Yunara", "Lulu",
+      "Sion", "Nocturne", "Cassiopeia", "Varus", "Seraphine",
+    ]);
+    const g3PkgsUnlocked = computeCoordinatedCompPackages({
+      currentPicks: zeroAdcPlans[2].ourPicks,
+      oppPicks: Object.values(zeroAdcPlans[2].oppExpected),
+      ourLineup: c9.active_lineup,
+      unavailable: g3Burned,
+      model,
+    });
+    for (const p of g3PkgsUnlocked) {
+      expect(p.rationale).not.toMatch(/Anchors Caitlyn late carry/i);
+    }
+
+    const g3PkgsSaveLocked = computeCoordinatedCompPackages({
+      currentPicks: zeroAdcPlans[2].ourPicks,
+      oppPicks: Object.values(zeroAdcPlans[2].oppExpected),
+      ourLineup: c9.active_lineup,
+      unavailable: g3Burned,
+      lockedRoles: { mid: "Sylas" },
+      model,
+    });
+    for (const p of g3PkgsSaveLocked) {
+      expect(p.changes.mid).toBeUndefined();
+      expect(p.rationale).not.toMatch(/Sylas AoE payoff/i);
+    }
   });
 });

@@ -2362,8 +2362,13 @@ export function DRiftApp({
                     type="button"
                     onClick={() => setGlobalSwitcherSide("our")}
                     aria-label={`${getTeamTag(ourTeam.team_name)} — ${ourTeam.team_name} (Switch our team)`}
-                    className="inline-flex min-h-[34px] items-center rounded-md px-1.5 py-1 bg-[#1D4ED8]/25 border border-[#3B82F6]/35 text-[10.5px] font-extrabold text-white cursor-pointer"
+                    title={`Coaching (You): ${ourTeam.team_name} — Click to switch our team`}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-md px-1.5 py-1 bg-[#1D4ED8]/30 border border-[#3B82F6]/45 text-[10.5px] font-extrabold text-white cursor-pointer"
                   >
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 rounded-full bg-[#38BDF8] shrink-0"
+                    />
                     <span>{getTeamTag(ourTeam.team_name)}</span>
                   </button>
                   <button
@@ -2379,22 +2384,26 @@ export function DRiftApp({
                     type="button"
                     onClick={() => setGlobalSwitcherSide("opp")}
                     aria-label={`${getTeamTag(oppTeam.team_name)} — ${oppTeam.team_name} (Switch opponent)`}
+                    title={`Opponent: ${oppTeam.team_name} — Click to switch opponent`}
                     className="inline-flex min-h-[34px] items-center rounded-md px-1.5 py-1 bg-[#DC2626]/25 border border-[#EF4444]/35 text-[10.5px] font-extrabold text-white cursor-pointer"
                   >
                     <span>{getTeamTag(oppTeam.team_name)}</span>
                   </button>
                 </div>
 
-                {/* Crisp Official-Logo Matchup Switcher Pill with Unmistakable Swap Control */}
+                {/* Crisp Official-Logo Matchup Switcher Pill with Unmistakable YOU Indicator & Swap Control */}
                 <div className="hidden lg:flex items-center gap-1 rounded-xl bg-[#161922] border border-white/[0.12] p-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                   <button
                     type="button"
                     onClick={() => setGlobalSwitcherSide("our")}
                     aria-label={`${getTeamTag(ourTeam.team_name)} — ${ourTeam.team_name} (Switch our team)`}
-                    title={`${ourTeam.team_name} — Click to switch our team`}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 bg-[#1D4ED8]/25 border border-[#3B82F6]/40 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#1D4ED8]/45 hover:border-[#60A5FA]/70 cursor-pointer"
+                    title={`Coaching (You): ${ourTeam.team_name} — Click to switch our team`}
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 bg-[#1D4ED8]/28 border border-[#3B82F6]/45 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#1D4ED8]/48 hover:border-[#60A5FA]/75 cursor-pointer"
                   >
                     <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" bare />
+                    <span className="rounded bg-[#38BDF8]/25 border border-[#38BDF8]/40 px-1 py-px font-mono text-[8.5px] font-extrabold uppercase tracking-wider text-[#BAE6FD] leading-none">
+                      YOU
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -2413,7 +2422,7 @@ export function DRiftApp({
                     type="button"
                     onClick={() => setGlobalSwitcherSide("opp")}
                     aria-label={`${getTeamTag(oppTeam.team_name)} — ${oppTeam.team_name} (Switch opponent)`}
-                    title={`${oppTeam.team_name} — Click to switch opponent`}
+                    title={`Opponent: ${oppTeam.team_name} — Click to switch opponent`}
                     className="tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 bg-[#DC2626]/25 border border-[#EF4444]/40 text-[11px] font-extrabold tracking-tight text-white hover:bg-[#DC2626]/45 hover:border-[#F87171]/70 cursor-pointer"
                   >
                     <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" bare />

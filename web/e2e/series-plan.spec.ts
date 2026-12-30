@@ -224,16 +224,16 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(decayCard).toContainText(/G1–2:/);
     await expect(decayCard).toContainText(/G3–5:/);
 
-    // 2. Return to Series Budget tab and decouple Game 3 to Red + 1st Pick (FP) independently
+    // 2. Return to Series Budget tab and decouple Game 3 to Red + 1st Pick independently
     await page.getByTestId("bo5-tab-budget").click();
     await page.evaluate(() => window.scrollTo(0, 0));
     const g3SideBtn = page.getByTestId("bo5-g3-side-btn");
     const g3OrderBtn = page.getByTestId("bo5-g3-order-btn");
-    await expect(g3SideBtn).toHaveText("B");
-    await expect(g3OrderBtn).toHaveText("FP");
+    await expect(g3SideBtn).toHaveText("Blue");
+    await expect(g3OrderBtn).toHaveText("1st");
     await g3SideBtn.click();
-    await expect(g3SideBtn).toHaveText("R");
-    await expect(g3OrderBtn).toHaveText("FP");
+    await expect(g3SideBtn).toHaveText("Red");
+    await expect(g3OrderBtn).toHaveText("1st");
 
     // 3. Launch Game 3 into Live Draft -> preserves Red + 1st Pick (FP) + Game 3 + G3 Fearless Split badge
     const g3Header = g3SideBtn.locator("xpath=ancestor::div[contains(@class,'studio-tile')]");
@@ -276,9 +276,15 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     const bo5Box = await bo5Nav.boundingBox();
     expect(bo3Box!.x).toBeLessThan(bo5Box!.x);
 
-    // 2. 3-game matrix (30/30) + Bo3 Series Odds & Game 1 Deep-Dive Blueprint Panel
+    // 2. 3-game matrix (30/30), unmistakable YOU/side labels + Bo3 Series Odds & Game 1 Deep-Dive Blueprint Panel
+    await expect(page.locator("header")).toContainText("YOU");
     await expect(page.locator("h1")).toContainText(/Bo3/i);
     await expect(page.locator("main")).toContainText("30/30");
+    await expect(page.getByTestId("bo5-g1-side-btn")).toHaveText("Blue");
+    await expect(page.getByTestId("bo5-g1-order-btn")).toHaveText("1st Pick");
+    await expect(page.getByTestId("bo5-g2-side-btn")).toHaveText("Red");
+    await expect(page.getByTestId("bo5-g2-order-btn")).toHaveText("2nd Pick");
+
     const bpPanel = page.getByTestId("series-game-blueprint-panel");
     await bpPanel.scrollIntoViewIfNeeded();
     await expect(bpPanel).toBeVisible();
@@ -287,13 +293,27 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(bpPanel).toContainText("2–1:");
     await expect(bpPanel).toContainText(/Predicted Phase-1 Bans \(G1\)/i);
     await expect(bpPanel).toContainText(/Comp Story & Win Condition/i);
+    await expect(bpPanel).toContainText(/C9 \(Blue\):/);
+    await expect(bpPanel).toContainText(/LYON \(Red\):/);
     await expect(bpPanel).toContainText(/Enemy Watch & Plan B/i);
 
-    // 3. Switch inspected tab to Game 3 -> shows 20 prior Fearless burned & G3 bans
+    const driverStrip = page.getByTestId("series-win-driver-strip");
+    await expect(driverStrip).toBeVisible();
+    await expect(driverStrip).toContainText("Pregame Base");
+    await expect(driverStrip).toContainText("Draft Impact");
+
+    // Verify Markov scoreline percentages sum to exact 100%
+    const bpText = await bpPanel.innerText();
+    const scoreMatches = [...bpText.matchAll(/\b[0-2]–[0-2]:\s*(\d+)%/g)].map((m) => Number(m[1]));
+    expect(scoreMatches.length).toBe(4);
+    expect(scoreMatches.reduce((a, b) => a + b, 0)).toBe(100);
+
+    // 3. Switch inspected tab to Game 3 -> shows 20 prior Fearless burned, G3 bans, and SAVE anchor lock in right sidebar
     await page.getByTestId("series-blueprint-tab-g3").click();
     await expect(bpPanel).toContainText(/Game 3 Deep-Dive/i);
     await expect(bpPanel).toContainText("20 picks burned (bans reset)");
     await expect(bpPanel).toContainText(/Predicted Phase-1 Bans \(G3\)/i);
+    await expect(page.locator("main")).toContainText(/SAVE locked:/i);
 
     // 4. Open Game 1 MID inline picker -> shows explicit 'games' / '% P+B' and NEVER leaks Nasus into default MID
     await page.evaluate(() => window.scrollTo(0, 0));

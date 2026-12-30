@@ -435,18 +435,34 @@ export function evaluateCompSynergySide(
   }
 
   // 4. 5v5 Teamfight Combo Layering (Ball Delivery, AoE Wombo, Global Collapse, Reset Chain)
+  let ballDeliveryPair: [string, string] | null = null;
   if (validPicks.includes("Orianna")) {
     const carrier = validPicks.find((c) => c !== "Orianna" && BALL_DELIVERY_PARTNERS.has(c));
     if (carrier) {
       score += 0.9;
+      ballDeliveryPair = [carrier, "Orianna"];
       highlights.push(`Ball Delivery: ${carrier} + Orianna`);
     }
   }
   const initChamps = validPicks.filter((c) => PRIMARY_INITIATORS.has(c));
   const payoffChamps = validPicks.filter((c) => AOE_WOMBO_PAYOFFS.has(c) && !initChamps.includes(c));
   if (initChamps.length >= 1 && payoffChamps.length >= 1) {
-    score += 0.75;
-    highlights.push(`5v5 Wombo: ${initChamps[0]} → ${payoffChamps[0]}`);
+    // Avoid double-crediting the exact same (carrier, "Orianna") pair already scored by Ball Delivery
+    let womboInit: string | null = null;
+    let womboPayoff: string | null = null;
+    for (const ic of initChamps) {
+      for (const pc of payoffChamps) {
+        if (ballDeliveryPair && ic === ballDeliveryPair[0] && pc === ballDeliveryPair[1]) continue;
+        womboInit = ic;
+        womboPayoff = pc;
+        break;
+      }
+      if (womboInit) break;
+    }
+    if (womboInit && womboPayoff) {
+      score += 0.75;
+      highlights.push(`5v5 Wombo: ${womboInit} → ${womboPayoff}`);
+    }
   }
   const globals = validPicks.filter((c) => GLOBAL_COLLAPSE_CHAMPS.has(c));
   if (globals.length >= 2) {
@@ -460,18 +476,20 @@ export function evaluateCompSynergySide(
     highlights.push(`Reset Chain: ${pickEnabler} → ${resetCarry}`);
   }
 
-  // 5. Real GRID Empirical 2v2 Synergy Pairs across all locked teammates
+  // 5. Real GRID Empirical 2v2 Synergy Pairs across non-(Bot,Sup) teammates
+  // (Bot+Sup GRID synergy lift is already scored in Step 1 via evaluateBotSupDuo — never double-count it!)
   let pairBonus = 0;
   for (let i = 0; i < validPicks.length; i++) {
     for (let j = i + 1; j < validPicks.length; j++) {
       const a = validPicks[i];
       const b = validPicks[j];
+      if ((a === botCh && b === supCh) || (b === botCh && a === supCh)) continue;
       const hit = model.synergy_pairs.find(
         (s) => s.games >= 5 && s.lift >= 1.45 && ((s.a === a && s.b === b) || (s.b === a && s.a === b))
       );
       if (hit) {
         pairBonus += Math.min(0.65, (hit.lift - 1.2) * 0.45);
-        if (highlights.length < 6 && !(a === botCh && b === supCh) && !(b === botCh && a === supCh)) {
+        if (highlights.length < 6) {
           highlights.push(`${a} + ${b} (${hit.lift.toFixed(1)}×)`);
         }
       }

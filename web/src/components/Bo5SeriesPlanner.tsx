@@ -25,12 +25,14 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
-import { SectionHeading, StageReveal, TeamCrest } from "./TacticalPrimitives";
+import { getTeamTag, SectionHeading, StageReveal, TeamCrest } from "./TacticalPrimitives";
 import { Pp } from "./Term";
 import { computeFearlessRoleCliff } from "@/lib/brief-engine";
+import { evaluateCompSynergySide } from "@/lib/comp-synergy";
 import {
   autoFillBo5Series,
   classifyBo5SpendSaveDeny,
+  computeEloDeconfoundedDraftEdge,
   computeScrimPrescription,
   countSavedComfortForG45,
   lintBo5Series,
@@ -56,6 +58,7 @@ import {
   formatScrimPrescriptionMarkdown,
   getSideOrderMatrixCell,
   resolveBo5GameSelection,
+  roundProbsTo100,
   summarizeBo5GameComps,
 } from "@/lib/pro-coach";
 import type {
@@ -142,6 +145,8 @@ export function Bo5SeriesPlanner({
 
   const activeOurLineup = ourLineup ?? ourTeam.active_lineup;
   const activeOppLineup = oppLineup ?? oppTeam.active_lineup;
+  const ourTag = getTeamTag(ourTeam.team_name);
+  const oppTag = getTeamTag(oppTeam.team_name);
 
   const cellAllocationTags = useMemo(
     () =>
@@ -174,6 +179,10 @@ export function Bo5SeriesPlanner({
 
   const safeInspectedIdx = Math.min(inspectedGameIdx, Math.max(0, seriesBlueprint.games.length - 1));
   const inspectedGameBp = seriesBlueprint.games[safeInspectedIdx] ?? null;
+  const scorelinePcts = useMemo(
+    () => roundProbsTo100(seriesBlueprint.outcomeProbs.scoreLines.map((sl) => sl.prob)),
+    [seriesBlueprint.outcomeProbs.scoreLines]
+  );
 
   const savedComfortStats = useMemo(
     () => countSavedComfortForG45(plans, ourTeam, model, activeOurLineup),
@@ -767,19 +776,53 @@ export function Bo5SeriesPlanner({
     });
   };
 
-  // Multi-lane coordinated 2-4 slot comp packages for the first game with issues (or final game default)
+  // Multi-lane coordinated 2-4 slot comp packages: prioritize any game with Linter issues or comp warnings,
+  // otherwise sync cleanly to the exact game the coach is inspecting (`safeInspectedIdx`).
   const targetPackageGameIdx = useMemo(() => {
     const firstIssue = issues.find((it) => it.gameNumber >= 1 && it.gameNumber <= numGames);
     if (firstIssue) return firstIssue.gameNumber - 1;
     const firstWarnIdx = gameComps.findIndex((gc) => gc.warnings.length > 0);
-    return firstWarnIdx >= 0 ? firstWarnIdx : Math.min(2, numGames - 1);
-  }, [issues, gameComps, numGames]);
+    if (firstWarnIdx >= 0) return firstWarnIdx;
+    return safeInspectedIdx;
+  }, [issues, gameComps, numGames, safeInspectedIdx]);
+
+  const targetPackageHasProblems = useMemo(() => {
+    const gameNum = targetPackageGameIdx + 1;
+    const hasLintIssue = issues.some((it) => it.gameNumber === gameNum);
+    const hasCompWarn = (gameComps[targetPackageGameIdx]?.warnings.length ?? 0) > 0;
+    return hasLintIssue || hasCompWarn;
+  }, [issues, gameComps, targetPackageGameIdx]);
+
+  const protectedSaveRolesForTarget = useMemo(() => {
+    const gp = plans[targetPackageGameIdx];
+    if (!gp) return {} as Partial<Record<Role, string>>;
+    const locked: Partial<Record<Role, string>> = {};
+    const tags = cellAllocationTags[gp.gameNumber];
+    for (const r of ROLES) {
+      const ch = gp.ourPicks[r];
+      if (!ch) continue;
+      if (tags?.[r]?.tag !== "save_g45") continue;
+      const cellHasIssue = issues.some(
+        (it) => it.gameNumber === gp.gameNumber && it.role === r && it.champion === ch
+      );
+      if (!cellHasIssue) {
+        locked[r] = ch;
+      }
+    }
+    return locked;
+  }, [plans, targetPackageGameIdx, cellAllocationTags, issues]);
 
   const bo5CoordinatedPackages = useMemo(() => {
     const gp = plans[targetPackageGameIdx];
-    if (!gp) return [];
+    const targetBp = seriesBlueprint.games[targetPackageGameIdx];
+    if (!gp || !targetBp) return [];
     const burnedElsewhere = new Set<string>();
+    const priorBurned = new Set<string>();
     plans.forEach((other, idx) => {
+      if (idx < targetPackageGameIdx) {
+        for (const ch of Object.values(other.ourPicks)) if (ch) priorBurned.add(ch);
+        for (const ch of Object.values(other.oppExpected)) if (ch) priorBurned.add(ch);
+      }
       if (idx === targetPackageGameIdx) {
         for (const ch of Object.values(other.oppExpected)) {
           if (ch) burnedElsewhere.add(ch);
@@ -792,7 +835,7 @@ export function Bo5SeriesPlanner({
     // Avoid suggesting any high-ban-risk champion from opponent's predicted Phase-1 bans OR
     // historical Linter ban-risk thresholds (oppP1Bans >= 14% / banned vs us >= 24%) so applying
     // a suggested Multi-Lane Package NEVER triggers a self-inflicted Fearless Draft Linter warning!
-    for (const oppBan of seriesBlueprint.games[targetPackageGameIdx]?.oppPredictedBans ?? []) {
+    for (const oppBan of targetBp.oppPredictedBans ?? []) {
       if (oppBan.probabilityPct >= 10) {
         burnedElsewhere.add(oppBan.champion);
       }
@@ -804,21 +847,86 @@ export function Bo5SeriesPlanner({
     for (const prot of ourTeam.protect_our_picks ?? []) {
       if (prot.ban_against_rate >= 0.24) burnedElsewhere.add(prot.champion);
     }
+    const oppPicks = Object.values(gp.oppExpected).filter((x): x is string => Boolean(x));
+    const hasLockedSave = Object.keys(protectedSaveRolesForTarget).length > 0;
     const rawPackages = computeCoordinatedCompPackages({
       currentPicks: gp.ourPicks,
-      oppPicks: Object.values(gp.oppExpected).filter((x): x is string => Boolean(x)),
+      oppPicks,
       ourLineup: activeOurLineup,
       unavailable: burnedElsewhere,
+      lockedRoles: hasLockedSave ? protectedSaveRolesForTarget : undefined,
       model,
       locale,
     });
-    // Guarantee zero intra-game duplicate champion collisions (e.g. never suggest TOP -> Shen while JGL keeps Shen!)
-    return rawPackages.filter((pkg) => {
-      const merged = { ...gp.ourPicks, ...pkg.changes };
-      const vals = Object.values(merged).filter((x): x is string => Boolean(x));
-      return new Set(vals).size === vals.length;
-    });
-  }, [plans, targetPackageGameIdx, activeOurLineup, model, locale, seriesBlueprint, oppTeam.team_id, ourTeam.protect_our_picks]);
+    const oppOverrides: Partial<Record<string, Role>> = {};
+    for (const r of ROLES) {
+      if (gp.oppExpected[r]) oppOverrides[gp.oppExpected[r]!] = r;
+    }
+    const curSyn = targetBp.fiveAxis.synergyAudit?.ours.score ?? 0;
+
+    // Guarantee zero intra-game duplicate champion collisions AND attach transparent Win% + 5v5 Syn impact!
+    const evaluated = rawPackages
+      .filter((pkg) => {
+        const merged = { ...gp.ourPicks, ...pkg.changes };
+        const vals = Object.values(merged).filter((x): x is string => Boolean(x));
+        return new Set(vals).size === vals.length;
+      })
+      .map((pkg) => {
+        const merged: Partial<Record<Role, string>> = { ...gp.ourPicks, ...pkg.changes };
+        const ourPicks = ROLES.map((r) => merged[r]).filter((x): x is string => Boolean(x));
+        const ourOverrides: Partial<Record<string, Role>> = {};
+        for (const r of ROLES) {
+          if (merged[r]) ourOverrides[merged[r]!] = r;
+        }
+        const edgeAfter = computeEloDeconfoundedDraftEdge({
+          ourTeam,
+          oppTeam,
+          ourLineup: activeOurLineup,
+          oppLineup: activeOppLineup,
+          ourMapSide: targetBp.ourMapSide,
+          ourIsFirstPick: targetBp.ourIsFirstPick,
+          gameNumber: gp.gameNumber,
+          ourPicks,
+          oppPicks,
+          ourRoleOverrides: ourOverrides,
+          oppRoleOverrides: oppOverrides,
+          burnedFearless: priorBurned,
+          comfortSlider: 50,
+          model,
+          locale,
+        });
+        const newSyn = evaluateCompSynergySide(ourPicks, oppPicks, model, locale, merged).score;
+        const winDeltaPp = Number(((edgeAfter.projectedProb - targetBp.winProb) * 100).toFixed(1));
+        const synDelta = Number((newSyn - curSyn).toFixed(1));
+        return { pkg, winDeltaPp, curSyn, newSyn, synDelta };
+      });
+
+    // When the target game already has 0 Linter issues and 0 comp warnings, never push net downgrades as "Upgrades"!
+    const filtered = targetPackageHasProblems
+      ? evaluated
+      : evaluated.filter(
+          (item) =>
+            item.winDeltaPp >= 0.4 ||
+            (item.synDelta >= 0.6 && item.winDeltaPp >= -0.3)
+        );
+    filtered.sort(
+      (a, b) =>
+        b.winDeltaPp * 0.75 + b.synDelta * 1.1 - (a.winDeltaPp * 0.75 + a.synDelta * 1.1)
+    );
+    return filtered;
+  }, [
+    plans,
+    targetPackageGameIdx,
+    targetPackageHasProblems,
+    protectedSaveRolesForTarget,
+    activeOurLineup,
+    activeOppLineup,
+    ourTeam,
+    oppTeam,
+    model,
+    locale,
+    seriesBlueprint,
+  ]);
 
   const handleLaunchGame = (gameNumber: number) => {
     const priorBurns: Array<{ champion: string; gameNumber: number; teamId: string; role?: Role }> = [];
@@ -951,9 +1059,12 @@ export function Bo5SeriesPlanner({
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="bento-glass inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px]">
+              <span className="rounded bg-[#38BDF8]/25 border border-[#38BDF8]/40 px-1.5 py-px font-mono text-[9px] font-extrabold uppercase tracking-wider text-[#BAE6FD]">
+                YOU
+              </span>
               <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="xs" />
               <span className="font-semibold text-[#7DD3FC]">{ourTeam.team_name}</span>
-              <span className="text-[#64748B]">vs</span>
+              <span className="text-[#94A3B8]">vs</span>
               <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="xs" />
               <span className="font-semibold text-[#FDA4AF]">{oppTeam.team_name}</span>
             </div>
@@ -1100,7 +1211,7 @@ export function Bo5SeriesPlanner({
               className={`tactical-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] cursor-pointer ${
                 activeFillStrategy === "optimal_hungarian"
                   ? "bg-[#10B981] font-bold text-[#05070B] shadow-sm hover:bg-[#34D399]"
-                  : "border border-[#10B981]/28 bg-[#10B981]/8 font-medium text-[#6EE7B7]/85 hover:bg-[#10B981]/18 hover:text-[#6EE7B7]"
+                  : "border border-[#10B981]/45 bg-[#10B981]/14 font-semibold text-[#A7F3D0] hover:bg-[#10B981]/24 hover:text-white"
               }`}
             >
               <Layers className="h-3.5 w-3.5" />
@@ -1108,12 +1219,12 @@ export function Bo5SeriesPlanner({
             </button>
             <span
               aria-hidden="true"
-              className="hidden sm:inline-block h-5 w-px bg-white/[0.12] mx-0.5"
+              className="hidden sm:inline-block h-5 w-px bg-white/[0.18] mx-0.5"
             />
             <button
               type="button"
               onClick={handleClear}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/[0.08] px-3 py-1.5 text-[12px] font-medium text-[#E2E8F0] hover:bg-white/[0.16] hover:text-white cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/[0.1] px-3 py-1.5 text-[12px] font-semibold text-[#F1F5F9] hover:bg-white/[0.18] hover:text-white cursor-pointer"
             >
               <Eraser className="h-3.5 w-3.5" />
               {t(locale, "clear_series_plan")}
@@ -1140,7 +1251,7 @@ export function Bo5SeriesPlanner({
                   duration: 2200,
                 });
               }}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/[0.15] bg-white/[0.06] px-3 py-1.5 text-[12px] font-medium text-[#E2E8F0] hover:bg-white/[0.12] hover:text-white cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/22 bg-white/[0.1] px-3 py-1.5 text-[12px] font-semibold text-[#F1F5F9] hover:bg-white/[0.18] hover:text-white cursor-pointer"
             >
               <Download className="h-3.5 w-3.5 text-[#38BDF8]" />
               <span>{t(locale, "export_csv_btn")}</span>
@@ -1165,7 +1276,7 @@ export function Bo5SeriesPlanner({
                 });
               }}
               title={`Export ${numGames}-game Hard Fearless plan as custom .drift DSL for JetBrains PyCharm / IntelliJ / WebStorm`}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-3 py-1.5 text-[12px] font-medium text-[#DDD6FE] hover:bg-[#A78BFA]/22 hover:text-white cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#A78BFA]/45 bg-[#A78BFA]/18 px-3 py-1.5 text-[12px] font-semibold text-[#EDE9FE] hover:bg-[#A78BFA]/28 hover:text-white cursor-pointer"
             >
               <Code2 className="h-3.5 w-3.5 text-[#C4B5FD]" />
               <span>Export .drift</span>
@@ -1175,10 +1286,10 @@ export function Bo5SeriesPlanner({
           <button
             type="button"
             onClick={() => setShowOppRows((v) => !v)}
-            className={`tactical-btn rounded-full border px-3 py-1 font-mono text-[11px] font-medium cursor-pointer ${
+            className={`tactical-btn rounded-full border px-3 py-1 font-mono text-[11px] font-semibold cursor-pointer ${
               showOppRows
-                ? "border-[#38BDF8]/45 bg-[#38BDF8]/18 text-[#E0F2FE]"
-                : "border-white/[0.15] bg-white/[0.05] text-[#CBD5E1] hover:text-white"
+                ? "border-[#38BDF8]/55 bg-[#38BDF8]/22 text-white"
+                : "border-white/22 bg-white/[0.09] text-[#E2E8F0] hover:text-white"
             }`}
           >
             {showOppRows ? "Hide Opp Expected" : "Show Opp Expected"}
@@ -1251,11 +1362,16 @@ export function Bo5SeriesPlanner({
           <div className="bento-card rounded-2xl p-3 sm:p-3.5 max-w-full overflow-x-auto">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
               <div>
-                <h2 className="font-display text-[15px] font-bold text-[#0F172A]">
-                  {ourTeam.team_name} — {numGames}-Game Lane Budget
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-[15px] font-bold text-[#0F172A]">
+                    {ourTeam.team_name} — {numGames}-Game Lane Budget
+                  </h2>
+                  <span className="rounded-md border border-[#3B82F6]/35 bg-[#2563EB]/12 px-1.5 py-px font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#1D4ED8]">
+                    Our Side: {ourTag}
+                  </span>
+                </div>
                 <p className="text-[11.5px] text-[#64748B]">
-                  Click any cell to swap or G1–G{numGames} to inspect bans, Win% &amp; comp clash below ·{" "}
+                  Click any cell to swap, or click <strong className="text-[#0F172A]">Blue/Red</strong> &amp; <strong className="text-[#0F172A]">1st/2nd</strong> to toggle {ourTag}&apos;s side ·{" "}
                   <span className="font-mono text-[10.5px]">
                     <strong className="text-[#B45309]">DENY</strong> = steals opp signature (≥55% WR) ·{" "}
                     <strong className="text-[#6D28D9]">SAVE</strong> = top winning anchor held for {isBo3 ? "G3" : "G4–5"}
@@ -1320,7 +1436,7 @@ export function Bo5SeriesPlanner({
                           <span>G{gp.gameNumber}</span>
                           {winPct !== null && (
                             <span
-                              title={`Projected Game ${gp.gameNumber} Win% (${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)} · ${reachPct}% chance series reaches Game ${gp.gameNumber})`}
+                              title={`Projected ${ourTeam.team_name} Game ${gp.gameNumber} Win% (${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)} · ${reachPct}% chance series reaches Game ${gp.gameNumber})`}
                               className={`rounded px-1 py-px font-mono text-[8.5px] font-bold tabular-nums ${
                                 winPct >= 52
                                   ? "bg-[#10B981]/20 text-[#6EE7B7]"
@@ -1329,7 +1445,7 @@ export function Bo5SeriesPlanner({
                                     : "bg-white/[0.1] text-[#E2E8F0]"
                               }`}
                             >
-                              {winPct}%
+                              {isBo3 ? `${ourTag} ${winPct}%` : `${winPct}%`}
                             </span>
                           )}
                         </span>
@@ -1357,26 +1473,36 @@ export function Bo5SeriesPlanner({
                             data-testid={`bo5-g${gp.gameNumber}-side-btn`}
                             aria-label={`Game ${gp.gameNumber} map side: ${sel.ourMapSide === "blue" ? "Blue" : "Red"} (click to switch)`}
                             onClick={() => toggleGameSelection(gi, "side")}
-                            className={`rounded px-1 py-px font-mono text-[8.5px] font-extrabold uppercase cursor-pointer transition-colors ${
+                            className={`rounded font-mono font-extrabold uppercase cursor-pointer transition-colors ${
+                              isBo3 ? "px-1.5 py-px text-[8.5px]" : "px-1 py-px text-[8px]"
+                            } ${
                               sel.ourMapSide === "blue"
-                                ? "bg-[#2563EB]/35 text-[#93C5FD] border border-[#3B82F6]/45 hover:bg-[#2563EB]/55"
-                                : "bg-[#DC2626]/35 text-[#FCA5A5] border border-[#EF4444]/45 hover:bg-[#DC2626]/55"
+                                ? "bg-[#2563EB]/30 text-[#93C5FD] border border-[#3B82F6]/50 hover:bg-[#2563EB]/50"
+                                : "bg-[#DC2626]/30 text-[#FCA5A5] border border-[#EF4444]/50 hover:bg-[#DC2626]/50"
                             }`}
                           >
-                            {sel.ourMapSide === "blue" ? "B" : "R"}
+                            {sel.ourMapSide === "blue" ? "Blue" : "Red"}
                           </button>
                           <button
                             type="button"
                             data-testid={`bo5-g${gp.gameNumber}-order-btn`}
                             aria-label={`Game ${gp.gameNumber} pick order: ${sel.ourIsFirstPick ? "1st Pick" : "2nd Pick"} (click to switch)`}
                             onClick={() => toggleGameSelection(gi, "order")}
-                            className={`rounded px-1 py-px font-mono text-[8.5px] font-extrabold uppercase cursor-pointer transition-colors ${
+                            className={`rounded font-mono font-extrabold uppercase cursor-pointer transition-colors ${
+                              isBo3 ? "px-1.5 py-px text-[8.5px]" : "px-1 py-px text-[8px]"
+                            } ${
                               sel.ourIsFirstPick
-                                ? "bg-white/90 text-[#0E1014] hover:bg-white"
-                                : "bg-white/[0.1] text-[#CBD5E1] border border-white/[0.14] hover:bg-white/[0.18]"
+                                ? "bg-white/95 text-[#0E1014] border border-black/15 hover:bg-white"
+                                : "bg-white/[0.1] text-[#CBD5E1] border border-white/[0.18] hover:bg-white/[0.18]"
                             }`}
                           >
-                            {sel.ourIsFirstPick ? "FP" : "SP"}
+                            {isBo3
+                              ? sel.ourIsFirstPick
+                                ? "1st Pick"
+                                : "2nd Pick"
+                              : sel.ourIsFirstPick
+                                ? "1st"
+                                : "2nd"}
                           </button>
                         </div>
                         {gc && gc.ready ? (
@@ -1723,14 +1849,14 @@ export function Bo5SeriesPlanner({
                     </h3>
                   </div>
                   <span
-                    title={`Projected probability of winning this ${formatTag} series across all possible scorelines`}
+                    title={`Projected probability of ${ourTeam.team_name} winning this ${formatTag} series across all possible scorelines`}
                     className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-bold tabular-nums ${
                       seriesBlueprint.outcomeProbs.seriesWinProb >= 0.5
                         ? "border border-[#10B981]/40 bg-[#10B981]/15 text-[#6EE7B7]"
                         : "border border-[#F43F5E]/40 bg-[#F43F5E]/15 text-[#FDA4AF]"
                     }`}
                   >
-                    {formatTag} Win: {(seriesBlueprint.outcomeProbs.seriesWinProb * 100).toFixed(1)}%
+                    {ourTag} {formatTag} Win: {(seriesBlueprint.outcomeProbs.seriesWinProb * 100).toFixed(1)}%
                   </span>
                   <span
                     title={`Expected average series length (${seriesBlueprint.outcomeProbs.expectedGames.toFixed(2)} games) weighted across all scorelines`}
@@ -1740,9 +1866,9 @@ export function Bo5SeriesPlanner({
                   </span>
                 </div>
 
-                {/* Exact Markov Series Scorelines (2-0 / 2-1 / 1-2 / 0-2 or 3-0..0-3) */}
+                {/* Exact Markov Series Scorelines (largest-remainder rounded to exact 100%!) */}
                 <div className="flex flex-wrap items-center gap-1 font-mono text-[10px] tabular-nums">
-                  {seriesBlueprint.outcomeProbs.scoreLines.map((sl) => (
+                  {seriesBlueprint.outcomeProbs.scoreLines.map((sl, slIdx) => (
                     <span
                       key={sl.score}
                       className={`rounded-md border px-1.5 py-0.5 ${
@@ -1751,85 +1877,177 @@ export function Bo5SeriesPlanner({
                           : "border-[#F43F5E]/25 bg-[#F43F5E]/10 text-[#FDA4AF]"
                       }`}
                     >
-                      {sl.score}: <strong>{Math.round(sl.prob * 100)}%</strong>
+                      {sl.score}: <strong>{scorelinePcts[slIdx] ?? Math.round(sl.prob * 100)}%</strong>
                     </span>
                   ))}
                 </div>
               </div>
 
               {/* Game Selector Strip (G1..G3 or G1..G5) */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div role="tablist" aria-label="Inspect planned game" className="inline-flex flex-wrap items-center gap-1">
-                  {seriesBlueprint.games.map((gb, idx) => {
-                    const active = idx === safeInspectedIdx;
-                    const hasBanThreat = gb.oppPredictedBans.some((b) => Boolean(b.threatensPlannedRole));
-                    const reachPct = Math.round((seriesBlueprint.outcomeProbs.reachProbs[idx] ?? 1) * 100);
-                    return (
-                      <button
-                        key={`inspect-g-${gb.gameNumber}`}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        data-testid={`series-blueprint-tab-g${gb.gameNumber}`}
-                        onClick={() => setInspectedGameIdx(idx)}
-                        className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold cursor-pointer tabular-nums ${
-                          active
-                            ? "border-[#38BDF8] bg-[#38BDF8]/18 text-white"
-                            : "border-white/10 bg-white/[0.03] text-[#94A3B8] hover:border-white/25 hover:text-white"
-                        }`}
-                      >
-                        <span>Game {gb.gameNumber}</span>
-                        <span
-                          title={`Projected Game ${gb.gameNumber} win probability (${Math.round(gb.winProb * 100)}%)`}
-                          className={`rounded px-1 py-px text-[9.5px] font-bold ${
-                            gb.winProb >= 0.52
-                              ? "bg-[#10B981]/20 text-[#6EE7B7]"
-                              : gb.winProb <= 0.48
-                                ? "bg-[#F43F5E]/20 text-[#FDA4AF]"
-                                : "bg-white/10 text-[#CBD5E1]"
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div role="tablist" aria-label="Inspect planned game" className="inline-flex flex-wrap items-center gap-1">
+                    {seriesBlueprint.games.map((gb, idx) => {
+                      const active = idx === safeInspectedIdx;
+                      const hasBanThreat = gb.oppPredictedBans.some((b) => Boolean(b.threatensPlannedRole));
+                      const reachPct = Math.round((seriesBlueprint.outcomeProbs.reachProbs[idx] ?? 1) * 100);
+                      return (
+                        <button
+                          key={`inspect-g-${gb.gameNumber}`}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          data-testid={`series-blueprint-tab-g${gb.gameNumber}`}
+                          onClick={() => setInspectedGameIdx(idx)}
+                          className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold cursor-pointer tabular-nums ${
+                            active
+                              ? "border-[#38BDF8] bg-[#38BDF8]/18 text-white"
+                              : "border-white/10 bg-white/[0.03] text-[#94A3B8] hover:border-white/25 hover:text-white"
                           }`}
                         >
-                          {Math.round(gb.winProb * 100)}% Win
-                        </span>
-                        {idx >= (isBo3 ? 2 : 3) && (
                           <span
-                            title={`${reachPct}% probability the series reaches Game ${gb.gameNumber}`}
-                            className="text-[9px] text-[#94A3B8]"
-                          >
-                            {reachPct}% reach
-                          </span>
-                        )}
-                        {hasBanThreat && (
-                          <span
-                            title="Ban risk: one of our planned picks is in opponent's predicted Phase-1 bans"
-                            aria-label="Ban risk warning"
-                            className="h-2 w-2 rounded-full bg-amber-400"
+                            title={`${ourTag} on ${gb.ourMapSide === "blue" ? "Blue" : "Red"} Side`}
+                            className={`h-2 w-2 rounded-full shrink-0 ${
+                              gb.ourMapSide === "blue" ? "bg-[#3B82F6]" : "bg-[#EF4444]"
+                            }`}
                           />
-                        )}
-                      </button>
-                    );
-                  })}
+                          <span>Game {gb.gameNumber}</span>
+                          <span
+                            title={`Projected ${ourTeam.team_name} Game ${gb.gameNumber} win probability (${Math.round(gb.winProb * 100)}%)`}
+                            className={`rounded px-1 py-px text-[9.5px] font-bold ${
+                              gb.winProb >= 0.52
+                                ? "bg-[#10B981]/20 text-[#6EE7B7]"
+                                : gb.winProb <= 0.48
+                                  ? "bg-[#F43F5E]/20 text-[#FDA4AF]"
+                                  : "bg-white/10 text-[#CBD5E1]"
+                            }`}
+                          >
+                            {ourTag} {Math.round(gb.winProb * 100)}%
+                          </span>
+                          {idx >= (isBo3 ? 2 : 3) && (
+                            <span
+                              title={`${reachPct}% probability the series reaches Game ${gb.gameNumber}`}
+                              className="text-[9px] text-[#94A3B8]"
+                            >
+                              {reachPct}% reach
+                            </span>
+                          )}
+                          {hasBanThreat && (
+                            <span
+                              title="Ban risk: one of our planned picks is in opponent's predicted Phase-1 bans"
+                              aria-label="Ban risk warning"
+                              className="h-2 w-2 rounded-full bg-amber-400"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-bold ${
+                        inspectedGameBp.ourMapSide === "blue"
+                          ? "border-[#3B82F6]/40 bg-[#2563EB]/15 text-[#93C5FD]"
+                          : "border-[#EF4444]/40 bg-[#DC2626]/15 text-[#FCA5A5]"
+                      }`}
+                    >
+                      <span>
+                        {ourTag}: {inspectedGameBp.ourMapSide === "blue" ? "Blue" : "Red"} ·{" "}
+                        {inspectedGameBp.ourIsFirstPick ? "1st Pick" : "2nd Pick"}
+                      </span>
+                    </span>
+                    <span
+                      title="Hard Fearless: prior games' picked champions are locked out for both teams; bans reset each game."
+                      className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5"
+                    >
+                      {inspectedGameBp.priorBurnedCount} picks burned (bans reset)
+                    </span>
+                    <span
+                      className={`rounded-md border px-1.5 py-0.5 font-semibold ${
+                        inspectedGameBp.netDraftEdgePct >= 0
+                          ? "border-[#10B981]/30 bg-[#10B981]/12 text-[#6EE7B7]"
+                          : "border-[#F43F5E]/30 bg-[#F43F5E]/12 text-[#FDA4AF]"
+                      }`}
+                    >
+                      Draft Δ {inspectedGameBp.netDraftEdgePct >= 0 ? "+" : ""}
+                      {inspectedGameBp.netDraftEdgePct.toFixed(1)}
+                      <Pp />
+                    </span>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
-                  <span>
-                    {formatBo5SelectionShort(inspectedGameBp.ourMapSide, inspectedGameBp.ourIsFirstPick)}
-                  </span>
-                  <span>·</span>
-                  <span title="Hard Fearless: prior games' picked champions are locked out for both teams; bans reset each game.">
-                    {inspectedGameBp.priorBurnedCount} picks burned (bans reset)
-                  </span>
-                  <span>·</span>
-                  <span
-                    className={
-                      inspectedGameBp.netDraftEdgePct >= 0 ? "text-[#6EE7B7] font-semibold" : "text-[#FDA4AF] font-semibold"
-                    }
-                  >
-                    Draft Δ {inspectedGameBp.netDraftEdgePct >= 0 ? "+" : ""}
-                    {inspectedGameBp.netDraftEdgePct.toFixed(1)}
-                    <Pp />
-                  </span>
-                </div>
+                {/* Transparent Win% Driver Strip (Pregame Base + Draft Delta breakdown so every Win% is immediately auditable!) */}
+                {(() => {
+                  const pg = inspectedGameBp.pregameBreakdown;
+                  const fp = inspectedGameBp.factorsPct;
+                  const fmtSigned = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(1)}pp`;
+                  const preDrivers: Array<{ label: string; val: number }> = [
+                    { label: "Elo", val: pg.eloDeltaPct ?? 0 },
+                    { label: inspectedGameBp.ourMapSide === "blue" ? "Blue Side" : "Red Side", val: pg.sideDeltaPct ?? 0 },
+                    { label: "Form", val: pg.formDeltaPct ?? 0 },
+                    ...(Math.abs(pg.orderDeltaPct ?? 0) >= 0.1
+                      ? [{ label: inspectedGameBp.ourIsFirstPick ? "1st Pick" : "2nd Pick", val: pg.orderDeltaPct ?? 0 }]
+                      : []),
+                  ].filter((d) => Math.abs(d.val) >= 0.1);
+                  const draftDrivers: Array<{ label: string; val: number }> = [
+                    { label: "Comp & Tempo", val: fp.compStructure ?? 0 },
+                    { label: "Comfort", val: fp.comfortForm ?? 0 },
+                    { label: "Duo Synergy", val: fp.duoSynergy ?? 0 },
+                    { label: "Lane Matchup", val: (fp.laneCounter ?? 0) + (fp.laneGd14 ?? 0) },
+                    { label: "Fearless Pool", val: fp.fearlessPoolHealth ?? 0 },
+                    { label: "Comp Guard", val: fp.structuralGuard ?? 0 },
+                  ]
+                    .filter((d) => Math.abs(d.val) >= 0.2)
+                    .sort((a, b) => Math.abs(b.val) - Math.abs(a.val))
+                    .slice(0, 3);
+                  return (
+                    <div
+                      data-testid="series-win-driver-strip"
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 font-mono text-[10px] tabular-nums text-[#CBD5E1]"
+                    >
+                      <span className="inline-flex flex-wrap items-center gap-1">
+                        <span className="text-[#94A3B8]">
+                          Pregame Base <strong className="text-white">{(inspectedGameBp.baselineProb * 100).toFixed(1)}%</strong>:
+                        </span>
+                        {preDrivers.map((d) => (
+                          <span
+                            key={`pre-${d.label}`}
+                            className={`rounded px-1 py-px font-semibold ${
+                              d.val >= 0 ? "bg-[#10B981]/14 text-[#6EE7B7]" : "bg-[#F43F5E]/14 text-[#FDA4AF]"
+                            }`}
+                          >
+                            {d.label} {fmtSigned(d.val)}
+                          </span>
+                        ))}
+                      </span>
+                      <span className="text-[#64748B] hidden sm:inline">→</span>
+                      <span className="inline-flex flex-wrap items-center gap-1">
+                        <span className="text-[#94A3B8]">
+                          Draft Impact{" "}
+                          <strong className={inspectedGameBp.netDraftEdgePct >= 0 ? "text-[#6EE7B7]" : "text-[#FDA4AF]"}>
+                            {fmtSigned(inspectedGameBp.netDraftEdgePct)}
+                          </strong>
+                          :
+                        </span>
+                        {draftDrivers.length > 0 ? (
+                          draftDrivers.map((d) => (
+                            <span
+                              key={`drf-${d.label}`}
+                              className={`rounded px-1 py-px font-semibold ${
+                                d.val >= 0 ? "bg-[#10B981]/14 text-[#6EE7B7]" : "bg-[#F43F5E]/14 text-[#FDA4AF]"
+                              }`}
+                            >
+                              {d.label} {fmtSigned(d.val)}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-[#94A3B8]">Even draft</span>
+                        )}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* 3-Column Deep Tactical Card: Predicted 6 Bans | 5v5 Comp Story & 5-Axis | Enemy Threat & Plan-B Pivot */}
@@ -1954,17 +2172,56 @@ export function Bo5SeriesPlanner({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <span className="rounded-md border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-0.5 font-semibold text-[#E0F2FE]">
-                      {inspectedGameBp.ourIdentity.label} ({inspectedGameBp.ourIdentity.spikeWindow})
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="text-[#64748B] font-mono text-[10px]">vs</span>
-                      <span className="rounded-md border border-[#F43F5E]/35 bg-[#F43F5E]/12 px-2 py-0.5 font-semibold text-[#FECDD3]">
-                        {inspectedGameBp.oppIdentity.label}
-                      </span>
-                    </span>
-                  </div>
+                  {(() => {
+                    const ourIsBlue = inspectedGameBp.ourMapSide === "blue";
+                    const ourSideWord = ourIsBlue ? "Blue" : "Red";
+                    const oppSideWord = ourIsBlue ? "Red" : "Blue";
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold ${
+                            ourIsBlue
+                              ? "border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#E0F2FE]"
+                              : "border-[#F43F5E]/35 bg-[#F43F5E]/12 text-[#FECDD3]"
+                          }`}
+                        >
+                          <span
+                            className={`h-2 w-2 rounded-full shrink-0 ${
+                              ourIsBlue ? "bg-[#3B82F6]" : "bg-[#EF4444]"
+                            }`}
+                          />
+                          <span>
+                            <strong className="font-mono text-[10px] mr-1">
+                              {ourTag} ({ourSideWord}):
+                            </strong>
+                            {inspectedGameBp.ourIdentity.label} ({inspectedGameBp.ourIdentity.spikeWindow})
+                          </span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="text-[#64748B] font-mono text-[10px]">vs</span>
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold ${
+                              ourIsBlue
+                                ? "border-[#F43F5E]/35 bg-[#F43F5E]/12 text-[#FECDD3]"
+                                : "border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#E0F2FE]"
+                            }`}
+                          >
+                            <span
+                              className={`h-2 w-2 rounded-full shrink-0 ${
+                                ourIsBlue ? "bg-[#EF4444]" : "bg-[#3B82F6]"
+                              }`}
+                            />
+                            <span>
+                              <strong className="font-mono text-[10px] mr-1">
+                                {oppTag} ({oppSideWord}):
+                              </strong>
+                              {inspectedGameBp.oppIdentity.label}
+                            </span>
+                          </span>
+                        </span>
+                      </div>
+                    );
+                  })()}
 
                   <div className="space-y-1">
                     <p className="text-[12px] font-semibold text-white leading-snug">
@@ -1978,6 +2235,22 @@ export function Bo5SeriesPlanner({
                   {/* Compact 5-Axis + Synergy + Combat Snapshot */}
                   {inspectedGameBp.fiveAxis.ready && (
                     <div className="space-y-1.5 pt-1 border-t border-white/[0.07]">
+                      <div className="flex items-center justify-between gap-2 font-mono text-[9px] text-[#94A3B8]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#6EE7B7]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                            Left: {ourTag} ({inspectedGameBp.ourMapSide === "blue" ? "Blue" : "Red"})
+                          </span>
+                          <span className="text-[#64748B]">vs</span>
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#FDA4AF]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#F43F5E]" />
+                            Right: {oppTag} ({inspectedGameBp.ourMapSide === "blue" ? "Red" : "Blue"})
+                          </span>
+                        </span>
+                        <span className="text-[8.5px] uppercase tracking-wide text-[#64748B]">
+                          0–10 Scale
+                        </span>
+                      </div>
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 font-mono text-[9.5px] tabular-nums">
                         {inspectedGameBp.fiveAxis.axes.map((ax) => (
                           <div
@@ -3242,65 +3515,122 @@ export function Bo5SeriesPlanner({
               </div>
             )}
 
-            {/* Multi-Lane Coordinated Comp Packages (2–4 Slot Atomic Pivots) */}
-            {bo5CoordinatedPackages.length > 0 && (
-              <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#C4B5FD]">
-                    <Sparkles className="h-3.5 w-3.5 text-[#A78BFA]" />
-                    <span>
-                      Game {targetPackageGameIdx + 1}{" "}
-                      {issues.length === 0
-                        ? "Optional Synergy Upgrade (2–4 Slots)"
-                        : "Multi-Lane Packages (2–4 Slots)"}
+            {/* Multi-Lane Coordinated Comp Packages (2–4 Slot Atomic Pivots — Synced to Inspected/Flagged Game & SAVE-Protected!) */}
+            {(() => {
+              const targetBp = seriesBlueprint.games[targetPackageGameIdx];
+              const savedChamps = Object.values(protectedSaveRolesForTarget).filter(
+                (x): x is string => Boolean(x)
+              );
+              const curSynScore = targetBp?.fiveAxis.synergyAudit?.ours.score;
+              return (
+                <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#C4B5FD]">
+                      <Sparkles className="h-3.5 w-3.5 text-[#A78BFA]" />
+                      <span>
+                        Game {targetPackageGameIdx + 1}{" "}
+                        {targetPackageHasProblems
+                          ? "Multi-Lane Fix Packages (2–4 Slots)"
+                          : "Synergy Upgrades (2–4 Slots)"}
+                      </span>
                     </span>
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  {bo5CoordinatedPackages.map((pkg) => (
+                    {savedChamps.length > 0 && (
+                      <span
+                        title={`Locked SAVE anchor(s) preserved untouched by optional packages: ${savedChamps.join(", ")}`}
+                        className="rounded border border-[#A78BFA]/35 bg-[#A78BFA]/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#DDD6FE]"
+                      >
+                        SAVE locked: {savedChamps.join(", ")}
+                      </span>
+                    )}
+                  </div>
+
+                  {bo5CoordinatedPackages.length === 0 ? (
                     <div
-                      key={pkg.id}
-                      className="rounded-2xl border border-[#A78BFA]/30 bg-[#A78BFA]/[0.06] p-3 space-y-2"
+                      data-testid="bo5-packages-optimal-note"
+                      className="rounded-xl border border-[#10B981]/30 bg-[#10B981]/[0.07] px-3 py-2.5 text-[11.5px] text-[#A7F3D0] leading-snug"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-[12px] font-bold text-white leading-snug">
-                          {pkg.title}
-                        </span>
-                        <span className="shrink-0 rounded bg-[#A78BFA]/20 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#EDE9FE]">
-                          {Object.keys(pkg.changes).length}-Slot
-                        </span>
-                      </div>
-                      <p className="text-[11px] leading-snug text-[#CBD5E1]">{pkg.rationale}</p>
-                      <div className="flex flex-col gap-2 pt-0.5">
-                        <div className="flex flex-wrap items-center gap-1">
-                          {(Object.entries(pkg.changes) as Array<[Role, string]>).map(([r, ch]) => (
-                            <span
-                              key={`${pkg.id}-${r}`}
-                              className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-black/35 px-1.5 py-0.5 font-mono text-[10px] text-white"
-                            >
-                              <span className="text-[#7DD3FC] uppercase">{roleLabel(r, locale)}</span>
-                              <span>→ {ch}</span>
-                            </span>
-                          ))}
-                        </div>
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              applyPackageToGame(targetPackageGameIdx, pkg.changes, pkg.title)
-                            }
-                            className="tactical-btn inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#05070B] hover:bg-[#EDE9FE] cursor-pointer"
-                          >
-                            <span>Apply Package</span>
-                            <ArrowRight className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </div>
+                      Game {targetPackageGameIdx + 1} comp is already synergy-balanced
+                      {curSynScore !== undefined ? ` (${curSynScore.toFixed(1)}/10)` : ""} with 0
+                      issues — no multi-lane overhaul improves Win% or 5v5 synergy
+                      {savedChamps.length > 0 ? ` while protecting SAVE ${savedChamps.join(", ")}` : ""}.
                     </div>
-                  ))}
+                  ) : (
+                    <div className="space-y-2">
+                      {bo5CoordinatedPackages.map(({ pkg, winDeltaPp, curSyn, newSyn }) => (
+                        <div
+                          key={pkg.id}
+                          className="rounded-2xl border border-[#A78BFA]/30 bg-[#A78BFA]/[0.06] p-3 space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-[12px] font-bold text-white leading-snug">
+                              {pkg.title}
+                            </span>
+                            <span className="shrink-0 rounded bg-[#A78BFA]/20 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#EDE9FE]">
+                              {Object.keys(pkg.changes).length}-Slot
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] tabular-nums">
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-bold ${
+                                winDeltaPp > 0
+                                  ? "bg-[#10B981]/18 text-[#6EE7B7] border border-[#10B981]/35"
+                                  : winDeltaPp < 0
+                                    ? "bg-amber-500/16 text-amber-200 border border-amber-400/35"
+                                    : "bg-white/10 text-[#CBD5E1]"
+                              }`}
+                            >
+                              {ourTag} Win {winDeltaPp >= 0 ? "+" : "−"}
+                              {Math.abs(winDeltaPp).toFixed(1)}pp
+                            </span>
+                            <span className="rounded bg-white/[0.06] border border-white/10 px-1.5 py-0.5 text-[#CBD5E1]">
+                              5v5 Syn {curSyn.toFixed(1)} → {newSyn.toFixed(1)}
+                            </span>
+                          </div>
+                          <p className="text-[11px] leading-snug text-[#CBD5E1]">{pkg.rationale}</p>
+                          <div className="flex flex-col gap-2 pt-0.5">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {(Object.entries(pkg.changes) as Array<[Role, string]>).map(([r, ch]) => {
+                                const hit = activeOurLineup[r]?.pool.find((p) => p.champion === ch);
+                                const recordNote = hit
+                                  ? `${hit.wins}W–${hit.games - hit.wins}L`
+                                  : "Meta";
+                                return (
+                                  <span
+                                    key={`${pkg.id}-${r}`}
+                                    title={
+                                      hit
+                                        ? `${activeOurLineup[r]?.player_name}: ${hit.wins}W–${hit.games - hit.wins}L (${Math.round(hit.raw_wr * 100)}% WR)`
+                                        : `${activeOurLineup[r]?.player_name}: 0 recorded games (${Math.round((model.champions[ch]?.patch_presence ?? 0) * 100)}% patch P+B)`
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-black/35 px-1.5 py-0.5 font-mono text-[10px] text-white"
+                                  >
+                                    <span className="text-[#7DD3FC] uppercase">{roleLabel(r, locale)}</span>
+                                    <span>→ {ch}</span>
+                                    <span className="text-[9px] text-[#94A3B8]">({recordNote})</span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  applyPackageToGame(targetPackageGameIdx, pkg.changes, pkg.title)
+                                }
+                                className="tactical-btn inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#05070B] hover:bg-[#EDE9FE] cursor-pointer"
+                              >
+                                <span>Apply Package</span>
+                                <ArrowRight className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* Compact Series Readiness Summary Card (Eliminates right-column dead space) */}
