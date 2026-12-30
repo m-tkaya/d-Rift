@@ -6600,7 +6600,16 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
             const pv = bp.games[gi]?.contingencyPivot;
             if (!pv) continue;
             const mutated = plans.map((p, idx) =>
-              idx === gi ? { ...p, ourPicks: { ...p.ourPicks, [pv.role]: pv.backupChamp } } : p
+              idx === gi
+                ? {
+                    ...p,
+                    ourPicks: {
+                      ...p.ourPicks,
+                      [pv.role]: pv.backupChamp,
+                      ...(pv.pairedSwap ? { [pv.pairedSwap.role]: pv.pairedSwap.toChamp } : {}),
+                    },
+                  }
+                : p
             );
             const after = lintBo5Series(mutated, ourT, oppT, model, "en");
             const added = after.filter((a) => !issues.some((b) => b.id === a.id));
@@ -6645,5 +6654,104 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(oppDup!.severity).toBe("error");
     expect(oppDup!.suggestedSwap).toBeTruthy();
     expect(oppDup!.suggestedSwap).not.toBe(g1OppMid);
+
+    // Coupled 2-lane Cross-Role Plan-B Rebalance: when an AD Bot is threatened and only an AP Bot
+    // comfort backup (Ziggs) remains alongside an AP Mid, Plan-B pairs an AD Mid (Yone) rebalance
+    // instead of creating Zero-ADC Double-AP or falling back to 0-game meta!
+    const brion = findTeam("brion");
+    const geng = findTeam("gen.g");
+    const brionPlans = autoFillBo5Series("comfort_first", brion, geng, model, undefined, undefined, "bo5");
+    const brionBp = computeSeriesGameBlueprints({
+      plans: brionPlans,
+      ourTeam: brion,
+      oppTeam: geng,
+      model,
+      format: "bo5",
+      locale: "en",
+    });
+    // Every Fearless Pinch / Class Choke predicted ban carries an honest sourceTag (not synthetic % prose)
+    for (const g of brionBp.games) {
+      for (const b of [...g.ourPredictedBans, ...g.oppPredictedBans]) {
+        expect(["model", "pinch", "choke"]).toContain(b.sourceTag);
+      }
+      if (
+        g.contingencyPivot &&
+        g.oppPredictedBans.some(
+          (b) =>
+            b.champion === g.contingencyPivot!.threatenedChamp &&
+            (b.sourceTag === "pinch" || b.sourceTag === "choke")
+        )
+      ) {
+        expect(g.contingencyPivot.reason).not.toMatch(/\(\d+%\)/);
+      }
+    }
+
+    // Deterministic unconditional test: BOT Ezreal (AD) threatened, Tactical's ONLY unburned >=2g
+    // comfort is Ziggs (AP), Mid is Orianna (AP), and Mid has proven AD Yone (3W-1L) unburned ->
+    // engine MUST emit a 2-lane Cross-Role Plan-B (BOT -> Ziggs + MID -> Yone) with 0 lint issues!
+    const pairedBotOnlyZiggs: TeamDossier = {
+      ...c9,
+      protect_our_picks: [
+        {
+          ...c9.protect_our_picks[0],
+          champion: "Ezreal",
+          ban_against_rate: 0.92,
+          banned_against_k: 20,
+          games_n: 22,
+          role: "bot",
+        },
+      ],
+      active_lineup: {
+        ...c9.active_lineup,
+        bot: {
+          ...c9.active_lineup.bot,
+          pool: [
+            { ...c9.active_lineup.bot.pool[0], champion: "Ezreal", games: 9, wins: 6, raw_wr: 6 / 9, eb_wr: 0.62 },
+            { ...c9.active_lineup.bot.pool[0], champion: "Ziggs", games: 4, wins: 3, raw_wr: 0.75, eb_wr: 0.65 },
+          ],
+        },
+        mid: {
+          ...c9.active_lineup.mid,
+          pool: [
+            { ...c9.active_lineup.mid.pool[0], champion: "Orianna", games: 6, wins: 4, raw_wr: 4 / 6, eb_wr: 0.6 },
+            { ...c9.active_lineup.mid.pool[0], champion: "Yone", games: 5, wins: 4, raw_wr: 0.8, eb_wr: 0.68 },
+          ],
+        },
+      },
+    };
+    const pairedPlans = autoFillBo5Series("comfort_first", c9, lyon, model, undefined, undefined, "bo3");
+    pairedPlans[0] = {
+      ...pairedPlans[0],
+      ourPicks: { top: "K'Sante", jungle: "Jarvan IV", mid: "Orianna", bot: "Ezreal", support: "Karma" },
+    };
+    const pairedBp = computeSeriesGameBlueprints({
+      plans: pairedPlans,
+      ourTeam: pairedBotOnlyZiggs,
+      oppTeam: lyon,
+      model,
+      format: "bo3",
+      locale: "en",
+    });
+    const pairedPv = pairedBp.games[0]?.contingencyPivot;
+    expect(pairedPv).not.toBeNull();
+    expect(pairedPv!.role).toBe("bot");
+    expect(pairedPv!.backupChamp).toBe("Ziggs");
+    expect(pairedPv!.pairedSwap).toBeDefined();
+    expect(pairedPv!.pairedSwap!.role).toBe("mid");
+    expect(pairedPv!.pairedSwap!.toChamp).toBe("Yone");
+    expect(pairedPv!.pairedSwap!.reason).not.toMatch(/\b\d+g\b/);
+    const afterPairedApply = pairedPlans.map((p, i) =>
+      i === 0
+        ? {
+            ...p,
+            ourPicks: {
+              ...p.ourPicks,
+              [pairedPv!.role]: pairedPv!.backupChamp,
+              [pairedPv!.pairedSwap!.role]: pairedPv!.pairedSwap!.toChamp,
+            },
+          }
+        : p
+    );
+    expect(lintBo5Series(afterPairedApply, pairedBotOnlyZiggs, lyon, model, "en")).toEqual([]);
   }, 45_000);
 });

@@ -10796,6 +10796,8 @@ export interface SeriesPredictedBan {
   role: Role;
   probabilityPct: number;
   reason: string;
+  /** Distinguishes calibrated V4.6 single-turn softmax probabilities from Hard Fearless rule overrides. */
+  sourceTag?: "model" | "pinch" | "choke";
   threatensPlannedRole?: Role;
   threatensPlannedPlayer?: string;
 }
@@ -10807,6 +10809,14 @@ export interface SeriesContingencyPivot {
   reason: string;
   backupChamp: string;
   backupReason: string;
+  /** Coupled cross-lane rebalance when the backup flips carry damage (e.g. BOT -> Ziggs AP + MID -> Yone AD). */
+  pairedSwap?: {
+    role: Role;
+    playerName: string;
+    fromChamp: string;
+    toChamp: string;
+    reason: string;
+  };
 }
 
 export interface SeriesEnemyThreatRead {
@@ -11005,11 +11015,19 @@ export function computeSeriesGameBlueprints(params: {
       return rawReason;
     };
 
+    const banSourceTag = (tags: string[]): "model" | "pinch" | "choke" =>
+      tags.includes("Fearless Pinch")
+        ? "pinch"
+        : tags.includes("Class Choke")
+          ? "choke"
+          : "model";
+
     const ourPredictedBans: SeriesPredictedBan[] = ourCleanBans.map((b) => ({
       champion: b.champion,
       role: b.role,
       probabilityPct: Math.round(b.probability * 100),
       reason: formatBlueprintBanReason(b.champion, b.reason, ourTeam.team_name, ourP1Bans),
+      sourceTag: banSourceTag(b.tags),
     }));
 
     const oppBanUnavail = new Set<string>([
@@ -11057,6 +11075,7 @@ export function computeSeriesGameBlueprints(params: {
         role: b.role,
         probabilityPct: Math.round(b.probability * 100),
         reason: formatBlueprintBanReason(b.champion, b.reason, oppTeam.team_name, oppP1Bans),
+        sourceTag: banSourceTag(b.tags),
         threatensPlannedRole: hitRole,
         threatensPlannedPlayer: hitRole ? ourLineup[hitRole]?.player_name : undefined,
       };
@@ -11101,7 +11120,12 @@ export function computeSeriesGameBlueprints(params: {
       let why = "";
       if (inOppTop3) {
         sev = 3 + inOppTop3.probabilityPct / 100;
-        why = `In ${possessive(oppTeam.team_name)} predicted Game ${gameNum} Phase-1 bans (${inOppTop3.probabilityPct}%)`;
+        why =
+          inOppTop3.sourceTag === "pinch"
+            ? `Flagged as ${possessive(oppTeam.team_name)} Game ${gameNum} Fearless Pinch ban`
+            : inOppTop3.sourceTag === "choke"
+              ? `Flagged as ${possessive(oppTeam.team_name)} Game ${gameNum} Class Choke ban`
+              : `In ${possessive(oppTeam.team_name)} predicted Game ${gameNum} Phase-1 bans (${inOppTop3.probabilityPct}% B1)`;
       } else if (p1Rate >= 0.14 || againstUs >= 0.24) {
         sev = 2 + Math.max(p1Rate, againstUs);
         why =
@@ -11184,22 +11208,22 @@ export function computeSeriesGameBlueprints(params: {
               sup === "Neeko" ||
               sup === "Taric")
         );
-      const isCompSafeBackup = (candName: string): boolean => {
-        const cm = model.champions[candName];
-        if (!cm) return false;
-        const hypothetical: Partial<Record<Role, string>> = { ...otherRolePicks, [r]: candName };
+      const isHypotheticalCompSafe = (
+        hypothetical: Partial<Record<Role, string>>,
+        requireTankCheck: boolean
+      ): boolean => {
         const hypPicks = Object.values(hypothetical).filter((x): x is string => Boolean(x));
         const hyp = calcDmgWeights(hypothetical);
-        // Zero-ADC Double-AP guard: never pivot an AD BOT into an AP Bot when Mid is AP or team lacks AD carry damage!
-        const midDmg = otherRolePicks.mid ? model.champions[otherRolePicks.mid]?.damage : undefined;
+        const hypBotCm = hypothetical.bot ? model.champions[hypothetical.bot] : undefined;
+        const hypMidCm = hypothetical.mid ? model.champions[hypothetical.mid] : undefined;
+        // Zero-ADC Double-AP guard: never leave AP Bot paired with AP Mid or <= 1.0 AD weight!
         if (
-          r === "bot" &&
-          cm.damage === "AP" &&
-          origCm?.damage !== "AP" &&
-          (midDmg === "AP" || hyp.adW <= 1.0)
+          hypBotCm?.damage === "AP" &&
+          (hypMidCm?.damage === "AP" || hyp.adW <= 1.0)
         ) {
           return false;
         }
+        if (requireTankCheck && hyp.trueTanks === 0) return false;
         // Preserve mixed AD/AP & carry balance whenever original 5-man comp had balanced damage
         if (hypPicks.length >= 4) {
           if (origStats.trueCarries >= 1 && hyp.trueCarries === 0) return false;
@@ -11216,29 +11240,40 @@ export function computeSeriesGameBlueprints(params: {
           if (origStats.waveSum >= 5 && hyp.waveSum <= 4) return false;
         }
         // Preserve Kalista + engage/save support rule
-        if (r === "support" && otherRolePicks.bot === "Kalista" && !isKalistaSupCompat(candName)) {
-          return false;
-        }
-        if (r === "bot" && candName === "Kalista" && otherRolePicks.support && !isKalistaSupCompat(otherRolePicks.support)) {
+        if (hypothetical.bot === "Kalista" && hypothetical.support && !isKalistaSupCompat(hypothetical.support)) {
           return false;
         }
         // Preserve Sejuani 2-melee ally threshold
-        if (otherChamps.includes("Sejuani") || candName === "Sejuani") {
+        if (hypPicks.includes("Sejuani")) {
           const origMelees = ourPicks.filter((c) => c !== "Sejuani" && MELEE_CHAMPS.has(c)).length;
           const nextMelees = hypPicks.filter((c) => c !== "Sejuani" && MELEE_CHAMPS.has(c)).length;
-          if ((otherChamps.includes("Sejuani") && origMelees >= 2 && nextMelees < 2) || (candName === "Sejuani" && nextMelees < 2)) {
+          if ((ourPicks.includes("Sejuani") && origMelees >= 2 && nextMelees < 2) || (!ourPicks.includes("Sejuani") && nextMelees < 2)) {
             return false;
           }
         }
         // Reject explicit Bot-Sup anti-synergy warnings (e.g. Kalista + Karma, Ezreal + Lulu, Ziggs + Lulu)
-        if (r === "bot" && otherRolePicks.support) {
-          const duo = evaluateBotSupDuo(candName, otherRolePicks.support, oppEngageSum, hypPicks, model, locale);
-          if (duo.warning) return false;
-        } else if (r === "support" && otherRolePicks.bot) {
-          const duo = evaluateBotSupDuo(otherRolePicks.bot, candName, oppEngageSum, hypPicks, model, locale);
+        if (hypothetical.bot && hypothetical.support) {
+          const duo = evaluateBotSupDuo(hypothetical.bot, hypothetical.support, oppEngageSum, hypPicks, model, locale);
           if (duo.warning) return false;
         }
         return true;
+      };
+
+      const isCompSafeBackup = (candName: string): boolean => {
+        const cm = model.champions[candName];
+        if (!cm) return false;
+        const hypothetical: Partial<Record<Role, string>> = { ...otherRolePicks, [r]: candName };
+        // Extra guard when replacing an AD Bot with an AP Bot in a single slot
+        const midDmg = otherRolePicks.mid ? model.champions[otherRolePicks.mid]?.damage : undefined;
+        if (
+          r === "bot" &&
+          cm.damage === "AP" &&
+          origCm?.damage !== "AP" &&
+          midDmg === "AP"
+        ) {
+          return false;
+        }
+        return isHypotheticalCompSafe(hypothetical, needTankBackup);
       };
 
       const starterPoolEligible = (starter?.pool ?? []).filter((p) => {
@@ -11263,15 +11298,105 @@ export function computeSeriesGameBlueprints(params: {
         [...list].sort((a, b) => scorePoolBackup(b) - scorePoolBackup(a))[0];
 
       const compSafePool = starterPoolEligible.filter((p) => isCompSafeBackup(p.champion));
+      const multiGameSafePool = compSafePool.filter((p) => p.games >= 2);
       const provenCompSafePool = compSafePool.filter(
         (p) => p.games >= 2 || (model.champions[p.champion]?.pro_picks ?? 0) >= 15
       );
       const effectiveSafePool = provenCompSafePool.length > 0 ? provenCompSafePool : compSafePool;
 
-      // When replacing the sole tank, ONLY accept a comp-safe primary tank from starter pool (otherwise fall through to tank meta backup!)
-      const bestBackup = needTankBackup
-        ? sortPoolBest(effectiveSafePool.filter((p) => isTruePrimaryTank(model.champions[p.champion])))
-        : sortPoolBest(effectiveSafePool);
+      // Priority 1: Clean 1-slot proven (>=2g) comp-safe comfort pivot (least draft disruption).
+      const bestMultiGame1Slot = needTankBackup
+        ? sortPoolBest(multiGameSafePool.filter((p) => isTruePrimaryTank(model.champions[p.champion])))
+        : sortPoolBest(multiGameSafePool);
+
+      // Priority 2: Coupled 2-lane Cross-Role Rebalance (BOT AP <-> MID AD or MID AD <-> BOT/TOP AP)
+      // when 1-slot proven (>=2g) comfort is exhausted, rescuing proven comfort without creating Zero-ADC or Full-AD!
+      type PairedCandidate = {
+        primary: (typeof starterPoolEligible)[number];
+        partnerRole: Role;
+        partnerEntry: (typeof starterPoolEligible)[number];
+        partnerFrom: string;
+        score: number;
+      };
+      let bestPairedPivot: PairedCandidate | null = null;
+      if (!bestMultiGame1Slot && !needTankBackup && (r === "bot" || r === "mid")) {
+        const flippedPrimaries = starterPoolEligible.filter((p) => {
+          if (p.games < 2) return false;
+          const cm = model.champions[p.champion];
+          if (!cm) return false;
+          if (r === "bot") return cm.damage === "AP" && origCm?.damage !== "AP";
+          return cm.damage === "AD" && origCm?.damage === "AP";
+        });
+        const partnerSpecs: Array<{ partnerRole: Role; needDmg: "AD" | "AP" }> =
+          r === "bot"
+            ? [{ partnerRole: "mid", needDmg: "AD" }]
+            : [
+                { partnerRole: "bot", needDmg: "AP" },
+                { partnerRole: "top", needDmg: "AP" },
+              ];
+        for (const prim of flippedPrimaries) {
+          for (const { partnerRole, needDmg } of partnerSpecs) {
+            const partnerFrom = gp.ourPicks[partnerRole];
+            if (!partnerFrom) continue;
+            const partnerStarter = ourLineup[partnerRole];
+            const partnerOrigCm = model.champions[partnerFrom];
+            const partnerWasSoleTank = Boolean(
+              partnerOrigCm &&
+                isTruePrimaryTank(partnerOrigCm) &&
+                !ROLES.some(
+                  (rr) =>
+                    rr !== partnerRole &&
+                    rr !== r &&
+                    gp.ourPicks[rr] &&
+                    isTruePrimaryTank(model.champions[gp.ourPicks[rr]!])
+                )
+            );
+            const partnerPool = (partnerStarter?.pool ?? []).filter((pp) => {
+              if (pp.champion === prim.champion || blocked.has(pp.champion)) return false;
+              const pcm = model.champions[pp.champion];
+              if (!pcm) return false;
+              if (pcm.damage !== needDmg) return false;
+              if (partnerRole !== "support" && !isTrueCarryThreat(pcm)) return false;
+              if (partnerWasSoleTank && !isTruePrimaryTank(pcm)) return false;
+              if (pcm.patch_presence < 0.03 && pp.games < 3) return false;
+              const pRoleOk = (pcm.role_probs[partnerRole] ?? 0) >= 0.35 || (pp.games >= 3 && pp.raw_wr >= 0.5);
+              if (!pRoleOk) return false;
+              if (pp.games >= 2) return pp.wins > 0 && pp.raw_wr >= 0.45;
+              return pp.wins === 1 && pcm.pro_picks >= 15;
+            });
+            for (const pp of partnerPool) {
+              const hyp: Partial<Record<Role, string>> = {
+                ...otherRolePicks,
+                [r]: prim.champion,
+                [partnerRole]: pp.champion,
+              };
+              if (!isHypotheticalCompSafe(hyp, origStats.trueTanks >= 1)) continue;
+              const pairScore =
+                scorePoolBackup(prim) +
+                Math.log1p(pp.games) * (0.55 + 1.45 * Math.max(0, (pp.eb_wr ?? pp.raw_wr) - 0.35)) +
+                (pp.games >= 2 ? 0.5 : 0);
+              if (!bestPairedPivot || pairScore > bestPairedPivot.score) {
+                bestPairedPivot = {
+                  primary: prim,
+                  partnerRole,
+                  partnerEntry: pp,
+                  partnerFrom,
+                  score: pairScore,
+                };
+              }
+            }
+          }
+        }
+      }
+
+      // Priority 3: Clean 1-slot 1-game proven comp-safe comfort (when no 2g single or paired rebalance exists)
+      const bestSingleGame1Slot = !bestMultiGame1Slot && !bestPairedPivot
+        ? needTankBackup
+          ? sortPoolBest(effectiveSafePool.filter((p) => isTruePrimaryTank(model.champions[p.champion])))
+          : sortPoolBest(effectiveSafePool)
+        : undefined;
+
+      const bestBackup = bestMultiGame1Slot ?? bestSingleGame1Slot;
 
       if (bestBackup) {
         contingencyPivot = {
@@ -11281,6 +11406,27 @@ export function computeSeriesGameBlueprints(params: {
           reason: threatenedEntry.reason,
           backupChamp: bestBackup.champion,
           backupReason: `${starter?.player_name ?? roleLabel(r, locale)} ${bestBackup.wins}W–${bestBackup.games - bestBackup.wins}L (${bestBackup.games} ${bestBackup.games === 1 ? "game" : "games"}, ${Math.round(bestBackup.raw_wr * 100)}% WR) · unburned`,
+        };
+      } else if (bestPairedPivot) {
+        const { primary, partnerRole, partnerEntry, partnerFrom } = bestPairedPivot;
+        const partnerStarter = ourLineup[partnerRole];
+        const partnerName = partnerStarter?.player_name ?? roleLabel(partnerRole, locale);
+        const primDmg = model.champions[primary.champion]?.damage ?? "AP";
+        const partnerDmg = model.champions[partnerEntry.champion]?.damage ?? "AD";
+        contingencyPivot = {
+          threatenedChamp: threatenedEntry.champ,
+          role: r,
+          playerName: starter?.player_name ?? roleLabel(r, locale),
+          reason: threatenedEntry.reason,
+          backupChamp: primary.champion,
+          backupReason: `${starter?.player_name ?? roleLabel(r, locale)} ${primary.wins}W–${primary.games - primary.wins}L (${primary.games} ${primary.games === 1 ? "game" : "games"}, ${Math.round(primary.raw_wr * 100)}% WR · ${primDmg}) · unburned`,
+          pairedSwap: {
+            role: partnerRole,
+            playerName: partnerName,
+            fromChamp: partnerFrom,
+            toChamp: partnerEntry.champion,
+            reason: `Rebalances ${partnerDmg} ${roleLabel(partnerRole, locale)} alongside ${primDmg} ${roleLabel(r, locale)} (${partnerName} ${partnerEntry.wins}W–${partnerEntry.games - partnerEntry.wins}L, ${partnerEntry.games} ${partnerEntry.games === 1 ? "game" : "games"})`,
+          },
         };
       } else {
         const metaCandidates = Object.values(model.champions).filter((cm) => {

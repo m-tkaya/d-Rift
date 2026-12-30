@@ -2170,7 +2170,10 @@ export function Bo5SeriesPlanner({
                       <Ban className="h-3 w-3 text-[#FB7185]" />
                       <span>Predicted Phase-1 Bans (G{inspectedGameBp.gameNumber})</span>
                     </span>
-                    <span className="font-mono text-[9px] text-[#64748B] whitespace-nowrap shrink-0">
+                    <span
+                      title="2026 chronological out-of-sample Phase-1 Ban Top-5 accuracy (64.41%)"
+                      className="font-mono text-[9px] text-[#64748B] whitespace-nowrap shrink-0"
+                    >
                       V4.6 · 64.4%
                     </span>
                   </div>
@@ -2203,9 +2206,25 @@ export function Bo5SeriesPlanner({
                               </div>
                             </div>
                           </div>
-                          <span className="shrink-0 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums">
-                            {b.probabilityPct}% ban
-                          </span>
+                          {b.sourceTag === "pinch" || b.sourceTag === "choke" ? (
+                            <span
+                              title={
+                                b.sourceTag === "pinch"
+                                  ? "Hard Fearless Role Pinch target (rule-based pool pressure, not a raw softmax %)"
+                                  : "Hard Fearless Class Choke target (rule-based class scarcity, not a raw softmax %)"
+                              }
+                              className="shrink-0 rounded bg-[#38BDF8]/15 border border-[#38BDF8]/30 px-1.5 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide text-[#7DD3FC]"
+                            >
+                              {b.sourceTag === "pinch" ? "Pinch" : "Choke"}
+                            </span>
+                          ) : (
+                            <span
+                              title={`V4.6 single-turn Ban-1 probability (${b.probabilityPct}% share across all open champions)`}
+                              className="shrink-0 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums"
+                            >
+                              {b.probabilityPct}% B1
+                            </span>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -2250,9 +2269,25 @@ export function Bo5SeriesPlanner({
                               </div>
                             </div>
                           </div>
-                          <span className="shrink-0 font-mono text-[10px] font-semibold text-[#FDA4AF] tabular-nums">
-                            {b.probabilityPct}% ban
-                          </span>
+                          {b.sourceTag === "pinch" || b.sourceTag === "choke" ? (
+                            <span
+                              title={
+                                b.sourceTag === "pinch"
+                                  ? "Hard Fearless Role Pinch target (rule-based pool pressure, not a raw softmax %)"
+                                  : "Hard Fearless Class Choke target (rule-based class scarcity, not a raw softmax %)"
+                              }
+                              className="shrink-0 rounded bg-[#F43F5E]/18 border border-[#F43F5E]/35 px-1.5 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide text-[#FDA4AF]"
+                            >
+                              {b.sourceTag === "pinch" ? "Pinch" : "Choke"}
+                            </span>
+                          ) : (
+                            <span
+                              title={`V4.6 single-turn Ban-1 probability (${b.probabilityPct}% share across all open champions)`}
+                              className="shrink-0 font-mono text-[10px] font-semibold text-[#FDA4AF] tabular-nums"
+                            >
+                              {b.probabilityPct}% B1
+                            </span>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -2417,20 +2452,14 @@ export function Bo5SeriesPlanner({
                             {inspectedGameBp.fiveAxis.combatMatrix.oppPeel.toFixed(1)}
                           </span>
                         )}
-                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[#CBD5E1]">
-                          {(() => {
-                            const d = inspectedGameBp.fiveAxis.ourDamage;
-                            const util = Math.max(0, 5 - (d.ad + d.ap + d.mix + d.tank));
-                            const parts = [`AD ${d.ad}`, `AP ${d.ap}`];
-                            if (d.mix > 0) parts.push(`Mix ${d.mix}`);
-                            parts.push(`Tank ${d.tank}`);
-                            if (util > 0) parts.push(`Util ${util}`);
-                            return parts.join(" · ");
-                          })()}
-                        </span>
-                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[#94A3B8]">
-                          {inspectedGameBp.ourExecutionLabel}
-                        </span>
+                        {inspectedGameBp.fiveAxis.executionDifficulty.ours === "high" && (
+                          <span
+                            title="Tight execution margin — low peel/frontline or high-mechanic carry requirement"
+                            className="rounded border border-amber-400/35 bg-amber-500/12 px-1.5 py-0.5 text-amber-200"
+                          >
+                            High Execution
+                          </span>
+                        )}
                       </div>
 
                       {inspectedGameBp.fiveAxis.synergyAudit?.ours.highlights &&
@@ -2531,21 +2560,48 @@ export function Bo5SeriesPlanner({
                             </div>
                           </div>
                         </div>
+                        {inspectedGameBp.contingencyPivot.pairedSwap && (
+                          <div className="flex items-center gap-1.5 pt-1 border-t border-amber-400/20">
+                            <ChampAvatar
+                              name={inspectedGameBp.contingencyPivot.pairedSwap.toChamp}
+                              ddKey={model.champions[inspectedGameBp.contingencyPivot.pairedSwap.toChamp]?.dd_key}
+                              size="xs"
+                              className="!h-5 !w-5"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-[10.5px] font-bold text-[#7DD3FC] leading-tight">
+                                + Rebalance {roleLabel(inspectedGameBp.contingencyPivot.pairedSwap.role, locale)} →{" "}
+                                {inspectedGameBp.contingencyPivot.pairedSwap.toChamp}
+                              </div>
+                              <div className="text-[9.5px] text-[#CBD5E1] leading-snug">
+                                {inspectedGameBp.contingencyPivot.pairedSwap.reason}
+                              </div>
+                            </div>
+                          </div>
+                        )}
                         <button
                           type="button"
-                          onClick={() =>
-                            setCellChamp(
-                              safeInspectedIdx,
-                              "our",
-                              inspectedGameBp.contingencyPivot!.role,
-                              inspectedGameBp.contingencyPivot!.backupChamp
-                            )
-                          }
+                          onClick={() => {
+                            const pv = inspectedGameBp.contingencyPivot!;
+                            if (pv.pairedSwap) {
+                              applyPackageToGame(
+                                safeInspectedIdx,
+                                {
+                                  [pv.role]: pv.backupChamp,
+                                  [pv.pairedSwap.role]: pv.pairedSwap.toChamp,
+                                },
+                                `${roleLabel(pv.role, locale)} → ${pv.backupChamp} + ${roleLabel(pv.pairedSwap.role, locale)} → ${pv.pairedSwap.toChamp}`
+                              );
+                            } else {
+                              setCellChamp(safeInspectedIdx, "our", pv.role, pv.backupChamp);
+                            }
+                          }}
                           className="tactical-btn w-full inline-flex items-center justify-center gap-1 rounded-lg bg-amber-400/20 border border-amber-300/45 px-2 py-1 font-mono text-[10px] font-bold text-amber-100 hover:bg-amber-400/35 cursor-pointer"
                         >
                           <span>
-                            Swap {roleLabel(inspectedGameBp.contingencyPivot.role, locale)} →{" "}
-                            {inspectedGameBp.contingencyPivot.backupChamp}
+                            {inspectedGameBp.contingencyPivot.pairedSwap
+                              ? `Swap ${roleLabel(inspectedGameBp.contingencyPivot.role, locale)} → ${inspectedGameBp.contingencyPivot.backupChamp} + ${roleLabel(inspectedGameBp.contingencyPivot.pairedSwap.role, locale)} → ${inspectedGameBp.contingencyPivot.pairedSwap.toChamp}`
+                              : `Swap ${roleLabel(inspectedGameBp.contingencyPivot.role, locale)} → ${inspectedGameBp.contingencyPivot.backupChamp}`}
                           </span>
                         </button>
                       </div>
