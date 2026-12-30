@@ -200,6 +200,7 @@ export interface DraftCockpitViewProps {
   top5Pct?: string;
   winLogLoss?: string;
   eloSideLogLoss?: string;
+  latestPatch?: string;
   locale: Locale;
 }
 
@@ -254,6 +255,7 @@ export function DraftCockpitView({
   top5Pct,
   winLogLoss,
   eloSideLogLoss,
+  latestPatch,
   locale,
 }: DraftCockpitViewProps) {
   const [searchText, setSearchText] = useState("");
@@ -1234,6 +1236,7 @@ export function DraftCockpitView({
       ourIsFirstPick,
       baseSuggestions: pickBaseSuggestions,
       topPickStealRisk,
+      enemyBans: isOurTurn ? oppBans : ourBans,
       unavailable,
       comfortSlider,
       model,
@@ -1256,6 +1259,8 @@ export function DraftCockpitView({
     ourIsFirstPick,
     pickBaseSuggestions,
     topPickStealRisk,
+    oppBans,
+    ourBans,
     unavailable,
     comfortSlider,
     model,
@@ -3578,6 +3583,10 @@ export function DraftCockpitView({
             ourTeam={ourTeam}
             oppTeam={oppTeam}
             ourMapSide={ourMapSide}
+            ourOpenRoleProbs={ourRoleRes.openRoleProbs}
+            unavailable={unavailable}
+            rolePriorityReport={rolePriorityReport}
+            latestPatch={latestPatch}
             rankMode={aiRankMode}
             onRankModeChange={setAiRankMode}
             model={model}

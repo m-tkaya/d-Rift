@@ -8574,6 +8574,14 @@ export interface RolePriorityOption {
   /** Opposing team's closing / SP5 counter-pick share and avg pick slot for this same role. */
   oppCounterSharePct?: number | null;
   oppAvgPickSlot?: number | null;
+  /** Live remaining proven comfort picks (>=3g, >=45% WR) for this starter after live bans/burns. */
+  remainingComfort?: number;
+  /** Number of opposing bans targeting this lane in the current game. */
+  enemyBansInRole?: number;
+  /** True when enemy ban pinch or deep Fearless leaves <=2 comfort picks and locking now prevents pool collapse. */
+  isPinchUrgent?: boolean;
+  /** True when this starter still holds a deep comfort pool (>=8 left) and can safely hold for later picks. */
+  isDeepPool?: boolean;
 }
 
 export interface CounterPickRoleBudget {
@@ -8774,6 +8782,8 @@ export function computeRolePriorityAdvisor(params: {
   ourIsFirstPick?: boolean;
   baseSuggestions: CoachFocusAwareSuggestion[];
   topPickStealRisk?: PickStealRisk | null;
+  /** Opposing team's bans in the current game (used to detect live multi-ban role pinches). */
+  enemyBans?: string[];
   unavailable: Set<string>;
   comfortSlider: number;
   model: DraftModelBundle;
@@ -8795,6 +8805,7 @@ export function computeRolePriorityAdvisor(params: {
     ourIsFirstPick,
     baseSuggestions,
     topPickStealRisk,
+    enemyBans = [],
     unavailable,
     comfortSlider,
     model,
@@ -8804,6 +8815,49 @@ export function computeRolePriorityAdvisor(params: {
   if (slot.type !== "pick") return null;
   const openRoles = ROLES.filter((r) => (actingOpenRoleProbs[r] ?? 0) >= 0.35);
   if (openRoles.length === 0) return null;
+
+  // Live Pool Depth & Enemy Role-Pinch Detection across all open roles:
+  // If the opponent dumps 2+ bans into one lane (or Fearless + bans squeeze a starter to <=2 proven comfort picks),
+  // pro coaches rescue the pinched lane NOW and hold deep-pool lanes (>=8 comfort left) for Phase 2 / R4-R5!
+  const roleDepthInfo = new Map<
+    Role,
+    {
+      totalComfort: number;
+      remainingComfort: number;
+      enemyBansInRole: number;
+      isPinchUrgent: boolean;
+      isDeepPool: boolean;
+    }
+  >();
+  let anyRolePinched = false;
+  for (const r of openRoles) {
+    const st = actingLineup[r];
+    const pool = st?.pool ?? [];
+    const provenAll = pool.filter((p) => p.games >= 3 && p.raw_wr >= 0.45);
+    const totalComfort = provenAll.length;
+    const remainingComfort = provenAll.filter((p) => !unavailable.has(p.champion)).length;
+    const starterChampSet = new Set(pool.filter((p) => p.games >= 2).map((p) => p.champion));
+    const enemyBansInRole = enemyBans.filter((b) => {
+      const bCm = model.champions[b];
+      if (!bCm) return false;
+      return (bCm.role_probs[r] ?? 0) >= 0.35 || starterChampSet.has(b);
+    }).length;
+    const isPinchUrgent =
+      totalComfort >= 3 &&
+      remainingComfort <= 2 &&
+      (enemyBansInRole >= 2 ||
+        (remainingComfort <= 1 && enemyBansInRole >= 1) ||
+        (remainingComfort <= 1 && totalComfort >= 4));
+    const isDeepPool = remainingComfort >= 8 && !isPinchUrgent;
+    if (isPinchUrgent) anyRolePinched = true;
+    roleDepthInfo.set(r, {
+      totalComfort,
+      remainingComfort,
+      enemyBansInRole,
+      isPinchUrgent,
+      isDeepPool,
+    });
+  }
 
   // Apply comp guard over all base candidates (preserves any upstream focus/scrim overlay scores!)
   const guardedPool = applyCoachPickCompGuard({
@@ -8893,10 +8947,18 @@ export function computeRolePriorityAdvisor(params: {
         })
         .sort((a, b) => b.sc - a.sc)[0];
       if (!bestCm) continue;
+      // Keep fallback candidates on the same logit scale as `guardedPool` so open roles ranked just outside
+      // top-K softmax aren't artificially penalized by -3.5 score units during pinch/counter evaluation.
+      const poolFloor =
+        guardedPool.length > 0 ? guardedPool[guardedPool.length - 1].score : 3.2;
+      const calibratedFallbackScore = Math.max(
+        bestCm.sc,
+        poolFloor - 0.35 + Math.min(0.6, bestCm.sc * 0.12)
+      );
       picked = {
         champion: bestCm.cm.name,
         role,
-        score: bestCm.sc,
+        score: calibratedFallbackScore,
         probability: 0.08,
         tags: [],
         reason: "",
@@ -8950,8 +9012,44 @@ export function computeRolePriorityAdvisor(params: {
         cm.patch_presence >= 0.38);
 
     // 3. Compute Role-Order Advantage Score (`priorityScore`) tightly aligned with AiCallCard #1
-    let priorityScore = picked.score * 0.62 + (isTopCoachCall ? 0.85 : 0);
+    //    AND responsive to live enemy ban pinches vs deep comfort pools!
+    const depth = roleDepthInfo.get(role);
+    const remainingComfort = depth?.remainingComfort ?? 0;
+    const enemyBansInRole = depth?.enemyBansInRole ?? 0;
+    const isPinchUrgent = Boolean(depth?.isPinchUrgent);
+    const isDeepPool = Boolean(depth?.isDeepPool);
+
+    // When a lane is actively pinched (<=2 comfort left after enemy bans deleted its top meta picks),
+    // the surviving pick naturally has a lower raw softmax logit than untouched lanes — anchor its
+    // urgency base to `topGuarded.score` so the pinched lane isn't penalized for having its S-tier banned!
+    const effectiveBaseScore = isPinchUrgent
+      ? Math.max(picked.score, topGuarded?.score ?? picked.score)
+      : picked.score;
+    let priorityScore = effectiveBaseScore * 0.62 + (isTopCoachCall ? 0.85 : 0);
     const whyParts: string[] = [];
+
+    if (isPinchUrgent) {
+      const pinchBoost =
+        remainingComfort <= 1 && enemyBansInRole >= 2
+          ? 2.15
+          : remainingComfort <= 2 && enemyBansInRole >= 2
+            ? 1.75
+            : 1.25;
+      priorityScore += pinchBoost;
+      const banClause =
+        enemyBansInRole >= 1
+          ? ` (${enemyBansInRole} enemy ${role.toUpperCase()} ${enemyBansInRole === 1 ? "ban" : "bans"})`
+          : "";
+      whyParts.push(
+        `Pinch alert: ${remainingComfort} comfort ${remainingComfort === 1 ? "pick" : "picks"} left${banClause} — lock before Phase-2 bans`
+      );
+    } else if (isDeepPool && anyRolePinched) {
+      priorityScore -= 1.25;
+      whyParts.push(`Deep pool (${remainingComfort} comfort) — safe to hold later`);
+    } else if (remainingComfort >= 9 && slot.phase === 1 && !enemyLaneChamp && !highStealContest && !isTopCoachCall) {
+      priorityScore -= 0.25;
+      whyParts.push(`Deep pool (${remainingComfort} comfort)`);
+    }
 
     if (enemyLaneChamp && (directCounterEdge >= 0.015 || (directCounterGd14 ?? 0) >= 150)) {
       priorityScore += 1.45;
@@ -9127,6 +9225,7 @@ export function computeRolePriorityAdvisor(params: {
     }
 
     const isDelayRecommended =
+      !isPinchUrgent &&
       slot.phase === 1 &&
       !enemyLaneChamp &&
       !highStealContest &&
@@ -9134,11 +9233,13 @@ export function computeRolePriorityAdvisor(params: {
       (role === "top" || role === "mid") &&
       blindSafetyPct < 56;
 
-    const verdict: RolePriorityOption["verdict"] = isDelayRecommended
-      ? "delay_counter"
-      : highStealContest || (enemyLaneChamp && directCounterEdge >= 0.015) || immediateBadges.length > 0
-        ? "lock_now"
-        : "strong";
+    const verdict: RolePriorityOption["verdict"] = isPinchUrgent
+      ? "lock_now"
+      : isDelayRecommended
+        ? "delay_counter"
+        : highStealContest || (enemyLaneChamp && directCounterEdge >= 0.015) || immediateBadges.length > 0
+          ? "lock_now"
+          : "strong";
 
     const verdictLabel =
       verdict === "lock_now"
@@ -9195,6 +9296,10 @@ export function computeRolePriorityAdvisor(params: {
         rawOppSlot !== null && Number.isFinite(rawOppSlot)
           ? Number(rawOppSlot.toFixed(1))
           : null,
+      remainingComfort,
+      enemyBansInRole,
+      isPinchUrgent,
+      isDeepPool,
     });
   }
 
@@ -9220,9 +9325,14 @@ export function computeRolePriorityAdvisor(params: {
     locale,
   });
 
-  const headline = isOurTurn
-    ? `Best role to lock now: ${top.role.toUpperCase()} (${top.champion}) — ${top.whyNow}`
-    : `${actingTeam.team_name} likely prioritizes: ${top.role.toUpperCase()} (${top.champion}) — ${top.whyNow}`;
+  const cleanTopWhy = top.whyNow.replace(/^Pinch alert:\s*/i, "");
+  const headline = top.isPinchUrgent
+    ? isOurTurn
+      ? `Pinch Alert — Lock ${top.role.toUpperCase()} (${top.champion}) now: ${cleanTopWhy}`
+      : `${actingTeam.team_name} pinched on ${top.role.toUpperCase()} (${top.champion}) — ${cleanTopWhy}`
+    : isOurTurn
+      ? `Best role to lock now: ${top.role.toUpperCase()} (${top.champion}) — ${top.whyNow}`
+      : `${actingTeam.team_name} likely prioritizes: ${top.role.toUpperCase()} (${top.champion}) — ${top.whyNow}`;
 
   return {
     perspective: isOurTurn ? "our" : "opp",

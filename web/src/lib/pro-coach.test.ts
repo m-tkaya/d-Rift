@@ -5757,4 +5757,107 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     });
     expect(oppRofs.summaryRationale).not.toContain('responding with "');
   });
+
+  it("Live Pinch Role Priority, Deep-Pool Deferral & Asymmetric Monster Ban Override", () => {
+    const t1: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", "47494.json"), "utf-8")
+    );
+    const geng: TeamDossier = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "teams", "47558.json"), "utf-8")
+    );
+
+    // 1. Asymmetric Opponent Monster Override (T1 vs Gen.G FP B1):
+    //    Canyon Vi (13W-2L, 87%) vs Oner Vi (3W-3L, 50%) -> Vi must NOT be blocked as ownComfortWarning,
+    //    while Faker Azir (8W-2L, 80%, protected) and Doran Rumble (11W-5L, 69%) remain strictly protected!
+    const schedTG = build20TurnSchedule(t1.team_id, geng.team_id);
+    const rawT1B1 = recommendSlotActions({
+      slot: schedTG[0],
+      actingTeam: t1,
+      oppTeam: geng,
+      actingLineup: t1.active_lineup,
+      oppLineup: geng.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: new Set(),
+      comfortSlider: 50,
+      model,
+      limit: 24,
+      locale: "en",
+    });
+    const guardedT1B1 = applyCoachBanDisplayGuard({
+      suggestions: rawT1B1,
+      ourTeam: t1,
+      ourLineup: t1.active_lineup,
+      oppTeam: geng,
+      oppLineup: geng.active_lineup,
+      slotPhase: 1,
+      model,
+      locale: "en",
+      limit: 24,
+    });
+    const viHit = guardedT1B1.find((s) => s.champion === "Vi");
+    const rumbleHit = guardedT1B1.find((s) => s.champion === "Rumble");
+    expect(viHit).toBeDefined();
+    expect(viHit!.ownComfortWarning).toBeUndefined();
+    if (rumbleHit) {
+      expect(rumbleHit.ownComfortWarning).toBeDefined();
+    }
+
+    // 2. Live Enemy Role-Pinch & Deep-Pool Deferral (C9 vs LYON):
+    //    When LYON dumps 3-4 ADC bans (Ezreal, Lucian, Varus, Caitlyn) onto Tactical (leaving <=1 comfort ADC)
+    //    while Blaber still holds 11+ JGL comfort, RolePriorityAdvisor MUST promote BOT to #1 with Pinch Alert
+    //    and mark deep-pool JGL as safe to hold later!
+    const schedCL = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const ourBans = ["Ryze", "Nautilus", "Cassiopeia"];
+    const oppAdcPinchBans = ["Ezreal", "Lucian", "Varus", "Caitlyn"];
+    const unavail = new Set([...ourBans, ...oppAdcPinchBans]);
+    const ourOpen = resolveTeamRolesAndFlex([], model, c9, c9.active_lineup, "en").openRoleProbs;
+    const oppOpen = resolveTeamRolesAndFlex([], model, lyon, lyon.active_lineup, "en").openRoleProbs;
+    const fp1Raw = recommendSlotActions({
+      slot: schedCL[6],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      actingBans: ourBans,
+      unavailable: unavail,
+      comfortSlider: 50,
+      model,
+      limit: 14,
+      locale: "en",
+    });
+    const roleAdv = computeRolePriorityAdvisor({
+      slot: schedCL[6],
+      isOurTurn: true,
+      actingTeam: c9,
+      waitingTeam: lyon,
+      actingLineup: c9.active_lineup,
+      waitingLineup: lyon.active_lineup,
+      actingPicks: [],
+      waitingPicks: [],
+      actingResolved: [],
+      waitingResolved: [],
+      actingOpenRoleProbs: ourOpen,
+      waitingOpenRoleProbs: oppOpen,
+      ourIsFirstPick: true,
+      baseSuggestions: fp1Raw,
+      enemyBans: oppAdcPinchBans,
+      unavailable: unavail,
+      comfortSlider: 50,
+      model,
+      locale: "en",
+    });
+    expect(roleAdv).not.toBeNull();
+    expect(roleAdv!.recommendedRole).toBe("bot");
+    expect(roleAdv!.headline).toContain("Pinch Alert");
+    const botOpt = roleAdv!.options.find((o) => o.role === "bot")!;
+    const jglOpt = roleAdv!.options.find((o) => o.role === "jungle")!;
+    expect(botOpt.isPinchUrgent).toBe(true);
+    expect(botOpt.verdict).toBe("lock_now");
+    expect(botOpt.enemyBansInRole).toBeGreaterThanOrEqual(3);
+    expect(jglOpt.isDeepPool).toBe(true);
+    expect(jglOpt.whyNow).toContain("Deep pool");
+  });
 });

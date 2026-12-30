@@ -2929,6 +2929,7 @@ export function DRiftApp({
                 top5Pct={top5Pct}
                 winLogLoss={winLogLoss}
                 eloSideLogLoss={eloSideLogLoss}
+                latestPatch={patchIntel.latest_patch}
                 locale={locale}
               />
             )}

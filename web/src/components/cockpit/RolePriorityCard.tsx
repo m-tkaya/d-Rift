@@ -149,13 +149,19 @@ export const RolePriorityCard = memo(function RolePriorityCard({
               />
               <span className="font-semibold text-white">{opt.champion}</span>
               <span
-                className={`rounded border px-1 py-px font-mono text-[9px] font-bold ${verdictBadgeCls(opt.verdict)}`}
+                className={`rounded border px-1 py-px font-mono text-[9px] font-bold ${
+                  opt.isPinchUrgent
+                    ? "border-amber-400/50 bg-amber-500/22 text-amber-200"
+                    : verdictBadgeCls(opt.verdict)
+                }`}
               >
-                {opt.verdict === "lock_now"
-                  ? "NOW"
-                  : opt.verdict === "delay_counter"
-                    ? "DELAY"
-                    : "OK"}
+                {opt.isPinchUrgent
+                  ? `PINCH · ${opt.remainingComfort ?? 0} LEFT`
+                  : opt.verdict === "lock_now"
+                    ? "NOW"
+                    : opt.verdict === "delay_counter"
+                      ? "DELAY"
+                      : "OK"}
               </span>
             </button>
           );
@@ -206,6 +212,14 @@ export const RolePriorityCard = memo(function RolePriorityCard({
               {activeOpt.isFlex && (
                 <span className="rounded bg-[#A78BFA]/20 px-1 text-[9px] font-bold text-[#DDD6FE]">
                   FLEX
+                </span>
+              )}
+              {activeOpt.isDeepPool && activeOpt.remainingComfort !== undefined && (
+                <span
+                  title="Deep unburned comfort pool — safe to hold for later picks while protecting pinched lanes"
+                  className="rounded bg-[#10B981]/16 px-1 text-[9px] font-semibold text-[#6EE7B7]"
+                >
+                  DEEP ({activeOpt.remainingComfort})
                 </span>
               )}
             </div>

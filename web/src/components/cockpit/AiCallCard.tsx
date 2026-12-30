@@ -21,6 +21,7 @@ import {
   type DeniedFallbackAlert,
   type FiveAxisCompAudit,
   type PickStealRisk,
+  type RolePriorityAdvisorReport,
   type TurnCalibrationReceipt,
   type TwoPlyReplyRead,
 } from "@/lib/pro-coach";
@@ -63,6 +64,10 @@ interface AiCallCardProps {
   ourTeam?: TeamDossier;
   oppTeam?: TeamDossier;
   ourMapSide?: MapSide;
+  ourOpenRoleProbs?: Record<Role, number>;
+  unavailable?: Set<string>;
+  rolePriorityReport?: RolePriorityAdvisorReport | null;
+  latestPatch?: string;
   rankMode?: "policy" | "ev";
   onRankModeChange?: (mode: "policy" | "ev") => void;
   model: DraftModelBundle;
@@ -85,6 +90,7 @@ function buildPlainCoachSentences(params: {
   waitingLineup: Record<Role, PlayerProfile>;
   actingPicks: string[];
   waitingPicks: string[];
+  latestPatch?: string;
   model: DraftModelBundle;
   locale: Locale;
 }): string[] {
@@ -99,6 +105,7 @@ function buildPlainCoachSentences(params: {
     waitingLineup,
     actingPicks,
     waitingPicks,
+    latestPatch = "16.17",
     model,
     locale,
   } = params;
@@ -156,22 +163,72 @@ function buildPlainCoachSentences(params: {
           activeWaitingNames.has(c.player_name)
       );
 
+    // Role-aware KDA / GD@14m / KP% threat quality helper:
+    // - Carry roles (MID/BOT/non-tank TOP/JGL): high KDA + positive GD@14m confirms solo carry dominance;
+    //   high WR paired with BOTH low KDA (<2.5) AND negative GD@14m (<-250g) across >=3 games signals
+    //   lower ban urgency than win rate alone suggests.
+    // - Tank / Engage / Support roles: NEVER penalize KDA (dying to start fights wins games); surface KP% instead!
+    const isTankOrSupport =
+      rec.role === "support" ||
+      Boolean(champEntry?.is_tank) ||
+      (champEntry?.frontline ?? 0) >= 2.5;
+    const formatQualityClause = (hit: PlayerProfile["pool"][number] | undefined): string => {
+      if (!hit || hit.games < 2) return "";
+      const kda = hit.avg_kda;
+      const gd = hit.avg_gd14;
+      const kp = hit.avg_kp;
+      if (!isTankOrSupport) {
+        if (
+          hit.games >= 3 &&
+          hit.raw_wr >= 0.55 &&
+          kda !== null &&
+          kda !== undefined &&
+          kda < 2.5 &&
+          gd !== null &&
+          gd !== undefined &&
+          gd < -250
+        ) {
+          return ` — though modest lane/KDA metrics (${kda.toFixed(1)} KDA, ${Math.round(gd)}g @14m) suggest lower ban urgency than record alone`;
+        }
+        if (
+          kda !== null &&
+          kda !== undefined &&
+          kda >= 4.5 &&
+          gd !== null &&
+          gd !== undefined &&
+          gd >= 200
+        ) {
+          return ` (${kda.toFixed(1)} KDA, +${Math.round(gd)}g @14m)`;
+        }
+      } else if (kp !== null && kp !== undefined && kp >= 68) {
+        return ` (${Math.round(kp)}% KP)`;
+      }
+      return "";
+    };
+
     if (denialCard && (denialCard.with_n ?? 0) >= 3 && (denialCard.with_wr ?? 0) >= 0.5) {
       const k = denialCard.with_k ?? 0;
       const n = denialCard.with_n ?? 0;
       const wr = Math.round((denialCard.with_wr ?? 0) * 100);
       const drop = Math.round((denialCard.wr_drop_when_denied ?? 0) * 100);
+      const qClause = formatQualityClause(targetPoolHit);
       sentences.push(
-        `${possessive(waitingTeam.team_name)} ${denialCard.player_name} has won ${wr}% on ${rec.champion} across ${n} games (${k}/${n})${drop >= 5 ? `, and denying it drops ${possessive(waitingTeam.team_name)} win rate by ${drop}pp` : ""}.`
+        `${possessive(waitingTeam.team_name)} ${denialCard.player_name} has won ${wr}% on ${rec.champion} across ${n} games (${k}/${n})${qClause}${drop >= 5 ? `, and denying it drops ${possessive(waitingTeam.team_name)} win rate by ${drop}pp` : ""}.`
       );
     } else if (targetPoolHit && targetPoolHit.games >= 2 && targetPoolHit.raw_wr >= 0.45) {
       const wr = Math.round(targetPoolHit.raw_wr * 100);
+      const qClause = formatQualityClause(targetPoolHit);
+      const hotClause =
+        targetPoolHit.hot_streak && targetPoolHit.games >= 3
+          ? " and enters on a hot streak"
+          : "";
       sentences.push(
-        `${possessive(waitingTeam.team_name)} ${targetPlayer.player_name} plays ${rec.champion} at ${wr}% win rate across ${targetPoolHit.games} games${targetPoolHit.hot_streak ? " and enters on a hot streak" : ""}.`
+        `${possessive(waitingTeam.team_name)} ${targetPlayer.player_name} plays ${rec.champion} at ${wr}% win rate across ${targetPoolHit.games} games${qClause}${hotClause}.`
       );
     } else if (targetPoolHit && targetPoolHit.games >= 3) {
+      const qClause = formatQualityClause(targetPoolHit);
       sentences.push(
-        `${possessive(waitingTeam.team_name)} ${targetPlayer.player_name} has ${targetPoolHit.games} pro games of comfort volume on ${rec.champion}.`
+        `${possessive(waitingTeam.team_name)} ${targetPlayer.player_name} has ${targetPoolHit.games} pro games of comfort volume on ${rec.champion}${qClause}.`
       );
     }
 
@@ -207,6 +264,7 @@ function buildPlainCoachSentences(params: {
     }
 
     // 3. Patch priority / safety context (ONLY say safe-to-ban if truly safe & NOT in acting team's own comfort pool!)
+    // Explicitly name the active patch (e.g. Patch 16.17) on 2025-era matchups so coaches see why active-patch presence applies.
     const trulySafe = Boolean(rec.safeToBan) && !rec.ownComfortWarning;
     if (presencePct >= 25) {
       const safeClause = trulySafe
@@ -214,8 +272,12 @@ function buildPlainCoachSentences(params: {
           ? ` without touching ${possessive(actingTeam.team_name)} comfort pool`
           : ` without hurting ${possessive(actingTeam.team_name)} own lineup`
         : "";
+      const patchClause =
+        actingTeam.has_2026 === false || waitingTeam.has_2026 === false
+          ? `on Patch ${latestPatch}`
+          : "on the current patch";
       sentences.push(
-        `Sits at ${presencePct}% presence on the current patch${safeClause}.`
+        `Sits at ${presencePct}% presence ${patchClause}${safeClause}.`
       );
     }
   } else {
@@ -335,6 +397,10 @@ export const AiCallCard = memo(function AiCallCard({
   ourTeam,
   oppTeam,
   ourMapSide = "blue",
+  ourOpenRoleProbs,
+  unavailable,
+  rolePriorityReport,
+  latestPatch = "16.17",
   rankMode: controlledRankMode,
   onRankModeChange,
   model,
@@ -345,23 +411,33 @@ export const AiCallCard = memo(function AiCallCard({
   const rankMode = controlledRankMode ?? internalRankMode;
   const setRankMode = onRankModeChange ?? setInternalRankMode;
 
+  const isBanTurn = activeSlot?.type === "ban";
   const hasTwoPlyEv = isOurTurn && slotSuggestions.some((s) => s.twoPly !== undefined);
   const orderedSuggestions = useMemo(() => {
     if (!hasTwoPlyEv || rankMode !== "ev") return slotSuggestions;
     const evComposite = (s: CoachFocusAwareSuggestion): number => {
       const ev = s.twoPly?.expectedDeltaPp ?? -999;
-      const probTerm = 0.9 * Math.log(Math.max(0.025, s.probability));
+      // Stronger probability anchor on ban turns + guard against low-probability (<5%) bans with <2 opponent games
+      // so noisy +1.5% EV on a 3% Seraphine (0 games on opp starter) never hijacks #1 Ban over real threats!
+      const probTerm = isBanTurn
+        ? 1.55 * Math.log(Math.max(0.02, s.probability))
+        : 0.9 * Math.log(Math.max(0.025, s.probability));
+      const oppGamesOnRole =
+        waitingLineup[s.role]?.pool?.find((p) => p.champion === s.champion)?.games ?? 0;
+      const lowProbUnprovenBanPen =
+        isBanTurn && s.probability < 0.05 && oppGamesOnRole < 2 && !s.scrimAlert && !s.focusNote
+          ? 2.2
+          : 0;
       const guardPen =
         s.compGuardNote && /warning|tankless|without a primary tank|0-carry/i.test(s.compGuardNote) ? 4.0 : 0;
       const blindPen = s.volatileBlindWarning ? 1.2 : 0;
       const safeBanPen = s.safeToBan === false ? 12.0 : 0;
-      return ev + probTerm - guardPen - blindPen - safeBanPen;
+      return ev + probTerm - lowProbUnprovenBanPen - guardPen - blindPen - safeBanPen;
     };
     return [...slotSuggestions].sort((a, b) => evComposite(b) - evComposite(a) || b.probability - a.probability);
-  }, [hasTwoPlyEv, rankMode, slotSuggestions]);
+  }, [hasTwoPlyEv, rankMode, slotSuggestions, isBanTurn, waitingLineup]);
 
   const topRec = orderedSuggestions[0];
-  const isBanTurn = activeSlot?.type === "ban";
   const actingIsFpBan =
     isBanTurn && (activeSlot.seq === 1 || activeSlot.seq === 3 || activeSlot.seq === 5);
   const topRecPresence = topRec ? (model.champions[topRec.champion]?.patch_presence ?? 0) : 0;
@@ -371,6 +447,68 @@ export const AiCallCard = memo(function AiCallCard({
     !topRec?.scrimAlert &&
     !topRec?.focusNote &&
     topRecPresence <= 0.55;
+
+  // "Can Answer Open" (Leave Open & Counter) coaching read on OUR BAN turns:
+  // If our still-open starter holds a proven comfort pick (>=3g, >=50% WR, available) with a verified
+  // multi-game pro lane counter edge (>=4 pro games, >=+4pp Elo edge) into the #1 Ban target, surface it!
+  const canAnswerOpenRead = useMemo(() => {
+    if (!isOurTurn || !isBanTurn || !topRec) return null;
+    const r = topRec.role;
+    if (ourOpenRoleProbs && (ourOpenRoleProbs[r] ?? 1) < 0.35) return null;
+    const ourStarter = actingLineup[r];
+    if (!ourStarter) return null;
+    const oppStarter = waitingLineup[r];
+    const oppHit = oppStarter?.pool?.find((p) => p.champion === topRec.champion);
+    const bestAnswer = model.lane_counters
+      .filter(
+        (lc) =>
+          lc.role === r &&
+          lc.vs === topRec.champion &&
+          lc.games >= 4 &&
+          lc.elo_edge >= 0.04 &&
+          (lc.avg_gd14 === null || lc.avg_gd14 >= -100) &&
+          (!unavailable || !unavailable.has(lc.champ))
+      )
+      .map((lc) => {
+        const ourHit = ourStarter.pool.find(
+          (p) => p.champion === lc.champ && p.games >= 3 && p.raw_wr >= 0.5
+        );
+        return ourHit ? { lc, ourHit } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .sort(
+        (a, b) =>
+          b.lc.elo_edge * 10 + Math.log1p(b.ourHit.games) - (a.lc.elo_edge * 10 + Math.log1p(a.ourHit.games))
+      )[0];
+    if (!bestAnswer) return null;
+    const { lc, ourHit } = bestAnswer;
+    const oppCounterOnlyNote =
+      oppHit && (oppHit.blind_p1 ?? 0) === 0 && (oppHit.counter_p2 ?? 0) >= 2
+        ? ` (${oppStarter.player_name} 0 blind · ${oppHit.counter_p2}/${oppHit.games} Phase-2 counter)`
+        : "";
+    const gdPart =
+      lc.avg_gd14 !== null
+        ? ` / ${lc.avg_gd14 >= 0 ? "+" : ""}${Math.round(lc.avg_gd14)}g @14m`
+        : "";
+    return {
+      champion: lc.champ,
+      playerName: ourStarter.player_name,
+      text: `${possessive(ourStarter.player_name)} ${lc.champ} (${ourHit.wins}W–${ourHit.games - ourHit.wins}L, ${Math.round(ourHit.raw_wr * 100)}%) holds +${(lc.elo_edge * 100).toFixed(1)}pp${gdPart} in ${lc.games} pro games vs ${topRec.champion}${oppCounterOnlyNote}.`,
+    };
+  }, [isOurTurn, isBanTurn, topRec, ourOpenRoleProbs, actingLineup, waitingLineup, model.lane_counters, unavailable]);
+
+  // "Pinch Rescue" callout on OUR PICK turns when an enemy ban pinch squeezes an open lane to <=2 comfort picks
+  const pinchRescueOpt = useMemo(() => {
+    if (!isOurTurn || isBanTurn || !topRec || !rolePriorityReport) return null;
+    return (
+      rolePriorityReport.options.find(
+        (o) =>
+          o.isPinchUrgent &&
+          o.champion !== topRec.champion &&
+          (!unavailable || !unavailable.has(o.champion))
+      ) ?? null
+    );
+  }, [isOurTurn, isBanTurn, topRec, rolePriorityReport, unavailable]);
 
   const plainSentences = useMemo(() => {
     if (!topRec || !activeSlot) return [];
@@ -385,6 +523,7 @@ export const AiCallCard = memo(function AiCallCard({
       waitingLineup,
       actingPicks,
       waitingPicks,
+      latestPatch,
       model,
       locale,
     });
@@ -400,6 +539,7 @@ export const AiCallCard = memo(function AiCallCard({
     waitingLineup,
     actingPicks,
     waitingPicks,
+    latestPatch,
     model,
     locale,
   ]);
@@ -815,7 +955,8 @@ export const AiCallCard = memo(function AiCallCard({
                 evPeers.length > 0 ? evPeers.reduce((a, b) => a + b, 0) / evPeers.length : 0;
               const rawEv = topRec.twoPly?.expectedDeltaPp ?? 0;
               const relVsAlt = rawEv - peerAvgEv;
-              const isNegativeAbsolute = rawEv < -0.2 && relVsAlt >= 0;
+              const allPeersNeg = evPeers.length > 0 && evPeers.every((v) => v <= -0.1);
+              const isNegativeAbsolute = rawEv <= -0.1 && relVsAlt >= 0;
               const bestPositiveBanPeer =
                 isBanTurn && rawEv < -0.2
                   ? orderedSuggestions
@@ -843,15 +984,17 @@ export const AiCallCard = memo(function AiCallCard({
                   >
                     <span className="font-bold uppercase tracking-wide text-[9.5px] opacity-85">
                       {isBanTurn
-                        ? rawEv < -0.2
-                          ? "Pivot Shift"
-                          : "Ban Impact"
+                        ? allPeersNeg && relVsAlt >= 0
+                          ? "Best vs Deep Pool"
+                          : rawEv <= -0.1
+                            ? "Pivot Shift"
+                            : "Ban Impact"
                         : isNegativeAbsolute
                           ? "Best vs Reply"
                           : "Next-Turn Impact"}
                     </span>
                     <strong className="text-white">
-                      {!isBanTurn && isNegativeAbsolute
+                      {(allPeersNeg && relVsAlt >= 0) || (!isBanTurn && isNegativeAbsolute)
                         ? `+${relVsAlt.toFixed(1)}% vs alt`
                         : `${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
                     </strong>
@@ -910,6 +1053,43 @@ export const AiCallCard = memo(function AiCallCard({
                   2-Ply
                 </span>
                 <span>{twoPlyReply.headline}</span>
+              </div>
+            )}
+            {canAnswerOpenRead && (
+              <div
+                data-testid="ban-can-answer-open"
+                className="inline-flex items-start gap-1.5 rounded-lg border border-[#10B981]/30 bg-[#10B981]/[0.1] px-2.5 py-1 text-[11.5px] leading-snug text-[#D1FAE5] max-w-[64ch]"
+              >
+                <span className="mt-0.5 shrink-0 rounded bg-[#10B981]/25 px-1.5 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide text-[#6EE7B7]">
+                  Can Answer
+                </span>
+                <span>{canAnswerOpenRead.text}</span>
+              </div>
+            )}
+            {pinchRescueOpt && (
+              <div
+                data-testid="pick-pinch-rescue-strip"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/40 bg-amber-500/14 px-2.5 py-1 text-[11.5px] leading-snug text-amber-100 max-w-[64ch]"
+              >
+                <div className="inline-flex items-start gap-1.5 min-w-0">
+                  <span className="mt-0.5 shrink-0 rounded bg-amber-400/25 px-1.5 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide text-amber-200">
+                    Pinch Rescue · {roleLabel(pinchRescueOpt.role, locale)}
+                  </span>
+                  <span>
+                    {pinchRescueOpt.playerName} down to {pinchRescueOpt.remainingComfort ?? 0} comfort{" "}
+                    {(pinchRescueOpt.enemyBansInRole ?? 0) >= 1
+                      ? `(${pinchRescueOpt.enemyBansInRole} enemy ${roleLabel(pinchRescueOpt.role, locale)} ${(pinchRescueOpt.enemyBansInRole ?? 0) === 1 ? "ban" : "bans"})`
+                      : "(Fearless cliff)"}
+                    {" — "}lock <strong>{pinchRescueOpt.champion}</strong> before Phase-2 bans.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onLockChampion(pinchRescueOpt.champion)}
+                  className="tactical-btn shrink-0 rounded-md bg-amber-300 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0E1014] hover:bg-amber-200 cursor-pointer"
+                >
+                  Pick {pinchRescueOpt.champion}
+                </button>
               </div>
             )}
 
@@ -1124,7 +1304,7 @@ export const AiCallCard = memo(function AiCallCard({
                         .slice(0, 5)
                         .map((s) => s.twoPly?.expectedDeltaPp)
                         .filter((v): v is number => v !== undefined);
-                      const allNeg = peerVals.length > 0 && peerVals.every((v) => v < -0.2);
+                      const allNeg = peerVals.length > 0 && peerVals.every((v) => v <= -0.1);
                       const avgV =
                         peerVals.length > 0
                           ? peerVals.reduce((a, b) => a + b, 0) / peerVals.length

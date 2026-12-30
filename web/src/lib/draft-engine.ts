@@ -2793,13 +2793,27 @@ export function applyCoachBanDisplayGuard(params: {
       );
     }
 
-    // 2. Proven starter comfort picks (>=3g & >=50% WR) + high-volume staples (>=6g & >=40% WR) in STILL-OPEN roles
+    // 2. Proven starter comfort picks (>=3g & >=50% WR) + high-volume staples (>=6g & >=40% WR) in STILL-OPEN roles.
+    // Asymmetric Opponent Monster Override: if the opponent's starter in the SAME open role dominates
+    // this champion (>=8 games, >=78% WR, >=25pp higher WR than our starter's <=55% WR — e.g. Canyon 13W-2L 87% Vi
+    // vs Oner 3W-3L 50% Vi), do NOT suppress banning it just to protect our borderline 50% staple!
+    const effectiveOppForGuard = oppLineup ?? oppTeam?.active_lineup;
     for (const [roleKey, pl] of Object.entries(ourLineup) as Array<[Role, PlayerProfile]>) {
       if (ourLockedRoles.has(roleKey)) continue;
+      const oppRoleStarter = effectiveOppForGuard?.[roleKey];
       for (const entry of pl?.pool ?? []) {
         const isProven = entry.games >= 3 && entry.raw_wr >= 0.5;
         const isHighVolumeStaple = entry.games >= 6 && entry.raw_wr >= 0.4;
         if ((isProven || isHighVolumeStaple) && !ownWarningByChamp.has(entry.champion)) {
+          const oppSameHit = oppRoleStarter?.pool?.find((p) => p.champion === entry.champion);
+          const oppOverwhelmingEdge = Boolean(
+            oppSameHit &&
+              oppSameHit.games >= 8 &&
+              oppSameHit.raw_wr >= 0.78 &&
+              entry.raw_wr <= 0.55 &&
+              oppSameHit.raw_wr - entry.raw_wr >= 0.25
+          );
+          if (oppOverwhelmingEdge) continue;
           const wrPct = Math.round(entry.raw_wr * 100);
           ownWarningByChamp.set(
             entry.champion,
