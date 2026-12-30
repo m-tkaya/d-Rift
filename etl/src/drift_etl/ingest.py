@@ -730,7 +730,7 @@ def _parse_single_series_file(
         end_min = max(1, int(round(duration_sec / 60.0))) if duration_sec > 60 else 0
         gold_curve: list[list[int]] = [[0, 0]]
         for min_b, t_sums in sorted(team_gold_buckets.get(key, {}).items()):
-            if min_b <= 0 or (end_min > 0 and min_b > end_min):
+            if min_b <= 0 or 0 < end_min < min_b:
                 continue
             if t1_id_s in t_sums and t2_id_s in t_sums:
                 gold_curve.append([int(min_b), int(t_sums[t1_id_s] - t_sums[t2_id_s])])

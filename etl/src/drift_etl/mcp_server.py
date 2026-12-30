@@ -1268,7 +1268,7 @@ class DRiftMcpServer:
             )
         )
         raw_ban_rec = args.get("prior_series_ban_recency")
-        prior_ban_recency: Optional[dict[str, float]] = None
+        prior_ban_recency: Optional[dict] = None
         if raw_ban_rec is not None:
             if not isinstance(raw_ban_rec, dict):
                 raise ValueError("'prior_series_ban_recency' must be a JSON object mapping champion -> number.")
@@ -1740,7 +1740,7 @@ class DRiftMcpServer:
         fp_sign = (1.0 if our_fp else -1.0) * (0.65 if game_num >= 3 else 1.0)
         form_diff = self._team_recent_form(our) - self._team_recent_form(opp)
 
-        def _is_true_carry_cm(cm: dict[str, Any] | None) -> bool:
+        def _is_true_carry_cm(cm: Optional[dict]) -> bool:
             if not cm:
                 return False
             if int(cm.get("frontline", 0)) >= 3:

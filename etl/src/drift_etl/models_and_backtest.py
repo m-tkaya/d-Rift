@@ -45,7 +45,6 @@ from .stats_utils import parse_iso_utc, parse_patch_tuple
 from .fista_core import (
     OUTCOME_FEATURE_NAMES,
     _apply_compiled_residual_gbdt,
-    _apply_residual_gbdt_to_matrix,
     _bootstrap_ci_95,
     _compile_depth3_trees,
     _comp_structure_score,
@@ -73,7 +72,6 @@ from .policy_core import (
     PICK_V4_FEATURES,
     POLICY_WEIGHTS,
     _softmax,
-    apply_residual_gbdt_to_logits,
     elo_expected,
     infer_open_roles_distribution,
     log_sub,
@@ -115,7 +113,7 @@ def _fit_one_gbdt_bucket_worker(
     args: tuple[
         str,
         list[tuple[np.ndarray, int]],
-        Optional[list[tuple[np.ndarray, int]]],
+        Optional[list],
         np.ndarray,
         int,
         float,
@@ -1030,8 +1028,8 @@ def run_models_and_walkforward_backtest(
                 if is_2025_val or is_2026_eval:
                     f_mat_f64_shared: Any = f_mat.astype(np.float64)
                     for pol in policies:
-                        probs: Optional[dict[str, float]] = None
-                        ranked: Optional[list[tuple[str, float]]] = None
+                        probs: Optional[dict] = None
+                        ranked: Optional[list] = None
                         if pol in ("draftedge_full", "patch_meta_fitted", "patch_meta_open_role"):
                             if pol == "draftedge_full":
                                 pol_w = active_w or POLICY_WEIGHTS

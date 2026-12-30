@@ -70,7 +70,6 @@ def _fit_softmax_nonneg_fista_packed(
             w_full: Any = np.zeros(dim, dtype=np.float64)
             w_full[act_idx] = w_sub
             return w_full
-    km_f64: Any = np.ones(dim, dtype=np.float64)
     mean_y: Any = np.mean(y_feats, axis=0)
 
     # Estimate Lipschitz constant from masked feature norms (matches np.mean over n_samp * max_k!)

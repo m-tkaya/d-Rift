@@ -342,16 +342,23 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     const optBtn = page.getByRole("button", { name: /Optimal Spend/i });
     await optBtn.click();
     await expect(optBtn).toHaveAttribute("aria-pressed", "true");
-    const firstRowBefore = await page.getByTestId("bo5-lane-row").first().innerText();
+    // Capture every assigned champion across all 5 lanes x 5 games (immune to transient aria-hidden avatar monograms)
+    const readBoardChamps = () =>
+      page
+        .getByTestId("bo5-lane-row")
+        .locator("img[alt]")
+        .evaluateAll((imgs) => imgs.map((el) => el.getAttribute("alt") ?? ""));
+    const boardBefore = await readBoardChamps();
+    expect(boardBefore.length).toBeGreaterThanOrEqual(25);
 
-    // Reload page (F5) -> Optimal Spend strategy and board must persist
+    // Reload page (F5) -> Optimal Spend strategy and full 5-lane board must persist
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByRole("button", { name: /Optimal Spend/i })).toHaveAttribute(
       "aria-pressed",
       "true"
     );
-    const firstRowAfter = await page.getByTestId("bo5-lane-row").first().innerText();
-    expect(firstRowAfter).toBe(firstRowBefore);
+    const boardAfter = await readBoardChamps();
+    expect(boardAfter).toEqual(boardBefore);
 
     // F-21: Bo3 Deep-Series Reality Check must display G3: and never stale G3-5:
     await gotoWorkspace(page, "bo3");
