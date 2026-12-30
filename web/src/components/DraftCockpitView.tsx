@@ -258,7 +258,7 @@ export function DraftCockpitView({
   const [roleFilter, setRoleFilter] = useState<Role | "all">("all");
   const [coachFilter, setCoachFilter] = useState<CoachGridFilter>("all");
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number | null>(null);
-  const [slotOrderMode, setSlotOrderMode] = useState<"pick" | "lane">("pick");
+  const [slotOrderMode, setSlotOrderMode] = useState<"pick" | "lane">("lane");
   const [redoStack, setRedoStack] = useState<string[][]>([]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchLockGuardUntilRef = useRef<number>(0);
@@ -2723,10 +2723,10 @@ export function DraftCockpitView({
             </div>
           </div>
 
-          {/* Row 1: Our Draft Call Focus */}
+          {/* Row 1a: Role Pinch Focus */}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="w-[116px] shrink-0 text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
-              Our Draft Focus:
+              Role Pinch:
             </span>
             {(
               [
@@ -2736,8 +2736,6 @@ export function DraftCockpitView({
                 "pinch_mid",
                 "pinch_bot",
                 "pinch_support",
-                "early_tempo",
-                "late_scaling",
               ] as const
             ).map((f) => {
               const active = coachFocus === f;
@@ -2750,6 +2748,40 @@ export function DraftCockpitView({
                   className={`tactical-btn rounded-lg border px-2 py-1 text-[11px] font-semibold cursor-pointer ${
                     active
                       ? "border-amber-400/60 bg-amber-500/22 text-amber-100"
+                      : "border-white/[0.08] bg-white/[0.03] text-[#CBD5E1] hover:bg-white/[0.09] hover:text-white"
+                  }`}
+                >
+                  {getCoachFocusLabel(f, locale)}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Row 1b: Comp Identity Focus */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="w-[116px] shrink-0 text-[10.5px] font-semibold uppercase tracking-wide text-[#94A3B8]">
+              Comp Identity:
+            </span>
+            {(
+              [
+                "early_tempo",
+                "late_scaling",
+                "hard_engage",
+                "protect_carry",
+                "poke_siege",
+                "flex_blind",
+              ] as const
+            ).map((f) => {
+              const active = coachFocus === f;
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setCoachFocus(f)}
+                  className={`tactical-btn rounded-lg border px-2 py-1 text-[11px] font-semibold cursor-pointer ${
+                    active
+                      ? "border-[#38BDF8]/65 bg-[#0284C7]/25 text-[#E0F2FE]"
                       : "border-white/[0.08] bg-white/[0.03] text-[#CBD5E1] hover:bg-white/[0.09] hover:text-white"
                   }`}
                 >
@@ -3369,6 +3401,7 @@ export function DraftCockpitView({
           onCycleFlexRole={(ch) => handleCycleFlexRole("our", ch)}
           onSetFlexRole={(ch, role) => handleSetFlexRole("our", ch, role)}
           resolvedPicks={ourRoleRes.resolvedPicks}
+          openRoleProbs={ourRoleRes.openRoleProbs}
           slotOrderMode={slotOrderMode}
           onToggleSlotOrderMode={() =>
             setSlotOrderMode((m) => (m === "pick" ? "lane" : "pick"))
@@ -3563,6 +3596,7 @@ export function DraftCockpitView({
           onCycleFlexRole={(ch) => handleCycleFlexRole("opp", ch)}
           onSetFlexRole={(ch, role) => handleSetFlexRole("opp", ch, role)}
           resolvedPicks={oppRoleRes.resolvedPicks}
+          openRoleProbs={oppRoleRes.openRoleProbs}
           slotOrderMode={slotOrderMode}
           onToggleSlotOrderMode={() =>
             setSlotOrderMode((m) => (m === "pick" ? "lane" : "pick"))

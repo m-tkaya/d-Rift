@@ -5114,7 +5114,11 @@ export type CoachDraftFocus =
   | "pinch_bot"
   | "pinch_support"
   | "early_tempo"
-  | "late_scaling";
+  | "late_scaling"
+  | "hard_engage"
+  | "protect_carry"
+  | "poke_siege"
+  | "flex_blind";
 
 export interface CoachFocusAwareSuggestion extends ScrimAwareSuggestion {
   focusNote?: string;
@@ -5142,6 +5146,14 @@ export function getCoachFocusLabel(focus: CoachDraftFocus, _locale: Locale = "en
       return "Early Tempo";
     case "late_scaling":
       return "Late Scaling";
+    case "hard_engage":
+      return "Hard Engage";
+    case "protect_carry":
+      return "Protect / Peel";
+    case "poke_siege":
+      return "Poke / Siege";
+    case "flex_blind":
+      return "Flex / Blind";
   }
 }
 
@@ -5302,16 +5314,34 @@ export function applyCoachFocusOverlay(params: {
         if (unavailable.has(cm.name)) continue;
         const oppHit = oppStarter?.pool?.find((p) => p.champion === cm.name);
         if (!oppHit || oppHit.games < 2) continue;
+        // Only steal picks the opponent ACTUALLY wins on (>=45% WR) or contests heavily in the active patch!
+        if (oppHit.raw_wr < 0.45 && cm.patch_presence < 0.25) continue;
         const ourHit = ourStarter?.pool?.find((p) => p.champion === cm.name);
         if ((cm.role_probs[pinchRole] ?? 0) < 0.25 && !ourHit) continue;
-        if (!ourHit && cm.patch_presence < 0.2) continue;
+        // Never force our starter onto a 0W-XL winless pocket (e.g. Tactical 0W-1L Aphelios @ 5% meta!)
+        // or a dead-meta (<10% presence) champ unless our starter has >=2 proven winning games on it.
+        const ourWinless = Boolean(ourHit && ourHit.games >= 1 && ourHit.wins === 0);
+        if (ourWinless && cm.patch_presence < 0.22) continue;
+        if (!ourHit && cm.patch_presence < 0.18) continue;
+        if (ourHit && cm.patch_presence < 0.1 && !(ourHit.games >= 2 && ourHit.raw_wr >= 0.5)) continue;
 
-        const stealBoost =
-          0.95 +
-          Math.min(1.1, oppHit.games * 0.15) +
-          (ourHit && ourHit.games >= 2 && ourHit.raw_wr >= 0.45 ? 0.7 : 0);
+        const oppThreatVal = Math.min(1.15, oppHit.games * 0.12 * (0.5 + oppHit.raw_wr));
+        const metaContestVal = Math.min(0.95, cm.patch_presence * 2.1);
+        const ourPlayabilityBonus =
+          ourHit && ourHit.games >= 2 && ourHit.raw_wr >= 0.5
+            ? 0.75
+            : ourHit && ourHit.wins >= 1
+              ? 0.35
+              : ourWinless
+                ? -0.45
+                : 0;
+        const stealBoost = Math.max(0.35, 0.45 + oppThreatVal + metaContestVal + ourPlayabilityBonus);
         const focusTag = getCoachFocusLabel(focus, locale);
-        const note = `Focus Steal: burns ${possessive(oppStarter.player_name)} ${oppHit.games}-game pick${ourHit ? ` (${ourStarter.player_name} ${ourHit.games} ${ourHit.games === 1 ? "game" : "games"})` : ""}.`;
+        const oppWrPct = Math.round(oppHit.raw_wr * 100);
+        const ourPart = ourHit
+          ? `${ourStarter.player_name} ${ourHit.wins}W–${ourHit.games - ourHit.wins}L`
+          : `${Math.round(cm.patch_presence * 100)}% patch priority`;
+        const note = `Focus Steal: denies ${possessive(oppStarter.player_name)} ${cm.name} (${oppHit.wins}W–${oppHit.games - oppHit.wins}L, ${oppWrPct}%) · ${ourPart}.`;
         const existing = byChamp.get(cm.name);
         if (existing) {
           existing.score = Number((existing.score + stealBoost).toFixed(5));
@@ -5322,8 +5352,8 @@ export function applyCoachFocusOverlay(params: {
           byChamp.set(cm.name, {
             champion: cm.name,
             role: pinchRole,
-            score: Number((topBaseScore + stealBoost * 0.45 - 0.4).toFixed(5)),
-            probability: Number(Math.min(0.45, Math.max(0.07, topBaseProb * 0.85)).toFixed(5)),
+            score: Number((topBaseScore + stealBoost * 0.42 - 0.35).toFixed(5)),
+            probability: Number(Math.min(0.42, Math.max(0.06, topBaseProb * 0.82)).toFixed(5)),
             tags: [focusTag, `${oppTeam.team_name} ${pinchRole.toUpperCase()}`],
             reason: note,
             factors: [{ label: focusTag, value: Number(stealBoost.toFixed(2)) }],
@@ -5334,29 +5364,105 @@ export function applyCoachFocusOverlay(params: {
       }
     }
   } else {
-    const isTempo = focus === "early_tempo";
     const focusTag = getCoachFocusLabel(focus, locale);
+    const activeRosterFlexChamps = new Set<string>();
+    if (focus === "flex_blind") {
+      const champRoleHits = new Map<string, number>();
+      for (const r of ROLES) {
+        for (const p of ourLineup[r]?.pool ?? []) {
+          if (p.games >= 1) champRoleHits.set(p.champion, (champRoleHits.get(p.champion) ?? 0) + 1);
+        }
+      }
+      for (const [ch, cnt] of champRoleHits.entries()) {
+        if (cnt >= 2) activeRosterFlexChamps.add(ch);
+      }
+    }
+    const isMetaFlex = (cm: ChampionModelEntry) =>
+      ROLES.filter((r) => (cm.role_probs[r] ?? 0) >= 0.18).length >= 2 ||
+      activeRosterFlexChamps.has(cm.name);
+
+    const scoreCompFocusPick = (cm: ChampionModelEntry): { delta: number; note: string } => {
+      const archLabel = cm.archetype.replace(/_/g, " ");
+      if (focus === "early_tempo") {
+        let d = cm.early_prio >= 3 ? 1.35 : cm.early_prio === 2 ? 0.15 : -0.75;
+        if (cm.archetype === "skirmish" || cm.archetype === "dive") d += 0.4;
+        return { delta: d, note: `Early Tempo Fit (Prio ${cm.early_prio}/3, ${archLabel}).` };
+      }
+      if (focus === "late_scaling") {
+        let d = cm.scaling >= 3 ? 1.45 : cm.scaling === 2 ? 0.15 : -0.8;
+        if (cm.archetype === "front_to_back" || cm.frontline >= 2 || cm.peel >= 2) d += 0.35;
+        return { delta: d, note: `Late Scaling Fit (Scale ${cm.scaling}/3, ${archLabel}).` };
+      }
+      if (focus === "hard_engage") {
+        let d = cm.engage >= 3 ? 1.45 : cm.engage === 2 ? 0.65 : -0.7;
+        if (cm.archetype === "dive" || AOE_WOMBO_PAYOFFS.has(cm.name) || isTruePrimaryTank(cm)) d += 0.35;
+        return { delta: d, note: `Hard Engage / Dive Fit (Engage ${cm.engage}/3, ${archLabel}).` };
+      }
+      if (focus === "protect_carry") {
+        const isCore =
+          PEEL_WARDEN_SUPS.has(cm.name) ||
+          HYPER_CARRY_BOTS.has(cm.name) ||
+          cm.peel >= 3 ||
+          (isTruePrimaryTank(cm) && cm.peel >= 2);
+        let d = isCore ? 1.35 : cm.peel >= 2 || cm.scaling >= 3 ? 0.45 : -0.65;
+        if (cm.archetype === "front_to_back") d += 0.25;
+        return { delta: d, note: `Protect Carry / Peel Fit (Peel ${cm.peel}/3, Scale ${cm.scaling}/3).` };
+      }
+      if (focus === "poke_siege") {
+        let d = cm.range_poke >= 3 ? 1.45 : cm.range_poke === 2 ? 0.45 : -0.75;
+        if (cm.archetype === "poke_siege" || (cm.waveclear ?? 0) >= 3) d += 0.35;
+        return { delta: d, note: `Poke / Siege Fit (Range ${cm.range_poke}/3, Clear ${cm.waveclear ?? 1}/3).` };
+      }
+      // flex_blind
+      const flex = isMetaFlex(cm);
+      let d = flex ? 1.35 : cm.patch_presence >= 0.2 && (cm.waveclear ?? 1) >= 2 ? 0.45 : -0.55;
+      if (activeRosterFlexChamps.has(cm.name)) d += 0.35;
+      return {
+        delta: d,
+        note: flex
+          ? `Flex / Blind-Safe Fit (multi-lane flex hides lane assignment on P1–P3).`
+          : `Blind-Safe Priority (${Math.round(cm.patch_presence * 100)}% presence, safe waveclear).`,
+      };
+    };
+
+    const scoreCompFocusBan = (cm: ChampionModelEntry): { delta: number; note: string } => {
+      if (focus === "early_tempo") {
+        return cm.peel >= 2 || cm.scaling >= 3
+          ? { delta: 0.85, note: "Protects Early Tempo: removes anti-tempo / scaling answer." }
+          : { delta: 0, note: "" };
+      }
+      if (focus === "late_scaling") {
+        return cm.early_prio >= 3 || cm.archetype === "dive" || cm.archetype === "skirmish"
+          ? { delta: 0.9, note: "Protects Late Scaling: removes early-tempo / dive punisher." }
+          : { delta: 0, note: "" };
+      }
+      if (focus === "hard_engage") {
+        return PEEL_WARDEN_SUPS.has(cm.name) || cm.peel >= 3 || cm.name === "Poppy" || cm.name === "Milio" || cm.name === "Renata Glasc"
+          ? { delta: 1.05, note: "Protects Hard Engage: cuts opponent anti-engage / peel reset." }
+          : { delta: 0, note: "" };
+      }
+      if (focus === "protect_carry") {
+        return cm.archetype === "dive" || cm.archetype === "pick_catch" || cm.engage >= 3
+          ? { delta: 1.0, note: "Protects Carry: removes dive / backline access threat." }
+          : { delta: 0, note: "" };
+      }
+      if (focus === "poke_siege") {
+        return cm.engage >= 3 || cm.archetype === "dive"
+          ? { delta: 1.0, note: "Protects Poke / Siege: cuts hard-engage flank punisher." }
+          : { delta: 0, note: "" };
+      }
+      // flex_blind
+      return isMetaFlex(cm) || cm.patch_presence >= 0.35
+        ? { delta: 0.85, note: "Protects Blind Draft: removes opponent's top flex / counter answer." }
+        : { delta: 0, note: "" };
+    };
+
     for (const s of byChamp.values()) {
       const cm = model.champions[s.champion];
       if (!cm) continue;
       if (mode === "our_pick") {
-        let delta = 0;
-        if (isTempo) {
-          if (cm.early_prio >= 3) delta += 1.35;
-          else if (cm.early_prio === 2) delta += 0.15;
-          else delta -= 0.75;
-          if (cm.archetype === "skirmish" || cm.archetype === "dive") delta += 0.4;
-        } else {
-          if (cm.scaling >= 3) delta += 1.45;
-          else if (cm.scaling === 2) delta += 0.15;
-          else delta -= 0.8;
-          if (cm.archetype === "front_to_back" || cm.frontline >= 2 || cm.peel >= 2) delta += 0.35;
-        }
+        const { delta, note } = scoreCompFocusPick(cm);
         if (delta > 0.3) {
-          const archLabel = cm.archetype.replace(/_/g, " ");
-          const note = isTempo
-            ? `Early Tempo Fit (Prio ${cm.early_prio}/3, ${archLabel}).`
-            : `Late Scaling Fit (Scale ${cm.scaling}/3, ${archLabel}).`;
           s.score = Number((s.score + delta).toFixed(5));
           s.focusNote = note;
           s.tags = [focusTag, ...s.tags.filter((tg) => tg !== focusTag)].slice(0, 3);
@@ -5365,15 +5471,8 @@ export function applyCoachFocusOverlay(params: {
         }
       } else {
         if (s.ownComfortWarning) continue;
-        let delta = 0;
-        if (isTempo && (cm.peel >= 2 || cm.scaling >= 3)) delta = 0.85;
-        if (!isTempo && (cm.early_prio >= 3 || cm.archetype === "dive" || cm.archetype === "skirmish")) {
-          delta = 0.9;
-        }
+        const { delta, note } = scoreCompFocusBan(cm);
         if (delta > 0) {
-          const note = isTempo
-            ? "Protects Early Tempo: removes anti-tempo / scaling answer."
-            : "Protects Late Scaling: removes early-tempo / dive punisher.";
           s.score = Number((s.score + delta).toFixed(5));
           s.focusNote = note;
           s.tags = [focusTag, ...s.tags.filter((tg) => tg !== focusTag)].slice(0, 3);
@@ -5381,8 +5480,8 @@ export function applyCoachFocusOverlay(params: {
       }
     }
 
-    // In `our_pick` mode for early_tempo / late_scaling, also scan open-role high-comfort / active-meta
-    // champions not already in `byChamp` so Late Scaling genuinely surfaces scaling>=3 picks (Azir/Jinx/Sivir/Viktor/K'Sante/Aphelios/Smolder)!
+    // In `our_pick` mode for any Comp Identity focus, also scan open-role high-comfort / active-meta
+    // champions not already in `byChamp` so each focus genuinely surfaces authentic matching picks!
     if (mode === "our_pick") {
       const openRolesForFocus = ROLES.filter((r) => (ourOpenRoleProbs[r] ?? 0) >= 0.3);
       if (openRolesForFocus.length > 0) {
@@ -5396,7 +5495,19 @@ export function applyCoachFocusOverlay(params: {
         for (const cm of Object.values(model.champions)) {
           if (unavailable.has(cm.name) || byChamp.has(cm.name)) continue;
           if (cm.pro_picks < 5) continue;
-          if (isTempo ? cm.early_prio < 3 : cm.scaling < 3) continue;
+          const qualifies =
+            focus === "early_tempo"
+              ? cm.early_prio >= 3
+              : focus === "late_scaling"
+                ? cm.scaling >= 3
+                : focus === "hard_engage"
+                  ? cm.engage >= 3 || (cm.engage >= 2 && (cm.archetype === "dive" || isTruePrimaryTank(cm)))
+                  : focus === "protect_carry"
+                    ? PEEL_WARDEN_SUPS.has(cm.name) || HYPER_CARRY_BOTS.has(cm.name) || cm.peel >= 3
+                    : focus === "poke_siege"
+                      ? cm.range_poke >= 3 || (cm.archetype === "poke_siege" && cm.range_poke >= 2)
+                      : isMetaFlex(cm);
+          if (!qualifies) continue;
 
           const bestRole = [...openRolesForFocus].sort(
             (a, b) =>
@@ -5408,7 +5519,9 @@ export function applyCoachFocusOverlay(params: {
           const ourHit = starter?.pool?.find((p) => p.champion === cm.name);
           const starterGames = ourHit?.games ?? 0;
           if (roleProb < 0.25 && starterGames < 2) continue;
-          if (cm.patch_presence < 0.05 && starterGames < 2) continue;
+          if (cm.patch_presence < 0.08 && starterGames < 2) continue;
+          // Never inject a 0W-XL winless pocket into Comp Identity focus picks
+          if (ourHit && ourHit.games >= 1 && ourHit.wins === 0 && cm.patch_presence < 0.22) continue;
 
           const wrBonus =
             ourHit && ourHit.games >= 2 ? Math.max(-0.3, (ourHit.raw_wr - 0.45) * 1.35) : 0;
@@ -5416,15 +5529,9 @@ export function applyCoachFocusOverlay(params: {
             starterGames > 0
               ? Math.min(1.65, 0.35 + Math.log1p(starterGames) * 0.45 + wrBonus)
               : 0;
-          const archBonus = isTempo
-            ? cm.archetype === "skirmish" || cm.archetype === "dive"
-              ? 0.35
-              : 0
-            : cm.archetype === "front_to_back" || cm.frontline >= 2 || cm.peel >= 2
-              ? 0.35
-              : 0;
+          const { delta: traitDelta } = scoreCompFocusPick(cm);
           const rankVal =
-            cm.patch_presence * 2.2 + cm.patch_pick_rate * 1.2 + comfortScore + archBonus;
+            cm.patch_presence * 2.2 + cm.patch_pick_rate * 1.2 + comfortScore + Math.max(0, traitDelta * 0.35);
           traitExtras.push({
             cm,
             role: bestRole,
@@ -5435,14 +5542,12 @@ export function applyCoachFocusOverlay(params: {
         }
         traitExtras.sort((a, b) => b.rankVal - a.rankVal);
         for (const ex of traitExtras.slice(0, 6)) {
-          const archLabel = ex.cm.archetype.replace(/_/g, " ");
+          const { note: baseNote } = scoreCompFocusPick(ex.cm);
           const comfortPart =
             ex.starterName && ex.starterGames >= 2
-              ? ` · ${ex.starterName} ${ex.starterGames} ${ex.starterGames === 1 ? "game" : "games"}`
+              ? ` (${ex.starterName} ${ex.starterGames} ${ex.starterGames === 1 ? "game" : "games"})`
               : "";
-          const note = isTempo
-            ? `Early Tempo Fit (Prio ${ex.cm.early_prio}/3, ${archLabel}${comfortPart}).`
-            : `Late Scaling Fit (Scale ${ex.cm.scaling}/3, ${archLabel}${comfortPart}).`;
+          const note = `${baseNote.replace(/\.$/, "")}${comfortPart}.`;
           byChamp.set(ex.cm.name, {
             champion: ex.cm.name,
             role: ex.role,
@@ -5450,7 +5555,7 @@ export function applyCoachFocusOverlay(params: {
             probability: Number(Math.min(0.45, Math.max(0.06, topBaseProb * 0.9)).toFixed(5)),
             tags: [focusTag, ex.role.toUpperCase()],
             reason: note,
-            factors: [{ label: focusTag, value: isTempo ? 1.35 : 1.45 }],
+            factors: [{ label: focusTag, value: 1.35 }],
             focusNote: note,
           });
           injectedCount++;
@@ -8171,6 +8276,7 @@ export function computePickStealRisk(params: {
   const riskKind = peakSlot.type === "ban" ? "ban risk" : "steal risk";
   const stealProbPct = Math.round((1 - survivalProb) * 100);
   const survDisplayPct = stealProbPct === 0 ? 99 : 100 - stealProbPct;
+  const survDisplayLabel = stealProbPct <= 4 ? ">95%" : `${survDisplayPct}%`;
   const level: PickStealRisk["level"] =
     stealProbPct >= 22 ? "lock_now" : stealProbPct >= 10 ? "contested" : "delayable";
 
@@ -8179,7 +8285,7 @@ export function computePickStealRisk(params: {
       ? `LOCK NOW · ${stealProbPct}% ${riskKind}`
       : level === "contested"
         ? `CONTESTED · ${stealProbPct}% ${riskKind}`
-        : `DELAYABLE · ${stealProbPct === 0 ? "~99" : String(survDisplayPct)}% survives`;
+        : `DELAYABLE · ${survDisplayLabel} survives`;
 
   const actionVerb = peakSlot.type === "ban" ? "ban or steal" : "steal or ban";
   const detail =
@@ -8187,7 +8293,7 @@ export function computePickStealRisk(params: {
       ? `${oppTeam.team_name} has a ${stealProbPct}% chance to ${actionVerb} ${champion} across their next ${interveningOppSlots.length} turn(s) (peak at ${maxThreatSlotLabel}).`
       : level === "contested"
         ? `Moderate ${stealProbPct}% chance ${oppTeam.team_name} ${peakSlot.type === "ban" ? "bans" : "contests"} ${champion} across ${interveningOppSlots.length} intervening turn(s) (peak at ${maxThreatSlotLabel}).`
-        : `High survival (${stealProbPct === 0 ? "~99" : String(survDisplayPct)}%) until our next pick — safe to delay if prioritizing a higher-contest lane.`;
+        : `High survival (${survDisplayLabel}) until our next pick — safe to delay if prioritizing a higher-contest lane.`;
 
   return {
     champion,

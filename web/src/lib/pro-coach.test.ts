@@ -5464,5 +5464,61 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(gengSideCard).toBeDefined();
     expect(gengSideCard!.detail).toContain("2025 Era Ruleset");
     expect(gengSideCard!.detail).not.toMatch(/Minimax|Blue \+ 2nd Pick|Red \+ 1st Pick/i);
+
+    // 6. Pinch ADC on Pick turn never forces 0W-1L 5%-meta Aphelios at #1, and all 4 new Comp Identity focuses work cleanly
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const p1Raw = recommendSlotActions({
+      slot: sched[6],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      actingBans: ["Cassiopeia", "Rumble", "Ryze"],
+      unavailable: new Set(["Cassiopeia", "Rumble", "Ryze", "Vi", "Jarvan IV", "Akali"]),
+      comfortSlider: 50,
+      model,
+      limit: 12,
+      locale: "en",
+    });
+    const fullOpen = { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 };
+    const pinchAdcPick = applyCoachFocusOverlay({
+      suggestions: p1Raw,
+      focus: "pinch_bot",
+      mode: "our_pick",
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourOpenRoleProbs: fullOpen,
+      oppOpenRoleProbs: fullOpen,
+      unavailable: new Set(["Cassiopeia", "Rumble", "Ryze", "Vi", "Jarvan IV", "Akali"]),
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(pinchAdcPick[0]?.champion).not.toBe("Aphelios");
+    for (const focus of ["hard_engage", "protect_carry", "poke_siege", "flex_blind"] as const) {
+      const focused = applyCoachFocusOverlay({
+        suggestions: p1Raw,
+        focus,
+        mode: "our_pick",
+        ourTeam: c9,
+        oppTeam: lyon,
+        ourLineup: c9.active_lineup,
+        oppLineup: lyon.active_lineup,
+        ourOpenRoleProbs: fullOpen,
+        oppOpenRoleProbs: fullOpen,
+        unavailable: new Set(["Cassiopeia", "Rumble", "Ryze", "Vi", "Jarvan IV", "Akali"]),
+        model,
+        locale: "en",
+        limit: 6,
+      });
+      expect(focused.length).toBeGreaterThanOrEqual(4);
+      for (let i = 1; i < focused.length; i++) {
+        expect(focused[i].probability).toBeLessThanOrEqual(focused[i - 1].probability + 1e-6);
+      }
+    }
   });
 });

@@ -2506,7 +2506,10 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
     }).projectedProb;
 
   const baseProb = evalEdgeProb(ourPicks, oppPicks);
-  const replySlotForPick = nextOppSlot;
+  // Always compare a PICK against the opponent's next actual PICK slot (apples-to-apples pick counts,
+  // e.g. on FP P3 right before Phase-2 bans, evaluate against SP P4 pick rather than SP B4 ban!)
+  const replySlotForPick =
+    nextOppSlot?.type === "pick" ? nextOppSlot : (nextOppPickSlot ?? nextOppSlot);
   const replySlotForBan = nextOppPickSlot ?? nextOppSlot;
 
   return suggestions.map((cand, idx) => {

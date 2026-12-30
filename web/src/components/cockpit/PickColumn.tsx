@@ -39,6 +39,7 @@ interface PickColumnProps {
   onCycleFlexRole?: (champion: string) => void;
   onSetFlexRole?: (champion: string, role: Role | null) => void;
   resolvedPicks: ResolvedPickRole[];
+  openRoleProbs?: Record<Role, number>;
   slotOrderMode?: "pick" | "lane";
   onToggleSlotOrderMode?: () => void;
   compFooter?: React.ReactNode;
@@ -66,7 +67,8 @@ export const PickColumn = memo(function PickColumn({
   onCycleFlexRole,
   onSetFlexRole,
   resolvedPicks,
-  slotOrderMode = "pick",
+  openRoleProbs,
+  slotOrderMode = "lane",
   onToggleSlotOrderMode,
   compFooter,
   model,
@@ -118,6 +120,10 @@ export const PickColumn = memo(function PickColumn({
       .map(({ i }, idx) => (actions[i] ? slotRoles[idx] : null))
       .filter((r): r is Role => Boolean(r))
   );
+  const isLaneMode = slotOrderMode === "lane";
+  const activePickEntry = !isDraftComplete
+    ? pickSlots.find(({ i }) => i === activeIdx)
+    : undefined;
   const openRolesSummary = (["top", "jungle", "mid", "bot", "support"] as Role[])
     .filter((r) => !lockedRoleSet.has(r))
     .map((r) => roleLabel(r, locale))
@@ -211,30 +217,46 @@ export const PickColumn = memo(function PickColumn({
               isOpp ? "flex-row-reverse" : ""
             }`}
           >
-            <div className={`flex items-center gap-1 ${isOpp ? "flex-row-reverse" : ""}`}>
+            <div className={`flex items-center gap-1 flex-wrap ${isOpp ? "flex-row-reverse" : ""}`}>
               <SideBadge side={mapSide} locale={locale} />
               <OrderBadge isFp={isFirstPick} />
+              {activePickEntry && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wide ${
+                    isBlue
+                      ? "border-[#38BDF8]/45 bg-[#EFF6FF] text-[#1D4ED8]"
+                      : "border-[#FB7185]/45 bg-[#FEF2F2] text-[#DC2626]"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full animate-pulse ${
+                      isBlue ? "bg-[#38BDF8]" : "bg-[#FB7185]"
+                    }`}
+                  />
+                  {activePickEntry.s.label}
+                </span>
+              )}
             </div>
-            {onToggleSlotOrderMode && lockedCount >= 2 && (
+            {onToggleSlotOrderMode && (
               <button
                 type="button"
                 onClick={onToggleSlotOrderMode}
                 title={
-                  slotOrderMode === "pick"
-                    ? "Currently ordered by draft pick sequence (P1→P5) — click to align both teams by lane (TOP→SUP)"
-                    : "Currently aligned by lane (TOP→SUP) — click to restore draft pick sequence (P1→P5)"
+                  slotOrderMode === "lane"
+                    ? "Esports Broadcast Order (TOP→SUP with starter names & live Flex reads) — click for chronological P1→P5 order"
+                    : "Chronological Pick Order (P1→P5) — click for Esports Broadcast Order (TOP→SUP)"
                 }
-                className="tactical-btn rounded-md border border-[#CBD5E1] bg-[#F8F9FB] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#475569] hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] cursor-pointer"
+                className="tactical-btn rounded-md border border-[#CBD5E1] bg-[#F8F9FB] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#475569] hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] cursor-pointer shrink-0"
               >
-                {slotOrderMode === "pick" ? "P1–P5" : "TOP–SUP"}
+                {slotOrderMode === "lane" ? "TOP–SUP" : "P1–P5"}
               </button>
             )}
           </div>
         </div>
 
-        {/* 5 Crisp Sculpted White Pick Slots with Official-Style LoL Lane Icons */}
+        {/* 5 Crisp Sculpted Pick Slots — Esports TOP→SUP Roster Order (default) or Chronological P1→P5 */}
         <div className="space-y-2 flex-1">
-          {(slotOrderMode === "lane"
+          {(isLaneMode
             ? pickSlots
                 .map((entry, slotOrderIdx) => ({ entry, slotOrderIdx }))
                 .sort((a, b) => ROLES.indexOf(slotRoles[a.slotOrderIdx]) - ROLES.indexOf(slotRoles[b.slotOrderIdx]))
@@ -244,13 +266,45 @@ export const PickColumn = memo(function PickColumn({
             const isAct = i === activeIdx && !isDraftComplete;
             const resolved = ch ? resolvedPicks.find((r) => r.champion === ch) : undefined;
             const displayRole: Role = slotRoles[slotOrderIdx];
-            const starterForRole = ch ? activeLineup?.[displayRole] : undefined;
+            const starterForRole = activeLineup?.[displayRole];
             const poolHit = ch && starterForRole
               ? starterForRole.pool.find((p) => p.champion === ch)
               : undefined;
             const oppStarterForRole = ch ? oppLineup?.[displayRole] : undefined;
             const laneRead = ch ? laneMatchups?.find((m) => m.role === displayRole) : undefined;
             const opposingChamp = laneRead ? (isOpp ? laneRead.ourChamp : laneRead.oppChamp) : null;
+
+            // Live Flex Detection:
+            // 1) If this slot is LOCKED and the champion is still a live multi-lane flex with another open viable role (e.g. Yone MID/TOP)
+            const openAltFlexRoles =
+              ch && resolved && !resolved.manualOverride && resolved.viableRoles.length >= 2
+                ? resolved.viableRoles.filter((vr) => vr !== displayRole && !lockedRoleSet.has(vr))
+                : [];
+            const isLiveAmbiguousFlex = openAltFlexRoles.length > 0 && (resolved?.confidence ?? 1) < 0.88;
+            // 2) If this lane is OPEN, check if an already-locked flex champion on this team could flex here (e.g. Yone locked MID, TOP still open!)
+            const flexSourceForOpenLane =
+              !ch && isLaneMode
+                ? resolvedPicks.find(
+                    (rp) =>
+                      !rp.manualOverride &&
+                      rp.viableRoles.length >= 2 &&
+                      rp.primaryRole !== displayRole &&
+                      rp.viableRoles.includes(displayRole) &&
+                      rp.confidence < 0.88
+                  )
+                : undefined;
+            const flexAltPct = flexSourceForOpenLane
+              ? Math.round(
+                  Math.max(
+                    15,
+                    Math.min(
+                      65,
+                      (model.champions[flexSourceForOpenLane.champion]?.role_probs[displayRole] ??
+                        1 - flexSourceForOpenLane.confidence) * 100
+                    )
+                  )
+                )
+              : null;
 
             const hasFreeRolePicker = Boolean(ch && onSetFlexRole);
             const canLegacyFlexSwap = Boolean(
@@ -284,7 +338,7 @@ export const PickColumn = memo(function PickColumn({
             const flexButtonTitle = hasFreeRolePicker
               ? `Lane Swap — assign ${ch} to any lane (swaps automatically with current lane champion)${
                   resolved && resolved.viableRoles.length >= 2
-                    ? ` · standard: ${resolved.viableRoles.map((r) => roleLabel(r, locale)).join(" / ")}`
+                    ? ` · flex: ${resolved.viableRoles.map((r) => roleLabel(r, locale)).join(" / ")} (${Math.round(resolved.confidence * 100)}% ${roleLabel(displayRole, locale)})`
                     : ""
                 }`
               : `${t(locale, "flex_swap_hint")} (${(resolved?.viableRoles ?? [displayRole])
@@ -299,7 +353,7 @@ export const PickColumn = memo(function PickColumn({
                 onClick={handleRoleBadgeClick}
                 title={flexButtonTitle}
                 className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-px text-[9px] font-bold cursor-pointer transition-colors ${
-                  resolved?.manualOverride || isFlexMenuOpen
+                  resolved?.manualOverride || isFlexMenuOpen || isLiveAmbiguousFlex
                     ? "border-[#A78BFA]/70 bg-[#7C3AED]/30 text-[#EDE9FE]"
                     : "border-white/20 bg-black/45 text-[#E2E8F0] hover:border-[#38BDF8]/70 hover:text-white"
                 }`}
@@ -309,7 +363,11 @@ export const PickColumn = memo(function PickColumn({
                 ) : (
                   <ArrowLeftRight className="h-2.5 w-2.5 opacity-85" />
                 )}
-                <span>{roleLabel(displayRole, locale)}</span>
+                <span>
+                  {isLiveAmbiguousFlex
+                    ? `FLEX ${roleLabel(displayRole, locale)}/${roleLabel(openAltFlexRoles[0], locale)}`
+                    : roleLabel(displayRole, locale)}
+                </span>
                 <ChevronDown className="h-2.5 w-2.5 opacity-75" />
               </button>
             );
@@ -319,13 +377,19 @@ export const PickColumn = memo(function PickColumn({
                 key={`${s.seq}-${ch || "empty"}`}
                 role="button"
                 tabIndex={0}
-                aria-label={ch ? `${s.label}: ${ch} (${roleLabel(displayRole, locale)})` : `Select ${s.label}`}
+                aria-label={
+                  ch
+                    ? `${s.label}: ${ch} (${roleLabel(displayRole, locale)})`
+                    : isLaneMode && starterForRole
+                      ? `Select ${roleLabel(displayRole, locale)} (${starterForRole.player_name})`
+                      : `Select ${s.label}`
+                }
                 aria-current={isAct ? "step" : undefined}
-                onClick={() => onSelectSlot(i)}
+                onClick={() => onSelectSlot(!ch && isLaneMode && activePickEntry ? activePickEntry.i : i)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    onSelectSlot(i);
+                    onSelectSlot(!ch && isLaneMode && activePickEntry ? activePickEntry.i : i);
                   }
                 }}
                 className={`group relative h-[68px] w-full rounded-xl border px-3 transition-[border-color,background-color,box-shadow,transform] duration-150 cursor-pointer flex items-center ${
@@ -341,7 +405,9 @@ export const PickColumn = memo(function PickColumn({
                       ? `broadcast-pick-frame ${
                           isBlue ? "broadcast-pick-frame-blue" : "broadcast-pick-frame-red"
                         }`
-                      : "border-[#E6E9F0] bg-[#F8F9FB] hover:border-[#CBD5E1] hover:bg-[var(--bg-surface)]"
+                      : flexSourceForOpenLane
+                        ? "border-[#A78BFA]/45 bg-[#F8F9FB] hover:border-[#7C3AED]/60"
+                        : "border-[#E6E9F0] bg-[#F8F9FB] hover:border-[#CBD5E1] hover:bg-[var(--bg-surface)]"
                 }`}
               >
                 {/* LCS / Worlds Horizontal Splash-Art Layer (strictly clipped inside slot so popovers stay unclipped!) */}
@@ -423,6 +489,30 @@ export const PickColumn = memo(function PickColumn({
                           </span>
                         </>
                       )
+                    ) : isLaneMode ? (
+                      <>
+                        <RoleIcon
+                          role={displayRole}
+                          className={`h-4 w-4 ${
+                            isAct
+                              ? sideText
+                              : flexSourceForOpenLane
+                                ? "text-[#A78BFA]"
+                                : "text-[#64748B]"
+                          }`}
+                        />
+                        <span
+                          className={`mt-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider ${
+                            isAct
+                              ? sideText
+                              : flexSourceForOpenLane
+                                ? "text-[#A78BFA]"
+                                : "text-[#94A3B8]"
+                          }`}
+                        >
+                          {roleLabel(displayRole, locale)}
+                        </span>
+                      </>
                     ) : (
                       <span
                         className={`font-mono text-[9px] font-bold uppercase tracking-wider ${
@@ -434,7 +524,7 @@ export const PickColumn = memo(function PickColumn({
                     )}
                   </div>
 
-                  {/* Champion Portrait or Clean Open Slot Box */}
+                  {/* Champion Portrait or Clean Open Lane/Turn Box */}
                   {ch ? (
                     <ChampAvatar
                       name={ch}
@@ -449,14 +539,22 @@ export const PickColumn = memo(function PickColumn({
                           ? isBlue
                             ? "border-[#1D4ED8]/45 bg-white text-[#1D4ED8] shadow-xs"
                             : "border-[#DC2626]/45 bg-white text-[#DC2626] shadow-xs"
-                          : "border-[#E2E5EC] bg-white text-[#94A3B8]"
+                          : flexSourceForOpenLane
+                            ? "border-[#A78BFA]/45 bg-[#7C3AED]/10 text-[#7C3AED]"
+                            : "border-[#E2E5EC] bg-white text-[#94A3B8]"
                       }`}
                     >
-                      {s.label.split(" ")[1]}
+                      {isAct ? (
+                        s.label.split(" ")[1]
+                      ) : isLaneMode ? (
+                        <RoleIcon role={displayRole} className="h-4 w-4 opacity-75" />
+                      ) : (
+                        s.label.split(" ")[1]
+                      )}
                     </div>
                   )}
 
-                  {/* Champion Name + Starter / Turn Context */}
+                  {/* Champion Name or Esports Starter Name + Live Flex / Turn Context */}
                   <div className="min-w-0 flex-1">
                     <div
                       className={`flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-wide ${
@@ -466,7 +564,9 @@ export const PickColumn = memo(function PickColumn({
                             : "text-[#FDA4AF]"
                           : isAct
                             ? sideText
-                            : "text-[#64748B]"
+                            : flexSourceForOpenLane
+                              ? "text-[#A78BFA]"
+                              : "text-[#64748B]"
                       } ${isOpp ? "justify-end" : ""}`}
                     >
                       {!isOpp && isAct && (
@@ -477,7 +577,17 @@ export const PickColumn = memo(function PickColumn({
                         />
                       )}
                       {isOpp && showFlexButton && renderFlexPill()}
-                      <span>{isAct ? "ACTIVE PICK" : s.label}</span>
+                      <span>
+                        {ch
+                          ? s.label
+                          : isAct
+                            ? `ACTIVE · ${s.label}`
+                            : isLaneMode
+                              ? flexSourceForOpenLane
+                                ? `OPEN · ${Math.round((openRoleProbs?.[displayRole] ?? 0.5) * 100)}% OPEN`
+                                : `OPEN · ${roleLabel(displayRole, locale)}`
+                              : s.label}
+                      </span>
                       {!isOpp && showFlexButton && renderFlexPill()}
                       {isOpp && isAct && (
                         <span
@@ -489,11 +599,17 @@ export const PickColumn = memo(function PickColumn({
                     </div>
 
                     <div
-                      className={`truncate font-broadcast text-[18px] font-extrabold tracking-tight leading-tight ${
+                      className={`truncate font-broadcast text-[17px] sm:text-[18px] font-extrabold tracking-tight leading-tight ${
                         ch ? "text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.75)]" : "text-[#0F172A]"
                       }`}
                     >
-                      {ch || (isAct ? "Any Open Role" : "Open Pick Slot")}
+                      {ch
+                        ? ch
+                        : isLaneMode && starterForRole
+                          ? starterForRole.player_name
+                          : isAct
+                            ? "Any Open Role"
+                            : "Open Pick Slot"}
                     </div>
                     {ch && starterForRole ? (
                       <div
@@ -532,6 +648,30 @@ export const PickColumn = memo(function PickColumn({
                             }`}
                           />
                         </button>
+                      </div>
+                    ) : !ch && isLaneMode && flexSourceForOpenLane && onSetFlexRole ? (
+                      <div className={`flex items-center gap-1 ${isOpp ? "justify-end" : ""}`}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSetFlexRole(flexSourceForOpenLane.champion, displayRole);
+                          }}
+                          title={`Move ${flexSourceForOpenLane.champion} into ${roleLabel(displayRole, locale)} (${starterForRole?.player_name ?? displayRole})`}
+                          className="inline-flex items-center gap-1 rounded bg-[#7C3AED]/18 border border-[#A78BFA]/45 px-1.5 py-px font-mono text-[9.5px] font-bold text-[#A78BFA] hover:bg-[#7C3AED]/30 hover:text-white transition-colors cursor-pointer truncate max-w-full"
+                        >
+                          <ArrowLeftRight className="h-2.5 w-2.5 shrink-0" />
+                          <span className="truncate">
+                            or {flexSourceForOpenLane.champion} Flex
+                            {flexAltPct ? ` (${flexAltPct}%)` : ""}
+                          </span>
+                        </button>
+                      </div>
+                    ) : !ch && isLaneMode && starterForRole ? (
+                      <div className="truncate font-mono text-[10px] font-medium text-[#64748B] leading-tight">
+                        {isAct
+                          ? `Any open lane · ${starterForRole.comfort_count_ge3} comfort`
+                          : `${starterForRole.comfort_count_ge3} comfort · ${starterForRole.games} games`}
                       </div>
                     ) : !ch && isAct && openRolesSummary ? (
                       <div className="truncate font-mono text-[10px] font-medium text-[#64748B] leading-tight">

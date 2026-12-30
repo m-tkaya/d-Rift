@@ -1098,10 +1098,6 @@ export const AiCallCard = memo(function AiCallCard({
                   <span className="truncate text-[#C4B5FD] font-semibold">
                     {t(locale, "scrim_intel_badge")} · {rec.scrimAlert.playerName}
                   </span>
-                ) : rec.focusNote ? (
-                  <span className="truncate text-amber-300 font-semibold">
-                    {roleLabel(rec.role, locale)} · Focus
-                  </span>
                 ) : (
                   <>
                     <span className="shrink-0">
@@ -1135,6 +1131,11 @@ export const AiCallCard = memo(function AiCallCard({
                         </span>
                       );
                     })()}
+                    {rec.focusNote && (
+                      <span className="truncate font-semibold text-amber-300">
+                        · Focus
+                      </span>
+                    )}
                     {isBanTurn && rec.tags.includes("Comp Deny") && (
                       <span className="truncate font-semibold text-[#7DD3FC]">
                         · Comp Deny
