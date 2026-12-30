@@ -347,7 +347,7 @@ export const IntelTabs = memo(function IntelTabs({
                     <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-500/[0.10] border border-amber-400/25 px-3.5 py-2 text-[12px] text-amber-200">
                       <Clock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                       <span>
-                        Season 15 Timers: 1:30 Camps · 3:30 Scuttle · 5:00 Drake · 6:00/8:00 Grubs (15.9+: 8:00) · 20:00 Atakhan · 25:00 Baron
+                        Season 15 Timers: 1:30 Camps · 3:30 Scuttle · 5:00 Drake · 6:00 Grubs · 20:00 Atakhan · 25:00 Baron
                       </span>
                     </div>
                   ) : (
@@ -462,22 +462,10 @@ export const IntelTabs = memo(function IntelTabs({
                     scenarioLabel={useOppSideSlice ? oppSideBadgeLabel : undefined}
                     perspectiveSide={oppMapSide}
                     conditionedJungler={liveMacro?.conditionedOnJungler ?? undefined}
-                    overrideStartTopProb={
-                      liveMacro?.conditionedOnJungler
-                        ? liveMacro.startTopProb
-                        : useOppSideSlice
-                          ? undefined
-                          : liveMacro?.startTopProb
-                    }
-                    overrideGrubRate={
-                      liveMacro?.conditionedOnJungler ? liveMacro.grubsProb : undefined
-                    }
-                    overrideDrakeRate={
-                      liveMacro?.conditionedOnJungler ? liveMacro.drakeProb : undefined
-                    }
-                    overrideSampleN={
-                      liveMacro?.conditionedOnJungler ? liveMacro.junglerSampleN : undefined
-                    }
+                    overrideStartTopProb={liveMacro?.startTopProb}
+                    overrideGrubRate={liveMacro?.grubsProb}
+                    overrideDrakeRate={liveMacro?.drakeProb}
+                    overrideSampleN={liveMacro?.junglerSampleN}
                     overridePrimaryGank={
                       liveMacro?.draftGankRead?.status === "pivots_from_hist"
                         ? liveMacro.draftGankRead.targetLane
@@ -707,29 +695,61 @@ export const IntelTabs = memo(function IntelTabs({
                 </div>
 
                 <div className="studio-tile rounded-2xl p-5 space-y-3">
-                  <div className="text-[13px] font-semibold text-white">
-                    {oppTeam.team_name} · {t(locale, "unfilled_roles")}
-                  </div>
-                  <div className="grid grid-cols-5 gap-2 font-mono text-[11px]">
-                    {ROLES.map((r) => {
-                      const openP = oppRoleRes.openRoleProbs[r];
-                      return (
-                        <div
-                          key={r}
-                          className={`rounded-xl px-2 py-3 text-center border ${
-                            openP >= 0.5
-                              ? "border-[#38BDF8]/35 bg-[#38BDF8]/15 text-[#7DD3FC]"
-                              : "border-white/[0.06] bg-white/[0.03] text-[#64748B]"
-                          }`}
-                        >
-                          <div className="text-[10.5px]">{roleLabel(r, locale)}</div>
-                          <div className="mt-1 font-broadcast text-[20px] font-bold leading-none">
-                            {Math.round(openP * 100)}%
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  {oppRoleRes.resolvedPicks.length >= 5 ||
+                  ROLES.every((r) => (oppRoleRes.openRoleProbs[r] ?? 0) < 0.05) ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-semibold text-white">
+                          {oppTeam.team_name} · All 5 Roles Locked
+                        </span>
+                        <span className="rounded-full border border-[#10B981]/35 bg-[#10B981]/12 px-2 py-0.5 font-mono text-[10px] font-bold text-[#6EE7B7]">
+                          Draft Complete
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-5 gap-2 font-mono text-[10.5px]">
+                        {ROLES.map((r) => {
+                          const rp = oppRoleRes.resolvedPicks.find((p) => p.primaryRole === r);
+                          return (
+                            <div
+                              key={r}
+                              className="rounded-xl px-1.5 py-2.5 text-center border border-white/[0.08] bg-white/[0.03] space-y-1"
+                            >
+                              <div className="text-[9.5px] text-[#94A3B8]">{roleLabel(r, locale)}</div>
+                              <div className="truncate text-[11px] font-semibold text-white">
+                                {rp?.champion ?? "—"}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-[13px] font-semibold text-white">
+                        {oppTeam.team_name} · {t(locale, "unfilled_roles")}
+                      </div>
+                      <div className="grid grid-cols-5 gap-2 font-mono text-[11px]">
+                        {ROLES.map((r) => {
+                          const openP = oppRoleRes.openRoleProbs[r];
+                          return (
+                            <div
+                              key={r}
+                              className={`rounded-xl px-2 py-3 text-center border ${
+                                openP >= 0.5
+                                  ? "border-[#38BDF8]/35 bg-[#38BDF8]/15 text-[#7DD3FC]"
+                                  : "border-white/[0.06] bg-white/[0.03] text-[#64748B]"
+                              }`}
+                            >
+                              <div className="text-[10.5px]">{roleLabel(r, locale)}</div>
+                              <div className="mt-1 font-broadcast text-[20px] font-bold leading-none">
+                                {Math.round(openP * 100)}%
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             )}

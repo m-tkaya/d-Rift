@@ -93,15 +93,14 @@ export function GuidedTour({
 
   const step = GUIDED_TOUR_STEPS[stepIdx] ?? GUIDED_TOUR_STEPS[0];
 
-  // Start on the step matching the active workspace ONLY when freshly opened (false -> true)
+  // Always start cleanly from Step 1 when freshly opened (false -> true) so clicking Demo from Proof doesn't drop users onto Step 5
   const prevOpenRef = useRef(false);
   useEffect(() => {
     if (open && !prevOpenRef.current) {
-      const matchIdx = GUIDED_TOUR_STEPS.findIndex((s) => s.workspace === workspace);
-      setStepIdx(matchIdx >= 0 ? matchIdx : 0);
+      setStepIdx(0);
     }
     prevOpenRef.current = open;
-  }, [open, workspace]);
+  }, [open]);
 
   // Navigate to step's workspace automatically
   useEffect(() => {
@@ -128,40 +127,48 @@ export function GuidedTour({
     });
   }, [open, step]);
 
-  // Scroll with sticky top-dock clearance so highlighted cards never tuck under the header
+  // Scroll with sticky top-dock clearance — retry cleanly while lazy dynamic chunks (Bo5 / Proof) mount!
   useEffect(() => {
     if (!open || !step) return;
     setRect(null);
 
+    let cancelled = false;
+    let attempts = 0;
+    let retryTimer = 0;
     let raf1 = 0;
-    let raf2 = 0;
-    const timer = window.setTimeout(() => {
+
+    const locateAndScroll = () => {
+      if (cancelled) return;
       const el = document.querySelector(step.selector) as HTMLElement | null;
-      if (el) {
-        const headerH =
-          (document.querySelector("header")?.getBoundingClientRect().height ?? 72) + 20;
-        const r = el.getBoundingClientRect();
-        const needsScroll = r.top < headerH || r.bottom > window.innerHeight - 140;
-        if (needsScroll) {
-          const targetY = Math.max(0, window.scrollY + r.top - headerH);
-          window.scrollTo({ top: targetY, behavior: "instant" as ScrollBehavior });
+      const r = el?.getBoundingClientRect();
+      if (!el || !r || r.height < 4) {
+        if (attempts < 24) {
+          attempts += 1;
+          retryTimer = window.setTimeout(locateAndScroll, 110);
         }
+        return;
+      }
+      const headerH =
+        (document.querySelector("header")?.getBoundingClientRect().height ?? 72) + 20;
+      const needsScroll = r.top < headerH || r.bottom > window.innerHeight - 140;
+      if (needsScroll) {
+        const targetY = Math.max(0, window.scrollY + r.top - headerH);
+        window.scrollTo({ top: targetY, behavior: "instant" as ScrollBehavior });
       }
       raf1 = window.requestAnimationFrame(() => {
-        measureTarget();
-        raf2 = window.requestAnimationFrame(() => {
-          measureTarget();
-        });
+        if (!cancelled) measureTarget();
       });
-    }, 180);
+    };
+
+    retryTimer = window.setTimeout(locateAndScroll, 120);
 
     const onReflow = () => measureTarget();
     window.addEventListener("resize", onReflow);
     window.addEventListener("scroll", onReflow, true);
     return () => {
-      window.clearTimeout(timer);
+      cancelled = true;
+      window.clearTimeout(retryTimer);
       window.cancelAnimationFrame(raf1);
-      window.cancelAnimationFrame(raf2);
       window.removeEventListener("resize", onReflow);
       window.removeEventListener("scroll", onReflow, true);
     };

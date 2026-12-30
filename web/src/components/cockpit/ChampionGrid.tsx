@@ -198,7 +198,17 @@ export const ChampionGrid = memo(function ChampionGrid({
               type="button"
               onClick={() => {
                 onSearchTextChange("");
-                searchInputRef?.current?.focus();
+                window.requestAnimationFrame(() => {
+                  const el = searchInputRef?.current;
+                  if (el) {
+                    el.focus();
+                    try {
+                      el.setSelectionRange(0, 0);
+                    } catch {
+                      // ignore unsupported input selection ranges
+                    }
+                  }
+                });
               }}
               aria-label="Clear search"
               className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-[#64748B] hover:text-[#0F172A] cursor-pointer"

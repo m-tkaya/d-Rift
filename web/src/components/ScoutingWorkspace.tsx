@@ -318,7 +318,7 @@ export function ScoutingWorkspace({
       "",
       "## Macro & Vision Discipline",
       ...(simpsonLine ? [simpsonLine] : []),
-      `- GD@14m: ${summ.avg_gd14 !== null ? `${summ.avg_gd14 >= 0 ? "+" : ""}${summ.avg_gd14}g` : "n/a"} | Voidgrubs Control (${focusedTeam.has_2026 ? "8:00" : "6:00/8:00"}): ${Math.round(summ.first_grubs_rate * 100)}% | First Dragon: ${Math.round(summ.first_dragon_rate * 100)}%`,
+      `- GD@14m: ${summ.avg_gd14 !== null ? `${summ.avg_gd14 >= 0 ? "+" : ""}${summ.avg_gd14}g` : "n/a"} | Voidgrubs Control (${focusedTeam.has_2026 ? "8:00" : "6:00"}): ${Math.round(summ.first_grubs_rate * 100)}% | First Dragon: ${Math.round(summ.first_dragon_rate * 100)}%`,
       `- Control Wards/game: ${summ.avg_control_wards ?? "n/a"} | Wards Cleared/m: ${summ.avg_wards_cleared_per_min ?? "n/a"} | Baron Power Play: ${summ.avg_baron_power_play !== null && summ.avg_baron_power_play !== undefined ? `${summ.avg_baron_power_play >= 0 ? "+" : ""}${summ.avg_baron_power_play}g` : "n/a"}`,
     ].join("\n");
     navigator.clipboard

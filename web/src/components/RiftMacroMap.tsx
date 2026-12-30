@@ -51,7 +51,7 @@ export function RiftMacroMap({
 }: RiftMacroMapProps) {
   const campStartLabel = season === 15 ? "1:30" : "0:55";
   const scuttleTimerLabel = season === 15 ? "3:30" : "2:55";
-  const grubsTimerLabel = season === 15 ? "6:00/8:00" : "8:00";
+  const grubsTimerLabel = season === 15 ? "6:00" : "8:00";
   const [mapImgFailed, setMapImgFailed] = useState(false);
   const [activeZone, setActiveZone] = useState<InspectZone>("overview");
   const [showHeatmap, setShowHeatmap] = useState(true);
@@ -475,40 +475,32 @@ export function RiftMacroMap({
           </g>
         )}
 
-        {/* Live Draft-Shift Lane Override Pill on SVG Canvas (visible in both inline & expanded 2D Telestrator!) */}
-        {showGanks && draftShiftNote && computedPrimaryGank && (() => {
-          const shiftPos: Record<"top" | "mid" | "bot", [number, number]> = {
-            top: [62, 56],
-            mid: [150, 148],
-            bot: [236, 238],
-          };
-          const [sx, sy] = shiftPos[computedPrimaryGank];
-          return (
-            <g transform={`translate(${sx}, ${sy})`}>
-              <rect
-                x="-42"
-                y="-9"
-                width="84"
-                height="18"
-                rx="4"
-                fill="#1C1406"
-                fillOpacity="0.96"
-                stroke="#F59E0B"
-                strokeWidth="1.4"
-              />
-              <text
-                y="2.8"
-                textAnchor="middle"
-                fill="#FDE68A"
-                fontSize="6.8"
-                fontFamily="var(--font-mono), monospace"
-                fontWeight="800"
-              >
-                {draftShiftNote.toUpperCase()}
-              </text>
-            </g>
-          );
-        })()}
+        {/* Live Draft-Shift Lane Override Pill anchored cleanly in the top-center margin so it NEVER overlaps jungle path arrows */}
+        {showGanks && draftShiftNote && computedPrimaryGank && (
+          <g transform="translate(150, 21)" pointerEvents="none">
+            <rect
+              x="-48"
+              y="-9"
+              width="96"
+              height="18"
+              rx="4"
+              fill="#1C1406"
+              fillOpacity="0.95"
+              stroke="#F59E0B"
+              strokeWidth="1.3"
+            />
+            <text
+              y="2.8"
+              textAnchor="middle"
+              fill="#FDE68A"
+              fontSize="6.7"
+              fontFamily="var(--font-mono), monospace"
+              fontWeight="800"
+            >
+              {draftShiftNote.toUpperCase()}
+            </text>
+          </g>
+        )}
 
         {/* Mirrored Base Anchors with explicit BLUE / RED labels & active-side glow */}
         <g transform="translate(27, 273)">
@@ -624,7 +616,9 @@ export function RiftMacroMap({
                   setActiveZone("grubs");
                 }
               }}
-              onMouseEnter={() => setActiveZone("grubs")}
+              onMouseEnter={() => {
+                if (idSuffix !== "modal") setActiveZone("grubs");
+              }}
               pointerEvents="all"
               className="cursor-pointer pointer-events-auto outline-none focus:outline-none"
             >
@@ -664,7 +658,9 @@ export function RiftMacroMap({
                   setActiveZone("dragon");
                 }
               }}
-              onMouseEnter={() => setActiveZone("dragon")}
+              onMouseEnter={() => {
+                if (idSuffix !== "modal") setActiveZone("dragon");
+              }}
               pointerEvents="all"
               className="cursor-pointer pointer-events-auto outline-none focus:outline-none"
             >
@@ -722,7 +718,9 @@ export function RiftMacroMap({
                     setActiveZone(lane);
                   }
                 }}
-                onMouseEnter={() => setActiveZone(lane)}
+                onMouseEnter={() => {
+                  if (idSuffix !== "modal") setActiveZone(lane);
+                }}
                 pointerEvents="all"
                 className="cursor-pointer pointer-events-auto outline-none focus:outline-none"
               >
@@ -839,7 +837,7 @@ export function RiftMacroMap({
         </span>
       </div>
 
-      {/* Full-Size Interactive 2D Rift Telestrator Modal */}
+      {/* Full-Size Interactive 2D Rift Telestrator Modal (Theme-aware for Studio Light & Obsidian Dark!) */}
       {isExpandedModal && (() => {
         const isBluePerspectiveSlice =
           perspectiveSide === "blue" || Boolean(scenarioLabel && /\bblue\b/i.test(scenarioLabel));
@@ -854,66 +852,93 @@ export function RiftMacroMap({
           aria-modal="true"
           aria-label={`${teamName} Expanded 2D Rift Macro Map`}
           onClick={() => setIsExpandedModal(false)}
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="obsidian-stage w-full max-w-[660px] max-h-[92vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0B0F17] p-5 shadow-2xl space-y-3 text-white"
+            className="bento-card w-full max-w-[660px] max-h-[92vh] overflow-y-auto rounded-2xl border border-[#CBD5E1] bg-white p-5 shadow-2xl space-y-3 text-[#0F172A]"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+            <div className="flex items-center justify-between gap-3 border-b border-[#E2E5EC] pb-3">
               <div>
-                <h3 className="font-display text-[16px] font-bold text-white">
+                <h3 className="font-display text-[16px] font-bold text-[#0F172A]">
                   {teamName} — Summoner&apos;s Rift 2D Telestrator{" "}
                   <span
-                    className={`ml-1.5 inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold ${
+                    className={`ml-1.5 inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold border ${
                       isRedPerspectiveSlice
-                        ? "bg-[#F43F5E]/20 text-[#FDA4AF] border border-[#F43F5E]/40"
+                        ? "bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]"
                         : isBluePerspectiveSlice
-                          ? "bg-[#38BDF8]/20 text-[#7DD3FC] border border-[#38BDF8]/40"
-                          : "bg-white/10 text-[#E2E8F0] border border-white/20"
+                          ? "bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]"
+                          : "bg-[#F8F9FB] text-[#475569] border-[#CBD5E1]"
                     }`}
                   >
                     {modalSideLabel}
                     {conditionedJungler ? ` · ${conditionedJungler}` : ""}
                   </span>
                   {draftShiftNote && (
-                    <span className="ml-1.5 inline-flex items-center rounded-full border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 font-mono text-[10.5px] font-bold text-amber-200">
+                    <span className="ml-1.5 inline-flex items-center rounded-full border border-[#FCD34D] bg-[#FFFBEB] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#B45309]">
                       {draftShiftNote}
                     </span>
                   )}
                 </h3>
-                <p className="font-mono text-[11px] text-[#94A3B8] mt-0.5">
-                  Season {season} ({campStartLabel} camps · {scuttleTimerLabel} Scuttle · {grubsTimerLabel} Grubs) · Click any objective pit or lane pill to inspect
+                <p className="font-mono text-[11px] text-[#64748B] mt-0.5">
+                  Season {season} ({campStartLabel} camps · {scuttleTimerLabel} Scuttle · {grubsTimerLabel} Grubs) · Click any objective pit, lane pill, or zone tab below
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsExpandedModal(false)}
                 aria-label="Close expanded map"
-                className="tactical-btn rounded-lg border border-white/15 bg-white/5 p-1.5 text-[#CBD5E1] hover:bg-white/15 hover:text-white cursor-pointer"
+                className="tactical-btn rounded-lg border border-[#CBD5E1] bg-[#F8F9FB] p-1.5 text-[#475569] hover:bg-[#EEF0F4] hover:text-[#0F172A] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {draftShiftNote && (
-              <div className="rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-2 text-[11.5px] text-amber-100">
-                <strong className="font-mono text-amber-300">{draftShiftNote}:</strong> Live lane matchups override the yellow historical pathing curve — track opposite-quad clear &amp; early dive setup on{" "}
-                <strong className="text-white">{computedPrimaryGank ? roleLabel(computedPrimaryGank, locale) : "target lane"}</strong>.
+              <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11.5px] text-[#92400E]">
+                <strong className="font-mono text-[#B45309]">{draftShiftNote}:</strong> Live lane matchups override the yellow historical pathing curve — track opposite-quad clear &amp; early dive setup on{" "}
+                <strong className="text-[#0F172A]">{computedPrimaryGank ? roleLabel(computedPrimaryGank, locale) : "target lane"}</strong>.
               </div>
             )}
 
-            {renderLayerTogglePills(true)}
+            {renderLayerTogglePills(false)}
 
-            {/* Live Click-to-Inspect Readout pinned above the fold so clicking GRUBS / DRAKE / TOP PLT updates visibly without scrolling */}
+            {/* Live Click-to-Inspect Readout + explicit zone buttons pinned above the map */}
             <div
               data-testid="telestrator-modal-inspector"
-              className="rounded-xl border border-white/12 bg-white/[0.05] px-3.5 py-2.5 text-[12px]"
+              className="luxury-card rounded-xl px-3.5 py-2.5 text-[12px] space-y-2"
             >
+              <div className="flex flex-wrap items-center gap-1 border-b border-[#E2E5EC] pb-1.5 font-mono text-[10px]">
+                {(
+                  [
+                    ["overview", "All Map"],
+                    ["grubs", `${grubsTimerLabel} Grubs`],
+                    ["dragon", "Dragon"],
+                    ["top", roleLabel("top", locale)],
+                    ["mid", roleLabel("mid", locale)],
+                    ["bot", roleLabel("bot", locale)],
+                  ] as const
+                ).map(([zId, zLabel]) => (
+                  <button
+                    key={`modal-z-${zId}`}
+                    type="button"
+                    onClick={() => setActiveZone(zId)}
+                    className={`rounded px-2 py-0.5 uppercase transition-colors cursor-pointer ${
+                      activeZone === zId
+                        ? "bg-[#0E1014] font-semibold text-white"
+                        : "text-[#64748B] hover:text-[#0F172A]"
+                    }`}
+                  >
+                    {zLabel}
+                  </button>
+                ))}
+              </div>
               {renderZoneDetail()}
             </div>
 
-            {renderMapCanvas("max-w-[440px]", "modal")}
+            <div className="obsidian-stage rounded-xl p-2 bg-[#090C12]">
+              {renderMapCanvas("max-w-[440px]", "modal")}
+            </div>
           </div>
         </div>
         );

@@ -290,21 +290,24 @@ export const PickColumn = memo(function PickColumn({
               openAltFlexRoles.length > 0 &&
               ((resolved?.confidence ?? 1) < 0.88 || Boolean(PRO_KNOWN_FLEX_ROLES[ch]));
             // 2) If this lane is OPEN, find the strongest already-locked flex champion on this team that could flex here
+            //    (also includes manually swapped flexes so every 1-click Flex Swap has an instant 1-click reverse!)
             const flexSourceForOpenLane =
               !ch && isLaneMode
                 ? resolvedPicks
                     .filter(
                       (rp) =>
-                        !rp.manualOverride &&
                         rp.viableRoles.length >= 2 &&
                         rp.primaryRole !== displayRole &&
                         rp.viableRoles.includes(displayRole) &&
-                        (rp.confidence < 0.88 || Boolean(PRO_KNOWN_FLEX_ROLES[rp.champion]))
+                        (rp.manualOverride ||
+                          rp.confidence < 0.88 ||
+                          Boolean(PRO_KNOWN_FLEX_ROLES[rp.champion]))
                     )
                     .sort(
                       (a, b) =>
+                        Number(Boolean(b.manualOverride)) - Number(Boolean(a.manualOverride)) ||
                         (b.roleDistribution[displayRole] ?? 0) -
-                        (a.roleDistribution[displayRole] ?? 0)
+                          (a.roleDistribution[displayRole] ?? 0)
                     )[0]
                 : undefined;
             // Use the true team-conditioned posterior from resolveTeamRolesAndFlex (never raw global share!)
@@ -664,17 +667,25 @@ export const PickColumn = memo(function PickColumn({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onSetFlexRole(flexSourceForOpenLane.champion, displayRole);
+                            if (flexSourceForOpenLane.manualOverride) {
+                              // Check if displayRole is the champion's natural auto lane; reset to Auto cleanly
+                              onSetFlexRole(flexSourceForOpenLane.champion, displayRole);
+                            } else {
+                              onSetFlexRole(flexSourceForOpenLane.champion, displayRole);
+                            }
                           }}
                           title={`Move ${flexSourceForOpenLane.champion} into ${roleLabel(displayRole, locale)} (${starterForRole?.player_name ?? displayRole})`}
-                          className="inline-flex items-center gap-1 rounded bg-[#7C3AED]/18 border border-[#A78BFA]/45 px-1.5 py-px font-mono text-[9.5px] font-bold text-[#A78BFA] hover:bg-[#7C3AED]/30 hover:text-white transition-colors cursor-pointer truncate max-w-full"
+                          className="inline-flex items-center gap-1 rounded bg-[#7C3AED]/18 border border-[#A78BFA]/45 px-1.5 py-px font-mono text-[9.5px] font-bold text-[#6D28D9] hover:bg-[#7C3AED]/30 hover:text-white transition-colors cursor-pointer truncate max-w-full"
                         >
                           <ArrowLeftRight className="h-2.5 w-2.5 shrink-0" />
                           <span className="truncate">
-                            or {flexSourceForOpenLane.champion} Flex
-                            {flexAltPct !== null && flexAltPct >= 10
-                              ? ` (${flexAltPct}%)`
-                              : " · Swap"}
+                            {flexSourceForOpenLane.manualOverride
+                              ? `Return ${flexSourceForOpenLane.champion} → ${roleLabel(displayRole, locale)}`
+                              : `or ${flexSourceForOpenLane.champion} Flex${
+                                  flexAltPct !== null && flexAltPct >= 10
+                                    ? ` (${flexAltPct}%)`
+                                    : " · Swap"
+                                }`}
                           </span>
                         </button>
                       </div>

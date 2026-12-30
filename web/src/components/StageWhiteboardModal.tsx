@@ -56,6 +56,7 @@ interface StageWhiteboardModalProps {
   oppLineup: Record<Role, PlayerProfile>;
   gameNumber: number;
   burnedFearless?: Set<string>;
+  bannedChamps?: Set<string>;
   rofsSelector?: "us" | "opp";
   bo5Plans: Bo5GamePlan[];
   scrimIntel: ScrimIntelEntry[];
@@ -85,6 +86,7 @@ export function StageWhiteboardModal({
   oppLineup,
   gameNumber,
   burnedFearless,
+  bannedChamps,
   rofsSelector = "us",
   bo5Plans,
   scrimIntel,
@@ -392,10 +394,14 @@ export function StageWhiteboardModal({
                 )}
               </div>
               <div className="space-y-1.5">
-                {oppScrimIntel.slice(0, 2).map((si) => (
+                {oppScrimIntel.slice(0, 2).map((si) => {
+                  const isBannedNow = bannedChamps?.has(si.champion) ?? false;
+                  return (
                   <div
                     key={si.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-2.5 py-1.5"
+                    className={`flex items-center justify-between gap-2 rounded-xl border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-2.5 py-1.5 ${
+                      isBannedNow ? "opacity-65" : ""
+                    }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <ChampAvatar
@@ -405,7 +411,7 @@ export function StageWhiteboardModal({
                         banned
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-[12px] font-semibold text-white">
+                        <div className={`truncate text-[12px] font-semibold text-white ${isBannedNow ? "line-through" : ""}`}>
                           {si.champion}
                         </div>
                         <div className="truncate text-[10px] text-[#DDD6FE]">
@@ -414,19 +420,24 @@ export function StageWhiteboardModal({
                       </div>
                     </div>
                     <span className="rounded bg-[#F43F5E]/30 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-white shrink-0">
-                      {si.threat === "must_ban" ? "BAN" : "WATCH"}
+                      {isBannedNow ? "BANNED" : si.threat === "must_ban" ? "BAN" : "WATCH"}
                     </span>
                   </div>
-                ))}
+                  );
+                })}
                 {priorityBans.length === 0 && oppScrimIntel.length === 0 && (
                   <p className="text-[11.5px] text-[#94A3B8] leading-relaxed">
                     No standout priority denial cards for the active opponent starters.
                   </p>
                 )}
-                {priorityBans.map((c) => (
+                {priorityBans.map((c) => {
+                  const isBannedNow = c.champion ? (bannedChamps?.has(c.champion) ?? false) : false;
+                  return (
                   <div
                     key={`${c.champion}-${c.player_name}`}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5"
+                    className={`flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5 ${
+                      isBannedNow ? "opacity-65" : ""
+                    }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <ChampAvatar
@@ -436,7 +447,7 @@ export function StageWhiteboardModal({
                         banned
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-[12px] font-semibold text-white">
+                        <div className={`truncate text-[12px] font-semibold text-white ${isBannedNow ? "line-through" : ""}`}>
                           {c.champion}
                         </div>
                         <div className="truncate text-[10px] text-[#94A3B8]">
@@ -444,14 +455,22 @@ export function StageWhiteboardModal({
                         </div>
                       </div>
                     </div>
-                    <span
-                      title="Overall active-era pro record on this champion"
-                      className="font-mono text-[10.5px] font-semibold text-[#FDA4AF] shrink-0 tabular-nums cursor-help"
-                    >
-                      {c.with_k}W–{Math.max(0, (c.with_n ?? 0) - (c.with_k ?? 0))}L · {Math.round((c.with_wr ?? 0) * 100)}%
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isBannedNow && (
+                        <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FDA4AF]">
+                          BANNED
+                        </span>
+                      )}
+                      <span
+                        title="Overall active-era pro record on this champion"
+                        className="font-mono text-[10.5px] font-semibold text-[#FDA4AF] tabular-nums cursor-help"
+                      >
+                        {c.with_k}W–{Math.max(0, (c.with_n ?? 0) - (c.with_k ?? 0))}L · {Math.round((c.with_wr ?? 0) * 100)}%
+                      </span>
+                    </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -467,19 +486,24 @@ export function StageWhiteboardModal({
                     No extreme target-ban outliers detected against our active starters.
                   </p>
                 )}
-                {protectPicks.map((p) => (
+                {protectPicks.map((p) => {
+                  const isBannedNow = bannedChamps?.has(p.champion) ?? false;
+                  return (
                   <div
                     key={`${p.champion}-${p.player_name}`}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5"
+                    className={`flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5 ${
+                      isBannedNow ? "opacity-65" : ""
+                    }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <ChampAvatar
                         name={p.champion}
                         ddKey={model.champions[p.champion]?.dd_key}
                         size="xs"
+                        banned={isBannedNow}
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-[12px] font-semibold text-white">
+                        <div className={`truncate text-[12px] font-semibold text-white ${isBannedNow ? "line-through" : ""}`}>
                           {p.champion}
                         </div>
                         <div className="truncate text-[10px] text-[#94A3B8]">
@@ -487,11 +511,19 @@ export function StageWhiteboardModal({
                         </div>
                       </div>
                     </div>
-                    <span className="font-mono text-[10.5px] font-semibold text-[#7DD3FC] shrink-0 tabular-nums">
-                      {Math.round(p.ban_against_rate * 100)}% ban
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isBannedNow && (
+                        <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FDA4AF]">
+                          BANNED
+                        </span>
+                      )}
+                      <span className="font-mono text-[10.5px] font-semibold text-[#7DD3FC] tabular-nums">
+                        {Math.round(p.ban_against_rate * 100)}% ban
+                      </span>
+                    </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -507,33 +539,45 @@ export function StageWhiteboardModal({
                 </p>
               ) : (
                 <div className="space-y-1.5">
-                  {contestedPicks.slice(0, 4).map((cp) => (
+                  {contestedPicks.slice(0, 4).map((cp) => {
+                    const isBannedNow = bannedChamps?.has(cp.champion) ?? false;
+                    return (
                     <div
                       key={`${cp.role}-${cp.champion}`}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5"
+                      className={`flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5 ${
+                        isBannedNow ? "opacity-65" : ""
+                      }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <ChampAvatar
                           name={cp.champion}
                           ddKey={model.champions[cp.champion]?.dd_key}
                           size="xs"
+                          banned={isBannedNow}
                         />
                         <div className="min-w-0">
-                          <div className="truncate text-[12px] font-semibold text-white">
-                            {cp.champion}{" "}
-                            <span className="font-mono text-[9.5px] text-[#94A3B8]">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className={`truncate text-[12px] font-semibold text-white ${isBannedNow ? "line-through" : ""}`}>
+                              {cp.champion}
+                            </span>
+                            <span className="font-mono text-[9.5px] text-[#94A3B8] shrink-0">
                               {roleLabel(cp.role, locale)}
                             </span>
+                            {isBannedNow && (
+                              <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1 py-0.2 font-mono text-[8.5px] font-bold text-[#FDA4AF] shrink-0">
+                                BANNED
+                              </span>
+                            )}
                           </div>
-                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] leading-snug text-[#CBD5E1] tabular-nums">
-                            <span className="whitespace-nowrap">{cp.ourPlayer} {cp.ourGames} {cp.ourGames === 1 ? "game" : "games"} ({cp.ourWrPct}%)</span>
-                            <span className="text-[#64748B]">·</span>
-                            <span className="whitespace-nowrap">{cp.oppPlayer} {cp.oppGames} {cp.oppGames === 1 ? "game" : "games"} ({cp.oppWrPct}%)</span>
+                          <div className="flex flex-col gap-0.5 text-[10px] leading-snug text-[#CBD5E1] tabular-nums">
+                            <span className="truncate">{cp.ourPlayer}: {cp.ourGames} {cp.ourGames === 1 ? "game" : "games"} ({cp.ourWrPct}%)</span>
+                            <span className="truncate text-[#94A3B8]">{cp.oppPlayer}: {cp.oppGames} {cp.oppGames === 1 ? "game" : "games"} ({cp.oppWrPct}%)</span>
                           </div>
                         </div>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -645,7 +689,7 @@ export function StageWhiteboardModal({
                 <Clock className="h-4 w-4 text-[#38BDF8]" />
                 <span>
                   {oppTeam.has_2026 === false
-                    ? "Season 15 Whiteboard (1:30 Camps · 3:30 Scuttle · 6:00/8:00 Grubs · 20:00 Atakhan · 25:00 Baron)"
+                    ? "Season 15 Whiteboard (1:30 Camps · 3:30 Scuttle · 6:00 Grubs · 20:00 Atakhan · 25:00 Baron)"
                     : t(locale, "whiteboard_timeline")}{" "}
                   — {oppTeam.team_name}
                 </span>

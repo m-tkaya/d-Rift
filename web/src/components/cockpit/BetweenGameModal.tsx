@@ -180,7 +180,7 @@ export function BetweenGameModal({
     >
       <div
         ref={dialogRef}
-        className="my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto w-full max-w-[600px] rounded-[26px] border border-white/15 bg-[#090E1B] p-4 sm:p-6 shadow-[0_32px_80px_-16px_rgba(0,0,0,0.96)] space-y-4 sm:space-y-5"
+        className="obsidian-stage my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto w-full max-w-[600px] rounded-[26px] border border-white/15 bg-[#090E1B] p-4 sm:p-6 shadow-[0_32px_80px_-16px_rgba(0,0,0,0.96)] space-y-4 sm:space-y-5 text-white"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

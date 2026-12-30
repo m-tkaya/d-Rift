@@ -457,17 +457,18 @@ export function diagnoseOpponentBan(
       phase,
       category: "target_hot",
       headline: `Hot-Form Target Ban: ${bannedChamp} → ${bestTarget.player}`,
-      detail: `${bestTarget.player} is on a recent hot streak with ${bannedChamp} (${bestTarget.games} games, ${Math.round(bestTarget.wr * 100)}% WR vs ${Math.round(patchBan * 100)}% patch ban).`,
+      detail: `${bestTarget.player} is on a recent hot streak with ${bannedChamp} (${bestTarget.games} games · ${Math.round(bestTarget.wr * 100)}% WR · ${Math.round(patchBan * 100)}% patch ban).`,
     };
   }
 
   if (bestTarget && (bestTarget.games >= 5 || patchBan < 0.22)) {
+    const poolLabel = bestTarget.wr >= 0.45 ? "comfort pool" : "high-volume pick";
     return {
       champion: bannedChamp,
       phase,
       category: "target_comfort",
       headline: `Target Ban: ${bannedChamp} → ${bestTarget.player} (${bestTarget.games} games)`,
-      detail: `Targets ${possessive(bestTarget.player)} comfort pool (${Math.round(bestTarget.wr * 100)}% WR vs ${Math.round(patchBan * 100)}% global patch ban).`,
+      detail: `Targets ${possessive(bestTarget.player)} ${poolLabel} (${Math.round(bestTarget.wr * 100)}% WR · ${Math.round(patchBan * 100)}% global patch ban).`,
     };
   }
 
@@ -4187,14 +4188,19 @@ export function computeLiveMacroPlanRead(params: {
   const gankLabel = primaryGank ? roleLabel(primaryGank, locale) : "low sample";
   const sideTag = mapSideConditioned ? (mapSideConditioned === "blue" ? "Blue Side" : "Red Side") : null;
   const campTime = isSeason16 ? "0:55" : "1:30";
-  const grubsTime = isSeason16 ? "8:00" : "6:00/8:00";
+  const grubsTime = isSeason16 ? "8:00" : "6:00";
+  const startTopPct = Math.round(startTopProb * 100);
+  const baseTopPct = Math.round(baseTopStart * 100);
+  const hasDraftStartShift = Boolean(oppJungler && !jRead && Math.abs(startTopPct - baseTopPct) >= 3);
 
   const bullets: string[] = [
     oppJungler && jRead
-      ? `Jungler Lock (${oppJungler}, ${jRead.games} games${hasStrongSideSplit && sideTag ? ` · ${sideTag} adj.` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → historical 1st gank ${gankLabel}.`
-      : !mapSideConditioned && sideSplitParadox
-        ? `Team Baseline (${oppTeam?.team_name ?? "Opponent"} · Side-Split): Blue ${sideSplitParadox.blueTopPct}% Top (${sideSplitParadox.blueN} games) vs Red ${sideSplitParadox.redTopPct}% Top (${sideSplitParadox.redN} games, ${campTime} camps) → historical 1st gank ${gankLabel}.`
-        : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${Math.round(startTopProb * 100)}% Top-quad start (${campTime} camps) → historical 1st gank ${gankLabel}.`,
+      ? `Jungler Lock (${oppJungler}, ${jRead.games} games${hasStrongSideSplit && sideTag ? ` · ${sideTag} adj.` : ""}): ${startTopPct}% Top-quad start (${campTime} camps) → historical 1st gank ${gankLabel}.`
+      : hasDraftStartShift
+        ? `Draft-Adjusted Start (${oppJungler}${sideTag ? ` · ${sideTag}` : ""}): ${startTopPct}% Top-quad start (${campTime} camps · team baseline ${baseTopPct}%) → historical 1st gank ${gankLabel}.`
+        : !mapSideConditioned && sideSplitParadox
+          ? `Team Baseline (${oppTeam?.team_name ?? "Opponent"} · Side-Split): Blue ${sideSplitParadox.blueTopPct}% Top (${sideSplitParadox.blueN} games) vs Red ${sideSplitParadox.redTopPct}% Top (${sideSplitParadox.redN} games, ${campTime} camps) → historical 1st gank ${gankLabel}.`
+          : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${startTopPct}% Top-quad start (${campTime} camps) → historical 1st gank ${gankLabel}.`,
     ...(draftGankRead
       ? [
           `Live Draft Path Read (${draftGankRead.shortLabel}): ${draftGankRead.detail}${draftGankRead.ourJglNote ? ` ${draftGankRead.ourJglNote}.` : ""}`,

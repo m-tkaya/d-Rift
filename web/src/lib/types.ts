@@ -4,7 +4,7 @@ export type PickOrder = "first" | "second";
 export type Locale = "en";
 export type SeriesFormat = "bo3" | "bo5";
 export type ActiveWorkspace = "prep" | "pool" | "bo3" | "plan" | "draft" | "proof" | "scouting" | "players";
-export type LegacyWorkspace = ActiveWorkspace | "home" | "planner" | "cockpit";
+export type LegacyWorkspace = ActiveWorkspace | "home" | "planner" | "series" | "cockpit";
 export type EraScope = "active" | "all_time";
 export type ScenarioKey =
   | "all"

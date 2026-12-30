@@ -549,6 +549,10 @@ samp {
   stroke: rgba(15, 23, 42, 0.35) !important;
 }
 
+.studio-light-scope :where([class*="text-white/"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  color: #64748b;
+}
+
 .studio-light-scope .pip-empty-slot {
   background-color: rgba(148, 163, 184, 0.45);
 }
@@ -625,12 +629,12 @@ samp {
 
 /* Active jet-black pills in Light Mode become stark crisp white pills on Dark Graphite (Linear/Vercel craft) */
 .obsidian-dark-scope :where([class~="bg-[#0E1014]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) {
-  background-color: #f4f5f7;
-  color: #0e1014;
+  background-color: #f4f5f7 !important;
+  color: #0e1014 !important;
 }
 
 .obsidian-dark-scope :where([class~="bg-[#0E1014]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) *:not([class~="bg-[#2563EB]"]):not([class~="bg-[#1D4ED8]"]):not([class~="bg-[#DC2626]"]):not([class~="bg-[#059669]"]) {
-  color: #0e1014;
+  color: #0e1014 !important;
 }
 
 .obsidian-dark-scope :where([class~="border-[#E2E5EC]"], [class~="border-[#EEF0F4]"], [class~="border-[#E6E9F0]"], [class~="border-[#D8DCE6]"], [class~="border-[#CBD5E1]"]):not(.obsidian-stage):not(.obsidian-stage *),

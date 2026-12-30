@@ -2746,7 +2746,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       locale: "en",
     });
     expect(s15Macro.bullets.join(" ")).toContain("1:30 camps");
-    expect(s15Macro.bullets.join(" ")).toContain("6:00/8:00 Voidgrubs");
+    expect(s15Macro.bullets.join(" ")).toContain("6:00 Voidgrubs");
     expect(s15Macro.bullets.join(" ")).not.toContain("0:55 camps");
 
     const s16Macro = computeLiveMacroPlanRead({

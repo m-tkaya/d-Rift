@@ -61,8 +61,8 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(mcSection).toBeVisible();
     await expect(mcSection).toHaveAttribute("data-mc-runtime", "worker", { timeout: 10_000 });
     await expect(mcSection).toContainText("2,000 Series · Live Worker");
-    await expect(mcSection).toContainText(/P\(G4\)/);
-    await expect(mcSection).toContainText(/P\(G5\)/);
+    await expect(mcSection).toContainText(/Reach G4/);
+    await expect(mcSection).toContainText(/Reach G5/);
 
     const svg = page.getByTestId("bo5-erosion-svg");
     await expect(svg).toBeVisible();
@@ -207,7 +207,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     expect(copied).toContain("Weekly 4-Champion Scrim Plan");
     expect(copied).toContain("G4–5 Thin-Pick Risk:");
     expect(copied).toContain("pp risk");
-    expect(copied).toContain("P(G4)");
+    expect(copied).toContain("Game 4");
   });
 
   test("37. toggles per-game 2026 First Selection (Red + FP), shows G1-2 -> G3-5 Deep-Series Decay, and launches Live Draft with SP5 Counter Budget", async ({
@@ -292,7 +292,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     // 3. Switch inspected tab to Game 3 -> shows 20 prior Fearless burned & G3 bans
     await page.getByTestId("series-blueprint-tab-g3").click();
     await expect(bpPanel).toContainText(/Game 3 Deep-Dive/i);
-    await expect(bpPanel).toContainText("20 prior Fearless burned");
+    await expect(bpPanel).toContainText("20 picks burned (bans reset)");
     await expect(bpPanel).toContainText(/Predicted Phase-1 Bans \(G3\)/i);
 
     // 4. Open Game 1 MID inline picker -> shows explicit 'games' / '% P+B' and NEVER leaks Nasus into default MID

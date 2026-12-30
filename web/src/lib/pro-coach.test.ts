@@ -3852,9 +3852,9 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(md).toContain(lyon.team_name);
     expect(md).toContain("G4–5 Thin-Pick Risk:");
     expect(md).toContain(`−${prescription.totalTeamRiskReductionPp.toFixed(1)}pp`);
-    expect(md).toContain("P(G4)");
-    expect(md).toContain("P(G5)");
-    expect(md).toContain("E[G]");
+    expect(md).toContain("Game 4");
+    expect(md).toContain("Game 5");
+    expect(md).toContain("Avg Length");
     for (const item of prescription.items) {
       expect(md).toContain(`**${item.champion}**`);
       expect(md).toContain(`−${item.riskReductionPp.toFixed(1)}pp risk`);
@@ -5540,5 +5540,221 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     const yoneRes = resolveTeamRolesAndFlex(["Yone"], model, c9, c9.active_lineup, "en").resolvedPicks[0];
     expect(yoneRes.viableRoles).toContain("mid");
     expect(yoneRes.viableRoles).toContain("top");
+  });
+
+  it("Dalga 1 & 2 Visual QA regressions: Focus role diversity & clean bans, mirror win-cond, explicitOff parity, side-scoped CrossLane macro, FP P5 2-ply copy", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const fullOpen = { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 };
+    const p1Raw = recommendSlotActions({
+      slot: sched[6],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      actingBans: ["Cassiopeia", "Rumble", "Ryze"],
+      unavailable: new Set(["Cassiopeia", "Rumble", "Ryze", "Vi", "Jarvan IV", "Akali"]),
+      comfortSlider: 50,
+      model,
+      limit: 12,
+      locale: "en",
+    });
+
+    // 1. Hard Engage excludes squishy assassins (Naafiri/Sylas)
+    const hardEngage = applyCoachFocusOverlay({
+      suggestions: p1Raw,
+      focus: "hard_engage",
+      mode: "our_pick",
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourOpenRoleProbs: fullOpen,
+      oppOpenRoleProbs: fullOpen,
+      unavailable: new Set(["Cassiopeia", "Rumble", "Ryze", "Vi", "Jarvan IV", "Akali"]),
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(hardEngage.slice(0, 5).map((r) => r.champion)).not.toContain("Naafiri");
+    expect(hardEngage.slice(0, 5).map((r) => r.champion)).not.toContain("Sylas");
+
+    // 2. Poke / Siege & Protect / Peel maintain <=2 champs per role when >=3 roles are open
+    for (const focus of ["poke_siege", "protect_carry"] as const) {
+      const focused = applyCoachFocusOverlay({
+        suggestions: p1Raw,
+        focus,
+        mode: "our_pick",
+        ourTeam: c9,
+        oppTeam: lyon,
+        ourLineup: c9.active_lineup,
+        oppLineup: lyon.active_lineup,
+        ourOpenRoleProbs: fullOpen,
+        oppOpenRoleProbs: fullOpen,
+        unavailable: new Set(["Cassiopeia", "Rumble", "Ryze", "Vi", "Jarvan IV", "Akali"]),
+        model,
+        locale: "en",
+        limit: 5,
+      });
+      const roleCounts: Record<string, number> = {};
+      for (const r of focused) {
+        const rr = r.role ?? "mid";
+        roleCounts[rr] = (roleCounts[rr] ?? 0) + 1;
+      }
+      expect(Math.max(...Object.values(roleCounts))).toBeLessThanOrEqual(2);
+    }
+
+    // 3. Comp Identity BAN turns never recommend own-comfort bans when clean counter-bans exist
+    const b1Raw = recommendSlotActions({
+      slot: sched[0],
+      actingTeam: c9,
+      oppTeam: lyon,
+      actingLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: new Set(),
+      comfortSlider: 50,
+      model,
+      limit: 12,
+      locale: "en",
+    });
+    const pokeBan = applyCoachFocusOverlay({
+      suggestions: b1Raw,
+      focus: "poke_siege",
+      mode: "our_ban",
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourOpenRoleProbs: fullOpen,
+      oppOpenRoleProbs: fullOpen,
+      unavailable: new Set(),
+      model,
+      locale: "en",
+      limit: 5,
+    });
+    expect(pokeBan.length).toBeGreaterThanOrEqual(3);
+    expect(pokeBan.every((s) => !s.ownComfortWarning)).toBe(true);
+
+    // 4. Same-archetype mirror win condition never contradicts itself ("letting X reach 3 items")
+    const mirrorWc = computeCompWinCondition({
+      ourPicks: ["Renekton", "Lee Sin", "Taliyah", "Lucian", "Nautilus"],
+      oppPicks: ["Rumble", "Jarvan IV", "LeBlanc", "Kalista", "Alistar"],
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(mirrorWc.clashPlan).not.toMatch(/letting Early Snowball.*reach 3 items/i);
+
+    // 5. computeFiveAxisCompAudit explicitOff matches PickColumn role resolution on off-role jungle
+    const offOurPicks = ["Rumble", "K'Sante", "Aurora", "Varus", "Renata Glasc"];
+    const oppStdPicks = ["Gnar", "Jarvan IV", "Orianna", "Yunara", "Bard"];
+    const resolvedOff = resolveTeamRolesAndFlex(offOurPicks, model, c9, c9.active_lineup, "en").resolvedPicks;
+    const jglOffChamp = resolvedOff.find((r) => r.primaryRole === "jungle")!.champion;
+    const auditOff = computeFiveAxisCompAudit({
+      ourPicks: offOurPicks,
+      oppPicks: oppStdPicks,
+      ourResolved: resolvedOff,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(auditOff.redFlags.some((rf) => rf.label.includes(jglOffChamp) && rf.label.includes("JGL"))).toBe(true);
+    // And with explicit manual override putting K'Sante in JGL, Verdict matches PickColumn 1-to-1
+    const resolvedKsJgl = resolveTeamRolesAndFlex(offOurPicks, model, c9, c9.active_lineup, "en", {
+      "K'Sante": "jungle",
+    }).resolvedPicks;
+    const auditKsJgl = computeFiveAxisCompAudit({
+      ourPicks: offOurPicks,
+      oppPicks: oppStdPicks,
+      ourResolved: resolvedKsJgl,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    expect(auditKsJgl.redFlags.some((rf) => rf.label.includes("K'Sante") && rf.label.includes("JGL"))).toBe(true);
+
+    // 6. computeCrossLaneMapPressure computes Bot 2v2 Range/Poke with single ADCs locked & respects oppMapSide
+    const ourResAdc = resolveTeamRolesAndFlex(
+      ["K'Sante", "Wukong", "Orianna", "Varus"],
+      model,
+      c9,
+      c9.active_lineup,
+      "en"
+    ).resolvedPicks;
+    const oppResAdc = resolveTeamRolesAndFlex(
+      ["Malphite", "Jarvan IV", "Akali", "Ezreal"],
+      model,
+      lyon,
+      lyon.active_lineup,
+      "en"
+    ).resolvedPicks;
+    const lanesSingleAdc = computeLaneMatchupReads({
+      ourResolved: ourResAdc,
+      oppResolved: oppResAdc,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      locale: "en",
+    });
+    const crossBlue = computeCrossLaneMapPressure(lanesSingleAdc, model, c9, lyon, "red");
+    const botZone = crossBlue.botDiveDrake;
+    expect(
+      botZone.metrics.some(
+        (m) => m.label.includes("Range") && m.ours !== "—" && m.opp !== "—"
+      )
+    ).toBe(true);
+    expect(crossBlue.baronSiege.detail).not.toMatch(/\d+v\d+/);
+
+    // 7. computeTwoPlyCounterReply on FP P5 (last our pick) says completes roster instead of open-role reserves
+    const fpP5Reply = computeTwoPlyCounterReply({
+      ourActionType: "pick",
+      ourChampion: "Varus",
+      ourRole: "bot",
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      nextOppSlot: sched[19],
+      topOppReply: {
+        champion: "Yunara",
+        role: "bot",
+        score: 2.1,
+        probability: 0.32,
+        tags: ["BOT"],
+        reason: "Berserker comfort",
+        factors: [],
+      },
+      unavailableAfterOurMove: new Set([
+        "Cassiopeia", "Lucian", "Ryze", "Caitlyn", "Rumble",
+        "Nautilus", "Seraphine", "Vi", "Ezreal", "Nocturne",
+        "Orianna", "Wukong", "K'Sante", "Renata Glasc", "Varus",
+        "Akali", "Jarvan IV", "Bard", "Malphite",
+      ]),
+      ourOpenRoleProbs: { top: 0, jungle: 0, mid: 0, bot: 1, support: 0 },
+      model,
+      locale: "en",
+    });
+    expect(fpP5Reply).not.toBeNull();
+    expect(fpP5Reply!.headline).toContain("completes your 5-man roster");
+    expect(fpP5Reply!.headline).not.toContain("open-role comfort reserves stay intact");
+
+    // 8. solve2026RoFsMinimax selector="opp" produces clean prose without raw quoted button string
+    const oppRofs = solve2026RoFsMinimax({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      gameNumber: 2,
+      selector: "opp",
+      model,
+      locale: "en",
+    });
+    expect(oppRofs.summaryRationale).not.toContain('responding with "');
   });
 });

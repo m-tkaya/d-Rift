@@ -19,6 +19,7 @@ import {
   build20TurnSchedule,
   computeLiveMacroPlanRead,
   detectJungleSideSplitParadox,
+  diagnoseOpponentBan,
   lintBo5Series,
   recommendSlotActions,
   ROLES,
@@ -154,6 +155,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
 
     expect(normalizeWorkspace("home")).toBe("prep");
     expect(normalizeWorkspace("planner")).toBe("plan");
+    expect(normalizeWorkspace("series")).toBe("plan");
     expect(normalizeWorkspace("cockpit")).toBe("draft");
     expect(normalizeWorkspace("proof")).toBe("proof");
 
@@ -745,4 +747,18 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       }
     }
   }, 25_000);
+
+  it("Dalga 1/2: Ban Intent avoids nonsensical 'WR vs patch ban' phrasing and labels <45% WR as high-volume pick", () => {
+    const fullOpen = { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 };
+    const signals = ["Nocturne", "Vi", "Ezreal"].map((ch) =>
+      diagnoseOpponentBan(ch, 1, c9.active_lineup, fullOpen, model, "en")
+    );
+    expect(signals.length).toBe(3);
+    for (const s of signals) {
+      expect(s.detail).not.toMatch(/WR vs \d+% global patch ban/i);
+      if (/\(4[0-4]% WR|\([0-3]?\d% WR/.test(s.detail)) {
+        expect(s.detail).not.toContain("comfort pool");
+      }
+    }
+  });
 });

@@ -785,6 +785,7 @@ export function DRiftApp({
     gameIdx: number;
   } | null>(null);
   const [activeBlueprint, setActiveBlueprint] = useState<Partial<Record<Role, string>> | null>(null);
+  const [activeBlueprintFormat, setActiveBlueprintFormat] = useState<"bo3" | "bo5">("bo5");
 
   const fetchTeamIfNeeded = useCallback(async (tid: string): Promise<TeamDossier | null> => {
     if (cacheRef.current[tid]) return cacheRef.current[tid];
@@ -1805,6 +1806,7 @@ export function DRiftApp({
     setActions(Array(20).fill(""));
     setActiveReplayGame(null);
     setActiveBlueprint(plannedOurPicks ?? null);
+    setActiveBlueprintFormat(workspace === "bo3" ? "bo3" : "bo5");
     navigateWorkspace("draft");
     const selLabel = selection
       ? `${selection.ourMapSide === "blue" ? "Blue" : "Red"} + ${selection.ourIsFirstPick ? "FP" : "SP"} · `
@@ -2911,6 +2913,7 @@ export function DRiftApp({
                 onAddScrimIntelBatch={handleAddScrimIntelBatch}
                 onDeleteScrimIntel={handleDeleteScrimIntel}
                 activeBlueprint={activeBlueprint}
+                activeBlueprintFormat={activeBlueprintFormat}
                 onPinBlueprint={(bp) => setActiveBlueprint(bp)}
                 onClearBlueprint={() => setActiveBlueprint(null)}
                 branches={draftBranches}
@@ -3201,6 +3204,15 @@ export function DRiftApp({
         oppLineup={oppLineup}
         gameNumber={gameNumber}
         burnedFearless={new Set(burnedFearless.map((b) => b.champion))}
+        bannedChamps={
+          stageSheetData
+            ? new Set([...stageSheetData.ourB, ...stageSheetData.oppB])
+            : new Set(
+                [0, 1, 2, 3, 4, 5, 12, 13, 14, 15]
+                  .map((idx) => actions[idx])
+                  .filter(Boolean)
+              )
+        }
         rofsSelector={
           gameNumber === 1 || lastGameWinner === null
             ? "us"

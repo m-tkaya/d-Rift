@@ -414,7 +414,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
               {customCount > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/35 bg-[#A78BFA]/15 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#DDD6FE]">
                   <Tag className="h-3 w-3" />
-                  <span>{customCount} custom tags</span>
+                  <span>{customCount} custom {customCount === 1 ? "tag" : "tags"}</span>
                 </span>
               )}
             </div>

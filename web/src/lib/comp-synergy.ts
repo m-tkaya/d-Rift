@@ -244,6 +244,17 @@ export function evaluateBotSupDuo(
   } else if (botCm.range_poke >= 3 && (POKE_PUSH_SUPS.has(supChamp) || supChamp === "Braum" || supChamp === "Poppy")) {
     delta += 0.85;
     note = `${botChamp} + ${supChamp} lane prio / siege`;
+  } else if (
+    HARD_CC_ENGAGE_SUPS.has(supChamp) &&
+    (botCm.engage >= 2 ||
+      botChamp === "Varus" ||
+      botChamp === "Ashe" ||
+      botChamp === "Xayah" ||
+      botChamp === "Miss Fortune" ||
+      botChamp === "Kai'Sa")
+  ) {
+    delta += 0.65;
+    note = `${botChamp} + ${supChamp} engage / all-in 2v2`;
   }
 
   const tone: "strong" | "ok" | "warning" = warning ? "warning" : delta >= 0.85 ? "strong" : "ok";

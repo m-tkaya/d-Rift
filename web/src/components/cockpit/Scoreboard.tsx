@@ -345,6 +345,19 @@ export const Scoreboard = memo(function Scoreboard({
     }
   }, [scenarioBarOpen, notesPanelOpen, scrimPanelOpen, branchDrawerOpen]);
 
+  useEffect(() => {
+    if (!winPopoverOpen && !fearlessPopoverOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setWinPopoverPinned(false);
+        setWinPopoverOpen(false);
+        setFearlessPopoverOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [winPopoverOpen, fearlessPopoverOpen]);
+
   const ourWinPct = Number((draftEdge.projectedProb * 100).toFixed(1));
   const oppWinPct = Number((100 - ourWinPct).toFixed(1));
   const pregameOurPct = Number((draftEdge.pregameBaseProb * 100).toFixed(1));
@@ -632,11 +645,11 @@ export const Scoreboard = memo(function Scoreboard({
                     {showLiveLabel ? "Live Win%:" : "Pre-game:"}
                   </span>
                   <span className="font-mono font-bold text-[#0F172A]">
-                    <span className="text-[#1D4ED8]">
+                    <span className={ourMapSide === "blue" ? "text-[#1D4ED8]" : "text-[#DC2626]"}>
                       {getTeamTag(ourTeam.team_name)} {shownOurInt}%
                     </span>
-                    <span className="mx-1 font-sans text-[10px] font-normal text-[#94A3B8]">vs</span>
-                    <span className="text-[#DC2626]">
+                    <span className="mx-1 font-sans text-[10px] font-normal text-[#64748B]">vs</span>
+                    <span className={ourMapSide === "blue" ? "text-[#DC2626]" : "text-[#1D4ED8]"}>
                       {getTeamTag(oppTeam.team_name)} {shownOppInt}%
                     </span>
                   </span>
@@ -820,7 +833,7 @@ export const Scoreboard = memo(function Scoreboard({
                   <div>
                     <strong>Coach Note:</strong> Pre-game odds combine active-roster Elo, map side, and 2026 pick order; live draft shifts track comfort, lane gold lead, and structural off-role/comp penalties.
                   </div>
-                  <div className="border-t border-[#BFDBFE]/70 pt-1 font-mono text-[10px] text-[#1E40AF]/85">
+                  <div className="border-t border-[#BFDBFE]/70 pt-1 font-mono text-[10px] text-[#1E40AF]">
                     Verified 2026 holdout: LogLoss {winLogLoss} vs {eloSideLogLoss} baseline · B=24 Block-Bootstrap 90% CI · Proof tab.
                   </div>
                 </div>

@@ -29,6 +29,7 @@ import type {
   DraftModelBundle,
   DraftTurnSlot,
   Locale,
+  MapSide,
   PlayerProfile,
   Role,
   TeamDossier,
@@ -61,6 +62,7 @@ interface AiCallCardProps {
   onCopyDraftReview?: () => void;
   ourTeam?: TeamDossier;
   oppTeam?: TeamDossier;
+  ourMapSide?: MapSide;
   rankMode?: "policy" | "ev";
   onRankModeChange?: (mode: "policy" | "ev") => void;
   model: DraftModelBundle;
@@ -332,6 +334,7 @@ export const AiCallCard = memo(function AiCallCard({
   onCopyDraftReview,
   ourTeam,
   oppTeam,
+  ourMapSide = "blue",
   rankMode: controlledRankMode,
   onRankModeChange,
   model,
@@ -492,45 +495,58 @@ export const AiCallCard = memo(function AiCallCard({
         {/* 5-Axis Pro Comp Scorecard */}
         {fiveAxis && fiveAxis.ready && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 tabular-nums">
-            {fiveAxis.axes.map((ax) => (
+            {fiveAxis.axes.map((ax) => {
+              const ourIsBlue = ourMapSide !== "red";
+              const ourBorder = ourIsBlue
+                ? "border-[#38BDF8]/35 bg-[#38BDF8]/[0.07]"
+                : "border-[#F43F5E]/35 bg-[#F43F5E]/[0.07]";
+              const oppBorder = ourIsBlue
+                ? "border-[#F43F5E]/35 bg-[#F43F5E]/[0.07]"
+                : "border-[#38BDF8]/35 bg-[#38BDF8]/[0.07]";
+              const ourNumText = ourIsBlue ? "text-[#7DD3FC]" : "text-[#FDA4AF]";
+              const oppNumText = ourIsBlue ? "text-[#FDA4AF]" : "text-[#7DD3FC]";
+              const ourBarBg = ourIsBlue ? "bg-[#38BDF8]" : "bg-[#FB7185]";
+              const oppBarBg = ourIsBlue ? "bg-[#FB7185]" : "bg-[#38BDF8]";
+              return (
               <div
                 key={ax.key}
                 className={`rounded-xl border px-2.5 py-2 space-y-1.5 ${
                   ax.winner === "ours"
-                    ? "border-[#38BDF8]/35 bg-[#38BDF8]/[0.07]"
+                    ? ourBorder
                     : ax.winner === "opp"
-                      ? "border-[#F43F5E]/35 bg-[#F43F5E]/[0.07]"
+                      ? oppBorder
                       : "border-white/[0.08] bg-white/[0.025]"
                 }`}
               >
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-[#94A3B8]">
                   {ax.label}
                 </div>
-                <div className="flex items-baseline justify-between font-mono text-[13px] font-bold">
-                  <span className={ax.winner === "ours" ? "text-[#7DD3FC]" : "text-white"}>
+                <div className="flex items-center justify-between gap-1 font-mono text-[12.5px] font-bold">
+                  <span className={ax.winner === "ours" ? ourNumText : "text-white"}>
                     {ax.ourScore.toFixed(1)}
                   </span>
-                  <span className="text-[9.5px] font-normal text-[#64748B]">vs</span>
-                  <span className={ax.winner === "opp" ? "text-[#FDA4AF]" : "text-[#CBD5E1]"}>
+                  <span className="text-[9.5px] font-normal text-[#64748B] shrink-0">vs</span>
+                  <span className={ax.winner === "opp" ? oppNumText : "text-[#CBD5E1]"}>
                     {ax.oppScore.toFixed(1)}
                   </span>
                 </div>
-                <div className="space-y-0.5">
+                <div className="space-y-1">
                   <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-[#38BDF8]"
+                      className={`h-full rounded-full ${ourBarBg}`}
                       style={{ width: `${Math.min(100, ax.ourScore * 10)}%` }}
                     />
                   </div>
                   <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-[#FB7185]"
+                      className={`h-full rounded-full ${oppBarBg}`}
                       style={{ width: `${Math.min(100, ax.oppScore * 10)}%` }}
                     />
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 

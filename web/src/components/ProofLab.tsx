@@ -720,7 +720,7 @@ export function ProofLab({
 
         {ideTab === "dsl" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-            <pre className="obsidian-stage lg:col-span-8 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#070A10] p-3.5 font-mono text-[11px] leading-relaxed text-[#E2E8F0]">
+            <pre className="obsidian-stage lg:col-span-8 overflow-x-auto whitespace-pre-wrap break-words sm:whitespace-pre rounded-xl border border-white/[0.08] bg-[#070A10] p-3.5 font-mono text-[10.5px] sm:text-[11px] leading-relaxed text-[#E2E8F0]">
               <code>{`// JetBrains PyCharm / IntelliJ .drift DSL — live PSI inspection & Alt+Enter quick-fixes
 series "LCS Playoffs Bo5" {
   matchup "Cloud9 Kia" vs "LYON"
@@ -734,19 +734,19 @@ series "LCS Playoffs Bo5" {
   }
 }`}</code>
             </pre>
-            <div className="obsidian-stage lg:col-span-4 rounded-xl border border-white/[0.08] bg-[#0C1018] p-3.5 space-y-2 text-[11.5px]">
-              <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#7DD3FC]">
+            <div className="studio-tile lg:col-span-4 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] p-3.5 space-y-2 text-[11.5px]">
+              <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#1D4ED8]">
                 Native Kotlin IDE Capabilities
               </div>
-              <ul className="space-y-1.5 text-[#CBD5E1] text-[11.5px] leading-snug">
+              <ul className="space-y-1.5 text-[#334155] text-[11.5px] leading-snug">
                 <li>
-                  <strong className="text-white">Offline PSI Linter:</strong> flags Fearless duplicate burns, tankless/Full-AD drafts &amp; high ban-risk locks directly in the editor gutter.
+                  <strong className="text-[#0F172A]">Offline PSI Linter:</strong> flags Fearless duplicate burns, tankless/Full-AD drafts &amp; high ban-risk locks directly in the editor gutter.
                 </li>
                 <li>
-                  <strong className="text-white">Alt+Enter Safe Pivots:</strong> applies multi-objective role-legal swaps aligned 1-to-1 with web <code className="font-mono text-[10.5px] text-[#7DD3FC]">lintBo5Series</code>.
+                  <strong className="text-[#0F172A]">Alt+Enter Safe Pivots:</strong> applies multi-objective role-legal swaps aligned 1-to-1 with web <code className="font-mono text-[10.5px] text-[#1D4ED8]">lintBo5Series</code>.
                 </li>
                 <li>
-                  <strong className="text-white">d-Rift Scout Tool Window:</strong> browse 44 rosters, 2026 First Selection Minimax, and export directly from Bo3/Bo5 via <code className="font-mono text-[10.5px] text-[#C4B5FD]">Export .drift</code>.
+                  <strong className="text-[#0F172A]">d-Rift Scout Tool Window:</strong> browse 44 rosters, 2026 First Selection Minimax, and export directly from Bo3/Bo5 via <code className="font-mono text-[10.5px] text-[#6D28D9]">Export .drift</code>.
                 </li>
               </ul>
             </div>
@@ -772,14 +772,14 @@ series "LCS Playoffs Bo5" {
               ).map(([toolName, desc]) => (
                 <div
                   key={toolName}
-                  className="obsidian-stage rounded-lg border border-white/[0.08] bg-[#070A10] p-2.5 space-y-1"
+                  className="studio-tile rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] p-2.5 space-y-1"
                 >
-                  <div className="font-bold text-[#6EE7B7] truncate">{toolName}</div>
-                  <div className="font-sans text-[10.5px] text-[#94A3B8] leading-snug">{desc}</div>
+                  <div className="font-bold text-[#047857] truncate">{toolName}</div>
+                  <div className="font-sans text-[10.5px] text-[#475569] leading-snug">{desc}</div>
                 </div>
               ))}
             </div>
-            <pre className="obsidian-stage overflow-x-auto rounded-xl border border-white/[0.08] bg-[#070A10] px-3.5 py-2.5 font-mono text-[10.5px] text-[#CBD5E1]">
+            <pre className="obsidian-stage overflow-x-auto whitespace-pre-wrap break-words sm:whitespace-pre rounded-xl border border-white/[0.08] bg-[#070A10] px-3.5 py-2.5 font-mono text-[10.5px] text-[#CBD5E1]">
               <code>{`// JetBrains AI Assistant / Junie MCP config (Settings → Tools → AI Assistant → MCP)
 { "mcpServers": { "d-rift": { "command": "python", "args": ["scripts/drift_mcp.py"] } } }  // Read-only · $0 runtime · Pure stdlib`}</code>
             </pre>
@@ -788,26 +788,26 @@ series "LCS Playoffs Bo5" {
 
         {ideTab === "parity" && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 font-mono text-[11px] tabular-nums">
-            <div className="obsidian-stage rounded-xl border border-white/[0.08] bg-[#070A10] p-3 space-y-1">
-              <div className="text-[10px] uppercase text-[#7DD3FC]">1. Python ETL (Offline Fit)</div>
-              <div className="text-[13px] font-bold text-white">Pytest + Qodana Clean</div>
-              <p className="font-sans text-[11px] text-[#94A3B8]">
+            <div className="studio-tile rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] p-3 space-y-1">
+              <div className="text-[10px] uppercase font-bold text-[#1D4ED8]">1. Python ETL (Offline Fit)</div>
+              <div className="text-[13px] font-bold text-[#0F172A]">Pytest + Qodana Clean</div>
+              <p className="font-sans text-[11px] text-[#475569]">
                 Chronological 2025-H2 validation → blind 2026 holdout. Zero raw GRID files shipped in web bundles.
               </p>
             </div>
-            <div className="obsidian-stage rounded-xl border border-white/[0.08] bg-[#070A10] p-3 space-y-1">
-              <div className="text-[10px] uppercase text-[#6EE7B7]">2. Browser TypeScript Engine</div>
-              <div className="text-[13px] font-bold text-white">
+            <div className="studio-tile rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] p-3 space-y-1">
+              <div className="text-[10px] uppercase font-bold text-[#047857]">2. Browser TypeScript Engine</div>
+              <div className="text-[13px] font-bold text-[#0F172A]">
                 {parityVecs.length * 8}/{parityVecs.length * 8} Exact Ranks · ≤ 0.0005 Δp
               </div>
-              <p className="font-sans text-[11px] text-[#94A3B8]">
+              <p className="font-sans text-[11px] text-[#475569]">
                 Zero backend inference latency; identical FISTA + Residual GBDT scoring verified by Vitest &amp; 40 Playwright E2E tests.
               </p>
             </div>
-            <div className="obsidian-stage rounded-xl border border-white/[0.08] bg-[#070A10] p-3 space-y-1">
-              <div className="text-[10px] uppercase text-[#C4B5FD]">3. Pure-Stdlib MCP + Kotlin IDE</div>
-              <div className="text-[13px] font-bold text-white">Zero NumPy · Offline .zip</div>
-              <p className="font-sans text-[11px] text-[#94A3B8]">
+            <div className="studio-tile rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] p-3 space-y-1">
+              <div className="text-[10px] uppercase font-bold text-[#6D28D9]">3. Pure-Stdlib MCP + Kotlin IDE</div>
+              <div className="text-[13px] font-bold text-[#0F172A]">Zero NumPy · Offline .zip</div>
+              <p className="font-sans text-[11px] text-[#475569]">
                 10-Tool JSON-RPC 2.0 MCP server + JUnit 5 tested IntelliJ/PyCharm plugin built automatically on every CI push.
               </p>
             </div>
@@ -1178,7 +1178,7 @@ series "LCS Playoffs Bo5" {
                     title={`Turn ${tr.seq} ${tr.label}: ${tr.actualChampion} (${hit ? `Top-5 #${tr.aiRank}` : "Pivot"})`}
                     className={`tactical-btn flex flex-col items-center justify-center rounded-lg border py-1.5 font-mono text-[10px] font-bold cursor-pointer ${
                       active
-                        ? "border-white bg-white text-[#05070B]"
+                        ? "border-[#0E1014] bg-[#0E1014] text-white"
                         : revealed && hit
                           ? "border-[#10B981]/40 bg-[#10B981]/20 text-[#34D399]"
                           : revealed

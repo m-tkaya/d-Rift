@@ -182,6 +182,7 @@ export interface DraftCockpitViewProps {
   ) => void;
   onDeleteScrimIntel?: (id: string) => void;
   activeBlueprint?: Partial<Record<Role, string>> | null;
+  activeBlueprintFormat?: "bo3" | "bo5";
   onPinBlueprint?: (blueprint: Partial<Record<Role, string>>) => void;
   onClearBlueprint?: () => void;
   branches?: Partial<Record<DraftBranchId, DraftBranchSnapshot>>;
@@ -237,6 +238,7 @@ export function DraftCockpitView({
   onAddScrimIntelBatch,
   onDeleteScrimIntel,
   activeBlueprint,
+  activeBlueprintFormat = "bo5",
   onPinBlueprint,
   onClearBlueprint,
   branches: externalBranches,
@@ -942,7 +944,7 @@ export function DraftCockpitView({
               .map((s) => ({
                 ...s,
                 safeToBan: false,
-                ownComfortWarning: `Planned Game ${gameNumber} Bo5 Blueprint pick — do not self-ban`,
+                ownComfortWarning: `Planned Game ${gameNumber} ${activeBlueprintFormat === "bo3" ? "Bo3" : "Bo5"} Blueprint pick — do not self-ban`,
               })),
           ]
         : enrichedDisplayedSuggestions;
@@ -1349,6 +1351,8 @@ export function DraftCockpitView({
       computeCompWinCondition({
         ourPicks,
         oppPicks,
+        ourResolved: ourRoleRes.resolvedPicks,
+        oppResolved: oppRoleRes.resolvedPicks,
         ourRoleOverrides: activeOurRoleOverrides,
         oppRoleOverrides: activeOppRoleOverrides,
         ourTeam,
@@ -1356,7 +1360,7 @@ export function DraftCockpitView({
         model,
         locale,
       }),
-    [ourPicks, oppPicks, activeOurRoleOverrides, activeOppRoleOverrides, ourTeam, oppTeam, model, locale]
+    [ourPicks, oppPicks, ourRoleRes.resolvedPicks, oppRoleRes.resolvedPicks, activeOurRoleOverrides, activeOppRoleOverrides, ourTeam, oppTeam, model, locale]
   );
 
   const fiveAxis = useMemo(
@@ -1486,8 +1490,34 @@ export function DraftCockpitView({
   );
 
   const liveMapPressure = useMemo(
-    () => computeCrossLaneMapPressure(laneMatchups, model, ourTeam, oppTeam),
-    [laneMatchups, model, ourTeam, oppTeam]
+    () => computeCrossLaneMapPressure(laneMatchups, model, ourTeam, oppTeam, oppMapSide),
+    [laneMatchups, model, ourTeam, oppTeam, oppMapSide]
+  );
+
+  // Preserve each team's exact 5 picks & 5 bans when toggling 1st Pick <-> 2nd Pick on a
+  // complete 20/20 draft (1-to-1 bijection of FP/SP slot pairs so round-trip Blue <-> Red
+  // or FP <-> SP never teleports champions across teams or wipes manual Flex overrides!).
+  const handleToggleFirstPickSafe = useCallback(
+    (nextFp: boolean) => {
+      if (nextFp !== ourIsFirstPick && isDraftComplete) {
+        const fpBanIdx = [0, 2, 4, 13, 15];
+        const spBanIdx = [1, 3, 5, 12, 14];
+        const fpPickIdx = [6, 9, 10, 17, 18];
+        const spPickIdx = [7, 8, 11, 16, 19];
+        const nextActions = actions.slice();
+        for (let k = 0; k < 5; k++) {
+          const tmpB = nextActions[fpBanIdx[k]];
+          nextActions[fpBanIdx[k]] = nextActions[spBanIdx[k]];
+          nextActions[spBanIdx[k]] = tmpB;
+          const tmpP = nextActions[fpPickIdx[k]];
+          nextActions[fpPickIdx[k]] = nextActions[spPickIdx[k]];
+          nextActions[spPickIdx[k]] = tmpP;
+        }
+        setActions(nextActions);
+      }
+      setOurIsFirstPick(nextFp);
+    },
+    [ourIsFirstPick, isDraftComplete, actions, setActions, setOurIsFirstPick]
   );
 
   // Auto-spotlight the newest opponent pick whenever a new opponent champion locks in
@@ -2321,6 +2351,9 @@ export function DraftCockpitView({
       const cm = model.champions[champ];
       if (!cm) return null;
 
+      const waitingOpenRoleProbs = isOurTurn ? oppRoleRes.openRoleProbs : ourRoleRes.openRoleProbs;
+      const actingOpenRoleProbs = isOurTurn ? ourRoleRes.openRoleProbs : oppRoleRes.openRoleProbs;
+
       if (activeSlot.type === "ban") {
         const hit = enrichedDisplayedSuggestions.find((s) => s.champion === champ);
         if (isOurTurn && hit?.twoPly) {
@@ -2332,12 +2365,15 @@ export function DraftCockpitView({
             tone: ev >= 0.3 ? "pos" : ev <= -0.3 ? "neg" : "neutral",
           };
         }
-        // Check target team starter pool threat
-        const bestTarget = ROLES.map((r) => {
-          const pl = waitingLineup[r];
-          const p = pl?.pool?.find((e) => e.champion === champ && e.games >= 1);
-          return p ? { player: pl.player_name, wr: Math.round(p.raw_wr * 100), games: p.games } : null;
-        })
+        // Check target team starter pool threat ONLY on open opponent roles and skip 0%-WR 1-game flukes
+        const bestTarget = ROLES.filter((r) => (waitingOpenRoleProbs[r] ?? 0) >= 0.15)
+          .map((r) => {
+            const pl = waitingLineup[r];
+            const p = pl?.pool?.find(
+              (e) => e.champion === champ && (e.games >= 2 || (e.games === 1 && e.raw_wr >= 0.5))
+            );
+            return p ? { player: pl.player_name, wr: Math.round(p.raw_wr * 100), games: p.games } : null;
+          })
           .filter((x): x is NonNullable<typeof x> => x !== null)
           .sort((a, b) => b.games - a.games)[0];
         if (bestTarget) {
@@ -2347,13 +2383,14 @@ export function DraftCockpitView({
             tone: bestTarget.wr >= 55 && bestTarget.games >= 2 ? "pos" : "neutral",
           };
         }
-        // Warn if banning our own team's proven comfort pick
+        // Warn if banning our own team's proven comfort pick on an open role
         if (isOurTurn) {
-          const ownComfort = ROLES.map((r) => {
-            const pl = ourLineup[r];
-            const p = pl?.pool?.find((e) => e.champion === champ && e.games >= 3 && e.raw_wr >= 0.5);
-            return p ? { player: pl.player_name, wr: Math.round(p.raw_wr * 100), games: p.games } : null;
-          })
+          const ownComfort = ROLES.filter((r) => (ourRoleRes.openRoleProbs[r] ?? 0) >= 0.15)
+            .map((r) => {
+              const pl = ourLineup[r];
+              const p = pl?.pool?.find((e) => e.champion === champ && e.games >= 3 && e.raw_wr >= 0.5);
+              return p ? { player: pl.player_name, wr: Math.round(p.raw_wr * 100), games: p.games } : null;
+            })
             .filter((x): x is NonNullable<typeof x> => x !== null)
             .sort((a, b) => b.games - a.games)[0];
           if (ownComfort) {
@@ -2373,6 +2410,10 @@ export function DraftCockpitView({
       }
 
       // PICK TURN: compute exact marginal live Win% shift from adding (or replacing into) this slot
+      const viableChampRoles = ROLES.filter((r) => (cm.role_probs[r] ?? 0) >= 0.15);
+      const primaryRoleOpen =
+        viableChampRoles.length === 0 ||
+        viableChampRoles.some((r) => (actingOpenRoleProbs[r] ?? 0) >= 0.15);
       const replacedChamp = actions[activeIdx];
       const baseOurPicks = replacedChamp ? ourPicks.filter((c) => c !== replacedChamp) : ourPicks;
       const baseOppPicks = replacedChamp ? oppPicks.filter((c) => c !== replacedChamp) : oppPicks;
@@ -2397,21 +2438,32 @@ export function DraftCockpitView({
       });
       const deltaPct = Number(((nextEdge.projectedProb - draftEdge.projectedProb) * 100).toFixed(1));
       const tags: string[] = [];
-      if (cm.is_tank || (cm.frontline ?? 0) >= 2.5) tags.push("+Frontline");
-      else if (cm.damage === "AP" && draftEdge.compDiagnostics.ourDamageSplit.ap === 0 && isOurTurn) {
+      if (!primaryRoleOpen) {
+        tags.push("Role filled (off-role)");
+      } else if (cm.is_tank || (cm.frontline ?? 0) >= 2.5) {
+        tags.push("+Frontline");
+      } else if (cm.damage === "AP" && draftEdge.compDiagnostics.ourDamageSplit.ap === 0 && isOurTurn) {
         tags.push("+AP Threat");
       } else if ((cm.engage ?? 0) >= 2.5) {
         tags.push("+Engage");
       }
-      if (deltaPct <= -3.0 && isOurTurn) {
+      if (deltaPct <= -3.0 && isOurTurn && primaryRoleOpen) {
         tags.unshift("Off-role / Comp risk");
+      }
+      if (!primaryRoleOpen && !isOurTurn) {
+        return {
+          deltaPct,
+          label: `Off-role for ${actingTeam.team_name} (${deltaPct >= 0 ? "+" : ""}${deltaPct.toFixed(1)}% Win)`,
+          tag: "Role filled",
+          tone: "neutral",
+        };
       }
       const prefix = isOurTurn ? "If picked" : "If enemy picks";
       return {
         deltaPct,
         label: `${prefix}: ${deltaPct >= 0 ? "+" : ""}${deltaPct.toFixed(1)}% Win`,
         tag: tags[0],
-        tone: deltaPct >= 0.2 ? "pos" : deltaPct <= -0.2 ? "neg" : "neutral",
+        tone: !primaryRoleOpen ? "neg" : deltaPct >= 0.2 ? "pos" : deltaPct <= -0.2 ? "neg" : "neutral",
       };
     },
     [
@@ -2423,7 +2475,10 @@ export function DraftCockpitView({
       model,
       enrichedDisplayedSuggestions,
       isOurTurn,
+      actingTeam.team_name,
       waitingLineup,
+      ourRoleRes.openRoleProbs,
+      oppRoleRes.openRoleProbs,
       ourPicks,
       oppPicks,
       ourTeam,
@@ -2474,7 +2529,7 @@ export function DraftCockpitView({
         ourMapSide={ourMapSide}
         setOurMapSide={setOurMapSide}
         ourIsFirstPick={ourIsFirstPick}
-        setOurIsFirstPick={setOurIsFirstPick}
+        setOurIsFirstPick={handleToggleFirstPickSafe}
         gameNumber={gameNumber}
         filledCount={filledCount}
         burnedFearless={burnedFearless}
@@ -3229,7 +3284,7 @@ export function DraftCockpitView({
             <div className="flex flex-wrap items-center gap-2">
               <Layers className="h-3.5 w-3.5 text-[#60A5FA]" />
               <span className="font-semibold text-[#93C5FD]">
-                Bo5 Blueprint (Game {gameNumber})
+                {activeBlueprintFormat === "bo3" ? "Bo3" : "Bo5"} Blueprint (Game {gameNumber})
               </span>
               {!isDraftComplete && (
                 <span
@@ -3522,6 +3577,7 @@ export function DraftCockpitView({
             onCopyDraftReview={handleCopyDraftReview}
             ourTeam={ourTeam}
             oppTeam={oppTeam}
+            ourMapSide={ourMapSide}
             rankMode={aiRankMode}
             onRankModeChange={setAiRankMode}
             model={model}
@@ -3576,7 +3632,7 @@ export function DraftCockpitView({
                     className="!h-4 !w-4"
                   />
                   <span>
-                    {oppTeam.team_name} Read: <strong>{oppLockInIntel.champion}</strong> ({oppLockInIntel.verdictBadge}) ↓
+                    {oppTeam.team_name} Read: <strong>{oppLockInIntel.champion}</strong> · {oppLockInIntel.verdictBadge} ↓
                   </span>
                 </button>
               )}
@@ -3991,6 +4047,7 @@ export function DraftCockpitView({
       <TacticalBoardRead
         ourTeam={ourTeam}
         oppTeam={oppTeam}
+        ourMapSide={ourMapSide}
         laneMatchups={laneMatchups}
         bot2v2Read={bot2v2Read}
         winCondition={winCondition}

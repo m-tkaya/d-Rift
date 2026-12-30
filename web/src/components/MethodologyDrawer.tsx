@@ -214,15 +214,15 @@ export function MethodologyDrawer({
 
             <div className="h-[195px] w-full mb-4">
               <ResponsiveContainer width="100%" height={195}>
-                <BarChart data={chartData} layout="vertical" margin={{ left: 10, right: 24, top: 4, bottom: 4 }}>
+                <BarChart data={chartData} layout="vertical" margin={{ left: 4, right: 16, top: 4, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" horizontal={false} />
                   <XAxis
                     type="number"
                     domain={[0, 70]}
-                    tick={{ fill: "#8E8E99", fontSize: 11 }}
+                    tick={{ fill: "#8E8E99", fontSize: 10.5 }}
                     tickFormatter={(v) => `${v}%`}
                   />
-                  <YAxis type="category" dataKey="name" width={172} tick={{ fill: "#E4E4E7", fontSize: 11 }} />
+                  <YAxis type="category" dataKey="name" width={128} tick={{ fill: "#E4E4E7", fontSize: 10.5 }} />
                   <Tooltip
                     cursor={{ fill: "rgba(255,255,255,0.03)" }}
                     contentStyle={{
@@ -244,8 +244,13 @@ export function MethodologyDrawer({
               </ResponsiveContainer>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left font-mono text-[11.5px] tabular-nums">
+            <div className="mb-1.5 flex items-center justify-end sm:hidden">
+              <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-[#94A3B8]">
+                Swipe table horizontally →
+              </span>
+            </div>
+            <div className="overflow-x-auto -mx-1 px-1">
+              <table className="min-w-[560px] w-full text-left font-mono text-[11.5px] tabular-nums">
                 <thead className="border-b border-white/10 text-[10px] uppercase text-[#8E8E99]">
                   <tr>
                     <th className="py-2 pr-3">Policy</th>

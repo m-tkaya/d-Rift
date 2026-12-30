@@ -277,8 +277,8 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               <span
                                 title={
                                   ctr.lowSample
-                                    ? `Low pro sample (${ctr.games} games) — interpret cautiously`
-                                    : `${ctr.games} pro games`
+                                    ? `Low pro sample (${ctr.games} ${ctr.games === 1 ? "game" : "games"}) — interpret cautiously`
+                                    : `${ctr.games} pro ${ctr.games === 1 ? "game" : "games"}`
                                 }
                                 className={`font-mono text-[8.5px] tabular-nums ${
                                   ctr.lowSample
@@ -286,7 +286,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                                     : "text-[#64748B]"
                                 }`}
                               >
-                                {ctr.games} games{ctr.lowSample ? "!" : ""}
+                                {ctr.games} {ctr.games === 1 ? "game" : "games"}{ctr.lowSample ? "!" : ""}
                               </span>
                             </div>
                             <div className="break-words font-mono text-[9.5px] text-[#475569] tabular-nums">
@@ -341,7 +341,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               <>
                                 {matchedLane.directPro.eloEdgePp >= 0 ? "+" : ""}
                                 {matchedLane.directPro.eloEdgePp}
-                                <Pp /> · {matchedLane.directPro.games} games H2H
+                                <Pp /> · {matchedLane.directPro.games} {matchedLane.directPro.games === 1 ? "game" : "games"} H2H
                               </>
                             ) : (
                               matchedLane.verdictBadge
@@ -436,7 +436,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                   0–14m Jungler Plan (
                   {intel.junglerMacro.isChampionSpecific
                     ? `${intel.junglerMacro.junglerName}${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""}`
-                    : `Team Baseline${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.rosterGames} games on ${intel.junglerMacro.junglerName}`}
+                    : `Team Baseline${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.rosterGames} ${intel.junglerMacro.rosterGames === 1 ? "game" : "games"} on ${intel.junglerMacro.junglerName}`}
                   )
                 </span>
               </div>
