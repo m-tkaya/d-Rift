@@ -2715,6 +2715,8 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
 export interface CoachGuardedSuggestion extends ActionSuggestion {
   ownComfortWarning?: string;
   lockedRoleBanWarning?: boolean;
+  lowWrTrapWarning?: string;
+  fearlessBanNote?: string;
 }
 
 /**
@@ -2724,6 +2726,10 @@ export interface CoachGuardedSuggestion extends ActionSuggestion {
  * (`>=3g` and `>=50% WR`) below clean opponent-threat bans and labels them with an explicit warning.
  * In Phase 2 (`slotPhase === 2`), also demotes bans targeting roles the opponent has already locked
  * (`sum_r role_probs[r] * oppOpenRoleProbs[r] < 0.24`) below open-role bans.
+ * Also applies three pro Hard Fearless coaching overlays:
+ *  - Leave Low-WR Trap Open: demotes enemy losing volume traps (`>=3g, <=38% WR`) unless mandatory patch OP.
+ *  - Automatic Fearless Pinch (Games 2–5, `burnedCount >= 8`): elevates bans cutting an open enemy role down to 0 proven picks.
+ *  - Fearless Class Starvation (`Class Choke`, `burnedCount >= 10`): elevates bans when `<=2` meta Engage Supports, Primary Frontline, or Blind-Safe ADCs remain unburned.
  */
 export function applyCoachBanDisplayGuard(params: {
   suggestions: ActionSuggestion[];
@@ -2736,6 +2742,7 @@ export function applyCoachBanDisplayGuard(params: {
   oppPicks?: string[];
   ourResolved?: ResolvedPickRole[];
   unavailable?: Set<string>;
+  burnedCount?: number;
   slotPhase?: 1 | 2;
   skipOwnPoolProtect?: boolean;
   model?: DraftModelBundle;
@@ -2753,6 +2760,7 @@ export function applyCoachBanDisplayGuard(params: {
     oppPicks = [],
     ourResolved,
     unavailable,
+    burnedCount = 0,
     slotPhase,
     skipOwnPoolProtect = false,
     model,
@@ -2862,13 +2870,191 @@ export function applyCoachBanDisplayGuard(params: {
     return false;
   };
 
-  const poolByChamp = new Map<string, ActionSuggestion>();
+  const poolByChamp = new Map<string, CoachGuardedSuggestion>();
   for (const rec of suggestions) {
     poolByChamp.set(rec.champion, {
       ...rec,
       tags: [...rec.tags],
       factors: rec.factors ? rec.factors.map((f) => ({ ...f })) : undefined,
     });
+  }
+
+  // E. Hard Fearless Pro-Coach Ban Intelligence (Games 2–5: Auto Lane Pinch + Class Starvation)
+  // Fires strictly when prior Fearless games have burned >= 8 champions (never perturbs Game 1!).
+  const effectiveOppForFearless = oppLineup ?? oppTeam?.active_lineup;
+  if (burnedCount >= 8 && model && effectiveOppForFearless && !skipOwnPoolProtect) {
+    const blockedFearless = new Set<string>([
+      ...ourPicks,
+      ...oppPicks,
+      ...(unavailable ? Array.from(unavailable) : []),
+    ]);
+    const baseScoreF = suggestions[0]?.score ?? 3.5;
+    const baseProbF = suggestions[0]?.probability ?? 0.08;
+
+    const boostOrInjectFearless = (
+      champ: string,
+      role: Role,
+      delta: number,
+      tag: "Fearless Pinch" | "Class Choke",
+      reason: string
+    ) => {
+      if (blockedFearless.has(champ) || ownWarningByChamp.has(champ) || isClosedOppRoleBan(champ)) {
+        return;
+      }
+      const cm = model.champions[champ];
+      if (!cm) return;
+      const existing = poolByChamp.get(champ);
+      if (existing) {
+        existing.score = Number((existing.score + delta).toFixed(5));
+        existing.tags = [tag, ...existing.tags.filter((x) => x !== tag)].slice(0, 3);
+        existing.reason = reason;
+        existing.fearlessBanNote = reason;
+        if (existing.factors) {
+          existing.factors = [
+            { label: tag, value: Number(delta.toFixed(2)) },
+            ...existing.factors.filter((f) => f.label !== tag),
+          ].slice(0, 4);
+        }
+      } else {
+        poolByChamp.set(champ, {
+          champion: champ,
+          role,
+          score: Number((baseScoreF - 0.35 + delta).toFixed(5)),
+          probability: Number(Math.min(0.55, Math.max(0.06, baseProbF + (delta - 0.4) * 0.04)).toFixed(5)),
+          tags: [tag],
+          reason,
+          fearlessBanNote: reason,
+          factors: [{ label: tag, value: Number(delta.toFixed(2)) }],
+        });
+      }
+    };
+
+    // E1. Automatic Fearless Role Pinch: opponent starter has only 1..3 proven (>=3g, >=50% WR) picks left open
+    for (const r of ROLES) {
+      if (oppOpenRoleProbs && (oppOpenRoleProbs[r] ?? 0) < 0.45) continue;
+      const oppPl = effectiveOppForFearless[r];
+      if (!oppPl) continue;
+      const totalProven = oppPl.pool.filter((p) => p.games >= 3 && p.raw_wr >= 0.5);
+      if (totalProven.length < 2) continue;
+      const remProven = totalProven.filter(
+        (p) =>
+          !blockedFearless.has(p.champion) &&
+          Boolean(model.champions[p.champion]) &&
+          ((model.champions[p.champion]?.role_probs[r] ?? 0) >= 0.15 || p.games >= 4)
+      );
+      if (remProven.length < 1 || remProven.length > 3) continue;
+
+      const remPlayableCount = oppPl.pool.filter(
+        (p) => p.games >= 2 && p.raw_wr >= 0.45 && !blockedFearless.has(p.champion)
+      ).length;
+      const candidates = remProven
+        .filter((p) => !ownWarningByChamp.has(p.champion))
+        .sort((a, b) => {
+          const sa = a.games * (0.5 + a.raw_wr) + (model.champions[a.champion]?.patch_presence ?? 0) * 2.5;
+          const sb = b.games * (0.5 + b.raw_wr) + (model.champions[b.champion]?.patch_presence ?? 0) * 2.5;
+          return sb - sa;
+        });
+      const best = candidates[0];
+      if (!best) continue;
+      const delta = remProven.length === 1 ? 1.35 : remProven.length === 2 ? 0.95 : 0.55;
+      const wrPct = Math.round(best.raw_wr * 100);
+      const countLabel =
+        remProven.length === 1
+          ? "last proven"
+          : `top remaining (${remProven.length} left)`;
+      const fallbackText =
+        remPlayableCount <= 2 ? "off-meta / unproven pivot" : "thin backup pool";
+      boostOrInjectFearless(
+        best.champion,
+        r,
+        delta,
+        "Fearless Pinch",
+        `Fearless Pinch: cuts ${possessive(oppPl.player_name)} ${countLabel} ${roleLabel(r, locale)} pick (${best.wins}W–${best.games - best.wins}L, ${wrPct}%) — forces ${fallbackText}.`
+      );
+    }
+
+    // E2. Fearless Class Starvation (`Class Choke`): <= 2 unburned meta anchors remain across a critical pro class
+    if (burnedCount >= 10) {
+      const classChecks: Array<{
+        roles: Role[];
+        classLabel: string;
+        fallbackLabel: string;
+        predicate: (cm: ChampionModelEntry) => boolean;
+      }> = [
+        {
+          roles: ["support"],
+          classLabel: "Engage Support",
+          fallbackLabel: "enchanter or off-meta support",
+          predicate: (cm) =>
+            (cm.role_probs.support ?? 0) >= 0.45 && cm.engage >= 2 && cm.patch_presence >= 0.08,
+        },
+        {
+          roles: ["top", "jungle"],
+          classLabel: "Primary Frontline",
+          fallbackLabel: "tankless / fragile topside",
+          predicate: (cm) =>
+            ((cm.role_probs.top ?? 0) >= 0.4 || (cm.role_probs.jungle ?? 0) >= 0.4) &&
+            (cm.is_tank || cm.frontline >= 3) &&
+            cm.patch_presence >= 0.08,
+        },
+        {
+          roles: ["bot"],
+          classLabel: "Blind-Safe ADC",
+          fallbackLabel: "volatile / pocket ADC",
+          predicate: (cm) =>
+            (cm.role_probs.bot ?? 0) >= 0.55 && cm.blind_safety >= 0.62 && cm.patch_presence >= 0.1,
+        },
+      ];
+
+      for (const cc of classChecks) {
+        const oppNeedsRole = cc.roles.some((r) => !oppOpenRoleProbs || (oppOpenRoleProbs[r] ?? 0) >= 0.45);
+        if (!oppNeedsRole) continue;
+        // Skip if our own team still needs this role AND is critically thin (<= 2 comfort left)
+        const ourThinSameRole = cc.roles.some((r) => {
+          if (ourLockedRoles.has(r)) return false;
+          const ourPl = ourLineup[r];
+          if (!ourPl) return false;
+          const remOurs = ourPl.pool.filter(
+            (p) => p.games >= 3 && p.raw_wr >= 0.5 && !blockedFearless.has(p.champion)
+          ).length;
+          return remOurs > 0 && remOurs <= 2;
+        });
+        if (ourThinSameRole) continue;
+
+        const openClass = Object.values(model.champions).filter(
+          (cm) => !blockedFearless.has(cm.name) && cc.predicate(cm)
+        );
+        if (openClass.length < 1 || openClass.length > 2) continue;
+
+        const rankedClass = openClass
+          .filter((cm) => !ownWarningByChamp.has(cm.name))
+          .map((cm) => {
+            const targetRole =
+              cc.roles.length === 1
+                ? cc.roles[0]
+                : [...cc.roles].sort((a, b) => (cm.role_probs[b] ?? 0) - (cm.role_probs[a] ?? 0))[0];
+            const oppHit = effectiveOppForFearless[targetRole]?.pool.find((p) => p.champion === cm.name);
+            const score =
+              cm.patch_presence * 3.0 +
+              (oppHit ? Math.min(2.0, oppHit.games * 0.25 * (0.5 + oppHit.raw_wr)) : 0);
+            return { cm, targetRole, score };
+          })
+          .sort((a, b) => b.score - a.score);
+
+        const topClass = rankedClass[0];
+        if (!topClass) continue;
+        // Never overwrite an already-assigned Fearless Pinch on the exact same champion
+        if (poolByChamp.get(topClass.cm.name)?.tags.includes("Fearless Pinch")) continue;
+        const delta = openClass.length === 1 ? 1.15 : 0.75;
+        boostOrInjectFearless(
+          topClass.cm.name,
+          topClass.targetRole,
+          delta,
+          "Class Choke",
+          `Class Choke: only ${openClass.length} meta ${cc.classLabel}${openClass.length === 1 ? "" : "s"} left unburned — banning forces ${cc.fallbackLabel}.`
+        );
+      }
+    }
   }
 
   // Phase-2 Pro-Coach Tactical Ban Layer (Combo Breaker + Protect Pick):
@@ -3269,12 +3455,39 @@ export function applyCoachBanDisplayGuard(params: {
   }
 
   const cleanCalls: CoachGuardedSuggestion[] = [];
+  const demotedTrapCalls: CoachGuardedSuggestion[] = [];
   const demotedLockedRoleCalls: CoachGuardedSuggestion[] = [];
   const demotedOwnCalls: CoachGuardedSuggestion[] = [];
+
+  const effectiveOppForTrap = oppLineup ?? oppTeam?.active_lineup;
+  const detectLowWrTrap = (rec: CoachGuardedSuggestion): string | null => {
+    if (!model || !effectiveOppForTrap) return null;
+    // Never demote tactical Phase-2 overrides or Fearless Pinch / Class Choke calls
+    if (
+      rec.tags.includes("Combo Breaker") ||
+      rec.tags.includes("Protect Pick") ||
+      rec.tags.includes("Comp Deny") ||
+      rec.tags.includes("Fearless Pinch") ||
+      rec.tags.includes("Class Choke")
+    ) {
+      return null;
+    }
+    const cm = model.champions[rec.champion];
+    if (!cm) return null;
+    // Keep mandatory Tier-1 patch OPs ban-eligible regardless of one player's small-sample WR
+    if ((cm.patch_ban_rate ?? 0) >= 0.35 || (cm.patch_presence ?? 0) >= 0.5) return null;
+    const oppPl = effectiveOppForTrap[rec.role];
+    const hit = oppPl?.pool?.find((p) => p.champion === rec.champion);
+    if (!hit || hit.games < 3 || hit.raw_wr > 0.38 || hit.hot_streak) return null;
+    if (hit.avg_gd14 !== null && hit.avg_gd14 > 50) return null;
+    const wrPct = Math.round(hit.raw_wr * 100);
+    return `Leave open (trap): ${oppPl.player_name} ${hit.wins}W–${hit.games - hit.wins}L (${wrPct}% WR)`;
+  };
 
   for (const rec of poolByChamp.values()) {
     const ownWarning = ownWarningByChamp.get(rec.champion);
     const isLockedRoleBan = isClosedOppRoleBan(rec.champion);
+    const trapWarn = detectLowWrTrap(rec);
 
     if (ownWarning) {
       demotedOwnCalls.push({
@@ -3289,6 +3502,14 @@ export function applyCoachBanDisplayGuard(params: {
         safeToBan: false,
         lockedRoleBanWarning: true,
       });
+    } else if (trapWarn) {
+      demotedTrapCalls.push({
+        ...rec,
+        safeToBan: false,
+        lowWrTrapWarning: trapWarn,
+        tags: ["Trap — Leave Open", ...rec.tags.filter((x) => x !== "Trap — Leave Open")].slice(0, 3),
+        reason: `${trapWarn} · save ban for winning threats`,
+      });
     } else {
       // Clear any stale `safeToBan === false` carried over from Phase-1/role-agnostic `recommendSlotActions`
       // when this role is already locked by us or explicitly cleared (`overrideOwnWarn`) so Softmax never collapses!
@@ -3300,7 +3521,13 @@ export function applyCoachBanDisplayGuard(params: {
   }
 
   cleanCalls.sort((a, b) => b.score - a.score);
-  const ordered = [...cleanCalls, ...demotedLockedRoleCalls, ...demotedOwnCalls].slice(0, limit);
+  demotedTrapCalls.sort((a, b) => b.score - a.score);
+  const ordered = [
+    ...cleanCalls,
+    ...demotedTrapCalls,
+    ...demotedLockedRoleCalls,
+    ...demotedOwnCalls,
+  ].slice(0, limit);
   if (ordered.length === 0) return [];
 
   // Calibrated softmax renormalization with policy_temperature (replaces linear unnormalized hacks!)

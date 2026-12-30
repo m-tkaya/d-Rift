@@ -5860,4 +5860,225 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(jglOpt.isDeepPool).toBe(true);
     expect(jglOpt.whyNow).toContain("Deep pool");
   });
+
+  it("enforces Win Condition scaling-clock parity, Baron Burn 0-10 parity, Confirmed Role badge, and Hard Fearless Pinch / Trap Open / Class Choke bans", () => {
+    const readTeam = (id: string): TeamDossier =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${id}.json`), "utf-8"));
+    const lyon = readTeam("54198");
+    const g2 = readTeam("47380");
+
+    // 1. Win Condition clock vs identity parity (exact LYON vs G2 Game 2 comp: Scaling 5.5 vs 8.3)
+    const ourPicks = ["Gnar", "Sejuani", "Akali", "Lucian", "Milio"];
+    const oppPicks = ["Ambessa", "Vi", "Taliyah", "Yunara", "Nautilus"];
+    const wc = computeCompWinCondition({
+      ourPicks,
+      oppPicks,
+      ourTeam: lyon,
+      oppTeam: g2,
+      model,
+      locale: "en",
+    });
+    expect(wc.clockOwner).toBe("opp");
+    expect(wc.ourIdentity.label).toBe("5v5 Mid-Game Teamfight");
+    expect(wc.ourIdentity.spikeWindow).not.toContain("25m+ Scaling");
+    expect(wc.oppIdentity.label).toBe("Scaling Dive & Engage");
+
+    // 2. Baron / Drake Burn (5-Axis) === 20:00 Baron & Siege Zone 4 (exact same 0..10 numbers & owner!)
+    const audit = computeFiveAxisCompAudit({
+      ourPicks,
+      oppPicks,
+      ourTeam: lyon,
+      oppTeam: g2,
+      model,
+      locale: "en",
+    });
+    const ourRes = resolveTeamRolesAndFlex(ourPicks, model, lyon, lyon.active_lineup, "en");
+    const oppRes = resolveTeamRolesAndFlex(oppPicks, model, g2, g2.active_lineup, "en");
+    const laneReads = computeLaneMatchupReads({
+      ourResolved: ourRes.resolvedPicks,
+      oppResolved: oppRes.resolvedPicks,
+      ourTeam: lyon,
+      oppTeam: g2,
+      ourLineup: lyon.active_lineup,
+      oppLineup: g2.active_lineup,
+      model,
+      locale: "en",
+    });
+    const mapPressure = computeCrossLaneMapPressure(laneReads, model, lyon, g2, "red");
+    const burnStr = `Burn ${audit.combatMatrix!.ourObjBurn.toFixed(1)} vs ${audit.combatMatrix!.oppObjBurn.toFixed(1)}`;
+    expect(mapPressure.baronSiege.detail).toContain(burnStr);
+    expect(mapPressure.baronSiege.owner).toBe("opp");
+
+    // 3. OpponentLockInIntel uses CONFIRMED TOP (not misleading LOCKED TOP (100%))
+    const lockIntel = buildOpponentLockInIntel({
+      oppTeam: g2,
+      oppLineup: g2.active_lineup,
+      ourTeam: lyon,
+      ourLineup: lyon.active_lineup,
+      oppPicks,
+      oppResolved: oppRes.resolvedPicks,
+      ourOpenRoleProbs: ourRes.openRoleProbs,
+      oppOpenRoleProbs: oppRes.openRoleProbs,
+      unavailable: new Set([...ourPicks, ...oppPicks]),
+      focusedOppChamp: "Ambessa",
+      model,
+      locale: "en",
+    });
+    expect(lockIntel).not.toBeNull();
+    expect(lockIntel!.verdictBadge).toBe("CONFIRMED TOP");
+
+    // 4. Hard Fearless Auto-Pinch Ban (Game 3: enemy Top thinned down to 1 proven comfort pick left)
+    const g2TopProven = g2.active_lineup.top.pool.filter(
+      (p) => p.games >= 3 && p.raw_wr >= 0.5 && Boolean(model.champions[p.champion])
+    );
+    const keepOneTop = g2TopProven.find(
+      (p) =>
+        !lyon.active_lineup.top.pool.some(
+          (lp) => lp.champion === p.champion && lp.games >= 3 && lp.raw_wr >= 0.5
+        )
+    ) ?? g2TopProven[0];
+    const burnedForPinch = new Set<string>(
+      g2TopProven.filter((p) => p.champion !== keepOneTop.champion).map((p) => p.champion)
+    );
+    // Ensure >= 10 burned champions total (realistic Game 2/3 vault)
+    for (const filler of ["Azir", "Orianna", "Ahri", "Ryze", "Vi", "Jarvan IV", "Varus", "Ezreal", "Bard", "Lulu"]) {
+      if (filler !== keepOneTop.champion) burnedForPinch.add(filler);
+    }
+    const schedLG = build20TurnSchedule(lyon.team_id, g2.team_id);
+    const baseBansG3 = recommendSlotActions({
+      slot: schedLG[0],
+      actingTeam: lyon,
+      oppTeam: g2,
+      actingLineup: lyon.active_lineup,
+      oppLineup: g2.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: burnedForPinch,
+      comfortSlider: 50,
+      model,
+      limit: 16,
+      locale: "en",
+    });
+    const guardedPinch = applyCoachBanDisplayGuard({
+      suggestions: baseBansG3,
+      ourTeam: lyon,
+      ourLineup: lyon.active_lineup,
+      oppTeam: g2,
+      oppLineup: g2.active_lineup,
+      oppOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      unavailable: burnedForPinch,
+      burnedCount: burnedForPinch.size,
+      slotPhase: 1,
+      model,
+      locale: "en",
+      limit: 8,
+    });
+    const pinchHit = guardedPinch.find((s) => s.champion === keepOneTop.champion);
+    expect(pinchHit).toBeDefined();
+    expect(pinchHit!.tags).toContain("Fearless Pinch");
+    expect(pinchHit!.fearlessBanNote).toMatch(/Fearless Pinch:/i);
+
+    // 5. Leave Low-WR Trap Open: enemy starter's 0W-4L (0% WR) non-OP champion is demoted below clean threats
+    const syntheticOppLineup = {
+      ...g2.active_lineup,
+      mid: {
+        ...g2.active_lineup.mid,
+        pool: [
+          {
+            ...g2.active_lineup.mid.pool[0],
+            champion: "Zoe",
+            games: 4,
+            wins: 0,
+            raw_wr: 0,
+            avg_kda: 1.8,
+            avg_kp: 52,
+            avg_gd14: -320,
+            blind_p1: 2,
+            counter_p2: 2,
+            hot_streak: false,
+          },
+          ...g2.active_lineup.mid.pool.filter((p) => p.champion !== "Zoe"),
+        ],
+      },
+    };
+    const trapInput = [
+      {
+        champion: "Zoe",
+        role: "mid" as const,
+        score: 9.5,
+        probability: 0.42,
+        tags: ["Caps 4 games (0%)"],
+        reason: "high volume",
+      },
+      ...baseBansG3.filter((b) => b.champion !== "Zoe").slice(0, 6),
+    ];
+    const guardedTrap = applyCoachBanDisplayGuard({
+      suggestions: trapInput,
+      ourTeam: lyon,
+      ourLineup: lyon.active_lineup,
+      oppTeam: g2,
+      oppLineup: syntheticOppLineup,
+      oppOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      unavailable: new Set(),
+      burnedCount: 0,
+      slotPhase: 1,
+      model,
+      locale: "en",
+      limit: 6,
+    });
+    expect(guardedTrap[0].champion).not.toBe("Zoe");
+    const zoeEntry = guardedTrap.find((s) => s.champion === "Zoe");
+    if (zoeEntry) {
+      expect(zoeEntry.lowWrTrapWarning).toMatch(/Leave open \(trap\)/i);
+    }
+
+    // 6. Fearless Class Starvation (`Class Choke`): burn all meta Engage Supports except 1 -> surfaces Class Choke!
+    const allMetaEngageSups = Object.values(model.champions)
+      .filter((cm) => (cm.role_probs.support ?? 0) >= 0.45 && cm.engage >= 2 && cm.patch_presence >= 0.08)
+      .sort((a, b) => b.patch_presence - a.patch_presence);
+    const survivorEngSup = allMetaEngageSups.find(
+      (cm) =>
+        !lyon.active_lineup.support.pool.some(
+          (p) => p.champion === cm.name && p.games >= 3 && p.raw_wr >= 0.5
+        )
+    ) ?? allMetaEngageSups[allMetaEngageSups.length - 1];
+    const burnedForChoke = new Set<string>(
+      allMetaEngageSups.filter((cm) => cm.name !== survivorEngSup.name).map((cm) => cm.name)
+    );
+    for (const filler of ["Azir", "Orianna", "Ahri", "Ryze", "Vi", "Jarvan IV", "Varus", "Ezreal", "Gnar", "Renekton"]) {
+      burnedForChoke.add(filler);
+    }
+    const baseBansChoke = recommendSlotActions({
+      slot: schedLG[0],
+      actingTeam: lyon,
+      oppTeam: g2,
+      actingLineup: lyon.active_lineup,
+      oppLineup: g2.active_lineup,
+      actingPicks: [],
+      oppPicks: [],
+      unavailable: burnedForChoke,
+      comfortSlider: 50,
+      model,
+      limit: 14,
+      locale: "en",
+    });
+    const guardedChoke = applyCoachBanDisplayGuard({
+      suggestions: baseBansChoke,
+      ourTeam: lyon,
+      ourLineup: lyon.active_lineup,
+      oppTeam: g2,
+      oppLineup: g2.active_lineup,
+      oppOpenRoleProbs: { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 },
+      unavailable: burnedForChoke,
+      burnedCount: burnedForChoke.size,
+      slotPhase: 1,
+      model,
+      locale: "en",
+      limit: 10,
+    });
+    const chokeHit = guardedChoke.find((s) => s.champion === survivorEngSup.name);
+    expect(chokeHit).toBeDefined();
+    expect(chokeHit!.tags.some((tg) => tg === "Class Choke" || tg === "Fearless Pinch")).toBe(true);
+    expect(chokeHit!.fearlessBanNote).toMatch(/Class Choke:|Fearless Pinch:/i);
+  });
 });

@@ -993,10 +993,10 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     <span>{roleLabel(lane.role, locale)}</span>
                     {(lane.ourManualLock || lane.oppManualLock) && (
                       <span
-                        title="Manual Flex Override"
+                        title="Manual lane swap — click Reset Flex to restore automatic role assignment"
                         className="rounded bg-[#A78BFA]/25 px-1 text-[9px] text-[#DDD6FE]"
                       >
-                        FLEX
+                        SWAPPED
                       </span>
                     )}
                   </span>

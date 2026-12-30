@@ -583,6 +583,15 @@ export function DraftCockpitView({
     (side: "our" | "opp", champion: string, role: Role | null) => {
       const setter = side === "our" ? setOurRoleOverrides : setOppRoleOverrides;
       const roleRes = side === "our" ? ourRoleRes : oppRoleRes;
+      const picks = side === "our" ? ourPicks : oppPicks;
+      const team = side === "our" ? ourTeam : oppTeam;
+      const lineup = side === "our" ? ourLineup : oppLineup;
+      const naturalRoleByChamp = new Map<string, Role>(
+        resolveTeamRolesAndFlex(picks, model, team, lineup, locale).resolvedPicks.map((r) => [
+          r.champion,
+          r.primaryRole,
+        ])
+      );
       const currentResolved = roleRes.resolvedPicks.find((r) => r.champion === champion);
       const occupyingResolved = role
         ? roleRes.resolvedPicks.find((r) => r.champion !== champion && r.primaryRole === role)
@@ -615,6 +624,13 @@ export function DraftCockpitView({
           }
         }
         copy[champion] = role;
+        // Auto-prune overrides that return every champion to its natural auto-detected lane
+        const allMatchNatural = Object.entries(copy).every(
+          ([ch, r]) => naturalRoleByChamp.get(ch) === r
+        );
+        if (allMatchNatural) {
+          return {};
+        }
         return copy;
       });
 
@@ -622,12 +638,12 @@ export function DraftCockpitView({
         role
           ? swappedWith && prevRole
             ? `Lane Swap: ${champion} → ${roleLabel(role, locale)} ⇄ ${swappedWith} → ${roleLabel(prevRole, locale)}`
-            : `Lane Lock: ${champion} → ${roleLabel(role, locale)} (all matchups updated)`
+            : `Lane Assigned: ${champion} → ${roleLabel(role, locale)} (all matchups updated)`
           : `Lane Reset: ${champion} → Auto role`,
         { id: "flex-override", duration: 1900 }
       );
     },
-    [ourRoleRes, oppRoleRes, locale]
+    [ourRoleRes, oppRoleRes, ourPicks, oppPicks, ourTeam, oppTeam, ourLineup, oppLineup, model, locale]
   );
 
   const oppScrimIntel = useMemo(
@@ -749,6 +765,7 @@ export function DraftCockpitView({
         oppPicks,
         ourResolved: ourRoleRes.resolvedPicks,
         unavailable,
+        burnedCount: burnedSet.size,
         slotPhase: activeSlot.phase,
         model,
         locale,
@@ -829,6 +846,7 @@ export function DraftCockpitView({
         oppPicks: ourPicks,
         ourResolved: oppRoleRes.resolvedPicks,
         unavailable,
+        burnedCount: burnedSet.size,
         slotPhase: activeSlot.phase,
         skipOwnPoolProtect: true,
         model,
@@ -3500,64 +3518,6 @@ export function DraftCockpitView({
           onToggleSlotOrderMode={() =>
             setSlotOrderMode((m) => (m === "pick" ? "lane" : "pick"))
           }
-          compFooter={
-            ourPicks.length === 0 ? null : (
-              <div className="rounded-xl bg-white/[0.035] border border-white/[0.06] px-2.5 py-2 space-y-1 font-mono text-[10px] text-[#94A3B8] tabular-nums">
-                <div className="flex items-center justify-between gap-1.5">
-                  <span>
-                    AD {draftEdge.compDiagnostics.ourDamageSplit.ad} · AP{" "}
-                    {draftEdge.compDiagnostics.ourDamageSplit.ap}
-                    {(() => {
-                      const u = ourPicks.filter((c) => model.champions[c]?.damage === "UTIL").length;
-                      return u > 0 ? ` · Util ${u}` : "";
-                    })()}{" "}
-                    ·{" "}
-                    <span
-                      className={
-                        ourPicks.length >= 3 && draftEdge.compDiagnostics.ourDamageSplit.tank === 0
-                          ? "text-amber-300 font-bold"
-                          : ""
-                      }
-                    >
-                      Tank {draftEdge.compDiagnostics.ourDamageSplit.tank}
-                    </span>
-                  </span>
-                  {fiveAxis.synergyAudit?.ready && (
-                    <span className="text-white font-semibold">
-                      Syn {fiveAxis.synergyAudit.ours.score.toFixed(1)}/10
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9.5px] text-[#CBD5E1]">
-                  <span>
-                    Front{" "}
-                    <strong className="text-white">
-                      {(fiveAxis.axes.find((a) => a.key === "frontline")?.ourScore ?? 0).toFixed(1)}
-                    </strong>
-                    /10
-                  </span>
-                  <span>
-                    Eng{" "}
-                    <strong className="text-white">
-                      {(fiveAxis.axes.find((a) => a.key === "engage")?.ourScore ?? 0).toFixed(1)}
-                    </strong>
-                  </span>
-                  <span>
-                    Peel{" "}
-                    <strong className="text-white">
-                      {(fiveAxis.combatMatrix?.ourPeel ?? 0).toFixed(1)}
-                    </strong>
-                  </span>
-                  <span>
-                    CC{" "}
-                    <strong className="text-white">
-                      {(fiveAxis.combatMatrix?.ourCc ?? 0).toFixed(1)}
-                    </strong>
-                  </span>
-                </div>
-              </div>
-            )
-          }
           model={model}
           locale={locale}
         />
@@ -3703,64 +3663,6 @@ export function DraftCockpitView({
           onToggleSlotOrderMode={() =>
             setSlotOrderMode((m) => (m === "pick" ? "lane" : "pick"))
           }
-          compFooter={
-            oppPicks.length === 0 ? null : (
-              <div className="rounded-xl bg-white/[0.035] border border-white/[0.06] px-2.5 py-2 space-y-1 font-mono text-[10px] text-[#94A3B8] tabular-nums">
-                <div className="flex items-center justify-between gap-1.5">
-                  <span>
-                    AD {draftEdge.compDiagnostics.oppDamageSplit.ad} · AP{" "}
-                    {draftEdge.compDiagnostics.oppDamageSplit.ap}
-                    {(() => {
-                      const u = oppPicks.filter((c) => model.champions[c]?.damage === "UTIL").length;
-                      return u > 0 ? ` · Util ${u}` : "";
-                    })()}{" "}
-                    ·{" "}
-                    <span
-                      className={
-                        oppPicks.length >= 3 && draftEdge.compDiagnostics.oppDamageSplit.tank === 0
-                          ? "text-amber-300 font-bold"
-                          : ""
-                      }
-                    >
-                      Tank {draftEdge.compDiagnostics.oppDamageSplit.tank}
-                    </span>
-                  </span>
-                  {fiveAxis.synergyAudit?.ready && (
-                    <span className="text-white font-semibold">
-                      Syn {fiveAxis.synergyAudit.opp.score.toFixed(1)}/10
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9.5px] text-[#CBD5E1]">
-                  <span>
-                    Front{" "}
-                    <strong className="text-white">
-                      {(fiveAxis.axes.find((a) => a.key === "frontline")?.oppScore ?? 0).toFixed(1)}
-                    </strong>
-                    /10
-                  </span>
-                  <span>
-                    Eng{" "}
-                    <strong className="text-white">
-                      {(fiveAxis.axes.find((a) => a.key === "engage")?.oppScore ?? 0).toFixed(1)}
-                    </strong>
-                  </span>
-                  <span>
-                    Peel{" "}
-                    <strong className="text-white">
-                      {(fiveAxis.combatMatrix?.oppPeel ?? 0).toFixed(1)}
-                    </strong>
-                  </span>
-                  <span>
-                    CC{" "}
-                    <strong className="text-white">
-                      {(fiveAxis.combatMatrix?.oppCc ?? 0).toFixed(1)}
-                    </strong>
-                  </span>
-                </div>
-              </div>
-            )
-          }
           model={model}
           locale={locale}
         />
@@ -3845,7 +3747,7 @@ export function DraftCockpitView({
                   <Compass className="h-3 w-3 shrink-0" />
                   <span>
                     {isLockedJgl
-                      ? `Live Macro · ${liveMacro.conditionedOnJungler} Locked (${oppMapSide === "blue" ? "Blue" : "Red"}, ${liveMacro.junglerSampleN} games)`
+                      ? `Live Macro · ${liveMacro.conditionedOnJungler} (${oppMapSide === "blue" ? "Blue" : "Red"}, ${liveMacro.junglerSampleN} ${liveMacro.junglerSampleN === 1 ? "game" : "games"}${liveMacro.junglerSampleN <= 4 ? " blended" : ""})`
                       : hasLiveBoard || hasAnyPicks
                         ? `Live Macro · Live Draft Read (${oppTeam.team_name} ${oppMapSide === "blue" ? "Blue" : "Red"})`
                         : `Live Macro · Pre-Draft (${oppTeam.team_name} ${oppMapSide === "blue" ? "Blue" : "Red"})`}
@@ -3907,7 +3809,7 @@ export function DraftCockpitView({
                   <span className={`font-mono text-[9.5px] font-bold uppercase tracking-wider ${mutedCls}`}>
                     {liveMacro.draftGankRead?.status === "pivots_from_hist"
                       ? `Draft Shift → ${gankLaneLabel}`
-                      : "0–4m Jungle Path"}
+                      : "0–4m Clear & 1st Gank"}
                   </span>
                   <span
                     className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${

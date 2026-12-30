@@ -209,7 +209,9 @@ function buildPlainCoachSentences(params: {
       return "";
     };
 
-    if (denialCard && (denialCard.with_n ?? 0) >= 3 && (denialCard.with_wr ?? 0) >= 0.5) {
+    if (rec.fearlessBanNote) {
+      sentences.push(rec.fearlessBanNote);
+    } else if (denialCard && (denialCard.with_n ?? 0) >= 3 && (denialCard.with_wr ?? 0) >= 0.5) {
       const k = denialCard.with_k ?? 0;
       const n = denialCard.with_n ?? 0;
       const wr = Math.round((denialCard.with_wr ?? 0) * 100);
@@ -963,6 +965,35 @@ export const AiCallCard = memo(function AiCallCard({
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#FB7185]/45 bg-[#E11D48]/22 px-2 py-0.5 text-[10px] font-bold text-[#FECDD3]">
                   <ShieldAlert className="h-3 w-3 text-[#FB7185]" />
                   <span>{topRec.compGuardWarning}</span>
+                </span>
+              )}
+              {isBanTurn && topRec.tags.includes("Fearless Pinch") && (
+                <span
+                  data-testid="fearless-pinch-ban-badge"
+                  title={topRec.fearlessBanNote ?? topRec.reason}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/50 bg-[#D97706]/25 px-2 py-0.5 text-[10px] font-bold text-[#FDE68A]"
+                >
+                  <Sparkles className="h-3 w-3 text-[#FBBF24]" />
+                  <span>Fearless Pinch</span>
+                </span>
+              )}
+              {isBanTurn && topRec.tags.includes("Class Choke") && (
+                <span
+                  data-testid="class-choke-ban-badge"
+                  title={topRec.fearlessBanNote ?? topRec.reason}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/50 bg-[#7C3AED]/25 px-2 py-0.5 text-[10px] font-bold text-[#EDE9FE]"
+                >
+                  <Crosshair className="h-3 w-3 text-[#C4B5FD]" />
+                  <span>Class Choke</span>
+                </span>
+              )}
+              {isBanTurn && topRec.lowWrTrapWarning && (
+                <span
+                  title={topRec.lowWrTrapWarning}
+                  className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/18 px-2 py-0.5 text-[10px] font-bold text-amber-200"
+                >
+                  <AlertTriangle className="h-3 w-3 text-amber-300" />
+                  <span>Trap — Leave Open</span>
                 </span>
               )}
               {isBanTurn && topRec.tags.includes("Comp Deny") && (

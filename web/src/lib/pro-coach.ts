@@ -1305,16 +1305,24 @@ export function computeCrossLaneMapPressure(
   const ourTanks = ourAllM.filter((m) => isTruePrimaryTank(m)).length;
   const oppTanks = oppAllM.filter((m) => isTruePrimaryTank(m)).length;
 
+  const ourSiege10 = Number(Math.min(10, (ourSiege / 18) * 10).toFixed(1));
+  const oppSiege10 = Number(Math.min(10, (oppSiege / 18) * 10).toFixed(1));
+  const ourZone10 = Number(Math.min(10, (ourZone / 16) * 10).toFixed(1));
+  const oppZone10 = Number(Math.min(10, (oppZone / 16) * 10).toFixed(1));
+  // Single Source of Truth with 5-Axis "Baron / Drake Burn" (exact same 0..10 scale -> zero UI contradiction!)
+  const ourBurn10 = computeObjectiveBurn10(ourAllM);
+  const oppBurn10 = computeObjectiveBurn10(oppAllM);
+
   const baronComposite =
-    (ourZone - oppZone) * 0.45 +
-    (ourSiege - oppSiege) * 0.25 +
-    (ourShred - oppShred) * 0.3;
+    (ourZone10 - oppZone10) * 0.4 +
+    (ourSiege10 - oppSiege10) * 0.25 +
+    (ourBurn10 - oppBurn10) * 0.35;
   const baronOwner: "ours" | "opp" | "even" =
     ourAllM.length < 3 || oppAllM.length < 3
       ? "even"
-      : baronComposite >= 1.8
+      : baronComposite >= 1.0
         ? "ours"
-        : baronComposite <= -1.8
+        : baronComposite <= -1.0
           ? "opp"
           : "even";
 
@@ -1324,16 +1332,15 @@ export function computeCrossLaneMapPressure(
     ? { label: "Low Tank-Shred", tone: "opp" as const }
     : oppLowShredVsTanks
       ? { label: "Tank Wall Edge", tone: "our" as const }
-      : ourSiege - oppSiege >= 4.0
-        ? { label: "Siege Edge", tone: "our" as const }
-        : oppSiege - ourSiege >= 4.0
-          ? { label: "Opp Siege Threat", tone: "opp" as const }
-          : null;
-
-  const ourSiege10 = Number(Math.min(10, (ourSiege / 18) * 10).toFixed(1));
-  const oppSiege10 = Number(Math.min(10, (oppSiege / 18) * 10).toFixed(1));
-  const ourZone10 = Number(Math.min(10, (ourZone / 16) * 10).toFixed(1));
-  const oppZone10 = Number(Math.min(10, (oppZone / 16) * 10).toFixed(1));
+      : ourBurn10 - oppBurn10 >= 2.5
+        ? { label: "Fast Baron Burn", tone: "our" as const }
+        : oppBurn10 - ourBurn10 >= 2.5
+          ? { label: "Opp Baron Burn", tone: "opp" as const }
+          : ourSiege - oppSiege >= 4.0
+            ? { label: "Siege Edge", tone: "our" as const }
+            : oppSiege - ourSiege >= 4.0
+              ? { label: "Opp Siege Threat", tone: "opp" as const }
+              : null;
 
   const baronSiege: CrossLaneMapPressureSide = {
     key: "baron_siege",
@@ -1344,19 +1351,19 @@ export function computeCrossLaneMapPressure(
       baronOwner === "ours"
         ? "Baron & Pit Control"
         : baronOwner === "opp"
-          ? "Opp Pit / Siege Edge"
+          ? "Opp Baron / Pit Edge"
           : "Even Mid-Late Macro",
     diveTag: baronDiveTag,
     detail:
       ourAllM.length >= 3 && oppAllM.length >= 3
-        ? `Shred ${ourShred} vs ${oppShred} · Siege ${ourSiege10.toFixed(1)} vs ${oppSiege10.toFixed(1)} · Split ${ourSplit} vs ${oppSplit}`
+        ? `Burn ${ourBurn10.toFixed(1)} vs ${oppBurn10.toFixed(1)} · Siege ${ourSiege10.toFixed(1)} vs ${oppSiege10.toFixed(1)} · Split ${ourSplit} vs ${oppSplit}`
         : "Activates at 3+ picks per side",
     metrics: [
       {
-        label: "Tank-Shred & Obj DPS",
-        ours: `${ourShred} (vs ${oppTanks} tank${oppTanks === 1 ? "" : "s"})`,
-        opp: `${oppShred} (vs ${ourTanks} tank${ourTanks === 1 ? "" : "s"})`,
-        winner: cmpWinner(ourShred, oppShred, 2),
+        label: "Baron / Drake Burn (0–10)",
+        ours: `${ourBurn10.toFixed(1)} (vs ${oppTanks} tank${oppTanks === 1 ? "" : "s"})`,
+        opp: `${oppBurn10.toFixed(1)} (vs ${ourTanks} tank${ourTanks === 1 ? "" : "s"})`,
+        winner: cmpWinner(ourBurn10, oppBurn10, 1.0),
       },
       {
         label: "Siege & Waveclear (0–10)",
@@ -1493,10 +1500,27 @@ function computeCarryWeightedScaling10(
   return Number(capped.toFixed(1));
 }
 
+function computeObjectiveBurn10(entries: ChampionModelEntry[]): number {
+  const sumObjBurn = entries.reduce(
+    (a, c) =>
+      a +
+      (OBJECTIVE_BURN_DPS.has(c.name)
+        ? 3.0
+        : (c.tank_shred ?? 1) >= 3
+          ? 2.2
+          : (c.tank_shred ?? 1) >= 2 && (c.damage === "AD" || c.damage === "AP" || c.damage === "MIX")
+            ? 1.2
+            : 0.4),
+    0
+  );
+  return Number(Math.min(10, Math.max(0, (sumObjBurn / 9.0) * 10)).toFixed(1));
+}
+
 function classifySideIdentity(
   picks: string[],
   model: DraftModelBundle,
-  _locale: Locale = "en"
+  _locale: Locale = "en",
+  roleOverrides?: Partial<Record<string, Role>>
 ): TeamCompIdentity {
   const entries = picks
     .map((ch) => model.champions[ch])
@@ -1508,6 +1532,7 @@ function classifySideIdentity(
   const avgEngage = entries.reduce((a, c) => a + c.engage, 0) / n;
   const avgFrontline = entries.reduce((a, c) => a + c.frontline, 0) / n;
   const avgPoke = entries.reduce((a, c) => a + c.range_poke, 0) / n;
+  const carryScale10 = computeCarryWeightedScaling10(picks, model, roleOverrides);
 
   const trueCarries = countTrueCarries(picks, model);
 
@@ -1553,8 +1578,14 @@ function classifySideIdentity(
 
   const labelMap: Record<CompIdentityKey, { en: string; spikeEn: string }> = {
     early_snowball: { en: "Early Snowball & Tempo", spikeEn: "0–20m Spike" },
-    hard_dive: { en: "Hard Dive & Engage", spikeEn: "14–26m Spike" },
-    front_to_back_scale: { en: "5v5 Front-to-Back Scaling", spikeEn: "25m+ Scaling" },
+    hard_dive:
+      entries.length >= 3 && carryScale10 >= 7.5
+        ? { en: "Scaling Dive & Engage", spikeEn: "2–3 Item Scale" }
+        : { en: "Hard Dive & Engage", spikeEn: "14–26m Spike" },
+    front_to_back_scale:
+      entries.length >= 3 && carryScale10 < 6.4
+        ? { en: "5v5 Mid-Game Teamfight", spikeEn: "2-Item Spike" }
+        : { en: "5v5 Front-to-Back Scaling", spikeEn: "25m+ Scaling" },
     poke_siege: { en: "Poke & Objective Siege", spikeEn: "2-Item Siege" },
     split_131: { en: "1-3-1 Side-Lane Pressure", spikeEn: "20m+ Side-Lane" },
     pick_tempo: { en: "Vision Pick & Catch", spikeEn: "14–25m Picks" },
@@ -1604,8 +1635,8 @@ export function computeCompWinCondition(params: {
     model,
     locale = "en",
   } = params;
-  const ourIdentity = classifySideIdentity(ourPicks, model, locale);
-  const oppIdentity = classifySideIdentity(oppPicks, model, locale);
+  const ourIdentity = classifySideIdentity(ourPicks, model, locale, ourRoleOverrides);
+  const oppIdentity = classifySideIdentity(oppPicks, model, locale, oppRoleOverrides);
 
   const ready = ourPicks.length >= 2 && oppPicks.length >= 2;
   const ourZeroCarry =
@@ -3107,18 +3138,7 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
     0
   );
   const sumLockdownCc = entries.reduce((a, c) => a + (c.lockdown_cc ?? c.engage), 0);
-  const sumObjBurn = entries.reduce(
-    (a, c) =>
-      a +
-      (OBJECTIVE_BURN_DPS.has(c.name)
-        ? 3.0
-        : (c.tank_shred ?? 1) >= 3
-          ? 2.2
-          : (c.tank_shred ?? 1) >= 2 && (c.damage === "AD" || c.damage === "AP" || c.damage === "MIX")
-            ? 1.2
-            : 0.4),
-    0
-  );
+  const objBurn10 = computeObjectiveBurn10(entries);
   const soloHealers = picks.filter((p) => SOLO_ANTI_HEAL_CHAMPS.has(p));
   const healers = picks.filter((p) => HEAVY_SUSTAIN_CHAMPS.has(p));
   const shielders = picks.filter((p) => HEAVY_SHIELD_CHAMPS.has(p));
@@ -3151,7 +3171,7 @@ function summarizeCompMetrics(picks: string[], model: DraftModelBundle) {
     sumLockdownCc,
     hardCc10: scale10(sumLockdownCc, 12.0),
     peel10: scale10(sumPeel, 12.0),
-    objBurn10: scale10(sumObjBurn, 9.0),
+    objBurn10,
     soloHealers,
     healers,
     shielders,
@@ -8236,7 +8256,10 @@ export function buildOpponentLockInIntel(params: {
   } else {
     verdict = "single_role_lock";
     const main = rosterMatches[0];
-    verdictBadge = `LOCKED ${main.role.toUpperCase()} (${primaryConfidencePct}%)`;
+    verdictBadge =
+      primaryConfidencePct >= 95
+        ? `CONFIRMED ${main.role.toUpperCase()}`
+        : `LIKELY ${main.role.toUpperCase()} (${primaryConfidencePct}%)`;
     verdictSummary = `${main.playerName} (${main.role.toUpperCase()}): ${main.games} ${main.games === 1 ? "game" : "games"}, ${main.wrPct}% WR${main.avgGd14 !== null ? `, avg ${main.avgGd14 >= 0 ? "+" : ""}${main.avgGd14}g @14m` : ""}${main.hotStreak ? " · Hot form" : ""}.`;
   }
 
@@ -10730,6 +10753,7 @@ export function computeSeriesGameBlueprints(params: {
       oppLineup,
       slotPhase: 1,
       unavailable: new Set(priorBurned),
+      burnedCount: priorBurned.size,
       model,
       locale,
     });
@@ -10783,6 +10807,7 @@ export function computeSeriesGameBlueprints(params: {
       oppLineup: ourLineup,
       slotPhase: 1,
       unavailable: oppBanUnavail,
+      burnedCount: priorBurned.size,
       model,
       locale,
     });

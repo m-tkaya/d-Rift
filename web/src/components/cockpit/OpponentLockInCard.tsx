@@ -3,7 +3,6 @@
 import React, { memo, useState } from "react";
 import {
   ChevronDown,
-  Compass,
   Link2,
   ShieldAlert,
   Shuffle,
@@ -423,59 +422,6 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                     No open-role high-lift 2v2 synergy threats remaining.
                   </div>
                 )}
-              </div>
-            </div>
-          )}
-
-          {/* Row C: Automatic Live 0–14m Jungler Plan Read */}
-          {intel.junglerMacro && (
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1.5 text-[11px]">
-              <div className="inline-flex min-w-0 flex-wrap items-center gap-1 font-bold text-[#1D4ED8]">
-                <Compass className="h-3.5 w-3.5 shrink-0" />
-                <span className="break-words">
-                  0–14m Jungler Plan (
-                  {intel.junglerMacro.isChampionSpecific
-                    ? `${intel.junglerMacro.junglerName}${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""}`
-                    : `Team Baseline${intel.junglerMacro.sampleN > 0 ? ` · n=${intel.junglerMacro.sampleN}` : ""} · ${intel.junglerMacro.rosterGames} ${intel.junglerMacro.rosterGames === 1 ? "game" : "games"} on ${intel.junglerMacro.junglerName}`}
-                  )
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10.5px] text-[#334155] tabular-nums">
-                <span>
-                  Top Start{" "}
-                  <strong className="text-[#0F172A]">{intel.junglerMacro.startTopPct}%</strong>
-                </span>
-                {(draftGankRead?.status === "pivots_from_hist" || intel.junglerMacro.primaryGankLane) && (
-                  <span>
-                    1st Gank{" "}
-                    {draftGankRead?.status === "pivots_from_hist" ? (
-                      <strong className="text-[#B45309]">
-                        {roleLabel(draftGankRead.targetLane, locale)} (Draft Shift
-                        {intel.junglerMacro.primaryGankLane
-                          ? ` · Hist ${roleLabel(intel.junglerMacro.primaryGankLane, locale)}`
-                          : ""}
-                        )
-                      </strong>
-                    ) : (
-                      <strong className="text-[#B45309]">
-                        {roleLabel(intel.junglerMacro.primaryGankLane!, locale)}
-                        {draftGankRead?.status === "confirms_hist" ? " (Draft✓)" : ""}
-                      </strong>
-                    )}
-                  </span>
-                )}
-                <span>
-                  Grubs/Drake{" "}
-                  <strong className="text-[#1D4ED8]">
-                    {intel.junglerMacro.grubsPct}% / {intel.junglerMacro.drakePct}%
-                  </strong>
-                </span>
-                <span>
-                  Plates{" "}
-                  <strong className="text-[#0F172A]">
-                    {roleLabel(intel.junglerMacro.strongPlateLane, locale)}
-                  </strong>
-                </span>
               </div>
             </div>
           )}

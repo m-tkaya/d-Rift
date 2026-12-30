@@ -1,7 +1,7 @@
 "use client";
 
 import React, { memo, useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Ban, ChevronDown, Film, Flame, Lock, Swords, X } from "lucide-react";
+import { ArrowLeftRight, Ban, ChevronDown, Film, Flame, Swords, X } from "lucide-react";
 import { ChampAvatar, ChampSplashBackdrop } from "../ChampAvatar";
 import { OrderBadge, RoleIcon, SideBadge, TeamCrest } from "../TacticalPrimitives";
 import { Pp } from "../Term";
@@ -368,11 +368,7 @@ export const PickColumn = memo(function PickColumn({
                     : "border-white/20 bg-black/45 text-[#E2E8F0] hover:border-[#38BDF8]/70 hover:text-white"
                 }`}
               >
-                {resolved?.manualOverride ? (
-                  <Lock className="h-2.5 w-2.5" />
-                ) : (
-                  <ArrowLeftRight className="h-2.5 w-2.5 opacity-85" />
-                )}
+                <ArrowLeftRight className="h-2.5 w-2.5 opacity-85" />
                 <span>
                   {isLiveAmbiguousFlex
                     ? `FLEX ${roleLabel(displayRole, locale)}/${roleLabel(openAltFlexRoles[0], locale)}`
@@ -724,8 +720,8 @@ export const PickColumn = memo(function PickColumn({
                       <span className="truncate">Lane Swap · {ch}</span>
                       {resolved?.manualOverride && (
                         <span className="inline-flex items-center gap-0.5 text-[#6D28D9] shrink-0">
-                          <Lock className="h-2.5 w-2.5" />
-                          <span>Locked</span>
+                          <ArrowLeftRight className="h-2.5 w-2.5" />
+                          <span>Swapped</span>
                         </span>
                       )}
                     </div>
