@@ -5477,9 +5477,14 @@ export function solveOptimalBo5SpendSaveDeny(params: {
                 : ["bot", "mid"];
       let repaired = false;
       if (st.tanks === 0) {
-        // Evaluate ALL of support/top/jungle and pick the tank with the highest starter-pool games
-        // so we NEVER put Keria on 0-game Shen when Top or Jungle has an open proven starter tank!
-        let bestTank: { rr: Role; champ: string; games: number; wr: number; presence: number } | null = null;
+        // Evaluate ALL of support/top/jungle and pick the tank with the strongest winning starter track record
+        // (winning starter tanks > 0W-XL traps like 0W-4L Alistar > 0g picks!).
+        const tankRelScore = (hit: { games: number; wins: number; raw_wr: number } | undefined): number => {
+          if (!hit || hit.games === 0) return -1;
+          if (hit.wins === 0) return 0;
+          return 1 + hit.games * (0.4 + hit.raw_wr);
+        };
+        let bestTank: { rr: Role; champ: string; relScore: number; presence: number } | null = null;
         for (const rr of repairRoles) {
           const pl = ourLineupOverride?.[rr] ?? ourTeam?.active_lineup[rr];
           const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
@@ -5495,23 +5500,20 @@ export function solveOptimalBo5SpendSaveDeny(params: {
               return oppB < 0.14 && ag < 0.24;
             })
             .sort((a, b) => {
-              const ga = poolMap.get(a)?.games ?? 0;
-              const gb = poolMap.get(b)?.games ?? 0;
-              if (ga !== gb) return gb - ga;
+              const sa = tankRelScore(poolMap.get(a));
+              const sb = tankRelScore(poolMap.get(b));
+              if (Math.abs(sa - sb) > 1e-6) return sb - sa;
               return (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0);
             })[0];
           if (tankCand) {
-            const hit = poolMap.get(tankCand);
-            const games = hit?.games ?? 0;
-            const wr = hit?.raw_wr ?? 0.5;
+            const relScore = tankRelScore(poolMap.get(tankCand));
             const presence = model.champions[tankCand]?.patch_presence ?? 0;
             if (
               !bestTank ||
-              games > bestTank.games ||
-              (games === bestTank.games && wr > bestTank.wr + 0.05) ||
-              (games === bestTank.games && Math.abs(wr - bestTank.wr) <= 0.05 && presence > bestTank.presence)
+              relScore > bestTank.relScore + 1e-6 ||
+              (Math.abs(relScore - bestTank.relScore) <= 1e-6 && presence > bestTank.presence)
             ) {
-              bestTank = { rr, champ: tankCand, games, wr, presence };
+              bestTank = { rr, champ: tankCand, relScore, presence };
             }
           }
         }
@@ -5668,14 +5670,18 @@ export function solveOptimalBo5SpendSaveDeny(params: {
   }
 
   // Post-pair safety net: if Kalista fallback left any game tankless, evaluate ALL of TOP/JGL/SUP
-  // and choose the tank with the highest starter-pool games (never forcing 0-game Shen when another
-  // role has an open proven starter tank!).
+  // and choose the tank with the strongest winning starter track record (winning > 0W-XL > 0g!).
   for (let gi = 0; gi < numGames; gi++) {
     const gp = plans[gi];
     const hasTank = ROLES.some((rl) => gp.ourPicks[rl] && isTruePrimaryTank(model.champions[gp.ourPicks[rl]!]));
     if (!hasTank) {
+      const tankRelScore = (hit: { games: number; wins: number; raw_wr: number } | undefined): number => {
+        if (!hit || hit.games === 0) return -1;
+        if (hit.wins === 0) return 0;
+        return 1 + hit.games * (0.4 + hit.raw_wr);
+      };
       const repairRoles: Role[] = gp.ourPicks.bot === "Kalista" ? ["top", "jungle", "support"] : ["support", "top", "jungle"];
-      let bestChoice: { rr: Role; champ: string; games: number; wr: number; presence: number } | null = null;
+      let bestChoice: { rr: Role; champ: string; relScore: number; presence: number } | null = null;
       for (const rr of repairRoles) {
         const pl = ourLineupOverride?.[rr] ?? ourTeam?.active_lineup[rr];
         const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
@@ -5689,23 +5695,20 @@ export function solveOptimalBo5SpendSaveDeny(params: {
             return (oppP1Bans[ch] ?? 0) < 0.14 && (ourProtectMap.get(ch) ?? 0) < 0.24;
           })
           .sort((a, b) => {
-            const ga = poolMap.get(a)?.games ?? 0;
-            const gb = poolMap.get(b)?.games ?? 0;
-            if (ga !== gb) return gb - ga;
+            const sa = tankRelScore(poolMap.get(a));
+            const sb = tankRelScore(poolMap.get(b));
+            if (Math.abs(sa - sb) > 1e-6) return sb - sa;
             return (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0);
           })[0];
         if (tankCand) {
-          const hit = poolMap.get(tankCand);
-          const games = hit?.games ?? 0;
-          const wr = hit?.raw_wr ?? 0.5;
+          const relScore = tankRelScore(poolMap.get(tankCand));
           const presence = model.champions[tankCand]?.patch_presence ?? 0;
           if (
             !bestChoice ||
-            games > bestChoice.games ||
-            (games === bestChoice.games && wr > bestChoice.wr + 0.05) ||
-            (games === bestChoice.games && Math.abs(wr - bestChoice.wr) <= 0.05 && presence > bestChoice.presence)
+            relScore > bestChoice.relScore + 1e-6 ||
+            (Math.abs(relScore - bestChoice.relScore) <= 1e-6 && presence > bestChoice.presence)
           ) {
-            bestChoice = { rr, champ: tankCand, games, wr, presence };
+            bestChoice = { rr, champ: tankCand, relScore, presence };
           }
         }
       }
@@ -5753,6 +5756,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       let ap = 0;
       let tanks = 0;
       let carries = 0;
+      let frontSum = 0;
       let waveSum = 0;
       let engageMax = 0;
       let engageSum = 0;
@@ -5769,13 +5773,14 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         }
         if (isTruePrimaryTank(cm)) tanks++;
         if (isTrueCarryThreat(cm)) carries++;
+        frontSum += cm.frontline ?? 0;
         waveSum += cm.waveclear ?? cm.range_poke ?? 1;
         engageSum += cm.engage ?? 0;
         if ((cm.engage ?? 0) > engageMax) engageMax = cm.engage ?? 0;
       }
-      if (tanks < 1 || ad < 1 || ap < 1 || carries < 1 || waveSum < 5) return false;
-      // Require reliable hard engage (prevents Dr. Mundo + Soraka engage-free comps)
-      if (engageMax < 2 && engageSum < 5) return false;
+      if (tanks < 1 || frontSum < 3 || ad < 1 || ap < 1 || carries < 1 || waveSum < 5) return false;
+      // Match summarizeBo5GameComps's avgs.engage >= 0.9 (sumEngage >= 5 on 5-man comp) so 5/5 Balanced === 0 Warn!
+      if (engageSum < 5 || engageMax < 2) return false;
       // Avoid Zero-ADC Double-AP comps (if BOT is AP mage like Ziggs, MID must be AD!)
       if (
         picks.bot &&
@@ -6009,7 +6014,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
               const nextP = evalGameWinProbFor(candidatePlans, gi);
               const promotingReliability = (candTier > curTier) || !curLegal;
               const threshold =
-                curTier === 0 && candTier >= 2
+                curTier <= 1 && candTier >= 2
                   ? -0.025
                   : promotingReliability
                     ? -0.006
@@ -7454,8 +7459,8 @@ export function lintBo5Series(
         });
       }
 
-      // True tankless check (maxFront <= 2 catches 2-bruiser comps with 0 primary tank!)
-      if (trueTanks === 0 && maxFront <= 2) {
+      // True tankless / thin frontline check (aligned 1-to-1 with summarizeBo5GameComps: sumFront <= 2 OR 0 primary tanks!)
+      if (frontSum <= 2 || (trueTanks === 0 && maxFront <= 2)) {
         const pivotRole: Role =
           (["support", "top", "jungle"] as Role[]).find(
             (r) => (model.champions[gp.ourPicks[r] ?? ""]?.frontline ?? 0) <= 1
@@ -7514,7 +7519,7 @@ export function lintBo5Series(
         });
       }
 
-      if (engSum <= 3) {
+      if (engSum <= 4) {
         const pivotRole: Role =
           (["support", "jungle", "top"] as Role[]).find(
             (r) => (model.champions[gp.ourPicks[r] ?? ""]?.engage ?? 0) <= 1

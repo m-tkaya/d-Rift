@@ -634,7 +634,11 @@ export function buildOpponentBrief({
           ? `Contest ${topPick.champion} on 1st Pick (ban on 2nd Pick vs ${topPick.player})`
           : `Contest ${possessive(topPick.player)} ${topPick.champion} priority`,
         detail: isContestedFallback
-          ? `Shared priority: ${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}, while ${ourTeam.team_name} also protects it. Claim on 1st Pick or ban when picking 2nd.${topPick.picks < 8 ? " (Low sample)" : ""}`
+          ? `Shared priority: ${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}, while ${ourTeam.team_name} also protects it. ${
+              ourTeam.has_2026 === false && oppTeam.has_2026 === false
+                ? "Claim on Blue (FP1) or ban on Red (R5)."
+                : "Claim on 1st Pick or ban when picking 2nd."
+            }${topPick.picks < 8 ? " (Low sample)" : ""}`
           : `${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}. Ban it in Phase 1 unless you have a prepared lane answer.${topPick.picks < 8 ? " (Low sample)" : ""}`,
         champions: isContestedFallback ? [] : [topPick.champion],
         evidence: {
@@ -734,7 +738,11 @@ export function buildOpponentBrief({
       contestedPrimaryThreat &&
       contestedPrimaryThreat.champion &&
       protectChamps.includes(contestedPrimaryThreat.champion)
-        ? ` Contested priority: ${possessive(oppTeam.team_name)} ${contestedPrimaryThreat.player_name} is also ${contestedPrimaryThreat.with_k ?? 0}W–${Math.max(0, (contestedPrimaryThreat.with_n ?? 0) - (contestedPrimaryThreat.with_k ?? 0))}L (${Math.round((contestedPrimaryThreat.with_wr ?? 0) * 100)}%) on ${contestedPrimaryThreat.champion} — claim on 1st Pick (FP) or ban on 2nd Pick (SP).`
+        ? ` Contested priority: ${possessive(oppTeam.team_name)} ${contestedPrimaryThreat.player_name} is also ${contestedPrimaryThreat.with_k ?? 0}W–${Math.max(0, (contestedPrimaryThreat.with_n ?? 0) - (contestedPrimaryThreat.with_k ?? 0))}L (${Math.round((contestedPrimaryThreat.with_wr ?? 0) * 100)}%) on ${contestedPrimaryThreat.champion} — ${
+            ourTeam.has_2026 === false && oppTeam.has_2026 === false
+              ? "claim on Blue (FP1) or ban on Red (R5)."
+              : "claim on 1st Pick (FP) or ban on 2nd Pick (SP)."
+          }`
         : "";
 
     const topWrPct = Math.round(effectiveTopProtect.player_wr * 100);

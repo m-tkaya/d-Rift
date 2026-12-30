@@ -923,17 +923,20 @@ export function DraftCockpitView({
         : enrichedDisplayedSuggestions;
 
     if (!isOurTurn || aiRankMode !== "ev" || !baseList.some((s) => s.twoPly !== undefined)) {
-      // On Phase-2 BAN turns in Model mode:
-      // 1) Demote strongly negative-EV bans (<= -0.75% same-role counterfactual) below clean non-negative bans.
+      // On our BAN turns (Phase 1 & Phase 2) in Model mode:
+      // 1) In Phase 2, demote strongly negative-EV bans (<= -0.75% same-role counterfactual) below clean non-negative bans.
       // 2) If #1 still has negative same-role EV (<= -0.15%) and a near-tied clean Top-4 ban (within 3pp prob)
       //    delivers strongly positive EV (>= +1.2%), promote the highest-EV near-tied ban to #1!
-      if (isOurTurn && activeSlot?.type === "ban" && activeSlot.phase === 2) {
+      if (isOurTurn && activeSlot?.type === "ban") {
+        const isPhase2 = activeSlot.phase === 2;
         const cleanNonNeg = baseList.filter(
-          (s) => s.safeToBan !== false && (s.twoPly === undefined || s.twoPly.expectedDeltaPp > -0.75)
+          (s) => s.safeToBan !== false && (!isPhase2 || s.twoPly === undefined || s.twoPly.expectedDeltaPp > -0.75)
         );
-        const negEvBans = baseList.filter(
-          (s) => s.safeToBan !== false && s.twoPly !== undefined && s.twoPly.expectedDeltaPp <= -0.75
-        );
+        const negEvBans = isPhase2
+          ? baseList.filter(
+              (s) => s.safeToBan !== false && s.twoPly !== undefined && s.twoPly.expectedDeltaPp <= -0.75
+            )
+          : [];
         const unsafeBans = baseList.filter((s) => s.safeToBan === false);
         const ordered = cleanNonNeg.length > 0 ? [...cleanNonNeg, ...negEvBans, ...unsafeBans] : baseList;
         const top = ordered[0];

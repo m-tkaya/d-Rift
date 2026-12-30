@@ -29,6 +29,7 @@ import { getTeamTag, TeamCrest } from "../TacticalPrimitives";
 import { SignedPp, Term } from "../Term";
 import type { LiveRolePressure } from "@/lib/brief-engine";
 import type { DraftEdgeBreakdown } from "@/lib/draft-engine";
+import { resolveMatchupEra } from "@/lib/draft-engine";
 import type { ScrimAwareSuggestion, TurnCalibrationReceipt } from "@/lib/pro-coach";
 import { possessive, roleLabel, t } from "@/lib/i18n";
 import type {
@@ -348,6 +349,7 @@ export const Scoreboard = memo(function Scoreboard({
   const oppWinPct = Number((100 - ourWinPct).toFixed(1));
   const pregameOurPct = Number((draftEdge.pregameBaseProb * 100).toFixed(1));
   const pregameOppPct = Number((100 - pregameOurPct).toFixed(1));
+  const is2026Era = resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026;
 
   return (
     <div className="relative bento-card rounded-2xl px-3 sm:px-3.5 py-2 space-y-1.5">
@@ -370,9 +372,23 @@ export const Scoreboard = memo(function Scoreboard({
           <div className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0F4] p-0.5 border border-[#E2E5EC]">
             <button
               type="button"
+              title={
+                is2026Era
+                  ? "Toggle Blue / Red map side (2026 First Selection decouples Side from Pick Order)"
+                  : "2025 Era Ruleset: Blue Side always receives 1st Pick (toggling switches Side + Pick Order together)"
+              }
               onClick={() => {
                 const nextSide = ourMapSide === "blue" ? "red" : "blue";
                 setOurMapSide(nextSide);
+                if (!is2026Era) {
+                  const coupledFp = nextSide === "blue";
+                  setOurIsFirstPick(coupledFp);
+                  toast.info(
+                    `${ourTeam.team_name}: ${nextSide === "blue" ? "Blue Side · 1st Pick (FP)" : "Red Side · 2nd Pick (SP)"} (2025 Era)`,
+                    { id: "draft-side-order", duration: 1600 }
+                  );
+                  return;
+                }
                 toast.info(
                   `${ourTeam.team_name}: ${nextSide === "blue" ? "Blue Side" : "Red Side"} · ${ourIsFirstPick ? "1st Pick" : "2nd Pick"}`,
                   { id: "draft-side-order", duration: 1600 }
@@ -388,9 +404,23 @@ export const Scoreboard = memo(function Scoreboard({
             </button>
             <button
               type="button"
+              title={
+                is2026Era
+                  ? "Toggle 1st Pick (FP) / 2nd Pick (SP) independently from Blue/Red map side"
+                  : "2025 Era Ruleset: 1st Pick is locked to Blue Side (toggling switches Pick Order + Side together)"
+              }
               onClick={() => {
                 const nextFp = !ourIsFirstPick;
                 setOurIsFirstPick(nextFp);
+                if (!is2026Era) {
+                  const coupledSide = nextFp ? "blue" : "red";
+                  setOurMapSide(coupledSide);
+                  toast.info(
+                    `${ourTeam.team_name}: ${coupledSide === "blue" ? "Blue Side · 1st Pick (FP)" : "Red Side · 2nd Pick (SP)"} (2025 Era)`,
+                    { id: "draft-side-order", duration: 1600 }
+                  );
+                  return;
+                }
                 toast.info(
                   `${ourTeam.team_name}: ${ourMapSide === "blue" ? "Blue Side" : "Red Side"} · ${nextFp ? "1st Pick (FP)" : "2nd Pick (SP)"}`,
                   { id: "draft-side-order", duration: 1600 }

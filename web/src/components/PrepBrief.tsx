@@ -528,8 +528,14 @@ export function PrepBrief({
                   data-testid="prep-verdict-line"
                   className="text-[12.5px] sm:text-[13px] font-medium text-[#E0F2FE] leading-snug max-w-[78ch]"
                 >
-                  <span className="mr-1.5 rounded bg-[#38BDF8]/18 border border-[#38BDF8]/30 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#7DD3FC]">
-                    Verdict
+                  <span
+                    className={`mr-1.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider ${
+                      isSelfScout
+                        ? "bg-amber-500/20 border border-amber-400/40 text-amber-200"
+                        : "bg-[#38BDF8]/18 border border-[#38BDF8]/30 text-[#7DD3FC]"
+                    }`}
+                  >
+                    {isSelfScout ? "Opp Attack Plan" : "Verdict"}
                   </span>
                   {executiveVerdict}
                 </p>
