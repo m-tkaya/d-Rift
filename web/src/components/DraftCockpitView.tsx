@@ -54,12 +54,11 @@ import type {
   DraftEdgeBreakdown,
 } from "@/lib/draft-engine";
 import {
-  applyCoachFocusOverlay,
-  applyCoachPickCompGuard,
   applyScrimIntelOverlay,
   buildOpponentLockInIntel,
   buildTurnCalibrationReceipt,
   computeBot2v2MatchupRead,
+  computeCockpitHeroPipeline,
   computeCompWinCondition,
   computeCoordinatedCompPackages,
   computeCrossLaneMapPressure,
@@ -89,7 +88,6 @@ import {
 } from "@/lib/pro-coach";
 import {
   advise2026FirstSelection,
-  applyCoachBanDisplayGuard,
   auditProDraftReplay,
   build20TurnSchedule,
   chooseContextualAiMove,
@@ -97,7 +95,6 @@ import {
   computeLiveMacroPlanRead,
   detectDuoLockThreats,
   diagnoseOpponentBan,
-  enrichSuggestionsWithTwoPlyExpectimax,
   recommendSlotActions,
   resolveMatchupEra,
   resolveTeamRolesAndFlex,
@@ -145,6 +142,10 @@ export interface DraftCockpitViewProps {
   schedule: DraftTurnSlot[];
   actions: string[];
   setActions: React.Dispatch<React.SetStateAction<string[]>>;
+  ourRoleOverrides?: Partial<Record<string, Role>>;
+  setOurRoleOverrides?: React.Dispatch<React.SetStateAction<Partial<Record<string, Role>>>>;
+  oppRoleOverrides?: Partial<Record<string, Role>>;
+  setOppRoleOverrides?: React.Dispatch<React.SetStateAction<Partial<Record<string, Role>>>>;
   burnedFearless: FearlessBurnRecord[];
   priorSeriesBans: Record<string, string[]>;
   onCompleteGame: (
@@ -226,6 +227,10 @@ export function DraftCockpitView({
   schedule,
   actions,
   setActions,
+  ourRoleOverrides: externalOurRoleOverrides,
+  setOurRoleOverrides: externalSetOurRoleOverrides,
+  oppRoleOverrides: externalOppRoleOverrides,
+  setOppRoleOverrides: externalSetOppRoleOverrides,
   burnedFearless,
   priorSeriesBans,
   onCompleteGame,
@@ -269,6 +274,7 @@ export function DraftCockpitView({
   const [coachFilter, setCoachFilter] = useState<CoachGridFilter>("all");
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number | null>(null);
   const [slotOrderMode, setSlotOrderMode] = useState<"pick" | "lane">("lane");
+  const [undoStack, setUndoStack] = useState<string[][]>([]);
   const [redoStack, setRedoStack] = useState<string[][]>([]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchLockGuardUntilRef = useRef<number>(0);
@@ -302,8 +308,12 @@ export function DraftCockpitView({
   const [aiStrategy, setAiStrategy] = useState<AiOpponentStrategy>("team_dna");
   const [aiVarietySeed, setAiVarietySeed] = useState<number>(0);
   const [focusedOppChamp, setFocusedOppChamp] = useState<string | null>(null);
-  const [ourRoleOverrides, setOurRoleOverrides] = useState<Partial<Record<string, Role>>>({});
-  const [oppRoleOverrides, setOppRoleOverrides] = useState<Partial<Record<string, Role>>>({});
+  const [localOurRoleOverrides, setLocalOurRoleOverrides] = useState<Partial<Record<string, Role>>>({});
+  const [localOppRoleOverrides, setLocalOppRoleOverrides] = useState<Partial<Record<string, Role>>>({});
+  const ourRoleOverrides = externalOurRoleOverrides ?? localOurRoleOverrides;
+  const setOurRoleOverrides = externalSetOurRoleOverrides ?? setLocalOurRoleOverrides;
+  const oppRoleOverrides = externalOppRoleOverrides ?? localOppRoleOverrides;
+  const setOppRoleOverrides = externalSetOppRoleOverrides ?? setLocalOppRoleOverrides;
   const [noteScope, setNoteScope] = useState<CoachNoteScope>("team");
   const [noteTarget, setNoteTarget] = useState<string>("");
   const [noteDraftText, setNoteDraftText] = useState<string>("");
@@ -335,6 +345,7 @@ export function DraftCockpitView({
     setFocusedOppChamp(null);
     setOurRoleOverrides({});
     setOppRoleOverrides({});
+    setUndoStack([]);
     setRedoStack([]);
     setCoachFilter("all");
     if (!externalBranches) {
@@ -343,12 +354,13 @@ export function DraftCockpitView({
     }
     setCompareLeft("A");
     setCompareRight("live");
-  }, [ourTeam.team_id, oppTeam.team_id, gameNumber, externalBranches]);
+  }, [ourTeam.team_id, oppTeam.team_id, gameNumber, externalBranches, setOurRoleOverrides, setOppRoleOverrides]);
 
   useEffect(() => {
     if (activeReplayGame) {
       toast.dismiss("branch-load");
       setLastAiMove(null);
+      setUndoStack([]);
       setRedoStack([]);
       setCoachFocus("balanced");
       setAiStrategy("team_dna");
@@ -362,7 +374,7 @@ export function DraftCockpitView({
       setOppRoleOverrides({});
       setSelectedSlotIdx(null);
     }
-  }, [actions]);
+  }, [actions, setOurRoleOverrides, setOppRoleOverrides]);
 
   const nextEmptyIdx = useMemo(() => {
     const idx = actions.findIndex((a) => !a);
@@ -375,6 +387,45 @@ export function DraftCockpitView({
   const isDraftComplete = filledCount >= 20;
 
   const handleUndo = useCallback(() => {
+    const beforeSnapshot = actions.slice();
+    if (undoStack.length > 0) {
+      // Chronological Undo: unwind the actual last user action (and any immediately following AI replies)
+      let popCount = 1;
+      if (autoOpponent && !activeReplayGame && undoStack.length >= 2) {
+        const lastPrev = undoStack[undoStack.length - 1];
+        const changedIdx = beforeSnapshot.findIndex((c, i) => c !== lastPrev[i]);
+        if (changedIdx >= 0 && beforeSnapshot[changedIdx] && schedule[changedIdx]?.teamId !== ourTeam.team_id) {
+          // Walk back through consecutive AI auto-moves so Undo returns cleanly to the user's turn
+          while (popCount < undoStack.length) {
+            const curBoard = popCount === 1 ? lastPrev : undoStack[undoStack.length - popCount];
+            const prevBoard = undoStack[undoStack.length - popCount - 1];
+            const diffIdx = curBoard.findIndex((c, i) => c !== prevBoard[i]);
+            popCount++;
+            if (diffIdx >= 0 && curBoard[diffIdx] && schedule[diffIdx]?.teamId === ourTeam.team_id) {
+              break;
+            }
+          }
+        }
+      }
+      const restored = undoStack[undoStack.length - popCount];
+      const nextOpenRestored = restored.findIndex((c) => !c);
+      if (
+        autoOpponent &&
+        !activeReplayGame &&
+        nextOpenRestored >= 0 &&
+        schedule[nextOpenRestored]?.teamId !== ourTeam.team_id
+      ) {
+        // Pause AI Opponent when Undo lands on an AI-owned turn (e.g. after Swap Teams)
+        // so the AI does not immediately re-lock the undone slot.
+        onToggleAutoOpponent?.(false);
+      }
+      setUndoStack((prev) => prev.slice(0, prev.length - popCount));
+      setRedoStack((prev) => [...prev.slice(-19), beforeSnapshot]);
+      setActions(restored.slice());
+      setSelectedSlotIdx(null);
+      setLastAiMove(null);
+      return;
+    }
     const next = actions.slice();
     let lastIdx = -1;
     for (let i = next.length - 1; i >= 0; i--) {
@@ -384,7 +435,6 @@ export function DraftCockpitView({
       }
     }
     if (lastIdx === -1) return;
-    const beforeSnapshot = actions.slice();
     next[lastIdx] = "";
     if (autoOpponent && !activeReplayGame && schedule[lastIdx]?.teamId !== ourTeam.team_id) {
       for (let j = lastIdx - 1; j >= 0; j--) {
@@ -393,20 +443,30 @@ export function DraftCockpitView({
         if (schedule[j]?.teamId === ourTeam.team_id) break;
       }
     }
+    const nextOpenAfter = next.findIndex((c) => !c);
+    if (
+      autoOpponent &&
+      !activeReplayGame &&
+      nextOpenAfter >= 0 &&
+      schedule[nextOpenAfter]?.teamId !== ourTeam.team_id
+    ) {
+      onToggleAutoOpponent?.(false);
+    }
     setRedoStack((prev) => [...prev.slice(-19), beforeSnapshot]);
     setActions(next);
     setSelectedSlotIdx(null);
     setLastAiMove(null);
-  }, [actions, setActions, autoOpponent, activeReplayGame, schedule, ourTeam.team_id]);
+  }, [actions, undoStack, setActions, autoOpponent, onToggleAutoOpponent, activeReplayGame, schedule, ourTeam.team_id]);
 
   const handleRedo = useCallback(() => {
     if (redoStack.length === 0) return;
     const restored = redoStack[redoStack.length - 1];
+    setUndoStack((prev) => [...prev.slice(-29), actions.slice()]);
     setRedoStack((prev) => prev.slice(0, -1));
     setActions(restored.slice());
     setSelectedSlotIdx(null);
     setLastAiMove(null);
-  }, [redoStack, setActions]);
+  }, [redoStack, actions, setActions]);
 
   const handleClearSlot = useCallback(
     (idx: number) => {
@@ -415,7 +475,8 @@ export function DraftCockpitView({
       const beforeSnapshot = actions.slice();
       const next = actions.slice();
       next[idx] = "";
-      setRedoStack((prev) => [...prev.slice(-19), beforeSnapshot]);
+      setUndoStack((prev) => [...prev.slice(-29), beforeSnapshot]);
+      setRedoStack([]);
       setActions(next);
       setSelectedSlotIdx(idx);
       setLastAiMove(null);
@@ -663,227 +724,6 @@ export function DraftCockpitView({
   const waitingPicks = isOurTurn ? oppPicks : ourPicks;
   const actingBans = isOurTurn ? ourBans : oppBans;
 
-  const slotSuggestions: ActionSuggestion[] = useMemo(() => {
-    if (!activeSlot || isDraftComplete) return [];
-    const priorBansSet = new Set(priorSeriesBans[actingTeam.team_id] ?? []);
-    return recommendSlotActions({
-      slot: activeSlot,
-      actingTeam,
-      oppTeam: waitingTeam,
-      actingLineup,
-      oppLineup: waitingLineup,
-      actingPicks,
-      oppPicks: waitingPicks,
-      actingRoleOverrides: isOurTurn ? activeOurRoleOverrides : activeOppRoleOverrides,
-      oppRoleOverrides: isOurTurn ? activeOppRoleOverrides : activeOurRoleOverrides,
-      actingBans,
-      priorSeriesBansByActing: priorBansSet,
-      priorSeriesBansByOpp: new Set(priorSeriesBans[waitingTeam.team_id] ?? []),
-      unavailable,
-      comfortSlider,
-      gameNumber,
-      model,
-      limit: activeSlot.type === "pick" ? 24 : 32,
-      locale,
-    });
-  }, [
-    activeSlot,
-    isDraftComplete,
-    isOurTurn,
-    actingTeam,
-    waitingTeam,
-    actingLineup,
-    waitingLineup,
-    actingPicks,
-    waitingPicks,
-    activeOurRoleOverrides,
-    activeOppRoleOverrides,
-    actingBans,
-    priorSeriesBans,
-    unavailable,
-    comfortSlider,
-    gameNumber,
-    model,
-    locale,
-  ]);
-
-  // Pre-slice Focus/Scrim-overlaid pick pool so BOTH AiCallCard and Role Priority Advisor reflect Coach Focus & Scrim Intel
-  const pickBaseSuggestions: CoachFocusAwareSuggestion[] = useMemo(() => {
-    if (!activeSlot || isDraftComplete || activeSlot.type !== "pick") return [];
-    if (isOurTurn) {
-      return applyCoachFocusOverlay({
-        suggestions: slotSuggestions,
-        focus: coachFocus,
-        mode: "our_pick",
-        ourTeam,
-        oppTeam,
-        ourLineup,
-        oppLineup,
-        ourOpenRoleProbs: ourRoleRes.openRoleProbs,
-        oppOpenRoleProbs: oppRoleRes.openRoleProbs,
-        unavailable,
-        model,
-        locale,
-        limit: 24,
-      });
-    }
-    return applyScrimIntelOverlay({
-      suggestions: slotSuggestions,
-      targetTeamScrimIntel: oppScrimIntel,
-      mode: "opp_pick",
-      unavailable,
-      openRoleProbs: oppRoleRes.openRoleProbs,
-      model,
-      locale,
-      limit: 24,
-    });
-  }, [
-    activeSlot,
-    isDraftComplete,
-    isOurTurn,
-    slotSuggestions,
-    coachFocus,
-    ourTeam,
-    oppTeam,
-    ourLineup,
-    oppLineup,
-    oppScrimIntel,
-    ourRoleRes.openRoleProbs,
-    oppRoleRes.openRoleProbs,
-    unavailable,
-    model,
-    locale,
-  ]);
-
-  // Display-layer self-ban guard + Private Scrim Intel + Structured Coach Tactical Focus (zero change to backtest / parity!)
-  const displayedSuggestions: CoachFocusAwareSuggestion[] = useMemo(() => {
-    if (!activeSlot || isDraftComplete) return [];
-    if (isOurTurn && activeSlot.type === "ban") {
-      const guarded = applyCoachBanDisplayGuard({
-        suggestions: slotSuggestions,
-        ourTeam,
-        ourLineup,
-        oppTeam,
-        oppLineup,
-        oppOpenRoleProbs: oppRoleRes.openRoleProbs,
-        ourPicks,
-        oppPicks,
-        ourResolved: ourRoleRes.resolvedPicks,
-        unavailable,
-        burnedCount: burnedSet.size,
-        slotPhase: activeSlot.phase,
-        model,
-        locale,
-        limit: 10,
-      });
-      const withScrim = applyScrimIntelOverlay({
-        suggestions: guarded,
-        targetTeamScrimIntel: oppScrimIntel,
-        mode: "our_ban",
-        unavailable,
-        openRoleProbs: oppRoleRes.openRoleProbs,
-        model,
-        locale,
-        limit: 10,
-      });
-      return applyCoachFocusOverlay({
-        suggestions: withScrim,
-        focus: coachFocus,
-        mode: "our_ban",
-        ourTeam,
-        oppTeam,
-        ourLineup,
-        oppLineup,
-        ourOpenRoleProbs: ourRoleRes.openRoleProbs,
-        oppOpenRoleProbs: oppRoleRes.openRoleProbs,
-        unavailable,
-        model,
-        locale,
-        limit: 6,
-      });
-    }
-    if (isOurTurn && activeSlot.type === "pick") {
-      return applyCoachPickCompGuard({
-        suggestions: pickBaseSuggestions,
-        actingPicks: ourPicks,
-        oppPicks,
-        actingResolved: ourRoleRes.resolvedPicks,
-        actingLineup: ourLineup,
-        actingOpenRoleProbs: ourRoleRes.openRoleProbs,
-        slotPhase: activeSlot.phase,
-        unavailable,
-        comfortSlider,
-        model,
-        locale,
-        limit: 6,
-      });
-    }
-    if (!isOurTurn && activeSlot.type === "pick") {
-      return applyCoachPickCompGuard({
-        suggestions: pickBaseSuggestions,
-        actingPicks: oppPicks,
-        oppPicks: ourPicks,
-        actingResolved: oppRoleRes.resolvedPicks,
-        actingLineup: oppLineup,
-        actingOpenRoleProbs: oppRoleRes.openRoleProbs,
-        slotPhase: activeSlot.phase,
-        unavailable,
-        comfortSlider,
-        model,
-        locale,
-        limit: 6,
-      });
-    }
-    if (!isOurTurn && activeSlot.type === "ban") {
-      // Phase-1 opponent ban turns stay 100% aligned with calibrated V4.1 FISTA & Scoreboard Enemy Next Move
-      // (prevents artificial self-protect demotion from contradicting opponent SP B1 reads).
-      if (activeSlot.phase === 1) {
-        return slotSuggestions.slice(0, 6);
-      }
-      return applyCoachBanDisplayGuard({
-        suggestions: slotSuggestions,
-        ourTeam: oppTeam,
-        ourLineup: oppLineup,
-        oppTeam: ourTeam,
-        oppLineup: ourLineup,
-        oppOpenRoleProbs: ourRoleRes.openRoleProbs,
-        ourPicks: oppPicks,
-        oppPicks: ourPicks,
-        ourResolved: oppRoleRes.resolvedPicks,
-        unavailable,
-        burnedCount: burnedSet.size,
-        slotPhase: activeSlot.phase,
-        skipOwnPoolProtect: true,
-        model,
-        locale,
-        limit: 6,
-      });
-    }
-    return slotSuggestions.slice(0, 6);
-  }, [
-    activeSlot,
-    isDraftComplete,
-    isOurTurn,
-    slotSuggestions,
-    pickBaseSuggestions,
-    ourTeam,
-    oppTeam,
-    ourLineup,
-    oppLineup,
-    ourPicks,
-    oppPicks,
-    oppScrimIntel,
-    coachFocus,
-    comfortSlider,
-    unavailable,
-    ourRoleRes.resolvedPicks,
-    oppRoleRes.resolvedPicks,
-    ourRoleRes.openRoleProbs,
-    oppRoleRes.openRoleProbs,
-    model,
-    locale,
-  ]);
-
   const nextOppSlot = useMemo(() => {
     if (!isOurTurn && activeSlot && !isDraftComplete) return activeSlot;
     return schedule.slice(activeIdx + 1).find((s) => s.teamId === oppTeam.team_id);
@@ -895,196 +735,99 @@ export function DraftCockpitView({
       .find((s) => s.teamId === oppTeam.team_id && s.type === "pick");
   }, [schedule, activeIdx, oppTeam.team_id]);
 
-  // 2-Ply Expectimax + Worst-Case Enemy Reply + Bo5 Spend/Save on our displayed Top-6 calls
-  const enrichedDisplayedSuggestions: CoachFocusAwareSuggestion[] = useMemo(() => {
-    if (isDraftComplete || !isOurTurn || !activeSlot || displayedSuggestions.length === 0) {
-      return displayedSuggestions;
-    }
-    return enrichSuggestionsWithTwoPlyExpectimax({
-      suggestions: displayedSuggestions,
-      slot: activeSlot,
-      nextOppSlot,
-      nextOppPickSlot,
+  // Single Source of Truth suggestion pipeline (shared identically with Printable Stage Sheet!)
+  const {
+    slotSuggestions,
+    pickBaseSuggestions,
+    displayedSuggestions,
+    enrichedDisplayedSuggestions,
+    activeHeroSuggestions,
+  } = useMemo(
+    () =>
+      computeCockpitHeroPipeline({
+        slot: activeSlot,
+        isDraftComplete,
+        isOurTurn,
+        ourTeam,
+        oppTeam,
+        ourLineup,
+        oppLineup,
+        ourPicks,
+        oppPicks,
+        ourBans,
+        oppBans,
+        ourResolved: ourRoleRes.resolvedPicks,
+        oppResolved: oppRoleRes.resolvedPicks,
+        ourOpenRoleProbs: ourRoleRes.openRoleProbs,
+        oppOpenRoleProbs: oppRoleRes.openRoleProbs,
+        ourRoleOverrides: activeOurRoleOverrides,
+        oppRoleOverrides: activeOppRoleOverrides,
+        priorSeriesBansByOur: new Set(priorSeriesBans[ourTeam.team_id] ?? []),
+        priorSeriesBansByOpp: new Set(priorSeriesBans[oppTeam.team_id] ?? []),
+        burnedSet,
+        unavailable,
+        comfortSlider,
+        gameNumber,
+        seriesFormat,
+        ourMapSide,
+        ourIsFirstPick,
+        nextOppSlot,
+        nextOppPickSlot,
+        oppScrimIntel,
+        coachFocus,
+        activeBlueprint,
+        activeBlueprintFormat,
+        aiRankMode,
+        model,
+        locale,
+        displayLimit: 6,
+      }),
+    [
+      activeSlot,
+      isDraftComplete,
+      isOurTurn,
       ourTeam,
       oppTeam,
       ourLineup,
       oppLineup,
-      ourMapSide,
-      ourIsFirstPick,
       ourPicks,
       oppPicks,
+      ourBans,
       oppBans,
-      ourRoleOverrides: activeOurRoleOverrides,
-      oppRoleOverrides: activeOppRoleOverrides,
-      priorSeriesBansByOpp: new Set(priorSeriesBans[oppTeam.team_id] ?? []),
-      burnedFearless: burnedSet,
+      ourRoleRes.resolvedPicks,
+      oppRoleRes.resolvedPicks,
+      ourRoleRes.openRoleProbs,
+      oppRoleRes.openRoleProbs,
+      activeOurRoleOverrides,
+      activeOppRoleOverrides,
+      priorSeriesBans,
+      burnedSet,
       unavailable,
       comfortSlider,
       gameNumber,
       seriesFormat,
+      ourMapSide,
+      ourIsFirstPick,
+      nextOppSlot,
+      nextOppPickSlot,
+      oppScrimIntel,
+      coachFocus,
+      activeBlueprint,
+      activeBlueprintFormat,
+      aiRankMode,
       model,
       locale,
-      maxCandidates: 6,
-    });
-  }, [
-    isDraftComplete,
-    isOurTurn,
-    activeSlot,
-    displayedSuggestions,
-    nextOppSlot,
-    nextOppPickSlot,
-    ourTeam,
-    oppTeam,
-    ourLineup,
-    oppLineup,
-    ourMapSide,
-    ourIsFirstPick,
-    ourPicks,
-    oppPicks,
-    oppBans,
-    activeOurRoleOverrides,
-    activeOppRoleOverrides,
-    priorSeriesBans,
-    burnedSet,
-    unavailable,
-    comfortSlider,
-    gameNumber,
-    seriesFormat,
-    model,
-    locale,
-  ]);
+    ]
+  );
 
-  // Synchronize active #1 candidate across AiCallCard, 2-Ply box, Pick Steal Risk, and Turn Calibration
-  // so toggling "Best vs Reply" NEVER desyncs the 2-Ply explanation from the displayed #1 hero champion!
-  // Also protect our active Bo5/Bo3 Blueprint planned picks (for still-open roles) on our own BAN turns
-  // so launching Game 3 Live NEVER recommends banning our own planned Game 3 pick!
-  const activeHeroSuggestions: CoachFocusAwareSuggestion[] = useMemo(() => {
-    const plannedOwnChamps = new Set<string>();
-    if (isOurTurn && activeSlot?.type === "ban" && activeBlueprint) {
-      for (const r of ROLES) {
-        const ch = activeBlueprint[r];
-        if (ch && !ourPicks.includes(ch) && !unavailable.has(ch) && (ourRoleRes.openRoleProbs[r] ?? 0) >= 0.35) {
-          plannedOwnChamps.add(ch);
-        }
-      }
-    }
-    const baseList =
-      plannedOwnChamps.size > 0
-        ? [
-            ...enrichedDisplayedSuggestions.filter((s) => !plannedOwnChamps.has(s.champion)),
-            ...enrichedDisplayedSuggestions
-              .filter((s) => plannedOwnChamps.has(s.champion))
-              .map((s) => ({
-                ...s,
-                safeToBan: false,
-                ownComfortWarning: `Planned Game ${gameNumber} ${activeBlueprintFormat === "bo3" ? "Bo3" : "Bo5"} Blueprint pick — do not self-ban`,
-              })),
-          ]
-        : enrichedDisplayedSuggestions;
-
-    if (!isOurTurn || aiRankMode !== "ev" || !baseList.some((s) => s.twoPly !== undefined)) {
-      // On our BAN turns (Phase 1 & Phase 2) in Model mode:
-      // 1) In Phase 2, demote strongly negative-EV bans (<= -0.75% same-role counterfactual) below clean non-negative bans,
-      //    EXCEPT explicitly guarded tactical bans (Combo Breaker, Protect Pick, Comp Deny, Fearless Pinch, Class Choke, Scrim Intel),
-      //    because the symmetric win model zeroes duo_synergy/lane_counter/comp_structure.
-      // 2) If #1 still has negative same-role EV (<= -0.15%) and is not a protected tactical ban, and a near-tied clean Top-4 ban
-      //    (within 3pp prob) delivers strongly positive EV (>= +1.2%), promote the highest-EV near-tied ban to #1!
-      if (isOurTurn && activeSlot?.type === "ban") {
-        const isPhase2 = activeSlot.phase === 2;
-        const isProtectedTacticalBan = (s: CoachFocusAwareSuggestion): boolean =>
-          Boolean(
-            s.scrimAlert ||
-              s.fearlessBanNote ||
-              s.tags?.some(
-                (tag) =>
-                  tag === "Combo Breaker" ||
-                  tag === "Protect Pick" ||
-                  tag === "Comp Deny" ||
-                  tag === "Fearless Pinch" ||
-                  tag === "Class Choke" ||
-                  tag === "Must-Ban"
-              )
-          );
-        const cleanNonNeg = baseList.filter(
-          (s) =>
-            s.safeToBan !== false &&
-            (!isPhase2 ||
-              isProtectedTacticalBan(s) ||
-              s.twoPly === undefined ||
-              s.twoPly.expectedDeltaPp > -0.75)
-        );
-        const negEvBans = isPhase2
-          ? baseList.filter(
-              (s) =>
-                s.safeToBan !== false &&
-                !isProtectedTacticalBan(s) &&
-                s.twoPly !== undefined &&
-                s.twoPly.expectedDeltaPp <= -0.75
-            )
-          : [];
-        const unsafeBans = baseList.filter((s) => s.safeToBan === false);
-        const ordered = cleanNonNeg.length > 0 ? [...cleanNonNeg, ...negEvBans, ...unsafeBans] : baseList;
-        const top = ordered[0];
-        if (
-          top?.safeToBan !== false &&
-          !isProtectedTacticalBan(top) &&
-          top?.twoPly &&
-          top.twoPly.expectedDeltaPp <= -0.15
-        ) {
-          const topCleanWindow = cleanNonNeg.slice(1, 5);
-          const bestNearTie = topCleanWindow
-            .filter(
-              (c) =>
-                c.twoPly !== undefined &&
-                c.twoPly.expectedDeltaPp >= 1.2 &&
-                top.probability - c.probability <= 0.03
-            )
-            .sort((a, b) => (b.twoPly?.expectedDeltaPp ?? 0) - (a.twoPly?.expectedDeltaPp ?? 0))[0];
-          if (bestNearTie) {
-            return [bestNearTie, ...ordered.filter((x) => x.champion !== bestNearTie.champion)];
-          }
-        }
-        return ordered;
-      }
-      return baseList;
-    }
-    const evComposite = (s: CoachFocusAwareSuggestion): number => {
-      const ev = s.twoPly?.expectedDeltaPp ?? -999;
-      const probTerm = 0.9 * Math.log(Math.max(0.025, s.probability));
-      const guardPen =
-        s.compGuardNote && /warning|tankless|without a primary tank|0-carry/i.test(s.compGuardNote) ? 4.0 : 0;
-      const blindPen = s.volatileBlindWarning ? 1.2 : 0;
-      const planPen = plannedOwnChamps.has(s.champion) || s.safeToBan === false ? 12.0 : 0;
-      return ev + probTerm - guardPen - blindPen - planPen;
-    };
-    return [...baseList].sort(
-      (a, b) => evComposite(b) - evComposite(a) || b.probability - a.probability
-    );
-  }, [
-    isOurTurn,
-    activeSlot?.type,
-    activeBlueprint,
-    ourPicks,
-    unavailable,
-    ourRoleRes.openRoleProbs,
-    gameNumber,
-    aiRankMode,
-    enrichedDisplayedSuggestions,
-  ]);
-
-  const { oppNextPreview, aiSparringNext } = useMemo<{
-    oppNextPreview: ScrimAwareSuggestion[];
-    aiSparringNext: { champion: string; categoryLabel: string; reason: string } | null;
-  }>(() => {
-    if (!nextOppSlot || isDraftComplete) {
-      return { oppNextPreview: [], aiSparringNext: null };
-    }
+  const oppNextPreview = useMemo<ScrimAwareSuggestion[]>(() => {
+    if (!nextOppSlot || isDraftComplete) return [];
     const nextUnavailable = new Set(unavailable);
     let ourPicksAfter = ourPicks;
-    if (isOurTurn && displayedSuggestions[0]) {
-      nextUnavailable.add(displayedSuggestions[0].champion);
+    if (isOurTurn && activeHeroSuggestions[0]) {
+      nextUnavailable.add(activeHeroSuggestions[0].champion);
       if (activeSlot?.type === "pick") {
-        ourPicksAfter = [...ourPicks, displayedSuggestions[0].champion];
+        ourPicksAfter = [...ourPicks, activeHeroSuggestions[0].champion];
       }
     }
     if (!isOurTurn && activeSlot && nextOppSlot.seq === activeSlot.seq && displayedSuggestions.length > 0) {
@@ -1101,35 +844,29 @@ export function DraftCockpitView({
           limit: 12,
         });
       }
-      return {
-        oppNextPreview: currentOppPool.slice(0, 3),
-        aiSparringNext: null,
-      };
+      return currentOppPool.slice(0, 3);
     }
     const baseNext = recommendSlotActions({
-            slot: nextOppSlot,
-            actingTeam: oppTeam,
-            oppTeam: ourTeam,
-            actingLineup: oppLineup,
-            oppLineup: ourLineup,
-            actingPicks: oppPicks,
-            oppPicks: ourPicksAfter,
-            actingRoleOverrides: activeOppRoleOverrides,
-            oppRoleOverrides: activeOurRoleOverrides,
-            actingBans: oppBans,
-            priorSeriesBansByActing: new Set(priorSeriesBans[oppTeam.team_id] ?? []),
-            priorSeriesBansByOpp: new Set(priorSeriesBans[ourTeam.team_id] ?? []),
-            unavailable: nextUnavailable,
-            comfortSlider,
-            gameNumber,
-            model,
-            limit: nextOppSlot.type === "pick" ? 14 : 10,
-            locale,
-          });
+      slot: nextOppSlot,
+      actingTeam: oppTeam,
+      oppTeam: ourTeam,
+      actingLineup: oppLineup,
+      oppLineup: ourLineup,
+      actingPicks: oppPicks,
+      oppPicks: ourPicksAfter,
+      actingRoleOverrides: activeOppRoleOverrides,
+      oppRoleOverrides: activeOurRoleOverrides,
+      actingBans: oppBans,
+      priorSeriesBansByActing: new Set(priorSeriesBans[oppTeam.team_id] ?? []),
+      priorSeriesBansByOpp: new Set(priorSeriesBans[ourTeam.team_id] ?? []),
+      unavailable: nextUnavailable,
+      comfortSlider,
+      gameNumber,
+      model,
+      limit: nextOppSlot.type === "pick" ? 14 : 10,
+      locale,
+    });
 
-    // Keep Enemy Next Move Pro Forecast strictly on calibrated full-pool V4.1 FISTA
-    // (never spoiling the live 2-Ply AI sparring move ahead of time, so AI sparring feels
-    // genuinely reactive while Enemy Next Move stays on our verified 54.84% FISTA forecast!).
     let forecastPool: ScrimAwareSuggestion[] = baseNext;
     if (nextOppSlot.type === "pick" && oppScrimIntel.length > 0) {
       forecastPool = applyScrimIntelOverlay({
@@ -1143,17 +880,13 @@ export function DraftCockpitView({
         limit: 12,
       });
     }
-
-    return {
-      oppNextPreview: forecastPool.slice(0, 3),
-      aiSparringNext: null,
-    };
+    return forecastPool.slice(0, 3);
   }, [
     nextOppSlot,
     isDraftComplete,
     isOurTurn,
     activeSlot,
-    slotSuggestions,
+    activeHeroSuggestions,
     displayedSuggestions,
     oppTeam,
     ourTeam,
@@ -1167,6 +900,7 @@ export function DraftCockpitView({
     priorSeriesBans,
     unavailable,
     comfortSlider,
+    gameNumber,
     model,
     locale,
     oppScrimIntel,
@@ -1275,9 +1009,9 @@ export function DraftCockpitView({
         slot: nextOppSlot,
         gameNumber,
         validation,
-        overlayActive: Boolean(autoOpponent && !activeReplayGame && aiSparringNext),
+        overlayActive: false,
       }),
-    [nextOppSlot, gameNumber, validation, autoOpponent, activeReplayGame, aiSparringNext]
+    [nextOppSlot, gameNumber, validation]
   );
 
   const rolePriorityReport = useMemo(() => {
@@ -1561,12 +1295,12 @@ export function DraftCockpitView({
     [laneMatchups, model, ourTeam, oppTeam, oppMapSide]
   );
 
-  // Preserve each team's exact 5 picks & 5 bans when toggling 1st Pick <-> 2nd Pick on a
-  // complete 20/20 draft (1-to-1 bijection of FP/SP slot pairs so round-trip Blue <-> Red
-  // or FP <-> SP never teleports champions across teams or wipes manual Flex overrides!).
+  // Preserve each team's exact picks & bans when toggling 1st Pick <-> 2nd Pick on ANY
+  // populated draft (partial 1..19 OR complete 20/20!) so round-trip Blue <-> Red
+  // or FP <-> SP never teleports champions across teams or wipes manual Flex overrides!
   const handleToggleFirstPickSafe = useCallback(
     (nextFp: boolean) => {
-      if (nextFp !== ourIsFirstPick && isDraftComplete) {
+      if (nextFp !== ourIsFirstPick && filledCount > 0) {
         const fpBanIdx = [0, 2, 4, 13, 15];
         const spBanIdx = [1, 3, 5, 12, 14];
         const fpPickIdx = [6, 9, 10, 17, 18];
@@ -1584,7 +1318,7 @@ export function DraftCockpitView({
       }
       setOurIsFirstPick(nextFp);
     },
-    [ourIsFirstPick, isDraftComplete, actions, setActions, setOurIsFirstPick]
+    [ourIsFirstPick, filledCount, actions, setActions, setOurIsFirstPick]
   );
 
   // Auto-spotlight the newest opponent pick whenever a new opponent champion locks in
@@ -1662,6 +1396,7 @@ export function DraftCockpitView({
       if (searchText.trim().length > 0) {
         searchLockGuardUntilRef.current = Date.now() + 260;
       }
+      setUndoStack((prev) => [...prev.slice(-29), actions.slice()]);
       setRedoStack([]);
       setActions((prev) => {
         const next = prev.slice();
@@ -1672,7 +1407,7 @@ export function DraftCockpitView({
       setSelectedSlotIdx(null);
       setSearchText("");
     },
-    [unavailable, activeSlot, isDraftComplete, selectedSlotIdx, activeIdx, setActions, searchText]
+    [unavailable, activeSlot, isDraftComplete, selectedSlotIdx, activeIdx, actions, setActions, searchText]
   );
 
   const handleGridLockChampion = useCallback(
@@ -1734,6 +1469,13 @@ export function DraftCockpitView({
         );
       };
       if (isEditable(target) || isEditable(activeEl)) {
+        return;
+      }
+      // Never leak Live Draft hotkeys (/, Backspace, Ctrl+Z) behind open modal dialogs!
+      if (
+        typeof document !== "undefined" &&
+        document.querySelector('[role="dialog"][aria-modal="true"]')
+      ) {
         return;
       }
 
@@ -1820,33 +1562,29 @@ export function DraftCockpitView({
 
   useEffect(() => {
     if (!aiThinking || !activeSlot) return;
-    // Reuse already-computed `aiSparringNext` when on opponent's turn to avoid 2x chooseContextualAiMove calls!
-    const aiMove =
-      aiSparringNext && !unavailable.has(aiSparringNext.champion)
-        ? aiSparringNext
-        : chooseContextualAiMove({
-            slot: activeSlot,
-            aiTeam: oppTeam,
-            userTeam: ourTeam,
-            aiLineup: oppLineup,
-            userLineup: ourLineup,
-            aiMapSide: ourMapSide === "blue" ? "red" : "blue",
-            aiIsFirstPick: !ourIsFirstPick,
-            gameNumber,
-            aiPicks: oppPicks,
-            userPicks: ourPicks,
-            aiRoleOverrides: activeOppRoleOverrides,
-            userRoleOverrides: activeOurRoleOverrides,
-            aiBans: oppBans,
-            userBans: ourBans,
-            burnedFearless: burnedSet,
-            unavailable,
-            comfortSlider,
-            aiStrategy,
-            variationSeed: aiVarietySeed > 0 ? aiVarietySeed + gameNumber * 17 : 0,
-            model,
-            locale,
-          });
+    const aiMove = chooseContextualAiMove({
+      slot: activeSlot,
+      aiTeam: oppTeam,
+      userTeam: ourTeam,
+      aiLineup: oppLineup,
+      userLineup: ourLineup,
+      aiMapSide: ourMapSide === "blue" ? "red" : "blue",
+      aiIsFirstPick: !ourIsFirstPick,
+      gameNumber,
+      aiPicks: oppPicks,
+      userPicks: ourPicks,
+      aiRoleOverrides: activeOppRoleOverrides,
+      userRoleOverrides: activeOurRoleOverrides,
+      aiBans: oppBans,
+      userBans: ourBans,
+      burnedFearless: burnedSet,
+      unavailable,
+      comfortSlider,
+      aiStrategy,
+      variationSeed: aiVarietySeed > 0 ? aiVarietySeed + gameNumber * 17 : 0,
+      model,
+      locale,
+    });
     if (!aiMove || unavailable.has(aiMove.champion)) {
       onToggleAutoOpponent?.(false);
       toast.info("No legal AI pool move remaining — paused AI Opponent for manual pick.", {
@@ -1855,6 +1593,7 @@ export function DraftCockpitView({
       return;
     }
     const timer = window.setTimeout(() => {
+      setUndoStack((prev) => [...prev.slice(-29), actions.slice()]);
       setRedoStack([]);
       setActions((prev) => {
         if (prev[activeIdx]) return prev;
@@ -1875,9 +1614,9 @@ export function DraftCockpitView({
     return () => window.clearTimeout(timer);
   }, [
     aiThinking,
-    aiSparringNext,
     activeSlot,
     activeIdx,
+    actions,
     oppTeam,
     ourTeam,
     oppLineup,
@@ -1913,6 +1652,7 @@ export function DraftCockpitView({
       oppTeamName: oppTeam.team_name,
       playerNames: players,
       champions: champs,
+      includeAllChampions: true,
     });
   }, [coachNotes, ourTeam.team_name, oppTeam.team_name, ourLineup, oppLineup, ourPicks, oppPicks, ourBans, oppBans]);
 
@@ -1945,7 +1685,7 @@ export function DraftCockpitView({
       ourIsFirstPick,
       burnedFearless: burnedSet,
       priorSeriesBans,
-      comfortSlider,
+      comfortSlider: 50,
       model,
       locale,
     });
@@ -1960,7 +1700,6 @@ export function DraftCockpitView({
     ourIsFirstPick,
     burnedSet,
     priorSeriesBans,
-    comfortSlider,
     model,
     locale,
   ]);
@@ -2170,6 +1909,16 @@ export function DraftCockpitView({
     [compareLeft, compareRight]
   );
 
+  const handleChangeCompareRight = useCallback(
+    (next: DraftBranchId | "live") => {
+      if (next === compareLeft) {
+        setCompareLeft(compareRight);
+      }
+      setCompareRight(next);
+    },
+    [compareLeft, compareRight]
+  );
+
   const handleCloseBranchDrawer = useCallback(() => {
     setBranchDrawerOpen(false);
   }, []);
@@ -2206,6 +1955,9 @@ export function DraftCockpitView({
 
   const handleResetGameWithClock = useCallback(() => {
     setClockResetNonce((n) => n + 1);
+    setUndoStack([]);
+    setRedoStack([]);
+    setAiVarietySeed((s) => (s > 0 ? ((s + 37) % 997) + 1 : 0));
     onResetGame();
   }, [onResetGame]);
 
@@ -2612,7 +2364,6 @@ export function DraftCockpitView({
         draftEdge={draftEdge}
         oppNextSlot={nextOppSlot}
         oppNextMoves={oppNextPreview}
-        aiSparringNext={aiSparringNext}
         ourPressure={ourPressure}
         oppPressure={oppPressure}
         showcaseSeries={showcaseSeries}
@@ -2810,6 +2561,23 @@ export function DraftCockpitView({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {autoOpponent && !activeReplayGame && (
+              <button
+                type="button"
+                aria-pressed={aiVarietySeed > 0}
+                onClick={() =>
+                  setAiVarietySeed((prev) => (prev > 0 ? 0 : ((Date.now() % 997) + 1)))
+                }
+                title="Switch between deterministic sparring (exact repeatable opponent) and realistic near-tie draft variety across games."
+                className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold cursor-pointer ${
+                  aiVarietySeed > 0
+                    ? "border-emerald-400/50 bg-emerald-500/18 text-emerald-200"
+                    : "border-white/[0.1] bg-white/[0.05] text-[#CBD5E1] hover:bg-white/12"
+                }`}
+              >
+                {aiVarietySeed > 0 ? "Variety: Realistic" : "Variety: Fixed"}
+              </button>
+            )}
             {autoOpponent && !activeReplayGame && onOpenTeamPicker && (
               <button
                 type="button"
@@ -3486,7 +3254,7 @@ export function DraftCockpitView({
           compareLeft={compareLeft}
           compareRight={compareRight}
           onChangeCompareLeft={handleChangeCompareLeft}
-          onChangeCompareRight={setCompareRight}
+          onChangeCompareRight={handleChangeCompareRight}
           liveBoard={liveBoardSummary}
           schedule={schedule}
           onClose={handleCloseBranchDrawer}

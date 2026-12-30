@@ -265,8 +265,14 @@ class DriftReplaceChampionIntention(
 
         if (toAppend.isNotEmpty()) {
             val lineEnd = gameLine.textRange.endOffset
-            val suffix = toAppend.joinToString("") { (r, ch) -> " | ${shortRoleAlias(r)} $ch" }
-            document.insertString(lineEnd, suffix)
+            val hasExistingPicks = gameLine.rolePicks.isNotEmpty()
+            val formatted = toAppend.joinToString(" | ") { (r, ch) -> "${shortRoleAlias(r)} $ch" }
+            val prefix = when {
+                hasExistingPicks -> " | "
+                gameLine.text.endsWith(" ") -> ""
+                else -> " "
+            }
+            document.insertString(lineEnd, prefix + formatted)
         }
         for ((range, replacement) in replacements) {
             document.replaceString(range.startOffset, range.endOffset, replacement)

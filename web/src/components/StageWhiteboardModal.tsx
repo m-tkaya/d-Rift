@@ -44,6 +44,7 @@ import type {
   Locale,
   PlayerProfile,
   Role,
+  SeriesFormat,
   TeamDossier,
 } from "@/lib/types";
 
@@ -58,7 +59,9 @@ interface StageWhiteboardModalProps {
   burnedFearless?: Set<string>;
   bannedChamps?: Set<string>;
   rofsSelector?: "us" | "opp";
+  seriesFormat?: SeriesFormat;
   bo5Plans: Bo5GamePlan[];
+  bo3Plans?: Bo5GamePlan[];
   scrimIntel: ScrimIntelEntry[];
   coachNotes: CoachNote[];
   stageRules: StageRule[];
@@ -88,7 +91,9 @@ export function StageWhiteboardModal({
   burnedFearless,
   bannedChamps,
   rofsSelector = "us",
+  seriesFormat = "bo5",
   bo5Plans,
+  bo3Plans,
   scrimIntel,
   coachNotes,
   stageRules,
@@ -224,7 +229,9 @@ export function StageWhiteboardModal({
       ourTeamName: ourTeam.team_name,
       oppTeamId: oppTeam.team_id,
       oppTeamName: oppTeam.team_name,
+      format: seriesFormat,
       bo5Plans,
+      ...(bo3Plans && bo3Plans.length === 3 ? { bo3Plans } : {}),
       scrimIntel: oppScrimIntel,
       coachNotes,
       stageRules: customMatchupRules,
@@ -395,12 +402,14 @@ export function StageWhiteboardModal({
               </div>
               <div className="space-y-1.5">
                 {oppScrimIntel.slice(0, 2).map((si) => {
+                  const isBurnedNow = burnedFearless?.has(si.champion) ?? false;
                   const isBannedNow = bannedChamps?.has(si.champion) ?? false;
+                  const isOutNow = isBurnedNow || isBannedNow;
                   return (
                   <div
                     key={si.id}
                     className={`flex items-center justify-between gap-2 rounded-xl border border-[#A78BFA]/35 bg-[#A78BFA]/12 px-2.5 py-1.5 ${
-                      isBannedNow ? "opacity-65" : ""
+                      isOutNow ? "opacity-65" : ""
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -411,7 +420,7 @@ export function StageWhiteboardModal({
                         banned
                       />
                       <div className="min-w-0">
-                        <div className={`truncate text-[12px] font-semibold text-white ${isBannedNow ? "line-through" : ""}`}>
+                        <div className={`truncate text-[12px] font-semibold text-white ${isOutNow ? "line-through" : ""}`}>
                           {si.champion}
                         </div>
                         <div className="truncate text-[10px] text-[#DDD6FE]">
@@ -420,7 +429,7 @@ export function StageWhiteboardModal({
                       </div>
                     </div>
                     <span className="rounded bg-[#F43F5E]/30 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-white shrink-0">
-                      {isBannedNow ? "BANNED" : si.threat === "must_ban" ? "BAN" : "WATCH"}
+                      {isBurnedNow ? "BURNED" : isBannedNow ? "BANNED" : si.threat === "must_ban" ? "BAN" : "WATCH"}
                     </span>
                   </div>
                   );
@@ -431,12 +440,14 @@ export function StageWhiteboardModal({
                   </p>
                 )}
                 {priorityBans.map((c) => {
+                  const isBurnedNow = c.champion ? (burnedFearless?.has(c.champion) ?? false) : false;
                   const isBannedNow = c.champion ? (bannedChamps?.has(c.champion) ?? false) : false;
+                  const isOutNow = isBurnedNow || isBannedNow;
                   return (
                   <div
                     key={`${c.champion}-${c.player_name}`}
                     className={`flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5 ${
-                      isBannedNow ? "opacity-65" : ""
+                      isOutNow ? "opacity-65" : ""
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -447,7 +458,7 @@ export function StageWhiteboardModal({
                         banned
                       />
                       <div className="min-w-0">
-                        <div className={`truncate text-[12px] font-semibold text-white ${isBannedNow ? "line-through" : ""}`}>
+                        <div className={`truncate text-[12px] font-semibold text-white ${isOutNow ? "line-through" : ""}`}>
                           {c.champion}
                         </div>
                         <div className="truncate text-[10px] text-[#94A3B8]">
@@ -456,11 +467,15 @@ export function StageWhiteboardModal({
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {isBannedNow && (
+                      {isBurnedNow ? (
+                        <span className="rounded border border-amber-400/45 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200">
+                          BURNED
+                        </span>
+                      ) : isBannedNow ? (
                         <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FDA4AF]">
                           BANNED
                         </span>
-                      )}
+                      ) : null}
                       <span
                         title="Overall active-era pro record on this champion"
                         className="font-mono text-[10.5px] font-semibold text-[#FDA4AF] tabular-nums cursor-help"
@@ -487,12 +502,14 @@ export function StageWhiteboardModal({
                   </p>
                 )}
                 {protectPicks.map((p) => {
+                  const isBurnedNow = burnedFearless?.has(p.champion) ?? false;
                   const isBannedNow = bannedChamps?.has(p.champion) ?? false;
+                  const isOutNow = isBurnedNow || isBannedNow;
                   return (
                   <div
                     key={`${p.champion}-${p.player_name}`}
                     className={`flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5 ${
-                      isBannedNow ? "opacity-65" : ""
+                      isOutNow ? "opacity-65" : ""
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -500,10 +517,10 @@ export function StageWhiteboardModal({
                         name={p.champion}
                         ddKey={model.champions[p.champion]?.dd_key}
                         size="xs"
-                        banned={isBannedNow}
+                        banned={isOutNow}
                       />
                       <div className="min-w-0">
-                        <div className={`truncate text-[12px] font-semibold text-white ${isBannedNow ? "line-through" : ""}`}>
+                        <div className={`truncate text-[12px] font-semibold text-white ${isOutNow ? "line-through" : ""}`}>
                           {p.champion}
                         </div>
                         <div className="truncate text-[10px] text-[#94A3B8]">
@@ -512,11 +529,15 @@ export function StageWhiteboardModal({
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {isBannedNow && (
+                      {isBurnedNow ? (
+                        <span className="rounded border border-amber-400/45 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200">
+                          BURNED
+                        </span>
+                      ) : isBannedNow ? (
                         <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FDA4AF]">
                           BANNED
                         </span>
-                      )}
+                      ) : null}
                       <span className="font-mono text-[10.5px] font-semibold text-[#7DD3FC] tabular-nums">
                         {Math.round(p.ban_against_rate * 100)}% ban
                       </span>
@@ -540,12 +561,14 @@ export function StageWhiteboardModal({
               ) : (
                 <div className="space-y-1.5">
                   {contestedPicks.slice(0, 4).map((cp) => {
+                    const isBurnedNow = burnedFearless?.has(cp.champion) ?? false;
                     const isBannedNow = bannedChamps?.has(cp.champion) ?? false;
+                    const isOutNow = isBurnedNow || isBannedNow;
                     return (
                     <div
                       key={`${cp.role}-${cp.champion}`}
                       className={`flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5 ${
-                        isBannedNow ? "opacity-65" : ""
+                        isOutNow ? "opacity-65" : ""
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
@@ -553,7 +576,7 @@ export function StageWhiteboardModal({
                           name={cp.champion}
                           ddKey={model.champions[cp.champion]?.dd_key}
                           size="xs"
-                          banned={isBannedNow}
+                          banned={isOutNow}
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 min-w-0">

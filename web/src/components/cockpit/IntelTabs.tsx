@@ -343,11 +343,11 @@ export const IntelTabs = memo(function IntelTabs({
                     );
                   })()}
 
-                  {!resolveMatchupEra(ourTeam, oppTeam).isSeason16 ? (
+                  {oppTeam.has_2026 === false ? (
                     <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-500/[0.10] border border-amber-400/25 px-3.5 py-2 text-[12px] text-amber-200">
                       <Clock className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                       <span>
-                        Season 15 Timers: 1:30 Camps · 3:30 Scuttle · 5:00 Drake · 6:00 Grubs · 20:00 Atakhan · 25:00 Baron
+                        Season 15 Timers ({oppTeam.team_name} 2025 Era): 1:30 Camps · 3:30 Scuttle · 5:00 Drake · 6:00 Grubs · 20:00 Atakhan · 25:00 Baron
                       </span>
                     </div>
                   ) : (
@@ -478,7 +478,7 @@ export const IntelTabs = memo(function IntelTabs({
                         ? liveMacro.draftGankRead.shortLabel
                         : undefined
                     }
-                    season={resolveMatchupEra(ourTeam, oppTeam).season}
+                    season={oppTeam.has_2026 === false ? 15 : 16}
                     locale={locale}
                     compact
                   />

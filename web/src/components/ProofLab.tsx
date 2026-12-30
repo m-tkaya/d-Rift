@@ -217,7 +217,9 @@ export function ProofLab({
         target?.isContentEditable ||
         e.ctrlKey ||
         e.metaKey ||
-        e.altKey
+        e.altKey ||
+        (typeof document !== "undefined" &&
+          document.querySelector('[role="dialog"][aria-modal="true"]'))
       ) {
         return;
       }
@@ -507,7 +509,7 @@ export function ProofLab({
                     <span className="text-[#93C5FD]">Top-5 {(br.sheet_rerank_v4_top5 * 100).toFixed(1)}%</span> vs {(br.sheet_rerank_baseline_top5 * 100).toFixed(1)}% · Phase-1 Ban {(br.phase1_top5 * 100).toFixed(1)}%
                   </div>
                   <div className="text-[#94A3B8]">
-                    All 156 Pro-Seen Static Sheet → V4.5 Top-5: {(br.static_sheet_all156_top5 * 100).toFixed(1)}% → {(br.v4_all156_top5 * 100).toFixed(1)}%
+                    All 156 Pro-Seen Static Sheet → V4.6 Top-5: {(br.static_sheet_all156_top5 * 100).toFixed(1)}% → {(br.v4_all156_top5 * 100).toFixed(1)}%
                   </div>
                 </div>
               );
@@ -551,7 +553,7 @@ export function ProofLab({
                     gbTrees > 0
                       ? ` + Stage-2 Top-${gb?.top_k ?? 40} Full-Vocab Residual GBDT (${gbTrees} depth-3 trees, lr=${gb?.lr ?? 0.08})`
                       : "";
-                  return `V4.5 Fearless Full-Vocab Phase-Split FISTA Softmax L2 (${learned.length} weights ≥ 0: ${activeN} active / ${zeroN} zeroed)${gbNote} · T=${(model.policy_weights?.policy_temperature ?? 1.0).toFixed(2)}`;
+                  return `V4.6 Fearless Full-Vocab Phase-Split FISTA Softmax L2 (${learned.length} weights ≥ 0: ${activeN} active / ${zeroN} zeroed)${gbNote} · T=${(model.policy_weights?.policy_temperature ?? 1.0).toFixed(2)}`;
                 })()}
               </div>
             </div>
@@ -625,7 +627,7 @@ export function ProofLab({
             </div>
             <p className="text-[12px] text-[#94A3B8] max-w-[78ch]">
               Python ETL, browser TypeScript engine, and our pure-stdlib zero-NumPy{" "}
-              <strong className="text-[#E2E8F0]">10-Tool MCP Server</strong> score every V4.4 Recency Phase-Split FISTA + Stage-2 Residual GBDT turn with exact 40/40 rank parity (≤ 0.0005 prob diff) — paired with a standalone offline{" "}
+              <strong className="text-[#E2E8F0]">10-Tool MCP Server</strong> score every Fearless Phase-Split FISTA + Stage-2 Full-Vocab GBDT turn with exact 40/40 rank parity (≤ 0.0005 prob diff) — paired with a standalone offline{" "}
               <strong className="text-[#E2E8F0]">Native Kotlin PyCharm / IntelliJ Plugin</strong>{" "}
               (<code className="font-mono text-[11px] text-[#7DD3FC]">.drift</code> Bo5 DSL,{" "}
               <code className="font-mono text-[11px] text-[#7DD3FC]">Alt+Enter</code> safe pivots, and{" "}
@@ -755,7 +757,7 @@ opp  2: top Ambessa | jgl Xin Zhao | mid Taliyah | bot Kai'Sa | sup Rell
                   ["list_teams", "Filter 44 pro teams by region, tier, coach"],
                   ["scout_matchup", "60s dossier: Elo, starters, macro, H2H, DNA"],
                   ["fearless_role_pinch", "Bo5 G3–5 burn + ban pool collapse stress test"],
-                  ["predict_draft_turn", "Exact 20-turn V4.5 FISTA+GBDT predictions"],
+                  ["predict_draft_turn", "Exact 20-turn V4.6 FISTA+GBDT predictions"],
                   ["lookup_champion_intel", "Patch presence, Δ₂ counters, 2v2 synergies"],
                   ["get_validation_proof", "Zero-leakage 2025-H2 & 2026 benchmarks"],
                   ["analyze_rofs_minimax", "2026 Side vs Pick Order 2-stage Minimax"],

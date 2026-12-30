@@ -1,12 +1,12 @@
 import { test, expect, gotoWorkspace } from "./fixtures";
 
 test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Autoplay (1440x900)", () => {
-  test("21. displays verified 58.00% Top-5 accuracy and fair Meta + Open Role comparison bars", async ({
+  test("21. displays verified 57.92% Top-5 accuracy and fair Meta + Open Role comparison bars", async ({
     strictPage: page,
   }) => {
     await gotoWorkspace(page, "proof");
 
-    await expect(page.locator("h1")).toContainText("58.00%");
+    await expect(page.locator("h1")).toContainText("57.92%");
     const metaOpenRoleBars = page.locator("main").getByText("Meta + Open Role");
     await expect(metaOpenRoleBars).toHaveCount(2); // All 2026 Pro Drafts + Fearless Games 3-5
     await expect(page.locator("main")).toContainText("Team Habits");

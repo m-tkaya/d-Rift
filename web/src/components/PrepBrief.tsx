@@ -33,7 +33,11 @@ import {
   type BriefItem,
   type BriefItemKind,
 } from "@/lib/brief-engine";
-import type { CoachNote, CoachNoteScope } from "@/lib/coach-notes";
+import {
+  getRelevantCoachNotes,
+  type CoachNote,
+  type CoachNoteScope,
+} from "@/lib/coach-notes";
 import {
   getTeamScrimIntel,
   shortTeamLabel,
@@ -212,89 +216,37 @@ export function PrepBrief({
     return candidates.filter((c): c is { label: string; tag: string; a: string; b: string } => Boolean(c.a && c.b));
   }, [teamsIndex.teams]);
 
+  const briefOurTeam = isSelfScout ? oppTeam : ourTeam;
+  const briefOppTeam = isSelfScout ? ourTeam : oppTeam;
+  const briefOurLineup = isSelfScout ? oppLineup : ourLineup;
+  const briefOppLineup = isSelfScout ? ourLineup : oppLineup;
+
   const briefItems = useMemo(() => {
-    const raw = isSelfScout
-      ? buildOpponentBrief({
-          ourTeam: oppTeam,
-          oppTeam: ourTeam,
-          ourLineup: oppLineup,
-          oppLineup: ourLineup,
-          model,
-          teamsIndex,
-          locale,
-        })
-      : buildOpponentBrief({
-          ourTeam,
-          oppTeam,
-          ourLineup,
-          oppLineup,
-          model,
-          teamsIndex,
-          locale,
-          bo5Plans,
-        });
-    if (!isSelfScout) return raw;
-    // In "Our Weaknesses" (Self-Scout), NEVER display the opponent's own protect card as "Protect [OppPlayer]..."!
-    // Instead, surface OUR OWN target-ban exposure (from the normal brief's PROTECT call) as TARGET-BAN RISK!
-    const ourProtectItem = buildOpponentBrief({
-      ourTeam,
-      oppTeam,
-      ourLineup,
-      oppLineup,
+    return buildOpponentBrief({
+      ourTeam: briefOurTeam,
+      oppTeam: briefOppTeam,
+      ourLineup: briefOurLineup,
+      oppLineup: briefOppLineup,
       model,
       teamsIndex,
       locale,
-      bo5Plans,
-    }).find((i) => i.kind === "protect");
-    return raw.map((item) => {
-      if (item.kind === "side") {
-        return {
-          ...item,
-          detail: item.detail.replace(
-            /\(Minimax optimal,\s*([0-9.]+%)\s*floor\)/i,
-            `(Minimax optimal, $1 ${possessive(oppTeam.team_name)} floor)`
-          ),
-        };
-      }
-      if (item.kind !== "protect") return item;
-      if (ourProtectItem) {
-        return {
-          ...ourProtectItem,
-          tag: "TARGET-BAN RISK",
-          headline: ourProtectItem.headline.replace(/^Protect\s+/i, `${oppTeam.team_name} can target-ban `),
-          detail: ourProtectItem.detail
-            .replace(
-              /Take it on 1st Pick or lock it early if left open\./i,
-              `Target-banning this in Phase 1 forces ${ourTeam.team_name} onto secondary comfort or a 1st-Pick tax.`
-            )
-            .replace(
-              /is your backup protection priority\./i,
-              `is ${possessive(ourTeam.team_name)} secondary target-ban vulnerability.`
-            ),
-        };
-      }
-      return {
-        ...item,
-        tag: "OPP PRIORITY",
-        headline: `${oppTeam.team_name} protects ${item.headline.replace(/^Protect\s+/i, "")}`,
-      };
+      bo5Plans: isSelfScout ? undefined : bo5Plans,
+      perspective: isSelfScout ? "self_scout" : "attack",
     });
-  }, [isSelfScout, ourTeam, oppTeam, ourLineup, oppLineup, model, teamsIndex, locale, bo5Plans]);
+  }, [isSelfScout, briefOurTeam, briefOppTeam, briefOurLineup, briefOppLineup, model, teamsIndex, locale, bo5Plans]);
 
   // Dynamic Hero Splash keyed to opponent's #1 priority denial threat
   const heroChamp = useMemo(() => {
     const threatChamp =
       briefItems.find((i) => i.kind === "ban")?.champions[0] ??
-      oppTeam.how_to_win.find((c) => c.type === "priority_denial" && c.champion)?.champion;
+      briefOppTeam.how_to_win.find((c) => c.type === "priority_denial" && c.champion)?.champion;
     if (threatChamp && model.champions[threatChamp]) {
       return model.champions[threatChamp];
     }
     return Object.values(model.champions).sort((a, b) => b.patch_presence - a.patch_presence)[0];
-  }, [briefItems, oppTeam, model.champions]);
+  }, [briefItems, briefOppTeam, model.champions]);
 
   const h2h = useMemo(() => resolveSymmetricH2H(ourTeam, oppTeam), [ourTeam, oppTeam]);
-  const briefOurTeam = isSelfScout ? oppTeam : ourTeam;
-  const briefOppTeam = isSelfScout ? ourTeam : oppTeam;
 
   const oppScrimIntel = useMemo(
     () => getTeamScrimIntel(scrimIntel, oppTeam.team_id),
@@ -305,12 +257,19 @@ export function PrepBrief({
     [oppScrimIntel, oppTeam.team_name, locale]
   );
 
-  const matchupNotes = useMemo(() => {
-    const targets = new Set([ourTeam.team_name.toLowerCase(), oppTeam.team_name.toLowerCase()]);
-    return coachNotes.filter(
-      (n) => n.scope === "team" && targets.has(n.target.toLowerCase())
-    );
-  }, [coachNotes, ourTeam.team_name, oppTeam.team_name]);
+  const matchupNotes = useMemo(
+    () =>
+      getRelevantCoachNotes(coachNotes, {
+        ourTeamName: ourTeam.team_name,
+        oppTeamName: oppTeam.team_name,
+        playerNames: [
+          ...Object.values(ourLineup).map((p) => p.player_name),
+          ...Object.values(oppLineup).map((p) => p.player_name),
+        ],
+        champions: briefItems.flatMap((i) => i.champions),
+      }),
+    [coachNotes, ourTeam.team_name, oppTeam.team_name, ourLineup, oppLineup, briefItems]
+  );
 
   const recentProGames = useMemo(() => {
     const out: Array<{
@@ -666,7 +625,7 @@ export function PrepBrief({
                 className={`tactical-btn inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-semibold cursor-pointer ${
                   !isSelfScout
                     ? "bg-[#0E1014] text-white shadow-xs"
-                    : "text-[#334155] hover:text-[#0F172A]"
+                    : "text-[#0F172A] hover:bg-white/70"
                 }`}
               >
                 <span className="whitespace-nowrap">
@@ -680,7 +639,7 @@ export function PrepBrief({
                 className={`tactical-btn inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-semibold cursor-pointer ${
                   isSelfScout
                     ? "bg-[#D97706] text-white shadow-xs"
-                    : "text-[#475569] hover:text-[#0F172A]"
+                    : "text-[#0F172A] hover:bg-white/70"
                 }`}
               >
                 <ShieldAlert className={`h-3.5 w-3.5 ${isSelfScout ? "text-white" : "text-[#D97706]"}`} />

@@ -5,7 +5,7 @@
     <scripts>
       <script value="test" />
     </scripts>
-    <arguments value="-- --run" />
+    <arguments value="-- --run --no-file-parallelism" />
     <node-interpreter value="project" />
     <envs />
     <method v="2" />

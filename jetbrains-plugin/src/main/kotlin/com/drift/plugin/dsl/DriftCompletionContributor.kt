@@ -34,19 +34,72 @@ class DriftCompletionContributor : CompletionContributor(), DumbAware {
                 ) {
                     val driftFile = parameters.originalFile as? DriftFile ?: return
                     val pos = parameters.position
-                    // Never fire champion autocomplete when the caret is editing a ROLE_KEYWORD (e.g. `m<caret>id`)
-                    if (pos.node?.elementType != DriftTokenTypes.CHAMPION_NAME) return
-                    val rolePick = PsiTreeUtil.getParentOfType(pos, DriftRolePick::class.java, false) ?: return
-                    val roleName = rolePick.canonicalRole ?: return
-                    val gameLine = rolePick.gameLine ?: return
-                    val currentGameNum = gameLine.gameNumber ?: 1
-                    val sideField = gameLine.sideField
+                    val tokType = pos.node?.elementType
 
                     val startDir = driftFile.virtualFile
                         ?.takeIf { it.isInLocalFileSystem }
                         ?.let { runCatching { it.toNioPath().parent }.getOrNull() }
                         ?: driftFile.project.basePath?.let { runCatching { Path.of(it) }.getOrNull() }
                     val dataDir = DRiftCoachPackAnalyzer.findPublicDataDir(startDir)
+
+                    // Team-name autocomplete on `match <caret>` / `match Cloud9 vs <caret>`
+                    if (tokType == DriftTokenTypes.TEAM_NAME) {
+                        val rawTok = pos.text
+                        val dummyIdx = rawTok.indexOf(CompletionUtilCore.DUMMY_IDENTIFIER_TRIMMED)
+                        val fullPrefix = (if (dummyIdx >= 0) rawTok.substring(0, dummyIdx) else rawTok).trimStart()
+                        val tokenStartOffset = pos.textRange.startOffset
+                        val customResult = result.withPrefixMatcher(PlainPrefixMatcher(fullPrefix, true))
+                        val teamInsertHandler = InsertHandler<LookupElement> { insCtx, item ->
+                            val docText = insCtx.document.charsSequence
+                            val start = minOf(tokenStartOffset, insCtx.startOffset).coerceAtLeast(0)
+                            var scanEnd = insCtx.tailOffset.coerceAtLeast(start)
+                            while (scanEnd < docText.length && docText[scanEnd] != '\n' && docText[scanEnd] != '\r' && docText[scanEnd] != '#') {
+                                if ((docText[scanEnd] == ' ' || docText[scanEnd] == '\t') &&
+                                    scanEnd + 3 <= docText.length &&
+                                    docText.subSequence(scanEnd + 1, scanEnd + 3).toString().equals("vs", ignoreCase = true) &&
+                                    (scanEnd + 3 == docText.length || docText[scanEnd + 3].isWhitespace())
+                                ) {
+                                    break
+                                }
+                                scanEnd++
+                            }
+                            while (scanEnd > insCtx.tailOffset && (docText[scanEnd - 1] == ' ' || docText[scanEnd - 1] == '\t')) {
+                                scanEnd--
+                            }
+                            val inserted = item.lookupString
+                            insCtx.document.replaceString(start, scanEnd, inserted)
+                            insCtx.editor.caretModel.moveToOffset(start + inserted.length)
+                        }
+                        val seenTeams = LinkedHashSet<String>()
+                        for (tName in listOf(
+                            "Cloud9 Kia", "LYON", "FlyQuest", "Team Liquid Alienware", "Shopify Rebellion",
+                            "Dignitas", "Sentinels", "Disguised", "G2 Esports", "Karmine Corp", "Fnatic",
+                            "Movistar KOI", "Team Vitality", "GIANTX", "Team Heretics", "SK Gaming", "Shifters",
+                            "Natus Vincere", "T1", "Gen.G Esports", "Hanwha Life Esports", "KT Rolster",
+                            "Dplus KIA", "BNK FearX", "DRX", "NONGSHIM RED FORCE", "OKSavingsBank BRION",
+                            "DN FREECS", "100 Thieves", "Vivo Keyd Stars", "FURIA", "LOUD", "Pain Gaming",
+                            "RED Kalunga", "Isurus", "LEVIATÁN", "Fluxo W7M", "Rogue", "Los Ratones",
+                            "Karmine Corp Blue", "Maryville University", "Zeu5 Esports", "Cupid Esports", "Fuego"
+                        )) {
+                            if (seenTeams.add(tName)) {
+                                val el = LookupElementBuilder.create(tName)
+                                    .withIcon(AllIcons.Nodes.Module)
+                                    .withTypeText("Pro Team", true)
+                                    .withInsertHandler(teamInsertHandler)
+                                customResult.addElement(PrioritizedLookupElement.withPriority(el, 1500.0))
+                            }
+                        }
+                        return
+                    }
+
+                    // Never fire champion autocomplete when the caret is editing a ROLE_KEYWORD (e.g. `m<caret>id`)
+                    if (tokType != DriftTokenTypes.CHAMPION_NAME) return
+                    val rolePick = PsiTreeUtil.getParentOfType(pos, DriftRolePick::class.java, false) ?: return
+                    val roleName = rolePick.canonicalRole ?: return
+                    val gameLine = rolePick.gameLine ?: return
+                    val currentGameNum = gameLine.gameNumber ?: 1
+                    val sideField = gameLine.sideField
+
                     val model = (dataDir?.let { DRiftCoachPackAnalyzer.loadDraftModel(it) }
                         ?: DRiftCoachPackAnalyzer.loadBundledDraftModel()) ?: return
 
@@ -73,18 +126,24 @@ class DriftCompletionContributor : CompletionContributor(), DumbAware {
                     val starterPoolMap = teamDossier?.activeLineup?.get(roleName)?.pool
                         ?.associateBy { it.champion } ?: emptyMap()
 
-                    // Full-token prefix matcher + clean full-token InsertHandler so `K'S<caret>`,
-                    // `Lee <caret>`, `Dr. <caret>`, `Nunu & <caret>` never corrupt into `K'K'Sante`!
+                    // Full-token prefix matcher + clean full-token InsertHandler (handles mid-token edits too!)
                     val rawTok = pos.text
                     val dummyIdx = rawTok.indexOf(CompletionUtilCore.DUMMY_IDENTIFIER_TRIMMED)
                     val fullPrefix = (if (dummyIdx >= 0) rawTok.substring(0, dummyIdx) else rawTok).trimStart()
                     val tokenStartOffset = pos.textRange.startOffset
                     val customResult = result.withPrefixMatcher(PlainPrefixMatcher(fullPrefix, true))
                     val fullTokenInsertHandler = InsertHandler<LookupElement> { insCtx, item ->
+                        val docText = insCtx.document.charsSequence
                         val start = minOf(tokenStartOffset, insCtx.startOffset).coerceAtLeast(0)
-                        val end = insCtx.tailOffset.coerceAtLeast(start)
+                        var scanEnd = insCtx.tailOffset.coerceAtLeast(start)
+                        while (scanEnd < docText.length && docText[scanEnd] != '|' && docText[scanEnd] != '\n' && docText[scanEnd] != '\r' && docText[scanEnd] != '#') {
+                            scanEnd++
+                        }
+                        while (scanEnd > insCtx.tailOffset && (docText[scanEnd - 1] == ' ' || docText[scanEnd - 1] == '\t')) {
+                            scanEnd--
+                        }
                         val inserted = item.lookupString
-                        insCtx.document.replaceString(start, end, inserted)
+                        insCtx.document.replaceString(start, scanEnd, inserted)
                         insCtx.editor.caretModel.moveToOffset(start + inserted.length)
                     }
 

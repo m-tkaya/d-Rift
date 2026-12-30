@@ -45,7 +45,13 @@ SKIP_DIRS = {
     "venv",
     "__pycache__",
     ".pytest_cache",
+    ".gradle",
+    "playwright-report",
+    "test-results",
+    "coverage",
 }
+
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 REQUIRED_FILES = [
     "LICENSE",
@@ -207,6 +213,9 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
     model_file = data_dir / "draft_model.json"
     if model_file.is_file():
         mdl = json.loads(model_file.read_text(encoding="utf-8"))
+        champs_dict = mdl.get("champions") or {}
+        if len(champs_dict) < 173:
+            errors.append(f"[DATA] draft_model.json expected >= 173 champions, got {len(champs_dict)}")
         lw = mdl.get("logistic_weights", {})
         neg = {k: v for k, v in lw.items() if float(v) < 0}
         if neg:
@@ -238,6 +247,19 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
                     neg_em = {k: v for k, v in wmap.items() if float(v) < 0}
                     if neg_em:
                         errors.append(f"[ML] Negative early_macro_weights in {model_key}: {neg_em}")
+
+    idx_file = data_dir / "teams_index.json"
+    teams_dir = data_dir / "teams"
+    if idx_file.is_file() and teams_dir.is_dir():
+        idx_doc = json.loads(idx_file.read_text(encoding="utf-8"))
+        idx_ids = {str(t["team_id"]) for t in (idx_doc.get("teams") or []) if t.get("team_id")}
+        disk_ids = {p.stem for p in teams_dir.glob("*.json")}
+        missing_disk = idx_ids - disk_ids
+        extra_disk = disk_ids - idx_ids
+        if missing_disk:
+            errors.append(f"[DATA] teams_index.json teams missing on disk: {sorted(missing_disk)}")
+        if extra_disk:
+            errors.append(f"[DATA] Orphan team JSONs on disk not in teams_index.json: {sorted(extra_disk)}")
 
     val_file = data_dir / "validation_report.json"
     if val_file.is_file():
@@ -281,7 +303,10 @@ def check_attributions(errors: list[str], warnings: list[str]) -> None:
                     errors.append(f"[COMP-06] Non-English Turkish character found in {src.relative_to(REPO_ROOT)}")
 
     # Scan tracked text files for leaked personal filesystem paths or API keys
-    text_exts = {".py", ".ts", ".tsx", ".js", ".mjs", ".kt", ".kts", ".md", ".json", ".xml", ".yml", ".yaml", ".css"}
+    text_exts = {
+        ".py", ".ts", ".tsx", ".js", ".mjs", ".kt", ".kts", ".md", ".json", ".xml",
+        ".yml", ".yaml", ".css", ".drift", ".toml", ".properties", ".gradle", ".sh", ".bat", ".cmd", ".html", ".txt",
+    }
     for path in iter_repo_files(REPO_ROOT):
         if path.suffix.lower() not in text_exts:
             continue
@@ -373,11 +398,16 @@ def check_tests(errors: list[str], warnings: list[str], skip_web_tests: bool = F
         if res.returncode != 0:
             errors.append(f"[NFR-04] Python pytest failed:\n{res.stdout}\n{res.stderr}")
         else:
-            summary_lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
-            if summary_lines:
+            clean_out = ANSI_ESCAPE_RE.sub("", res.stdout)
+            summary_lines = [ln.strip() for ln in clean_out.splitlines() if ln.strip()]
+            if not summary_lines:
+                errors.append("[NFR-04] Pytest produced empty output (could not verify passed count).")
+            else:
                 print(f"  [pytest] {summary_lines[-1]}")
                 pm = re.search(r"(\d+)\s+passed", summary_lines[-1])
-                if pm and int(pm.group(1)) < 43:
+                if not pm:
+                    errors.append(f"[NFR-04] Could not parse pytest passed count from: {summary_lines[-1]}")
+                elif int(pm.group(1)) < 43:
                     errors.append(f"[NFR-04] Pytest passed count dropped unexpectedly: {pm.group(1)} < 43")
         # Verify pure-stdlib MCP server boots with zero numpy dependency
         mcp_check_code = (
@@ -430,12 +460,17 @@ def check_tests(errors: list[str], warnings: list[str], skip_web_tests: bool = F
             if res.returncode != 0:
                 errors.append(f"[NFR-04] Web tests failed:\n{res.stdout}\n{res.stderr}")
             else:
-                v_lines = [ln.strip() for ln in res.stdout.splitlines() if "Tests" in ln or "passed" in ln]
-                if v_lines:
+                clean_v = ANSI_ESCAPE_RE.sub("", res.stdout)
+                v_lines = [ln.strip() for ln in clean_v.splitlines() if "Tests" in ln and "passed" in ln]
+                if not v_lines:
+                    errors.append("[NFR-04] Could not find Vitest summary line with passed test count.")
+                else:
                     print(f"  [vitest] {v_lines[-1]}")
                     vm = re.search(r"(\d+)\s+passed", v_lines[-1])
-                    if vm and int(vm.group(1)) < 112:
-                        errors.append(f"[NFR-04] Vitest passed count dropped unexpectedly: {vm.group(1)} < 112")
+                    if not vm:
+                        errors.append(f"[NFR-04] Could not parse Vitest passed count from: {v_lines[-1]}")
+                    elif int(vm.group(1)) < 138:
+                        errors.append(f"[NFR-04] Vitest passed count dropped unexpectedly: {vm.group(1)} < 138")
     else:
         warnings.append("[NFR-04] web/ not scaffolded yet.")
 

@@ -66,7 +66,14 @@ function buildUpstreamUrls(kind: string, key: string): string[] {
   return [`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${key}_0.jpg`];
 }
 
-async function fetchWithRetry(url: string): Promise<CachedArt | null> {
+const ALLOWED_CONTENT_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+type ArtFetchResult =
+  | { status: "ok"; data: CachedArt }
+  | { status: "not_found" }
+  | { status: "error" };
+
+async function fetchWithRetry(url: string): Promise<ArtFetchResult> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
@@ -78,17 +85,24 @@ async function fetchWithRetry(url: string): Promise<CachedArt | null> {
       });
       clearTimeout(timer);
       if (resp.ok) {
+        const rawCt = (resp.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+        if (!ALLOWED_CONTENT_TYPES.has(rawCt)) {
+          return { status: "error" };
+        }
         const ab = await resp.arrayBuffer();
         if (ab.byteLength > 0) {
           return {
-            bytes: new Uint8Array(ab),
-            contentType: resp.headers.get("content-type") ?? "image/png",
+            status: "ok",
+            data: {
+              bytes: new Uint8Array(ab),
+              contentType: rawCt,
+            },
           };
         }
       }
       // Hard 403/404 from CDN: no point retrying this exact URL, allow fallback URL
       if (resp.status === 403 || resp.status === 404) {
-        return null;
+        return { status: "not_found" };
       }
     } catch {
       clearTimeout(timer);
@@ -97,29 +111,41 @@ async function fetchWithRetry(url: string): Promise<CachedArt | null> {
       await new Promise((r) => setTimeout(r, 140 * (attempt + 1) + Math.floor(Math.random() * 90)));
     }
   }
-  return null;
+  return { status: "error" };
 }
 
-async function loadArt(cacheKey: string, kind: string, key: string): Promise<CachedArt | null> {
+async function loadArt(
+  cacheKey: string,
+  kind: string,
+  key: string
+): Promise<{ data: CachedArt | null; notFound: boolean }> {
   const existing = artCache.get(cacheKey);
-  if (existing) return existing;
+  if (existing) return { data: existing, notFound: false };
 
   const running = inflight.get(cacheKey);
-  if (running) return running;
+  if (running) {
+    const hit = await running;
+    return { data: hit, notFound: false };
+  }
 
+  let allNotFound = true;
   const task = (async () => {
     await acquireSlot();
     try {
       const candidates = buildUpstreamUrls(kind, key);
       for (const u of candidates) {
         const result = await fetchWithRetry(u);
-        if (result) {
+        if (result.status === "ok") {
+          allNotFound = false;
           if (artCache.size >= MAX_CACHE_ENTRIES) {
             const oldestKey = artCache.keys().next().value;
             if (oldestKey) artCache.delete(oldestKey);
           }
-          artCache.set(cacheKey, result);
-          return result;
+          artCache.set(cacheKey, result.data);
+          return result.data;
+        }
+        if (result.status !== "not_found") {
+          allNotFound = false;
         }
       }
       return null;
@@ -130,7 +156,8 @@ async function loadArt(cacheKey: string, kind: string, key: string): Promise<Cac
   })();
 
   inflight.set(cacheKey, task);
-  return task;
+  const data = await task;
+  return { data, notFound: data === null && allNotFound };
 }
 
 /**
@@ -151,11 +178,14 @@ export async function GET(request: Request) {
   }
 
   const cacheKey = kind === "map" ? "map" : `${kind}:${key}`;
-  const art = await loadArt(cacheKey, kind, key);
+  const { data: art, notFound } = await loadArt(cacheKey, kind, key);
   if (!art) {
     return new NextResponse(null, {
-      status: 502,
-      headers: { "Cache-Control": "no-store" },
+      status: notFound ? 404 : 502,
+      headers: {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
     });
   }
 
@@ -163,6 +193,7 @@ export async function GET(request: Request) {
     status: 200,
     headers: {
       "Content-Type": art.contentType,
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": "public, max-age=31536000, s-maxage=31536000, immutable",
     },
   });

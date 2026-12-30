@@ -333,4 +333,39 @@ class DriftDslLanguageTest : BasePlatformTestCase() {
         val teamMsgs = myFixture.doHighlighting().mapNotNull { it.description }
         assertTrue("Expected unknown team warning, got: $teamMsgs", teamMsgs.any { it.contains("Unknown team 'FakeTeamXYZ'") })
     }
+
+    fun testMidTokenCompletionReplacesWholeTokenAndMatchHeaderCompletesTeams() {
+        // 1. Mid-token champion completion replaces full champion token cleanly (no trailing garbage)
+        myFixture.configureByText(
+            "mid-token.drift",
+            "match Cloud9 Kia vs LYON\ngame 1: top K'Sante | mid Or<caret>ianna | bot Ezreal\n"
+        )
+        val elements = myFixture.completeBasic()
+        if (elements != null) {
+            val target = elements.firstOrNull { it.lookupString == "Orianna" }
+            assertNotNull("Expected 'Orianna' in mid-token completions", target)
+            myFixture.lookup.currentItem = target
+            myFixture.finishLookup('\n')
+        }
+        val midText = myFixture.file.text
+        assertTrue("Expected clean 'mid Orianna | bot Ezreal', got:\n$midText", midText.contains("mid Orianna | bot Ezreal"))
+        assertFalse("Mid-token trailing duplication detected in:\n$midText", midText.contains("Oriannaianna"))
+
+        // 2. Match header team-name completion auto-inserts unique match and lists multi-match Tier-1 teams
+        myFixture.configureByText("team-complete.drift", "match Clo<caret> vs LYON\ngame 1: top Ornn\n")
+        myFixture.completeBasic()
+        val afterUniqueTeam = myFixture.file.text
+        val uniqueLookups = myFixture.lookupElementStrings ?: emptyList()
+        assertTrue(
+            "Expected 'Cloud9 Kia' auto-inserted or offered for 'match Clo', text:\n$afterUniqueTeam\nlookups:$uniqueLookups",
+            afterUniqueTeam.contains("match Cloud9 Kia vs LYON") || uniqueLookups.contains("Cloud9 Kia")
+        )
+        myFixture.configureByText("team-multi.drift", "match Team <caret> vs LYON\ngame 1: top Ornn\n")
+        myFixture.completeBasic()
+        val multiTeams = myFixture.lookupElementStrings ?: emptyList()
+        assertTrue(
+            "Expected multiple Team-* entries in match header completions, got: ${multiTeams.take(10)}",
+            multiTeams.contains("Team Liquid Alienware") && multiTeams.contains("Team Vitality")
+        )
+    }
 }

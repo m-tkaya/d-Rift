@@ -41,11 +41,13 @@ import {
   computeEloDeconfoundedDraftEdge,
   computeSeriesOutcomeProbs,
   detectJungleSideSplitParadox,
+  enrichSuggestionsWithTwoPlyExpectimax,
   evalRoleScopedRosterFit,
   PRO_KNOWN_FLEX_ROLES,
   recommendSlotActions,
   resolveTeamRolesAndFlex,
   ROLES,
+  type ActionSuggestion,
   type SeriesOutcomeProbs,
 } from "./draft-engine";
 import { possessive, roleLabel } from "./i18n";
@@ -115,7 +117,7 @@ export function loadScrimIntel(): ScrimIntelEntry[] {
 export function saveScrimIntel(entries: ScrimIntelEntry[]): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(SCRIM_STORAGE_KEY, JSON.stringify(entries.slice(0, 60)));
+    window.localStorage.setItem(SCRIM_STORAGE_KEY, JSON.stringify(entries.slice(0, MAX_SCRIM_CSV_ROWS)));
   } catch {
     // ignore storage quota restrictions
   }
@@ -1008,9 +1010,15 @@ export function computeCrossLaneMapPressure(
     metrics: [
       {
         label: "Top-Side Prio (TOP+MID+JGL)",
-        ours: `${(byRole.top.ourEarlyPrio + byRole.mid.ourEarlyPrio + byRole.jungle.ourEarlyPrio)}/9`,
-        opp: `${(byRole.top.oppEarlyPrio + byRole.mid.oppEarlyPrio + byRole.jungle.oppEarlyPrio)}/9`,
-        winner: topOwner,
+        ours:
+          ourTopM && ourMidM && ourJglM
+            ? `${byRole.top.ourEarlyPrio + byRole.mid.ourEarlyPrio + byRole.jungle.ourEarlyPrio}/9`
+            : "—",
+        opp:
+          oppTopM && oppMidM && oppJglM
+            ? `${byRole.top.oppEarlyPrio + byRole.mid.oppEarlyPrio + byRole.jungle.oppEarlyPrio}/9`
+            : "—",
+        winner: ourTopM && ourMidM && ourJglM && oppTopM && oppMidM && oppJglM ? topOwner : "even",
       },
       {
         label: "2v2 Top Tower-Dive Setup",
@@ -1113,13 +1121,16 @@ export function computeCrossLaneMapPressure(
     metrics: [
       {
         label: "2v2 Early Tempo (MID+JGL)",
-        ours: `${byRole.mid.ourEarlyPrio + byRole.jungle.ourEarlyPrio}/6`,
-        opp: `${byRole.mid.oppEarlyPrio + byRole.jungle.oppEarlyPrio}/6`,
-        winner: cmpWinner(
-          byRole.mid.ourEarlyPrio + byRole.jungle.ourEarlyPrio,
-          byRole.mid.oppEarlyPrio + byRole.jungle.oppEarlyPrio,
-          1
-        ),
+        ours: ourMidM && ourJglM ? `${byRole.mid.ourEarlyPrio + byRole.jungle.ourEarlyPrio}/6` : "—",
+        opp: oppMidM && oppJglM ? `${byRole.mid.oppEarlyPrio + byRole.jungle.oppEarlyPrio}/6` : "—",
+        winner:
+          ourMidM && ourJglM && oppMidM && oppJglM
+            ? cmpWinner(
+                byRole.mid.ourEarlyPrio + byRole.jungle.ourEarlyPrio,
+                byRole.mid.oppEarlyPrio + byRole.jungle.oppEarlyPrio,
+                1
+              )
+            : "even",
       },
       {
         label: "2v2 CC & Engage Setup",
@@ -1147,7 +1158,7 @@ export function computeCrossLaneMapPressure(
     ],
     teamTendency:
       oppTeam && oppTeam.macro.games >= 5
-        ? `${oppName} First Blood ${Math.round((oppTeam.macro.first_blood?.rate ?? 0) * 100)}% · Mid 0–14m plates ${Math.round((oppTeam.macro.plate_shares_0_14m?.mid ?? 0) * 100)}%`
+        ? `${oppName}${oppMacroSideSuffix} First Blood ${Math.round(((useOppSideMacro ? oppSideSummary?.first_blood_rate : undefined) ?? oppTeam.macro.first_blood?.rate ?? 0) * 100)}% · Mid 0–14m plates ${Math.round((oppPlateShares?.mid ?? 0) * 100)}%`
         : null,
     actionPlan:
       midOwner === "ours"
@@ -1224,9 +1235,9 @@ export function computeCrossLaneMapPressure(
     metrics: [
       {
         label: "Bot 2v2 Wave Push",
-        ours: `${byRole.bot.ourEarlyPrio + byRole.support.ourEarlyPrio}/6`,
-        opp: `${byRole.bot.oppEarlyPrio + byRole.support.oppEarlyPrio}/6`,
-        winner: cmpWinner(botWave, 0, 0.8),
+        ours: ourBotM && ourSupM ? `${byRole.bot.ourEarlyPrio + byRole.support.ourEarlyPrio}/6` : "—",
+        opp: oppBotM && oppSupM ? `${byRole.bot.oppEarlyPrio + byRole.support.oppEarlyPrio}/6` : "—",
+        winner: ourBotM && ourSupM && oppBotM && oppSupM ? cmpWinner(botWave, 0, 0.8) : "even",
       },
       {
         label: "3v2 Tower-Dive Power (JGL+SUP)",
@@ -1308,13 +1319,17 @@ export function computeCrossLaneMapPressure(
   const ourTanks = ourAllM.filter((m) => isTruePrimaryTank(m)).length;
   const oppTanks = oppAllM.filter((m) => isTruePrimaryTank(m)).length;
 
-  const ourSiege10 = Number(Math.min(10, (ourSiege / 18) * 10).toFixed(1));
-  const oppSiege10 = Number(Math.min(10, (oppSiege / 18) * 10).toFixed(1));
-  const ourZone10 = Number(Math.min(10, (ourZone / 16) * 10).toFixed(1));
-  const oppZone10 = Number(Math.min(10, (oppZone / 16) * 10).toFixed(1));
-  // Single Source of Truth with 5-Axis "Baron / Drake Burn" (exact same 0..10 scale -> zero UI contradiction!)
-  const ourBurn10 = computeObjectiveBurn10(ourAllM);
-  const oppBurn10 = computeObjectiveBurn10(oppAllM);
+  // Normalize Baron/Siege/Zone/Burn per-pick when comparing unequal mid-draft pick counts (e.g. 4v3 or 5v4)
+  // so whichever team picked last does not receive an artificial +20-25% objective score inflation!
+  const ourScaleFactor = ourAllM.length > 0 && ourAllM.length < 5 ? 5 / ourAllM.length : 1;
+  const oppScaleFactor = oppAllM.length > 0 && oppAllM.length < 5 ? 5 / oppAllM.length : 1;
+  const ourSiege10 = Number(Math.min(10, ((ourSiege * ourScaleFactor) / 18) * 10).toFixed(1));
+  const oppSiege10 = Number(Math.min(10, ((oppSiege * oppScaleFactor) / 18) * 10).toFixed(1));
+  const ourZone10 = Number(Math.min(10, ((ourZone * ourScaleFactor) / 16) * 10).toFixed(1));
+  const oppZone10 = Number(Math.min(10, ((oppZone * oppScaleFactor) / 16) * 10).toFixed(1));
+  // Single Source of Truth with 5-Axis "Baron / Drake Burn" (normalized per-pick when unequal counts!)
+  const ourBurn10 = Number(Math.min(10, computeObjectiveBurn10(ourAllM) * ourScaleFactor).toFixed(1));
+  const oppBurn10 = Number(Math.min(10, computeObjectiveBurn10(oppAllM) * oppScaleFactor).toFixed(1));
 
   const baronComposite =
     (ourZone10 - oppZone10) * 0.4 +
@@ -2640,11 +2655,13 @@ export function generateAutoStageRules(params: {
 export interface CoachPackExport {
   schema: "d_rift_coach_pack_v1" | "draftedge_coach_pack_v1";
   exportedAt: string;
+  format?: SeriesFormat;
   ourTeamId: string;
   ourTeamName: string;
   oppTeamId: string;
   oppTeamName: string;
   bo5Plans: Bo5GamePlan[];
+  bo3Plans?: Bo5GamePlan[];
   scrimIntel: ScrimIntelEntry[];
   coachNotes: CoachNote[];
   stageRules: StageRule[];
@@ -2697,7 +2714,7 @@ export function parseCoachPack(rawJson: string): CoachPackExport | null {
       return null;
     }
     if (typeof parsed.ourTeamId !== "string" || typeof parsed.oppTeamId !== "string") return null;
-    if (!Array.isArray(parsed.bo5Plans) || parsed.bo5Plans.length !== 5) return null;
+    if (!Array.isArray(parsed.bo5Plans) || (parsed.bo5Plans.length !== 5 && parsed.bo5Plans.length !== 3)) return null;
 
     const sanitizeRolePickMap = (raw: unknown): Partial<Record<Role, string>> => {
       const out: Partial<Record<Role, string>> = {};
@@ -2711,18 +2728,45 @@ export function parseCoachPack(rawJson: string): CoachPackExport | null {
       return out;
     };
 
-    const cleanPlans: Bo5GamePlan[] = [];
-    for (let i = 0; i < 5; i++) {
-      const gp = parsed.bo5Plans[i];
-      if (!gp || typeof gp !== "object" || Array.isArray(gp)) return null;
-      const gn = typeof gp.gameNumber === "number" && gp.gameNumber >= 1 && gp.gameNumber <= 5 ? gp.gameNumber : i + 1;
-      cleanPlans.push({
-        gameNumber: gn,
-        ourPicks: sanitizeRolePickMap(gp.ourPicks),
-        oppExpected: sanitizeRolePickMap(gp.oppExpected),
-        notes: typeof gp.notes === "string" ? gp.notes.slice(0, 500) : "",
-      });
-    }
+    const sanitizePlanArray = (arr: unknown[], expectedLen: number): Bo5GamePlan[] | null => {
+      if (arr.length !== expectedLen) return null;
+      const out: Bo5GamePlan[] = [];
+      for (let i = 0; i < expectedLen; i++) {
+        const gp = arr[i];
+        if (!gp || typeof gp !== "object" || Array.isArray(gp)) return null;
+        const rec = gp as Record<string, unknown>;
+        const gn = (
+          typeof rec.gameNumber === "number" && rec.gameNumber >= 1 && rec.gameNumber <= expectedLen
+            ? rec.gameNumber
+            : i + 1
+        ) as 1 | 2 | 3 | 4 | 5;
+        const ourMapSide: MapSide | undefined =
+          rec.ourMapSide === "blue" || rec.ourMapSide === "red" ? rec.ourMapSide : undefined;
+        const ourIsFirstPick: boolean | undefined =
+          typeof rec.ourIsFirstPick === "boolean" ? rec.ourIsFirstPick : undefined;
+        out.push({
+          gameNumber: gn,
+          ourPicks: sanitizeRolePickMap(rec.ourPicks),
+          oppExpected: sanitizeRolePickMap(rec.oppExpected),
+          notes: typeof rec.notes === "string" ? rec.notes.slice(0, 500) : "",
+          ...(ourMapSide ? { ourMapSide } : {}),
+          ...(ourIsFirstPick !== undefined ? { ourIsFirstPick } : {}),
+        });
+      }
+      return out;
+    };
+
+    const cleanPlans = sanitizePlanArray(parsed.bo5Plans, parsed.bo5Plans.length);
+    if (!cleanPlans) return null;
+    const cleanBo3Plans = Array.isArray(parsed.bo3Plans)
+      ? sanitizePlanArray(parsed.bo3Plans, 3) ?? undefined
+      : undefined;
+    const cleanFormat: SeriesFormat | undefined =
+      parsed.format === "bo3" || parsed.format === "bo5"
+        ? parsed.format
+        : cleanPlans.length === 3
+          ? "bo3"
+          : undefined;
 
     const cleanScrim: ScrimIntelEntry[] = Array.isArray(parsed.scrimIntel)
       ? (parsed.scrimIntel as unknown[])
@@ -2802,7 +2846,9 @@ export function parseCoachPack(rawJson: string): CoachPackExport | null {
       ourTeamName: typeof parsed.ourTeamName === "string" ? parsed.ourTeamName.slice(0, 80) : "",
       oppTeamId: parsed.oppTeamId.slice(0, 40),
       oppTeamName: typeof parsed.oppTeamName === "string" ? parsed.oppTeamName.slice(0, 80) : "",
+      ...(cleanFormat ? { format: cleanFormat } : {}),
       bo5Plans: cleanPlans,
+      ...(cleanBo3Plans ? { bo3Plans: cleanBo3Plans } : {}),
       scrimIntel: cleanScrim,
       coachNotes: cleanNotes,
       stageRules: cleanRules,
@@ -4214,6 +4260,7 @@ export function buildMatchupPoolMatrix(params: {
       const roleChampKey = `${role}:${entry.champion}`;
       const scrim = side === "opp" ? oppScrimByRoleChamp.get(roleChampKey) : undefined;
 
+      // Prioritize explicit LOW WR warning BEFORE flex/pocket/blind so 0W-2L (0%) or <45% WR picks never wear FLEX/POCKET!
       let autoBadge: PoolTacticalBadge = entry.games >= 3 ? "comfort" : "pocket";
       if (
         side === "opp" &&
@@ -4223,19 +4270,23 @@ export function buildMatchupPoolMatrix(params: {
       ) {
         autoBadge = "ban";
       } else if (
+        (entry.games >= 3 && entry.raw_wr < 0.45) ||
+        (entry.games >= 2 && entry.wins === 0) ||
+        entry.raw_wr === 0
+      ) {
+        autoBadge = "low_wr";
+      } else if (
         entry.raw_wr >= 0.5 &&
         ((side === "our" && ourProtectRoleChamps.has(roleChampKey)) ||
           (presence >= 0.3 && entry.games >= 3))
       ) {
         autoBadge = "priority";
-      } else if (flex && entry.games >= 2 && entry.raw_wr >= 0.4) {
+      } else if (flex && entry.games >= 2 && entry.raw_wr >= 0.45) {
         autoBadge = "flex";
       } else if (entry.pocket_flex || (presence < 0.14 && entry.games >= 2 && entry.raw_wr >= 0.55)) {
         autoBadge = "pocket";
       } else if (blind && entry.games >= 2 && entry.raw_wr >= 0.45) {
         autoBadge = "blind";
-      } else if ((entry.games >= 3 && entry.raw_wr < 0.45) || entry.raw_wr === 0) {
-        autoBadge = "low_wr";
       }
 
       const ov = overrides[poolOverrideKey(teamId, role, entry.champion)];
@@ -5370,6 +5421,8 @@ export function applyCoachFocusOverlay(params: {
         const roleProb = cm.role_probs[pinchRole] ?? 0;
         if (!poolHit && roleProb < 0.35) continue;
         if (!poolHit && cm.patch_presence < 0.22) continue;
+        // Never inject 0%-presence 1-2 game fringe pockets into targeted Pinch bans
+        if (poolHit && cm.patch_presence < 0.05 && poolHit.games < 3) continue;
 
         const games = poolHit?.games ?? 0;
         const wrPct = poolHit ? Math.round(poolHit.raw_wr * 100) : null;
@@ -5588,8 +5641,9 @@ export function applyCoachFocusOverlay(params: {
 
     const scoreCompFocusBan = (cm: ChampionModelEntry): { delta: number; note: string } => {
       if (focus === "early_tempo") {
-        return cm.peel >= 2 || cm.scaling >= 3
-          ? { delta: 0.85, note: "Protects Early Tempo: removes anti-tempo / scaling answer." }
+        // Strictly target late-scaling hyperscalers or heavy stall/disengage wardens — NEVER early-tempo champs like Lee Sin/Kalista/Karma!
+        return cm.scaling >= 3 || (cm.peel >= 3 && cm.early_prio <= 2)
+          ? { delta: 0.75, note: "Protects Early Tempo: removes late-scaling / stall answer." }
           : { delta: 0, note: "" };
       }
       if (focus === "late_scaling") {
@@ -5777,12 +5831,16 @@ export function applyCoachFocusOverlay(params: {
         });
       }
       banExtras.sort((a, b) => b.rankVal - a.rankVal);
-      for (const bx of banExtras.slice(0, 4)) {
+      for (const bx of banExtras.slice(0, 3)) {
+        // Require either opponent pool proof (>=2g >=45% WR) or high active-patch ban threat (>=20% presence)
+        const bxOppHit = oppLineup[bx.role]?.pool?.find((p) => p.champion === bx.cm.name);
+        const hasOppProof = Boolean(bxOppHit && bxOppHit.games >= 2 && bxOppHit.raw_wr >= 0.45);
+        if (!hasOppProof && bx.cm.patch_presence < 0.22) continue;
         byChamp.set(bx.cm.name, {
           champion: bx.cm.name,
           role: bx.role,
-          score: Number((topBaseScore + 0.35 + Math.min(1.1, bx.rankVal * 0.35)).toFixed(5)),
-          probability: Number(Math.min(0.45, Math.max(0.06, topBaseProb * 0.85)).toFixed(5)),
+          score: Number((topBaseScore + Math.min(0.55, 0.15 + bx.rankVal * 0.18)).toFixed(5)),
+          probability: Number(Math.min(0.42, Math.max(0.06, topBaseProb * 0.82)).toFixed(5)),
           tags: [focusTag, bx.role.toUpperCase()],
           reason: bx.note,
           factors: [{ label: focusTag, value: Number(bx.rankVal.toFixed(2)) }],
@@ -5795,8 +5853,8 @@ export function applyCoachFocusOverlay(params: {
   }
 
   let ranked = Array.from(byChamp.values()).sort((a, b) => {
-    const aDemoted = a.ownComfortWarning ? 2 : a.lockedRoleBanWarning ? 1 : 0;
-    const bDemoted = b.ownComfortWarning ? 2 : b.lockedRoleBanWarning ? 1 : 0;
+    const aDemoted = a.ownComfortWarning ? 3 : a.lockedRoleBanWarning ? 2 : a.safeToBan === false ? 1 : 0;
+    const bDemoted = b.ownComfortWarning ? 3 : b.lockedRoleBanWarning ? 2 : b.safeToBan === false ? 1 : 0;
     if (aDemoted !== bDemoted) return aDemoted - bDemoted;
     const aScrim = a.scrimAlert?.threat === "must_ban" ? 1 : 0;
     const bScrim = b.scrimAlert?.threat === "must_ban" ? 1 : 0;
@@ -8307,12 +8365,29 @@ export function buildOpponentLockInIntel(params: {
     verdictBadge = "PLAYER POCKET OFF-ROLE";
     verdictSummary = `Off-role pocket watch: pro meta mostly plays ${targetChamp} ${metaRoles[0]?.role.toUpperCase() ?? "elsewhere"} (${metaRoles[0]?.pct ?? 0}%), but ${offMetaMatch.playerName} has ${offMetaMatch.games} pro games on it in ${offMetaMatch.role.toUpperCase()} (${offMetaMatch.wrPct}% WR).`;
   } else if (isGlobalMetaFlex && activeViableMatches.length === 1) {
-    verdict = "fake_flex";
     const only = activeViableMatches[0];
     const unusedRole = metaRoles.find((mr) => mr.role !== only.role)?.role;
+    const unusedRoleLocked = Boolean(unusedRole && (oppOpenRoleProbs[unusedRole] ?? 0) < 0.12);
+    const unusedMatch = unusedRole ? rosterMatches.find((m) => m.role === unusedRole) : undefined;
     const unusedPlayer = unusedRole ? oppLineup[unusedRole]?.player_name : null;
-    verdictBadge = "FAKE FLEX (1 PLAYER)";
-    verdictSummary = `Pro meta flexes ${targetChamp} across ${metaRoles.slice(0, 2).map((m) => m.role.toUpperCase()).join("/")}, but ${unusedPlayer ? `${unusedPlayer} (${unusedRole!.toUpperCase()}) has 0 pro games — ` : ""}reads as ${only.playerName} (${only.role.toUpperCase()}, ${only.games} ${only.games === 1 ? "game" : "games"} ${only.wrPct}% WR).`;
+    if (unusedRoleLocked) {
+      verdict = "single_role_lock";
+      verdictBadge =
+        primaryConfidencePct >= 95
+          ? `CONFIRMED ${only.role.toUpperCase()}`
+          : `LIKELY ${only.role.toUpperCase()} (${primaryConfidencePct}%)`;
+      verdictSummary = `${unusedRole!.toUpperCase()} is already locked — reads cleanly as ${only.playerName} (${only.role.toUpperCase()}, ${only.games} ${only.games === 1 ? "game" : "games"}, ${only.wrPct}% WR).`;
+    } else {
+      verdict = "fake_flex";
+      verdictBadge = "FAKE FLEX (1 PLAYER)";
+      verdictSummary = `Pro meta flexes ${targetChamp} across ${metaRoles.slice(0, 2).map((m) => m.role.toUpperCase()).join("/")}, but ${
+        unusedMatch
+          ? `${unusedMatch.playerName} (${unusedMatch.role.toUpperCase()}) has only ${unusedMatch.games} ${unusedMatch.games === 1 ? "game" : "games"} — `
+          : unusedPlayer
+            ? `${unusedPlayer} (${unusedRole!.toUpperCase()}) has 0 pro games — `
+            : ""
+      }reads as ${only.playerName} (${only.role.toUpperCase()}, ${only.games} ${only.games === 1 ? "game" : "games"} ${only.wrPct}% WR).`;
+    }
   } else if (activeViableMatches.length === 0) {
     verdict = "meta_unproven";
     verdictBadge = rosterMatches.length > 0 ? "NEW ROLE FLEX · 0G" : "0 GAMES ROSTER · META REACH";
@@ -9475,9 +9550,9 @@ function classifyBot2v2Style(
     const sumEarly = botCm.early_prio + supCm.early_prio;
     const sumScale = botCm.scaling + supCm.scaling;
     const sumPeel = botCm.peel + supCm.peel;
-    // 1. All-In CC Bots paired with Engage or Melee-Warden Supports (e.g. Kai'Sa+Nautilus, Nilah+Taric)
+    // 1. All-In CC Bots (and melee-range Nilah) paired with Engage or Melee-Warden Supports (e.g. Kai'Sa+Nautilus, Nilah+Taric)
     if (
-      ALLIN_CC_BOTS.has(bot!) &&
+      (ALLIN_CC_BOTS.has(bot!) || bot === "Nilah") &&
       (HARD_CC_ENGAGE_SUPS.has(sup!) || (supCm.frontline >= 2 && PEEL_WARDEN_SUPS.has(sup!)))
     ) {
       return "Hard Engage / All-In";
@@ -10008,7 +10083,7 @@ export function buildTurnCalibrationReceipt(params: {
   const overlayPart = overlayActive ? " · Heuristic overlay active" : "";
   const compactBadge = `${turnKindLabel} · ${top5Pct.toFixed(1)}% Top-5 (2026)`;
   const fullReceipt = `2026 holdout · ${turnKindLabel}: ${top5Pct.toFixed(1)}% Top-5 (n=${sampleN.toLocaleString("en-US")})${g3Part} · ECE\u00A0${eceTop5Pct.toFixed(1)}%${caveat}${overlayPart}`;
-  const tooltip = `Chronological 2026 out-of-sample V4.5 Fearless Full-Vocab Phase-Split FISTA+GBDT accuracy on ${turnKindLabel} (${top5Pct.toFixed(1)}% Top-5 across ${sampleN.toLocaleString("en-US")} held-out pro turns; overall Top-5 ${(full.top5 * 100).toFixed(2)}%, Top-5 ECE ${eceTop5Pct.toFixed(1)}%).${overlayActive ? " Note: live display rank includes a heuristic Comp Guard, Coach Focus, Scrim Intel, or slider override." : ""}`;
+  const tooltip = `Chronological 2026 out-of-sample V4.6 Fearless Full-Vocab Phase-Split FISTA+GBDT accuracy on ${turnKindLabel} (${top5Pct.toFixed(1)}% Top-5 across ${sampleN.toLocaleString("en-US")} held-out pro turns; overall Top-5 ${(full.top5 * 100).toFixed(2)}%, Top-5 ECE ${eceTop5Pct.toFixed(1)}%).${overlayActive ? " Note: live display rank includes a heuristic Comp Guard, Coach Focus, Scrim Intel, or slider override." : ""}`;
 
   return {
     turnKindLabel,
@@ -11222,6 +11297,425 @@ export function computeSeriesGameBlueprints(params: {
   );
 
   return { format, outcomeProbs, games };
+}
+
+// ============================================================================
+// SINGLE SOURCE OF TRUTH: Live Draft Hero & Printable Stage Sheet Suggestion Pipeline
+// Guarantees DraftCockpitView, AiCallCard, 2-Ply Expectimax, Pick Steal Risk,
+// and PrintableStageSheet always compute the EXACT same ranked Top-K recommendations!
+// ============================================================================
+
+export interface CockpitHeroPipelineParams {
+  slot: DraftTurnSlot | undefined;
+  isDraftComplete: boolean;
+  isOurTurn: boolean;
+  ourTeam: TeamDossier;
+  oppTeam: TeamDossier;
+  ourLineup: Record<Role, PlayerProfile>;
+  oppLineup: Record<Role, PlayerProfile>;
+  ourPicks: string[];
+  oppPicks: string[];
+  ourBans: string[];
+  oppBans: string[];
+  ourResolved: ResolvedPickRole[];
+  oppResolved: ResolvedPickRole[];
+  ourOpenRoleProbs: Record<Role, number>;
+  oppOpenRoleProbs: Record<Role, number>;
+  ourRoleOverrides?: Partial<Record<string, Role>>;
+  oppRoleOverrides?: Partial<Record<string, Role>>;
+  priorSeriesBansByOur: Set<string>;
+  priorSeriesBansByOpp: Set<string>;
+  burnedSet: Set<string>;
+  unavailable: Set<string>;
+  comfortSlider: number;
+  gameNumber: number;
+  seriesFormat: SeriesFormat;
+  ourMapSide: MapSide;
+  ourIsFirstPick: boolean;
+  nextOppSlot?: DraftTurnSlot;
+  nextOppPickSlot?: DraftTurnSlot;
+  oppScrimIntel: ScrimIntelEntry[];
+  coachFocus?: CoachDraftFocus;
+  activeBlueprint?: Partial<Record<Role, string>> | null;
+  activeBlueprintFormat?: SeriesFormat;
+  aiRankMode?: "policy" | "ev";
+  model: DraftModelBundle;
+  locale: Locale;
+  displayLimit?: number;
+}
+
+export interface CockpitHeroPipelineResult {
+  slotSuggestions: ActionSuggestion[];
+  pickBaseSuggestions: CoachFocusAwareSuggestion[];
+  displayedSuggestions: CoachFocusAwareSuggestion[];
+  enrichedDisplayedSuggestions: CoachFocusAwareSuggestion[];
+  activeHeroSuggestions: CoachFocusAwareSuggestion[];
+}
+
+export function computeCockpitHeroPipeline(
+  params: CockpitHeroPipelineParams
+): CockpitHeroPipelineResult {
+  const {
+    slot,
+    isDraftComplete,
+    isOurTurn,
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    ourPicks,
+    oppPicks,
+    ourBans,
+    oppBans,
+    ourResolved,
+    oppResolved,
+    ourOpenRoleProbs,
+    oppOpenRoleProbs,
+    ourRoleOverrides,
+    oppRoleOverrides,
+    priorSeriesBansByOur,
+    priorSeriesBansByOpp,
+    burnedSet,
+    unavailable,
+    comfortSlider,
+    gameNumber,
+    seriesFormat,
+    ourMapSide,
+    ourIsFirstPick,
+    nextOppSlot,
+    nextOppPickSlot,
+    oppScrimIntel,
+    coachFocus = "balanced",
+    activeBlueprint = null,
+    activeBlueprintFormat = seriesFormat,
+    aiRankMode = "policy",
+    model,
+    locale,
+    displayLimit = 6,
+  } = params;
+
+  if (!slot || isDraftComplete) {
+    return {
+      slotSuggestions: [],
+      pickBaseSuggestions: [],
+      displayedSuggestions: [],
+      enrichedDisplayedSuggestions: [],
+      activeHeroSuggestions: [],
+    };
+  }
+
+  const actingTeam = isOurTurn ? ourTeam : oppTeam;
+  const waitingTeam = isOurTurn ? oppTeam : ourTeam;
+  const actingLineup = isOurTurn ? ourLineup : oppLineup;
+  const waitingLineup = isOurTurn ? oppLineup : ourLineup;
+  const actingPicks = isOurTurn ? ourPicks : oppPicks;
+  const waitingPicks = isOurTurn ? oppPicks : ourPicks;
+  const actingBans = isOurTurn ? ourBans : oppBans;
+
+  const slotSuggestions = recommendSlotActions({
+    slot,
+    actingTeam,
+    oppTeam: waitingTeam,
+    actingLineup,
+    oppLineup: waitingLineup,
+    actingPicks,
+    oppPicks: waitingPicks,
+    actingRoleOverrides: isOurTurn ? ourRoleOverrides : oppRoleOverrides,
+    oppRoleOverrides: isOurTurn ? oppRoleOverrides : ourRoleOverrides,
+    actingBans,
+    priorSeriesBansByActing: isOurTurn ? priorSeriesBansByOur : priorSeriesBansByOpp,
+    priorSeriesBansByOpp: isOurTurn ? priorSeriesBansByOpp : priorSeriesBansByOur,
+    unavailable,
+    comfortSlider,
+    gameNumber,
+    model,
+    limit: slot.type === "pick" ? 24 : 32,
+    locale,
+  });
+
+  let pickBaseSuggestions: CoachFocusAwareSuggestion[] = [];
+  if (slot.type === "pick") {
+    pickBaseSuggestions = isOurTurn
+      ? applyCoachFocusOverlay({
+          suggestions: slotSuggestions,
+          focus: coachFocus,
+          mode: "our_pick",
+          ourTeam,
+          oppTeam,
+          ourLineup,
+          oppLineup,
+          ourOpenRoleProbs,
+          oppOpenRoleProbs,
+          unavailable,
+          model,
+          locale,
+          limit: 24,
+        })
+      : applyScrimIntelOverlay({
+          suggestions: slotSuggestions,
+          targetTeamScrimIntel: oppScrimIntel,
+          mode: "opp_pick",
+          unavailable,
+          openRoleProbs: oppOpenRoleProbs,
+          model,
+          locale,
+          limit: 24,
+        });
+  }
+
+  let displayedSuggestions: CoachFocusAwareSuggestion[];
+  if (isOurTurn && slot.type === "ban") {
+    const guarded = applyCoachBanDisplayGuard({
+      suggestions: slotSuggestions,
+      ourTeam,
+      ourLineup,
+      oppTeam,
+      oppLineup,
+      oppOpenRoleProbs,
+      ourPicks,
+      oppPicks,
+      ourResolved,
+      unavailable,
+      burnedCount: burnedSet.size,
+      slotPhase: slot.phase,
+      model,
+      locale,
+      limit: 10,
+    });
+    const withScrim = applyScrimIntelOverlay({
+      suggestions: guarded,
+      targetTeamScrimIntel: oppScrimIntel,
+      mode: "our_ban",
+      unavailable,
+      openRoleProbs: oppOpenRoleProbs,
+      model,
+      locale,
+      limit: 10,
+    });
+    displayedSuggestions = applyCoachFocusOverlay({
+      suggestions: withScrim,
+      focus: coachFocus,
+      mode: "our_ban",
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      ourOpenRoleProbs,
+      oppOpenRoleProbs,
+      unavailable,
+      model,
+      locale,
+      limit: displayLimit,
+    });
+  } else if (isOurTurn && slot.type === "pick") {
+    displayedSuggestions = applyCoachPickCompGuard({
+      suggestions: pickBaseSuggestions,
+      actingPicks: ourPicks,
+      oppPicks,
+      actingResolved: ourResolved,
+      actingLineup: ourLineup,
+      actingOpenRoleProbs: ourOpenRoleProbs,
+      slotPhase: slot.phase,
+      unavailable,
+      comfortSlider,
+      model,
+      locale,
+      limit: displayLimit,
+    });
+  } else if (!isOurTurn && slot.type === "pick") {
+    displayedSuggestions = applyCoachPickCompGuard({
+      suggestions: pickBaseSuggestions,
+      actingPicks: oppPicks,
+      oppPicks: ourPicks,
+      actingResolved: oppResolved,
+      actingLineup: oppLineup,
+      actingOpenRoleProbs: oppOpenRoleProbs,
+      slotPhase: slot.phase,
+      unavailable,
+      comfortSlider,
+      model,
+      locale,
+      limit: displayLimit,
+    });
+  } else if (!isOurTurn && slot.type === "ban") {
+    if (slot.phase === 1) {
+      displayedSuggestions = slotSuggestions.slice(0, displayLimit);
+    } else {
+      displayedSuggestions = applyCoachBanDisplayGuard({
+        suggestions: slotSuggestions,
+        ourTeam: oppTeam,
+        ourLineup: oppLineup,
+        oppTeam: ourTeam,
+        oppLineup: ourLineup,
+        oppOpenRoleProbs: ourOpenRoleProbs,
+        ourPicks: oppPicks,
+        oppPicks: ourPicks,
+        ourResolved: oppResolved,
+        unavailable,
+        burnedCount: burnedSet.size,
+        slotPhase: slot.phase,
+        skipOwnPoolProtect: true,
+        model,
+        locale,
+        limit: displayLimit,
+      });
+    }
+  } else {
+    displayedSuggestions = slotSuggestions.slice(0, displayLimit);
+  }
+
+  const enrichedDisplayedSuggestions: CoachFocusAwareSuggestion[] =
+    isOurTurn && displayedSuggestions.length > 0
+      ? enrichSuggestionsWithTwoPlyExpectimax({
+          suggestions: displayedSuggestions,
+          slot,
+          nextOppSlot,
+          nextOppPickSlot,
+          ourTeam,
+          oppTeam,
+          ourLineup,
+          oppLineup,
+          ourMapSide,
+          ourIsFirstPick,
+          ourPicks,
+          oppPicks,
+          oppBans,
+          ourRoleOverrides,
+          oppRoleOverrides,
+          priorSeriesBansByOpp,
+          burnedFearless: burnedSet,
+          unavailable,
+          comfortSlider,
+          gameNumber,
+          seriesFormat,
+          model,
+          locale,
+          maxCandidates: displayLimit,
+        })
+      : displayedSuggestions;
+
+  const plannedOwnChamps = new Set<string>();
+  if (isOurTurn && slot.type === "ban" && activeBlueprint) {
+    for (const r of ROLES) {
+      const ch = activeBlueprint[r];
+      if (
+        ch &&
+        !ourPicks.includes(ch) &&
+        !unavailable.has(ch) &&
+        (ourOpenRoleProbs[r] ?? 0) >= 0.35
+      ) {
+        plannedOwnChamps.add(ch);
+      }
+    }
+  }
+
+  const baseList: CoachFocusAwareSuggestion[] =
+    plannedOwnChamps.size > 0
+      ? [
+          ...enrichedDisplayedSuggestions.filter((s) => !plannedOwnChamps.has(s.champion)),
+          ...enrichedDisplayedSuggestions
+            .filter((s) => plannedOwnChamps.has(s.champion))
+            .map((s) => ({
+              ...s,
+              safeToBan: false,
+              ownComfortWarning: `Planned Game ${gameNumber} ${activeBlueprintFormat === "bo3" ? "Bo3" : "Bo5"} Blueprint pick — do not self-ban`,
+            })),
+        ]
+      : enrichedDisplayedSuggestions;
+
+  let activeHeroSuggestions: CoachFocusAwareSuggestion[];
+  if (!isOurTurn || aiRankMode !== "ev" || !baseList.some((s) => s.twoPly !== undefined)) {
+    if (isOurTurn && slot.type === "ban") {
+      const isPhase2 = slot.phase === 2;
+      const isProtectedTacticalBan = (s: CoachFocusAwareSuggestion): boolean =>
+        Boolean(
+          s.scrimAlert ||
+            s.fearlessBanNote ||
+            s.tags?.some(
+              (tag) =>
+                tag === "Combo Breaker" ||
+                tag === "Protect Pick" ||
+                tag === "Comp Deny" ||
+                tag === "Fearless Pinch" ||
+                tag === "Class Choke" ||
+                tag === "Must-Ban"
+            )
+        );
+      const cleanNonNeg = baseList.filter(
+        (s) =>
+          s.safeToBan !== false &&
+          (!isPhase2 ||
+            isProtectedTacticalBan(s) ||
+            s.twoPly === undefined ||
+            s.twoPly.expectedDeltaPp > -0.75)
+      );
+      const negEvBans = isPhase2
+        ? baseList.filter(
+            (s) =>
+              s.safeToBan !== false &&
+              !isProtectedTacticalBan(s) &&
+              s.twoPly !== undefined &&
+              s.twoPly.expectedDeltaPp <= -0.75
+          )
+        : [];
+      const unsafeBans = baseList.filter((s) => s.safeToBan === false);
+      const ordered = cleanNonNeg.length > 0 ? [...cleanNonNeg, ...negEvBans, ...unsafeBans] : baseList;
+      const top = ordered[0];
+      if (
+        top?.safeToBan !== false &&
+        !isProtectedTacticalBan(top) &&
+        top?.twoPly &&
+        top.twoPly.expectedDeltaPp <= -0.15
+      ) {
+        const topCleanWindow = cleanNonNeg.slice(1, 5);
+        const bestNearTie = topCleanWindow
+          .filter(
+            (c) =>
+              c.twoPly !== undefined &&
+              c.twoPly.expectedDeltaPp >= 1.2 &&
+              top.probability - c.probability <= 0.03
+          )
+          .sort((a, b) => (b.twoPly?.expectedDeltaPp ?? 0) - (a.twoPly?.expectedDeltaPp ?? 0))[0];
+        activeHeroSuggestions = bestNearTie
+          ? [bestNearTie, ...ordered.filter((x) => x.champion !== bestNearTie.champion)]
+          : ordered;
+      } else {
+        activeHeroSuggestions = ordered;
+      }
+    } else {
+      activeHeroSuggestions = baseList;
+    }
+  } else {
+    const isBanTurn = slot.type === "ban";
+    const evComposite = (s: CoachFocusAwareSuggestion): number => {
+      const ev = s.twoPly?.expectedDeltaPp ?? -999;
+      const probTerm = isBanTurn
+        ? 1.55 * Math.log(Math.max(0.02, s.probability))
+        : 0.9 * Math.log(Math.max(0.025, s.probability));
+      const oppGamesOnRole =
+        waitingLineup[s.role]?.pool?.find((p) => p.champion === s.champion)?.games ?? 0;
+      const lowProbUnprovenBanPen =
+        isBanTurn && s.probability < 0.05 && oppGamesOnRole < 2 && !s.scrimAlert && !s.focusNote
+          ? 2.2
+          : 0;
+      const guardPen =
+        s.compGuardNote && /warning|tankless|without a primary tank|0-carry/i.test(s.compGuardNote) ? 4.0 : 0;
+      const blindPen = s.volatileBlindWarning ? 1.2 : 0;
+      const planPen = plannedOwnChamps.has(s.champion) || s.safeToBan === false ? 12.0 : 0;
+      return ev + probTerm - lowProbUnprovenBanPen - guardPen - blindPen - planPen;
+    };
+    activeHeroSuggestions = [...baseList].sort(
+      (a, b) => evComposite(b) - evComposite(a) || b.probability - a.probability
+    );
+  }
+
+  return {
+    slotSuggestions,
+    pickBaseSuggestions,
+    displayedSuggestions,
+    enrichedDisplayedSuggestions,
+    activeHeroSuggestions,
+  };
 }
 
 

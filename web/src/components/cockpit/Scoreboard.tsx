@@ -58,11 +58,6 @@ interface ScoreboardProps {
   draftEdge: DraftEdgeBreakdown;
   oppNextSlot: DraftTurnSlot | undefined;
   oppNextMoves: ScrimAwareSuggestion[];
-  aiSparringNext?: {
-    champion: string;
-    categoryLabel: string;
-    reason: string;
-  } | null;
   ourPressure: LiveRolePressure[];
   oppPressure: LiveRolePressure[];
   showcaseSeries: ShowcaseSeries[];
@@ -283,7 +278,6 @@ export const Scoreboard = memo(function Scoreboard({
   draftEdge,
   oppNextSlot,
   oppNextMoves,
-  aiSparringNext = null,
   ourPressure,
   oppPressure,
   showcaseSeries,
@@ -316,7 +310,7 @@ export const Scoreboard = memo(function Scoreboard({
   savedBranchCount,
   branchDrawerOpen,
   onToggleBranchDrawer,
-  top5Pct = "57.00",
+  top5Pct = "57.92",
   oppNextCalibration,
   winLogLoss = "0.6382",
   eloSideLogLoss = "0.6516",
@@ -1253,11 +1247,7 @@ export const Scoreboard = memo(function Scoreboard({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1.5 text-[12px] font-bold text-[#0F172A]">
-              {autoOpponent && !activeReplayActive && aiSparringNext ? (
-                <Bot className="h-3.5 w-3.5 text-[#059669]" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" />
-              )}
+              <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" />
               <span>{t(locale, "draft_enemy_next_title")}</span>
               {!isDraftComplete && oppNextSlot && (
                 <span className="rounded bg-white border border-[#E2E5EC] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]">
@@ -1270,47 +1260,33 @@ export const Scoreboard = memo(function Scoreboard({
               title={
                 !isDraftComplete && oppNextCalibration
                   ? oppNextCalibration.tooltip
-                  : autoOpponent && !activeReplayActive && aiSparringNext
-                    ? `Live 2-ply lookahead AI sparring preview blended with calibrated full-pool V4.4 Recency Phase-Split FISTA+GBDT pro forecast (${top5Pct}% Top-5).`
-                    : `Calibrated full-pool normalized V4.4 Recency Phase-Split FISTA+GBDT pro forecast (${top5Pct}% Top-5 on 2026 pro moves; +6.07pp over fitted Patch-Meta + Open-Role baseline).`
+                  : `Calibrated full-pool Fearless FISTA+GBDT pro forecast (${top5Pct}% Top-5 on 2026 causal holdout).`
               }
             >
               {isDraftComplete
-                ? `V4.4 FISTA+GBDT · ${top5Pct}% Top-5 (2026)`
-                : autoOpponent && !activeReplayActive && aiSparringNext
-                  ? `2-Ply AI · ${oppNextCalibration ? oppNextCalibration.compactBadge : `V4.4 FISTA+GBDT ${top5Pct}% Top-5`}`
-                  : oppNextCalibration
-                    ? `V4.4 FISTA+GBDT · ${oppNextCalibration.compactBadge}`
-                    : `V4.4 FISTA+GBDT Pro Forecast · ${top5Pct}% Top-5 (2026)`}
+                ? `FISTA+GBDT · ${top5Pct}% Top-5 (2026)`
+                : oppNextCalibration
+                  ? `FISTA+GBDT · ${oppNextCalibration.compactBadge}`
+                  : `FISTA+GBDT Pro Forecast · ${top5Pct}% Top-5 (2026)`}
             </span>
           </div>
 
           {oppNextMoves.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
               {oppNextMoves.slice(0, 3).map((rec, idx) => {
-                const isAiPick = Boolean(
-                  autoOpponent &&
-                    !activeReplayActive &&
-                    aiSparringNext &&
-                    aiSparringNext.champion === rec.champion
-                );
                 const pct = Math.round(rec.probability * 100);
                 return (
                   <div
                     key={rec.champion}
                     title={
-                      isAiPick && aiSparringNext
-                        ? `2-Ply AI Sparring (${aiSparringNext.categoryLabel}): ${aiSparringNext.reason}`
-                        : rec.scrimAlert
-                          ? `${t(locale, "scrim_intel_badge")}: ${rec.scrimAlert.playerName} (${roleLabel(rec.scrimAlert.role, locale)})`
-                          : undefined
+                      rec.scrimAlert
+                        ? `${t(locale, "scrim_intel_badge")}: ${rec.scrimAlert.playerName} (${roleLabel(rec.scrimAlert.role, locale)})`
+                        : undefined
                     }
                     className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] bg-white ${
-                      isAiPick
-                        ? "border-[#059669]/45 bg-[#ECFDF5]"
-                        : rec.scrimAlert
-                          ? "border-[#7C3AED]/45 bg-[#F5F3FF]"
-                          : "border-[#E2E5EC]"
+                      rec.scrimAlert
+                        ? "border-[#7C3AED]/45 bg-[#F5F3FF]"
+                        : "border-[#E2E5EC]"
                     }`}
                   >
                     <span className="font-mono text-[10px] font-semibold text-[#64748B]">#{idx + 1}</span>
@@ -1322,16 +1298,7 @@ export const Scoreboard = memo(function Scoreboard({
                       className="!w-5 !h-5"
                     />
                     <span className="font-bold text-[#0F172A]">{rec.champion}</span>
-                    {isAiPick ? (
-                      <span
-                        title={`2-Ply AI Sparring pick (raw FISTA prob: ${pct}%)`}
-                        className="inline-flex items-center gap-1"
-                      >
-                        <span className="rounded bg-[#059669] px-1 py-px font-mono text-[9.5px] font-bold text-white">
-                          2-PLY AI
-                        </span>
-                      </span>
-                    ) : rec.scrimAlert ? (
+                    {rec.scrimAlert ? (
                       <span className="rounded bg-[#7C3AED] px-1 py-px font-mono text-[9.5px] font-bold text-white">
                         SCRIM
                       </span>

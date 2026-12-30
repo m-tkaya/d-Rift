@@ -123,8 +123,7 @@ class DRiftChampionCompletionContributor : CompletionContributor(), DumbAware {
                     val starterPoolMap = teamDossier?.activeLineup?.get(roleName)?.pool
                         ?.associateBy { it.champion } ?: emptyMap()
 
-                    // Full-literal prefix matcher + clean replacement InsertHandler so `K'S<caret>`,
-                    // `Lee <caret>`, `Dr. <caret>`, `Nunu & <caret>` never corrupt into `K'K'Sante`!
+                    // Full-literal prefix matcher + clean replacement InsertHandler (handles mid-token edits too!)
                     val rawLit = literal.text
                     val contentStart = literal.textRange.startOffset + (if (rawLit.startsWith("\"")) 1 else 0)
                     val fullPrefix = (if (rawLit.startsWith("\"")) rawLit.substring(1) else rawLit)
@@ -132,10 +131,14 @@ class DRiftChampionCompletionContributor : CompletionContributor(), DumbAware {
                         .substringBefore('"')
                     val customResult = result.withPrefixMatcher(PlainPrefixMatcher(fullPrefix, true))
                     val fullLiteralInsertHandler = InsertHandler<LookupElement> { insCtx, item ->
+                        val docText = insCtx.document.charsSequence
                         val start = minOf(contentStart, insCtx.startOffset).coerceAtLeast(0)
-                        val end = insCtx.tailOffset.coerceAtLeast(start)
+                        var scanEnd = insCtx.tailOffset.coerceAtLeast(start)
+                        while (scanEnd < docText.length && docText[scanEnd] != '"' && docText[scanEnd] != '\n' && docText[scanEnd] != '\r') {
+                            scanEnd++
+                        }
                         val inserted = item.lookupString
-                        insCtx.document.replaceString(start, end, inserted)
+                        insCtx.document.replaceString(start, scanEnd, inserted)
                         insCtx.editor.caretModel.moveToOffset(start + inserted.length)
                     }
 

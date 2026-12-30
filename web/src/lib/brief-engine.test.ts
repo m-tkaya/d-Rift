@@ -709,7 +709,12 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8"))
     );
     const totalComfort = (t: TeamDossier) =>
-      ROLES.reduce((sum, r) => sum + (t.active_lineup[r]?.comfort_count_ge3 ?? 0), 0);
+      ROLES.reduce(
+        (sum, r) =>
+          sum +
+          (t.active_lineup[r]?.pool ?? []).filter((p) => p.games >= 3 && p.raw_wr >= 0.45).length,
+        0
+      );
 
     for (const our of allTeams) {
       const ourTot = totalComfort(our);
@@ -761,4 +766,47 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       }
     }
   });
+
+  it("Whole-Corpus 1,892-Pair Self-Scout Invariant: 0 Card 1/2 duplicates & 0 pronoun leaks", () => {
+    const allTeams: TeamDossier[] = teamsIndex.teams.map((t) =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${t.team_id}.json`), "utf-8"))
+    );
+    const leakedPronounRe =
+      /\bour strongest side\/order edge\b|\bforces them\b|\bdenying their\b|\brespecting their\b|\bTheir softest\b|\bAfter a loss, they\b|\bcompresses their\b/i;
+
+    let pairsChecked = 0;
+    let card12Duplicates = 0;
+    let pronounLeaks = 0;
+
+    for (const opp of allTeams) {
+      for (const us of allTeams) {
+        if (opp.team_id === us.team_id) continue;
+        pairsChecked++;
+        const brief = buildOpponentBrief({
+          ourTeam: opp,
+          oppTeam: us,
+          teamsIndex,
+          model,
+          locale: "en",
+          perspective: "self_scout",
+        });
+        const card1 = brief.find((b) => b.kind === "ban");
+        const card2 = brief.find((b) => b.kind === "protect");
+        if (card1 && card2 && card1.champions.length > 0 && card2.champions.length > 0) {
+          const c1Set = new Set(card1.champions);
+          if (card2.champions.some((ch) => c1Set.has(ch))) {
+            card12Duplicates++;
+          }
+        }
+        for (const item of brief) {
+          if (leakedPronounRe.test(`${item.headline} ${item.detail}`)) {
+            pronounLeaks++;
+          }
+        }
+      }
+    }
+    expect(pairsChecked).toBe(44 * 43);
+    expect(card12Duplicates).toBe(0);
+    expect(pronounLeaks).toBe(0);
+  }, 45_000);
 });

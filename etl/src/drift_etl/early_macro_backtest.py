@@ -316,12 +316,14 @@ class CausalMacroState:
             self.team_fd_log[t1].append((dt, 1.0 if t1_fd else 0.0))
             self.team_fd_log[t2].append((dt, 1.0 if t2_fd else 0.0))
 
-        # 4. Online Elo update
-        elo1, elo2 = self.get_elo(t1), self.get_elo(t2)
-        exp1 = elo_expected(elo1, elo2)
-        y1 = 1.0 if game.get("winner_team_id") == t1 else 0.0
-        self.team_elo[t1] = elo1 + 24.0 * (y1 - exp1)
-        self.team_elo[t2] = elo2 + 24.0 * ((1.0 - y1) - (1.0 - exp1))
+        # 4. Online Elo update (strictly require verified winner in {t1, t2})
+        winner_tid = game.get("winner_team_id")
+        if winner_tid in (t1, t2):
+            elo1, elo2 = self.get_elo(t1), self.get_elo(t2)
+            exp1 = elo_expected(elo1, elo2)
+            y1 = 1.0 if winner_tid == t1 else 0.0
+            self.team_elo[t1] = elo1 + 24.0 * (y1 - exp1)
+            self.team_elo[t2] = elo2 + 24.0 * ((1.0 - y1) - (1.0 - exp1))
 
 
 def _summarize_binary_task(

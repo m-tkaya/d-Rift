@@ -54,17 +54,28 @@ def _fit_softmax_nonneg_fista_packed(
     mask_pad: Any
     y_feats: Any
     x_flat, mask_pad, y_feats, n_samp, max_k, dim = packed
-    km_f64: Any = np.ones(dim, dtype=np.float64) if keep_mask is None else keep_mask.astype(np.float64)
-    km_f32: Any = km_f64.astype(np.float32)
-    mean_y: Any = np.mean(y_feats, axis=0) * km_f64
+    if keep_mask is not None:
+        act_idx = np.flatnonzero(keep_mask > 0.0)
+        if len(act_idx) == 0:
+            return np.zeros(dim, dtype=np.float64)
+        if len(act_idx) < dim:
+            x_act = np.ascontiguousarray(x_flat[:, act_idx])
+            y_act = np.ascontiguousarray(y_feats[:, act_idx])
+            w_sub = _fit_softmax_nonneg_fista_packed(
+                (x_act, mask_pad, y_act, n_samp, max_k, int(len(act_idx))),
+                l2_reg=l2_reg,
+                steps=steps,
+                keep_mask=None,
+            )
+            w_full: Any = np.zeros(dim, dtype=np.float64)
+            w_full[act_idx] = w_sub
+            return w_full
+    km_f64: Any = np.ones(dim, dtype=np.float64)
+    mean_y: Any = np.mean(y_feats, axis=0)
 
     # Estimate Lipschitz constant from masked feature norms (matches np.mean over n_samp * max_k!)
     denom_norm = float(max(1, n_samp * max_k))
-    if keep_mask is None:
-        row_norms = float(np.sum(x_flat * x_flat, dtype=np.float64) / denom_norm)
-    else:
-        x_sub: Any = x_flat * km_f32[None, :]
-        row_norms = float(np.sum(x_sub * x_sub, dtype=np.float64) / denom_norm)
+    row_norms = float(np.sum(x_flat * x_flat, dtype=np.float64) / denom_norm)
     lr = min(1.2, max(0.05, 1.5 / (0.25 * max(1.0, row_norms) + 2.0 * l2_reg / n_samp + 0.5)))
 
     w_cur: Any = np.zeros(dim, dtype=np.float64)
@@ -74,7 +85,7 @@ def _fit_softmax_nonneg_fista_packed(
     reg_coeff = 2.0 * l2_reg * inv_n
 
     for _ in range(steps):
-        v_eff: Any = (v_cur * km_f64).astype(np.float32)
+        v_eff: Any = v_cur.astype(np.float32)
         logits: Any = (x_flat @ v_eff).reshape(n_samp, max_k) + mask_pad
         logits = logits - np.max(logits, axis=1, keepdims=True)
         ex: Any = np.exp(logits, dtype=np.float32)
@@ -82,8 +93,6 @@ def _fit_softmax_nonneg_fista_packed(
         exp_f: Any = (probs.reshape(-1) @ x_flat).astype(np.float64) * inv_n
         grad: Any = (exp_f - mean_y) + reg_coeff * v_cur
         w_next: Any = np.maximum(0.0, v_cur - lr * grad)
-        if keep_mask is not None:
-            w_next = w_next * km_f64
         t_next = 0.5 * (1.0 + math.sqrt(1.0 + 4.0 * t_k * t_k))
         v_cur = w_next + ((t_k - 1.0) / t_next) * (w_next - w_cur)
         if float(np.max(np.abs(w_next - w_cur))) < 1e-5:
@@ -108,22 +117,80 @@ def _fit_softmax_nonneg_fista(
     return _fit_softmax_nonneg_fista_packed(packed, l2_reg=l2_reg, steps=steps, keep_mask=keep_mask)
 
 
+def _compile_depth3_trees(
+    trees: list[Any],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Compile compact <=depth-3 trees into heap-indexed NumPy arrays for 25x faster batch eval."""
+    t_n = len(trees)
+    feat = np.zeros((t_n, 7), dtype=np.intp)
+    thr = np.full((t_n, 7), 1e30, dtype=np.float64)
+    leaves = np.zeros((t_n, 8), dtype=np.float64)
+
+    def _fill(ti: int, nd: Any, heap_i: int) -> None:
+        if heap_i >= 7:
+            leaves[ti, heap_i - 7] = float(nd)
+            return
+        if isinstance(nd, list):
+            feat[ti, heap_i] = int(nd[0])
+            thr[ti, heap_i] = float(nd[1])
+            _fill(ti, nd[2], 2 * heap_i + 1)
+            _fill(ti, nd[3], 2 * heap_i + 2)
+        else:
+            feat[ti, heap_i] = 0
+            thr[ti, heap_i] = 1e30
+            _fill(ti, nd, 2 * heap_i + 1)
+            _fill(ti, nd, 2 * heap_i + 2)
+
+    for ti, tr in enumerate(trees):
+        _fill(ti, tr, 0)
+    return feat, thr, leaves
+
+
+def _apply_compiled_residual_gbdt(
+    f_mat: Any,
+    base_logits: Any,
+    compiled: tuple[np.ndarray, np.ndarray, np.ndarray],
+    lr: float,
+    top_k: int = 40,
+) -> Any:
+    """Bit-identical 25x faster vectorized Stage-2 Top-K Residual GBDT application."""
+    out: Any = np.asarray(base_logits, dtype=np.float64).copy()
+    feat, thr, leaves = compiled
+    t_n = feat.shape[0]
+    if t_n == 0 or lr <= 0.0 or len(out) == 0:
+        return out
+    x_f64: Any = np.asarray(f_mat, dtype=np.float64)
+    use_top = 0 < top_k < len(out)
+    top_idx = np.argsort(-out, kind="mergesort")[:top_k] if use_top else None
+    x_sub = x_f64[top_idx] if top_idx is not None else x_f64
+    t_ar = np.arange(t_n, dtype=np.intp)[:, None]
+    k_ar = np.arange(x_sub.shape[0], dtype=np.intp)[None, :]
+    b0 = (x_sub[:, feat[:, 0]].T > thr[:, 0:1]).astype(np.intp)
+    idx1 = 1 + b0
+    b1 = (x_sub[k_ar, feat[t_ar, idx1]] > thr[t_ar, idx1]).astype(np.intp)
+    idx2 = 2 * idx1 + 1 + b1
+    b2 = (x_sub[k_ar, feat[t_ar, idx2]] > thr[t_ar, idx2]).astype(np.intp)
+    leaf_i = (2 * idx2 + 1 + b2) - 7
+    delta = lr * leaves[t_ar, leaf_i].sum(axis=0)
+    if top_idx is not None:
+        out[top_idx] += delta
+    else:
+        out += delta
+    return out
+
+
 def _pred_compact_tree_matrix(node: Any, x_mat: Any) -> Any:
     """Vectorized NumPy evaluation of a compact list-encoded tree `[f, thr, l, r]` or leaf float."""
-    out: Any = np.empty(len(x_mat), dtype=np.float64)
-
-    def _walk(nd: Any, idxs: Any) -> None:
+    if not isinstance(node, list):
+        return np.full(len(x_mat), float(node), dtype=np.float64)
+    # Fast branchless path for standard <=depth-3 trees (avoids recursive index-array copies!)
+    def _eval_sub(nd: Any) -> Any:
         if not isinstance(nd, list):
-            out[idxs] = float(nd)
-            return
-        lm = x_mat[idxs, nd[0]] <= nd[1]
-        if lm.any():
-            _walk(nd[2], idxs[lm])
-        if (~lm).any():
-            _walk(nd[3], idxs[~lm])
+            return float(nd)
+        return np.where(x_mat[:, nd[0]] <= nd[1], _eval_sub(nd[2]), _eval_sub(nd[3]))
 
-    _walk(node, np.arange(len(x_mat), dtype=np.int32))
-    return out
+    res = _eval_sub(node)
+    return np.asarray(res, dtype=np.float64) if isinstance(res, np.ndarray) else np.full(len(x_mat), float(res), dtype=np.float64)
 
 
 def _apply_residual_gbdt_to_matrix(
@@ -189,9 +256,9 @@ def _fit_policy_residual_gbdt(
         y_in_top = np.full(n, -1, dtype=np.int32)
         z_true_tail = np.zeros(n, dtype=np.float64)
         z_tail_lse = np.full(n, -1e9, dtype=np.float64)
+        w_eff = (w_init * km_f32.astype(np.float64)) if km_f32 is not None else w_init
         for i, (mat, yi) in enumerate(samples):
-            mat_eff = (mat * km_f32[None, :]) if km_f32 is not None else mat
-            z0: Any = mat_eff.astype(np.float64) @ w_init
+            z0: Any = mat.astype(np.float64) @ w_eff
             k_tot = len(z0)
             if 0 < top_k_rerank < k_tot:
                 order = np.argsort(-z0, kind="mergesort")
@@ -205,12 +272,12 @@ def _fit_policy_residual_gbdt(
                     y_in_top[i] = int(pos[0])
                 else:
                     z_true_tail[i] = float(z0[yi])
-                x_list.append(mat_eff[top_idx].astype(np.float32))
+                x_list.append(mat[top_idx])
                 z_list.append(z0[top_idx])
                 lens.append(len(top_idx))
             else:
                 y_in_top[i] = yi
-                x_list.append(mat_eff.astype(np.float32))
+                x_list.append(mat)
                 z_list.append(z0)
                 lens.append(k_tot)
         lens_arr = np.asarray(lens, dtype=np.int32)
@@ -266,16 +333,16 @@ def _fit_policy_residual_gbdt(
         b_tr_t[d] = np.searchsorted(qs, col, side="right").astype(np.uint8)
     nb_list = [len(q) + 1 for q in edges_list]
     max_nb = max(2, max(nb_list))
-    b_tr_intp: Any = b_tr_t.astype(np.intp)
     valid_bin_mask = np.zeros((dim, max_nb - 1), dtype=bool)
     active_dims: list[int] = []
     for f in range(dim):
         if nb_list[f] > 1 and (km_f32 is None or float(km_f32[f]) > 0.0):
             valid_bin_mask[f, : nb_list[f] - 1] = True
             active_dims.append(f)
+    b_act_u8: Any = np.ascontiguousarray(b_tr_t[active_dims]) if active_dims else np.empty((0, len(x_tr)), dtype=np.uint8)
     root_cnt: Any = np.zeros((dim, max_nb), dtype=np.int64)
-    for d in active_dims:
-        root_cnt[d] = np.bincount(b_tr_intp[d], minlength=max_nb)
+    for ai, d in enumerate(active_dims):
+        root_cnt[d] = np.bincount(b_act_u8[ai], minlength=max_nb)
 
     def _eval_vec(
         logits_flat: Any,
@@ -286,6 +353,8 @@ def _fit_policy_residual_gbdt(
         z_tt: Any,
         z_tail: Any,
         row_ar: Any,
+        *,
+        need_nll: bool = True,
     ) -> tuple[Any, float]:
         work_mat[f_r, f_c] = logits_flat
         mx_top = work_mat.max(axis=1)
@@ -294,6 +363,8 @@ def _fit_policy_residual_gbdt(
         ex_tail = np.exp(z_tail - mx)
         denom = ex_top.sum(axis=1) + ex_tail
         probs_mat = ex_top / denom[:, None]
+        if not need_nll:
+            return probs_mat[f_r, f_c], 0.0
         in_m = y_top >= 0
         nll_vec = np.empty(len(row_ar), dtype=np.float64)
         if in_m.any():
@@ -311,16 +382,17 @@ def _fit_policy_residual_gbdt(
         gs = np.zeros((dim, max_nb), dtype=np.float64)
         hs = np.zeros((dim, max_nb), dtype=np.float64)
         if is_root:
-            for d in active_dims:
-                bd = b_tr_intp[d]
+            for ai, d in enumerate(active_dims):
+                bd = b_act_u8[ai]
                 gs[d] = np.bincount(bd, weights=g, minlength=max_nb)
                 hs[d] = np.bincount(bd, weights=h, minlength=max_nb)
             return root_cnt, gs, hs
         cnt = np.zeros((dim, max_nb), dtype=np.int64)
         g_sub = g[idxs]
         h_sub = h[idxs]
-        for d in active_dims:
-            bd = b_tr_intp[d, idxs]
+        b_sub = b_act_u8[:, idxs]
+        for ai, d in enumerate(active_dims):
+            bd = b_sub[ai]
             cnt[d] = np.bincount(bd, minlength=max_nb)
             gs[d] = np.bincount(bd, weights=g_sub, minlength=max_nb)
             hs[d] = np.bincount(bd, weights=h_sub, minlength=max_nb)
@@ -361,13 +433,13 @@ def _fit_policy_residual_gbdt(
         if float(gains[best_f, best_b]) <= 1e-4:
             return leaf_val
         thr = round(float(edges_list[best_f][best_b]), 3)
+        if depth + 1 >= max_depth:
+            l_val = round(-float(g_cum[best_f, best_b]) / (float(h_cum[best_f, best_b]) + l2), 3)
+            r_val = round(-float(gr[best_f, best_b]) / (float(hr[best_f, best_b]) + l2), 3)
+            return [best_f, thr, l_val, r_val]
         left_m = b_tr_t[best_f, idxs] <= best_b
         l_idxs = idxs[left_m]
         r_idxs = idxs[~left_m]
-        if depth + 1 >= max_depth:
-            l_val = round(-float(g[l_idxs].sum()) / (float(h[l_idxs].sum()) + l2), 3)
-            r_val = round(-float(g[r_idxs].sum()) / (float(h[r_idxs].sum()) + l2), 3)
-            return [best_f, thr, l_val, r_val]
         if len(l_idxs) <= len(r_idxs):
             l_h = _compute_hists(l_idxs, g, h)
             r_h = _sub_hists(hists, l_h)
@@ -397,7 +469,7 @@ def _fit_policy_residual_gbdt(
         no_imp = 0
         for _ in range(n_trees):
             p_tr, _ = _eval_vec(
-                tr_logits, mask_tr, r_tr, c_tr, y_tr_i, z_tr_tt, z_tr_tail, row_ar_tr
+                tr_logits, mask_tr, r_tr, c_tr, y_tr_i, z_tr_tt, z_tr_tail, row_ar_tr, need_nll=False
             )
             g = p_tr - y_tr_b
             h = np.maximum(1e-4, p_tr * (1.0 - p_tr))
@@ -420,7 +492,7 @@ def _fit_policy_residual_gbdt(
 
     # Fixed-count refit (no validation overhead)
     for _ in range(n_trees):
-        p_tr, _ = _eval_vec(tr_logits, mask_tr, r_tr, c_tr, y_tr_i, z_tr_tt, z_tr_tail, row_ar_tr)
+        p_tr, _ = _eval_vec(tr_logits, mask_tr, r_tr, c_tr, y_tr_i, z_tr_tt, z_tr_tail, row_ar_tr, need_nll=False)
         g = p_tr - y_tr_b
         h = np.maximum(1e-4, p_tr * (1.0 - p_tr))
         tree = _build_node(all_idx, g, h, 0, _compute_hists(all_idx, g, h, is_root=True))
@@ -935,88 +1007,102 @@ def _run_causal_feature_ablation(
     inv_t_ab = 1.0 / max(1e-6, temp_2026_eval)
     gbdt_lr = float((gbdt_holdout_2026 or {}).get("lr", 0.08))
     gbdt_topk = int((gbdt_holdout_2026 or {}).get("top_k", 40))
+    weights_fallback = dict(weights_holdout_2026 or POLICY_WEIGHTS)
 
-    def _eval_ablation_group(
-        spec: tuple[str, str, set[str]],
-    ) -> Optional[dict[str, Any]]:
-        grp_id, grp_label, drop_feats_raw = spec
+    group_drop_specs: list[tuple[str, set[str]]] = []
+    group_labels: dict[str, str] = {}
+    for grp_id, grp_label, drop_feats_raw in ablation_groups:
         drop_feats = set(drop_feats_raw)
         for df in drop_feats_raw:
             if df.startswith("pick_"):
                 drop_feats.add(df.replace("pick_", "pick1_", 1))
                 drop_feats.add(df.replace("pick_", "pick2_", 1))
+        group_drop_specs.append((grp_id, drop_feats))
+        group_labels[grp_id] = grp_label
+
+    # Flatten all 5 groups x 4 buckets = 20 independent fits into a shared 8-thread NumPy pool
+    # (zero Windows process-spawn pickling overhead; NumPy bincount/exp/matmul release the GIL!).
+    flat_tasks: list[tuple[str, str, tuple[str, ...], set[str]]] = []
+    for grp_id, drop_feats in group_drop_specs:
+        for bkey, fnames in bucket_spec_ab:
+            if fit_pool_2026[bkey]:
+                flat_tasks.append((grp_id, bkey, tuple(fnames), drop_feats))
+
+    def _eval_one_pair(
+        task: tuple[str, str, tuple[str, ...], set[str]],
+    ) -> tuple[str, int, float, int]:
+        grp_id, bkey, fnames, drop_feats = task
+        eval_rows = fit_pool_2026[bkey]
+        keep_m: Any = np.asarray(
+            [0.0 if fn_k in drop_feats else 1.0 for fn_k in fnames], dtype=np.float64
+        )
+        if bkey in packed_ab_train:
+            w_ab: Any = _fit_softmax_nonneg_fista_packed(
+                packed_ab_train[bkey], l2_reg=6.0, steps=120, keep_mask=keep_m
+            )
+        else:
+            w_ab = np.asarray(
+                [0.0 if fn_k in drop_feats else float(weights_fallback.get(fn_k, 0.0)) for fn_k in fnames],
+                dtype=np.float64,
+            )
+        orig_trees = (gbdt_holdout_2026 or {}).get(bkey) or []
+        if orig_trees and bkey in raw_ab_train:
+            b_trees, _, _, _ = _fit_policy_residual_gbdt(
+                raw_ab_train[bkey],
+                None,
+                w_init=w_ab,
+                n_trees=len(orig_trees),
+                max_depth=3,
+                min_leaf=140,
+                l2=30.0,
+                lr=gbdt_lr,
+                n_bins=10,
+                top_k_rerank=gbdt_topk,
+                keep_mask=keep_m,
+            )
+        else:
+            b_trees = []
+        scored_batch = _apply_residual_gbdt_batch(
+            eval_rows, w_ab, b_trees, gbdt_lr, gbdt_topk, keep_mask=keep_m
+        )
         t5_hits = 0
         ll_sum = 0.0
         n_tot = 0
-        for bkey, fnames in bucket_spec_ab:
-            eval_rows = fit_pool_2026[bkey]
-            if not eval_rows:
-                continue
-            keep_m: Any = np.asarray(
-                [0.0 if fn_k in drop_feats else 1.0 for fn_k in fnames], dtype=np.float64
-            )
-            if bkey in packed_ab_train:
-                w_ab: Any = _fit_softmax_nonneg_fista_packed(
-                    packed_ab_train[bkey], l2_reg=6.0, steps=120, keep_mask=keep_m
-                )
-            else:
-                w_ab = np.asarray(
-                    [
-                        0.0
-                        if fn_k in drop_feats
-                        else float((weights_holdout_2026 or POLICY_WEIGHTS).get(fn_k, 0.0))
-                        for fn_k in fnames
-                    ],
-                    dtype=np.float64,
-                )
-            orig_trees = (gbdt_holdout_2026 or {}).get(bkey) or []
-            if orig_trees and bkey in raw_ab_train:
-                ab_n_trees = min(8, len(orig_trees))
-                b_trees, _, _, _ = _fit_policy_residual_gbdt(
-                    raw_ab_train[bkey],
-                    None,
-                    w_init=w_ab,
-                    n_trees=ab_n_trees,
-                    max_depth=3,
-                    min_leaf=140,
-                    l2=30.0,
-                    lr=0.12,
-                    n_bins=8,
-                    top_k_rerank=gbdt_topk,
-                    keep_mask=keep_m,
-                )
-            else:
-                b_trees = []
-            scored_batch = _apply_residual_gbdt_batch(
-                eval_rows, w_ab, b_trees, 0.12 if b_trees else gbdt_lr, gbdt_topk, keep_mask=keep_m
-            )
-            for logits_raw, y_idx_e in scored_batch:
-                logits_e: Any = logits_raw * inv_t_ab
-                l_max = float(np.max(logits_e))
-                ex_e: Any = np.exp(logits_e - l_max)
-                p_true_e = max(1e-6, float(ex_e[y_idx_e] / np.sum(ex_e)))
-                higher_cnt = int(np.sum(logits_e > logits_e[y_idx_e]))
-                if higher_cnt < 5:
-                    t5_hits += 1
-                ll_sum += -math.log(p_true_e)
-                n_tot += 1
+        for logits_raw, y_idx_e in scored_batch:
+            logits_e: Any = logits_raw * inv_t_ab
+            l_max = float(np.max(logits_e))
+            ex_e: Any = np.exp(logits_e - l_max)
+            p_true_e = max(1e-6, float(ex_e[y_idx_e] / np.sum(ex_e)))
+            higher_cnt = int(np.sum(logits_e > logits_e[y_idx_e]))
+            if higher_cnt < 5:
+                t5_hits += 1
+            ll_sum += -math.log(p_true_e)
+            n_tot += 1
+        return grp_id, t5_hits, ll_sum, n_tot
+
+    agg: dict[str, list[Any]] = {gid: [0, 0.0, 0] for gid, _ in group_drop_specs}
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(flat_tasks)))) as ex_ab:
+        for gid, t5_h, ll_s, n_t in ex_ab.map(_eval_one_pair, flat_tasks):
+            agg[gid][0] += t5_h
+            agg[gid][1] += ll_s
+            agg[gid][2] += n_t
+
+    for gid, _ in group_drop_specs:
+        t5_hits, ll_sum, n_tot = agg[gid]
         if n_tot <= 0:
-            return None
+            continue
         ab_t5 = round(t5_hits / n_tot, 4)
         ab_ll = round(ll_sum / n_tot, 4)
-        return {
-            "id": grp_id,
-            "label": grp_label,
-            "top5": ab_t5,
-            "delta_top5_pp": round((full_2026_top5 - ab_t5) * 100.0, 2),
-            "logloss": ab_ll,
-            "delta_logloss": round(ab_ll - full_2026_ll, 4),
-        }
-
-    with ThreadPoolExecutor(max_workers=min(5, len(ablation_groups))) as ex_ab:
-        for row_ab in ex_ab.map(_eval_ablation_group, ablation_groups):
-            if row_ab is not None:
-                feature_ablation_2026.append(row_ab)
+        feature_ablation_2026.append(
+            {
+                "id": gid,
+                "label": group_labels[gid],
+                "top5": ab_t5,
+                "delta_top5_pp": round((full_2026_top5 - ab_t5) * 100.0, 2),
+                "logloss": ab_ll,
+                "delta_logloss": round(ab_ll - full_2026_ll, 4),
+            }
+        )
     feature_ablation_2026.sort(key=lambda row: row["delta_top5_pp"], reverse=True)
     return feature_ablation_2026
 

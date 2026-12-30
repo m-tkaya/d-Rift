@@ -54,7 +54,7 @@ import {
   TeamCrest,
 } from "./TacticalPrimitives";
 import { resolveSymmetricH2H } from "@/lib/brief-engine";
-import { detectJungleSideSplitParadox, ROLES } from "@/lib/draft-engine";
+import { detectJungleSideSplitParadox, resolveMatchupEra, ROLES } from "@/lib/draft-engine";
 import { archetypeLabel, fmtWL, localizeTellLabel, possessive, roleLabel, t } from "@/lib/i18n";
 import {
   computeDraftToMacroLinkages,
@@ -234,12 +234,25 @@ export function ScoutingWorkspace({
       ? ourTeam.explorer_all_time
       : ourTeam.explorer;
   const ourScenSlice = getScenarioSlice(ourExplorer, scenario);
+  const ourScenHasDirect = Boolean(ourScenSlice && ourScenSlice.summary.games > 0);
   const ourScenSumm = compareMode
-    ? ourScenSlice && ourScenSlice.summary.games > 0
-      ? ourScenSlice.summary
+    ? ourScenHasDirect
+      ? ourScenSlice!.summary
       : ourExplorer.scenarios.all.summary
     : null;
-  const ourShort = shortTeamLabel(ourTeam, oppTeam, "Us");
+  const ourShortBase = shortTeamLabel(ourTeam, oppTeam, "Us");
+  const ourShort =
+    compareMode && scenario !== "all" && !ourScenHasDirect
+      ? `${ourShortBase} (all)`
+      : ourShortBase;
+
+  useEffect(() => {
+    if (scenario === "all") return;
+    const direct = getScenarioSlice(activeExplorer, scenario);
+    if (!direct || direct.summary.games === 0) {
+      setScenario("all");
+    }
+  }, [focusedTeam.team_id, activeExplorer, scenario]);
   const h2hRecord = compareMode ? resolveSymmetricH2H(ourTeam, oppTeam) : undefined;
   const fShift = focusedTeam.fearless_shift;
 
@@ -1271,16 +1284,16 @@ export function ScoutingWorkspace({
                     </div>
                   </div>
                 </div>
-                {focusedTeam.explorer.game_number_splits &&
-                  focusedTeam.explorer.game_number_splits.length > 0 && (
+                {activeExplorer.game_number_splits &&
+                  activeExplorer.game_number_splits.length > 0 && (
                     <div
                       className={`grid grid-cols-1 gap-2 pt-1 font-mono text-[10.5px] tabular-nums ${
-                        focusedTeam.explorer.game_number_splits.length === 3
+                        activeExplorer.game_number_splits.length === 3
                           ? "sm:grid-cols-3"
                           : "sm:grid-cols-4"
                       }`}
                     >
-                      {focusedTeam.explorer.game_number_splits.map((gs) => (
+                      {activeExplorer.game_number_splits.map((gs) => (
                         <div
                           key={gs.label}
                           className="rounded-lg border border-white/[0.08] bg-white/[0.025] px-2.5 py-2 space-y-0.5"
@@ -1622,34 +1635,43 @@ export function ScoutingWorkspace({
                     ? "All-Time Side × Pick Order Matrix"
                     : focusedTeam.has_2026
                       ? t(locale, "side_order_matrix_heading")
-                      : "2025 Side Matrix (Blue vs. Red)"
+                      : "2025 Side Matrix (Blue = FP · Red = SP)"
                 }
               />
-              <div className="grid grid-cols-2 gap-2.5 font-mono">
-                {(
-                  [
-                    ["blue_fp", "Blue + FP", "text-[#7DD3FC]"],
-                    ["blue_sp", "Blue + SP", "text-[#7DD3FC]"],
-                    ["red_fp", "Red + FP", "text-[#FDA4AF]"],
-                    ["red_sp", "Red + SP", "text-[#FDA4AF]"],
-                  ] as const
-                ).map(([k, lbl, cls]) => {
-                  const cell = activeExplorer.side_order_matrix[k];
-                  return (
-                    <div key={k} className="luxury-card rounded-lg p-3">
-                      <div className="text-[10px] uppercase text-[#8E8E99]">{lbl}</div>
-                      <div className={`mt-0.5 text-[18px] font-semibold ${cls}`}>
-                        {cell.games > 0 ? `${Math.round(cell.wr * 100)}%` : "—"}
-                      </div>
-                      <div className="text-[10px] text-[#94A3B8]">
-                        {cell.wins}W–{cell.games - cell.wins}L (n={cell.games})
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              {(() => {
+                const show4Way = focusedTeam.has_2026 !== false;
+                const cells = show4Way
+                  ? ([
+                      ["blue_fp", "Blue + FP", "text-[#7DD3FC]"],
+                      ["blue_sp", "Blue + SP", "text-[#7DD3FC]"],
+                      ["red_fp", "Red + FP", "text-[#FDA4AF]"],
+                      ["red_sp", "Red + SP", "text-[#FDA4AF]"],
+                    ] as const)
+                  : ([
+                      ["blue_fp", "Blue Side (2025 FP)", "text-[#7DD3FC]"],
+                      ["red_sp", "Red Side (2025 SP)", "text-[#FDA4AF]"],
+                    ] as const);
+                return (
+                  <div className="grid grid-cols-2 gap-2.5 font-mono">
+                    {cells.map(([k, lbl, cls]) => {
+                      const cell = activeExplorer.side_order_matrix[k];
+                      return (
+                        <div key={k} className="luxury-card rounded-lg p-3">
+                          <div className="text-[10px] uppercase text-[#8E8E99]">{lbl}</div>
+                          <div className={`mt-0.5 text-[18px] font-semibold ${cls}`}>
+                            {cell.games > 0 ? `${Math.round(cell.wr * 100)}%` : "—"}
+                          </div>
+                          <div className="text-[10px] text-[#94A3B8]">
+                            {cell.wins}W–{cell.games - cell.wins}L (n={cell.games})
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
 
-              {compareMode && (
+              {compareMode && resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026 && (
                 <div className="rounded-xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.06] p-3 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono uppercase tracking-wider text-[#7DD3FC]">
                     <span>{t(locale, "rofs_minimax_title")}</span>

@@ -366,6 +366,11 @@ export function CommandSearchModal({
         });
       }
     }
+    const promoteChamps =
+      (category === "all" || category === "champions") &&
+      champHits.length > 0 &&
+      trimmed.length > 0 &&
+      champHits[0].quality === "exact";
     if (category === "all" || category === "teams") {
       for (const h of teamHits) {
         acts.push({
@@ -373,6 +378,18 @@ export function CommandSearchModal({
           run: () => {
             saveRecent(trimmed || h.item.team_name);
             onSelectTeamScouting(h.item.team_id);
+            onClose();
+          },
+        });
+      }
+    }
+    if (promoteChamps) {
+      for (const h of champHits) {
+        acts.push({
+          id: `champ-${h.item.name}`,
+          run: () => {
+            saveRecent(trimmed || h.item.name);
+            onOpenFilmRoom({ champion: h.item.name });
             onClose();
           },
         });
@@ -402,7 +419,7 @@ export function CommandSearchModal({
         });
       }
     }
-    if (category === "all" || category === "champions") {
+    if (!promoteChamps && (category === "all" || category === "champions")) {
       for (const h of champHits) {
         acts.push({
           id: `champ-${h.item.name}`,
@@ -467,6 +484,13 @@ export function CommandSearchModal({
             : 0
         );
       } else if (e.key === "Enter" && quickEnterActions.length > 0) {
+        // Respect explicit keyboard focus when user Tabbed onto a specific action button!
+        if (
+          typeof document !== "undefined" &&
+          document.activeElement instanceof HTMLButtonElement
+        ) {
+          return;
+        }
         const target = quickEnterActions[activeFlatIdx] ?? quickEnterActions[0];
         if (target) {
           e.preventDefault();
@@ -689,7 +713,9 @@ export function CommandSearchModal({
                       : cachedA?.h2h_by_opp?.[smartIntent.teamB.team_id] ?? mirroredFromB;
 
                   let badgeText: string;
-                  if (smartIntent.h2hMatches.length > 0) {
+                  if (cachedH2H && cachedH2H.games > smartIntent.h2hMatches.length) {
+                    badgeText = `${cachedH2H.games} official 2025–2026 H2H games`;
+                  } else if (smartIntent.h2hMatches.length > 0) {
                     badgeText = `${smartIntent.h2hMatches.length} official H2H games`;
                   } else if (cachedH2H && cachedH2H.games > 0) {
                     badgeText = `${cachedH2H.games} official 2025–2026 H2H games`;

@@ -80,7 +80,7 @@ export default function OpenGraphImage() {
 
         <div style={{ display: "flex", gap: 20 }}>
           {[
-            ["58.00%", "2026 Holdout Top-5"],
+            ["57.92%", "2026 Holdout Top-5"],
             ["82.9%", "Ban-Sheet Rerank"],
             ["1,697", "Official GRID Games"],
             ["44 Teams", "LCK · LEC · LCS · LTA"],

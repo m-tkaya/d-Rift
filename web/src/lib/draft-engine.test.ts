@@ -2049,12 +2049,13 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       sejBlocked.findIndex((s) => s.champion === "Sejuani")
     );
 
-    // 1b. Also blocks ranged Support (Rakan/Lulu) as Pick 5 when Sejuani is already locked and allyMelees === 1
+    // 1b. Also blocks ranged Support (Thresh/Lulu) as Pick 5 when Sejuani is already locked and allyMelees === 1
+    // (Note: Rakan has been melee since Riot Patch 12.22 and legitimately procs Sejuani E; Thresh is 450-range ranged!)
     const sejOneMelee = ["Rumble", "Sejuani", "Orianna", "Xayah"];
     const onlySupOpen = { top: 0.001, jungle: 0.001, mid: 0.001, bot: 0.001, support: 0.99 };
     const rangedSupBlocked = applyCoachPickCompGuard({
       suggestions: [
-        { champion: "Rakan", role: "support", score: 5.4, probability: 0.28, tags: [], reason: "Xayah duo" },
+        { champion: "Thresh", role: "support", score: 5.4, probability: 0.28, tags: [], reason: "Lantern hook" },
         { champion: "Lulu", role: "support", score: 5.0, probability: 0.2, tags: [], reason: "Enchanter" },
         { champion: "Nautilus", role: "support", score: 3.8, probability: 0.1, tags: [], reason: "Melee tank" },
         { champion: "Braum", role: "support", score: 3.7, probability: 0.09, tags: [], reason: "Melee warden" },
@@ -2070,9 +2071,9 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       locale: "en",
       limit: 6,
     });
-    expect(rangedSupBlocked[0].champion).not.toBe("Rakan");
+    expect(rangedSupBlocked[0].champion).not.toBe("Thresh");
     expect(rangedSupBlocked[0].champion).not.toBe("Lulu");
-    expect(["Nautilus", "Braum", "Alistar", "Leona", "Poppy", "Tahm Kench"]).toContain(rangedSupBlocked[0].champion);
+    expect(["Nautilus", "Braum", "Alistar", "Leona", "Poppy", "Tahm Kench", "Rakan"]).toContain(rangedSupBlocked[0].champion);
 
     // 2. computeCoordinatedCompPackages(..., preserveCurrentPicks: true) on 4-locked Ambessa/Sylas/Kai'Sa/Rakan
     // returns >= 1 valid 5-man package even when objective-zone junglers (Maokai/Poppy/Gragas) are unavailable!
@@ -4005,8 +4006,10 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
 
     // 1. Game-1 current bans in `unavailable` MUST NOT count as Fearless burns in `save_alert`
-    const lokiComfort = c9.active_lineup.mid.pool.filter((p) => p.games >= 3 && Boolean(model.champions[p.champion]));
-    expect(lokiComfort.length).toBeGreaterThanOrEqual(5);
+    const lokiComfort = c9.active_lineup.mid.pool.filter(
+      (p) => p.games >= 3 && p.raw_wr >= 0.45 && Boolean(model.champions[p.champion])
+    );
+    expect(lokiComfort.length).toBeGreaterThanOrEqual(4);
     const g1Bans = new Set<string>(lokiComfort.slice(1, 4).map((p) => p.champion)); // 3 Game-1 bans, 0 Fearless burns!
     const pickCand = {
       champion: lokiComfort[0].champion,

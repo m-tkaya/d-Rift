@@ -160,7 +160,6 @@ export function PlayerIntelligenceView({
     }
     if (externalFocus.type === "player") {
       setMode("directory");
-      setPlayerSeasonFilter("all");
       setPlayerEventFilter("ALL");
       onEnsureFilmLoaded?.();
       let cancelled = false;
@@ -170,6 +169,7 @@ export function PlayerIntelligenceView({
         if (cancelled) return;
         setLoadingGlobal(false);
         if (!td) return;
+        setPlayerSeasonFilter(td.has_2026 ? "2026" : "2025");
         const pl =
           td.active_lineup[externalFocus.player.role] ??
           Object.values(td.active_lineup).find(
@@ -207,12 +207,9 @@ export function PlayerIntelligenceView({
             playerName: inspectedGlobal.player.player_name,
             teamId: inspectedGlobal.team.team_id,
           });
-    const rows =
-      teamScopedByName.length > 0
-        ? teamScopedByName
-        : filterFilmPerspectiveRows(filmMatches, {
-            playerId: inspectedGlobal.player.player_id,
-          });
+    // Strictly scope by teamId — never fall back to unscoped playerId so transferred players
+    // (e.g. Berserker 2025 DNF -> 2026 LYON, Dhokla 2025 100T -> 2026 LYON) never leak prior-team film!
+    const rows = teamScopedByName;
     if (rows.length === 0) return null;
 
     let n2026 = 0;
@@ -431,7 +428,12 @@ export function PlayerIntelligenceView({
         lift: sp.lift,
         elo_edge: sp.elo_edge,
       }))
-      .sort((a, b) => b.lift - a.lift)
+      .sort((a, b) => {
+        const aWin = Math.round(a.elo_edge * 100) >= 0 ? 1 : 0;
+        const bWin = Math.round(b.elo_edge * 100) >= 0 ? 1 : 0;
+        if (aWin !== bWin) return bWin - aWin;
+        return b.lift * (1 + Math.max(-0.35, b.elo_edge * 2.5)) - a.lift * (1 + Math.max(-0.35, a.elo_edge * 2.5));
+      })
       .slice(0, 8);
     return { countersAgainstTarget, targetGoodInto, topDuos };
   }, [matrixChamp, model.lane_counters, model.synergy_pairs]);
@@ -495,7 +497,6 @@ export function PlayerIntelligenceView({
 
   const handleOpenGlobalPlayer = async (entry: PlayerDirectoryEntry) => {
     const reqId = ++globalReqRef.current;
-    setPlayerSeasonFilter("all");
     setPlayerEventFilter("ALL");
     onEnsureFilmLoaded?.();
     setLoadingGlobal(true);
@@ -503,6 +504,7 @@ export function PlayerIntelligenceView({
     if (reqId !== globalReqRef.current) return;
     setLoadingGlobal(false);
     if (!td) return;
+    setPlayerSeasonFilter(td.has_2026 ? "2026" : "2025");
     const pl = td.active_lineup[entry.role];
     if (pl) {
       setInspectedGlobal({ team: td, player: pl });
@@ -2183,7 +2185,9 @@ export function PlayerIntelligenceView({
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {matrixDetails.topDuos.map((d) => (
+                  {matrixDetails.topDuos.map((d) => {
+                    const eloPp = Math.round(d.elo_edge * 100);
+                    return (
                     <button
                       key={d.partner}
                       type="button"
@@ -2193,7 +2197,14 @@ export function PlayerIntelligenceView({
                       <div className="flex items-center gap-2 min-w-0">
                         <ChampAvatar name={d.partner} ddKey={model.champions[d.partner]?.dd_key} size="sm" />
                         <div className="min-w-0">
-                          <div className="truncate text-[13px] font-medium text-[#F6F5F1]">+ {d.partner}</div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-[13px] font-medium text-[#F6F5F1]">+ {d.partner}</span>
+                            {eloPp < 0 && (
+                              <span className="rounded bg-white/[0.08] px-1 py-px font-mono text-[8.5px] font-semibold uppercase text-[#CBD5E1] shrink-0">
+                                High Co-Pick
+                              </span>
+                            )}
+                          </div>
                           <div className="font-mono text-[10px] text-[#8E8E99]">
                             {d.games} pro games
                           </div>
@@ -2201,14 +2212,15 @@ export function PlayerIntelligenceView({
                       </div>
                       <div className="text-right font-mono text-[11px] tabular-nums">
                         <div className="font-semibold text-[#7DD3FC]">{d.lift.toFixed(2)}× lift</div>
-                        <div className={d.elo_edge >= 0 ? "text-[9.5px] text-[#34D399]" : "text-[9.5px] text-[#FB7185]"}>
-                          Elo {d.elo_edge >= 0 ? "+" : ""}
-                          {Math.round(d.elo_edge * 100)}
+                        <div className={eloPp > 0 ? "text-[9.5px] text-[#34D399]" : eloPp < 0 ? "text-[9.5px] text-[#FB7185]" : "text-[9.5px] text-[#94A3B8]"}>
+                          Elo {eloPp > 0 ? "+" : ""}
+                          {eloPp}
                           <Pp insideButton />
                         </div>
                       </div>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -49,45 +49,133 @@ export function isTrueCarryThreat(cm: ChampionModelEntry | undefined): boolean {
   return true;
 }
 
-export const AA_BUFF_ENCHANTERS = new Set(["Lulu", "Milio", "Yuumi", "Sona", "Soraka", "Janna"]);
+/** Unified proven-comfort definition shared across Prep Brief, Fearless Bo3/Bo5, Role Pinch, Between-Game & Expectimax. */
+export function isProvenComfort(entry: { games: number; raw_wr: number } | undefined): boolean {
+  return Boolean(entry && entry.games >= 3 && entry.raw_wr >= 0.45);
+}
+
+/**
+ * Single Source of Truth structural comp analysis (unified 0.25 support damage weight,
+ * Seraphine AP Bot awareness, multi-frontline bruiser/warden threshold `frontSum >= 5`,
+ * Zero-ADC Double-AP detection, and starter-exempt off-role check).
+ */
+export function analyzeCompStructure(params: {
+  picks: string[];
+  roleMap: Partial<Record<Role, string>>;
+  model: DraftModelBundle;
+  lineup?: Partial<Record<Role, { pool?: Array<{ champion: string; games: number }> }>>;
+}) {
+  const { picks, roleMap, model, lineup } = params;
+  const champToRole = new Map<string, Role>();
+  for (const r of ROLES) {
+    if (roleMap[r]) champToRole.set(roleMap[r]!, r);
+  }
+  let adW = 0;
+  let apW = 0;
+  let trueTanks = 0;
+  let maxFront = 0;
+  let frontSum = 0;
+  let trueCarries = 0;
+  const offRolePicks: Array<{ champ: string; role: Role; rp: number }> = [];
+
+  for (const ch of picks) {
+    const cm = model.champions[ch];
+    if (!cm) continue;
+    const role = champToRole.get(ch);
+    const isSup = role === "support";
+    const dmgScale = isSup ? 0.25 : 1.0;
+    const effectiveDmg =
+      ch === "Seraphine" && role === "bot" ? "AP" : cm.damage;
+    if (effectiveDmg === "AD") adW += dmgScale;
+    else if (effectiveDmg === "AP") apW += dmgScale;
+    else if (effectiveDmg === "MIX") {
+      adW += 0.5 * dmgScale;
+      apW += 0.5 * dmgScale;
+    }
+    if (isTruePrimaryTank(cm)) trueTanks++;
+    if (cm.frontline > maxFront) maxFront = cm.frontline;
+    frontSum += cm.frontline;
+    if (!isSup && (isTrueCarryThreat(cm) || (ch === "Seraphine" && role === "bot"))) {
+      trueCarries++;
+    }
+    if (role) {
+      const rp = cm.role_probs[role] ?? 0;
+      const starterGames = lineup?.[role]?.pool?.find((p) => p.champion === ch)?.games ?? 0;
+      if (rp < 0.05 && starterGames < 2) {
+        offRolePicks.push({ champ: ch, role, rp });
+      }
+    }
+  }
+
+  // Multi-frontline pro bruiser/warden comps (e.g. Gnar + J4 + Galio + Xayah + Rakan -> frontSum=7)
+  // are NOT tankless, whereas 0 primary tank with thin total frontline (frontSum < 5 or maxFront <= 1) IS tankless.
+  const isTankless = picks.length >= 5 && trueTanks === 0 && (frontSum < 5 || maxFront <= 1);
+  const botChamp = roleMap.bot;
+  const midChamp = roleMap.mid;
+  const isZeroAdcDoubleAp = Boolean(
+    botChamp &&
+      midChamp &&
+      (model.champions[botChamp]?.damage === "AP" || botChamp === "Seraphine") &&
+      model.champions[midChamp]?.damage === "AP" &&
+      adW <= 1.0
+  );
+
+  return {
+    adW,
+    apW,
+    trueTanks,
+    maxFront,
+    frontSum,
+    trueCarries,
+    isTankless,
+    isZeroAdcDoubleAp,
+    offRolePicks,
+  };
+}
+
+/** True AS / on-hit buff enchanters (excludes Soraka/Janna/Sona which have 0 AS/on-hit steroid). */
+export const AA_BUFF_ENCHANTERS = new Set(["Lulu", "Milio", "Yuumi"]);
 export const PASSIVE_ENCHANTERS = new Set(["Yuumi", "Sona", "Soraka", "Janna", "Nami", "Lulu", "Milio"]);
+export const HEAL_SHIELD_ENCHANTERS = new Set(["Soraka", "Janna", "Sona", "Milio", "Lulu", "Nami", "Yuumi", "Taric", "Karma", "Seraphine"]);
 export const ENGAGE_TANK_SUPS = new Set([
   "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Poppy", "Tahm Kench", "Thresh", "Blitzcrank", "Maokai", "Amumu",
 ]);
 export const HARD_CC_ENGAGE_SUPS = new Set([
   "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Blitzcrank", "Poppy", "Thresh", "Maokai", "Amumu",
 ]);
-export const POKE_PUSH_SUPS = new Set(["Karma", "Lux", "Bard", "Elise", "Neeko", "Heimerdinger", "Zyra", "Vel'Koz"]);
+export const POKE_PUSH_SUPS = new Set(["Karma", "Lux", "Bard", "Neeko", "Heimerdinger", "Zyra", "Vel'Koz"]);
 export const HYPER_CARRY_BOTS = new Set(["Jinx", "Aphelios", "Kog'Maw", "Zeri", "Twitch", "Smolder", "Vayne", "Sivir", "Yunara"]);
-export const ALLIN_CC_BOTS = new Set(["Kai'Sa", "Samira", "Nilah"]);
+export const ALLIN_CC_BOTS = new Set(["Kai'Sa", "Samira"]);
 export const LUCIAN_ENABLERS = new Set(["Nami", "Milio", "Braum", "Sona", "Karma", "Yuumi"]);
 export const PEEL_WARDEN_SUPS = new Set([
-  "Braum", "Tahm Kench", "Renata Glasc", "Milio", "Lulu", "Poppy", "Janna", "Thresh", "Taric", "Yuumi",
+  "Braum", "Tahm Kench", "Renata Glasc", "Milio", "Lulu", "Poppy", "Janna", "Thresh", "Taric",
 ]);
 export const KNOCKUP_ENABLERS = new Set([
   "Alistar", "Rakan", "Rell", "Ornn", "Gragas", "Wukong", "Jarvan IV", "Vi", "Diana", "Malphite",
   "Nautilus", "Poppy", "Azir", "Rek'Sai", "Sion", "Xin Zhao", "Zac", "Cho'Gath", "Braum", "Aatrox", "Blitzcrank", "Lee Sin",
   "Yone", "K'Sante", "Taliyah", "Sejuani", "Maokai", "Nami", "Janna",
+  "Galio", "Gnar", "Orianna", "Thresh", "Kalista", "Lulu", "Sett", "Qiyana", "Zaahen", "Nilah", "Neeko", "Tahm Kench", "Zyra",
 ]);
 export const RELIABLE_CC_SETUP = new Set([
   "Renekton", "Pantheon", "Twisted Fate", "Lissandra", "Galio", "Nautilus", "Leona", "Maokai",
   "Vi", "Ryze", "Annie", "Sejuani", "Braum", "Alistar", "Rell", "Skarner", "Poppy", "Amumu", "Malzahar", "Taliyah",
 ]);
+/** True melee champions (incl. Rakan — officially changed from ranged to melee in Riot Patch 12.22, triggers Sejuani E; plus melee AP assassin Locke). */
 export const MELEE_CHAMPS = new Set([
   "Aatrox", "Akali", "Alistar", "Ambessa", "Amumu", "Bel'Veth", "Blitzcrank", "Braum", "Briar",
   "Camille", "Cho'Gath", "Darius", "Diana", "Dr. Mundo", "Ekko", "Evelynn", "Fiora", "Fizz", "Galio",
   "Gangplank", "Garen", "Gnar", "Gragas", "Gwen", "Hecarim", "Illaoi", "Irelia", "Jarvan IV",
-  "Jax", "K'Sante", "Kassadin", "Katarina", "Kayn", "Kha'Zix", "Kled", "Lee Sin", "Leona", "Lillia",
+  "Jax", "K'Sante", "Kassadin", "Katarina", "Kayn", "Kha'Zix", "Kled", "Lee Sin", "Leona", "Lillia", "Locke",
   "Malphite", "Maokai", "Master Yi", "Mordekaiser", "Naafiri", "Nasus", "Nautilus", "Nilah",
   "Nocturne", "Nunu & Willump", "Olaf", "Ornn", "Pantheon", "Poppy", "Pyke", "Qiyana",
-  "Rammus", "Rek'Sai", "Rell", "Renekton", "Rengar", "Riven", "Rumble", "Sejuani", "Sett",
+  "Rakan", "Rammus", "Rek'Sai", "Rell", "Renekton", "Rengar", "Riven", "Rumble", "Sejuani", "Sett",
   "Shaco", "Shen", "Shyvana", "Singed", "Sion", "Skarner", "Sylas", "Tahm Kench", "Talon",
   "Taric", "Trundle", "Tryndamere", "Udyr", "Vi", "Viego", "Volibear", "Warwick", "Wukong",
   "Xin Zhao", "Yasuo", "Yone", "Yorick", "Zaahen", "Zac", "Zed",
 ]);
 export const BALL_DELIVERY_PARTNERS = new Set([
   "Jarvan IV", "Wukong", "Nocturne", "Vi", "Xin Zhao", "Maokai", "Rakan", "Alistar", "Ambessa", "Malphite",
-  "Zac", "Camille", "Diana", "Hecarim", "Lee Sin", "Rek'Sai",
+  "Rell", "Sejuani", "Leona", "Nautilus", "Zac", "Camille", "Diana", "Hecarim", "Lee Sin", "Rek'Sai",
 ]);
 export const PRIMARY_INITIATORS = new Set([
   "Ornn", "Alistar", "Rell", "Nautilus", "Sejuani", "Maokai", "Jarvan IV", "Vi", "Leona",
@@ -100,19 +188,19 @@ export const AOE_WOMBO_PAYOFFS = new Set([
 export const GLOBAL_COLLAPSE_CHAMPS = new Set([
   "Nocturne", "Twisted Fate", "Galio", "Shen", "Pantheon", "Taliyah", "Kai'Sa", "Gangplank", "Karthus",
 ]);
-export const RESET_CARRIES = new Set(["Viego", "Jinx", "Tristana", "Kai'Sa", "Pyke", "Bel'Veth", "Katarina", "Master Yi", "Samira"]);
+export const RESET_CARRIES = new Set(["Viego", "Jinx", "Tristana", "Kai'Sa", "Pyke", "Bel'Veth", "Katarina", "Locke", "Master Yi", "Samira"]);
 export const BURST_PICK_ENABLERS = new Set([
   "Vi", "Pantheon", "Nautilus", "Lissandra", "Ahri", "Syndra", "LeBlanc", "Annie", "Maokai", "Blitzcrank", "Thresh", "Elise", "Leona",
 ]);
 export const HIGH_ECON_CARRIES = new Set([
   "Gwen", "Fiora", "Jax", "Camille", "Jayce", "Ambessa", "Gangplank", "Kayle", "Vladimir", "Yorick", "Aurora",
   "Viego", "Kindred", "Graves", "Lillia", "Karthus", "Nidalee", "Bel'Veth", "Master Yi", "Evelynn", "Shyvana", "Zed", "Qiyana", "Kayn",
-  "Azir", "Viktor", "Ryze", "Cassiopeia", "Syndra", "Yone", "Yasuo", "Smolder", "Tristana", "Corki", "Aurelion Sol", "Kassadin", "Akali", "Sylas", "Hwei", "Mel",
+  "Azir", "Viktor", "Ryze", "Cassiopeia", "Syndra", "Yone", "Yasuo", "Smolder", "Tristana", "Corki", "Aurelion Sol", "Kassadin", "Akali", "Sylas", "Hwei", "Mel", "Locke",
   "Jinx", "Aphelios", "Kai'Sa", "Zeri", "Sivir", "Xayah", "Caitlyn", "Lucian", "Kalista", "Kog'Maw", "Vayne", "Draven", "Twitch", "Yunara", "Samira", "Nilah",
 ]);
 export const CASTER_POKE_BOTS = new Set(["Ezreal", "Jhin", "Varus", "Miss Fortune", "Corki"]);
 export const PURE_POKE_CHAMPS = new Set([
-  "Jayce", "Varus", "Ezreal", "Ziggs", "Nidalee", "Xerath", "Vel'Koz", "Zoe", "Hwei", "Corki", "Caitlyn", "Lux",
+  "Jayce", "Varus", "Ezreal", "Ziggs", "Nidalee", "Xerath", "Vel'Koz", "Zoe", "Hwei", "Caitlyn", "Lux",
 ]);
 export const HARD_DIVE_COMMIT = new Set([
   "Nocturne", "Vi", "Akali", "Leona", "Diana", "Camille", "Ambessa", "Kai'Sa", "Alistar", "Rell", "Rakan", "Wukong", "Jarvan IV", "Malphite", "Zac", "Samira", "Nilah", "Briar", "Hecarim",
@@ -193,6 +281,15 @@ export function evaluateBotSupDuo(
     } else if (supCm.frontline === 0) {
       delta -= 1.25;
       warning = `Weak Bot–Sup: Kalista R wants an engage/frontline or Renata support instead of squishy ${supChamp}`;
+    }
+  } else if (botChamp === "Nilah") {
+    // Nilah's passive amplifies ally heals/shields (+7.5% healing / +15% shielding) & shares XP — enchanters & Taric are S-tier!
+    if (HEAL_SHIELD_ENCHANTERS.has(supChamp)) {
+      delta += 1.3;
+      note = `Nilah + ${supChamp} heal/shield passive synergy`;
+    } else if (HARD_CC_ENGAGE_SUPS.has(supChamp)) {
+      delta += 0.85;
+      note = `Nilah + ${supChamp} melee all-in 2v2`;
     }
   } else if (ALLIN_CC_BOTS.has(botChamp)) {
     if (HARD_CC_ENGAGE_SUPS.has(supChamp)) {
@@ -412,13 +509,13 @@ export function evaluateCompSynergySide(
       warnings.push(`Team synergy weak: Sejuani only has ${meleeAllies} melee ally for E stacks`);
     }
   }
-  const windBro = validPicks.find((c) => c === "Yasuo" || c === "Yone");
-  if (windBro && validPicks.length >= 4) {
-    const knockups = validPicks.filter((c) => c !== windBro && KNOCKUP_ENABLERS.has(c)).length;
+  // Only Yasuo R requires external knockups (Yone R is self-contained blink-knockup)
+  if (validPicks.includes("Yasuo") && validPicks.length >= 4) {
+    const knockups = validPicks.filter((c) => c !== "Yasuo" && KNOCKUP_ENABLERS.has(c)).length;
     if (knockups >= 2) {
       score += 0.9;
-      highlights.push(`${windBro} + ${knockups} knockup enablers`);
-    } else if (knockups === 0 && windBro === "Yasuo") {
+      highlights.push(`Yasuo + ${knockups} knockup enablers`);
+    } else if (knockups === 0) {
       score -= 1.4;
       warnings.push("Yasuo has 0 knockup enablers on team");
     }
@@ -578,11 +675,15 @@ export function evaluateCompSynergySide(
         (mx, c) => Math.max(mx, model.champions[c]?.frontline ?? 0),
         0
       );
-      if (trueTanks === 0 && maxFront <= 2) {
+      const frontSum = validPicks.reduce(
+        (s, c) => s + (model.champions[c]?.frontline ?? 0),
+        0
+      );
+      if (trueTanks === 0 && (frontSum < 5 || maxFront <= 1)) {
         score -= 2.0;
         maxScoreCap = Math.min(maxScoreCap, 7.2);
         warnings.push(
-          "Tankless 5-man comp (0 primary tank with frontline ≥ 3) — fragile facechecks & objective setups"
+          "Tankless 5-man comp (0 primary tank & thin frontline) — fragile facechecks & objective setups"
         );
       }
 

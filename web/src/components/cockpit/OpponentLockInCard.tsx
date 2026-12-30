@@ -206,7 +206,18 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
           </div>
 
           {/* Row B: Best Open Counters (Ours) + Unlocked 2v2 Threats (Opp) */}
-          {(intel.bestCounters.length > 0 || intel.synergyThreats.length > 0) && (
+          {(() => {
+            const matchedLane = laneMatchups?.find(
+              (m) => m.oppChamp === intel.champion && Boolean(m.ourChamp)
+            );
+            if (
+              intel.bestCounters.length === 0 &&
+              intel.synergyThreats.length === 0 &&
+              !matchedLane
+            ) {
+              return null;
+            }
+            return (
             <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="min-w-0 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/60 px-2.5 py-2 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[10.5px] font-bold text-[#047857]">
@@ -416,7 +427,8 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                 )}
               </div>
             </div>
-          )}
+            );
+          })()}
         </div>
       )}
     </div>

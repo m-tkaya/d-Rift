@@ -432,7 +432,7 @@ export function diagnoseOpponentBan(
           role: r,
           games: hit.games,
           wr: hit.raw_wr,
-          hot: hit.hot_streak,
+          hot: Boolean(hit.hot_streak),
         };
       }
     }
@@ -1563,7 +1563,7 @@ function buildLineupAffinityMaps(
         synthAff[pe.champion] = val;
         if (val > (aff.get(pe.champion) ?? 0)) aff.set(pe.champion, val);
         if (pe.hot_streak) {
-          const hVal = 0.35 + 0.15 * Math.min(3, pe.recent_wins);
+          const hVal = 0.35 + 0.15 * Math.min(3, pe.recent_wins ?? 0);
           if (hVal > (hot.get(pe.champion) ?? 0)) hot.set(pe.champion, hVal);
         }
       }
@@ -1578,7 +1578,7 @@ function buildLineupAffinityMaps(
           role: r,
           games: pe.games,
           wr: pe.raw_wr,
-          hot: pe.hot_streak,
+          hot: Boolean(pe.hot_streak),
         });
       }
     }
@@ -1951,6 +1951,7 @@ export function recommendSlotActions(params: {
         const lc = ctrLookup.get(`${targetRole}|${cn}|${oppSameRole.champion}`);
         if (
           lc &&
+          lc.elo_edge >= 0 &&
           (lc.elo_edge > 0.02 || (lc.avg_gd14 ?? 0) >= 250) &&
           (lc.games >= 6 || lc.elo_edge >= 0.08 || (lc.avg_gd14 ?? 0) >= 350)
         ) {
@@ -2629,8 +2630,8 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
 
   if (suggestions.length === 0) return suggestions;
 
-  const evalEdgeProb = (nextOur: string[], nextOpp: string[]): number =>
-    computeEloDeconfoundedDraftEdge({
+  const evalHybridScore = (nextOur: string[], nextOpp: string[]): number => {
+    const baseEdge = computeEloDeconfoundedDraftEdge({
       ourTeam,
       oppTeam,
       ourLineup,
@@ -2647,8 +2648,33 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
       gameNumber,
       locale,
     }).projectedProb;
+    // Hybrid Tactical Leaf: blends calibrated Outcome Win% with bounded 5v5 synergy & bidirectional
+    // lane-counter signal (closes the blind spot where L2-zeroed outcome weights ignored counters & 2v2!)
+    const { ctrLookup } = getCachedAiLookups(model);
+    const ourRes = resolveTeamRolesAndFlex(nextOur, model, ourTeam, ourLineup, locale, ourRoleOverrides).resolvedPicks;
+    const oppRes = resolveTeamRolesAndFlex(nextOpp, model, oppTeam, oppLineup, locale, oppRoleOverrides).resolvedPicks;
+    const ourRoles: Partial<Record<Role, string>> = {};
+    const oppRoles: Partial<Record<Role, string>> = {};
+    for (const r of ourRes) ourRoles[r.primaryRole] = r.champion;
+    for (const r of oppRes) oppRoles[r.primaryRole] = r.champion;
+    const ourSyn = evaluateCompSynergySide(nextOur, nextOpp, model, locale, ourRoles).score;
+    const oppSyn = evaluateCompSynergySide(nextOpp, nextOur, model, locale, oppRoles).score;
+    let laneCtr = 0;
+    for (const r of ROLES) {
+      const aPick = ourRoles[r];
+      const uPick = oppRoles[r];
+      if (!aPick || !uPick) continue;
+      const lc = ctrLookup.get(`${r}|${aPick}|${uPick}`);
+      if (lc && lc.games >= 4) {
+        const conf = Math.min(1, lc.games / 10);
+        laneCtr += (lc.elo_edge * 0.12 + (lc.avg_gd14 ?? 0) / 8500) * conf;
+      }
+    }
+    const tacticalPp = Math.tanh((ourSyn - oppSyn) * 0.14 + laneCtr * 3.2) * 0.045;
+    return Math.min(0.98, Math.max(0.02, baseEdge + tacticalPp));
+  };
 
-  const baseProb = evalEdgeProb(ourPicks, oppPicks);
+  const baseProb = evalHybridScore(ourPicks, oppPicks);
   // Always compare a PICK against the opponent's next actual PICK slot (apples-to-apples pick counts,
   // e.g. on FP P3 right before Phase-2 bans, evaluate against SP P4 pick rather than SP B4 ban!)
   const replySlotForPick =
@@ -2683,7 +2709,8 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
           actingBans: oppBans,
           priorSeriesBansByActing: priorSeriesBansByOpp,
           unavailable: unavailAfter,
-          comfortSlider: 50,
+          comfortSlider,
+          gameNumber,
           model,
           limit: 3,
           locale,
@@ -2694,7 +2721,7 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
         for (const rep of replies) {
           const oppPicksAfter =
             replySlotForPick.type === "pick" ? [...oppPicks, rep.champion] : oppPicks;
-          const pReply = evalEdgeProb(ourPicksAfter, oppPicksAfter);
+          const pReply = evalHybridScore(ourPicksAfter, oppPicksAfter);
           const deltaPp = (pReply - baseProb) * 100;
           const normW = Math.max(0, rep.probability) / sumP;
           evSum += normW * deltaPp;
@@ -2706,13 +2733,13 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
             worstReplyDeltaPp = deltaPp;
           }
         }
-        expectedDeltaPp = replies.length > 0 ? evSum : (evalEdgeProb(ourPicksAfter, oppPicks) - baseProb) * 100;
+        expectedDeltaPp = replies.length > 0 ? evSum : (evalHybridScore(ourPicksAfter, oppPicks) - baseProb) * 100;
       } else {
-        expectedDeltaPp = (evalEdgeProb(ourPicksAfter, oppPicks) - baseProb) * 100;
+        expectedDeltaPp = (evalHybridScore(ourPicksAfter, oppPicks) - baseProb) * 100;
       }
 
       // Hard Fearless Spend/Save Comfort Check (G1 in Bo3, G1–2 in Bo5).
-      // Strictly excludes current-game BANS: only prior burnedFearless + picks in this game burn for later games!
+      // Strictly excludes current-game BANS AND requires proven winning comfort (>=3g & >=45% WR)!
       let fearlessBurnRisk: TwoPlyExpectimaxMetrics["fearlessBurnRisk"];
       let fearlessRemainingComfort: number | undefined;
       let fearlessBurnNote: string | undefined;
@@ -2721,14 +2748,14 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
       if (gameNumber <= maxEarlySaveGame) {
         const starter = ourLineup[cand.role];
         const isStarterComfort = Boolean(
-          starter?.pool?.some((p) => p.champion === cand.champion && p.games >= 3)
+          starter?.pool?.some((p) => p.champion === cand.champion && p.games >= 3 && p.raw_wr >= 0.45)
         );
         if (starter && isStarterComfort) {
           const burnedAfterPick = new Set<string>(burnedFearless);
           for (const ch of ourPicksAfter) burnedAfterPick.add(ch);
           for (const ch of oppPicks) burnedAfterPick.add(ch);
           const remAfter = starter.pool.filter(
-            (p) => p.games >= 3 && !burnedAfterPick.has(p.champion)
+            (p) => p.games >= 3 && p.raw_wr >= 0.45 && !burnedAfterPick.has(p.champion)
           ).length;
           fearlessRemainingComfort = remAfter;
           if (remAfter <= 2) {
@@ -2755,8 +2782,8 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
       };
     }
 
-    // BAN turn: counterfactual 2-Ply Denial EV = E[P_win(opp pivots to b_j)] - P_win(opp gets a)
-    const pOppGetsCand = evalEdgeProb(ourPicks, [...oppPicks, cand.champion]);
+    // BAN turn: counterfactual 2-Ply Denial EV = E[V_hybrid(opp pivots to b_j)] - V_hybrid(opp gets a)
+    const pOppGetsCand = evalHybridScore(ourPicks, [...oppPicks, cand.champion]);
     let expectedDeltaPp = (baseProb - pOppGetsCand) * 100;
     let worstReplyChamp = "";
     let worstReplySlotLabel = "";
@@ -2777,7 +2804,8 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
         actingBans: oppBans,
         priorSeriesBansByActing: priorSeriesBansByOpp,
         unavailable: unavailAfter,
-        comfortSlider: 50,
+        comfortSlider,
+        gameNumber,
         model,
         limit: 18,
         locale,
@@ -2790,7 +2818,7 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
       let evSaved = 0;
       let worstPivotProb = Infinity;
       for (const piv of evalPivots) {
-        const pPivot = evalEdgeProb(ourPicks, [...oppPicks, piv.champion]);
+        const pPivot = evalHybridScore(ourPicks, [...oppPicks, piv.champion]);
         const savedPp = (pPivot - pOppGetsCand) * 100;
         const normW = Math.max(0, piv.probability) / sumP;
         evSaved += normW * savedPp;
@@ -4887,10 +4915,18 @@ function pickBestMultiObjectiveBo5Candidate(params: {
         0.4 * (cm.blind_safety - 0.5);
 
       if (pe && pe.games > 0) {
-        const wrQual = pe.games >= 4 && pe.raw_wr < 0.36 ? -0.45 : 1.9 * (pe.eb_wr - 0.5);
+        const isZeroWinTrap = pe.games >= 2 && pe.wins === 0;
+        // Skip 0W-2L+ losing traps on the primary pass so healthy comfort/meta picks always win;
+        // fallback passes (`allowBanRisk=true`) still rescue exhausted Game 5 pools.
+        if (isZeroWinTrap && !allowBanRisk) continue;
+        const wrQual = isZeroWinTrap
+          ? -2.85 - Math.min(1.0, (pe.games - 2) * 0.35)
+          : pe.games >= 4 && pe.raw_wr < 0.36
+            ? -0.75
+            : 1.9 * (pe.eb_wr - 0.5);
         const signatureBonus = pe.games >= 5 && pe.raw_wr >= 0.55 ? 0.65 : 0;
         sc +=
-          0.65 * Math.log1p(pe.games) +
+          (isZeroWinTrap ? 0 : 0.65 * Math.log1p(pe.games)) +
           wrQual +
           signatureBonus +
           0.0007 * Math.max(-400, Math.min(400, pe.avg_gd14 ?? 0)) +
@@ -5896,10 +5932,10 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       let repaired = false;
       if (st.tanks === 0) {
         // Evaluate ALL of support/top/jungle and pick the tank with the strongest winning starter track record
-        // (winning starter tanks > 0W-XL traps like 0W-4L Alistar > 0g picks!).
+        // (winning starter tanks > 0W-1L / unplayed meta tanks > 0W-2L+ losing traps!).
         const tankRelScore = (hit: { games: number; wins: number; raw_wr: number } | undefined): number => {
           if (!hit || hit.games === 0) return -1;
-          if (hit.wins === 0) return 0;
+          if (hit.wins === 0) return hit.games >= 2 ? -2 : -0.5;
           return 1 + hit.games * (0.4 + hit.raw_wr);
         };
         let bestTank: { rr: Role; champ: string; relScore: number; presence: number } | null = null;
@@ -6088,14 +6124,14 @@ export function solveOptimalBo5SpendSaveDeny(params: {
   }
 
   // Post-pair safety net: if Kalista fallback left any game tankless, evaluate ALL of TOP/JGL/SUP
-  // and choose the tank with the strongest winning starter track record (winning > 0W-XL > 0g!).
+  // and choose the tank with the strongest winning starter track record (winning > 0W-1L / 0g > 0W-2L+ trap!).
   for (let gi = 0; gi < numGames; gi++) {
     const gp = plans[gi];
     const hasTank = ROLES.some((rl) => gp.ourPicks[rl] && isTruePrimaryTank(model.champions[gp.ourPicks[rl]!]));
     if (!hasTank) {
       const tankRelScore = (hit: { games: number; wins: number; raw_wr: number } | undefined): number => {
         if (!hit || hit.games === 0) return -1;
-        if (hit.wins === 0) return 0;
+        if (hit.wins === 0) return hit.games >= 2 ? -2 : -0.5;
         return 1 + hit.games * (0.4 + hit.raw_wr);
       };
       const repairRoles: Role[] = gp.ourPicks.bot === "Kalista" ? ["top", "jungle", "support"] : ["support", "top", "jungle"];
@@ -6251,6 +6287,15 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       const ourIsFirstPick = gp.ourIsFirstPick ?? (gp.gameNumber % 2 === 1);
       const ourP = ROLES.map((rl) => gp.ourPicks[rl]).filter((x): x is string => Boolean(x));
       const oppP = ROLES.map((rl) => gp.oppExpected[rl]).filter((x): x is string => Boolean(x));
+      const burned = new Set<string>();
+      for (let prev = 0; prev < gi; prev++) {
+        for (const ch of Object.values(planList[prev].ourPicks)) {
+          if (ch) burned.add(ch);
+        }
+        for (const ch of Object.values(planList[prev].oppExpected)) {
+          if (ch) burned.add(ch);
+        }
+      }
       const ourOv: Partial<Record<string, Role>> = {};
       const oppOv: Partial<Record<string, Role>> = {};
       for (const rl of ROLES) {
@@ -6264,6 +6309,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         oppLineup: oppLineupOverride,
         ourPicks: ourP,
         oppPicks: oppP,
+        burnedFearless: burned,
         ourMapSide,
         ourIsFirstPick,
         gameNumber: gp.gameNumber,
@@ -6454,7 +6500,11 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       }
 
       runCrossSwaps(1);
-      return { seriesProb: sProb, gameProbs: gProbs };
+      const exactProbs = candidatePlans.map((_, gi) => evalGameWinProbFor(candidatePlans, gi));
+      return {
+        seriesProb: computeSeriesOutcomeProbs(format, exactProbs).seriesWinProb,
+        gameProbs: exactProbs,
+      };
     };
 
     const countLateAnchors = (planList: Bo5GamePlan[]): number => {
@@ -6496,10 +6546,16 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         oppLineupOverride,
         format
       );
-      const seedPlans: Bo5GamePlan[] = seedRaw.map((gp) => ({
+      const seedPlans: Bo5GamePlan[] = seedRaw.map((gp, idx) => ({
         ...gp,
         ourPicks: { ...gp.ourPicks },
         oppExpected: { ...gp.oppExpected },
+        ...(existingSelections?.[idx]?.ourMapSide
+          ? { ourMapSide: existingSelections[idx].ourMapSide }
+          : {}),
+        ...(existingSelections?.[idx]?.ourIsFirstPick !== undefined
+          ? { ourIsFirstPick: existingSelections[idx].ourIsFirstPick }
+          : {}),
       }));
       const seedUsed = new Set<string>();
       for (const gp of seedPlans) {
@@ -6534,12 +6590,19 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         if (!seedValid) break;
       }
       if (!seedValid) continue;
-      // Ensure every game in seedPlans satisfies compLegal before optimizing schedule
-      let seedRes = optimizePlanSchedule(seedPlans, seedUsed, 0);
+      const totalAvailAnchors = ROLES.reduce((acc, rl) => acc + topAnchorsByRole[rl].size, 0);
       const minDeniesReq = isBo3 ? 0 : 1;
-      const minSavesReq = isBo3 ? 2 : 4;
+      const minSavesReq = Math.min(isBo3 ? 2 : 4, totalAvailAnchors);
       const minEvReq = isBo3 ? 0 : 10.5;
       const lateStartIdx = isBo3 ? 2 : 3;
+
+      // Preserve anchor floor if the seed already satisfies late-series saves (e.g. save_comfort_g45)
+      const initialSeedAnchors = countLateAnchors(seedPlans);
+      let seedRes = optimizePlanSchedule(
+        seedPlans,
+        seedUsed,
+        initialSeedAnchors >= minSavesReq ? minSavesReq : 0
+      );
 
       const evalSeedMetrics = () => {
         const st = classifyBo5SpendSaveDeny({
@@ -7335,8 +7398,8 @@ export function computeScrimPrescription(params: {
   const ourLineup = ourLineupOverride ?? ourTeam?.active_lineup;
   const oppLineup = oppLineupOverride ?? oppTeam?.active_lineup;
 
-  // Baseline Monte Carlo (fast N=250 CRN screening -> exact N=2,000 verification for final 4!)
-  const screenSims = Math.min(250, simulations);
+  // Baseline Monte Carlo (deterministic N=200 CRN screening shared across sync preview & N=2,000 worker -> zero UI champ jump!)
+  const screenSims = Math.min(200, simulations);
   const screenBase = simulateBo5PoolErosion({
     ourTeam,
     oppTeam,
@@ -8003,8 +8066,13 @@ export interface CompactUrlScenario {
   acts: string[];
   burn: FearlessBurnRecord[];
   cw: number;
-  /** Optional serialized Bo3/Bo5 planner grid (o = ourPicks, e = oppExpected) for Share links from Bo3/Bo5 */
-  bp?: Array<{ o: Partial<Record<Role, string>>; e?: Partial<Record<Role, string>> }>;
+  /** Optional serialized Bo3/Bo5 planner grid (o = ourPicks, e = oppExpected, ms = mapSide, fp = firstPick) for Share links */
+  bp?: Array<{
+    o: Partial<Record<Role, string>>;
+    e?: Partial<Record<Role, string>>;
+    ms?: "b" | "r";
+    fp?: 0 | 1;
+  }>;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -8122,9 +8190,25 @@ export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null 
               }
               return out;
             };
-            return { o: cleanRoleMap(rec.o), e: cleanRoleMap(rec.e) };
+            const ms = rec.ms === "r" ? "r" : rec.ms === "b" ? "b" : undefined;
+            const fp = rec.fp === 1 || rec.fp === 0 ? rec.fp : undefined;
+            return {
+              o: cleanRoleMap(rec.o),
+              e: cleanRoleMap(rec.e),
+              ...(ms ? { ms } : {}),
+              ...(fp !== undefined ? { fp } : {}),
+            };
           })
-          .filter((x): x is { o: Partial<Record<Role, string>>; e: Partial<Record<Role, string>> } => Boolean(x))
+          .filter(
+            (
+              x
+            ): x is {
+              o: Partial<Record<Role, string>>;
+              e: Partial<Record<Role, string>>;
+              ms?: "b" | "r";
+              fp?: 0 | 1;
+            } => Boolean(x)
+          )
       : undefined;
 
     return {
@@ -8698,7 +8782,7 @@ export function chooseContextualAiMove(params: {
       const lift = setupLifts[`${ub}|${cand}`] ?? 0;
       if (lift > 0.15) s += lift * 1.15;
       const lc = ctrLookup.get(`${targetRole}|${ub}|${cand}`);
-      if (lc && (lc.elo_edge >= 0.025 || (lc.avg_gd14 ?? 0) >= 220)) {
+      if (lc && lc.elo_edge >= 0 && (lc.elo_edge >= 0.025 || (lc.avg_gd14 ?? 0) >= 220)) {
         s += 0.95 + Math.max(0, lc.elo_edge * 8);
       }
       if (s > best) {
@@ -8757,13 +8841,20 @@ export function chooseContextualAiMove(params: {
     cache: Map<string, CachedSideState>,
     picks: string[],
     team: TeamDossier,
-    lineup: Record<Role, PlayerProfile>
+    lineup: Record<Role, PlayerProfile>,
+    overrides?: Partial<Record<string, Role>>
   ): CachedSideState => {
-    const key = picks.join("|");
+    const ovKey = overrides
+      ? Object.entries(overrides)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v]) => `${k}:${v}`)
+          .join(",")
+      : "";
+    const key = `${picks.join("|")}#${ovKey}`;
     const hit = cache.get(key);
     if (hit) return hit;
     const comp = evalCompScoreAndDiag(picks, model, locale);
-    const res = resolveTeamRolesAndFlex(picks, model, team, lineup, locale).resolvedPicks;
+    const res = resolveTeamRolesAndFlex(picks, model, team, lineup, locale, overrides).resolvedPicks;
     const roleMap: Partial<Record<Role, string>> = {};
     for (const x of res) roleMap[x.primaryRole] = x.champion;
     const val: CachedSideState = { comp, roleMap, pairSynVal: pairSynOf(picks) };
@@ -8806,14 +8897,16 @@ export function chooseContextualAiMove(params: {
       gameNumber,
       ourPicks: curAiPicks,
       oppPicks: curUserPicks,
+      ourRoleOverrides: aiRoleOverrides,
+      oppRoleOverrides: userRoleOverrides,
       burnedFearless,
       comfortSlider,
       model,
       locale,
     }).netDraftEdgePct;
 
-    const aiSide = getCachedSide(aiSideCache, curAiPicks, aiTeam, aiLineup);
-    const usSide = getCachedSide(userSideCache, curUserPicks, userTeam, userLineup);
+    const aiSide = getCachedSide(aiSideCache, curAiPicks, aiTeam, aiLineup, aiRoleOverrides);
+    const usSide = getCachedSide(userSideCache, curUserPicks, userTeam, userLineup, userRoleOverrides);
 
     const structDelta =
       compIntegrity(aiSide.comp, usSide.comp, curAiPicks.length) -
@@ -8960,7 +9053,7 @@ export function chooseContextualAiMove(params: {
           if (userOpen[aRes.primaryRole] < 0.42) continue;
           if ((cm.role_probs[aRes.primaryRole] ?? 0) < 0.2) continue;
           const lc = ctrLookup.get(`${aRes.primaryRole}|${cn}|${aRes.champion}`);
-          if (lc && lc.games >= 4 && (lc.avg_gd14 ?? 0) > -250 && (lc.elo_edge >= 0.015 || (lc.avg_gd14 ?? 0) >= 180)) {
+          if (lc && lc.games >= 4 && lc.elo_edge >= 0 && (lc.avg_gd14 ?? 0) > -250 && (lc.elo_edge >= 0.015 || (lc.avg_gd14 ?? 0) >= 180)) {
             const val = Math.max(0, lc.elo_edge * 34) + Math.max(0, (lc.avg_gd14 ?? 0) / 220);
             if (val > protectScore) {
               protectScore = val;
@@ -9239,7 +9332,7 @@ export function chooseContextualAiMove(params: {
       slot.phase === 1 &&
       scoredBans.length >= 2 &&
       scoredBans[0].total - scoredBans[1].total <= 0.65 &&
-      (variationSeed + slot.seq * 7) % 2 === 1
+      mulberry32((variationSeed * 2654435761 + slot.seq * 1013904223) >>> 0)() < 0.5
     ) {
       bestBan = scoredBans[1].c;
     }
@@ -9291,8 +9384,26 @@ export function chooseContextualAiMove(params: {
             (a, b) => (cm.role_probs[b] ?? 0) * aiOpen[b] - (cm.role_probs[a] ?? 0) * aiOpen[a]
           )[0];
 
-    // Closed-role hard gate: NEVER pick into a role with open probability < 0.20!
+    // Closed-role hard gate: NEVER pick into a role with open probability < 0.20, AND on late picks (aiPicks >= 3)
+    // never pick a champion that displaces an already-locked ally into an off-role (<12% global share, e.g. SP5 Rumble forcing SP4 Ornn into Jungle!)
     if ((aiOpen[targetRole] ?? 0) < 0.2) continue;
+    if (aiPicks.length >= 3) {
+      const nextResolvedCheck = resolveTeamRolesAndFlex(
+        [...aiPicks, cn],
+        model,
+        aiTeam,
+        aiLineup,
+        locale,
+        aiRoleOverrides
+      ).resolvedPicks;
+      const causesOffRoleDisplacement = nextResolvedCheck.some((rp) => {
+        const rpCm = model.champions[rp.champion];
+        const rpProb = rpCm?.role_probs[rp.primaryRole] ?? 0;
+        const rpGames = aiLineup[rp.primaryRole]?.pool?.find((p) => p.champion === rp.champion)?.games ?? 0;
+        return rpProb < 0.12 && rpGames < 3;
+      });
+      if (causesOffRoleDisplacement) continue;
+    }
 
     const effectiveAiRoleFit = openPocketRole ? Math.max(aiRoleFit, 0.55) : aiRoleFit;
 
@@ -9363,7 +9474,7 @@ export function chooseContextualAiMove(params: {
         const rawCtr = (lc.elo_edge * 22 + (lc.avg_gd14 ?? 0) / 300) * sampleConf;
         const boundedCtr = Math.max(-2.4, Math.min(3.2, rawCtr));
         counterScore = aiEval.isMetaReach ? boundedCtr * 0.45 : boundedCtr;
-        if (lc.elo_edge >= 0.015 || (lc.avg_gd14 ?? 0) >= 180) {
+        if (lc.elo_edge >= 0 && (lc.elo_edge >= 0.015 || (lc.avg_gd14 ?? 0) >= 180)) {
           counterTarget = userSameRole.champion;
           counterEdge = lc.elo_edge;
           counterGd14 = lc.avg_gd14;
@@ -9819,7 +9930,7 @@ export function chooseContextualAiMove(params: {
     scoredTopPicks.sort((a, b) => b.total - a.total);
     if (
       scoredTopPicks[0].total - scoredTopPicks[1].total <= 0.55 &&
-      (variationSeed + slot.seq * 13) % 2 === 1
+      mulberry32((variationSeed * 2246822519 + slot.seq * 3266489917) >>> 0)() < 0.5
     ) {
       bestPick = scoredTopPicks[1].cand;
       bestTwoPlyEdge = scoredTopPicks[1].edge;

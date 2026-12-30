@@ -433,29 +433,9 @@ export const AiCallCard = memo(function AiCallCard({
 
   const isBanTurn = activeSlot?.type === "ban";
   const hasTwoPlyEv = isOurTurn && slotSuggestions.some((s) => s.twoPly !== undefined);
-  const orderedSuggestions = useMemo(() => {
-    if (!hasTwoPlyEv || rankMode !== "ev") return slotSuggestions;
-    const evComposite = (s: CoachFocusAwareSuggestion): number => {
-      const ev = s.twoPly?.expectedDeltaPp ?? -999;
-      // Stronger probability anchor on ban turns + guard against low-probability (<5%) bans with <2 opponent games
-      // so noisy +1.5% EV on a 3% Seraphine (0 games on opp starter) never hijacks #1 Ban over real threats!
-      const probTerm = isBanTurn
-        ? 1.55 * Math.log(Math.max(0.02, s.probability))
-        : 0.9 * Math.log(Math.max(0.025, s.probability));
-      const oppGamesOnRole =
-        waitingLineup[s.role]?.pool?.find((p) => p.champion === s.champion)?.games ?? 0;
-      const lowProbUnprovenBanPen =
-        isBanTurn && s.probability < 0.05 && oppGamesOnRole < 2 && !s.scrimAlert && !s.focusNote
-          ? 2.2
-          : 0;
-      const guardPen =
-        s.compGuardNote && /warning|tankless|without a primary tank|0-carry/i.test(s.compGuardNote) ? 4.0 : 0;
-      const blindPen = s.volatileBlindWarning ? 1.2 : 0;
-      const safeBanPen = s.safeToBan === false ? 12.0 : 0;
-      return ev + probTerm - lowProbUnprovenBanPen - guardPen - blindPen - safeBanPen;
-    };
-    return [...slotSuggestions].sort((a, b) => evComposite(b) - evComposite(a) || b.probability - a.probability);
-  }, [hasTwoPlyEv, rankMode, slotSuggestions, isBanTurn, waitingLineup]);
+  // Single Source of Truth: DraftCockpitView already ranks `slotSuggestions` via
+  // `computeCockpitHeroPipeline`, keeping #1 synced with 2-Ply, Steal Risk, Calibration & Print!
+  const orderedSuggestions = slotSuggestions;
 
   const topRec = orderedSuggestions[0];
   const actingIsFpBan =
@@ -905,7 +885,7 @@ export const AiCallCard = memo(function AiCallCard({
                 <span
                   title={
                     topRec.compGuardNote ??
-                    "Structural Comp Guard adjusted this pick on top of V4.4 ML to protect team composition balance."
+                    "Structural Comp Guard adjusted this pick on top of the Fearless FISTA+GBDT model to protect team composition balance."
                   }
                   className="inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC]"
                 >
@@ -1119,7 +1099,7 @@ export const AiCallCard = memo(function AiCallCard({
                 )}
                 {topRec.twoPly?.fearlessBurnRisk === "save_alert" && topRec.twoPly.fearlessBurnNote && (
                   <span className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-amber-200">
-                    Bo5 Save: {topRec.twoPly.fearlessBurnNote}
+                    {seriesFormat === "bo3" ? "Bo3" : "Bo5"} Save: {topRec.twoPly.fearlessBurnNote}
                   </span>
                 )}
               </div>

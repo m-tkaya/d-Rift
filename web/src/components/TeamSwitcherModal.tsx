@@ -39,6 +39,14 @@ export function TeamSwitcherModal({
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialogFocusTrap(open, dialogRef);
 
+  // Always start with clean search & region filter on fresh modal open
+  useEffect(() => {
+    if (open) {
+      setQuery("");
+      setRegion("ALL");
+    }
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {

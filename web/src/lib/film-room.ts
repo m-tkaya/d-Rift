@@ -413,6 +413,7 @@ export function filterFilmPerspectiveRows(
         !params.playerName &&
         !params.champion &&
         !params.coachName &&
+        (!params.role || params.role === "all") &&
         (!params.side || params.side === "all") &&
         (!params.order || params.order === "all") &&
         (!params.outcome || params.outcome === "all")

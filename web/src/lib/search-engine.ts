@@ -158,11 +158,9 @@ export const CHAMPION_ALIASES: Record<string, string[]> = {
   syndra: ["syn"],
   viktor: ["vik"],
   taliyah: ["tali"],
-  renata: ["renata"],
   "master yi": ["yi"],
   "nunu & willump": ["nunu"],
   wukong: ["wu", "monkey", "monkeyking"],
-  "miss fortune ": ["mf"],
 };
 
 /** Common pro player short tags / nicknames */
@@ -399,7 +397,8 @@ function splitTwoPartQuery(rawQuery: string): Array<[string, string]> {
   if (!trimmed) return [];
 
   // 1. Explicit matchup separators (`g2 vs lyon`, `g2 v t1`, `c9 - fly`, `c9/lyon`)
-  const sepMatch = trimmed.match(/^(.+?)\s*(?:\bvs\.?\b|\bv\.?\b|\/|-|@)\s*(.+)$/i);
+  // Require spaces around `-` so ISO dates (`2026-02-14`) or hyphenated names don't split spuriously!
+  const sepMatch = trimmed.match(/^(.+?)(?:\s+(?:\bvs\.?\b|\bv\.?\b|-)\s+|\s*(?:\/|@)\s*)(.+)$/i);
   if (sepMatch) {
     const left = sepMatch[1].trim();
     const right = sepMatch[2].trim();
@@ -662,20 +661,20 @@ export function matchFilmGameQuery(m: HydratedFilmMatch, rawQuery: string): numb
     if (s1Both) return Math.round((s1L + s1R) / 2) + 12;
     if (s2Both) return Math.round((s2L + s2R) / 2) + 12;
 
-    // Entity + Tournament/Patch (`"c9 split 3"`, `"t1 15.17"`)
-    const evR = scoreEntityMatch(right, m.event, [m.patch, m.date.slice(0, 4)]).score;
+    // Entity + Tournament/Patch/Date (`"c9 split 3"`, `"t1 15.17"`, `"c9 2026-02-14"`)
+    const evR = scoreEntityMatch(right, m.event, [m.patch, m.date, m.date.slice(0, 4)]).score;
     if (evR >= 66 && Math.max(s1L, s2L) >= 66) return Math.round((evR + Math.max(s1L, s2L)) / 2) + 10;
-    const evL = scoreEntityMatch(left, m.event, [m.patch, m.date.slice(0, 4)]).score;
+    const evL = scoreEntityMatch(left, m.event, [m.patch, m.date, m.date.slice(0, 4)]).score;
     if (evL >= 66 && Math.max(s1R, s2R) >= 66) return Math.round((evL + Math.max(s1R, s2R)) / 2) + 10;
   }
 
   // If explicit `vs` was typed and didn't match opposite sides, do NOT return unrelated single-team games!
   if (/\bvs\.?\b/i.test(rawQuery)) return 0;
 
-  // Single-entity search across teams, rosters, event, patch
+  // Single-entity search across teams, rosters, event, patch, date
   const s1 = matchOneSide(rawQuery, 1);
   const s2 = matchOneSide(rawQuery, 2);
-  const ev = scoreEntityMatch(rawQuery, m.event, [m.patch, m.date.slice(0, 4)]).score;
+  const ev = scoreEntityMatch(rawQuery, m.event, [m.patch, m.date, m.date.slice(0, 4)]).score;
   const best = Math.max(s1, s2, ev);
   return best >= 56 ? best : 0;
 }

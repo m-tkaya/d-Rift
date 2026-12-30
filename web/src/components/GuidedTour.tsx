@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Play, X } from "lucide-react";
+import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type { ActiveWorkspace, Locale } from "@/lib/types";
 
 export interface GuidedTourStep {
@@ -90,6 +91,8 @@ export function GuidedTour({
 }: GuidedTourProps) {
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState<SpotlightRect | null>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(open, popoverRef);
 
   const step = GUIDED_TOUR_STEPS[stepIdx] ?? GUIDED_TOUR_STEPS[0];
 
@@ -102,13 +105,15 @@ export function GuidedTour({
     prevOpenRef.current = open;
   }, [open]);
 
-  // Navigate to step's workspace automatically
+  // Navigate to step's workspace automatically when tour opens or step changes
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
   useEffect(() => {
     if (!open || !step) return;
-    if (workspace !== step.workspace) {
+    if (workspaceRef.current !== step.workspace) {
       onNavigateWorkspace(step.workspace);
     }
-  }, [open, step, workspace, onNavigateWorkspace]);
+  }, [open, step, onNavigateWorkspace]);
 
   const measureTarget = useCallback(() => {
     if (!open || !step || typeof window === "undefined") return;
@@ -178,6 +183,11 @@ export function GuidedTour({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
@@ -270,6 +280,7 @@ export function GuidedTour({
 
       {/* Floating Tour Explanation Card */}
       <div
+        ref={popoverRef}
         style={popoverStyle}
         className="obsidian-stage fixed z-[75] rounded-2xl !border-white/18 !bg-[#090E1B]/98 p-5 shadow-[0_28px_72px_-12px_rgba(0,0,0,0.96)] backdrop-blur-2xl space-y-3.5"
         onClick={(e) => e.stopPropagation()}

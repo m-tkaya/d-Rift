@@ -220,12 +220,11 @@ def _parse_single_series_file(
                         # Synchronized closest-frame snapshot capture across >=8 players
                         # Prefer full 10-player frames and allow same-second settled updates (`d == best_delta`).
                         if len(frame_nw) >= 8:
-                            # Record 3-minute Team Gold Diff curve checkpoints (0..End)
-                            if cur_clock >= 60:
+                            # Record 3-minute Team Gold Diff curve checkpoints (1..120m, full 10-player frames only)
+                            # Guards against partial 8-player spikes and corrupted pause clocks (>7200s)!
+                            if 60 <= cur_clock <= 7200 and len(frame_nw) == 10:
                                 min_b = (cur_clock // 180) * 3
-                                if min_b not in team_gold_buckets[key_s] or (
-                                    cur_clock == min_b * 60 and len(frame_nw) == 10
-                                ):
+                                if min_b not in team_gold_buckets[key_s] or cur_clock == min_b * 60:
                                     t_sums: dict[str, int] = defaultdict(int)
                                     for p_k, nw_v in frame_nw.items():
                                         p_tid = player_team_hint[key_s].get(p_k, "")
@@ -728,13 +727,13 @@ def _parse_single_series_file(
         # Build clean Team1-perspective Gold Diff Curve (`[[min, gold_diff], ...]`)
         t1_id_s = str(mrow["team1_id"]).strip()
         t2_id_s = str(mrow["team2_id"]).strip()
+        end_min = max(1, int(round(duration_sec / 60.0))) if duration_sec > 60 else 0
         gold_curve: list[list[int]] = [[0, 0]]
         for min_b, t_sums in sorted(team_gold_buckets.get(key, {}).items()):
-            if min_b == 0:
+            if min_b <= 0 or (end_min > 0 and min_b > end_min):
                 continue
             if t1_id_s in t_sums and t2_id_s in t_sums:
                 gold_curve.append([int(min_b), int(t_sums[t1_id_s] - t_sums[t2_id_s])])
-        end_min = max(1, int(round(duration_sec / 60.0))) if duration_sec > 60 else 0
         if end_min > 0 and t1_id_s in team_box:
             final_diff = int(team_box[t1_id_s].get("money_diff_end") or 0)
             if gold_curve[-1][0] < end_min:
@@ -907,7 +906,7 @@ def ingest_grid_corpus(
         zst_file = str(root / rel_file)
         tasks.append((sid, zst_file, set(gdict.keys()), gdict))
 
-    workers = max_workers if max_workers is not None else min(8, os.cpu_count() or 4)
+    workers = max_workers if max_workers is not None else min(12, os.cpu_count() or 4)
     extracted_games: list[dict[str, Any]] = []
     if workers <= 1 or len(tasks) <= 4:
         for t in tasks:

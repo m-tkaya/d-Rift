@@ -20,7 +20,7 @@ function computeFixedTooltipCoords(el: HTMLElement): TooltipCoords {
   const maxW = Math.min(TOOLTIP_WIDTH, vw - VIEWPORT_PAD * 2);
   const rawLeft = r.left + r.width / 2 - maxW / 2;
   const left = Math.max(VIEWPORT_PAD, Math.min(rawLeft, vw - maxW - VIEWPORT_PAD));
-  const placement: "top" | "bottom" = r.top < 110 ? "bottom" : "top";
+  const placement: "top" | "bottom" = r.top < 185 ? "bottom" : "top";
   const top = placement === "bottom" ? r.bottom + 8 : r.top - 8;
   return { left, top, placement };
 }

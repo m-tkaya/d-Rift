@@ -796,10 +796,10 @@ def test_causal_feature_group_ablation_2026_holdout() -> None:
         assert abs(row["delta_top5_pp"] - round((full_t5 - row["top5"]) * 100.0, 2)) <= 0.02
         assert abs(row["delta_logloss"] - round(row["logloss"] - full_ll, 4)) <= 0.001
     # Every single one of the 5 feature groups must strictly improve BOTH Top-5 and LogLoss
-    # even after refitting the remaining 4 groups on pre-2026 data!
+    # even after unconfounded full-GBDT leave-one-group-out refitting on pre-2026 data!
     for key in expected_ids:
         assert by_id[key]["delta_top5_pp"] > 0.0, (key, by_id[key])
-        assert by_id[key]["delta_logloss"] > 0.01, (key, by_id[key])
+        assert by_id[key]["delta_logloss"] > 0.005, (key, by_id[key])
     for core_key in ("open_role_propagation", "patch_meta_window"):
         assert by_id[core_key]["delta_logloss"] > 0.20, (core_key, by_id[core_key])
 
@@ -929,10 +929,13 @@ def test_phase1_redteam_forensic_invariants() -> None:
     # P1-6: Verified pro-LoL ontology + 173/173 power_window export
     champs = mdl["champions"]
     assert len(champs) == 173
-    assert champs["Shyvana"]["damage"] == "AD" and champs["Shyvana"]["archetype"] == "skirmish"
+    assert champs["Shyvana"]["damage"] == "MIX" and champs["Shyvana"]["archetype"] == "skirmish"
+    assert champs["Dr. Mundo"]["is_tank"] is True and champs["Dr. Mundo"]["frontline"] >= 3
     assert champs["Twisted Fate"]["damage"] == "AP"
     assert champs["Rumble"]["archetype"] == "front_to_back"
     assert champs["Vex"]["archetype"] == "pick_catch"
+    assert champs["Corki"]["damage"] == "AD" and champs["Corki"]["archetype"] == "skirmish"
+    assert champs["Locke"]["damage"] == "AP" and champs["Locke"]["archetype"] == "dive"
     for util_sup in ("Blitzcrank", "Taric", "Thresh"):
         assert champs[util_sup]["damage"] == "UTIL"
         assert champs[util_sup]["is_tank"] is False

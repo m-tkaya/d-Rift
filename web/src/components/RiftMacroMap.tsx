@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Maximize2, X } from "lucide-react";
 import { getSummonersRiftMapUrl } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
+import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type { Locale, MapSide, ScenarioSlice, TeamMacroProfile } from "@/lib/types";
 
 type InspectZone = "overview" | "grubs" | "dragon" | "top" | "mid" | "bot";
@@ -59,6 +60,8 @@ export function RiftMacroMap({
   const [showPlates, setShowPlates] = useState(true);
   const [showObjectives, setShowObjectives] = useState(true);
   const [isExpandedModal, setIsExpandedModal] = useState(false);
+  const expandedDialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(isExpandedModal, expandedDialogRef);
 
   useEffect(() => {
     if (!isExpandedModal) return;
@@ -855,6 +858,7 @@ export function RiftMacroMap({
           className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
         >
           <div
+            ref={expandedDialogRef}
             onClick={(e) => e.stopPropagation()}
             className="bento-card w-full max-w-[660px] max-h-[92vh] overflow-y-auto rounded-2xl border border-[#CBD5E1] bg-white p-5 shadow-2xl space-y-3 text-[#0F172A]"
           >

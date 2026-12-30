@@ -75,7 +75,7 @@ export const ChampionGrid = memo(function ChampionGrid({
   isDraftComplete,
   onLockChampion,
   getHoverWinPreview,
-  top5Pct = "54.84",
+  top5Pct = "57.92",
   model,
   locale,
 }: ChampionGridProps) {

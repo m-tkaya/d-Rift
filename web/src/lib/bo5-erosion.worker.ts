@@ -8,10 +8,12 @@ import {
 } from "./draft-engine";
 import type { DraftModelBundle, PlayerProfile, Role, SeriesFormat, TeamDossier } from "./types";
 
+export type SlimWorkerTeam = Pick<TeamDossier, "team_id" | "team_name" | "elo" | "active_lineup">;
+
 export interface Bo5ErosionWorkerRequest {
   id: number;
-  ourTeam: TeamDossier;
-  oppTeam: TeamDossier;
+  ourTeam: SlimWorkerTeam;
+  oppTeam: SlimWorkerTeam;
   ourLineupOverride: Record<Role, PlayerProfile>;
   oppLineupOverride: Record<Role, PlayerProfile>;
   /** Sent once per Worker lifecycle; cached in worker memory to skip 710 KB structured clones on subsequent updates! */
@@ -28,27 +30,42 @@ export interface Bo5ErosionWorkerResponse {
 
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
 let cachedModel: DraftModelBundle | null = null;
+const erosionCache = new Map<string, Bo5PoolErosionReport>();
 
 workerScope.onmessage = (event: MessageEvent<Bo5ErosionWorkerRequest>) => {
   const { id, ourTeam, oppTeam, ourLineupOverride, oppLineupOverride, model, simulations, format = "bo5" } =
     event.data;
   if (model) {
     cachedModel = model;
+    erosionCache.clear();
   }
   const activeModel = model ?? cachedModel;
   if (!activeModel) return;
 
-  const erosion = simulateBo5PoolErosion({
-    ourTeam,
-    oppTeam,
-    ourLineupOverride,
-    oppLineupOverride,
-    model: activeModel,
-    simulations,
-  });
+  const rosterKey = (ln: Record<Role, PlayerProfile>) =>
+    `${ln.top?.player_id ?? ""}|${ln.jungle?.player_id ?? ""}|${ln.mid?.player_id ?? ""}|${ln.bot?.player_id ?? ""}|${ln.support?.player_id ?? ""}`;
+  const cacheKey = `${ourTeam.team_id}:${oppTeam.team_id}:${rosterKey(ourLineupOverride)}:${rosterKey(oppLineupOverride)}:${simulations}`;
+
+  let erosion = erosionCache.get(cacheKey);
+  if (!erosion) {
+    erosion = simulateBo5PoolErosion({
+      ourTeam: ourTeam as TeamDossier,
+      oppTeam: oppTeam as TeamDossier,
+      ourLineupOverride,
+      oppLineupOverride,
+      model: activeModel,
+      simulations,
+    });
+    if (erosionCache.size >= 12) {
+      const oldestKey = erosionCache.keys().next().value;
+      if (oldestKey) erosionCache.delete(oldestKey);
+    }
+    erosionCache.set(cacheKey, erosion);
+  }
+
   const prescription = computeScrimPrescription({
-    ourTeam,
-    oppTeam,
+    ourTeam: ourTeam as TeamDossier,
+    oppTeam: oppTeam as TeamDossier,
     ourLineupOverride,
     oppLineupOverride,
     model: activeModel,

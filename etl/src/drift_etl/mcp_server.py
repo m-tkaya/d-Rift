@@ -260,8 +260,8 @@ class DRiftMcpServer:
         bt26 = vr.get("backtest_2026") or {}
         na26 = (bt26.get("next_action_prediction") or {}).get("draftedge_full") or {}
         om26 = bt26.get("outcome_draft_edge_model") or {}
-        t5_pct = f"{float(na26.get('top5', 0.5700)) * 100:.2f}%"
-        g35_pct = f"{float(na26.get('fearless_g3_plus_top5', 0.5665)) * 100:.2f}%"
+        t5_pct = f"{float(na26.get('top5', 0.5800)) * 100:.2f}%"
+        g35_pct = f"{float(na26.get('fearless_g3_plus_top5', 0.5720)) * 100:.2f}%"
         ll_str = f"{float(om26.get('draftedge_full_logloss', 0.6382)):.4f}"
         read_only_ann = {
             "readOnlyHint": True,
@@ -351,6 +351,11 @@ class DRiftMcpServer:
                         "burned_fearless": {"type": "array", "items": {"type": "string"}, "default": []},
                         "prior_series_bans": {"type": "array", "items": {"type": "string"}, "default": []},
                         "prior_series_bans_opp": {"type": "array", "items": {"type": "string"}, "default": []},
+                        "prior_series_ban_recency": {
+                            "type": "object",
+                            "additionalProperties": {"type": "number"},
+                            "description": "Optional champion -> 0..1 recency weight map for prior-series repeat bans (defaults to 1.0 for champions in prior_series_bans).",
+                        },
                         "acting_pids": {"type": "array", "items": {"type": "string"}},
                         "opp_pids": {"type": "array", "items": {"type": "string"}},
                         "top_k": {"type": "integer", "minimum": 1, "maximum": 15, "default": 5},
@@ -538,6 +543,7 @@ class DRiftMcpServer:
         unavailable: set[str],
         prior_series_bans: set[str],
         prior_series_bans_opp: Optional[set] = None,
+        prior_series_ban_recency: Optional[dict] = None,
         acting_pids: Optional[list] = None,
         opp_pids: Optional[list] = None,
         game_number: int = 1,
@@ -761,6 +767,11 @@ class DRiftMcpServer:
                 self_p = -oa if (acting_is_fp_ban and oa >= 0.05 and oa >= ea * 0.85) else 0.0
                 ls_mpr15 = log_sub(mpr, 15.0)
                 is_rep = 1.0 if cn in prior_series_bans else 0.0
+                ban_rec = (
+                    max(0.0, min(1.0, float(prior_series_ban_recency[cn])))
+                    if (prior_series_ban_recency and cn in prior_series_ban_recency)
+                    else is_rep
+                )
                 f_row = [
                     mb,
                     log_sub(mb, 20.0),
@@ -782,7 +793,7 @@ class DRiftMcpServer:
                     is_rep,
                     log_sub(float(opp_open_picks.get(cn, 0.0)), 15.0),
                     log_sub(opp_owner_share.get(cn, 0.0), 10.0),
-                    is_rep,
+                    ban_rec,
                     role_meta_share.get(cn, 0.0),
                     g_norm * log_sub(ea, 20.0),
                 ]
@@ -823,6 +834,11 @@ class DRiftMcpServer:
                 )
                 ls_mpr15 = log_sub(mpr, 15.0)
                 is_rep = 1.0 if cn in prior_series_bans else 0.0
+                ban_rec = (
+                    max(0.0, min(1.0, float(prior_series_ban_recency[cn])))
+                    if (prior_series_ban_recency and cn in prior_series_ban_recency)
+                    else is_rep
+                )
                 f_row = [
                     math.log(max(0.015, opp_role_fit)),
                     mp,
@@ -842,7 +858,7 @@ class DRiftMcpServer:
                     is_rep,
                     log_sub(float(opp_open_picks.get(cn, 0.0)), 15.0),
                     log_sub(opp_owner_share.get(cn, 0.0), 10.0),
-                    is_rep,
+                    ban_rec,
                     role_meta_share.get(cn, 0.0),
                     g_norm * log_sub(ea, 20.0),
                 ]
@@ -1245,6 +1261,20 @@ class DRiftMcpServer:
                 args.get("prior_series_bans_opp"), "prior_series_bans_opp", strict=True
             )
         )
+        raw_ban_rec = args.get("prior_series_ban_recency")
+        prior_ban_recency: Optional[dict[str, float]] = None
+        if raw_ban_rec is not None:
+            if not isinstance(raw_ban_rec, dict):
+                raise ValueError("'prior_series_ban_recency' must be a JSON object mapping champion -> number.")
+            prior_ban_recency = {}
+            for raw_c, raw_v in raw_ban_rec.items():
+                canon_c = self.store.resolve_champion(str(raw_c))
+                if not canon_c:
+                    raise ValueError(f"Unknown champion '{raw_c}' in prior_series_ban_recency.")
+                if isinstance(raw_v, bool) or not isinstance(raw_v, (int, float)):
+                    raise ValueError(f"Recency weight for '{raw_c}' must be a number.")
+                prior_ban_recency[canon_c] = max(0.0, min(1.0, float(raw_v)))
+                prior_bans.add(canon_c)
         raw_acting_pids = args.get("acting_pids")
         if raw_acting_pids is not None and (
             isinstance(raw_acting_pids, (str, bytes)) or not isinstance(raw_acting_pids, list)
@@ -1277,6 +1307,7 @@ class DRiftMcpServer:
             unavailable=unavailable,
             prior_series_bans=prior_bans,
             prior_series_bans_opp=prior_bans_opp,
+            prior_series_ban_recency=prior_ban_recency,
             acting_pids=acting_pids,
             opp_pids=opp_pids,
             game_number=game_number,
@@ -1684,15 +1715,44 @@ class DRiftMcpServer:
             raise ValueError("game_number must be between 1 and 5.")
         our_picks = self._canon_champ_list(args.get("our_picks"), "our_picks", strict=True)
         opp_picks = self._canon_champ_list(args.get("opp_picks"), "opp_picks", strict=True)
+        if len(our_picks) > 5 or len(opp_picks) > 5:
+            raise ValueError("Invalid draft state: a team cannot have more than 5 locked picks.")
+        if len(set(our_picks)) != len(our_picks) or len(set(opp_picks)) != len(opp_picks):
+            raise ValueError("Duplicate champion detected within our_picks or opp_picks.")
+        overlap = set(our_picks).intersection(opp_picks)
+        if overlap:
+            raise ValueError(f"Overlapping champion(s) across our_picks and opp_picks: {', '.join(sorted(overlap))}.")
 
         our = self.store.get_team(our_id)
         opp = self.store.get_team(opp_id)
-        w = self.store.draft_model.get("logistic_weights") or {}
-        champs = self.store.draft_model.get("champions") or {}
+        mdl = self.store.draft_model
+        w = mdl.get("logistic_weights") or {}
+        champs = mdl.get("champions") or {}
         st = self._compute_strength_logit(our, opp)
         side_sign = 1.0 if side == "blue" else -1.0
         fp_sign = (1.0 if our_fp else -1.0) * (0.65 if game_num >= 3 else 1.0)
         form_diff = self._team_recent_form(our) - self._team_recent_form(opp)
+
+        def _assign_roles(picks: list[str]) -> dict[str, str]:
+            """Exact bijective role assignment over up to 5 picks (matches TS assignBestRoleMap)."""
+            if not picks:
+                return {}
+            from itertools import permutations
+
+            best_score = -1e9
+            best_map: dict[str, str] = {}
+            for perm in permutations(ROLES, len(picks)):
+                sc = 0.0
+                for ch, rl in zip(picks, perm):
+                    rp = (champs.get(ch) or {}).get("role_probs") or {}
+                    sc += math.log(max(0.005, float(rp.get(rl, 0.0))))
+                if sc > best_score:
+                    best_score = sc
+                    best_map = {rl: ch for ch, rl in zip(picks, perm)}
+            return best_map
+
+        our_rm = _assign_roles(our_picks)
+        opp_rm = _assign_roles(opp_picks)
 
         def _tempo_harmony(picks: list[str]) -> float:
             if not picks:
@@ -1714,7 +1774,6 @@ class DRiftMcpServer:
             if cnt == 0:
                 return 0.0
             clash = 0.35 if (e_only >= 2 and l_only >= 2) else 0.0
-            # Exact zero-centered parity with fista_core._comp_tempo_harmony_score & TS computeCompTempoHarmony
             neutral_tempo_harmony = 1.0621
             return (
                 ((e_sum / cnt) * 0.25 + (s_sum / cnt) * 0.25 - neutral_tempo_harmony) - clash
@@ -1723,34 +1782,105 @@ class DRiftMcpServer:
         def _champ_resid(picks: list[str]) -> float:
             return sum(float((champs.get(ch) or {}).get("elo_adj_edge", 0.0)) for ch in picks)
 
-        def _comfort(picks: list[str], doc: dict[str, Any]) -> float:
+        def _comfort(rm: dict[str, str], doc: dict[str, Any]) -> float:
             al = doc.get("active_lineup") or {}
             total = 0.0
-            for ch in picks:
-                cm = champs.get(ch)
-                if not cm:
-                    continue
-                rp = cm.get("role_probs") or {}
-                best_r = max(ROLES, key=lambda r: float(rp.get(r, 0.0)))
-                pool = (al.get(best_r) or {}).get("pool") or []
+            for rl, ch in rm.items():
+                pool = (al.get(rl) or {}).get("pool") or []
                 hit = next((pe for pe in pool if pe.get("champion") == ch), None)
                 g = int(hit.get("games", 0)) if hit else 0
                 eb = float(hit.get("eb_wr", 0.5)) if hit else 0.5
                 total += (eb - 0.5) + min(1.0, g / 5.0) * 0.12
             return total
 
-        comfort_diff = _comfort(our_picks, our) - _comfort(opp_picks, opp)
+        syn_map: dict[tuple[str, str], float] = {}
+        for sp in mdl.get("synergy_pairs") or []:
+            a_c, b_c = str(sp.get("a", "")), str(sp.get("b", ""))
+            if a_c and b_c:
+                key_sp = (min(a_c, b_c), max(a_c, b_c))
+                syn_map[key_sp] = float(sp.get("elo_edge", 0.0))
+
+        def _duo_syn(picks: list[str]) -> float:
+            tot = 0.0
+            for i in range(len(picks)):
+                for j in range(i + 1, len(picks)):
+                    a_c, b_c = picks[i], picks[j]
+                    tot += syn_map.get((min(a_c, b_c), max(a_c, b_c)), 0.0)
+            return tot
+
+        lc_map: dict[tuple[str, str, str], tuple[float, float]] = {}
+        for lc in mdl.get("lane_counters") or []:
+            rl_c = str(lc.get("role", ""))
+            c_c = str(lc.get("champ", ""))
+            v_c = str(lc.get("vs", ""))
+            ee = float(lc.get("elo_edge", 0.0))
+            gd = float(lc.get("avg_gd14") or 0.0) / 1000.0
+            lc_map[(rl_c, c_c, v_c)] = (ee, gd)
+
+        lane_ctr_diff = 0.0
+        lane_gd14_diff = 0.0
+        for rl in ROLES:
+            oc = our_rm.get(rl)
+            ec = opp_rm.get(rl)
+            if oc and ec:
+                if (rl, oc, ec) in lc_map:
+                    ee, gd = lc_map[(rl, oc, ec)]
+                    lane_ctr_diff += ee
+                    lane_gd14_diff += gd
+                elif (rl, ec, oc) in lc_map:
+                    ee, gd = lc_map[(rl, ec, oc)]
+                    lane_ctr_diff -= ee
+                    lane_gd14_diff -= gd
+
+        def _comp_struct(picks: list[str]) -> float:
+            if not picks:
+                return 0.0
+            ad_c = sum(1 for c in picks if (champs.get(c) or {}).get("damage") == "AD")
+            ap_c = sum(1 for c in picks if (champs.get(c) or {}).get("damage") == "AP")
+            mix_c = sum(1 for c in picks if (champs.get(c) or {}).get("damage") == "MIX")
+            front = sum(int((champs.get(c) or {}).get("frontline", 0)) for c in picks)
+            eng = sum(int((champs.get(c) or {}).get("engage", 0)) for c in picks)
+            dmg_bal = 1.0 if ((ad_c + mix_c) >= 1 and (ap_c + mix_c) >= 1) else 0.0
+            return (dmg_bal * 0.4 + min(1.0, front / 5.0) * 0.35 + min(1.0, eng / 6.0) * 0.25) * min(1.0, len(picks) / 5.0)
+
+        def _pool_health(doc: dict[str, Any]) -> float:
+            al = doc.get("active_lineup") or {}
+            tot_c = 0
+            for rl in ROLES:
+                pool = (al.get(rl) or {}).get("pool") or []
+                tot_c += sum(1 for p in pool if int(p.get("games", 0)) >= 3 and float(p.get("raw_wr", 0.0)) >= 0.45)
+            return min(1.0, tot_c / 25.0)
+
+        comfort_diff = _comfort(our_rm, our) - _comfort(opp_rm, opp)
+        syn_diff = _duo_syn(our_picks) - _duo_syn(opp_picks)
+        comp_diff = _comp_struct(our_picks) - _comp_struct(opp_picks)
+        pool_diff = _pool_health(our) - _pool_health(opp)
         tempo_diff = _tempo_harmony(our_picks) - _tempo_harmony(opp_picks)
         resid_diff = _champ_resid(our_picks) - _champ_resid(opp_picks)
 
-        base_z = st["strength_logit"] + side_sign * float(w.get("map_side_blue", 0.0)) + fp_sign * float(w.get("first_pick_order", 0.0)) + float(w.get("recent_form_wr", 0.0)) * form_diff
-        draft_z = float(w.get("comfort_form", 0.0)) * comfort_diff + float(w.get("comp_tempo_harmony", 0.0)) * tempo_diff + float(w.get("champ_elo_resid", 0.0)) * resid_diff
-        tot_z = max(-3.0, min(3.0, base_z + draft_z))
+        base_z_raw = (
+            st["strength_logit"]
+            + side_sign * float(w.get("map_side_blue", 0.0))
+            + fp_sign * float(w.get("first_pick_order", 0.0))
+            + float(w.get("recent_form_wr", 0.0)) * form_diff
+        )
+        base_z = max(-3.0, min(3.0, base_z_raw))
+        draft_z = (
+            float(w.get("comfort_form", 0.0)) * comfort_diff
+            + float(w.get("duo_synergy", 0.0)) * syn_diff
+            + float(w.get("lane_counter", 0.0)) * lane_ctr_diff
+            + float(w.get("lane_gd14", 0.0)) * lane_gd14_diff
+            + float(w.get("comp_structure", 0.0)) * comp_diff
+            + float(w.get("fearless_pool_health", 0.0)) * pool_diff
+            + float(w.get("comp_tempo_harmony", 0.0)) * tempo_diff
+            + float(w.get("champ_elo_resid", 0.0)) * resid_diff
+        )
+        tot_z = max(-3.0, min(3.0, base_z_raw + draft_z))
         pregame_p = 1.0 / (1.0 + math.exp(-base_z))
         proj_p = 1.0 / (1.0 + math.exp(-tot_z))
 
         ci90: list[float] = [round(max(0.05, proj_p - 0.04), 4), round(min(0.95, proj_p + 0.04), 4)]
-        boot = self.store.draft_model.get("outcome_bootstrap") or {}
+        boot = mdl.get("outcome_bootstrap") or {}
         b_weights = boot.get("weights") or []
         b_order = boot.get("feature_order") or []
         if b_weights and b_order:
@@ -1759,6 +1889,11 @@ class DRiftMcpServer:
                 "map_side_blue": side_sign,
                 "first_pick_order": fp_sign,
                 "comfort_form": comfort_diff,
+                "duo_synergy": syn_diff,
+                "lane_counter": lane_ctr_diff,
+                "lane_gd14": lane_gd14_diff,
+                "comp_structure": comp_diff,
+                "fearless_pool_health": pool_diff,
                 "recent_form_wr": form_diff,
                 "comp_tempo_harmony": tempo_diff,
                 "champ_elo_resid": resid_diff,
@@ -1771,9 +1906,15 @@ class DRiftMcpServer:
                 1.0 / (1.0 + math.exp(-max(-3.0, min(3.0, sum(float(wr[i]) * x_vec[i] for i in range(len(x_vec)))))))
                 for wr in b_weights
             )
-            lo_idx = int(0.05 * (len(probs_b) - 1))
-            hi_idx = int(math.ceil(0.95 * (len(probs_b) - 1)))
-            ci90 = [round(min(probs_b[lo_idx], proj_p), 4), round(max(probs_b[hi_idx], proj_p), 4)]
+
+            def _interp_q(vals: list[float], q: float) -> float:
+                pos = q * (len(vals) - 1)
+                lo = int(math.floor(pos))
+                hi = min(len(vals) - 1, lo + 1)
+                frac = pos - lo
+                return vals[lo] + frac * (vals[hi] - vals[lo])
+
+            ci90 = [round(min(_interp_q(probs_b, 0.05), proj_p), 4), round(max(_interp_q(probs_b, 0.95), proj_p), 4)]
 
         return {
             "our_team": our["team_name"],
@@ -1852,10 +1993,15 @@ class DRiftMcpServer:
                     if not r_canon:
                         issues.append({"severity": "error", "line": line_no, "code": "DRIFT_UNKNOWN_ROLE", "message": f"Unknown role '{parts[0]}' in Game {gn}."})
                         continue
+                    if r_canon in gobj[slot_key]:
+                        issues.append({"severity": "error", "line": line_no, "code": "DRIFT_DUPLICATE_ROLE", "message": f"Duplicate role '{r_canon}' in {side_kw} {gn} on line {line_no}."})
                     gobj[slot_key][r_canon] = parts[1].strip()
             parsed_games = [by_gn[k] for k in sorted(by_gn.keys())]
         elif isinstance(games_in, list):
-            parsed_games = [g for g in games_in if isinstance(g, dict)]
+            parsed_games = sorted(
+                [g for g in games_in if isinstance(g, dict)],
+                key=lambda g: int(g.get("gameNumber", 1)),
+            )
         else:
             raise ValueError("Provide either 'drift_dsl' string or 'games' array.")
 
@@ -1867,15 +2013,19 @@ class DRiftMcpServer:
 
         for gp in parsed_games:
             gn = int(gp.get("gameNumber", 1))
+            canon_our: dict[str, str] = {}
             for side_key in ("ourPicks", "oppExpected"):
                 picks_map = gp.get(side_key) or {}
                 for r in ROLES:
-                    ch = str(picks_map.get(r) or "").strip()
-                    if not ch:
+                    raw_ch = str(picks_map.get(r) or "").strip()
+                    if not raw_ch:
                         continue
+                    ch = self.store.resolve_champion(raw_ch) or raw_ch
                     if ch not in champs:
-                        issues.append({"severity": "error", "game": gn, "role": r, "champion": ch, "code": "DRIFT_UNKNOWN_CHAMPION", "message": f"Unknown champion '{ch}' in Game {gn} ({r.upper()})."})
+                        issues.append({"severity": "error", "game": gn, "role": r, "champion": raw_ch, "code": "DRIFT_UNKNOWN_CHAMPION", "message": f"Unknown champion '{raw_ch}' in Game {gn} ({r.upper()})."})
                         continue
+                    if side_key == "ourPicks":
+                        canon_our[r] = ch
                     if ch in first_seen:
                         issues.append({"severity": "error", "game": gn, "role": r, "champion": ch, "code": "DRIFT_FEARLESS_DUPLICATE", "message": f"Hard Fearless violation: '{ch}' already burned in Game {first_seen[ch]}."})
                     else:
@@ -1892,15 +2042,19 @@ class DRiftMcpServer:
                         if float(opp_p1_bans.get(ch, 0.0)) >= 0.14:
                             issues.append({"severity": "warning", "game": gn, "role": r, "champion": ch, "code": "DRIFT_BAN_RISK", "message": f"High ban risk: {opp_doc['team_name'] if opp_doc else 'Opponent'} P1-bans '{ch}' {int(round(float(opp_p1_bans[ch])*100))}% of games."})
 
-            our_p = gp.get("ourPicks") or {}
-            filled = [str(our_p.get(r)) for r in ROLES if str(our_p.get(r) or "") in champs]
+            filled = [canon_our[r] for r in ROLES if r in canon_our]
             if len(filled) == 5:
                 true_tanks = sum(1 for c in filled if int(champs[c].get("frontline", 0)) >= 3)
-                ad_w = sum((0.25 if r == "support" else 1.0) for r in ROLES if champs.get(str(our_p.get(r)), {}).get("damage") == "AD")
-                ap_w = sum((0.25 if r == "support" else 1.0) for r in ROLES if champs.get(str(our_p.get(r)), {}).get("damage") == "AP")
-                mix_w = sum(1 for r in ROLES if champs.get(str(our_p.get(r)), {}).get("damage") == "MIX")
-                if true_tanks == 0:
-                    issues.append({"severity": "warning", "game": gn, "code": "DRIFT_TANKLESS", "message": f"Game {gn}: 0 primary frontline tanks (frontline >= 3)."})
+                front_sum = sum(int(champs[c].get("frontline", 0)) for c in filled)
+                max_front = max((int(champs[c].get("frontline", 0)) for c in filled), default=0)
+                carries = sum(1 for c in filled if champs[c].get("damage") in ("AD", "AP", "MIX"))
+                ad_w = sum((0.25 if r == "support" else 1.0) for r in ROLES if r in canon_our and champs[canon_our[r]].get("damage") == "AD")
+                ap_w = sum((0.25 if r == "support" else 1.0) for r in ROLES if r in canon_our and champs[canon_our[r]].get("damage") == "AP")
+                mix_w = sum(1 for r in ROLES if r in canon_our and champs[canon_our[r]].get("damage") == "MIX")
+                if carries == 0:
+                    issues.append({"severity": "warning", "game": gn, "code": "DRIFT_ZERO_CARRY", "message": f"Game {gn}: 0 primary carry threats (all TANK/UTIL)."})
+                if true_tanks == 0 and (front_sum < 5 or max_front <= 1):
+                    issues.append({"severity": "warning", "game": gn, "code": "DRIFT_TANKLESS", "message": f"Game {gn}: 0 primary frontline tanks (frontline sum {front_sum})."})
                 if ad_w >= 1.0 and ap_w < 0.5 and mix_w == 0:
                     issues.append({"severity": "warning", "game": gn, "code": "DRIFT_FULL_AD", "message": f"Game {gn}: Full-AD (0 AP) damage profile."})
                 elif ap_w >= 1.0 and ad_w < 0.5 and mix_w == 0:

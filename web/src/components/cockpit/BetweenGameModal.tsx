@@ -120,12 +120,17 @@ export function BetweenGameModal({
         };
       });
       // Prioritize lanes with real comfort pools that either just lost comfort picks or are tightest
-      rows.sort(
-        (a, b) =>
+      // (deprioritize 0-comfort rookie/sub lanes so they never hijack the Fearless Burn alert!)
+      rows.sort((a, b) => {
+        const aEmpty = a.totalComfort === 0 ? 1 : 0;
+        const bEmpty = b.totalComfort === 0 ? 1 : 0;
+        if (aEmpty !== bEmpty) return aEmpty - bEmpty;
+        return (
           a.remainingCount - b.remainingCount ||
           b.burnedNow.length - a.burnedNow.length ||
           b.totalComfort - a.totalComfort
-      );
+        );
+      });
       return rows[0] ?? null;
     };
     return {

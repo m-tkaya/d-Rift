@@ -97,7 +97,7 @@ function badgeMeta(
     case "ban":
       return {
         label: "TARGET BAN",
-        cls: "border-[#F43F5E]/40 bg-[#F43F5E]/16 text-[#FDA4AF]",
+        cls: "border-[#F97316]/50 bg-[#F97316]/18 text-[#FDBA74]",
         isOverride: false,
       };
     case "priority":
@@ -492,8 +492,8 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
           </div>
 
           <div className="hidden xl:flex flex-wrap items-center gap-2.5 text-[11px] text-[#94A3B8]">
-            <span className="inline-flex items-center gap-1">
-              <Ban className="h-3 w-3 text-[#FB7185]" />
+            <span className="inline-flex items-center gap-1 text-[#FDBA74]">
+              <Ban className="h-3 w-3 text-[#FB923C]" />
               Target Ban
             </span>
             <span className="inline-flex items-center gap-1">
@@ -562,6 +562,14 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                           {ch}
                         </span>
                       ))}
+                      {row.contestedChamps.length > 3 && (
+                        <span
+                          title={row.contestedChamps.slice(3).join(", ")}
+                          className="rounded-md border border-amber-400/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200 tabular-nums"
+                        >
+                          +{row.contestedChamps.length - 3}
+                        </span>
+                      )}
                     </div>
                   )}
                   <span

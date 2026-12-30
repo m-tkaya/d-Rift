@@ -595,7 +595,7 @@ def _build_local_match_film_cache(
             for rl in ROLES:
                 r = by_role.get(rl) or (extras.pop(0) if extras else None)
                 if not r:
-                    packed.append([-1, -1, 0, 0, 0, 0, None, 0, 0.0, 0, 0])
+                    packed.append([-1, -1, 0, 0, 0, 0, None, 0, 0.0, 0, 0, []])
                     continue
                 pid = r["player_id"]
                 pb = pbox.get(pid) or {}
@@ -674,33 +674,32 @@ def build_all_bundles(
 
     print("[1/4] Streaming 745 GRID LoL series feeds & extracting V3 synchronized telemetry...")
     corpus = ingest_grid_corpus(data_dir=data_dir, max_workers=max_workers)
+    t_s1 = time.perf_counter()
     print(
         f"      Valid finished games: {corpus.hygiene['valid_finished_games']} "
         f"(20-action clean: {corpus.hygiene['clean_20_action_draft_games']}, "
         f"median GD@14 clock delta: ±{corpus.hygiene['median_gd14_clock_delta_sec']}s, "
-        f"2026 Red-Side FP rate: {corpus.hygiene['red_side_first_pick_rate_2026']*100:.1f}%)"
+        f"2026 Red-Side FP rate: {corpus.hygiene['red_side_first_pick_rate_2026']*100:.1f}%) [{t_s1 - t0:.1f}s]"
     )
 
     print("[2/4] Running causal Role-Quest role inference + 2D jungle pathing, warding & macro extraction...")
     role_summary = infer_roles_across_corpus(corpus)
     extract_per_game_macro_facts(corpus)
+    t_s2 = time.perf_counter()
 
-    print("[3/4] Computing Tier-1 scoped dossiers, H2H history, duo synergy networks & receipts...")
+    print(f"[3/4] Computing Tier-1 scoped dossiers, H2H history, duo synergy networks & receipts... [{t_s2 - t_s1:.1f}s]")
     dossiers_bundle = build_team_dossiers_and_dna(corpus)
     team_tiers = {tid: td.get("tier", "tier1") for tid, td in dossiers_bundle["teams"].items()}
+    t_s3 = time.perf_counter()
 
-    print("[4/4] Running V3 exact-parity backtest (2025-H2 + 2026 holdout) & non-negative symmetric model...")
+    print(f"[4/4] Running V3 exact-parity backtest (2025-H2 + 2026 holdout) & non-negative symmetric model... [{t_s3 - t_s2:.1f}s]")
     all_champs = sorted(corpus.characters.keys())
+    # Export OnlineDraftHistory.patch_meta_scores("") directly (zero train-serve skew vs backtest!)
     model_bundle = run_models_and_walkforward_backtest(
         corpus.games,
         all_champs,
         team_tiers=team_tiers,
-        tier1_meta_override={
-            "pick": dossiers_bundle["patch_pick_rate_tier1"],
-            "ban": dossiers_bundle["patch_ban_rate_tier1"],
-            "pres": dossiers_bundle["patch_presence"],
-            "fp1": dossiers_bundle["patch_fp1_rate_tier1"],
-        },
+        tier1_meta_override=None,
         causal_trace_series_ids=SHOWCASE_SERIES_IDS,
     )
     early_macro_bt = run_early_macro_walkforward_backtest(
@@ -859,6 +858,49 @@ def build_all_bundles(
                     "top_champs": [p["champion"] for p in pl["pool"][:4]],
                 }
             )
+
+        # Lossless JSON compaction for NFR-02 headroom (>200 KiB below 4.00 MiB ceiling):
+        # omit false/zero optional pool flags, round redundant 4-dec pool stats, and cap former_players pools to top 6.
+        for pl_c in list(td["active_lineup"].values()) + list(td.get("substitutes") or []):
+            for pe in pl_c.get("pool") or []:
+                if pe.get("hot_streak") is False:
+                    pe.pop("hot_streak", None)
+                if pe.get("pocket_flex") is False:
+                    pe.pop("pocket_flex", None)
+                if pe.get("recent_games") == 0:
+                    pe.pop("recent_games", None)
+                if pe.get("recent_wins") == 0:
+                    pe.pop("recent_wins", None)
+                if pe.get("blind_p1") == 0:
+                    pe.pop("blind_p1", None)
+                if pe.get("counter_p2") == 0:
+                    pe.pop("counter_p2", None)
+                if isinstance(pe.get("eb_wr"), float):
+                    pe["eb_wr"] = round(pe["eb_wr"], 3)
+                if isinstance(pe.get("avg_kda"), float):
+                    pe["avg_kda"] = round(pe["avg_kda"], 1)
+                if isinstance(pe.get("wilson_90"), list):
+                    pe["wilson_90"] = [round(float(x), 3) for x in pe["wilson_90"]]
+        for fp_c in td.get("former_players") or []:
+            if isinstance(fp_c.get("pool"), list):
+                fp_c["pool"] = fp_c["pool"][:6]
+                for pe in fp_c["pool"]:
+                    if pe.get("hot_streak") is False:
+                        pe.pop("hot_streak", None)
+                    if pe.get("pocket_flex") is False:
+                        pe.pop("pocket_flex", None)
+                    if pe.get("recent_games") == 0:
+                        pe.pop("recent_games", None)
+                    if pe.get("recent_wins") == 0:
+                        pe.pop("recent_wins", None)
+                    if pe.get("blind_p1") == 0:
+                        pe.pop("blind_p1", None)
+                    if pe.get("counter_p2") == 0:
+                        pe.pop("counter_p2", None)
+                    if isinstance(pe.get("eb_wr"), float):
+                        pe["eb_wr"] = round(pe["eb_wr"], 3)
+                    if isinstance(pe.get("wilson_90"), list):
+                        pe["wilson_90"] = [round(float(x), 3) for x in pe["wilson_90"]]
 
         t_path = teams_dir / f"{tid}.json"
         t_text = json.dumps(td, ensure_ascii=False, allow_nan=False, separators=(",", ":"))

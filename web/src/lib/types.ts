@@ -235,10 +235,10 @@ export interface PoolEntry {
   avg_kp?: number | null;
   blind_p1?: number;
   counter_p2?: number;
-  recent_games: number;
-  recent_wins: number;
-  hot_streak: boolean;
-  pocket_flex: boolean;
+  recent_games?: number;
+  recent_wins?: number;
+  hot_streak?: boolean;
+  pocket_flex?: boolean;
   patch_meta_presence?: number;
   tier: "comfort" | "familiar" | "pocket";
   receipt_ids?: number[];

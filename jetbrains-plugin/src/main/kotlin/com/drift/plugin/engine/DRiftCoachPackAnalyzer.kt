@@ -52,7 +52,7 @@ object DRiftCoachPackAnalyzer {
         "Ambessa", "Camille", "Fiora", "Garen", "Gwen", "Jax", "K'Sante",
         "Nasus", "Ryze", "Sion", "Tryndamere", "Yorick"
     )
-    private val AA_BUFF_ENCHANTERS: Set<String> = setOf("Lulu", "Milio", "Yuumi", "Sona", "Soraka", "Janna")
+    private val AA_BUFF_ENCHANTERS: Set<String> = setOf("Lulu", "Milio", "Yuumi")
     private val PASSIVE_ENCHANTERS: Set<String> = setOf("Yuumi", "Sona", "Soraka", "Janna", "Nami", "Lulu", "Milio")
     private val ENGAGE_TANK_SUPS: Set<String> = setOf(
         "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Poppy", "Tahm Kench", "Thresh", "Blitzcrank", "Maokai", "Amumu"
@@ -60,15 +60,16 @@ object DRiftCoachPackAnalyzer {
     private val HARD_CC_ENGAGE_SUPS: Set<String> = setOf(
         "Nautilus", "Alistar", "Rell", "Leona", "Rakan", "Braum", "Blitzcrank", "Poppy", "Thresh", "Maokai", "Amumu"
     )
-    private val POKE_PUSH_SUPS: Set<String> = setOf("Karma", "Lux", "Bard", "Elise", "Neeko", "Heimerdinger", "Zyra", "Vel'Koz")
+    private val POKE_PUSH_SUPS: Set<String> = setOf("Karma", "Lux", "Bard", "Neeko", "Heimerdinger", "Zyra", "Vel'Koz")
     private val HYPER_CARRY_BOTS: Set<String> = setOf("Jinx", "Aphelios", "Kog'Maw", "Zeri", "Twitch", "Smolder", "Vayne", "Sivir", "Yunara")
-    private val ALLIN_CC_BOTS: Set<String> = setOf("Kai'Sa", "Samira", "Nilah")
+    private val ALLIN_CC_BOTS: Set<String> = setOf("Kai'Sa", "Samira")
     private val LUCIAN_ENABLERS: Set<String> = setOf("Nami", "Milio", "Braum", "Sona", "Karma", "Yuumi")
-    private val PEEL_WARDEN_SUPS: Set<String> = setOf("Braum", "Tahm Kench", "Renata Glasc", "Milio", "Lulu", "Poppy", "Janna", "Thresh", "Taric", "Yuumi")
+    private val PEEL_WARDEN_SUPS: Set<String> = setOf("Braum", "Tahm Kench", "Renata Glasc", "Milio", "Lulu", "Poppy", "Janna", "Thresh", "Taric")
     private val KNOCKUP_ENABLERS: Set<String> = setOf(
         "Alistar", "Rakan", "Rell", "Ornn", "Gragas", "Wukong", "Jarvan IV", "Vi", "Diana", "Malphite",
         "Nautilus", "Poppy", "Azir", "Rek'Sai", "Sion", "Xin Zhao", "Zac", "Cho'Gath", "Braum", "Aatrox", "Blitzcrank", "Lee Sin",
-        "Yone", "K'Sante", "Taliyah", "Sejuani", "Maokai", "Nami", "Janna"
+        "Yone", "K'Sante", "Taliyah", "Sejuani", "Maokai", "Nami", "Janna",
+        "Galio", "Gnar", "Orianna", "Thresh", "Kalista", "Lulu", "Sett", "Qiyana", "Zaahen", "Nilah", "Neeko", "Tahm Kench", "Zyra"
     )
     private val RELIABLE_CC_SETUP: Set<String> = setOf(
         "Renekton", "Pantheon", "Twisted Fate", "Lissandra", "Galio", "Nautilus", "Leona", "Maokai",
@@ -78,17 +79,17 @@ object DRiftCoachPackAnalyzer {
         "Aatrox", "Akali", "Alistar", "Ambessa", "Amumu", "Bel'Veth", "Blitzcrank", "Braum", "Briar",
         "Camille", "Cho'Gath", "Darius", "Diana", "Dr. Mundo", "Ekko", "Evelynn", "Fiora", "Fizz", "Galio",
         "Gangplank", "Garen", "Gnar", "Gragas", "Gwen", "Hecarim", "Illaoi", "Irelia", "Jarvan IV",
-        "Jax", "K'Sante", "Kassadin", "Katarina", "Kayn", "Kha'Zix", "Kled", "Lee Sin", "Leona", "Lillia",
+        "Jax", "K'Sante", "Kassadin", "Katarina", "Kayn", "Kha'Zix", "Kled", "Lee Sin", "Leona", "Lillia", "Locke",
         "Malphite", "Maokai", "Master Yi", "Mordekaiser", "Naafiri", "Nasus", "Nautilus", "Nilah",
         "Nocturne", "Nunu & Willump", "Olaf", "Ornn", "Pantheon", "Poppy", "Pyke", "Qiyana",
-        "Rammus", "Rek'Sai", "Rell", "Renekton", "Rengar", "Riven", "Rumble", "Sejuani", "Sett",
+        "Rakan", "Rammus", "Rek'Sai", "Rell", "Renekton", "Rengar", "Riven", "Rumble", "Sejuani", "Sett",
         "Shaco", "Shen", "Shyvana", "Singed", "Sion", "Skarner", "Sylas", "Tahm Kench", "Talon",
         "Taric", "Trundle", "Tryndamere", "Udyr", "Vi", "Viego", "Volibear", "Warwick", "Wukong",
         "Xin Zhao", "Yasuo", "Yone", "Yorick", "Zaahen", "Zac", "Zed"
     )
     private val BALL_DELIVERY_PARTNERS: Set<String> = setOf(
         "Jarvan IV", "Wukong", "Nocturne", "Vi", "Xin Zhao", "Maokai", "Rakan", "Alistar", "Ambessa", "Malphite",
-        "Zac", "Camille", "Diana", "Hecarim", "Lee Sin", "Rek'Sai"
+        "Zac", "Camille", "Diana", "Hecarim", "Lee Sin", "Rek'Sai", "Rell", "Sejuani", "Leona", "Nautilus"
     )
     private val PRIMARY_INITIATORS: Set<String> = setOf(
         "Ornn", "Alistar", "Rell", "Nautilus", "Sejuani", "Maokai", "Jarvan IV", "Vi", "Leona",
@@ -102,7 +103,7 @@ object DRiftCoachPackAnalyzer {
         "Nocturne", "Twisted Fate", "Galio", "Shen", "Pantheon", "Taliyah", "Kai'Sa", "Gangplank", "Karthus"
     )
     private val RESET_CARRIES: Set<String> = setOf(
-        "Viego", "Jinx", "Tristana", "Kai'Sa", "Pyke", "Bel'Veth", "Katarina", "Master Yi", "Samira"
+        "Viego", "Jinx", "Tristana", "Kai'Sa", "Pyke", "Bel'Veth", "Katarina", "Master Yi", "Samira", "Locke"
     )
     private val BURST_PICK_ENABLERS: Set<String> = setOf(
         "Vi", "Pantheon", "Nautilus", "Lissandra", "Ahri", "Syndra", "LeBlanc", "Annie", "Maokai", "Blitzcrank", "Thresh", "Elise", "Leona"
@@ -110,12 +111,12 @@ object DRiftCoachPackAnalyzer {
     private val HIGH_ECON_CARRIES: Set<String> = setOf(
         "Gwen", "Fiora", "Jax", "Camille", "Jayce", "Ambessa", "Gangplank", "Kayle", "Vladimir", "Yorick", "Aurora",
         "Viego", "Kindred", "Graves", "Lillia", "Karthus", "Nidalee", "Bel'Veth", "Master Yi", "Evelynn", "Shyvana", "Zed", "Qiyana", "Kayn",
-        "Azir", "Viktor", "Ryze", "Cassiopeia", "Syndra", "Yone", "Yasuo", "Smolder", "Tristana", "Corki", "Aurelion Sol", "Kassadin", "Akali", "Sylas", "Hwei", "Mel",
+        "Azir", "Viktor", "Ryze", "Cassiopeia", "Syndra", "Yone", "Yasuo", "Smolder", "Tristana", "Corki", "Aurelion Sol", "Kassadin", "Akali", "Sylas", "Hwei", "Mel", "Locke",
         "Jinx", "Aphelios", "Kai'Sa", "Zeri", "Sivir", "Xayah", "Caitlyn", "Lucian", "Kalista", "Kog'Maw", "Vayne", "Draven", "Twitch", "Yunara", "Samira", "Nilah"
     )
     private val CASTER_POKE_BOTS: Set<String> = setOf("Ezreal", "Jhin", "Varus", "Miss Fortune", "Corki")
     private val PURE_POKE_CHAMPS: Set<String> = setOf(
-        "Jayce", "Varus", "Ezreal", "Ziggs", "Nidalee", "Xerath", "Vel'Koz", "Zoe", "Hwei", "Corki", "Caitlyn", "Lux"
+        "Jayce", "Varus", "Ezreal", "Ziggs", "Nidalee", "Xerath", "Vel'Koz", "Zoe", "Hwei", "Caitlyn", "Lux"
     )
     private val HARD_DIVE_COMMIT: Set<String> = setOf(
         "Nocturne", "Vi", "Akali", "Leona", "Diana", "Camille", "Ambessa", "Kai'Sa", "Alistar", "Rell", "Rakan", "Wukong", "Jarvan IV", "Malphite", "Zac", "Samira", "Nilah", "Briar", "Hecarim"
@@ -152,7 +153,7 @@ object DRiftCoachPackAnalyzer {
     /** True primary tank requires frontline >= 3 (excludes Rakan [1] and Blitzcrank/Thresh/Taric [2]). */
     fun isPrimaryTank(cm: ChampionEntry?): Boolean = cm != null && cm.frontline >= 3 && cm.isTank
 
-    /** Official LoL melee classification (Rakan melee since Patch 12.14 and triggers Sejuani E; Lillia and Evelynn are melee). */
+    /** Official LoL melee classification (Rakan changed to melee in Riot Patch 12.22 and triggers Sejuani E; Thresh is 450-range ranged; Lillia/Evelynn/Locke are melee). */
     fun isMeleeChampion(champion: String): Boolean = champion in MELEE_CHAMPS
 
     private val CANONICAL_TEAM_NAME_TO_ID: Map<String, Pair<String, String>> = mapOf(
@@ -1449,7 +1450,7 @@ object DRiftCoachPackAnalyzer {
                     },
                     { cm ->
                         (if (isPrimaryTank(cm)) 0.65 else 0.0) +
-                            (if (adMid in setOf("Yone", "Yasuo") && cm.name in KNOCKUP_ENABLERS) 0.65 else 0.0) +
+                            (if (adMid == "Yasuo" && cm.name in KNOCKUP_ENABLERS) 0.65 else 0.0) +
                             (if (enemyEngage >= 8 && cm.peel >= 2) 0.40 else 0.0)
                     }
                 )
@@ -1498,7 +1499,7 @@ object DRiftCoachPackAnalyzer {
                 val hyperBot = pickBest(
                     "bot",
                     ex,
-                    { cm -> (cm.name in HYPER_CARRY_BOTS || (cm.damage == "AD" && cm.scaling >= 3)) && cm.name != "Kalista" },
+                    { cm -> (cm.name in HYPER_CARRY_BOTS || (cm.damage == "AD" && cm.scaling >= 3 && cm.name != "Caitlyn")) && cm.name != "Kalista" },
                     { cm -> cm.tankShred * 0.40 + (if (cm.name in OBJECTIVE_BURN_DPS) 0.25 else 0.0) }
                 )
                 if (hyperBot != null) ex.add(hyperBot)
@@ -1668,7 +1669,7 @@ object DRiftCoachPackAnalyzer {
                     { cm ->
                         (if (isPrimaryTank(cm)) 0.55 else 0.0) +
                             (if (shredBot in HYPER_CARRY_BOTS && cm.name in PEEL_WARDEN_SUPS) 0.55 else 0.0) +
-                            (if (adMid in setOf("Yone", "Yasuo") && cm.name in KNOCKUP_ENABLERS) 0.50 else 0.0)
+                            (if (adMid == "Yasuo" && cm.name in KNOCKUP_ENABLERS) 0.50 else 0.0)
                     }
                 )
                 val resolvedSup = fitSup ?: gp.ourPicks["support"]?.takeIf {
@@ -1731,6 +1732,7 @@ object DRiftCoachPackAnalyzer {
                 val botSupOk = when {
                     botCm?.damage == "AP" && sup in AA_BUFF_ENCHANTERS -> false
                     botCm?.damage == "AP" && sup == "Braum" && vals.count { it != bot && it != sup && it in MELEE_CHAMPS } < 2 -> false
+                    bot in setOf("Ezreal", "Jhin") && sup in AA_BUFF_ENCHANTERS -> false
                     bot in ALLIN_CC_BOTS && sup in AA_BUFF_ENCHANTERS && (supCm?.engage ?: 0) <= 1 -> false
                     bot in HYPER_CARRY_BOTS && sup in setOf("Pyke", "Elise") && enemyEngage >= 7 -> false
                     else -> true
@@ -2261,9 +2263,28 @@ object DRiftCoachPackAnalyzer {
                         )
                     }
                 }
+                val allOurChamps = gp.ourPicks.values.toList()
+                if ("Yasuo" in allOurChamps) {
+                    val knockups = allOurChamps.count { it != "Yasuo" && it in KNOCKUP_ENABLERS }
+                    if (knockups == 0) {
+                        val yasRole = gp.ourPicks.entries.firstOrNull { it.value == "Yasuo" }?.key ?: "mid"
+                        val swaps = findSafeSwaps(gp, "ourPicks", yasRole, allPlanned, ourTeam)
+                        diagnostics.add(
+                            CoachPackDiagnostic(
+                                code = DiagnosticCode.DRIFT_SYNERGY_MISMATCH,
+                                severity = DiagnosticSeverity.WARNING,
+                                gameNumber = gp.gameNumber,
+                                sideField = "ourPicks",
+                                role = yasRole,
+                                champion = "Yasuo",
+                                message = "Team synergy mismatch in Game ${gp.gameNumber}: Yasuo has 0 ally knockup enablers for Last Breath (R).",
+                                suggestedSwaps = swaps
+                            )
+                        )
+                    }
+                }
 
                 // 5c-2. Deep 5v5 Teamfight & Map-Economy Architecture (Hungry Carries, 3 Losing Lanes, Poke-Dive Split, Obj Zone/Burn, Sidelane, Combos)
-                val allOurChamps = gp.ourPicks.values.toList()
                 val highEconList = allOurChamps.filter { it in HIGH_ECON_CARRIES }
                 if (highEconList.size >= 4) {
                     val weakRole = listOf("top", "jungle", "mid").firstOrNull { r -> gp.ourPicks[r] in HIGH_ECON_CARRIES } ?: "top"
@@ -2404,15 +2425,21 @@ object DRiftCoachPackAnalyzer {
                 }
                 // Highlight positive 5v5 Teamfight Combo Chains in Tool Window
                 val comboTags = mutableListOf<String>()
+                var ballDeliveryCarrier: String? = null
                 if ("Orianna" in allOurChamps) {
                     allOurChamps.firstOrNull { it != "Orianna" && it in BALL_DELIVERY_PARTNERS }?.let {
+                        ballDeliveryCarrier = it
                         comboTags.add("Ball Delivery ($it + Orianna)")
                     }
                 }
                 val inits = allOurChamps.filter { it in PRIMARY_INITIATORS }
                 val payoffs = allOurChamps.filter { it in AOE_WOMBO_PAYOFFS && it !in inits }
                 if (inits.isNotEmpty() && payoffs.isNotEmpty()) {
-                    comboTags.add("5v5 Wombo (${inits.first()} → ${payoffs.first()})")
+                    val initFirst = inits.first()
+                    val payoffFirst = payoffs.first()
+                    if (!(ballDeliveryCarrier == initFirst && payoffFirst == "Orianna")) {
+                        comboTags.add("5v5 Wombo ($initFirst → $payoffFirst)")
+                    }
                 }
                 val globals = allOurChamps.filter { it in GLOBAL_COLLAPSE_CHAMPS }
                 if (globals.size >= 2) {

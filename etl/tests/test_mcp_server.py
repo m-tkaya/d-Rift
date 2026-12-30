@@ -1017,6 +1017,154 @@ def test_mcp_zero_centered_tempo_fp1_and_prooflab_dsl_validity(mcp_server: DRift
     assert errs == [], errs
 
 
+def test_mcp_v46_recency_outcome_validation_and_bo5_linter_hardening(mcp_server: DRiftMcpServer) -> None:
+    # 1. predict_draft_turn accepts prior_series_ban_recency and strictly increases score vs recency=0.0
+    r_low = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 730,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {
+                    "acting_team": "c9",
+                    "opp_team": "lyon",
+                    "action_type": "ban",
+                    "seq_num": 1,
+                    "game_number": 3,
+                    "prior_series_bans": ["Ryze"],
+                    "prior_series_ban_recency": {"Ryze": 0.0},
+                    "top_k": 15,
+                },
+            },
+        }
+    )
+    r_high = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 731,
+            "method": "tools/call",
+            "params": {
+                "name": "predict_draft_turn",
+                "arguments": {
+                    "acting_team": "c9",
+                    "opp_team": "lyon",
+                    "action_type": "ban",
+                    "seq_num": 1,
+                    "game_number": 3,
+                    "prior_series_bans": ["Ryze"],
+                    "prior_series_ban_recency": {"Ryze": 1.0},
+                    "top_k": 15,
+                },
+            },
+        }
+    )
+    assert r_low is not None and r_low["result"]["isError"] is False
+    assert r_high is not None and r_high["result"]["isError"] is False
+    sc_low = next((r["raw_score"] for r in r_low["result"]["structuredContent"]["recommendations"] if r["champion"] == "Ryze"), None)
+    sc_high = next((r["raw_score"] for r in r_high["result"]["structuredContent"]["recommendations"] if r["champion"] == "Ryze"), None)
+    assert sc_low is not None and sc_high is not None and sc_high > sc_low
+
+    # 2. evaluate_draft_outcome rejects >5 picks and overlapping picks cleanly
+    too_many = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 732,
+            "method": "tools/call",
+            "params": {
+                "name": "evaluate_draft_outcome",
+                "arguments": {
+                    "our_team": "c9",
+                    "opponent_team": "lyon",
+                    "our_picks": ["K'Sante", "Vi", "Orianna", "Ezreal", "Karma", "Gnar"],
+                    "opp_picks": ["Rumble"],
+                },
+            },
+        }
+    )
+    assert too_many is not None and too_many["result"]["isError"] is True
+    overlap = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 733,
+            "method": "tools/call",
+            "params": {
+                "name": "evaluate_draft_outcome",
+                "arguments": {
+                    "our_team": "c9",
+                    "opponent_team": "lyon",
+                    "our_picks": ["Orianna"],
+                    "opp_picks": ["Orianna"],
+                },
+            },
+        }
+    )
+    assert overlap is not None and overlap["result"]["isError"] is True
+
+    # 3. lint_bo5_plan catches DRIFT_DUPLICATE_ROLE, DRIFT_ZERO_CARRY, canonicalizes names, and sorts games
+    bad_dsl = (
+        "match Cloud9 Kia vs LYON\n"
+        "game 1: top ksante | top gnar | jg alistar | bot braum | sup leona\n"
+        "game 2: top ornn | jg sejuani | mid nautilus | bot tahm kench | sup rell\n"
+    )
+    lint_bad = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 734,
+            "method": "tools/call",
+            "params": {"name": "lint_bo5_plan", "arguments": {"drift_dsl": bad_dsl}},
+        }
+    )
+    assert lint_bad is not None and lint_bad["result"]["isError"] is False
+    bad_codes = {i["code"] for i in lint_bad["result"]["structuredContent"]["issues"]}
+    assert "DRIFT_DUPLICATE_ROLE" in bad_codes
+    assert "DRIFT_ZERO_CARRY" in bad_codes
+
+    # Multi-frontline bruiser comp (frontSum >= 5, maxFront >= 2) must NOT emit false DRIFT_TANKLESS
+    bruiser_dsl = (
+        "match Cloud9 Kia vs LYON\n"
+        "game 1: top Renekton | jg Wukong | mid Galio | bot Varus | sup Karma\n"
+    )
+    lint_br = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 735,
+            "method": "tools/call",
+            "params": {"name": "lint_bo5_plan", "arguments": {"drift_dsl": bruiser_dsl}},
+        }
+    )
+    assert lint_br is not None and lint_br["result"]["isError"] is False
+    br_codes = {i["code"] for i in lint_br["result"]["structuredContent"]["issues"]}
+    assert "DRIFT_TANKLESS" not in br_codes
+
+    # Unsorted JSON games still catch duplicate burn in chronological order (Game 2 flagged, not Game 1)
+    lint_unsorted = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 736,
+            "method": "tools/call",
+            "params": {
+                "name": "lint_bo5_plan",
+                "arguments": {
+                    "our_team": "Cloud9 Kia",
+                    "opponent_team": "LYON",
+                    "games": [
+                        {"gameNumber": 2, "ourPicks": {"mid": "orianna"}, "oppExpected": {}},
+                        {"gameNumber": 1, "ourPicks": {"mid": "Orianna"}, "oppExpected": {}},
+                    ],
+                },
+            },
+        }
+    )
+    assert lint_unsorted is not None and lint_unsorted["result"]["isError"] is False
+    dup_iss = [
+        i for i in lint_unsorted["result"]["structuredContent"]["issues"]
+        if i["code"] == "DRIFT_FEARLESS_DUPLICATE"
+    ]
+    assert len(dup_iss) == 1 and dup_iss[0]["game"] == 2
+
+
+
 
 
 

@@ -65,6 +65,7 @@ export function getRelevantCoachNotes(
     oppTeamName: string;
     playerNames: string[];
     champions: string[];
+    includeAllChampions?: boolean;
   }
 ): CoachNote[] {
   if (notes.length === 0) return [];
@@ -76,7 +77,7 @@ export function getRelevantCoachNotes(
     const t = n.target.toLowerCase();
     if (n.scope === "team") return teamSet.has(t);
     if (n.scope === "player") return playerSet.has(t);
-    if (n.scope === "champion") return champSet.has(t);
+    if (n.scope === "champion") return Boolean(ctx.includeAllChampions) || champSet.has(t);
     return false;
   });
 }

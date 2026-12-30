@@ -78,11 +78,19 @@ test.describe("Prep Brief — 60-Second Matchup Prep (1440x900)", () => {
   }) => {
     await gotoWorkspace(page, "prep");
 
+    const gamePlan = page.locator('[data-tour="prep-gameplan"]');
+    const attackCard1 = await gamePlan.locator(".divide-y > div").first().innerText();
+
     const selfScoutBtn = page.getByRole("button", { name: /Our Weaknesses/i });
     await selfScoutBtn.click();
     await expect(selfScoutBtn).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator('[data-tour="prep-gameplan"]')).toContainText(/TARGET-BAN RISK|Self-Scout/i);
+    await expect(gamePlan).toContainText(/TARGET-BAN RISK|Self-Scout/i);
     await expect(page.locator("h1")).toContainText("Cloud9 Kia");
+
+    // Card 1 must actually flip from attacking LYON to how LYON attacks Cloud9 Kia (zero stale Attack copy!)
+    const selfScoutCard1 = await gamePlan.locator(".divide-y > div").first().innerText();
+    expect(selfScoutCard1).not.toBe(attackCard1);
+    expect(selfScoutCard1).toMatch(/Thanatos|Blaber|Loki|Tactical|Vulcan|Cloud9/i);
 
     await page.getByRole("button", { name: /Back to Opponent Brief/i }).click();
     await expect(selfScoutBtn).toHaveAttribute("aria-pressed", "false");

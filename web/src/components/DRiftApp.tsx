@@ -118,7 +118,6 @@ import {
 } from "@/lib/brief-engine";
 import {
   advise2026FirstSelection,
-  applyCoachBanDisplayGuard,
   autoFillBo5Series,
   build20TurnSchedule,
   computeEloDeconfoundedDraftEdge,
@@ -126,7 +125,6 @@ import {
   decodeScenarioFromQuery,
   detectDuoLockThreats,
   encodeScenarioToQuery,
-  recommendSlotActions,
   resolveTeamRolesAndFlex,
 } from "@/lib/draft-engine";
 import {
@@ -138,8 +136,7 @@ import {
   type CoachNoteScope,
 } from "@/lib/coach-notes";
 import {
-  applyCoachPickCompGuard,
-  applyScrimIntelOverlay,
+  computeCockpitHeroPipeline,
   computeCompWinCondition,
   createScrimIntelEntry,
   createStageRule,
@@ -148,6 +145,7 @@ import {
   loadPoolTierOverrides,
   loadScrimIntel,
   loadStageRules,
+  MAX_SCRIM_CSV_ROWS,
   poolOverrideKey,
   savePoolTierOverrides,
   saveScrimIntel,
@@ -555,7 +553,7 @@ export function DRiftApp({
         const filtered = prev.filter(
           (e) => !(e.teamId === entry.teamId && e.champion === entry.champion && e.role === entry.role)
         );
-        const next = [createScrimIntelEntry(entry), ...filtered].slice(0, 60);
+        const next = [createScrimIntelEntry(entry), ...filtered].slice(0, MAX_SCRIM_CSV_ROWS);
         saveScrimIntel(next);
         return next;
       });
@@ -582,7 +580,7 @@ export function DRiftApp({
         const incomingKeys = new Set(batch.map(keyOf));
         const kept = prev.filter((e) => !incomingKeys.has(keyOf(e)));
         const created = batch.map((item) => createScrimIntelEntry(item));
-        const next = [...created, ...kept].slice(0, 60);
+        const next = [...created, ...kept].slice(0, MAX_SCRIM_CSV_ROWS);
         saveScrimIntel(next);
         return next;
       });
@@ -809,6 +807,27 @@ export function DRiftApp({
 
   const handleImportCoachPack = useCallback(
     (pack: CoachPackExport) => {
+      const importedBo5 = pack.bo5Plans.length === 5 ? pack.bo5Plans : null;
+      const importedBo3 =
+        pack.bo3Plans && pack.bo3Plans.length === 3
+          ? pack.bo3Plans
+          : pack.bo5Plans.length === 3
+            ? pack.bo5Plans
+            : null;
+      const applyImportedPlans = () => {
+        if (importedBo5) {
+          bo5UserEditedRef.current = true;
+          setBo5Plans(importedBo5);
+        }
+        if (importedBo3) {
+          bo3UserEditedRef.current = true;
+          setBo3Plans(importedBo3);
+        }
+        if (pack.format === "bo3" || pack.format === "bo5") {
+          setLiveSeriesFormat(pack.format);
+        }
+      };
+
       const mismatch =
         pack.ourTeamId !== ourTeamId || pack.oppTeamId !== oppTeamId;
       if (mismatch) {
@@ -816,23 +835,22 @@ export function DRiftApp({
         const hasOpp = teamsIndex.teams.some((tm) => tm.team_id === pack.oppTeamId);
         if (hasOur && hasOpp && pack.ourTeamId !== pack.oppTeamId) {
           const reqEpoch = ++matchupEpochRef.current;
-          pendingImportedBo5Ref.current = {
-            pairKey: `${pack.ourTeamId}:${pack.oppTeamId}`,
-            plans: pack.bo5Plans,
-          };
+          const pairKey = `${pack.ourTeamId}:${pack.oppTeamId}`;
+          if (importedBo5) pendingImportedBo5Ref.current = { pairKey, plans: importedBo5 };
+          if (importedBo3) pendingImportedBo3Ref.current = { pairKey, plans: importedBo3 };
           void Promise.all([
             fetchTeamIfNeeded(pack.ourTeamId),
             fetchTeamIfNeeded(pack.oppTeamId),
           ]).then(([loadedOur, loadedOpp]) => {
             if (reqEpoch !== matchupEpochRef.current) {
               pendingImportedBo5Ref.current = null;
+              pendingImportedBo3Ref.current = null;
               return;
             }
             if (loadedOur && loadedOpp) {
               setOurTeamId(pack.ourTeamId);
               setOppTeamId(pack.oppTeamId);
-              bo5UserEditedRef.current = true;
-              setBo5Plans(pack.bo5Plans);
+              applyImportedPlans();
               setActions(Array(20).fill(""));
               setBurnedFearless([]);
               setPriorSeriesBans({});
@@ -841,6 +859,8 @@ export function DRiftApp({
               setGameNumber(1);
               setActiveReplayGame(null);
               setActiveBlueprint(null);
+              setOurRoleOverrides({});
+              setOppRoleOverrides({});
               persistMatchupUrlAndStorage(pack.ourTeamId, pack.oppTeamId);
               toast.info(
                 `Switched matchup to match Coach Pack: ${pack.ourTeamName} vs ${pack.oppTeamName}.`,
@@ -848,22 +868,21 @@ export function DRiftApp({
               );
             } else {
               pendingImportedBo5Ref.current = null;
+              pendingImportedBo3Ref.current = null;
             }
           });
         } else {
-          bo5UserEditedRef.current = true;
-          setBo5Plans(pack.bo5Plans);
+          applyImportedPlans();
         }
       } else {
-        bo5UserEditedRef.current = true;
-        setBo5Plans(pack.bo5Plans);
+        applyImportedPlans();
       }
       if (pack.scrimIntel.length > 0) {
         setScrimIntel((prev) => {
           const merged = [
             ...pack.scrimIntel,
             ...prev.filter((p) => !pack.scrimIntel.some((x) => x.id === p.id)),
-          ].slice(0, 40);
+          ].slice(0, MAX_SCRIM_CSV_ROWS);
           saveScrimIntel(merged);
           return merged;
         });
@@ -1167,6 +1186,8 @@ export function DRiftApp({
   const [ourMapSide, setOurMapSide] = useState<MapSide>("blue");
   const [ourIsFirstPick, setOurIsFirstPick] = useState<boolean>(true);
   const [actions, setActions] = useState<string[]>(() => Array(20).fill(""));
+  const [ourRoleOverrides, setOurRoleOverrides] = useState<Partial<Record<string, Role>>>({});
+  const [oppRoleOverrides, setOppRoleOverrides] = useState<Partial<Record<string, Role>>>({});
   const [burnedFearless, setBurnedFearless] = useState<FearlessBurnRecord[]>([]);
   const [priorSeriesBans, setPriorSeriesBans] = useState<Record<string, string[]>>({});
   const [comfortSlider, setComfortSlider] = useState<number>(50);
@@ -1179,18 +1200,30 @@ export function DRiftApp({
     C: "",
   });
 
+  // Snapshot live draft session before entering Pro Replay so closing Replay restores coach work cleanly
+  const preReplaySnapshotRef = useRef<{
+    ourTeamId: string;
+    oppTeamId: string;
+    gameNumber: number;
+    liveSeriesFormat: "bo3" | "bo5";
+    seriesScore: { our: number; opp: number };
+    lastGameWinner: "us" | "opp" | null;
+    ourMapSide: MapSide;
+    ourIsFirstPick: boolean;
+    actions: string[];
+    burnedFearless: FearlessBurnRecord[];
+    priorSeriesBans: Record<string, string[]>;
+    activeBlueprint: Partial<Record<Role, string>> | null;
+    activeBlueprintFormat: "bo3" | "bo5";
+    autoOpponent: boolean;
+    ourRoleOverrides: Partial<Record<string, Role>>;
+    oppRoleOverrides: Partial<Record<string, Role>>;
+  } | null>(null);
+
   useEffect(() => {
     setDraftBranches({});
     setDraftBranchNames({ A: "", B: "", C: "" });
   }, [ourTeamId, oppTeamId, gameNumber]);
-
-  // Mount PrintableStageSheet cleanly even on native Ctrl+P / Cmd+P
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const onBeforePrint = () => setPrintReady(true);
-    window.addEventListener("beforeprint", onBeforePrint);
-    return () => window.removeEventListener("beforeprint", onBeforePrint);
-  }, []);
 
   // Persist active Live Draft game, format, score, prior bans, blueprint & Fearless vault across same-tab reloads
   const liveSessionHydratedRef = useRef(false);
@@ -1253,91 +1286,117 @@ export function DRiftApp({
       const decoded = decodeScenarioFromQuery(raw);
       if (decoded) {
         (async () => {
-          const reqEpoch = ++matchupEpochRef.current;
-          const safeOur = validTeamIds.has(decoded.our) ? decoded.our : defaultOurTeamId;
-          const safeOpp = validTeamIds.has(decoded.opp) ? decoded.opp : defaultOppTeamId;
-          const clean = sanitizeMatchupPair(safeOur, safeOpp, allTeamIds);
-          const [loadedOur, loadedOpp] = await Promise.all([
-            fetchTeamIfNeeded(clean.ourId),
-            fetchTeamIfNeeded(clean.oppId),
-          ]);
-          if (reqEpoch !== matchupEpochRef.current || !loadedOur || !loadedOpp) return;
-          setOurTeamId(clean.ourId);
-          setOppTeamId(clean.oppId);
-          setGameNumber(decoded.g || 1);
-          setOurMapSide(decoded.side || "blue");
-          setOurIsFirstPick(decoded.fp === 1);
-          const cleanBurnSet = new Set<string>();
-          const cleanBurn = (decoded.burn || []).filter((b) => {
-            if (!b.champion || !model.champions[b.champion] || cleanBurnSet.has(b.champion)) {
-              return false;
-            }
-            cleanBurnSet.add(b.champion);
-            return true;
-          });
-          const seenUrlActs = new Set<string>();
-          const padded = Array(20).fill("");
-          decoded.acts.slice(0, 20).forEach((c, i) => {
-            if (c && model.champions[c] && !cleanBurnSet.has(c) && !seenUrlActs.has(c)) {
-              seenUrlActs.add(c);
-              padded[i] = c;
-            }
-          });
-          setActions(padded);
-          setBurnedFearless(cleanBurn);
-          setComfortSlider(decoded.cw ?? 50);
-          if (decoded.bp && decoded.bp.length > 0) {
-            const isBo3Url = initialWs === "bo3" || decoded.bp.length <= 3;
-            const restoredCount = isBo3Url ? 3 : 5;
-            const baseSeed = autoFillBo5Series(
-              "comfort_first",
-              loadedOur,
-              loadedOpp,
-              model,
-              undefined,
-              undefined,
-              isBo3Url ? "bo3" : "bo5"
-            );
-            const restoredPlans: Bo5GamePlan[] = baseSeed.slice(0, restoredCount).map((gp, idx) => {
-              const row = decoded.bp?.[idx];
-              if (!row) return gp;
-              const cleanOur: Partial<Record<Role, string>> = {};
-              const cleanOpp: Partial<Record<Role, string>> = { ...gp.oppExpected };
-              for (const r of ["top", "jungle", "mid", "bot", "support"] as const) {
-                const oc = row.o?.[r];
-                if (oc && model.champions[oc]) cleanOur[r] = oc;
-                else if (gp.ourPicks[r]) cleanOur[r] = gp.ourPicks[r];
-                const ec = row.e?.[r];
-                if (ec && model.champions[ec]) cleanOpp[r] = ec;
+          try {
+            const reqEpoch = ++matchupEpochRef.current;
+            const safeOur = validTeamIds.has(decoded.our) ? decoded.our : defaultOurTeamId;
+            const safeOpp = validTeamIds.has(decoded.opp) ? decoded.opp : defaultOppTeamId;
+            const clean = sanitizeMatchupPair(safeOur, safeOpp, allTeamIds);
+            const [loadedOur, loadedOpp] = await Promise.all([
+              fetchTeamIfNeeded(clean.ourId),
+              fetchTeamIfNeeded(clean.oppId),
+            ]);
+            if (reqEpoch !== matchupEpochRef.current || !loadedOur || !loadedOpp) return;
+            setOurTeamId(clean.ourId);
+            setOppTeamId(clean.oppId);
+            setGameNumber(decoded.g || 1);
+            setOurMapSide(decoded.side || "blue");
+            setOurIsFirstPick(decoded.fp === 1);
+            const cleanBurnSet = new Set<string>();
+            const cleanBurn = (decoded.burn || []).filter((b) => {
+              if (!b.champion || !model.champions[b.champion] || cleanBurnSet.has(b.champion)) {
+                return false;
               }
-              return { ...gp, ourPicks: cleanOur, oppExpected: cleanOpp };
+              cleanBurnSet.add(b.champion);
+              return true;
             });
-            if (isBo3Url) {
-              pendingImportedBo3Ref.current = {
-                pairKey: `${clean.ourId}:${clean.oppId}`,
-                plans: restoredPlans,
-              };
-              bo3UserEditedRef.current = true;
-              setBo3Plans(restoredPlans);
-            } else {
-              pendingImportedBo5Ref.current = {
-                pairKey: `${clean.ourId}:${clean.oppId}`,
-                plans: restoredPlans,
-              };
-              bo5UserEditedRef.current = true;
-              setBo5Plans(restoredPlans);
+            const seenUrlActs = new Set<string>();
+            const padded = Array(20).fill("");
+            decoded.acts.slice(0, 20).forEach((c, i) => {
+              if (c && model.champions[c] && !cleanBurnSet.has(c) && !seenUrlActs.has(c)) {
+                seenUrlActs.add(c);
+                padded[i] = c;
+              }
+            });
+            setActions(padded);
+            setBurnedFearless(cleanBurn);
+            setComfortSlider(decoded.cw ?? 50);
+            let isBo3Url = false;
+            const hasBpPlans = Boolean(decoded.bp && decoded.bp.length > 0);
+            if (decoded.bp && decoded.bp.length > 0) {
+              isBo3Url = initialWs === "bo3" || decoded.bp.length <= 3;
+              const restoredCount = isBo3Url ? 3 : 5;
+              const baseSeed = autoFillBo5Series(
+                "comfort_first",
+                loadedOur,
+                loadedOpp,
+                model,
+                undefined,
+                undefined,
+                isBo3Url ? "bo3" : "bo5"
+              );
+              const restoredPlans: Bo5GamePlan[] = baseSeed.slice(0, restoredCount).map((gp, idx) => {
+                const row = decoded.bp?.[idx];
+                if (!row) return gp;
+                const cleanOur: Partial<Record<Role, string>> = {};
+                const cleanOpp: Partial<Record<Role, string>> = { ...gp.oppExpected };
+                for (const r of ["top", "jungle", "mid", "bot", "support"] as const) {
+                  const oc = row.o?.[r];
+                  if (oc && model.champions[oc]) cleanOur[r] = oc;
+                  else if (gp.ourPicks[r]) cleanOur[r] = gp.ourPicks[r];
+                  const ec = row.e?.[r];
+                  if (ec && model.champions[ec]) cleanOpp[r] = ec;
+                }
+                const restoredSide: MapSide | undefined =
+                  row.ms === "r" ? "red" : row.ms === "b" ? "blue" : gp.ourMapSide;
+                const restoredFp: boolean | undefined =
+                  row.fp === 1 ? true : row.fp === 0 ? false : gp.ourIsFirstPick;
+                return {
+                  ...gp,
+                  ourPicks: cleanOur,
+                  oppExpected: cleanOpp,
+                  ...(restoredSide ? { ourMapSide: restoredSide } : {}),
+                  ...(restoredFp !== undefined ? { ourIsFirstPick: restoredFp } : {}),
+                };
+              });
+              if (isBo3Url) {
+                pendingImportedBo3Ref.current = {
+                  pairKey: `${clean.ourId}:${clean.oppId}`,
+                  plans: restoredPlans,
+                };
+                bo3UserEditedRef.current = true;
+                setBo3Plans(restoredPlans);
+              } else {
+                pendingImportedBo5Ref.current = {
+                  pairKey: `${clean.ourId}:${clean.oppId}`,
+                  plans: restoredPlans,
+                };
+                bo5UserEditedRef.current = true;
+                setBo5Plans(restoredPlans);
+              }
             }
+            const restoredWs: ActiveWorkspace = wsParam
+              ? normalizeWorkspace(wsParam)
+              : hasBpPlans && !padded.some(Boolean)
+                ? isBo3Url
+                  ? "bo3"
+                  : "plan"
+                : "draft";
+            setWorkspace(restoredWs);
+            const cleanUrl = buildAppUrl(
+              restoredWs,
+              clean.ourId,
+              clean.oppId,
+              defaultOurTeamId,
+              defaultOppTeamId
+            );
+            window.history.replaceState(
+              { drift: true, ws: restoredWs, our: clean.ourId, opp: clean.oppId },
+              "",
+              cleanUrl
+            );
+          } finally {
+            liveSessionHydratedRef.current = true;
           }
-          const restoredWs: ActiveWorkspace = wsParam
-            ? normalizeWorkspace(wsParam)
-            : "draft";
-          setWorkspace(restoredWs);
-          liveSessionHydratedRef.current = true;
-          window.history.replaceState(
-            { drift: true, ws: restoredWs, our: clean.ourId, opp: clean.oppId },
-            "",
-            window.location.href
-          );
         })();
         return;
       }
@@ -1549,6 +1608,18 @@ export function DRiftApp({
     const prevOpp = oppTeamId;
     const prevOurName = ourTeam.team_name;
     const prevOppName = oppTeam.team_name;
+    const prevOurOv = ourRoleOverrides;
+    const prevOppOv = oppRoleOverrides;
+    if (actions.some(Boolean)) {
+      // Preserve every locked pick & ban with the exact team that drafted it (swap perspective cleanly!)
+      setOurMapSide((s) => (s === "blue" ? "red" : "blue"));
+      setOurIsFirstPick((fp) => !fp);
+      setOurRoleOverrides(prevOppOv);
+      setOppRoleOverrides(prevOurOv);
+    } else {
+      setOurRoleOverrides({});
+      setOppRoleOverrides({});
+    }
     setOurTeamId(prevOpp);
     setOppTeamId(prevOur);
     setSeriesScore((prev) => ({ our: prev.opp, opp: prev.our }));
@@ -1595,13 +1666,27 @@ export function DRiftApp({
       .filter(Boolean);
     const ourRoleMap: Partial<Record<Role, string>> = {};
     const ourChampToRole = new Map<string, Role>();
-    for (const r of resolveTeamRolesAndFlex(completedOurPicks, model, ourTeam, ourLineup, locale).resolvedPicks) {
+    for (const r of resolveTeamRolesAndFlex(
+      completedOurPicks,
+      model,
+      ourTeam,
+      ourLineup,
+      locale,
+      ourRoleOverrides
+    ).resolvedPicks) {
       ourRoleMap[r.primaryRole] = r.champion;
       ourChampToRole.set(r.champion, r.primaryRole);
     }
     const oppRoleMap: Partial<Record<Role, string>> = {};
     const oppChampToRole = new Map<string, Role>();
-    for (const r of resolveTeamRolesAndFlex(completedOppPicks, model, oppTeam, oppLineup, locale).resolvedPicks) {
+    for (const r of resolveTeamRolesAndFlex(
+      completedOppPicks,
+      model,
+      oppTeam,
+      oppLineup,
+      locale,
+      oppRoleOverrides
+    ).resolvedPicks) {
       oppRoleMap[r.primaryRole] = r.champion;
       oppChampToRole.set(r.champion, r.primaryRole);
     }
@@ -1674,6 +1759,8 @@ export function DRiftApp({
     setPriorSeriesBans(nextPriorBans);
     setGameNumber(nextGameNum);
     setActions(Array(20).fill(""));
+    setOurRoleOverrides({});
+    setOppRoleOverrides({});
     setActiveReplayGame(null);
     // Advance Blueprint cleanly from the matching Bo3 or Bo5 plan (never pull Bo5 picks into a Bo3 series!)
     if (activeBlueprint) {
@@ -1766,6 +1853,73 @@ export function DRiftApp({
     [liveSeriesFormat, gameNumber, activeBlueprint, bo3Plans, bo5Plans]
   );
 
+  const capturePreReplaySnapshot = useCallback(() => {
+    if (activeReplayGame || preReplaySnapshotRef.current) return;
+    preReplaySnapshotRef.current = {
+      ourTeamId,
+      oppTeamId,
+      gameNumber,
+      liveSeriesFormat,
+      seriesScore: { ...seriesScore },
+      lastGameWinner,
+      ourMapSide,
+      ourIsFirstPick,
+      actions: actions.slice(),
+      burnedFearless: burnedFearless.slice(),
+      priorSeriesBans: Object.fromEntries(
+        Object.entries(priorSeriesBans).map(([k, v]) => [k, v.slice()])
+      ),
+      activeBlueprint: activeBlueprint ? { ...activeBlueprint } : null,
+      activeBlueprintFormat,
+      autoOpponent,
+      ourRoleOverrides: { ...ourRoleOverrides },
+      oppRoleOverrides: { ...oppRoleOverrides },
+    };
+  }, [
+    activeReplayGame,
+    ourTeamId,
+    oppTeamId,
+    gameNumber,
+    liveSeriesFormat,
+    seriesScore,
+    lastGameWinner,
+    ourMapSide,
+    ourIsFirstPick,
+    actions,
+    burnedFearless,
+    priorSeriesBans,
+    activeBlueprint,
+    activeBlueprintFormat,
+    autoOpponent,
+    ourRoleOverrides,
+    oppRoleOverrides,
+  ]);
+
+  const handleCloseReplay = useCallback(() => {
+    setActiveReplayGame(null);
+    setReplayAuditOpen(false);
+    const snap = preReplaySnapshotRef.current;
+    if (!snap) return;
+    preReplaySnapshotRef.current = null;
+    setOurTeamId(snap.ourTeamId);
+    setOppTeamId(snap.oppTeamId);
+    setGameNumber(snap.gameNumber);
+    setLiveSeriesFormat(snap.liveSeriesFormat);
+    setSeriesScore(snap.seriesScore);
+    setLastGameWinner(snap.lastGameWinner);
+    setOurMapSide(snap.ourMapSide);
+    setOurIsFirstPick(snap.ourIsFirstPick);
+    setActions(snap.actions);
+    setBurnedFearless(snap.burnedFearless);
+    setPriorSeriesBans(snap.priorSeriesBans);
+    setActiveBlueprint(snap.activeBlueprint);
+    setActiveBlueprintFormat(snap.activeBlueprintFormat);
+    setAutoOpponent(snap.autoOpponent);
+    setOurRoleOverrides(snap.ourRoleOverrides);
+    setOppRoleOverrides(snap.oppRoleOverrides);
+    persistMatchupUrlAndStorage(snap.ourTeamId, snap.oppTeamId, "draft");
+  }, [persistMatchupUrlAndStorage]);
+
   const handleLoadShowcaseGame = async (
     series: ShowcaseSeries,
     gameIdx: number,
@@ -1773,6 +1927,7 @@ export function DRiftApp({
   ) => {
     const gm = series.games[gameIdx];
     if (!gm) return;
+    capturePreReplaySnapshot();
     const reqEpoch = ++matchupEpochRef.current;
     const [loadedT1, loadedT2] = await Promise.all([
       fetchTeamIfNeeded(series.team1_id),
@@ -1792,6 +1947,12 @@ export function DRiftApp({
     const priorBans: Record<string, string[]> = { [ourId]: [], [oppId]: [] };
     let priorOurWins = 0;
     let priorOppWins = 0;
+    let totalT1Wins = 0;
+    let totalT2Wins = 0;
+    for (const sg of series.games) {
+      if (sg.winner_team_id === series.team1_id) totalT1Wins++;
+      else if (sg.winner_team_id === series.team2_id) totalT2Wins++;
+    }
     for (let gi = 0; gi < gameIdx; gi++) {
       const prevG = series.games[gi];
       if (prevG.winner_team_id === ourId) priorOurWins += 1;
@@ -1806,7 +1967,9 @@ export function DRiftApp({
     }
     setBurnedFearless(priorBurns);
     setPriorSeriesBans(priorBans);
-    setLiveSeriesFormat(series.games.length <= 3 ? "bo3" : "bo5");
+    setLiveSeriesFormat(
+      series.games.length > 3 || Math.max(totalT1Wins, totalT2Wins) >= 3 ? "bo5" : "bo3"
+    );
     setSeriesScore({ our: priorOurWins, opp: priorOppWins });
     setLastGameWinner(
       gameIdx > 0
@@ -1836,6 +1999,7 @@ export function DRiftApp({
   };
 
   const handleSimulateFilmMatch = async (match: HydratedFilmMatch, focusTeamId?: string) => {
+    capturePreReplaySnapshot();
     const reqEpoch = ++matchupEpochRef.current;
     const [loadedT1, loadedT2] = await Promise.all([
       fetchTeamIfNeeded(match.team1Id),
@@ -1891,6 +2055,9 @@ export function DRiftApp({
     setSeriesScore({ our: priorOurWins, opp: priorOppWins });
     setLastGameWinner(null);
     setActiveBlueprint(null);
+    setAutoOpponent(false);
+    setOurRoleOverrides({});
+    setOppRoleOverrides({});
 
     const syntheticSeries: ShowcaseSeries = {
       series_id: match.seriesId,
@@ -2001,6 +2168,10 @@ export function DRiftApp({
         ? seriesPlansToEncode.map((gp) => ({
             o: gp.ourPicks,
             e: gp.oppExpected,
+            ...(gp.ourMapSide ? { ms: (gp.ourMapSide === "red" ? "r" : "b") as "b" | "r" } : {}),
+            ...(gp.ourIsFirstPick !== undefined
+              ? { fp: (gp.ourIsFirstPick ? 1 : 0) as 0 | 1 }
+              : {}),
           }))
         : undefined;
       const encoded = encodeScenarioToQuery({
@@ -2017,7 +2188,11 @@ export function DRiftApp({
       const wsParam = workspace !== "prep" ? `ws=${workspace}&` : "";
       const url = `${window.location.origin}${window.location.pathname}?${wsParam}s=${encoded}`;
       try {
-        window.history.replaceState(null, "", `?${wsParam}s=${encoded}`);
+        window.history.replaceState(
+          { drift: true, ws: workspace, our: ourTeam.team_id, opp: oppTeam.team_id },
+          "",
+          `?${wsParam}s=${encoded}`
+        );
       } catch {
         // Ignore history restrictions in sandboxed iframes
       }
@@ -2064,105 +2239,61 @@ export function DRiftApp({
       }
     });
     const nextIdx = actions.findIndex((a) => !a);
-    const activeSlot = schedule[nextIdx === -1 ? 19 : nextIdx];
+    const activeIdxSafe = nextIdx === -1 ? 19 : nextIdx;
+    const isComplete = nextIdx === -1 && actions.filter(Boolean).length >= 20;
+    const activeSlot = schedule[activeIdxSafe];
     const isOurAct = activeSlot.teamId === ourTeam.team_id;
     const burnedSet = new Set(burnedFearless.map((b) => b.champion));
+    const ourRoleRes = resolveTeamRolesAndFlex(ourP, model, ourTeam, ourLineup, locale, ourRoleOverrides);
+    const oppRoleRes = resolveTeamRolesAndFlex(oppP, model, oppTeam, oppLineup, locale, oppRoleOverrides);
+    const ourOpen = ourRoleRes.openRoleProbs;
+    const oppOpen = oppRoleRes.openRoleProbs;
+    const oppScrimList = getTeamScrimIntel(scrimIntel, oppTeam.team_id);
+    const nextOppSlot =
+      !isOurAct && !isComplete
+        ? activeSlot
+        : schedule.slice(activeIdxSafe + 1).find((s) => s.teamId === oppTeam.team_id);
+    const nextOppPickSlot = schedule
+      .slice(activeIdxSafe + 1)
+      .find((s) => s.teamId === oppTeam.team_id && s.type === "pick");
 
-    const rawSuggestions = recommendSlotActions({
+    const heroPipeline = computeCockpitHeroPipeline({
       slot: activeSlot,
-      actingTeam: isOurAct ? ourTeam : oppTeam,
-      oppTeam: isOurAct ? oppTeam : ourTeam,
-      actingLineup: isOurAct ? ourLineup : oppLineup,
-      oppLineup: isOurAct ? oppLineup : ourLineup,
-      actingPicks: isOurAct ? ourP : oppP,
-      oppPicks: isOurAct ? oppP : ourP,
-      actingBans: isOurAct ? ourB : oppB,
-      priorSeriesBansByActing: new Set(
-        priorSeriesBans[isOurAct ? ourTeam.team_id : oppTeam.team_id] ?? []
-      ),
-      priorSeriesBansByOpp: new Set(
-        priorSeriesBans[isOurAct ? oppTeam.team_id : ourTeam.team_id] ?? []
-      ),
+      isDraftComplete: isComplete,
+      isOurTurn: isOurAct,
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      ourPicks: ourP,
+      oppPicks: oppP,
+      ourBans: ourB,
+      oppBans: oppB,
+      ourResolved: ourRoleRes.resolvedPicks,
+      oppResolved: oppRoleRes.resolvedPicks,
+      ourOpenRoleProbs: ourOpen,
+      oppOpenRoleProbs: oppOpen,
+      ourRoleOverrides,
+      oppRoleOverrides,
+      priorSeriesBansByOur: new Set(priorSeriesBans[ourTeam.team_id] ?? []),
+      priorSeriesBansByOpp: new Set(priorSeriesBans[oppTeam.team_id] ?? []),
+      burnedSet,
       unavailable: used,
       comfortSlider,
+      gameNumber,
+      seriesFormat: liveSeriesFormat,
+      ourMapSide,
+      ourIsFirstPick,
+      nextOppSlot,
+      nextOppPickSlot,
+      oppScrimIntel: oppScrimList,
+      activeBlueprint,
+      activeBlueprintFormat,
       model,
-      limit: activeSlot.type === "pick" ? 24 : 12,
       locale,
+      displayLimit: 6,
     });
-
-    const ourOpen = resolveTeamRolesAndFlex(ourP, model, ourTeam, ourLineup, locale).openRoleProbs;
-    const oppOpen = resolveTeamRolesAndFlex(oppP, model, oppTeam, oppLineup, locale).openRoleProbs;
-    const oppScrimList = getTeamScrimIntel(scrimIntel, oppTeam.team_id);
-    const suggestions =
-      isOurAct && activeSlot.type === "ban"
-        ? applyScrimIntelOverlay({
-            suggestions: applyCoachBanDisplayGuard({
-              suggestions: rawSuggestions,
-              ourTeam,
-              ourLineup,
-              oppTeam,
-              oppLineup,
-              oppOpenRoleProbs: oppOpen,
-              ourPicks: ourP,
-              oppPicks: oppP,
-              unavailable: used,
-              slotPhase: activeSlot.phase,
-              model,
-              locale,
-              limit: 10,
-            }),
-            targetTeamScrimIntel: oppScrimList,
-            mode: "our_ban",
-            unavailable: used,
-            openRoleProbs: oppOpen,
-            model,
-            locale,
-            limit: 3,
-          })
-        : !isOurAct && activeSlot.type === "ban"
-          ? applyCoachBanDisplayGuard({
-              suggestions: rawSuggestions,
-              ourTeam: oppTeam,
-              ourLineup: oppLineup,
-              oppTeam: ourTeam,
-              oppLineup: ourLineup,
-              oppOpenRoleProbs: ourOpen,
-              ourPicks: oppP,
-              oppPicks: ourP,
-              unavailable: used,
-              slotPhase: activeSlot.phase,
-              skipOwnPoolProtect: true,
-              model,
-              locale,
-              limit: 3,
-            })
-        : activeSlot.type === "pick"
-          ? applyCoachPickCompGuard({
-              suggestions:
-                !isOurAct && oppScrimList.length > 0
-                  ? applyScrimIntelOverlay({
-                      suggestions: rawSuggestions,
-                      targetTeamScrimIntel: oppScrimList,
-                      mode: "opp_pick",
-                      unavailable: used,
-                      openRoleProbs: oppOpen,
-                      model,
-                      locale,
-                      limit: 16,
-                    })
-                  : rawSuggestions,
-              actingPicks: isOurAct ? ourP : oppP,
-              oppPicks: isOurAct ? oppP : ourP,
-              actingLineup: isOurAct ? ourLineup : oppLineup,
-              actingOpenRoleProbs: isOurAct ? ourOpen : oppOpen,
-              slotPhase: activeSlot.phase,
-              unavailable: used,
-              comfortSlider,
-              model,
-              locale,
-              limit: 3,
-            })
-          : rawSuggestions.slice(0, 3);
+    const suggestions = heroPipeline.activeHeroSuggestions.slice(0, 3);
     const duoThreats = detectDuoLockThreats(
       schedule,
       nextIdx === -1 ? 19 : nextIdx,
@@ -2217,6 +2348,8 @@ export function DRiftApp({
       ourIsFirstPick,
       ourPicks: ourP,
       oppPicks: oppP,
+      ourRoleOverrides,
+      oppRoleOverrides,
       burnedFearless: burnedSet,
       comfortSlider,
       model,
@@ -2279,6 +2412,11 @@ export function DRiftApp({
     model,
     locale,
     gameNumber,
+    liveSeriesFormat,
+    activeBlueprint,
+    activeBlueprintFormat,
+    ourRoleOverrides,
+    oppRoleOverrides,
     lastGameWinner,
     priorSeriesBans,
     ourMapSide,
@@ -3077,6 +3215,10 @@ export function DRiftApp({
                 schedule={schedule}
                 actions={actions}
                 setActions={setActions}
+                ourRoleOverrides={ourRoleOverrides}
+                setOurRoleOverrides={setOurRoleOverrides}
+                oppRoleOverrides={oppRoleOverrides}
+                setOppRoleOverrides={setOppRoleOverrides}
                 burnedFearless={burnedFearless}
                 priorSeriesBans={priorSeriesBans}
                 onCompleteGame={handleCompleteGame}
@@ -3084,10 +3226,7 @@ export function DRiftApp({
                 onResetSeries={handleResetSeries}
                 onLoadShowcaseGame={handleLoadShowcaseGame}
                 activeReplayGame={activeReplayGame}
-                onCloseReplay={() => {
-                  setActiveReplayGame(null);
-                  setReplayAuditOpen(false);
-                }}
+                onCloseReplay={handleCloseReplay}
                 initialAuditOpen={replayAuditOpen}
                 autoOpponent={autoOpponent}
                 onToggleAutoOpponent={setAutoOpponent}
@@ -3407,7 +3546,9 @@ export function DRiftApp({
               ? "opp"
               : "us"
         }
+        seriesFormat={liveSeriesFormat}
         bo5Plans={bo5Plans}
+        bo3Plans={bo3Plans}
         scrimIntel={scrimIntel}
         coachNotes={getRelevantCoachNotes(coachNotes, {
           ourTeamName: ourTeam.team_name,
@@ -3424,6 +3565,7 @@ export function DRiftApp({
                 ...stageSheetData.oppB,
               ]
             : actions.filter(Boolean),
+          includeAllChampions: true,
         })}
         stageRules={stageRules}
         poolOverrides={poolOverrides}
@@ -3485,6 +3627,7 @@ export function DRiftApp({
               ...stageSheetData.ourB,
               ...stageSheetData.oppB,
             ],
+            includeAllChampions: true,
           })}
           locale={locale}
         />

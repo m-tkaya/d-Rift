@@ -576,13 +576,20 @@ export function PatchIntelDrawer({
                     {t(locale, "patch_tournament_timeline")} ({activeTournamentRec.patches.length})
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {activeTournamentRec.patches.map((ps) => (
+                    {activeTournamentRec.patches.map((ps) => {
+                      const hasPatchCard = patchIntel.patches.some((p) => p.patch === ps.patch);
+                      return (
                       <button
                         key={ps.patch}
                         type="button"
                         onClick={() => {
-                          setSelectedPatch(ps.patch);
-                          setMode("patch");
+                          if (hasPatchCard) {
+                            setSelectedPatch(ps.patch);
+                            setMode("patch");
+                          } else {
+                            onClose();
+                            onOpenFilmRoom({ initialEvent: activeTournamentRec.event, initialPatch: ps.patch });
+                          }
                         }}
                         className="tactical-btn luxury-card rounded-xl p-3 text-left hover:border-[#38BDF8]/55 cursor-pointer"
                       >
@@ -604,10 +611,11 @@ export function PatchIntelDrawer({
                           <span>Red+FP {Math.round(ps.red_fp_share * 100)}%</span>
                         </div>
                         <div className="mt-1 font-mono text-[9.5px] text-[#38BDF8]">
-                          Inspect Tier-1 patch shift →
+                          {hasPatchCard ? "Inspect Tier-1 patch shift →" : "Open patch matches →"}
                         </div>
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>

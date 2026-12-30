@@ -132,11 +132,37 @@ export function ChampionFilmRoomModal({
   const [selectedRole, setSelectedRole] = useState<Role | "all">("all");
   const [vsChampFilter, setVsChampFilter] = useState<string>("ALL");
   const [matchSearch, setMatchSearch] = useState<string>("");
+  const [visibleLimit, setVisibleLimit] = useState<number>(60);
   const [selectedMatch, setSelectedMatch] = useState<HydratedFilmMatch | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const matchScrollRef = useRef<HTMLDivElement>(null);
   useDialogFocusTrap(Boolean(query), dialogRef);
 
-  // Sync local filter state when a new FilmRoomQuery arrives
+  // Reset scroll to top only when switching to a different match (never on unrelated state re-renders!)
+  useEffect(() => {
+    if (matchScrollRef.current) {
+      matchScrollRef.current.scrollTop = 0;
+    }
+  }, [selectedMatch?.gameId]);
+
+  // Reset pagination when filters change
+  useEffect(() => {
+    setVisibleLimit(60);
+  }, [
+    query,
+    selectedSeason,
+    selectedEvent,
+    selectedPatch,
+    selectedSide,
+    selectedOrder,
+    selectedPickContext,
+    selectedOutcome,
+    selectedRole,
+    vsChampFilter,
+    matchSearch,
+  ]);
+
+  // Sync local filter state ONLY when a new FilmRoomQuery arrives (never reset user filters when background /api/film finishes!)
   useEffect(() => {
     if (!query) return;
     setSelectedSeason("all");
@@ -149,25 +175,29 @@ export function ChampionFilmRoomModal({
     setSelectedRole(query.role || "all");
     setVsChampFilter(query.vsChampion || "ALL");
     setMatchSearch("");
+    setSelectedMatch(null);
+  }, [query]);
 
+  // Resolve initialMatchId / initialMatchHint when either query or hydrated matches arrive
+  useEffect(() => {
+    if (!query) return;
     if (query.initialMatchId) {
       const exact = matches.find((m) => m.gameId === query.initialMatchId);
-      setSelectedMatch(exact ?? null);
+      if (exact) setSelectedMatch(exact);
     } else if (query.initialMatchHint) {
       const { date, oppName, gameNumber } = query.initialMatchHint;
+      const oppNeedle = oppName.toLowerCase();
       const hintHit = matches.find(
         (m) =>
           m.date === date &&
           m.gameNumber === gameNumber &&
-          (m.team1Name === oppName || m.team2Name === oppName) &&
+          (m.team1Name.toLowerCase() === oppNeedle || m.team2Name.toLowerCase() === oppNeedle) &&
           (!query.teamId || m.team1Id === query.teamId || m.team2Id === query.teamId) &&
           (!query.teamName ||
             m.team1Name.toLowerCase() === query.teamName.toLowerCase() ||
             m.team2Name.toLowerCase() === query.teamName.toLowerCase())
       );
-      setSelectedMatch(hintHit ?? null);
-    } else {
-      setSelectedMatch(null);
+      if (hintHit) setSelectedMatch(hintHit);
     }
   }, [query, matches]);
 
@@ -756,9 +786,7 @@ export function ChampionFilmRoomModal({
     return (
       <div
         key={`match-screen-${m.gameId}`}
-        ref={(el) => {
-          if (el) el.scrollTop = 0;
-        }}
+        ref={matchScrollRef}
         className="drawer-scroll flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5"
       >
         {/* Top Action Bar */}
@@ -1420,6 +1448,8 @@ export function ChampionFilmRoomModal({
                           onClick={() => {
                             setSelectedSeason(sv);
                             setSelectedEvent("ALL");
+                            setSelectedPatch("ALL");
+                            setVsChampFilter("ALL");
                           }}
                           className={`rounded-md px-2.5 py-1 font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
                             selectedSeason === sv
@@ -2168,7 +2198,7 @@ export function ChampionFilmRoomModal({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {filteredRows.slice(0, 60).map((row) => {
+                  {filteredRows.slice(0, visibleLimit).map((row) => {
                     const m = row.match;
                     const fp = row.focalPlayer;
                     const opp = row.laneOpponent;
@@ -2320,6 +2350,17 @@ export function ChampionFilmRoomModal({
                       </button>
                     );
                   })}
+                  {filteredRows.length > visibleLimit && (
+                    <div className="pt-2 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit((n) => n + 60)}
+                        className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2 text-[12px] font-semibold text-[#E2E8F0] hover:bg-white/[0.1] cursor-pointer tabular-nums"
+                      >
+                        Load 60 more ({filteredRows.length - visibleLimit} remaining)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -136,6 +136,7 @@ export function Bo5SeriesPlanner({
   const [bo5View, setBo5View] = useState<"budget" | "pinch" | "sim">("budget");
   const [pinchSide, setPinchSide] = useState<"opp" | "our">("opp");
   const [pinchGame, setPinchGame] = useState<number>(isBo3 ? 3 : 4);
+  const safePinchGame = Math.max(1, Math.min(numGames, pinchGame));
   const [pinchRole, setPinchRole] = useState<Role | null>(null);
   const [pinchBanCount, setPinchBanCount] = useState<number>(3);
   const [activeFillStrategy, setActiveFillStrategy] = useState<
@@ -190,9 +191,9 @@ export function Bo5SeriesPlanner({
   );
 
   // Paket 2 + Package C: Deterministic N=2,000 Monte Carlo Pool Erosion + Weekly 4-Champ Scrim Rx
-  // Uses a fast (<8ms) deterministic N=160 sync preview for SSR/first-paint parity so tab switches
-  // never freeze the main thread, then upgrades off-thread to exact N=2,000 via Web Worker.
-  const SYNC_PREVIEW_SIMS = 160;
+  // Uses a fast deterministic N=200 sync preview (matching `screenSims=200` in computeScrimPrescription
+  // so first-paint champion identities never flip when the off-thread N=2,000 Worker resolves!).
+  const SYNC_PREVIEW_SIMS = 200;
   const syncMonteCarloErosion = useMemo(
     () =>
       simulateBo5PoolErosion({
@@ -333,8 +334,18 @@ export function Bo5SeriesPlanner({
     }
     worker.postMessage({
       id: reqId,
-      ourTeam,
-      oppTeam,
+      ourTeam: {
+        team_id: ourTeam.team_id,
+        team_name: ourTeam.team_name,
+        elo: ourTeam.elo,
+        active_lineup: ourTeam.active_lineup,
+      },
+      oppTeam: {
+        team_id: oppTeam.team_id,
+        team_name: oppTeam.team_name,
+        elo: oppTeam.elo,
+        active_lineup: oppTeam.active_lineup,
+      },
       ourLineupOverride: activeOurLineup,
       oppLineupOverride: activeOppLineup,
       ...(sendModel ? { model } : {}),
@@ -393,7 +404,7 @@ export function Bo5SeriesPlanner({
         team: pinchSide === "opp" ? oppTeam : ourTeam,
         lineup: pinchSide === "opp" ? activeOppLineup : activeOurLineup,
         plans,
-        gameNumber: pinchGame,
+        gameNumber: safePinchGame,
         banCount: pinchBanCount,
         model,
         locale,
@@ -405,7 +416,7 @@ export function Bo5SeriesPlanner({
       activeOppLineup,
       activeOurLineup,
       plans,
-      pinchGame,
+      safePinchGame,
       pinchBanCount,
       model,
       locale,
@@ -578,7 +589,7 @@ export function Bo5SeriesPlanner({
 
   const fearlessDirectivePinchByRole = useMemo(() => {
     const targetPinchGame = isBo3 ? 3 : 4;
-    if (pinchSide === "opp" && pinchGame === targetPinchGame && pinchBanCount === 3) {
+    if (pinchSide === "opp" && safePinchGame === targetPinchGame && pinchBanCount === 3) {
       return pinchSummaryByRole;
     }
     return computeAllRolePinchSummary({
@@ -593,7 +604,7 @@ export function Bo5SeriesPlanner({
   }, [
     isBo3,
     pinchSide,
-    pinchGame,
+    safePinchGame,
     pinchBanCount,
     pinchSummaryByRole,
     oppTeam,
@@ -2060,7 +2071,7 @@ export function Bo5SeriesPlanner({
                       <span>Predicted Phase-1 Bans (G{inspectedGameBp.gameNumber})</span>
                     </span>
                     <span className="font-mono text-[9px] text-[#64748B] whitespace-nowrap shrink-0">
-                      V4.5 · 64.5%
+                      V4.6 · 64.4%
                     </span>
                   </div>
 
@@ -3043,7 +3054,7 @@ export function Bo5SeriesPlanner({
                   className="inline-flex rounded-full border border-white/[0.1] bg-black/40 p-0.5 font-mono text-[10.5px]"
                 >
                   {(isBo3 ? [1, 2, 3] : [1, 2, 3, 4, 5]).map((gn) => {
-                    const active = pinchGame === gn;
+                    const active = safePinchGame === gn;
                     return (
                       <button
                         key={`pg-${gn}`}
@@ -3165,11 +3176,11 @@ export function Bo5SeriesPlanner({
                     title="Any champion picked in ANY lane during prior games is permanently locked under Hard Fearless if it sits in this starter's pool."
                     className="font-mono text-[10px] uppercase tracking-wider text-[#94A3B8]"
                   >
-                    {pinchGame === 1
+                    {safePinchGame === 1
                       ? "Prior Pool Burns (Game 1 — None)"
-                      : pinchGame === 2
+                      : safePinchGame === 2
                         ? `Prior Pool Burns · Any Lane (G1) (${activePinch.burnedPrior.length})`
-                        : `Prior Pool Burns · Any Lane (G1–G${pinchGame - 1}) (${activePinch.burnedPrior.length})`}
+                        : `Prior Pool Burns · Any Lane (G1–G${safePinchGame - 1}) (${activePinch.burnedPrior.length})`}
                   </div>
                   {activePinch.burnedPrior.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
@@ -3292,7 +3303,7 @@ export function Bo5SeriesPlanner({
                   >
                     <strong className="text-amber-300">Counter-Adaptation Watch:</strong>{" "}
                     If {oppTeam.team_name} anticipates this {roleLabel(activePinch.role, locale)} pinch and claims{" "}
-                    <strong>First Selection (B1/FP1)</strong> in Game {pinchGame} to blind-lock{" "}
+                    <strong>First Selection (B1/FP1)</strong> in Game {safePinchGame} to blind-lock{" "}
                     <strong className="text-white">
                       {protectedPick ?? `${possessive(activePinch.playerName)} top comfort`}
                     </strong>
@@ -3522,6 +3533,13 @@ export function Bo5SeriesPlanner({
                 (x): x is string => Boolean(x)
               );
               const curSynScore = targetBp?.fiveAxis.synergyAudit?.ours.score;
+              const pkgSlotCounts = bo5CoordinatedPackages.map((p) => p.pkg.slotCount);
+              const minSlots = pkgSlotCounts.length > 0 ? Math.min(...pkgSlotCounts) : 2;
+              const maxSlots = pkgSlotCounts.length > 0 ? Math.max(...pkgSlotCounts) : 4;
+              const slotRangeLabel =
+                minSlots === maxSlots
+                  ? `${minSlots}-Slot`
+                  : `${minSlots}–${maxSlots} Slots`;
               return (
                 <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -3530,8 +3548,8 @@ export function Bo5SeriesPlanner({
                       <span>
                         Game {targetPackageGameIdx + 1}{" "}
                         {targetPackageHasProblems
-                          ? "Multi-Lane Fix Packages (2–4 Slots)"
-                          : "Synergy Upgrades (2–4 Slots)"}
+                          ? `Multi-Lane Fix Packages (${slotRangeLabel})`
+                          : `Synergy Upgrades (${slotRangeLabel})`}
                       </span>
                     </span>
                     {savedChamps.length > 0 && (

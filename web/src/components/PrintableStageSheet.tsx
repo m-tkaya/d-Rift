@@ -107,8 +107,9 @@ export function PrintableStageSheet({
       .filter(Boolean)
       .map((p) => p.player_name)
   );
-  const printedProtects = ourTeam.protect_our_picks
+  const printedProtects = [...ourTeam.protect_our_picks]
     .filter((p) => activeOurNames.has(p.player_name) && p.player_wr >= 0.5)
+    .sort((a, b) => b.ban_against_rate - a.ban_against_rate)
     .slice(0, 3);
 
   const printedRules = stageRules.slice(0, 3);
@@ -147,13 +148,16 @@ export function PrintableStageSheet({
           </h2>
           {printedHowToWin.length > 0 ? (
             <ul className="list-disc pl-3.5 space-y-0.5">
-              {printedHowToWin.map((c, i) => (
-                <li key={i}>
+              {printedHowToWin.map((c, i) => {
+                const isBurned = Boolean(c.champion && burnedSet.has(c.champion));
+                return (
+                <li key={i} className={isBurned ? "line-through text-gray-500" : undefined}>
                   {c.type === "priority_denial" ? (
                     <>
                       <strong>
                         Deny {c.champion} ({c.player_name})
                       </strong>
+                      {isBurned && <span className="font-mono font-bold"> [BURNED]</span>}
                       : {Math.round((c.with_wr ?? 0) * 100)}% WR ({c.with_k}/{c.with_n} games), −
                       {Math.round((c.wr_drop_when_denied ?? 0) * 100)} pts.
                       {c.when_burned_fallbacks && c.when_burned_fallbacks.length > 0 && (
@@ -172,7 +176,8 @@ export function PrintableStageSheet({
                     </>
                   )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           ) : (
             <div className="text-[9.5px] text-gray-700">
@@ -192,15 +197,19 @@ export function PrintableStageSheet({
           </div>
           {printedProtects.length > 0 ? (
             <ul className="list-disc pl-3.5 space-y-0.5">
-              {printedProtects.map((p) => (
-                <li key={p.champion}>
+              {printedProtects.map((p) => {
+                const isBurned = burnedSet.has(p.champion);
+                return (
+                <li key={`${p.champion}-${p.player_name}`} className={isBurned ? "line-through text-gray-500" : undefined}>
                   <strong>
                     Protect {p.champion} ({p.player_name})
-                  </strong>{" "}
+                  </strong>
+                  {isBurned && <span className="font-mono font-bold"> [BURNED]</span>}{" "}
                   — {Math.round(p.ban_against_rate * 100)}% ({p.banned_against_k}/{p.games_n} games, +
                   {Math.round(p.excess_ban_rate * 100)}% vs meta).
                 </li>
-              ))}
+                );
+              })}
             </ul>
           ) : (
             <div className="text-[9.5px] text-gray-700">

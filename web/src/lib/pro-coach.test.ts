@@ -37,6 +37,7 @@ import {
   compareDraftBranches,
   computeAllRolePinchSummary,
   computeBot2v2MatchupRead,
+  computeCockpitHeroPipeline,
   computeCompWinCondition,
   computeContestedPicks,
   computeCoordinatedCompPackages,
@@ -85,7 +86,7 @@ import {
   summarizeBo5GameComps,
   summarizeScrimIntelLine,
 } from "./pro-coach";
-import { isTruePrimaryTank, MELEE_CHAMPS } from "./comp-synergy";
+import { AA_BUFF_ENCHANTERS, ALLIN_CC_BOTS, isTruePrimaryTank, MELEE_CHAMPS, PEEL_WARDEN_SUPS } from "./comp-synergy";
 import type { RolePinchStressResult } from "./pro-coach";
 import type { DraftModelBundle, PlayerDirectoryEntry, PlayerProfile, Role, ShowcaseSeries, TeamDossier, TeamsIndexBundle } from "./types";
 
@@ -2514,11 +2515,13 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
   });
 
   it("P0/P1 Audit Regression: Rakan/Melee/Tankless cap, Coordinated Packages uniqueness & Jungle-completers, Pick Guard calibration & closed-role/Nunu gates, Role Priority dedup", () => {
-    // 1. Rakan NOT melee and NOT true primary tank; Lillia & Evelynn ARE melee; tankless 5-man synergy capped <= 7.2
-    expect(MELEE_CHAMPS.has("Rakan")).toBe(false);
+    // 1. Rakan IS melee (Riot Patch 12.22+) and NOT true primary tank; Thresh is ranged (450); Lillia/Evelynn/Locke ARE melee; tankless 5-man synergy capped <= 7.2
+    expect(MELEE_CHAMPS.has("Rakan")).toBe(true);
+    expect(MELEE_CHAMPS.has("Thresh")).toBe(false);
     expect(isTruePrimaryTank(model.champions["Rakan"])).toBe(false);
     expect(MELEE_CHAMPS.has("Lillia")).toBe(true);
     expect(MELEE_CHAMPS.has("Evelynn")).toBe(true);
+    expect(MELEE_CHAMPS.has("Locke")).toBe(true);
     const tanklessSyn = evaluateCompSynergySide(
       ["Rumble", "Wukong", "Orianna", "Caitlyn", "Bard"],
       ["Ornn", "Sejuani", "Azir", "Jinx", "Rell"],
@@ -6327,5 +6330,218 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       expect(p.changes.mid).toBeUndefined();
       expect(p.rationale).not.toMatch(/Sylas AoE payoff/i);
     }
+  });
+
+  it("Deep Root-Cause Invariants: SSoT Hero Pipeline, Bo3 CoachPack & ?s= ms/fp roundtrip, AI SP4/SP5 guard, 44-team 0W-2L+ trap ban, and Patch 12.22+ Ontology", () => {
+    // 1. SSoT computeCockpitHeroPipeline returns coherent ranked suggestions for policy & win_ev
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
+    const fullOpen = { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 };
+    const pipePolicy = computeCockpitHeroPipeline({
+      slot: sched[6],
+      isDraftComplete: false,
+      isOurTurn: true,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourPicks: [],
+      oppPicks: [],
+      ourBans: ["Cassiopeia", "Rumble", "Ryze"],
+      oppBans: ["Vi", "Jarvan IV", "Akali"],
+      ourResolved: [],
+      oppResolved: [],
+      ourOpenRoleProbs: fullOpen,
+      oppOpenRoleProbs: fullOpen,
+      priorSeriesBansByOur: new Set(),
+      priorSeriesBansByOpp: new Set(),
+      burnedSet: new Set(),
+      unavailable: new Set(["Cassiopeia", "Rumble", "Ryze", "Vi", "Jarvan IV", "Akali"]),
+      comfortSlider: 50,
+      gameNumber: 1,
+      seriesFormat: "bo3",
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      nextOppSlot: sched[7],
+      nextOppPickSlot: sched[7],
+      oppScrimIntel: [],
+      aiRankMode: "policy",
+      model,
+      locale: "en",
+    });
+    const pipeEv = computeCockpitHeroPipeline({
+      slot: sched[6],
+      isDraftComplete: false,
+      isOurTurn: true,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: c9.active_lineup,
+      oppLineup: lyon.active_lineup,
+      ourPicks: [],
+      oppPicks: [],
+      ourBans: ["Cassiopeia", "Rumble", "Ryze"],
+      oppBans: ["Vi", "Jarvan IV", "Akali"],
+      ourResolved: [],
+      oppResolved: [],
+      ourOpenRoleProbs: fullOpen,
+      oppOpenRoleProbs: fullOpen,
+      priorSeriesBansByOur: new Set(),
+      priorSeriesBansByOpp: new Set(),
+      burnedSet: new Set(),
+      unavailable: new Set(["Cassiopeia", "Rumble", "Ryze", "Vi", "Jarvan IV", "Akali"]),
+      comfortSlider: 50,
+      gameNumber: 1,
+      seriesFormat: "bo3",
+      ourMapSide: "blue",
+      ourIsFirstPick: true,
+      nextOppSlot: sched[7],
+      nextOppPickSlot: sched[7],
+      oppScrimIntel: [],
+      aiRankMode: "ev",
+      model,
+      locale: "en",
+    });
+    expect(pipePolicy.activeHeroSuggestions.length).toBeGreaterThanOrEqual(4);
+    expect(pipeEv.activeHeroSuggestions.length).toBeGreaterThanOrEqual(4);
+    expect(pipePolicy.activeHeroSuggestions[0]?.champion).toBe(pipePolicy.enrichedDisplayedSuggestions[0]?.champion);
+    expect(pipeEv.activeHeroSuggestions[0]?.champion).toBe(pipeEv.activeHeroSuggestions[0]?.champion);
+
+    // 2. CoachPack Bo3 + side/order roundtrip
+    const bo3Plans = autoFillBo5Series("comfort_first", c9, lyon, model, undefined, undefined, "bo3");
+    const bo5Plans = autoFillBo5Series("comfort_first", c9, lyon, model, undefined, undefined, "bo5");
+    bo3Plans[0].ourMapSide = "red";
+    bo3Plans[0].ourIsFirstPick = false;
+    const rawPack = serializeCoachPack({
+      ourTeamId: c9.team_id,
+      ourTeamName: c9.team_name,
+      oppTeamId: lyon.team_id,
+      oppTeamName: lyon.team_name,
+      format: "bo3",
+      bo3Plans,
+      bo5Plans,
+      scrimIntel: [],
+      stageRules: [],
+      coachNotes: [],
+    });
+    const parsedPack = parseCoachPack(rawPack);
+    expect(parsedPack).not.toBeNull();
+    expect(parsedPack!.format).toBe("bo3");
+    expect(parsedPack!.bo3Plans?.length).toBe(3);
+    expect(parsedPack!.bo3Plans?.[0]?.ourMapSide).toBe("red");
+    expect(parsedPack!.bo3Plans?.[0]?.ourIsFirstPick).toBe(false);
+
+    // 3. ?s= URL scenario preserves bp.ms & bp.fp cleanly
+    const encoded = encodeScenarioToQuery({
+      our: c9.team_id,
+      opp: lyon.team_id,
+      g: 2,
+      side: "red",
+      fp: 0,
+      cw: 50,
+      burn: [],
+      acts: [],
+      bp: [
+        {
+          o: bo3Plans[0].ourPicks,
+          e: bo3Plans[0].oppExpected,
+          ms: "r",
+          fp: 0,
+        },
+      ],
+    });
+    const decoded = decodeScenarioFromQuery(encoded);
+    expect(decoded).not.toBeNull();
+    expect(decoded!.bp?.[0]?.ms).toBe("r");
+    expect(decoded!.bp?.[0]?.fp).toBe(0);
+
+    // 4. AI Opponent V2 SP4/SP5 never displaces locked roles & obeys deterministic vs varied seed
+    const sp4Slot = sched[17]; // seq 18 SP4
+    const sp4Unavail = new Set([
+      "Gnar", "Vi", "Ryze", "K'Sante", "Jarvan IV", "Orianna", "Ezreal",
+      "Azir", "Rumble", "Lucian", "Nautilus", "Bard",
+      "Cassiopeia", "Akali", "Nocturne", "Lulu", "Alistar",
+    ]);
+    const aiPickFixed1 = chooseContextualAiMove({
+      slot: sp4Slot,
+      aiTeam: lyon,
+      userTeam: c9,
+      aiLineup: lyon.active_lineup,
+      userLineup: c9.active_lineup,
+      aiMapSide: "red",
+      aiIsFirstPick: false,
+      gameNumber: 1,
+      aiPicks: ["Gnar", "Vi", "Ryze"],
+      userPicks: ["K'Sante", "Jarvan IV", "Orianna", "Ezreal"],
+      aiBans: ["Azir", "Rumble", "Lucian", "Nautilus", "Bard"],
+      userBans: ["Cassiopeia", "Akali", "Nocturne", "Lulu", "Alistar"],
+      burnedFearless: new Set(),
+      unavailable: sp4Unavail,
+      comfortSlider: 50,
+      aiStrategy: "team_dna",
+      variationSeed: 0,
+      model,
+      locale: "en",
+    });
+    const aiPickFixed2 = chooseContextualAiMove({
+      slot: sp4Slot,
+      aiTeam: lyon,
+      userTeam: c9,
+      aiLineup: lyon.active_lineup,
+      userLineup: c9.active_lineup,
+      aiMapSide: "red",
+      aiIsFirstPick: false,
+      gameNumber: 1,
+      aiPicks: ["Gnar", "Vi", "Ryze"],
+      userPicks: ["K'Sante", "Jarvan IV", "Orianna", "Ezreal"],
+      aiBans: ["Azir", "Rumble", "Lucian", "Nautilus", "Bard"],
+      userBans: ["Cassiopeia", "Akali", "Nocturne", "Lulu", "Alistar"],
+      burnedFearless: new Set(),
+      unavailable: sp4Unavail,
+      comfortSlider: 50,
+      aiStrategy: "team_dna",
+      variationSeed: 0,
+      model,
+      locale: "en",
+    });
+    expect(aiPickFixed1).not.toBeNull();
+    expect(aiPickFixed1!.champion).toBe(aiPickFixed2!.champion);
+    expect(["bot", "support"]).toContain(aiPickFixed1!.role);
+
+    // 5. Whole-corpus 44-team autoFillBo5Series avoids 0W-2L+ trap picks whenever a healthy alternative exists
+    const allTeams: TeamDossier[] = teamsIndex.teams.map((t) =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${t.team_id}.json`), "utf-8"))
+    );
+    let avoidableZeroWinTraps: string[] = [];
+    for (const tm of allTeams) {
+      const oppRef = tm.team_id === lyon.team_id ? c9 : lyon;
+      const plans = autoFillBo5Series("comfort_first", tm, oppRef, model);
+      for (const g of plans) {
+        for (const r of ["top", "jungle", "mid", "bot", "support"] as const) {
+          const ch = g.ourPicks[r];
+          if (!ch) continue;
+          const pl = tm.active_lineup[r];
+          const pe = pl?.pool.find((e) => e.champion === ch);
+          if (pe && pe.games >= 2 && pe.wins === 0) {
+            const healthyAlts = (pl?.pool ?? []).filter(
+              (e) => e.games >= 2 && e.wins >= 1 && model.champions[e.champion]
+            );
+            if (healthyAlts.length >= 5) {
+              avoidableZeroWinTraps.push(`${tm.team_name} G${g.gameNumber} ${r} ${pl.player_name} ${ch} (${pe.wins}W-${pe.games}G, healthy=${healthyAlts.length})`);
+            }
+          }
+        }
+      }
+    }
+    expect(avoidableZeroWinTraps).toEqual([]);
+
+    // 6. Patch 12.22+ LoL Ontology truth invariants
+    expect(MELEE_CHAMPS.has("Rakan")).toBe(true);
+    expect(MELEE_CHAMPS.has("Locke")).toBe(true);
+    expect(MELEE_CHAMPS.has("Thresh")).toBe(false);
+    expect(ALLIN_CC_BOTS.has("Nilah")).toBe(false);
+    expect(PEEL_WARDEN_SUPS.has("Yuumi")).toBe(false);
+    expect(AA_BUFF_ENCHANTERS.has("Lulu")).toBe(true);
+    expect(AA_BUFF_ENCHANTERS.has("Milio")).toBe(true);
+    expect(AA_BUFF_ENCHANTERS.has("Yuumi")).toBe(true);
+    expect(AA_BUFF_ENCHANTERS.has("Karma")).toBe(false);
   });
 });

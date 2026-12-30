@@ -548,7 +548,7 @@ class DRiftCoachPackAnalyzerTest {
     }
 
     @Test
-    fun `Rakan is NOT a primary tank and NOT melee for Sejuani E while Lillia and Evelynn ARE melee`() {
+    fun `Rakan is NOT a primary tank and IS melee (Patch 12_22+) while Thresh is ranged and Lillia and Evelynn ARE melee`() {
         val dataDir = findRepoDataDir()
         val model = DRiftCoachPackAnalyzer.loadDraftModel(dataDir)!!
 
@@ -563,12 +563,14 @@ class DRiftCoachPackAnalyzerTest {
             assertTrue(DRiftCoachPackAnalyzer.isPrimaryTank(model.champions[primaryTank]), "$primaryTank must be a primary tank")
         }
 
-        // Melee ontology: Rakan is ranged; Lillia and Evelynn are melee
-        assertFalse(DRiftCoachPackAnalyzer.isMeleeChampion("Rakan"), "Rakan is ranged and must NOT be in MELEE_CHAMPS")
+        // Melee ontology: Rakan changed to melee in Riot Patch 12.22; Thresh (450 range) is ranged; Lillia/Evelynn/Locke are melee
+        assertTrue(DRiftCoachPackAnalyzer.isMeleeChampion("Rakan"), "Rakan has been melee since Riot Patch 12.22 and must be in MELEE_CHAMPS")
+        assertFalse(DRiftCoachPackAnalyzer.isMeleeChampion("Thresh"), "Thresh (450 range) is ranged and must NOT be in MELEE_CHAMPS")
         assertTrue(DRiftCoachPackAnalyzer.isMeleeChampion("Lillia"), "Lillia must be in MELEE_CHAMPS")
         assertTrue(DRiftCoachPackAnalyzer.isMeleeChampion("Evelynn"), "Evelynn must be in MELEE_CHAMPS")
+        assertTrue(DRiftCoachPackAnalyzer.isMeleeChampion("Locke"), "Locke (125-range melee) must be in MELEE_CHAMPS")
 
-        val sejRakanPack = """
+        val sejThreshPack = """
             {
               "schema": "d_rift_coach_pack_v1",
               "ourTeamId": "47351",
@@ -578,19 +580,19 @@ class DRiftCoachPackAnalyzerTest {
               "bo5Plans": [
                 {
                   "gameNumber": 1,
-                  "ourPicks": { "top": "Jayce", "jungle": "Sejuani", "mid": "Orianna", "bot": "Xayah", "support": "Rakan" },
+                  "ourPicks": { "top": "Jayce", "jungle": "Sejuani", "mid": "Orianna", "bot": "Xayah", "support": "Thresh" },
                   "oppExpected": { "top": "Ornn", "jungle": "Vi", "mid": "Ahri", "bot": "Varus", "support": "Nautilus" }
                 }
               ]
             }
         """.trimIndent()
-        val sejRakanReport = DRiftCoachPackAnalyzer.analyze(sejRakanPack, dataDir)!!
+        val sejThreshReport = DRiftCoachPackAnalyzer.analyze(sejThreshPack, dataDir)!!
 
-        // Rakan is ranged -> Sejuani has 0 melee allies and MUST warn!
-        val sejWarnG1 = sejRakanReport.diagnostics.find {
+        // Thresh is ranged (450) -> Sejuani has 0 melee allies and MUST warn!
+        val sejWarnG1 = sejThreshReport.diagnostics.find {
             it.gameNumber == 1 && it.code == DiagnosticCode.DRIFT_SYNERGY_MISMATCH && it.message.contains("Sejuani")
         }
-        assertNotNull(sejWarnG1, "Sejuani + Rakan with 3 ranged carries MUST emit Sejuani melee mismatch")
+        assertNotNull(sejWarnG1, "Sejuani + Thresh with 3 ranged carries MUST emit Sejuani melee mismatch")
         assertTrue(sejWarnG1!!.message.contains("0 melee"), sejWarnG1.message)
 
         // Rakan (frontline=1) must NOT suppress zero-frontline / 0-tank warning

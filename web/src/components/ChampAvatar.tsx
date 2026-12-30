@@ -112,11 +112,12 @@ export const ChampAvatar = memo(function ChampAvatar({
       {!imgLoaded && (
         <div
           aria-hidden="true"
+          style={{ backgroundColor: "#172033", color: "#E2E8F0" }}
           className={`absolute inset-0 flex h-full w-full items-center justify-center bg-[#172033] font-display font-bold text-[#E2E8F0] ${
             burnedGame || banned ? "opacity-35" : ""
           }`}
         >
-          <span>{initials}</span>
+          <span style={{ color: "#E2E8F0" }}>{initials}</span>
         </div>
       )}
 
