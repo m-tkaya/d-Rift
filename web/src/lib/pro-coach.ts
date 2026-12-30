@@ -40,6 +40,7 @@ import {
   computeSeriesOutcomeProbs,
   detectJungleSideSplitParadox,
   evalRoleScopedRosterFit,
+  PRO_KNOWN_FLEX_ROLES,
   recommendSlotActions,
   resolveTeamRolesAndFlex,
   ROLES,
@@ -3877,13 +3878,14 @@ export function formatDraftReviewMarkdown(params: {
 
 export type CoachGridFilter = "all" | "our_comfort" | "opp_threats" | "flex" | "blind_safe";
 
-/** True if champion has >= 2 viable pro roles (prob >= 18%). */
+/** True if champion is a genuine pro multi-lane flex (>=2 roles at >=10% pro share with >=8 picks, or canonical pro flex staple). */
 export function isChampionFlex(champ: ChampionModelEntry): boolean {
+  if (PRO_KNOWN_FLEX_ROLES[champ.name]) return true;
   let count = 0;
   for (const r of ROLES) {
-    if ((champ.role_probs[r] ?? 0) >= 0.18) count++;
+    if ((champ.role_probs[r] ?? 0) >= 0.1) count++;
   }
-  return count >= 2;
+  return count >= 2 && champ.pro_picks >= 8;
 }
 
 /** True if champion is empirically safe to blind in Phase 1 (B1 / R1-R2). */
@@ -4119,7 +4121,7 @@ export function buildMatchupPoolMatrix(params: {
           (presence >= 0.3 && entry.games >= 3))
       ) {
         autoBadge = "priority";
-      } else if (flex && entry.games >= 2) {
+      } else if (flex && entry.games >= 2 && entry.raw_wr >= 0.4) {
         autoBadge = "flex";
       } else if (entry.pocket_flex || (presence < 0.14 && entry.games >= 2 && entry.raw_wr >= 0.55)) {
         autoBadge = "pocket";
@@ -5370,7 +5372,10 @@ export function applyCoachFocusOverlay(params: {
       const champRoleHits = new Map<string, number>();
       for (const r of ROLES) {
         for (const p of ourLineup[r]?.pool ?? []) {
-          if (p.games >= 1) champRoleHits.set(p.champion, (champRoleHits.get(p.champion) ?? 0) + 1);
+          // Require proven roster play (2+ games, or 1W-0L win) — never count 0W-1L off-role experiments (e.g. Vulcan Camille)!
+          if (p.games >= 2 || (p.games >= 1 && p.wins >= 1)) {
+            champRoleHits.set(p.champion, (champRoleHits.get(p.champion) ?? 0) + 1);
+          }
         }
       }
       for (const [ch, cnt] of champRoleHits.entries()) {
@@ -5378,11 +5383,18 @@ export function applyCoachFocusOverlay(params: {
       }
     }
     const isMetaFlex = (cm: ChampionModelEntry) =>
-      ROLES.filter((r) => (cm.role_probs[r] ?? 0) >= 0.18).length >= 2 ||
+      (ROLES.filter((r) => (cm.role_probs[r] ?? 0) >= 0.12).length >= 2 && cm.pro_picks >= 15) ||
+      Boolean(PRO_KNOWN_FLEX_ROLES[cm.name]) ||
       activeRosterFlexChamps.has(cm.name);
 
-    const scoreCompFocusPick = (cm: ChampionModelEntry): { delta: number; note: string } => {
+    const scoreCompFocusPick = (
+      cm: ChampionModelEntry,
+      assignedRole?: Role
+    ): { delta: number; note: string } => {
       const archLabel = cm.archetype.replace(/_/g, " ");
+      const effRole: Role =
+        assignedRole ??
+        ([...ROLES].sort((a, b) => (cm.role_probs[b] ?? 0) - (cm.role_probs[a] ?? 0))[0] ?? "mid");
       if (focus === "early_tempo") {
         let d = cm.early_prio >= 3 ? 1.35 : cm.early_prio === 2 ? 0.15 : -0.75;
         if (cm.archetype === "skirmish" || cm.archetype === "dive") d += 0.4;
@@ -5399,13 +5411,16 @@ export function applyCoachFocusOverlay(params: {
         return { delta: d, note: `Hard Engage / Dive Fit (Engage ${cm.engage}/3, ${archLabel}).` };
       }
       if (focus === "protect_carry") {
+        // Hyper-carry bots only qualify in BOT lane (never Vayne TOP counter-pick!)
+        const isTrueBotHyperCarry =
+          HYPER_CARRY_BOTS.has(cm.name) && effRole === "bot" && (cm.role_probs.bot ?? 0) >= 0.45;
         const isCore =
           PEEL_WARDEN_SUPS.has(cm.name) ||
-          HYPER_CARRY_BOTS.has(cm.name) ||
+          isTrueBotHyperCarry ||
           cm.peel >= 3 ||
           (isTruePrimaryTank(cm) && cm.peel >= 2);
-        let d = isCore ? 1.35 : cm.peel >= 2 || cm.scaling >= 3 ? 0.45 : -0.65;
-        if (cm.archetype === "front_to_back") d += 0.25;
+        let d = isCore ? 1.35 : cm.peel >= 2 || (effRole === "bot" && cm.scaling >= 3) ? 0.45 : -0.7;
+        if (cm.archetype === "front_to_back" && isCore) d += 0.25;
         return { delta: d, note: `Protect Carry / Peel Fit (Peel ${cm.peel}/3, Scale ${cm.scaling}/3).` };
       }
       if (focus === "poke_siege") {
@@ -5413,15 +5428,39 @@ export function applyCoachFocusOverlay(params: {
         if (cm.archetype === "poke_siege" || (cm.waveclear ?? 0) >= 3) d += 0.35;
         return { delta: d, note: `Poke / Siege Fit (Range ${cm.range_poke}/3, Clear ${cm.waveclear ?? 1}/3).` };
       }
-      // flex_blind
+      // flex_blind: require genuine Phase-1 blind safety (>=48% floor) — never push fragile counterpicks
+      // like Camille (36% blind), Malphite JGL (43% blind), or Vayne (35% blind)!
       const flex = isMetaFlex(cm);
-      let d = flex ? 1.35 : cm.patch_presence >= 0.2 && (cm.waveclear ?? 1) >= 2 ? 0.45 : -0.55;
-      if (activeRosterFlexChamps.has(cm.name)) d += 0.35;
+      const blindPct = Math.round(cm.blind_safety * 100);
+      if (cm.blind_safety < 0.48) {
+        return {
+          delta: -0.95,
+          note: `Volatile blind (${blindPct}% blind safety) — hold for counterpick.`,
+        };
+      }
+      if (flex && cm.blind_safety >= 0.55 && cm.patch_presence >= 0.1) {
+        let d = 1.4;
+        if (activeRosterFlexChamps.has(cm.name)) d += 0.3;
+        return {
+          delta: d,
+          note: `Flex / Blind-Safe Fit (${blindPct}% blind safety · multi-lane flex hides lane on P1–P3).`,
+        };
+      }
+      if (cm.blind_safety >= 0.68 && cm.patch_presence >= 0.18) {
+        return {
+          delta: 1.05,
+          note: `Blind-Safe Priority (${blindPct}% blind safety · ${Math.round(cm.patch_presence * 100)}% patch presence).`,
+        };
+      }
+      if (flex && cm.patch_presence >= 0.12) {
+        return {
+          delta: 0.55,
+          note: `Flex Priority (${blindPct}% blind safety · multi-lane flex).`,
+        };
+      }
       return {
-        delta: d,
-        note: flex
-          ? `Flex / Blind-Safe Fit (multi-lane flex hides lane assignment on P1–P3).`
-          : `Blind-Safe Priority (${Math.round(cm.patch_presence * 100)}% presence, safe waveclear).`,
+        delta: -0.55,
+        note: `Standard Priority (${blindPct}% blind safety).`,
       };
     };
 
@@ -5461,7 +5500,7 @@ export function applyCoachFocusOverlay(params: {
       const cm = model.champions[s.champion];
       if (!cm) continue;
       if (mode === "our_pick") {
-        const { delta, note } = scoreCompFocusPick(cm);
+        const { delta, note } = scoreCompFocusPick(cm, s.role);
         if (delta > 0.3) {
           s.score = Number((s.score + delta).toFixed(5));
           s.focusNote = note;
@@ -5495,19 +5534,6 @@ export function applyCoachFocusOverlay(params: {
         for (const cm of Object.values(model.champions)) {
           if (unavailable.has(cm.name) || byChamp.has(cm.name)) continue;
           if (cm.pro_picks < 5) continue;
-          const qualifies =
-            focus === "early_tempo"
-              ? cm.early_prio >= 3
-              : focus === "late_scaling"
-                ? cm.scaling >= 3
-                : focus === "hard_engage"
-                  ? cm.engage >= 3 || (cm.engage >= 2 && (cm.archetype === "dive" || isTruePrimaryTank(cm)))
-                  : focus === "protect_carry"
-                    ? PEEL_WARDEN_SUPS.has(cm.name) || HYPER_CARRY_BOTS.has(cm.name) || cm.peel >= 3
-                    : focus === "poke_siege"
-                      ? cm.range_poke >= 3 || (cm.archetype === "poke_siege" && cm.range_poke >= 2)
-                      : isMetaFlex(cm);
-          if (!qualifies) continue;
 
           const bestRole = [...openRolesForFocus].sort(
             (a, b) =>
@@ -5523,13 +5549,35 @@ export function applyCoachFocusOverlay(params: {
           // Never inject a 0W-XL winless pocket into Comp Identity focus picks
           if (ourHit && ourHit.games >= 1 && ourHit.wins === 0 && cm.patch_presence < 0.22) continue;
 
+          const isTrueBotHyperCarry =
+            HYPER_CARRY_BOTS.has(cm.name) && bestRole === "bot" && (cm.role_probs.bot ?? 0) >= 0.45;
+          const qualifies =
+            focus === "early_tempo"
+              ? cm.early_prio >= 3
+              : focus === "late_scaling"
+                ? cm.scaling >= 3
+                : focus === "hard_engage"
+                  ? cm.engage >= 3 || (cm.engage >= 2 && (cm.archetype === "dive" || isTruePrimaryTank(cm)))
+                  : focus === "protect_carry"
+                    ? PEEL_WARDEN_SUPS.has(cm.name) ||
+                      isTrueBotHyperCarry ||
+                      cm.peel >= 3 ||
+                      (isTruePrimaryTank(cm) && cm.peel >= 2)
+                    : focus === "poke_siege"
+                      ? cm.range_poke >= 3 || (cm.archetype === "poke_siege" && cm.range_poke >= 2)
+                      : cm.blind_safety >= 0.55 &&
+                        cm.patch_presence >= 0.12 &&
+                        cm.pro_picks >= 20 &&
+                        (isMetaFlex(cm) || cm.blind_safety >= 0.72);
+          if (!qualifies) continue;
+
           const wrBonus =
             ourHit && ourHit.games >= 2 ? Math.max(-0.3, (ourHit.raw_wr - 0.45) * 1.35) : 0;
           const comfortScore =
             starterGames > 0
               ? Math.min(1.65, 0.35 + Math.log1p(starterGames) * 0.45 + wrBonus)
               : 0;
-          const { delta: traitDelta } = scoreCompFocusPick(cm);
+          const { delta: traitDelta } = scoreCompFocusPick(cm, bestRole);
           const rankVal =
             cm.patch_presence * 2.2 + cm.patch_pick_rate * 1.2 + comfortScore + Math.max(0, traitDelta * 0.35);
           traitExtras.push({
@@ -5542,7 +5590,7 @@ export function applyCoachFocusOverlay(params: {
         }
         traitExtras.sort((a, b) => b.rankVal - a.rankVal);
         for (const ex of traitExtras.slice(0, 6)) {
-          const { note: baseNote } = scoreCompFocusPick(ex.cm);
+          const { note: baseNote } = scoreCompFocusPick(ex.cm, ex.role);
           const comfortPart =
             ex.starterName && ex.starterGames >= 2
               ? ` (${ex.starterName} ${ex.starterGames} ${ex.starterGames === 1 ? "game" : "games"})`

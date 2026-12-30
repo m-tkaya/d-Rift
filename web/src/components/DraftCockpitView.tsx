@@ -434,6 +434,31 @@ export function DraftCockpitView({
     return { ourBans: ob, oppBans: eb, ourPicks: op, oppPicks: ep, usedThisGame: used };
   }, [schedule, actions, ourTeam.team_id]);
 
+  // Prune stale manual flex overrides whenever a champion is removed via Undo / Clear Slot
+  // so re-picking that champion starts cleanly in Auto flex detection.
+  useEffect(() => {
+    const ourSet = new Set(ourPicks);
+    const oppSet = new Set(oppPicks);
+    setOurRoleOverrides((prev) => {
+      const keys = Object.keys(prev);
+      if (!keys.some((k) => !ourSet.has(k))) return prev;
+      const next: Partial<Record<string, Role>> = {};
+      for (const k of keys) {
+        if (ourSet.has(k)) next[k] = prev[k];
+      }
+      return next;
+    });
+    setOppRoleOverrides((prev) => {
+      const keys = Object.keys(prev);
+      if (!keys.some((k) => !oppSet.has(k))) return prev;
+      const next: Partial<Record<string, Role>> = {};
+      for (const k of keys) {
+        if (oppSet.has(k)) next[k] = prev[k];
+      }
+      return next;
+    });
+  }, [ourPicks, oppPicks]);
+
   const burnedSet = useMemo(() => new Set(burnedFearless.map((b) => b.champion)), [burnedFearless]);
   const burnedGameByChamp = useMemo(() => {
     const m = new Map<string, number>();

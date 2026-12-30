@@ -5,7 +5,12 @@ import { ArrowLeftRight, Ban, ChevronDown, Film, Flame, Lock, Swords, X } from "
 import { ChampAvatar, ChampSplashBackdrop } from "../ChampAvatar";
 import { OrderBadge, RoleIcon, SideBadge, TeamCrest } from "../TacticalPrimitives";
 import { Pp } from "../Term";
-import { assignPickSlotRoles, ROLES, type ResolvedPickRole } from "@/lib/draft-engine";
+import {
+  assignPickSlotRoles,
+  PRO_KNOWN_FLEX_ROLES,
+  ROLES,
+  type ResolvedPickRole,
+} from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import type { LaneMatchupRead } from "@/lib/pro-coach";
 import type {
@@ -275,36 +280,38 @@ export const PickColumn = memo(function PickColumn({
             const opposingChamp = laneRead ? (isOpp ? laneRead.ourChamp : laneRead.oppChamp) : null;
 
             // Live Flex Detection:
-            // 1) If this slot is LOCKED and the champion is still a live multi-lane flex with another open viable role (e.g. Yone MID/TOP)
+            // 1) If this slot is LOCKED and the champion is still a live multi-lane flex with another open viable role
+            //    (either posterior ambiguity < 88% like Aurora/Varus/Ambessa, OR a canonical pro flex staple like Yone MID/TOP)
             const openAltFlexRoles =
               ch && resolved && !resolved.manualOverride && resolved.viableRoles.length >= 2
                 ? resolved.viableRoles.filter((vr) => vr !== displayRole && !lockedRoleSet.has(vr))
                 : [];
-            const isLiveAmbiguousFlex = openAltFlexRoles.length > 0 && (resolved?.confidence ?? 1) < 0.88;
-            // 2) If this lane is OPEN, check if an already-locked flex champion on this team could flex here (e.g. Yone locked MID, TOP still open!)
+            const isLiveAmbiguousFlex =
+              openAltFlexRoles.length > 0 &&
+              ((resolved?.confidence ?? 1) < 0.88 || Boolean(PRO_KNOWN_FLEX_ROLES[ch]));
+            // 2) If this lane is OPEN, find the strongest already-locked flex champion on this team that could flex here
             const flexSourceForOpenLane =
               !ch && isLaneMode
-                ? resolvedPicks.find(
-                    (rp) =>
-                      !rp.manualOverride &&
-                      rp.viableRoles.length >= 2 &&
-                      rp.primaryRole !== displayRole &&
-                      rp.viableRoles.includes(displayRole) &&
-                      rp.confidence < 0.88
-                  )
-                : undefined;
-            const flexAltPct = flexSourceForOpenLane
-              ? Math.round(
-                  Math.max(
-                    15,
-                    Math.min(
-                      65,
-                      (model.champions[flexSourceForOpenLane.champion]?.role_probs[displayRole] ??
-                        1 - flexSourceForOpenLane.confidence) * 100
+                ? resolvedPicks
+                    .filter(
+                      (rp) =>
+                        !rp.manualOverride &&
+                        rp.viableRoles.length >= 2 &&
+                        rp.primaryRole !== displayRole &&
+                        rp.viableRoles.includes(displayRole) &&
+                        (rp.confidence < 0.88 || Boolean(PRO_KNOWN_FLEX_ROLES[rp.champion]))
                     )
-                  )
-                )
+                    .sort(
+                      (a, b) =>
+                        (b.roleDistribution[displayRole] ?? 0) -
+                        (a.roleDistribution[displayRole] ?? 0)
+                    )[0]
+                : undefined;
+            // Use the true team-conditioned posterior from resolveTeamRolesAndFlex (never raw global share!)
+            const flexAltPct = flexSourceForOpenLane
+              ? Math.round((flexSourceForOpenLane.roleDistribution[displayRole] ?? 0) * 100)
               : null;
+            const openLanePct = Math.round((openRoleProbs?.[displayRole] ?? 1) * 100);
 
             const hasFreeRolePicker = Boolean(ch && onSetFlexRole);
             const canLegacyFlexSwap = Boolean(
@@ -584,7 +591,9 @@ export const PickColumn = memo(function PickColumn({
                             ? `ACTIVE · ${s.label}`
                             : isLaneMode
                               ? flexSourceForOpenLane
-                                ? `OPEN · ${Math.round((openRoleProbs?.[displayRole] ?? 0.5) * 100)}% OPEN`
+                                ? openLanePct < 95
+                                  ? `OPEN · ${openLanePct}% OPEN`
+                                  : `OPEN · ${roleLabel(displayRole, locale)} · FLEX`
                                 : `OPEN · ${roleLabel(displayRole, locale)}`
                               : s.label}
                       </span>
@@ -663,7 +672,9 @@ export const PickColumn = memo(function PickColumn({
                           <ArrowLeftRight className="h-2.5 w-2.5 shrink-0" />
                           <span className="truncate">
                             or {flexSourceForOpenLane.champion} Flex
-                            {flexAltPct ? ` (${flexAltPct}%)` : ""}
+                            {flexAltPct !== null && flexAltPct >= 10
+                              ? ` (${flexAltPct}%)`
+                              : " · Swap"}
                           </span>
                         </button>
                       </div>

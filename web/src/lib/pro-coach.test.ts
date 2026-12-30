@@ -69,6 +69,7 @@ import {
   getCoachFocusLabel,
   getScrimIntelCsvTemplate,
   getSideOrderMatrixCell,
+  isChampionFlex,
   MAX_SCRIM_CSV_ROWS,
   matchesCoachGridFilter,
   parseScrimIntelCsv,
@@ -5519,6 +5520,25 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       for (let i = 1; i < focused.length; i++) {
         expect(focused[i].probability).toBeLessThanOrEqual(focused[i - 1].probability + 1e-6);
       }
+      if (focus === "flex_blind") {
+        // Low-blind counterpicks (Camille 36%, Malphite 43%, Vayne 35%) must NEVER enter Flex / Blind Top-5
+        const top5 = focused.slice(0, 5).map((r) => r.champion);
+        expect(top5).not.toContain("Camille");
+        expect(top5).not.toContain("Malphite");
+        expect(top5).not.toContain("Vayne");
+      }
+      if (focus === "protect_carry") {
+        // Vayne TOP (counter-pick top) must NEVER appear in Protect / Peel Top-5
+        const top5 = focused.slice(0, 5).map((r) => r.champion);
+        expect(top5).not.toContain("Vayne");
+      }
     }
+
+    // Canonical pro flexes (Yone MID/TOP, Jayce TOP/MID, Aurora MID/TOP) register cleanly in Flex filter & viableRoles
+    expect(isChampionFlex(model.champions["Yone"])).toBe(true);
+    expect(isChampionFlex(model.champions["Jayce"])).toBe(true);
+    const yoneRes = resolveTeamRolesAndFlex(["Yone"], model, c9, c9.active_lineup, "en").resolvedPicks[0];
+    expect(yoneRes.viableRoles).toContain("mid");
+    expect(yoneRes.viableRoles).toContain("top");
   });
 });

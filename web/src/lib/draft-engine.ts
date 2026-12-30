@@ -35,6 +35,42 @@ import {
 
 export const ROLES: Role[] = ["top", "jungle", "mid", "bot", "support"];
 
+/**
+ * Established pro multi-lane flex staples whose secondary lane remains a real draft-stage
+ * threat even when a single split's GRID sample leaned >90% toward their primary lane.
+ * Used strictly for `viableRoles` / live UI flex surfacing & Flex grid filtering —
+ * never alters `inferOpenRolesPure` or Python===TS parity weights.
+ */
+export const PRO_KNOWN_FLEX_ROLES: Partial<Record<string, readonly Role[]>> = {
+  Yone: ["mid", "top"],
+  Aurora: ["mid", "top"],
+  Jayce: ["top", "mid"],
+  Sylas: ["mid", "top", "jungle"],
+  Ambessa: ["top", "jungle"],
+  Poppy: ["support", "jungle", "top"],
+  Gragas: ["top", "support", "jungle"],
+  Pantheon: ["jungle", "support", "top"],
+  Neeko: ["support", "mid"],
+  Ryze: ["mid", "top"],
+  Akali: ["mid", "top"],
+  Cassiopeia: ["mid", "top", "bot"],
+  Karma: ["support", "mid", "top"],
+  Maokai: ["jungle", "support", "top"],
+  Gwen: ["top", "jungle"],
+  Rumble: ["top", "mid"],
+  Taliyah: ["mid", "jungle"],
+  Ziggs: ["bot", "mid"],
+  Corki: ["bot", "mid"],
+  Tristana: ["mid", "bot"],
+  Smolder: ["bot", "mid", "top"],
+  Galio: ["mid", "top", "support"],
+  Shen: ["top", "support", "jungle"],
+  Aatrox: ["top", "jungle"],
+  "Twisted Fate": ["mid", "top"],
+  Anivia: ["mid", "top"],
+  Olaf: ["top", "jungle"],
+};
+
 const ROLE_PERMS: Role[][] = (() => {
   const out: Role[][] = [];
   const permute = (arr: Role[], m: Role[] = []) => {
@@ -306,6 +342,10 @@ export function resolveTeamRolesAndFlex(
       const gp = baseProbs?.[r] ?? 0;
       const rosterGames = lineup?.[r]?.pool.find((p) => p.champion === cn)?.games ?? 0;
       if (gp >= 0.08 || rosterGames >= 1) viableSet.add(r);
+    }
+    const knownFlexRoles = PRO_KNOWN_FLEX_ROLES[cn];
+    if (knownFlexRoles) {
+      for (const r of knownFlexRoles) viableSet.add(r);
     }
     const viableRoles = Array.from(viableSet).sort(
       (a, b) => dist[b] - dist[a] || (baseProbs?.[b] ?? 0) - (baseProbs?.[a] ?? 0)
