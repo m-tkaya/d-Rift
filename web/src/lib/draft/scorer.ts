@@ -13,6 +13,7 @@ PASSIVE_ENCHANTERS,
 PEEL_WARDEN_SUPS
 } from "../comp-synergy";
 import { possessive,roleLabel } from "../i18n";
+import { isComfortPoolEntry } from "../player-data";
 import type {
 ChampionModelEntry,
 CompactTreeNode,
@@ -1348,7 +1349,17 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
 
   if (suggestions.length === 0) return suggestions;
 
+  // Candidates share most replies, so each board is valued once.
+  const boardValues = new Map<string, number>();
   const evalHybridScore = (nextOur: string[], nextOpp: string[]): number => {
+    const key = `${nextOur.join(",")}|${nextOpp.join(",")}`;
+    const known = boardValues.get(key);
+    if (known !== undefined) return known;
+    const value = valueBoard(nextOur, nextOpp);
+    boardValues.set(key, value);
+    return value;
+  };
+  const valueBoard = (nextOur: string[], nextOpp: string[]): number => {
     const baseEdge = computeEloDeconfoundedDraftEdge({
       ourTeam,
       oppTeam,
@@ -1365,7 +1376,7 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
       model,
       gameNumber,
       locale,
-    }).projectedProb;
+    }).coachRule.rankProb;
     // Hybrid Tactical Leaf: blends calibrated Outcome Win% with bounded 5v5 synergy & bidirectional
     // lane-counter signal (closes the blind spot where L2-zeroed outcome weights ignored counters & 2v2!)
     const { ctrLookup } = getCachedAiLookups(model);
@@ -1473,7 +1484,7 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
           for (const ch of ourPicksAfter) burnedAfterPick.add(ch);
           for (const ch of oppPicks) burnedAfterPick.add(ch);
           const remAfter = starter.pool.filter(
-            (p) => p.games >= 3 && p.raw_wr >= 0.45 && !burnedAfterPick.has(p.champion)
+            (p) => isComfortPoolEntry(p) && !burnedAfterPick.has(p.champion)
           ).length;
           fearlessRemainingComfort = remAfter;
           if (remAfter <= 2) {
@@ -3165,7 +3176,7 @@ export function chooseContextualAiMove(params: {
       comfortSlider,
       model,
       locale,
-    }).netDraftEdgePct;
+    }).coachRule.netEdgePct;
 
     const aiSide = getCachedSide(aiSideCache, curAiPicks, aiTeam, aiLineup, aiRoleOverrides);
     const usSide = getCachedSide(userSideCache, curUserPicks, userTeam, userLineup, userRoleOverrides);

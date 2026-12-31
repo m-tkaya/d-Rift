@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
 import { TeamCrest } from "./TacticalPrimitives";
 import type { CoachNote } from "@/lib/coach-notes";
-import { detectJungleSideSplitParadox, resolveMatchupEra } from "@/lib/draft-engine";
+import { buildBanPlan, detectJungleSideSplitParadox, resolveMatchupEra } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import {
@@ -42,6 +42,7 @@ import {
 import type {
   Bo5GamePlan,
   DraftModelBundle,
+  Empirical2026FirstSelection,
   Locale,
   PlayerProfile,
   Role,
@@ -72,6 +73,7 @@ interface StageWhiteboardModalProps {
   onImportCoachPack: (pack: CoachPackExport) => void;
   onPrintA4: () => void;
   model: DraftModelBundle;
+  empirical2026?: Empirical2026FirstSelection;
   locale: Locale;
 }
 
@@ -103,6 +105,7 @@ export function StageWhiteboardModal({
   onDeleteStageRule,
   onImportCoachPack,
   onPrintA4,
+  empirical2026,
   model,
   locale,
 }: StageWhiteboardModalProps) {
@@ -147,9 +150,10 @@ export function StageWhiteboardModal({
         selector: rofsSelector,
         burnedFearless,
         model,
+        empirical2026,
         locale,
       }),
-    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, burnedFearless, model, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, burnedFearless, model, empirical2026, locale]
   );
 
   const autoRules = useMemo(
@@ -178,19 +182,16 @@ export function StageWhiteboardModal({
 
   if (!open) return null;
 
-  const activeOppStarterNames = new Set(
-    Object.values(oppLineup)
-      .filter(Boolean)
-      .map((p) => p.player_name)
-  );
-  const allPriorityBans = oppTeam.how_to_win.filter(
-    (c) => c.type === "priority_denial" && c.champion
-  );
-  const filteredPriorityBans = allPriorityBans.filter((c) =>
-    activeOppStarterNames.has(c.player_name)
-  );
-  // Never fall back to benched/swapped-out starters after a sub swap
-  const priorityBans = filteredPriorityBans.slice(0, 4);
+  // The same three bans as Prep, Plan and Draft.
+  const priorityBans = buildBanPlan({
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    burned: burnedFearless,
+    gameNumber,
+    model,
+  }).bans;
 
   const activeStarterNames = new Set(
     Object.values(ourLineup)
@@ -437,24 +438,25 @@ export function StageWhiteboardModal({
                 })}
                 {priorityBans.length === 0 && oppScrimIntel.length === 0 && (
                   <p className="text-[11.5px] text-[#94A3B8] leading-relaxed">
-                    No standout priority denial cards for the active opponent starters.
+                    No ban plan for the active opponent starters.
                   </p>
                 )}
                 {priorityBans.map((c) => {
-                  const isBurnedNow = c.champion ? (burnedFearless?.has(c.champion) ?? false) : false;
-                  const isBannedNow = c.champion ? (bannedChamps?.has(c.champion) ?? false) : false;
+                  const isBurnedNow = burnedFearless?.has(c.champion) ?? false;
+                  const isBannedNow = bannedChamps?.has(c.champion) ?? false;
                   const isOutNow = isBurnedNow || isBannedNow;
                   return (
                   <div
-                    key={`${c.champion}-${c.player_name}`}
+                    key={c.champion}
+                    title={c.why}
                     className={`flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5 ${
                       isOutNow ? "opacity-65" : ""
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <ChampAvatar
-                        name={c.champion!}
-                        ddKey={model.champions[c.champion!]?.dd_key}
+                        name={c.champion}
+                        ddKey={model.champions[c.champion]?.dd_key}
                         size="xs"
                         banned
                       />
@@ -463,7 +465,7 @@ export function StageWhiteboardModal({
                           {c.champion}
                         </div>
                         <div className="truncate text-[10px] text-[#94A3B8]">
-                          {c.player_name} ({roleLabel(c.role, locale)})
+                          {c.source === "target" ? `${c.playerName} (${roleLabel(c.role, locale)})` : "Patch priority"}
                         </div>
                       </div>
                     </div>
@@ -478,12 +480,12 @@ export function StageWhiteboardModal({
                         </span>
                       ) : null}
                       <span
-                        title="Overall active-era pro record on this champion"
+                        title={c.why}
                         className="font-mono text-[10px] font-semibold text-[#FDA4AF] tabular-nums cursor-help whitespace-nowrap"
                       >
-                        {isOutNow
-                          ? `${c.with_k}-${Math.max(0, (c.with_n ?? 0) - (c.with_k ?? 0))} · ${Math.round((c.with_wr ?? 0) * 100)}%`
-                          : `${c.with_k}W–${Math.max(0, (c.with_n ?? 0) - (c.with_k ?? 0))}L · ${Math.round((c.with_wr ?? 0) * 100)}%`}
+                        {c.source === "target" ? `${c.wins}W–${c.games - c.wins}L · ` : ""}
+                        {c.evPp >= 0 ? "+" : "−"}
+                        {Math.abs(c.evPp).toFixed(1)}%
                       </span>
                     </div>
                   </div>
@@ -654,6 +656,10 @@ export function StageWhiteboardModal({
                         <div className="text-[11px] text-[#CBD5E1] leading-snug">
                           {rofsMinimax.recommended.oppCounterLabel} →{" "}
                           <strong className="text-white">{rofsMinimax.recommended.resultingCellLabel}</strong>
+                        </div>
+                        <div className="text-[11px] text-[#E2E8F0] leading-snug">{rofsMinimax.advice.orderAction}.</div>
+                        <div className="text-[11px] text-[#94A3B8] leading-snug">
+                          {rofsMinimax.advice.opponentHabit}. {rofsMinimax.advice.pickOrderEvidence}.
                         </div>
                       </div>
                       <div className="space-y-1 text-[10.5px] font-mono text-[#94A3B8] tabular-nums">

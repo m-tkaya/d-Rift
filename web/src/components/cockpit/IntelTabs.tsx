@@ -5,6 +5,7 @@ import { AlertTriangle, ChevronDown, Clock, Layers, ShieldAlert, TrendingUp } fr
 import { ChampAvatar } from "../ChampAvatar";
 import { RiftMacroMap } from "../RiftMacroMap";
 import { SignedPp, Term } from "../Term";
+import { StructuralRiskNote } from "./StructuralRisk";
 import {
   Season16TimerStrip,
   SectionHeading,
@@ -31,6 +32,7 @@ import {
 } from "@/lib/pro-coach";
 import type {
   DraftModelBundle,
+  Empirical2026FirstSelection,
   Locale,
   MapSide,
   PlayerProfile,
@@ -55,6 +57,7 @@ interface IntelTabsProps {
   draftEdge: DraftEdgeBreakdown;
   liveMacro: LiveMacroPlanRead;
   fsAdvice: FirstSelectionAdvice;
+  empirical2026?: Empirical2026FirstSelection;
   duoThreats: DuoLockThreat[];
   oppBanDiagnoses: BanDiagnosis[];
   oppRoleRes: TeamRoleResolution;
@@ -82,6 +85,7 @@ export const IntelTabs = memo(function IntelTabs({
   draftEdge,
   liveMacro,
   fsAdvice,
+  empirical2026,
   duoThreats,
   oppBanDiagnoses,
   oppRoleRes,
@@ -117,9 +121,10 @@ export const IntelTabs = memo(function IntelTabs({
         selector: rofsSelector,
         burnedFearless,
         model,
+        empirical2026,
         locale,
       }),
-    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, burnedFearless, model, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, burnedFearless, model, empirical2026, locale]
   );
 
   const oppCausal = useMemo(
@@ -469,9 +474,7 @@ export const IntelTabs = memo(function IntelTabs({
                     overridePrimaryGank={
                       liveMacro?.draftGankRead?.status === "pivots_from_hist"
                         ? liveMacro.draftGankRead.targetLane
-                        : liveMacro?.conditionedOnJungler
-                          ? liveMacro.primaryGankLane
-                          : undefined
+                        : liveMacro?.primaryGankLane
                     }
                     draftShiftNote={
                       liveMacro?.draftGankRead?.status === "pivots_from_hist"
@@ -534,9 +537,6 @@ export const IntelTabs = memo(function IntelTabs({
                         ...(Math.abs(draftEdge.factorsPct.fearlessPoolHealth) >= 0.05
                           ? ([["Fearless Depth", draftEdge.factorsPct.fearlessPoolHealth]] as const)
                           : []),
-                        ...(Math.abs(draftEdge.factorsPct.structuralGuard) >= 0.05
-                          ? ([[t(locale, "factor_structural_guard"), draftEdge.factorsPct.structuralGuard]] as const)
-                          : []),
                       ] as const
                     ).map(([lbl, val]) => (
                       <div key={lbl} className="flex items-center justify-between">
@@ -556,8 +556,9 @@ export const IntelTabs = memo(function IntelTabs({
                         </span>
                       </div>
                     ))}
+                    <StructuralRiskNote draftEdge={draftEdge} ourTeam={ourTeam} oppTeam={oppTeam} tone="dark" />
                     <p className="pt-2 text-[11.5px] text-[#94A3B8] leading-relaxed">
-                      Transparency: Pre-game win probability improves blind 2026 LogLoss over Elo+Side ({winLogLoss} vs 0.6516), while in-game execution still drives most variance. Comp Tempo &amp; Structure reflects the fitted 2026 logistic tempo weight; severe structural flaws (0 frontline, Full AD, off-role) are penalized separately via Comp Guard and the 5-Axis Audit.
+                      Transparency: Pre-game win probability improves blind 2026 LogLoss over Elo+Side ({winLogLoss} vs 0.6516), while in-game execution still drives most variance. Comp Tempo &amp; Structure reflects the fitted 2026 logistic tempo weight; severe structural flaws (0 frontline, Full AD, off-role) are a hand-set Coach Rule shown as Structural Risk. They reorder suggestions but never change this Win%.
                     </p>
                   </div>
                 </div>

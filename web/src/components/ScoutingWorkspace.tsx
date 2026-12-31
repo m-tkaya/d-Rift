@@ -55,14 +55,14 @@ import {
   TeamCrest,
 } from "./TacticalPrimitives";
 import { resolveSymmetricH2H } from "@/lib/brief-engine";
-import { detectJungleSideSplitParadox, resolveMatchupEra, ROLES } from "@/lib/draft-engine";
+import { buildBanPlan, readEarlyJungle, resolveMatchupEra, ROLES } from "@/lib/draft-engine";
 import { archetypeLabel, fmtWL, localizeTellLabel, possessive, roleLabel, t } from "@/lib/i18n";
 import {
   computeDraftToMacroLinkages,
   shortTeamLabel,
   solve2026RoFsMinimax,
 } from "@/lib/pro-coach";
-import { hasPlayerData } from "@/lib/player-data";
+import { hasPlayerData, isLowWrComfort } from "@/lib/player-data";
 import type { CoachNote, CoachNoteScope } from "@/lib/coach-notes";
 import type {
   DraftModelBundle,
@@ -274,9 +274,10 @@ export function ScoutingWorkspace({
         gameNumber: 1,
         selector: "us",
         model,
+        empirical2026: teamsIndex.empirical_2026_first_selection,
         locale,
       }),
-    [ourTeam, oppTeam, ourLineup, oppLineup, model, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, model, teamsIndex.empirical_2026_first_selection, locale]
   );
 
   const causalMacro = useMemo(
@@ -285,29 +286,14 @@ export function ScoutingWorkspace({
   );
 
   const handleCopyExecBrief = () => {
-    const activeOppStarterNames = new Set(
-      Object.values(oppLineup)
-        .filter(Boolean)
-        .map((p) => p.player_name)
-    );
     const activeOurStarterNames = new Set(
       Object.values(ourLineup)
         .filter(Boolean)
         .map((p) => p.player_name)
     );
-    const denials = oppTeam.how_to_win
-      .filter(
-        (c) =>
-          c.type === "priority_denial" &&
-          c.champion &&
-          activeOppStarterNames.has(c.player_name) &&
-          (c.with_wr ?? 0) >= 0.5
-      )
-      .slice(0, 3)
-      .map(
-        (c) =>
-          `- Deny ${c.champion} (${c.player_name} ${c.role.toUpperCase()}): ${Math.round((c.with_wr ?? 0) * 100)}% WR (${c.with_k}/${c.with_n} games), -${Math.round((c.wr_drop_when_denied ?? 0) * 100)}pp when denied`
-      );
+    const denials = buildBanPlan({ ourTeam, oppTeam, ourLineup, oppLineup, model }).bans.map(
+      (b) => `- Ban ${b.champion}: ${b.why}`
+    );
     const protects = ourTeam.protect_our_picks
       .filter((p) => activeOurStarterNames.has(p.player_name) && p.player_wr >= 0.5)
       .slice(0, 3)
@@ -315,12 +301,10 @@ export function ScoutingWorkspace({
         (p) =>
           `- Protect ${p.champion} (${p.player_name}): ${Math.round(p.ban_against_rate * 100)}% banned (${p.banned_against_k}/${p.games_n} games, +${Math.round(p.excess_ban_rate * 100)}pp vs meta)`
       );
-    const oppSideSplit = detectJungleSideSplitParadox(oppTeam);
     const rec = rofsMinimax.recommended;
     const rofsLine = `- 2026 First Selection (Minimax): ${rec.choiceLabel} → ${rec.resultingCellLabel} (${(rec.ourMinimaxProb * 100).toFixed(1)}% floor; ${rec.oppCounterLabel})`;
-    const simpsonLine = oppSideSplit
-      ? `- Side-Split Pathing Alert: ${oppLineup.jungle?.player_name ?? oppTeam.team_name} starts Top ${oppSideSplit.blueTopPct}% (${oppSideSplit.blueBotPct}% Bot) on Blue (n=${oppSideSplit.blueN}) vs ${oppSideSplit.redTopPct}% Top on Red (n=${oppSideSplit.redN})`
-      : null;
+    const early = readEarlyJungle(oppTeam);
+    const simpsonLine = `- ${early.startSentence}\n- ${early.gankSentence}`;
     const md = [
       `# d-Rift Executive Scouting Brief: ${ourTeam.team_name} vs ${oppTeam.team_name}`,
       `Opponent Coach: ${oppTeam.coach_dna.active_regime.head_coach} | Elo: ${Math.round(ourTeam.elo)} vs ${Math.round(oppTeam.elo)} | Scenario: ${scenarioLabel(scenario, locale)} (n=${summ.games})`,
@@ -331,7 +315,7 @@ export function ScoutingWorkspace({
       "## Side & First-Selection Strategy",
       rofsLine,
       "",
-      "## Priority Denials",
+      "## Ban Plan",
       ...(denials.length > 0 ? denials : ["- Focus on Fearless role pinch and open-role Phase-2 bans."]),
       "",
       "## Protect Our Picks",
@@ -1105,17 +1089,13 @@ export function ScoutingWorkspace({
                           {(() => {
                             const rolePool = focusedTeam.active_lineup?.[card.role as Role]?.pool ?? [];
                             const ge3 = rolePool.filter((p) => p.games >= 3);
-                            const winningGe3 = ge3.filter((p) => p.wins > 0);
-                            const zeroWrTraps = ge3.filter((p) => p.wins === 0);
-                            if (ge3.length > 0 && winningGe3.length < ge3.length) {
-                              const exclNote =
-                                zeroWrTraps.length > 0
-                                  ? `; excl. ${zeroWrTraps
-                                      .slice(0, 2)
-                                      .map((z) => `0W–${z.games}L ${z.champion}`)
-                                      .join(", ")}`
-                                  : "";
-                              return `Only ${winningGe3.length} winning comfort ${winningGe3.length === 1 ? "champion" : "champions"} (${ge3.length} total 3+ games${exclNote}) in active era (${card.played_distinct} distinct played).`;
+                            const losing = ge3.filter(isLowWrComfort);
+                            if (losing.length > 0) {
+                              const note = losing
+                                .slice(0, 2)
+                                .map((p) => `${p.champion} ${p.wins}W–${p.games - p.wins}L`)
+                                .join(", ");
+                              return `Only ${ge3.length} comfort ${ge3.length === 1 ? "champion" : "champions"} (3+ games; losing on ${note}) in active era (${card.played_distinct} distinct played).`;
                             }
                             return `Only ${card.comfort_count_ge3} comfort ${card.comfort_count_ge3 === 1 ? "champion" : "champions"} (3+ games) in active era (${card.played_distinct} distinct played).`;
                           })()}
@@ -2948,7 +2928,7 @@ export function ScoutingWorkspace({
                 title={
                   focusedTeam.has_2026
                     ? t(locale, "rift_macro_heading")
-                    : "Summoner's Rift Telestrator (0–14m · Season 15)"
+                    : "Summoner's Rift Telestrator (0–14m · Season 15 · 2025 data)"
                 }
                 subtitle={`${focusedTeam.team_name} · ${scenarioLabel(scenario, locale)} (n=${summ.games})`}
               />

@@ -12,10 +12,13 @@ DraftEdgeBreakdown
 import {
 applyCoachBanDisplayGuard,
 build20TurnSchedule,
+buildBanPlan,
 buildTeamProtectBanRiskMap,
 compute2026RoFsMinimaxCore,
 computeEloDeconfoundedDraftEdge,
 computeSeriesOutcomeProbs,
+MIN_LANE_CALL_GAMES,
+openPlanBans,
 recommendSlotActions,
 resolveTeamRolesAndFlex,
 ROLES,
@@ -23,9 +26,11 @@ simulateBo5PoolErosion,
 type SeriesOutcomeProbs
 } from "../draft-engine";
 import { possessive,roleLabel } from "../i18n";
-import { hasPlayerData } from "../player-data";
+import { hasPlayerData, isComfortPoolEntry } from "../player-data";
+import { buildSideOrderAdvice, type SideOrderAdvice } from "./side-advice";
 import type {
 Bo5GamePlan,
+Empirical2026FirstSelection,
 ChampionModelEntry,
 DraftModelBundle,
 DraftTurnSlot,
@@ -81,6 +86,8 @@ export interface RoFsMinimaxSolution {
   branches: RoFsMinimaxBranch[];
   summaryHeadline: string;
   summaryRationale: string;
+  /** Champion access, target protection and opponent habit: kept apart from the measured Win% edge. */
+  advice: SideOrderAdvice;
   /** Exact 4 terminal cell probabilities from OUR perspective */
   terminalMatrix: Record<
     "blue_fp" | "blue_sp" | "red_fp" | "red_sp",
@@ -96,8 +103,7 @@ export interface RoFsMinimaxSolution {
 
 /**
  * Exact 2-Stage Minimax Solver for 2026 Riot First Selection (Map Side != Pick Order).
- * Uses strictly symmetric Elo + 2026 Side/Order logistic priors + Game 3–5 Fearless pool/SP5 leverage
- * blended via Empirical Bayes (priorStrength = 6 games) with both teams' real GRID `side_order_matrix` splits.
+ * Uses the same learned Win% as Draft; both teams' real GRID side/order splits are reported beside it as k/n.
  * Guarantees mathematical symmetry: P_us(side, fp) + P_opp(!side, !fp) === 1.0000 across Games 1–5.
  */
 export function solve2026RoFsMinimax(params: {
@@ -109,9 +115,10 @@ export function solve2026RoFsMinimax(params: {
   selector: "us" | "opp";
   burnedFearless?: Set<string>;
   model: DraftModelBundle;
+  empirical2026?: Empirical2026FirstSelection;
   locale?: Locale;
 }): RoFsMinimaxSolution {
-  const { ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, selector, burnedFearless, model } = params;
+  const { ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, selector, burnedFearless, model, empirical2026 } = params;
 
   type CellKey = "blue_fp" | "blue_sp" | "red_fp" | "red_sp";
   const cellConfig: Record<CellKey, { side: MapSide; fp: boolean }> = {
@@ -253,18 +260,27 @@ export function solve2026RoFsMinimax(params: {
   const recommended = branches[0];
 
   const recPct = (recommended.ourMinimaxProb * 100).toFixed(1);
-  const second = branches[1];
-  const gapPp = second ? Math.abs((recommended.ourMinimaxProb - second.ourMinimaxProb) * 100).toFixed(1) : "0.0";
+  const bluePct = (terminalMatrix.blue_fp.ourWinProb * 100).toFixed(1);
+  const redPct = (terminalMatrix.red_fp.ourWinProb * 100).toFixed(1);
+  const advice = buildSideOrderAdvice({
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    burnedFearless,
+    model,
+    empirical2026,
+  });
 
   const summaryHeadline =
     selector === "us"
-      ? `Minimax Optimal Call: ${recommended.choiceLabel} (${recPct}% floor)`
+      ? `${recommended.choiceLabel}: ${recPct}% (Blue ${bluePct}% vs Red ${redPct}%)`
       : `Expected Opp Call: ${recommended.choiceLabel} → ${recommended.oppCounterLabel}`;
 
   const summaryRationale =
     selector === "us"
-      ? `"${recommended.choiceLabel}" yields ${recommended.resultingCellLabel} after rational response (${recommended.oppCounterLabel}; your split ${recommended.ourEmpiricalRecord}, opp ${recommended.oppEmpiricalRecord}) — +${gapPp}pp higher worst-case floor than #2.`
-      : `Rationally ${oppTeam.team_name} minimizes your ceiling to ${recPct}%; choosing ${recommended.resultingCellLabel} locks in your strongest Stage-2 defense (${recommended.oppCounterLabel}).`;
+      ? `Map side carries the measured Win% edge. ${advice.orderAction}. ${advice.opponentHabit}. ${advice.pickOrderEvidence}.`
+      : `${oppTeam.team_name} gains most from map side, which leaves ${recPct}%. ${advice.orderAction}. ${advice.opponentHabit}. ${advice.pickOrderEvidence}.`;
 
   return {
     selector,
@@ -273,6 +289,7 @@ export function solve2026RoFsMinimax(params: {
     branches,
     summaryHeadline,
     summaryRationale,
+    advice,
     terminalMatrix,
   };
 }
@@ -376,7 +393,7 @@ export function computeDraftToMacroLinkages(
         grubsDeltaPp,
         dragonPct,
         dragonDeltaPp,
-        primaryGankLane: j.primary_gank_lane,
+        primaryGankLane: totalGanks >= MIN_LANE_CALL_GAMES ? j.primary_gank_lane : null,
         topGankCount,
         totalGanks,
         headlineDelta: candidates[0].text,
@@ -778,9 +795,8 @@ export function simulateRolePinchStressTest(params: {
   const bannedSet = new Set(simulatedBans.map((b) => b.champion));
   const remainingAfterPinch = openPool.filter((p) => !bannedSet.has(p.champion));
 
-  // Exclude winless & sub-45%-WR traps (e.g. 0W-3L Gwen, 1W-3L 25% WR Naafiri) from "proven comfort" threats — keep them as fallbacks!
-  const survivingComfort = remainingAfterPinch.filter((p) => p.games >= 3 && p.raw_wr >= 0.45).map(toSnap);
-  const survivingFallback = remainingAfterPinch.filter((p) => p.games < 3 || p.raw_wr < 0.45).map(toSnap);
+  const survivingComfort = remainingAfterPinch.filter(isComfortPoolEntry).map(toSnap);
+  const survivingFallback = remainingAfterPinch.filter((p) => !isComfortPoolEntry(p)).map(toSnap);
 
   const severity: RolePinchStressResult["severity"] =
     survivingComfort.length === 0
@@ -797,23 +813,21 @@ export function simulateRolePinchStressTest(params: {
       : `${actualBans} ${roleStr} ${actualBans === 1 ? "ban" : "bans"} in Game ${safeGame}`;
   let verdictLine = "";
   if (severity === "broken") {
-    const winlessLeft = survivingFallback.filter((p) => p.games >= 3 && p.wins === 0);
     const fallbackClause =
-      winlessLeft.length > 0
-        ? `only winless 0%-WR trap (${winlessLeft[0].champion} 0W–${winlessLeft[0].games}L) or 1–2 game fallbacks remain.`
-        : survivingFallback.length > 0
+      survivingFallback.length > 0
           ? "forced onto 1–2 game fallbacks or off-pool."
           : "zero logged fallbacks remain — forced completely off-pool.";
-    verdictLine = `${banPhrase} exhaust all of ${possessive(player.player_name)} winning 3+ game comfort picks — ${fallbackClause}`;
+    verdictLine = `${banPhrase} exhaust all of ${possessive(player.player_name)} 3+ game comfort picks — ${fallbackClause}`;
   } else if (severity === "strained") {
-    const topQual = survivingComfort[0].wrPct > 50 ? "winning" : "proven";
+    const topQual =
+      survivingComfort[0].wrPct > 50 ? "winning" : survivingComfort[0].wrPct < 45 ? "losing" : "proven";
     verdictLine = `${banPhrase} squeeze ${player.player_name} down to 1 ${topQual} comfort pick (${survivingComfort[0].champion}, ${survivingComfort[0].wins}W–${survivingComfort[0].games - survivingComfort[0].wins}L) — prime Rotation 1 deny/steal target.`;
   } else {
     const winningComfort = survivingComfort.filter((c) => c.wrPct >= 45).length;
     const comfortLabel =
       winningComfort === survivingComfort.length
         ? "proven comfort picks"
-        : `comfort picks (≥3 games, ${winningComfort} ≥45% WR)`;
+        : `comfort picks (3+ games, ${survivingComfort.length - winningComfort} with a losing record)`;
     verdictLine = `${player.player_name} survives a ${actualBans}-ban ${roleStr} pinch in Game ${safeGame} with ${survivingComfort.length} ${comfortLabel} still open.`;
   }
 
@@ -850,7 +864,7 @@ export function computeAllRolePinchSummary(params: {
 
 export function formatRolePinchDirective(result: RolePinchStressResult, locale: Locale = "en"): string {
   const targetedComfortBans = result.simulatedBans.filter(
-    (ban) => ban.games >= 3 && ban.wrPct >= 45
+    (ban) => ban.games >= 3
   ).length;
   const provenPicksLeft = result.survivingComfort.length;
   const role = roleLabel(result.role, locale);
@@ -860,7 +874,7 @@ export function formatRolePinchDirective(result: RolePinchStressResult, locale: 
   }
 
   if (provenPicksLeft === 0) {
-    return `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban closes" : "bans close"} ${result.playerName} (${role})'s winning 3+ game pool by Game ${result.gameNumber} — 0 proven picks left.`;
+    return `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban closes" : "bans close"} ${result.playerName} (${role})'s 3+ game pool by Game ${result.gameNumber} — 0 proven picks left.`;
   }
 
   return `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban leaves" : "bans leave"} ${result.playerName} (${role}) with ${provenPicksLeft} proven ${provenPicksLeft === 1 ? "pick" : "picks"} by Game ${result.gameNumber}.`;
@@ -1300,6 +1314,8 @@ export interface SeriesPredictedBan {
   champion: string;
   role: Role;
   probabilityPct: number;
+  /** 2-ply value of our own planned ban (pp). Absent on opponent forecasts. */
+  evPp?: number;
   reason: string;
   /** Distinguishes calibrated V4.6 single-turn softmax probabilities from Hard Fearless rule overrides. */
   sourceTag?: "model" | "pinch" | "choke";
@@ -1343,6 +1359,8 @@ export interface SeriesGameBlueprint {
   probBand: [number, number];
   pregameBreakdown: DraftEdgeBreakdown["pregameBreakdown"];
   factorsPct: DraftEdgeBreakdown["factorsPct"];
+  structuralRisk: DraftEdgeBreakdown["structuralRisk"];
+  coachRule: DraftEdgeBreakdown["coachRule"];
   ourPredictedBans: SeriesPredictedBan[];
   oppPredictedBans: SeriesPredictedBan[];
   ourIdentity: TeamCompIdentity;
@@ -1406,7 +1424,6 @@ export function computeSeriesGameBlueprints(params: {
   const maxGames = format === "bo3" ? 3 : 5;
   const scopedPlans = plans.slice(0, maxGames);
 
-  const ourP1Bans = model.team_habits?.[ourTeam.team_id]?.p1_bans ?? {};
   const oppP1Bans = model.team_habits?.[oppTeam.team_id]?.p1_bans ?? {};
   const ourProtectMap = buildTeamProtectBanRiskMap(ourTeam, ourLineup);
   const allPlannedChamps = new Set<string>();
@@ -1460,54 +1477,20 @@ export function computeSeriesGameBlueprints(params: {
       sel.ourIsFirstPick ? ourTeam.team_id : oppTeam.team_id,
       sel.ourIsFirstPick ? oppTeam.team_id : ourTeam.team_id
     );
-    const ourBanSlot = sched.find((s) => s.type === "ban" && s.teamId === ourTeam.team_id) ?? sched[0];
     const oppBanSlot = sched.find((s) => s.type === "ban" && s.teamId === oppTeam.team_id) ?? sched[1];
 
     const ourPlannedSet = new Set(ourPicks);
     const oppPlannedSet = new Set(oppPicks);
-    const gamePlayedSet = new Set([...ourPicks, ...oppPicks]);
-    const ourBanUnavail = new Set<string>([...priorBurned, ...gamePlayedSet]);
-
-    const ourBanRaw = recommendSlotActions({
-      slot: ourBanSlot,
-      actingTeam: ourTeam,
-      oppTeam,
-      actingLineup: ourLineup,
-      oppLineup,
-      actingPicks: [],
-      oppPicks: [],
-      priorSeriesBansByActing: new Set(priorBansUs),
-      priorSeriesBansByOpp: new Set(priorBansOpp),
-      unavailable: ourBanUnavail,
-      comfortSlider: 50,
-      model,
-      limit: 12,
-      locale,
-    });
-    const ourBanGuarded = applyCoachBanDisplayGuard({
-      suggestions: ourBanRaw,
+    const banPlan = buildBanPlan({
       ourTeam,
-      ourLineup,
       oppTeam,
+      ourLineup,
       oppLineup,
-      slotPhase: 1,
-      unavailable: ourBanUnavail,
-      burnedCount: priorBurned.size,
+      burned: priorBurned,
+      gameNumber: gameNum,
       model,
-      limit: 8,
-      locale,
     });
-    // Never recommend banning a champion that we simultaneously show either team playing in this exact game
-    // AND strictly prefer clean (non-trap / safeToBan !== false) calls!
-    const ourCleanBans = [
-      ...ourBanGuarded.filter((b) => b.safeToBan !== false && !gamePlayedSet.has(b.champion)),
-      ...ourBanGuarded.filter((b) => b.safeToBan !== false && !ourPlannedSet.has(b.champion) && oppPlannedSet.has(b.champion)),
-      ...ourBanGuarded.filter((b) => !gamePlayedSet.has(b.champion)),
-      ...ourBanGuarded.filter((b) => !ourPlannedSet.has(b.champion) && oppPlannedSet.has(b.champion)),
-      ...ourBanGuarded.filter((b) => ourPlannedSet.has(b.champion)),
-    ]
-      .filter((b, idx, arr) => arr.findIndex((x) => x.champion === b.champion) === idx)
-      .slice(0, 3);
+
     const formatBlueprintBanReason = (
       champ: string,
       rawReason: string,
@@ -1533,13 +1516,16 @@ export function computeSeriesGameBlueprints(params: {
           ? "choke"
           : "model";
 
-    const ourPredictedBans: SeriesPredictedBan[] = ourCleanBans.map((b) => ({
-      champion: b.champion,
-      role: b.role,
-      probabilityPct: Math.round(b.probability * 100),
-      reason: formatBlueprintBanReason(b.champion, b.reason, ourTeam.team_name, ourP1Bans),
-      sourceTag: banSourceTag(b.tags),
-    }));
+    const ourPredictedBans: SeriesPredictedBan[] = openPlanBans(banPlan, priorBurned, ourPlannedSet)
+      .slice(0, 3)
+      .map((b) => ({
+        champion: b.champion,
+        role: b.role,
+        probabilityPct: Math.round(b.imitationPct),
+        evPp: b.evPp,
+        reason: b.why,
+        sourceTag: banSourceTag(b.suggestion.tags),
+      }));
 
     const oppBanUnavail = new Set<string>([
       ...priorBurned,
@@ -1843,7 +1829,7 @@ export function computeSeriesGameBlueprints(params: {
           model,
           locale,
         });
-        const winDeltaPp = (hypEdge.projectedProb - edge.projectedProb) * 100;
+        const winDeltaPp = (hypEdge.coachRule.rankProb - edge.coachRule.rankProb) * 100;
         const winGuardAdj = winDeltaPp < -2.0 ? winDeltaPp * 0.45 : winDeltaPp * 0.18;
         return sampleScore + metaScore + sameDmgBonus + tinySamplePenalty + winGuardAdj;
       };
@@ -2042,6 +2028,8 @@ export function computeSeriesGameBlueprints(params: {
       probBand: edge.probBand,
       pregameBreakdown: edge.pregameBreakdown,
       factorsPct: edge.factorsPct,
+      structuralRisk: edge.structuralRisk,
+      coachRule: edge.coachRule,
       ourPredictedBans,
       oppPredictedBans,
       ourIdentity: winCond.ourIdentity,

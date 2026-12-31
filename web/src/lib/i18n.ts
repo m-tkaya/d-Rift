@@ -332,7 +332,6 @@ export const DICTIONARY = {
     patch_top_priority_heading: "Top Priority Champions on This Patch",
     patch_tournament_timeline: "Exact Patches Played in This Tournament",
     match_gold_curve_heading: "Match Gold Diff Trajectory & Major Objectives",
-    factor_structural_guard: "Off-Role / Comp Guard",
     comp_profile_heading: "Side-by-Side Comp Profile",
     role_pick_priority_heading: "Role Pick Priority (Avg Slot 1–5)",
     team_gold_curve_heading: "Team Average Gold Trajectory (0–30m)",

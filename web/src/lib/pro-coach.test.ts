@@ -387,7 +387,9 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     const viShift = causal.junglerShifts.find((j) => j.champion === "Vi");
     expect(viShift).toBeTruthy();
     expect(viShift!.grubsDeltaPp).toBeGreaterThan(0);
-    expect(viShift!.primaryGankLane).toBe("bot");
+    // Under 15 tracked first ganks there is no lane call.
+    expect(viShift!.totalGanks).toBeLessThan(15);
+    expect(viShift!.primaryGankLane).toBeNull();
 
     // Official VOD URL bridge
     const vod = buildOfficialVodUrl({
@@ -1453,7 +1455,7 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     const closedPool = result();
 
     expect(formatRolePinchDirective(closedPool, "en")).toBe(
-      "3 targeted bans close Saint (MID)'s winning 3+ game pool by Game 4 — 0 proven picks left."
+      "3 targeted bans close Saint (MID)'s 3+ game pool by Game 4 — 0 proven picks left."
     );
   });
 
@@ -1468,7 +1470,7 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     });
 
     expect(formatRolePinchDirective(smallPool, "en")).toBe(
-      "1 targeted ban closes Saint (MID)'s winning 3+ game pool by Game 4 — 0 proven picks left."
+      "1 targeted ban closes Saint (MID)'s 3+ game pool by Game 4 — 0 proven picks left."
     );
   });
 
@@ -4925,7 +4927,7 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(yuumiDiag.headline).toContain("Off-Meta");
     expect(yuumiDiag.detail).not.toContain("Standard active-patch priority");
 
-    // 5. Winless 0W-3L picks (e.g. Dhokla 0W-3L Gwen) MUST NEVER appear in survivingComfort pinch targets
+    // 5. A winless 0W-3L pick (Dhokla's Gwen) is never worth a targeted ban, and is never called a winning or proven pick
     const bo5Plans = autoFillBo5Series("comfort_first", c9, lyon, model);
     const dhoklaPinch = simulateRolePinchStressTest({
       team: lyon,
@@ -4936,7 +4938,16 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       banCount: 3,
       model,
     });
-    expect(dhoklaPinch.survivingComfort.every((c) => c.wins > 0)).toBe(true);
+    const winnersLeft = dhoklaPinch.survivingComfort.filter((c) => c.wins > 0);
+    if (winnersLeft.length > 0) expect(dhoklaPinch.simulatedBans.every((b) => b.wins > 0)).toBe(true);
+    if (dhoklaPinch.survivingComfort.length === 1 && winnersLeft.length === 0) {
+      expect(dhoklaPinch.verdictLine).toMatch(/1 losing comfort pick \(\S+, 0W–\d+L\)/);
+    }
+    const comfortTotal = lyon.active_lineup.top.pool.filter((p) => p.games >= 3).map((p) => p.champion);
+    const spent = [...dhoklaPinch.burnedPrior, ...dhoklaPinch.simulatedBans.map((b) => b.champion)];
+    expect(dhoklaPinch.survivingComfort.map((c) => c.champion).sort()).toEqual(
+      comfortTotal.filter((c) => !spent.includes(c)).sort()
+    );
 
     // 6. Scrim Prescription is monotonically ordered by single-champ riskReductionPp & never prints "1 scrim reps"
     const rx = computeScrimPrescription({
@@ -5315,7 +5326,7 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     const scrimBo3 = computeScrimPrescription({ ourTeam: c9, oppTeam: lyon, model, simulations: 200, format: "bo3" });
     expect(scrimBo3.baselineTeamG45RiskPct).toBeLessThan(scrimBo5.baselineTeamG45RiskPct);
 
-    // Role Pinch excludes <45% WR traps (e.g. 1W-3L 25% WR Naafiri on KC Yike) from "proven comfort"
+    // Comfort means 3+ stage games everywhere; a losing pick stays in the count and shows its win rate
     const kcPinch = computeAllRolePinchSummary({
       team: kc,
       lineup: kc.active_lineup,
@@ -5327,8 +5338,10 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     });
     for (const r of ["top", "jungle", "mid", "bot", "support"] as const) {
       for (const sc of kcPinch[r].survivingComfort) {
-        expect(sc.wrPct, `${r} ${sc.champion} must be >=45% WR to count as survivingComfort`).toBeGreaterThanOrEqual(45);
+        expect(sc.games, `${r} ${sc.champion}`).toBeGreaterThanOrEqual(3);
+        expect(Number.isFinite(sc.wrPct)).toBe(true);
       }
+      expect(kcPinch[r].survivingFallback.every((f) => f.games < 3)).toBe(true);
     }
 
     // Bo3/Bo5 Share URL roundtrip preserves bp grid edits cleanly
@@ -6632,7 +6645,7 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
             const p = pinchG4[lane.role];
             const pinchBefore =
               p.survivingComfort.length +
-              p.simulatedBans.filter((b) => b.games >= 3 && b.wrPct >= 45).length;
+              p.simulatedBans.filter((b) => b.games >= 3).length;
             if (lane.byGameRemaining[3] !== pinchBefore) totalCliffPinchDrift++;
           }
         }

@@ -131,7 +131,8 @@ function buildPlainCoachSentences(params: {
     const trimmed = rec.compGuardNote.trim();
     sentences.push(/[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`);
   }
-  if (rec.tags.includes("Comp Deny") && rec.reason) {
+  if (rec.banPlanReason) sentences.push(`Ban plan: ${rec.banPlanReason}.`);
+  if (!rec.banPlanReason && rec.tags.includes("Comp Deny") && rec.reason) {
     const trimmed = rec.reason.trim();
     sentences.push(/[.!?]$/.test(trimmed) ? `Comp Deny: ${trimmed}` : `Comp Deny: ${trimmed}.`);
   }
@@ -211,6 +212,8 @@ function buildPlainCoachSentences(params: {
 
     if (rec.fearlessBanNote) {
       sentences.push(rec.fearlessBanNote);
+    } else if (rec.banPlanReason) {
+      // The plan sentence already carries the player's record.
     } else if (denialCard && (denialCard.with_n ?? 0) >= 3 && (denialCard.with_wr ?? 0) >= 0.5) {
       const k = denialCard.with_k ?? 0;
       const n = denialCard.with_n ?? 0;
@@ -869,8 +872,12 @@ export const AiCallCard = memo(function AiCallCard({
               </h2>
               <span
                 title={`Single-turn softmax probability across all open champions (${(topRec.probability * 100).toFixed(1)}%) — recalculates live after every ban and pick.`}
-                className="shrink-0 font-mono text-[15px] font-bold text-[#CBD5E1] tabular-nums cursor-help"
+                data-testid="imitation-probability"
+                className={`shrink-0 font-mono text-[#CBD5E1] tabular-nums cursor-help ${
+                  isBanTurn && isOurTurn ? "text-[11px] font-medium" : "text-[15px] font-bold"
+                }`}
               >
+                {isBanTurn && isOurTurn ? "Teams like us usually ban · " : ""}
                 {Math.round(topRec.probability * 100)}%
               </span>
               <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden min-w-0">
@@ -1105,20 +1112,23 @@ export const AiCallCard = memo(function AiCallCard({
                   .slice(0, 5)
                   .map((s) => s.twoPly?.expectedDeltaPp)
                   .filter((v): v is number => v !== undefined);
-                const peerAvgEv =
-                  evPeers.length > 0 ? evPeers.reduce((a, b) => a + b, 0) / evPeers.length : 0;
                 const rawEv = topRec.twoPly.expectedDeltaPp;
-                const relVsAlt = rawEv - peerAvgEv;
-                const allPeersNeg = evPeers.length > 0 && evPeers.every((v) => v <= -0.1);
-                const isNegativeAbsolute = rawEv <= -0.1 && relVsAlt >= 0;
+                const isNegative = rawEv <= -0.05;
+                const negativeReason = !isNegative
+                  ? ""
+                  : rawEv >= Math.max(...evPeers)
+                    ? "No option gains here; this one costs least"
+                    : isBanTurn
+                      ? `Called for ${topRec.tags[0] ?? "the reason above"}, not for Win%`
+                      : "Called for fit and comp, not for Win%";
                 return (
                   <div
                     data-testid="two-ply-ev-chip"
                     title={twoPlyReply?.headline ?? `2-Ply Expectimax impact: ${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 font-mono text-[10.5px] tabular-nums max-w-full truncate ${
-                      rawEv >= 0.4 || (isNegativeAbsolute && relVsAlt >= 0.4)
+                      rawEv >= 0.4
                         ? "border-[#10B981]/35 bg-[#10B981]/12 text-[#A7F3D0]"
-                        : rawEv <= -0.4 && !isNegativeAbsolute && !isBanTurn
+                        : rawEv <= -0.4
                           ? "border-[#F43F5E]/35 bg-[#F43F5E]/12 text-[#FECDD3]"
                           : "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#E0F2FE]"
                     }`}
@@ -1127,12 +1137,12 @@ export const AiCallCard = memo(function AiCallCard({
                       2-Ply
                     </span>
                     <strong className="shrink-0 text-white">
-                      {(allPeersNeg && relVsAlt >= 0) || (!isBanTurn && isNegativeAbsolute)
-                        ? `+${relVsAlt.toFixed(1)}% vs alt`
-                        : `${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
+                      {`${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
                     </strong>
                     <span className="truncate font-sans text-[11px] text-[#CBD5E1]">
-                      {twoPlyReply
+                      {isNegative
+                        ? `· ${negativeReason}`
+                        : twoPlyReply
                         ? `· ${twoPlyReply.headline}`
                         : topRec.twoPly.worstReplyChamp
                           ? `· ${isBanTurn ? "Pivot" : "Reply"}: ${topRec.twoPly.worstReplySlotLabel} ${topRec.twoPly.worstReplyChamp}`
@@ -1402,18 +1412,7 @@ export const AiCallCard = memo(function AiCallCard({
                       {roleLabel(rec.role, locale)} · {probPct}%
                     </span>
                     {isOurTurn && rec.twoPly && (() => {
-                      const peerVals = orderedSuggestions
-                        .slice(0, 5)
-                        .map((s) => s.twoPly?.expectedDeltaPp)
-                        .filter((v): v is number => v !== undefined);
-                      const allNeg = peerVals.length > 0 && peerVals.every((v) => v <= -0.1);
-                      const avgV =
-                        peerVals.length > 0
-                          ? peerVals.reduce((a, b) => a + b, 0) / peerVals.length
-                          : 0;
-                      const displayVal = allNeg
-                        ? rec.twoPly.expectedDeltaPp - avgV
-                        : rec.twoPly.expectedDeltaPp;
+                      const displayVal = rec.twoPly.expectedDeltaPp;
                       return (
                         <span
                           className={`shrink-0 font-semibold ${

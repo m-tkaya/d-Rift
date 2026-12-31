@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Maximize2, X } from "lucide-react";
-import { getSummonersRiftMapUrl } from "@/lib/draft-engine";
+import { getSummonersRiftMapUrl, MIN_LANE_CALL_GAMES } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type { Locale, MapSide, ScenarioSlice, TeamMacroProfile } from "@/lib/types";
@@ -53,6 +53,7 @@ export function RiftMacroMap({
   season = 16,
   locale,
 }: RiftMacroMapProps) {
+  const seasonLabel = season === 15 ? "Season 15 · 2025 data" : "Season 16";
   const campStartLabel = season === 15 ? "1:30" : "0:55";
   const scuttleTimerLabel = season === 15 ? "3:30" : "2:55";
   const grubsTimerLabel = season === 15 ? "6:00" : "8:00";
@@ -102,7 +103,7 @@ export function RiftMacroMap({
   const computedPrimaryGank: "top" | "mid" | "bot" | null =
     overridePrimaryGank !== undefined
       ? overridePrimaryGank
-      : gankN >= 2
+      : gankN >= MIN_LANE_CALL_GAMES
         ? ([...(["top", "mid", "bot"] as const)]).sort((a, b) => gankShares[b] - gankShares[a])[0]
         : null;
 
@@ -766,7 +767,7 @@ export function RiftMacroMap({
           renderLayerTogglePills()
         ) : (
           <span className="font-mono text-[10px] text-[#94A3B8]">
-            {isRedPerspectiveSlice ? "Red Base (top-right)" : "Blue Base (bottom-left)"} · Season {season}
+            {isRedPerspectiveSlice ? "Red Base (top-right)" : "Blue Base (bottom-left)"} · {seasonLabel}
           </span>
         )}
         <button
@@ -890,7 +891,7 @@ export function RiftMacroMap({
                   )}
                 </h3>
                 <p className="font-mono text-[11px] text-[#64748B] mt-0.5">
-                  Season {season} ({campStartLabel} camps · {scuttleTimerLabel} Scuttle · {grubsTimerLabel} Grubs) · Click any objective pit, lane pill, or zone tab below
+                  {seasonLabel} ({campStartLabel} camps · {scuttleTimerLabel} Scuttle · {grubsTimerLabel} Grubs) · Click any objective pit, lane pill, or zone tab below
                 </p>
               </div>
               <button

@@ -8,6 +8,7 @@ import {
   auditProDraftReplay,
   autoFillBo5Series,
   build20TurnSchedule,
+  buildBanPlan,
   chooseContextualAiMove,
   classifyBo5SpendSaveDeny,
   computeDynamicBo5ReachProbs,
@@ -510,7 +511,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     const proMetaB = ["Gnar", "Xin Zhao", "Syndra", "Varus", "Rell"];
     const troll5Ad = ["Caitlyn", "Jinx", "Lucian", "Ezreal", "Varus"];
 
-    // Legal pro meta comps incur ZERO structuralGuard distortion
+    // Legal pro meta comps trigger no Coach Rule
     const cleanEdge = computeEloDeconfoundedDraftEdge({
       ourTeam: equalTeamA,
       oppTeam: equalTeamB,
@@ -524,11 +525,15 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       comfortSlider: 50,
       model,
     });
-    expect(cleanEdge.factorsPct.structuralGuard).toBe(0);
+    expect(cleanEdge.structuralRisk).toEqual({
+      ours: { level: "NONE", reasons: [] },
+      opp: { level: "NONE", reasons: [] },
+    });
+    expect(cleanEdge.coachRule.compGuardPct).toBe(0);
     expect(cleanEdge.compDiagnostics.ourProfile.earlyPower).toBeGreaterThan(0);
     expect(cleanEdge.compDiagnostics.oppProfile.tankiness).toBeGreaterThan(0);
 
-    // 5-AD off-role troll comp drops severely (< 32%) and remains strictly symmetric under side swap!
+    // 5-AD off-role comp: SEVERE Coach Rule drops the ranking score (< 32%); Win% stays learned-only; both symmetric.
     const trollFwd = computeEloDeconfoundedDraftEdge({
       ourTeam: equalTeamA,
       oppTeam: equalTeamB,
@@ -555,11 +560,14 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       comfortSlider: 50,
       model,
     });
-    expect(trollFwd.projectedProb).toBeLessThan(0.32);
-    expect(trollFwd.factorsPct.structuralGuard).toBeLessThan(-15);
+    expect(trollFwd.structuralRisk.ours.level).toBe("SEVERE");
+    expect(trollFwd.coachRule.rankProb).toBeLessThan(0.32);
+    expect(trollFwd.coachRule.compGuardPct).toBeLessThan(-15);
+    expect(trollFwd.projectedProb).toBeGreaterThan(trollFwd.coachRule.rankProb + 0.15);
     expect(trollFwd.compDiagnostics.ourProfile.offRoleChamps.length).toBeGreaterThanOrEqual(2);
     expect(Math.abs(trollFwd.projectedProb + trollRev.projectedProb - 1.0)).toBeLessThan(0.001);
-    expect(Math.abs(trollFwd.factorsPct.structuralGuard + trollRev.factorsPct.structuralGuard)).toBeLessThan(0.1);
+    expect(Math.abs(trollFwd.coachRule.compGuardPct + trollRev.coachRule.compGuardPct)).toBeLessThan(0.02);
+    expect(trollRev.structuralRisk.opp).toEqual(trollFwd.structuralRisk.ours);
 
     // V4.2 Pro Draft Order (1..10), Blind Pick WR, Role Pick Priority (1..5), and Team Avg Gold Curve
     expect(model.champions["Orianna"]?.avg_pick_slot).toBeGreaterThan(1);
@@ -1169,8 +1177,18 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     const dhoklaComfort = new Set(
       lyon.active_lineup.top.pool.filter((p) => p.games >= 3).map((p) => p.champion)
     );
-    const burnedByG4 = oppTopG123.filter((c) => dhoklaComfort.has(c)).length;
-    expect(burnedByG4).toBeGreaterThanOrEqual(2);
+    // A comfort pick is spent either because he plays it or because our ban plan takes it that game.
+    const goneByG4 = new Set(oppTopG123.filter((c) => dhoklaComfort.has(c)));
+    const burned = new Set<string>();
+    for (const gp of plans.slice(0, 3)) {
+      const bans = buildBanPlan({ ourTeam: c9, oppTeam: lyon, burned, gameNumber: gp.gameNumber, model }).bans;
+      for (const b of bans) {
+        expect(Object.values(gp.oppExpected)).not.toContain(b.champion);
+        if (dhoklaComfort.has(b.champion)) goneByG4.add(b.champion);
+      }
+      for (const c of [...Object.values(gp.ourPicks), ...Object.values(gp.oppExpected)]) if (c) burned.add(c);
+    }
+    expect(goneByG4.size).toBeGreaterThanOrEqual(2);
   });
 
   it("PrintableStageSheet ban pipeline guards our own comfort picks on our ban turn", () => {
@@ -1664,7 +1682,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     const rofsB = solve2026RoFsMinimax({ ourTeam: lyon, oppTeam: c9, gameNumber: 1, selector: "us", model, locale: "en" });
     expect(Math.abs(rofsA.terminalMatrix.blue_sp.ourWinProb + rofsB.terminalMatrix.red_fp.ourWinProb - 1.0)).toBeLessThan(0.001);
 
-    // Game 1 vs Game 4/5 RoFS Minimax differentiates Fearless pool health even when w.first_pick_order === 0
+    // Pick order has no learned weight, so no game may show an invented 1st/2nd Pick gap (Fearless depth included)
     const rofsG1 = solve2026RoFsMinimax({
       ourTeam: c9,
       oppTeam: lyon,
@@ -1685,7 +1703,12 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     });
     const g1SpDiff = rofsG1.terminalMatrix.blue_sp.ourWinProb - rofsG1.terminalMatrix.blue_fp.ourWinProb;
     const g5SpDiff = rofsG5.terminalMatrix.blue_sp.ourWinProb - rofsG5.terminalMatrix.blue_fp.ourWinProb;
-    expect(g5SpDiff).toBeGreaterThan(g1SpDiff);
+    expect(g1SpDiff).toBe(0);
+    expect(g5SpDiff).toBe(0);
+    expect(rofsG5.advice.secureChampion).not.toBeNull();
+    expect(["Rumble", "Gnar", "Renekton", "K'Sante", "Orianna", "Azir", "Vi", "Nocturne", "Varus", "Nautilus"]).not.toContain(
+      rofsG5.advice.secureChampion
+    );
     // Exact symmetry holds in Game 5 as well
     const rofsG5Opp = solve2026RoFsMinimax({
       ourTeam: lyon,
@@ -2178,7 +2201,9 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     const zeu5Fuego = buildOpponentBrief({ ourTeam: zeu5, oppTeam: fuego, model, teamsIndex, locale: "en" });
     const fuegoSide = zeu5Fuego.find((i) => i.kind === "side")!;
     expect(fuegoSide.detail.toLowerCase()).not.toContain("respecting");
-    expect(fuegoSide.detail).toContain("to lock in our strongest side/order edge");
+    // Side and order are separate: the edge belongs to the map side, pick order carries its own evidence line.
+    expect(fuegoSide.detail).toContain("map side carries");
+    expect(fuegoSide.detail).toContain("Pick order: no measurable win effect (52.3%, n=400)");
 
     // 3. C9 vs HLE: Card #4 must NOT say "Track Peanut bot-start (50%)" — splits 50/50 cleanly!
     const c9Hle = buildOpponentBrief({ ourTeam: c9, oppTeam: hle, model, teamsIndex, locale: "en" });
@@ -2186,7 +2211,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(hleMacro.headline).toContain("Scout Peanut Lv1 — splits starts 50/50");
     expect(hleMacro.headline.toLowerCase()).not.toContain("bot-start");
     expect(hleMacro.headline.toLowerCase()).not.toContain("top-start");
-    expect(hleMacro.detail).toContain("splits top/bot camp starts evenly");
+    expect(hleMacro.detail).toMatch(/^Jungle start: Red: 30\/63 top · Blue: \d+\/\d+ top · all: \d+\/\d+ \(\d+%\)\./);
 
     // 4. T1 vs Gen.G: Card #5 must NOT say "pool thins" when narrowest role still has >= 4 left in Game 5
     const t1Geng = buildOpponentBrief({ ourTeam: t1, oppTeam: geng, model, teamsIndex, locale: "en" });
@@ -2639,9 +2664,9 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(c9Vs100t).toHaveLength(5);
     const macro100t = c9Vs100t.find((i) => i.kind === "macro")!;
     expect(macro100t.headline.toLowerCase()).not.toContain("50/50");
-    expect(macro100t.headline).toContain("80%");
-    expect(macro100t.detail).toContain("21%");
-    expect(macro100t.detail).toContain("80%");
+    // The headline pulls each side toward the overall rate; the detail shows the raw counts.
+    expect(macro100t.headline).toMatch(/starts Red Buff on both sides \(\d+% Bot on Blue · \d+% Top on Red\)/);
+    expect(macro100t.detail).toContain("Red: 28/35 top · Blue: 7/33 top");
 
     for (const card of c9Vs100t) {
       expect(card.evidence.teamId).toBe(card.kind === "protect" ? c9.team_id : t100.team_id);
@@ -2672,8 +2697,9 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     });
     expect(macroBlue.mapSideConditioned).toBe("blue");
     expect(macroRed.mapSideConditioned).toBe("red");
-    expect(macroBlue.startTopProb).toBeLessThan(0.3);
-    expect(macroRed.startTopProb).toBeGreaterThan(0.75);
+    // 7/33 and 28/35, each with 15 games of the overall 35/68 mixed in.
+    expect(macroBlue.startTopProb).toBeCloseTo((7 + 15 * (35 / 68)) / 48, 2);
+    expect(macroRed.startTopProb).toBeCloseTo((28 + 15 * (35 / 68)) / 50, 2);
 
     // 8. Film Room teamName isolation (T1 returns 0 Cloud9 showcase rows) + blind/counter parity + i18n labels
     const showcaseRaw: { series: ShowcaseSeries[] } = JSON.parse(
@@ -2763,10 +2789,10 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(s16Macro.bullets.join(" ")).toContain("0:55 camps");
     expect(s16Macro.bullets.join(" ")).toContain("8:00 Voidgrubs");
 
-    // 3. buildSeason16Whiteboard matches Simpson side-split alert (never says "50/50 Split" on Team Liquid)
+    // 3. Team Liquid's 18/39 vs 12/18 is no real side split: the whiteboard says so and still shows both counts
     const tlWb = buildSeason16Whiteboard({ oppTeam: tl, oppLineup: tl.active_lineup, locale: "en" });
-    expect(tlWb[0].headline).toContain("Side-Split:");
-    expect(tlWb[0].headline).not.toContain("50/50");
+    expect(tlWb[0].headline).not.toContain("Side-Split:");
+    expect(tlWb[0].detail).toContain("Red: 12/18 top · Blue: 18/39 top");
 
     // 4. generateAutoStageRules never calls a 0% WR fallback "proven fallback" and never advises protecting <50% WR picks
     const rofs = solve2026RoFsMinimax({ ourTeam: c9, oppTeam: navi, gameNumber: 1, selector: "us", model, locale: "en" });
@@ -2875,7 +2901,8 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
           comfortSlider: 50,
           model,
         });
-        expect(edge.factorsPct.structuralGuard, `${sr.series_id} G${gm.game_number} must have 0pp structuralGuard`).toBe(0);
+        expect(edge.coachRule.compGuardPct, `${sr.series_id} G${gm.game_number} must trigger no Coach Rule`).toBe(0);
+        expect([edge.structuralRisk.ours.level, edge.structuralRisk.opp.level]).toEqual(["NONE", "NONE"]);
         checkedShowcaseComps += 2;
       }
     }
@@ -2901,8 +2928,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       extremeEdge.factorsPct.laneCounter +
       extremeEdge.factorsPct.laneGd14 +
       extremeEdge.factorsPct.compStructure +
-      extremeEdge.factorsPct.fearlessPoolHealth +
-      extremeEdge.factorsPct.structuralGuard;
+      extremeEdge.factorsPct.fearlessPoolHealth;
     expect(Math.abs(factorSum - extremeEdge.netDraftEdgePct)).toBeLessThan(0.08);
 
     // 3. K-03: Era-aware 4-term FISTA macro never flips 2025 NONGSHIM RED FORCE Blue Sejuani from Bot to Top!
@@ -3731,7 +3757,8 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(edge.compDiagnostics.ourProfile.apPct).toBe(0);
     expect(edge.compDiagnostics.midJungleSynergyLabel).not.toContain("High 2v2 River Priority");
     expect(edge.compDiagnostics.midJungleSynergyLabel).toContain("Off-Role Mid–Jungle");
-    expect(edge.projectedProb).toBeLessThan(0.25);
+    expect(edge.structuralRisk.ours.level).toBe("SEVERE");
+    expect(edge.coachRule.rankProb).toBeLessThan(0.25);
 
     const macro = computeLiveMacroPlanRead({
       ourTeam: c9,
@@ -3954,7 +3981,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       comfortSlider: 50,
       model,
     });
-    expect(flexEdge.factorsPct.structuralGuard).toBe(0);
+    expect(flexEdge.coachRule.compGuardPct).toBe(0);
 
     // 2. Omitting optional burnedFearless & comfortSlider never yields NaN and maintains exact symmetry
     const minimalEdgeA = computeEloDeconfoundedDraftEdge({
@@ -4041,7 +4068,10 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       model,
     });
     expect(twoPlyNoBurn[0].twoPly?.fearlessBurnRisk).not.toBe("save_alert");
-    expect(twoPlyNoBurn[0].twoPly?.fearlessRemainingComfort).toBe(lokiComfort.length - 1);
+    // Same count as every other screen: 3+ stage games, losing picks included.
+    expect(twoPlyNoBurn[0].twoPly?.fearlessRemainingComfort).toBe(
+      c9.active_lineup.mid.pool.filter((p) => p.games >= 3).length - 1
+    );
 
     // 2. Smooth monotonic comfortSlider across 0 -> 50 -> 79 -> 80 -> 100 for <5% presence comfort pick (zero cliff at 80!)
     const t1: TeamDossier = JSON.parse(
@@ -4369,12 +4399,15 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       oppPicks: oppStd,
       model,
     });
-    expect(proPoke.projectedProb).toBeGreaterThan(trollFullAd.projectedProb + 0.05);
-    expect(proProtectKog.projectedProb).toBeGreaterThan(trollFullAd.projectedProb + 0.05);
-    expect(trollFullAd.factorsPct.compStructure).toBeLessThanOrEqual(0);
-    expect(troll5Sup.factorsPct.compStructure).toBeLessThanOrEqual(0);
+    expect(proPoke.coachRule.rankProb).toBeGreaterThan(trollFullAd.coachRule.rankProb + 0.05);
+    expect(proProtectKog.coachRule.rankProb).toBeGreaterThan(trollFullAd.coachRule.rankProb + 0.05);
+    expect(trollFullAd.structuralRisk.ours.level).toBe("SEVERE");
+    expect(troll5Sup.structuralRisk.ours.level).toBe("SEVERE");
+    expect(trollFullAd.coachRule.compGuardPct).toBeLessThan(0);
+    expect(troll5Sup.coachRule.compGuardPct).toBeLessThan(0);
     // Karma MID (prior_role) must NOT get hit by off-role penalty!
-    expect(proProtectKog.factorsPct.structuralGuard).toBe(0);
+    expect(proProtectKog.coachRule.compGuardPct).toBe(0);
+    expect(proProtectKog.structuralRisk.ours.level).toBe("NONE");
 
     // F-10: G2 vs HLE Ezreal -> Aphelios single-pick swap must be smooth (delta <= 4.0pp, NOT -12.7pp cliff!)
     const g2 = allTeams.find((t) => t.team_name === "G2 Esports")!;

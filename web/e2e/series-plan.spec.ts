@@ -305,7 +305,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(bpPanel).toContainText(/Bo3 Series Odds & Game 1 Deep-Dive/i);
     await expect(bpPanel).toContainText("2–0:");
     await expect(bpPanel).toContainText("2–1:");
-    await expect(bpPanel).toContainText(/Predicted Phase-1 Bans \(G1\)/i);
+    await expect(bpPanel).toContainText(/Phase-1 Bans \(G1\)/i);
     await expect(bpPanel).toContainText(/Comp Story & Win Condition/i);
     await expect(bpPanel).toContainText(/C9 \(Blue\):/);
     await expect(bpPanel).toContainText(/LYON \(Red\):/);
@@ -326,7 +326,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await page.getByTestId("series-blueprint-tab-g3").click();
     await expect(bpPanel).toContainText(/Game 3 Deep-Dive/i);
     await expect(bpPanel).toContainText("20 picks burned (bans reset)");
-    await expect(bpPanel).toContainText(/Predicted Phase-1 Bans \(G3\)/i);
+    await expect(bpPanel).toContainText(/Phase-1 Bans \(G3\)/i);
     await expect(page.locator("main")).toContainText(/SAVE locked:/i);
 
     // 4. Open Game 1 MID inline picker -> shows explicit 'games' / '% P+B' and NEVER leaks Nasus into default MID

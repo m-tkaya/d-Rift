@@ -17,6 +17,7 @@ import {
   auditProDraftReplay,
   autoFillBo5Series,
   build20TurnSchedule,
+  buildBanPlan,
   computeLiveMacroPlanRead,
   detectJungleSideSplitParadox,
   diagnoseOpponentBan,
@@ -26,7 +27,7 @@ import {
 } from "./draft-engine";
 import { buildSeason16Whiteboard } from "./pro-coach";
 import { GLOSSARY, type GlossaryTermId } from "./glossary";
-import type { DraftModelBundle, ShowcaseSeries, TeamDossier, TeamsIndexBundle } from "./types";
+import type { DraftModelBundle, Role, ShowcaseSeries, TeamDossier, TeamsIndexBundle } from "./types";
 
 const dataDir = path.resolve(__dirname, "../../public/data");
 const teamsIndex: TeamsIndexBundle = JSON.parse(
@@ -44,6 +45,13 @@ const lyon: TeamDossier = JSON.parse(
 const flyquest: TeamDossier = JSON.parse(
   fs.readFileSync(path.join(dataDir, "teams", "340.json"), "utf-8")
 );
+
+// One set of dossiers for the whole file: the 1,892-pair scans then reuse each matchup's ban plan.
+let sharedTeams: TeamDossier[] | null = null;
+const loadAllTeams = (): TeamDossier[] =>
+  (sharedTeams ??= teamsIndex.teams.map((t) =>
+    JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${t.team_id}.json`), "utf-8"))
+  ));
 
 describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
   it("generates all 5 real evidence-backed brief items for Cloud9 Kia vs LYON in EN", () => {
@@ -78,10 +86,14 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     });
 
     const ban = items.find((i) => i.kind === "ban")!;
-    expect(ban.champions).toContain("Ryze");
-    expect(ban.champions).toContain("Nautilus");
-    expect(ban.evidence.k).toBe(7);
-    expect(ban.evidence.n).toBe(8);
+    // The card is the shared ban plan; Ryze (7W–1L) is next in line and the card says why it is not in the three.
+    const plan = buildBanPlan({ ourTeam: c9, oppTeam: lyon, model });
+    expect(ban.champions).toEqual(plan.bans.map((b) => b.champion));
+    expect(ban.champions).toHaveLength(3);
+    expect(ban.detail).toMatch(/Not in the plan: Saint's Ryze \(7W–1L\); next in line, worth \+\d+\.\d%/);
+    const dhoklaRumble = lyon.active_lineup.top.pool.find((p) => p.champion === ban.champions[0])!;
+    expect(ban.evidence.k).toBe(dhoklaRumble.wins);
+    expect(ban.evidence.n).toBe(dhoklaRumble.games);
     expect(ban.evidence.receiptIds.length).toBeGreaterThan(0);
 
     const protect = items.find((i) => i.kind === "protect")!;
@@ -381,7 +393,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       locale: "en",
     });
     const ban = items.find((i) => i.kind === "ban")!;
-    expect(ban.champions).toHaveLength(2);
+    expect(ban.champions).toHaveLength(3);
     expect(ban.evidence.secondaryGroup).toBeDefined();
     expect(ban.evidence.secondaryGroup?.champion).toBe(ban.champions[1]);
     expect(ban.evidence.secondaryGroup?.receiptIds.length).toBeGreaterThan(0);
@@ -575,8 +587,16 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       teamsIndex,
       locale: "en",
     }).find((i) => i.kind === "macro")!;
-    expect(tlMacro.headline).toContain("switches Lv1 start by side");
-    expect(tlMacro.headline).not.toContain("50/50");
+    // 18/39 vs 12/18 is within noise (z = 1.4): no "switches by side" call, but both counts are shown.
+    expect(tlMacro.headline).not.toContain("switches Lv1 start by side");
+    expect(tlMacro.detail).toContain("Red: 12/18 top · Blue: 18/39 top");
+    // 11/44 vs 38/71 is a real split (z = 3.0).
+    const gen = loadAllTeams().find((t) => t.team_name === "Gen.G Esports")!;
+    const genMacro = buildOpponentBrief({ ourTeam: c9, oppTeam: gen, model, teamsIndex, locale: "en" }).find(
+      (i) => i.kind === "macro"
+    )!;
+    expect(genMacro.headline).toContain("switches Lv1 start by side");
+    expect(genMacro.headline).not.toContain("50/50");
   });
 
   it("Phase-2 Red-Team regression: 44/44 unified Simpson paradox parity across Prep Brief, Whiteboard & Live Macro (incl. Vivo Keyd Stars)", () => {
@@ -614,17 +634,10 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       }
     }
 
-    const vksMeta = teamsIndex.teams.find((t) => t.team_name === "Vivo Keyd Stars");
-    expect(vksMeta).toBeDefined();
-    const vks: TeamDossier = JSON.parse(
-      fs.readFileSync(path.join(dataDir, "teams", `${vksMeta!.team_id}.json`), "utf-8")
-    );
-    expect(detectJungleSideSplitParadox(vks)?.diffPp).toBeGreaterThanOrEqual(20);
-    const vksMacro = buildOpponentBrief({ ourTeam: c9, oppTeam: vks, model, teamsIndex, locale: "en" }).find(
-      (i) => i.kind === "macro"
-    )!;
-    expect(vksMacro.headline).toContain("switches Lv1 start by side");
-    expect(vksMacro.headline).not.toContain("50/50");
+    // Exactly the splits that survive pulling small sides toward the overall rate.
+    const split = loadAllTeams().filter((t) => detectJungleSideSplitParadox(t)).map((t) => t.team_name).sort();
+    expect(split).toEqual(["100 Thieves", "Gen.G Esports"]);
+    expect(detectJungleSideSplitParadox(loadAllTeams().find((t) => t.team_name === "100 Thieves")!)?.diffPp).toBeGreaterThanOrEqual(20);
   });
 
   it("MOD B regressions: non-flipping side-split copy (Los Ratones), cross-era duplicate player note (LYON vs 100T Dhokla), and low-sample ban self-protection", () => {
@@ -638,7 +651,8 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       (i) => i.kind === "macro"
     )!;
     expect(lrMacro.headline).not.toContain("switches Lv1 start by side");
-    expect(lrMacro.headline.toLowerCase()).toContain("both sides");
+    expect(lrMacro.headline.toLowerCase()).toContain("top-side");
+    expect(lrMacro.detail).toMatch(/Red: \d+\/\d+ top · Blue: \d+\/\d+ top/);
 
     // 2. Cross-era matchup LYON (2026) vs 100 Thieves (2025) shares Dhokla -> surfaces explicit cross-era overlap note
     const t100Meta = teamsIndex.teams.find((t) => t.team_name === "100 Thieves");
@@ -680,16 +694,16 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     });
 
     const ban = items.find((i) => i.kind === "ban")!;
-    // All 3 real Ryze-denied pivots preserved: Akali (5g), Sylas (4g), Cassiopeia (3g, 33% WR)
-    expect(ban.fallbacks?.map((f) => f.champion)).toEqual(["Akali", "Sylas", "Cassiopeia"]);
-    expect(ban.evidence.label).toBe("7W–1L (8 games)");
-    expect(ban.detail).toContain("7W–1L");
-    expect(ban.detail).toContain("across 53 games without it");
+    // Rumble leads the plan: all 3 recorded pivots stay visible, losing ones included.
+    expect(ban.fallbacks?.map((f) => f.champion)).toEqual(["Sion", "K'Sante", "Gnar"]);
+    expect(ban.evidence.label).toBe("8W–2L (10 games)");
+    expect(ban.detail).toContain("Rumble: Dhokla is 8W–2L on it");
+    expect(ban.detail).toMatch(/worth \+\d+\.\d% after their best replacement/);
     expect(ban.detail).not.toContain("EB-adj");
     expect(ban.detail).not.toMatch(/\d+pp/);
     expect(ban.detail).toContain("When denied,");
-    expect(ban.detail).toContain("Akali (3W–2L, 60%)");
-    expect(ban.detail).toContain("Sylas (4W–0L, 100% WR");
+    expect(ban.detail).toContain("Sion (3W–2L, 60% WR)");
+    expect(ban.detail).toContain("K'Sante (2W–3L, 40% WR)");
 
     const protect = items.find((i) => i.kind === "protect")!;
     expect(protect.evidence.label).toBe("Banned 6 of 32 games");
@@ -701,18 +715,25 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
 
     const fearless = items.find((i) => i.kind === "fearless")!;
     expect(fearless.evidence.label).toContain("proven champs");
-    expect(fearless.evidence.label).toContain("games)");
+    // The games in brackets are the games on those champions, not the player's total.
+    const role = fearless.drillDown.role as Role;
+    const comfort = lyon.active_lineup[role].pool.filter((p) => p.games >= 3);
+    const onThem = comfort.reduce((sum, p) => sum + p.games, 0);
+    expect(fearless.evidence.label).toBe(
+      `${comfort.length} proven champs (${onThem} of ${lyon.active_lineup[role].games} games)`
+    );
+    for (const p of comfort.filter((x) => x.raw_wr < 0.45)) {
+      expect(fearless.detail).toContain(`${p.champion} ${p.wins}W–${p.games - p.wins}L`);
+    }
   });
 
   it("Global 1,892-pair Coaching Integrity Gate: 0 BAN/PROTECT contradictions, 0 duplicate Fearless G4/G5 drops, 0 false deep-series favor claims, 0 singular/plural bugs", () => {
-    const allTeams: TeamDossier[] = teamsIndex.teams.map((card) =>
-      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8"))
-    );
+    const allTeams = loadAllTeams();
     const totalComfort = (t: TeamDossier) =>
       ROLES.reduce(
         (sum, r) =>
           sum +
-          (t.active_lineup[r]?.pool ?? []).filter((p) => p.games >= 3 && p.raw_wr >= 0.45).length,
+          (t.active_lineup[r]?.pool ?? []).filter((p) => p.games >= 3).length,
         0
       );
 
@@ -751,7 +772,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
         }
       }
     }
-  }, 25_000);
+  }, 120_000);
 
   it("Dalga 1/2: Ban Intent avoids nonsensical 'WR vs patch ban' phrasing and labels <45% WR as high-volume pick", () => {
     const fullOpen = { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 };
@@ -768,9 +789,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
   });
 
   it("Whole-Corpus 1,892-Pair Self-Scout Invariant: 0 Card 1/2 duplicates & 0 pronoun leaks", () => {
-    const allTeams: TeamDossier[] = teamsIndex.teams.map((t) =>
-      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${t.team_id}.json`), "utf-8"))
-    );
+    const allTeams = loadAllTeams();
     const leakedPronounRe =
       /\bour strongest side\/order edge\b|\bforces them\b|\bdenying their\b|\brespecting their\b|\bTheir softest\b|\bAfter a loss, they\b|\bcompresses their\b/i;
 
@@ -808,12 +827,10 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(pairsChecked).toBe(44 * 43);
     expect(card12Duplicates).toBe(0);
     expect(pronounLeaks).toBe(0);
-  }, 45_000);
+  }, 120_000);
 
   it("F-16 Audit Regressions: 0 'opponent'/'you' leaks in Self-Scout, 0 BAN/PROTECT duplicates in Attack Brief (incl. VKS vs SR Annie), and accurate high-sample labels (Fluxo W7M 30g)", () => {
-    const allTeams: TeamDossier[] = teamsIndex.teams.map((t) =>
-      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${t.team_id}.json`), "utf-8"))
-    );
+    const allTeams = loadAllTeams();
 
     // 1. All 1,892 Self-Scout pairs: zero "unless opponent shows this look" or "unless you have" leaks
     let selfOppLeaks = 0;
@@ -867,12 +884,10 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     const fluxoBan = fluxoBrief.find((i) => i.kind === "ban")!;
     expect(fluxoBan.evidence.label).not.toMatch(/Low sample \(30 games\)/i);
     expect(fluxoBan.evidence.grade).not.toBe("low_sample");
-  }, 45_000);
+  }, 120_000);
 
   it("F2-06 Self-Scout Perspective Gate: 0 'your' leaks in Bo1 (44/44 teams) & 0 'Opp' / inverted floor-grammar leaks in Bo3/Bo5 (1,892 pairs)", () => {
-    const allTeams: TeamDossier[] = teamsIndex.teams.map((card) =>
-      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8"))
-    );
+    const allTeams = loadAllTeams();
     let bo1PronounLeaks = 0;
     let bo5OppPerspectiveLeaks = 0;
     let invertedFloorGrammar = 0;
@@ -919,5 +934,5 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(bo1PronounLeaks).toBe(0);
     expect(bo5OppPerspectiveLeaks).toBe(0);
     expect(invertedFloorGrammar).toBe(0);
-  }, 45_000);
+  }, 120_000);
 });

@@ -6,6 +6,7 @@ import { ChampAvatar } from "../ChampAvatar";
 import { advise2026FirstSelection } from "@/lib/draft-engine";
 import { fmtGameShort, roleLabel, t } from "@/lib/i18n";
 import { solve2026RoFsMinimax } from "@/lib/pro-coach";
+import { isComfortPoolEntry } from "@/lib/player-data";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type {
   DraftModelBundle,
@@ -97,15 +98,14 @@ export function BetweenGameModal({
     gameNumber >= maxGames;
 
   // 60-Second Between-Game Fearless Burn Impact: spot which enemy lane just hit a pinch cliff
-  // and which of our lanes needs protection entering Game k+1 (strictly winning >=45% WR comfort picks).
+  // and which of our lanes needs protection entering Game k+1.
   const burnAdaptation = useMemo(() => {
     const newThisGame = new Set<string>([...ourPicksThisGame, ...oppPicksThisGame]);
     const evalLineup = (lineup: Record<Role, PlayerProfile>) => {
       const rows = MODAL_ROLES.map((r) => {
         const pl = lineup[r];
         const rawPool = pl?.pool ?? [];
-        const winningComfort = rawPool.filter((p) => p.games >= 3 && p.raw_wr >= 0.45);
-        const comfort = winningComfort.length > 0 ? winningComfort : rawPool.filter((p) => p.games >= 3);
+        const comfort = rawPool.filter(isComfortPoolEntry);
         const remaining = [...comfort]
           .filter((p) => !nextBurnedSet.has(p.champion))
           .sort((a, b) => b.raw_wr - a.raw_wr || b.games - a.games);
@@ -166,9 +166,10 @@ export function BetweenGameModal({
         gameNumber: nextGameNumber,
         selector: ourWon ? "opp" : "us",
         model,
+        empirical2026,
         locale,
       }),
-    [ourTeam, oppTeam, ourLineup, oppLineup, nextBurnedSet, nextGameNumber, ourWon, model, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, nextBurnedSet, nextGameNumber, ourWon, model, empirical2026, locale]
   );
 
   // Sync smart default side/order from 2-Stage RoFS Minimax Solver whenever winner/modal changes

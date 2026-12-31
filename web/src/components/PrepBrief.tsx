@@ -233,7 +233,7 @@ export function PrepBrief({
     const candidates: Array<{ label: string; tag: string; a?: string; b?: string }> = [
       { label: "Cloud9 Kia vs LYON", tag: "LCS", a: findId("Cloud9"), b: findId("LYON") },
       { label: "Cloud9 Kia vs FlyQuest", tag: "LCS", a: findId("Cloud9"), b: findId("FlyQuest") },
-      { label: "T1 vs Gen.G", tag: "LCK", a: findId("T1"), b: findId("Gen.G") },
+      { label: "Cloud9 Kia vs Team Liquid Alienware", tag: "LCS", a: findId("Cloud9"), b: findId("Team Liquid") },
       { label: "G2 Esports vs Karmine Corp", tag: "LEC", a: findId("G2 Esports"), b: findId("Karmine") },
     ];
     return candidates.filter((c): c is { label: string; tag: string; a: string; b: string } => Boolean(c.a && c.b));
@@ -756,7 +756,7 @@ export function PrepBrief({
                         </span>
                         {!isBo1SingleGameRow && item.champions.length > 0 && (
                           <div className="flex items-center gap-1">
-                            {item.champions.slice(0, 2).map((champ) => {
+                            {item.champions.slice(0, item.kind === "ban" ? 3 : 2).map((champ) => {
                               const avatarTeamId =
                                 item.evidence.teamId ??
                                 (item.kind === "protect" ? briefOurTeam.team_id : briefOppTeam.team_id);
@@ -1002,7 +1002,8 @@ export function PrepBrief({
                 </h2>
               </div>
               <p className="text-[10.5px] text-[#667085]">
-                Official x/y jungle pathing &amp; early kills ({macroFocusTeam.macro.games} GRID games)
+                Official x/y jungle pathing &amp; early kills ({macroFocusTeam.macro.games} GRID games ·{" "}
+                {macroFocusTeam.has_2026 === false ? "Season 15 · 2025 data" : "Season 16 · 2026 data"})
               </p>
             </div>
             <button
@@ -1024,6 +1025,7 @@ export function PrepBrief({
             <RiftMacroMap
               teamName={macroFocusTeam.team_name}
               macro={macroFocusTeam.macro}
+              season={macroFocusTeam.has_2026 === false ? 15 : 16}
               locale={locale}
               compact
               hideZoneCard

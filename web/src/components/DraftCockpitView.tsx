@@ -51,6 +51,7 @@ const ScenarioBranchDrawer = dynamic(
   { ssr: false }
 );
 import { computeLiveFearlessPressure } from "@/lib/brief-engine";
+import { pickOrderEvidence } from "@/lib/coach/side-advice";
 import {
   getRelevantCoachNotes,
   type CoachNote,
@@ -103,6 +104,7 @@ import {
   chooseContextualAiMove,
   computeEloDeconfoundedDraftEdge,
   computeLiveMacroPlanRead,
+  MIN_LANE_CALL_GAMES,
   detectDuoLockThreats,
   diagnoseOpponentBan,
   recommendSlotActions,
@@ -2393,8 +2395,9 @@ export function DraftCockpitView({
       } else if ((cm.engage ?? 0) >= 2.5) {
         tags.push("+Engage");
       }
-      if (deltaPct <= -3.0 && isOurTurn && primaryRoleOpen) {
-        tags.unshift("Off-role / Comp risk");
+      const nextRisk = isOurTurn ? nextEdge.structuralRisk.ours : nextEdge.structuralRisk.opp;
+      if (nextRisk.level !== "NONE" && primaryRoleOpen) {
+        tags.unshift(`${nextRisk.level} comp risk`);
       }
       if (!primaryRoleOpen && !isOurTurn) {
         return {
@@ -2492,6 +2495,7 @@ export function DraftCockpitView({
         }
         burnedFearless={burnedFearless}
         draftEdge={draftEdge}
+        pickOrderNote={pickOrderEvidence(model, empirical2026)}
         oppNextSlot={nextOppSlot}
         oppNextMoves={oppNextPreview}
         ourPressure={ourPressure}
@@ -3757,10 +3761,10 @@ export function DraftCockpitView({
             : liveMacro.primaryGankLane;
         const gankLaneLabel = effectiveGankLane
           ? roleLabel(effectiveGankLane, locale)
-          : topStartPct >= 55
-            ? "BOT"
-            : "TOP";
-        const wardAction = resolveWardCall(era, effectiveGankLane, topStartPct);
+          : null;
+        const startN = oppTeam.macro.jungle_start_top.n;
+        const wardAction = resolveWardCall(era, effectiveGankLane, startN >= MIN_LANE_CALL_GAMES ? topStartPct : null);
+        const gankTail = gankLaneLabel ? `1st ${gankLaneLabel}` : "no gank call";
         const isLockedJgl = Boolean(liveMacro.conditionedOnJungler);
         const hasAnyPicks = ourPicks.length + oppPicks.length > 0;
         const hasLiveBoard = liveMapPressure.ready;
@@ -3950,7 +3954,7 @@ export function DraftCockpitView({
                         <p className="text-[11px] text-[#667085]">
                           {ourMapSide === "blue" ? "Blue Side" : "Red Side"} ·{" "}
                           {ourIsFirstPick ? "1st Pick (FP1)" : "2nd Pick (SP5 Counter)"} · Elo{" "}
-                          {Math.round(ourTeam.elo)} vs {Math.round(oppTeam.elo)}.
+                          {Math.round(ourTeam.elo)} vs {Math.round(oppTeam.elo)}. {pickOrderEvidence(model, empirical2026)}.
                         </p>
                       </div>
                       <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3 space-y-1">
@@ -3969,7 +3973,7 @@ export function DraftCockpitView({
                           Opp Opening Macro Tell
                         </div>
                         <div className="text-[13px] font-bold text-[#0B0F17]">
-                          {oppJglName}: {topStartPct}% Top → 1st {gankLaneLabel}
+                          {oppJglName}: {topStartPct}% Top → {gankTail}
                         </div>
                         <button
                           type="button"
@@ -4080,7 +4084,7 @@ export function DraftCockpitView({
                         <span>Live Macro</span>
                       </span>
                       <span className="font-semibold text-[#0B0F17]">
-                        {oppJglName} {topStartPct}% Top → 1st {gankLaneLabel}
+                        {oppJglName} {topStartPct}% Top → {gankTail}
                         {isLockedJgl ? ` (${liveMacro.conditionedOnJungler})` : ""}
                       </span>
                       <span className="rounded-md border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-mono text-[10px] font-bold text-[#0369A1]">
@@ -4111,7 +4115,7 @@ export function DraftCockpitView({
                         </span>
                       </div>
                       <div className="text-[12.5px] font-bold text-[#0B0F17]">
-                        {oppJglName}: {topStartPct}% Top → 1st {gankLaneLabel}
+                        {oppJglName}: {topStartPct}% Top → {gankTail}
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-[#E4E7EC] overflow-hidden relative">
                         <span className="absolute left-1/2 top-0 bottom-0 w-px bg-[#0B0F17]/25" />
@@ -4478,6 +4482,7 @@ export function DraftCockpitView({
                     draftEdge={draftEdge}
                     liveMacro={liveMacro}
                     fsAdvice={fsAdvice}
+                    empirical2026={empirical2026}
                     duoThreats={duoThreats}
                     oppBanDiagnoses={oppBanDiagnoses}
                     oppRoleRes={oppRoleRes}

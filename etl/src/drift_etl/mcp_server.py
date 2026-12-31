@@ -433,7 +433,8 @@ class DRiftMcpServer:
                 "name": "evaluate_draft_outcome",
                 "description": (
                     "Evaluate the symmetric 15-feature Elo-deconfounded pre-game + live draft win projection "
-                    "and B=24 series-block bootstrap 90% confidence interval (P(A,B)+P(B,A)=1.0000)."
+                    "and B=24 series-block bootstrap 90% confidence interval (P(A,B)+P(B,A)=1.0000). Win% uses learned weights only; "
+                    "structural_risk and coach_rule_comp_guard_pp are a separate hand-set coach rule."
                 ),
                 "inputSchema": {
                     "type": "object",
@@ -1865,9 +1866,10 @@ class DRiftMcpServer:
 
         def _comp_struct_and_guard(
             picks: list[str], rm: dict[str, str], doc: dict[str, Any], enemy_picks: list[str]
-        ) -> tuple[float, float, bool]:
+        ) -> tuple[float, float, bool, dict[str, Any]]:
             if not picks:
-                return 0.0, 0.0, False
+                return 0.0, 0.0, False, {"level": "NONE", "reasons": []}
+            reasons: list[str] = []
             c2r = {ch: rl for rl, ch in rm.items()}
             ad_w = ap_w = 0.0
             ad_raw = ap_raw = mix_raw = 0
@@ -1943,6 +1945,7 @@ class DRiftMcpServer:
                 pool = (al.get(rl) or {}).get("pool") or []
                 pg = next((int(pe.get("games", 0)) for pe in pool if pe.get("champion") == ch), 0)
                 if pg == 0 and rp < 0.015 and rl not in prior_roles:
+                    reasons.append(f"{ch} off-role {rl}")
                     is_jgl = rl == "jungle"
                     if rp < 0.005:
                         off_logit += -0.45 if is_jgl else -0.32
@@ -1970,23 +1973,32 @@ class DRiftMcpServer:
                 )
                 if true_carries == 0:
                     ext_logit -= 0.42
+                    reasons.append("no primary carry")
                 elif is_mono_ad:
                     ext_logit -= 0.34 + (0.12 if enemy_tanks >= 2 else 0.0)
+                    reasons.append("no AP damage")
                 elif is_mono_ap:
                     ext_logit -= 0.34 + (0.08 if enemy_tanks >= 2 else 0.0)
+                    reasons.append("no AD damage")
                 if front == 0 and not is_pro_poke:
                     ext_logit -= 0.32
+                    reasons.append("no frontline")
                 elif n >= 5 and (is_mono_ad or is_mono_ap) and true_tanks == 0 and front <= 2 and max_front <= 1:
                     ext_logit -= 0.24
+                    reasons.append("no real tank")
                 if eng <= 1 and not is_pro_poke:
                     ext_logit -= 0.12
+                    reasons.append("almost no engage")
 
-            return comp_score, off_logit + ext_logit, (ext_logit <= -0.34 or off_logit <= -0.64)
+            severe = ext_logit <= -0.34 or off_logit <= -0.64
+            level = "SEVERE" if severe else "HIGH" if off_logit + ext_logit <= -0.2 else "NONE"
+            risk = {"level": level, "reasons": reasons if level != "NONE" else []}
+            return comp_score, off_logit + ext_logit, severe, risk
 
         our_c, our_stress = _comfort_and_stress(our_rm, our)
         opp_c, opp_stress = _comfort_and_stress(opp_rm, opp)
-        our_comp_s, our_guard, our_broken = _comp_struct_and_guard(our_picks, our_rm, our, opp_picks)
-        opp_comp_s, opp_guard, opp_broken = _comp_struct_and_guard(opp_picks, opp_rm, opp, our_picks)
+        our_comp_s, our_guard, our_broken, our_risk = _comp_struct_and_guard(our_picks, our_rm, our, opp_picks)
+        opp_comp_s, opp_guard, opp_broken, opp_risk = _comp_struct_and_guard(opp_picks, opp_rm, opp, our_picks)
 
         comfort_diff = our_c - opp_c
         syn_diff = _duo_syn(our_picks) - _duo_syn(opp_picks)
@@ -1994,15 +2006,19 @@ class DRiftMcpServer:
         pool_diff = our_stress - opp_stress
         our_tempo_raw = _tempo_harmony(our_picks)
         opp_tempo_raw = _tempo_harmony(opp_picks)
-        tempo_diff = (min(0.0, our_tempo_raw) if our_broken else our_tempo_raw) - (
+        # Win% uses the raw feature the model was trained on; the clamp belongs to the Coach Rule only.
+        tempo_diff = our_tempo_raw - opp_tempo_raw
+        rule_tempo_diff = (min(0.0, our_tempo_raw) if our_broken else our_tempo_raw) - (
             min(0.0, opp_tempo_raw) if opp_broken else opp_tempo_raw
         )
         if our_broken and not opp_broken:
-            tempo_diff = min(0.0, tempo_diff)
+            rule_tempo_diff = min(0.0, rule_tempo_diff)
         elif not our_broken and opp_broken:
-            tempo_diff = max(0.0, tempo_diff)
+            rule_tempo_diff = max(0.0, rule_tempo_diff)
         resid_diff = _champ_resid(our_picks) - _champ_resid(opp_picks)
-        guard_diff = our_guard - opp_guard
+        coach_rule_logit = (
+            our_guard - opp_guard + float(w.get("comp_tempo_harmony", 0.0)) * (rule_tempo_diff - tempo_diff)
+        )
 
         base_z_raw = (
             st["strength_logit"]
@@ -2020,11 +2036,11 @@ class DRiftMcpServer:
             + float(w.get("fearless_pool_health", 0.0)) * pool_diff
             + float(w.get("comp_tempo_harmony", 0.0)) * tempo_diff
             + float(w.get("champ_elo_resid", 0.0)) * resid_diff
-            + guard_diff
         )
         tot_z = max(-3.0, min(3.0, base_z_raw + draft_z))
         pregame_p = 1.0 / (1.0 + math.exp(-base_z))
         proj_p = 1.0 / (1.0 + math.exp(-tot_z))
+        rank_p = 1.0 / (1.0 + math.exp(-max(-3.0, min(3.0, base_z_raw + draft_z + coach_rule_logit))))
 
         ci90: list[float] = [round(max(0.05, proj_p - 0.04), 4), round(min(0.95, proj_p + 0.04), 4)]
         boot = mdl.get("outcome_bootstrap") or {}
@@ -2058,7 +2074,7 @@ class DRiftMcpServer:
                             -3.0,
                             min(
                                 3.0,
-                                guard_diff + sum(float(wr[i]) * x_vec[i] for i in range(len(x_vec))),
+                                sum(float(wr[i]) * x_vec[i] for i in range(len(x_vec))),
                             ),
                         )
                     )
@@ -2089,6 +2105,12 @@ class DRiftMcpServer:
             "projected_win_prob": round(proj_p, 4),
             "net_draft_edge_pp": round((proj_p - pregame_p) * 100.0, 2),
             "bootstrap_b24_ci90": ci90,
+            "structural_risk": {
+                "ours": our_risk,
+                "opponent": opp_risk,
+                "basis": "Coach Rule (hand-set, not learned; excluded from projected_win_prob)",
+            },
+            "coach_rule_comp_guard_pp": round((rank_p - proj_p) * 100.0, 2),
             "symmetry_guaranteed": True,
         }
 

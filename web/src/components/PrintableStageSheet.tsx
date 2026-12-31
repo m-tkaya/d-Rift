@@ -14,9 +14,10 @@ import type {
   DuoLockThreat,
   FirstSelectionRecommendation,
 } from "@/lib/draft-engine";
-import { ROLES } from "@/lib/draft-engine";
+import { buildBanPlan, ROLES } from "@/lib/draft-engine";
 import { roleLabel } from "@/lib/i18n";
 import type {
+  DraftModelBundle,
   FearlessBurnRecord,
   Locale,
   MapSide,
@@ -51,6 +52,7 @@ interface PrintableStageSheetProps {
   scrimIntel?: ScrimIntelEntry[];
   stageRules?: StageRule[];
   winCondition?: CompWinConditionRead;
+  model: DraftModelBundle;
   locale: Locale;
 }
 
@@ -58,6 +60,7 @@ interface PrintableStageSheetProps {
  * Riot-Compliant 1-Page Printable A4/Letter Stage Reference Sheet (synced with StageWhiteboardModal's RoFS Minimax).
  */
 export function PrintableStageSheet({
+  model,
   ourTeam,
   oppTeam,
   ourLineup,
@@ -102,14 +105,23 @@ export function PrintableStageSheet({
       .map((p) => p.player_name)
   );
   const filteredHowToWin = oppTeam.how_to_win
-    .filter((c) => activeOppNames.has(c.player_name))
+    .filter((c) => c.type !== "priority_denial" && activeOppNames.has(c.player_name))
     .sort((a, b) => {
       const aBurn = a.champion && burnedSet.has(a.champion) ? 1 : 0;
       const bBurn = b.champion && burnedSet.has(b.champion) ? 1 : 0;
       return aBurn - bBurn;
     });
   // Never leak benched/swapped-out starters onto the printed stage sheet
-  const printedHowToWin = filteredHowToWin.slice(0, 3);
+  const printedHowToWin = filteredHowToWin.slice(0, 1);
+  const banPlan = buildBanPlan({
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    burned: burnedSet,
+    gameNumber,
+    model,
+  }).bans;
 
   const activeOurNames = new Set(
     Object.values(ourLineup)
@@ -125,9 +137,6 @@ export function PrintableStageSheet({
       return b.ban_against_rate - a.ban_against_rate;
     })
     .slice(0, 3);
-  const liveProtectChamps = new Set(
-    printedProtects.filter((p) => !burnedSet.has(p.champion)).map((p) => p.champion)
-  );
 
   const printedRules = stageRules.slice(0, 3);
   const printedScrim = scrimIntel.slice(0, 3);
@@ -161,44 +170,23 @@ export function PrintableStageSheet({
       <div className="grid grid-cols-2 gap-2 break-inside-avoid">
         <div className="border border-black p-1.5 break-inside-avoid">
           <h2 className="font-bold uppercase text-[10px] border-b border-black pb-0.5 mb-1">
-            1. Priority Denials & Pinch Plan vs {oppTeam.team_name}
+            1. Ban Plan & Pinch vs {oppTeam.team_name}
           </h2>
-          {printedHowToWin.length > 0 ? (
+          {banPlan.length + printedHowToWin.length > 0 ? (
             <ul className="list-disc pl-3.5 space-y-0.5">
-              {printedHowToWin.map((c, i) => {
-                const isBurned = Boolean(c.champion && burnedSet.has(c.champion));
-                const isContestedOwnProtect = Boolean(c.champion && liveProtectChamps.has(c.champion));
-                const activeFallback = c.when_burned_fallbacks?.find(
-                  (fb) => !burnedSet.has(fb.champion)
-                );
-                return (
-                <li key={i} className={isBurned ? "line-through text-gray-500" : undefined}>
-                  {c.type === "priority_denial" ? (
-                    <>
-                      <strong>
-                        {isContestedOwnProtect ? "Contested (FP1 / Flex)" : "Deny"} {c.champion} ({c.player_name})
-                      </strong>
-                      {isBurned && <span className="font-mono font-bold"> [BURNED]</span>}
-                      : {Math.round((c.with_wr ?? 0) * 100)}% WR ({c.with_k}/{c.with_n} games), −
-                      {Math.round((c.wr_drop_when_denied ?? 0) * 100)} pts.
-                      {activeFallback && (
-                        <span>
-                          {" "}
-                          [Fallback: {activeFallback.champion}]
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <strong>
-                        Pinch {c.player_name} ({roleLabel(c.role, locale)})
-                      </strong>
-                      : {c.comfort_count_ge3} comfort picks ({c.key_champions?.slice(0, 3).join(", ")}).
-                    </>
-                  )}
+              {banPlan.map((b) => (
+                <li key={b.champion}>
+                  <strong>Ban {b.champion}</strong>: {b.why}.
                 </li>
-                );
-              })}
+              ))}
+              {printedHowToWin.map((c) => (
+                <li key={`${c.type}-${c.player_name}`}>
+                  <strong>
+                    Pinch {c.player_name} ({roleLabel(c.role, locale)})
+                  </strong>
+                  : {c.comfort_count_ge3} comfort picks ({c.key_champions?.slice(0, 3).join(", ")}).
+                </li>
+              ))}
             </ul>
           ) : (
             <div className="text-[9.5px] text-gray-700">
@@ -341,7 +329,7 @@ export function PrintableStageSheet({
                     {rofsMinimax.recommended.choiceLabel} (
                     {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% Worst-Case Win%) —{" "}
                     {rofsMinimax.recommended.oppCounterLabel} →{" "}
-                    {rofsMinimax.recommended.resultingCellLabel}
+                    {rofsMinimax.recommended.resultingCellLabel}. {rofsMinimax.advice.orderAction}.
                   </>
                 ) : fsAdvice ? (
                   <>

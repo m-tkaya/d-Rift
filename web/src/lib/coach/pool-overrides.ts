@@ -26,6 +26,7 @@ type PoolTierOverrideMap,
 type ScrimIntelEntry,
 type ScrimThreatLevel,
 } from "./shared";
+import { isComfortPoolEntry } from "../player-data";
 
 // ============================================================================
 // 1. LOCAL SCRIM / POCKET-PICK INTEL OVERRIDE ($0 runtime, localStorage-backed)
@@ -770,20 +771,7 @@ export function mergePracticePoolIntoLineup(
 // PERSISTED ROSTER SWAPS (SUB / 220+ PRO TRANSFER / CUSTOM), LANE H2H & STRESS DELTA
 // ============================================================================
 
-export const COMFORT_MIN_STAGE_GAMES = 3;
-
-/**
- * Single Source of Truth for stage-comfort pool membership across Prep, Plan, Practice,
- * Vulnerability Radar, Draft roster cards, Draft grid filters, and PlayerPoolDrawer.
- */
-export function isComfortPoolEntry(entry: { games: number }): boolean {
-  return entry.games >= COMFORT_MIN_STAGE_GAMES;
-}
-
-export function countPlayerComfortPicks(pl: PlayerProfile | undefined): number {
-  if (!pl?.pool) return 0;
-  return pl.pool.filter(isComfortPoolEntry).length;
-}
+export { COMFORT_MIN_STAGE_GAMES, countPlayerComfortPicks, isComfortPoolEntry } from "../player-data";
 
 export type PlayerChampOverrideState = "data" | "core" | "scrim" | "veto";
 export type ActivePlayerChampOverride = Exclude<PlayerChampOverrideState, "data">;

@@ -21,5 +21,6 @@ Every AI coding agent (Antigravity, JetBrains Junie, JetBrains Air, or any subag
 1. **Immutable Specification:** `docs/REQUIREMENTS.md` (v3.1) is the single source of truth for all `COMP-*`, `FR-*`, and `NFR-*` items.
 2. **No Silent Weakening:** An agent MUST NEVER delete, relax, mock, stub, mark `skip`/`xfail`, or weaken any requirement in `docs/REQUIREMENTS.md`, any test assertion, or any check in `scripts/verify_compliance.py` without explicit written user approval.
 3. **Zero Fabricated Numbers:** Every metric, tell, coach DNA trait, pool depth, and backtest figure MUST be computed by `etl/` from real GRID data with sample size `k/n` and Wilson/Bayesian uncertainty handling.
+   - Win% and its 90% band use learned weights only. Hand-set coach rules (`Structural Risk`, `Comp Guard`) are labelled as rules and may order suggestions, never move Win%.
 4. **Anti-AI-Slop UI Mandate:** NEVER use generic purple/neon SaaS gradients, glassmorphism cards, marketing landing hero banners, or emoji-stuffed pills. Build a high-density, broadcast/pit-wall tactical instrument (`Operate` craft: hairline `1px` architectural grids, matte obsidian/slate surfaces, functional color encoding only, monospace `tabular-nums` on every metric).
 5. **Mandatory Gate Check:** Run `python scripts/verify_compliance.py` before marking any milestone complete and confirm **0 errors**.

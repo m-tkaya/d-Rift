@@ -331,7 +331,9 @@ describe("Workstreams 1–4 Unit Verification", () => {
       ourIsFirstPick: true,
       model,
     });
-    expect(edgeFullAd.projectedProb).toBeLessThan(edgeBalanced.projectedProb);
+    expect(edgeFullAd.structuralRisk.ours.level).toBe("SEVERE");
+    expect(edgeBalanced.structuralRisk.ours.level).toBe("NONE");
+    expect(edgeFullAd.coachRule.rankProb).toBeLessThan(edgeBalanced.coachRule.rankProb);
   });
 
   it("enforces strict Bo1 / Bo3 / Bo5 format coherence in Prep Brief copy and primary drill-downs", () => {

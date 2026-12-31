@@ -20,6 +20,7 @@ SeriesFormat,
 TeamDossier
 } from "../types";
 
+import { buildBanPlan } from "./ban-plan";
 import { computeEloDeconfoundedDraftEdge } from "./comp-audit";
 import {
 HIGH_MOBILITY_THREATS_WEB,
@@ -453,6 +454,83 @@ function pickBestMultiObjectiveBo5Candidate(params: {
  * interleaves games chronologically so neither side pre-steals all 5 games' meta before Game 1,
  * and never assigns unproven off-role picks (`role_probs[role] < 0.35`).
  */
+/** Re-plans both sides' picks around our ban plan: nobody plays a champion we ban. */
+function planPicksAroundBans(params: {
+  plans: Bo5GamePlan[];
+  ourTeam: TeamDossier | undefined;
+  oppTeam: TeamDossier | undefined;
+  ourLineup?: Record<Role, PlayerProfile>;
+  oppLineup?: Record<Role, PlayerProfile>;
+  model: DraftModelBundle;
+}): void {
+  const { plans, ourTeam, oppTeam, ourLineup, oppLineup, model } = params;
+  if (!ourTeam || !oppTeam) return;
+  const used = new Set(
+    plans.flatMap((gp) => [...Object.values(gp.ourPicks), ...Object.values(gp.oppExpected)]).filter(Boolean) as string[]
+  );
+  const lintCount = () =>
+    lintBo5Series(plans, ourTeam, oppTeam, model, "en", ourLineup).length;
+  const burned = new Set<string>();
+  for (const gp of plans) {
+    const banned = new Set(
+      buildBanPlan({ ourTeam, oppTeam, ourLineup, oppLineup, burned, gameNumber: gp.gameNumber, model }).bans.map(
+        (b) => b.champion
+      )
+    );
+    for (const ours of [true, false]) {
+      const picks = ours ? gp.ourPicks : gp.oppExpected;
+      const team = ours ? ourTeam : oppTeam;
+      const lineup = ours ? ourLineup : oppLineup;
+      for (const r of ROLES) {
+        const planned = picks[r];
+        if (!planned || !banned.has(planned)) continue;
+        const issuesBefore = ours ? lintCount() : 0;
+        const allyMap = { ...picks };
+        delete allyMap[r];
+        const avoidSet = new Set([...used, ...banned]);
+        const hasTank = Object.values(allyMap).some((c) => c && isTruePrimaryTank(model.champions[c]));
+        const poolGames = new Map(
+          ((lineup ?? team.active_lineup)[r]?.pool ?? []).map((p) => [p.champion, p.games])
+        );
+        const tank =
+          !hasTank && isTruePrimaryTank(model.champions[planned])
+            ? Object.values(model.champions)
+                .filter(
+                  (c) => !avoidSet.has(c.name) && isTruePrimaryTank(c) && (c.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN
+                )
+                .sort(
+                  (a, b) =>
+                    (poolGames.get(b.name) ?? 0) - (poolGames.get(a.name) ?? 0) || b.patch_presence - a.patch_presence
+                )[0]?.name
+            : undefined;
+        const next =
+          tank ??
+          pickBestMultiObjectiveBo5Candidate({
+            role: r,
+            allyMap,
+            enemyMap: ours ? gp.oppExpected : gp.ourPicks,
+            team,
+            lineup,
+            oppTeam: ours ? oppTeam : ourTeam,
+            avoidSet,
+            avoidBanRisk: ours,
+            model,
+          });
+        if (!next) continue;
+        picks[r] = next;
+        if (ours && lintCount() > issuesBefore) {
+          // The swap would hurt our comp: keep the pick. Plan and Draft then move the ban down instead.
+          picks[r] = planned;
+          continue;
+        }
+        used.delete(planned);
+        used.add(next);
+      }
+    }
+    for (const c of [...Object.values(gp.ourPicks), ...Object.values(gp.oppExpected)]) if (c) burned.add(c);
+  }
+}
+
 export function autoFillBo5Series(
   strategy: "comfort_first" | "save_comfort_g45",
   ourTeam: TeamDossier | undefined,
@@ -460,7 +538,9 @@ export function autoFillBo5Series(
   model: DraftModelBundle,
   ourLineupOverride?: Record<Role, PlayerProfile>,
   oppLineupOverride?: Record<Role, PlayerProfile>,
-  format: SeriesFormat = "bo5"
+  format: SeriesFormat = "bo5",
+  /** false: skip the ban-plan pass. Only for pool counts that never show the picks. */
+  aroundBans = true
 ): Bo5GamePlan[] {
   const numGames = format === "bo3" ? 3 : 5;
   const reserveCutoffIdx = format === "bo3" ? 2 : 3;
@@ -579,6 +659,14 @@ export function autoFillBo5Series(
     }
   }
 
+  if (aroundBans) planPicksAroundBans({
+    plans,
+    ourTeam,
+    oppTeam,
+    ourLineup: ourLineupOverride,
+    oppLineup: oppLineupOverride,
+    model,
+  });
   return plans;
 }
 
@@ -2006,7 +2094,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         ourRoleOverrides: ourOv,
         oppRoleOverrides: oppOv,
         model,
-      }).projectedProb;
+      }).coachRule.rankProb;
     };
 
     const roleStarterGames: Record<Role, Map<string, { games: number; raw_wr: number }>> = {
@@ -2414,6 +2502,14 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     }
   }
 
+  planPicksAroundBans({
+    plans,
+    ourTeam,
+    oppTeam,
+    ourLineup: ourLineupOverride,
+    oppLineup: oppLineupOverride,
+    model,
+  });
   const cellTags = classifyBo5SpendSaveDeny({
     plans,
     ourTeam,

@@ -1169,13 +1169,13 @@ def test_audit_f12_f13_mcp_outcome_structural_guard_and_lint_parity(
 ) -> None:
     """
     TDD regressions for F-12 & F-13:
-      - F-12: evaluate_draft_outcome applies structuralGuard (troll/Full-AD comps penalized heavily),
+      - F-12: evaluate_draft_outcome reports troll/Full-AD comps as SEVERE structural risk outside Win%,
               accepts burned_champions for Fearless burn stress, and returns 0.0pp on empty drafts.
       - F-13: lint_bo5_plan emits structured DRIFT_UNKNOWN_CHAMPION (never crashes with isError:true),
               normalizes JSON games[] role aliases (TOP/jgl/adc/sup), and catches Sejuani/Kalista/
               Low-Engage/Low-Waveclear/Protect-Ban/Partial-Slot/Galio-Zero-Carry rules matching TS.
     """
-    # F-12 (1): Troll Full-AD tankless vs real pro tank comp must be penalized well below 42% (structuralGuard active)
+    # F-12 (1): Full-AD tankless is SEVERE under the Coach Rule while Win% stays learned-only
     troll_resp = mcp_server.handle_request(
         {
             "jsonrpc": "2.0",
@@ -1197,10 +1197,14 @@ def test_audit_f12_f13_mcp_outcome_structural_guard_and_lint_parity(
     )
     assert troll_resp is not None and troll_resp["result"]["isError"] is False
     troll_sc = troll_resp["result"]["structuredContent"]
-    assert troll_sc["projected_win_prob"] < 0.40, troll_sc
-    assert troll_sc["net_draft_edge_pp"] < -5.0, troll_sc
+    assert troll_sc["structural_risk"]["ours"]["level"] == "SEVERE", troll_sc
+    assert "no AP damage" in troll_sc["structural_risk"]["ours"]["reasons"], troll_sc
+    assert troll_sc["structural_risk"]["opponent"] == {"level": "NONE", "reasons": []}, troll_sc
+    assert troll_sc["coach_rule_comp_guard_pp"] < -5.0, troll_sc
+    lo, hi = troll_sc["bootstrap_b24_ci90"]
+    assert lo <= troll_sc["projected_win_prob"] <= hi, troll_sc
 
-    # F-12 (2): 5-Support troll comp must drop below 25% and stay symmetric under side swap
+    # F-12 (2): 5-Support comp is SEVERE for whichever side drafts it; Win% and rule are both symmetric
     sup_a = mcp_server.handle_request(
         {
             "jsonrpc": "2.0",
@@ -1241,7 +1245,11 @@ def test_audit_f12_f13_mcp_outcome_structural_guard_and_lint_parity(
     assert sup_b is not None and sup_b["result"]["isError"] is False
     pa = sup_a["result"]["structuredContent"]["projected_win_prob"]
     pb = sup_b["result"]["structuredContent"]["projected_win_prob"]
-    assert pa < 0.25, sup_a["result"]["structuredContent"]
+    sa, sb = sup_a["result"]["structuredContent"], sup_b["result"]["structuredContent"]
+    assert sa["structural_risk"]["ours"]["level"] == "SEVERE", sa
+    assert sa["structural_risk"]["ours"] == sb["structural_risk"]["opponent"]
+    assert (pa + sa["coach_rule_comp_guard_pp"] / 100.0) < 0.25, sa
+    assert abs(sa["coach_rule_comp_guard_pp"] + sb["coach_rule_comp_guard_pp"]) <= 0.02
     assert abs((pa + pb) - 1.0) <= 0.0002, (pa, pb)
 
     # F-13 (1): Unknown champion emits structured DRIFT_UNKNOWN_CHAMPION, NOT tool crash

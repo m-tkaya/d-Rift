@@ -3013,6 +3013,7 @@ export function DRiftApp({
       selector: rofsSelector,
       burnedFearless: burnedSet,
       model,
+      empirical2026: teamsIndex.empirical_2026_first_selection,
       locale,
     });
     const macroRead = computeLiveMacroPlanRead({
@@ -3893,6 +3894,7 @@ export function DRiftApp({
 
       {/* Interactive Coach Whiteboard & Stage Binder Preview (V6.4) */}
       <StageWhiteboardModal
+        empirical2026={teamsIndex.empirical_2026_first_selection}
         open={whiteboardOpen}
         onClose={() => setWhiteboardOpen(false)}
         ourTeam={ourTeam}
@@ -4021,6 +4023,7 @@ export function DRiftApp({
       {/* Riot-Compliant 1-Page Printable Stage Reference Sheet (mounted lazily when printing/whiteboard open) */}
       {stageSheetData && (
         <PrintableStageSheet
+          model={model}
           ourTeam={ourTeam}
           oppTeam={oppTeam}
           ourLineup={effectiveOurLineup}

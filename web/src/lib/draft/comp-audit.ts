@@ -29,6 +29,14 @@ export interface TeamCompProfile {
   champPhases: Array<{ champion: string; role: Role; early: number; mid: number; late: number }>;
 }
 
+export type StructuralRiskLevel = "NONE" | "HIGH" | "SEVERE";
+
+export interface StructuralRiskSide {
+  level: StructuralRiskLevel;
+  /** Plain-English coach rules that fired (e.g. "no AP damage", "no frontline"). */
+  reasons: string[];
+}
+
 export interface DraftEdgeBreakdown {
   pregameBaseProb: number;
   projectedProb: number;
@@ -60,8 +68,14 @@ export interface DraftEdgeBreakdown {
     laneGd14: number;
     compStructure: number;
     fearlessPoolHealth: number;
-    structuralGuard: number;
   };
+  /**
+   * Coach Rule layer. Hand-set, NOT learned, and never part of `projectedProb` or `probBand`:
+   * extreme comps are too rare in pro play (1 of 132) for the data to size their cost.
+   */
+  structuralRisk: { ours: StructuralRiskSide; opp: StructuralRiskSide };
+  /** Ordering signal for recommendations and 2-ply only. Never show `rankProb` as a Win%. */
+  coachRule: { rankProb: number; netEdgePct: number; compGuardPct: number };
   compDiagnostics: {
     ourDamageSplit: { ad: number; ap: number; tank: number };
     oppDamageSplit: { ad: number; ap: number; tank: number };
@@ -221,7 +235,13 @@ function buildTeamCompProfileAndGuard(
   model: DraftModelBundle,
   _locale: Locale,
   oppPicks: string[] = []
-): { profile: TeamCompProfile; guardLogit: number; offRoleWarnings: string[]; hasExtremeBreakdown: boolean } {
+): {
+  profile: TeamCompProfile;
+  guardLogit: number;
+  offRoleWarnings: string[];
+  hasExtremeBreakdown: boolean;
+  risk: StructuralRiskSide;
+} {
   const n = resolved.length;
   const offRoleChamps: Array<{ champion: string; role: Role; roleProb: number }> = [];
   const offRoleWarnings: string[] = [];
@@ -266,6 +286,7 @@ function buildTeamCompProfileAndGuard(
   // Extreme structural breakdown guard (ZERO trigger on normal pro drafts — incl. balanced Worlds Poke/Siege;
   // cleanly catches 5-Support / 0-Carry / Full-AD Tankless / 5-OffRole troll comps!).
   let extremeCompLogit = 0;
+  const riskReasons = offRoleChamps.map((o) => `${o.champion} off-role ${o.role}`);
   if (n >= 4) {
     const enemyTanks = oppPicks.filter((ec) => isTruePrimaryTank(model.champions[ec])).length;
     const isProPoke =
@@ -283,13 +304,17 @@ function buildTeamCompProfileAndGuard(
       ((comp.ap >= 4.0 && comp.ad < 0.5) || (n >= 5 && comp.ap >= 1.0 && comp.ad < 0.5 && comp.mixRaw === 0));
     if (comp.trueCarries === 0) {
       extremeCompLogit -= 0.42;
+      riskReasons.push("no primary carry");
     } else if (isMonotypeAd) {
       extremeCompLogit -= 0.34 + (enemyTanks >= 2 ? 0.12 : 0);
+      riskReasons.push("no AP damage");
     } else if (isMonotypeAp) {
       extremeCompLogit -= 0.34 + (enemyTanks >= 2 ? 0.08 : 0);
+      riskReasons.push("no AD damage");
     }
     if (comp.front === 0 && !isProPoke) {
       extremeCompLogit -= 0.32;
+      riskReasons.push("no frontline");
     } else if (
       n >= 5 &&
       (isMonotypeAd || isMonotypeAp) &&
@@ -298,9 +323,17 @@ function buildTeamCompProfileAndGuard(
       comp.maxFront <= 1
     ) {
       extremeCompLogit -= 0.24;
+      riskReasons.push("no real tank");
     }
-    if (comp.eng <= 1 && !isProPoke) extremeCompLogit -= 0.12;
+    if (comp.eng <= 1 && !isProPoke) {
+      extremeCompLogit -= 0.12;
+      riskReasons.push("almost no engage");
+    }
   }
+
+  const guardLogit = offRoleLogit + extremeCompLogit;
+  const hasExtremeBreakdown = extremeCompLogit <= -0.34 || offRoleLogit <= -0.64;
+  const level: StructuralRiskLevel = hasExtremeBreakdown ? "SEVERE" : guardLogit <= -0.2 ? "HIGH" : "NONE";
 
   const dmgTotal = comp.ad + comp.ap;
   const adPct = dmgTotal > 0 ? Math.round((comp.ad / dmgTotal) * 100) : 0;
@@ -327,9 +360,10 @@ function buildTeamCompProfileAndGuard(
       offRoleChamps,
       champPhases,
     },
-    guardLogit: offRoleLogit + extremeCompLogit,
+    guardLogit,
     offRoleWarnings,
-    hasExtremeBreakdown: extremeCompLogit <= -0.34 || offRoleLogit <= -0.64,
+    hasExtremeBreakdown,
+    risk: { level, reasons: level === "NONE" ? [] : riskReasons },
   };
 }
 
@@ -666,14 +700,16 @@ export function computeEloDeconfoundedDraftEdge(params: {
 
   const rawOurTempo = computeCompTempoHarmony(ourPicks, model);
   const rawOppTempo = computeCompTempoHarmony(oppPicks, model);
-  // Symmetric troll-comp sanity: never credit positive tempo harmony to a 0-carry / 5-support / Full-AD tankless breakdown
+  // The model was trained on raw tempo harmony, so Win% uses it unclamped (Python === TS === MCP).
+  const compTempoDiff = rawOurTempo - rawOppTempo;
+  // Coach Rule only: never credit positive tempo to a 0-carry / 5-support / Full-AD tankless breakdown.
   const effOurTempo = ourGuardInfo.hasExtremeBreakdown ? Math.min(0, rawOurTempo) : rawOurTempo;
   const effOppTempo = oppGuardInfo.hasExtremeBreakdown ? Math.min(0, rawOppTempo) : rawOppTempo;
-  let compTempoDiff = effOurTempo - effOppTempo;
+  let ruleTempoDiff = effOurTempo - effOppTempo;
   if (ourGuardInfo.hasExtremeBreakdown && !oppGuardInfo.hasExtremeBreakdown) {
-    compTempoDiff = Math.min(0, compTempoDiff);
+    ruleTempoDiff = Math.min(0, ruleTempoDiff);
   } else if (!ourGuardInfo.hasExtremeBreakdown && oppGuardInfo.hasExtremeBreakdown) {
-    compTempoDiff = Math.max(0, compTempoDiff);
+    ruleTempoDiff = Math.max(0, ruleTempoDiff);
   }
   const champResidDiff =
     computeChampEloResid(ourPicks, model) - computeChampEloResid(oppPicks, model);
@@ -686,14 +722,17 @@ export function computeEloDeconfoundedDraftEdge(params: {
   const lComp = w.comp_structure * (ourComp.score - oppComp.score);
   const lCompTempo = (w.comp_tempo_harmony ?? 0) * compTempoDiff;
   const lStress = w.fearless_pool_health * (ourCS.stress - oppCS.stress);
-  const lGuard = ourGuardInfo.guardLogit - oppGuardInfo.guardLogit;
+  const lCoachRule =
+    ourGuardInfo.guardLogit -
+    oppGuardInfo.guardLogit +
+    (w.comp_tempo_harmony ?? 0) * (ruleTempoDiff - compTempoDiff);
 
-  const draftLogit =
-    lComfort + lChampResid + lSyn + lCtr + lGd14 + lComp + lCompTempo + lStress + lGuard;
+  const draftLogit = lComfort + lChampResid + lSyn + lCtr + lGd14 + lComp + lCompTempo + lStress;
   const totalLogit = Math.max(-3.0, Math.min(3.0, baseLogitRaw + draftLogit));
   const projectedProb = 1 / (1 + Math.exp(-totalLogit));
   const rawNetDraftEdgePct = (projectedProb - pregameBaseProb) * 100;
   const netDraftEdgePct = Number(rawNetDraftEdgePct.toFixed(2));
+  const rankProb = 1 / (1 + Math.exp(-Math.max(-3.0, Math.min(3.0, baseLogitRaw + draftLogit + lCoachRule))));
 
   const sumAbsLogit =
     Math.abs(lComfort + lChampResid) +
@@ -701,8 +740,7 @@ export function computeEloDeconfoundedDraftEdge(params: {
     Math.abs(lCtr) +
     Math.abs(lGd14) +
     Math.abs(lComp + lCompTempo) +
-    Math.abs(lStress) +
-    Math.abs(lGuard);
+    Math.abs(lStress);
   const deriv = pregameBaseProb * (1 - pregameBaseProb) * 100;
   // Exact secant scaling without artificial [0.5, 1.5] clamp so factor rows ALWAYS sum to netDraftEdgePct
   const scaleFactor =
@@ -773,7 +811,7 @@ export function computeEloDeconfoundedDraftEdge(params: {
     };
     const xVec = boot.feature_order.map((fn) => featMap[fn] ?? 0);
     const probsB = boot.weights.map((wRow) => {
-      let zB = lGuard;
+      let zB = 0;
       for (let idx = 0; idx < xVec.length; idx++) {
         zB += (wRow[idx] ?? 0) * xVec[idx];
       }
@@ -824,7 +862,12 @@ export function computeEloDeconfoundedDraftEdge(params: {
       laneGd14: toPct(lGd14),
       compStructure: toPct(lComp + lCompTempo),
       fearlessPoolHealth: toPct(lStress),
-      structuralGuard: toPct(lGuard),
+    },
+    structuralRisk: { ours: ourGuardInfo.risk, opp: oppGuardInfo.risk },
+    coachRule: {
+      rankProb: Number(rankProb.toFixed(4)),
+      netEdgePct: Number(((rankProb - pregameBaseProb) * 100).toFixed(2)),
+      compGuardPct: Number(((rankProb - projectedProb) * 100).toFixed(2)),
     },
     compDiagnostics: {
       ourDamageSplit: { ad: ourComp.ad, ap: ourComp.ap, tank: ourComp.tank },
@@ -860,12 +903,9 @@ export interface RoFsCoreSolution {
 }
 
 /**
- * Shared strictly symmetric 2026 Riot First Selection 2-Stage Minimax core (`priorStrength = 6`).
- * Used by BOTH `solve2026RoFsMinimax` and `advise2026FirstSelection` so Stage Whiteboard,
- * Scouting, Prep Brief, Live Draft, and Printable Stage Sheet NEVER contradict each other.
- * Guarantees exact symmetry `P_us(side, fp) + P_opp(!side, !fp) === 1.0000` across Games 1–5,
- * and differentiates Fearless Games 3–5 via symmetric per-role pool-depth & SP5 counter leverage
- * even when logistic `w.first_pick_order === 0.0`.
+ * 2026 Riot First Selection 2-stage minimax over the SAME learned Win% that Draft shows.
+ * Every cell is `computeEloDeconfoundedDraftEdge` on an empty board, so Prep, Stage Whiteboard, Print and Draft
+ * cannot disagree. Team side/order history stays beside the number as k/n and is never blended in.
  */
 export function compute2026RoFsMinimaxCore(params: {
   ourTeam: TeamDossier;
@@ -878,33 +918,6 @@ export function compute2026RoFsMinimaxCore(params: {
   model: DraftModelBundle;
 }): RoFsCoreSolution {
   const { ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, selector, burnedFearless, model } = params;
-  const w = model.logistic_weights;
-  const strength = computePregameStrengthComponents(ourTeam, oppTeam, ourLineup, oppLineup, model);
-  const fpGameFactor = gameNumber >= 3 ? 0.65 : 1.0;
-
-  // Game 3–5 Hard Fearless depth & SP5 counter-pick leverage (strictly symmetric under Us <-> Opp swap!)
-  const depthScale = gameNumber >= 5 ? 1.0 : gameNumber === 4 ? 0.85 : gameNumber === 3 ? 0.5 : 0.0;
-  const effOurLineup = ourLineup ?? ourTeam.active_lineup;
-  const effOppLineup = oppLineup ?? oppTeam.active_lineup;
-  const remainingComfortFor = (lineup: Record<Role, PlayerProfile>, r: Role): number => {
-    const pl = lineup[r];
-    if (!pl) return 5;
-    if (!burnedFearless || burnedFearless.size === 0) return pl.comfort_count_ge3 ?? 5;
-    return pl.pool.filter((p) => p.games >= 3 && !burnedFearless.has(p.champion)).length;
-  };
-  const soloRoles: Role[] = ["top", "mid", "support"];
-  const ourShallow = soloRoles.filter((r) => remainingComfortFor(effOurLineup, r) <= 4).length;
-  const oppShallow = soloRoles.filter((r) => remainingComfortFor(effOppLineup, r) <= 4).length;
-  const ourAvgComfort =
-    ROLES.reduce((acc, r) => acc + remainingComfortFor(effOurLineup, r), 0) / 5;
-  const oppAvgComfort =
-    ROLES.reduce((acc, r) => acc + remainingComfortFor(effOppLineup, r), 0) / 5;
-  const fearlessPoolLogit = Math.max(
-    -0.1,
-    Math.min(0.1, (ourAvgComfort - oppAvgComfort) * 0.025 * depthScale)
-  );
-  const fearlessSpLeverage = (0.045 + 0.015 * (ourShallow + oppShallow)) * depthScale;
-
   const oppositeCell = (k: RoFsCellKey): RoFsCellKey => {
     if (k === "blue_fp") return "red_sp";
     if (k === "blue_sp") return "red_fp";
@@ -919,51 +932,31 @@ export function compute2026RoFsMinimaxCore(params: {
     red_sp: { side: "red", fp: false },
   };
 
-  const priorStrength = 6;
-  const maxTeamAdjLogit = 0.44;
   const terminalMatrix = {} as Record<RoFsCellKey, RoFsCoreTerminalCell>;
 
   (["blue_fp", "blue_sp", "red_fp", "red_sp"] as const).forEach((key) => {
     const { side, fp } = cellConfig[key];
     const oppKey = oppositeCell(key);
 
-    const baseLogit =
-      strength.strengthLogit +
-      (side === "blue" ? 1 : -1) * w.map_side_blue +
-      (fp ? 1 : -1) * w.first_pick_order * fpGameFactor +
-      (fp ? -1 : 1) * fearlessSpLeverage +
-      fearlessPoolLogit;
+    const { pregameBaseProb } = computeEloDeconfoundedDraftEdge({
+      ourTeam,
+      oppTeam,
+      ourLineup: ourLineup ?? ourTeam.active_lineup,
+      oppLineup: oppLineup ?? oppTeam.active_lineup,
+      ourMapSide: side,
+      ourIsFirstPick: fp,
+      gameNumber,
+      ourPicks: [],
+      oppPicks: [],
+      burnedFearless,
+      model,
+    });
 
     const ourCell = ourTeam.explorer.side_order_matrix[key] ?? { games: 0, wins: 0, wr: 0.5 };
     const oppCell = oppTeam.explorer.side_order_matrix[oppKey] ?? { games: 0, wins: 0, wr: 0.5 };
 
-    const ourOverallWr = ourTeam.macro.games > 0 ? ourTeam.macro.wins / ourTeam.macro.games : 0.5;
-    const oppOverallWr = oppTeam.macro.games > 0 ? oppTeam.macro.wins / oppTeam.macro.games : 0.5;
-
-    // Center side-specific shrinkage on league-side-expected WR so global Blue advantage
-    // (`w.map_side_blue`) is NEVER double-counted while preserving exact Us<->Opp symmetry!
-    const clipWr = (p: number) => Math.min(0.95, Math.max(0.05, p));
-    const logitWr = (p: number) => Math.log(clipWr(p) / (1 - clipWr(p)));
-    const sigWr = (z: number) => 1 / (1 + Math.exp(-z));
-    const sideSign = side === "blue" ? 1 : -1;
-    const ourExpCellWr = sigWr(logitWr(ourOverallWr) + sideSign * w.map_side_blue);
-    const oppExpCellWr = sigWr(logitWr(oppOverallWr) - sideSign * w.map_side_blue);
-
-    const ourShrunkDelta =
-      ourCell.games > 0
-        ? (ourCell.wins - ourCell.games * ourExpCellWr) / (ourCell.games + priorStrength)
-        : 0;
-    const oppShrunkDelta =
-      oppCell.games > 0
-        ? (oppCell.wins - oppCell.games * oppExpCellWr) / (oppCell.games + priorStrength)
-        : 0;
-
-    const rawAdj = (ourShrunkDelta - oppShrunkDelta) * 2.6;
-    const adjLogit = Math.max(-maxTeamAdjLogit, Math.min(maxTeamAdjLogit, rawAdj));
-    const prob = 1 / (1 + Math.exp(-(baseLogit + adjLogit)));
-
     terminalMatrix[key] = {
-      ourWinProb: Number(prob.toFixed(4)),
+      ourWinProb: pregameBaseProb,
       ourWins: ourCell.wins,
       ourGames: ourCell.games,
       oppWins: oppCell.wins,
@@ -1156,7 +1149,7 @@ export function advise2026FirstSelection(params: {
       empiricalStat: `2026: ${(spWr2026 * 100).toFixed(1)}% SP (${ourSp ? `Team: ${ourSp.wins}-${ourSp.games - ourSp.wins}` : `n=${total2026Games}`})${floorNote("second_pick")}`,
       note:
         pinchedEnemyNote ??
-        "Grants Phase-2 opening ban + SP5 final counter-pick (highest leverage in Fearless Games 3–5).",
+        "Grants the Phase-2 opening ban and the final answer (SP5). Pick order itself has no measured Win% edge.",
     },
   ];
 

@@ -16,3 +16,22 @@ export function withPlayerData<T extends { role: Role }>(
   const known = rows.filter((row) => hasPlayerData(lineup[row.role]));
   return known.length > 0 ? known : rows;
 }
+
+export const COMFORT_MIN_STAGE_GAMES = 3;
+export const LOW_WR = 0.45;
+
+/**
+ * The one definition of a comfort pick on every screen: 3+ stage games.
+ * Win rate does not change the count; a losing pick stays in it and is flagged with `isLowWrComfort`.
+ */
+export function isComfortPoolEntry(entry: { games: number }): boolean {
+  return entry.games >= COMFORT_MIN_STAGE_GAMES;
+}
+
+export function isLowWrComfort(entry: { games: number; raw_wr: number }): boolean {
+  return isComfortPoolEntry(entry) && entry.raw_wr < LOW_WR;
+}
+
+export function countPlayerComfortPicks(pl: PlayerProfile | undefined): number {
+  return (pl?.pool ?? []).filter(isComfortPoolEntry).length;
+}

@@ -38,6 +38,7 @@ import {
 } from "@/lib/pro-coach";
 import { hasPlayerData } from "@/lib/player-data";
 import type { PlayerStressDeltaWorkerResponse } from "@/lib/bo5-erosion.worker";
+import { readEarlyJungle } from "@/lib/draft-engine";
 import { roleLabel } from "@/lib/i18n";
 import { getChampionAliases, scoreEntityMatch } from "@/lib/search-engine";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
@@ -686,16 +687,9 @@ export function PlayerPoolDrawer({
   const playstyleText = (() => {
     if (role === "jungle") {
       const topStart = team.macro.jungle_start_top?.rate;
-      const ganks = team.macro.first_gank_shares;
-      const topGank = (
-        [
-          ["Top", ganks?.top ?? 0],
-          ["Mid", ganks?.mid ?? 0],
-          ["Bot", ganks?.bot ?? 0],
-        ] as Array<[string, number]>
-      ).sort((a, b) => b[1] - a[1])[0];
+      const gankLane = readEarlyJungle(team).gankLane.all;
       if (topStart !== null && topStart !== undefined) {
-        return `Top Start ${Math.round(topStart * 100)}% · 1st ${topGank[0]}`;
+        return `Top Start ${Math.round(topStart * 100)}%${gankLane ? ` · 1st ${roleLabel(gankLane, locale)}` : ""}`;
       }
     }
     const kp = player.avg_kp !== null && player.avg_kp !== undefined ? `${Math.round(player.avg_kp)}% KP` : null;
@@ -1387,7 +1381,11 @@ export function PlayerPoolDrawer({
                                   ({row.fallback.wrPct}% WR, {row.fallback.games} games)
                                 </>
                               ) : (
+                                games >= 5 && (wrPct ?? 0) >= 55 ? (
                                 <>Signature winning threat on {oppTeam.team_name}</>
+                              ) : (
+                                <>Comfort pick, no winning edge shown yet</>
+                              )
                               )}
                             </span>
                             {onToggleTargetBanPin && (

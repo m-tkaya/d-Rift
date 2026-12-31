@@ -24,14 +24,17 @@ ResolvedPickRole
 } from "../draft-engine";
 import {
 applyCoachBanDisplayGuard,
+buildBanPlan,
 enrichSuggestionsWithTwoPlyExpectimax,
 evalRoleScopedRosterFit,
+openPlanBans,
 PRO_KNOWN_FLEX_ROLES,
 recommendSlotActions,
 ROLES,
 type ActionSuggestion
 } from "../draft-engine";
 import { possessive,roleLabel } from "../i18n";
+import { isComfortPoolEntry, isLowWrComfort } from "../player-data";
 import type {
 ChampionModelEntry,
 DraftModelBundle,
@@ -67,6 +70,8 @@ export type CoachDraftFocus =
   | "flex_blind";
 
 export interface CoachFocusAwareSuggestion extends ScrimAwareSuggestion {
+  /** Set when the call comes from the shared ban plan. */
+  banPlanReason?: string;
   focusNote?: string;
   compGuardNote?: string;
   compGuardWarning?: string;
@@ -3521,7 +3526,7 @@ export interface RolePriorityOption {
   /** Opposing team's closing / SP5 counter-pick share and avg pick slot for this same role. */
   oppCounterSharePct?: number | null;
   oppAvgPickSlot?: number | null;
-  /** Live remaining proven comfort picks (>=3g, >=45% WR) for this starter after live bans/burns. */
+  /** Live remaining proven comfort picks (3+ stage games) for this starter after live bans/burns. */
   remainingComfort?: number;
   /** Number of opposing bans targeting this lane in the current game. */
   enemyBansInRole?: number;
@@ -3780,9 +3785,12 @@ export function computeRolePriorityAdvisor(params: {
   for (const r of openRoles) {
     const st = actingLineup[r];
     const pool = st?.pool ?? [];
-    const provenAll = pool.filter((p) => p.games >= 3 && p.raw_wr >= 0.45);
+    const provenAll = pool.filter(isComfortPoolEntry);
     const totalComfort = provenAll.length;
-    const remainingComfort = provenAll.filter((p) => !unavailable.has(p.champion)).length;
+    const openComfort = provenAll.filter((p) => !unavailable.has(p.champion));
+    const remainingComfort = openComfort.length;
+    // A losing pick counts as comfort, but it does not relieve a pinch.
+    const openWinning = openComfort.filter((p) => !isLowWrComfort(p)).length;
     const starterChampSet = new Set(pool.filter((p) => p.games >= 2).map((p) => p.champion));
     const enemyBansInRole = enemyBans.filter((b) => {
       const bCm = model.champions[b];
@@ -3791,10 +3799,10 @@ export function computeRolePriorityAdvisor(params: {
     }).length;
     const isPinchUrgent =
       totalComfort >= 3 &&
-      remainingComfort <= 2 &&
+      openWinning <= 2 &&
       (enemyBansInRole >= 2 ||
-        (remainingComfort <= 1 && enemyBansInRole >= 1) ||
-        (remainingComfort <= 1 && totalComfort >= 4));
+        (openWinning <= 1 && enemyBansInRole >= 1) ||
+        (openWinning <= 1 && totalComfort >= 4));
     const isDeepPool = remainingComfort >= 8 && !isPinchUrgent;
     if (isPinchUrgent) anyRolePinched = true;
     roleDepthInfo.set(r, {
@@ -5228,7 +5236,7 @@ export function computeCockpitHeroPipeline(
           (!isPhase2 ||
             isProtectedTacticalBan(s) ||
             s.twoPly === undefined ||
-            s.twoPly.expectedDeltaPp > -0.75)
+            s.twoPly.expectedDeltaPp >= 0)
       );
       const negEvBans = isPhase2
         ? baseList.filter(
@@ -5236,8 +5244,8 @@ export function computeCockpitHeroPipeline(
               s.safeToBan !== false &&
               !isProtectedTacticalBan(s) &&
               s.twoPly !== undefined &&
-              s.twoPly.expectedDeltaPp <= -0.75
-          )
+              s.twoPly.expectedDeltaPp < 0
+          ).sort((a, b) => (b.twoPly?.expectedDeltaPp ?? 0) - (a.twoPly?.expectedDeltaPp ?? 0))
         : [];
       const unsafeBans = baseList.filter((s) => s.safeToBan === false);
       const ordered = cleanNonNeg.length > 0 ? [...cleanNonNeg, ...negEvBans, ...unsafeBans] : baseList;
@@ -5288,6 +5296,37 @@ export function computeCockpitHeroPipeline(
     activeHeroSuggestions = [...baseList].sort(
       (a, b) => evComposite(b) - evComposite(a) || b.probability - a.probability
     );
+  }
+
+  // Phase 1: our call follows the shared ban plan. Only the coach's own input (scrim intel, a chosen focus) goes first.
+  if (isOurTurn && slot.type === "ban" && slot.phase === 1) {
+    const plan = buildBanPlan({ ourTeam, oppTeam, ourLineup, oppLineup, burned: burnedSet, gameNumber, model });
+    const coachInput = activeHeroSuggestions.filter(
+      (s) => s.safeToBan !== false && (s.scrimAlert?.threat === "must_ban" || (coachFocus !== "balanced" && s.focusNote))
+    );
+    const plannedBans = openPlanBans(plan, unavailable, plannedOwnChamps).map((b): CoachFocusAwareSuggestion => {
+      const live = activeHeroSuggestions.find((s) => s.champion === b.champion);
+      const twoPly = b.suggestion.twoPly && {
+        ...b.suggestion.twoPly,
+        worstReplySlotLabel: nextOppPickSlot?.label ?? "",
+        worstReplyChamp: unavailable.has(b.suggestion.twoPly.worstReplyChamp)
+          ? ""
+          : b.suggestion.twoPly.worstReplyChamp,
+      };
+      return {
+        ...b.suggestion,
+        banPlanReason: b.why,
+        ...(live ? { probability: live.probability, scrimAlert: live.scrimAlert, focusNote: live.focusNote } : {}),
+        ...(plannedOwnChamps.has(b.champion)
+          ? { safeToBan: false, ownComfortWarning: live?.ownComfortWarning ?? "Planned blueprint pick — do not self-ban" }
+          : {}),
+        twoPly,
+      };
+    });
+    const seen = new Set<string>();
+    activeHeroSuggestions = [...coachInput, ...plannedBans, ...activeHeroSuggestions]
+      .filter((s) => !seen.has(s.champion) && Boolean(seen.add(s.champion)))
+      .slice(0, displayLimit);
   }
 
   return {

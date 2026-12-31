@@ -520,7 +520,7 @@ export function MethodologyDrawer({
                     2-Ply Context-Aware AI Opponent (open-role gate, setup-ban read, live 2v2 breaker, minimax)
                   </li>
                   <li>
-                    Custom Meta ↔ Comfort overrides (≠50%: WR quality & stale-patch damping) and Symmetric Off-Role / Extreme-Comp Guard (0.0pp on all 34/34 showcase pro drafts; triggers only on 0-frontline, 4+AD/AP, or unproven off-role comps).
+                    Custom Meta ↔ Comfort overrides (≠50%: WR quality & stale-patch damping) and the Structural Risk coach rule (0-frontline, 4+ AD/AP, or unproven off-role comps). It is shown beside Win% and orders suggestions; it never changes Win% or its band.
                   </li>
                 </ul>
               </div>

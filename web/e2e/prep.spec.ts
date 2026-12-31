@@ -47,14 +47,16 @@ test.describe("Prep Brief — 60-Second Matchup Prep (1440x900)", () => {
     await expect(drawer).toBeHidden();
   });
 
-  test("3. switches matchup cleanly to T1 vs Gen.G via preset pill", async ({
+  test("3. switches matchup cleanly to Cloud9 Kia vs FlyQuest via preset pill", async ({
     strictPage: page,
   }) => {
     await gotoWorkspace(page, "prep");
 
-    await page.getByRole("button", { name: /T1 vs Gen\.G/i }).click();
-    await expect(page.locator("h1")).toContainText("T1");
-    await expect(page.locator("h1")).toContainText("Gen.G");
+    await page.getByRole("button", { name: /Cloud9 Kia vs FlyQuest/i }).click();
+    await expect(page.locator("h1")).toContainText("Cloud9");
+    await expect(page.locator("h1")).toContainText("FlyQuest");
+    // 2025-only matchups are not offered as current ones.
+    await expect(page.getByRole("button", { name: /T1 vs Gen\.G/i })).toHaveCount(0);
 
     const cards = page.locator('[data-tour="prep-gameplan"] .divide-y > div');
     await expect(cards).toHaveCount(5);

@@ -4,6 +4,8 @@ import React, { memo } from "react";
 import { Ban, Play, ShieldAlert, Sparkles, Target } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
 import { Pp } from "./Term";
+import { StructuralRiskNote } from "./cockpit/StructuralRisk";
+import { POOL_DEPTH_NOTE } from "@/lib/coach/side-advice";
 import type {
   SeriesFullBlueprintReport,
   SeriesGameBlueprint,
@@ -214,7 +216,6 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
             { label: "Duo Synergy", val: fp.duoSynergy ?? 0 },
             { label: "Lane Matchup", val: (fp.laneCounter ?? 0) + (fp.laneGd14 ?? 0) },
             { label: "Fearless Pool", val: fp.fearlessPoolHealth ?? 0 },
-            { label: "Comp Guard", val: fp.structuralGuard ?? 0 },
           ]
             .filter((d) => Math.abs(d.val) >= 0.2)
             .sort((a, b) => Math.abs(b.val) - Math.abs(a.val))
@@ -266,6 +267,10 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
             </div>
           );
         })()}
+        <StructuralRiskNote draftEdge={inspectedGameBp} ourTeam={ourTeam} oppTeam={oppTeam} tone="dark" />
+        {inspectedGameBp.gameNumber >= 3 && (
+          <p className="text-[11px] text-[#94A3B8]">{POOL_DEPTH_NOTE}.</p>
+        )}
       </div>
 
       {/* 3-Column Tactical Breakdown */}
@@ -275,7 +280,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
           <div className="flex items-center justify-between gap-1">
             <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
               <Ban className="h-3 w-3 text-[#FB7185]" />
-              <span>Predicted Phase-1 Bans (G{inspectedGameBp.gameNumber})</span>
+              <span>Phase-1 Bans (G{inspectedGameBp.gameNumber})</span>
             </span>
             <span className="font-mono text-[9px] text-[#64748B] whitespace-nowrap shrink-0">
               V4.6 · 64.5%
@@ -284,7 +289,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
 
           <div className="space-y-1">
             <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-[#7DD3FC]">
-              Our 3 Target Bans vs {oppTeam.team_name}
+              Our Ban Plan vs {oppTeam.team_name}
             </div>
             <div className="space-y-1">
               {inspectedGameBp.ourPredictedBans.map((b) => (
@@ -304,8 +309,12 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                       {b.sourceTag === "pinch" ? "Pinch" : "Choke"}
                     </span>
                   ) : (
-                    <span className="shrink-0 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums">
-                      {b.probabilityPct}% B1
+                    <span
+                      title={`Teams like us usually ban it ${b.probabilityPct}% of the time`}
+                      className="shrink-0 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums cursor-help"
+                    >
+                      {(b.evPp ?? 0) >= 0 ? "+" : "−"}
+                      {Math.abs(b.evPp ?? 0).toFixed(1)}%
                     </span>
                   )}
                 </div>

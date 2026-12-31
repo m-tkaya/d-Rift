@@ -27,6 +27,8 @@ import { toast } from "sonner";
 import { ChampAvatar } from "../ChampAvatar";
 import { getTeamTag, TeamCrest } from "../TacticalPrimitives";
 import { SignedPp, Term } from "../Term";
+import { StructuralRiskBadge, StructuralRiskNote } from "./StructuralRisk";
+import { POOL_DEPTH_NOTE } from "@/lib/coach/side-advice";
 import type { LiveRolePressure } from "@/lib/brief-engine";
 import type { DraftEdgeBreakdown } from "@/lib/draft-engine";
 import { resolveMatchupEra } from "@/lib/draft-engine";
@@ -60,6 +62,7 @@ interface ScoreboardProps {
   oppNextMoves: ScrimAwareSuggestion[];
   ourPressure: LiveRolePressure[];
   oppPressure: LiveRolePressure[];
+  pickOrderNote?: string;
   showcaseSeries: ShowcaseSeries[];
   onLoadShowcaseGame: (series: ShowcaseSeries, gameIdx: number) => void;
   onOpenTeamPicker?: (side: "our" | "opp") => void;
@@ -281,6 +284,7 @@ export const Scoreboard = memo(function Scoreboard({
   oppNextMoves,
   ourPressure,
   oppPressure,
+  pickOrderNote,
   showcaseSeries,
   onLoadShowcaseGame,
   onOpenTeamPicker,
@@ -461,7 +465,7 @@ export const Scoreboard = memo(function Scoreboard({
         </div>
 
         {/* Center: Live Score + Game Progress + Live Win Projection (Format switcher lives strictly in global header) */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 lg:min-w-0 lg:flex-1 lg:justify-center">
           <span
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums ${
               isDraftComplete
@@ -685,7 +689,6 @@ export const Scoreboard = memo(function Scoreboard({
               const topDriverLabel = (() => {
                 if (!hasLiveDelta) return null;
                 const drivers: Array<[string, number]> = [
-                  ["Comp Guard", Math.abs(draftEdge.factorsPct.structuralGuard)],
                   ["Comfort", Math.abs(draftEdge.factorsPct.comfortForm)],
                   ["Lane", Math.abs(draftEdge.factorsPct.laneGd14)],
                   ["Tempo", Math.abs(draftEdge.factorsPct.compStructure)],
@@ -827,9 +830,7 @@ export const Scoreboard = memo(function Scoreboard({
                       {Math.abs(draftEdge.pregameBreakdown.orderDeltaPct) >= 0.05 &&
                       draftEdge.pregameBreakdown.fpDecayApplied
                         ? " · Games 3–5 0.65×"
-                        : Math.abs(draftEdge.pregameBreakdown.orderDeltaPct) < 0.05
-                          ? " · regularized to 0 in win model"
-                          : ""}
+                        : ""}
                       )
                     </span>
                     <span
@@ -840,6 +841,7 @@ export const Scoreboard = memo(function Scoreboard({
                       <SignedPp value={draftEdge.pregameBreakdown.orderDeltaPct} />
                     </span>
                   </div>
+                  {pickOrderNote && <div className="text-[11px] text-[#475569]">{pickOrderNote}.</div>}
                   {Math.abs(draftEdge.pregameBreakdown.formDeltaPct ?? 0) >= 0.05 && (
                     <div className="flex items-center justify-between gap-3 text-[#475569]">
                       <span>Recent Form (Last 10 Games)</span>
@@ -881,18 +883,6 @@ export const Scoreboard = memo(function Scoreboard({
                       <span className="shrink-0 font-mono"><SignedPp value={draftEdge.factorsPct.laneGd14} /></span>
                     </div>
                   )}
-                  {Math.abs(draftEdge.factorsPct.structuralGuard) >= 0.05 && (
-                    <div className="flex items-center justify-between gap-3 border-t border-[#E2E5EC] pt-1.5 font-medium">
-                      <span className="text-[#B91C1C]">{t(locale, "factor_structural_guard")}</span>
-                      <span
-                        className={`shrink-0 font-mono font-semibold ${
-                          draftEdge.factorsPct.structuralGuard > 0 ? "text-[#059669]" : "text-[#DC2626]"
-                        }`}
-                      >
-                        <SignedPp value={draftEdge.factorsPct.structuralGuard} />
-                      </span>
-                    </div>
-                  )}
                   <div className="flex items-center justify-between gap-3 border-t border-[#E2E5EC] pt-1.5 text-[#334155] font-medium">
                     <span>Expected Win% Range (90% CI)</span>
                     <span className="shrink-0 font-mono font-semibold text-[#0F172A]">
@@ -902,9 +892,12 @@ export const Scoreboard = memo(function Scoreboard({
                   </div>
                 </div>
 
+                <StructuralRiskNote draftEdge={draftEdge} ourTeam={ourTeam} oppTeam={oppTeam} />
+                {gameNumber >= 3 && <p className="text-[11px] text-[#475569]">{POOL_DEPTH_NOTE}.</p>}
+
                 <div className="rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-2 text-[11px] leading-relaxed text-[#1E3A8A] space-y-1">
                   <div>
-                    <strong>Coach Note:</strong> Pre-game odds combine active-roster Elo, map side, and 2026 pick order; live draft shifts track comfort, lane gold lead, and structural off-role/comp penalties.
+                    <strong>Coach Note:</strong> Win% uses only weights learned from pro games: active-roster strength, map side, form, comfort and comp tempo. Structural Risk is a separate coach rule and never changes this number.
                   </div>
                   <div className="border-t border-[#BFDBFE]/70 pt-1 font-mono text-[10px] text-[#1E40AF]">
                     Verified 2026 holdout: LogLoss {winLogLoss} vs {eloSideLogLoss} baseline · B=24 Block-Bootstrap 90% CI · Proof tab.
@@ -914,6 +907,7 @@ export const Scoreboard = memo(function Scoreboard({
             )}
           </div>
 
+          <StructuralRiskBadge draftEdge={draftEdge} ourTeam={ourTeam} oppTeam={oppTeam} />
         </div>
 
         {/* Right Team Cluster (Symmetric Broadcast Header) */}
@@ -1245,7 +1239,7 @@ export const Scoreboard = memo(function Scoreboard({
             <Flame className="h-3 w-3 text-[#D97706]" />
             {ourPressure.map((ours, idx) => (
               <span key={ours.role}>
-                {roleLabel(ours.role, locale)} {ours.remainingComfort}/{oppPressure[idx].remainingComfort}
+                {roleLabel(ours.role, locale)} {ours.hasData ? ours.remainingComfort : "—"}/{oppPressure[idx].hasData ? oppPressure[idx].remainingComfort : "—"}
               </span>
             ))}
           </div>
@@ -1337,7 +1331,7 @@ export const Scoreboard = memo(function Scoreboard({
               return (
                 <div
                   key={ours.role}
-                  title={`${roleLabel(ours.role, locale)} — ${ours.playerName}: ${ours.remainingComfort}/${ours.totalComfort} · ${opps.playerName}: ${opps.remainingComfort}/${opps.totalComfort}`}
+                  title={`${roleLabel(ours.role, locale)} — ${ours.playerName}: ${ours.hasData ? `${ours.remainingComfort}/${ours.totalComfort}` : "no data"} · ${opps.playerName}: ${opps.hasData ? `${opps.remainingComfort}/${opps.totalComfort}` : "no data"}`}
                   className={`min-w-0 rounded-md border px-0.5 sm:px-1 py-0.5 text-center ${
                     oppTight
                       ? "border-[#A7F3D0] bg-[#ECFDF5]"
@@ -1352,28 +1346,32 @@ export const Scoreboard = memo(function Scoreboard({
                   <div className="font-mono text-[9.5px] sm:text-[10.5px] font-extrabold leading-tight whitespace-nowrap">
                     <span
                       className={
-                        ourTight
+                        !ours.hasData
+                          ? "text-[#475569]"
+                          : ourTight
                           ? "text-[#DC2626]"
                           : ours.status === "tight"
                             ? "text-[#B45309]"
                             : "text-[#1D4ED8]"
                       }
                     >
-                      {ours.remainingComfort}
+                      {ours.hasData ? ours.remainingComfort : "—"}
                     </span>
                     <span className="mx-0.5 sm:mx-1 font-sans text-[8px] sm:text-[9.5px] font-semibold text-[#94A3B8]">
                       vs
                     </span>
                     <span
                       className={
-                        oppTight
+                        !opps.hasData
+                          ? "text-[#475569]"
+                          : oppTight
                           ? "text-[#059669]"
                           : opps.status === "tight"
                             ? "text-[#B45309]"
                             : "text-[#DC2626]"
                       }
                     >
-                      {opps.remainingComfort}
+                      {opps.hasData ? opps.remainingComfort : "—"}
                     </span>
                   </div>
                 </div>
@@ -1381,6 +1379,11 @@ export const Scoreboard = memo(function Scoreboard({
             })}
           </div>
         </div>
+        {gameNumber >= 3 && seriesFormat !== "bo1" && (
+          <p data-testid="pool-depth-note" className="lg:col-span-12 text-[11px] text-[#475569]">
+            {POOL_DEPTH_NOTE}.
+          </p>
+        )}
       </div>
       )}
     </div>

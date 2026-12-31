@@ -30,19 +30,22 @@ export function detectJungleSideSplitParadox(
 ): JungleSideSplitParadox | null {
   const blueSum = oppTeam?.explorer?.scenarios?.blue?.summary;
   const redSum = oppTeam?.explorer?.scenarios?.red?.summary;
-  const blueTop = blueSum?.jungle_start_top_rate;
-  const redTop = redSum?.jungle_start_top_rate;
+  const rawBlue = blueSum?.jungle_start_top_rate;
+  const rawRed = redSum?.jungle_start_top_rate;
   if (
-    blueTop === null ||
-    blueTop === undefined ||
-    redTop === null ||
-    redTop === undefined
+    rawBlue === null ||
+    rawBlue === undefined ||
+    rawRed === null ||
+    rawRed === undefined
   ) {
     return null;
   }
   const blueN = blueSum?.jungle_start_n ?? blueSum?.games ?? 0;
   const redN = redSum?.jungle_start_n ?? redSum?.games ?? 0;
   if (blueN < 4 || redN < 4) return null;
+  const overall = oppTeam?.macro.jungle_start_top.rate ?? 0.5;
+  const blueTop = shrinkSideRate(rawBlue * blueN, blueN, overall);
+  const redTop = shrinkSideRate(rawRed * redN, redN, overall);
   const diffPp = Math.round(Math.abs(blueTop - redTop) * 100);
   if (diffPp < 20) return null;
   return {
@@ -54,6 +57,80 @@ export function detectJungleSideSplitParadox(
     blueN,
     redN,
     diffPp,
+  };
+}
+
+/** Below this many games we show the counts but make no first-gank lane call. */
+export const MIN_LANE_CALL_GAMES = 15;
+/** Games of the team's overall rate mixed into each side rate, so a small side sample cannot flip a call alone. */
+const SIDE_PRIOR_GAMES = 15;
+const LANES = ["top", "mid", "bot"] as const;
+type Lane = (typeof LANES)[number];
+
+export function shrinkSideRate(k: number, n: number, overallRate: number): number {
+  return (k + SIDE_PRIOR_GAMES * overallRate) / (n + SIDE_PRIOR_GAMES);
+}
+
+export interface EarlyJungleRead {
+  /** Same text on Prep, Draft and the stage sheet. */
+  startSentence: string;
+  gankSentence: string;
+  /** null = no call. `blue` / `red` only differ from `all` when that side has enough games of its own. */
+  gankLane: { all: Lane | null; blue: Lane | null; red: Lane | null };
+  gankN: number;
+}
+
+/** The one read of where the enemy jungler starts and ganks first. Every screen uses these sentences and lanes. */
+export function readEarlyJungle(team: TeamDossier | undefined): EarlyJungleRead {
+  const none = { all: null, blue: null, red: null };
+  if (!team) return { startSentence: "", gankSentence: "", gankLane: none, gankN: 0 };
+  const sides = (["red", "blue"] as const).map((side) => ({
+    side,
+    label: side === "red" ? "Red" : "Blue",
+    sum: team.explorer?.scenarios?.[side]?.summary,
+  }));
+  const start = team.macro.jungle_start_top;
+  const startParts = sides.flatMap(({ label, sum }) =>
+    sum && sum.jungle_start_n > 0 && sum.jungle_start_top_rate !== null
+      ? [`${label}: ${Math.round(sum.jungle_start_top_rate * sum.jungle_start_n)}/${sum.jungle_start_n} top`]
+      : []
+  );
+  const startSentence =
+    start.n > 0
+      ? `Jungle start: ${[...startParts, `all: ${start.k}/${start.n} (${Math.round(start.rate * 100)}%)`].join(" · ")}`
+      : "Jungle start: no tracked games";
+
+  const shares = team.macro.first_gank_shares;
+  const gankN = team.macro.first_gank_n;
+  if (gankN < MIN_LANE_CALL_GAMES) {
+    return {
+      startSentence,
+      gankSentence: `First gank: no lane call (${gankN} of the ${MIN_LANE_CALL_GAMES} games needed)`,
+      gankLane: none,
+      gankN,
+    };
+  }
+  const best = (rate: (l: Lane) => number): Lane => [...LANES].sort((a, b) => rate(b) - rate(a))[0];
+  const all = best((l) => shares[l]);
+  const sideLane = (side: "blue" | "red"): Lane => {
+    const sum = sides.find((s) => s.side === side)?.sum;
+    if (!sum || sum.first_gank_n < MIN_LANE_CALL_GAMES) return all;
+    return best((l) => shrinkSideRate(sum.first_gank_shares[l] * sum.first_gank_n, sum.first_gank_n, shares[l]));
+  };
+  const gankLane = { all, blue: sideLane("blue"), red: sideLane("red") };
+  const gankParts = sides.flatMap(({ side, label, sum }) => {
+    if (!sum || sum.first_gank_n <= 0) return [];
+    const lane = gankLane[side] ?? all;
+    return [`${label}: ${Math.round(sum.first_gank_shares[lane] * sum.first_gank_n)}/${sum.first_gank_n} ${lane}`];
+  });
+  return {
+    startSentence,
+    gankSentence: `First gank: ${[
+      ...gankParts,
+      `all: ${Math.round(shares[all] * gankN)}/${gankN} ${all} (${Math.round(shares[all] * 100)}%)`,
+    ].join(" · ")}`,
+    gankLane,
+    gankN,
   };
 }
 
@@ -109,9 +186,10 @@ export function resolveMatchupEra(
 export function resolveWardCall(
   era: MatchupEraTimers,
   targetLane: "top" | "mid" | "bot" | null | undefined,
-  startTopPct = 50
+  startTopPct: number | null = 50
 ): string {
-  const lane = targetLane ?? (startTopPct >= 55 ? "bot" : startTopPct <= 45 ? "top" : "mid");
+  if (!targetLane && startTopPct === null) return `Ward river ${era.wardTime}`;
+  const lane = targetLane ?? ((startTopPct ?? 50) >= 55 ? "bot" : (startTopPct ?? 50) <= 45 ? "top" : "mid");
   if (lane === "bot") return `Ward BOT ${era.wardTime}`;
   if (lane === "top") return `Ward TOP ${era.wardTime}`;
   return `Ward MID ${era.midWardTime}`;
@@ -180,7 +258,11 @@ export function computeLiveMacroPlanRead(params: {
     useSideBaseline &&
     sideSlice!.jungle_start_n >= minSideSample &&
     sideSlice!.jungle_start_top_rate !== null
-      ? sideSlice!.jungle_start_top_rate
+      ? shrinkSideRate(
+          sideSlice!.jungle_start_top_rate * sideSlice!.jungle_start_n,
+          sideSlice!.jungle_start_n,
+          oppTeam?.macro.jungle_start_top.rate ?? 0.5
+        )
       : (oppTeam?.macro.jungle_start_top.rate ?? 0.5);
   const baseGrubs = useSideBaseline
     ? sideSlice!.first_grubs_rate
@@ -188,10 +270,7 @@ export function computeLiveMacroPlanRead(params: {
   const baseDrake = useSideBaseline
     ? sideSlice!.first_dragon_rate
     : (oppTeam?.macro.first_dragon.rate ?? 0.5);
-  const gankShares =
-    useSideBaseline && sideSlice!.first_gank_n >= 4
-      ? sideSlice!.first_gank_shares
-      : (oppTeam?.macro.first_gank_shares ?? { top: 0.33, mid: 0.33, bot: 0.34 });
+  const early = readEarlyJungle(oppTeam);
   const plateShares =
     useSideBaseline && sideSlice!.plates_total_n >= 6
       ? sideSlice!.plate_shares
@@ -333,9 +412,7 @@ export function computeLiveMacroPlanRead(params: {
 
   const grubsProb = jRead ? jRead.first_grubs_prob : baseGrubs;
   const drakeProb = jRead ? jRead.first_dragon_prob : baseDrake;
-  const fallbackGank = ([...(["top", "mid", "bot"] as const)]).sort((a, b) => gankShares[b] - gankShares[a])[0];
-  const effectiveGankN = useSideBaseline ? sideSlice!.first_gank_n : (oppTeam?.macro.first_gank_n ?? 0);
-  const primaryGank = jRead?.primary_gank_lane ?? (oppTeam && effectiveGankN >= 2 ? fallbackGank : null);
+  const primaryGank = early.gankLane[oppMapSide ?? "all"];
 
   const strongPlateLane = ([...(["top", "mid", "bot"] as const)]).sort(
     (a, b) => plateShares[b] - plateShares[a]
@@ -425,8 +502,7 @@ export function computeLiveMacroPlanRead(params: {
       midPull = (oppMidSetup - ourMidSafety) * 0.85;
     }
 
-    const histTarget: "top" | "mid" | "bot" =
-      primaryGank ?? (startTopProb >= 0.55 ? "bot" : "top");
+    const histTarget: "top" | "mid" | "bot" | null = primaryGank;
     const laneScores: Array<{ lane: "top" | "mid" | "bot"; score: number; hasData: boolean }> = (
       [
         { lane: "top", score: topPull, hasData: hasTopSignal },
@@ -474,6 +550,7 @@ export function computeLiveMacroPlanRead(params: {
       };
 
       const strongPivot =
+        histTarget !== null &&
         bestDraft.lane !== histTarget &&
         bestDraft.score >= 1.6 &&
         bestDraft.score - (histEntry?.score ?? 0) >= 1.5;
@@ -483,14 +560,22 @@ export function computeLiveMacroPlanRead(params: {
           targetLane: bestDraft.lane,
           status: "pivots_from_hist",
           shortLabel: `Draft → ${roleLabel(bestDraft.lane, locale)}`,
-          detail: `Hist. favors ${roleLabel(histTarget, locale)}, but live draft shifts gank/dive pressure to ${roleLabel(bestDraft.lane, locale)} (${laneReason(bestDraft.lane)}) — expect possible opposite-quad start.`,
+          detail: `History favors ${roleLabel(histTarget!, locale)}, but live draft shifts gank/dive pressure to ${roleLabel(bestDraft.lane, locale)} (${laneReason(bestDraft.lane)}) — expect possible opposite-quad start.`,
+          ourJglNote,
+        };
+      } else if (histTarget === null) {
+        draftGankRead = {
+          targetLane: bestDraft.lane,
+          status: "draft_only",
+          shortLabel: `Draft only: ${roleLabel(bestDraft.lane, locale)}`,
+          detail: `Too few first ganks on record for a history call. On picks alone, ${roleLabel(bestDraft.lane, locale)} is the easiest target (${laneReason(bestDraft.lane)}).`,
           ourJglNote,
         };
       } else {
-        const target = bestDraft.lane === histTarget ? histTarget : histTarget;
+        const target = histTarget;
         draftGankRead = {
           targetLane: target,
-          status: primaryGank ? "confirms_hist" : "draft_only",
+          status: "confirms_hist",
           shortLabel:
             bestDraft.lane === histTarget
               ? `Draft + Hist: ${roleLabel(target, locale)}`
@@ -522,7 +607,6 @@ export function computeLiveMacroPlanRead(params: {
       ? (model.champions[ourMid!]?.early_prio ?? 2) + (model.champions[ourJgl!]?.early_prio ?? 2)
       : 0;
 
-  const gankLabel = primaryGank ? roleLabel(primaryGank, locale) : "low sample";
   const sideTag = mapSideConditioned ? (mapSideConditioned === "blue" ? "Blue Side" : "Red Side") : null;
   const campTime = isSeason16 ? "0:55" : "1:30";
   const grubsTime = isSeason16 ? "8:00" : "6:00";
@@ -532,12 +616,13 @@ export function computeLiveMacroPlanRead(params: {
 
   const bullets: string[] = [
     oppJungler && jRead
-      ? `Jungler Lock (${oppJungler}, ${jRead.games} games${hasStrongSideSplit && sideTag ? ` · ${sideTag} adj.` : ""}): ${startTopPct}% Top-quad start (${campTime} camps) → historical 1st gank ${gankLabel}.`
+      ? `Jungler Lock (${oppJungler}, ${jRead.games} games${hasStrongSideSplit && sideTag ? ` · ${sideTag} adj.` : ""}): ${startTopPct}% Top-quad start (${campTime} camps).`
       : hasDraftStartShift
-        ? `Draft-Adjusted Start (${oppJungler}${sideTag ? ` · ${sideTag}` : ""}): ${startTopPct}% Top-quad start (${campTime} camps · team baseline ${baseTopPct}%) → historical 1st gank ${gankLabel}.`
+        ? `Draft-Adjusted Start (${oppJungler}${sideTag ? ` · ${sideTag}` : ""}): ${startTopPct}% Top-quad start (${campTime} camps · team baseline ${baseTopPct}%).`
         : !mapSideConditioned && sideSplitParadox
-          ? `Team Baseline (${oppTeam?.team_name ?? "Opponent"} · Side-Split): Blue ${sideSplitParadox.blueTopPct}% Top (${sideSplitParadox.blueN} games) vs Red ${sideSplitParadox.redTopPct}% Top (${sideSplitParadox.redN} games, ${campTime} camps) → historical 1st gank ${gankLabel}.`
-          : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${startTopPct}% Top-quad start (${campTime} camps) → historical 1st gank ${gankLabel}.`,
+          ? `Team Baseline (${oppTeam?.team_name ?? "Opponent"} · Side-Split): Blue ${sideSplitParadox.blueTopPct}% Top vs Red ${sideSplitParadox.redTopPct}% Top (${campTime} camps).`
+          : `Team Baseline (${oppTeam?.team_name ?? "Opponent"}${sideTag ? ` · ${sideTag}` : ""}): ${startTopPct}% Top-quad start (${campTime} camps).`,
+    `${early.startSentence}. ${early.gankSentence}.`,
     ...(draftGankRead
       ? [
           `Live Draft Path Read (${draftGankRead.shortLabel}): ${draftGankRead.detail}${draftGankRead.ourJglNote ? ` ${draftGankRead.ourJglNote}.` : ""}`,
@@ -566,6 +651,7 @@ export function computeLiveMacroPlanRead(params: {
     gd14LeadProb,
     firstDragonProb,
     primaryGankLane: primaryGank,
+    earlyJungle: early,
     draftGankRead,
     strongPlateLane,
     bullets,

@@ -1,6 +1,6 @@
-import { autoFillBo5Series, detectJungleSideSplitParadox, ROLES } from "./draft-engine";
+import { autoFillBo5Series, buildBanPlan, type BanPlanEntry, detectJungleSideSplitParadox, readEarlyJungle, ROLES } from "./draft-engine";
 import { possessive, roleLabel } from "./i18n";
-import { withPlayerData } from "./player-data";
+import { hasPlayerData, isComfortPoolEntry, isLowWrComfort, withPlayerData } from "./player-data";
 import type { ScoutingSubTab } from "./search-engine";
 import type { CoachNote } from "./coach-notes";
 import { solve2026RoFsMinimax, type ScrimIntelEntry } from "./pro-coach";
@@ -118,7 +118,9 @@ export interface LiveRolePressure {
   playerName: string;
   totalComfort: number;
   remainingComfort: number;
-  status: "safe" | "tight" | "critical";
+  /** False when we hold no stage data: show "—", never a red or green 0. */
+  hasData: boolean;
+  status: "safe" | "tight" | "critical" | "unknown";
 }
 
 /** Map legacy workspace identifiers (`home`, `planner`, `cockpit`) to V6 workspaces. */
@@ -231,8 +233,7 @@ export function computeFearlessRoleCliff(
 ): RoleFearlessCliff[] {
   return ROLES.map((role) => {
     const pl = lineup[role];
-    // Unified proven-comfort predicate (>=3g & >=45% WR) matching Role Pinch, Bo3/Bo5 Headline, and Between-Game Modal!
-    const comfortEntries = (pl?.pool ?? []).filter((p) => p.games >= 3 && p.raw_wr >= 0.45);
+    const comfortEntries = (pl?.pool ?? []).filter(isComfortPoolEntry);
     const totalComfort = comfortEntries.length;
     const byGameRemaining = plans.map((_, idx) => {
       const burnedBefore = new Set<string>();
@@ -284,30 +285,22 @@ export function computeLiveFearlessPressure(
   return ROLES.map((role) => {
     const pl = lineup[role];
     const pool = pl?.pool ?? [];
-    const comfortEntries = pool.filter((p) => p.games >= 3);
+    const comfortEntries = pool.filter(isComfortPoolEntry);
     const totalComfort = comfortEntries.length;
     const remainingComfort = comfortEntries.filter((p) => !unavailable.has(p.champion)).length;
-    const status: LiveRolePressure["status"] =
-      remainingComfort <= 2 ? "critical" : remainingComfort <= 4 ? "tight" : "safe";
+    const hasData = hasPlayerData(pl);
+    const status: LiveRolePressure["status"] = !hasData
+      ? "unknown"
+      : remainingComfort <= 2 ? "critical" : remainingComfort <= 4 ? "tight" : "safe";
     return {
       role,
       playerName: pl?.player_name ?? role.toUpperCase(),
       totalComfort,
       remainingComfort,
+      hasData,
       status,
     };
   });
-}
-
-function fullRoleName(role: Role): string {
-  const map: Record<Role, string> = {
-    top: "top",
-    jungle: "jungle",
-    mid: "mid",
-    bot: "bot",
-    support: "support",
-  };
-  return map[role];
 }
 
 function lanePlainName(lane: "top" | "mid" | "bot"): string {
@@ -371,6 +364,7 @@ export function buildOpponentBrief({
   ourLineup: ourLineupIn,
   oppLineup: oppLineupIn,
   model,
+  teamsIndex,
   locale = "en",
   bo5Plans,
   matchFormat = "bo5",
@@ -480,42 +474,26 @@ export function buildOpponentBrief({
   const qualifiedDenials = allDenials.filter((c) => (c.with_n ?? 0) >= 4);
   const denialPool = qualifiedDenials.length > 0 ? qualifiedDenials : allDenials;
 
-  // Deconflict shared priorities with our PROTECT card:
-  // If opponent's threat is one of our own protected picks (e.g. Ezreal in C9 vs FlyQuest, Azir in T1 vs BFX),
-  // prefer clean non-overlapping ban targets here and surface the contested FP/SP split on PROTECT!
-  const cleanDenials = denialPool.filter(
-    (c) => c.champion && !ourProtectedChamps.has(c.champion)
-  );
+  // A threat that is also one of our own protected picks is never in the ban plan; PROTECT shows it as contested.
   const contestedPrimaryThreat = denialPool.find(
     (c) => c.champion && ourProtectedChamps.has(c.champion)
   );
-  const banSourcePool = cleanDenials.length > 0 ? cleanDenials : denialPool;
-  const isContestedOnlyBan =
-    cleanDenials.length === 0 &&
-    Boolean(banSourcePool[0]?.champion && ourProtectedChamps.has(banSourcePool[0].champion));
 
-  const primaryDenial = banSourcePool[0];
-  const secondaryDenial =
-    banSourcePool.find(
-      (c) => c.champion !== primaryDenial?.champion && c.role !== primaryDenial?.role
-    ) ?? banSourcePool.find((c) => c.champion !== primaryDenial?.champion);
+  // Three bans with a reason, from the one plan that Plan, Draft and the stage sheet also read.
+  const { bans: planBans, leftOpen } = buildBanPlan({ ourTeam, oppTeam, ourLineup, oppLineup, model });
+  const lead = planBans[0];
+  if (lead) {
+    const poolEntry = (b: BanPlanEntry | undefined) =>
+      b ? oppLineup[b.role]?.pool.find((p) => p.champion === b.champion) : undefined;
+    const targets = planBans.filter((b) => b.source === "target");
+    const metaBans = planBans.filter((b) => b.source === "meta");
+    const names = (list: string[]) =>
+      list.length > 1 ? `${list.slice(0, -1).join(", ")} & ${list[list.length - 1]}` : (list[0] ?? "");
 
-  if (primaryDenial && primaryDenial.champion) {
-    const k1 = primaryDenial.with_k ?? 0;
-    const n1 = primaryDenial.with_n ?? 1;
-    const wr1 = Math.round((primaryDenial.with_wr ?? k1 / n1) * 100);
-    const dropPp = Math.round((primaryDenial.wr_drop_when_denied ?? 0) * 100);
-    const w90 = primaryDenial.wilson_90 ?? wilsonInterval90(k1, n1);
-    const grade = gradeFromSample(n1);
-
-    const l1 = Math.max(0, n1 - k1);
-    const withoutPct =
-      primaryDenial.without_wr !== undefined ? Math.round(primaryDenial.without_wr * 100) : null;
-    const withoutN = primaryDenial.without_n ?? 0;
-
-    // Preserve true pick-frequency order (#1 -> #3) including losing pivots (<50% WR)
-    // so coaches see both dangerous backups (e.g. Sylas 4W-0L) and weak fallbacks (e.g. Cassiopeia 1W-2L).
-    const rawFallbacks = (primaryDenial.when_burned_fallbacks ?? [])
+    const leadDenial = allDenials.find(
+      (d) => d.champion === lead.champion && d.player_name === lead.playerName
+    );
+    const fallbacks = (leadDenial?.when_burned_fallbacks ?? [])
       .filter((fb) => Boolean(fb.champion) && fb.games > 0)
       .slice(0, 3)
       .map((fb) => ({
@@ -523,216 +501,88 @@ export function buildOpponentBrief({
         games: fb.games,
         wins: fb.wins,
         wr: fb.wr,
-        forChampion: primaryDenial.champion!,
-        playerName: primaryDenial.player_name,
+        forChampion: lead.champion,
+        playerName: lead.playerName ?? "",
       }));
-    const topFallback = rawFallbacks[0];
-    const topFbLosses = topFallback ? Math.max(0, topFallback.games - topFallback.wins) : 0;
-    const dangerBackup = rawFallbacks.find(
-      (fb, idx) => idx > 0 && fb.games >= 3 && fb.wr >= 0.75
-    );
-    const dangerBackupLosses = dangerBackup ? Math.max(0, dangerBackup.games - dangerBackup.wins) : 0;
-    const fallbackNote = topFallback
-      ? dangerBackup
-        ? ` When denied, ${primaryDenial.player_name} often pivots to ${topFallback.champion} (${topFallback.wins}W–${topFbLosses}L, ${Math.round(topFallback.wr * 100)}%) or ${dangerBackup.champion} (${dangerBackup.wins}W–${dangerBackupLosses}L, ${Math.round(dangerBackup.wr * 100)}% WR — prep an answer or 2nd ban).`
-        : topFallback.wr >= 0.5
-          ? ` When denied, ${primaryDenial.player_name} often pivots to ${topFallback.champion} (${topFallback.wins}W–${topFbLosses}L, ${Math.round(topFallback.wr * 100)}% WR).`
-          : ` When denied, ${primaryDenial.player_name} drops onto ${topFallback.champion} (${topFallback.wins}W–${topFbLosses}L, ${Math.round(topFallback.wr * 100)}% WR).`
+    const pivots = fallbacks
+      .slice(0, 2)
+      .map((fb) => `${fb.champion} (${fb.wins}W–${fb.games - fb.wins}L, ${Math.round(fb.wr * 100)}% WR)`);
+    const fallbackNote =
+      pivots.length > 0 ? ` When denied, ${lead.playerName} has moved to ${pivots.join(" or ")}.` : "";
+
+    const isTargeted = lead.source === "target";
+    const oppLosses = Math.max(0, oppTeam.macro.games - oppTeam.macro.wins);
+    const headline = isTargeted
+      ? `Ban ${names([
+          ...targets.map((b) => `${possessive(b.playerName ?? oppTeam.team_name)} ${b.champion}`),
+          ...metaBans.map((b) => b.champion),
+        ])}`
+      : `Default to active patch OPs vs ${oppTeam.team_name}${oppTeam.macro.games < 8 ? " (low sample)" : ""}`;
+    const intro = isTargeted
+      ? ""
+      : `${oppTeam.team_name} has no proven winning pick (3+ stage games, 50%+ WR) that is free to ban in ${oppTeam.macro.games} official GRID games (${oppTeam.macro.wins}W–${oppLosses}L). `;
+    const leftOpenReason = !leftOpen
+      ? ""
+      : leftOpen.ourPlayer
+        ? `${leftOpen.ourPlayer} plays it too. Take it first, or ban it on 2nd Pick`
+        : (leftOpen.evPp ?? 0) >= 0
+          ? `next in line, worth +${(leftOpen.evPp ?? 0).toFixed(1)}%`
+          : `banning it is worth ${(leftOpen.evPp ?? 0).toFixed(1)}% because their replacement is as strong`;
+    const leftOpenNote = leftOpen
+      ? ` Not in the plan: ${possessive(leftOpen.playerName)} ${leftOpen.champion} (${leftOpen.wins}W–${leftOpen.games - leftOpen.wins}L); ${leftOpenReason}.`
       : "";
-    const primaryPres = model.champions[primaryDenial.champion]?.patch_presence ?? 0;
-    const metaBridgeNote =
-      primaryPres < 0.15
-        ? ` (Off-meta target denial — prioritize active-patch OPs first on Turn 1 unless ${oppTeam.team_name} shows this look.)`
-        : "";
-
-    const withoutClause =
-      dropPp >= 5 && withoutPct !== null && withoutN >= 3
-        ? ` vs ${withoutPct}% team WR across ${withoutN} games without it`
-        : "";
-
-    const champs = [primaryDenial.champion];
-    let headline: string;
-    let detail: string;
-
-    if (isContestedOnlyBan) {
-      headline = `Contest ${primaryDenial.champion} on 1st Pick (ban on 2nd Pick vs ${primaryDenial.player_name})`;
-      detail = `Shared #1 priority: ${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR) on ${primaryDenial.champion}${withoutClause}, while ${ourTeam.team_name} also prioritizes it. Claim ${primaryDenial.champion} on 1st Pick (FP) or ban it when picking 2nd (SP).${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${n1 < 8 ? " (Low sample)" : ""}`;
-    } else if (secondaryDenial && secondaryDenial.champion) {
-      champs.push(secondaryDenial.champion);
-      const k2 = secondaryDenial.with_k ?? 0;
-      const n2 = secondaryDenial.with_n ?? 1;
-      const l2 = Math.max(0, n2 - k2);
-      const wr2 = Math.round((secondaryDenial.with_wr ?? k2 / n2) * 100);
-      const r1 = fullRoleName(primaryDenial.role);
-      const r2 = fullRoleName(secondaryDenial.role);
-
-      headline = `Ban ${possessive(primaryDenial.player_name)} ${primaryDenial.champion} & ${possessive(secondaryDenial.player_name)} ${secondaryDenial.champion}`;
-      detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR) on ${primaryDenial.champion}${withoutClause}, and ${secondaryDenial.player_name} is ${k2}W–${l2}L (${wr2}%) on ${secondaryDenial.champion}. Removing both squeezes ${possessive(oppTeam.team_name)} ${r1}–${r2} comfort.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${secondaryDenial.player_name !== primaryDenial.player_name ? crossEraTag(secondaryDenial.player_name) : ""}${n1 < 8 ? " (Low sample)" : ""}`;
-    } else {
-      headline = `Ban ${possessive(primaryDenial.player_name)} ${primaryDenial.champion} in Phase 1`;
-      detail = `${primaryDenial.player_name} is ${k1}W–${l1}L (${wr1}% WR) on ${primaryDenial.champion}${withoutClause}.${fallbackNote}${metaBridgeNote}${crossEraTag(primaryDenial.player_name)}${n1 < 8 ? " (Low sample)" : ""}`;
-    }
-
-    const secondaryGroup: EvidenceSecondaryGroup | undefined =
-      secondaryDenial && secondaryDenial.champion
-        ? {
-            title: `${possessive(secondaryDenial.player_name)} ${secondaryDenial.champion}`,
-            champion: secondaryDenial.champion,
-            receiptIds: secondaryDenial.receipt_ids ?? [],
-            totalK: secondaryDenial.with_k ?? 0,
-            totalN: secondaryDenial.with_n ?? 0,
-            totalLabel: `${secondaryDenial.with_k ?? 0}W–${Math.max(0, (secondaryDenial.with_n ?? 0) - (secondaryDenial.with_k ?? 0))}L`,
-          }
-        : undefined;
+    const lowSample = isTargeted && lead.games < 8 ? " (Low sample)" : "";
+    const eraNotes = [...new Set(targets.map((b) => b.playerName ?? ""))].map(crossEraTag).join("");
+    const second = planBans[1];
+    const secondEntry = poolEntry(second);
+    const teamN = Math.max(1, oppTeam.macro.games);
 
     items.push({
       kind: "ban",
       tag: "BAN",
       headline,
-      detail,
-      champions: champs,
-      ...(rawFallbacks.length > 0 ? { fallbacks: rawFallbacks } : {}),
+      detail: `${intro}${planBans.map((b) => `${b.champion}: ${b.why}.`).join(" ")}${fallbackNote}${leftOpenNote}${eraNotes}${lowSample}`,
+      champions: planBans.map((b) => b.champion),
+      ...(fallbacks.length > 0 ? { fallbacks } : {}),
       evidence: {
-        k: k1,
-        n: n1,
-        wilson90: w90,
-        grade,
-        label: `${k1}W–${l1}L (${n1} games)`,
+        k: isTargeted ? lead.wins : Math.min(teamN, Math.max(0, oppTeam.macro.wins)),
+        n: isTargeted ? lead.games : teamN,
+        wilson90: isTargeted
+          ? wilsonInterval90(lead.wins, lead.games)
+          : wilsonInterval90(Math.min(teamN, Math.max(0, oppTeam.macro.wins)), teamN),
+        grade: gradeFromSample(isTargeted ? lead.games : oppTeam.macro.games),
+        label: isTargeted
+          ? `${lead.wins}W–${lead.games - lead.wins}L (${lead.games} games)`
+          : oppTeam.macro.games < 8
+            ? `Low sample (${oppTeam.macro.games} games)`
+            : `${oppTeam.macro.wins}W–${oppLosses}L (${oppTeam.macro.games} games)`,
         teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
-        champion: primaryDenial.champion,
-        receiptIds: primaryDenial.receipt_ids ?? [],
+        champion: lead.champion,
+        receiptIds: isTargeted
+          ? (poolEntry(lead)?.receipt_ids ?? [])
+          : matchingGameLogIndices(oppTeam.game_log, () => true, 6),
         gameLog: oppTeam.game_log,
-        secondaryGroup,
+        ...(isTargeted && second?.source === "target" && secondEntry
+          ? {
+              secondaryGroup: {
+                title: `${possessive(second.playerName ?? oppTeam.team_name)} ${second.champion}`,
+                champion: second.champion,
+                receiptIds: secondEntry.receipt_ids ?? [],
+                totalK: second.wins,
+                totalN: second.games,
+                totalLabel: `${second.wins}W–${second.games - second.wins}L`,
+              },
+            }
+          : {}),
       },
       drillDown: {
         workspace: "scouting",
         subTab: "flow",
-        champion: primaryDenial.champion,
+        champion: lead.champion,
         label: "See ban habits →",
       },
     });
-  } else {
-    // Fallback from active oppLineup pools or scenario champion_picks — strictly active starters & rawWr >= 0.50!
-    // Never recommend target-banning a losing (<50% WR) or benched player's pick!
-    const lineupPoolPicks = ROLES.flatMap((r) => {
-      const pl = oppLineup[r];
-      if (!pl) return [];
-      return (pl.pool ?? [])
-        .filter((p) => p.games >= 3 && p.raw_wr >= 0.5)
-        .map((p) => ({
-          player: pl.player_name,
-          champion: p.champion,
-          wins: p.wins,
-          picks: p.games,
-          wr: p.raw_wr,
-          receipt_ids: p.receipt_ids ?? [],
-        }));
-    }).sort((a, b) => b.wins - a.wins || b.picks * b.wr - a.picks * a.wr);
-
-    const scenarioFallbackPicks = [...(oppTeam.explorer.scenarios.all?.champion_picks ?? [])]
-      .filter(
-        (c) =>
-          activeOppNames.has(c.player) &&
-          c.picks > 0 &&
-          c.wr >= 0.5 &&
-          (c.wins >= 2 || c.picks >= 3)
-      )
-      .sort((a, b) => b.wins - a.wins || b.picks * b.wr - a.picks * a.wr);
-
-    const cleanLineupPick = lineupPoolPicks.find((p) => !ourProtectedChamps.has(p.champion));
-    const cleanScenarioPick = scenarioFallbackPicks.find((p) => !ourProtectedChamps.has(p.champion));
-    const topPick = cleanLineupPick ?? cleanScenarioPick ?? lineupPoolPicks[0] ?? scenarioFallbackPicks[0];
-    if (topPick) {
-      const wr = Math.round(topPick.wr * 100);
-      const isContestedFallback = ourProtectedChamps.has(topPick.champion);
-      items.push({
-        kind: "ban",
-        tag: "BAN",
-        headline: isContestedFallback
-          ? `Contest ${topPick.champion} on 1st Pick (ban on 2nd Pick vs ${topPick.player})`
-          : `Contest ${possessive(topPick.player)} ${topPick.champion} priority`,
-        detail: isContestedFallback
-          ? `Shared priority: ${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}, while ${ourTeam.team_name} also protects it. ${
-              ourTeam.has_2026 === false && oppTeam.has_2026 === false
-                ? "Claim on Blue (FP1) or ban on Red (R5)."
-                : "Claim on 1st Pick or ban when picking 2nd."
-            }${topPick.picks < 8 ? " (Low sample)" : ""}`
-          : `${oppTeam.team_name} is ${topPick.wins}/${topPick.picks} (${wr}%) with ${topPick.champion}. Ban it in Phase 1 unless ${ourTeam.team_name} has a prepared lane answer.${topPick.picks < 8 ? " (Low sample)" : ""}`,
-        champions: isContestedFallback ? [] : [topPick.champion],
-        evidence: {
-          k: topPick.wins,
-          n: topPick.picks,
-          wilson90: wilsonInterval90(topPick.wins, topPick.picks),
-          grade: gradeFromSample(topPick.picks),
-          label: `${topPick.wins}W–${Math.max(0, topPick.picks - topPick.wins)}L (${topPick.picks} games)`,
-          teamId: oppTeam.team_id,
-          teamName: oppTeam.team_name,
-          champion: topPick.champion,
-          receiptIds: topPick.receipt_ids ?? [],
-          gameLog: oppTeam.game_log,
-        },
-        drillDown: {
-          workspace: "scouting",
-          subTab: "flow",
-          champion: topPick.champion,
-          label: "See ban habits →",
-        },
-      });
-    } else {
-      // Low-sample / winless opponent with no proven 2+ win signature pick -> default honestly to active patch OPs
-      // Exclude our own protected / proven starter comfort picks so Prep Brief never contradicts Live Draft ban guard!
-      const ourOwnComfortSet = new Set<string>();
-      for (const p of ourTeam.protect_our_picks ?? []) {
-        if (Object.values(ourLineup).some((pl) => pl?.player_name === p.player_name)) {
-          ourOwnComfortSet.add(p.champion);
-        }
-      }
-      for (const pl of Object.values(ourLineup)) {
-        for (const pe of pl?.pool ?? []) {
-          if ((pe.games >= 3 && pe.raw_wr >= 0.5) || (pe.games >= 6 && pe.raw_wr >= 0.4)) {
-            ourOwnComfortSet.add(pe.champion);
-          }
-        }
-      }
-      const allPatchOps = Object.values(model.champions)
-        .filter((cm) => cm.patch_presence >= 0.3)
-        .sort((a, b) => b.patch_presence - a.patch_presence);
-      const safePatchOps = allPatchOps.filter((cm) => !ourOwnComfortSet.has(cm.name));
-      const patchOps = (safePatchOps.length >= 2 ? safePatchOps : allPatchOps).slice(0, 2);
-      const totalN = Math.max(1, oppTeam.macro.games);
-      const totalK = Math.min(totalN, Math.max(0, oppTeam.macro.wins));
-      const opNames = patchOps.map((c) => c.name);
-      const isSmallSample = oppTeam.macro.games < 8;
-      items.push({
-        kind: "ban",
-        tag: "BAN",
-        headline: isSmallSample
-          ? `Default to active patch OPs vs ${oppTeam.team_name} (low sample)`
-          : `Default to active patch OPs vs ${oppTeam.team_name}`,
-        detail: `${oppTeam.team_name} has no proven winning signature pick (≥2 wins) in ${oppTeam.macro.games} official GRID games (${oppTeam.macro.wins}W–${Math.max(0, oppTeam.macro.games - oppTeam.macro.wins)}L). Default Phase-1 bans to top patch priorities${opNames.length > 0 ? ` (${opNames.join(" / ")})` : ""} or live Scrim Intel threats.`,
-        champions: opNames,
-        evidence: {
-          k: totalK,
-          n: totalN,
-          wilson90: wilsonInterval90(totalK, totalN),
-          grade: gradeFromSample(oppTeam.macro.games),
-          label: isSmallSample
-            ? `Low sample (${oppTeam.macro.games} games)`
-            : `${oppTeam.macro.wins}W–${Math.max(0, oppTeam.macro.games - oppTeam.macro.wins)}L (${oppTeam.macro.games} games)`,
-          teamId: oppTeam.team_id,
-          teamName: oppTeam.team_name,
-          champion: opNames[0],
-          receiptIds: matchingGameLogIndices(oppTeam.game_log, () => true, 6),
-          gameLog: oppTeam.game_log,
-        },
-        drillDown: {
-          workspace: "scouting",
-          subTab: "flow",
-          label: "See ban habits →",
-        },
-      });
-    }
   }
 
   // ── 2. PROTECT — Our most target-banned active starter WINNING pick (≥50% WR) ─
@@ -867,10 +717,8 @@ export function buildOpponentBrief({
       }
     }
   } else {
-  const nonBannedProtects = isContestedOnlyBan
-    ? protectCandidates.filter((p) => p.champion !== primaryDenial?.champion)
-    : protectCandidates.filter((p) => !card1BanChamps.has(p.champion));
-  const effectiveTopProtect = nonBannedProtects[0] ?? (isContestedOnlyBan ? secondProtect : undefined);
+  const nonBannedProtects = protectCandidates.filter((p) => !card1BanChamps.has(p.champion));
+  const effectiveTopProtect = nonBannedProtects[0];
   const effectiveSecondProtect = nonBannedProtects.find(
     (p) => p.champion !== effectiveTopProtect?.champion
   );
@@ -886,7 +734,6 @@ export function buildOpponentBrief({
       : "";
 
     const contestedNote =
-      !isContestedOnlyBan &&
       contestedPrimaryThreat &&
       contestedPrimaryThreat.champion &&
       protectChamps.includes(contestedPrimaryThreat.champion)
@@ -1113,38 +960,20 @@ export function buildOpponentBrief({
       gameNumber: 1,
       selector: "us",
       model,
+      empirical2026: teamsIndex?.empirical_2026_first_selection,
       locale,
     });
     const rec = rofsSolution.recommended;
-    const recFloorPct = (rec.ourMinimaxProb * 100).toFixed(1);
     const denialMatchesMinimax =
       (bestCell.key === "blue_fp" && (rec.choiceId === "blue_map" || rec.choiceId === "first_pick")) ||
       (bestCell.key === "red_fp" && (rec.choiceId === "red_map" || rec.choiceId === "first_pick")) ||
       (bestCell.key === "blue_sp" && (rec.choiceId === "blue_map" || rec.choiceId === "second_pick")) ||
       (bestCell.key === "red_sp" && (rec.choiceId === "red_map" || rec.choiceId === "second_pick"));
 
-    const counterOppRec = rec.oppEmpiricalRecord;
-    const flatOppRec = counterOppRec ? counterOppRec.replace(/\s*\(([^)]+)\)/, ", $1") : "";
-    const cleanOppCounter = rec.oppCounterLabel
-      .replace(/[()]/g, "")
-      .replace(/\bOpp\b/g, oppTeam.team_name)
-      .trim();
-    const counterSplitNote =
-      flatOppRec && flatOppRec !== "0g" && flatOppRec !== "0 games"
-        ? `${cleanOppCounter} — ${oppTeam.team_name} ${flatOppRec}`
-        : cleanOppCounter;
-
-    const floorOwnerLabel = isSelfScout
-      ? `${possessive(ourTeam.team_name)} ${recFloorPct}% floor`
-      : `${recFloorPct}% floor`;
-    const edgeOwnerLabel = isSelfScout
-      ? `${possessive(ourTeam.team_name)} strongest side/order edge`
-      : "our strongest side/order edge";
-    const minimaxDirective = !oppHasDangerousSide
-      ? `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${floorOwnerLabel} → ${rec.resultingCellLabel}; ${counterSplitNote}) to lock in ${edgeOwnerLabel}.`
-      : denialMatchesMinimax
-        ? `${rec.choiceLabel} (Minimax optimal, ${floorOwnerLabel}) — denying ${possessive(oppTeam.team_name)} ${bestLabel} split.`
-        : `Minimax optimal Stage-1 call is "${rec.choiceLabel}" (${floorOwnerLabel} → ${rec.resultingCellLabel}; worst-case ${counterSplitNote}) while respecting ${possessive(oppTeam.team_name)} ${bestLabel} split.`;
+    const bluePct = (rofsSolution.terminalMatrix.blue_fp.ourWinProb * 100).toFixed(1);
+    const redPct = (rofsSolution.terminalMatrix.red_fp.ourWinProb * 100).toFixed(1);
+    const { advice } = rofsSolution;
+    const minimaxDirective = `${rec.choiceLabel}: map side carries ${possessive(ourTeam.team_name)} measured Win% edge (Blue ${bluePct}% vs Red ${redPct}%). ${advice.orderAction}. ${advice.pickOrderEvidence}.`;
 
     const weakNote =
       weakestCell && weakestCell.games >= 5 && weakestCell.wr <= bestCell.wr - 0.04
@@ -1191,8 +1020,7 @@ export function buildOpponentBrief({
 
   // ── 4. MACRO — Early-game jungle start & first gank lane ───────────────────
   const jgStart = oppTeam.macro.jungle_start_top;
-  const ganks = oppTeam.macro.first_gank_shares;
-  const gankN = oppTeam.macro.first_gank_n;
+  const early = readEarlyJungle(oppTeam);
   const junglerName = oppLineup.jungle?.player_name ?? `${possessive(oppTeam.team_name)} jungler`;
 
   if (jgStart && jgStart.n > 0) {
@@ -1206,15 +1034,9 @@ export function buildOpponentBrief({
       ? jgStart.wilson_90
       : wilsonInterval90(startK, jgStart.n);
 
-    const gankPairs: Array<["top" | "mid" | "bot", number]> = [
-      ["top", ganks.top],
-      ["mid", ganks.mid],
-      ["bot", ganks.bot],
-    ];
-    gankPairs.sort((a, b) => b[1] - a[1]);
-    const [topGankLane, topGankShare] = gankPairs[0];
-    const gankPct = Math.round(topGankShare * 100);
-    const gankLaneText = lanePlainName(topGankLane);
+    const topGankLane = early.gankLane.all;
+    const gankLaneText = topGankLane ? lanePlainName(topGankLane) : "";
+    const gankPct = topGankLane ? Math.round(oppTeam.macro.first_gank_shares[topGankLane] * 100) : 0;
 
     const recentReceipts = matchingGameLogIndices(oppTeam.game_log, () => true, 10);
     const grubsTime = oppTeam.has_2026 !== false ? "8:00" : "6:00/8:00";
@@ -1230,10 +1052,9 @@ export function buildOpponentBrief({
     const sideSplit = detectJungleSideSplitParadox(oppTeam);
 
     let headline: string;
-    let detail: string;
 
     if (sideSplit) {
-      const { blueTopPct, blueBotPct, redTopPct, blueN, redN } = sideSplit;
+      const { blueTopPct, blueBotPct, redTopPct } = sideSplit;
       const isRedBuffBothSides = sideSplit.blueTopRate <= 0.35 && sideSplit.redTopRate >= 0.65;
       const flipsDominantQuadrant =
         (sideSplit.blueTopRate < 0.5 && sideSplit.redTopRate >= 0.5) ||
@@ -1250,30 +1071,22 @@ export function buildOpponentBrief({
             : bothFavorBot
               ? `${junglerName} starts Bot on both sides (${blueBotPct}% Bot on Blue · ${100 - redTopPct}% Bot on Red)`
               : `${junglerName} shifts Lv1 start rate by side (${blueTopPct}% Top on Blue · ${redTopPct}% Top on Red)`;
-
-      const gankTail =
-        gankN >= 5
-          ? `; first gank leans ${gankLaneText} (${gankPct}%, n=${gankN}).`
-          : `. Early ${grubsTime} Voidgrubs control sits at ${Math.round(oppTeam.macro.first_grubs.rate * 100)}%.`;
-
-      detail = `Side-dependent Lv1 pathing: ${junglerName} starts Top ${blueTopPct}% (${blueBotPct}% Bot) on Blue side (n=${blueN}) vs ${redTopPct}% Top on Red side (n=${redN})${gankTail}`;
     } else {
       headline = isEvenSplit
-        ? gankN >= 5
+        ? topGankLane
           ? `Scout ${junglerName} Lv1 — splits starts ${splitLabel}, ${gankPct}% first gank ${gankLaneText}`
           : `Scout ${junglerName} Lv1 — splits top/bot starts ${splitLabel}`
-        : gankN >= 5
+        : topGankLane
           ? `Track ${junglerName} ${startsTop ? "top-start" : "bot-start"} into ${gankLaneText} (${gankPct}%)`
           : `${junglerName} starts ${startsTop ? "top-side" : "bot-side"} camps ${startPct}% of games`;
-
-      detail = isEvenSplit
-        ? gankN >= 5
-          ? `${junglerName} splits top/bot camp starts evenly (${startK}/${jgStart.n}, ${startPct}%), so early ward tracking is essential; first gank leans ${gankLaneText} (${gankPct}%, n=${gankN}).`
-          : `${junglerName} splits top/bot camp starts evenly (${startK}/${jgStart.n}, ${startPct}%), so early ward tracking is essential. Early ${grubsTime} Voidgrubs control sits at ${Math.round(oppTeam.macro.first_grubs.rate * 100)}%.`
-        : gankN >= 5
-          ? `${junglerName} opens ${startsTop ? "top" : "bot"} camps in ${startPct}% of games (${startK}/${jgStart.n}) and hits ${gankLaneText} on ${gankPct}% of first ganks (n=${gankN}). Have river vision set on ${gankLaneText} before ${wardDeadline}.`
-          : `${junglerName} starts ${startsTop ? "top" : "bot"} camps ${startPct}% of the time (${startK}/${jgStart.n}). Early ${grubsTime} Voidgrubs control sits at ${Math.round(oppTeam.macro.first_grubs.rate * 100)}%.`;
     }
+    const sidesDiffer = early.gankLane.blue !== early.gankLane.red;
+    const action = !topGankLane
+      ? `Early ${grubsTime} Voidgrubs control sits at ${Math.round(oppTeam.macro.first_grubs.rate * 100)}%.`
+      : sidesDiffer
+        ? `Set river vision by lane and side before ${wardDeadline}: ${lanePlainName(early.gankLane.blue!)} when they are Blue, ${lanePlainName(early.gankLane.red!)} when they are Red.`
+        : `Have river vision set on ${gankLaneText} before ${wardDeadline}.`;
+    const detail = `${early.startSentence}. ${early.gankSentence}. ${action}${sideSplit ? " Side rates in the headline are pulled toward the overall rate." : ""}`;
 
     items.push({
       kind: "macro",
@@ -1313,7 +1126,8 @@ export function buildOpponentBrief({
           model,
           ourLineup,
           oppLineup,
-          effectiveSeriesFormat
+          effectiveSeriesFormat,
+          false
         );
   const oppCliffs = withPlayerData(computeFearlessRoleCliff(oppLineup, effectivePlans), oppLineup);
   const ourCliffs = withPlayerData(computeFearlessRoleCliff(ourLineup, effectivePlans), ourLineup);
@@ -1417,13 +1231,13 @@ export function buildOpponentBrief({
         ? Math.min(3, Math.max(2, tightest.cliffGame ?? 3))
         : Math.max(2, tightest.cliffGame ?? (remG4 <= 3 ? 4 : 5));
 
-      const lowWrExcluded = (oppLineup[tightest.role]?.pool ?? []).filter(
-        (p) => p.games >= 3 && p.raw_wr < 0.45
-      );
+      const comfortEntries = (oppLineup[tightest.role]?.pool ?? []).filter(isComfortPoolEntry);
+      const comfortGames = comfortEntries.reduce((sum, p) => sum + p.games, 0);
+      const losing = comfortEntries.filter(isLowWrComfort);
       const displayComfortCount = tightest.totalComfort;
-      const winlessNote =
-        lowWrExcluded.length > 0
-          ? `; excl. ${lowWrExcluded[0].wins}W–${lowWrExcluded[0].games - lowWrExcluded[0].wins}L ${lowWrExcluded[0].champion}`
+      const losingNote =
+        losing.length > 0
+          ? `; losing on ${losing.map((p) => `${p.champion} ${p.wins}W–${p.games - p.wins}L`).join(", ")}`
           : "";
       const pickWord = displayComfortCount === 1 ? "pick" : "picks";
       const champWord = displayComfortCount === 1 ? "champ" : "champs";
@@ -1480,10 +1294,10 @@ export function buildOpponentBrief({
       const detail = isDeepRoster
         ? `Even ${possessive(oppTeam.team_name)} narrowest role (${tightest.playerName}, ${displayComfortCount} comfort ${pickWord}) keeps ${isBo3Format ? remG3 : remG5} proven picks through ${isBo3Format ? "Game 3" : "Game 5"} — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.${crossEraTag(tightest.playerName)}`
         : hasDrop && displayComfortCount >= 2
-          ? `${tightest.playerName} has ${displayComfortCount} ${lowWrExcluded.length > 0 ? "winning" : "proven"} comfort ${pickWord} (3+ games${winlessNote}), ${dropTrajectory}.${ourEdge}${crossEraTag(tightest.playerName)}`
+          ? `${tightest.playerName} has ${displayComfortCount} proven comfort ${pickWord} (3+ games${losingNote}), ${dropTrajectory}.${ourEdge}${crossEraTag(tightest.playerName)}`
           : isBo3Format
-            ? `${tightest.playerName} holds only ${displayComfortCount} ${lowWrExcluded.length > 0 ? "winning" : "proven"} comfort ${pickWord} (3+ games${winlessNote}) in ${roleName}; targeting ${roleName} early across Games 1–2 creates Game 3 Fearless pressure.${ourEdge}${crossEraTag(tightest.playerName)}`
-            : `${tightest.playerName} holds only ${displayComfortCount} ${lowWrExcluded.length > 0 ? "winning" : "proven"} comfort ${pickWord} (3+ games${winlessNote}) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses ${possessive(oppTeam.team_name)} Game 4–5 pool.${ourEdge}${crossEraTag(tightest.playerName)}`;
+            ? `${tightest.playerName} holds only ${displayComfortCount} proven comfort ${pickWord} (3+ games${losingNote}) in ${roleName}; targeting ${roleName} early across Games 1–2 creates Game 3 Fearless pressure.${ourEdge}${crossEraTag(tightest.playerName)}`
+            : `${tightest.playerName} holds only ${displayComfortCount} proven comfort ${pickWord} (3+ games${losingNote}) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses ${possessive(oppTeam.team_name)} Game 4–5 pool.${ourEdge}${crossEraTag(tightest.playerName)}`;
 
       items.push({
         kind: "fearless",
@@ -1495,7 +1309,7 @@ export function buildOpponentBrief({
           k: kSafe,
           n: denom,
           grade: gradeFromSample(tightest.playerGames),
-          label: `${displayComfortCount} proven ${champWord} (${tightest.playerGames} games)`,
+          label: `${displayComfortCount} proven ${champWord} (${comfortGames} of ${tightest.playerGames} games)`,
           teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
           champion: tightest.topChamps[0],

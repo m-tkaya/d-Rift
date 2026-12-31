@@ -649,4 +649,58 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     await expect(page.locator("main")).toContainText("Pool Depth");
     await expect(page.locator("main")).not.toContainText("Fearless Pressure");
   });
+
+  test("49. keeps imitation odds apart from advice, shows no-data players as a dash, and flags a Full-AD comp beside Win%", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+    await expect(page.getByTestId("imitation-probability").first()).toContainText(/Teams like us usually ban · \d/);
+    await expect(page.getByTestId("pool-depth-note")).toHaveCount(0);
+    // 2027 rosters: Frog and Impact have no stage data for their role.
+    await expect(page.locator("main")).toContainText("—");
+    await expect(page.getByTestId("structural-risk-ours")).toHaveCount(0);
+
+    const searchInput = page.locator("#champion-grid-search");
+    const lockNamed = async (name: string) => {
+      await searchInput.fill(name);
+      await page.keyboard.press("Enter");
+      await searchInput.fill("");
+    };
+    // 20 actions in order; ours are the AD-only picks: Jayce, Lee Sin, Zed, Caitlyn, Pyke.
+    const order = [
+      "Rumble", "Nocturne", "Ezreal", "Xayah", "Kalista", "Corki",
+      "Jayce", "Ornn", "Sejuani", "Lee Sin", "Zed", "Orianna",
+      "Azir", "Akali", "Sylas", "Aurora",
+      "Jinx", "Caitlyn", "Pyke", "Braum",
+    ];
+    for (const champion of order) await lockNamed(champion);
+    await expect(page.locator("main")).toContainText("20/20");
+
+    const badge = page.getByTestId("structural-risk-ours");
+    await expect(badge).toBeVisible();
+    await expect(badge).toContainText("SEVERE COMP RISK");
+    await expect(badge).toContainText("Coach Rule — Win% assumes standard pro comps");
+    await expect(page.getByTestId("structural-risk-opp")).toHaveCount(0);
+
+    // The note inside the Win% popover must stay readable on the dark theme.
+    await page.getByRole("button", { name: /Switch to Obsidian Dark mode/i }).click();
+    await expect(page.locator(".obsidian-dark-scope")).toBeVisible();
+    const popover = page.getByRole("dialog", { name: "Win Projection Breakdown" });
+    if (!(await popover.isVisible())) await page.getByRole("button", { name: /Live Win%/i }).first().click();
+    const note = popover.getByTestId("structural-risk-note");
+    await expect(note).toBeVisible();
+    await expect(note).not.toHaveCSS("color", "rgb(153, 27, 27)");
+    await expect(note).toHaveCSS("color", "rgb(251, 113, 133)");
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  });
+
+  test("50. says in Fearless Game 3 that pool depth is a planning risk, not a proven Win% input", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+    await page.getByTestId("try-g3-fearless-btn").click();
+    await expect(page.getByTestId("pool-depth-note")).toContainText(
+      "Pool depth is a planning risk; it has not improved win prediction on 2026 data"
+    );
+  });
 });

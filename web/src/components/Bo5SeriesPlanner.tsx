@@ -75,7 +75,7 @@ import {
   summarizeBo5GameComps,
   type PracticePoolAddition,
 } from "@/lib/pro-coach";
-import { hasPlayerData, withPlayerData } from "@/lib/player-data";
+import { hasPlayerData, isComfortPoolEntry, withPlayerData } from "@/lib/player-data";
 import type {
   Bo5GamePlan,
   DraftModelBundle,
@@ -680,9 +680,8 @@ export function Bo5SeriesPlanner({
       ? Math.min(3, tightestOpp.cliffGame ?? 3)
       : tightestOpp.cliffGame ?? (remLate <= 3 ? 4 : 5);
     const hitIdx = Math.max(0, Math.min(tightestOpp.byGameRemaining.length - 1, hitGame - 1));
-    // Align headline comfort counts with winning >=45% WR proven comfort (matching Role Pinch directive so "5 -> 1 ... 1 ban = 0" stays consistent!)
     const oppRolePool = activeOppLineup[tightestOpp.role]?.pool ?? [];
-    const oppWinningComfort = oppRolePool.filter((p) => p.games >= 3 && p.raw_wr >= 0.45);
+    const oppComfort = oppRolePool.filter(isComfortPoolEntry);
     const priorBurnedBeforeHit = new Set<string>();
     for (let gi = 0; gi < hitIdx; gi++) {
       for (const rr of ROLES) {
@@ -691,10 +690,10 @@ export function Bo5SeriesPlanner({
       }
     }
     const displayTotalComfort =
-      oppWinningComfort.length > 0 ? oppWinningComfort.length : tightestOpp.totalComfort;
+      oppComfort.length > 0 ? oppComfort.length : tightestOpp.totalComfort;
     const remAtHit =
-      oppWinningComfort.length > 0
-        ? oppWinningComfort.filter((p) => !priorBurnedBeforeHit.has(p.champion)).length
+      oppComfort.length > 0
+        ? oppComfort.filter((p) => !priorBurnedBeforeHit.has(p.champion)).length
         : (tightestOpp.byGameRemaining[hitIdx] ?? remLate);
     const ourSameRolePl = activeOurLineup[tightestOpp.role];
     const oppPlannedInRole = new Set(
@@ -704,7 +703,7 @@ export function Bo5SeriesPlanner({
       .map((gp) => gp.ourPicks?.[tightestOpp.role])
       .filter((x): x is string => Boolean(x));
     const ourComfortSet = new Set(
-      (ourSameRolePl?.pool ?? []).filter((p) => p.games >= 3 && p.raw_wr >= 0.45).map((p) => p.champion)
+      (ourSameRolePl?.pool ?? []).filter(isComfortPoolEntry).map((p) => p.champion)
     );
     const ourPlannedComfort = ourPlannedInRole.find((ch) => ourComfortSet.has(ch));
     const ourAnchor = [...(ourSameRolePl?.pool ?? [])]
@@ -1259,7 +1258,7 @@ export function Bo5SeriesPlanner({
             </div>
             {practiceMode && effectiveMatchFormat === "bo1" && (
               <span className="rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#B45309]">
-                Bo1 active · simulating {isBo3 ? "Bo3" : "Bo5"} Hard Fearless depth
+                Bo1 has no Fearless; showing {isBo3 ? "Bo3" : "Bo5"} prep
               </span>
             )}
             {!practiceMode && (
@@ -1587,8 +1586,8 @@ export function Bo5SeriesPlanner({
                       {possessive(fearlessHeadlineCallout.oppPlayer)} ({roleLabel(fearlessHeadlineCallout.role, locale)})
                     </strong>{" "}
                     {fearlessHeadlineCallout.remG4 < fearlessHeadlineCallout.totalComfort
-                      ? `winning comfort (≥45% WR) thins by Game ${fearlessHeadlineCallout.hitGame} (${fearlessHeadlineCallout.totalComfort} → ${fearlessHeadlineCallout.remG4} left by G${fearlessHeadlineCallout.hitGame}).`
-                      : `winning comfort pool (≥45% WR) is already shallow (${fearlessHeadlineCallout.totalComfort} proven ${fearlessHeadlineCallout.totalComfort === 1 ? "pick" : "picks"} entering G${fearlessHeadlineCallout.hitGame}).`}
+                      ? `comfort pool (3+ games) thins by Game ${fearlessHeadlineCallout.hitGame} (${fearlessHeadlineCallout.totalComfort} → ${fearlessHeadlineCallout.remG4} left by G${fearlessHeadlineCallout.hitGame}).`
+                      : `comfort pool (3+ games) is already shallow (${fearlessHeadlineCallout.totalComfort} proven ${fearlessHeadlineCallout.totalComfort === 1 ? "pick" : "picks"} entering G${fearlessHeadlineCallout.hitGame}).`}
                     {fearlessHeadlineCallout.saveChamp && (() => {
                       const earlySpentIdx = plans
                         .slice(0, isBo3 ? 2 : 3)
@@ -2307,7 +2306,7 @@ export function Bo5SeriesPlanner({
                     ? "Opponent Fearless Pool Cliff (Games 1 → 3)"
                     : t(locale, "enemy_pool_cliff_heading")
               }`}
-              subtitle={`Remaining unburned winning comfort picks (≥3 games, ≥45% WR) for each ${
+              subtitle={`Remaining unburned comfort picks (3+ stage games) for each ${
                 pinchSide === "our" ? "of our starters" : "opposing starter"
               } before Phase-1 bans as your ${formatTag} plan progresses.`}
             />

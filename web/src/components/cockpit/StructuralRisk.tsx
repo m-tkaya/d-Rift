@@ -1,0 +1,70 @@
+import { AlertTriangle } from "lucide-react";
+import type { DraftEdgeBreakdown } from "@/lib/draft-engine";
+import { getTeamTag } from "../TacticalPrimitives";
+import type { TeamDossier } from "@/lib/types";
+
+interface Props {
+  draftEdge: Pick<DraftEdgeBreakdown, "structuralRisk" | "coachRule">;
+  ourTeam: TeamDossier;
+  oppTeam: TeamDossier;
+}
+
+function activeRisks({ draftEdge, ourTeam, oppTeam }: Props) {
+  return [
+    { key: "ours", tag: getTeamTag(ourTeam.team_name), risk: draftEdge.structuralRisk.ours },
+    { key: "opp", tag: getTeamTag(oppTeam.team_name), risk: draftEdge.structuralRisk.opp },
+  ].filter((r) => r.risk.level !== "NONE");
+}
+
+/** Sits beside the Win% badge so nobody reads a learned Win% as "Full-AD is fine". */
+export function StructuralRiskBadge(props: Props) {
+  return (
+    <>
+      {activeRisks(props).map(({ key, tag, risk }) => (
+        <span
+          key={key}
+          role="alert"
+          data-testid={`structural-risk-${key}`}
+          title={`${risk.reasons.join(", ")}. Hand-set coach rule, not learned from data.`}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DC2626] bg-[#DC2626] px-2.5 py-1 text-[11.5px] font-bold text-white"
+        >
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            {tag}: {risk.level} COMP RISK{" "}
+            <span className="font-medium">(Coach Rule — Win% assumes standard pro comps)</span>
+          </span>
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** Detail rows: what fired and how far the rule moves suggestion order. */
+export function StructuralRiskNote({ tone = "light", ...props }: Props & { tone?: "light" | "dark" }) {
+  const risks = activeRisks(props);
+  if (risks.length === 0) return null;
+  const guard = props.draftEdge.coachRule.compGuardPct;
+  return (
+    <div
+      data-testid="structural-risk-note"
+      className={`rounded-xl border p-2.5 text-[11.5px] space-y-1 ${
+        tone === "dark"
+          ? "border-[#F43F5E]/45 bg-[#F43F5E]/10 text-[#FECDD3]"
+          : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+      }`}
+    >
+      {risks.map(({ key, tag, risk }) => (
+        <div key={key}>
+          <strong>
+            Structural Risk: {risk.level} (Coach Rule) · {tag}
+          </strong>{" "}
+          {risk.reasons.join(", ")}
+        </div>
+      ))}
+      <div className="tabular-nums">
+        Comp Guard shifts suggestion ranking by {guard >= 0 ? "+" : "−"}
+        {Math.abs(guard).toFixed(1)} points. It is not in Win%.
+      </div>
+    </div>
+  );
+}

@@ -5,6 +5,7 @@ ScrimPrescriptionReport
 } from "../draft-engine";
 import {
 detectJungleSideSplitParadox,
+readEarlyJungle,
 ROLES
 } from "../draft-engine";
 import { possessive,roleLabel } from "../i18n";
@@ -140,13 +141,9 @@ export function buildSeason16Whiteboard(params: {
   // Simpson's Paradox guard: single shared detector across Prep Brief, Whiteboard & Live Macro
   const sideSplitStart = detectJungleSideSplitParadox(oppTeam);
 
-  const gankOrder: Array<["top" | "mid" | "bot", number]> = [
-    ["top", m.first_gank_shares.top],
-    ["mid", m.first_gank_shares.mid],
-    ["bot", m.first_gank_shares.bot],
-  ];
-  gankOrder.sort((a, b) => b[1] - a[1]);
-  const [topGankLane, topGankShare] = gankOrder[0];
+  const early = readEarlyJungle(oppTeam);
+  const topGankLane = early.gankLane.all;
+  const topGankShare = topGankLane ? m.first_gank_shares[topGankLane] : 0;
 
   const plateOrder: Array<["top" | "mid" | "bot", number]> = [
     ["top", m.plate_shares_0_14m.top],
@@ -171,9 +168,9 @@ export function buildSeason16Whiteboard(params: {
             ? `50/50 Split (${startPct}%)`
             : `${startPct}% ${prefersTop ? "Top" : "Bot"} Quadrant`,
         detail: sideSplitStart
-          ? `${jgName} flips 1:30 clear by map side (Blue ${sideSplitStart.blueTopPct}% Top, n=${sideSplitStart.blueN} vs Red ${sideSplitStart.redTopPct}% Top, n=${sideSplitStart.redN}) — adjust Lv1 ward by side.`
+          ? `${jgName} changes the 1:30 clear by map side. ${early.startSentence}. Adjust the Lv1 ward by side.`
           : isEvenStart
-            ? `${jgName} (${startK}/${startTop.n} games) splits top/bot starts evenly at 1:30 camp spawn — place Lv1 river ward.`
+            ? `${jgName} (${startK}/${startTop.n} games) splits top/bot starts evenly at 1:30 camp spawn. ${early.startSentence}. Place a Lv1 river ward.`
             : `${jgName} (${startK}/${startTop.n} games) clears ${prefersTop ? "top-to-bot" : "bot-to-top"} from 1:30 camp spawn.`,
         tone: "blue",
       },
@@ -181,12 +178,12 @@ export function buildSeason16Whiteboard(params: {
         timeLabel: "3:30",
         title: "Scuttle & First Gank",
         headline:
-          m.first_gank_n >= 4
+          topGankLane
             ? `${roleLabel(topGankLane, locale)} (${Math.round(topGankShare * 100)}%) · FB ${fbPct}%`
             : `${fbPct}% First Blood Rate`,
         detail:
-          m.first_gank_n >= 4
-            ? `${Math.round(topGankShare * 100)}% of tracked first ganks target ${topGankLane.toUpperCase()} around 3:30 Scuttle (n=${m.first_gank_n}).`
+          topGankLane
+            ? `${early.gankSentence}.`
             : `Prep ${prefersTop ? "bot" : "top"} river ward before 3:30 Scuttle spawn; track clear finish.`,
         tone: "rose",
       },
@@ -217,9 +214,9 @@ export function buildSeason16Whiteboard(params: {
           ? `50/50 Split (${startPct}%)`
           : `${startPct}% ${prefersTop ? "Top" : "Bot"} Quadrant`,
       detail: sideSplitStart
-        ? `${jgName} flips 0:55 clear by map side (Blue ${sideSplitStart.blueTopPct}% Top, n=${sideSplitStart.blueN} vs Red ${sideSplitStart.redTopPct}% Top, n=${sideSplitStart.redN}) — adjust Lv1 ward by side.`
+        ? `${jgName} changes the 0:55 clear by map side. ${early.startSentence}. Adjust the Lv1 ward by side.`
         : isEvenStart
-          ? `${jgName} (${startK}/${startTop.n} games) splits top/bot starts evenly at 0:55 camp spawn — place Lv1 river ward.`
+          ? `${jgName} (${startK}/${startTop.n} games) splits top/bot starts evenly at 0:55 camp spawn. ${early.startSentence}. Place a Lv1 river ward.`
           : `${jgName} (${startK}/${startTop.n} games) clears ${prefersTop ? "top-to-bot" : "bot-to-top"} at camp spawn.`,
       tone: "blue",
     },
@@ -228,7 +225,7 @@ export function buildSeason16Whiteboard(params: {
       title: "Scuttle & First Blood",
       headline: `${fbPct}% First Blood Rate`,
       detail: (() => {
-        const wardLane = m.first_gank_n >= 4 ? topGankLane : prefersTop ? "bot" : "top";
+        const wardLane = topGankLane ?? (prefersTop ? "bot" : "top");
         const wardClock = wardLane === "mid" ? "2:25" : "2:35";
         return `Prep ${wardLane} river ward by ${wardClock} before 2:55 Scuttle spawn; track clear finish.`;
       })(),
@@ -238,13 +235,10 @@ export function buildSeason16Whiteboard(params: {
       timeLabel: "3:30",
       title: "Primary First Gank",
       headline:
-        m.first_gank_n >= 4
+        topGankLane
           ? `${roleLabel(topGankLane, locale)} (${Math.round(topGankShare * 100)}%)`
-          : "Mixed / Low n",
-      detail:
-        m.first_gank_n >= 4
-          ? `${Math.round(topGankShare * 100)}% of tracked first ganks target ${topGankLane.toUpperCase()} (n=${m.first_gank_n}).`
-          : "Insufficient tracked first-gank sample for a single-lane call.",
+          : "No lane call",
+      detail: `${early.gankSentence}.`,
       tone: "rose",
     },
     {
