@@ -103,6 +103,12 @@ export function TargetPriorityDumbbellCard({
               {counterMoveActive ? "Shielded (Counter-Move)" : "Targeted pinch"}
             </span>
           </span>
+          {counterMoveActive && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full border border-dashed border-[#E11D48] bg-white" />
+              <span>Unshielded pinch</span>
+            </span>
+          )}
         </div>
       </div>
 
@@ -183,7 +189,7 @@ export function TargetPriorityDumbbellCard({
                       </div>
                     )}
                     <div className="font-mono text-[9.5px] text-[#667085] uppercase">
-                      {roleLabel(row.role, locale)} · {row.provenComfort} proven
+                      {roleLabel(row.role, locale)} · {row.provenComfort} comfort
                     </div>
                   </div>
                 </div>
@@ -271,6 +277,15 @@ export function TargetPriorityDumbbellCard({
         </div>
 
         {/* Right 5 Cols: Plain-Language Coach Prescription + Counter-Play Sensitivity + 5-Axis Edge */}
+        {(() => {
+          const activeDisplayRiskPct = counterMoveActive
+            ? activeRow.counterPlayRiskPct
+            : activeRow.targetedRiskPct;
+          const activeShieldedDrop = Math.max(
+            0,
+            activeRow.targetedRiskPct - activeRow.counterPlayRiskPct
+          );
+          return (
         <div
           data-testid="dumbbell-prescription-panel"
           className="lg:col-span-5 studio-tile rounded-2xl p-4 space-y-3"
@@ -278,7 +293,7 @@ export function TargetPriorityDumbbellCard({
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#0284C7]">
-                Target Prescription
+                {counterMoveActive ? "Shielded Counter-Move Read" : "Target Prescription"}
               </div>
               <h3 className="font-display text-[17px] font-extrabold text-[#0B0F17] leading-tight mt-0.5">
                 Go after {activeRow.playerName} ({roleLabel(activeRow.role, locale)})
@@ -286,23 +301,36 @@ export function TargetPriorityDumbbellCard({
             </div>
             <span
               className={`shrink-0 rounded-lg border px-2 py-0.5 font-mono text-[11px] font-extrabold tabular-nums ${
-                activeRow.severity === "critical"
-                  ? "border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]"
-                  : "border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]"
+                counterMoveActive
+                  ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
+                  : activeRow.severity === "critical"
+                    ? "border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]"
+                    : "border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]"
               }`}
             >
-              {activeRow.targetedRiskPct}% off-comfort
+              {activeDisplayRiskPct}% {counterMoveActive ? "shielded" : "off-comfort"}
             </span>
           </div>
 
           <p className="text-[12.5px] leading-relaxed text-[#344054]">
-            Targeting <strong className="text-[#0B0F17]">{activeRow.playerName}</strong> pushes their{" "}
-            {report.lateGamesLabel} off-comfort risk from{" "}
-            <strong className="text-[#0B0F17]">{activeRow.normalRiskPct}%</strong> to{" "}
-            <strong className="text-[#E11D48]">{activeRow.targetedRiskPct}%</strong>{" "}
-            {activeRow.provenComfort > 0
-              ? `(${activeRow.provenComfort} proven → ${activeRow.remainingLate} left after ${report.banBudget} targeted bans).`
-              : "(0 proven 3+ game winning comfort picks on record)."}
+            {counterMoveActive && activeShieldedDrop > 0 ? (
+              <>
+                If <strong className="text-[#0B0F17]">{oppTeam.team_name}</strong> protects{" "}
+                <strong className="text-[#0B0F17]">{activeRow.playerName}</strong> early, {report.lateGamesLabel} off-comfort risk drops from{" "}
+                <strong className="text-[#E11D48]">{activeRow.targetedRiskPct}%</strong> down to{" "}
+                <strong className="text-[#B45309]">{activeDisplayRiskPct}%</strong> (−{activeShieldedDrop}pp shielded).
+              </>
+            ) : (
+              <>
+                Targeting <strong className="text-[#0B0F17]">{activeRow.playerName}</strong> pushes their{" "}
+                {report.lateGamesLabel} off-comfort risk from{" "}
+                <strong className="text-[#0B0F17]">{activeRow.normalRiskPct}%</strong> to{" "}
+                <strong className="text-[#E11D48]">{activeDisplayRiskPct}%</strong>{" "}
+                {activeRow.provenComfort > 0
+                  ? `(${activeRow.provenComfort} comfort picks → ${activeRow.remainingLate} left after ${report.banBudget} targeted bans).`
+                  : "(0 proven 3+ game comfort picks on record)."}
+              </>
+            )}
           </p>
 
           {/* Top 3 Champions to Ban / Deny */}
@@ -387,6 +415,8 @@ export function TargetPriorityDumbbellCard({
             )}
           </div>
         </div>
+          );
+        })()}
       </div>
     </section>
   );

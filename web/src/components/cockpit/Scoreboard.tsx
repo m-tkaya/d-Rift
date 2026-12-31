@@ -367,7 +367,7 @@ export const Scoreboard = memo(function Scoreboard({
   const is2026Era = resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026;
 
   return (
-    <div className="relative bento-card rounded-2xl px-3 sm:px-3.5 py-2 space-y-1.5">
+    <div className="relative z-30 bento-card rounded-2xl px-3 sm:px-3.5 py-1.5 space-y-1">
       {/* Row 1: Teams + Side/Order + Pre-Game Estimate + Utility Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Left Team Cluster */}
@@ -1071,7 +1071,10 @@ export const Scoreboard = memo(function Scoreboard({
             </button>
 
             {replayMenuOpen && (
-              <div className="popover-enter origin-top-left absolute left-0 top-full z-50 mt-2 w-[300px] rounded-xl border border-[#CBD5E1] bg-white p-2.5 shadow-[0_20px_50px_-14px_rgba(14,16,20,0.28)] space-y-2">
+              <div
+                data-solid-popover="true"
+                className="popover-enter origin-top-left absolute left-0 top-full z-[85] mt-2 w-[300px] rounded-xl border border-[#CBD5E1] bg-white p-2.5 shadow-[0_24px_56px_-12px_rgba(14,16,20,0.45)] space-y-2"
+              >
                 <div className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
                   Load Official 2026 Bo5 Series
                 </div>
@@ -1248,40 +1251,24 @@ export const Scoreboard = memo(function Scoreboard({
           </div>
         </div>
       ) : (
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 border-t border-[#EEF0F4] pt-1.5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-1.5 border-t border-[#EEF0F4] pt-1">
         {/* Signal 1: Enemy Next Move */}
         <div
           data-tour="draft-opp-next"
-          className="lg:col-span-6 flex flex-col justify-between gap-1.5 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] px-3 py-2"
+          className="lg:col-span-6 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 text-[12px] font-bold text-[#0F172A]">
-              <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" />
-              <span>{t(locale, "draft_enemy_next_title")}</span>
-              {!isDraftComplete && oppNextSlot && (
-                <span className="rounded bg-white border border-[#E2E5EC] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]">
-                  {oppTeam.team_name} · {oppNextSlot.label}
-                </span>
-              )}
-            </div>
-            <span
-              className="text-[10.5px] text-[#047857] font-semibold"
-              title={
-                !isDraftComplete && oppNextCalibration
-                  ? oppNextCalibration.tooltip
-                  : `Calibrated full-pool Fearless FISTA+GBDT pro forecast (${top5Pct}% Top-5 on 2026 causal holdout).`
-              }
-            >
-              {isDraftComplete
-                ? `FISTA+GBDT · ${top5Pct}% Top-5 (2026)`
-                : oppNextCalibration
-                  ? `FISTA+GBDT · ${oppNextCalibration.compactBadge}`
-                  : `FISTA+GBDT Pro Forecast · ${top5Pct}% Top-5 (2026)`}
-            </span>
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0F172A]">
+            <Sparkles className="h-3 w-3 text-[#1D4ED8]" />
+            <span>{t(locale, "draft_enemy_next_title")}</span>
+            {!isDraftComplete && oppNextSlot && (
+              <span className="rounded bg-white border border-[#E2E5EC] px-1.5 py-px font-mono text-[9.5px] font-semibold text-[#1D4ED8]">
+                {oppNextSlot.label}
+              </span>
+            )}
           </div>
 
           {oppNextMoves.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {oppNextMoves.slice(0, 3).map((rec, idx) => {
                 const pct = Math.round(rec.probability * 100);
                 return (
@@ -1292,27 +1279,27 @@ export const Scoreboard = memo(function Scoreboard({
                         ? `${t(locale, "scrim_intel_badge")}: ${rec.scrimAlert.playerName} (${roleLabel(rec.scrimAlert.role, locale)})`
                         : undefined
                     }
-                    className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] bg-white ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] bg-white ${
                       rec.scrimAlert
                         ? "border-[#7C3AED]/45 bg-[#F5F3FF]"
                         : "border-[#E2E5EC]"
                     }`}
                   >
-                    <span className="font-mono text-[10px] font-semibold text-[#64748B]">#{idx + 1}</span>
+                    <span className="font-mono text-[9.5px] font-semibold text-[#64748B]">#{idx + 1}</span>
                     <ChampAvatar
                       name={rec.champion}
                       ddKey={model.champions[rec.champion]?.dd_key}
                       size="xs"
                       banned={oppNextSlot?.type === "ban"}
-                      className="!w-5 !h-5"
+                      className="!w-4 !h-4"
                     />
                     <span className="font-bold text-[#0F172A]">{rec.champion}</span>
                     {rec.scrimAlert ? (
-                      <span className="rounded bg-[#7C3AED] px-1 py-px font-mono text-[9.5px] font-bold text-white">
+                      <span className="rounded bg-[#7C3AED] px-1 py-px font-mono text-[9px] font-bold text-white">
                         SCRIM
                       </span>
                     ) : (
-                      <span className="font-mono text-[11px] font-bold text-[#1D4ED8] tabular-nums">
+                      <span className="font-mono text-[10.5px] font-bold text-[#1D4ED8] tabular-nums">
                         {pct}%
                       </span>
                     )}
@@ -1321,33 +1308,24 @@ export const Scoreboard = memo(function Scoreboard({
               })}
             </div>
           ) : (
-            <div className="text-[11.5px] text-[#64748B]">
-              Draft complete — no remaining opponent turns.
-            </div>
+            <div className="text-[11px] text-[#64748B]">Draft complete</div>
           )}
         </div>
 
         {/* Signal 2: Live Fearless Pressure */}
-        <div className="lg:col-span-6 flex flex-col justify-between gap-1.5 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] px-3 py-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 text-[12px] font-bold text-[#0F172A]">
-              <Flame className="h-3.5 w-3.5 text-[#D97706]" />
-              <Term id="fearless" locale={locale}>
-                <span>{t(locale, "draft_fearless_pressure_title")}</span>
-              </Term>
-            </div>
-            <span
-              className="text-[10.5px] text-[#64748B] font-medium"
-              title="Remaining champions with 3+ pro games per lane not yet picked, banned, or Fearless-burned"
-            >
-              Comfort champs left (
-              <span className="font-bold text-[#1D4ED8]">{getTeamTag(ourTeam.team_name)}</span>
-              <span className="mx-1 text-[#94A3B8]">vs</span>
-              <span className="font-bold text-[#DC2626]">{getTeamTag(oppTeam.team_name)}</span>)
+        <div className="lg:col-span-6 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0F172A]">
+            <Flame className="h-3 w-3 text-[#D97706]" />
+            <Term id="fearless" locale={locale}>
+              <span>{t(locale, "draft_fearless_pressure_title")}</span>
+            </Term>
+            <span className="hidden xl:inline text-[10px] font-normal text-[#64748B]">
+              (<strong className="text-[#1D4ED8]">{getTeamTag(ourTeam.team_name)}</strong>/
+              <strong className="text-[#DC2626]">{getTeamTag(oppTeam.team_name)}</strong>)
             </span>
           </div>
 
-          <div className="grid grid-cols-5 gap-1 sm:gap-1.5 tabular-nums">
+          <div className="grid grid-cols-5 gap-1 tabular-nums flex-1 max-w-[330px]">
             {ourPressure.map((ours, idx) => {
               const opps = oppPressure[idx];
               const oppTight = opps.status === "critical";
@@ -1356,7 +1334,7 @@ export const Scoreboard = memo(function Scoreboard({
                 <div
                   key={ours.role}
                   title={`${roleLabel(ours.role, locale)} — ${ours.playerName}: ${ours.remainingComfort}/${ours.totalComfort} · ${opps.playerName}: ${opps.remainingComfort}/${opps.totalComfort}`}
-                  className={`rounded-lg border px-1 sm:px-2 py-1 text-center ${
+                  className={`rounded-md border px-1 py-0.5 text-center ${
                     oppTight
                       ? "border-[#A7F3D0] bg-[#ECFDF5]"
                       : ourTight
@@ -1364,10 +1342,10 @@ export const Scoreboard = memo(function Scoreboard({
                         : "border-[#E2E5EC] bg-white"
                   }`}
                 >
-                  <div className="text-[9px] sm:text-[9.5px] font-bold uppercase text-[#64748B]">
+                  <div className="text-[8.5px] font-bold uppercase text-[#64748B] leading-none">
                     {roleLabel(ours.role, locale)}
                   </div>
-                  <div className="font-mono text-[10.5px] sm:text-[12px] font-extrabold leading-tight whitespace-nowrap">
+                  <div className="font-mono text-[10.5px] font-extrabold leading-tight whitespace-nowrap">
                     <span
                       className={
                         ourTight

@@ -116,19 +116,16 @@ test.describe("Prep Brief — 60-Second Matchup Prep (1440x900)", () => {
   }) => {
     await gotoWorkspace(page, "prep");
 
-    // Workstream 1.1: Single format-matched primary CTA driven by global Bo1/Bo3/Bo5 toggle
+    // Workstream 1.1: Single format-matched primary CTA driven by global Bo1/Bo3/Bo5 toggle (zero duplicated CTAs!)
     await expect(page.getByTestId("prep-hero-primary-cta")).toContainText("Plan Bo5 Series");
-    await expect(page.getByTestId("prep-primary-cta")).toContainText("Plan Bo5 Series");
     await expect(page.getByRole("button", { name: /Plan Bo3 Series/i })).toHaveCount(0);
 
     await page.getByTestId("global-fmt-bo3").click();
     await expect(page.getByTestId("prep-hero-primary-cta")).toContainText("Plan Bo3 Series");
-    await expect(page.getByTestId("prep-primary-cta")).toContainText("Plan Bo3 Series");
     await expect(page.getByRole("button", { name: /Plan Bo5 Series/i })).toHaveCount(0);
 
     await page.getByTestId("global-fmt-bo1").click();
     await expect(page.getByTestId("prep-hero-primary-cta")).toContainText("Launch Live Bo1 Draft");
-    await expect(page.getByTestId("prep-primary-cta")).toContainText("Launch Live Bo1 Draft");
     await expect(page.getByRole("button", { name: /Plan Bo3 Series/i })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Plan Bo5 Series/i })).toHaveCount(0);
 

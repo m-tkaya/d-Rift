@@ -45,6 +45,10 @@ interface ChampionGridProps {
   openRoleProbs?: Record<Role, number>;
   isBanTurn?: boolean;
   isDraftComplete: boolean;
+  seriesFormat?: "bo1" | "bo3" | "bo5";
+  activeVaultFilterLabel?: string | null;
+  onClearVaultFilter?: () => void;
+  onOpenFearlessVault?: () => void;
   onLockChampion: (champ: string) => void;
   getHoverWinPreview?: (champ: string) => HoverWinPreview | null;
   top5Pct?: string;
@@ -73,6 +77,10 @@ export const ChampionGrid = memo(function ChampionGrid({
   openRoleProbs,
   isBanTurn = false,
   isDraftComplete,
+  seriesFormat = "bo5",
+  activeVaultFilterLabel = null,
+  onClearVaultFilter,
+  onOpenFearlessVault,
   onLockChampion,
   getHoverWinPreview,
   top5Pct = "57.92",
@@ -143,7 +151,7 @@ export const ChampionGrid = memo(function ChampionGrid({
   }, [hoveredChamp, model.champions, burnedGameByChamp, activeRoster, openRoleProbs, isDraftComplete, unavailable, getHoverWinPreview]);
 
   return (
-    <div className="bento-card rounded-2xl p-4 space-y-3">
+    <div id="draft-champion-grid" className="bento-card rounded-2xl p-3.5 space-y-2.5">
       <div className="flex flex-wrap items-center gap-2.5">
         <div
           role="group"
@@ -378,7 +386,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             <span>
               {isBanTurn
                 ? "Opp Threat (≥3 games · ≥50% WR)"
-                : "Our Comfort (≥3 games · ≥50% WR)"}
+                : "Our Comfort (≥3 games)"}
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -406,6 +414,27 @@ export const ChampionGrid = memo(function ChampionGrid({
           {filteredChampions.length} shown
         </span>
       </div>
+
+      {activeVaultFilterLabel && (
+        <div
+          data-testid="active-vault-filter-banner"
+          className="flex items-center justify-between gap-2 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1 text-[11px] font-semibold text-[#0369A1]"
+        >
+          <span>
+            Vault Filter Active: <strong>{activeVaultFilterLabel}</strong> ({filteredChampions.length} open)
+          </span>
+          {onClearVaultFilter && (
+            <button
+              type="button"
+              onClick={onClearVaultFilter}
+              className="inline-flex items-center gap-1 rounded-md border border-[#7DD3FC] bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer"
+            >
+              <X className="h-3 w-3" />
+              <span>Clear</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {filteredChampions.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] py-8 px-4 text-center">
@@ -579,107 +608,46 @@ export const ChampionGrid = memo(function ChampionGrid({
         )}
       </div>
 
-      {/* Hard Fearless Vault + Live Comfort Legend */}
-      <div className="border-t border-[#EEF0F4] pt-2.5 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Compact 1-line Hard Fearless Vault Status Strip (Replaces cramped 20-icon horizontal scrollbar; hidden in Bo1 & Game 1!) */}
+      {seriesFormat !== "bo1" && vaultEconomy.uniqueBurned.length > 0 && (
+        <div className="border-t border-[#EEF0F4] pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            <div
+            <span
               title="Champions already played in prior games of this Hard Fearless series — locked out for both teams"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-0.5 text-[11px] font-bold text-[#B45309]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#FFFBEB] border border-[#FDE68A] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#B45309]"
             >
               <Lock className="h-3 w-3" />
               <span>
                 {t(locale, "fearless_vault")} ({vaultEconomy.uniqueBurned.length})
               </span>
-            </div>
-
-            {vaultEconomy.uniqueBurned.length === 0 ? (
-              <span className="text-[11.5px] text-[#64748B] leading-snug">
-                {t(locale, "no_burned_yet")}
-              </span>
-            ) : (
-              <div
-                role="group"
-                aria-label="Fearless vault role filter"
-                className="flex flex-wrap items-center gap-1"
-              >
-                {(["all", ...ROLES] as const).map((rf) => {
-                  const active = vaultRoleFilter === rf;
-                  const cnt =
-                    rf === "all" ? vaultEconomy.uniqueBurned.length : vaultEconomy.burnedCounts[rf];
-                  return (
-                    <button
-                      key={`vault-${rf}`}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setVaultRoleFilter(rf)}
-                      className={`tactical-btn rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold cursor-pointer tabular-nums ${
-                        active
-                          ? "border-[#D97706] bg-[#FFFBEB] text-[#B45309]"
-                          : cnt > 0
-                            ? "border-[#E2E5EC] bg-white text-[#334155] hover:border-[#CBD5E1]"
-                            : "border-transparent bg-transparent text-[#94A3B8]"
-                      }`}
-                    >
-                      {rf === "all" ? "All" : roleLabel(rf, locale)} {cnt}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {(vaultEconomy.uniqueBurned.length > 0 || unavailable.size >= 4) && (
-          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] tabular-nums">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[#64748B]">
-              {t(locale, "vault_class_open_label")}:
             </span>
-            {vaultEconomy.classes.map((cls) => (
+            {vaultEconomy.classes.slice(0, 3).map((cls) => (
               <span
                 key={cls.key}
-                title={`${cls.label}: ${cls.remaining}/${cls.total} open (${cls.unavailableCount} burned/used)`}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono font-semibold ${
+                className={`hidden sm:inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
                   cls.isLow
                     ? "border-[#FCD34D] bg-[#FFFBEB] text-[#B45309]"
-                    : "border-[#E2E5EC] bg-[#F8F9FB] text-[#334155]"
+                    : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569]"
                 }`}
               >
-                {cls.isLow && (
-                  <AlertTriangle className="h-2.5 w-2.5 shrink-0 text-[#D97706]" aria-hidden="true" />
-                )}
-                <span>{cls.label}</span>
+                <span>{cls.label.replace(/^Meta /, "")}</span>
                 <strong className={cls.isLow ? "text-[#92400E]" : "text-[#0F172A]"}>
                   {cls.remaining}/{cls.total}
                 </strong>
-                {cls.isLow && <span className="sr-only">(low pool)</span>}
               </span>
             ))}
           </div>
-        )}
-
-        {/* Filtered Burned Avatars Row */}
-        {vaultEconomy.uniqueBurned.length > 0 && (
-          visibleBurned.length > 0 ? (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {visibleBurned.map((b) => (
-                <ChampAvatar
-                  key={b.champion}
-                  name={b.champion}
-                  ddKey={model.champions[b.champion]?.dd_key}
-                  size="sm"
-                  burnedGame={b.gameNumber}
-                  locale={locale}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="text-[11px] text-[#64748B]">
-              No burned champions in this role yet.
-            </div>
-          )
-        )}
-      </div>
+          {onOpenFearlessVault && (
+            <button
+              type="button"
+              onClick={onOpenFearlessVault}
+              className="font-mono text-[10.5px] font-bold text-[#0284C7] hover:underline cursor-pointer shrink-0"
+            >
+              Open Vault Matrix ↓
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 });

@@ -267,7 +267,7 @@ export function ScrimIntelBar({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 max-w-full">
           <button
             type="button"
             data-testid="scrim-paste-pools-btn"

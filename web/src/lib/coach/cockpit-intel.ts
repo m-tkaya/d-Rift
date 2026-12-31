@@ -4810,7 +4810,7 @@ export function computeTwoPlyCounterReply(params: {
       affectedPlayerName: worstPlayer,
       ourReserveAfter: worstReserveAfter,
       counterLaneGd14,
-      headline: `If we ${ourVerb} ${ourChampion} → ${oppShort} likely ${replyVerb} ${replyChampion}${probSuffix} at ${replySlotLabel} (${worstPlayer} still holds ${worstReserveAfter} ${roleLabel(worstRole, locale)} comfort backups).`,
+      headline: `If we ${ourVerb} ${ourChampion} → ${oppShort} likely ${replyVerb} ${replyChampion}${probSuffix} at ${replySlotLabel} (our ${roleLabel(worstRole, locale)} ${worstPlayer} still holds ${worstReserveAfter} comfort backups).`,
     };
   }
 

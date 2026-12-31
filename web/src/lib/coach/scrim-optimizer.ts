@@ -2646,7 +2646,7 @@ export function matchesCoachGridFilter(params: {
 
   if (filter === "our_comfort") {
     return activeRoles.some((r) =>
-      ourLineup[r]?.pool?.some((p) => p.champion === champ.name && p.games >= 2)
+      ourLineup[r]?.pool?.some((p) => p.champion === champ.name && p.games >= 3)
     );
   }
 

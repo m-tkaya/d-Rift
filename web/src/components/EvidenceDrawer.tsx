@@ -95,7 +95,7 @@ export function EvidenceDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-[3px]"
+      className="fixed inset-0 z-[85] flex justify-end bg-black/65 backdrop-blur-[3px]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

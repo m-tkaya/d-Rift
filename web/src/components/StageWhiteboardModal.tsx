@@ -467,21 +467,23 @@ export function StageWhiteboardModal({
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       {isBurnedNow ? (
-                        <span className="rounded border border-amber-400/45 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200">
+                        <span className="rounded border border-amber-400/45 bg-amber-500/20 px-1 py-0.5 font-mono text-[8.5px] font-bold text-amber-200">
                           BURNED
                         </span>
                       ) : isBannedNow ? (
-                        <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FDA4AF]">
+                        <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1 py-0.5 font-mono text-[8.5px] font-bold text-[#FDA4AF]">
                           BANNED
                         </span>
                       ) : null}
                       <span
                         title="Overall active-era pro record on this champion"
-                        className="font-mono text-[10.5px] font-semibold text-[#FDA4AF] tabular-nums cursor-help"
+                        className="font-mono text-[10px] font-semibold text-[#FDA4AF] tabular-nums cursor-help whitespace-nowrap"
                       >
-                        {c.with_k}W–{Math.max(0, (c.with_n ?? 0) - (c.with_k ?? 0))}L · {Math.round((c.with_wr ?? 0) * 100)}%
+                        {isOutNow
+                          ? `${c.with_k}-${Math.max(0, (c.with_n ?? 0) - (c.with_k ?? 0))} · ${Math.round((c.with_wr ?? 0) * 100)}%`
+                          : `${c.with_k}W–${Math.max(0, (c.with_n ?? 0) - (c.with_k ?? 0))}L · ${Math.round((c.with_wr ?? 0) * 100)}%`}
                       </span>
                     </div>
                   </div>
@@ -550,13 +552,13 @@ export function StageWhiteboardModal({
             </div>
 
             {/* Col 3: Contested Shared Picks */}
-            <div className="rounded-2xl border border-amber-400/25 bg-amber-500/[0.04] p-4 space-y-2.5">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-200">
+            <div className="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-4 space-y-2.5">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#B45309]">
                 <Swords className="h-3.5 w-3.5" />
                 <span>3. {t(locale, "whiteboard_contested")}</span>
               </div>
               {contestedPicks.length === 0 ? (
-                <p className="text-[11.5px] text-[#94A3B8] leading-relaxed">
+                <p className="text-[11.5px] text-[#667085] leading-relaxed">
                   No same-lane champion overlap with 2+ games on both starters.
                 </p>
               ) : (
@@ -568,7 +570,7 @@ export function StageWhiteboardModal({
                     return (
                     <div
                       key={`${cp.role}-${cp.champion}`}
-                      className={`flex items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/[0.06] px-2.5 py-1.5 ${
+                      className={`flex items-center justify-between gap-2 rounded-xl bg-white border border-[#FDE68A] px-2.5 py-1.5 ${
                         isOutNow ? "opacity-65" : ""
                       }`}
                     >
@@ -581,21 +583,21 @@ export function StageWhiteboardModal({
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <span className={`truncate text-[12px] font-semibold text-white ${isBannedNow ? "line-through" : ""}`}>
+                            <span className={`truncate text-[12px] font-bold text-[#0B0F17] ${isBannedNow ? "line-through" : ""}`}>
                               {cp.champion}
                             </span>
-                            <span className="font-mono text-[9.5px] text-[#94A3B8] shrink-0">
+                            <span className="font-mono text-[9.5px] text-[#667085] shrink-0">
                               {roleLabel(cp.role, locale)}
                             </span>
                             {isBannedNow && (
-                              <span className="rounded border border-[#F43F5E]/40 bg-[#F43F5E]/20 px-1 py-0.2 font-mono text-[8.5px] font-bold text-[#FDA4AF] shrink-0">
+                              <span className="rounded border border-[#FECACA] bg-[#FEF2F2] px-1 py-0.2 font-mono text-[8.5px] font-bold text-[#DC2626] shrink-0">
                                 BANNED
                               </span>
                             )}
                           </div>
-                          <div className="flex flex-col gap-0.5 text-[10px] leading-snug text-[#CBD5E1] tabular-nums">
+                          <div className="flex flex-col gap-0.5 text-[10px] leading-snug text-[#344054] tabular-nums">
                             <span className="truncate">{cp.ourPlayer}: {cp.ourGames} {cp.ourGames === 1 ? "game" : "games"} ({cp.ourWrPct}%)</span>
-                            <span className="truncate text-[#94A3B8]">{cp.oppPlayer}: {cp.oppGames} {cp.oppGames === 1 ? "game" : "games"} ({cp.oppWrPct}%)</span>
+                            <span className="truncate text-[#667085]">{cp.oppPlayer}: {cp.oppGames} {cp.oppGames === 1 ? "game" : "games"} ({cp.oppWrPct}%)</span>
                           </div>
                         </div>
                       </div>

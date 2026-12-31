@@ -95,8 +95,8 @@ body {
 
 .font-broadcast {
   font-family: var(--font-broadcast), var(--font-sans), system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1, "zero" 0;
+  font-variant-numeric: lining-nums;
+  font-feature-settings: "zero" 0;
   letter-spacing: -0.02em;
 }
 
@@ -106,14 +106,14 @@ kbd,
 pre,
 samp {
   font-family: var(--font-mono), "Schibsted Grotesk", system-ui, sans-serif !important;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1, "zero" 0;
+  font-variant-numeric: lining-nums;
+  font-feature-settings: "zero" 0;
   letter-spacing: 0em;
 }
 
 .tabular-nums {
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1, "zero" 0;
+  font-variant-numeric: lining-nums;
+  font-feature-settings: "zero" 0;
 }
 
 /* ================= EDITORIAL STUDIO & BROADCAST ARENA SURFACES ================= */
@@ -528,7 +528,7 @@ samp {
   color: #6d28d9;
 }
 
-.studio-light-scope :where([class*="bg-[#05070B]"], [class*="bg-[#060912]"], [class*="bg-[#070A12]"], [class*="bg-[#070B14]"], [class*="bg-[#070E1B]"], [class*="bg-[#080B10]"], [class*="bg-[#080B12]"], [class*="bg-[#080C17]"], [class*="bg-[#080D1A]"], [class*="bg-[#080E1B]"], [class*="bg-[#090E1B]"], [class*="bg-[#091526]"], [class*="bg-[#0A0A0E]"], [class*="bg-[#0A0A0F]"], [class*="bg-[#0A0B0E]"], [class*="bg-[#0A0F1B]"], [class*="bg-[#0A0F1C]"], [class*="bg-[#0A0F1D]"], [class*="bg-[#0A1529]"], [class*="bg-[#0B0B0F]"], [class*="bg-[#0B0F18]"], [class*="bg-[#0B101C]"], [class*="bg-[#0B1120]"], [class*="bg-[#0B1426]"], [class*="bg-[#0B1E1A]"], [class*="bg-[#0C1220]"], [class*="bg-[#0C172B]"], [class*="bg-[#0D0A1A]"], [class*="bg-[#0D0D10]"], [class*="bg-[#0D0D11]"], [class*="bg-[#0D0D14]"], [class*="bg-[#0D1322]"], [class*="bg-[#0D1424]"], [class*="bg-[#0F1626]"], [class*="bg-[#101016]"], [class*="bg-[#101624]"], [class*="bg-[#111117]"], [class*="bg-[#111726]"], [class*="bg-[#12192A]"], [class*="bg-[#141720]"], [class*="bg-[#161019]"], [class*="bg-[#16161F]"], [class*="bg-[#161922]"], [class*="bg-[#1B0B13]"], [class*="bg-[#1B1F29]"], [class*="bg-[#1F242E]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#0E1014]"]):not([class*="bg-[#0F172A]"]) {
+.studio-light-scope :where([class*="bg-[#05070B]"], [class*="bg-[#060912]"], [class*="bg-[#070A12]"], [class*="bg-[#070B14]"], [class*="bg-[#070E1B]"], [class*="bg-[#080B10]"], [class*="bg-[#080B12]"], [class*="bg-[#080C17]"], [class*="bg-[#080D1A]"], [class*="bg-[#080E1B]"], [class*="bg-[#090E1B]"], [class*="bg-[#091526]"], [class*="bg-[#0A0A0E]"], [class*="bg-[#0A0A0F]"], [class*="bg-[#0A0B0E]"], [class*="bg-[#0A0F1B]"], [class*="bg-[#0A0F1C]"], [class*="bg-[#0A0F1D]"], [class*="bg-[#0A1529]"], [class*="bg-[#0B0B0F]"], [class*="bg-[#0B0F18]"], [class*="bg-[#0B101C]"], [class*="bg-[#0B1120]"], [class*="bg-[#0B1220]"], [class*="bg-[#0B1426]"], [class*="bg-[#0B1E1A]"], [class*="bg-[#0C1220]"], [class*="bg-[#0C172B]"], [class*="bg-[#0D0A1A]"], [class*="bg-[#0D0D10]"], [class*="bg-[#0D0D11]"], [class*="bg-[#0D0D14]"], [class*="bg-[#0D1322]"], [class*="bg-[#0D1424]"], [class*="bg-[#0F1626]"], [class*="bg-[#101016]"], [class*="bg-[#101624]"], [class*="bg-[#111117]"], [class*="bg-[#111726]"], [class*="bg-[#12192A]"], [class*="bg-[#141720]"], [class*="bg-[#161019]"], [class*="bg-[#16161F]"], [class*="bg-[#161922]"], [class*="bg-[#1B0B13]"], [class*="bg-[#1B1F29]"], [class*="bg-[#1F242E]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="bg-[#0E1014]"]):not([class*="bg-[#0F172A]"]) {
   background-color: #ffffff;
 }
 
@@ -662,13 +662,19 @@ samp {
   background-color: #090c12;
 }
 
-.obsidian-dark-scope :where([class~="bg-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]):not([class~="text-[#09090B]"]),
-:root[data-theme="dark"] .studio-light-scope :where([class~="bg-white"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]):not([class~="text-[#09090B]"]) {
+.obsidian-dark-scope :where([class~="bg-white"], [class~="bg-white/95"], [class~="bg-white/90"], [class~="bg-white/80"], [class~="bg-[#FFFFFF]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]):not([class~="text-[#09090B]"]),
+:root[data-theme="dark"] .studio-light-scope :where([class~="bg-white"], [class~="bg-white/95"], [class~="bg-white/90"], [class~="bg-white/80"], [class~="bg-[#FFFFFF]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]):not([class~="text-[#09090B]"]) {
   background-color: #111622;
 }
 
-.obsidian-dark-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F3F5F8]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"], [class~="bg-[#EAEEF4]"], [class~="bg-[#E4E7EC]"], [class~="bg-[#E2E8F0]"], [class~="bg-[#E2E5EC]/75"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]),
-:root[data-theme="dark"] .studio-light-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F3F5F8]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"], [class~="bg-[#EAEEF4]"], [class~="bg-[#E4E7EC]"], [class~="bg-[#E2E8F0]"], [class~="bg-[#E2E5EC]/75"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]) {
+.obsidian-dark-scope [data-solid-popover="true"],
+:root[data-theme="dark"] [data-solid-popover="true"] {
+  background-color: #111622 !important;
+  border-color: #334155 !important;
+}
+
+.obsidian-dark-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F8F9FA]/70"], [class~="bg-[#F8F9FB]/80"], [class~="bg-[#F3F5F8]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"], [class~="bg-[#EAEEF4]"], [class~="bg-[#E4E7EC]"], [class~="bg-[#E2E8F0]"], [class~="bg-[#E2E5EC]/75"], [class~="bg-slate-50"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]),
+:root[data-theme="dark"] .studio-light-scope :where([class~="bg-[#F8F9FB]"], [class~="bg-[#F8F9FA]/70"], [class~="bg-[#F8F9FB]/80"], [class~="bg-[#F3F5F8]"], [class~="bg-[#F1F5F9]"], [class~="bg-[#EEF0F4]"], [class~="bg-[#EAEEF4]"], [class~="bg-[#E4E7EC]"], [class~="bg-[#E2E8F0]"], [class~="bg-[#E2E5EC]/75"], [class~="bg-slate-50"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="text-[#05070B]"]):not([class~="text-[#0E1014]"]) {
   background-color: #171d2c;
 }
 
@@ -676,14 +682,17 @@ samp {
   background-color: #1f2738;
 }
 
-/* Active jet-black pills in Light Mode become stark crisp white pills on Dark Graphite (Linear/Vercel craft) */
-.obsidian-dark-scope :where([class~="bg-[#0E1014]"], [class~="bg-[#0B0F17]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) {
-  background-color: #f4f6fb !important;
-  color: #0b0f17 !important;
+/* Active jet-black pills in Light Mode become crisp Cloud9 Azure active pills in Obsidian Dark (100% WCAG contrast, zero white-on-white!) */
+.obsidian-dark-scope :where([class~="bg-[#0E1014]"], [class~="bg-[#0B0F17]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]),
+:root[data-theme="dark"] .studio-light-scope :where([class~="bg-[#0E1014]"], [class~="bg-[#0B0F17]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) {
+  background-color: #0284c7 !important;
+  border-color: #38bdf8 !important;
+  color: #ffffff !important;
 }
 
-.obsidian-dark-scope :where([class~="bg-[#0E1014]"], [class~="bg-[#0B0F17]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) *:not([class~="bg-[#0284C7]"]):not([class~="bg-[#2563EB]"]):not([class~="bg-[#1D4ED8]"]):not([class~="bg-[#DC2626]"]):not([class~="bg-[#E11D48]"]):not([class~="bg-[#059669]"]) {
-  color: #0b0f17 !important;
+.obsidian-dark-scope :where([class~="bg-[#0E1014]"], [class~="bg-[#0B0F17]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) *,
+:root[data-theme="dark"] .studio-light-scope :where([class~="bg-[#0E1014]"], [class~="bg-[#0B0F17]"]):not(.obsidian-stage):not(.obsidian-stage *):not([data-team-crest]) * {
+  color: #ffffff !important;
 }
 
 .obsidian-dark-scope :where([class~="border-[#E4E7EC]"], [class~="border-[#E2E5EC]"], [class~="border-[#EEF0F4]"], [class~="border-[#E6E9F0]"], [class~="border-[#D8DCE6]"], [class~="border-[#CBD5E1]"]):not(.obsidian-stage):not(.obsidian-stage *),
@@ -784,16 +793,16 @@ samp {
   color: #34d399;
 }
 
-.obsidian-dark-scope :where([class~="bg-[#FFFBEB]"], [class~="bg-[#FFFBEB]/70"], [class~="bg-[#FEF3C7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="bg-[#FFFBEB]"], [class~="bg-[#FFFBEB]/70"], [class~="bg-[#FEF3C7]"], [class~="bg-amber-50"], [class~="bg-amber-50/70"], [class~="bg-amber-100"]):not(.obsidian-stage):not(.obsidian-stage *) {
   background-color: rgba(217, 119, 6, 0.16);
 }
-.obsidian-dark-scope :where([class~="hover:bg-[#FFFBEB]"], [class~="hover:bg-[#FEF3C7]"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
-  background-color: rgba(217, 119, 6, 0.24);
+.obsidian-dark-scope :where([class~="hover:bg-[#FFFBEB]"], [class~="hover:bg-[#FEF3C7]"], [class~="hover:bg-amber-100"]):hover:not(.obsidian-stage):not(.obsidian-stage *) {
+  background-color: rgba(217, 119, 6, 0.26);
 }
-.obsidian-dark-scope :where([class~="border-[#FDE68A]"], [class~="border-[#FCD34D]"], [class~="border-[#FEF3C7]"]):not(.obsidian-stage):not(.obsidian-stage *) {
-  border-color: rgba(245, 158, 11, 0.36);
+.obsidian-dark-scope :where([class~="border-[#FDE68A]"], [class~="border-[#FCD34D]"], [class~="border-[#FEF3C7]"], [class~="border-amber-300/70"], [class~="border-amber-400/60"]):not(.obsidian-stage):not(.obsidian-stage *) {
+  border-color: rgba(245, 158, 11, 0.38);
 }
-.obsidian-dark-scope :where([class~="text-[#B45309]"], [class~="text-[#92400E]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="text-[#B45309]"], [class~="text-[#92400E]"], [class~="text-amber-800"], [class~="text-amber-700"]):not(.obsidian-stage):not(.obsidian-stage *) {
   color: #fbbf24;
 }
 

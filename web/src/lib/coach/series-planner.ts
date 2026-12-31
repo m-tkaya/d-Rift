@@ -2238,7 +2238,7 @@ export function computeOpponentTargetDumbbell(params: {
       Math.min(targetedRiskPct, rawCounter)
     );
 
-    const provenComfort = (pl?.pool ?? []).filter((p) => p.games >= 3 && p.raw_wr >= 0.45).length;
+    const provenComfort = (pl?.pool ?? []).filter((p) => p.games >= 3).length;
     const remainingLate = pinch ? pinch.survivingComfort.length : Math.max(0, provenComfort - banBudget);
     const severity: "critical" | "warn" | "safe" =
       targetedRiskPct >= 65 || remainingLate <= 1

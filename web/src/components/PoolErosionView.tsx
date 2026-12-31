@@ -88,7 +88,7 @@ export const PoolErosionView = memo(function PoolErosionView({
             </span>
           </div>
           <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-            Simulates 2,000 Hard Fearless {formatTag} series to forecast {possessive(ourTeam.team_name)} surviving comfort pool (median + 10th–90th percentile band) and Off-Comfort Risk.
+            Simulates {monteCarloErosion.simulations.toLocaleString("en-US")} Hard Fearless {formatTag} series to forecast {possessive(ourTeam.team_name)} surviving comfort pool (median + 10th–90th percentile band) and Off-Comfort Risk.
           </p>
         </div>
 
@@ -121,8 +121,8 @@ export const PoolErosionView = memo(function PoolErosionView({
         </div>
       </div>
 
-      {/* SVG Erosion Curve */}
-      <div className="obsidian-stage rounded-2xl border border-white/[0.08] !bg-[#080C14] p-3.5">
+      {/* Theme-Adaptive SVG Erosion Curve (Light Slate in Studio Light, Carbon Graphite in Obsidian Dark) */}
+      <div className="rounded-2xl border border-[#E4E7EC] bg-[#F8F9FA] p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2 font-mono text-[10.5px]">
           <span className="text-[#94A3B8]">
             {ourTeam.team_name} Total Surviving Comfort Pool (5 Roles Combined)

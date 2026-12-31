@@ -12,7 +12,7 @@ import {
   type ResolvedPickRole,
 } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
-import type { LaneMatchupRead } from "@/lib/pro-coach";
+import { countPlayerComfortPicks, type LaneMatchupRead } from "@/lib/pro-coach";
 import type {
   DraftModelBundle,
   DraftTurnSlot,
@@ -132,6 +132,12 @@ export const PickColumn = memo(function PickColumn({
       .filter((r): r is Role => Boolean(r))
   );
   const isLaneMode = slotOrderMode === "lane";
+  const nextEmptyIdx = (() => {
+    const idx = actions.findIndex((a) => !a);
+    return idx === -1 ? 20 : idx;
+  })();
+  const canSelectSlotIdx = (idx: number) =>
+    Boolean(actions[idx]) || idx === nextEmptyIdx;
   const activePickEntry = !isDraftComplete
     ? pickSlots.find(({ i }) => i === activeIdx)
     : undefined;
@@ -143,27 +149,40 @@ export const PickColumn = memo(function PickColumn({
   const renderBanTile = (s: DraftTurnSlot, i: number) => {
     const ch = actions[i];
     const isAct = i === activeIdx && !isDraftComplete;
+    const isSelectable = canSelectSlotIdx(i);
     return (
       <div
         key={s.seq}
         role="button"
-        tabIndex={0}
+        tabIndex={isSelectable ? 0 : -1}
+        aria-disabled={!isSelectable}
         aria-label={ch ? `${s.label}: ${ch}` : `Select ${s.label}`}
         aria-current={isAct ? "step" : undefined}
-        onClick={() => onSelectSlot(i)}
+        onClick={() => {
+          if (isSelectable) onSelectSlot(i);
+        }}
         onKeyDown={(e) => {
+          if (!isSelectable) return;
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             onSelectSlot(i);
           }
         }}
-        title={ch ? `${s.label}: ${ch}` : s.label}
-        className={`tactical-btn group relative flex flex-col items-center gap-1 rounded-xl border p-1.5 cursor-pointer ${
+        title={
+          ch
+            ? `${s.label}: ${ch} (click to edit)`
+            : isAct
+              ? `${s.label} — active ban turn`
+              : `${s.label} (unlocks sequentially)`
+        }
+        className={`tactical-btn group relative flex flex-col items-center gap-1 rounded-xl border p-1.5 ${
+          isSelectable ? "cursor-pointer" : "cursor-default opacity-65"
+        } ${
           isAct
             ? "active-slot-ruby border-[#DC2626] bg-[#FEF2F2]"
             : ch
               ? "border-[#E2E5EC] bg-white hover:border-[#CBD5E1]"
-              : "border-[#E2E5EC] bg-[#F8F9FB] hover:border-[#CBD5E1] hover:bg-[var(--bg-surface)]"
+              : "border-[#E2E5EC] bg-[#F8F9FB]"
         }`}
       >
         {ch && onClearSlot && (
@@ -275,7 +294,12 @@ export const PickColumn = memo(function PickColumn({
             : pickSlots.map((entry, slotOrderIdx) => ({ entry, slotOrderIdx }))
           ).map(({ entry: { s, i }, slotOrderIdx }) => {
             const ch = actions[i];
-            const isAct = i === activeIdx && !isDraftComplete;
+            // In Esports TOP-SUP Lane Mode, an open pick turn (e.g. SP P1) can pick ANY open role —
+            // never falsely highlight TOP (Dhokla) as the active picker! Only highlight filled slots being edited or chronological P1-P5 slots.
+            const isAct =
+              i === activeIdx && !isDraftComplete && (Boolean(ch) || !isLaneMode);
+            const targetPickIdx = !ch && isLaneMode && activePickEntry ? activePickEntry.i : i;
+            const isPickSelectable = canSelectSlotIdx(targetPickIdx);
             const resolved = ch ? resolvedPicks.find((r) => r.champion === ch) : undefined;
             const displayRole: Role = slotRoles[slotOrderIdx];
             const starterForRole = activeLineup?.[displayRole];
@@ -389,7 +413,8 @@ export const PickColumn = memo(function PickColumn({
               <div
                 key={`${s.seq}-${ch || "empty"}`}
                 role="button"
-                tabIndex={0}
+                tabIndex={isPickSelectable ? 0 : -1}
+                aria-disabled={!isPickSelectable}
                 aria-label={
                   ch
                     ? `${s.label}: ${ch} (${roleLabel(displayRole, locale)})`
@@ -398,14 +423,19 @@ export const PickColumn = memo(function PickColumn({
                       : `Select ${s.label}`
                 }
                 aria-current={isAct ? "step" : undefined}
-                onClick={() => onSelectSlot(!ch && isLaneMode && activePickEntry ? activePickEntry.i : i)}
+                onClick={() => {
+                  if (isPickSelectable) onSelectSlot(targetPickIdx);
+                }}
                 onKeyDown={(e) => {
+                  if (!isPickSelectable) return;
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    onSelectSlot(!ch && isLaneMode && activePickEntry ? activePickEntry.i : i);
+                    onSelectSlot(targetPickIdx);
                   }
                 }}
-                className={`group relative h-[68px] w-full rounded-xl border px-3 transition-[border-color,background-color,box-shadow,transform] duration-150 cursor-pointer flex items-center ${
+                className={`group relative h-[68px] w-full rounded-xl border px-3 transition-[border-color,background-color,box-shadow,transform] duration-150 ${
+                  isPickSelectable ? "cursor-pointer" : "cursor-default"
+                } flex items-center ${
                   isFlexMenuOpen || isIntelOpen ? "z-40" : ""
                 } ${isOpp ? "text-right justify-end" : "text-left"} ${
                   ch ? "slot-lock-flash " : ""
@@ -752,7 +782,7 @@ export const PickColumn = memo(function PickColumn({
                           })}
                         </div>
                         <span className="truncate font-mono text-[9.5px] font-medium text-[#64748B] leading-tight">
-                          {starterForRole.comfort_count_ge3} pool
+                          {countPlayerComfortPicks(starterForRole)} comfort
                         </span>
                       </div>
                     ) : !ch && isAct && openRolesSummary ? (
@@ -1117,33 +1147,19 @@ export const PickColumn = memo(function PickColumn({
           })}
         </div>
 
-        {/* Grouped [B1-B3] | [B4-B5] Bans */}
+        {/* Grouped Chronological [B1-B3] | [B4-B5] Bans (consistent left-to-right Phase 1 -> Phase 2 on both sides) */}
         <div className="pt-2 border-t border-[#EEF0F4] space-y-1.5">
           <div className={`text-[10px] font-bold uppercase tracking-wider text-[#64748B] ${isOpp ? "text-right" : ""}`}>
-            BANS
+            BANS · P1 (1–3) | P2 (4–5)
           </div>
           <div className="flex items-center gap-1.5">
-            {isOpp ? (
-              <>
-                <div className="grid w-[39%] grid-cols-2 gap-1.5">
-                  {banSlots.slice(3, 5).map(({ s, i }) => renderBanTile(s, i))}
-                </div>
-                <div className="h-9 w-[1px] bg-[#E2E5EC]" />
-                <div className="grid flex-1 grid-cols-3 gap-1.5">
-                  {banSlots.slice(0, 3).map(({ s, i }) => renderBanTile(s, i))}
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="grid flex-1 grid-cols-3 gap-1.5">
-                  {banSlots.slice(0, 3).map(({ s, i }) => renderBanTile(s, i))}
-                </div>
-                <div className="h-9 w-[1px] bg-[#E2E5EC]" />
-                <div className="grid w-[39%] grid-cols-2 gap-1.5">
-                  {banSlots.slice(3, 5).map(({ s, i }) => renderBanTile(s, i))}
-                </div>
-              </>
-            )}
+            <div className="grid flex-1 grid-cols-3 gap-1.5">
+              {banSlots.slice(0, 3).map(({ s, i }) => renderBanTile(s, i))}
+            </div>
+            <div className="h-9 w-[1px] bg-[#E2E5EC]" />
+            <div className="grid w-[39%] grid-cols-2 gap-1.5">
+              {banSlots.slice(3, 5).map(({ s, i }) => renderBanTile(s, i))}
+            </div>
           </div>
         </div>
 

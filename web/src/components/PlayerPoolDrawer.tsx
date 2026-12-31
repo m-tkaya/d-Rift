@@ -158,13 +158,20 @@ export function PlayerPoolDrawer({
 
   useEffect(() => {
     if (!open) return;
+    const tSide = target?.side ?? "our";
+    const tRole = target?.role ?? "mid";
+    const tTeam = tSide === "our" ? ourTeam : oppTeam;
+    const hasSubsForRole = Boolean(
+      tTeam?.substitutes?.some((s) => s.role === tRole)
+    );
     setDrawerTab("pool");
     setSwapperOpen(false);
+    setSwapMode(hasSubsForRole ? "subs" : "transfer");
     setTransferQuery("");
     setCustomName("");
     setAddChampQuery("");
     setAddDropdownOpen(false);
-  }, [open, target?.side, target?.role]);
+  }, [open, target?.side, target?.role, ourTeam, oppTeam]);
 
   useEffect(() => {
     if (!open) return;
@@ -923,7 +930,7 @@ export function PlayerPoolDrawer({
               <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#667085]">
                 Playstyle
               </div>
-              <div className="mt-0.5 truncate font-mono text-[12px] font-bold text-[#0B0F17]">
+              <div className="mt-0.5 font-mono text-[11.5px] font-bold leading-snug text-[#0B0F17] break-words">
                 {playstyleText}
               </div>
             </div>

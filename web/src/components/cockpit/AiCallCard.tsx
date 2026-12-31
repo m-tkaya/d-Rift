@@ -664,21 +664,16 @@ export const AiCallCard = memo(function AiCallCard({
           </div>
         </div>
 
-        {/* 5-Axis Pro Comp Scorecard */}
+        {/* 5-Axis Pro Comp Scorecard (Always Emerald = Our Edge, Crimson = Opp Edge regardless of Blue/Red map side) */}
         {fiveAxis && fiveAxis.ready && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 tabular-nums">
             {fiveAxis.axes.map((ax) => {
-              const ourIsBlue = ourMapSide !== "red";
-              const ourBorder = ourIsBlue
-                ? "border-[#38BDF8]/35 bg-[#38BDF8]/[0.07]"
-                : "border-[#F43F5E]/35 bg-[#F43F5E]/[0.07]";
-              const oppBorder = ourIsBlue
-                ? "border-[#F43F5E]/35 bg-[#F43F5E]/[0.07]"
-                : "border-[#38BDF8]/35 bg-[#38BDF8]/[0.07]";
-              const ourNumText = ourIsBlue ? "text-[#7DD3FC]" : "text-[#FDA4AF]";
-              const oppNumText = ourIsBlue ? "text-[#FDA4AF]" : "text-[#7DD3FC]";
-              const ourBarBg = ourIsBlue ? "bg-[#38BDF8]" : "bg-[#FB7185]";
-              const oppBarBg = ourIsBlue ? "bg-[#FB7185]" : "bg-[#38BDF8]";
+              const ourBorder = "border-[#10B981]/40 bg-[#10B981]/[0.09]";
+              const oppBorder = "border-[#F43F5E]/40 bg-[#F43F5E]/[0.09]";
+              const ourNumText = "text-[#6EE7B7]";
+              const oppNumText = "text-[#FDA4AF]";
+              const ourBarBg = "bg-[#10B981]";
+              const oppBarBg = "bg-[#F43F5E]";
               return (
               <div
                 key={ax.key}
@@ -780,8 +775,9 @@ export const AiCallCard = memo(function AiCallCard({
   return (
     <div
       data-tour="draft-ai-call"
-      key={`${activeIdx}-${topRec.champion}-${comfortSlider}`}
-      className="obsidian-stage scroll-mt-24 value-flash relative overflow-hidden rounded-2xl p-3 sm:p-3.5 space-y-1.5"
+      className={`obsidian-stage scroll-mt-24 relative overflow-hidden rounded-2xl p-3 sm:p-3.5 flex flex-col justify-between gap-2 ${
+        detailsOpen ? "" : "sm:h-[252px]"
+      }`}
     >
       <div
         aria-hidden="true"
@@ -798,17 +794,28 @@ export const AiCallCard = memo(function AiCallCard({
 
       <div className="relative z-10 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
         <div className="flex items-start gap-3 min-w-0 flex-1">
-          <ChampAvatar
-            name={topRec.champion}
-            ddKey={model.champions[topRec.champion]?.dd_key}
-            size="lg"
-            banned={isBanTurn}
-            className="shadow-lg mt-0.5 ring-white/20"
-          />
+          {/* Keep hero portrait crisp & bright even on BAN turns (use red frame + BAN tag instead of darkening slash) */}
+          <div className="relative shrink-0 mt-0.5">
+            <ChampAvatar
+              name={topRec.champion}
+              ddKey={model.champions[topRec.champion]?.dd_key}
+              size="lg"
+              banned={false}
+              className={`shadow-lg ${
+                isBanTurn ? "ring-2 ring-[#EF4444]" : "ring-2 ring-[#38BDF8]/70"
+              }`}
+            />
+            {isBanTurn && (
+              <span className="pointer-events-none absolute -bottom-1 -right-1 rounded bg-[#DC2626] px-1 py-px font-mono text-[8px] font-black uppercase tracking-wider text-white shadow">
+                BAN
+              </span>
+            )}
+          </div>
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Fixed 1-line Meta Row (22px) — Zero vertical shift across turns */}
+            <div className="flex h-[22px] items-center gap-2 flex-nowrap overflow-hidden">
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
+                className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border whitespace-nowrap ${
                   isBanTurn
                     ? isOurTurn
                       ? "border-[#EF4444]/40 bg-[#DC2626]/20 text-[#FCA5A5]"
@@ -829,18 +836,18 @@ export const AiCallCard = memo(function AiCallCard({
                     ? t(locale, "top_pick_call")
                     : "OPPONENT LIKELY PICK"}
               </span>
-              <span className="text-[12px] font-medium text-[#CBD5E1]">
+              <span className="truncate text-[11.5px] font-medium text-[#CBD5E1] min-w-0">
                 {roleLabel(topRec.role, locale)} · {actingTeam.team_name} ({activeSlot.label})
               </span>
               {topRec.ownComfortWarning ? (
-                <span className="rounded-full bg-amber-500/20 border border-amber-400/35 px-2.5 py-0.5 text-[10.5px] font-semibold text-amber-200">
+                <span className="shrink-0 truncate max-w-[180px] rounded-full bg-amber-500/20 border border-amber-400/35 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
                   {topRec.ownComfortWarning}
                 </span>
               ) : (
                 !isBanTurn &&
                 topRec.rosterFit && (
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                    className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                       topRec.rosterFit.status === "proven_comfort"
                         ? "bg-[#059669]/25 text-[#6EE7B7]"
                         : topRec.rosterFit.status === "low_wr_comfort" ||
@@ -855,206 +862,260 @@ export const AiCallCard = memo(function AiCallCard({
               )}
             </div>
 
-            <div className="flex flex-wrap items-baseline gap-2.5">
-              <h2 className="m-0 font-broadcast text-[30px] sm:text-[34px] font-black uppercase tracking-tight text-white leading-none">
+            {/* Fixed 1-line Champion Headline + Priority Tags (36px) — Zero wrapping, zero height jumping */}
+            <div className="flex h-[36px] items-center gap-2 flex-nowrap overflow-hidden">
+              <h2 className="m-0 shrink-0 font-broadcast text-[28px] sm:text-[32px] font-black uppercase tracking-tight text-white leading-none">
                 {topRec.champion}
               </h2>
               <span
                 title={`Single-turn softmax probability across all open champions (${(topRec.probability * 100).toFixed(1)}%) — recalculates live after every ban and pick.`}
-                className="font-mono text-[16px] font-bold text-[#CBD5E1] tabular-nums cursor-help"
+                className="shrink-0 font-mono text-[15px] font-bold text-[#CBD5E1] tabular-nums cursor-help"
               >
                 {Math.round(topRec.probability * 100)}%
               </span>
-              {isOurTurn && isBanTurn && topRec.safeToBan && !topRec.ownComfortWarning && (() => {
-                const ownRoleHit = actingLineup[topRec.role]?.pool?.find(
-                  (p) => p.champion === topRec.champion && p.games >= 3 && p.raw_wr >= 0.4
-                );
-                if (ownRoleHit) {
-                  return (
+              <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden min-w-0">
+              {(() => {
+                const badges: React.ReactNode[] = [];
+                if (topRec.scrimAlert) {
+                  badges.push(
                     <span
-                      title={`Opponent dominates this champion far more than ${actingLineup[topRec.role]?.player_name ?? "our starter"} (${ownRoleHit.wins}W–${ownRoleHit.games - ownRoleHit.wins}L, ${Math.round(ownRoleHit.raw_wr * 100)}%)`}
-                      className="inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 text-[10px] font-semibold text-[#7DD3FC]"
+                      key="scrim"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/45 bg-[#A78BFA]/22 px-2 py-0.5 text-[10px] font-bold text-[#EDE9FE]"
                     >
-                      <Shield className="h-3 w-3" />
-                      Opp Threat &gt; Own Pool
+                      <Radar className="h-3 w-3 text-[#C4B5FD]" />
+                      {topRec.scrimAlert.threat === "must_ban"
+                        ? `${t(locale, "scrim_intel_badge")} · ${t(locale, "scrim_must_ban")}`
+                        : t(locale, "scrim_intel_badge")}
                     </span>
                   );
                 }
-                return (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#059669]/22 border border-[#10B981]/30 px-2 py-0.5 text-[10px] font-semibold text-[#6EE7B7]">
-                    <Shield className="h-3 w-3" />
-                    {t(locale, "safe_to_ban_badge")}
-                  </span>
-                );
+                if (isBanTurn && topRec.tags.includes("Fearless Pinch")) {
+                  badges.push(
+                    <span
+                      key="pinch"
+                      data-testid="fearless-pinch-ban-badge"
+                      title={topRec.fearlessBanNote ?? topRec.reason}
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/50 bg-[#D97706]/25 px-2 py-0.5 text-[10px] font-bold text-[#FDE68A]"
+                    >
+                      <Sparkles className="h-3 w-3 text-[#FBBF24]" />
+                      <span>Fearless Pinch</span>
+                    </span>
+                  );
+                }
+                if (isBanTurn && topRec.tags.includes("Class Choke")) {
+                  badges.push(
+                    <span
+                      key="choke"
+                      data-testid="class-choke-ban-badge"
+                      title={topRec.fearlessBanNote ?? topRec.reason}
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/50 bg-[#7C3AED]/25 px-2 py-0.5 text-[10px] font-bold text-[#EDE9FE]"
+                    >
+                      <Crosshair className="h-3 w-3 text-[#C4B5FD]" />
+                      <span>Class Choke</span>
+                    </span>
+                  );
+                }
+                if (isBanTurn && topRec.tags.includes("Comp Deny")) {
+                  badges.push(
+                    <span
+                      key="compdeny"
+                      title={topRec.reason}
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/45 bg-[#0284C7]/25 px-2 py-0.5 text-[10px] font-bold text-[#BAE6FD]"
+                    >
+                      <Crosshair className="h-3 w-3 text-[#7DD3FC]" />
+                      <span>Comp Deny</span>
+                    </span>
+                  );
+                }
+                if (isBanTurn && topRec.tags.includes("Combo Breaker")) {
+                  badges.push(
+                    <span
+                      key="combo"
+                      title={topRec.reason}
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/45 bg-[#D97706]/25 px-2 py-0.5 text-[10px] font-bold text-[#FDE68A]"
+                    >
+                      <Sparkles className="h-3 w-3 text-[#FBBF24]" />
+                      <span>Combo Breaker</span>
+                    </span>
+                  );
+                }
+                if (
+                  isBanTurn &&
+                  topRec.tags.includes("Protect Pick") &&
+                  /protects\s+/i.test(topRec.reason)
+                ) {
+                  badges.push(
+                    <span
+                      key="protect"
+                      title={topRec.reason}
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#10B981]/45 bg-[#059669]/25 px-2 py-0.5 text-[10px] font-bold text-[#A7F3D0]"
+                    >
+                      <Shield className="h-3 w-3 text-[#34D399]" />
+                      <span>{isOurTurn ? "Protect Pick" : "Protects Their Pick"}</span>
+                    </span>
+                  );
+                }
+                if (!isBanTurn && isOurTurn && stealRisk) {
+                  badges.push(
+                    <span
+                      key="steal"
+                      title={stealRisk.detail}
+                      className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold tracking-tight ${
+                        stealRisk.level === "lock_now"
+                          ? "border-[#FB7185]/45 bg-[#E11D48]/25 text-[#FECDD3]"
+                          : stealRisk.level === "contested"
+                            ? "border-amber-400/45 bg-amber-500/20 text-amber-200"
+                            : "border-[#10B981]/40 bg-[#059669]/22 text-[#6EE7B7]"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          stealRisk.level === "lock_now"
+                            ? "bg-[#FB7185]"
+                            : stealRisk.level === "contested"
+                              ? "bg-amber-400"
+                              : "bg-[#34D399]"
+                        }`}
+                      />
+                      {stealRisk.label}
+                    </span>
+                  );
+                }
+                if (!isBanTurn && topRec.compGuardApplied) {
+                  badges.push(
+                    <span
+                      key="compguard"
+                      title={
+                        topRec.compGuardNote ??
+                        "Structural Comp Guard adjusted this pick on top of the Fearless FISTA+GBDT model to protect team composition balance."
+                      }
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC]"
+                    >
+                      <Shield className="h-3 w-3" />
+                      Comp Guard
+                    </span>
+                  );
+                }
+                if (topRec.compGuardWarning) {
+                  badges.push(
+                    <span
+                      key="cgwarn"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#FB7185]/45 bg-[#E11D48]/22 px-2 py-0.5 text-[10px] font-bold text-[#FECDD3]"
+                    >
+                      <ShieldAlert className="h-3 w-3 text-[#FB7185]" />
+                      <span>{topRec.compGuardWarning}</span>
+                    </span>
+                  );
+                }
+                if (topRec.focusNote) {
+                  badges.push(
+                    <span
+                      key="focus"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200"
+                    >
+                      <Crosshair className="h-3 w-3 text-amber-300" />
+                      <span>Coach Focus</span>
+                    </span>
+                  );
+                }
+                if (isBanTurn && topRec.lowWrTrapWarning) {
+                  badges.push(
+                    <span
+                      key="trap"
+                      title={topRec.lowWrTrapWarning}
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/18 px-2 py-0.5 text-[10px] font-bold text-amber-200"
+                    >
+                      <AlertTriangle className="h-3 w-3 text-amber-300" />
+                      <span>Trap — Leave Open</span>
+                    </span>
+                  );
+                }
+                if (topRec.volatileBlindWarning) {
+                  badges.push(
+                    <span
+                      key="volatile"
+                      title={topRec.volatileBlindWarning}
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-amber-500/20 border border-amber-400/35 px-2 py-0.5 text-[10px] font-bold text-amber-200"
+                    >
+                      <AlertTriangle className="h-3 w-3 shrink-0 text-amber-300" />
+                      <span>Volatile Blind</span>
+                    </span>
+                  );
+                }
+                if (!isBanTurn && topRec.synergyBadges && topRec.synergyBadges.length > 0) {
+                  badges.push(
+                    <span
+                      key="syn"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-[#10B981]/40 bg-[#059669]/22 px-2 py-0.5 text-[10px] font-bold text-[#6EE7B7]"
+                    >
+                      <Sparkles className="h-3 w-3 text-[#34D399]" />
+                      <span>{topRec.synergyBadges[0]}</span>
+                    </span>
+                  );
+                }
+                if (isOurTurn && isBanTurn && topRec.safeToBan && !topRec.ownComfortWarning) {
+                  const ownRoleHit = actingLineup[topRec.role]?.pool?.find(
+                    (p) => p.champion === topRec.champion && p.games >= 3 && p.raw_wr >= 0.4
+                  );
+                  badges.push(
+                    ownRoleHit ? (
+                      <span
+                        key="safe"
+                        title={`Opponent dominates this champion far more than ${actingLineup[topRec.role]?.player_name ?? "our starter"} (${ownRoleHit.wins}W–${ownRoleHit.games - ownRoleHit.wins}L, ${Math.round(ownRoleHit.raw_wr * 100)}%)`}
+                        className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 text-[10px] font-semibold text-[#7DD3FC]"
+                      >
+                        <Shield className="h-3 w-3" />
+                        Opp Threat &gt; Own Pool
+                      </span>
+                    ) : (
+                      <span
+                        key="safe"
+                        className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#059669]/22 border border-[#10B981]/30 px-2 py-0.5 text-[10px] font-semibold text-[#6EE7B7]"
+                      >
+                        <Shield className="h-3 w-3" />
+                        {t(locale, "safe_to_ban_badge")}
+                      </span>
+                    )
+                  );
+                }
+                if (showFpOpenOpBadge) {
+                  badges.push(
+                    <span
+                      key="fpop"
+                      className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-[#E2E8F0]"
+                    >
+                      FP1 Open-OP Preserved
+                    </span>
+                  );
+                }
+                return badges.slice(0, 1);
               })()}
-              {!isBanTurn && topRec.compGuardApplied && (
-                <span
-                  title={
-                    topRec.compGuardNote ??
-                    "Structural Comp Guard adjusted this pick on top of the Fearless FISTA+GBDT model to protect team composition balance."
-                  }
-                  className="inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC]"
-                >
-                  <Shield className="h-3 w-3" />
-                  Comp Guard
-                </span>
-              )}
-              {!isBanTurn && isOurTurn && stealRisk && (
-                <span
-                  title={stealRisk.detail}
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-tight ${
-                    stealRisk.level === "lock_now"
-                      ? "border-[#FB7185]/45 bg-[#E11D48]/25 text-[#FECDD3]"
-                      : stealRisk.level === "contested"
-                        ? "border-amber-400/45 bg-amber-500/20 text-amber-200"
-                        : "border-[#10B981]/40 bg-[#059669]/22 text-[#6EE7B7]"
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      stealRisk.level === "lock_now"
-                        ? "bg-[#FB7185]"
-                        : stealRisk.level === "contested"
-                          ? "bg-amber-400"
-                          : "bg-[#34D399]"
-                    }`}
-                  />
-                  {stealRisk.label}
-                </span>
-              )}
-              {topRec.scrimAlert && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/45 bg-[#A78BFA]/22 px-2 py-0.5 text-[10px] font-bold text-[#EDE9FE]">
-                  <Radar className="h-3 w-3 text-[#C4B5FD]" />
-                  {topRec.scrimAlert.threat === "must_ban"
-                    ? `${t(locale, "scrim_intel_badge")} · ${t(locale, "scrim_must_ban")}`
-                    : t(locale, "scrim_intel_badge")}
-                </span>
-              )}
-              {topRec.focusNote && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
-                  <Crosshair className="h-3 w-3 text-amber-300" />
-                  <span>Coach Focus</span>
-                </span>
-              )}
-              {!isBanTurn &&
-                topRec.synergyBadges &&
-                topRec.synergyBadges.slice(0, 2).map((badge) => (
-                  <span
-                    key={badge}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#10B981]/40 bg-[#059669]/22 px-2 py-0.5 text-[10px] font-bold text-[#6EE7B7]"
-                  >
-                    <Sparkles className="h-3 w-3 text-[#34D399]" />
-                    <span>{badge}</span>
-                  </span>
-                ))}
-              {topRec.compGuardWarning && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#FB7185]/45 bg-[#E11D48]/22 px-2 py-0.5 text-[10px] font-bold text-[#FECDD3]">
-                  <ShieldAlert className="h-3 w-3 text-[#FB7185]" />
-                  <span>{topRec.compGuardWarning}</span>
-                </span>
-              )}
-              {isBanTurn && topRec.tags.includes("Fearless Pinch") && (
-                <span
-                  data-testid="fearless-pinch-ban-badge"
-                  title={topRec.fearlessBanNote ?? topRec.reason}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/50 bg-[#D97706]/25 px-2 py-0.5 text-[10px] font-bold text-[#FDE68A]"
-                >
-                  <Sparkles className="h-3 w-3 text-[#FBBF24]" />
-                  <span>Fearless Pinch</span>
-                </span>
-              )}
-              {isBanTurn && topRec.tags.includes("Class Choke") && (
-                <span
-                  data-testid="class-choke-ban-badge"
-                  title={topRec.fearlessBanNote ?? topRec.reason}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#A78BFA]/50 bg-[#7C3AED]/25 px-2 py-0.5 text-[10px] font-bold text-[#EDE9FE]"
-                >
-                  <Crosshair className="h-3 w-3 text-[#C4B5FD]" />
-                  <span>Class Choke</span>
-                </span>
-              )}
-              {isBanTurn && topRec.lowWrTrapWarning && (
-                <span
-                  title={topRec.lowWrTrapWarning}
-                  className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/18 px-2 py-0.5 text-[10px] font-bold text-amber-200"
-                >
-                  <AlertTriangle className="h-3 w-3 text-amber-300" />
-                  <span>Trap — Leave Open</span>
-                </span>
-              )}
-              {isBanTurn && topRec.tags.includes("Comp Deny") && (
-                <span
-                  title={topRec.reason}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/45 bg-[#0284C7]/25 px-2 py-0.5 text-[10px] font-bold text-[#BAE6FD]"
-                >
-                  <Crosshair className="h-3 w-3 text-[#7DD3FC]" />
-                  <span>Comp Deny</span>
-                </span>
-              )}
-              {isBanTurn && topRec.tags.includes("Combo Breaker") && (
-                <span
-                  title={topRec.reason}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/45 bg-[#D97706]/25 px-2 py-0.5 text-[10px] font-bold text-[#FDE68A]"
-                >
-                  <Sparkles className="h-3 w-3 text-[#FBBF24]" />
-                  <span>Combo Breaker</span>
-                </span>
-              )}
-              {isBanTurn &&
-                topRec.tags.includes("Protect Pick") &&
-                /protects\s+/i.test(topRec.reason) && (
-                <span
-                  title={topRec.reason}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#10B981]/45 bg-[#059669]/25 px-2 py-0.5 text-[10px] font-bold text-[#A7F3D0]"
-                >
-                  <Shield className="h-3 w-3 text-[#34D399]" />
-                  <span>{isOurTurn ? "Protect Pick" : "Protects Their Pick"}</span>
-                </span>
-              )}
-              {showFpOpenOpBadge && (
-                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-[#E2E8F0]">
-                  FP1 Open-OP Preserved
-                </span>
-              )}
+              </div>
             </div>
 
-            {/* Plain-Language 2-3 Coach Sentences */}
-            <div className="space-y-1 text-[13px] leading-relaxed text-[#D1D5DB] max-w-[60ch]">
-              {plainSentences.map((line, i) => (
-                <p key={i}>{line}</p>
-              ))}
+            {/* Exact-Height 2-Line Coach Read (38px) — Zero vertical jumping across champion clicks! */}
+            <div className="h-[38px] overflow-hidden text-[12.5px] leading-[19px] text-[#D1D5DB] max-w-[64ch] line-clamp-2">
+              {plainSentences.slice(0, 2).join(" ")}
             </div>
 
-            {/* Concrete Next-Turn Impact (2-Ply Expectimax) + Counter-Reply & Bo5 Save Read */}
-            {isOurTurn && (topRec.twoPly || twoPlyReply) && (() => {
-              const evPeers = orderedSuggestions
-                .slice(0, 5)
-                .map((s) => s.twoPly?.expectedDeltaPp)
-                .filter((v): v is number => v !== undefined);
-              const peerAvgEv =
-                evPeers.length > 0 ? evPeers.reduce((a, b) => a + b, 0) / evPeers.length : 0;
-              const rawEv = topRec.twoPly?.expectedDeltaPp ?? 0;
-              const relVsAlt = rawEv - peerAvgEv;
-              const allPeersNeg = evPeers.length > 0 && evPeers.every((v) => v <= -0.1);
-              const isNegativeAbsolute = rawEv <= -0.1 && relVsAlt >= 0;
-              const bestPositiveBanPeer =
-                isBanTurn && rawEv < -0.2
-                  ? orderedSuggestions
-                      .slice(1, 5)
-                      .filter((s) => s.safeToBan !== false && (s.twoPly?.expectedDeltaPp ?? -99) >= 0.4)
-                      .sort((a, b) => (b.twoPly?.expectedDeltaPp ?? -99) - (a.twoPly?.expectedDeltaPp ?? -99))[0]
-                  : undefined;
-              return (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {topRec.twoPly && (
+            {/* Exact-Height Single-Line 2-Ply & Next-Turn Impact Slot (26px) — Zero vertical jumping! */}
+            <div className="h-[26px] flex items-center gap-1.5 overflow-hidden">
+              {isOurTurn && topRec.twoPly ? (() => {
+                const evPeers = orderedSuggestions
+                  .slice(0, 5)
+                  .map((s) => s.twoPly?.expectedDeltaPp)
+                  .filter((v): v is number => v !== undefined);
+                const peerAvgEv =
+                  evPeers.length > 0 ? evPeers.reduce((a, b) => a + b, 0) / evPeers.length : 0;
+                const rawEv = topRec.twoPly.expectedDeltaPp;
+                const relVsAlt = rawEv - peerAvgEv;
+                const allPeersNeg = evPeers.length > 0 && evPeers.every((v) => v <= -0.1);
+                const isNegativeAbsolute = rawEv <= -0.1 && relVsAlt >= 0;
+                return (
                   <div
                     data-testid="two-ply-ev-chip"
-                    title={
-                      isBanTurn
-                        ? `Counterfactual 2-Ply shift if opponent pivots after banning ${topRec.champion}: ${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}% (${relVsAlt >= 0 ? "+" : ""}${relVsAlt.toFixed(1)}% vs Top-5 peers).`
-                        : `2-Ply Expectimax expected win% shift after enemy response: ${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}% (${relVsAlt >= 0 ? "+" : ""}${relVsAlt.toFixed(1)}% vs average Top-5 alternative).`
-                    }
-                    className={`inline-flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10.5px] tabular-nums ${
+                    title={twoPlyReply?.headline ?? `2-Ply Expectimax impact: ${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 font-mono text-[10.5px] tabular-nums max-w-full truncate ${
                       rawEv >= 0.4 || (isNegativeAbsolute && relVsAlt >= 0.4)
                         ? "border-[#10B981]/35 bg-[#10B981]/12 text-[#A7F3D0]"
                         : rawEv <= -0.4 && !isNegativeAbsolute && !isBanTurn
@@ -1062,128 +1123,70 @@ export const AiCallCard = memo(function AiCallCard({
                           : "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#E0F2FE]"
                     }`}
                   >
-                    <span className="font-bold uppercase tracking-wide text-[9.5px] opacity-85">
-                      {isBanTurn
-                        ? allPeersNeg && relVsAlt >= 0
-                          ? "Best vs Deep Pool"
-                          : rawEv <= -0.1
-                            ? "Pivot Shift"
-                            : "Ban Impact"
-                        : isNegativeAbsolute
-                          ? "Best vs Reply"
-                          : "Next-Turn Impact"}
+                    <span className="shrink-0 rounded bg-white/12 px-1 py-px text-[9px] font-bold uppercase tracking-wide text-[#7DD3FC]">
+                      2-Ply
                     </span>
-                    <strong className="text-white">
+                    <strong className="shrink-0 text-white">
                       {(allPeersNeg && relVsAlt >= 0) || (!isBanTurn && isNegativeAbsolute)
                         ? `+${relVsAlt.toFixed(1)}% vs alt`
                         : `${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
                     </strong>
-                    {topRec.twoPly.worstReplyChamp && (
-                      <span className="text-[#CBD5E1]">
-                        · {isBanTurn ? "Enemy Pivot" : "Watch Reply"}:{" "}
-                        <strong className="text-white">
-                          {topRec.twoPly.worstReplySlotLabel} {topRec.twoPly.worstReplyChamp}
-                        </strong>{" "}
-                        ({topRec.twoPly.worstReplyDeltaPp >= 0 ? "+" : ""}
-                        {topRec.twoPly.worstReplyDeltaPp.toFixed(1)}%)
-                      </span>
-                    )}
-                  </div>
-                )}
-                {bestPositiveBanPeer && bestPositiveBanPeer.twoPly && (
-                  <button
-                    type="button"
-                    onClick={() => onLockChampion(bestPositiveBanPeer.champion)}
-                    title={`Stage priority #1 is ${topRec.champion}, but banning ${bestPositiveBanPeer.champion} yields the highest counterfactual Win% impact (+${bestPositiveBanPeer.twoPly.expectedDeltaPp.toFixed(1)}%). Click to ban.`}
-                    className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#10B981]/40 bg-[#10B981]/14 px-2 py-1 font-mono text-[10px] font-bold text-[#6EE7B7] hover:bg-[#10B981]/25 cursor-pointer tabular-nums"
-                  >
-                    <span>
-                      Highest Win% Ban: {bestPositiveBanPeer.champion} (+
-                      {bestPositiveBanPeer.twoPly.expectedDeltaPp.toFixed(1)}%)
+                    <span className="truncate font-sans text-[11px] text-[#CBD5E1]">
+                      {twoPlyReply
+                        ? `· ${twoPlyReply.headline}`
+                        : topRec.twoPly.worstReplyChamp
+                          ? `· ${isBanTurn ? "Pivot" : "Reply"}: ${topRec.twoPly.worstReplySlotLabel} ${topRec.twoPly.worstReplyChamp}`
+                          : ""}
                     </span>
-                  </button>
-                )}
-                {seriesFormat !== "bo1" && topRec.twoPly?.fearlessBurnRisk === "save_alert" && topRec.twoPly.fearlessBurnNote && (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-amber-200">
-                    {seriesFormat === "bo3" ? "Bo3" : "Bo5"} Save: {topRec.twoPly.fearlessBurnNote}
-                  </span>
-                )}
-              </div>
-              );
-            })()}
-            {isOurTurn && twoPlyReply && (
-              <div
-                className={`inline-flex items-start gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] leading-snug max-w-[64ch] ${
-                  twoPlyReply.severity === "pinch_alert"
-                    ? "border-amber-400/35 bg-amber-500/14 text-amber-100"
-                    : twoPlyReply.severity === "watch"
-                      ? "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#E0F2FE]"
-                      : "border-white/[0.1] bg-white/[0.04] text-[#CBD5E1]"
-                }`}
-              >
-                <span
-                  className={`mt-0.5 shrink-0 rounded px-1 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide ${
-                    twoPlyReply.severity === "pinch_alert"
-                      ? "bg-amber-400/25 text-amber-200"
-                      : twoPlyReply.severity === "watch"
-                        ? "bg-[#38BDF8]/25 text-[#7DD3FC]"
-                        : "bg-white/10 text-[#94A3B8]"
-                  }`}
+                  </div>
+                );
+              })() : isOurTurn && twoPlyReply ? (
+                <div
+                  title={twoPlyReply.headline}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[11px] text-[#CBD5E1] max-w-full truncate"
                 >
-                  2-Ply
-                </span>
-                <span>{twoPlyReply.headline}</span>
-              </div>
-            )}
-            {canAnswerOpenRead && (
-              <div
-                data-testid="ban-can-answer-open"
-                className="inline-flex items-start gap-1.5 rounded-lg border border-[#10B981]/30 bg-[#10B981]/[0.1] px-2.5 py-1 text-[11.5px] leading-snug text-[#D1FAE5] max-w-[64ch]"
-              >
-                <span className="mt-0.5 shrink-0 rounded bg-[#10B981]/25 px-1.5 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide text-[#6EE7B7]">
-                  Can Answer
-                </span>
-                <span>{canAnswerOpenRead.text}</span>
-              </div>
-            )}
-            {pinchRescueOpt && (
-              <div
-                data-testid="pick-pinch-rescue-strip"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/40 bg-amber-500/14 px-2.5 py-1 text-[11.5px] leading-snug text-amber-100 max-w-[64ch]"
-              >
-                <div className="inline-flex items-start gap-1.5 min-w-0">
-                  <span className="mt-0.5 shrink-0 rounded bg-amber-400/25 px-1.5 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide text-amber-200">
-                    Pinch Rescue · {roleLabel(pinchRescueOpt.role, locale)}
+                  <span className="shrink-0 rounded bg-white/10 px-1 py-px font-mono text-[9px] font-bold uppercase text-[#94A3B8]">
+                    2-Ply
                   </span>
-                  <span>
-                    {pinchRescueOpt.playerName} down to {pinchRescueOpt.remainingComfort ?? 0} comfort{" "}
-                    {(pinchRescueOpt.enemyBansInRole ?? 0) >= 1
-                      ? `(${pinchRescueOpt.enemyBansInRole} enemy ${roleLabel(pinchRescueOpt.role, locale)} ${(pinchRescueOpt.enemyBansInRole ?? 0) === 1 ? "ban" : "bans"})`
-                      : "(Fearless cliff)"}
-                    {" — "}lock <strong>{pinchRescueOpt.champion}</strong> before Phase-2 bans.
+                  <span className="truncate">{twoPlyReply.headline}</span>
+                </div>
+              ) : pinchRescueOpt ? (
+                <div
+                  data-testid="pick-pinch-rescue-strip"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/14 px-2 py-0.5 text-[11px] text-amber-100 max-w-full truncate"
+                >
+                  <span className="shrink-0 rounded bg-amber-400/25 px-1 py-px font-mono text-[9px] font-bold uppercase text-amber-200">
+                    Pinch Rescue
+                  </span>
+                  <span className="truncate">
+                    {pinchRescueOpt.playerName} down to {pinchRescueOpt.remainingComfort ?? 0} comfort — lock <strong>{pinchRescueOpt.champion}</strong>
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onLockChampion(pinchRescueOpt.champion)}
-                  className="tactical-btn shrink-0 rounded-md bg-amber-300 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0E1014] hover:bg-amber-200 cursor-pointer"
-                >
-                  Pick {pinchRescueOpt.champion}
-                </button>
-              </div>
-            )}
+              ) : (
+                <div className="inline-flex items-center gap-1.5 text-[10.5px] font-mono text-[#94A3B8] truncate">
+                  <span className="rounded bg-white/10 px-1 py-px text-[9px] font-bold uppercase text-[#CBD5E1]">
+                    2-Ply
+                  </span>
+                  <span className="truncate">
+                    {turnCalibration?.fullReceipt ?? "Calibrated 2026 FISTA+GBDT live draft engine"}
+                  </span>
+                </div>
+              )}
+            </div>
 
-            {/* Collapsible Model Factor Details + Empirical Turn Calibration Receipt + Synced Mode */}
-            <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {/* Exact-Height Single-Line Controls Row (26px) — Zero wrapping, zero vertical shift! */}
+            <div className="h-[26px] flex items-center justify-between gap-2 flex-nowrap overflow-hidden">
+              <div className="flex items-center gap-2 min-w-0 flex-nowrap overflow-hidden">
                 {topRec.factors && topRec.factors.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setDetailsOpen((o) => !o)}
                     aria-expanded={detailsOpen}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#94A3B8] hover:text-white cursor-pointer"
+                    aria-label={t(locale, "draft_model_details_toggle")}
+                    title={t(locale, "draft_model_details_toggle")}
+                    className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[10.5px] font-medium text-[#94A3B8] hover:text-white cursor-pointer"
                   >
-                    <span>{t(locale, "draft_model_details_toggle")}</span>
+                    <span>Factors</span>
                     <ChevronDown
                       className={`h-3 w-3 transition-transform duration-150 ${
                         detailsOpen ? "rotate-180" : ""
@@ -1191,21 +1194,22 @@ export const AiCallCard = memo(function AiCallCard({
                     />
                   </button>
                 )}
-                {turnCalibration && (
+                {deniedFallbacks && deniedFallbacks.length > 0 && (
                   <span
-                    title={turnCalibration.tooltip}
-                    className="rounded-md border border-white/[0.1] bg-black/40 px-2 py-0.5 font-mono text-[10px] font-medium text-[#CBD5E1] tabular-nums"
+                    title="Opponent priority picks denied — check Enemy Pivot Watch in the Comp Audit dock below"
+                    className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-px font-mono text-[9.5px] font-bold text-amber-200"
                   >
-                    {turnCalibration.fullReceipt}
+                    <Radar className="h-2.5 w-2.5" />
+                    <span>{deniedFallbacks.length} Pivot{deniedFallbacks.length > 1 ? "s" : ""} ↓</span>
                   </span>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
                 {hasTwoPlyEv && (
                   <div
                     role="group"
                     aria-label="Ranking mode"
-                    className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[10px] font-semibold"
+                    className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[10px] font-semibold whitespace-nowrap"
                   >
                     {(
                       [
@@ -1235,7 +1239,7 @@ export const AiCallCard = memo(function AiCallCard({
                   <div
                     role="group"
                     aria-label="Recommendation bias"
-                    className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[10px] font-semibold"
+                    className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.12] bg-black/40 p-0.5 text-[10px] font-semibold whitespace-nowrap"
                   >
                     {(
                       [
@@ -1268,6 +1272,14 @@ export const AiCallCard = memo(function AiCallCard({
             </div>
             {topRec.factors && topRec.factors.length > 0 && detailsOpen && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
+                {turnCalibration && (
+                  <span
+                    title={turnCalibration.tooltip}
+                    className="rounded bg-white/10 px-1.5 py-0.5 text-[#CBD5E1]"
+                  >
+                    {turnCalibration.compactBadge}
+                  </span>
+                )}
                 {topRec.factors.map((f) => (
                   <span
                     key={f.label}
@@ -1289,7 +1301,7 @@ export const AiCallCard = memo(function AiCallCard({
         <button
           type="button"
           onClick={() => onLockChampion(topRec.champion)}
-          className={`tactical-btn w-full sm:w-auto shrink-0 rounded-xl px-4 py-2.5 text-[13px] font-bold tracking-tight cursor-pointer ${
+          className={`tactical-btn w-full sm:w-auto shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-[13px] font-bold tracking-tight cursor-pointer ${
             isBanTurn ? "broadcast-cta-ban" : "broadcast-cta-pick"
           }`}
         >
@@ -1303,16 +1315,12 @@ export const AiCallCard = memo(function AiCallCard({
         </button>
       </div>
 
-      {topRec.volatileBlindWarning && (
-        <div className="relative z-10 inline-flex items-center gap-1.5 rounded-lg bg-amber-500/18 border border-amber-400/25 px-3 py-1 text-[11.5px] text-amber-200">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-          <span>{topRec.volatileBlindWarning}</span>
-        </div>
-      )}
-
-      {/* Runner-Up Strip (#2..#5) */}
-      <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2.5 border-t border-white/[0.1]">
-        {orderedSuggestions.slice(1, 5).map((rec, idx) => (
+      {/* Runner-Up Strip (#2..#5) with subtle inline probability bars (Enemy Pivot Watch moved to Comp Audit dock for zero height jumping!) */}
+      <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-white/[0.1]">
+        {orderedSuggestions.slice(1, 5).map((rec, idx) => {
+          const probPct = Math.round(rec.probability * 100);
+          const relWidth = Math.max(8, Math.min(100, (rec.probability / Math.max(0.08, topRec.probability)) * 100));
+          return (
           <button
             key={rec.champion}
             type="button"
@@ -1325,7 +1333,7 @@ export const AiCallCard = memo(function AiCallCard({
                   ? rec.reason
                   : undefined)
             }
-            className={`bento-glass tactical-btn flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-left hover:-translate-y-px hover:border-white/30 hover:bg-white/[0.14] cursor-pointer ${
+            className={`bento-glass tactical-btn flex flex-col gap-1 rounded-xl px-2 py-1.5 text-left hover:-translate-y-px hover:border-white/30 hover:bg-white/[0.14] cursor-pointer ${
               rec.ownComfortWarning
                 ? "border-amber-400/40"
                 : rec.scrimAlert
@@ -1333,18 +1341,32 @@ export const AiCallCard = memo(function AiCallCard({
                   : ""
             }`}
           >
+            <div className="flex items-center gap-1.5 w-full min-w-0">
             <ChampAvatar
               name={rec.champion}
               ddKey={model.champions[rec.champion]?.dd_key}
               size="xs"
-              banned={isBanTurn}
+              banned={false}
+              className={isBanTurn ? "ring-1 ring-[#EF4444]/60" : ""}
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-1">
                 <div className="truncate text-[11.5px] font-semibold text-white">
                   #{idx + 2} {rec.champion}
                 </div>
-                {!isBanTurn && rec.rosterFit && !rec.ownComfortWarning && !rec.scrimAlert && !rec.focusNote && (
+                {isBanTurn && rec.tags.includes("Comp Deny") ? (
+                  <span className="shrink-0 font-mono text-[8.5px] font-bold text-[#7DD3FC]">
+                    Comp Deny
+                  </span>
+                ) : isBanTurn && rec.tags.includes("Combo Breaker") ? (
+                  <span className="shrink-0 font-mono text-[8.5px] font-bold text-[#FDE68A]">
+                    Combo
+                  </span>
+                ) : isBanTurn && rec.focusNote ? (
+                  <span className="shrink-0 font-mono text-[8.5px] font-bold text-amber-300">
+                    Focus
+                  </span>
+                ) : !isBanTurn && rec.rosterFit && !rec.ownComfortWarning && !rec.scrimAlert && !rec.focusNote ? (
                   <span
                     className={`shrink-0 font-mono text-[9px] font-semibold ${
                       rec.rosterFit.status === "proven_comfort"
@@ -1363,9 +1385,9 @@ export const AiCallCard = memo(function AiCallCard({
                           ? "Off"
                           : "Fit"}
                   </span>
-                )}
+                ) : null}
               </div>
-              <div className="flex items-center gap-1 font-mono text-[9.5px] text-[#94A3B8] tabular-nums">
+              <div className="flex items-center gap-1 whitespace-nowrap overflow-hidden font-mono text-[9.5px] text-[#94A3B8] tabular-nums">
                 {rec.ownComfortWarning ? (
                   <span className="truncate text-amber-300 font-semibold">
                     Own pool — protect
@@ -1377,7 +1399,7 @@ export const AiCallCard = memo(function AiCallCard({
                 ) : (
                   <>
                     <span className="shrink-0">
-                      {roleLabel(rec.role, locale)} · {Math.round(rec.probability * 100)}%
+                      {roleLabel(rec.role, locale)} · {probPct}%
                     </span>
                     {isOurTurn && rec.twoPly && (() => {
                       const peerVals = orderedSuggestions
@@ -1407,108 +1429,21 @@ export const AiCallCard = memo(function AiCallCard({
                         </span>
                       );
                     })()}
-                    {rec.focusNote && (
-                      <span className="truncate font-semibold text-amber-300">
-                        · Focus
-                      </span>
-                    )}
-                    {isBanTurn && rec.tags.includes("Comp Deny") && (
-                      <span className="truncate font-semibold text-[#7DD3FC]">
-                        · Comp Deny
-                      </span>
-                    )}
-                    {isBanTurn && !rec.tags.includes("Comp Deny") && rec.tags.includes("Combo Breaker") && (
-                      <span className="truncate font-semibold text-[#FDE68A]">
-                        · Combo
-                      </span>
-                    )}
                   </>
                 )}
               </div>
             </div>
-          </button>
-        ))}
-      </div>
-
-      {/* Enemy Pivot Watch: Denied Priority Pick Fallbacks (Goldmine #2) */}
-      {deniedFallbacks && deniedFallbacks.length > 0 && (
-        <div className="relative z-10 space-y-1.5 pt-2.5 border-t border-white/[0.1]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
-              <Radar className="h-3 w-3 shrink-0" />
-              <span>Enemy Pivot Watch</span>
-            </span>
-            <span className="font-mono text-[9.5px] text-[#94A3B8]">
-              {isBanTurn
-                ? "Click pivot to follow-up ban"
-                : isOurTurn
-                  ? "Click to steal / deny pivot"
-                  : "Click to lock enemy pivot"}
-            </span>
-          </div>
-          <div className="space-y-1.5">
-            {deniedFallbacks.map((alert) => (
+            </div>
+            <div className="h-[2.5px] w-full rounded-full bg-white/10 overflow-hidden">
               <div
-                key={`${alert.role}-${alert.deniedChampion}`}
-                className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-400/25 bg-amber-500/[0.08] px-2.5 py-1.5 text-[11.5px]"
-              >
-                <span className="inline-flex items-center gap-1.5 text-[#FDE68A] shrink-0">
-                  <ChampAvatar
-                    name={alert.deniedChampion}
-                    ddKey={model.champions[alert.deniedChampion]?.dd_key}
-                    size="xs"
-                    banned
-                    className="!h-4 !w-4"
-                  />
-                  <strong className="text-white">{alert.deniedChampion}</strong>
-                  <span className="text-[#CBD5E1]">denied →</span>
-                  <strong className="text-amber-200">{alert.playerName}</strong>
-                  <span className="font-mono text-[9.5px] uppercase text-[#94A3B8]">
-                    ({roleLabel(alert.role, locale)})
-                  </span>
-                  <span className="text-[#CBD5E1]">pivots to</span>
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {alert.pivots.map((pv) => {
-                    const losses = Math.max(0, pv.games - pv.wins);
-                    const wrPct = Math.round(pv.wr * 100);
-                    return (
-                      <button
-                        key={`${alert.deniedChampion}-${pv.champion}`}
-                        type="button"
-                        onClick={() => onLockChampion(pv.champion)}
-                        title={
-                          isBanTurn
-                            ? `Ban ${possessive(alert.playerName)} fallback ${pv.champion} (${pv.wins}–${losses}, ${wrPct}%)`
-                            : isOurTurn
-                              ? `Steal / pick ${pv.champion} (${alert.playerName} fallback: ${pv.wins}–${losses}, ${wrPct}%)`
-                              : `Lock enemy pivot ${pv.champion} (${alert.playerName}: ${pv.wins}–${losses}, ${wrPct}%)`
-                        }
-                        className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/[0.14] bg-black/40 px-2 py-0.5 text-[11px] text-white hover:border-amber-400/60 hover:bg-amber-500/20 cursor-pointer tabular-nums"
-                      >
-                        <ChampAvatar
-                          name={pv.champion}
-                          ddKey={model.champions[pv.champion]?.dd_key}
-                          size="xs"
-                          className="!h-4 !w-4"
-                        />
-                        <span className="font-semibold">{pv.champion}</span>
-                        <span
-                          className={`font-mono text-[10px] font-bold ${
-                            wrPct >= 60 ? "text-[#6EE7B7]" : "text-[#CBD5E1]"
-                          }`}
-                        >
-                          ({pv.wins}–{losses}, {wrPct}%)
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+                style={{ width: `${relWidth}%` }}
+                className={`h-full rounded-full ${isBanTurn ? "bg-[#F43F5E]/80" : "bg-[#38BDF8]/80"}`}
+              />
+            </div>
+          </button>
+          );
+        })}
+      </div>
     </div>
   );
 });

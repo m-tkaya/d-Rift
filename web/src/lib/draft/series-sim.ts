@@ -3291,11 +3291,13 @@ export function computeScrimPrescription(params: {
     const synNote = c.synergyPartner
       ? `Pairs with ${possessive(c.synergyPartner.teammateName)} ${c.synergyPartner.partnerChampion} (${c.synergyPartner.synergyGames} games pro synergy, ${c.synergyPartner.synergyLift.toFixed(1)}× lift).`
       : `${c.patchPresencePct.toFixed(0)}% active-patch presence (${c.proPicks} pro picks).`;
-    const repsAway = Math.max(1, 5 - c.currentGames);
+    const repsAway = Math.max(1, 3 - c.currentGames);
     const expNote =
-      c.currentGames > 0
-        ? `Currently ${c.currentGames} ${c.currentGames === 1 ? "game" : "games"} (${c.currentWrPct ?? 50}% WR) — ${repsAway} scrim ${repsAway === 1 ? "rep" : "reps"} away from stage-ready comfort.`
-        : `0 stage games yet — expands ${possessive(c.playerName)} late-series Hard Fearless safety net.`;
+      c.currentGames >= 3
+        ? `Currently ${c.currentGames} stage games (${c.currentWrPct ?? 50}% WR) — already 3+ game comfort; extra scrim reps sharpen late-series priority.`
+        : c.currentGames > 0
+          ? `Currently ${c.currentGames} ${c.currentGames === 1 ? "game" : "games"} (${c.currentWrPct ?? 50}% WR) — ${repsAway} scrim ${repsAway === 1 ? "rep" : "reps"} away from 3-game stage comfort.`
+          : `0 stage games yet — expands ${possessive(c.playerName)} late-series Hard Fearless safety net.`;
 
     return {
       rank: idx + 1,

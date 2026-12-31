@@ -409,8 +409,8 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
   test("45. Phase 2: Target Priority Dumbbell, Practice Add/Skip & Paste Pools, and 44-Team League Vulnerability Radar", async ({
     strictPage: page,
   }) => {
-    // 1. Plan: Editorial Dumbbell Target Priority card renders 5 starters & interactive counter-play pivot
-    await gotoWorkspace(page, "plan");
+    // 1. Prep: Editorial Dumbbell Target Priority card renders 5 starters & interactive counter-play pivot (lives exclusively on Prep!)
+    await gotoWorkspace(page, "prep");
     const dumbbell = page.getByTestId("series-target-dumbbell");
     await dumbbell.scrollIntoViewIfNeeded();
     await expect(dumbbell).toBeVisible();
@@ -458,7 +458,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     const radar = page.getByTestId("league-vulnerability-radar");
     await expect(radar).toBeVisible();
     await expect(radar).toContainText("That's us");
-    await expect(radar).toContainText("proven picks");
+    await expect(radar).toContainText("comfort picks");
     await expect(radar).not.toContainText(/\b\d+g\b/);
     await page.getByTestId("radar-region-all").click();
     await expect(radar).toContainText("44 Teams");

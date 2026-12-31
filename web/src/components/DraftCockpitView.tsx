@@ -13,6 +13,7 @@ import {
   Layers,
   Plus,
   Printer,
+  Radar,
   RotateCcw,
   ShieldAlert,
   Sparkles,
@@ -344,6 +345,16 @@ export function DraftCockpitView({
     tab: "comp" | "win" | "ban";
   } | null>(null);
   const [dockTab, setDockTab] = useState<"comp" | "macro" | "fearless" | "notes">("comp");
+  const [vaultViewMode, setVaultViewMode] = useState<"game" | "role">("game");
+  const [vaultSurvivalFilter, setVaultSurvivalFilter] = useState<
+    null | "our_comfort" | "opp_comfort" | "frontline" | "engage" | "adc" | "ap_carry"
+  >(null);
+
+  useEffect(() => {
+    if (seriesFormat === "bo1" && dockTab === "fearless") {
+      setDockTab("comp");
+    }
+  }, [seriesFormat, dockTab]);
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [scrimPanelOpen, setScrimPanelOpen] = useState(false);
   const [scenarioBarOpen, setScenarioBarOpen] = useState(false);
@@ -2143,12 +2154,55 @@ export function DraftCockpitView({
       ? ourRoleRes.openRoleProbs
       : oppRoleRes.openRoleProbs;
 
+  const matchesVaultSurvivalClass = useCallback(
+    (cm: ChampionModelEntry, kind: NonNullable<typeof vaultSurvivalFilter>): boolean => {
+      if (unavailable.has(cm.name)) return false;
+      if (kind === "our_comfort") {
+        return ROLES.some((r) => ourLineup[r]?.pool?.some((p) => p.champion === cm.name && p.games >= 3));
+      }
+      if (kind === "opp_comfort") {
+        return ROLES.some((r) => oppLineup[r]?.pool?.some((p) => p.champion === cm.name && p.games >= 3));
+      }
+      if (kind === "frontline") return (cm.frontline ?? 0) >= 2.2 || Boolean(cm.is_tank);
+      if (kind === "engage") return (cm.engage ?? 0) >= 2.2;
+      if (kind === "adc") return (cm.role_probs.bot ?? 0) >= 0.45 && cm.damage === "AD" && cm.patch_presence >= 0.08;
+      if (kind === "ap_carry") return cm.damage === "AP" && cm.patch_presence >= 0.08 && ((cm.role_probs.mid ?? 0) >= 0.35 || (cm.role_probs.top ?? 0) >= 0.35 || (cm.role_probs.jungle ?? 0) >= 0.35);
+      return true;
+    },
+    [unavailable, ourLineup, oppLineup]
+  );
+
+  const vaultFilterLabel = useMemo(() => {
+    switch (vaultSurvivalFilter) {
+      case "our_comfort":
+        return `Our Open Comfort (${ourTeam.team_name})`;
+      case "opp_comfort":
+        return `Opp Open Comfort (${oppTeam.team_name})`;
+      case "frontline":
+        return "Open Meta Frontline";
+      case "engage":
+        return "Open Hard Engage";
+      case "adc":
+        return "Open Meta ADC";
+      case "ap_carry":
+        return "Open AP Carries";
+      default:
+        return null;
+    }
+  }, [vaultSurvivalFilter, ourTeam.team_name, oppTeam.team_name]);
+
   const filteredChampions = useMemo(() => {
     const q = searchText.trim();
+    const baseScoped =
+      vaultSurvivalFilter !== null
+        ? Object.values(model.champions).filter((cm) =>
+            matchesVaultSurvivalClass(cm, vaultSurvivalFilter)
+          )
+        : roleScopedChampions;
     const coachFiltered =
-      coachFilter === "all"
-        ? roleScopedChampions
-        : roleScopedChampions.filter((champ) =>
+      coachFilter === "all" || vaultSurvivalFilter !== null
+        ? baseScoped
+        : baseScoped.filter((champ) =>
             matchesCoachGridFilter({
               champ,
               filter: coachFilter,
@@ -2216,6 +2270,9 @@ export function DraftCockpitView({
       })
       .map((x) => x.c);
   }, [
+    vaultSurvivalFilter,
+    matchesVaultSurvivalClass,
+    model.champions,
     roleScopedChampions,
     roleFilter,
     coachFilter,
@@ -2397,35 +2454,36 @@ export function DraftCockpitView({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <h1 className="font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#94A3B8] leading-none">
-          Live Draft Cockpit · <span className="text-[#E2E8F0]">{ourTeam.team_name} vs {oppTeam.team_name}</span> · Game {gameNumber}
-        </h1>
-        <span className="hidden sm:inline font-mono text-[10px] text-[#64748B] leading-none">
-          {seriesFormat === "bo1"
-            ? resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
-              ? "Bo1 Single Game · 2026 Decoupled First Selection"
-              : "Bo1 Single Game · Blue = 1st Pick"
-            : resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
-              ? "2026 Hard Fearless · Decoupled First Selection"
-              : "2025 Hard Fearless · Blue = 1st Pick"}
-        </span>
-      </div>
+      <h1 className="sr-only">
+        Live Draft Cockpit · {ourTeam.team_name} vs {oppTeam.team_name} · Game {inspectedGameNumber ?? gameNumber}
+      </h1>
       <h2 className="sr-only">Draft Scoreboard, Shot Clock &amp; Fearless Pressure</h2>
 
       {/* ================= 1. DECISION-FIRST SCOREBOARD (ENEMY NEXT MOVE + FEARLESS PRESSURE) ================= */}
       <Scoreboard
         ourTeam={ourTeam}
         oppTeam={oppTeam}
-        ourMapSide={ourMapSide}
+        ourMapSide={
+          inspectedGameNumber !== null && completedGames[inspectedGameNumber]
+            ? completedGames[inspectedGameNumber].ourMapSide
+            : ourMapSide
+        }
         setOurMapSide={setOurMapSide}
-        ourIsFirstPick={ourIsFirstPick}
+        ourIsFirstPick={
+          inspectedGameNumber !== null && completedGames[inspectedGameNumber]
+            ? completedGames[inspectedGameNumber].ourIsFirstPick
+            : ourIsFirstPick
+        }
         setOurIsFirstPick={handleToggleFirstPickSafe}
-        gameNumber={gameNumber}
+        gameNumber={inspectedGameNumber ?? gameNumber}
         seriesFormat={seriesFormat}
         onChangeSeriesFormat={onChangeSeriesFormat}
         seriesScore={seriesScore}
-        filledCount={filledCount}
+        filledCount={
+          inspectedGameNumber !== null && completedGames[inspectedGameNumber]
+            ? completedGames[inspectedGameNumber].actions.filter(Boolean).length
+            : filledCount
+        }
         burnedFearless={burnedFearless}
         draftEdge={draftEdge}
         oppNextSlot={nextOppSlot}
@@ -2673,7 +2731,7 @@ export function DraftCockpitView({
                 onClick={() => onOpenTeamPicker("opp")}
                 className="rounded-md bg-white/[0.06] px-2 py-1 sm:py-0.5 text-[10.5px] font-medium text-[#E4E4E7] hover:bg-white/12 cursor-pointer"
               >
-                Switch AI
+                Change Opp Team
               </button>
             )}
             {autoOpponent && !activeReplayGame && (
@@ -3352,60 +3410,6 @@ export function DraftCockpitView({
         />
       )}
 
-      {/* Above-the-Fold 1-Line Live Comp, Synergy & Red-Flag Pulse Ribbon (Activates once picks lock — zero 0/20 clutter!) */}
-      {fiveAxis.ready && (fiveAxis.redFlags.length > 0 || ourPicks.length >= 2 || oppPicks.length >= 2) && (
-        <div className="bento-card flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-[11.5px]">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="rounded-md bg-[#38BDF8]/18 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#7DD3FC] tabular-nums">
-              {t(locale, "five_axis_title")}: {fiveAxis.ourAxesWon}–{fiveAxis.oppAxesWon}
-            </span>
-            {fiveAxis.synergyAudit?.ready && (
-              <span
-                className={`rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-bold tabular-nums ${
-                  fiveAxis.synergyAudit.winner === "ours"
-                    ? "border-[#10B981]/35 bg-[#10B981]/15 text-[#6EE7B7]"
-                    : fiveAxis.synergyAudit.winner === "opp"
-                      ? "border-[#F43F5E]/35 bg-[#F43F5E]/15 text-[#FDA4AF]"
-                      : "border-white/12 bg-white/[0.06] text-[#CBD5E1]"
-                }`}
-              >
-                Synergy: {fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
-                {fiveAxis.synergyAudit.opp.score.toFixed(1)}
-              </span>
-            )}
-            <span className="text-[#E2E8F0] font-medium truncate">
-              {winCondition.ourIdentity.label} vs {winCondition.oppIdentity.label}
-            </span>
-            {fiveAxis.synergyAudit?.ours.highlights[0] && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 text-[10.5px] font-semibold text-[#6EE7B7]">
-                <Sparkles className="h-3 w-3 shrink-0" />
-                <span>{fiveAxis.synergyAudit.ours.highlights[0]}</span>
-              </span>
-            )}
-            {fiveAxis.redFlags.slice(0, 3).map((rf) => (
-              <span
-                key={`${rf.side}-${rf.label}`}
-                className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/14 px-2 py-0.5 text-[10.5px] font-semibold text-amber-200"
-              >
-                <ShieldAlert className="h-3 w-3 shrink-0" />
-                <span>{rf.label}</span>
-              </span>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              document
-                .getElementById("tactical-board-read")
-                ?.scrollIntoView({ behavior: "smooth", block: "start" })
-            }
-            className="shrink-0 font-semibold text-[#7DD3FC] hover:text-white cursor-pointer"
-          >
-            Packages & Synergy ↓
-          </button>
-        </div>
-      )}
-
       {/* ================= 1B. PER-GAME SERIES TABS + 20-SLOT VISUAL HORIZONTAL TIMELINE ================= */}
       <LiveDraftTimeline
         seriesFormat={seriesFormat}
@@ -3601,11 +3605,17 @@ export function DraftCockpitView({
 
           <ChampionGrid
             roleFilter={roleFilter}
-            onRoleFilterChange={setRoleFilter}
+            onRoleFilterChange={(rf) => {
+              setVaultSurvivalFilter(null);
+              setRoleFilter(rf);
+            }}
             gridSortMode={gridSortMode}
             onGridSortModeChange={setGridSortMode}
             coachFilter={coachFilter}
-            onCoachFilterChange={setCoachFilter}
+            onCoachFilterChange={(cf) => {
+              setVaultSurvivalFilter(null);
+              setCoachFilter(cf);
+            }}
             coachFilterCounts={coachFilterCounts}
             searchText={searchText}
             onSearchTextChange={setSearchText}
@@ -3620,6 +3630,17 @@ export function DraftCockpitView({
             openRoleProbs={gridTargetOpenRoles}
             isBanTurn={isBanTurnNow}
             isDraftComplete={isDraftComplete}
+            seriesFormat={seriesFormat}
+            activeVaultFilterLabel={vaultFilterLabel}
+            onClearVaultFilter={() => setVaultSurvivalFilter(null)}
+            onOpenFearlessVault={() => {
+              setDockTab("fearless");
+              window.requestAnimationFrame(() =>
+                document
+                  .getElementById("live-fearless-vault-matrix")
+                  ?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+              );
+            }}
             onLockChampion={handleGridLockChampion}
             getHoverWinPreview={getHoverWinPreview}
             top5Pct={top5Pct}
@@ -3753,7 +3774,7 @@ export function DraftCockpitView({
             {/* Always-Visible Summary Pill Bar + 4 Clean Dock Tabs */}
             <div className="border-b border-[#E4E7EC] bg-[#F8F9FB] px-3.5 py-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                {/* Segmented Dock Tabs */}
+                {/* Segmented Dock Tabs (Fearless Vault hidden cleanly in Bo1) */}
                 <div
                   role="tablist"
                   aria-label="Live draft tactical dock"
@@ -3761,9 +3782,11 @@ export function DraftCockpitView({
                 >
                   {(
                     [
-                      ["comp", "Comp Audit & Win%", redFlags.length > 0 ? redFlags.length : undefined],
+                      ["comp", "Comp Audit & Win%", redFlags.length > 0 ? redFlags.length : deniedFallbacks.length > 0 ? deniedFallbacks.length : undefined],
                       ["macro", "0–14m Macro", undefined],
-                      ["fearless", "Fearless Vault", burnedFearless.length > 0 ? burnedFearless.length : alertCount > 0 ? alertCount : undefined],
+                      ...(seriesFormat !== "bo1"
+                        ? ([["fearless", "Fearless Vault", burnedFearless.length > 0 ? burnedFearless.length : alertCount > 0 ? alertCount : undefined]] as const)
+                        : []),
                       ["notes", "Notes & Export", relevantCoachNotes.length + oppScrimIntel.length > 0 ? relevantCoachNotes.length + oppScrimIntel.length : undefined],
                     ] as const
                   ).map(([id, label, badge]) => {
@@ -3801,7 +3824,7 @@ export function DraftCockpitView({
                   })}
                 </div>
 
-                {/* Always-Visible Summary Status Pills (Win%, Red Comp Alerts, Macro Pulse) */}
+                {/* Always-Visible Summary Status Pills (Win%, Red Comp Alerts) */}
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
                   <span
                     data-testid="dock-summary-win-pill"
@@ -3834,61 +3857,125 @@ export function DraftCockpitView({
                       <span>{rf.label}</span>
                     </button>
                   ))}
-
-                  {seriesFormat !== "bo1" && (
-                    <button
-                      type="button"
-                      data-testid="dock-fearless-vault-pill"
-                      onClick={() => setDockTab("fearless")}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1 font-bold text-[#B45309] hover:bg-[#FEF3C7] cursor-pointer"
-                    >
-                      <Flame className="h-3 w-3 shrink-0" />
-                      <span>Hard Fearless Vault ({burnedFearless.length})</span>
-                    </button>
-                  )}
                 </div>
-              </div>
-
-              {/* Compact 1-line Always-Visible Live Macro Pulse Strip */}
-              <div
-                data-testid="live-macro-strip"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-white px-3 py-1.5 text-[11px] tabular-nums"
-              >
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wide text-[#047857]">
-                    <Compass className="h-3 w-3 shrink-0" />
-                    <span>
-                      Live Macro
-                      {isLockedJgl ? ` · ${liveMacro.conditionedOnJungler}` : ""}
-                    </span>
-                  </span>
-                  <span className="text-[#344054] font-semibold">
-                    {oppJglName} {topStartPct}% Top → 1st {gankLaneLabel}
-                  </span>
-                  <span className="rounded border border-[#BAE6FD] bg-[#F0F9FF] px-1.5 py-px font-mono text-[10px] font-bold text-[#0369A1]">
-                    {wardAction}
-                  </span>
-                  {gd14Pct !== null && (
-                    <span className="font-mono text-[10px] text-[#475467]">
-                      GD@14 Lead: <strong>{ourTeam.team_name.split(" ")[0]} {gd14Pct}%</strong>
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDockTab("macro")}
-                  className="font-mono text-[10.5px] font-bold text-[#0284C7] hover:underline cursor-pointer shrink-0"
-                >
-                  2D Rift Map →
-                </button>
               </div>
             </div>
 
             {/* Active Dock Tab Body */}
             <div className="p-3.5 sm:p-4 space-y-3.5">
-              {/* TAB 1: COMP AUDIT & WIN% */}
+              {/* TAB 1: COMP AUDIT & WIN% (Including Enemy Pivot Watch + Pre-Draft Summary at 0/20!) */}
               {dockTab === "comp" && (
                 <div className="space-y-3.5">
+                  {deniedFallbacks.length > 0 && (
+                    <div
+                      data-testid="dock-enemy-pivot-watch"
+                      className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#B45309]">
+                          <Radar className="h-3.5 w-3.5 shrink-0" />
+                          <span>Enemy Pivot Watch ({deniedFallbacks.length})</span>
+                        </span>
+                        <span className="font-mono text-[10px] text-[#667085]">
+                          Click any historical fallback to ban, steal, or lock
+                        </span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {deniedFallbacks.map((alert) => (
+                          <div
+                            key={`dock-pv-${alert.role}-${alert.deniedChampion}`}
+                            className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-[#FDE68A] bg-white px-2.5 py-1.5 text-[11.5px]"
+                          >
+                            <span className="inline-flex items-center gap-1.5 text-[#344054] shrink-0">
+                              <ChampAvatar
+                                name={alert.deniedChampion}
+                                ddKey={model.champions[alert.deniedChampion]?.dd_key}
+                                size="xs"
+                                banned
+                                className="!h-4 !w-4"
+                              />
+                              <strong className="text-[#0B0F17]">{alert.deniedChampion}</strong>
+                              <span className="text-[#667085]">denied →</span>
+                              <strong className="text-[#B45309]">{alert.playerName}</strong>
+                              <span className="font-mono text-[9.5px] uppercase text-[#667085]">
+                                ({roleLabel(alert.role, locale)})
+                              </span>
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {alert.pivots.map((pv) => {
+                                const losses = Math.max(0, pv.games - pv.wins);
+                                const wrPct = Math.round(pv.wr * 100);
+                                return (
+                                  <button
+                                    key={`dock-pv-btn-${alert.deniedChampion}-${pv.champion}`}
+                                    type="button"
+                                    onClick={() => lockChampion(pv.champion)}
+                                    className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#E4E7EC] bg-[#F8F9FA] px-2 py-0.5 text-[11px] text-[#0B0F17] hover:border-[#0284C7] hover:bg-[#F0F9FF] cursor-pointer tabular-nums"
+                                  >
+                                    <ChampAvatar
+                                      name={pv.champion}
+                                      ddKey={model.champions[pv.champion]?.dd_key}
+                                      size="xs"
+                                      className="!h-4 !w-4"
+                                    />
+                                    <span className="font-semibold">{pv.champion}</span>
+                                    <span className="font-mono text-[10px] text-[#475467]">
+                                      ({pv.wins}–{losses}, {wrPct}%)
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {!hasAnyPicks && !oppLockInIntel && !rolePriorityReport && (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[12px]">
+                      <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3 space-y-1">
+                        <div className="font-mono text-[10px] font-bold uppercase text-[#0284C7]">
+                          Pre-Game Edge · {ourTeam.team_name}
+                        </div>
+                        <div className="text-[14px] font-extrabold text-[#0B0F17] tabular-nums">
+                          {winPctNow.toFixed(1)}% vs {(100 - winPctNow).toFixed(1)}%
+                        </div>
+                        <p className="text-[11px] text-[#667085]">
+                          {ourMapSide === "blue" ? "Blue Side" : "Red Side"} ·{" "}
+                          {ourIsFirstPick ? "1st Pick (FP1)" : "2nd Pick (SP5 Counter)"} · Elo{" "}
+                          {Math.round(ourTeam.elo)} vs {Math.round(oppTeam.elo)}.
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3 space-y-1">
+                        <div className="font-mono text-[10px] font-bold uppercase text-[#059669]">
+                          5-Axis Comp Guard Ready
+                        </div>
+                        <div className="text-[13px] font-bold text-[#0B0F17]">
+                          Tracks Damage Split, Frontline, Engage, Range &amp; Scaling
+                        </div>
+                        <p className="text-[11px] text-[#667085]">
+                          Locks live once champions enter the board and automatically flags Full-AD, Tankless, or Zero-Engage drafts.
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3 space-y-1">
+                        <div className="font-mono text-[10px] font-bold uppercase text-[#D97706]">
+                          Opp Opening Macro Tell
+                        </div>
+                        <div className="text-[13px] font-bold text-[#0B0F17]">
+                          {oppJglName}: {topStartPct}% Top → 1st {gankLaneLabel}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setDockTab("macro")}
+                          className="font-mono text-[10.5px] font-bold text-[#0284C7] hover:underline cursor-pointer"
+                        >
+                          Open 0–14m 2D Rift Map →
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {(oppLockInIntel || rolePriorityReport) && (
                     <div
                       className={`grid grid-cols-1 gap-3.5 items-start ${
@@ -3974,9 +4061,41 @@ export function DraftCockpitView({
                 </div>
               )}
 
-              {/* TAB 2: 0-14m MACRO (4-Tile Command Bar + 2D Summoner's Rift SVG Map) */}
+              {/* TAB 2: 0-14m MACRO (Live Macro Readout + 4-Tile Command Bar + 2D Summoner's Rift SVG Map) */}
               {dockTab === "macro" && (
                 <div className="space-y-4">
+                  <div
+                    data-testid="live-macro-strip"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4E7EC] bg-[#F8F9FB] px-3.5 py-2 text-[11.5px] tabular-nums"
+                  >
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide text-[#047857]">
+                        <Compass className="h-3 w-3 shrink-0" />
+                        <span>Live Macro</span>
+                      </span>
+                      <span className="font-semibold text-[#0B0F17]">
+                        {oppJglName} {topStartPct}% Top → 1st {gankLaneLabel}
+                        {isLockedJgl ? ` (${liveMacro.conditionedOnJungler})` : ""}
+                      </span>
+                      <span className="rounded-md border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-mono text-[10px] font-bold text-[#0369A1]">
+                        {wardAction}
+                      </span>
+                      {gd14Pct !== null && (
+                        <span className="font-mono text-[10.5px] text-[#475467]">
+                          GD@14 Lead:{" "}
+                          <strong className="text-[#0B0F17]">
+                            {gd14Pct >= 50
+                              ? `${ourTeam.team_name} ${gd14Pct}%`
+                              : `${oppTeam.team_name} ${100 - gd14Pct}%`}
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wide text-[#667085]">
+                      2D Rift Map · Official GRID x/y
+                    </span>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 tabular-nums">
                     <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3 space-y-1">
                       <div className="flex items-center justify-between gap-1 font-mono text-[10px] font-bold uppercase text-[#667085]">
@@ -4063,43 +4182,279 @@ export function DraftCockpitView({
                 </div>
               )}
 
-              {/* TAB 3: FEARLESS VAULT, FIRST SELECTION & BAN INTENT */}
-              {dockTab === "fearless" && (
-                <div className="space-y-4">
-                  <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3.5 space-y-2.5">
+              {/* TAB 3: UPGRADED FEARLESS VAULT COACH MATRIX (BY GAME / BY ROLE + CLICKABLE COMFORT & META SURVIVAL FILTERS) */}
+              {dockTab === "fearless" && seriesFormat !== "bo1" && (() => {
+                const allChamps = Object.values(model.champions);
+                const ourComfortSet = new Set<string>();
+                const oppComfortSet = new Set<string>();
+                for (const r of ROLES) {
+                  for (const pe of ourLineup[r]?.pool ?? []) {
+                    if (pe.games >= 3) ourComfortSet.add(pe.champion);
+                  }
+                  for (const pe of oppLineup[r]?.pool ?? []) {
+                    if (pe.games >= 3) oppComfortSet.add(pe.champion);
+                  }
+                }
+                const ourOpenComfort = [...ourComfortSet].filter((c) => !unavailable.has(c)).length;
+                const oppOpenComfort = [...oppComfortSet].filter((c) => !unavailable.has(c)).length;
+                const totalFrontline = allChamps.filter((c) => (c.frontline ?? 0) >= 2.2 || Boolean(c.is_tank)).length;
+                const openFrontline = allChamps.filter((c) => matchesVaultSurvivalClass(c, "frontline")).length;
+                const totalEngage = allChamps.filter((c) => (c.engage ?? 0) >= 2.2).length;
+                const openEngage = allChamps.filter((c) => matchesVaultSurvivalClass(c, "engage")).length;
+                const totalAdc = allChamps.filter((c) => (c.role_probs.bot ?? 0) >= 0.45 && c.damage === "AD" && c.patch_presence >= 0.08).length;
+                const openAdc = allChamps.filter((c) => matchesVaultSurvivalClass(c, "adc")).length;
+                const totalAp = allChamps.filter((c) => c.damage === "AP" && c.patch_presence >= 0.08 && ((c.role_probs.mid ?? 0) >= 0.35 || (c.role_probs.top ?? 0) >= 0.35 || (c.role_probs.jungle ?? 0) >= 0.35)).length;
+                const openAp = allChamps.filter((c) => matchesVaultSurvivalClass(c, "ap_carry")).length;
+
+                const applyVaultGridFilter = (next: NonNullable<typeof vaultSurvivalFilter>) => {
+                  setVaultSurvivalFilter((cur) => (cur === next ? null : next));
+                  window.requestAnimationFrame(() =>
+                    document
+                      .getElementById("draft-champion-grid")
+                      ?.scrollIntoView({ behavior: "smooth", block: "center" })
+                  );
+                };
+
+                const inferBurnRole = (champName: string): Role => {
+                  const cm = model.champions[champName];
+                  if (!cm) return "mid";
+                  return (
+                    (Object.entries(cm.role_probs) as Array<[Role, number]>).sort((a, b) => b[1] - a[1])[0]?.[0] ??
+                    "mid"
+                  );
+                };
+
+                const gamesMap = new Map<number, FearlessBurnRecord[]>();
+                for (const b of burnedFearless) {
+                  const arr = gamesMap.get(b.gameNumber) ?? [];
+                  arr.push(b);
+                  gamesMap.set(b.gameNumber, arr);
+                }
+                const sortedGameNums = [...gamesMap.keys()].sort((a, b) => a - b);
+
+                return (
+                <div id="live-fearless-vault-matrix" className="space-y-4">
+                  <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3.5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="inline-flex items-center gap-1.5 font-display text-[14px] font-bold text-[#0B0F17]">
-                        <Flame className="h-4 w-4 text-[#D97706]" />
-                        <span>Hard Fearless Vault ({burnedFearless.length})</span>
+                      <div>
+                        <div className="inline-flex items-center gap-1.5 font-display text-[14.5px] font-extrabold text-[#0B0F17]">
+                          <Flame className="h-4 w-4 text-[#D97706]" />
+                          <span>Hard Fearless Vault ({burnedFearless.length} Burned)</span>
+                        </div>
+                        <p className="text-[11px] text-[#667085]">
+                          Click any Comfort or Meta Survival chip below to filter the Champion Grid directly to remaining open picks.
+                        </p>
                       </div>
-                      <span className="font-mono text-[10.5px] text-[#667085]">
-                        Prior picks permanently locked · Bans reset each game
-                      </span>
+
+                      <div className="flex items-center gap-2">
+                        <div
+                          role="group"
+                          aria-label="Fearless Vault grouping"
+                          className="inline-flex items-center rounded-lg border border-[#E4E7EC] bg-white p-0.5 font-mono text-[10.5px] font-bold"
+                        >
+                          {(
+                            [
+                              ["game", "By Game"],
+                              ["role", "By Role"],
+                            ] as const
+                          ).map(([mode, lbl]) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              aria-pressed={vaultViewMode === mode}
+                              onClick={() => setVaultViewMode(mode)}
+                              className={`tactical-btn rounded-md px-2 py-0.5 cursor-pointer ${
+                                vaultViewMode === mode
+                                  ? "bg-[#0B0F17] text-white"
+                                  : "text-[#475467] hover:text-[#0B0F17]"
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
+
+                    {/* Interactive Comfort & Meta Survival Filter Bar */}
+                    <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                      {(
+                        [
+                          {
+                            id: "our_comfort" as const,
+                            label: `Our Comfort Left`,
+                            val: `${ourOpenComfort}/${ourComfortSet.size}`,
+                            tone: "border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]",
+                          },
+                          {
+                            id: "opp_comfort" as const,
+                            label: `Opp Comfort Left`,
+                            val: `${oppOpenComfort}/${oppComfortSet.size}`,
+                            tone: "border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]",
+                          },
+                          {
+                            id: "frontline" as const,
+                            label: `Open Frontline`,
+                            val: `${openFrontline}/${totalFrontline}`,
+                            tone: openFrontline <= 6 ? "border-[#FCD34D] bg-[#FFFBEB] text-[#B45309]" : "border-[#E4E7EC] bg-white text-[#344054]",
+                          },
+                          {
+                            id: "engage" as const,
+                            label: `Open Engage`,
+                            val: `${openEngage}/${totalEngage}`,
+                            tone: openEngage <= 5 ? "border-[#FCD34D] bg-[#FFFBEB] text-[#B45309]" : "border-[#E4E7EC] bg-white text-[#344054]",
+                          },
+                          {
+                            id: "adc" as const,
+                            label: `Open Meta ADC`,
+                            val: `${openAdc}/${totalAdc}`,
+                            tone: openAdc <= 4 ? "border-[#FCD34D] bg-[#FFFBEB] text-[#B45309]" : "border-[#E4E7EC] bg-white text-[#344054]",
+                          },
+                          {
+                            id: "ap_carry" as const,
+                            label: `Open AP Carry`,
+                            val: `${openAp}/${totalAp}`,
+                            tone: openAp <= 5 ? "border-[#FCD34D] bg-[#FFFBEB] text-[#B45309]" : "border-[#E4E7EC] bg-white text-[#344054]",
+                          },
+                        ] as const
+                      ).map((chip) => {
+                        const active = vaultSurvivalFilter === chip.id;
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            aria-pressed={active}
+                            data-testid={`vault-filter-${chip.id}`}
+                            onClick={() => applyVaultGridFilter(chip.id)}
+                            className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10.5px] font-semibold cursor-pointer ${
+                              active ? "border-[#0284C7] bg-[#0284C7] text-white shadow-xs" : chip.tone
+                            }`}
+                          >
+                            <span className={active ? "text-white" : ""}>{chip.label}</span>
+                            <strong className={active ? "text-white" : ""}>{chip.val}</strong>
+                          </button>
+                        );
+                      })}
+                      {vaultSurvivalFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setVaultSurvivalFilter(null)}
+                          className="font-mono text-[10px] font-bold text-[#667085] hover:text-[#0B0F17] underline cursor-pointer ml-1"
+                        >
+                          Clear filter
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Clean Matrix Display — Zero Horizontal Scrollbar, Zero Duplicate G1 Labels! */}
                     {burnedFearless.length === 0 ? (
                       <p className="text-[12px] text-[#667085]">
                         No champions burned yet in Game {gameNumber}. Complete Game 1 (or click{" "}
-                        <strong>Try G3 Fearless</strong> in the scoreboard) to populate cross-game locks.
+                        <strong>Try G3 Fearless</strong> in the scoreboard) to inspect cross-game locks and comfort damage.
                       </p>
+                    ) : vaultViewMode === "game" ? (
+                      <div className="space-y-2">
+                        {sortedGameNums.map((gn) => {
+                          const list = gamesMap.get(gn) ?? [];
+                          return (
+                            <div
+                              key={`vault-game-row-${gn}`}
+                              className="rounded-xl border border-[#E4E7EC] bg-white p-2.5 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono">
+                                <span className="font-bold uppercase tracking-wider text-[#B45309]">
+                                  Game {gn} Burned ({list.length})
+                                </span>
+                                <span className="text-[#667085]">
+                                  <span className="inline-block h-2 w-2 rounded-full bg-[#0284C7] mr-1 align-middle" />
+                                  Our Comfort ·{" "}
+                                  <span className="inline-block h-2 w-2 rounded-full bg-[#DC2626] mx-1 align-middle" />
+                                  Opp Comfort
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                                {list.map((b) => {
+                                  const hitOurs = ourComfortSet.has(b.champion);
+                                  const hitOpp = oppComfortSet.has(b.champion);
+                                  return (
+                                    <div
+                                      key={`vg-${gn}-${b.champion}`}
+                                      className="flex items-center justify-between gap-1.5 rounded-lg border border-[#EEF0F4] bg-[#F8F9FA] px-2 py-1 text-[11px] font-semibold text-[#344054]"
+                                    >
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <ChampAvatar
+                                          name={b.champion}
+                                          ddKey={model.champions[b.champion]?.dd_key}
+                                          size="xs"
+                                          locale={locale}
+                                          className="!h-5 !w-5 opacity-80"
+                                        />
+                                        <span className="truncate">{b.champion}</span>
+                                      </div>
+                                      <div className="flex items-center gap-0.5 shrink-0">
+                                        {hitOurs && (
+                                          <span
+                                            title={`Hit ${ourTeam.team_name} ≥3g comfort pool`}
+                                            className="h-2 w-2 rounded-full bg-[#0284C7]"
+                                          />
+                                        )}
+                                        {hitOpp && (
+                                          <span
+                                            title={`Hit ${oppTeam.team_name} ≥3g comfort pool`}
+                                            className="h-2 w-2 rounded-full bg-[#DC2626]"
+                                          />
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     ) : (
-                      <div className="flex flex-wrap gap-1.5">
-                        {burnedFearless.map((b) => (
-                          <span
-                            key={`dock-burn-${b.gameNumber}-${b.champion}`}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E7EC] bg-white px-2 py-1 text-[11px] font-semibold text-[#344054]"
-                          >
-                            <ChampAvatar
-                              name={b.champion}
-                              ddKey={model.champions[b.champion]?.dd_key}
-                              size="xs"
-                              burnedGame={b.gameNumber}
-                              locale={locale}
-                              className="!h-4 !w-4"
-                            />
-                            <span>{b.champion}</span>
-                            <span className="font-mono text-[9.5px] text-[#B45309]">G{b.gameNumber}</span>
-                          </span>
-                        ))}
+                      <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                        {ROLES.map((r) => {
+                          const roleBurns = burnedFearless.filter((b) => inferBurnRole(b.champion) === r);
+                          return (
+                            <div
+                              key={`vault-role-col-${r}`}
+                              className="rounded-xl border border-[#E4E7EC] bg-white p-2.5 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between font-mono text-[10px] font-bold uppercase text-[#475467] border-b border-[#EEF0F4] pb-1">
+                                <span>{roleLabel(r, locale)}</span>
+                                <span className="text-[#B45309]">{roleBurns.length}</span>
+                              </div>
+                              {roleBurns.length === 0 ? (
+                                <div className="text-[10.5px] text-[#94A3B8] py-1">None burned</div>
+                              ) : (
+                                <div className="space-y-1">
+                                  {roleBurns.map((b) => (
+                                    <div
+                                      key={`vr-${r}-${b.champion}`}
+                                      className="flex items-center justify-between gap-1 text-[11px] font-semibold text-[#344054]"
+                                    >
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <ChampAvatar
+                                          name={b.champion}
+                                          ddKey={model.champions[b.champion]?.dd_key}
+                                          size="xs"
+                                          locale={locale}
+                                          className="!h-4 !w-4 opacity-80"
+                                        />
+                                        <span className="truncate">{b.champion}</span>
+                                      </div>
+                                      <span className="font-mono text-[9.5px] text-[#667085] shrink-0">
+                                        G{b.gameNumber}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -4127,7 +4482,8 @@ export function DraftCockpitView({
                     locale={locale}
                   />
                 </div>
-              )}
+                );
+              })()}
 
               {/* TAB 4: NOTES & EXPORT */}
               {dockTab === "notes" && (

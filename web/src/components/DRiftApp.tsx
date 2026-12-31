@@ -3920,8 +3920,9 @@ export function DRiftApp({
         <Toaster
           theme={theme}
           position="bottom-left"
+          duration={2200}
           closeButton
-          offset={{ bottom: 16 }}
+          offset={{ bottom: 16, left: 16 }}
           mobileOffset={{ bottom: 12 }}
           richColors
         />

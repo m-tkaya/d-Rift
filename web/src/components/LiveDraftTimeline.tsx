@@ -75,6 +75,10 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
     if (teamId === ourTeamId) return ourMapSide;
     return ourMapSide === "blue" ? "red" : "blue";
   };
+  const nextEmptyIdx = (() => {
+    const idx = actions.findIndex((a) => !a);
+    return idx === -1 ? 20 : idx;
+  })();
 
   return (
     <div
@@ -229,16 +233,17 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
                   const isAct = idx === activeIdx && !isDraftComplete && !isInspectingPast;
                   const isBan = slot.type === "ban";
                   const shortCode = slot.label.split(" ")[1] ?? `${slot.seq}`;
+                  const canJump = !isInspectingPast && (Boolean(ch) || idx === nextEmptyIdx);
                   return (
                     <button
                       key={slot.seq}
                       type="button"
-                      disabled={isInspectingPast}
+                      disabled={!canJump}
                       data-testid={`timeline-slot-${slot.seq}`}
-                      onClick={() => !isInspectingPast && onSelectSlot(idx)}
-                      title={`Turn ${slot.seq}: ${slot.label} (${isBlue ? "Blue" : "Red"}${ch ? ` — ${ch}` : ""})`}
+                      onClick={() => canJump && onSelectSlot(idx)}
+                      title={`Turn ${slot.seq}: ${slot.label} (${isBlue ? "Blue" : "Red"}${ch ? ` — ${ch}` : canJump ? " — active turn" : " — sequential turn"})`}
                       className={`group relative flex flex-col items-center justify-center rounded-md border py-0.5 px-0.5 transition-all ${
-                        isInspectingPast ? "cursor-default" : "cursor-pointer"
+                        canJump ? "cursor-pointer" : "cursor-default opacity-65"
                       } ${
                         isAct
                           ? isBlue

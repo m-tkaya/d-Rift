@@ -333,7 +333,8 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
   }) => {
     await gotoWorkspace(page, "draft");
 
-    // Always-visible Live Macro & Jungle Pathing Strip renders cleanly on Turn 1
+    // Live Macro & Jungle Pathing Strip lives cleanly inside the 0-14m Macro Tactical Dock tab
+    await page.getByTestId("tactical-dock-tab-macro").click();
     const macroStrip = page.getByTestId("live-macro-strip");
     await expect(macroStrip).toBeVisible();
     await expect(macroStrip).toContainText(/Live Macro/i);
@@ -532,11 +533,11 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
   }) => {
     await gotoWorkspace(page, "draft");
 
-    // 1. Per-game tabs, 20-slot timeline, candidate bars with "None of theirs", and Compact Tabbed Tactical Dock render cleanly
+    // 1. Per-game tabs, 20-slot timeline, #1 Broadcast Call Card, and Compact Tabbed Tactical Dock render cleanly
     await expect(page.getByTestId("live-draft-timeline")).toBeVisible();
     await expect(page.getByTestId("draft-series-game-tabs")).toBeVisible();
     await expect(page.getByTestId("draft-20-slot-timeline")).toBeVisible();
-    await expect(page.getByTestId("live-candidate-bars")).toContainText("None of theirs");
+    await expect(page.locator('[data-tour="draft-ai-call"]')).toBeVisible();
     await expect(page.getByTestId("live-tactical-dock")).toBeVisible();
     // Single global format toggle only (no duplicate format toggle inside Scoreboard)
     await expect(page.getByTestId("live-series-format-toggle")).toHaveCount(0);

@@ -248,7 +248,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                           <span className="truncate text-[11.5px] font-medium text-[#CBD5E1]">{item.playerName}</span>
                         )}
                       </div>
-                      <div className="truncate text-[14.5px] font-bold text-white leading-tight">
+                      <div className="text-[14px] font-bold text-[#0B0F17] leading-snug">
                         Get {item.champion} ready for {item.playerName}
                       </div>
                     </div>

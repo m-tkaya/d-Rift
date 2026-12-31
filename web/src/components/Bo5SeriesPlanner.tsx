@@ -30,7 +30,6 @@ import {
 import { toast } from "sonner";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { PastePoolsModal } from "./PastePoolsModal";
-import { TargetPriorityDumbbellCard } from "./TargetPriorityDumbbellCard";
 import { PoolErosionView } from "./PoolErosionView";
 import { PracticeOptimizerView } from "./PracticeOptimizerView";
 import { SeriesDeepDiveCard } from "./SeriesDeepDiveCard";
@@ -59,8 +58,8 @@ import {
   computeAllRolePinchSummary,
   computeCoordinatedCompPackages,
   computeMatchupDeepSeriesComparison,
-  computeOpponentTargetDumbbell,
   computeSeriesGameBlueprints,
+  countPlayerComfortPicks,
   downloadCsvFile,
   downloadTextFile,
   findMirrorPlayers,
@@ -352,20 +351,6 @@ export function Bo5SeriesPlanner({
   const practiceKeySig = practiceAdditions.map((a) => `${a.role}:${a.champion}`).sort().join("|");
   const skippedKeySig = [...skippedPracticeKeys].sort().join("|");
   const mcKey = `${format}:${ourTeam.team_id}:${oppTeam.team_id}:${ROLES.map((r) => activeOurLineup[r]?.player_id ?? "").join(",")}:${ROLES.map((r) => activeOppLineup[r]?.player_id ?? "").join(",")}:${practiceKeySig}:${skippedKeySig}`;
-
-  const targetDumbbellReport = useMemo(() => {
-    if (isBo1 || practiceMode) return null;
-    return computeOpponentTargetDumbbell({
-      ourTeam,
-      oppTeam,
-      ourLineup: activeOurLineup,
-      oppLineup: activeOppLineup,
-      plans,
-      format,
-      model,
-      simulations: 360,
-    });
-  }, [isBo1, practiceMode, ourTeam, oppTeam, activeOurLineup, activeOppLineup, plans, format, model]);
 
   useEffect(() => {
     const reqId = ++mcReqIdRef.current;
@@ -1704,10 +1689,10 @@ export function Bo5SeriesPlanner({
       </div>
       )}
 
-      {/* Main 2-Column Bento Layout: Active Bo5 View + Sticky Live Fearless Linter */}
+      {/* Main Layout: Full-Width 12-Col in Practice (prevents Radar clipping!) | 8+4 Bento Split in Plan */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 min-w-0">
-        {/* Left 8 Cols: Active Bo5 Sub-View */}
-        <div className="xl:col-span-8 space-y-4 min-w-0">
+        {/* Main Col */}
+        <div className={`${practiceMode ? "xl:col-span-12" : "xl:col-span-8"} space-y-4 min-w-0`}>
           {bo5View === "budget" && (
           <div className="bento-card rounded-2xl p-3 sm:p-3.5 max-w-full overflow-x-auto">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
@@ -1863,25 +1848,7 @@ export function Bo5SeriesPlanner({
           </div>
           )}
 
-          {/* Editorial "Who Runs Out First?" Interactive Target Priority Dumbbell + Counter-Play Pivot */}
-          {bo5View === "budget" && !isBo1 && !practiceMode && targetDumbbellReport && (
-            <TargetPriorityDumbbellCard
-              ourTeam={ourTeam}
-              oppTeam={oppTeam}
-              report={targetDumbbellReport}
-              balancedGames={seriesSummary.balancedGames}
-              totalGames={numGames}
-              linterErrorCount={errorCount}
-              model={model}
-              locale={locale}
-              onInspectPinchRole={(role) => {
-                setPinchSide("opp");
-                setPinchRole(role);
-                setBo5View("pinch");
-              }}
-              onOpenPlayerPool={onOpenPlayerPool}
-            />
-          )}
+          {/* Target Priority Dumbbell lives exclusively on Prep to eliminate cross-tab duplication */}
 
           {bo5View === "budget" && inspectedGameBp && (
             <SeriesDeepDiveCard
@@ -2402,7 +2369,8 @@ export function Bo5SeriesPlanner({
           )}
         </div>
 
-        {/* Right 4 Cols: Sticky Real-Time Fearless Draft Linter + Compact Series Summary */}
+        {/* Right 4 Cols: Sticky Real-Time Fearless Draft Linter + Compact Series Summary (Plan only; hidden in standalone Practice) */}
+        {!practiceMode && (
         <div className="xl:col-span-4 xl:sticky xl:top-20 xl:self-start space-y-4">
           <div className="bento-card rounded-[28px] p-6">
             <SectionHeading
@@ -2686,10 +2654,10 @@ export function Bo5SeriesPlanner({
                   <span className="font-semibold text-white truncate">
                     {seriesSummary.ourShallowest.playerName} ({roleLabel(seriesSummary.ourShallowest.role, locale)}) ·{" "}
                     <span
-                      title="Proven winning comfort picks (≥3 games, ≥45% WR)"
+                      title="Stage comfort picks (≥3 pro stage games)"
                       className="font-mono text-[#7DD3FC]"
                     >
-                      {seriesSummary.ourShallowest.totalComfort} proven
+                      {countPlayerComfortPicks(activeOurLineup[seriesSummary.ourShallowest.role])} comfort
                     </span>
                   </span>
                 </div>
@@ -2700,10 +2668,10 @@ export function Bo5SeriesPlanner({
                   <span className="font-semibold text-[#FDA4AF] truncate">
                     {fearlessHeadlineCallout.oppPlayer} ({roleLabel(fearlessHeadlineCallout.role, locale)}) ·{" "}
                     <span
-                      title="Proven winning comfort picks (≥3 games, ≥45% WR)"
+                      title="Stage comfort picks (≥3 pro stage games)"
                       className="font-mono"
                     >
-                      {fearlessHeadlineCallout.totalComfort} proven
+                      {countPlayerComfortPicks(activeOppLineup[fearlessHeadlineCallout.role])} comfort
                     </span>
                   </span>
                 </div>
@@ -2758,6 +2726,7 @@ export function Bo5SeriesPlanner({
             );
           })()}
         </div>
+        )}
       </div>
 
       {onAddPracticeChamps && (

@@ -856,6 +856,21 @@ export function mergePracticePoolIntoLineup(
 // PERSISTED ROSTER SWAPS (SUB / 220+ PRO TRANSFER / CUSTOM), LANE H2H & STRESS DELTA
 // ============================================================================
 
+export const COMFORT_MIN_STAGE_GAMES = 3;
+
+/**
+ * Single Source of Truth for stage-comfort pool membership across Prep, Plan, Practice,
+ * Vulnerability Radar, Draft roster cards, Draft grid filters, and PlayerPoolDrawer.
+ */
+export function isComfortPoolEntry(entry: { games: number }): boolean {
+  return entry.games >= COMFORT_MIN_STAGE_GAMES;
+}
+
+export function countPlayerComfortPicks(pl: PlayerProfile | undefined): number {
+  if (!pl?.pool) return 0;
+  return pl.pool.filter(isComfortPoolEntry).length;
+}
+
 export type PlayerChampOverrideState = "data" | "core" | "scrim" | "veto";
 export type ActivePlayerChampOverride = Exclude<PlayerChampOverrideState, "data">;
 /** Key format: `${teamId}:${playerId}:${champion}` */
@@ -1101,7 +1116,7 @@ export function applyPlayerOverridesToLineup(params: {
     next[r] = {
       ...pl,
       pool: nextPool,
-      comfort_count_ge3: nextPool.filter((p) => p.games >= 3 && p.raw_wr >= 0.45).length,
+      comfort_count_ge3: nextPool.filter(isComfortPoolEntry).length,
       played_distinct: nextPool.length,
     };
   }
@@ -1206,44 +1221,47 @@ export function computeLaneH2HReport(params: {
       b.patchPresencePct - a.patchPresencePct
   );
 
-  // 2. Pro Lane Matchup Edges from model.lane_counters (only open or roster-relevant champions)
+  // 2. Pro Lane Matchup Edges from model.lane_counters (deduplicated per unordered champion pair!)
   const edgeMap = new Map<string, LaneH2HMatchupEdge>();
   for (const lc of model.lane_counters ?? []) {
     if (lc.role !== role || lc.games < 3) continue;
     const directOur = ourMap.has(lc.champ);
     const directOpp = oppMap.has(lc.vs);
-    if (directOur && directOpp) {
-      const key = `${lc.champ}|${lc.vs}`;
-      if (!edgeMap.has(key)) {
-        edgeMap.set(key, {
-          ourChamp: lc.champ,
-          oppChamp: lc.vs,
-          games: lc.games,
-          eloEdgePp: Number((lc.elo_edge * 100).toFixed(1)),
-          avgGd14: lc.avg_gd14 !== null ? Math.round(lc.avg_gd14) : null,
-          ourHasChamp: true,
-          oppHasChamp: true,
-          isBurned: burnedSet.has(lc.champ) || burnedSet.has(lc.vs),
-          isBanned: bannedSet.has(lc.champ) || bannedSet.has(lc.vs),
-        });
-      }
-    }
     const revOur = ourMap.has(lc.vs);
     const revOpp = oppMap.has(lc.champ);
+    const pairKey = [lc.champ, lc.vs].sort().join("|");
+    if (directOur && directOpp) {
+      const cand: LaneH2HMatchupEdge = {
+        ourChamp: lc.champ,
+        oppChamp: lc.vs,
+        games: lc.games,
+        eloEdgePp: Number((lc.elo_edge * 100).toFixed(1)),
+        avgGd14: lc.avg_gd14 !== null ? Math.round(lc.avg_gd14) : null,
+        ourHasChamp: true,
+        oppHasChamp: true,
+        isBurned: burnedSet.has(lc.champ) || burnedSet.has(lc.vs),
+        isBanned: bannedSet.has(lc.champ) || bannedSet.has(lc.vs),
+      };
+      const prev = edgeMap.get(pairKey);
+      if (!prev || cand.eloEdgePp > prev.eloEdgePp) {
+        edgeMap.set(pairKey, cand);
+      }
+    }
     if (revOur && revOpp) {
-      const key = `${lc.vs}|${lc.champ}`;
-      if (!edgeMap.has(key)) {
-        edgeMap.set(key, {
-          ourChamp: lc.vs,
-          oppChamp: lc.champ,
-          games: lc.games,
-          eloEdgePp: Number((-lc.elo_edge * 100).toFixed(1)),
-          avgGd14: lc.avg_gd14 !== null ? Math.round(-lc.avg_gd14) : null,
-          ourHasChamp: true,
-          oppHasChamp: true,
-          isBurned: burnedSet.has(lc.vs) || burnedSet.has(lc.champ),
-          isBanned: bannedSet.has(lc.vs) || bannedSet.has(lc.champ),
-        });
+      const cand: LaneH2HMatchupEdge = {
+        ourChamp: lc.vs,
+        oppChamp: lc.champ,
+        games: lc.games,
+        eloEdgePp: Number((-lc.elo_edge * 100).toFixed(1)),
+        avgGd14: lc.avg_gd14 !== null ? Math.round(-lc.avg_gd14) : null,
+        ourHasChamp: true,
+        oppHasChamp: true,
+        isBurned: burnedSet.has(lc.vs) || burnedSet.has(lc.champ),
+        isBanned: bannedSet.has(lc.vs) || bannedSet.has(lc.champ),
+      };
+      const prev = edgeMap.get(pairKey);
+      if (!prev || cand.eloEdgePp > prev.eloEdgePp) {
+        edgeMap.set(pairKey, cand);
       }
     }
   }
