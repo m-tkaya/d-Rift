@@ -32,6 +32,9 @@ interface PickColumnProps {
   oppLineup?: Record<Role, PlayerProfile>;
   laneMatchups?: LaneMatchupRead[];
   onOpenFilmRoom?: (q: FilmRoomQuery) => void;
+  onOpenPlayerPool?: (side: "our" | "opp", role: Role) => void;
+  burnedSet?: Set<string>;
+  bannedSet?: Set<string>;
   mapSide: MapSide;
   isFirstPick: boolean;
   pickSlots: Array<{ s: DraftTurnSlot; i: number }>;
@@ -60,6 +63,9 @@ export const PickColumn = memo(function PickColumn({
   oppLineup,
   laneMatchups,
   onOpenFilmRoom,
+  onOpenPlayerPool,
+  burnedSet,
+  bannedSet,
   mapSide,
   isFirstPick,
   pickSlots,
@@ -614,13 +620,30 @@ export const PickColumn = memo(function PickColumn({
                         ch ? "text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.75)]" : "text-[#0F172A]"
                       }`}
                     >
-                      {ch
-                        ? ch
-                        : isLaneMode && starterForRole
-                          ? starterForRole.player_name
-                          : isAct
-                            ? "Any Open Role"
-                            : "Open Pick Slot"}
+                      {ch ? (
+                        ch
+                      ) : isLaneMode && starterForRole ? (
+                        onOpenPlayerPool ? (
+                          <button
+                            type="button"
+                            data-testid={`roster-player-btn-${side}-${displayRole}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenPlayerPool(side, displayRole);
+                            }}
+                            title={`Open ${starterForRole.player_name} Player Pool & Overrides drawer`}
+                            className="hover:text-[#0284C7] hover:underline transition-colors cursor-pointer truncate max-w-full"
+                          >
+                            {starterForRole.player_name}
+                          </button>
+                        ) : (
+                          starterForRole.player_name
+                        )
+                      ) : isAct ? (
+                        "Any Open Role"
+                      ) : (
+                        "Open Pick Slot"
+                      )}
                     </div>
                     {ch && starterForRole ? (
                       <div
@@ -628,7 +651,22 @@ export const PickColumn = memo(function PickColumn({
                           isOpp ? "justify-end" : ""
                         }`}
                       >
-                        <span className="truncate">{starterForRole.player_name}</span>
+                        {onOpenPlayerPool ? (
+                          <button
+                            type="button"
+                            data-testid={`roster-player-btn-${side}-${displayRole}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenPlayerPool(side, displayRole);
+                            }}
+                            title={`Open ${starterForRole.player_name} Player Pool & Overrides drawer`}
+                            className="truncate hover:text-[#7DD3FC] hover:underline cursor-pointer"
+                          >
+                            {starterForRole.player_name}
+                          </button>
+                        ) : (
+                          <span className="truncate">{starterForRole.player_name}</span>
+                        )}
                         <button
                           type="button"
                           data-testid={`pick-intel-btn-${side}-${slotOrderIdx}`}
@@ -689,10 +727,33 @@ export const PickColumn = memo(function PickColumn({
                         </button>
                       </div>
                     ) : !ch && isLaneMode && starterForRole ? (
-                      <div className="truncate font-mono text-[10px] font-medium text-[#64748B] leading-tight">
-                        {isAct
-                          ? `Any open lane · ${starterForRole.comfort_count_ge3} comfort`
-                          : `${starterForRole.comfort_count_ge3} comfort · ${starterForRole.games} games`}
+                      <div
+                        className={`flex items-center gap-1.5 mt-0.5 ${isOpp ? "justify-end" : ""}`}
+                      >
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          {starterForRole.pool.slice(0, 4).map((pe) => {
+                            const isBurned = burnedSet?.has(pe.champion) ?? false;
+                            const isBanned = bannedSet?.has(pe.champion) ?? false;
+                            return (
+                              <span
+                                key={`mini-${displayRole}-${pe.champion}`}
+                                title={`${pe.champion}: ${pe.wins}W–${pe.games - pe.wins}L (${Math.round(pe.raw_wr * 100)}%)${isBurned ? " · Fearless Burned" : isBanned ? " · Banned" : ""}`}
+                                className={isBurned || isBanned ? "opacity-40 grayscale" : ""}
+                              >
+                                <ChampAvatar
+                                  name={pe.champion}
+                                  ddKey={model.champions[pe.champion]?.dd_key}
+                                  size="xs"
+                                  banned={isBurned || isBanned}
+                                  className="!h-4 !w-4"
+                                />
+                              </span>
+                            );
+                          })}
+                        </div>
+                        <span className="truncate font-mono text-[9.5px] font-medium text-[#64748B] leading-tight">
+                          {starterForRole.comfort_count_ge3} pool
+                        </span>
                       </div>
                     ) : !ch && isAct && openRolesSummary ? (
                       <div className="truncate font-mono text-[10px] font-medium text-[#64748B] leading-tight">

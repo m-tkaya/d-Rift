@@ -362,11 +362,11 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     test.setTimeout(90_000);
     await gotoWorkspace(page, "draft");
 
-    // 1. Toggle Live Draft directly into Bo3 format
-    const fmtGroup = page.getByTestId("live-series-format-toggle");
+    // 1. Toggle Live Draft directly into Bo3 format via single global header switcher
+    const fmtGroup = page.getByTestId("global-format-toggle");
     await expect(fmtGroup).toBeVisible();
-    await fmtGroup.getByRole("button", { name: "Bo3", exact: true }).click();
-    await expect(fmtGroup.getByRole("button", { name: "Bo3", exact: true })).toHaveAttribute(
+    await page.getByTestId("global-fmt-bo3").click();
+    await expect(page.getByTestId("global-fmt-bo3")).toHaveAttribute(
       "aria-pressed",
       "true"
     );
@@ -396,9 +396,7 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.locator("main")).toContainText("Game 2 · 0/20");
     await expect(page.getByTestId("live-series-score")).toHaveText("1–0");
-    await expect(
-      page.getByTestId("live-series-format-toggle").getByRole("button", { name: "Bo3", exact: true })
-    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("global-fmt-bo3")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("scoreboard-fearless-pill")).toContainText("10 burned");
 
     // 4. Complete Game 2 (20/20) and lock Win -> Bo3 Series Clincher (2-0) hides Game 3 advisor & finishes cleanly
@@ -479,15 +477,14 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
 
     // Adversarial P0-1 Regression: switching directly from Game 3 (1-1, 20 burned) -> Bo1
     // MUST clear burnedFearless, reset score (no stale 1-1 clinched badge), and jump to Game 1!
-    const fmtGroup = page.getByTestId("live-series-format-toggle");
-    await fmtGroup.getByRole("button", { name: /^Bo1$/i }).click();
+    await page.getByTestId("global-fmt-bo1").click();
     await expect(page.locator("main")).toContainText("Game 1 · 1/20");
     await expect(page.getByTestId("live-series-score")).toBeHidden();
     await expect(page.getByTestId("scoreboard-bo1-badge")).toContainText("Bo1 · Single Game");
     await expect(tryG3Btn).toBeHidden();
 
     // Switching back to Bo5 after Bo1 keeps 0 burned (no zombie burns leaked back!)
-    await fmtGroup.getByRole("button", { name: /^Bo5$/i }).click();
+    await page.getByTestId("global-fmt-bo5").click();
     await expect(page.getByTestId("scoreboard-fearless-pill")).toContainText(/0 burned/i);
 
     // Resetting game restores empty Game 1 (0/20) & Try G3 Fearless shortcut
@@ -528,5 +525,74 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth
     );
     expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test("48. Workstream 3.4: Draft per-game tabs (G1..G5), Red+FP 20-slot timeline, Compact Tactical Dock, and Full-AD tankless Comp Audit stress test", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    // 1. Per-game tabs, 20-slot timeline, candidate bars with "None of theirs", and Compact Tabbed Tactical Dock render cleanly
+    await expect(page.getByTestId("live-draft-timeline")).toBeVisible();
+    await expect(page.getByTestId("draft-series-game-tabs")).toBeVisible();
+    await expect(page.getByTestId("draft-20-slot-timeline")).toBeVisible();
+    await expect(page.getByTestId("live-candidate-bars")).toContainText("None of theirs");
+    await expect(page.getByTestId("live-tactical-dock")).toBeVisible();
+    // Single global format toggle only (no duplicate format toggle inside Scoreboard)
+    await expect(page.getByTestId("live-series-format-toggle")).toHaveCount(0);
+
+    // 2. Switch to Red Side + 1st Pick (2026 First Selection decoupled!) -> Timeline reflects 1st Pick: Red
+    await page.getByRole("button", { name: "Blue", exact: true }).first().click();
+    await expect(page.getByTestId("timeline-order-readout")).toContainText("1st Pick: Red");
+
+    // 3. Run Full-AD Tankless stress test (Jayce/Graves/Zed/Caitlyn/Pyke) vs balanced opponent
+    const winPillBefore = await page.getByTestId("dock-summary-win-pill").innerText();
+    const searchInput = page.locator("#champion-grid-search");
+    const lockNamed = async (name: string) => {
+      await searchInput.fill(name);
+      await page.keyboard.press("Enter");
+      await searchInput.fill("");
+    };
+    // 6 Phase-1 bans
+    for (const b of ["Rumble", "Nocturne", "Ezreal", "Xayah", "Kalista", "Corki"]) {
+      await lockNamed(b);
+    }
+    // FP picks (us): Jayce, Graves, Zed | SP picks (opp): K'Sante, Sejuani, Orianna
+    await lockNamed("Jayce"); // Us P1
+    await lockNamed("K'Sante"); // Opp P1
+    await lockNamed("Sejuani"); // Opp P2
+    await lockNamed("Graves"); // Us P2
+    await lockNamed("Zed"); // Us P3
+    await lockNamed("Orianna"); // Opp P3
+    // 4 Phase-2 bans
+    for (const b of ["Ahri", "Syndra", "Alistar", "Braum"]) {
+      await lockNamed(b);
+    }
+    // Phase-2 picks: SP4 (opp), FP4 (us), FP5 (us), SP5 (opp)
+    await lockNamed("Varus"); // Opp P4
+    await lockNamed("Caitlyn"); // Us P4
+    await lockNamed("Pyke"); // Us P5
+    await lockNamed("Rell"); // Opp P5
+
+    await expect(page.locator("main")).toContainText("Game 1 · 20/20");
+    // Always-visible Tactical Dock surfaces red Full-AD / Tankless warning pills & visible Win% drop!
+    const redFlagPills = page.getByTestId("dock-red-flag-pill");
+    await expect(redFlagPills.first()).toBeVisible();
+    const redFlagText = (await page.getByTestId("live-tactical-dock").innerText());
+    expect(redFlagText).toMatch(/Full AD|100% AD|Frontline|Tankless/i);
+    const winPillAfter = await page.getByTestId("dock-summary-win-pill").innerText();
+    const pctBefore = Number(winPillBefore.match(/Win%\s*(\d+\.\d+)/)?.[1] ?? "50");
+    const pctAfter = Number(winPillAfter.match(/Win%\s*(\d+\.\d+)/)?.[1] ?? "50");
+    expect(pctAfter).toBeLessThan(pctBefore);
+
+    // 4. Advance Game 1 -> Game 2 and click Game 1 tab to inspect completed Game 1, then return to Game 2
+    await page.getByRole("button", { name: /Lock Result: Win/i }).first().click();
+    await page.getByRole("button", { name: /Lock Game 1 & Start Game 2/i }).click();
+    await expect(page.locator("main")).toContainText("Game 2 · 0/20");
+
+    await page.getByTestId("draft-game-tab-1").click();
+    await expect(page.locator("main")).toContainText("Completed Game Inspection");
+    await page.getByTestId("draft-return-active-game-btn").click();
+    await expect(page.locator("main")).toContainText("Game 2 · 0/20");
   });
 });

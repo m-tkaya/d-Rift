@@ -17,6 +17,7 @@ interface TargetPriorityDumbbellCardProps {
   model: DraftModelBundle;
   locale: Locale;
   onInspectPinchRole?: (role: Role) => void;
+  onOpenPlayerPool?: (side: "our" | "opp", role: Role) => void;
 }
 
 /**
@@ -33,8 +34,10 @@ export function TargetPriorityDumbbellCard({
   model,
   locale,
   onInspectPinchRole,
+  onOpenPlayerPool,
 }: TargetPriorityDumbbellCardProps) {
   const [selectedRole, setSelectedRole] = useState<Role>(report.recommendedTargetRole);
+  const [counterMoveActive, setCounterMoveActive] = useState(false);
 
   useEffect(() => {
     setSelectedRole(report.recommendedTargetRole);
@@ -72,13 +75,33 @@ export function TargetPriorityDumbbellCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 font-mono text-[10.5px] text-[#475467]">
+          <button
+            type="button"
+            data-testid="dumbbell-counter-move-toggle"
+            aria-pressed={counterMoveActive}
+            onClick={() => setCounterMoveActive((v) => !v)}
+            className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10.5px] font-bold cursor-pointer ${
+              counterMoveActive
+                ? "border-[#D97706] bg-[#FFFBEB] text-[#B45309]"
+                : "border-[#CBD5E1] bg-[#F8F9FA] text-[#344054] hover:border-[#0284C7] hover:text-[#0284C7]"
+            }`}
+          >
+            <ShieldAlert className="h-3 w-3 shrink-0" />
+            <span>If opponent sees it coming</span>
+          </button>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-[#94A3B8]" />
             <span>Normal draft</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#0B0F17]" />
-            <span className="font-semibold text-[#0B0F17]">Targeted pinch</span>
+            <span
+              className={`h-2.5 w-2.5 rounded-full ${
+                counterMoveActive ? "bg-[#D97706]" : "bg-[#0B0F17]"
+              }`}
+            />
+            <span className="font-semibold text-[#0B0F17]">
+              {counterMoveActive ? "Shielded (Counter-Move)" : "Targeted pinch"}
+            </span>
           </span>
         </div>
       </div>
@@ -106,24 +129,32 @@ export function TargetPriorityDumbbellCard({
           {report.rows.map((row) => {
             const isSelected = row.role === activeRow.role;
             const leftPct = Math.max(0, Math.min(100, row.normalRiskPct));
-            const rightPct = Math.max(leftPct, Math.min(100, row.targetedRiskPct));
-            const isCritical = row.severity === "critical";
+            const effectiveTargetPct = counterMoveActive ? row.counterPlayRiskPct : row.targetedRiskPct;
+            const rightPct = Math.max(leftPct, Math.min(100, effectiveTargetPct));
+            const effectiveDeltaPp = Math.max(0, effectiveTargetPct - row.normalRiskPct);
+            const isCritical = row.severity === "critical" && !counterMoveActive;
 
             return (
-              <button
+              <div
                 key={row.role}
-                type="button"
                 role="radio"
+                tabIndex={0}
                 aria-checked={isSelected}
                 data-testid={`dumbbell-row-${row.role}`}
                 onClick={() => setSelectedRole(row.role)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedRole(row.role);
+                  }
+                }}
                 className={`tactical-btn w-full grid grid-cols-[132px_minmax(0,1fr)_82px] sm:grid-cols-[152px_minmax(0,1fr)_94px] items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left cursor-pointer ${
                   isSelected
                     ? "border-[#F59E0B] bg-[#FFFBEB] shadow-[0_1px_3px_rgba(217,119,6,0.12)]"
                     : "border-[#E4E7EC] bg-white hover:border-[#CBD5E1] hover:bg-[#F8F9FA]"
                 }`}
               >
-                {/* Radio indicator + Player Name + Role */}
+                {/* Radio indicator + Clickable Player Name + Role */}
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     aria-hidden="true"
@@ -134,49 +165,76 @@ export function TargetPriorityDumbbellCard({
                     {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
                   </span>
                   <div className="min-w-0">
-                    <div className="truncate text-[12.5px] font-bold text-[#0B0F17] leading-tight">
-                      {row.playerName}
-                    </div>
+                    {onOpenPlayerPool ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenPlayerPool("opp", row.role);
+                        }}
+                        title={`Inspect ${row.playerName} Pool & Overrides`}
+                        className="truncate block max-w-full text-[12.5px] font-bold text-[#0B0F17] hover:text-[#0284C7] hover:underline leading-tight cursor-pointer text-left"
+                      >
+                        {row.playerName}
+                      </button>
+                    ) : (
+                      <div className="truncate text-[12.5px] font-bold text-[#0B0F17] leading-tight">
+                        {row.playerName}
+                      </div>
+                    )}
                     <div className="font-mono text-[9.5px] text-[#667085] uppercase">
-                      {roleLabel(row.role, locale)} · {row.provenComfort} pool
+                      {roleLabel(row.role, locale)} · {row.provenComfort} proven
                     </div>
                   </div>
                 </div>
 
-                {/* Horizontal Dumbbell Track */}
+                {/* Horizontal Dumbbell Track with 50% Baseline Tick */}
                 <div className="relative h-6 flex items-center">
-                  {/* Subtle 0 / 50 / 100 vertical guides */}
                   <span
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-[#E4E7EC]"
                   />
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-1/2 top-0.5 bottom-0.5 w-px bg-[#E4E7EC]"
+                    title="50% off-comfort baseline"
+                    className="pointer-events-none absolute left-1/2 top-0 bottom-0 w-px bg-[#94A3B8]/65"
                   />
-                  {/* Connector segment between Normal & Targeted */}
+                  {counterMoveActive && row.targetedRiskPct > row.counterPlayRiskPct && (
+                    <span
+                      aria-hidden="true"
+                      style={{ left: `${row.targetedRiskPct}%` }}
+                      title={`Unshielded pinch: ${row.targetedRiskPct}%`}
+                      className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-[#E11D48] bg-white/80"
+                    />
+                  )}
                   <span
                     aria-hidden="true"
                     style={{
                       left: `${leftPct}%`,
                       width: `${Math.max(1.5, rightPct - leftPct)}%`,
                     }}
-                    className={`absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full ${
-                      isCritical ? "bg-[#E11D48]" : "bg-[#0284C7]"
+                    className={`absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full transition-all duration-200 ${
+                      counterMoveActive
+                        ? "bg-[#D97706]"
+                        : isCritical
+                          ? "bg-[#E11D48]"
+                          : "bg-[#0284C7]"
                     }`}
                   />
-                  {/* Normal Draft Dot */}
                   <span
                     title={`Normal draft: ${row.normalRiskPct}% off-comfort risk in ${report.lateGamesLabel}`}
                     style={{ left: `${leftPct}%` }}
                     className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white bg-[#94A3B8]"
                   />
-                  {/* Targeted Pinch Dot */}
                   <span
-                    title={`Targeted pinch: ${row.targetedRiskPct}% off-comfort risk in ${report.lateGamesLabel}`}
+                    title={`${counterMoveActive ? "Counter-play shielded" : "Targeted pinch"}: ${effectiveTargetPct}% off-comfort risk in ${report.lateGamesLabel}`}
                     style={{ left: `${rightPct}%` }}
-                    className={`absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-xs ${
-                      isCritical ? "bg-[#E11D48]" : "bg-[#0B0F17]"
+                    className={`absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-xs transition-all duration-200 ${
+                      counterMoveActive
+                        ? "bg-[#D97706]"
+                        : isCritical
+                          ? "bg-[#E11D48]"
+                          : "bg-[#0B0F17]"
                     }`}
                   />
                 </div>
@@ -186,15 +244,27 @@ export function TargetPriorityDumbbellCard({
                   <div className="text-[12px] font-extrabold text-[#0B0F17]">
                     <span className="text-[#667085] font-semibold">{row.normalRiskPct}%</span>
                     <span className="mx-0.5 text-[#94A3B8]">→</span>
-                    <span className={isCritical ? "text-[#E11D48]" : "text-[#0B0F17]"}>
-                      {row.targetedRiskPct}%
+                    <span
+                      className={
+                        counterMoveActive
+                          ? "text-[#B45309]"
+                          : isCritical
+                            ? "text-[#E11D48]"
+                            : "text-[#0B0F17]"
+                      }
+                    >
+                      {effectiveTargetPct}%
                     </span>
                   </div>
                   <div className="text-[9.5px] font-semibold text-[#0284C7]">
-                    {row.deltaPp > 0 ? `+${row.deltaPp}pp lift` : `${row.remainingLate} left`}
+                    {counterMoveActive && row.counterPlayRiskPct < row.targetedRiskPct
+                      ? `−${row.targetedRiskPct - row.counterPlayRiskPct}pp shielded`
+                      : effectiveDeltaPp > 0
+                        ? `+${effectiveDeltaPp}pp lift`
+                        : `${row.remainingLate} left`}
                   </div>
                 </div>
-              </button>
+              </div>
             );
           })}
           </div>

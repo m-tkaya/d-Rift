@@ -92,5 +92,12 @@ test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Au
     const companion = page.getByTestId("proof-jetbrains-companion");
     await expect(companion).toBeVisible();
     await expect(companion).toContainText(/3-Way Exact Parity/i);
+
+    // Workstream 3.5: Headline KPI strip & "Why Official GRID Telemetry Matters" callout
+    await expect(page.getByTestId("proof-kpi-strip")).toBeVisible();
+    await expect(page.getByTestId("proof-kpi-strip")).toContainText("57.98%");
+    await expect(page.getByTestId("proof-kpi-strip")).toContainText("82.94%");
+    await expect(page.getByTestId("proof-why-grid-card")).toBeVisible();
+    await expect(page.getByTestId("proof-why-grid-card")).toContainText("Why Official GRID Telemetry Matters");
   });
 });

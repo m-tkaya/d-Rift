@@ -539,9 +539,10 @@ samp {
   [class~="bg-white/10"],
   [class~="bg-white/12"],
   [class~="bg-white/15"],
+  [class~="bg-white/18"],
   [class~="bg-white/20"],
   [class*="bg-black/"]
-):not(.obsidian-stage):not(.obsidian-stage *):not([data-avatar-overlay]):not(.fixed):not([class~="bg-[#0284C7]"] *):not([class~="bg-[#0B0F17]"] *):not([class~="bg-[#1D4ED8]"] *):not([class~="bg-[#2563EB]"] *):not([class~="bg-[#0E1014]"] *):not([class~="bg-[#0F172A]"] *):not([class~="bg-[#059669]"] *):not([class~="bg-[#D97706]"] *):not([class~="bg-[#DC2626]"] *):not([class~="bg-[#E11D48]"] *):not([class*="bg-blue-"] *):not([class*="bg-emerald-"] *):not([class*="bg-amber-"] *):not([class*="bg-red-"] *) {
+):not(.obsidian-stage):not(.obsidian-stage *):not([data-avatar-overlay]):not(.fixed):not([class~="bg-[#0284C7]"] *):not([class~="bg-[#0369A1]"] *):not([class*="from-[#0284C7]"] *):not([class~="bg-[#0B0F17]"] *):not([class~="bg-[#1D4ED8]"] *):not([class~="bg-[#2563EB]"] *):not([class~="bg-[#0E1014]"] *):not([class~="bg-[#0F172A]"] *):not([class~="bg-[#059669]"] *):not([class~="bg-[#D97706]"] *):not([class~="bg-[#DC2626]"] *):not([class~="bg-[#E11D48]"] *):not([class*="bg-blue-"] *):not([class*="bg-emerald-"] *):not([class*="bg-amber-"] *):not([class*="bg-red-"] *) {
   background-color: #f4f5f7;
 }
 
@@ -597,7 +598,7 @@ samp {
   stroke: rgba(15, 23, 42, 0.35) !important;
 }
 
-.studio-light-scope :where([class*="text-white/"]):not(.obsidian-stage):not(.obsidian-stage *):not([class*="from-[#2563EB]"] *):not([class~="bg-[#2563EB]"] *):not([class~="bg-[#1D4ED8]"] *):not([class~="bg-[#DC2626]"] *):not([class~="bg-[#059669]"] *) {
+.studio-light-scope :where([class*="text-white/"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-[#0284C7]"] *):not([class~="bg-[#0369A1]"] *):not([class*="from-[#0284C7]"] *):not([class*="to-[#0284C7]"] *):not([class*="hover:bg-[#0369A1]"] *):not([class*="from-[#2563EB]"] *):not([class~="bg-[#2563EB]"] *):not([class~="bg-[#1D4ED8]"] *):not([class~="bg-[#0B0F17]"] *):not([class~="bg-[#0E1014]"] *):not([class~="bg-[#0F172A]"] *):not([class~="bg-[#DC2626]"] *):not([class~="bg-[#E11D48]"] *):not([class~="bg-[#059669]"] *) {
   color: #64748b;
 }
 

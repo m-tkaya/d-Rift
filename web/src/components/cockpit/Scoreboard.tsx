@@ -460,36 +460,8 @@ export const Scoreboard = memo(function Scoreboard({
           </div>
         </div>
 
-        {/* Center: Series Format (Bo3/Bo5) + Live Score + Game Progress + Live Win Projection */}
+        {/* Center: Live Score + Game Progress + Live Win Projection (Format switcher lives strictly in global header) */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {onChangeSeriesFormat && (
-            <div
-              role="group"
-              aria-label="Live series format"
-              data-testid="live-series-format-toggle"
-              className="inline-flex items-center rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] p-0.5 font-mono text-[10px] font-bold"
-            >
-              {(["bo1", "bo3", "bo5"] as const).map((fmt) => {
-                const active = seriesFormat === fmt;
-                return (
-                  <button
-                    key={fmt}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => onChangeSeriesFormat(fmt)}
-                    className={`tactical-btn rounded-md px-1.5 py-0.5 uppercase cursor-pointer ${
-                      active
-                        ? "bg-[#0B0F17] text-white"
-                        : "text-[#64748B] hover:text-[#0B0F17]"
-                    }`}
-                  >
-                    {fmt === "bo1" ? "Bo1" : fmt === "bo3" ? "Bo3" : "Bo5"}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
           <span
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums ${
               isDraftComplete
@@ -1057,7 +1029,7 @@ export const Scoreboard = memo(function Scoreboard({
             }`}
           >
             <StickyNote className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden xl:inline">Notes</span>
+            <span>Notes</span>
             {relevantNotesCount > 0 && (
               <span className="font-mono text-[10px] font-bold">{relevantNotesCount}</span>
             )}
@@ -1076,7 +1048,7 @@ export const Scoreboard = memo(function Scoreboard({
               }`}
             >
               <Radar className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden xl:inline">Scrim</span>
+              <span>Scrim</span>
               {scrimIntelCount > 0 && (
                 <span className="font-mono text-[10px] font-bold">{scrimIntelCount}</span>
               )}
@@ -1162,7 +1134,7 @@ export const Scoreboard = memo(function Scoreboard({
             }`}
           >
             <Focus className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">{stageFocus ? "Stage Focus" : "Stage Mode"}</span>
+            <span>{stageFocus ? "Stage Focus" : "Focus"}</span>
           </button>
 
           <button

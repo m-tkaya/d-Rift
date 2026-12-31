@@ -31,6 +31,10 @@ import { toast } from "sonner";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
 import { PastePoolsModal } from "./PastePoolsModal";
 import { TargetPriorityDumbbellCard } from "./TargetPriorityDumbbellCard";
+import { PoolErosionView } from "./PoolErosionView";
+import { PracticeOptimizerView } from "./PracticeOptimizerView";
+import { SeriesDeepDiveCard } from "./SeriesDeepDiveCard";
+import { SeriesGameColumn } from "./SeriesGameColumn";
 import { getTeamTag, SectionHeading, StageReveal, TeamCrest } from "./TacticalPrimitives";
 import { Pp } from "./Term";
 import { computeFearlessRoleCliff } from "@/lib/brief-engine";
@@ -82,6 +86,7 @@ import type {
   SeriesFormat,
   TeamDossier,
   TeamIndexCard,
+  TeamsIndexBundle,
 } from "@/lib/types";
 
 interface Bo5SeriesPlannerProps {
@@ -100,6 +105,12 @@ interface Bo5SeriesPlannerProps {
   onAddPracticeChamps?: (items: PracticePoolAddition[]) => void;
   onRemovePracticeChamp?: (role: Role, champion: string) => void;
   onClearPracticeChamps?: () => void;
+  vetoedPracticeKeys?: string[];
+  onVetoPracticeChamp?: (role: Role, champion: string) => void;
+  onClearVetoedPractice?: () => void;
+  onOpenPlayerPool?: (side: "our" | "opp", role: Role) => void;
+  teamsIndex?: TeamsIndexBundle;
+  onSelectOpponentAndPlan?: (oppTeamId: string) => void;
   onSelectOurTeam: (id: string) => void;
   onSelectOppTeam: (id: string) => void;
   plans: Bo5GamePlan[];
@@ -141,6 +152,13 @@ export function Bo5SeriesPlanner({
   onAddPracticeChamps,
   onRemovePracticeChamp,
   onClearPracticeChamps,
+  vetoedPracticeKeys: externalVetoedPracticeKeys,
+  onVetoPracticeChamp,
+  onClearVetoedPractice,
+  onOpenPlayerPool,
+  teamsIndex,
+  onSelectOpponentAndPlan,
+  onSelectOppTeam,
   plans,
   onChangePlans,
   activeFillStrategy: controlledFillStrategy,
@@ -172,14 +190,23 @@ export function Bo5SeriesPlanner({
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const [pastePoolsOpen, setPastePoolsOpen] = useState(false);
-  const [skippedPracticeKeys, setSkippedPracticeKeys] = useState<string[]>([]);
+  const [localSkippedPracticeKeys, setLocalSkippedPracticeKeys] = useState<string[]>([]);
+  const skippedPracticeKeys = externalVetoedPracticeKeys ?? localSkippedPracticeKeys;
+  const handleVetoPractice = (role: Role, champion: string) => {
+    if (onVetoPracticeChamp) {
+      onVetoPracticeChamp(role, champion);
+    } else {
+      const k = `${role}:${champion}`;
+      setLocalSkippedPracticeKeys((prev) => (prev.includes(k) ? prev : [...prev, k]));
+    }
+  };
+  const handleClearVetoes = () => {
+    if (onClearVetoedPractice) onClearVetoedPractice();
+    else setLocalSkippedPracticeKeys([]);
+  };
   const [bo5View, setBo5View] = useState<"budget" | "pinch" | "sim">(
     practiceMode ? "sim" : initialView
   );
-
-  useEffect(() => {
-    setSkippedPracticeKeys([]);
-  }, [ourTeam.team_id, oppTeam.team_id]);
 
   useEffect(() => {
     if (practiceMode) setBo5View("sim");
@@ -1445,7 +1472,7 @@ export function Bo5SeriesPlanner({
                   data-testid="practice-reset-btn"
                   onClick={() => {
                     onClearPracticeChamps?.();
-                    setSkippedPracticeKeys([]);
+                    handleClearVetoes();
                     toast.info("Reset practice pool additions to official GRID baseline.", {
                       id: "practice-reset",
                       duration: 2000,
@@ -1706,385 +1733,35 @@ export function Bo5SeriesPlanner({
               </span>
             </div>
 
-            <div className={isBo1 ? "min-w-0" : isBo3 ? "min-w-[540px] lg:min-w-[480px]" : "min-w-[740px] lg:min-w-[660px]"}>
-              {/* Compact Single-Row Column Headers (Game 1..N) */}
-              <div
-                className={`grid mb-1.5 ${
-                  isBo1
-                    ? "gap-2 grid-cols-[136px_minmax(0,1fr)]"
-                    : isBo3
-                      ? "gap-1.5 grid-cols-[118px_repeat(3,minmax(0,1fr))]"
-                      : "gap-1 grid-cols-[96px_repeat(5,minmax(0,1fr))]"
-                }`}
-              >
-                <div className="font-mono text-[10px] uppercase tracking-wider text-[#64748B] self-end pb-1">
-                  Lane / Starter
-                </div>
-                {visiblePlans.map((gp, gi) => {
-                  const gc = gameComps[gi];
-                  const gbp = seriesBlueprint.games[gi];
-                  const isInspected = safeInspectedIdx === gi;
-                  const reachPct = Math.round((seriesBlueprint.outcomeProbs.reachProbs[gi] ?? 1) * 100);
-                  const winPct = gbp ? Math.round(gbp.winProb * 100) : null;
-                  const sel = resolveBo5GameSelection(gp);
-                  const ourCell = getSideOrderMatrixCell(ourTeam, sel.ourMapSide, sel.ourIsFirstPick);
-                  const oppCell = getSideOrderMatrixCell(
-                    oppTeam,
-                    sel.ourMapSide === "blue" ? "red" : "blue",
-                    !sel.ourIsFirstPick
-                  );
-                  const ourWrNote =
-                    ourCell.wrPct !== null
-                      ? `${ourCell.wrPct}% (${ourCell.wins}-${ourCell.losses})`
-                      : "0 games";
-                  const oppWrNote =
-                    oppCell.wrPct !== null
-                      ? `${oppCell.wrPct}% (${oppCell.wins}-${oppCell.losses})`
-                      : "0 games";
-                  const selTooltip = `Game ${gp.gameNumber} First Selection: ${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)} · ${ourTeam.team_name} ${ourWrNote} vs ${oppTeam.team_name} ${formatBo5SelectionShort(sel.ourMapSide === "blue" ? "red" : "blue", !sel.ourIsFirstPick)} ${oppWrNote}. Click B/R or FP/SP independently.`;
-                  const isDecider = gi === numGames - 1;
-                  const stageEdgeCls = isDecider
-                    ? "border-t-2 border-t-[#FB7185] shadow-[0_-4px_18px_-8px_rgba(244,63,94,0.45)]"
-                    : gi === 3
-                      ? "border-t-2 border-t-[#F59E0B]"
-                      : gi === 2
-                        ? "border-t-2 border-t-[#A78BFA]"
-                        : "border-t-2 border-t-[#38BDF8]/70";
-                  return (
-                    <div
-                      key={gp.gameNumber}
-                      onClick={() => setInspectedGameIdx(gi)}
-                      className={`studio-tile min-w-0 overflow-hidden flex flex-col gap-1 rounded-xl px-1.5 py-1.5 cursor-pointer transition-all ${stageEdgeCls} ${
-                        isInspected ? "ring-1 ring-[#38BDF8]/70 bg-[#38BDF8]/[0.06]" : ""
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1.5 min-w-0">
-                        <span className="inline-flex items-center gap-1 font-broadcast text-[13px] font-bold uppercase tracking-wide text-white leading-none shrink-0">
-                          <span>G{gp.gameNumber}</span>
-                          {winPct !== null && (
-                            <span
-                              title={`Projected ${ourTeam.team_name} Game ${gp.gameNumber} Win% (${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)} · ${reachPct}% chance series reaches Game ${gp.gameNumber})`}
-                              className={`rounded px-1 py-px font-mono text-[8.5px] font-bold tabular-nums ${
-                                winPct >= 52
-                                  ? "bg-[#10B981]/20 text-[#6EE7B7]"
-                                  : winPct <= 48
-                                    ? "bg-[#F43F5E]/20 text-[#FDA4AF]"
-                                    : "bg-white/[0.1] text-[#E2E8F0]"
-                              }`}
-                            >
-                              {ourTag} {winPct}%
-                            </span>
-                          )}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleLaunchGame(gp.gameNumber);
-                          }}
-                          title={`Open Game ${gp.gameNumber} in Live Draft (${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)}) with Games 1–${gp.gameNumber - 1} auto-burned`}
-                          className="tactical-btn inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 rounded-full border border-[#38BDF8]/55 bg-[#38BDF8]/22 px-1.5 py-0.5 text-[9px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
-                        >
-                          <Play className="h-2.5 w-2.5 fill-current shrink-0" />
-                          <span>Draft</span>
-                        </button>
-                      </div>
-                      <div className="flex items-center justify-between gap-1 min-w-0">
-                        <div
-                          className="inline-flex items-center gap-0.5 shrink-0"
-                          title={selTooltip}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            data-testid={`bo5-g${gp.gameNumber}-side-btn`}
-                            aria-label={`Game ${gp.gameNumber} map side: ${sel.ourMapSide === "blue" ? "Blue" : "Red"} (click to switch)`}
-                            onClick={() => toggleGameSelection(gi, "side")}
-                            className={`rounded font-mono font-extrabold uppercase cursor-pointer transition-colors ${
-                              isBo3 ? "px-1.5 py-px text-[8.5px]" : "px-1 py-px text-[8px]"
-                            } ${
-                              sel.ourMapSide === "blue"
-                                ? "bg-[#2563EB]/30 text-[#93C5FD] border border-[#3B82F6]/50 hover:bg-[#2563EB]/50"
-                                : "bg-[#DC2626]/30 text-[#FCA5A5] border border-[#EF4444]/50 hover:bg-[#DC2626]/50"
-                            }`}
-                          >
-                            {sel.ourMapSide === "blue" ? "Blue" : "Red"}
-                          </button>
-                          <button
-                            type="button"
-                            data-testid={`bo5-g${gp.gameNumber}-order-btn`}
-                            aria-label={`Game ${gp.gameNumber} pick order: ${sel.ourIsFirstPick ? "1st Pick" : "2nd Pick"} (click to switch)`}
-                            onClick={() => toggleGameSelection(gi, "order")}
-                            className={`rounded font-mono font-extrabold uppercase cursor-pointer transition-colors ${
-                              isBo3 ? "px-1.5 py-px text-[8.5px]" : "px-1 py-px text-[8px]"
-                            } ${
-                              sel.ourIsFirstPick
-                                ? "bg-[#0E1014] text-white border border-[#0E1014] hover:opacity-90"
-                                : "bg-[#EEF0F4] text-[#334155] border border-[#CBD5E1] hover:bg-[#E2E8F0]"
-                            }`}
-                          >
-                            {isBo3
-                              ? sel.ourIsFirstPick
-                                ? "1st Pick"
-                                : "2nd Pick"
-                              : sel.ourIsFirstPick
-                                ? "1st"
-                                : "2nd"}
-                          </button>
-                        </div>
-                        {gc && gc.ready ? (
-                          <div className="flex items-center gap-0.5 min-w-0">
-                            <span
-                              title={gc.fullLabel}
-                              className={`shrink-0 rounded bg-white/[0.06] px-1 py-px font-mono font-semibold text-[#E2E8F0] ${
-                                isBo3 ? "text-[8.5px]" : "text-[7.5px]"
-                              }`}
-                            >
-                              {!isBo3
-                                ? gc.shortLabel
-                                    .replace("Hard Dive", "Dive")
-                                    .replace("5v5 Scale", "Scale")
-                                    .replace("1-3-1 Split", "Split")
-                                    .replace("Poke Siege", "Poke")
-                                    .replace("2v2 Skirmish", "Skirm")
-                                    .replace("Pick / Catch", "Pick")
-                                    .replace("Snowball", "Tempo")
-                                : gc.shortLabel}
-                            </span>
-                            {gc.warnings.length > 0 ? (
-                              <span
-                                title={gc.warnings.map((w) => w.label).join(" · ")}
-                                className="inline-flex items-center gap-0.5 shrink-0 rounded border border-amber-400/40 bg-amber-500/15 px-1 py-px font-mono text-[7.5px] font-bold text-amber-200"
-                              >
-                                <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
-                                <span>{gc.warnings.length}</span>
-                              </span>
-                            ) : (
-                              <span
-                                title="Frontline, engage & damage balanced"
-                                className="shrink-0 rounded border border-[#10B981]/35 bg-[#10B981]/14 px-1 py-px font-mono text-[7.5px] font-bold text-[#6EE7B7]"
-                              >
-                                OK
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="truncate font-mono text-[8.5px] text-[#94A3B8] tabular-nums">
-                            {ourCell.wrPct !== null ? `${ourCell.wrPct}%` : "—"}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* 5 Compact Lane Rows (ALL 5 Lanes fit above the fold on 1440×900!) */}
-              <div className="space-y-1">
-                {ROLES.map((r) => {
-                  const ourPl = activeOurLineup[r];
-                  const oppPl = activeOppLineup[r];
-                  return (
-                    <div
-                      key={r}
-                      data-testid="bo5-lane-row"
-                      className={`grid items-stretch ${
-                        isBo1
-                          ? "gap-2 grid-cols-[136px_minmax(0,1fr)]"
-                          : isBo3
-                            ? "gap-1.5 grid-cols-[118px_repeat(3,minmax(0,1fr))]"
-                            : "gap-1 grid-cols-[96px_repeat(5,minmax(0,1fr))]"
-                      }`}
-                    >
-                      {/* Lane Label */}
-                      <div className={`studio-tile rounded-xl py-1 flex flex-col justify-center ${isBo1 || isBo3 ? "px-2.5" : "px-2"}`}>
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#38BDF8]">
-                            {roleLabel(r, locale)}
-                          </span>
-                          <span
-                            title={`${ourPl?.comfort_count_ge3 ?? 0} proven 3+ game comfort champions`}
-                            className="font-mono text-[9.5px] text-[#94A3B8]"
-                          >
-                            {ourPl?.comfort_count_ge3 ?? 0} pool
-                          </span>
-                        </div>
-                        <span className="truncate text-[12.5px] font-bold text-white leading-tight">
-                          {ourPl?.player_name ?? "—"}
-                        </span>
-                      </div>
-
-                      {/* Game 1..N Cells */}
-                      {visiblePlans.map((gp, gi) => {
-                        const chOur = gp.ourPicks[r];
-                        const chOpp = gp.oppExpected[r];
-                        const cellIssue = issues.find(
-                          (is) =>
-                            is.gameNumber === gp.gameNumber &&
-                            (is.side ?? "our") === "our" &&
-                            is.role === r &&
-                            is.champion === chOur
-                        );
-                        const oppCellIssue = issues.find(
-                          (is) =>
-                            is.gameNumber === gp.gameNumber &&
-                            is.side === "opp" &&
-                            is.role === r &&
-                            is.champion === chOpp
-                        );
-                        const allocTag = cellAllocationTags[gp.gameNumber]?.[r];
-                        const isEditingOur =
-                          editingCell?.gameIdx === gi &&
-                          editingCell.side === "our" &&
-                          editingCell.role === r;
-                        const isEditingOpp =
-                          editingCell?.gameIdx === gi &&
-                          editingCell.side === "opp" &&
-                          editingCell.role === r;
-
-                        const ourCellPoolHit = chOur
-                          ? ourPl?.pool.find((p) => p.champion === chOur)
-                          : undefined;
-                        const ourCellPresPct = chOur
-                          ? Math.round((model.champions[chOur]?.patch_presence ?? 0) * 100)
-                          : 0;
-                        const isSpecialTag = Boolean(allocTag && allocTag.tag !== "spend");
-                        const cellWrPct = ourCellPoolHit ? Math.round(ourCellPoolHit.raw_wr * 100) : null;
-
-                        return (
-                          <div key={gp.gameNumber} className="flex flex-col gap-0.5">
-                            {/* Our Pick Slot */}
-                            <button
-                              type="button"
-                              title={allocTag?.rationale}
-                              onClick={() => {
-                                setEditingCell({ gameIdx: gi, side: "our", role: r });
-                                setPickerSearch("");
-                              }}
-                              className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-1 text-left cursor-pointer ${
-                                isEditingOur
-                                  ? "border-[#38BDF8] bg-[#38BDF8]/18 shadow-[0_0_20px_-6px_rgba(56,189,248,0.6)]"
-                                  : cellIssue?.severity === "error"
-                                    ? "border-[#F43F5E]/70 bg-[#F43F5E]/14"
-                                    : cellIssue?.severity === "warning"
-                                      ? "border-amber-400/55 bg-amber-500/[0.1]"
-                                      : "border-white/[0.09] bg-white/[0.04] hover:border-[#38BDF8]/45 hover:bg-white/[0.08]"
-                              }`}
-                            >
-                              {chOur ? (
-                                <>
-                                  <ChampAvatar
-                                    name={chOur}
-                                    ddKey={model.champions[chOur]?.dd_key}
-                                    size="xs"
-                                    className="!h-6 !w-6 shrink-0"
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center justify-between gap-1">
-                                      <div className="truncate text-[11.5px] font-semibold text-white leading-tight">
-                                        {chOur}
-                                      </div>
-                                      {cellIssue?.severity === "warning" ? (
-                                        <span
-                                          title={cellIssue.detail}
-                                          className="shrink-0 rounded px-1 py-px font-mono text-[7.5px] font-bold uppercase tracking-tight bg-amber-500/25 text-amber-200"
-                                        >
-                                          BAN?
-                                        </span>
-                                      ) : !cellIssue && isSpecialTag && allocTag ? (
-                                        <span
-                                          className={`shrink-0 rounded px-1 py-px font-mono text-[7.5px] font-bold uppercase tracking-tight ${
-                                            allocTag.tag === "deny"
-                                              ? "bg-amber-500/22 text-amber-200"
-                                              : "bg-[#A78BFA]/25 text-[#DDD6FE]"
-                                          }`}
-                                        >
-                                          {allocTag.tag === "deny" ? "DENY" : "SAVE"}
-                                        </span>
-                                      ) : null}
-                                    </div>
-                                    <div className="flex items-center gap-1 mt-0.5 font-mono text-[8.5px] tabular-nums">
-                                      {cellIssue?.severity === "error" ? (
-                                        <span className="truncate font-bold text-[#FB7185]">
-                                          Conflict!
-                                        </span>
-                                      ) : ourCellPoolHit && cellWrPct !== null ? (
-                                        <span
-                                          className={`truncate ${
-                                            cellWrPct >= 55
-                                              ? "text-[#6EE7B7]"
-                                              : cellWrPct < 45 && ourCellPoolHit.games >= 3
-                                                ? "text-amber-300"
-                                                : "text-[#94A3B8]"
-                                          }`}
-                                        >
-                                          {ourCellPoolHit.wins}W–{ourCellPoolHit.games - ourCellPoolHit.wins}L · {cellWrPct}%
-                                        </span>
-                                      ) : (
-                                        <span className="truncate text-[#94A3B8]">
-                                          {ourCellPresPct}% P+B
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                </>
-                              ) : (
-                                <span className="w-full text-center font-mono text-[10px] text-[#64748B]">
-                                  + {roleLabel(r, locale)}
-                                </span>
-                              )}
-                            </button>
-
-                            {/* Optional Opponent Expected Pick Slot */}
-                            {showOppRows && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingCell({ gameIdx: gi, side: "opp", role: r });
-                                  setPickerSearch("");
-                                }}
-                                className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-0.5 text-left cursor-pointer ${
-                                  isEditingOpp
-                                    ? "border-[#F43F5E] bg-[#F43F5E]/15"
-                                    : oppCellIssue?.severity === "error"
-                                      ? "border-[#F43F5E]/75 bg-[#F43F5E]/14"
-                                      : "border-white/[0.06] bg-white/[0.02] hover:border-white/20"
-                                }`}
-                              >
-                                {chOpp ? (
-                                  <>
-                                    <ChampAvatar
-                                      name={chOpp}
-                                      ddKey={model.champions[chOpp]?.dd_key}
-                                      size="xs"
-                                      className="!w-4 !h-4"
-                                    />
-                                    <span
-                                      className={`truncate font-mono text-[10px] ${
-                                        oppCellIssue?.severity === "error"
-                                          ? "font-bold text-[#FB7185]"
-                                          : "text-[#94A3B8]"
-                                      }`}
-                                    >
-                                      {oppCellIssue?.severity === "error" ? `! ${chOpp}` : `vs ${chOpp}`}
-                                    </span>
-                                  </>
-                                ) : (
-                                  <span className="truncate font-mono text-[9.5px] text-[#64748B]">
-                                    vs {oppPl?.player_name ?? "Opp"}
-                                  </span>
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
+            <SeriesGameColumn
+              isBo1={isBo1}
+              isBo3={isBo3}
+              numGames={numGames}
+              visiblePlans={visiblePlans}
+              gameComps={gameComps}
+              seriesBlueprint={seriesBlueprint}
+              monteCarloErosion={monteCarloErosion}
+              safeInspectedIdx={safeInspectedIdx}
+              onInspectGame={setInspectedGameIdx}
+              ourTeam={ourTeam}
+              oppTeam={oppTeam}
+              ourTag={ourTag}
+              activeOurLineup={activeOurLineup}
+              activeOppLineup={activeOppLineup}
+              issues={issues}
+              cellAllocationTags={cellAllocationTags}
+              editingCell={editingCell}
+              onEditCell={(cell) => {
+                setEditingCell(cell);
+                setPickerSearch("");
+              }}
+              showOppRows={showOppRows}
+              onToggleGameSelection={toggleGameSelection}
+              onLaunchGame={handleLaunchGame}
+              onOpenPlayerPool={onOpenPlayerPool}
+              model={model}
+              locale={locale}
+            />
             {/* Inline Champion Picker Drawer when a Cell is Selected */}
             {editingCell && (
               <StageReveal
@@ -2202,1326 +1879,76 @@ export function Bo5SeriesPlanner({
                 setPinchRole(role);
                 setBo5View("pinch");
               }}
+              onOpenPlayerPool={onOpenPlayerPool}
             />
           )}
 
-          {/* NEW: Interactive Per-Game Comp Story, Predicted Phase-1 Bans (6), Series Odds & Plan-B Pivot */}
           {bo5View === "budget" && inspectedGameBp && (
-            <section
-              data-testid="series-game-blueprint-panel"
-              className="bento-card rounded-2xl p-4 space-y-3.5"
-            >
-              {/* Top Bar: Series Win% + Exact Scoreline Odds (or Bo1 Game-1 Win%) */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.08] pb-3">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <div className="inline-flex items-center gap-1.5">
-                    <Target className="h-4 w-4 text-[#38BDF8] shrink-0" />
-                    <h3 className="font-display text-[14.5px] font-bold text-white">
-                      {isBo1
-                        ? "Bo1 Game 1 Deep-Dive — Bans, 5-Axis Comp & Plan-B"
-                        : `${formatTag} Series Odds & Game ${inspectedGameBp.gameNumber} Deep-Dive`}
-                    </h3>
-                  </div>
-                  <span
-                    title={`Projected probability of ${ourTeam.team_name} winning ${isBo1 ? "this Bo1 game" : `this ${formatTag} series across all possible scorelines`}`}
-                    className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-bold tabular-nums ${
-                      (isBo1 ? inspectedGameBp.winProb : seriesBlueprint.outcomeProbs.seriesWinProb) >= 0.5
-                        ? "border border-[#10B981]/40 bg-[#10B981]/15 text-[#6EE7B7]"
-                        : "border border-[#F43F5E]/40 bg-[#F43F5E]/15 text-[#FDA4AF]"
-                    }`}
-                  >
-                    {ourTag} {formatTag} Win:{" "}
-                    {((isBo1 ? inspectedGameBp.winProb : seriesBlueprint.outcomeProbs.seriesWinProb) * 100).toFixed(1)}%
-                  </span>
-                  {!isBo1 && (
-                    <span
-                      title={`Expected average series length (${seriesBlueprint.outcomeProbs.expectedGames.toFixed(2)} games) weighted across all scorelines`}
-                      className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-[#CBD5E1] tabular-nums"
-                    >
-                      Avg Length: {seriesBlueprint.outcomeProbs.expectedGames.toFixed(1)} games
-                    </span>
-                  )}
-                </div>
-
-                {/* Exact Markov Series Scorelines (Bo3/Bo5 only) */}
-                {!isBo1 && (
-                  <div className="flex flex-wrap items-center gap-1 font-mono text-[10px] tabular-nums">
-                    {seriesBlueprint.outcomeProbs.scoreLines.map((sl, slIdx) => (
-                      <span
-                        key={sl.score}
-                        className={`rounded-md border px-1.5 py-0.5 ${
-                          sl.side === "ours"
-                            ? "border-[#10B981]/30 bg-[#10B981]/10 text-[#6EE7B7]"
-                            : "border-[#F43F5E]/25 bg-[#F43F5E]/10 text-[#FDA4AF]"
-                        }`}
-                      >
-                        {sl.score}: <strong>{scorelinePcts[slIdx] ?? Math.round(sl.prob * 100)}%</strong>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Game Selector Strip (G1..G3 or G1..G5 — single pill in Bo1) */}
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div role="tablist" aria-label="Inspect planned game" className="inline-flex flex-wrap items-center gap-1">
-                    {(isBo1 ? seriesBlueprint.games.slice(0, 1) : seriesBlueprint.games).map((gb, idx) => {
-                      const active = idx === safeInspectedIdx;
-                      const hasBanThreat = gb.oppPredictedBans.some((b) => Boolean(b.threatensPlannedRole));
-                      const reachPct = Math.round((seriesBlueprint.outcomeProbs.reachProbs[idx] ?? 1) * 100);
-                      return (
-                        <button
-                          key={`inspect-g-${gb.gameNumber}`}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          data-testid={`series-blueprint-tab-g${gb.gameNumber}`}
-                          onClick={() => setInspectedGameIdx(idx)}
-                          className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold cursor-pointer tabular-nums ${
-                            active
-                              ? "border-[#38BDF8] bg-[#38BDF8]/18 text-white"
-                              : "border-white/10 bg-white/[0.03] text-[#94A3B8] hover:border-white/25 hover:text-white"
-                          }`}
-                        >
-                          <span
-                            title={`${ourTag} on ${gb.ourMapSide === "blue" ? "Blue" : "Red"} Side`}
-                            className={`h-2 w-2 rounded-full shrink-0 ${
-                              gb.ourMapSide === "blue" ? "bg-[#3B82F6]" : "bg-[#EF4444]"
-                            }`}
-                          />
-                          <span>Game {gb.gameNumber}</span>
-                          <span
-                            title={`Projected ${ourTeam.team_name} Game ${gb.gameNumber} win probability (${Math.round(gb.winProb * 100)}%)`}
-                            className={`rounded px-1 py-px text-[9.5px] font-bold ${
-                              gb.winProb >= 0.52
-                                ? "bg-[#10B981]/20 text-[#6EE7B7]"
-                                : gb.winProb <= 0.48
-                                  ? "bg-[#F43F5E]/20 text-[#FDA4AF]"
-                                  : "bg-white/10 text-[#CBD5E1]"
-                            }`}
-                          >
-                            {ourTag} {Math.round(gb.winProb * 100)}%
-                          </span>
-                          {idx >= (isBo3 ? 2 : 3) && (
-                            <span
-                              title={`${reachPct}% probability the series reaches Game ${gb.gameNumber}`}
-                              className="text-[9px] text-[#94A3B8]"
-                            >
-                              {reachPct}% reach
-                            </span>
-                          )}
-                          {hasBanThreat && (
-                            <span
-                              title="Ban risk: one of our planned picks is in opponent's predicted Phase-1 bans"
-                              aria-label="Ban risk warning"
-                              className="h-2 w-2 rounded-full bg-amber-400"
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[#94A3B8] tabular-nums">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-bold ${
-                        inspectedGameBp.ourMapSide === "blue"
-                          ? "border-[#3B82F6]/40 bg-[#2563EB]/15 text-[#93C5FD]"
-                          : "border-[#EF4444]/40 bg-[#DC2626]/15 text-[#FCA5A5]"
-                      }`}
-                    >
-                      <span>
-                        {ourTag}: {inspectedGameBp.ourMapSide === "blue" ? "Blue" : "Red"} ·{" "}
-                        {inspectedGameBp.ourIsFirstPick ? "1st Pick" : "2nd Pick"}
-                      </span>
-                    </span>
-                    <span
-                      title="Hard Fearless: prior games' picked champions are locked out for both teams; bans reset each game."
-                      className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5"
-                    >
-                      {inspectedGameBp.priorBurnedCount} picks burned (bans reset)
-                    </span>
-                    <span
-                      className={`rounded-md border px-1.5 py-0.5 font-semibold ${
-                        inspectedGameBp.netDraftEdgePct >= 0
-                          ? "border-[#10B981]/30 bg-[#10B981]/12 text-[#6EE7B7]"
-                          : "border-[#F43F5E]/30 bg-[#F43F5E]/12 text-[#FDA4AF]"
-                      }`}
-                    >
-                      Draft Δ {inspectedGameBp.netDraftEdgePct >= 0 ? "+" : ""}
-                      {inspectedGameBp.netDraftEdgePct.toFixed(1)}
-                      <Pp />
-                    </span>
-                  </div>
-                </div>
-
-                {/* Transparent Win% Driver Strip (Pregame Base + Draft Delta breakdown so every Win% is immediately auditable!) */}
-                {(() => {
-                  const pg = inspectedGameBp.pregameBreakdown;
-                  const fp = inspectedGameBp.factorsPct;
-                  const fmtSigned = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(1)}pp`;
-                  const preDrivers: Array<{ label: string; val: number }> = [
-                    { label: "Elo", val: pg.eloDeltaPct ?? 0 },
-                    { label: inspectedGameBp.ourMapSide === "blue" ? "Blue Side" : "Red Side", val: pg.sideDeltaPct ?? 0 },
-                    { label: "Form", val: pg.formDeltaPct ?? 0 },
-                    ...(Math.abs(pg.orderDeltaPct ?? 0) >= 0.1
-                      ? [{ label: inspectedGameBp.ourIsFirstPick ? "1st Pick" : "2nd Pick", val: pg.orderDeltaPct ?? 0 }]
-                      : []),
-                  ].filter((d) => Math.abs(d.val) >= 0.1);
-                  const draftDrivers: Array<{ label: string; val: number }> = [
-                    { label: "Comp & Tempo", val: fp.compStructure ?? 0 },
-                    { label: "Comfort", val: fp.comfortForm ?? 0 },
-                    { label: "Duo Synergy", val: fp.duoSynergy ?? 0 },
-                    { label: "Lane Matchup", val: (fp.laneCounter ?? 0) + (fp.laneGd14 ?? 0) },
-                    { label: "Fearless Pool", val: fp.fearlessPoolHealth ?? 0 },
-                    { label: "Comp Guard", val: fp.structuralGuard ?? 0 },
-                  ]
-                    .filter((d) => Math.abs(d.val) >= 0.2)
-                    .sort((a, b) => Math.abs(b.val) - Math.abs(a.val))
-                    .slice(0, 3);
-                  return (
-                    <div
-                      data-testid="series-win-driver-strip"
-                      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 font-mono text-[10px] tabular-nums text-[#CBD5E1]"
-                    >
-                      <span className="inline-flex flex-wrap items-center gap-1">
-                        <span className="text-[#94A3B8]">
-                          Pregame Base <strong className="text-white">{(inspectedGameBp.baselineProb * 100).toFixed(1)}%</strong>:
-                        </span>
-                        {preDrivers.map((d) => (
-                          <span
-                            key={`pre-${d.label}`}
-                            className={`rounded px-1 py-px font-semibold ${
-                              d.val >= 0 ? "bg-[#10B981]/14 text-[#6EE7B7]" : "bg-[#F43F5E]/14 text-[#FDA4AF]"
-                            }`}
-                          >
-                            {d.label} {fmtSigned(d.val)}
-                          </span>
-                        ))}
-                      </span>
-                      <span className="text-[#64748B] hidden sm:inline">→</span>
-                      <span className="inline-flex flex-wrap items-center gap-1">
-                        <span className="text-[#94A3B8]">
-                          Draft Impact{" "}
-                          <strong className={inspectedGameBp.netDraftEdgePct >= 0 ? "text-[#6EE7B7]" : "text-[#FDA4AF]"}>
-                            {fmtSigned(inspectedGameBp.netDraftEdgePct)}
-                          </strong>
-                          :
-                        </span>
-                        {draftDrivers.length > 0 ? (
-                          draftDrivers.map((d) => (
-                            <span
-                              key={`drf-${d.label}`}
-                              className={`rounded px-1 py-px font-semibold ${
-                                d.val >= 0 ? "bg-[#10B981]/14 text-[#6EE7B7]" : "bg-[#F43F5E]/14 text-[#FDA4AF]"
-                              }`}
-                            >
-                              {d.label} {fmtSigned(d.val)}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="text-[#94A3B8]">Even draft</span>
-                        )}
-                      </span>
-                    </div>
-                  );
-                })()}
-              </div>
-
-              {/* 3-Column Deep Tactical Card: Predicted 6 Bans | 5v5 Comp Story & 5-Axis | Enemy Threat & Plan-B Pivot */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-                {/* Col 1 (4 cols): Predicted Phase-1 Bans (Our 3 + Opp 3) */}
-                <div className="lg:col-span-4 rounded-xl border border-white/[0.08] bg-black/30 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
-                      <Ban className="h-3 w-3 text-[#FB7185]" />
-                      <span>Predicted Phase-1 Bans (G{inspectedGameBp.gameNumber})</span>
-                    </span>
-                    <span
-                      title="2026 chronological out-of-sample Phase-1 Ban Top-5 accuracy (64.45%)"
-                      className="font-mono text-[9px] text-[#64748B] whitespace-nowrap shrink-0"
-                    >
-                      V4.6 · 64.5%
-                    </span>
-                  </div>
-
-                  {/* Our 3 Target Bans */}
-                  <div className="space-y-1">
-                    <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-[#7DD3FC]">
-                      Our 3 Target Bans vs {oppTeam.team_name}
-                    </div>
-                    <div className="space-y-1">
-                      {inspectedGameBp.ourPredictedBans.map((b) => (
-                        <div
-                          key={`our-ban-${b.champion}`}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-white/[0.03] px-2 py-1"
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <ChampAvatar
-                              name={b.champion}
-                              ddKey={model.champions[b.champion]?.dd_key}
-                              size="xs"
-                              banned
-                              className="!h-5 !w-5"
-                            />
-                            <div className="min-w-0">
-                              <div className="truncate text-[11.5px] font-bold text-white leading-tight">
-                                {b.champion}
-                              </div>
-                              <div className="text-[9.5px] text-[#94A3B8] leading-snug">
-                                {b.reason}
-                              </div>
-                            </div>
-                          </div>
-                          {b.sourceTag === "pinch" || b.sourceTag === "choke" ? (
-                            <span
-                              title={
-                                b.sourceTag === "pinch"
-                                  ? "Hard Fearless Role Pinch target (rule-based pool pressure, not a raw softmax %)"
-                                  : "Hard Fearless Class Choke target (rule-based class scarcity, not a raw softmax %)"
-                              }
-                              className="shrink-0 rounded bg-[#38BDF8]/15 border border-[#38BDF8]/30 px-1.5 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide text-[#7DD3FC]"
-                            >
-                              {b.sourceTag === "pinch" ? "Pinch" : "Choke"}
-                            </span>
-                          ) : (
-                            <span
-                              title={`V4.6 single-turn Ban-1 probability (${b.probabilityPct}% share across all open champions)`}
-                              className="shrink-0 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums"
-                            >
-                              {b.probabilityPct}% B1
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Opp's 3 Predicted Bans vs Us */}
-                  <div className="space-y-1 pt-1 border-t border-white/[0.07]">
-                    <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-[#FDA4AF]">
-                      {possessive(oppTeam.team_name)} 3 Likely Bans vs Us
-                    </div>
-                    <div className="space-y-1">
-                      {inspectedGameBp.oppPredictedBans.map((b) => (
-                        <div
-                          key={`opp-ban-${b.champion}`}
-                          className={`flex items-center justify-between gap-2 rounded-lg border px-2 py-1 ${
-                            b.threatensPlannedRole
-                              ? "border-amber-400/45 bg-amber-500/[0.1]"
-                              : "border-white/[0.07] bg-white/[0.03]"
-                          }`}
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <ChampAvatar
-                              name={b.champion}
-                              ddKey={model.champions[b.champion]?.dd_key}
-                              size="xs"
-                              banned
-                              className="!h-5 !w-5"
-                            />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1">
-                                <span className="truncate text-[11.5px] font-bold text-white leading-tight">
-                                  {b.champion}
-                                </span>
-                                {b.threatensPlannedRole && (
-                                  <span className="shrink-0 rounded bg-amber-400/25 px-1 py-px font-mono text-[8.5px] font-bold text-amber-200">
-                                    Hits our {roleLabel(b.threatensPlannedRole, locale)}!
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[9.5px] text-[#94A3B8] leading-snug">
-                                {b.reason}
-                              </div>
-                            </div>
-                          </div>
-                          {b.sourceTag === "pinch" || b.sourceTag === "choke" ? (
-                            <span
-                              title={
-                                b.sourceTag === "pinch"
-                                  ? "Hard Fearless Role Pinch target (rule-based pool pressure, not a raw softmax %)"
-                                  : "Hard Fearless Class Choke target (rule-based class scarcity, not a raw softmax %)"
-                              }
-                              className="shrink-0 rounded bg-[#F43F5E]/18 border border-[#F43F5E]/35 px-1.5 py-px font-mono text-[9.5px] font-bold uppercase tracking-wide text-[#FDA4AF]"
-                            >
-                              {b.sourceTag === "pinch" ? "Pinch" : "Choke"}
-                            </span>
-                          ) : (
-                            <span
-                              title={`V4.6 single-turn Ban-1 probability (${b.probabilityPct}% share across all open champions)`}
-                              className="shrink-0 font-mono text-[10px] font-semibold text-[#FDA4AF] tabular-nums"
-                            >
-                              {b.probabilityPct}% B1
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Col 2 (5 cols): 5v5 Comp Story, Win Condition Clash & 5-Axis Metrics */}
-                <div className="lg:col-span-5 rounded-xl border border-white/[0.08] bg-black/30 p-3 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
-                      <Sparkles className="h-3 w-3 text-[#A78BFA]" />
-                      <span>Comp Story &amp; Win Condition</span>
-                    </span>
-                    <span
-                      className={`rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${
-                        inspectedGameBp.clockOwner === "ours"
-                          ? "bg-[#10B981]/18 text-[#6EE7B7]"
-                          : inspectedGameBp.clockOwner === "opp"
-                            ? "bg-[#F43F5E]/18 text-[#FDA4AF]"
-                            : "bg-white/10 text-[#CBD5E1]"
-                      }`}
-                    >
-                      {inspectedGameBp.clockOwner === "ours"
-                        ? "Late Clock: Ours"
-                        : inspectedGameBp.clockOwner === "opp"
-                          ? "Late Clock: Opp"
-                          : "Even Scaling Clock"}
-                    </span>
-                  </div>
-
-                  {(() => {
-                    const ourIsBlue = inspectedGameBp.ourMapSide === "blue";
-                    const ourSideWord = ourIsBlue ? "Blue" : "Red";
-                    const oppSideWord = ourIsBlue ? "Red" : "Blue";
-                    return (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold ${
-                            ourIsBlue
-                              ? "border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#E0F2FE]"
-                              : "border-[#F43F5E]/35 bg-[#F43F5E]/12 text-[#FECDD3]"
-                          }`}
-                        >
-                          <span
-                            className={`h-2 w-2 rounded-full shrink-0 ${
-                              ourIsBlue ? "bg-[#3B82F6]" : "bg-[#EF4444]"
-                            }`}
-                          />
-                          <span>
-                            <strong className="font-mono text-[10px] mr-1">
-                              {ourTag} ({ourSideWord}):
-                            </strong>
-                            {inspectedGameBp.ourIdentity.label} ({inspectedGameBp.ourIdentity.spikeWindow})
-                          </span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className="text-[#64748B] font-mono text-[10px]">vs</span>
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-semibold ${
-                              ourIsBlue
-                                ? "border-[#F43F5E]/35 bg-[#F43F5E]/12 text-[#FECDD3]"
-                                : "border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#E0F2FE]"
-                            }`}
-                          >
-                            <span
-                              className={`h-2 w-2 rounded-full shrink-0 ${
-                                ourIsBlue ? "bg-[#EF4444]" : "bg-[#3B82F6]"
-                              }`}
-                            />
-                            <span>
-                              <strong className="font-mono text-[10px] mr-1">
-                                {oppTag} ({oppSideWord}):
-                              </strong>
-                              {inspectedGameBp.oppIdentity.label}
-                            </span>
-                          </span>
-                        </span>
-                      </div>
-                    );
-                  })()}
-
-                  <div className="space-y-1">
-                    <p className="text-[12px] font-semibold text-white leading-snug">
-                      {inspectedGameBp.winCondHeadline}
-                    </p>
-                    <p className="text-[11px] text-[#CBD5E1] leading-snug">
-                      {inspectedGameBp.clashPlan}
-                    </p>
-                  </div>
-
-                  {/* Compact 5-Axis + Synergy + Combat Snapshot */}
-                  {inspectedGameBp.fiveAxis.ready && (
-                    <div className="space-y-1.5 pt-1 border-t border-white/[0.07]">
-                      <div className="flex items-center justify-between gap-2 font-mono text-[9px] text-[#94A3B8]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 font-semibold text-[#6EE7B7]">
-                            <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-                            Left: {ourTag} ({inspectedGameBp.ourMapSide === "blue" ? "Blue" : "Red"})
-                          </span>
-                          <span className="text-[#64748B]">vs</span>
-                          <span className="inline-flex items-center gap-1 font-semibold text-[#FDA4AF]">
-                            <span className="h-1.5 w-1.5 rounded-full bg-[#F43F5E]" />
-                            Right: {oppTag} ({inspectedGameBp.ourMapSide === "blue" ? "Red" : "Blue"})
-                          </span>
-                        </span>
-                        <span className="text-[8.5px] uppercase tracking-wide text-[#64748B]">
-                          0–10 Scale
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 font-mono text-[9.5px] tabular-nums">
-                        {inspectedGameBp.fiveAxis.axes.map((ax) => (
-                          <div
-                            key={ax.key}
-                            className="rounded-lg border border-white/[0.07] bg-white/[0.025] px-1.5 py-1 text-center"
-                          >
-                            <div className="truncate text-[8.5px] uppercase text-[#94A3B8]">
-                              {ax.key === "prio"
-                                ? "Prio"
-                                : ax.key === "frontline"
-                                  ? "Front"
-                                  : ax.key === "engage"
-                                    ? "Engage"
-                                    : ax.key === "range"
-                                      ? "Range"
-                                      : "Scale"}
-                            </div>
-                            <div className="mt-0.5 font-bold">
-                              <span
-                                className={
-                                  ax.winner === "ours"
-                                    ? "text-[#6EE7B7]"
-                                    : ax.winner === "opp"
-                                      ? "text-[#94A3B8]"
-                                      : "text-white"
-                                }
-                              >
-                                {ax.ourScore.toFixed(1)}
-                              </span>
-                              <span className="text-[#64748B] mx-0.5 text-[8px]">vs</span>
-                              <span
-                                className={
-                                  ax.winner === "opp" ? "text-[#FDA4AF]" : "text-[#94A3B8]"
-                                }
-                              >
-                                {ax.oppScore.toFixed(1)}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] tabular-nums">
-                        {inspectedGameBp.fiveAxis.synergyAudit?.ready && (
-                          <span className="rounded bg-[#10B981]/14 border border-[#10B981]/30 px-1.5 py-0.5 text-[#6EE7B7]">
-                            5v5 Syn {inspectedGameBp.fiveAxis.synergyAudit.ours.score.toFixed(1)} vs{" "}
-                            {inspectedGameBp.fiveAxis.synergyAudit.opp.score.toFixed(1)}
-                          </span>
-                        )}
-                        {inspectedGameBp.fiveAxis.combatMatrix && (
-                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[#CBD5E1]">
-                            Peel {inspectedGameBp.fiveAxis.combatMatrix.ourPeel.toFixed(1)} vs{" "}
-                            {inspectedGameBp.fiveAxis.combatMatrix.oppPeel.toFixed(1)}
-                          </span>
-                        )}
-                        {inspectedGameBp.fiveAxis.executionDifficulty.ours === "high" && (
-                          <span
-                            title="Tight execution margin — low peel/frontline or high-mechanic carry requirement"
-                            className="rounded border border-amber-400/35 bg-amber-500/12 px-1.5 py-0.5 text-amber-200"
-                          >
-                            High Execution
-                          </span>
-                        )}
-                      </div>
-
-                      {inspectedGameBp.fiveAxis.synergyAudit?.ours.highlights &&
-                        inspectedGameBp.fiveAxis.synergyAudit.ours.highlights.length > 0 && (() => {
-                          // Deduplicate overlapping synergy chips (e.g. "Ball Delivery: J4 + Orianna" vs "5v5 Wombo: J4 → Orianna")
-                          const rawHl = inspectedGameBp.fiveAxis.synergyAudit!.ours.highlights;
-                          const seenPairs = new Set<string>();
-                          const deduped: string[] = [];
-                          for (const hl of rawHl) {
-                            const normPair = hl
-                              .replace(/^[^:]+:\s*/i, "")
-                              .replace(/\s*(?:→|\+|enables\s+\w+\s+\w+)\s*/gi, "|")
-                              .toLowerCase()
-                              .split("|")
-                              .map((s) => s.trim())
-                              .filter(Boolean)
-                              .sort()
-                              .join("|");
-                            const isGenericDive = /enables team dive/i.test(hl) && rawHl.some((o) => o !== hl && /5v5 Wombo:/i.test(o));
-                            if (isGenericDive) continue;
-                            if (normPair && seenPairs.has(normPair)) continue;
-                            if (normPair) seenPairs.add(normPair);
-                            deduped.push(hl);
-                          }
-                          return (
-                            <div className="flex flex-wrap gap-1 pt-0.5">
-                              {deduped.slice(0, 3).map((hl) => (
-                                <span
-                                  key={hl}
-                                  className="rounded-md border border-[#38BDF8]/25 bg-[#38BDF8]/[0.08] px-1.5 py-0.5 text-[10px] text-[#BAE6FD]"
-                                >
-                                  ✦ {hl}
-                                </span>
-                              ))}
-                            </div>
-                          );
-                        })()}
-                    </div>
-                  )}
-                </div>
-
-                {/* Col 3 (3 cols): Enemy Threat Watch & Plan-B Ban Contingency */}
-                <div className="lg:col-span-3 rounded-xl border border-white/[0.08] bg-black/30 p-3 flex flex-col justify-between gap-2.5">
-                  <div className="space-y-2.5">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
-                      <ShieldAlert className="h-3 w-3 text-amber-300" />
-                      <span>Enemy Watch &amp; Plan B</span>
-                    </span>
-
-                    {inspectedGameBp.enemyTopThreat && (
-                      <div className="rounded-lg border border-[#F43F5E]/25 bg-[#F43F5E]/[0.06] p-2 space-y-1">
-                        <div className="font-mono text-[9px] font-bold uppercase text-[#FDA4AF]">
-                          Key {oppTeam.team_name} Threat
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <ChampAvatar
-                            name={inspectedGameBp.enemyTopThreat.champion}
-                            ddKey={model.champions[inspectedGameBp.enemyTopThreat.champion]?.dd_key}
-                            size="xs"
-                            className="!h-6 !w-6"
-                          />
-                          <div className="min-w-0">
-                            <div className="truncate text-[11.5px] font-bold text-white leading-tight">
-                              {inspectedGameBp.enemyTopThreat.champion}
-                            </div>
-                            <div className="font-mono text-[9.5px] text-[#CBD5E1] leading-snug">
-                              {inspectedGameBp.enemyTopThreat.playerName} ({roleLabel(inspectedGameBp.enemyTopThreat.role, locale)})
-                              {inspectedGameBp.enemyTopThreat.games > 0
-                                ? ` · ${inspectedGameBp.enemyTopThreat.games} ${inspectedGameBp.enemyTopThreat.games === 1 ? "game" : "games"} (${inspectedGameBp.enemyTopThreat.wrPct}%)`
-                                : " · Meta"}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {inspectedGameBp.contingencyPivot ? (
-                      <div className="rounded-lg border border-amber-400/35 bg-amber-500/[0.08] p-2 space-y-1.5">
-                        <div className="font-mono text-[9px] font-bold uppercase text-amber-300">
-                          If {inspectedGameBp.contingencyPivot.threatenedChamp} Banned / Stolen
-                        </div>
-                        <p className="text-[10px] text-[#E2E8F0] leading-snug">
-                          {inspectedGameBp.contingencyPivot.reason}
-                        </p>
-                        <div className="flex items-center gap-1.5 pt-0.5">
-                          <ChampAvatar
-                            name={inspectedGameBp.contingencyPivot.backupChamp}
-                            ddKey={model.champions[inspectedGameBp.contingencyPivot.backupChamp]?.dd_key}
-                            size="xs"
-                            className="!h-5 !w-5"
-                          />
-                          <div className="min-w-0">
-                            <div className="truncate text-[11px] font-bold text-[#6EE7B7] leading-tight">
-                              Pivot → {inspectedGameBp.contingencyPivot.backupChamp}
-                            </div>
-                            <div className="text-[9.5px] text-[#CBD5E1] leading-snug">
-                              {inspectedGameBp.contingencyPivot.backupReason}
-                            </div>
-                          </div>
-                        </div>
-                        {inspectedGameBp.contingencyPivot.pairedSwap && (
-                          <div className="flex items-center gap-1.5 pt-1 border-t border-amber-400/20">
-                            <ChampAvatar
-                              name={inspectedGameBp.contingencyPivot.pairedSwap.toChamp}
-                              ddKey={model.champions[inspectedGameBp.contingencyPivot.pairedSwap.toChamp]?.dd_key}
-                              size="xs"
-                              className="!h-5 !w-5"
-                            />
-                            <div className="min-w-0">
-                              <div className="truncate text-[10.5px] font-bold text-[#7DD3FC] leading-tight">
-                                + Rebalance {roleLabel(inspectedGameBp.contingencyPivot.pairedSwap.role, locale)} →{" "}
-                                {inspectedGameBp.contingencyPivot.pairedSwap.toChamp}
-                              </div>
-                              <div className="text-[9.5px] text-[#CBD5E1] leading-snug">
-                                {inspectedGameBp.contingencyPivot.pairedSwap.reason}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const pv = inspectedGameBp.contingencyPivot!;
-                            if (pv.pairedSwap) {
-                              applyPackageToGame(
-                                safeInspectedIdx,
-                                {
-                                  [pv.role]: pv.backupChamp,
-                                  [pv.pairedSwap.role]: pv.pairedSwap.toChamp,
-                                },
-                                `${roleLabel(pv.role, locale)} → ${pv.backupChamp} + ${roleLabel(pv.pairedSwap.role, locale)} → ${pv.pairedSwap.toChamp}`
-                              );
-                            } else {
-                              setCellChamp(safeInspectedIdx, "our", pv.role, pv.backupChamp);
-                            }
-                          }}
-                          className="tactical-btn w-full inline-flex items-center justify-center gap-1 rounded-lg bg-amber-400/20 border border-amber-300/45 px-2 py-1 font-mono text-[10px] font-bold text-amber-100 hover:bg-amber-400/35 cursor-pointer"
-                        >
-                          <span>
-                            {inspectedGameBp.contingencyPivot.pairedSwap
-                              ? `Swap ${roleLabel(inspectedGameBp.contingencyPivot.role, locale)} → ${inspectedGameBp.contingencyPivot.backupChamp} + ${roleLabel(inspectedGameBp.contingencyPivot.pairedSwap.role, locale)} → ${inspectedGameBp.contingencyPivot.pairedSwap.toChamp}`
-                              : `Swap ${roleLabel(inspectedGameBp.contingencyPivot.role, locale)} → ${inspectedGameBp.contingencyPivot.backupChamp}`}
-                          </span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="rounded-lg border border-[#10B981]/30 bg-[#10B981]/[0.07] p-2 text-[10.5px] text-[#6EE7B7]">
-                        Low ban-conflict risk — none of our planned Game {inspectedGameBp.gameNumber} picks sit in{" "}
-                        {possessive(oppTeam.team_name)} top Phase-1 ban sheet.
-                      </div>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleLaunchGame(inspectedGameBp.gameNumber)}
-                    className="tactical-btn w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#38BDF8]/45 bg-[#38BDF8]/16 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#38BDF8] hover:text-[#05070B] cursor-pointer"
-                  >
-                    <Play className="h-3 w-3 fill-current" />
-                    <span>Launch Game {inspectedGameBp.gameNumber} Live</span>
-                  </button>
-                </div>
-              </div>
-            </section>
+            <SeriesDeepDiveCard
+              isBo1={isBo1}
+              isBo3={isBo3}
+              formatTag={formatTag}
+              ourTeam={ourTeam}
+              oppTeam={oppTeam}
+              ourTag={ourTag}
+              oppTag={oppTag}
+              seriesBlueprint={seriesBlueprint}
+              inspectedGameBp={inspectedGameBp}
+              safeInspectedIdx={safeInspectedIdx}
+              scorelinePcts={scorelinePcts}
+              onSelectGameIdx={setInspectedGameIdx}
+              onApplyPackageToGame={applyPackageToGame}
+              onSetCellChamp={setCellChamp}
+              onLaunchGame={handleLaunchGame}
+              model={model}
+              locale={locale}
+            />
           )}
-
-          {/* Paket 2 + Package C: 2,000-Series Pool Erosion (G1->G5) + Weekly 4-Champ Scrim Rx */}
           {bo5View === "sim" && (
-          <div
-            className="bento-card rounded-[28px] p-6 space-y-5"
-            data-testid="bo5-monte-carlo-scrim-section"
-            data-mc-runtime={mcWorkerActive ? "worker" : "sync"}
-          >
-            {/* Part A: Monte Carlo Pool Erosion Curve (G1 -> G5) + Dynamic Elo Reach Probs */}
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <Activity className="h-4 w-4 text-[#38BDF8]" />
-                    <h2 className="font-display text-[17px] font-bold text-white">
-                      Series Pool Erosion (G1 → G{numGames})
-                    </h2>
-                    <span
-                      title="Deterministic Mulberry32 Monte Carlo Web Worker engine"
-                      className="rounded-full border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7DD3FC] tabular-nums"
-                    >
-                      {monteCarloErosion.simulations.toLocaleString("en-US")} Series · {mcWorkerActive ? "Live Worker" : "Seeded"}
-                    </span>
-                  </div>
-                  <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-                    Simulates 2,000 Hard Fearless {formatTag} series to forecast {possessive(ourTeam.team_name)} remaining 3+ game played champions (all WR; median + 10th–90th percentile band) and Thin-Pick Risk (forced onto &lt;5 pro-game picks).
-                  </p>
-                </div>
+            <div
+              className="bento-card rounded-[28px] p-6 space-y-5"
+              data-testid="bo5-monte-carlo-scrim-section"
+              data-mc-runtime={mcWorkerActive ? "worker" : "sync"}
+            >
+              <PoolErosionView
+                isBo3={isBo3}
+                numGames={numGames}
+                formatTag={formatTag}
+                ourTeam={ourTeam}
+                monteCarloErosion={monteCarloErosion}
+                mcWorkerActive={mcWorkerActive}
+                seriesBlueprint={seriesBlueprint}
+                deepSeriesComparison={deepSeriesComparison}
+                onOpenPlayerPool={onOpenPlayerPool}
+                locale={locale}
+              />
 
-                {/* Dynamic Series Reach Probs */}
-                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
-                  {isBo3 ? (
-                    <>
-                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
-                        Reach G3 <strong className="text-[#7DD3FC]">{((seriesBlueprint.outcomeProbs.reachProbs[2] ?? 0.5) * 100).toFixed(1)}%</strong>
-                      </span>
-                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
-                        Bo3 Win <strong className="text-[#6EE7B7]">{(seriesBlueprint.outcomeProbs.seriesWinProb * 100).toFixed(1)}%</strong>
-                      </span>
-                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#94A3B8]">
-                        Avg <strong className="text-white">{seriesBlueprint.outcomeProbs.expectedGames.toFixed(1)} games</strong>
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
-                        Reach G4 <strong className="text-white">{((seriesBlueprint.outcomeProbs.reachProbs[3] ?? monteCarloErosion.reach.reachProbs[3]) * 100).toFixed(1)}%</strong>
-                      </span>
-                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#CBD5E1]">
-                        Reach G5 <strong className="text-[#7DD3FC]">{((seriesBlueprint.outcomeProbs.reachProbs[4] ?? monteCarloErosion.reach.reachProbs[4]) * 100).toFixed(1)}%</strong>
-                      </span>
-                      <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[#94A3B8]">
-                        E[G] <strong className="text-white">{seriesBlueprint.outcomeProbs.expectedGames.toFixed(2)}</strong>
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Clean SVG Curve: Total Team Remaining Comfort (Median + P10-P90 Shaded Band) */}
-              {(() => {
-                const visibleGames = isBo3
-                  ? monteCarloErosion.games.slice(0, 3)
-                  : monteCarloErosion.games;
-                const W = 620;
-                const H = 172;
-                const padL = 38;
-                const padR = 26;
-                const padT = 18;
-                const padB = 34;
-                const plotW = W - padL - padR;
-                const plotH = H - padT - padB;
-                const maxVal = Math.max(
-                  10,
-                  ...visibleGames.map((g) => g.totalComfortP90)
-                );
-                const xDenom = Math.max(1, visibleGames.length - 1);
-                const xFor = (i: number) => padL + (i / xDenom) * plotW;
-                const yFor = (v: number) => padT + plotH - (v / maxVal) * plotH;
-
-                const medPts = visibleGames.map((g, i) => `${xFor(i).toFixed(1)},${yFor(g.totalComfortMedian).toFixed(1)}`);
-                const upperPts = visibleGames.map((g, i) => `${xFor(i).toFixed(1)},${yFor(g.totalComfortP90).toFixed(1)}`);
-                const lowerPts = [...visibleGames]
-                  .reverse()
-                  .map((g, revIdx) => {
-                    const i = xDenom - revIdx;
-                    return `${xFor(i).toFixed(1)},${yFor(g.totalComfortP10).toFixed(1)}`;
-                  });
-                const bandPolygon = [...upperPts, ...lowerPts].join(" ");
-                const yTicks = [0, Math.round(maxVal / 2), maxVal];
-
-                return (
-                  <div className="obsidian-stage rounded-2xl border border-white/[0.08] !bg-[#080C14] p-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2 font-mono text-[10.5px]">
-                      <span className="text-[#94A3B8]">
-                        {ourTeam.team_name} Total Surviving Comfort Pool (5 Roles Combined)
-                      </span>
-                      <div className="flex items-center gap-3 text-[10px] text-[#94A3B8]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className="inline-block h-2 w-4 rounded-sm bg-[#38BDF8]/25 border border-[#38BDF8]/50" />
-                          <span>P10–P90 Band</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className="inline-block h-0.5 w-4 bg-[#38BDF8]" />
-                          <span className="text-[#E2E8F0]">Median</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    <svg
-                      viewBox={`0 0 ${W} ${H}`}
-                      role="img"
-                      aria-label={`${ourTeam.team_name} Monte Carlo Pool Erosion G1 to G${numGames} curve`}
-                      className="w-full h-auto max-h-[190px] overflow-visible"
-                      data-testid="bo5-erosion-svg"
-                    >
-                      {yTicks.map((tv) => {
-                        const y = yFor(tv);
-                        return (
-                          <g key={`yt-${tv}`}>
-                            <line
-                              x1={padL}
-                              x2={W - padR}
-                              y1={y}
-                              y2={y}
-                              stroke="rgba(148,163,184,0.16)"
-                              strokeDasharray="3 3"
-                            />
-                            <text
-                              x={padL - 8}
-                              y={y + 3.5}
-                              textAnchor="end"
-                              fill="#94A3B8"
-                              fontSize="10"
-                              fontFamily="monospace"
-                            >
-                              {tv}
-                            </text>
-                          </g>
-                        );
-                      })}
-
-                      <polygon
-                        points={bandPolygon}
-                        fill="rgba(56,189,248,0.16)"
-                        stroke="rgba(56,189,248,0.35)"
-                        strokeWidth="1"
-                      />
-                      <polyline
-                        fill="none"
-                        stroke="#38BDF8"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        points={medPts.join(" ")}
-                      />
-
-                      {visibleGames.map((g, i) => {
-                        const cx = xFor(i);
-                        const cy = yFor(g.totalComfortMedian);
-                        // Unified post-draft series reach probabilities across BOTH header pills and SVG x-axis
-                        const reachVal = seriesBlueprint.outcomeProbs.reachProbs[i] ?? g.reachProb;
-                        const reachPct = Math.round(reachVal * 100);
-                        return (
-                          <g key={`pt-${g.gameNumber}`}>
-                            <circle cx={cx} cy={cy} r="4.5" fill="#0E1014" stroke="#38BDF8" strokeWidth="2.2" />
-                            <text
-                              x={cx}
-                              y={cy - 10}
-                              textAnchor="middle"
-                              fill="#F8FAFC"
-                              fontSize="11"
-                              fontWeight="700"
-                              fontFamily="monospace"
-                            >
-                              {g.totalComfortMedian}
-                            </text>
-                            <text
-                              x={cx}
-                              y={H - 16}
-                              textAnchor="middle"
-                              fill="#E2E8F0"
-                              fontSize="10.5"
-                              fontWeight="700"
-                              fontFamily="monospace"
-                            >
-                              G{g.gameNumber}
-                            </text>
-                            <text
-                              x={cx}
-                              y={H - 4}
-                              textAnchor="middle"
-                              fill="#64748B"
-                              fontSize="9"
-                              fontFamily="monospace"
-                            >
-                              {reachPct}% reach
-                            </text>
-                          </g>
-                        );
-                      })}
-                    </svg>
-                  </div>
-                );
-              })()}
-
-              {/* Per-Role Late-Series Thin-Pick Risk (<5 games) Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono tabular-nums">
-                {ROLES.map((r) => {
-                  const g1 = monteCarloErosion.games[0].byRole[r];
-                  const endGameIdx = isBo3 ? 2 : 4;
-                  const gEnd = monteCarloErosion.games[endGameIdx].byRole[r];
-                  const lateRisk = isBo3
-                    ? gEnd.thinPickRiskPct
-                    : monteCarloErosion.g45ByRoleThinPickRiskPct[r];
-                  const highRisk = lateRisk >= 55;
-                  const medRisk = lateRisk >= 30 && lateRisk < 55;
-                  return (
-                    <div
-                      key={`mc-role-${r}`}
-                      className={`rounded-xl border p-2.5 space-y-1 ${
-                        highRisk
-                          ? "border-[#F43F5E]/40 bg-[#F43F5E]/[0.08]"
-                          : medRisk
-                            ? "border-amber-400/35 bg-amber-500/[0.06]"
-                            : "border-white/[0.08] bg-white/[0.03]"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-[10px]">
-                        <span className="uppercase font-bold text-[#38BDF8]">{roleLabel(r, locale)}</span>
-                        <span
-                          className={`font-bold ${
-                            highRisk ? "text-[#FB7185]" : medRisk ? "text-amber-300" : "text-[#34D399]"
-                          }`}
-                        >
-                          {lateRisk.toFixed(0)}% &lt;5 games
-                        </span>
-                      </div>
-                      <div className="truncate font-sans text-[12px] font-bold text-white">
-                        {g1.playerName}
-                      </div>
-                      <div className="text-[10px] text-[#94A3B8]">
-                        G1 {g1.median} → G{numGames} {gEnd.median}{" "}
-                        <span className="text-[#64748B]">({gEnd.p10}–{gEnd.p90})</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              {/* Part A-2: Deep-Series Hard Fearless Reality Check (G1–2 vs Fearless G3–5) */}
-              <div
-                data-testid="bo5-deep-series-decay"
-                className="rounded-2xl border border-white/[0.08] bg-black/25 p-3.5 space-y-2.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Flame className="h-3.5 w-3.5 text-[#F59E0B] shrink-0" />
-                    <h3 className="font-display text-[13.5px] font-bold text-white">
-                      {isBo3
-                        ? "Late-Series Reality Check (G1–2 → Fearless G3+)"
-                        : "Deep-Series Reality Check (G1–2 → Fearless G3–5)"}
-                    </h3>
-                  </div>
-                  <span className="font-mono text-[10px] text-[#94A3B8]">
-                    Verified GRID Game-Number Splits
-                  </span>
-                </div>
-                <p className="text-[11.5px] text-[#CBD5E1] leading-snug">
-                  {deepSeriesComparison.summaryLine}
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 font-mono tabular-nums">
-                  {(
-                    [
-                      { side: "ours" as const, data: deepSeriesComparison.ours, accent: "text-[#7DD3FC]" },
-                      { side: "opp" as const, data: deepSeriesComparison.opp, accent: "text-[#FDA4AF]" },
-                    ] as const
-                  ).map(({ side, data, accent }) => {
-                    const fmtGd = (v: number | null) =>
-                      v === null ? "—" : `${v >= 0 ? "+" : ""}${v}g`;
-                    const verdictBadgeCls =
-                      data.verdict === "surges"
-                        ? "border-[#10B981]/40 bg-[#10B981]/16 text-[#6EE7B7]"
-                        : data.verdict === "decays"
-                          ? "border-[#F43F5E]/40 bg-[#F43F5E]/16 text-[#FDA4AF]"
-                          : data.verdict === "steady"
-                            ? "border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#7DD3FC]"
-                            : "border-white/15 bg-white/[0.05] text-[#94A3B8]";
-                    return (
-                      <div
-                        key={`decay-${side}`}
-                        className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-2.5 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={`font-sans text-[12px] font-bold truncate ${accent}`}>
-                            {data.teamName}
-                          </span>
-                          <span
-                            className={`shrink-0 rounded-full border px-2 py-px text-[9.5px] font-bold ${verdictBadgeCls}`}
-                          >
-                            {data.verdictLabel}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-[#E2E8F0]">
-                          <span>
-                            <span className="text-[#94A3B8]">G1–2:</span>{" "}
-                            <strong>{data.g12WrPct !== null ? `${data.g12WrPct}%` : "—"}</strong>{" "}
-                            <span className="text-[#94A3B8]">
-                              ({data.g12Wins}–{data.g12Games - data.g12Wins}) · {fmtGd(data.g12AvgGd14)}
-                            </span>
-                          </span>
-                          <span className="text-[#64748B]">→</span>
-                          <span>
-                            <span className="text-[#94A3B8]">{isBo3 ? "G3:" : "G3–5:"}</span>{" "}
-                            <strong>{data.g35WrPct !== null ? `${data.g35WrPct}%` : "—"}</strong>{" "}
-                            <span className="text-[#94A3B8]">
-                              ({data.g35Wins}–{data.g35Games - data.g35Wins}) · {fmtGd(data.g35AvgGd14)}
-                            </span>
-                          </span>
-                        </div>
-                        {(data.wrDeltaPp !== null || data.gd14Delta !== null) && (
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                            {data.wrDeltaPp !== null && (
-                              <span
-                                className={`rounded px-1.5 py-px font-bold ${
-                                  data.wrDeltaPp >= 5
-                                    ? "bg-[#10B981]/18 text-[#6EE7B7]"
-                                    : data.wrDeltaPp <= -5
-                                      ? "bg-[#F43F5E]/18 text-[#FDA4AF]"
-                                      : "bg-white/[0.06] text-[#CBD5E1]"
-                                }`}
-                              >
-                                {data.wrDeltaPp >= 0 ? "+" : ""}
-                                {data.wrDeltaPp}
-                                <Pp /> WR
-                              </span>
-                            )}
-                            {data.gd14Delta !== null && (
-                              <span
-                                className={`rounded px-1.5 py-px font-bold ${
-                                  data.gd14Delta >= 200
-                                    ? "bg-[#10B981]/18 text-[#6EE7B7]"
-                                    : data.gd14Delta <= -200
-                                      ? "bg-[#F43F5E]/18 text-[#FDA4AF]"
-                                      : "bg-white/[0.06] text-[#CBD5E1]"
-                                }`}
-                              >
-                                {data.gd14Delta >= 0 ? "+" : ""}
-                                {data.gd14Delta}g @14m
-                              </span>
-                            )}
-                            {data.g12TopArchetype && data.g35TopArchetype && (
-                              <span className="text-[#94A3B8] font-sans text-[10px]">
-                                Style: {data.g12TopArchetype} → {data.g35TopArchetype}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        {data.regimeDna && (
-                          <div className="text-[9.5px] text-[#94A3B8] border-t border-white/[0.06] pt-1">
-                            Active Regime G3+ (n={data.regimeDna.games} {data.regimeDna.games === 1 ? "game" : "games"}):{" "}
-                            {data.regimeDna.comfortRetentionPct !== null
-                              ? `Comfort retained ${data.regimeDna.comfortRetentionPct}%`
-                              : ""}
-                            {data.regimeDna.comfortRetentionPct !== null &&
-                            data.regimeDna.archetypePivotPct !== null
-                              ? " · "
-                              : ""}
-                            {data.regimeDna.archetypePivotPct !== null
-                              ? `Archetype pivot ${data.regimeDna.archetypePivotPct}%`
-                              : ""}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              <PracticeOptimizerView
+                isBo3={isBo3}
+                format={format}
+                ourTeam={ourTeam}
+                oppTeam={oppTeam}
+                scrimPrescription={scrimPrescription}
+                monteCarloErosion={monteCarloErosion}
+                seriesBlueprint={seriesBlueprint}
+                practiceAdditions={practiceAdditions}
+                vetoedPracticeKeys={skippedPracticeKeys}
+                onAddPracticeChamps={onAddPracticeChamps}
+                onRemovePracticeChamp={onRemovePracticeChamp}
+                onClearPracticeChamps={onClearPracticeChamps}
+                onVetoPracticeChamp={handleVetoPractice}
+                onClearVetoedPractice={handleClearVetoes}
+                onOpenPastePools={() => setPastePoolsOpen(true)}
+                onOpenPlayerPool={onOpenPlayerPool}
+                showLeagueRadar={practiceMode}
+                teamsIndex={teamsIndex}
+                onSelectOpponentAndPlan={onSelectOpponentAndPlan}
+                onSelectOpponentOnly={onSelectOppTeam}
+                model={model}
+                locale={locale}
+              />
             </div>
-
-            {/* Part B: Weekly 4-Champion Pro-Synergy Scrim Prescription */}
-            <div className="border-t border-white/[0.08] pt-5 space-y-3.5" data-testid="bo5-scrim-prescription">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <Target className="h-4 w-4 text-[#34D399]" />
-                    <h3 className="font-display text-[16px] font-bold text-white">
-                      Weekly 4-Champion Scrim Prescription
-                    </h3>
-                  </div>
-                  <p className="text-[12px] text-[#94A3B8] max-w-[68ch]">
-                    4 strictly role-legal (&ge;25% lane share), under-5 game pro-meta champions paired with verified teammate pro synergies that cut {possessive(ourTeam.team_name)} {isBo3 ? "Game 3 Decider" : "Game 4–5"} Thin-Pick Risk the most.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex items-center gap-2 rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-3 py-1.5 font-mono text-[11px] tabular-nums">
-                    <span className="text-[#94A3B8]">{isBo3 ? "G3" : "G4–5"} Thin-Pick Risk:</span>
-                    <span className="text-[#CBD5E1]">{scrimPrescription.baselineTeamG45RiskPct.toFixed(1)}%</span>
-                    <span className="text-[#64748B]">→</span>
-                    <strong className="text-[#34D399]">{scrimPrescription.projectedTeamG45RiskPct.toFixed(1)}%</strong>
-                    <span className="rounded bg-[#10B981]/25 px-1.5 py-0.5 font-bold text-[#6EE7B7]">
-                      −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}
-                      <Pp />
-                    </span>
-                  </div>
-
-                  {onAddPracticeChamps && (
-                    <button
-                      type="button"
-                      data-testid="open-paste-pools-btn"
-                      onClick={() => setPastePoolsOpen(true)}
-                      className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-[11.5px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer"
-                    >
-                      <ClipboardPaste className="h-3.5 w-3.5" />
-                      <span>Paste Pools</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    data-testid="copy-scrim-plan-btn"
-                    onClick={async () => {
-                      const md = formatScrimPrescriptionMarkdown({
-                        ourTeamName: ourTeam.team_name,
-                        oppTeamName: oppTeam.team_name,
-                        prescription: scrimPrescription,
-                        reach: monteCarloErosion.reach,
-                        outcomeProbs: seriesBlueprint.outcomeProbs,
-                        format,
-                        locale,
-                      });
-                      try {
-                        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-                          await navigator.clipboard.writeText(md);
-                        } else {
-                          const ta = document.createElement("textarea");
-                          ta.value = md;
-                          ta.setAttribute("readonly", "");
-                          ta.style.position = "fixed";
-                          ta.style.opacity = "0";
-                          document.body.appendChild(ta);
-                          ta.select();
-                          document.execCommand("copy");
-                          document.body.removeChild(ta);
-                        }
-                        setCopiedScrimPlan(true);
-                        window.setTimeout(() => setCopiedScrimPlan(false), 2200);
-                        toast.success("Copied Weekly 4-Champion Scrim Plan (Markdown) for team chat", {
-                          id: "copy-scrim-plan",
-                          duration: 2200,
-                        });
-                      } catch {
-                        toast.error("Clipboard blocked by browser — copy from Export CSV instead.");
-                      }
-                    }}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-3 py-1.5 text-[11.5px] font-semibold text-[#BAE6FD] hover:bg-[#38BDF8]/22 hover:text-white cursor-pointer"
-                  >
-                    {copiedScrimPlan ? (
-                      <Check className="h-3.5 w-3.5 text-[#34D399]" />
-                    ) : (
-                      <ClipboardCopy className="h-3.5 w-3.5" />
-                    )}
-                    <span>{copiedScrimPlan ? "Copied Plan" : "Copy Scrim Plan"}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Active Coach Practice Pool Additions & Skipped Champions Strip */}
-              {(practiceAdditions.length > 0 || skippedPracticeKeys.length > 0) && (
-                <div
-                  data-testid="practice-active-adds-strip"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-[11.5px]"
-                >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#047857]">
-                      Live Practice Pool ({practiceAdditions.length}):
-                    </span>
-                    {practiceAdditions.map((pa) => (
-                      <span
-                        key={`pa-${pa.role}-${pa.champion}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0B0F17]"
-                      >
-                        <ChampAvatar
-                          name={pa.champion}
-                          ddKey={model.champions[pa.champion]?.dd_key}
-                          size="xs"
-                          className="!h-4 !w-4"
-                        />
-                        <span>{pa.champion}</span>
-                        <span className="font-mono text-[9.5px] text-[#0284C7]">
-                          {roleLabel(pa.role, locale)}
-                        </span>
-                        {onRemovePracticeChamp && (
-                          <button
-                            type="button"
-                            aria-label={`Remove ${pa.champion} from practice pool`}
-                            onClick={() => onRemovePracticeChamp(pa.role, pa.champion)}
-                            className="ml-0.5 rounded p-0.5 text-[#667085] hover:text-[#E11D48] cursor-pointer"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        )}
-                      </span>
-                    ))}
-                    {skippedPracticeKeys.length > 0 && (
-                      <span className="font-mono text-[10px] font-semibold text-[#B45309]">
-                        · {skippedPracticeKeys.length} skipped (&ldquo;Won&apos;t play&rdquo;)
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClearPracticeChamps?.();
-                      setSkippedPracticeKeys([]);
-                    }}
-                    className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-white px-2 py-1 font-mono text-[10px] font-bold text-[#047857] hover:bg-[#D1FAE5] cursor-pointer"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>Reset</span>
-                  </button>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {scrimPrescription.items.map((item) => (
-                  <div
-                    key={`scrim-rx-${item.role}-${item.champion}`}
-                    className="rounded-2xl border border-white/[0.09] bg-white/[0.03] p-3.5 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <ChampAvatar
-                          name={item.champion}
-                          ddKey={model.champions[item.champion]?.dd_key}
-                          size="sm"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-[10px] font-bold uppercase text-[#38BDF8]">
-                              #{item.rank} {roleLabel(item.role, locale)}
-                            </span>
-                            <span className="truncate text-[11.5px] font-medium text-[#CBD5E1]">
-                              {item.playerName}
-                            </span>
-                          </div>
-                          <div className="truncate text-[14.5px] font-bold text-white leading-tight">
-                            {item.champion}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="text-right font-mono tabular-nums shrink-0">
-                        <div
-                          title={`Reduces ${possessive(item.playerName)} individual ${roleLabel(item.role, locale)} thin-pick risk by ${item.riskReductionPp.toFixed(1)}pp (team avg −${item.teamRiskReductionPp.toFixed(1)}pp)`}
-                          className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/14 px-2 py-0.5 text-[11px] font-bold text-[#34D399]"
-                        >
-                          Role −{item.riskReductionPp.toFixed(1)}
-                          <Pp /> risk
-                        </div>
-                        <div className="mt-0.5 text-[9.5px] text-[#94A3B8]">
-                          {roleLabel(item.role, locale)} lane · {item.currentGames} {item.currentGames === 1 ? "game" : "games"} now · {item.patchPresencePct.toFixed(0)}% meta
-                        </div>
-                      </div>
-                    </div>
-
-                    {item.synergyPartner && (
-                      <div className="flex items-center justify-between gap-2 rounded-xl border border-[#38BDF8]/25 bg-[#38BDF8]/[0.07] px-2.5 py-1.5 text-[11px]">
-                        <span className="text-[#E0F2FE] truncate">
-                          Pro Synergy:{" "}
-                          <strong>
-                            {possessive(item.synergyPartner.teammateName)} {item.synergyPartner.partnerChampion}
-                          </strong>{" "}
-                          <span className="text-[#94A3B8]">
-                            ({item.synergyPartner.partnerGames} games {item.synergyPartner.partnerGames >= 3 ? "comfort" : "stage"})
-                          </span>
-                        </span>
-                        <span className="shrink-0 font-mono text-[10px] font-bold text-[#7DD3FC] tabular-nums">
-                          {item.synergyPartner.synergyGames} games · {item.synergyPartner.synergyLift.toFixed(1)}×
-                        </span>
-                      </div>
-                    )}
-
-                    <p className="text-[11.5px] leading-snug text-[#CBD5E1]">{item.rationale}</p>
-
-                    {onAddPracticeChamps && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
-                        <button
-                          type="button"
-                          data-testid={`practice-add-${item.role}-${item.champion.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-                          onClick={() => {
-                            onAddPracticeChamps([{ role: item.role, champion: item.champion }]);
-                            toast.success(
-                              `Added ${item.champion} to ${possessive(item.playerName)} practice pool — 2,000-series simulation & Live Draft updated.`,
-                              { id: `practice-add-${item.champion}`, duration: 2400 }
-                            );
-                          }}
-                          className="tactical-btn inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0369A1] cursor-pointer"
-                        >
-                          <Plus className="h-3 w-3" />
-                          <span>Add to {item.playerName}&apos;s Pool</span>
-                        </button>
-                        <button
-                          type="button"
-                          data-testid={`practice-skip-${item.role}-${item.champion.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-                          onClick={() => {
-                            const key = `${item.role}:${item.champion}`;
-                            setSkippedPracticeKeys((prev) =>
-                              prev.includes(key) ? prev : [...prev, key]
-                            );
-                            toast.info(
-                              `Skipped ${item.champion} for ${item.playerName} — promoted next best meta candidate.`,
-                              { id: `practice-skip-${item.champion}`, duration: 2000 }
-                            );
-                          }}
-                          className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2 py-1 text-[11px] font-semibold text-[#94A3B8] hover:border-[#E11D48]/40 hover:text-[#FB7185] cursor-pointer"
-                        >
-                          <X className="h-3 w-3" />
-                          <span>Won&apos;t play</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
           )}
-
           {/* Interactive 3-Ban Role Pinch Stress Test + Pool Cliffs (V7.1 Phase 2) */}
           {bo5View === "pinch" && (
           <>

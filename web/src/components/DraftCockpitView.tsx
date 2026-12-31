@@ -6,11 +6,13 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
+  ClipboardCopy,
   Compass,
   Crosshair,
   Flame,
   Layers,
   Plus,
+  Printer,
   RotateCcw,
   ShieldAlert,
   Sparkles,
@@ -20,8 +22,14 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
+import { LiveDraftCallPanel } from "./LiveDraftCallPanel";
+import { LiveDraftRosterColumn } from "./LiveDraftRosterColumn";
+import {
+  LiveDraftTimeline,
+  type CompletedSeriesGameSnapshot,
+} from "./LiveDraftTimeline";
+import { RiftMacroMap } from "./RiftMacroMap";
 import { ScrimIntelBar } from "./ScrimIntelBar";
-import { AiCallCard } from "./cockpit/AiCallCard";
 import {
   ChampionGrid,
   type GridSortMode,
@@ -29,7 +37,6 @@ import {
 } from "./cockpit/ChampionGrid";
 import { IntelTabs } from "./cockpit/IntelTabs";
 import { OpponentLockInCard } from "./cockpit/OpponentLockInCard";
-import { PickColumn } from "./cockpit/PickColumn";
 import { RolePriorityCard } from "./cockpit/RolePriorityCard";
 import { Scoreboard } from "./cockpit/Scoreboard";
 import { TacticalBoardRead } from "./cockpit/TacticalBoardRead";
@@ -129,6 +136,11 @@ export interface DraftCockpitViewProps {
   oppLineup: Record<Role, PlayerProfile>;
   onOpenTeamPicker?: (side: "our" | "opp") => void;
   onOpenFilmRoom?: (q: FilmRoomQuery) => void;
+  onOpenPlayerPool?: (side: "our" | "opp", role: Role) => void;
+  onPrintStageSheet?: () => void;
+  completedGames?: Record<number, CompletedSeriesGameSnapshot>;
+  inspectedGameNumber?: number | null;
+  onSelectGameTab?: (gameNum: number | null) => void;
   onSelectOurTeam: (id: string) => void;
   onSelectOppTeam: (id: string) => void;
   onSwapTeams: () => void;
@@ -225,6 +237,11 @@ export function DraftCockpitView({
   oppLineup,
   onOpenTeamPicker,
   onOpenFilmRoom,
+  onOpenPlayerPool,
+  onPrintStageSheet,
+  completedGames = {},
+  inspectedGameNumber = null,
+  onSelectGameTab,
   onSwapTeams,
   gameNumber,
   seriesFormat = "bo5",
@@ -326,6 +343,7 @@ export function DraftCockpitView({
     nonce: number;
     tab: "comp" | "win" | "ban";
   } | null>(null);
+  const [dockTab, setDockTab] = useState<"comp" | "macro" | "fearless" | "notes">("comp");
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [scrimPanelOpen, setScrimPanelOpen] = useState(false);
   const [scenarioBarOpen, setScenarioBarOpen] = useState(false);
@@ -2378,7 +2396,7 @@ export function DraftCockpitView({
   }, [schedule, ourTeam.team_id, oppTeam.team_id]);
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <h1 className="font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#94A3B8] leading-none">
           Live Draft Cockpit · <span className="text-[#E2E8F0]">{ourTeam.team_name} vs {oppTeam.team_name}</span> · Game {gameNumber}
@@ -3388,10 +3406,89 @@ export function DraftCockpitView({
         </div>
       )}
 
+      {/* ================= 1B. PER-GAME SERIES TABS + 20-SLOT VISUAL HORIZONTAL TIMELINE ================= */}
+      <LiveDraftTimeline
+        seriesFormat={seriesFormat}
+        activeGameNumber={gameNumber}
+        inspectedGameNumber={inspectedGameNumber}
+        completedGames={completedGames}
+        onSelectGameTab={(gn) => onSelectGameTab?.(gn)}
+        ourTeamId={ourTeam.team_id}
+        ourMapSide={
+          inspectedGameNumber !== null && completedGames[inspectedGameNumber]
+            ? completedGames[inspectedGameNumber].ourMapSide
+            : ourMapSide
+        }
+        ourIsFirstPick={
+          inspectedGameNumber !== null && completedGames[inspectedGameNumber]
+            ? completedGames[inspectedGameNumber].ourIsFirstPick
+            : ourIsFirstPick
+        }
+        schedule={
+          inspectedGameNumber !== null && completedGames[inspectedGameNumber]
+            ? build20TurnSchedule(
+                completedGames[inspectedGameNumber].ourIsFirstPick
+                  ? ourTeam.team_id
+                  : oppTeam.team_id,
+                completedGames[inspectedGameNumber].ourIsFirstPick
+                  ? oppTeam.team_id
+                  : ourTeam.team_id
+              )
+            : schedule
+        }
+        actions={
+          inspectedGameNumber !== null && completedGames[inspectedGameNumber]
+            ? completedGames[inspectedGameNumber].actions
+            : actions
+        }
+        activeIdx={activeIdx}
+        isDraftComplete={
+          inspectedGameNumber !== null && completedGames[inspectedGameNumber]
+            ? true
+            : isDraftComplete
+        }
+        onSelectSlot={setSelectedSlotIdx}
+        burnedCount={burnedFearless.length}
+        model={model}
+      />
+
       {/* ================= 2. 3-COLUMN DECISION-FIRST STAGE (PICKS + AI CALL + GRID + OPP PICKS) ================= */}
+      {(() => {
+        const inspectingPastSnap =
+          inspectedGameNumber !== null &&
+          inspectedGameNumber !== gameNumber &&
+          completedGames[inspectedGameNumber]
+            ? completedGames[inspectedGameNumber]
+            : null;
+        const displayActions = inspectingPastSnap ? inspectingPastSnap.actions : actions;
+        const displayMapSide = inspectingPastSnap ? inspectingPastSnap.ourMapSide : ourMapSide;
+        const displayOppMapSide: MapSide = displayMapSide === "blue" ? "red" : "blue";
+        const displayIsFp = inspectingPastSnap ? inspectingPastSnap.ourIsFirstPick : ourIsFirstPick;
+        const displaySchedule = inspectingPastSnap
+          ? build20TurnSchedule(
+              displayIsFp ? ourTeam.team_id : oppTeam.team_id,
+              displayIsFp ? oppTeam.team_id : ourTeam.team_id
+            )
+          : schedule;
+        const displayIndexed = displaySchedule.map((s, i) => ({ s, i }));
+        const dispOurBans = inspectingPastSnap
+          ? displayIndexed.filter((x) => x.s.teamId === ourTeam.team_id && x.s.type === "ban")
+          : ourSlotsBans;
+        const dispOurPicks = inspectingPastSnap
+          ? displayIndexed.filter((x) => x.s.teamId === ourTeam.team_id && x.s.type === "pick")
+          : ourSlotsPicks;
+        const dispOppBans = inspectingPastSnap
+          ? displayIndexed.filter((x) => x.s.teamId === oppTeam.team_id && x.s.type === "ban")
+          : oppSlotsBans;
+        const dispOppPicks = inspectingPastSnap
+          ? displayIndexed.filter((x) => x.s.teamId === oppTeam.team_id && x.s.type === "pick")
+          : oppSlotsPicks;
+        const currentBannedSet = new Set<string>([...ourBans, ...oppBans]);
+
+        return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 xl:gap-4 items-start">
         {/* LEFT 3 COLS: Our Picks + Bans */}
-        <PickColumn
+        <LiveDraftRosterColumn
           side="our"
           team={ourTeam}
           lineup={ourLineup}
@@ -3399,17 +3496,20 @@ export function DraftCockpitView({
           oppLineup={oppLineup}
           laneMatchups={laneMatchups}
           onOpenFilmRoom={onOpenFilmRoom}
-          mapSide={ourMapSide}
-          isFirstPick={ourIsFirstPick}
-          pickSlots={ourSlotsPicks}
-          banSlots={ourSlotsBans}
-          actions={actions}
+          onOpenPlayerPool={onOpenPlayerPool}
+          burnedSet={burnedSet}
+          bannedSet={currentBannedSet}
+          mapSide={displayMapSide}
+          isFirstPick={displayIsFp}
+          pickSlots={dispOurPicks}
+          banSlots={dispOurBans}
+          actions={displayActions}
           activeIdx={activeIdx}
-          isDraftComplete={isDraftComplete}
-          onSelectSlot={setSelectedSlotIdx}
-          onClearSlot={handleClearSlot}
-          onCycleFlexRole={(ch) => handleCycleFlexRole("our", ch)}
-          onSetFlexRole={(ch, role) => handleSetFlexRole("our", ch, role)}
+          isDraftComplete={Boolean(inspectingPastSnap) || isDraftComplete}
+          onSelectSlot={(idx) => !inspectingPastSnap && setSelectedSlotIdx(idx)}
+          onClearSlot={inspectingPastSnap ? undefined : handleClearSlot}
+          onCycleFlexRole={inspectingPastSnap ? undefined : (ch) => handleCycleFlexRole("our", ch)}
+          onSetFlexRole={inspectingPastSnap ? undefined : (ch, role) => handleSetFlexRole("our", ch, role)}
           resolvedPicks={ourRoleRes.resolvedPicks}
           openRoleProbs={ourRoleRes.openRoleProbs}
           slotOrderMode={slotOrderMode}
@@ -3420,9 +3520,45 @@ export function DraftCockpitView({
           locale={locale}
         />
 
-        {/* CENTER 6 COLS: Plain-Language #1 AI Call + Champion Grid (Above the Fold) + Tactical Reads */}
+        {/* CENTER 6 COLS: Plain-Language #1 AI Call + Candidate Bars + Champion Grid (Above the Fold) */}
         <div className="lg:col-span-6 space-y-2.5">
-          <AiCallCard
+          {inspectingPastSnap ? (
+            <div
+              data-testid="inspecting-past-game-banner"
+              className="bento-card rounded-2xl border-[#0284C7]/45 bg-[#F0F9FF] p-4 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#0284C7]">
+                    Completed Game Inspection · Read-Only
+                  </div>
+                  <h2 className="font-broadcast text-[20px] font-extrabold uppercase text-[#0B0F17]">
+                    Game {inspectingPastSnap.gameNumber} —{" "}
+                    {inspectingPastSnap.winner === "us"
+                      ? `${ourTeam.team_name} Won`
+                      : inspectingPastSnap.winner === "opp"
+                        ? `${oppTeam.team_name} Won`
+                        : "Completed"}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectGameTab?.(null)}
+                  className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-3.5 py-2 text-[12px] font-bold text-white hover:bg-[#0369A1] cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Return to Live Game {gameNumber}</span>
+                </button>
+              </div>
+              <p className="text-[12.5px] text-[#344054]">
+                Reviewing {ourTeam.team_name} ({displayMapSide === "blue" ? "Blue" : "Red"} ·{" "}
+                {displayIsFp ? "1st Pick" : "2nd Pick"}) vs {oppTeam.team_name}. All 10 picked
+                champions from this game are permanently locked in the Hard Fearless Vault.
+              </p>
+            </div>
+          ) : (
+          <>
+          <LiveDraftCallPanel
             isDraftComplete={isDraftComplete}
             isOurTurn={isOurTurn}
             gameNumber={gameNumber}
@@ -3491,17 +3627,20 @@ export function DraftCockpitView({
             locale={locale}
           />
 
-          {/* Compact 1-line Quick-Peek Jump Strip placed BELOW ChampionGrid so the grid never shifts downward mid-draft */}
+          {/* Compact 1-line Quick-Peek Jump Strip placed BELOW ChampionGrid */}
           {(oppLockInIntel || rolePriorityReport) && (
             <div className="flex flex-wrap items-center gap-1.5 px-0.5 text-[11px]" data-quick-peek-strip="true">
               {oppLockInIntel && (
                 <button
                   type="button"
-                  onClick={() =>
-                    document
-                      .getElementById("live-opp-lockin-card")
-                      ?.scrollIntoView({ behavior: "smooth", block: "nearest" })
-                  }
+                  onClick={() => {
+                    setDockTab("comp");
+                    window.requestAnimationFrame(() =>
+                      document
+                        .getElementById("live-opp-lockin-card")
+                        ?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+                    );
+                  }}
                   className="quick-peek-pill-opp tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#F43F5E]/35 bg-[#FFF1F2] px-2.5 py-1 font-semibold text-[#BE123C] hover:bg-[#FFE4E6] cursor-pointer"
                 >
                   <ChampAvatar
@@ -3518,11 +3657,14 @@ export function DraftCockpitView({
               {rolePriorityReport && (
                 <button
                   type="button"
-                  onClick={() =>
-                    document
-                      .getElementById("live-role-priority-card")
-                      ?.scrollIntoView({ behavior: "smooth", block: "nearest" })
-                  }
+                  onClick={() => {
+                    setDockTab("comp");
+                    window.requestAnimationFrame(() =>
+                      document
+                        .getElementById("live-role-priority-card")
+                        ?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+                    );
+                  }}
                   className="quick-peek-pill-role tactical-btn inline-flex items-center gap-1.5 rounded-lg border border-[#1D4ED8]/30 bg-[#EFF6FF] px-2.5 py-1 font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer"
                 >
                   <span>
@@ -3533,10 +3675,12 @@ export function DraftCockpitView({
               )}
             </div>
           )}
+          </>
+          )}
         </div>
 
         {/* RIGHT 3 COLS: Opponent Picks + Bans */}
-        <PickColumn
+        <LiveDraftRosterColumn
           side="opp"
           team={oppTeam}
           lineup={oppLineup}
@@ -3544,17 +3688,20 @@ export function DraftCockpitView({
           oppLineup={ourLineup}
           laneMatchups={laneMatchups}
           onOpenFilmRoom={onOpenFilmRoom}
-          mapSide={oppMapSide}
-          isFirstPick={!ourIsFirstPick}
-          pickSlots={oppSlotsPicks}
-          banSlots={oppSlotsBans}
-          actions={actions}
+          onOpenPlayerPool={onOpenPlayerPool}
+          burnedSet={burnedSet}
+          bannedSet={currentBannedSet}
+          mapSide={displayOppMapSide}
+          isFirstPick={!displayIsFp}
+          pickSlots={dispOppPicks}
+          banSlots={dispOppBans}
+          actions={displayActions}
           activeIdx={activeIdx}
-          isDraftComplete={isDraftComplete}
-          onSelectSlot={setSelectedSlotIdx}
-          onClearSlot={handleClearSlot}
-          onCycleFlexRole={(ch) => handleCycleFlexRole("opp", ch)}
-          onSetFlexRole={(ch, role) => handleSetFlexRole("opp", ch, role)}
+          isDraftComplete={Boolean(inspectingPastSnap) || isDraftComplete}
+          onSelectSlot={(idx) => !inspectingPastSnap && setSelectedSlotIdx(idx)}
+          onClearSlot={inspectingPastSnap ? undefined : handleClearSlot}
+          onCycleFlexRole={inspectingPastSnap ? undefined : (ch) => handleCycleFlexRole("opp", ch)}
+          onSetFlexRole={inspectingPastSnap ? undefined : (ch, role) => handleSetFlexRole("opp", ch, role)}
           resolvedPicks={oppRoleRes.resolvedPicks}
           openRoleProbs={oppRoleRes.openRoleProbs}
           slotOrderMode={slotOrderMode}
@@ -3565,8 +3712,10 @@ export function DraftCockpitView({
           locale={locale}
         />
       </div>
+        );
+      })()}
 
-      {/* ================= 2A-1. TRULY LIVE 4-TILE MACRO & OBJECTIVE COMMAND BAR ================= */}
+      {/* ================= 3. COMPACT TABBED TACTICAL DOCK (REPLACES STACKED PANEL WALL) ================= */}
       {(() => {
         const oppJglName = oppLineup.jungle?.player_name ?? "Opp JGL";
         const topStartPct = Math.round(liveMacro.startTopProb * 100);
@@ -3590,348 +3739,445 @@ export function DraftCockpitView({
         const hasLiveBoard = liveMapPressure.ready;
         const gd14Pct =
           liveMacro.gd14LeadProb !== undefined ? Math.round(liveMacro.gd14LeadProb * 100) : null;
-        const ownerPillCls = (owner: "ours" | "opp" | "even") =>
-          owner === "ours"
-            ? isLockedJgl
-              ? "border-[#10B981]/40 bg-[#10B981]/18 text-[#6EE7B7]"
-              : "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
-            : owner === "opp"
-              ? isLockedJgl
-                ? "border-[#F43F5E]/40 bg-[#F43F5E]/18 text-[#FDA4AF]"
-                : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
-              : isLockedJgl
-                ? "border-white/15 bg-white/[0.06] text-[#CBD5E1]"
-                : "border-[#CBD5E1] bg-[#F8F9FB] text-[#475569]";
-        const tileBgCls = isLockedJgl
-          ? "border-white/[0.09] bg-white/[0.04] hover:border-[#38BDF8]/40"
-          : "border-[#E2E5EC] bg-white hover:border-[#CBD5E1]";
-        const mutedCls = isLockedJgl ? "text-[#94A3B8]" : "text-[#64748B]";
-        const strongCls = isLockedJgl ? "text-white" : "text-[#0F172A]";
-        const jumpToBoardOrMap = () => {
-          const boardEl = document.getElementById("tactical-board-read");
-          if (hasLiveBoard && boardEl) {
-            boardEl.scrollIntoView({ behavior: "smooth", block: "start" });
-          } else {
-            setIntelOpenReq({ nonce: Date.now(), tab: "comp" });
-          }
-        };
+        const winPctNow = Number((draftEdge.projectedProb * 100).toFixed(1));
+        const alertCount = duoThreats.length + oppBanDiagnoses.length;
+        const redFlags = fiveAxis.redFlags;
+        const oppSideSlice = oppTeam.explorer.scenarios[oppMapSide];
+        const useOppSideSlice = Boolean(oppSideSlice && oppSideSlice.summary.games >= 4);
 
         return (
-          <div
-            data-testid="live-macro-strip"
-            className={`bento-card rounded-xl border px-3.5 py-2.5 space-y-2 text-[11.5px] transition-colors ${
-              isLockedJgl
-                ? "border-[#10B981]/45"
-                : "border-[#E2E5EC] bg-[#F8F9FB] text-[#334155]"
-            }`}
+          <section
+            data-testid="live-tactical-dock"
+            className="bento-card rounded-2xl overflow-hidden"
           >
-            {/* Header Row: Live Status + Verified GD@14 Lead ML Read + 2D Rift Map CTA */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide shrink-0 ${
-                    isLockedJgl
-                      ? "border-[#10B981]/50 bg-[#10B981]/20 text-[#6EE7B7]"
-                      : hasLiveBoard
-                        ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
-                        : "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
-                  }`}
-                  title={
-                    isLockedJgl
-                      ? `Live jungler-conditioned early macro forecast for ${oppTeam.team_name} on ${oppMapSide.toUpperCase()} side (${liveMacro.junglerSampleN} games)`
-                      : `Live macro & objective read combining ${possessive(oppTeam.team_name)} ${oppMapSide.toUpperCase()}-side scouting profile with drafted lane matchups`
-                  }
+            {/* Always-Visible Summary Pill Bar + 4 Clean Dock Tabs */}
+            <div className="border-b border-[#E4E7EC] bg-[#F8F9FB] px-3.5 py-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* Segmented Dock Tabs */}
+                <div
+                  role="tablist"
+                  aria-label="Live draft tactical dock"
+                  className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[#E4E7EC] bg-white p-0.5 text-[11.5px] font-bold"
                 >
-                  <Compass className="h-3 w-3 shrink-0" />
-                  <span>
-                    {isLockedJgl
-                      ? `Live Macro · ${liveMacro.conditionedOnJungler} (${oppMapSide === "blue" ? "Blue" : "Red"}, ${liveMacro.junglerSampleN} ${liveMacro.junglerSampleN === 1 ? "game" : "games"}${liveMacro.junglerSampleN <= 4 ? " blended" : ""})`
-                      : hasLiveBoard || hasAnyPicks
-                        ? `Live Macro · Live Draft Read (${oppTeam.team_name} ${oppMapSide === "blue" ? "Blue" : "Red"})`
-                        : `Live Macro · Pre-Draft (${oppTeam.team_name} ${oppMapSide === "blue" ? "Blue" : "Red"})`}
-                  </span>
-                </span>
+                  {(
+                    [
+                      ["comp", "Comp Audit & Win%", redFlags.length > 0 ? redFlags.length : undefined],
+                      ["macro", "0–14m Macro", undefined],
+                      ["fearless", "Fearless Vault", burnedFearless.length > 0 ? burnedFearless.length : alertCount > 0 ? alertCount : undefined],
+                      ["notes", "Notes & Export", relevantCoachNotes.length + oppScrimIntel.length > 0 ? relevantCoachNotes.length + oppScrimIntel.length : undefined],
+                    ] as const
+                  ).map(([id, label, badge]) => {
+                    const active = dockTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        data-testid={`tactical-dock-tab-${id}`}
+                        onClick={() => setDockTab(id)}
+                        className={`tactical-btn inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 cursor-pointer ${
+                          active
+                            ? "bg-[#0B0F17] text-white shadow-xs"
+                            : "text-[#475467] hover:bg-[#F3F5F8] hover:text-[#0B0F17]"
+                        }`}
+                      >
+                        <span>{label}</span>
+                        {badge !== undefined && (
+                          <span
+                            className={`rounded-full px-1.5 py-px font-mono text-[9.5px] font-extrabold tabular-nums ${
+                              id === "comp" && redFlags.length > 0
+                                ? "bg-[#DC2626] text-white"
+                                : active
+                                  ? "bg-white/20 text-white"
+                                  : "bg-[#E4E7EC] text-[#344054]"
+                            }`}
+                          >
+                            {badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
 
-                {gd14Pct !== null && (
+                {/* Always-Visible Summary Status Pills (Win%, Red Comp Alerts, Macro Pulse) */}
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
                   <span
-                    title="Verified 2026 GD@14m Lead model (61.0% out-of-sample) — updates live as paired lane matchups lock"
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
-                      gd14Pct >= 54
-                        ? isLockedJgl
-                          ? "border-[#10B981]/35 bg-[#10B981]/14 text-[#6EE7B7]"
-                          : "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
-                        : gd14Pct <= 46
-                          ? isLockedJgl
-                            ? "border-[#F43F5E]/35 bg-[#F43F5E]/14 text-[#FDA4AF]"
-                            : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
-                          : isLockedJgl
-                            ? "border-white/15 bg-white/[0.06] text-[#CBD5E1]"
-                            : "border-[#CBD5E1] bg-white text-[#475569]"
+                    data-testid="dock-summary-win-pill"
+                    className={`rounded-lg border px-2 py-1 font-bold ${
+                      draftEdge.netDraftEdgePct <= -1.5
+                        ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                        : draftEdge.netDraftEdgePct >= 1.5
+                          ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                          : "border-[#E4E7EC] bg-white text-[#0B0F17]"
                     }`}
                   >
-                    <span>GD@14 Lead Est.:</span>
-                    <strong>
-                      {ourTeam.team_name.split(" ")[0]} {gd14Pct}%
-                    </strong>
+                    Win% {winPctNow.toFixed(1)}%
+                    {Math.abs(draftEdge.netDraftEdgePct) >= 0.2 && (
+                      <span className="ml-1">
+                        ({draftEdge.netDraftEdgePct >= 0 ? "+" : ""}
+                        {draftEdge.netDraftEdgePct.toFixed(1)}pp)
+                      </span>
+                    )}
                   </span>
-                )}
+
+                  {redFlags.slice(0, 3).map((rf) => (
+                    <button
+                      key={`dock-rf-${rf.side}-${rf.label}`}
+                      type="button"
+                      data-testid="dock-red-flag-pill"
+                      onClick={() => setDockTab("comp")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#DC2626] bg-[#FEF2F2] px-2 py-1 font-sans text-[11px] font-bold text-[#B91C1C] hover:bg-[#FEE2E2] cursor-pointer"
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#DC2626]" />
+                      <span>{rf.label}</span>
+                    </button>
+                  ))}
+
+                  {seriesFormat !== "bo1" && (
+                    <button
+                      type="button"
+                      data-testid="dock-fearless-vault-pill"
+                      onClick={() => setDockTab("fearless")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1 font-bold text-[#B45309] hover:bg-[#FEF3C7] cursor-pointer"
+                    >
+                      <Flame className="h-3 w-3 shrink-0" />
+                      <span>Hard Fearless Vault ({burnedFearless.length})</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setIntelOpenReq({ nonce: Date.now(), tab: "comp" })}
-                className={`tactical-btn shrink-0 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
-                  isLockedJgl
-                    ? "border-[#38BDF8]/45 bg-[#38BDF8]/15 text-[#7DD3FC] hover:bg-[#38BDF8]/25"
-                    : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]"
-                }`}
+              {/* Compact 1-line Always-Visible Live Macro Pulse Strip */}
+              <div
+                data-testid="live-macro-strip"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-white px-3 py-1.5 text-[11px] tabular-nums"
               >
-                <span>2D Rift Map →</span>
-              </button>
-            </div>
-
-            {/* 4 Structured Pick-Responsive Macro Tiles (Zero Floating / Cramped Objective Text!) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2 tabular-nums">
-              {/* Tile 1: 0-4m Jungle Pathing + Draft-Aware 1st Gank + Season-Accurate Ward Call */}
-              <button
-                type="button"
-                onClick={jumpToBoardOrMap}
-                title={
-                  liveMacro.draftGankRead
-                    ? `${liveMacro.draftGankRead.detail}${liveMacro.draftGankRead.ourJglNote ? ` ${liveMacro.draftGankRead.ourJglNote}.` : ""}`
-                    : undefined
-                }
-                className={`text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer space-y-1 ${tileBgCls}`}
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className={`font-mono text-[9.5px] font-bold uppercase tracking-wider ${mutedCls}`}>
-                    {liveMacro.draftGankRead?.status === "pivots_from_hist"
-                      ? `Draft Shift → ${gankLaneLabel}`
-                      : "0–4m Clear & 1st Gank"}
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wide text-[#047857]">
+                    <Compass className="h-3 w-3 shrink-0" />
+                    <span>
+                      Live Macro
+                      {isLockedJgl ? ` · ${liveMacro.conditionedOnJungler}` : ""}
+                    </span>
                   </span>
-                  <span
-                    className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${
-                      liveMacro.draftGankRead?.status === "pivots_from_hist"
-                        ? isLockedJgl
-                          ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
-                          : "border-amber-300 bg-amber-50 text-amber-800"
-                        : isLockedJgl
-                          ? "border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#7DD3FC]"
-                          : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]"
-                    }`}
-                  >
+                  <span className="text-[#344054] font-semibold">
+                    {oppJglName} {topStartPct}% Top → 1st {gankLaneLabel}
+                  </span>
+                  <span className="rounded border border-[#BAE6FD] bg-[#F0F9FF] px-1.5 py-px font-mono text-[10px] font-bold text-[#0369A1]">
                     {wardAction}
                   </span>
-                </div>
-                <div className={`text-[11px] font-semibold truncate ${strongCls}`}>
-                  {liveMacro.draftGankRead?.status === "pivots_from_hist"
-                    ? `Hist ${topStartPct}% Top · Draft → ${gankLaneLabel}`
-                    : liveMacro.draftGankRead?.status === "confirms_hist"
-                      ? `${oppJglName} ${topStartPct}% Top → ${gankLaneLabel} (Draft✓)`
-                      : `${oppJglName} ${topStartPct}% Top → 1st ${gankLaneLabel} (Hist)`}
-                </div>
-              </button>
-
-              {/* Tile 2: 5:00 First Drake & Bot Lane Control */}
-              <button
-                type="button"
-                onClick={jumpToBoardOrMap}
-                className={`text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer space-y-1 ${tileBgCls}`}
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className={`font-mono text-[9.5px] font-bold uppercase tracking-wider ${mutedCls}`}>
-                    5:00 Drake &amp; Bot
-                  </span>
-                  {hasLiveBoard ? (
-                    <span className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${ownerPillCls(liveMapPressure.botDiveDrake.owner)}`}>
-                      {liveMapPressure.botDiveDrake.badge}
-                    </span>
-                  ) : (
-                    <span className={`font-mono text-[10px] font-bold ${strongCls}`}>
-                      Opp {drakePct}%
+                  {gd14Pct !== null && (
+                    <span className="font-mono text-[10px] text-[#475467]">
+                      GD@14 Lead: <strong>{ourTeam.team_name.split(" ")[0]} {gd14Pct}%</strong>
                     </span>
                   )}
                 </div>
-                <div className={`text-[10.5px] truncate ${mutedCls}`}>
-                  {hasLiveBoard
-                    ? liveMapPressure.botDiveDrake.diveTag
-                      ? `${liveMapPressure.botDiveDrake.diveTag.label} · Opp hist. ${drakePct}%`
-                      : `Opp 1st Drake hist. ${drakePct}%`
-                    : `Opp Plates: ${liveMacro.strongPlateLane.toUpperCase()} · ${drakePct >= 60 ? "Bot focus" : "Balanced"}`}
-                </div>
-              </button>
-
-              {/* Tile 3: 8:00 Voidgrubs & Top River Control */}
-              <button
-                type="button"
-                onClick={jumpToBoardOrMap}
-                className={`text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer space-y-1 ${tileBgCls}`}
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className={`font-mono text-[9.5px] font-bold uppercase tracking-wider ${mutedCls}`}>
-                    {grubsTimer} Grubs &amp; Top
-                  </span>
-                  {hasLiveBoard ? (
-                    <span className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${ownerPillCls(liveMapPressure.topGrubs.owner)}`}>
-                      {liveMapPressure.topGrubs.badge}
-                    </span>
-                  ) : (
-                    <span className={`font-mono text-[10px] font-bold ${strongCls}`}>
-                      Opp {grubsPct}%
-                    </span>
-                  )}
-                </div>
-                <div className={`text-[10.5px] truncate ${mutedCls}`}>
-                  {hasLiveBoard
-                    ? liveMapPressure.topGrubs.diveTag
-                      ? `${liveMapPressure.topGrubs.diveTag.label} · Opp hist. ${grubsPct}%`
-                      : `Opp Grubs hist. ${grubsPct}%`
-                    : grubsPct <= 35
-                      ? `Low opp Grubs prio — contestable`
-                      : `Opp secures ${grubsTimer} Grubs ${grubsPct}%`}
-                </div>
-              </button>
-
-              {/* Tile 4: Mid-Jgl 2v2 River & Era-Accurate Baron Setup */}
-              <button
-                type="button"
-                onClick={jumpToBoardOrMap}
-                className={`text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer space-y-1 ${tileBgCls}`}
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className={`font-mono text-[9.5px] font-bold uppercase tracking-wider ${mutedCls}`}>
-                    {hasLiveBoard ? `2v2 River & ${era.baronTime} Baron` : `Opp Tendencies (${liveMacro.scopeLabel})`}
-                  </span>
-                  {hasLiveBoard ? (
-                    <span className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${ownerPillCls(liveMapPressure.midJgl2v2.owner)}`}>
-                      {liveMapPressure.midJgl2v2.badge}
-                    </span>
-                  ) : (
-                    <span className={`font-mono text-[10px] font-bold ${strongCls}`}>
-                      FB {fbPct}%
-                    </span>
-                  )}
-                </div>
-                <div className={`text-[10.5px] truncate ${mutedCls}`}>
-                  {hasLiveBoard
-                    ? `${liveMapPressure.midJgl2v2.diveTag ? `${liveMapPressure.midJgl2v2.diveTag.label} · ` : ""}Baron: ${liveMapPressure.baronSiege.badge}`
-                    : `Opp Plates: ${liveMacro.strongPlateLane.toUpperCase()} · Awaiting picks`}
-                </div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setDockTab("macro")}
+                  className="font-mono text-[10.5px] font-bold text-[#0284C7] hover:underline cursor-pointer shrink-0"
+                >
+                  2D Rift Map →
+                </button>
+              </div>
             </div>
-          </div>
+
+            {/* Active Dock Tab Body */}
+            <div className="p-3.5 sm:p-4 space-y-3.5">
+              {/* TAB 1: COMP AUDIT & WIN% */}
+              {dockTab === "comp" && (
+                <div className="space-y-3.5">
+                  {(oppLockInIntel || rolePriorityReport) && (
+                    <div
+                      className={`grid grid-cols-1 gap-3.5 items-start ${
+                        oppLockInIntel && rolePriorityReport ? "lg:grid-cols-2" : ""
+                      }`}
+                    >
+                      {oppLockInIntel && (
+                        <div id="live-opp-lockin-card" className="scroll-mt-24">
+                          <OpponentLockInCard
+                            intel={oppLockInIntel}
+                            oppTeam={oppTeam}
+                            oppPicks={oppPicks}
+                            focusedOppChamp={focusedOppChamp}
+                            onSelectOppChamp={setFocusedOppChamp}
+                            isOurTurn={isOurTurn}
+                            activeSlot={activeSlot}
+                            isDraftComplete={isDraftComplete}
+                            onLockChampion={lockChampion}
+                            laneMatchups={laneMatchups}
+                            model={model}
+                            locale={locale}
+                          />
+                        </div>
+                      )}
+                      {rolePriorityReport && (
+                        <div id="live-role-priority-card" className="scroll-mt-24">
+                          <RolePriorityCard
+                            report={rolePriorityReport}
+                            canQuickPick={Boolean(!isDraftComplete && activeSlot?.type === "pick")}
+                            onLockChampion={lockChampion}
+                            model={model}
+                            locale={locale}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <TacticalBoardRead
+                    ourTeam={ourTeam}
+                    oppTeam={oppTeam}
+                    ourMapSide={ourMapSide}
+                    laneMatchups={laneMatchups}
+                    bot2v2Read={bot2v2Read}
+                    winCondition={winCondition}
+                    fiveAxis={fiveAxis}
+                    crossRoleBlueprints={crossRoleBlueprints}
+                    coordinatedPackages={coordinatedPackages}
+                    canQuickPick={Boolean(isOurTurn && !isDraftComplete && activeSlot?.type === "pick")}
+                    onQuickPick={lockChampion}
+                    onPinPackage={
+                      onPinBlueprint
+                        ? (pkg) => {
+                            const merged: Partial<Record<Role, string>> = {};
+                            for (const r of ourRoleRes.resolvedPicks) merged[r.primaryRole] = r.champion;
+                            for (const [r, ch] of Object.entries(pkg.changes) as Array<[Role, string]>) {
+                              merged[r] = ch;
+                            }
+                            onPinBlueprint(merged);
+                            toast.success(`Pinned to Live Blueprint: ${pkg.title}`, {
+                              id: "pin-pkg-blueprint",
+                              duration: 2400,
+                            });
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }
+                        : undefined
+                    }
+                    onCopyDraftReview={handleCopyDraftReview}
+                    onOpenFilmRoom={onOpenFilmRoom}
+                    hasManualFlexOverrides={hasManualFlexOverrides}
+                    onResetFlexOverrides={() => {
+                      setOurRoleOverrides({});
+                      setOppRoleOverrides({});
+                      toast.info("Cleared all manual Flex overrides", {
+                        id: "flex-override",
+                        duration: 1600,
+                      });
+                    }}
+                    onCycleFlexRole={handleCycleFlexRole}
+                    model={model}
+                    locale={locale}
+                  />
+                </div>
+              )}
+
+              {/* TAB 2: 0-14m MACRO (4-Tile Command Bar + 2D Summoner's Rift SVG Map) */}
+              {dockTab === "macro" && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 tabular-nums">
+                    <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3 space-y-1">
+                      <div className="flex items-center justify-between gap-1 font-mono text-[10px] font-bold uppercase text-[#667085]">
+                        <span>0–4m Clear &amp; 1st Gank</span>
+                        <span className="rounded bg-[#F0F9FF] border border-[#BAE6FD] px-1.5 py-px text-[#0369A1]">
+                          {wardAction}
+                        </span>
+                      </div>
+                      <div className="text-[12.5px] font-bold text-[#0B0F17]">
+                        {oppJglName}: {topStartPct}% Top → 1st {gankLaneLabel}
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-[#E4E7EC] overflow-hidden relative">
+                        <span className="absolute left-1/2 top-0 bottom-0 w-px bg-[#0B0F17]/25" />
+                        <div className="h-full bg-[#0284C7]" style={{ width: `${topStartPct}%` }} />
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3 space-y-1">
+                      <div className="flex items-center justify-between gap-1 font-mono text-[10px] font-bold uppercase text-[#667085]">
+                        <span>5:00 First Drake</span>
+                        <span className="font-bold text-[#0B0F17]">
+                          {hasLiveBoard ? liveMapPressure.botDiveDrake.badge : `Opp ${drakePct}%`}
+                        </span>
+                      </div>
+                      <div className="text-[12px] text-[#475467]">
+                        Opp historical 1st Drake control: <strong>{drakePct}%</strong>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-[#E4E7EC] overflow-hidden relative">
+                        <span className="absolute left-1/2 top-0 bottom-0 w-px bg-[#0B0F17]/25" />
+                        <div className="h-full bg-[#059669]" style={{ width: `${drakePct}%` }} />
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3 space-y-1">
+                      <div className="flex items-center justify-between gap-1 font-mono text-[10px] font-bold uppercase text-[#667085]">
+                        <span>{grubsTimer} Voidgrubs</span>
+                        <span className="font-bold text-[#0B0F17]">
+                          {hasLiveBoard ? liveMapPressure.topGrubs.badge : `Opp ${grubsPct}%`}
+                        </span>
+                      </div>
+                      <div className="text-[12px] text-[#475467]">
+                        Opp historical {grubsTimer} Grubs control: <strong>{grubsPct}%</strong>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-[#E4E7EC] overflow-hidden relative">
+                        <span className="absolute left-1/2 top-0 bottom-0 w-px bg-[#0B0F17]/25" />
+                        <div className="h-full bg-[#D97706]" style={{ width: `${grubsPct}%` }} />
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3 space-y-1">
+                      <div className="flex items-center justify-between gap-1 font-mono text-[10px] font-bold uppercase text-[#667085]">
+                        <span>First Blood &amp; Plates</span>
+                        <span className="font-bold text-[#0B0F17]">FB {fbPct}%</span>
+                      </div>
+                      <div className="text-[12px] text-[#475467]">
+                        Strong plate lane: <strong>{liveMacro.strongPlateLane.toUpperCase()}</strong>
+                        {hasAnyPicks ? ` · ${liveMacro.scopeLabel}` : ""}
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-[#E4E7EC] overflow-hidden relative">
+                        <span className="absolute left-1/2 top-0 bottom-0 w-px bg-[#0B0F17]/25" />
+                        <div className="h-full bg-[#DC2626]" style={{ width: `${fbPct}%` }} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <RiftMacroMap
+                    teamName={oppTeam.team_name}
+                    macro={oppTeam.macro}
+                    scenarioSummary={useOppSideSlice && oppSideSlice ? oppSideSlice.summary : undefined}
+                    scenarioLabel={useOppSideSlice ? `${oppMapSide.toUpperCase()} Side Slice` : undefined}
+                    perspectiveSide={oppMapSide}
+                    conditionedJungler={liveMacro.conditionedOnJungler}
+                    overrideStartTopProb={liveMacro.startTopProb}
+                    overrideGrubRate={liveMacro.grubsProb}
+                    overrideDrakeRate={liveMacro.drakeProb}
+                    overridePrimaryGank={
+                      effectiveGankLane === "top" || effectiveGankLane === "mid" || effectiveGankLane === "bot"
+                        ? effectiveGankLane
+                        : null
+                    }
+                    season={era.season}
+                    locale={locale}
+                  />
+                </div>
+              )}
+
+              {/* TAB 3: FEARLESS VAULT, FIRST SELECTION & BAN INTENT */}
+              {dockTab === "fearless" && (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1.5 font-display text-[14px] font-bold text-[#0B0F17]">
+                        <Flame className="h-4 w-4 text-[#D97706]" />
+                        <span>Hard Fearless Vault ({burnedFearless.length})</span>
+                      </div>
+                      <span className="font-mono text-[10.5px] text-[#667085]">
+                        Prior picks permanently locked · Bans reset each game
+                      </span>
+                    </div>
+                    {burnedFearless.length === 0 ? (
+                      <p className="text-[12px] text-[#667085]">
+                        No champions burned yet in Game {gameNumber}. Complete Game 1 (or click{" "}
+                        <strong>Try G3 Fearless</strong> in the scoreboard) to populate cross-game locks.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {burnedFearless.map((b) => (
+                          <span
+                            key={`dock-burn-${b.gameNumber}-${b.champion}`}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E7EC] bg-white px-2 py-1 text-[11px] font-semibold text-[#344054]"
+                          >
+                            <ChampAvatar
+                              name={b.champion}
+                              ddKey={model.champions[b.champion]?.dd_key}
+                              size="xs"
+                              burnedGame={b.gameNumber}
+                              locale={locale}
+                              className="!h-4 !w-4"
+                            />
+                            <span>{b.champion}</span>
+                            <span className="font-mono text-[9.5px] text-[#B45309]">G{b.gameNumber}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <IntelTabs
+                    ourTeam={ourTeam}
+                    oppTeam={oppTeam}
+                    ourLineup={ourLineup}
+                    oppLineup={oppLineup}
+                    ourMapSide={ourMapSide}
+                    gameNumber={gameNumber}
+                    burnedFearless={burnedSet}
+                    oppPicks={oppPicks}
+                    fiveAxis={fiveAxis}
+                    draftEdge={draftEdge}
+                    liveMacro={liveMacro}
+                    fsAdvice={fsAdvice}
+                    duoThreats={duoThreats}
+                    oppBanDiagnoses={oppBanDiagnoses}
+                    oppRoleRes={oppRoleRes}
+                    top5Pct={top5Pct}
+                    winLogLoss={winLogLoss}
+                    externalOpenRequest={intelOpenReq}
+                    model={model}
+                    locale={locale}
+                  />
+                </div>
+              )}
+
+              {/* TAB 4: NOTES & EXPORT */}
+              {dockTab === "notes" && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[12.5px] text-[#475467]">
+                      Sync private coach notes, scrim reads, and stage exports for{" "}
+                      <strong className="text-[#0B0F17]">{ourTeam.team_name} vs {oppTeam.team_name}</strong>.
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCopyDraftReview}
+                        className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-[12px] font-bold text-[#0B0F17] hover:bg-[#F3F5F8] cursor-pointer"
+                      >
+                        <ClipboardCopy className="h-3.5 w-3.5 text-[#0284C7]" />
+                        <span>Copy Draft Review</span>
+                      </button>
+                      {onPrintStageSheet && (
+                        <button
+                          type="button"
+                          onClick={onPrintStageSheet}
+                          className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-3 py-1.5 text-[12px] font-bold text-white hover:bg-[#0369A1] cursor-pointer"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          <span>1-Page A4 Stage Sheet</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {onAddScrimIntel && (
+                    <ScrimIntelBar
+                      oppTeam={oppTeam}
+                      oppLineup={oppLineup}
+                      entries={oppScrimIntel}
+                      onAdd={onAddScrimIntel}
+                      onAddBatch={onAddScrimIntelBatch}
+                      onDelete={onDeleteScrimIntel ?? (() => {})}
+                      model={model}
+                      locale={locale}
+                      compact
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
         );
       })()}
-
-      {/* ================= 2A-2. FULL-WIDTH 2-COLUMN LIVE READ ROW (OPP PICK READ + ROLE PRIORITY) ================= */}
-      {(oppLockInIntel || rolePriorityReport) && (
-        <div
-          className={`grid grid-cols-1 gap-3.5 items-start ${
-            oppLockInIntel && rolePriorityReport ? "lg:grid-cols-2" : ""
-          }`}
-        >
-          {oppLockInIntel && (
-            <div id="live-opp-lockin-card" className="scroll-mt-24">
-              <OpponentLockInCard
-                intel={oppLockInIntel}
-                oppTeam={oppTeam}
-                oppPicks={oppPicks}
-                focusedOppChamp={focusedOppChamp}
-                onSelectOppChamp={setFocusedOppChamp}
-                isOurTurn={isOurTurn}
-                activeSlot={activeSlot}
-                isDraftComplete={isDraftComplete}
-                onLockChampion={lockChampion}
-                laneMatchups={laneMatchups}
-                model={model}
-                locale={locale}
-              />
-            </div>
-          )}
-
-          {rolePriorityReport && (
-            <div id="live-role-priority-card" className="scroll-mt-24">
-              <RolePriorityCard
-                report={rolePriorityReport}
-                canQuickPick={Boolean(!isDraftComplete && activeSlot?.type === "pick")}
-                onLockChampion={lockChampion}
-                model={model}
-                locale={locale}
-              />
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ================= 2B. UNIFIED PRO-COACH TACTICAL BOARD READ (WIN-CON + 1v1 LANE MATCHUPS) ================= */}
-      <TacticalBoardRead
-        ourTeam={ourTeam}
-        oppTeam={oppTeam}
-        ourMapSide={ourMapSide}
-        laneMatchups={laneMatchups}
-        bot2v2Read={bot2v2Read}
-        winCondition={winCondition}
-        fiveAxis={fiveAxis}
-        crossRoleBlueprints={crossRoleBlueprints}
-        coordinatedPackages={coordinatedPackages}
-        canQuickPick={Boolean(isOurTurn && !isDraftComplete && activeSlot?.type === "pick")}
-        onQuickPick={lockChampion}
-        onPinPackage={
-          onPinBlueprint
-            ? (pkg) => {
-                const merged: Partial<Record<Role, string>> = {};
-                for (const r of ourRoleRes.resolvedPicks) merged[r.primaryRole] = r.champion;
-                for (const [r, ch] of Object.entries(pkg.changes) as Array<[Role, string]>) {
-                  merged[r] = ch;
-                }
-                onPinBlueprint(merged);
-                toast.success(`Pinned to Live Blueprint: ${pkg.title}`, {
-                  id: "pin-pkg-blueprint",
-                  duration: 2400,
-                });
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              }
-            : undefined
-        }
-        onCopyDraftReview={handleCopyDraftReview}
-        onOpenFilmRoom={onOpenFilmRoom}
-        hasManualFlexOverrides={hasManualFlexOverrides}
-        onResetFlexOverrides={() => {
-          setOurRoleOverrides({});
-          setOppRoleOverrides({});
-          toast.info("Cleared all manual Flex overrides", {
-            id: "flex-override",
-            duration: 1600,
-          });
-        }}
-        onCycleFlexRole={handleCycleFlexRole}
-        model={model}
-        locale={locale}
-      />
-
-      {/* ================= 3. COLLAPSIBLE DEEP TACTICAL INTEL (CLOSED BY DEFAULT) ================= */}
-      <IntelTabs
-        ourTeam={ourTeam}
-        oppTeam={oppTeam}
-        ourLineup={ourLineup}
-        oppLineup={oppLineup}
-        ourMapSide={ourMapSide}
-        gameNumber={gameNumber}
-        burnedFearless={burnedSet}
-        oppPicks={oppPicks}
-        fiveAxis={fiveAxis}
-        draftEdge={draftEdge}
-        liveMacro={liveMacro}
-        fsAdvice={fsAdvice}
-        duoThreats={duoThreats}
-        oppBanDiagnoses={oppBanDiagnoses}
-        oppRoleRes={oppRoleRes}
-        top5Pct={top5Pct}
-        winLogLoss={winLogLoss}
-        externalOpenRequest={intelOpenReq}
-        model={model}
-        locale={locale}
-      />
 
       {/* 60-Second Between-Game Transition Modal (FR-12.6 / P1-3) */}
       {transitionModal.open && (

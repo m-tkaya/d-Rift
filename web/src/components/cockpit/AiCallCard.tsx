@@ -231,9 +231,12 @@ function buildPlainCoachSentences(params: {
         `${targetPlayer.player_name} (${waitingTeam.team_name}) is ${targetPoolHit.wins}W–${targetPoolHit.games - targetPoolHit.wins}L (${wr}%) on ${rec.champion}${qClause}${hotClause}.`
       );
     } else if (targetPoolHit && targetPoolHit.games >= 3) {
+      const wrPct = Math.round(targetPoolHit.raw_wr * 100);
       const qClause = formatQualityClause(targetPoolHit);
       sentences.push(
-        `${targetPlayer.player_name} (${waitingTeam.team_name}) holds ${targetPoolHit.games} pro games of comfort volume on ${rec.champion}${qClause}.`
+        targetPoolHit.raw_wr < 0.45
+          ? `${targetPlayer.player_name} (${waitingTeam.team_name}) has ${targetPoolHit.games} stage games on ${rec.champion} — frequent pick despite ${wrPct}% WR${qClause}.`
+          : `${targetPlayer.player_name} (${waitingTeam.team_name}) holds ${targetPoolHit.games} stage games (${wrPct}% WR) on ${rec.champion}${qClause}.`
       );
     }
 
@@ -778,7 +781,7 @@ export const AiCallCard = memo(function AiCallCard({
     <div
       data-tour="draft-ai-call"
       key={`${activeIdx}-${topRec.champion}-${comfortSlider}`}
-      className="obsidian-stage scroll-mt-24 value-flash relative overflow-hidden rounded-2xl p-3.5 sm:p-4 space-y-2.5"
+      className="obsidian-stage scroll-mt-24 value-flash relative overflow-hidden rounded-2xl p-3 sm:p-3.5 space-y-1.5"
     >
       <div
         aria-hidden="true"
@@ -793,8 +796,8 @@ export const AiCallCard = memo(function AiCallCard({
         tone={isBanTurn ? "ruby" : "blue"}
       />
 
-      <div className="relative z-10 flex flex-col sm:flex-row sm:items-start justify-between gap-3.5">
-        <div className="flex items-start gap-3.5 min-w-0 flex-1">
+      <div className="relative z-10 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+        <div className="flex items-start gap-3 min-w-0 flex-1">
           <ChampAvatar
             name={topRec.champion}
             ddKey={model.champions[topRec.champion]?.dd_key}
@@ -802,7 +805,7 @@ export const AiCallCard = memo(function AiCallCard({
             banned={isBanTurn}
             className="shadow-lg mt-0.5 ring-white/20"
           />
-          <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${

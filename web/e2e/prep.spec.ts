@@ -111,13 +111,29 @@ test.describe("Prep Brief — 60-Second Matchup Prep (1440x900)", () => {
     await expect(dialog).toBeHidden();
   });
 
-  test("40. Audit F-06/F-07/F-16: Prep Brief surfaces Bo3 CTA, syncs saved Coach Notes into StageWhiteboardModal, and Card 2 Protect drills into Our Team", async ({
+  test("40. Audit F-06/F-07/F-16: Prep Brief enforces single format-matched CTA (Bo1/Bo3/Bo5), syncs Coach Notes to StageWhiteboardModal, and Card 2 Protect drills into Our Team", async ({
     strictPage: page,
   }) => {
     await gotoWorkspace(page, "prep");
 
-    // F-06: Fearless Bo3 CTA is a first-class workflow button alongside Bo5 & Live Draft
-    await expect(page.getByRole("button", { name: /Plan Bo3 Series/i })).toBeVisible();
+    // Workstream 1.1: Single format-matched primary CTA driven by global Bo1/Bo3/Bo5 toggle
+    await expect(page.getByTestId("prep-hero-primary-cta")).toContainText("Plan Bo5 Series");
+    await expect(page.getByTestId("prep-primary-cta")).toContainText("Plan Bo5 Series");
+    await expect(page.getByRole("button", { name: /Plan Bo3 Series/i })).toHaveCount(0);
+
+    await page.getByTestId("global-fmt-bo3").click();
+    await expect(page.getByTestId("prep-hero-primary-cta")).toContainText("Plan Bo3 Series");
+    await expect(page.getByTestId("prep-primary-cta")).toContainText("Plan Bo3 Series");
+    await expect(page.getByRole("button", { name: /Plan Bo5 Series/i })).toHaveCount(0);
+
+    await page.getByTestId("global-fmt-bo1").click();
+    await expect(page.getByTestId("prep-hero-primary-cta")).toContainText("Launch Live Bo1 Draft");
+    await expect(page.getByTestId("prep-primary-cta")).toContainText("Launch Live Bo1 Draft");
+    await expect(page.getByRole("button", { name: /Plan Bo3 Series/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Plan Bo5 Series/i })).toHaveCount(0);
+
+    // Return to Bo5 for Whiteboard & Card 2 Protect checks
+    await page.getByTestId("global-fmt-bo5").click();
 
     // F-07: Save a Coach Note and verify it visibly renders inside StageWhiteboardModal
     const noteText = "Audit-F07: Force Red FP1 Azir denial";
@@ -138,5 +154,67 @@ test.describe("Prep Brief — 60-Second Matchup Prep (1440x900)", () => {
     const card2 = page.locator('[data-tour="prep-gameplan"] .divide-y > div').nth(1);
     await card2.getByRole("button", { name: /See protection plan|See roster pools/i }).click();
     await expect(page.locator("main")).toContainText("Cloud9 Kia");
+  });
+
+  test("47. Workstreams 1-3: PlayerPoolDrawer overrides persist across Bo1/Bo3/Bo5 & tabs, H2H overlap, 220+ Pro Transfer swap, and Patch Meta closes cleanly without occlusion", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "prep");
+
+    // 1. Open Patch Meta drawer and confirm Escape dismisses cleanly so tabs are never occluded
+    await page.getByRole("button", { name: /Patch Meta|16\./i }).first().click();
+    const patchDrawer = page.getByTestId("patch-intel-drawer");
+    await expect(patchDrawer).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(patchDrawer).toBeHidden();
+
+    // 2. Open PlayerPoolDrawer by clicking our Mid starter on Prep Attack vs Protect strip
+    const ourMidBtn = page.getByTestId("prep-player-btn-our-mid");
+    await ourMidBtn.scrollIntoViewIfNeeded();
+    await ourMidBtn.click();
+
+    const drawer = page.getByTestId("player-pool-drawer");
+    await expect(drawer).toBeVisible();
+    await expect(page.getByTestId("drawer-grid-identity-strip")).toBeVisible();
+
+    // 3. Toggle Veto on first champion in pool and verify sticky 2,000-sim Stress Delta updates
+    const firstVetoBtn = drawer.locator('[data-testid$="-veto"]').first();
+    await expect(firstVetoBtn).toBeVisible();
+    await firstVetoBtn.click();
+    await expect(firstVetoBtn).toHaveAttribute("aria-pressed", "true");
+
+    // 4. Switch to vs Opposite Laner H2H tab and verify Shared Overlap & G1->G5 Runway
+    await drawer.getByTestId("drawer-tab-h2h").click();
+    await expect(drawer).toContainText(/Steal \/ Deny Battleground|Shared Overlap/i);
+    await expect(drawer).toContainText(/Runway/i);
+
+    // 5. Open Smart 3-Mode Roster Swapper -> 220+ Pro Transfer Search -> Load Faker
+    await drawer.getByTestId("drawer-swap-player-btn").click();
+    await drawer.getByTestId("swap-mode-transfer").click();
+    await drawer.getByTestId("transfer-search-input").fill("Faker");
+    const fakerBtn = drawer.getByTestId("transfer-candidate-faker");
+    await expect(fakerBtn).toBeVisible();
+    await fakerBtn.click();
+    await expect(page.getByTestId("drawer-player-name")).toContainText("Faker");
+    await expect(page.getByTestId("drawer-active-swap-badge")).toContainText("Try-Out");
+
+    // 6. Close drawer and verify transfer + overrides persist across Bo3/Bo1/Bo5 and Prep -> Plan -> Draft
+    await drawer.getByTestId("drawer-done-btn").click();
+    await expect(drawer).toBeHidden();
+    await expect(page.getByTestId("prep-player-btn-our-mid")).toContainText("Faker");
+
+    await page.getByTestId("global-fmt-bo3").click();
+    await page.getByTestId("nav-tab-plan").click();
+    await expect(page.getByTestId("plan-player-btn-our-mid")).toContainText("Faker");
+    await page.getByTestId("global-fmt-bo5").click();
+    await expect(page.getByTestId("plan-player-btn-our-mid")).toContainText("Faker");
+    await page.getByTestId("nav-tab-draft").click();
+    await expect(page.locator("main")).toContainText("Faker");
+
+    // Reset player back to original starter so localStorage stays clean
+    await page.getByTestId("nav-tab-prep").click();
+    await page.getByTestId("prep-player-btn-our-mid").click();
+    await page.getByTestId("drawer-reset-player-btn").click();
+    await page.getByTestId("drawer-done-btn").click();
   });
 });

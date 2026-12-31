@@ -23,8 +23,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
+import { RiftMacroMap } from "./RiftMacroMap";
 import { ScrimIntelBar } from "./ScrimIntelBar";
 import { EvidenceGradeBadge, StageReveal, TeamCrest } from "./TacticalPrimitives";
+import { TargetPriorityDumbbellCard } from "./TargetPriorityDumbbellCard";
 import { Term } from "./Term";
 import {
   buildOpponentBrief,
@@ -39,13 +41,17 @@ import {
   type CoachNoteScope,
 } from "@/lib/coach-notes";
 import {
+  computeOpponentTargetDumbbell,
+  countPlayerOverrides,
   findMirrorPlayers,
   getTeamScrimIntel,
   shortTeamLabel,
   summarizeScrimIntelLine,
+  type PlayerChampOverrideMap,
   type ScrimIntelEntry,
   type ScrimThreatLevel,
 } from "@/lib/pro-coach";
+import { ROLES } from "@/lib/draft-engine";
 import { fmtWL, possessive, roleLabel, t } from "@/lib/i18n";
 import type { ScoutingSubTab } from "@/lib/search-engine";
 import type {
@@ -72,6 +78,9 @@ interface PrepBriefProps {
   ourLineup: Record<Role, PlayerProfile>;
   oppLineup: Record<Role, PlayerProfile>;
   bo5Plans: Bo5GamePlan[];
+  bo3Plans?: Bo5GamePlan[];
+  playerOverrides?: PlayerChampOverrideMap;
+  onOpenPlayerPool?: (side: "our" | "opp", role: Role) => void;
   onOpenTeamPicker: (side: "our" | "opp") => void;
   onSelectOurTeam: (id: string) => void;
   onSelectOppTeam: (id: string) => void;
@@ -171,6 +180,9 @@ export function PrepBrief({
   ourLineup,
   oppLineup,
   bo5Plans,
+  bo3Plans,
+  playerOverrides = {},
+  onOpenPlayerPool,
   onOpenTeamPicker,
   onSelectOurTeam,
   onSelectOppTeam,
@@ -228,6 +240,7 @@ export function PrepBrief({
   const briefOppLineup = isSelfScout ? ourLineup : oppLineup;
 
   const briefItems = useMemo(() => {
+    const activePlans = matchFormat === "bo3" && bo3Plans ? bo3Plans : bo5Plans;
     return buildOpponentBrief({
       ourTeam: briefOurTeam,
       oppTeam: briefOppTeam,
@@ -236,10 +249,39 @@ export function PrepBrief({
       model,
       teamsIndex,
       locale,
-      bo5Plans: isSelfScout ? undefined : bo5Plans,
+      bo5Plans: isSelfScout ? undefined : activePlans,
+      matchFormat,
       perspective: isSelfScout ? "self_scout" : "attack",
     });
-  }, [isSelfScout, briefOurTeam, briefOppTeam, briefOurLineup, briefOppLineup, model, teamsIndex, locale, bo5Plans]);
+  }, [
+    isSelfScout,
+    briefOurTeam,
+    briefOppTeam,
+    briefOurLineup,
+    briefOppLineup,
+    model,
+    teamsIndex,
+    locale,
+    bo5Plans,
+    bo3Plans,
+    matchFormat,
+  ]);
+
+  const prepDumbbellReport = useMemo(() => {
+    if (matchFormat === "bo1") return null;
+    const fmt = matchFormat === "bo3" ? "bo3" : "bo5";
+    const activePlans = fmt === "bo3" && bo3Plans ? bo3Plans : bo5Plans;
+    return computeOpponentTargetDumbbell({
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      plans: activePlans,
+      format: fmt,
+      model,
+      simulations: 240,
+    });
+  }, [matchFormat, ourTeam, oppTeam, ourLineup, oppLineup, bo3Plans, bo5Plans, model]);
 
   // Dynamic Hero Splash keyed to opponent's #1 priority denial threat
   const heroChamp = useMemo(() => {
@@ -579,10 +621,13 @@ export function PrepBrief({
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate(isBo1 ? "draft" : "plan")}
+                data-testid="prep-hero-primary-cta"
+                onClick={() => onNavigate(isBo1 ? "draft" : isBo3 ? "bo3" : "plan")}
                 className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-3.5 py-2 text-[12.5px] font-bold text-white hover:bg-[#0369A1] shadow-[0_2px_8px_-2px_rgba(2,132,199,0.45)] cursor-pointer"
               >
-                <span>{isBo1 ? "Launch Bo1 Draft" : `Open ${isBo3 ? "Bo3" : "Bo5"} Plan`}</span>
+                <span>
+                  {isBo1 ? "Launch Live Bo1 Draft" : isBo3 ? "Plan Bo3 Series" : "Plan Bo5 Series"}
+                </span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -709,7 +754,12 @@ export function PrepBrief({
               <ShieldAlert className="h-4 w-4 shrink-0 text-[#D97706]" />
               <span>
                 <strong className="text-[#0F172A]">{t(locale, "brief_self_scout_banner_title")}</strong>{" "}
-                How {oppTeam.team_name} can attack {ourTeam.team_name} — your active team stays locked as {ourTeam.team_name} across Bo5 Plan & Live Draft.
+                How {oppTeam.team_name} can attack {ourTeam.team_name} — your active team stays locked as {ourTeam.team_name}{" "}
+                {isBo1
+                  ? "in Live Bo1 Draft."
+                  : isBo3
+                    ? "across Bo3 Plan & Live Draft."
+                    : "across Bo5 Plan & Live Draft."}
               </span>
             </div>
             <button
@@ -773,15 +823,11 @@ export function PrepBrief({
             const wilsonRange = item.evidence.wilson90
               ? `${Math.round(item.evidence.wilson90[0] * 100)}–${Math.round(item.evidence.wilson90[1] * 100)}%`
               : null;
-            const displayTag = isBo1SingleGameRow ? "SINGLE GAME" : item.tag;
-            const displayHeadline = isBo1SingleGameRow
-              ? "Bo1 Stage Draft Focus — No Hard Fearless Carryover"
-              : item.headline;
-            const displayDetail = isBo1SingleGameRow
-              ? `All ${Object.keys(model.champions).length} champions remain open in Game 1 with zero cross-game burns. Prioritize your #1 comfort win condition, protect Phase-1 power picks, and play directly for Phase-2 counter-pick leverage against ${briefOppTeam.team_name}.`
-              : item.detail;
+            const displayTag = item.tag;
+            const displayHeadline = item.headline;
+            const displayDetail = item.detail;
             const drillLabel = isBo1SingleGameRow
-              ? "Open Bo1 Blueprint →"
+              ? "Launch Live Bo1 Draft →"
               : item.kind === "fearless" && isBo3
                 ? "Open Bo3 plan →"
                 : item.drillDown.label;
@@ -946,7 +992,7 @@ export function PrepBrief({
                     type="button"
                     onClick={() => {
                       if (isBo1SingleGameRow) {
-                        onNavigate("plan");
+                        onNavigate("draft");
                         return;
                       }
                       if (item.kind === "fearless" && isBo3) {
@@ -1051,70 +1097,95 @@ export function PrepBrief({
         </div>
       </section>
 
-      {/* ================= 3. PRIMARY WORKFLOW ACTION BUTTONS (BO3 + BO5 + LIVE DRAFT + WHITEBOARD) ================= */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            onChangeMatchFormat?.("bo3");
-            onNavigate("bo3");
-          }}
-          className="interactive-card tactical-btn flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] text-[#0284C7]">
-              <Layers className="h-4.5 w-4.5" />
-            </span>
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-[#0284C7]">
-                Step 2 · 3 Games
+      {/* ================= 3. SINGLE FORMAT-MATCHED PRIMARY CTA + COMPACT WORKFLOW STRIP ================= */}
+      <section data-testid="prep-workflow-ctas" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {isBo1 ? (
+          <button
+            type="button"
+            data-testid="prep-primary-cta"
+            onClick={() => onNavigate("draft")}
+            className="tactical-btn flex items-center justify-between gap-3 rounded-2xl bg-[#0284C7] px-4 py-3.5 text-left text-white shadow-[0_8px_22px_-8px_rgba(2,132,199,0.5)] hover:bg-[#0369A1] cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/18 text-white">
+                <Swords className="h-4.5 w-4.5" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-white/90">
+                  Step 2 · Single Stage Game
+                </div>
+                <div className="text-[15px] font-bold truncate">Launch Live Bo1 Draft</div>
               </div>
-              <div className="text-[15px] font-bold text-[#0B0F17] truncate">Plan Bo3 Series</div>
             </div>
-          </div>
-          <ArrowRight className="h-4 w-4 shrink-0 text-[#667085]" />
-        </button>
+            <ArrowRight className="h-4 w-4 shrink-0 text-white" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-testid="prep-primary-cta"
+            onClick={() => onNavigate(isBo3 ? "bo3" : "plan")}
+            className="tactical-btn flex items-center justify-between gap-3 rounded-2xl bg-[#0284C7] px-4 py-3.5 text-left text-white shadow-[0_8px_22px_-8px_rgba(2,132,199,0.5)] hover:bg-[#0369A1] cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/18 text-white">
+                <Layers className="h-4.5 w-4.5" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-white/90">
+                  Step 2 · {isBo3 ? "3 Games Hard Fearless" : "5 Games Hard Fearless"}
+                </div>
+                <div className="text-[15px] font-bold truncate">
+                  {isBo3 ? "Plan Bo3 Series" : "Plan Bo5 Series"}
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-white" />
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => {
-            onChangeMatchFormat?.("bo5");
-            onNavigate("plan");
-          }}
-          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl bg-[#0284C7] px-4 py-3.5 text-left text-white shadow-[0_8px_22px_-8px_rgba(2,132,199,0.5)] hover:bg-[#0369A1] cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/18 text-white">
-              <Layers className="h-4.5 w-4.5" />
-            </span>
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-white/90">
-                Step 2 · 5 Games
+        {isBo1 ? (
+          <button
+            type="button"
+            onClick={() => onNavigate("pool")}
+            className="interactive-card tactical-btn flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0B0F17] text-white">
+                <Layers className="h-4.5 w-4.5" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-[#667085]">
+                  Bo1 Comfort &amp; Target Bans
+                </div>
+                <div className="text-[15px] font-bold text-[#0B0F17] truncate">
+                  Pool Matrix &amp; Overrides
+                </div>
               </div>
-              <div className="text-[15px] font-bold truncate">{t(locale, "prep_cta_plan")}</div>
             </div>
-          </div>
-          <ArrowRight className="h-4 w-4 shrink-0 text-white" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate("draft")}
-          className="interactive-card tactical-btn flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0B0F17] text-white">
-              <Swords className="h-4.5 w-4.5" />
-            </span>
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-[#667085]">
-                Step 3 · {matchFormat.toUpperCase()}
+            <ArrowRight className="h-4 w-4 shrink-0 text-[#667085]" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onNavigate("draft")}
+            className="interactive-card tactical-btn flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0B0F17] text-white">
+                <Swords className="h-4.5 w-4.5" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-[#667085]">
+                  Step 3 · {matchFormat.toUpperCase()}
+                </div>
+                <div className="text-[15px] font-bold text-[#0B0F17] truncate">
+                  {t(locale, "prep_cta_draft")}
+                </div>
               </div>
-              <div className="text-[15px] font-bold text-[#0B0F17] truncate">{t(locale, "prep_cta_draft")}</div>
             </div>
-          </div>
-          <ArrowRight className="h-4 w-4 shrink-0 text-[#667085]" />
-        </button>
+            <ArrowRight className="h-4 w-4 shrink-0 text-[#667085]" />
+          </button>
+        )}
 
         <button
           type="button"
@@ -1129,11 +1200,238 @@ export function PrepBrief({
               <div className="text-[11px] font-medium text-[#667085]">
                 IF–THEN · 1-Page A4 · .json
               </div>
-              <div className="text-[15px] font-bold text-[#0B0F17] truncate">{t(locale, "whiteboard_btn")}</div>
+              <div className="text-[15px] font-bold text-[#0B0F17] truncate">
+                {t(locale, "whiteboard_btn")}
+              </div>
             </div>
           </div>
           <ArrowRight className="h-4 w-4 shrink-0 text-[#667085]" />
         </button>
+      </section>
+
+      {/* ================= 3B. TARGET PRIORITY DUMBBELL (BO3/BO5) ================= */}
+      {!isBo1 && prepDumbbellReport && (
+        <TargetPriorityDumbbellCard
+          ourTeam={ourTeam}
+          oppTeam={oppTeam}
+          report={prepDumbbellReport}
+          balancedGames={isBo3 ? 3 : 5}
+          totalGames={isBo3 ? 3 : 5}
+          linterErrorCount={0}
+          model={model}
+          locale={locale}
+          onInspectPinchRole={() => onNavigate(isBo3 ? "bo3" : "plan")}
+          onOpenPlayerPool={onOpenPlayerPool}
+        />
+      )}
+
+      {/* ================= 3C. SIDE-BY-SIDE ATTACK VS PROTECT ACTIVE LINEUPS (CLICK ANY PLAYER -> POOL DRAWER) ================= */}
+      <section
+        data-testid="prep-attack-protect-rosters"
+        className="grid grid-cols-1 lg:grid-cols-2 gap-3"
+      >
+        {(
+          [
+            {
+              side: "opp" as const,
+              title: `Attack ${oppTeam.team_name} Pools`,
+              subtitle: "Click any opponent starter to inspect fallbacks, pin bans, or simulate swaps",
+              accentCls: "text-[#DC2626]",
+              pillCls: "border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]",
+              team: oppTeam,
+              lineup: oppLineup,
+            },
+            {
+              side: "our" as const,
+              title: `Protect ${ourTeam.team_name} Pools`,
+              subtitle: "Click any of our starters to add scrim picks, veto champs, or try out subs",
+              accentCls: "text-[#0284C7]",
+              pillCls: "border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]",
+              team: ourTeam,
+              lineup: ourLineup,
+            },
+          ] as const
+        ).map((panel) => (
+          <div key={panel.side} className="bento-card rounded-2xl p-4 space-y-2.5">
+            <div className="flex items-start justify-between gap-2 border-b border-[#E4E7EC] pb-2">
+              <div>
+                <h3 className={`font-display text-[14.5px] font-extrabold ${panel.accentCls}`}>
+                  {panel.title}
+                </h3>
+                <p className="text-[11.5px] text-[#667085]">{panel.subtitle}</p>
+              </div>
+              <TeamCrest name={panel.team.team_name} region={panel.team.explorer.region} size="xs" />
+            </div>
+
+            <div className="divide-y divide-[#EEF0F4]">
+              {ROLES.map((r) => {
+                const pl = panel.lineup[r];
+                if (!pl) return null;
+                const proven = pl.pool.filter((p) => p.games >= 3 && p.raw_wr >= 0.45).length;
+                const ovCount = countPlayerOverrides(panel.team.team_id, pl.player_id, playerOverrides);
+                const gd = pl.avg_gd14 !== null ? `${pl.avg_gd14 >= 0 ? "+" : ""}${Math.round(pl.avg_gd14)}g` : "—";
+                return (
+                  <div
+                    key={`${panel.side}-${r}`}
+                    className="flex items-center justify-between gap-2 py-2 text-[12px] tabular-nums"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-9 shrink-0 rounded bg-[#F3F5F8] border border-[#E4E7EC] py-0.5 text-center font-mono text-[9.5px] font-bold uppercase text-[#475467]">
+                        {roleLabel(r, locale)}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid={`prep-player-btn-${panel.side}-${r}`}
+                        onClick={() => onOpenPlayerPool?.(panel.side, r)}
+                        className="truncate font-bold text-[#0B0F17] hover:text-[#0284C7] hover:underline cursor-pointer"
+                      >
+                        {pl.player_name}
+                      </button>
+                      {ovCount > 0 && (
+                        <span className={`rounded border px-1.5 py-px font-mono text-[9.5px] font-bold ${panel.pillCls}`}>
+                          {ovCount} edited
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <div className="hidden sm:flex items-center gap-1">
+                        {pl.pool.slice(0, 2).map((pe) => (
+                          <ChampAvatar
+                            key={`${panel.side}-${r}-${pe.champion}`}
+                            name={pe.champion}
+                            ddKey={model.champions[pe.champion]?.dd_key}
+                            size="xs"
+                            className="!h-5 !w-5"
+                          />
+                        ))}
+                      </div>
+                      <span className="font-mono text-[10.5px] text-[#475467]">
+                        <strong className={proven <= 3 ? "text-[#DC2626]" : "text-[#0B0F17]"}>
+                          {proven}
+                        </strong>{" "}
+                        proven
+                      </span>
+                      <span
+                        className={`w-12 text-right font-mono text-[10.5px] font-bold ${
+                          (pl.avg_gd14 ?? 0) >= 100
+                            ? "text-[#059669]"
+                            : (pl.avg_gd14 ?? 0) <= -100
+                              ? "text-[#DC2626]"
+                              : "text-[#667085]"
+                        }`}
+                      >
+                        {gd}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </section>
+
+      {/* ================= 3D. COMPACT 0-14m GRID MACRO SNAPSHOT (x/y TELEMETRY EDGE ON SCREEN 1) ================= */}
+      <section
+        data-testid="prep-grid-macro-snapshot"
+        className="bento-card rounded-2xl p-4 sm:p-5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EC] pb-2.5">
+          <div>
+            <div className="flex items-center gap-2">
+              <Compass className="h-4 w-4 text-[#059669]" />
+              <h3 className="font-display text-[15px] font-extrabold text-[#0B0F17]">
+                0–14m Official GRID Macro Snapshot — {oppTeam.team_name}
+              </h3>
+            </div>
+            <p className="text-[11.5px] text-[#667085]">
+              Direct Summoner&apos;s Rift x/y pathing, jungle starts, and turret plate strong-side shares ({oppTeam.macro.games} official GRID games).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onDrillDown({ workspace: "scouting", subTab: "macro", focusSide: "opp" })
+            }
+            className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-[11.5px] font-semibold text-[#047857] hover:bg-[#D1FAE5] cursor-pointer"
+          >
+            <span>Full Macro Dossier →</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+          <div className="lg:col-span-5">
+            <RiftMacroMap
+              teamName={oppTeam.team_name}
+              macro={oppTeam.macro}
+              locale={locale}
+              compact
+            />
+          </div>
+
+          <div className="lg:col-span-7 space-y-3 tabular-nums">
+            {(
+              [
+                {
+                  label: "Jungle Start: Top Quadrant (1:30–2:15)",
+                  pct: Math.round((oppTeam.macro.jungle_start_top.rate ?? 0.5) * 100),
+                  sub: `${oppTeam.macro.jungle_start_top.k} of ${oppTeam.macro.jungle_start_top.n} games · baseline 50%`,
+                  color: "bg-[#0284C7]",
+                },
+                {
+                  label: "First Voidgrubs Control (8:00)",
+                  pct: Math.round((oppTeam.macro.first_grubs.rate ?? 0.5) * 100),
+                  sub: `${oppTeam.macro.first_grubs.k} of ${oppTeam.macro.first_grubs.n} games · baseline 50%`,
+                  color: "bg-[#D97706]",
+                },
+                {
+                  label: "First Dragon Control (5:00)",
+                  pct: Math.round((oppTeam.macro.first_dragon.rate ?? 0.5) * 100),
+                  sub: `${oppTeam.macro.first_dragon.k} of ${oppTeam.macro.first_dragon.n} games · baseline 50%`,
+                  color: "bg-[#059669]",
+                },
+              ] as const
+            ).map((m) => (
+              <div key={m.label} className="space-y-1">
+                <div className="flex items-baseline justify-between gap-2 text-[12px]">
+                  <span className="font-bold text-[#0B0F17]">{m.label}</span>
+                  <span className="font-mono font-extrabold text-[#0B0F17]">{m.pct}%</span>
+                </div>
+                <div className="relative h-2 w-full rounded-full bg-[#E4E7EC] overflow-hidden">
+                  <span
+                    aria-hidden="true"
+                    title="50% balanced baseline"
+                    className="absolute left-1/2 top-0 bottom-0 z-10 w-px bg-[#0B0F17]/35"
+                  />
+                  <div className={`h-full rounded-full ${m.color}`} style={{ width: `${m.pct}%` }} />
+                </div>
+                <div className="font-mono text-[10px] text-[#667085]">{m.sub}</div>
+              </div>
+            ))}
+
+            {/* 0-14m Turret Plate Strong-Side Split */}
+            <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3 space-y-1.5">
+              <div className="flex items-center justify-between text-[11.5px]">
+                <span className="font-bold text-[#0B0F17]">0–14m Turret Plate Distribution</span>
+                <span className="font-mono text-[10px] text-[#667085]">
+                  {oppTeam.macro.plates_total_n} plates recorded
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
+                {(["top", "mid", "bot"] as const).map((lane) => {
+                  const pct = Math.round((oppTeam.macro.plate_shares_0_14m[lane] ?? 0) * 100);
+                  return (
+                    <div key={`plate-${lane}`} className="rounded-lg border border-[#E4E7EC] bg-white px-2.5 py-1.5 text-center">
+                      <div className="text-[9.5px] uppercase font-bold text-[#667085]">{lane}</div>
+                      <div className="text-[13px] font-extrabold text-[#0B0F17]">{pct}%</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* ================= 4. QUICK LAUNCH & RECENT PRO DRAFTS ================= */}

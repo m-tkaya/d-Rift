@@ -452,12 +452,14 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(page.getByTestId("practice-active-adds-strip")).toContainText("Galio");
     await expect(page.getByTestId("practice-active-adds-strip")).toContainText("Wukong");
 
-    // 3. Prep -> Team Scouting: 44-team League Vulnerability Radar with That's us benchmark & 1-click Plan Pinch
+    // 3. Prep -> Team Scouting: 44-team League Vulnerability Radar with That's us benchmark, plain-English labels & 1-click Plan Pinch
     await page.getByTestId("nav-tab-prep").click();
     await page.getByRole("tab", { name: /Team Scouting/i }).first().click();
     const radar = page.getByTestId("league-vulnerability-radar");
     await expect(radar).toBeVisible();
     await expect(radar).toContainText("That's us");
+    await expect(radar).toContainText("proven picks");
+    await expect(radar).not.toContainText(/\b\d+g\b/);
     await page.getByTestId("radar-region-all").click();
     await expect(radar).toContainText("44 Teams");
     const targetBtn = radar.locator('[data-testid^="radar-target-btn-"]').first();

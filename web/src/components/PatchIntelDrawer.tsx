@@ -126,8 +126,11 @@ export function PatchIntelDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/72 backdrop-blur-[3px]"
-      onClick={onClose}
+      data-testid="patch-intel-drawer"
+      className="fixed inset-0 z-[70] flex justify-end bg-black/72 backdrop-blur-[3px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={t(locale, "patch_intel_title")}
@@ -135,7 +138,7 @@ export function PatchIntelDrawer({
       <div
         ref={dialogRef}
         className="flex h-full w-full max-w-[820px] flex-col border-l border-white/[0.08] bg-[#0D0D10] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-white/[0.07] px-6 py-4">
