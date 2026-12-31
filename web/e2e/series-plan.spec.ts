@@ -46,9 +46,9 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await optimalBtn.click();
     await expect(optimalBtn).toHaveAttribute("aria-pressed", "true");
 
-    // Verify strategy state persists across Prep -> Fearless Bo5 navigation (never falsely resets to Comfort First)
+    // Verify strategy state persists across Prep -> Plan navigation (never falsely resets to Comfort First)
     await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: "Prep" }).click();
-    await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: "Fearless Bo5" }).click();
+    await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: /^Plan$/i }).click();
     await expect(page.getByRole("button", { name: /Optimal Spend \/ Save \/ Deny/i })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: /Auto-Fill: Comfort First/i })).toHaveAttribute("aria-pressed", "false");
 
@@ -154,6 +154,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await gotoWorkspace(page, "plan");
 
     const downloadPromise = page.waitForEvent("download");
+    await page.getByTestId("plan-export-menu-btn").click();
     await page.getByTestId("export-drift-dsl-btn").click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/\.drift$/);
@@ -172,7 +173,8 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await gotoWorkspace(page, "plan");
 
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: /Export CSV/i }).click();
+    await page.getByTestId("plan-export-menu-btn").click();
+    await page.getByRole("menuitem", { name: /Export CSV/i }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/\.csv$/);
 
@@ -269,18 +271,23 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(r5Strip).toContainText(/We hold SP5/i);
   });
 
-  test("40. Fearless Bo3 workspace sits left of Fearless Bo5, renders 30/30 matrix, Markov Bo3 odds, 6 Predicted Phase-1 Bans, Comp Story, and clean MID picker", async ({
+  test("40. Global Bo1/Bo3/Bo5 switcher orders Bo1 < Bo3 < Bo5, renders 30/30 Bo3 matrix, Markov Bo3 odds, 6 Predicted Phase-1 Bans, Comp Story, and clean MID picker", async ({
     strictPage: page,
   }) => {
     await gotoWorkspace(page, "bo3");
 
-    // 1. Nav placement: Fearless Bo3 button sits strictly to the left of Fearless Bo5
-    const bo3Nav = page.locator("header nav").getByRole("button", { name: /Fearless Bo3/i });
-    const bo5Nav = page.locator("header nav").getByRole("button", { name: /Fearless Bo5/i });
-    await expect(bo3Nav).toBeVisible();
-    await expect(bo5Nav).toBeVisible();
-    const bo3Box = await bo3Nav.boundingBox();
-    const bo5Box = await bo5Nav.boundingBox();
+    // 1. Global format switcher placement: Bo1 < Bo3 < Bo5 in left-to-right order with Bo3 active
+    const bo1Btn = page.getByTestId("global-fmt-bo1");
+    const bo3Btn = page.getByTestId("global-fmt-bo3");
+    const bo5Btn = page.getByTestId("global-fmt-bo5");
+    await expect(bo1Btn).toBeVisible();
+    await expect(bo3Btn).toBeVisible();
+    await expect(bo5Btn).toBeVisible();
+    await expect(bo3Btn).toHaveAttribute("aria-pressed", "true");
+    const bo1Box = await bo1Btn.boundingBox();
+    const bo3Box = await bo3Btn.boundingBox();
+    const bo5Box = await bo5Btn.boundingBox();
+    expect(bo1Box!.x).toBeLessThan(bo3Box!.x);
     expect(bo3Box!.x).toBeLessThan(bo5Box!.x);
 
     // 2. 3-game matrix (30/30), unmistakable YOU/side labels + Bo3 Series Odds & Game 1 Deep-Dive Blueprint Panel
@@ -367,5 +374,95 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(decayCard).toBeVisible();
     await expect(decayCard).toContainText("G3:");
     await expect(decayCard).not.toContainText("G3–5:");
+  });
+
+  test("44. Phase 1 Global Bo1/Bo3/Bo5 switcher syncs Prep, Plan, Practice & Live Draft cleanly", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "prep");
+
+    // Default Bo5 -> switch globally to Bo1 -> Prep adapts its 5th row to Single Game Focus
+    await page.getByTestId("global-fmt-bo1").click();
+    await expect(page.getByTestId("global-fmt-bo1")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("prep-format-badge")).toContainText("Bo1 · Single Game");
+    await expect(page.locator("main")).toContainText("Bo1 Stage Draft Focus");
+
+    // Navigate to Plan -> Bo1 renders single-game blueprint (10/10) with Launch Bo1 Live Draft CTA
+    await page.getByTestId("nav-tab-plan").click();
+    await expect(page.getByTestId("bo1-single-game-banner")).toBeVisible();
+    await expect(page.locator("main")).toContainText("10/10");
+    await expect(page.getByTestId("bo1-launch-draft-btn")).toBeVisible();
+
+    // Launch into Live Draft -> Scoreboard shows Bo1 · Single Game (no Fearless carryover badge)
+    await page.getByTestId("bo1-launch-draft-btn").click();
+    await expect(page.getByTestId("scoreboard-bo1-badge")).toBeVisible();
+    await expect(page.getByTestId("scoreboard-fearless-pill")).toHaveCount(0);
+
+    // Switch back to Bo5 and open Practice tab -> directly surfaces 2,000-sim Pool Erosion & Scrim Rx
+    await page.getByTestId("global-fmt-bo5").click();
+    await expect(page.getByTestId("scoreboard-fearless-pill")).toBeVisible();
+    await page.getByTestId("nav-tab-practice").click();
+    await expect(page.getByTestId("bo5-monte-carlo-scrim-section")).toBeVisible();
+    await expect(page.getByTestId("bo5-scrim-prescription")).toBeVisible();
+  });
+
+  test("45. Phase 2: Target Priority Dumbbell, Practice Add/Skip & Paste Pools, and 44-Team League Vulnerability Radar", async ({
+    strictPage: page,
+  }) => {
+    // 1. Plan: Editorial Dumbbell Target Priority card renders 5 starters & interactive counter-play pivot
+    await gotoWorkspace(page, "plan");
+    const dumbbell = page.getByTestId("series-target-dumbbell");
+    await dumbbell.scrollIntoViewIfNeeded();
+    await expect(dumbbell).toBeVisible();
+    await expect(dumbbell).toContainText("Who can we run out of champions?");
+    const prescription = page.getByTestId("dumbbell-prescription-panel");
+    const beforeRx = await prescription.innerText();
+    // Click a non-selected starter row -> prescription updates dynamically
+    const radioRows = dumbbell.locator('[role="radio"]');
+    await expect(radioRows).toHaveCount(5);
+    await radioRows.nth(1).click();
+    await expect(radioRows.nth(1)).toHaveAttribute("aria-checked", "true");
+    const afterRx = await prescription.innerText();
+    expect(afterRx).not.toBe(beforeRx);
+    await expect(prescription).toContainText("Counter-Play Pivot:");
+
+    // 2. Practice: Live + Add to Pool, Won't Play skip, and Paste Pools modal
+    await page.getByTestId("nav-tab-practice").click();
+    const rxSection = page.getByTestId("bo5-scrim-prescription");
+    await expect(rxSection).toBeVisible();
+
+    const firstAddBtn = rxSection.locator('[data-testid^="practice-add-"]').first();
+    await expect(firstAddBtn).toBeVisible();
+    await firstAddBtn.click();
+    await expect(page.getByTestId("practice-active-adds-strip")).toBeVisible();
+
+    const firstSkipBtn = rxSection.locator('[data-testid^="practice-skip-"]').first();
+    await expect(firstSkipBtn).toBeVisible();
+    await firstSkipBtn.click();
+    await expect(page.getByTestId("practice-active-adds-strip")).toContainText("1 skipped");
+
+    await page.getByTestId("practice-header-paste-btn").click();
+    const pasteModal = page.getByTestId("paste-pools-modal");
+    await expect(pasteModal).toBeVisible();
+    await page.getByTestId("paste-pools-textarea").fill("Loki: Galio, LeBlanc\nTop\tMonkeyKing");
+    await expect(page.getByTestId("paste-pools-preview")).toContainText("Galio");
+    await expect(page.getByTestId("paste-pools-preview")).toContainText("Wukong");
+    await page.getByTestId("paste-pools-submit-btn").click();
+    await expect(pasteModal).toBeHidden();
+    await expect(page.getByTestId("practice-active-adds-strip")).toContainText("Galio");
+    await expect(page.getByTestId("practice-active-adds-strip")).toContainText("Wukong");
+
+    // 3. Prep -> Team Scouting: 44-team League Vulnerability Radar with That's us benchmark & 1-click Plan Pinch
+    await page.getByTestId("nav-tab-prep").click();
+    await page.getByRole("tab", { name: /Team Scouting/i }).first().click();
+    const radar = page.getByTestId("league-vulnerability-radar");
+    await expect(radar).toBeVisible();
+    await expect(radar).toContainText("That's us");
+    await page.getByTestId("radar-region-all").click();
+    await expect(radar).toContainText("44 Teams");
+    const targetBtn = radar.locator('[data-testid^="radar-target-btn-"]').first();
+    await expect(targetBtn).toBeVisible();
+    await targetBtn.click();
+    await expect(page.locator("h1")).toContainText(/Hard Fearless Series Plan/i);
   });
 });

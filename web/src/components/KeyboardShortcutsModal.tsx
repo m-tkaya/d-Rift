@@ -36,8 +36,8 @@ export function KeyboardShortcutsModal({
 
   const navShortcuts: Array<[string[], string]> = [
     [["1"], "Go to Prep (60s Brief)"],
-    [["2"], "Go to Fearless Bo3 Series Plan"],
-    [["3"], "Go to Fearless Bo5 Series Plan"],
+    [["2"], "Go to Series Plan (Bo1 / Bo3 / Bo5)"],
+    [["3"], "Go to Practice (Scrim Lab & Monte Carlo)"],
     [["4"], "Go to Live Draft Cockpit"],
     [["5"], "Go to Proof & 2026 Backtest"],
     [["Ctrl", "K"], "Global Omni-Search (Teams / Players / Matches)"],

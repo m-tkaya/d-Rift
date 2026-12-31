@@ -441,7 +441,7 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     // F-09b: Switch away to Prep and back to Live Draft -> Undo must still unwind 2/20 -> 1/20
     await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: "Prep" }).click();
     await expect(page.locator('[data-tour="prep-gameplan"]')).toBeVisible();
-    await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: "Live Draft" }).click();
+    await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: /^Draft$/i }).click();
     await expect(page.locator("main")).toContainText("Game 1 · 2/20");
 
     const undoBtn = page.getByRole("button", { name: /Undo/i }).first();
@@ -452,5 +452,81 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     // F-11: Pre-Game breakdown displays 5-Starter Elo + WHR + SRS composite rating cleanly
     await page.getByRole("button", { name: /Pre-game|Win Prob|Breakdown|est\./i }).first().click();
     await expect(page.locator("main")).toContainText(/Strength Rating — 5-Starter Elo \+ WHR \+ SRS/i);
+  });
+
+  test("46. Phase 3: 1-click Try G3 Fearless (20 burned) shortcut in Live Draft & Honest Limits card in Proof Lab", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+
+    // 1. Try G3 Fearless (20 burned) button renders cleanly above fold on Game 1 (0/20)
+    const tryG3Btn = page.getByTestId("try-g3-fearless-btn");
+    await expect(tryG3Btn).toBeVisible();
+    const g3Box = await tryG3Btn.boundingBox();
+    expect(g3Box).not.toBeNull();
+    expect(g3Box!.y).toBeLessThan(900);
+
+    // 2. Clicking it drops coach directly onto Game 3 (0/20, 1-1 tied) with 20 Hard Fearless burns
+    await tryG3Btn.click();
+    await expect(page.locator("main")).toContainText("Game 3 · 0/20");
+    await expect(page.getByTestId("live-series-score")).toHaveText("1–1");
+    await expect(page.getByTestId("scoreboard-fearless-pill")).toContainText(/20 burned/i);
+    await expect(tryG3Btn).toBeHidden();
+
+    // Turn 1 lock works cleanly with 20 burned champions active
+    await lockTopCall(page);
+    await expect(page.locator("main")).toContainText("Game 3 · 1/20");
+
+    // Adversarial P0-1 Regression: switching directly from Game 3 (1-1, 20 burned) -> Bo1
+    // MUST clear burnedFearless, reset score (no stale 1-1 clinched badge), and jump to Game 1!
+    const fmtGroup = page.getByTestId("live-series-format-toggle");
+    await fmtGroup.getByRole("button", { name: /^Bo1$/i }).click();
+    await expect(page.locator("main")).toContainText("Game 1 · 1/20");
+    await expect(page.getByTestId("live-series-score")).toBeHidden();
+    await expect(page.getByTestId("scoreboard-bo1-badge")).toContainText("Bo1 · Single Game");
+    await expect(tryG3Btn).toBeHidden();
+
+    // Switching back to Bo5 after Bo1 keeps 0 burned (no zombie burns leaked back!)
+    await fmtGroup.getByRole("button", { name: /^Bo5$/i }).click();
+    await expect(page.getByTestId("scoreboard-fearless-pill")).toContainText(/0 burned/i);
+
+    // Resetting game restores empty Game 1 (0/20) & Try G3 Fearless shortcut
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(page.locator("main")).toContainText("Game 1 · 0/20");
+    await expect(tryG3Btn).toBeVisible();
+
+    // Adversarial P0-2 Regression: Bo1 Plan mode MUST NOT dim/lint champions from hidden Games 2-5
+    await page.getByTestId("global-fmt-bo1").click();
+    await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: /^Plan$/i }).click();
+    await expect(page.locator("main")).toContainText("Bo1 Single-Game Blueprint");
+    await expect(page.locator("main")).toContainText("0 Err");
+    // Open Game 1 TOP cell picker, verify zero G2-G5 burned badges, and pick K'Sante (hidden G2 TOP) with 0 Err!
+    await page.getByTestId("bo5-lane-row").first().locator("button").first().click();
+    const pickerInput = page.locator("#bo5-cell-champion-filter");
+    await expect(pickerInput).toBeVisible();
+    const pickerGrid = page.locator("main .drawer-scroll").first();
+    await expect(pickerGrid).not.toContainText(/\bG[2-5]\b/);
+    await pickerInput.fill("K'Sante");
+    await pickerGrid.getByRole("button", { name: /K'Sante/i }).first().click();
+    await expect(page.locator("main")).toContainText("0 Err");
+    await page.getByTestId("global-fmt-bo5").click();
+
+    // 3. Proof Lab renders "What d-Rift Measures vs. Honest Limits" right beneath 57.98% hero
+    await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: /^Proof$/i }).click();
+    const limitsCard = page.getByTestId("proof-honest-limits-card");
+    await expect(limitsCard).toBeVisible();
+    await expect(limitsCard).toContainText("What d-Rift Measures vs. Honest Limits");
+    await expect(limitsCard).toContainText("1. Draft Behavior vs. In-Game Execution");
+    await expect(limitsCard).toContainText("2. Public GRID Stage Data vs. Private Scrims");
+    await expect(limitsCard).toContainText("3. Exact 3-Way Parity vs. Single-Game Noise");
+    await expect(limitsCard).toContainText(/57\.98%/);
+    await expect(limitsCard).toContainText(/B=24/);
+    await expect(limitsCard).toContainText(/40\/40/);
+
+    // Verify 0px horizontal overflow on Proof Lab
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
   });
 });

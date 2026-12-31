@@ -23,6 +23,7 @@ export interface Bo5ErosionWorkerRequest {
   model?: DraftModelBundle;
   simulations: number;
   format?: SeriesFormat;
+  excludedChampions?: string[];
 }
 
 export interface Bo5ErosionWorkerResponse {
@@ -36,8 +37,17 @@ let cachedModel: DraftModelBundle | null = null;
 const erosionCache = new Map<string, Bo5PoolErosionReport>();
 
 workerScope.onmessage = (event: MessageEvent<Bo5ErosionWorkerRequest>) => {
-  const { id, ourTeam, oppTeam, ourLineupOverride, oppLineupOverride, model, simulations, format = "bo5" } =
-    event.data;
+  const {
+    id,
+    ourTeam,
+    oppTeam,
+    ourLineupOverride,
+    oppLineupOverride,
+    model,
+    simulations,
+    format = "bo5",
+    excludedChampions,
+  } = event.data;
   if (model) {
     cachedModel = model;
     erosionCache.clear();
@@ -46,7 +56,15 @@ workerScope.onmessage = (event: MessageEvent<Bo5ErosionWorkerRequest>) => {
   if (!activeModel) return;
 
   const rosterKey = (ln: Record<Role, PlayerProfile>) =>
-    `${ln.top?.player_id ?? ""}|${ln.jungle?.player_id ?? ""}|${ln.mid?.player_id ?? ""}|${ln.bot?.player_id ?? ""}|${ln.support?.player_id ?? ""}`;
+    (["top", "jungle", "mid", "bot", "support"] as const)
+      .map((r) => {
+        const pl = ln[r];
+        const poolSig = (pl?.pool ?? [])
+          .map((p) => `${p.champion}:${p.games}:${p.wins}`)
+          .join(",");
+        return `${pl?.player_id ?? ""}:${poolSig}`;
+      })
+      .join("|");
   const cacheKey = `${format}:${ourTeam.team_id}:${oppTeam.team_id}:${rosterKey(ourLineupOverride)}:${rosterKey(oppLineupOverride)}:${simulations}`;
 
   let erosion = erosionCache.get(cacheKey);
@@ -75,6 +93,10 @@ workerScope.onmessage = (event: MessageEvent<Bo5ErosionWorkerRequest>) => {
     model: activeModel,
     simulations,
     format,
+    excludedChampions:
+      excludedChampions && excludedChampions.length > 0
+        ? new Set(excludedChampions)
+        : undefined,
     precomputedBaseline: erosion,
   });
   const payload: Bo5ErosionWorkerResponse = { id, erosion, prescription };

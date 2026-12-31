@@ -1,18 +1,22 @@
-# Design System — d-Rift (Direction C: High-Contrast Studio Contrast)
+# Design System — d-Rift (Cloud9 Editorial Studio + Broadcast Obsidian Dark)
 
 ## Visual World
 
-**d-Rift** rejects the category-default dark-navy neon-cyan glass dashboard in favor of an **Apple Sports × Formula 1 Telemetry × Riot Broadcast High-Contrast Studio** design system:
+**d-Rift** rejects generic dark-navy neon-cyan glass templates in favor of a **Cloud9 Editorial Studio** visual system inspired by high-craft sports analytics and F1 telemetry:
 
-- **Jet-Black Architectural Anchor (`#0E1014`):** Full-bleed top navigation bar (`56px`) and exactly one dramatic dark obsidian cinematic hero spotlight per workspace (`Prep` Matchup Stage, `Series Plan` Blueprint Header, `Live Draft` `#1 Call` Spotlight, `Proof` `57.98%` Validation Banner, `Proof` Actual Stage Move card).
-- **Sculpted Studio Alabaster Workspace (`#F4F5F7` canvas · `#FFFFFF` plates):** Crisp daylight-legible work plates lifted by subtle multi-layered studio shadows (`0 1px 2px rgba(14,16,20,0.04), 0 8px 24px -12px rgba(14,16,20,0.08)`) and `1px solid #E2E5EC` hairlines, allowing colorful League of Legends champion portraits to pop cleanly off white.
-- **Surgical Side & State Color Discipline:** Zero background color blobs, zero neon glow halos. Royal Cobalt (`#1D4ED8`) and Broadcast Crimson (`#DC2626`) mark Blue Side vs. Red Side (`4px` column top rails, side badges, active turn outlines); Emerald (`#059669`) is reserved strictly for verified ML proof (`57.98%`) and proven comfort hits; Amber (`#D97706`) signals Hard Fearless pressure and warnings.
+- **Cloud9 Editorial Light (Default · `data-theme="light"`):** Airy stone-paper canvas (`#F8F9FA`), pure white work surfaces (`#FFFFFF`) framed by crisp `1px solid #E4E7EC` hairlines, a clean white top navigation bar (`56px`) with a single bottom hairline, and high-contrast ink typography (`#0B0F17`). Only focal broadcast elements (`Live Draft` `#1 Call` spotlight and `Proof` `57.98%` validation hero) switch to dark obsidian for maximum champion portrait & metric drama.
+- **Broadcast Obsidian Dark (`data-theme="dark"`):** Persistent 1-click theme toggle (`localStorage`) shifting to deep carbon obsidian (`#090C12` canvas, `#111621` plates, `#38BDF8` Cloud9 Sky accents, zero neon blur glow) for dim backstage green rooms.
+- **Surgical Accent Discipline:** One signature **Cloud9 Azure (`#0284C7` Light / `#38BDF8` Dark)** for primary CTAs and active Blue-side focus, **Broadcast Crimson (`#E11D48` / `#DC2626`)** for Red-side / Ban calls, **Verified Emerald (`#059669`)** strictly for ML proof (`57.98%`) and proven comfort hits, and **Warm Amber (`#D97706`)** for Hard Fearless pool pressure.
+
+## Information Architecture (5-Tab Studio Shell + Global Format Pill)
+
+- **Global Format Switcher (`[Bo1 | Bo3 | Bo5]`):** Lives in the top header and syncs match format across **Prep**, **Plan**, **Practice**, and **Draft** in 1 click (including full single-game `Bo1` support without Fearless carryover alongside `Bo3` and `Bo5` Hard Fearless).
+- **5 Single-Word Tabs:** `Prep · Plan · Practice · Draft · Proof`, with supporting utilities (`Patch`, `Guided Demo`, `Shortcuts`) tucked cleanly inside `Tools ▾` and `⌘K` Omni-Search.
 
 ## Brand Identity
 
-- **Brand Mark:** **Split-Diamond Rift Monolith** (`web/src/components/DRiftLogo.tsx`, `web/src/app/icon.svg`) — pure stark white vertical diamond sliced diagonally by Summoner's Rift's negative-space river fissure, edged by surgical Royal Cobalt (`#2563EB`) and Broadcast Crimson (`#DC2626`) micro-facets.
-- **Geometric Pro Team Badges:** All 44 pro teams render bespoke broadcast-grade rounded geometric monogram badges (`TeamCrest` in `web/src/components/TacticalPrimitives.tsx`) mapped to authentic organization colorways — zero third-party trademark hotlinks, zero external CDN failures, and 100% compliant for public web demos and YouTube walkthrough videos.
-- **Dual Theme Support:** Defaults to **Studio Light (`data-theme="light"`)** for maximum visual distinction, with a persistent 1-click **Broadcast Obsidian Dark (`data-theme="dark"`)** toggle (`#0A0B0E` carbon canvas, `#12141A` sculpted plates, stark-white active pills, zero neon glow) for dim backstage green rooms.
+- **Brand Mark:** **Split-Diamond Rift Monolith** (`web/src/components/DRiftLogo.tsx`, `web/src/app/icon.svg`) — vertical diamond sliced diagonally by Summoner's Rift's negative-space river fissure, edged by surgical Cloud9 Azure (`#0284C7` / `#2563EB`) and Broadcast Crimson (`#DC2626`) facets.
+- **Geometric Pro Team Badges:** All 44 pro teams render bespoke broadcast-grade rounded geometric monogram badges (`TeamCrest` in `web/src/components/TacticalPrimitives.tsx`) mapped to authentic organization colorways — zero third-party trademark hotlinks and zero external CDN failures.
 - **Lane Iconography:** Bespoke geometric League of Legends lane glyphs (`RoleIcon`: `top`, `jungle`, `mid`, `bot`, `support`) in `web/src/components/TacticalPrimitives.tsx`.
 
 ## Typography
@@ -21,24 +25,24 @@
 | :--- | :--- | :--- | :--- |
 | Primary UI / Body | **Schibsted Grotesk** | `--font-sans` | Navigation, coach sentences, labels, cards |
 | Display / Broadcast | **Archivo** (600–900) | `--font-broadcast` | Wordmark, team matchups, champion calls, KPI figures |
-| Tabular Data | **Schibsted Grotesk** (`tnum`, unslashed zeroes) | `--font-mono` | Strictly for win rates, game counts, CI ranges, turn slots, keyboard hints (`font-variant-numeric: tabular-nums`, zero slashed/dotted `0` glyphs) |
+| Tabular Data | **Schibsted Grotesk** (`tnum`, unslashed zeroes) | `--font-mono` | Win rates, game counts, CI ranges, turn slots, keyboard hints (`font-variant-numeric: tabular-nums`) |
 
 ## Color Tokens
 
-| Token | Value | Role |
-| :--- | :--- | :--- |
-| `--bg-canvas` | `#F4F5F7` | Studio alabaster page background |
-| `--bg-surface` | `#FFFFFF` | Sculpted white work plates |
-| `--bg-raised` | `#F8F9FB` | Recessed slots, search fields, hover intel bars |
-| `--bg-obsidian` | `#0E1014` | Architectural top bar & dramatic dark focal spotlight |
-| `--border-subtle` | `#E2E5EC` | Primary 1px hairline border |
-| `--ink-primary` | `#0F172A` | Primary headings & champion names on light plates |
-| `--ink-secondary` | `#334155` | Supporting copy & stats |
-| `--ink-muted` | `#64748B` | Secondary metadata |
-| `--accent-blue` | `#1D4ED8` | Blue Side rail, badges, links, focus ring |
-| `--accent-red` | `#DC2626` | Red Side rail, Ban CTA, critical alerts |
-| `--accent-emerald` | `#059669` | Verified `57.98%` ML proof, proven comfort |
-| `--accent-amber` | `#D97706` | Fearless pressure & coach focus warnings |
+| Token | Light Value | Dark Value | Role |
+| :--- | :--- | :--- | :--- |
+| `--bg-canvas` | `#F8F9FA` | `#090C12` | Studio page background |
+| `--bg-surface` | `#FFFFFF` | `#111621` | Sculpted work plates |
+| `--bg-raised` | `#F3F5F8` | `#161C29` | Recessed slots, search fields, hover intel bars |
+| `--bg-obsidian` | `#0B0F17` | `#05070B` | Dramatic focal spotlights (`#1 Call`, `57.98%` Proof hero) |
+| `--border-subtle` | `#E4E7EC` | `rgba(255,255,255,0.08)` | Primary 1px hairline border |
+| `--ink-primary` | `#0B0F17` | `#F1F5F9` | Primary headings & champion names |
+| `--ink-secondary` | `#344054` | `#CBD5E1` | Supporting copy & stats |
+| `--ink-muted` | `#667085` | `#94A3B8` | Secondary metadata |
+| `--accent-blue` | `#0284C7` | `#38BDF8` | Cloud9 Azure primary CTA, Blue-side rail, focus ring |
+| `--accent-red` | `#E11D48` | `#FB7185` | Red-side rail, Ban CTA, critical alerts |
+| `--accent-emerald` | `#059669` | `#34D399` | Verified `57.98%` ML proof, proven comfort |
+| `--accent-amber` | `#D97706` | `#FBBF24` | Hard Fearless pressure & warnings |
 
 ## Interaction & Motion Grammar (Emil Kowalski Craft)
 

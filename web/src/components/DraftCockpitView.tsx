@@ -133,8 +133,8 @@ export interface DraftCockpitViewProps {
   onSelectOppTeam: (id: string) => void;
   onSwapTeams: () => void;
   gameNumber: number;
-  seriesFormat?: "bo3" | "bo5";
-  onChangeSeriesFormat?: (fmt: "bo3" | "bo5") => void;
+  seriesFormat?: "bo1" | "bo3" | "bo5";
+  onChangeSeriesFormat?: (fmt: "bo1" | "bo3" | "bo5") => void;
   seriesScore?: { our: number; opp: number };
   ourMapSide: MapSide;
   setOurMapSide: (side: MapSide) => void;
@@ -163,6 +163,7 @@ export interface DraftCockpitViewProps {
   ) => void;
   onResetGame: () => void;
   onResetSeries?: () => void;
+  onTryGame3Fearless?: () => void;
   onLoadShowcaseGame: (series: ShowcaseSeries, gameIdx: number) => void;
   activeReplayGame?: { series: ShowcaseSeries; gameIdx: number } | null;
   onCloseReplay?: () => void;
@@ -253,6 +254,7 @@ export function DraftCockpitView({
   onCompleteGame,
   onResetGame,
   onResetSeries,
+  onTryGame3Fearless,
   onLoadShowcaseGame,
   activeReplayGame,
   onCloseReplay,
@@ -567,12 +569,19 @@ export function DraftCockpitView({
     });
   }, [ourPicks, oppPicks]);
 
-  const burnedSet = useMemo(() => new Set(burnedFearless.map((b) => b.champion)), [burnedFearless]);
+  const burnedSet = useMemo(
+    () =>
+      seriesFormat === "bo1"
+        ? new Set<string>()
+        : new Set(burnedFearless.map((b) => b.champion)),
+    [seriesFormat, burnedFearless]
+  );
   const burnedGameByChamp = useMemo(() => {
     const m = new Map<string, number>();
+    if (seriesFormat === "bo1") return m;
     for (const b of burnedFearless) m.set(b.champion, b.gameNumber);
     return m;
-  }, [burnedFearless]);
+  }, [seriesFormat, burnedFearless]);
 
   const unavailable = useMemo(() => {
     const s = new Set<string>(burnedSet);
@@ -802,7 +811,7 @@ export function DraftCockpitView({
         unavailable,
         comfortSlider,
         gameNumber,
-        seriesFormat,
+        seriesFormat: seriesFormat === "bo1" ? "bo3" : seriesFormat,
         ourMapSide,
         ourIsFirstPick,
         nextOppSlot,
@@ -2375,9 +2384,13 @@ export function DraftCockpitView({
           Live Draft Cockpit · <span className="text-[#E2E8F0]">{ourTeam.team_name} vs {oppTeam.team_name}</span> · Game {gameNumber}
         </h1>
         <span className="hidden sm:inline font-mono text-[10px] text-[#64748B] leading-none">
-          {resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
-            ? "2026 Hard Fearless · Decoupled First Selection"
-            : "2025 Hard Fearless · Blue = 1st Pick"}
+          {seriesFormat === "bo1"
+            ? resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
+              ? "Bo1 Single Game · 2026 Decoupled First Selection"
+              : "Bo1 Single Game · Blue = 1st Pick"
+            : resolveMatchupEra(ourTeam, oppTeam).hasFirstSelection2026
+              ? "2026 Hard Fearless · Decoupled First Selection"
+              : "2025 Hard Fearless · Blue = 1st Pick"}
         </span>
       </div>
       <h2 className="sr-only">Draft Scoreboard, Shot Clock &amp; Fearless Pressure</h2>
@@ -2463,6 +2476,7 @@ export function DraftCockpitView({
         onRedo={handleRedo}
         onResetGame={handleResetGameWithClock}
         onResetSeries={onResetSeries}
+        onTryGame3Fearless={onTryGame3Fearless}
         savedBranchCount={savedBranchCount}
         branchDrawerOpen={branchDrawerOpen}
         onToggleBranchDrawer={() => {

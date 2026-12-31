@@ -41,7 +41,7 @@ export default function OpenGraphImage() {
                 d-Rift
               </span>
               <span style={{ fontSize: 13, color: "#94A3B8", marginTop: 4, letterSpacing: "0.08em" }}>
-                STUDIO CONTRAST · HARD FEARLESS INTELLIGENCE
+                CLOUD9 EDITORIAL STUDIO · HARD FEARLESS INTELLIGENCE
               </span>
             </div>
           </div>
@@ -73,7 +73,7 @@ export default function OpenGraphImage() {
               letterSpacing: "-0.035em",
             }}
           >
-            60-Second Pro LoL Prep &amp; Bo3 / Bo5 Hard Fearless Studio
+            60-Second Pro LoL Prep &amp; Bo1 / Bo3 / Bo5 Fearless Studio
           </div>
           <div style={{ fontSize: 24, color: "#CBD5E1", lineHeight: 1.38 }}>
             Decoupled 2026 First Selection, 2D GRID Macro Scouting, 4-Layer Python/TS/MCP/Kotlin

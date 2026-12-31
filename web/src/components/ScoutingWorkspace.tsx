@@ -35,6 +35,7 @@ import {
   YAxis,
 } from "recharts";
 import { ChampAvatar, ChampSplashBackdrop } from "./ChampAvatar";
+import { LeagueVulnerabilityRadar } from "./LeagueVulnerabilityRadar";
 import { RiftMacroMap } from "./RiftMacroMap";
 import { Pp, SignedPp, Term } from "./Term";
 import { TeamSwitcherModal } from "./TeamSwitcherModal";
@@ -94,6 +95,7 @@ interface ScoutingWorkspaceProps {
   onNavigatePlayers: () => void;
   onNavigateCockpit: () => void;
   onNavigatePlanner: () => void;
+  onSelectOpponentAndPlan?: (oppTeamId: string) => void;
   loadingTeamId: string | null;
   externalSlice?: {
     subTab?: SubTab;
@@ -152,6 +154,7 @@ export function ScoutingWorkspace({
   onNavigatePlayers,
   onNavigateCockpit,
   onNavigatePlanner,
+  onSelectOpponentAndPlan,
   loadingTeamId,
   externalSlice,
   coachNotes = [],
@@ -938,6 +941,24 @@ export function ScoutingWorkspace({
       <StageReveal transitionKey={`${focusedTeam.team_id}-${eraScope}-${scenario}-${subTab}`} className="min-w-0">
       {/* ================= SUB-TAB 1: OVERVIEW & MATCHUP ================= */}
       {subTab === "overview" && (
+        <div className="space-y-5 min-w-0">
+          <LeagueVulnerabilityRadar
+            teamsIndex={teamsIndex}
+            ourTeamId={ourTeam.team_id}
+            oppTeamId={oppTeam.team_id}
+            model={model}
+            locale={locale}
+            onSelectOpponentOnly={(tid) => onSelectOppTeam(tid)}
+            onSelectOpponentAndPlan={(tid) => {
+              if (onSelectOpponentAndPlan) {
+                onSelectOpponentAndPlan(tid);
+              } else {
+                onSelectOppTeam(tid);
+                onNavigatePlanner();
+              }
+            }}
+          />
+
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 min-w-0">
           {/* Left 7 Cols: Priority Denials ("How to Win" + When Burned Fallback) & Tells */}
           <div className="xl:col-span-7 space-y-6 min-w-0">
@@ -1716,6 +1737,7 @@ export function ScoutingWorkspace({
               </div>
             </div>
           </div>
+        </div>
         </div>
       )}
 

@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useMemo, useRef, useState } from "react";
-import { Download, FileUp, Plus, Radar, ShieldAlert, Trash2, Upload, X } from "lucide-react";
+import { ClipboardPaste, Download, FileUp, Plus, Radar, ShieldAlert, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
+import { PastePoolsModal } from "./PastePoolsModal";
 import { ROLES } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
 import {
@@ -62,6 +63,7 @@ export function ScrimIntelBar({
 }: ScrimIntelBarProps) {
   const [formOpen, setFormOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
   const [csvText, setCsvText] = useState("");
   const [selectedRole, setSelectedRole] = useState<Role>("mid");
   const [champQuery, setChampQuery] = useState("");
@@ -265,7 +267,21 @@ export function ScrimIntelBar({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="scrim-paste-pools-btn"
+            onClick={() => {
+              setFormOpen(false);
+              setCsvOpen(false);
+              setPasteOpen(true);
+            }}
+            className="tactical-btn inline-flex items-center gap-1 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1 text-[11.5px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer shrink-0"
+          >
+            <ClipboardPaste className="h-3.5 w-3.5" />
+            <span>Paste Pools</span>
+          </button>
+
           <button
             type="button"
             data-testid="scrim-csv-import-toggle"
@@ -540,6 +556,36 @@ export function ScrimIntelBar({
           </button>
         </form>
       )}
+
+      <PastePoolsModal
+        open={pasteOpen}
+        onClose={() => setPasteOpen(false)}
+        teamName={oppTeam.team_name}
+        lineup={oppLineup}
+        mode="opp_scrim"
+        model={model}
+        locale={locale}
+        onApply={(items) => {
+          const batch: NewScrimIntelInput[] = items.map((it) => ({
+            teamId: oppTeam.team_id,
+            teamName: oppTeam.team_name,
+            playerName: it.playerName,
+            role: it.role,
+            champion: it.champion,
+            threat: "watch",
+            note: "Pasted scrim pool",
+          }));
+          if (onAddBatch) {
+            onAddBatch(batch);
+          } else {
+            for (const entry of batch) onAdd(entry);
+          }
+          toast.success(
+            `Added ${batch.length} pasted scrim read${batch.length === 1 ? "" : "s"} for ${oppTeam.team_name} — Live Draft synced`,
+            { duration: 2400 }
+          );
+        }}
+      />
     </div>
   );
 }

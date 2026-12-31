@@ -59,7 +59,7 @@ interface AiCallCardProps {
   onCompleteGame: (ourWon: boolean) => void;
   onOpenTransitionModal?: (ourWon: boolean) => void;
   onResetSeries?: () => void;
-  seriesFormat?: "bo3" | "bo5";
+  seriesFormat?: "bo1" | "bo3" | "bo5";
   seriesScore?: { our: number; opp: number };
   fiveAxis?: FiveAxisCompAudit;
   winCondition?: CompWinConditionRead;
@@ -218,22 +218,22 @@ function buildPlainCoachSentences(params: {
       const drop = Math.round((denialCard.wr_drop_when_denied ?? 0) * 100);
       const qClause = formatQualityClause(targetPoolHit);
       sentences.push(
-        `${possessive(waitingTeam.team_name)} ${denialCard.player_name} has won ${wr}% on ${rec.champion} across ${n} games (${k}/${n})${qClause}${drop >= 5 ? `, and denying it drops ${possessive(waitingTeam.team_name)} win rate by ${drop}pp` : ""}.`
+        `${denialCard.player_name} (${waitingTeam.team_name}) is ${k}W–${n - k}L (${wr}%) on ${rec.champion}${qClause}${drop >= 5 ? ` — denying it cuts team WR by ${drop}pp` : ""}.`
       );
     } else if (targetPoolHit && targetPoolHit.games >= 2 && targetPoolHit.raw_wr >= 0.45) {
       const wr = Math.round(targetPoolHit.raw_wr * 100);
       const qClause = formatQualityClause(targetPoolHit);
       const hotClause =
         targetPoolHit.hot_streak && targetPoolHit.games >= 3
-          ? " and enters on a hot streak"
+          ? " · hot streak"
           : "";
       sentences.push(
-        `${possessive(waitingTeam.team_name)} ${targetPlayer.player_name} plays ${rec.champion} at ${wr}% win rate across ${targetPoolHit.games} games${qClause}${hotClause}.`
+        `${targetPlayer.player_name} (${waitingTeam.team_name}) is ${targetPoolHit.wins}W–${targetPoolHit.games - targetPoolHit.wins}L (${wr}%) on ${rec.champion}${qClause}${hotClause}.`
       );
     } else if (targetPoolHit && targetPoolHit.games >= 3) {
       const qClause = formatQualityClause(targetPoolHit);
       sentences.push(
-        `${possessive(waitingTeam.team_name)} ${targetPlayer.player_name} has ${targetPoolHit.games} pro games of comfort volume on ${rec.champion}${qClause}.`
+        `${targetPlayer.player_name} (${waitingTeam.team_name}) holds ${targetPoolHit.games} pro games of comfort volume on ${rec.champion}${qClause}.`
       );
     }
 
@@ -284,7 +284,7 @@ function buildPlainCoachSentences(params: {
       if (trulySafe && actingHasOwnVolume && actingOwnHit && actingRoleStarter) {
         const ownWrPct = Math.round(actingOwnHit.raw_wr * 100);
         sentences.push(
-          `Sits at ${presencePct}% presence ${patchClause} — ${possessive(waitingTeam.team_name)} threat outweighs ${possessive(actingRoleStarter.player_name)} ${actingOwnHit.wins}W–${actingOwnHit.games - actingOwnHit.wins}L (${ownWrPct}%) sample.`
+          `${presencePct}% presence ${patchClause} — ${possessive(waitingTeam.team_name)} threat outweighs ${possessive(actingRoleStarter.player_name)} ${actingOwnHit.wins}W–${actingOwnHit.games - actingOwnHit.wins}L (${ownWrPct}%) sample.`
         );
       } else {
         const safeClause = trulySafe
@@ -293,7 +293,7 @@ function buildPlainCoachSentences(params: {
             : ` without hurting ${possessive(actingTeam.team_name)} own lineup`
           : "";
         sentences.push(
-          `Sits at ${presencePct}% presence ${patchClause}${safeClause}.`
+          `${presencePct}% presence ${patchClause}${safeClause}.`
         );
       }
     }
@@ -310,11 +310,11 @@ function buildPlainCoachSentences(params: {
           : "";
       if (poolHit.games === 2 && poolHit.raw_wr === 0) {
         sentences.push(
-          `${ourPlayer.player_name} has a small 2-game sample (0–2) on ${rec.champion}${gd14Note}.`
+          `${ourPlayer.player_name} is 0W–2L in a small 2-game sample on ${rec.champion}${gd14Note}.`
         );
       } else {
         sentences.push(
-          `${ourPlayer.player_name} has won ${wr}% on ${rec.champion} across ${poolHit.games} games${gd14Note}.`
+          `${ourPlayer.player_name} is ${poolHit.wins}W–${poolHit.games - poolHit.wins}L (${wr}%) on ${rec.champion}${gd14Note}.`
         );
       }
 
@@ -603,7 +603,7 @@ export const AiCallCard = memo(function AiCallCard({
               </button>
             )}
             {(() => {
-              const winsToClinch = seriesFormat === "bo3" ? 2 : 3;
+              const winsToClinch = seriesFormat === "bo1" ? 1 : seriesFormat === "bo3" ? 2 : 3;
               const isSeriesOver =
                 seriesScore.our >= winsToClinch || seriesScore.opp >= winsToClinch;
               if (isSeriesOver) {
@@ -856,7 +856,10 @@ export const AiCallCard = memo(function AiCallCard({
               <h2 className="m-0 font-broadcast text-[30px] sm:text-[34px] font-black uppercase tracking-tight text-white leading-none">
                 {topRec.champion}
               </h2>
-              <span className="font-mono text-[16px] font-bold text-[#CBD5E1] tabular-nums">
+              <span
+                title={`Single-turn softmax probability across all open champions (${(topRec.probability * 100).toFixed(1)}%) — recalculates live after every ban and pick.`}
+                className="font-mono text-[16px] font-bold text-[#CBD5E1] tabular-nums cursor-help"
+              >
                 {Math.round(topRec.probability * 100)}%
               </span>
               {isOurTurn && isBanTurn && topRec.safeToBan && !topRec.ownComfortWarning && (() => {
@@ -1097,7 +1100,7 @@ export const AiCallCard = memo(function AiCallCard({
                     </span>
                   </button>
                 )}
-                {topRec.twoPly?.fearlessBurnRisk === "save_alert" && topRec.twoPly.fearlessBurnNote && (
+                {seriesFormat !== "bo1" && topRec.twoPly?.fearlessBurnRisk === "save_alert" && topRec.twoPly.fearlessBurnNote && (
                   <span className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-amber-200">
                     {seriesFormat === "bo3" ? "Bo3" : "Bo5"} Save: {topRec.twoPly.fearlessBurnNote}
                   </span>

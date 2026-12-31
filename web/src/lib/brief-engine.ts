@@ -133,6 +133,9 @@ export function normalizeWorkspace(ws: string | null | undefined): ActiveWorkspa
     case "plan":
     case "series":
       return "plan";
+    case "practice":
+    case "scrim":
+      return "practice";
     case "cockpit":
     case "draft":
       return "draft";

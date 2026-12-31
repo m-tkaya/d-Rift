@@ -49,6 +49,7 @@ import {
   recommendSlotActions,
   resolveTeamRolesAndFlex,
   ROLES,
+  simulateBo5PoolErosion,
   type ActionSuggestion,
   type SeriesOutcomeProbs,
 } from "./draft-engine";
@@ -69,6 +70,7 @@ import type {
   Role,
   SeriesFormat,
   TeamDossier,
+  TeamsIndexBundle,
   ValidationReportBundle,
 } from "./types";
 
@@ -12072,6 +12074,606 @@ export function computeCockpitHeroPipeline(
     displayedSuggestions,
     enrichedDisplayedSuggestions,
     activeHeroSuggestions,
+  };
+}
+
+// ============================================================================
+// PHASE 2 SSoT HELPERS: PRACTICE POOL OVERLAY, DUMBBELL TARGET PRIORITY,
+// PASTE-POOLS PARSER & 44-TEAM LEAGUE FEARLESS VULNERABILITY RADAR
+// ============================================================================
+
+export interface PracticePoolAddition {
+  role: Role;
+  champion: string;
+}
+
+const PRACTICE_POOLS_STORAGE_KEY = "drift_practice_pools_v1";
+
+export function loadPracticePoolAdditions(): Record<string, PracticePoolAddition[]> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(PRACTICE_POOLS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Record<string, PracticePoolAddition[]> = {};
+    for (const [tid, list] of Object.entries(parsed)) {
+      if (!Array.isArray(list)) continue;
+      const clean = list.filter(
+        (item): item is PracticePoolAddition =>
+          Boolean(
+            item &&
+              typeof item === "object" &&
+              typeof (item as PracticePoolAddition).champion === "string" &&
+              ROLES.includes((item as PracticePoolAddition).role)
+          )
+      );
+      if (clean.length > 0) out[tid] = clean.slice(0, 40);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function savePracticePoolAdditions(map: Record<string, PracticePoolAddition[]>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PRACTICE_POOLS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Immutably merges coach-added scrim practice champions into a team's active lineup
+ * so 2,000-series Pool Erosion, Bo3/Bo5 Planner & Live Draft immediately reflect newly practiced picks.
+ */
+export function mergePracticePoolIntoLineup(
+  lineup: Record<Role, PlayerProfile>,
+  additions: PracticePoolAddition[] | undefined,
+  model?: DraftModelBundle
+): Record<Role, PlayerProfile> {
+  if (!additions || additions.length === 0) return lineup;
+  const byRole = new Map<Role, string[]>();
+  for (const add of additions) {
+    if (model && !model.champions[add.champion]) continue;
+    const arr = byRole.get(add.role) ?? [];
+    if (!arr.includes(add.champion)) arr.push(add.champion);
+    byRole.set(add.role, arr);
+  }
+  if (byRole.size === 0) return lineup;
+
+  const next = { ...lineup };
+  for (const [r, champs] of byRole.entries()) {
+    const basePl = lineup[r];
+    if (!basePl) continue;
+    const nextPool = basePl.pool.map((p) => ({ ...p }));
+    for (const ch of champs) {
+      const idx = nextPool.findIndex((p) => p.champion === ch);
+      if (idx >= 0) {
+        const cur = nextPool[idx];
+        const nextGames = Math.max(cur.games, 5);
+        const nextWins = Math.max(cur.wins, Math.ceil(nextGames * 0.56));
+        nextPool[idx] = {
+          ...cur,
+          games: nextGames,
+          wins: nextWins,
+          raw_wr: Number((nextWins / nextGames).toFixed(3)),
+          eb_wr: Math.max(cur.eb_wr, 0.54),
+        };
+      } else {
+        nextPool.push({
+          champion: ch,
+          games: 5,
+          wins: 3,
+          raw_wr: 0.6,
+          eb_wr: 0.54,
+          wilson_90: [0.27, 0.85],
+          avg_gd14: 0,
+          tier: "comfort",
+        });
+      }
+    }
+    nextPool.sort((a, b) => b.games - a.games || b.eb_wr - a.eb_wr);
+    next[r] = {
+      ...basePl,
+      pool: nextPool,
+      comfort_count_ge3: nextPool.filter((p) => p.games >= 3).length,
+      played_distinct: nextPool.length,
+    };
+  }
+  return next;
+}
+
+export interface OpponentTargetDumbbellRow {
+  role: Role;
+  playerName: string;
+  provenComfort: number;
+  remainingLate: number;
+  normalRiskPct: number;
+  targetedRiskPct: number;
+  deltaPp: number;
+  counterPlayRiskPct: number;
+  targetChampions: string[];
+  severity: "critical" | "warn" | "safe";
+}
+
+export interface OpponentTargetDumbbellReport {
+  format: SeriesFormat;
+  lateGamesLabel: string;
+  banBudget: number;
+  rows: OpponentTargetDumbbellRow[];
+  recommendedTargetRole: Role;
+  pivotByRole: Record<Role, Role>;
+}
+
+/**
+ * Computes real Monte Carlo Normal vs. Targeted Pinch late-series off-comfort risk (%)
+ * across all 5 opponent starters plus counter-play sensitivity (when opponent shields that role with 1st-pick).
+ */
+export function computeOpponentTargetDumbbell(params: {
+  ourTeam: TeamDossier;
+  oppTeam: TeamDossier;
+  ourLineup: Record<Role, PlayerProfile>;
+  oppLineup: Record<Role, PlayerProfile>;
+  plans?: Bo5GamePlan[];
+  format: SeriesFormat;
+  model: DraftModelBundle;
+  simulations?: number;
+}): OpponentTargetDumbbellReport {
+  const {
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    plans = [],
+    format,
+    model,
+    simulations = 360,
+  } = params;
+  const isBo3 = format === "bo3";
+  const banBudget = isBo3 ? 2 : 3;
+  const lateGame = isBo3 ? 3 : 4;
+  const lateGamesLabel = isBo3 ? "Game 3" : "Games 3–5";
+  const seed = ((ourTeam.team_id.length * 131 + oppTeam.team_id.length * 977) ^ 0x5f3759df) >>> 0;
+
+  const getOppRoleRisk = (sim: ReturnType<typeof simulateBo5PoolErosion>, r: Role): number => {
+    if (isBo3) {
+      return Number((sim.games[2]?.byRole[r]?.thinPickRiskPct ?? 0).toFixed(1));
+    }
+    const g3 = sim.games[2]?.byRole[r]?.thinPickRiskPct ?? 0;
+    const g45 = sim.g45ByRoleThinPickRiskPct[r] ?? g3;
+    return Number((g3 * 0.35 + g45 * 0.65).toFixed(1));
+  };
+
+  const baseSim = simulateBo5PoolErosion({
+    ourTeam: oppTeam,
+    oppTeam: ourTeam,
+    ourLineupOverride: oppLineup,
+    oppLineupOverride: ourLineup,
+    model,
+    simulations,
+    seed,
+    format,
+  });
+
+  const pinchMap = computeAllRolePinchSummary({
+    team: oppTeam,
+    lineup: oppLineup,
+    plans,
+    gameNumber: lateGame,
+    banCount: banBudget,
+    model,
+    locale: "en",
+  });
+
+  const buildDepletedLineup = (role: Role, removeChamps: Set<string>): Record<Role, PlayerProfile> => {
+    const basePl = oppLineup[role];
+    if (!basePl || removeChamps.size === 0) return oppLineup;
+    const filteredPool = basePl.pool.filter((p) => !removeChamps.has(p.champion));
+    return {
+      ...oppLineup,
+      [role]: {
+        ...basePl,
+        pool: filteredPool,
+        comfort_count_ge3: filteredPool.filter((p) => p.games >= 3).length,
+        played_distinct: filteredPool.length,
+      },
+    };
+  };
+
+  const rows: OpponentTargetDumbbellRow[] = ROLES.map((r) => {
+    const pl = oppLineup[r];
+    const pinch = pinchMap[r];
+    const normalRiskPct = Math.max(0, Math.min(100, Math.round(getOppRoleRisk(baseSim, r))));
+
+    // Rank opponent's highest-priority comfort champions in this role to ban/deny
+    const sortedChamps = [...(pl?.pool ?? [])]
+      .filter((p) => p.games >= 2)
+      .sort((a, b) => {
+        const aScore = a.games * (0.65 + a.raw_wr * 0.7) + (model.champions[a.champion]?.patch_presence ?? 0) * 6;
+        const bScore = b.games * (0.65 + b.raw_wr * 0.7) + (model.champions[b.champion]?.patch_presence ?? 0) * 6;
+        return bScore - aScore;
+      })
+      .map((p) => p.champion);
+
+    const targetChampions = sortedChamps.slice(0, 3);
+    const targetedRemove = new Set(sortedChamps.slice(0, banBudget));
+    const targetedSim = simulateBo5PoolErosion({
+      ourTeam: oppTeam,
+      oppTeam: ourTeam,
+      ourLineupOverride: buildDepletedLineup(r, targetedRemove),
+      oppLineupOverride: ourLineup,
+      model,
+      simulations,
+      seed,
+      format,
+    });
+    const rawTargeted = Math.round(getOppRoleRisk(targetedSim, r));
+    const targetedRiskPct = Math.max(normalRiskPct, Math.min(100, rawTargeted));
+
+    // Counter-play sensitivity: opponent anticipates the pinch and uses 1st-pick to shield their #1 champ
+    const shieldedRemove = new Set(sortedChamps.slice(1, Math.max(2, banBudget)));
+    const counterSim = simulateBo5PoolErosion({
+      ourTeam: oppTeam,
+      oppTeam: ourTeam,
+      ourLineupOverride: buildDepletedLineup(r, shieldedRemove),
+      oppLineupOverride: ourLineup,
+      model,
+      simulations,
+      seed,
+      format,
+    });
+    const rawCounter = Math.round(getOppRoleRisk(counterSim, r));
+    const counterPlayRiskPct = Math.max(
+      normalRiskPct,
+      Math.min(targetedRiskPct, rawCounter)
+    );
+
+    const provenComfort = (pl?.pool ?? []).filter((p) => p.games >= 3 && p.raw_wr >= 0.45).length;
+    const remainingLate = pinch ? pinch.survivingComfort.length : Math.max(0, provenComfort - banBudget);
+    const severity: "critical" | "warn" | "safe" =
+      targetedRiskPct >= 65 || remainingLate <= 1
+        ? "critical"
+        : targetedRiskPct >= 40 || remainingLate <= 3
+          ? "warn"
+          : "safe";
+
+    return {
+      role: r,
+      playerName: pl?.player_name ?? r.toUpperCase(),
+      provenComfort,
+      remainingLate,
+      normalRiskPct,
+      targetedRiskPct,
+      deltaPp: Math.max(0, targetedRiskPct - normalRiskPct),
+      counterPlayRiskPct,
+      targetChampions,
+      severity,
+    };
+  });
+
+  // Prioritize genuinely actionable pinch lanes (proven comfort > 0 with positive ban lift)
+  // ahead of already-100% / 0-comfort low-sample lanes that have +0pp lift & no ban targets.
+  const isActionable = (row: OpponentTargetDumbbellRow) =>
+    row.provenComfort > 0 && row.targetChampions.length > 0 && row.deltaPp > 0;
+  const hasPoolTargets = (row: OpponentTargetDumbbellRow) =>
+    row.provenComfort > 0 && row.targetChampions.length > 0;
+
+  rows.sort((a, b) => {
+    const actDiff = Number(isActionable(b)) - Number(isActionable(a));
+    if (actDiff !== 0) return actDiff;
+    const poolDiff = Number(hasPoolTargets(b)) - Number(hasPoolTargets(a));
+    if (poolDiff !== 0) return poolDiff;
+    return (
+      b.targetedRiskPct - a.targetedRiskPct ||
+      b.deltaPp - a.deltaPp ||
+      a.provenComfort - b.provenComfort
+    );
+  });
+
+  const recommendedTargetRole = rows[0]?.role ?? "top";
+  const pivotByRole: Record<Role, Role> = {
+    top: "mid",
+    jungle: "mid",
+    mid: "top",
+    bot: "support",
+    support: "bot",
+  };
+  for (const row of rows) {
+    const alt = rows.find((other) => other.role !== row.role) ?? rows[0];
+    pivotByRole[row.role] = alt.role;
+  }
+
+  return {
+    format,
+    lateGamesLabel,
+    banBudget,
+    rows,
+    recommendedTargetRole,
+    pivotByRole,
+  };
+}
+
+export interface ParsedPastedPoolItem {
+  role: Role;
+  playerName: string;
+  champion: string;
+}
+
+export interface PastedPoolsParseResult {
+  items: ParsedPastedPoolItem[];
+  skipped: string[];
+}
+
+function normalizeRoleToken(raw: string): Role | null {
+  const s = raw.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (s === "top" || s === "toplane" || s === "toplaner") return "top";
+  if (s === "jgl" || s === "jg" || s === "jungle" || s === "jungler") return "jungle";
+  if (s === "mid" || s === "middle" || s === "midlane" || s === "midlaner") return "mid";
+  if (s === "bot" || s === "adc" || s === "ad" || s === "bottom" || s === "botlane") return "bot";
+  if (s === "sup" || s === "supp" || s === "support") return "support";
+  return null;
+}
+
+/**
+ * Parses coach-pasted champion pools from Excel, Google Sheets, Discord, or plain notes:
+ *   - "Loki: Galio, LeBlanc, Aurora"
+ *   - "Mid\tGalio\tLeBlanc"
+ *   - "Tactical, Jinx, Sivir"
+ *   - Plain newline champion list (auto-mapped to defaultRole or champion primary lane)
+ */
+export function parsePastedPoolsText(params: {
+  text: string;
+  model: DraftModelBundle;
+  lineup?: Record<Role, PlayerProfile>;
+  defaultRole?: Role;
+}): PastedPoolsParseResult {
+  const { text, model, lineup, defaultRole = "mid" } = params;
+  const items: ParsedPastedPoolItem[] = [];
+  const skipped: string[] = [];
+  const seen = new Set<string>();
+
+  const playerToRole = new Map<string, Role>();
+  if (lineup) {
+    for (const r of ROLES) {
+      const pn = lineup[r]?.player_name?.trim().toLowerCase();
+      if (pn) playerToRole.set(pn, r);
+    }
+  }
+
+  const resolveRoleFromToken = (tok: string): Role | null => {
+    const asRole = normalizeRoleToken(tok);
+    if (asRole) return asRole;
+    const low = tok.trim().toLowerCase();
+    if (!low) return null;
+    if (playerToRole.has(low)) return playerToRole.get(low)!;
+    for (const [pn, r] of playerToRole.entries()) {
+      if (low.length >= 3 && pn.length >= 3 && (low === pn || low.startsWith(pn) || pn.startsWith(low))) {
+        return r;
+      }
+    }
+    return null;
+  };
+
+  const primaryRoleForChamp = (champName: string, fallback: Role): Role => {
+    const cm = model.champions[champName];
+    if (!cm) return fallback;
+    const sorted = [...ROLES].sort((a, b) => (cm.role_probs[b] ?? 0) - (cm.role_probs[a] ?? 0));
+    return (cm.role_probs[sorted[0]] ?? 0) >= 0.45 ? sorted[0] : fallback;
+  };
+
+  const lines = text
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith("#"));
+
+  let activeSectionRole: Role | null = null;
+
+  for (const line of lines) {
+    // Pattern 1: "Player/Role: Champ1, Champ2, Champ3"
+    const colonIdx = line.indexOf(":");
+    if (colonIdx > 0 && colonIdx < 32) {
+      const head = line.slice(0, colonIdx).trim();
+      const tail = line.slice(colonIdx + 1).trim();
+      const matchedRole = resolveRoleFromToken(head);
+      if (matchedRole) {
+        activeSectionRole = matchedRole;
+        const tokens = tail
+          .split(/[,;\t|\/]+/)
+          .map((x) => x.trim())
+          .filter(Boolean);
+        for (const tok of tokens) {
+          const champHit = resolveChampionFromCsv(tok, model);
+          if (!champHit) {
+            skipped.push(tok);
+            continue;
+          }
+          const champ = champHit.name;
+          const key = `${matchedRole}:${champ}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          items.push({
+            role: matchedRole,
+            playerName: lineup?.[matchedRole]?.player_name ?? matchedRole.toUpperCase(),
+            champion: champ,
+          });
+        }
+        continue;
+      }
+    }
+
+    // Pattern 2: Tab/comma/pipe separated cells or single token
+    const cells = line
+      .split(/[\t,;|]+/)
+      .map((c) => c.trim())
+      .filter(Boolean);
+    if (cells.length === 0) continue;
+
+    // Single header line naming a player or role (e.g. "Loki" followed by lines of champions)
+    if (cells.length === 1) {
+      const soloRole = resolveRoleFromToken(cells[0]);
+      const soloChamp = resolveChampionFromCsv(cells[0], model);
+      if (soloRole && !soloChamp) {
+        activeSectionRole = soloRole;
+        continue;
+      }
+    }
+
+    // Detect if any cell in the row identifies a role or player
+    let rowRole: Role | null = null;
+    const champCandidates: string[] = [];
+    for (const cell of cells) {
+      const asChamp = resolveChampionFromCsv(cell, model);
+      if (asChamp) {
+        champCandidates.push(asChamp.name);
+      } else {
+        const rHit = resolveRoleFromToken(cell);
+        if (rHit && !rowRole) {
+          rowRole = rHit;
+        } else if (!/^(champion|champ|player|role|lane|pool|main|ready|tier|rating|notes?|\d+g?|\d+%)$/i.test(cell)) {
+          skipped.push(cell);
+        }
+      }
+    }
+
+    for (const champ of champCandidates) {
+      const resolvedRole = rowRole ?? activeSectionRole ?? primaryRoleForChamp(champ, defaultRole);
+      const key = `${resolvedRole}:${champ}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({
+        role: resolvedRole,
+        playerName: lineup?.[resolvedRole]?.player_name ?? resolvedRole.toUpperCase(),
+        champion: champ,
+      });
+      if (items.length >= 60) break;
+    }
+    if (items.length >= 60) break;
+  }
+
+  return { items, skipped: skipped.slice(0, 12) };
+}
+
+export interface LeagueVulnerabilityRow {
+  teamId: string;
+  teamName: string;
+  region: string;
+  elo: number;
+  eraLabel: string;
+  isOurTeam: boolean;
+  thinnestRole: Role;
+  thinnestPlayer: string;
+  thinnestComfort: number;
+  thinnestDistinct: number;
+  thinnestGames: number;
+  thinnestTopChamps: string[];
+  teamComfortTotal: number;
+  thinRolesCount: number;
+  exposurePct: number;
+  lowSample: boolean;
+}
+
+export interface LeagueVulnerabilityRadarReport {
+  rows: LeagueVulnerabilityRow[];
+  regions: string[];
+  ourRank: number | null;
+  totalTeams: number;
+  totalStarters: number;
+}
+
+/**
+ * Ranks all 44 Tier-1 pro teams (or a selected region) by which active starter runs out of
+ * 3+ game proven comfort champions fastest under Hard Fearless rules — computed in <1ms from teams_index.json!
+ */
+export function buildLeagueVulnerabilityRadar(params: {
+  teamsIndex: TeamsIndexBundle;
+  ourTeamId: string;
+  regionFilter?: string;
+}): LeagueVulnerabilityRadarReport {
+  const { teamsIndex, ourTeamId, regionFilter = "ALL" } = params;
+  const playersByTeam = new Map<string, PlayerDirectoryEntry[]>();
+  for (const pl of teamsIndex.players_directory ?? []) {
+    const arr = playersByTeam.get(pl.team_id) ?? [];
+    arr.push(pl);
+    playersByTeam.set(pl.team_id, arr);
+  }
+
+  const regions = Array.from(new Set(teamsIndex.teams.map((tm) => tm.region))).sort();
+  const rows: LeagueVulnerabilityRow[] = [];
+  let totalStarters = 0;
+
+  for (const tm of teamsIndex.teams) {
+    if (regionFilter !== "ALL" && tm.region !== regionFilter) continue;
+    const starters = (playersByTeam.get(tm.team_id) ?? []).filter((p) => ROLES.includes(p.role));
+    if (starters.length === 0) continue;
+    totalStarters += starters.length;
+
+    // Sort starters from shallowest 3+ game comfort pool to deepest
+    const sortedStarters = [...starters].sort(
+      (a, b) =>
+        a.comfort_count_ge3 - b.comfort_count_ge3 ||
+        a.played_distinct - b.played_distinct ||
+        a.games - b.games
+    );
+    const thinnest = sortedStarters[0];
+    const teamComfortTotal = starters.reduce((acc, s) => acc + s.comfort_count_ge3, 0);
+    const thinRolesCount = starters.filter((s) => s.comfort_count_ge3 <= 4).length;
+    const lowSample = thinnest.games < 15;
+
+    // Monotonic Fearless exposure index (higher = thinner late-series comfort pool)
+    const rawExposure =
+      thinnest.comfort_count_ge3 === 0
+        ? 98
+        : Math.round(
+            Math.max(
+              14,
+              Math.min(
+                96,
+                94 - thinnest.comfort_count_ge3 * 8.5 + thinRolesCount * 3.5 - Math.min(10, teamComfortTotal * 0.25)
+              )
+            )
+          );
+
+    rows.push({
+      teamId: tm.team_id,
+      teamName: tm.team_name,
+      region: tm.region,
+      elo: tm.elo,
+      eraLabel: tm.active_era_label,
+      isOurTeam: tm.team_id === ourTeamId,
+      thinnestRole: thinnest.role,
+      thinnestPlayer: thinnest.player_name,
+      thinnestComfort: thinnest.comfort_count_ge3,
+      thinnestDistinct: thinnest.played_distinct,
+      thinnestGames: thinnest.games,
+      thinnestTopChamps: thinnest.top_champs.slice(0, 3),
+      teamComfortTotal,
+      thinRolesCount,
+      exposurePct: rawExposure,
+      lowSample,
+    });
+  }
+
+  // Established starters first by descending exposure, then low-sample rosters transparently below
+  rows.sort((a, b) => {
+    if (a.lowSample !== b.lowSample) return a.lowSample ? 1 : -1;
+    return (
+      b.exposurePct - a.exposurePct ||
+      a.thinnestComfort - b.thinnestComfort ||
+      a.teamComfortTotal - b.teamComfortTotal
+    );
+  });
+
+  const ourIdx = rows.findIndex((r) => r.isOurTeam);
+  return {
+    rows,
+    regions,
+    ourRank: ourIdx >= 0 ? ourIdx + 1 : null,
+    totalTeams: rows.length,
+    totalStarters,
   };
 }
 

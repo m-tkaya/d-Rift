@@ -7798,6 +7798,8 @@ export function computeScrimPrescription(params: {
   seed?: number;
   simulations?: number;
   format?: SeriesFormat;
+  /** Optional excluded role:champion or champion keys ("Won't Play" coach skips in Practice Lab). */
+  excludedChampions?: Set<string>;
   /** Optional precomputed baseline report (same seed & simulation count) to eliminate duplicate MC work in Worker. */
   precomputedBaseline?: Bo5PoolErosionReport;
 }): ScrimPrescriptionReport {
@@ -7810,6 +7812,7 @@ export function computeScrimPrescription(params: {
     model,
     simulations = 2000,
     format = "bo5",
+    excludedChampions,
   } = params;
   const isBo3 = format === "bo3";
   const getRoleRisk = (sim: Bo5PoolErosionReport, r: Role): number =>
@@ -7930,6 +7933,12 @@ export function computeScrimPrescription(params: {
       const rp = cm.role_probs[r] ?? 0;
       // HARD CONSTRAINT 1: 100% role-legal pro champion (NEVER off-role junk!)
       if (rp < 0.25) continue;
+      if (
+        excludedChampions &&
+        (excludedChampions.has(`${r}:${cm.name}`) || excludedChampions.has(cm.name))
+      ) {
+        continue;
+      }
       const pe = poolMap.get(cm.name);
       const curG = pe?.games ?? 0;
       // HARD CONSTRAINT 2: Under-practiced scrim target (< 5 pro games)

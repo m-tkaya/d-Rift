@@ -55,6 +55,7 @@ import type {
   EvidenceSelection,
   FilmRoomQuery,
   Locale,
+  MatchFormat,
   PatchIntelBundle,
   PlayerProfile,
   Role,
@@ -76,6 +77,8 @@ interface PrepBriefProps {
   onSelectOppTeam: (id: string) => void;
   onSelectMatchupPair?: (ourId: string, oppId: string) => void;
   onSwapTeams: () => void;
+  matchFormat?: MatchFormat;
+  onChangeMatchFormat?: (fmt: MatchFormat) => void;
   onNavigate: (ws: ActiveWorkspace) => void;
   onDrillDown: (opts: {
     workspace: ActiveWorkspace;
@@ -131,13 +134,13 @@ const KIND_STYLE: Record<
 > = {
   ban: {
     Icon: Ban,
-    pillCls: "bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]",
-    iconCls: "text-[#B91C1C]",
+    pillCls: "bg-[#FFF1F2] text-[#BE123C] border-[#FECDD3]",
+    iconCls: "text-[#E11D48]",
   },
   protect: {
     Icon: Shield,
-    pillCls: "bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]",
-    iconCls: "text-[#1D4ED8]",
+    pillCls: "bg-[#F0F9FF] text-[#0369A1] border-[#BAE6FD]",
+    iconCls: "text-[#0284C7]",
   },
   side: {
     Icon: ArrowLeftRight,
@@ -151,8 +154,8 @@ const KIND_STYLE: Record<
   },
   fearless: {
     Icon: Flame,
-    pillCls: "bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]",
-    iconCls: "text-[#7C3AED]",
+    pillCls: "bg-[#F3F5F8] text-[#344054] border-[#CBD5E1]",
+    iconCls: "text-[#D97706]",
   },
 };
 
@@ -173,6 +176,8 @@ export function PrepBrief({
   onSelectOppTeam,
   onSelectMatchupPair,
   onSwapTeams,
+  matchFormat = "bo5",
+  onChangeMatchFormat,
   onNavigate,
   onDrillDown,
   onInspectEvidence,
@@ -364,33 +369,33 @@ export function PrepBrief({
     );
   };
 
+  const isBo1 = matchFormat === "bo1";
+  const isBo3 = matchFormat === "bo3";
+  const formatBadgeLabel = isBo1
+    ? "Bo1 · Single Game"
+    : isBo3
+      ? "Bo3 · Hard Fearless"
+      : "Bo5 · Hard Fearless";
+
   const executiveVerdict = useMemo(() => {
     const ban = briefItems.find((i) => i.kind === "ban")?.headline;
     const side = briefItems.find((i) => i.kind === "side")?.headline;
-    const fearless = briefItems.find((i) => i.kind === "fearless")?.headline;
+    const fearless = !isBo1 ? briefItems.find((i) => i.kind === "fearless")?.headline : undefined;
     const parts = [ban, side, fearless]
       .filter((s): s is string => Boolean(s))
       .map((s) => s.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s*—.*$/, "").trim());
     return parts.join(" · ");
-  }, [briefItems]);
+  }, [briefItems, isBo1]);
 
   return (
     <div className="space-y-3">
-      {/* ================= 1. DRAMATIC OBSIDIAN CINEMATIC MATCHUP STAGE ================= */}
-      <section className="obsidian-stage relative overflow-hidden rounded-2xl px-4 py-2.5 sm:px-5 sm:py-3">
-        <div aria-hidden="true" className="broadcast-hero-beam pointer-events-none absolute inset-x-0 top-0 z-20 h-[2px]" />
-        {heroChamp && (
-          <ChampSplashBackdrop
-            key={heroChamp.name}
-            name={heroChamp.name}
-            ddKey={heroChamp.dd_key}
-            variant="hero"
-          />
-        )}
+      {/* ================= 1. CLOUD9 EDITORIAL STUDIO MATCHUP HEADER ================= */}
+      <section className="bento-card relative overflow-hidden rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2.5px] bg-[#0284C7]" />
 
-        <div className="relative z-10 space-y-2">
-          {/* Quick Preset Matchup Pills + Patch Version */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="space-y-2.5">
+          {/* Top Row: Featured Matchup Presets + Verified AI Accuracy + Patch */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {featuredMatchups.map((m) => {
                 const isSelected = ourTeam.team_id === m.a && oppTeam.team_id === m.b;
@@ -407,14 +412,14 @@ export function PrepBrief({
                         onSelectOppTeam(m.b);
                       }
                     }}
-                    className={`tactical-btn inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-medium cursor-pointer backdrop-blur-xl ${
+                    className={`tactical-btn inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] cursor-pointer ${
                       isSelected
-                        ? "border-white/50 bg-white text-[#05070B] font-semibold shadow-sm"
-                        : "border-white/[0.12] bg-black/40 text-[#CBD5E1] hover:border-white/30 hover:bg-black/60 hover:text-white"
+                        ? "border-[#0B0F17] bg-[#0B0F17] text-white font-semibold"
+                        : "border-[#E4E7EC] bg-[#F8F9FA] text-[#344054] font-medium hover:border-[#CBD5E1] hover:bg-white hover:text-[#0B0F17]"
                     }`}
                   >
                     <span>{m.label}</span>
-                    <span className={`text-[10px] ${isSelected ? "text-[#0369A1] font-semibold" : "text-[#94A3B8]"}`}>
+                    <span className={`text-[10px] ${isSelected ? "text-[#7DD3FC] font-semibold" : "text-[#667085]"}`}>
                       {m.tag}
                     </span>
                   </button>
@@ -429,20 +434,20 @@ export function PrepBrief({
                     type="button"
                     onClick={() => onNavigate("proof")}
                     title={`2026 holdout: predicts the next pro ban/pick inside its Top 5 calls ${top5Pct}% of the time (8,860 pro turns across 1,697 official GRID matches). Click to open Proof Lab.`}
-                    className="tactical-btn inline-flex items-center gap-1.5 rounded-full bg-[#10B981]/14 border border-[#10B981]/30 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#6EE7B7] hover:bg-[#10B981]/24 hover:border-[#10B981]/50 tabular-nums cursor-pointer"
+                    className="tactical-btn inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#047857] hover:bg-[#D1FAE5] tabular-nums cursor-pointer"
                   >
                     <span>{top5Pct}% Draft AI (Top-5) · 1,697 Pro Games</span>
                   </button>
                   <div
                     role="tooltip"
-                    className="pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity duration-150 absolute top-full right-0 mt-1.5 z-30 w-72 rounded-xl border border-white/15 bg-[#0B0E14]/96 p-2.5 text-left shadow-xl backdrop-blur-md"
+                    className="pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity duration-150 absolute top-full right-0 mt-1.5 z-30 w-72 rounded-xl border border-[#E4E7EC] bg-white p-2.5 text-left shadow-xl"
                   >
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#6EE7B7]">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#059669]">
                       Verified 2026 Draft Accuracy
                     </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#CBD5E1]">
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#344054]">
                       Predicts the opponent&apos;s next pro ban or pick inside its Top 5 calls{" "}
-                      <strong className="text-white">{top5Pct}%</strong> of the time across 8,860
+                      <strong className="text-[#0B0F17]">{top5Pct}%</strong> of the time across 8,860
                       held-out 2026 turns (1,697 official GRID matches). Click to inspect Proof Lab →
                     </p>
                   </div>
@@ -453,9 +458,9 @@ export function PrepBrief({
                   type="button"
                   onClick={() => onOpenPatchIntel({ mode: "patch" })}
                   title={`Both teams are 2025 Season rosters (latest GRID patch: ${patchIntel.latest_patch}) — click to browse 2025 & 2026 patch history`}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/18 border border-amber-400/35 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-200 hover:bg-amber-500/28 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#B45309] hover:bg-[#FEF3C7] cursor-pointer"
                 >
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#D97706]" />
                   2025 Era · v15.x Roster
                 </button>
               ) : (
@@ -463,36 +468,61 @@ export function PrepBrief({
                   type="button"
                   onClick={() => onOpenPatchIntel({ mode: "patch", patch: patchIntel.latest_patch })}
                   title={`Latest official GRID pro match patch (${patchIntel.latest_patch}) — click to open Patch Intel`}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white/12 border border-white/15 px-2.5 py-1 font-mono text-[11px] font-semibold text-white hover:bg-white/20 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F5F8] border border-[#E4E7EC] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17] cursor-pointer"
                 >
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#0284C7]" />
                   Patch {patchIntel.latest_patch}
                 </button>
               )}
             </div>
           </div>
 
-          {/* Matchup Headline + 3-Second Coach Verdict + Team Picker Capsule */}
+          {/* Matchup Headline + 3-Second Coach Verdict + Primary Format Action */}
           <StageReveal
-            transitionKey={`${ourTeam.team_id}-${oppTeam.team_id}`}
+            transitionKey={`${ourTeam.team_id}-${oppTeam.team_id}-${matchFormat}`}
             className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
           >
-            <div className="space-y-1 min-w-0">
-              <h1 className="font-broadcast text-[26px] sm:text-[33px] font-extrabold uppercase tracking-[-0.015em] text-white leading-[0.98]">
-                <span>{ourTeam.team_name}</span>{" "}
-                <span className="text-[#64748B] font-semibold px-1 text-[0.65em] align-middle">VS</span>{" "}
-                <span className="text-[#F8FAFC]">{oppTeam.team_name}</span>
-              </h1>
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-broadcast text-[26px] sm:text-[32px] font-extrabold uppercase tracking-[-0.02em] text-[#0B0F17] leading-none flex flex-wrap items-center gap-x-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenTeamPicker("our")}
+                    title={`Switch our team (${ourTeam.team_name})`}
+                    className="inline-flex items-center gap-2 hover:text-[#0284C7] transition-colors cursor-pointer"
+                  >
+                    <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="sm" />
+                    <span>{ourTeam.team_name}</span>
+                  </button>
+                  <span className="text-[#94A3B8] font-semibold text-[0.58em]">VS</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenTeamPicker("opp")}
+                    title={`Switch opponent (${oppTeam.team_name})`}
+                    className="inline-flex items-center gap-2 hover:text-[#E11D48] transition-colors cursor-pointer"
+                  >
+                    <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="sm" />
+                    <span>{oppTeam.team_name}</span>
+                  </button>
+                </h1>
+                <span
+                  data-testid="prep-format-badge"
+                  className="inline-flex items-center rounded-md border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#0369A1]"
+                >
+                  {formatBadgeLabel}
+                </span>
+              </div>
+
               {executiveVerdict && (
                 <p
                   data-testid="prep-verdict-line"
-                  className="text-[12.5px] sm:text-[13px] font-medium text-[#E0F2FE] leading-snug max-w-[78ch]"
+                  className="text-[13px] font-medium text-[#344054] leading-snug max-w-[78ch]"
                 >
                   <span
                     className={`mr-1.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider ${
                       isSelfScout
-                        ? "bg-amber-500/20 border border-amber-400/40 text-amber-200"
-                        : "bg-[#38BDF8]/18 border border-[#38BDF8]/30 text-[#7DD3FC]"
+                        ? "bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309]"
+                        : "bg-[#0B0F17] text-white"
                     }`}
                   >
                     {isSelfScout ? "Opp Attack Plan" : "Verdict"}
@@ -500,86 +530,60 @@ export function PrepBrief({
                   {executiveVerdict}
                 </p>
               )}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#CBD5E1] tabular-nums">
+
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-[#667085] tabular-nums">
                 <span>
                   <Term id="elo" locale={locale}>Elo</Term>{" "}
-                  <strong className="text-white font-semibold">{Math.round(ourTeam.elo)}</strong> vs{" "}
-                  <strong className="text-white font-semibold">{Math.round(oppTeam.elo)}</strong>
+                  <strong className="text-[#0B0F17] font-semibold">{Math.round(ourTeam.elo)}</strong> vs{" "}
+                  <strong className="text-[#0B0F17] font-semibold">{Math.round(oppTeam.elo)}</strong>
                 </span>
-                <span className="text-white/25">·</span>
+                <span className="text-[#CBD5E1]">·</span>
                 {h2h ? (
                   <span>
                     <Term id="h2h" locale={locale}>H2H</Term>{" "}
-                    <strong className="text-[#7DD3FC] font-semibold">
+                    <strong className="text-[#0284C7] font-semibold">
                       {h2h.series_wins}–{h2h.series_losses} series
                     </strong>{" "}
-                    <span className="text-[#94A3B8]">
+                    <span>
                       ({fmtWL(h2h.wins, h2h.games - h2h.wins, locale)})
                     </span>
                   </span>
                 ) : (
-                  <span className="text-[#94A3B8]">
+                  <span>
                     {ourTeam.has_2026 === false && oppTeam.has_2026 === false
                       ? "No prior 2025 meeting"
                       : "First 2026 meeting"}
                   </span>
                 )}
-                <span className="text-white/25">·</span>
+                <span className="text-[#CBD5E1]">·</span>
                 <span>
                   Opp Coach:{" "}
-                  <strong className="text-white font-semibold">
+                  <strong className="text-[#0B0F17] font-semibold">
                     {oppTeam.coach_dna.active_regime.head_coach}
                   </strong>
                 </span>
               </div>
             </div>
 
-            {/* Interactive Team Selector Capsule */}
-            <div className="bento-glass grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:inline-flex items-center gap-1 rounded-2xl p-1 sm:p-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => onOpenTeamPicker("our")}
-                title={ourTeam.team_name}
-                className="tactical-btn inline-flex items-center gap-1.5 sm:gap-2 rounded-xl px-2 sm:px-2.5 py-1.5 text-left hover:bg-white/[0.1] cursor-pointer min-w-0"
-              >
-                <TeamCrest name={ourTeam.team_name} region={ourTeam.explorer.region} size="sm" />
-                <div className="min-w-0 flex-1 leading-tight">
-                  <div className="text-[9px] sm:text-[9.5px] uppercase tracking-wider text-[#7DD3FC] font-semibold">
-                    {t(locale, "our_team")}
-                  </div>
-                  <div className="text-[12px] sm:text-[12.5px] font-semibold text-white truncate sm:max-w-[180px] xl:max-w-[210px]">
-                    {ourTeam.team_name}
-                  </div>
-                </div>
-                <ChevronDown className="hidden sm:block h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
-              </button>
-
+            {/* Clean Primary Action Pair (no duplicate team pickers!) */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onSwapTeams}
                 aria-label={t(locale, "swap_teams")}
                 title={t(locale, "swap_teams")}
-                className="tactical-btn rounded-xl p-1.5 text-[#94A3B8] hover:bg-white/[0.1] hover:text-white cursor-pointer"
+                className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-2.5 py-2 text-[12px] font-semibold text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17] cursor-pointer"
               >
-                <ArrowLeftRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                <ArrowLeftRight className="h-3.5 w-3.5 text-[#0284C7]" />
+                <span className="hidden sm:inline">Swap</span>
               </button>
-
               <button
                 type="button"
-                onClick={() => onOpenTeamPicker("opp")}
-                title={oppTeam.team_name}
-                className="tactical-btn inline-flex items-center gap-1.5 sm:gap-2 rounded-xl px-2 sm:px-2.5 py-1.5 text-left hover:bg-white/[0.1] cursor-pointer min-w-0"
+                onClick={() => onNavigate(isBo1 ? "draft" : "plan")}
+                className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-3.5 py-2 text-[12.5px] font-bold text-white hover:bg-[#0369A1] shadow-[0_2px_8px_-2px_rgba(2,132,199,0.45)] cursor-pointer"
               >
-                <TeamCrest name={oppTeam.team_name} region={oppTeam.explorer.region} size="sm" />
-                <div className="min-w-0 flex-1 leading-tight">
-                  <div className="text-[9px] sm:text-[9.5px] uppercase tracking-wider text-[#FDA4AF] font-semibold">
-                    {t(locale, "opponent")}
-                  </div>
-                  <div className="text-[12px] sm:text-[12.5px] font-semibold text-white truncate sm:max-w-[180px] xl:max-w-[210px]">
-                    {oppTeam.team_name}
-                  </div>
-                </div>
-                <ChevronDown className="hidden sm:block h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
+                <span>{isBo1 ? "Launch Bo1 Draft" : `Open ${isBo3 ? "Bo3" : "Bo5"} Plan`}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
           </StageReveal>
@@ -624,13 +628,20 @@ export function PrepBrief({
         data-tour="prep-gameplan"
         className="scroll-mt-24 bento-card rounded-2xl overflow-hidden"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#EEF0F4] px-5 py-2 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E4E7EC] px-5 py-2.5 sm:px-6">
           <div>
-            <h2 className="font-display text-[18px] font-extrabold tracking-[-0.02em] text-[#0F172A]">
-              {t(locale, "prep_gameplan_title")}
-            </h2>
-            <p className="text-[12px] text-[#64748B]">
-              {t(locale, "prep_gameplan_sub")}
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-[18px] font-extrabold tracking-[-0.02em] text-[#0B0F17]">
+                {t(locale, "prep_gameplan_title")}
+              </h2>
+              <span className="rounded-md border border-[#E4E7EC] bg-[#F3F5F8] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#344054]">
+                {isBo1 ? "Bo1 · 1 Game" : isBo3 ? "Bo3 · 3 Games" : "Bo5 · 5 Games"}
+              </span>
+            </div>
+            <p className="text-[12px] text-[#667085]">
+              {isBo1
+                ? "Single-game stage draft brief from official GRID telemetry — zero Fearless carryover."
+                : t(locale, "prep_gameplan_sub")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -756,16 +767,29 @@ export function PrepBrief({
             </div>
           )}
           {briefItems.map((item, idx) => {
+            const isBo1SingleGameRow = isBo1 && item.kind === "fearless";
             const style = KIND_STYLE[item.kind];
-            const Icon = style.Icon;
+            const Icon = isBo1SingleGameRow ? Swords : style.Icon;
             const wilsonRange = item.evidence.wilson90
               ? `${Math.round(item.evidence.wilson90[0] * 100)}–${Math.round(item.evidence.wilson90[1] * 100)}%`
               : null;
+            const displayTag = isBo1SingleGameRow ? "SINGLE GAME" : item.tag;
+            const displayHeadline = isBo1SingleGameRow
+              ? "Bo1 Stage Draft Focus — No Hard Fearless Carryover"
+              : item.headline;
+            const displayDetail = isBo1SingleGameRow
+              ? `All ${Object.keys(model.champions).length} champions remain open in Game 1 with zero cross-game burns. Prioritize your #1 comfort win condition, protect Phase-1 power picks, and play directly for Phase-2 counter-pick leverage against ${briefOppTeam.team_name}.`
+              : item.detail;
+            const drillLabel = isBo1SingleGameRow
+              ? "Open Bo1 Blueprint →"
+              : item.kind === "fearless" && isBo3
+                ? "Open Bo3 plan →"
+                : item.drillDown.label;
 
             return (
               <div
                 key={item.kind}
-                className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 px-5 py-2 sm:px-6 broadcast-row-hover transition-colors"
+                className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 px-5 py-2.5 sm:px-6 broadcast-row-hover transition-colors"
               >
                 <div className="flex items-start gap-3 min-w-0 flex-1">
                   {/* Category Tag + Avatars */}
@@ -774,9 +798,14 @@ export function PrepBrief({
                       className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10.5px] font-bold tracking-wide ${style.pillCls}`}
                     >
                       <Icon className={`h-3 w-3 shrink-0 ${style.iconCls}`} />
-                      <span>{item.tag}</span>
+                      <span>{displayTag}</span>
                     </span>
-                    {item.champions.length > 0 && (
+                    {item.kind === "side" && (ourTeam.has_2026 || oppTeam.has_2026) && (
+                      <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-[#B45309]">
+                        2026 · Side ≠ Pick
+                      </span>
+                    )}
+                    {!isBo1SingleGameRow && item.champions.length > 0 && (
                       <div className="flex items-center gap-1.5">
                         {item.champions.slice(0, 2).map((champ) => {
                           const avatarTeamId =
@@ -802,7 +831,7 @@ export function PrepBrief({
                               }
                               aria-label={`${champ} — ${t(locale, "film_inspect_champ_hint")}`}
                               title={`${champ} — ${t(locale, "film_inspect_champ_hint")}`}
-                              className="tactical-btn rounded-lg cursor-pointer hover:ring-2 hover:ring-[#1D4ED8]/50"
+                              className="tactical-btn rounded-lg cursor-pointer hover:ring-2 hover:ring-[#0284C7]/50"
                             >
                               <ChampAvatar
                                 name={champ}
@@ -818,11 +847,11 @@ export function PrepBrief({
 
                   {/* Plain-Language Call */}
                   <div className="min-w-0 flex-1 max-w-[68ch]">
-                    <h3 className="text-[14.5px] font-bold text-[#0F172A] leading-snug">
-                      {item.headline}
+                    <h3 className="text-[14.5px] font-bold text-[#0B0F17] leading-snug">
+                      {displayHeadline}
                     </h3>
-                    <p className="mt-0.5 text-[12.5px] text-[#475569] leading-snug">
-                      {item.detail}
+                    <p className="mt-0.5 text-[12.5px] text-[#475467] leading-snug">
+                      {displayDetail}
                     </p>
                     {item.kind === "ban" && item.fallbacks && item.fallbacks.length > 0 && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -915,17 +944,25 @@ export function PrepBrief({
 
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      if (isBo1SingleGameRow) {
+                        onNavigate("plan");
+                        return;
+                      }
+                      if (item.kind === "fearless" && isBo3) {
+                        onNavigate("bo3");
+                        return;
+                      }
                       onDrillDown({
                         workspace: item.drillDown.workspace,
                         subTab: item.drillDown.subTab,
                         scenario: item.drillDown.scenario,
                         focusSide: isSelfScout || item.kind === "protect" ? "our" : "opp",
-                      })
-                    }
-                    className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11.5px] font-semibold text-[#1D4ED8] hover:border-[#93C5FD] hover:bg-[#DBEAFE] transition-colors cursor-pointer"
+                      });
+                    }}
+                    className="tactical-btn inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1 text-[11.5px] font-semibold text-[#0369A1] hover:border-[#7DD3FC] hover:bg-[#E0F2FE] transition-colors cursor-pointer"
                   >
-                    {item.drillDown.label}
+                    {drillLabel}
                   </button>
                 </div>
               </div>
@@ -1015,30 +1052,36 @@ export function PrepBrief({
       </section>
 
       {/* ================= 3. PRIMARY WORKFLOW ACTION BUTTONS (BO3 + BO5 + LIVE DRAFT + WHITEBOARD) ================= */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <button
           type="button"
-          onClick={() => onNavigate("bo3")}
-          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl border border-[#38BDF8]/40 bg-[#1D4ED8]/18 px-4 py-4 text-left text-white hover:bg-[#1D4ED8]/28 cursor-pointer"
+          onClick={() => {
+            onChangeMatchFormat?.("bo3");
+            onNavigate("bo3");
+          }}
+          className="interactive-card tactical-btn flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#38BDF8]/20 text-[#7DD3FC]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] text-[#0284C7]">
               <Layers className="h-4.5 w-4.5" />
             </span>
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-[#7DD3FC]">
+              <div className="text-[11px] font-semibold text-[#0284C7]">
                 Step 2 · 3 Games
               </div>
-              <div className="text-[15px] font-bold truncate">Plan Bo3 Series</div>
+              <div className="text-[15px] font-bold text-[#0B0F17] truncate">Plan Bo3 Series</div>
             </div>
           </div>
-          <ArrowRight className="h-4.5 w-4.5 shrink-0 text-[#7DD3FC]" />
+          <ArrowRight className="h-4 w-4 shrink-0 text-[#667085]" />
         </button>
 
         <button
           type="button"
-          onClick={() => onNavigate("plan")}
-          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#2563EB] to-[#0284C7] px-4 py-4 text-left text-white shadow-[0_10px_28px_-8px_rgba(37,99,235,0.55)] hover:from-[#1D4ED8] hover:to-[#0369A1] cursor-pointer"
+          onClick={() => {
+            onChangeMatchFormat?.("bo5");
+            onNavigate("plan");
+          }}
+          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl bg-[#0284C7] px-4 py-3.5 text-left text-white shadow-[0_8px_22px_-8px_rgba(2,132,199,0.5)] hover:bg-[#0369A1] cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/18 text-white">
@@ -1051,45 +1094,45 @@ export function PrepBrief({
               <div className="text-[15px] font-bold truncate">{t(locale, "prep_cta_plan")}</div>
             </div>
           </div>
-          <ArrowRight className="h-4.5 w-4.5 shrink-0 text-white" />
+          <ArrowRight className="h-4 w-4 shrink-0 text-white" />
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate("draft")}
-          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl border border-[#38BDF8]/40 bg-[#38BDF8]/14 px-4 py-4 text-left text-white hover:bg-[#38BDF8]/22 cursor-pointer"
+          className="interactive-card tactical-btn flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#38BDF8]/20 text-[#7DD3FC]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0B0F17] text-white">
               <Swords className="h-4.5 w-4.5" />
             </span>
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-[#7DD3FC]">
-                Step 3
+              <div className="text-[11px] font-semibold text-[#667085]">
+                Step 3 · {matchFormat.toUpperCase()}
               </div>
-              <div className="text-[15px] font-bold truncate">{t(locale, "prep_cta_draft")}</div>
+              <div className="text-[15px] font-bold text-[#0B0F17] truncate">{t(locale, "prep_cta_draft")}</div>
             </div>
           </div>
-          <ArrowRight className="h-4.5 w-4.5 shrink-0 text-[#7DD3FC]" />
+          <ArrowRight className="h-4 w-4 shrink-0 text-[#667085]" />
         </button>
 
         <button
           type="button"
           onClick={onPrintStageSheet}
-          className="tactical-btn flex items-center justify-between gap-3 rounded-2xl border border-white/[0.12] bg-white/[0.045] px-4 py-4 text-left text-white hover:bg-white/[0.09] cursor-pointer"
+          className="interactive-card tactical-btn flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-[#CBD5E1]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F3F5F8] border border-[#E4E7EC] text-[#344054]">
               <Printer className="h-4.5 w-4.5" />
             </span>
             <div className="min-w-0">
-              <div className="text-[11px] font-medium text-[#94A3B8]">
+              <div className="text-[11px] font-medium text-[#667085]">
                 IF–THEN · 1-Page A4 · .json
               </div>
-              <div className="text-[15px] font-bold truncate">{t(locale, "whiteboard_btn")}</div>
+              <div className="text-[15px] font-bold text-[#0B0F17] truncate">{t(locale, "whiteboard_btn")}</div>
             </div>
           </div>
-          <ArrowRight className="h-4.5 w-4.5 shrink-0 text-[#94A3B8]" />
+          <ArrowRight className="h-4 w-4 shrink-0 text-[#667085]" />
         </button>
       </section>
 

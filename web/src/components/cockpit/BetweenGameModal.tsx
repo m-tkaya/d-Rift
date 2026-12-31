@@ -23,7 +23,7 @@ interface BetweenGameModalProps {
   open: boolean;
   initialOurWon: boolean;
   gameNumber: number;
-  seriesFormat?: "bo3" | "bo5";
+  seriesFormat?: "bo1" | "bo3" | "bo5";
   seriesScore?: { our: number; opp: number };
   ourTeam: TeamDossier;
   oppTeam: TeamDossier;
@@ -86,8 +86,8 @@ export function BetweenGameModal({
     return s;
   }, [priorBurnedSet, ourPicksThisGame, oppPicksThisGame]);
 
-  const maxGames = seriesFormat === "bo3" ? 3 : 5;
-  const winsToClinch = seriesFormat === "bo3" ? 2 : 3;
+  const maxGames = seriesFormat === "bo1" ? 1 : seriesFormat === "bo3" ? 3 : 5;
+  const winsToClinch = seriesFormat === "bo1" ? 1 : seriesFormat === "bo3" ? 2 : 3;
   const nextGameNumber = Math.min(maxGames, gameNumber + 1);
   const projectedOurWins = seriesScore.our + (ourWon ? 1 : 0);
   const projectedOppWins = seriesScore.opp + (ourWon ? 0 : 1);

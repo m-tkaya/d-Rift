@@ -50,8 +50,8 @@ interface ScoreboardProps {
   ourIsFirstPick: boolean;
   setOurIsFirstPick: (fp: boolean) => void;
   gameNumber: number;
-  seriesFormat?: "bo3" | "bo5";
-  onChangeSeriesFormat?: (fmt: "bo3" | "bo5") => void;
+  seriesFormat?: "bo1" | "bo3" | "bo5";
+  onChangeSeriesFormat?: (fmt: "bo1" | "bo3" | "bo5") => void;
   seriesScore?: { our: number; opp: number };
   filledCount: number;
   burnedFearless?: FearlessBurnRecord[];
@@ -87,6 +87,7 @@ interface ScoreboardProps {
   onRedo?: () => void;
   onResetGame: () => void;
   onResetSeries?: () => void;
+  onTryGame3Fearless?: () => void;
   savedBranchCount: number;
   branchDrawerOpen: boolean;
   onToggleBranchDrawer: () => void;
@@ -307,6 +308,7 @@ export const Scoreboard = memo(function Scoreboard({
   onRedo,
   onResetGame,
   onResetSeries,
+  onTryGame3Fearless,
   savedBranchCount,
   branchDrawerOpen,
   onToggleBranchDrawer,
@@ -467,7 +469,7 @@ export const Scoreboard = memo(function Scoreboard({
               data-testid="live-series-format-toggle"
               className="inline-flex items-center rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] p-0.5 font-mono text-[10px] font-bold"
             >
-              {(["bo3", "bo5"] as const).map((fmt) => {
+              {(["bo1", "bo3", "bo5"] as const).map((fmt) => {
                 const active = seriesFormat === fmt;
                 return (
                   <button
@@ -477,11 +479,11 @@ export const Scoreboard = memo(function Scoreboard({
                     onClick={() => onChangeSeriesFormat(fmt)}
                     className={`tactical-btn rounded-md px-1.5 py-0.5 uppercase cursor-pointer ${
                       active
-                        ? "bg-[#0E1014] text-white"
-                        : "text-[#64748B] hover:text-[#0F172A]"
+                        ? "bg-[#0B0F17] text-white"
+                        : "text-[#64748B] hover:text-[#0B0F17]"
                     }`}
                   >
-                    {fmt === "bo3" ? "Bo3" : "Bo5"}
+                    {fmt === "bo1" ? "Bo1" : fmt === "bo3" ? "Bo3" : "Bo5"}
                   </button>
                 );
               })}
@@ -512,7 +514,16 @@ export const Scoreboard = memo(function Scoreboard({
             )}
           </span>
 
-          {/* Above-the-fold Hard Fearless Vault Pill & 1-Click G3/G4 Fearless Jump */}
+          {/* Above-the-fold Hard Fearless Vault Pill (or crisp Bo1 Single-Game badge) */}
+          {seriesFormat === "bo1" ? (
+            <span
+              data-testid="scoreboard-bo1-badge"
+              title="Best-of-1 Single Game: no Fearless carryover between games."
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E4E7EC] bg-[#F3F5F8] px-2 py-1 font-mono text-[10.5px] font-bold text-[#344054] tabular-nums"
+            >
+              Bo1 · Single Game
+            </span>
+          ) : (
           <div className="relative" ref={fearlessPopoverRef}>
             <button
               type="button"
@@ -523,7 +534,7 @@ export const Scoreboard = memo(function Scoreboard({
               className={`tactical-btn inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10.5px] font-bold cursor-pointer tabular-nums ${
                 burnedFearless.length > 0
                   ? "border-amber-400/70 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                  : "border-[#E2E5EC] bg-[#F8F9FB] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]"
+                  : "border-[#E4E7EC] bg-[#F3F5F8] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0B0F17]"
               }`}
             >
               <Flame
@@ -680,6 +691,7 @@ export const Scoreboard = memo(function Scoreboard({
               </div>
             )}
           </div>
+          )}
 
           <div
             className="relative"
@@ -1117,6 +1129,23 @@ export const Scoreboard = memo(function Scoreboard({
               </div>
             )}
           </div>
+
+          {onTryGame3Fearless &&
+            seriesFormat !== "bo1" &&
+            burnedFearless.length === 0 &&
+            filledCount === 0 &&
+            !activeReplayActive && (
+              <button
+                type="button"
+                data-testid="try-g3-fearless-btn"
+                onClick={onTryGame3Fearless}
+                title="Jump straight to Game 3 (1–1 tied) with 20 real champions burned from Games 1–2 under Hard Fearless rules"
+                className="tactical-btn inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-400/60 bg-amber-50 px-2 py-1 font-mono text-[10.5px] font-bold text-amber-800 hover:bg-amber-100 cursor-pointer"
+              >
+                <Flame className="h-3 w-3 shrink-0 text-amber-600" />
+                <span>Try G3 Fearless (20 burned)</span>
+              </button>
+            )}
         </div>
 
         <div className="flex items-center gap-1 flex-wrap">

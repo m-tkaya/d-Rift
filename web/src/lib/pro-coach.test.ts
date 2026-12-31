@@ -6859,4 +6859,133 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(bo3Decay.verdictLabel).not.toContain("G3–5");
     expect(bo3Comp.summaryLine).not.toContain("G3–5");
   });
+
+  it("Phase 2 SSoT Invariants: 44-team Dumbbell Target Priority monotonicity, Practice Add/Skip, Paste Pools aliases & 44-team League Vulnerability Radar", async () => {
+    const {
+      buildLeagueVulnerabilityRadar,
+      computeOpponentTargetDumbbell,
+      mergePracticePoolIntoLineup,
+      parsePastedPoolsText,
+    } = await import("./pro-coach");
+    const { computeScrimPrescription } = await import("./draft-engine");
+    const fsMod = await import("node:fs");
+    const pathMod = await import("node:path");
+    const dataDir = pathMod.resolve(__dirname, "../../public/data");
+    const teamsIndex = JSON.parse(
+      fsMod.readFileSync(pathMod.join(dataDir, "teams_index.json"), "utf-8")
+    );
+
+    // 1. 44-team League Vulnerability Radar covers every team cleanly with valid benchmark rank
+    const allRadar = buildLeagueVulnerabilityRadar({
+      teamsIndex,
+      ourTeamId: c9.team_id,
+      regionFilter: "ALL",
+    });
+    expect(allRadar.totalTeams).toBe(teamsIndex.teams.length);
+    expect(allRadar.totalStarters).toBe(teamsIndex.teams.length * 5);
+    expect(allRadar.rows.length).toBeGreaterThanOrEqual(44);
+    const c9Region =
+      teamsIndex.teams.find((tm: { team_id: string }) => tm.team_id === c9.team_id)?.region ??
+      "LCS";
+    const lcsRadar = buildLeagueVulnerabilityRadar({
+      teamsIndex,
+      ourTeamId: c9.team_id,
+      regionFilter: c9Region,
+    });
+    expect(lcsRadar.totalTeams).toBeLessThan(allRadar.totalTeams);
+    expect(lcsRadar.totalStarters).toBe(lcsRadar.totalTeams * 5);
+    expect(allRadar.ourRank).not.toBeNull();
+    expect(allRadar.ourRank!).toBeGreaterThanOrEqual(1);
+    expect(allRadar.ourRank!).toBeLessThanOrEqual(allRadar.totalTeams);
+    expect(allRadar.rows.filter((r) => r.isOurTeam)).toHaveLength(1);
+    for (const r of allRadar.rows) {
+      expect(r.exposurePct).toBeGreaterThanOrEqual(0);
+      expect(r.exposurePct).toBeLessThanOrEqual(100);
+      expect(Number.isNaN(r.exposurePct)).toBe(false);
+    }
+
+    // 2. Dumbbell Target Priority monotonicity & actionable target ranking across ALL 43 opponent teams in Bo3 & Bo5
+    const allOpps = teamsIndex.teams.filter(
+      (tm: { team_id: string }) => tm.team_id !== c9.team_id
+    );
+    expect(allOpps.length).toBeGreaterThanOrEqual(43);
+    for (const tm of allOpps) {
+      const oppFile = pathMod.join(dataDir, "teams", `${tm.team_id}.json`);
+      const oppDossier = JSON.parse(fsMod.readFileSync(oppFile, "utf-8")) as TeamDossier;
+      for (const fmt of ["bo3", "bo5"] as const) {
+        const rep = computeOpponentTargetDumbbell({
+          ourTeam: c9,
+          oppTeam: oppDossier,
+          ourLineup: c9.active_lineup,
+          oppLineup: oppDossier.active_lineup,
+          format: fmt,
+          model,
+          simulations: 80,
+        });
+        expect(rep.rows).toHaveLength(5);
+        const hasActionable = rep.rows.some(
+          (r) => r.provenComfort > 0 && r.targetChampions.length > 0 && r.deltaPp > 0
+        );
+        if (hasActionable) {
+          // Never rank a 0-comfort / +0pp starter ahead of an actionable pinch target
+          expect(rep.rows[0].provenComfort).toBeGreaterThan(0);
+          expect(rep.rows[0].deltaPp).toBeGreaterThan(0);
+        }
+        for (const row of rep.rows) {
+          expect(row.normalRiskPct).toBeGreaterThanOrEqual(0);
+          expect(row.normalRiskPct).toBeLessThanOrEqual(row.counterPlayRiskPct);
+          expect(row.counterPlayRiskPct).toBeLessThanOrEqual(row.targetedRiskPct);
+          expect(row.targetedRiskPct).toBeLessThanOrEqual(100);
+          expect(rep.pivotByRole[row.role]).not.toBe(row.role);
+        }
+      }
+    }
+
+    // 3. Practice pool merge & Won't-Play exclusion cleanly update comfort counts and swap recommended picks
+    const baseRx = computeScrimPrescription({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      simulations: 120,
+      format: "bo5",
+    });
+    expect(baseRx.items.length).toBeGreaterThanOrEqual(4);
+    const firstRec = baseRx.items[0];
+    const skippedRx = computeScrimPrescription({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      simulations: 120,
+      format: "bo5",
+      excludedChampions: new Set([`${firstRec.role}:${firstRec.champion}`]),
+    });
+    expect(skippedRx.items.length).toBeGreaterThanOrEqual(4);
+    expect(
+      skippedRx.items.some((x) => x.role === firstRec.role && x.champion === firstRec.champion)
+    ).toBe(false);
+
+    const mergedLineup = mergePracticePoolIntoLineup(
+      c9.active_lineup,
+      [{ role: firstRec.role, champion: firstRec.champion }],
+      model
+    );
+    expect(mergedLineup[firstRec.role].pool.find((p) => p.champion === firstRec.champion)?.games).toBeGreaterThanOrEqual(5);
+    expect(c9.active_lineup[firstRec.role].pool.find((p) => p.champion === firstRec.champion)?.games ?? 0).toBeLessThan(5);
+
+    // 4. Paste Pools parser resolves free-form, tab-separated Sheets & Riot dd_key aliases (MonkeyKing -> Wukong)
+    // AND guards against 1-2 char tier tokens ("B\tOrianna") hijacking a starter name ("Blaber")!
+    const parsed = parsePastedPoolsText({
+      text: `${c9.active_lineup.mid.player_name}: Galio, LeBlanc\nTop\tMonkeyKing\nB\tOrianna\nInvalidFakeHero999`,
+      model,
+      lineup: c9.active_lineup,
+      defaultRole: "mid",
+    });
+    expect(parsed.items.map((x) => `${x.role}:${x.champion}`)).toEqual([
+      "mid:Galio",
+      "mid:LeBlanc",
+      "top:Wukong",
+      "mid:Orianna",
+    ]);
+    expect(parsed.skipped).toContain("InvalidFakeHero999");
+  }, 30_000);
 });
