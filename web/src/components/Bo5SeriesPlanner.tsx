@@ -52,6 +52,7 @@ import {
   type Bo5PoolErosionReport,
   type ScrimPrescriptionReport,
 } from "@/lib/draft-engine";
+import type { RosterSeason } from "@/lib/roster/season-roster";
 import type { Bo5ErosionWorkerResponse } from "@/lib/bo5-erosion.worker";
 import { fmtWL, possessive, roleLabel, t } from "@/lib/i18n";
 import {
@@ -100,6 +101,7 @@ interface Bo5SeriesPlannerProps {
   teamsList: TeamIndexCard[];
   ourTeam: TeamDossier;
   oppTeam: TeamDossier;
+  rosterSeason: RosterSeason;
   ourLineup?: Record<Role, PlayerProfile>;
   oppLineup?: Record<Role, PlayerProfile>;
   practiceAdditions?: PracticePoolAddition[];
@@ -148,6 +150,7 @@ export function Bo5SeriesPlanner({
   practiceMode = false,
   ourTeam,
   oppTeam,
+  rosterSeason,
   ourLineup,
   oppLineup,
   practiceAdditions = [],
@@ -472,7 +475,6 @@ export function Bo5SeriesPlanner({
         elo: ourTeam.elo,
         tier: ourTeam.tier,
         recent_form_wr: ourTeam.recent_form_wr,
-        game_log: ourTeam.game_log.slice(-10),
         active_lineup: ourTeam.active_lineup,
       },
       oppTeam: {
@@ -481,7 +483,6 @@ export function Bo5SeriesPlanner({
         elo: oppTeam.elo,
         tier: oppTeam.tier,
         recent_form_wr: oppTeam.recent_form_wr,
-        game_log: oppTeam.game_log.slice(-10),
         active_lineup: oppTeam.active_lineup,
       },
       ourLineupOverride: activeOurLineup,
@@ -779,7 +780,7 @@ export function Bo5SeriesPlanner({
   const metaRoleCliff = useMemo(() => {
     return ROLES.map((r) => {
       const tier1RoleChamps = Object.values(model.champions)
-        .filter((c) => c.patch_presence >= 0.14 && (c.role_probs[r] ?? 0) >= 0.25)
+        .filter((c) => c.patch_presence >= 0.14 && (c.active_role_probs[r] ?? 0) >= 0.25)
         .map((c) => c.name);
       const totalMeta = tier1RoleChamps.length;
       const byGameRemaining = plans.map((_, idx) => {
@@ -1182,7 +1183,7 @@ export function Bo5SeriesPlanner({
       .filter((c) => {
         if (q) return c.name.toLowerCase().includes(q);
         const pe = poolMap.get(c.name);
-        const roleProb = c.role_probs[editingCell.role] ?? 0;
+        const roleProb = c.active_role_probs[editingCell.role] ?? 0;
         const isRoleLegalPool = Boolean(
           pe &&
             (pe.games >= 3 ||
@@ -1203,7 +1204,7 @@ export function Bo5SeriesPlanner({
         if (Math.abs(b.patch_presence - a.patch_presence) > 1e-4) {
           return b.patch_presence - a.patch_presence;
         }
-        return (b.role_probs[editingCell.role] ?? 0) - (a.role_probs[editingCell.role] ?? 0);
+        return (b.active_role_probs[editingCell.role] ?? 0) - (a.active_role_probs[editingCell.role] ?? 0);
       })
       .slice(0, 24)
       .map((c) => ({
@@ -1945,6 +1946,7 @@ export function Bo5SeriesPlanner({
               />
 
               <PracticeOptimizerView
+                rosterSeason={rosterSeason}
                 isBo3={isBo3}
                 format={format}
                 ourTeam={ourTeam}

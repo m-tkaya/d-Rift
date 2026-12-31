@@ -57,7 +57,7 @@ Every screenshot and change below comes from real engineering sessions run insid
 - **Verified Live MCP Tool Calls Executed by JetBrains Air:**
   - `Called d-rift-scouting/get_validation_proof`
   - `Called d-rift-scouting/scout_matchup`
-- **Verified Grounded Output Returned Inside PyCharm:** Surfaced exact official GRID aggregate numbers directly from our MCP tools at chronological capture time (`LYON +567 GD@14 vs Cloud9 Kia +394`, `Berserker +358 GD@14`, `60.4%` pre-game First Dragon — later refined after settled `totalMoneyEarned` 14:00 gold frame hardening to `LYON +378`, `Cloud9 Kia +395`, `Berserker +387`, `60.1%` pre-game First Dragon; `Cloud9 Kia 16–14 H2H`, `Saint Ryze 7–1`, `Dhokla Rumble 8–2`, `Thanatos Gnar 9–1`, `Cloud9 75.6% topside jungle start across 78 games`, `52.0%` V3 baseline holdout Top-5 later upgraded to **`57.98%`** 2026 Holdout / **`61.46%`** 2025-H2 Val under V4.6 causal FISTA Softmax + Residual GBDT).
+- **Verified Grounded Output Returned Inside PyCharm:** Surfaced exact official GRID aggregate numbers directly from our MCP tools at chronological capture time (`LYON +567 GD@14 vs Cloud9 Kia +394`, `Berserker +358 GD@14`, `60.4%` pre-game First Dragon — later refined after settled `totalMoneyEarned` 14:00 gold frame hardening to `LYON +378`, `Cloud9 Kia +395`, `Berserker +387`, `60.1%` pre-game First Dragon; `Cloud9 Kia 16–14 H2H`, `Saint Ryze 7–1`, `Dhokla Rumble 8–2`, `Thanatos Gnar 9–1`, `Cloud9 75.6% topside jungle start across 78 games`, `52.0%` V3 baseline holdout Top-5 later upgraded to **`58.57%`** 2026 Holdout / **`61.25%`** 2025-H2 Val under V4.6 causal FISTA Softmax + Residual GBDT).
 
 ![PyCharm 2026.3 + JetBrains Air Live MCP Scouting Session](04-pycharm-air-mcp-scouting.jpg)
 

@@ -25,24 +25,24 @@ export type ScenarioKey =
   | "red_fp"
   | "fearless_g3_plus";
 
-/** Compact deduplicated match log tuple stored once per team JSON for clickable Evidence Receipts */
-export type GameLogTuple = [
-  date: string,
-  patch: string,
-  opponent: string,
-  side: "B" | "R",
-  fp: 0 | 1,
-  won: 0 | 1,
-  gameNumber: number,
-  gd14: number | null,
-];
+/** Two halves of one count: `[k1, n1, k2, n2]`. */
+export type SplitCounts = [k1: number, n1: number, k2: number, n2: number];
+
+/** Aggregate evidence behind a `k/n`. A split is left out when either half holds 1-2 games. */
+export interface EvidenceSplits {
+  /** Blue side, then Red side. */
+  side?: SplitCounts;
+  /** Latest patches (see `evidence_window.recent_patches`), then earlier patches. */
+  period?: SplitCounts;
+}
 
 export interface EvidenceSecondaryGroup {
   title: string;
   champion?: string;
-  receiptIds: number[];
-  totalK?: number;
-  totalN?: number;
+  splits?: EvidenceSplits;
+  recentPatches?: string[];
+  totalK: number;
+  totalN: number;
   totalLabel?: string;
 }
 
@@ -52,10 +52,11 @@ export interface EvidenceSelection {
   teamId?: string;
   teamName: string;
   champion?: string;
-  receiptIds: number[];
-  gameLog: GameLogTuple[];
-  totalK?: number;
-  totalN?: number;
+  splits?: EvidenceSplits;
+  /** Patches covered by the first half of `splits.period`. */
+  recentPatches?: string[];
+  totalK: number;
+  totalN: number;
   totalLabel?: string;
   secondaryGroup?: EvidenceSecondaryGroup;
 }
@@ -66,7 +67,7 @@ export interface ScenarioBanItem {
   rate: number;
   role: Role;
   target_player?: string;
-  receipt_ids?: number[];
+  splits?: EvidenceSplits;
 }
 
 export interface ScenarioTurnPickItem {
@@ -78,7 +79,7 @@ export interface ScenarioTurnPickItem {
   player: string;
   slot_label?: string;
   sp5_count?: number;
-  receipt_ids?: number[];
+  splits?: EvidenceSplits;
 }
 
 export interface ScenarioChampRow {
@@ -95,7 +96,7 @@ export interface ScenarioChampRow {
   counter_p2: number;
   archetype: string;
   damage: string;
-  receipt_ids?: number[];
+  splits?: EvidenceSplits;
 }
 
 export interface ScenarioArchetypeRow {
@@ -199,7 +200,7 @@ export interface TeamExplorerSlices {
   region: string;
   side_order_matrix: Record<
     "blue_fp" | "blue_sp" | "red_fp" | "red_sp",
-    { games: number; wins: number; wr: number }
+    { games: number; wins: number; wr: number; splits?: EvidenceSplits }
   >;
   game_number_splits: Array<{
     label: string;
@@ -209,26 +210,23 @@ export interface TeamExplorerSlices {
     avg_gd14?: number | null;
     top_archetype: string;
   }>;
-  signature_comps: Array<{
-    patch: string;
-    date: string;
-    side: MapSide;
-    is_fp: boolean;
-    won: boolean;
-    game_number: number;
-    opponent: string;
-    gd14: number | null;
+  /** Active-era record per draft archetype; not exported for the all-time view. */
+  archetype_profile?: Array<{
     archetype: string;
-    lineup: Record<Role, string>;
+    games: number;
+    wins: number;
+    wr: number;
+    avg_gd14: number | null;
+    wilson_90: [number, number];
   }>;
-  recent_series: Array<{
-    date: string;
+  /** Series and game record per tournament, latest first; not exported for the all-time view. */
+  event_record?: Array<{
     event: string;
-    patch: string;
-    opponent: string;
-    our_wins: number;
-    opp_wins: number;
-    won_series: boolean;
+    series: number;
+    series_wins: number;
+    series_losses: number;
+    games: number;
+    wins: number;
   }>;
   scenarios: Partial<Record<ScenarioKey, ScenarioSlice>> & { all: ScenarioSlice };
 }
@@ -251,7 +249,7 @@ export interface PoolEntry {
   pocket_flex?: boolean;
   patch_meta_presence?: number;
   tier: "comfort" | "familiar" | "pocket";
-  receipt_ids?: number[];
+  splits?: EvidenceSplits;
 }
 
 export interface PlayerProfile {
@@ -259,6 +257,8 @@ export interface PlayerProfile {
   player_name: string;
   role: Role;
   is_starter: boolean;
+  /** Set when the profile comes from another team's dossier: that team's recent patches. */
+  evidence_patches?: string[];
   games: number;
   wins: number;
   win_rate: number;
@@ -355,6 +355,7 @@ export interface RateStat {
   n: number;
   rate: number;
   wilson_90: [number, number];
+  splits?: EvidenceSplits;
 }
 
 export interface JunglerPlanRead {
@@ -433,6 +434,8 @@ export interface TeamMacroProfile {
   };
 }
 
+export type EvidenceGrade = "strong" | "moderate" | "suggestive" | "low_sample";
+
 export interface StatisticalTell {
   family: "macro" | "draft";
   label: string;
@@ -444,8 +447,10 @@ export interface StatisticalTell {
   z_score: number;
   rank_score: number;
   wilson_90: [number, number];
-  grade: "strong" | "moderate" | "low_sample";
-  receipt_ids?: number[];
+  /** Benjamini-Hochberg adjusted p-value over every habit tested for this team. */
+  q_value: number;
+  grade: EvidenceGrade;
+  splits?: EvidenceSplits;
 }
 
 export interface FallbackPick {
@@ -470,7 +475,7 @@ export interface HowToWinCard {
   hot_streak?: boolean;
   wilson_90?: [number, number];
   when_burned_fallbacks?: FallbackPick[];
-  receipt_ids?: number[];
+  splits?: EvidenceSplits;
   comfort_count_ge3?: number;
   played_distinct?: number;
   key_champions?: string[];
@@ -490,7 +495,7 @@ export interface ProtectPickItem {
   role: Role;
   player_games: number;
   player_wr: number;
-  receipt_ids?: number[];
+  splits?: EvidenceSplits;
 }
 
 export interface FearlessShiftProfile {
@@ -509,18 +514,6 @@ export interface FearlessShiftProfile {
   distinct_g35: number;
 }
 
-export interface H2HRecentGame {
-  date: string;
-  patch: string;
-  gnum: number;
-  side: "B" | "R";
-  fp: 0 | 1;
-  won: 0 | 1;
-  gd14: number | null;
-  our_picks?: string[];
-  opp_picks?: string[];
-}
-
 export interface H2HOpponentRecord {
   opp_id: string;
   opp_name: string;
@@ -530,7 +523,6 @@ export interface H2HOpponentRecord {
   series_losses: number;
   bans_by_us: string[];
   bans_by_opp: string[];
-  recent: H2HRecentGame[];
 }
 
 export interface TeamDossier {
@@ -544,7 +536,7 @@ export interface TeamDossier {
   games_2026: number;
   active_era_label: string;
   has_dual_era: boolean;
-  game_log: GameLogTuple[];
+  evidence_window: { recent_patches: string[]; splits?: EvidenceSplits };
   active_lineup: Record<Role, PlayerProfile>;
   substitutes: PlayerProfile[];
   former_players: PlayerProfile[];
@@ -650,7 +642,6 @@ export interface TeamsIndexBundle {
   latest_3_patch_games?: number;
   meta_window_note?: string;
   all_patches: string[];
-  global_role_probs?: Record<string, Record<Role, number>>;
   global_flex_champions: string[];
   patch_presence: Record<string, number>;
   league_baselines: Record<string, number>;
@@ -682,7 +673,10 @@ export interface ChampionModelEntry {
   power_window?: "early" | "mid" | "late";
   archetype: "dive" | "front_to_back" | "poke_siege" | "split_131" | "pick_catch" | "skirmish";
   prior_roles?: Role[];
+  /** Learned-policy role table (45-day half-life). Must match Python and the MCP server exactly. */
   role_probs: Record<Role, number>;
+  /** This season's role shares, shrunk to career shares. Every "can they play this role" rule reads this. */
+  active_role_probs: Record<Role, number>;
   pro_picks: number;
   pro_p1_picks: number;
   patch_pick_rate: number;

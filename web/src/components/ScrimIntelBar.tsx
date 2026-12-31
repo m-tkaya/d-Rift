@@ -136,8 +136,8 @@ export function ScrimIntelBar({
     if (!q) {
       return [...all]
         .sort((a, b) => {
-          const aRoleFit = (a.role_probs[selectedRole] ?? 0) >= 0.16 ? 1 : 0;
-          const bRoleFit = (b.role_probs[selectedRole] ?? 0) >= 0.16 ? 1 : 0;
+          const aRoleFit = (a.active_role_probs[selectedRole] ?? 0) >= 0.16 ? 1 : 0;
+          const bRoleFit = (b.active_role_probs[selectedRole] ?? 0) >= 0.16 ? 1 : 0;
           if (aRoleFit !== bRoleFit) return bRoleFit - aRoleFit;
           return b.patch_presence - a.patch_presence;
         })

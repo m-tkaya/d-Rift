@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "d-Rift — 2026 LoL Fearless & First-Selection Coaching Studio",
     description:
-      "60-second pro LoL matchup prep, Bo1/Bo3/Bo5 Hard Fearless Studio, 57.98% Top-5 ML Draft Engine & 2D GRID Macro Scouting across 1,697 pro games.",
+      "60-second pro LoL matchup prep, Bo1/Bo3/Bo5 Hard Fearless Studio, 58.57% Top-5 ML Draft Engine & 2D GRID Macro Scouting across 1,697 pro games.",
     url: "https://d-rift.vercel.app",
     siteName: "d-Rift",
     type: "website",
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "d-Rift — 2026 LoL Fearless & First-Selection Coaching Studio",
     description:
-      "60-second pro LoL matchup prep, Bo1/Bo3/Bo5 Hard Fearless Studio, 57.98% Top-5 ML Draft Engine & 2D GRID Macro Scouting across 1,697 pro games.",
+      "60-second pro LoL matchup prep, Bo1/Bo3/Bo5 Hard Fearless Studio, 58.57% Top-5 ML Draft Engine & 2D GRID Macro Scouting across 1,697 pro games.",
   },
 };
 

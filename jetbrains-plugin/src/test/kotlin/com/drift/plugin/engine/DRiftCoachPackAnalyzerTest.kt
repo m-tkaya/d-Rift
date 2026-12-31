@@ -41,6 +41,16 @@ class DRiftCoachPackAnalyzerTest {
     }
 
     @Test
+    fun `role checks read 2026 roles - Aatrox and Jayce jungle, Ziggs mid, Corki bot only`() {
+        val champions = DRiftCoachPackAnalyzer.loadDraftModel(findRepoDataDir())!!.champions
+        fun share(champion: String, role: String) = champions.getValue(champion).roleProbs[role] ?: 0.0
+        assertTrue(share("Aatrox", "jungle") >= 0.5, "Aatrox jungle ${share("Aatrox", "jungle")}")
+        assertTrue(share("Jayce", "jungle") >= 0.25, "Jayce jungle ${share("Jayce", "jungle")}")
+        assertTrue(share("Ziggs", "mid") >= 0.35, "Ziggs mid ${share("Ziggs", "mid")}")
+        assertTrue(share("Corki", "mid") < 0.05, "Corki mid ${share("Corki", "mid")}")
+    }
+
+    @Test
     fun `detects Hard Fearless duplicate burn, P1 ban risk, unknown champion typo, and off-role pick with safe quick-fix swaps`() {
         val dataDir = findRepoDataDir()
         val packJson = """

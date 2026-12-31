@@ -540,7 +540,7 @@ describe("Workstreams 1–4 Unit Verification", () => {
 
     // Direct computeScrimPrescription call (without excludedChampions) must still respect lineup vetoed_champions
     const unplayedTop = Object.values(model.champions)
-      .filter((cm) => (cm.role_probs.mid ?? 0) >= 0.4 && cm.patch_presence >= 0.08 && !loki.pool.some((p) => p.champion === cm.name))
+      .filter((cm) => (cm.active_role_probs.mid ?? 0) >= 0.4 && cm.patch_presence >= 0.08 && !loki.pool.some((p) => p.champion === cm.name))
       .sort((a, b) => b.patch_presence - a.patch_presence)[0];
     expect(unplayedTop).toBeDefined();
     const zeroGameVetoEff = applyPlayerOverridesToLineup({

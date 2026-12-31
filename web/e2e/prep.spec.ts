@@ -30,7 +30,7 @@ test.describe("Prep Brief — 60-Second Matchup Prep (1440x900)", () => {
     }
   });
 
-  test("2. opens EvidenceDrawer with verified game receipts and 90% CI on receipt chip click", async ({
+  test("2. opens EvidenceDrawer with an aggregate k/n breakdown and 90% CI, and lists no single match", async ({
     strictPage: page,
   }) => {
     await gotoWorkspace(page, "prep");
@@ -41,7 +41,12 @@ test.describe("Prep Brief — 60-Second Matchup Prep (1440x900)", () => {
 
     const drawer = page.getByRole("dialog");
     await expect(drawer).toBeVisible();
-    await expect(drawer).toContainText(/90% CI|GRID|games|WR|Games/i);
+    await expect(drawer).toContainText("90% CI");
+    await expect(drawer.getByRole("table").first()).toBeVisible();
+    await expect(drawer).toContainText(/\d+\s*\/\s*\d+/);
+    // COMP-01: evidence is aggregate only, so no match dates and no per-match links.
+    await expect(drawer).not.toContainText(/20\d\d-\d\d-\d\d/);
+    await expect(drawer.getByRole("link")).toHaveCount(0);
 
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();

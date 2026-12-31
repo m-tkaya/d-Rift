@@ -4,9 +4,9 @@
 
 **d-Rift** rejects generic dark-navy neon-cyan glass templates in favor of a **Cloud9 Editorial Studio** visual system inspired by high-craft sports analytics and F1 telemetry:
 
-- **Cloud9 Editorial Light (Default · `data-theme="light"`):** Airy stone-paper canvas (`#F8F9FA`), pure white work surfaces (`#FFFFFF`) framed by crisp `1px solid #E4E7EC` hairlines, a clean white top navigation bar (`56px`) with a single bottom hairline, and high-contrast ink typography (`#0B0F17`). Only focal broadcast elements (`Live Draft` `#1 Call` spotlight and `Proof` `57.98%` validation hero) switch to dark obsidian for maximum champion portrait & metric drama.
+- **Cloud9 Editorial Light (Default · `data-theme="light"`):** Airy stone-paper canvas (`#F8F9FA`), pure white work surfaces (`#FFFFFF`) framed by crisp `1px solid #E4E7EC` hairlines, a clean white top navigation bar (`56px`) with a single bottom hairline, and high-contrast ink typography (`#0B0F17`). Only focal broadcast elements (`Live Draft` `#1 Call` spotlight and `Proof` `58.57%` validation hero) switch to dark obsidian for maximum champion portrait & metric drama.
 - **Broadcast Obsidian Dark (`data-theme="dark"`):** Persistent 1-click theme toggle (`localStorage`) shifting to deep carbon obsidian (`#090C12` canvas, `#111621` plates, `#38BDF8` Cloud9 Sky accents, zero neon blur glow) for dim backstage green rooms.
-- **Surgical Accent Discipline:** One signature **Cloud9 Azure (`#0284C7` Light / `#38BDF8` Dark)** for primary CTAs and active Blue-side focus, **Broadcast Crimson (`#E11D48` / `#DC2626`)** for Red-side / Ban calls, **Verified Emerald (`#059669`)** strictly for ML proof (`57.98%`) and proven comfort hits, and **Warm Amber (`#D97706`)** for Hard Fearless pool pressure.
+- **Surgical Accent Discipline:** One signature **Cloud9 Azure (`#0284C7` Light / `#38BDF8` Dark)** for primary CTAs and active Blue-side focus, **Broadcast Crimson (`#E11D48` / `#DC2626`)** for Red-side / Ban calls, **Verified Emerald (`#059669`)** strictly for ML proof (`58.57%`) and proven comfort hits, and **Warm Amber (`#D97706`)** for Hard Fearless pool pressure.
 
 ## Information Architecture (5-Tab Studio Shell + Global Format Pill)
 
@@ -34,14 +34,14 @@
 | `--bg-canvas` | `#F8F9FA` | `#090C12` | Studio page background |
 | `--bg-surface` | `#FFFFFF` | `#111621` | Sculpted work plates |
 | `--bg-raised` | `#F3F5F8` | `#161C29` | Recessed slots, search fields, hover intel bars |
-| `--bg-obsidian` | `#0B0F17` | `#05070B` | Dramatic focal spotlights (`#1 Call`, `57.98%` Proof hero) |
+| `--bg-obsidian` | `#0B0F17` | `#05070B` | Dramatic focal spotlights (`#1 Call`, `58.57%` Proof hero) |
 | `--border-subtle` | `#E4E7EC` | `rgba(255,255,255,0.08)` | Primary 1px hairline border |
 | `--ink-primary` | `#0B0F17` | `#F1F5F9` | Primary headings & champion names |
 | `--ink-secondary` | `#344054` | `#CBD5E1` | Supporting copy & stats |
 | `--ink-muted` | `#667085` | `#94A3B8` | Secondary metadata |
 | `--accent-blue` | `#0284C7` | `#38BDF8` | Cloud9 Azure primary CTA, Blue-side rail, focus ring |
 | `--accent-red` | `#E11D48` | `#FB7185` | Red-side rail, Ban CTA, critical alerts |
-| `--accent-emerald` | `#059669` | `#34D399` | Verified `57.98%` ML proof, proven comfort |
+| `--accent-emerald` | `#059669` | `#34D399` | Verified `58.57%` ML proof, proven comfort |
 | `--accent-amber` | `#D97706` | `#FBBF24` | Hard Fearless pressure & warnings |
 
 ## Interaction & Motion Grammar (Emil Kowalski Craft)

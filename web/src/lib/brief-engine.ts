@@ -9,7 +9,8 @@ import type {
   Bo5GamePlan,
   DraftModelBundle,
   EvidenceSecondaryGroup,
-  GameLogTuple,
+  EvidenceSplits,
+  SplitCounts,
   H2HOpponentRecord,
   LegacyWorkspace,
   Locale,
@@ -32,8 +33,8 @@ export interface BriefEvidence {
   teamId?: string;
   teamName: string;
   champion?: string;
-  receiptIds: number[];
-  gameLog: GameLogTuple[];
+  splits?: EvidenceSplits;
+  recentPatches: string[];
   secondaryGroup?: EvidenceSecondaryGroup;
 }
 
@@ -86,17 +87,6 @@ export function resolveSymmetricH2H(
     series_losses: reverse.series_wins,
     bans_by_us: [...(reverse.bans_by_opp ?? [])],
     bans_by_opp: [...(reverse.bans_by_us ?? [])],
-    recent: (reverse.recent ?? []).map((g) => ({
-      date: g.date,
-      patch: g.patch,
-      gnum: g.gnum,
-      side: g.side === "B" ? "R" : "B",
-      fp: g.fp === 1 ? 0 : 1,
-      won: g.won === 1 ? 0 : 1,
-      gd14: g.gd14 === null ? null : -g.gd14,
-      ...(g.opp_picks && g.opp_picks.length > 0 ? { our_picks: [...g.opp_picks] } : {}),
-      ...(g.our_picks && g.our_picks.length > 0 ? { opp_picks: [...g.our_picks] } : {}),
-    })),
   };
 }
 
@@ -110,7 +100,6 @@ export interface RoleFearlessCliff {
   topChamps: string[];
   playerGames: number;
   playerWins: number;
-  receiptIds: number[];
 }
 
 export interface LiveRolePressure {
@@ -254,11 +243,6 @@ export function computeFearlessRoleCliff(
       }
     }
 
-    const receiptSet = new Set<number>();
-    for (const entry of (pl?.pool ?? []).slice(0, 3)) {
-      for (const id of entry.receipt_ids ?? []) receiptSet.add(id);
-    }
-
     return {
       role,
       playerName: pl?.player_name ?? role.toUpperCase(),
@@ -269,7 +253,6 @@ export function computeFearlessRoleCliff(
       topChamps: (pl?.pool ?? []).slice(0, 3).map((p) => p.champion),
       playerGames: pl?.games ?? 0,
       playerWins: pl?.wins ?? 0,
-      receiptIds: Array.from(receiptSet).slice(0, 8),
     };
   });
 }
@@ -324,16 +307,14 @@ function scenarioForSideKey(key: "blue_fp" | "blue_sp" | "red_fp" | "red_sp"): S
   return "red";
 }
 
-function matchingGameLogIndices(
-  gameLog: GameLogTuple[],
-  predicate: (row: GameLogTuple) => boolean,
-  limit = 10
-): number[] {
-  const out: number[] = [];
-  for (let i = gameLog.length - 1; i >= 0 && out.length < limit; i--) {
-    if (predicate(gameLog[i])) out.push(i);
-  }
-  return out;
+/** The same splits seen from the opposite outcome (Top starts -> Bot starts). */
+function invertSplits(splits: EvidenceSplits | undefined): EvidenceSplits | undefined {
+  if (!splits) return undefined;
+  const flip = ([k1, n1, k2, n2]: SplitCounts): SplitCounts => [n1 - k1, n1, n2 - k2, n2];
+  return {
+    ...(splits.side ? { side: flip(splits.side) } : {}),
+    ...(splits.period ? { period: flip(splits.period) } : {}),
+  };
 }
 
 export interface BuildOpponentBriefParams {
@@ -463,7 +444,6 @@ export function buildOpponentBrief({
         with_n: bestSubPick.games,
         with_wr: bestSubPick.raw_wr,
         wilson_90: bestSubPick.wilson_90 ?? wilsonInterval90(bestSubPick.wins, bestSubPick.games),
-        receipt_ids: bestSubPick.receipt_ids ?? [],
         grade: gradeFromSample(bestSubPick.games),
         impact_score: Number((bestSubPick.wins * bestSubPick.raw_wr).toFixed(3)),
       });
@@ -485,6 +465,8 @@ export function buildOpponentBrief({
   if (lead) {
     const poolEntry = (b: BanPlanEntry | undefined) =>
       b ? oppLineup[b.role]?.pool.find((p) => p.champion === b.champion) : undefined;
+    const poolPatches = (b: BanPlanEntry) =>
+      oppLineup[b.role]?.evidence_patches ?? oppTeam.evidence_window.recent_patches;
     const targets = planBans.filter((b) => b.source === "target");
     const metaBans = planBans.filter((b) => b.source === "meta");
     const names = (list: string[]) =>
@@ -559,16 +541,15 @@ export function buildOpponentBrief({
         teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
         champion: lead.champion,
-        receiptIds: isTargeted
-          ? (poolEntry(lead)?.receipt_ids ?? [])
-          : matchingGameLogIndices(oppTeam.game_log, () => true, 6),
-        gameLog: oppTeam.game_log,
+        splits: isTargeted ? poolEntry(lead)?.splits : oppTeam.evidence_window.splits,
+        recentPatches: isTargeted ? poolPatches(lead) : oppTeam.evidence_window.recent_patches,
         ...(isTargeted && second?.source === "target" && secondEntry
           ? {
               secondaryGroup: {
                 title: `${possessive(second.playerName ?? oppTeam.team_name)} ${second.champion}`,
                 champion: second.champion,
-                receiptIds: secondEntry.receipt_ids ?? [],
+                splits: secondEntry.splits,
+                recentPatches: poolPatches(second),
                 totalK: second.wins,
                 totalN: second.games,
                 totalLabel: `${second.wins}W–${second.games - second.wins}L`,
@@ -639,8 +620,8 @@ export function buildOpponentBrief({
           teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
           champion: selfTopProtect.champion,
-          receiptIds: selfTopProtect.receipt_ids ?? [],
-          gameLog: oppTeam.game_log,
+          splits: selfTopProtect.splits,
+          recentPatches: oppTeam.evidence_window.recent_patches,
         },
         drillDown: {
           workspace: "scouting",
@@ -675,8 +656,8 @@ export function buildOpponentBrief({
             teamId: oppTeam.team_id,
             teamName: oppTeam.team_name,
             champion: entry.champion,
-            receiptIds: entry.receipt_ids ?? [],
-            gameLog: oppTeam.game_log,
+            splits: entry.splits,
+            recentPatches: pl.evidence_patches ?? oppTeam.evidence_window.recent_patches,
           },
           drillDown: {
             workspace: "scouting",
@@ -705,8 +686,8 @@ export function buildOpponentBrief({
                 : `${oppTeam.macro.wins}W–${Math.max(0, oppTeam.macro.games - oppTeam.macro.wins)}L (${oppTeam.macro.games} games)`,
             teamId: oppTeam.team_id,
             teamName: oppTeam.team_name,
-            receiptIds: matchingGameLogIndices(oppTeam.game_log, () => true, 6),
-            gameLog: oppTeam.game_log,
+            splits: oppTeam.evidence_window.splits,
+            recentPatches: oppTeam.evidence_window.recent_patches,
           },
           drillDown: {
             workspace: "scouting",
@@ -762,8 +743,8 @@ export function buildOpponentBrief({
         teamId: ourTeam.team_id,
         teamName: ourTeam.team_name,
         champion: effectiveTopProtect.champion,
-        receiptIds: effectiveTopProtect.receipt_ids ?? [],
-        gameLog: ourTeam.game_log,
+        splits: effectiveTopProtect.splits,
+        recentPatches: ourTeam.evidence_window.recent_patches,
       },
       drillDown: {
         workspace: "scouting",
@@ -793,8 +774,8 @@ export function buildOpponentBrief({
           teamId: ourTeam.team_id,
           teamName: ourTeam.team_name,
           champion: entry.champion,
-          receiptIds: entry.receipt_ids ?? [],
-          gameLog: ourTeam.game_log,
+          splits: entry.splits,
+          recentPatches: pl.evidence_patches ?? ourTeam.evidence_window.recent_patches,
         },
         drillDown: {
           workspace: "scouting",
@@ -840,8 +821,8 @@ export function buildOpponentBrief({
           teamId: ourTeam.team_id,
           teamName: ourTeam.team_name,
           champion: patchAnchors[0],
-          receiptIds: matchingGameLogIndices(ourTeam.game_log, () => true, 6),
-          gameLog: ourTeam.game_log,
+          splits: ourTeam.evidence_window.splits,
+          recentPatches: ourTeam.evidence_window.recent_patches,
         },
         drillDown: {
           workspace: "scouting",
@@ -882,14 +863,6 @@ export function buildOpponentBrief({
     const bestLosses = bestCell.games - bestCell.wins;
     const bestLabel = sideOrderLabel(bestCell.key);
 
-    const sideChar: "B" | "R" = bestCell.key.startsWith("blue") ? "B" : "R";
-    const fpBit: 0 | 1 = bestCell.key.endsWith("fp") ? 1 : 0;
-    const receipts = matchingGameLogIndices(
-      oppTeam.game_log,
-      (row) => row[3] === sideChar && row[4] === fpBit,
-      10
-    );
-
     const postLossNote =
       fs.post_loss_opportunities >= 4 && fs.retained_first_pick_rate !== null
         ? ` After a loss, ${oppTeam.team_name} takes 1st Pick ${Math.round(fs.retained_first_pick_rate * 100)}% of the time.`
@@ -916,11 +889,10 @@ export function buildOpponentBrief({
       const oppStrongRec = oppStrongerBlue ? oppBlue : oppRed;
       const oppWeakLabel = oppStrongerBlue ? "Red Side (R5)" : "Blue Side (FP1)";
       const oppWeakRec = oppStrongerBlue ? oppRed : oppBlue;
-      const receipts2025 = matchingGameLogIndices(
-        oppTeam.game_log,
-        (row) => row[3] === (oppStrongerBlue ? "B" : "R"),
-        10
-      );
+      // 2025 rules fixed Blue = 1st Pick, so each side is one matrix cell and its splits apply as they are.
+      const era2025Splits = oppStrongerBlue
+        ? (mat.blue_sp.games === 0 ? mat.blue_fp.splits : undefined)
+        : (mat.red_fp.games === 0 ? mat.red_sp.splits : undefined);
 
       items.push({
         kind: "side",
@@ -938,8 +910,8 @@ export function buildOpponentBrief({
           label: `${oppStrongRec.wins}W–${oppStrongRec.losses}L (${oppStrongRec.pct}%)`,
           teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
-          receiptIds: receipts2025,
-          gameLog: oppTeam.game_log,
+          splits: era2025Splits,
+          recentPatches: oppTeam.evidence_window.recent_patches,
         },
         drillDown: {
           workspace: "scouting",
@@ -1005,8 +977,8 @@ export function buildOpponentBrief({
         label: `${bestCell.wins}W–${bestLosses}L (${bestPct}%)`,
         teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
-        receiptIds: receipts,
-        gameLog: oppTeam.game_log,
+        splits: bestCell.splits,
+        recentPatches: oppTeam.evidence_window.recent_patches,
       },
       drillDown: {
         workspace: "scouting",
@@ -1038,7 +1010,6 @@ export function buildOpponentBrief({
     const gankLaneText = topGankLane ? lanePlainName(topGankLane) : "";
     const gankPct = topGankLane ? Math.round(oppTeam.macro.first_gank_shares[topGankLane] * 100) : 0;
 
-    const recentReceipts = matchingGameLogIndices(oppTeam.game_log, () => true, 10);
     const grubsTime = oppTeam.has_2026 !== false ? "8:00" : "6:00/8:00";
     const wardDeadline =
       oppTeam.has_2026 !== false
@@ -1102,8 +1073,8 @@ export function buildOpponentBrief({
         label: `${startsTop ? "Top" : "Bot"} start: ${startK} of ${jgStart.n} games`,
         teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
-        receiptIds: recentReceipts,
-        gameLog: oppTeam.game_log,
+        splits: startsTop ? jgStart.splits : invertSplits(jgStart.splits),
+        recentPatches: oppTeam.evidence_window.recent_patches,
       },
       drillDown: {
         workspace: "scouting",
@@ -1170,8 +1141,8 @@ export function buildOpponentBrief({
         teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
         champion: threatChamps[0],
-        receiptIds: topSingleGameThreat?.receiptIds ?? matchingGameLogIndices(oppTeam.game_log, () => true, 6),
-        gameLog: oppTeam.game_log,
+        splits: topSingleGameThreat ? undefined : oppTeam.evidence_window.splits,
+        recentPatches: oppTeam.evidence_window.recent_patches,
       },
       drillDown: {
         workspace: "draft",
@@ -1209,8 +1180,7 @@ export function buildOpponentBrief({
           teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
           champion: tightest.topChamps[0],
-          receiptIds: tightest.receiptIds,
-          gameLog: oppTeam.game_log,
+          recentPatches: oppTeam.evidence_window.recent_patches,
         },
         drillDown: {
           workspace: isBo3Format ? "bo3" : "plan",
@@ -1313,8 +1283,7 @@ export function buildOpponentBrief({
           teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
           champion: tightest.topChamps[0],
-          receiptIds: tightest.receiptIds,
-          gameLog: oppTeam.game_log,
+          recentPatches: oppTeam.evidence_window.recent_patches,
         },
         drillDown: {
           workspace: isBo3Format ? "bo3" : "plan",

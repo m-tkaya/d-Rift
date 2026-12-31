@@ -687,7 +687,7 @@ def build_all_bundles(
     extract_per_game_macro_facts(corpus)
     t_s2 = time.perf_counter()
 
-    print(f"[3/4] Computing Tier-1 scoped dossiers, H2H history, duo synergy networks & receipts... [{t_s2 - t_s1:.1f}s]")
+    print(f"[3/4] Computing Tier-1 scoped dossiers, H2H history, duo synergy networks & evidence splits... [{t_s2 - t_s1:.1f}s]")
     dossiers_bundle = build_team_dossiers_and_dna(corpus)
     team_tiers = {tid: td.get("tier", "tier1") for tid, td in dossiers_bundle["teams"].items()}
     t_s3 = time.perf_counter()

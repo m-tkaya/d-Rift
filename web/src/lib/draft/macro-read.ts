@@ -593,12 +593,12 @@ export function computeLiveMacroPlanRead(params: {
   const hasFullMidJgl = Boolean(ourMid && ourJgl);
   const ourMidOffRole = Boolean(
     ourMid &&
-      (model.champions[ourMid]?.role_probs.mid ?? 0) < 0.05 &&
+      (model.champions[ourMid]?.active_role_probs.mid ?? 0) < 0.05 &&
       !(ourTeam?.active_lineup?.mid?.pool.some((p) => p.champion === ourMid && p.games > 0))
   );
   const ourJglOffRole = Boolean(
     ourJgl &&
-      (model.champions[ourJgl]?.role_probs.jungle ?? 0) < 0.05 &&
+      (model.champions[ourJgl]?.active_role_probs.jungle ?? 0) < 0.05 &&
       !(ourTeam?.active_lineup?.jungle?.pool.some((p) => p.champion === ourJgl && p.games > 0))
   );
   const hasOffRoleMidJgl = ourMidOffRole || ourJglOffRole;

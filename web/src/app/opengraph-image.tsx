@@ -113,8 +113,8 @@ export default function OpenGraphImage() {
         {/* Bottom 4 Proof Telemetry Tiles */}
         <div style={{ display: "flex", gap: 18 }}>
           {[
-            ["57.98%", "2026 Holdout Top-5", "#34D399"],
-            ["82.9%", "Ban-Sheet Rerank", "#38BDF8"],
+            ["58.57%", "2026 Holdout Top-5", "#34D399"],
+            ["83.4%", "Ban-Sheet Rerank", "#38BDF8"],
             ["1,697", "Official GRID Games", "#F8FAFC"],
             ["44 Teams", "LCK · LEC · LCS · LTA", "#F8FAFC"],
           ].map(([val, lbl, accent]) => (

@@ -54,6 +54,11 @@ export function isProvenComfort(entry: { games: number; raw_wr: number } | undef
   return Boolean(entry && entry.games >= 3 && entry.raw_wr >= 0.45);
 }
 
+/** Played at pro level in this role (1.5%+ of games) this season or recently; keeps rare real flexes assignable. */
+export function isKnownProRole(cm: ChampionModelEntry | undefined, role: Role): boolean {
+  return Math.max(cm?.active_role_probs[role] ?? 0, cm?.role_probs[role] ?? 0) >= 0.015;
+}
+
 /**
  * Single Source of Truth pro-role legality check shared across 5-Axis, Comp Synergy, Win Guard, and Linter.
  * Exempts empirical >=1.5% pro roles, canonical ontology `prior_roles` (e.g. Karma MID, Gragas JGL,
@@ -67,7 +72,7 @@ export function isLegalProRole(
 ): boolean {
   const cm = model.champions[champ];
   if (!cm) return true;
-  if ((cm.role_probs?.[role] ?? 0) >= 0.015) return true;
+  if (isKnownProRole(cm, role)) return true;
   if (cm.prior_roles?.includes(role)) return true;
   const starterGames = lineup?.[role]?.pool?.find((p) => p.champion === champ)?.games ?? 0;
   return starterGames >= 1;
@@ -118,7 +123,7 @@ export function analyzeCompStructure(params: {
       trueCarries++;
     }
     if (role) {
-      const rp = cm.role_probs[role] ?? 0;
+      const rp = cm.active_role_probs[role] ?? 0;
       if (!isLegalProRole(ch, role, model, lineup)) {
         offRolePicks.push({ champ: ch, role, rp });
       }
@@ -418,8 +423,8 @@ export function assignBestRoleMap(
 
   // Exact joint optimal role assignment (<= 5! = 120 permutations) with smooth flex floor matching resolveTeamRolesAndFlex
   const flexWeight = (cm: ChampionModelEntry, r: Role): number => {
-    const gp = cm.role_probs[r] ?? 0;
-    return gp >= 0.04 ? gp : gp >= 0.015 ? gp * 0.45 : gp > 0 ? gp * 0.08 : 0.0002;
+    const gp = cm.active_role_probs[r] ?? 0;
+    return gp >= 0.04 ? gp : isKnownProRole(cm, r) ? Math.max(gp, 0.015) * 0.45 : gp > 0 ? gp * 0.08 : 0.0002;
   };
   let bestScore = -1;
   const bestPerm: Role[] = [];
@@ -720,7 +725,7 @@ export function evaluateCompSynergySide(
           return Boolean(
             cm &&
               cm.damage === "AD" &&
-              (cm.role_probs.bot ?? 0) >= 0.2 &&
+              (cm.active_role_probs.bot ?? 0) >= 0.2 &&
               c !== "Jhin"
           );
         });
@@ -766,7 +771,7 @@ export function evaluateCompSynergySide(
       );
     } else if (botCh) {
       const botCmCheck = model.champions[botCh];
-      const botRp = botCmCheck?.role_probs.bot ?? 0;
+      const botRp = botCmCheck?.active_role_probs.bot ?? 0;
       if (
         botCmCheck &&
         !isLegalProRole(botCh, "bot", model) &&

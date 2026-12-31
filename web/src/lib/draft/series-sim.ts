@@ -43,6 +43,8 @@ export interface Bo5LintIssue {
 }
 
 export const BO5_ROLE_PROB_MIN = 0.35;
+/** An automatic scrim suggestion needs at least this much pick+ban presence in the current patch window. */
+export const SCRIM_MIN_PATCH_PRESENCE = 0.06;
 
 function isTrueTankChamp(cm: ChampionModelEntry | undefined): boolean {
   return isTruePrimaryTank(cm);
@@ -239,7 +241,7 @@ function pickBestMultiObjectiveBo5Candidate(params: {
       if (!allowReserved && reservedForLater?.has(cn)) continue;
 
       const pe = poolByChamp.get(cn);
-      const rp = cm.role_probs[role] ?? 0;
+      const rp = cm.active_role_probs[role] ?? 0;
       const isLegal = rp >= BO5_ROLE_PROB_MIN || Boolean(pe && pe.games >= 3 && pe.raw_wr >= 0.5);
       if (!isLegal) continue;
       if (cm.patch_presence < 0.015 && (!pe || pe.games < 2) && cm.pro_picks < 5) continue;
@@ -452,7 +454,7 @@ function pickBestMultiObjectiveBo5Candidate(params: {
  * Auto-fill a legal, ban-risk-aware, role-verified, multi-objective comp-balanced 5-Game Hard Fearless series blueprint!
  * Guarantees every planned 5-man comp maintains true tank frontline, AD/AP balance, engage, and waveclear,
  * interleaves games chronologically so neither side pre-steals all 5 games' meta before Game 1,
- * and never assigns unproven off-role picks (`role_probs[role] < 0.35`).
+ * and never assigns unproven off-role picks (`active_role_probs[role] < 0.35`).
  */
 /** Re-plans both sides' picks around our ban plan: nobody plays a champion we ban. */
 function planPicksAroundBans(params: {
@@ -496,7 +498,7 @@ function planPicksAroundBans(params: {
           !hasTank && isTruePrimaryTank(model.champions[planned])
             ? Object.values(model.champions)
                 .filter(
-                  (c) => !avoidSet.has(c.name) && isTruePrimaryTank(c) && (c.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN
+                  (c) => !avoidSet.has(c.name) && isTruePrimaryTank(c) && (c.active_role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN
                 )
                 .sort(
                   (a, b) =>
@@ -563,7 +565,7 @@ export function autoFillBo5Series(
         .filter(
           (p) =>
             p.games >= 3 &&
-            ((model.champions[p.champion]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN ||
+            ((model.champions[p.champion]?.active_role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN ||
               p.raw_wr >= 0.5)
         )
         .slice(0, reservePerRole);
@@ -601,7 +603,7 @@ export function autoFillBo5Series(
                   (p, idx) =>
                     p.games >= 3 &&
                     (idx < 2 || (p.games >= 6 && p.raw_wr >= 0.5)) &&
-                    ((model.champions[p.champion]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN ||
+                    ((model.champions[p.champion]?.active_role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN ||
                       p.raw_wr >= 0.5)
                 )
                 .slice(0, 5)
@@ -793,7 +795,7 @@ export function countSavedComfortForG45(
       .filter(
         (p) =>
           p.games >= 3 &&
-          ((model.champions[p.champion]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN ||
+          ((model.champions[p.champion]?.active_role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN ||
             p.raw_wr >= 0.5)
       )
       .slice(0, isBo3 ? 1 : 2);
@@ -1419,7 +1421,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       (oppP1Bans[ch] ?? 0) < 0.14 && (ourProtectMap.get(ch) ?? 0) < 0.24;
 
     for (const pe of ourPool) {
-      const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
+      const rp = model.champions[pe.champion]?.active_role_probs[r] ?? 0;
       const isLowWrTrap = (pe.games >= 2 && pe.raw_wr < 0.35) || (pe.games === 1 && pe.wins === 0);
       if (!usedGlobal.has(pe.champion) && !ourVetoed.has(pe.champion) && !isLowWrTrap && (rp >= BO5_ROLE_PROB_MIN || (pe.games >= 3 && pe.raw_wr >= 0.5))) {
         candSet.add(pe.champion);
@@ -1435,7 +1437,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
             !ourVetoed.has(ch) &&
             !isZeroWin2L(ch) &&
             isBanSafe(ch) &&
-            (model.champions[ch]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN
+            (model.champions[ch]?.active_role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN
         )
         .sort((a, b) => (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0))
         .slice(0, 12);
@@ -1444,7 +1446,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     // Only pull low-WR / 0W-1L pool picks (still excluding 0W-2L+ traps) if pool is still thin
     if (candSet.size < numGames + 1) {
       for (const pe of ourPool) {
-        const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
+        const rp = model.champions[pe.champion]?.active_role_probs[r] ?? 0;
         if (!usedGlobal.has(pe.champion) && !ourVetoed.has(pe.champion) && !(pe.games >= 2 && pe.wins === 0) && (rp >= BO5_ROLE_PROB_MIN || (pe.games >= 3 && pe.raw_wr >= 0.5))) {
           candSet.add(pe.champion);
         }
@@ -1458,7 +1460,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     }
     if (candSet.size < numGames + 2) {
       const metaFallbackAny = allChamps
-        .filter((ch) => !usedGlobal.has(ch) && !ourVetoed.has(ch) && !isZeroWin2L(ch) && (model.champions[ch]?.role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
+        .filter((ch) => !usedGlobal.has(ch) && !ourVetoed.has(ch) && !isZeroWin2L(ch) && (model.champions[ch]?.active_role_probs[r] ?? 0) >= BO5_ROLE_PROB_MIN)
         .sort((a, b) => (model.champions[b]?.patch_presence ?? 0) - (model.champions[a]?.patch_presence ?? 0))
         .slice(0, 12);
       for (const ch of metaFallbackAny) candSet.add(ch);
@@ -1624,7 +1626,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
               if (avoidTemp.has(ch) || ourVetoedByRole[rr].has(ch)) return false;
               const cm = model.champions[ch];
               if (!cm || !isTruePrimaryTank(cm)) return false;
-              if ((cm.role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
+              if ((cm.active_role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
               const oppB = oppP1Bans[ch] ?? 0;
               const ag = ourProtectMap.get(ch) ?? 0;
               return oppB < 0.14 && ag < 0.24;
@@ -1682,7 +1684,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
               if (avoidTemp.has(ch) || ourVetoedByRole[rr].has(ch)) return false;
               const cm = model.champions[ch];
               if (!cm || !isTruePrimaryTank(cm)) return false;
-              if ((cm.role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
+              if ((cm.active_role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
               const oppB = oppP1Bans[ch] ?? 0;
               const ag = ourProtectMap.get(ch) ?? 0;
               return oppB < 0.14 && ag < 0.24;
@@ -1702,7 +1704,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
               if (avoidTemp.has(ch) || ourVetoedByRole[rr].has(ch)) return false;
               const cm = model.champions[ch];
               if (!cm || (cm.waveclear ?? cm.range_poke ?? 1) < 2) return false;
-              if ((cm.role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
+              if ((cm.active_role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
               const oppB = oppP1Bans[ch] ?? 0;
               const ag = ourProtectMap.get(ch) ?? 0;
               return oppB < 0.14 && ag < 0.24;
@@ -1820,7 +1822,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
             if (usedGlobal.has(ch) || ourVetoedByRole[rr].has(ch)) return false;
             const cm = model.champions[ch];
             if (!cm || !isTruePrimaryTank(cm)) return false;
-            if ((cm.role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
+            if ((cm.active_role_probs[rr] ?? 0) < BO5_ROLE_PROB_MIN) return false;
             if (rr === "support" && gp.ourPicks.bot === "Kalista" && !isKalistaSupOk(ch)) return false;
             return (oppP1Bans[ch] ?? 0) < 0.14 && (ourProtectMap.get(ch) ?? 0) < 0.24;
           })
@@ -1885,7 +1887,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
             if (usedGlobal.has(ch) || oppVetoedByRole[rr].has(ch)) return false;
             const cm = model.champions[ch];
             if (!cm || !isTruePrimaryTank(cm)) return false;
-            return (cm.role_probs[rr] ?? 0) >= BO5_ROLE_PROB_MIN;
+            return (cm.active_role_probs[rr] ?? 0) >= BO5_ROLE_PROB_MIN;
           })
           .sort((a, b) => {
             const ga = oppPoolMap.get(a)?.games ?? 0;
@@ -1942,7 +1944,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         .filter((ch) => {
           if (usedGlobal.has(ch) || ourVetoedByRole.support.has(ch)) return false;
           const cm = model.champions[ch];
-          if (!cm || (cm.role_probs.support ?? 0) < BO5_ROLE_PROB_MIN) return false;
+          if (!cm || (cm.active_role_probs.support ?? 0) < BO5_ROLE_PROB_MIN) return false;
           if (needsTankSup && !isTruePrimaryTank(cm)) return false;
           if ((oppP1Bans[ch] ?? 0) >= 0.14 || (ourProtectMap.get(ch) ?? 0) >= 0.24) return false;
           const pe = supPool.get(ch);
@@ -2045,7 +2047,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
           if (usedGlobal.has(ch) || ourVetoedByRole.bot.has(ch)) return false;
           const cm = model.champions[ch];
           if (!cm || cm.damage === "AP" || cm.damage === "TANK") return false;
-          if ((cm.role_probs.bot ?? 0) < BO5_ROLE_PROB_MIN) return false;
+          if ((cm.active_role_probs.bot ?? 0) < BO5_ROLE_PROB_MIN) return false;
           if (!isSafeFromBan(ch)) return false;
           if (ch === "Kalista" && !isKalistaSupOk(gp.ourPicks.support)) return false;
           const g = botPoolMap.get(ch)?.games ?? 0;
@@ -2119,7 +2121,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       const winningPoolChamps = (pl?.pool ?? [])
         .filter((p) => {
           if (ourVetoedByRole[rl].has(p.champion)) return false;
-          const rp = model.champions[p.champion]?.role_probs[rl] ?? 0;
+          const rp = model.champions[p.champion]?.active_role_probs[rl] ?? 0;
           return (
             isSafeFromBan(p.champion) &&
             (rp >= BO5_ROLE_PROB_MIN || (p.games >= 3 && p.raw_wr >= 0.5)) &&
@@ -2136,7 +2138,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
           : (pl?.pool ?? [])
               .filter((p) => {
                 if (ourVetoedByRole[rl].has(p.champion)) return false;
-                const rp = model.champions[p.champion]?.role_probs[rl] ?? 0;
+                const rp = model.champions[p.champion]?.active_role_probs[rl] ?? 0;
                 return (
                   isSafeFromBan(p.champion) &&
                   (rp >= BO5_ROLE_PROB_MIN || (p.games >= 3 && p.raw_wr >= 0.5)) &&
@@ -2159,7 +2161,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
               return (
                 !isZeroTrap &&
                 isSafeFromBan(ch) &&
-                (model.champions[ch]?.role_probs[rl] ?? 0) >= 0.45 &&
+                (model.champions[ch]?.active_role_probs[rl] ?? 0) >= 0.45 &&
                 (model.champions[ch]?.patch_presence ?? 0) >= 0.08
               );
             })
@@ -2404,7 +2406,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
                     !seedUsed.has(p.champion) &&
                     !(p.games >= 2 && p.wins === 0) &&
                     isSafeFromBan(p.champion) &&
-                    (model.champions[p.champion]?.role_probs[rl] ?? 0) >= BO5_ROLE_PROB_MIN
+                    (model.champions[p.champion]?.active_role_probs[rl] ?? 0) >= BO5_ROLE_PROB_MIN
                 )
                 .sort((a, b) => b.wins - a.wins || b.games - a.games)[0]?.champion;
             const repl = playedRepl ?? roleUpgradePool[rl].find((c) => !seedUsed.has(c));
@@ -2619,7 +2621,7 @@ function getCachedTopMetaByRole(model: DraftModelBundle): Record<Role, string[]>
   };
   for (const r of ROLES) {
     out[r] = allChamps
-      .filter((c) => (c.role_probs[r] ?? 0) >= 0.22)
+      .filter((c) => (c.active_role_probs[r] ?? 0) >= 0.22)
       .sort((a, b) => b.patch_presence - a.patch_presence || b.pro_picks - a.pro_picks)
       .slice(0, 14)
       .map((c) => c.name);
@@ -2738,7 +2740,7 @@ export function simulateBo5PoolErosion(params: {
 
     const ourGamesMap = new Map<string, { games: number; wr: number }>();
     for (const pe of ourPl?.pool ?? []) {
-      const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
+      const rp = model.champions[pe.champion]?.active_role_probs[r] ?? 0;
       if (rp >= 0.15 || pe.games >= 2) {
         ourGamesMap.set(pe.champion, { games: pe.games, wr: pe.raw_wr });
       }
@@ -2753,7 +2755,7 @@ export function simulateBo5PoolErosion(params: {
 
     const oppGamesMap = new Map<string, { games: number; wr: number }>();
     for (const pe of oppPl?.pool ?? []) {
-      const rp = model.champions[pe.champion]?.role_probs[r] ?? 0;
+      const rp = model.champions[pe.champion]?.active_role_probs[r] ?? 0;
       if (rp >= 0.15 || pe.games >= 2) {
         oppGamesMap.set(pe.champion, { games: pe.games, wr: pe.raw_wr });
       }
@@ -3130,7 +3132,7 @@ export interface ScrimPrescriptionReport {
 
 /**
  * Weekly 4-Champion Pro-Synergy Scrim Prescription.
- * Identifies the 4 strictly role-legal (`role_probs[r] >= 0.25`), under-practiced (`< 5` pro games)
+ * Identifies the 4 strictly role-legal (`active_role_probs[r] >= 0.25`), under-practiced (`< 5` pro games)
  * pro-meta champions paired with verified teammate comfort synergies (`model.synergy_pairs`)
  * that deliver the largest simulated Game 4-5 Thin-Pick Risk reduction under the exact same
  * Common-Random-Numbers Monte Carlo engine.
@@ -3224,7 +3226,7 @@ export function computeScrimPrescription(params: {
         if (tr === ownRole) continue;
         const pGames = teammateComfortByRole[tr].get(edge.partner) ?? 0;
         if (pGames < 2) continue;
-        const partnerRoleProb = model.champions[edge.partner]?.role_probs[tr] ?? 0;
+        const partnerRoleProb = model.champions[edge.partner]?.active_role_probs[tr] ?? 0;
         if (partnerRoleProb < 0.2 && pGames < 4) continue;
         const comfortTier = pGames >= 3 ? 1.0 : 0.55;
         const sc =
@@ -3280,7 +3282,7 @@ export function computeScrimPrescription(params: {
 
     const roleCands: ShortlistedCand[] = [];
     for (const cm of allChamps) {
-      const rp = cm.role_probs[r] ?? 0;
+      const rp = cm.active_role_probs[r] ?? 0;
       // HARD CONSTRAINT 1: 100% role-legal pro champion (NEVER off-role junk!)
       if (rp < 0.25) continue;
       if (vetoedSet.has(cm.name)) continue;
@@ -3294,8 +3296,9 @@ export function computeScrimPrescription(params: {
       const curG = pe?.games ?? 0;
       // HARD CONSTRAINT 2: Under-practiced scrim target (< 3 pro stage games, aligned with >=3g Comfort Pool SSoT)
       if (curG >= 3) continue;
-      // HARD CONSTRAINT 3: Pro-meta credible (not 0-pick solo-queue gimmick)
-      if (cm.patch_presence < 0.06 && cm.pro_picks < 15) continue;
+      // HARD CONSTRAINT 3: Live in the current patch window. Career picks never excuse a dead pick;
+      // a coach who wants one anyway adds it by hand in Practice or the player pool drawer.
+      if (cm.patch_presence < SCRIM_MIN_PATCH_PRESENCE) continue;
 
       const syn = findBestSynergyPartner(cm.name, r);
       const oppG = oppPoolMap.get(cm.name)?.games ?? 0;
@@ -3619,7 +3622,7 @@ export function lintBo5Series(
 
       // Unproven off-role pick warning (rp < 0.15 && !prior_roles.includes(r) && starterGames < 2)
       const isPriorProRole = Boolean(cm?.prior_roles?.includes(r));
-      if (cm && (cm.role_probs[r] ?? 0) < 0.15 && !isPriorProRole && starterGames < 2) {
+      if (cm && (cm.active_role_probs[r] ?? 0) < 0.15 && !isPriorProRole && starterGames < 2) {
         issues.push({
           id: `offrole-${gp.gameNumber}-${r}-${ch}`,
           severity: "warning",
@@ -3627,7 +3630,7 @@ export function lintBo5Series(
           role: r,
           champion: ch,
           title: `Game ${gp.gameNumber} Off-Role Pick: ${ch} (${r.toUpperCase()})`,
-          detail: `${ch} has only ${Math.round((cm.role_probs[r] ?? 0) * 100)}% pro ${r.toUpperCase()} share and <2 starter games.`,
+          detail: `${ch} has only ${Math.round((cm.active_role_probs[r] ?? 0) * 100)}% pro ${r.toUpperCase()} share and <2 starter games.`,
           suggestedSwap: findSafeSwap(gp, r, allPlanned),
         });
       }

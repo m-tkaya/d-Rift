@@ -6,6 +6,7 @@ evidence grading, patch ordering, and exponential recency decay.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from datetime import datetime, timezone
 
 
@@ -30,6 +31,17 @@ def eb_shrink(successes: float, trials: float, prior: float, kappa: float = 8.0)
     k = max(0.0, min(trials, successes))
     kap = max(0.0, kappa)
     return round(max(0.0, min(1.0, (k + kap * pr) / (trials + kap))), 4)
+
+
+ROLE_CAREER_KAPPA = 5.0
+
+
+def shrink_role_counts(
+    season_counts: Mapping[str, float], career_probs: Mapping[str, float], kappa: float = ROLE_CAREER_KAPPA
+) -> dict[str, float]:
+    """This season's role shares, pulled toward the career shares by `kappa` pseudo-games."""
+    total = sum(season_counts.values()) + kappa
+    return {r: (season_counts.get(r, 0.0) + kappa * p) / total for r, p in career_probs.items()}
 
 
 def z_score_vs_baseline(k: int, n: int, baseline_p: float) -> float:
@@ -91,3 +103,48 @@ def recency_weight(game_dt: datetime, ref_dt: datetime, half_life_days: float = 
     if half_life_days <= 0:
         return 1.0
     return math.exp(-math.log(2.0) * delta_days / half_life_days)
+
+
+def binomial_p_value(k: int, n: int, p: float, upper_only: bool = False) -> float:
+    """Exact binomial p-value: P(X >= k) when `upper_only`, else two-sided (all outcomes no likelier than k)."""
+    if n <= 0:
+        return 1.0
+    pr = max(1e-9, min(1.0 - 1e-9, p))
+    lp, lq = math.log(pr), math.log(1.0 - pr)
+    pmf = [
+        math.exp(math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1) + i * lp + (n - i) * lq)
+        for i in range(n + 1)
+    ]
+    if upper_only:
+        return min(1.0, math.fsum(pmf[k:]))
+    limit = pmf[k] * (1.0 + 1e-7)
+    return min(1.0, math.fsum(x for x in pmf if x <= limit))
+
+
+def benjamini_hochberg(p_values: list[float]) -> list[float]:
+    """Benjamini-Hochberg adjusted p-values (q-values), in input order."""
+    m = len(p_values)
+    out = [1.0] * m
+    running = 1.0
+    for rank, i in reversed(list(enumerate(sorted(range(m), key=lambda j: p_values[j]), start=1))):
+        running = min(running, p_values[i] * m / rank)
+        out[i] = running
+    return out
+
+
+TELL_MIN_EFFECT = 0.08
+
+
+def tell_grade(n: int, q_value: float, effect: float) -> str:
+    """
+    Grade a scouting tell after false-discovery control over every habit tested for that team.
+    Sample size alone never earns "strong": the gap to the league rate must also be real and large.
+    """
+    if n < 8:
+        return "low_sample"
+    big = round(abs(effect), 3) >= TELL_MIN_EFFECT
+    if n >= 12 and q_value <= 0.05 and big:
+        return "strong"
+    if q_value <= 0.10:
+        return "moderate"
+    return "suggestive"

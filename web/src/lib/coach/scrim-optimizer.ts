@@ -2,6 +2,7 @@ import {
 assignBestRoleMap,
 evaluateCompSynergySide,
 HIGH_ECON_CARRIES,
+isKnownProRole,
 isLegalProRole,
 isTrueCarryThreat,
 isTruePrimaryTank,
@@ -214,12 +215,12 @@ export function computeLaneMatchupReads(params: {
     );
 
     if (ourChamp && oppChamp) {
-      const ourRoleProb = ourMeta?.role_probs[role] ?? 0;
-      const oppRoleProb = oppMeta?.role_probs[role] ?? 0;
+      const ourRoleProb = ourMeta?.active_role_probs[role] ?? 0;
+      const oppRoleProb = oppMeta?.active_role_probs[role] ?? 0;
       const ourRosterGames = ourLineup[role]?.pool.find((p) => p.champion === ourChamp)?.games ?? 0;
       const oppRosterGames = oppLineup[role]?.pool.find((p) => p.champion === oppChamp)?.games ?? 0;
-      const ourSevereOffRole = ourRoleProb < 0.015 && ourRosterGames === 0;
-      const oppSevereOffRole = oppRoleProb < 0.015 && oppRosterGames === 0;
+      const ourSevereOffRole = !isKnownProRole(ourMeta, role) && ourRosterGames === 0;
+      const oppSevereOffRole = !isKnownProRole(oppMeta, role) && oppRosterGames === 0;
 
       const gd = directPro?.avgGd14 ?? null;
       if (ourSevereOffRole && !oppSevereOffRole) {
@@ -255,12 +256,12 @@ export function computeLaneMatchupReads(params: {
     let objectiveNote = "";
 
     if (ourChamp && oppChamp) {
-      const ourRoleProb = ourMeta?.role_probs[role] ?? 0;
-      const oppRoleProb = oppMeta?.role_probs[role] ?? 0;
+      const ourRoleProb = ourMeta?.active_role_probs[role] ?? 0;
+      const oppRoleProb = oppMeta?.active_role_probs[role] ?? 0;
       const ourRosterGames = ourLineup[role]?.pool.find((p) => p.champion === ourChamp)?.games ?? 0;
       const oppRosterGames = oppLineup[role]?.pool.find((p) => p.champion === oppChamp)?.games ?? 0;
-      const ourSevereOffRole = ourRoleProb < 0.015 && ourRosterGames === 0;
-      const oppSevereOffRole = oppRoleProb < 0.015 && oppRosterGames === 0;
+      const ourSevereOffRole = !isKnownProRole(ourMeta, role) && ourRosterGames === 0;
+      const oppSevereOffRole = !isKnownProRole(oppMeta, role) && oppRosterGames === 0;
 
       if (ourSevereOffRole && !oppSevereOffRole) {
         summaryLine = `Severe off-role lane alert: ${ourChamp} has ${Math.round(ourRoleProb * 100)}% pro ${role.toUpperCase()} share (0 starter games) into standard ${oppChamp}.`;
@@ -1318,7 +1319,7 @@ export function computeCompWinCondition(params: {
   ) => {
     if (picks.length < 4) return 0;
     const isLegal = (ch: string, r: Role) => {
-      if ((model.champions[ch]?.role_probs[r] ?? 0) >= 0.015) return true;
+      if (isKnownProRole(model.champions[ch], r)) return true;
       return Boolean(team?.active_lineup?.[r]?.pool?.some((p) => p.champion === ch && p.games >= 1));
     };
     if (resolved && resolved.length === picks.length) {
@@ -2038,7 +2039,7 @@ export function computeFiveAxisCompAudit(params: {
         return;
       }
       const ch = freePicks[idx];
-      const probs = model.champions[ch]?.role_probs;
+      const probs = model.champions[ch]?.active_role_probs;
       for (const r of openRoles) {
         if (used.has(r)) continue;
         used.add(r);

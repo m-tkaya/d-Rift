@@ -283,7 +283,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
               <span>Phase-1 Bans (G{inspectedGameBp.gameNumber})</span>
             </span>
             <span className="font-mono text-[9px] text-[#64748B] whitespace-nowrap shrink-0">
-              V4.6 · 64.5%
+              V4.6 · 64.4%
             </span>
           </div>
 

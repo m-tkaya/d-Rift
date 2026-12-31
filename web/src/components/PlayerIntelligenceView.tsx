@@ -1977,7 +1977,7 @@ export function PlayerIntelligenceView({
                   title={
                     filmMode === "full_corpus" && playerEventFilter !== "ALL"
                       ? `${playerEventFilter} — Champion Pool`
-                      : "Complete Champion Pool & Match Receipts"
+                      : "Complete Champion Pool & Evidence"
                   }
                   subtitle={`${
                     filmMode === "full_corpus" && inspectedPlayerFilm && inspectedPlayerFilm.scopedGames > 0

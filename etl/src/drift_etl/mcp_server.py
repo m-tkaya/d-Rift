@@ -1047,24 +1047,6 @@ class DRiftMcpServer:
         if h2h is None:
             rev = (opp.get("h2h_by_opp") or {}).get(str(our["team_id"]))
             if rev is not None:
-                def _flip_recent_entry(rec: Any) -> Any:
-                    if not isinstance(rec, dict):
-                        return rec
-                    out_r = dict(rec)
-                    if "side" in rec:
-                        out_r["side"] = "R" if rec["side"] == "B" else "B"
-                    if "fp" in rec and rec["fp"] is not None:
-                        out_r["fp"] = 0 if int(rec["fp"]) == 1 else 1
-                    if "won" in rec and rec["won"] is not None:
-                        out_r["won"] = 0 if bool(rec["won"]) else 1
-                    if "gd14" in rec and rec["gd14"] is not None:
-                        out_r["gd14"] = -rec["gd14"]
-                    if "our_picks" in rec or "opp_picks" in rec:
-                        out_r["our_picks"] = list(rec.get("opp_picks") or [])
-                        out_r["opp_picks"] = list(rec.get("our_picks") or [])
-                    return out_r
-
-                flipped_recent = [_flip_recent_entry(rec) for rec in (rev.get("recent") or [])]
                 h2h = {
                     "opp_id": str(opp["team_id"]),
                     "opp_name": opp["team_name"],
@@ -1074,7 +1056,6 @@ class DRiftMcpServer:
                     "series_losses": rev["series_wins"],
                     "bans_by_us": rev.get("bans_by_opp", []),
                     "bans_by_opp": rev.get("bans_by_us", []),
-                    "recent": flipped_recent,
                 }
         opp_p1_bans = (opp.get("frequent_bans_phase1") or [])[:5]
         opp_fp_favs = (opp.get("first_pick_favorites") or [])[:5]
@@ -1447,6 +1428,7 @@ class DRiftMcpServer:
             "sidelane": cm.get("sidelane", tr.sidelane),
             "power_window": tr.power_window,
             "role_probs": cm.get("role_probs"),
+            "active_role_probs": cm.get("active_role_probs"),
             "patch_presence": cm.get("patch_presence"),
             "patch_pick_rate": cm.get("patch_pick_rate"),
             "patch_ban_rate": cm.get("patch_ban_rate"),
@@ -1532,12 +1514,7 @@ class DRiftMcpServer:
     def _team_recent_form(team_doc: dict[str, Any]) -> float:
         if isinstance(team_doc.get("recent_form_wr"), (int, float)):
             return float(team_doc["recent_form_wr"])
-        log = team_doc.get("game_log") or []
-        if not log:
-            return 0.0
-        tail = log[-10:]
-        wins = sum(1 for row in tail if isinstance(row, list) and len(row) > 5 and row[5] == 1)
-        return (wins + 3.0) / (len(tail) + 6.0) - 0.5
+        return 0.0
 
     def _tool_analyze_rofs_minimax(self, args: dict[str, Any]) -> dict[str, Any]:
         our_id = self.store.resolve_team_id(str(args.get("our_team") or ""))
@@ -1765,7 +1742,7 @@ class DRiftMcpServer:
                 sc = 0.0
                 for ch, rl in zip(picks, perm):
                     cm = champs.get(ch) or {}
-                    rp = float((cm.get("role_probs") or {}).get(rl, 0.0))
+                    rp = float((cm.get("active_role_probs") or {}).get(rl, 0.0))
                     pool = (al.get(rl) or {}).get("pool") or []
                     pg = next((int(pe.get("games", 0)) for pe in pool if pe.get("champion") == ch), 0)
                     prior_roles = cm.get("prior_roles") or ()
@@ -1940,7 +1917,10 @@ class DRiftMcpServer:
                 cm = champs.get(ch)
                 if not cm:
                     continue
-                rp = float((cm.get("role_probs") or {}).get(rl, 0.0))
+                rp = max(
+                    float((cm.get("active_role_probs") or {}).get(rl, 0.0)),
+                    float((cm.get("role_probs") or {}).get(rl, 0.0)),
+                )
                 prior_roles = cm.get("prior_roles") or ()
                 pool = (al.get(rl) or {}).get("pool") or []
                 pg = next((int(pe.get("games", 0)) for pe in pool if pe.get("champion") == ch), 0)
@@ -2329,7 +2309,7 @@ class DRiftMcpServer:
                         first_seen[ch] = gn
                     if side_key == "ourPicks":
                         cm = champs[ch]
-                        rp = float((cm.get("role_probs") or {}).get(r, 0.0))
+                        rp = float((cm.get("active_role_probs") or {}).get(r, 0.0))
                         prior_roles = cm.get("prior_roles") or ()
                         st_games = 0
                         st_wins = 0

@@ -17,7 +17,9 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any, List, Optional
 
+from .evidence import MIN_SPLIT_GAMES, rate_splits, recent_patches, win_splits
 from .ontology import ROLES, get_champ_trait
+from .stats_utils import wilson_interval_90
 
 
 def classify_team_region(events: list[str], team_name: str) -> str:
@@ -56,7 +58,6 @@ def _build_single_scenario_slice(
     tid: str,
     sgames: list[dict[str, Any]],
     active_champ_owner: dict[str, tuple[str, str, int, float]],
-    game_idx_map: dict[str, int],
     compact: bool = False,
     is_primary_all: bool = True,
     scenario_key: str = "all",
@@ -146,15 +147,15 @@ def _build_single_scenario_slice(
     plate_tot: Counter[str] = Counter()
     kill_grid_counts: Counter[tuple[int, int]] = Counter()
 
-    # Draft rotation counters & compact game_log receipt indices
+    # Draft rotation counters & the games behind each count (reduced to splits on export)
     b1_by: Counter[str] = Counter()
     b1_against: Counter[str] = Counter()
     b2_by: Counter[str] = Counter()
     b2_against: Counter[str] = Counter()
-    b1_by_rec: dict[str, list[int]] = defaultdict(list)
-    b1_ag_rec: dict[str, list[int]] = defaultdict(list)
-    b2_by_rec: dict[str, list[int]] = defaultdict(list)
-    b2_ag_rec: dict[str, list[int]] = defaultdict(list)
+    b1_by_rec: dict[str, list[str]] = defaultdict(list)
+    b1_ag_rec: dict[str, list[str]] = defaultdict(list)
+    b2_by_rec: dict[str, list[str]] = defaultdict(list)
+    b2_ag_rec: dict[str, list[str]] = defaultdict(list)
     draft_20_n = 0
 
     p1_roles: Counter[str] = Counter()
@@ -180,7 +181,7 @@ def _build_single_scenario_slice(
     c_role_votes: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
     c_player_name: dict[tuple[str, str], str] = {}
     c_gd14_vals: dict[tuple[str, str], list[float]] = defaultdict(list)
-    c_receipts: dict[tuple[str, str], list[int]] = defaultdict(list)
+    c_games: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
 
     arch_games: Counter[str] = Counter()
     arch_wins: Counter[str] = Counter()
@@ -194,7 +195,9 @@ def _build_single_scenario_slice(
     bs_wins: Counter[tuple[str, str, str, str]] = Counter()
     bs_players: dict[tuple[str, str, str, str], tuple[str, str]] = {}
 
-    rec_cap = 0 if compact else (1 if is_primary_all else 0)
+    with_splits = is_primary_all and not compact
+    patches = recent_patches(sgames)
+    draft_games = [g for g in sgames if len(g["draft_actions"]) == 20]
     ban_cap = 2 if compact else (4 if is_primary_all else 3)
     champ_cap = 2 if compact else (7 if is_primary_all else 3)
     turn_cap = 2 if compact else (3 if is_primary_all else 2)
@@ -202,7 +205,7 @@ def _build_single_scenario_slice(
     kill_cap = 0 if compact else (20 if is_primary_all else (12 if scenario_key in ("blue", "red") else 0))
 
     for g in sgames:
-        gidx = game_idx_map[g["game_id"]]
+        gid = g["game_id"]
         m = g["macro"][tid]
         won = bool(m["won"])
         if won:
@@ -326,7 +329,7 @@ def _build_single_scenario_slice(
             c_player_name[ckey] = pname
             if rl in gd14_by_role:
                 c_gd14_vals[ckey].append(float(gd14_by_role[rl]))
-            c_receipts[ckey].append(gidx)
+            c_games[ckey].append(g)
 
             tr = get_champ_trait(cn)
             archs_in_game[tr.archetype] += 1
@@ -402,10 +405,10 @@ def _build_single_scenario_slice(
                     continue
                 if s["team_id"] == tid:
                     b1_by[cn] += 1
-                    b1_by_rec[cn].append(gidx)
+                    b1_by_rec[cn].append(gid)
                 else:
                     b1_against[cn] += 1
-                    b1_ag_rec[cn].append(gidx)
+                    b1_ag_rec[cn].append(gid)
 
             for p_idx, s in enumerate(p1_picks):
                 if s["team_id"] != tid or s["type"] != "pick":
@@ -427,7 +430,7 @@ def _build_single_scenario_slice(
                 rec[0] += 1
                 if won:
                     rec[1] += 1
-                rec[5].append(gidx)
+                rec[5].append(g)
 
             for s in p2_bans:
                 cn = s["character_name"]
@@ -435,10 +438,10 @@ def _build_single_scenario_slice(
                     continue
                 if s["team_id"] == tid:
                     b2_by[cn] += 1
-                    b2_by_rec[cn].append(gidx)
+                    b2_by_rec[cn].append(gid)
                 else:
                     b2_against[cn] += 1
-                    b2_ag_rec[cn].append(gidx)
+                    b2_ag_rec[cn].append(gid)
 
             for p2_idx, s in enumerate(p2_picks):
                 if s["team_id"] != tid or s["type"] != "pick":
@@ -455,7 +458,7 @@ def _build_single_scenario_slice(
                     rec[1] += 1
                 if p2_idx == len(p2_picks) - 1:
                     rec[4] += 1
-                rec[5].append(gidx)
+                rec[5].append(g)
 
     d_denom = max(1, draft_20_n)
     p1_tot = max(1, sum(p1_roles.values()))
@@ -465,7 +468,7 @@ def _build_single_scenario_slice(
     fg_n = m_hits["fg_n"]
     fg_sum = max(1, fg_n)
 
-    def _fmt_bans_by(cnt: Counter[str], rec_map: dict[str, list[int]], limit: int) -> list[dict[str, Any]]:
+    def _fmt_bans_by(cnt: Counter[str], rec_map: dict[str, list[str]], limit: int) -> list[dict[str, Any]]:
         out = []
         for ch_nm, c in cnt.most_common(limit):
             row_b: dict[str, Any] = {
@@ -474,12 +477,12 @@ def _build_single_scenario_slice(
                 "rate": round(c / d_denom, 3),
                 "role": get_champ_trait(ch_nm).prior_roles[0],
             }
-            if rec_cap > 0 and rec_map[ch_nm]:
-                row_b["receipt_ids"] = rec_map[ch_nm][-rec_cap:][::-1]
+            if with_splits:
+                row_b.update(rate_splits(tid, draft_games, rec_map[ch_nm], patches))
             out.append(row_b)
         return out
 
-    def _fmt_bans_against(cnt: Counter[str], rec_map: dict[str, list[int]], limit: int) -> list[dict[str, Any]]:
+    def _fmt_bans_against(cnt: Counter[str], rec_map: dict[str, list[str]], limit: int) -> list[dict[str, Any]]:
         out = []
         for ch_nm, c in cnt.most_common(limit):
             owner = active_champ_owner.get(ch_nm)
@@ -490,8 +493,8 @@ def _build_single_scenario_slice(
                 "target_player": owner[0] if owner else "",
                 "role": owner[1] if owner else get_champ_trait(ch_nm).prior_roles[0],
             }
-            if rec_cap > 0 and rec_map[ch_nm]:
-                row_a["receipt_ids"] = rec_map[ch_nm][-rec_cap:][::-1]
+            if with_splits:
+                row_a.update(rate_splits(tid, draft_games, rec_map[ch_nm], patches))
             out.append(row_a)
         return out
 
@@ -513,8 +516,8 @@ def _build_single_scenario_slice(
                 "role": rl,
                 "player": pl,
             }
-            if rec_cap > 0 and recs:
-                item["receipt_ids"] = recs[-rec_cap:][::-1]
+            if with_splits:
+                item.update(win_splits(tid, recs, patches))
             if is_closing:
                 item["sp5_count"] = extra
             else:
@@ -552,8 +555,8 @@ def _build_single_scenario_slice(
             "archetype": tr.archetype,
             "damage": tr.damage,
         }
-        if rec_cap > 0 and c_receipts[ckey]:
-            c_row["receipt_ids"] = c_receipts[ckey][-rec_cap:][::-1]
+        if with_splits:
+            c_row.update(win_splits(tid, c_games[ckey], patches))
         champ_rows.append(c_row)
 
     arch_tot = max(1, sum(arch_games.values()))
@@ -732,19 +735,71 @@ def _build_single_scenario_slice(
     }
 
 
+def _period_only(block: dict[str, Any]) -> dict[str, Any]:
+    """Keep only the patch-period split (used where the row is already one map side)."""
+    period = (block.get("splits") or {}).get("period")
+    return {"splits": {"period": period}} if period else {}
+
+
+def _team_archetype(g: dict[str, Any], tid: str) -> str:
+    """Most common kit archetype among this team's five champions."""
+    kinds = Counter(
+        get_champ_trait(r["character_name"]).archetype for r in g["roster"] if r["team_id"] == tid
+    )
+    return kinds.most_common(1)[0][0] if kinds else "skirmish"
+
+
+def _archetype_profile(tid: str, tgames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Record and average GD@14 per draft archetype (no line-ups, dates or opponents)."""
+    by_arch: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for g in tgames:
+        by_arch[_team_archetype(g, tid)].append(g)
+    rows = []
+    for arch, games in sorted(by_arch.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        wins = sum(1 for g in games if g["macro"][tid]["won"])
+        gd14 = [float(g["macro"][tid]["gd14"]) for g in games if g["macro"][tid].get("gd14") is not None]
+        rows.append(
+            {
+                "archetype": arch,
+                "games": len(games),
+                "wins": wins,
+                "wr": round(wins / len(games), 3),
+                "avg_gd14": int(round(sum(gd14) / len(gd14))) if len(gd14) >= MIN_SPLIT_GAMES else None,
+                "wilson_90": list(wilson_interval_90(wins, len(games))),
+            }
+        )
+    return rows
+
+
+def _event_record(tid: str, tgames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Series and game record per tournament, latest tournament first."""
+    by_event: dict[str, dict[str, list[bool]]] = {}
+    for g in reversed(tgames):
+        series = by_event.setdefault(g.get("event") or "Unlisted event", defaultdict(list))
+        series[g["series_id"]].append(bool(g["macro"][tid]["won"]))
+    return [
+        {
+            "event": event,
+            "series": len(series),
+            "series_wins": sum(1 for r in series.values() if 2 * sum(r) > len(r)),
+            "series_losses": sum(1 for r in series.values() if 2 * sum(r) < len(r)),
+            "games": sum(len(r) for r in series.values()),
+            "wins": sum(sum(r) for r in series.values()),
+        }
+        for event, series in by_event.items()
+    ]
+
+
 def build_team_scouting_explorer(
     tid: str,
     team_name: str,
     events: list[str],
     tgames: list[dict[str, Any]],
     active_champ_owner: dict[str, tuple[str, str, int, float]],
-    game_idx_map: dict[str, int],
     compact: bool = False,
     active_starter_pids: Optional[set] = None,
-    team_name_by_id: Optional[dict] = None,
 ) -> dict[str, Any]:
     region = classify_team_region(events, team_name)
-    canon_names = team_name_by_id or {}
 
     if compact:
         # Lean historical all-time scenario (`all` + full 2x2 side matrix & game_number_splits!)
@@ -787,7 +842,6 @@ def build_team_scouting_explorer(
             tid,
             glist,
             active_champ_owner,
-            game_idx_map,
             compact=compact,
             is_primary_all=(key == "all"),
             scenario_key=key,
@@ -798,6 +852,7 @@ def build_team_scouting_explorer(
     }
 
     # 2x2 Side x Pick Order Matrix
+    patches = recent_patches(tgames)
     matrix_2x2: dict[str, dict[str, Any]] = {}
     for s_side in ("blue", "red"):
         for s_fp, fp_lbl in ((True, "fp"), (False, "sp")):
@@ -812,6 +867,7 @@ def build_team_scouting_explorer(
                 "games": len(sub),
                 "wins": sw,
                 "wr": round(sw / max(1, len(sub)), 3),
+                **({} if compact else _period_only(win_splits(tid, sub, patches))),
             }
 
     # Series Game Number Progression (Game 1 vs Game 2 vs Fearless G3-5)
@@ -851,78 +907,14 @@ def build_team_scouting_explorer(
             "region": region,
             "side_order_matrix": matrix_2x2,
             "game_number_splits": game_num_splits,
-            "signature_comps": [],
-            "recent_series": [],
             "scenarios": scenarios,
         }
-
-    # 6 Recent Signature 5-Champion Lineup Examples
-    signature_comps = []
-    for g in reversed(tgames[-14:]):
-        m = g["macro"][tid]
-        role_map: dict[str, str] = {}
-        ac = Counter()
-        for r in g["roster"]:
-            if r["team_id"] == tid:
-                rl = r.get("role", "") or get_champ_trait(r["character_name"]).prior_roles[0]
-                role_map[rl] = r["character_name"]
-                ac[get_champ_trait(r["character_name"]).archetype] += 1
-        if len(role_map) == 5:
-            opp_id = g["team2_id"] if g["team1_id"] == tid else g["team1_id"]
-            raw_opp_name = g["team2_name"] if g["team1_id"] == tid else g["team1_name"]
-            opp_name = canon_names.get(opp_id) or raw_opp_name
-            signature_comps.append(
-                {
-                    "patch": g["patch"],
-                    "date": g["started_at"][:10],
-                    "side": m["map_side"],
-                    "is_fp": bool(m["is_first_pick"]),
-                    "won": bool(m["won"]),
-                    "game_number": g["game_number"],
-                    "opponent": opp_name,
-                    "gd14": m.get("gd14"),
-                    "archetype": ac.most_common(1)[0][0] if ac else "skirmish",
-                    "lineup": {r: role_map.get(r, "") for r in ROLES},
-                }
-            )
-        if len(signature_comps) >= 3:
-            break
-
-    # Recent 5 Series Scoreboard Summary
-    by_sid: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    sid_order: list[str] = []
-    for g in tgames:
-        sid = g["series_id"]
-        if sid not in by_sid:
-            sid_order.append(sid)
-        by_sid[sid].append(g)
-
-    recent_series = []
-    for sid in reversed(sid_order[-5:]):
-        sg = sorted(by_sid[sid], key=lambda x: x["game_number"])
-        g0 = sg[0]
-        opp_id = g0["team2_id"] if g0["team1_id"] == tid else g0["team1_id"]
-        raw_opp_name = g0["team2_name"] if g0["team1_id"] == tid else g0["team1_name"]
-        opp_name = canon_names.get(opp_id) or raw_opp_name
-        ow = sum(1 for x in sg if x["winner_team_id"] == tid)
-        ew = len(sg) - ow
-        recent_series.append(
-            {
-                "date": g0["started_at"][:10],
-                "event": g0.get("event", ""),
-                "patch": g0["patch"],
-                "opponent": opp_name,
-                "our_wins": ow,
-                "opp_wins": ew,
-                "won_series": ow > ew,
-            }
-        )
 
     return {
         "region": region,
         "side_order_matrix": matrix_2x2,
         "game_number_splits": game_num_splits,
-        "signature_comps": signature_comps,
-        "recent_series": recent_series,
+        "archetype_profile": _archetype_profile(tid, tgames),
+        "event_record": _event_record(tid, tgames),
         "scenarios": scenarios,
     }

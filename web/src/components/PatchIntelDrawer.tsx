@@ -106,7 +106,7 @@ export function PatchIntelDrawer({
   const draftOrderStats = useMemo(() => {
     const eligible = Object.values(model.champions).filter((c) => {
       if (c.avg_pick_slot == null || c.pro_picks < 12) return false;
-      if (orderRoleFilter !== "all" && (c.role_probs[orderRoleFilter] ?? 0) < 0.28) return false;
+      if (orderRoleFilter !== "all" && (c.active_role_probs[orderRoleFilter] ?? 0) < 0.28) return false;
       return true;
     });
     const priorityPicks = [...eligible]

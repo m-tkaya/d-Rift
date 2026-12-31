@@ -471,8 +471,8 @@ export function parsePastedPoolsText(params: {
   const primaryRoleForChamp = (champName: string, fallback: Role): Role => {
     const cm = model.champions[champName];
     if (!cm) return fallback;
-    const sorted = [...ROLES].sort((a, b) => (cm.role_probs[b] ?? 0) - (cm.role_probs[a] ?? 0));
-    return (cm.role_probs[sorted[0]] ?? 0) >= 0.45 ? sorted[0] : fallback;
+    const sorted = [...ROLES].sort((a, b) => (cm.active_role_probs[b] ?? 0) - (cm.active_role_probs[a] ?? 0));
+    return (cm.active_role_probs[sorted[0]] ?? 0) >= 0.45 ? sorted[0] : fallback;
   };
 
   const lines = text

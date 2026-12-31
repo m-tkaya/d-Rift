@@ -28,7 +28,10 @@
   - Map verified split-by-split head/strategic coaching regimes (e.g., Cloud9 Kia 2026 Split 1–2 vs. Split 3 `IWillDominate / Veigarv2`, LYON `Reignover / Rigby`, FlyQuest `Thinkcard`, Team Liquid `Spawn`, Sentinels `Goldenglue`, plus verified LEC/LCK staffs; unverified academy teams labeled transparently as `"Coaching Staff — [Split]"`).
   - Compute per-regime **6-Dimension Coach Draft DNA**: (1) Phase-1 Target-Ban vs. Meta-Ban share, (2) Phase-2 Self-Protect vs. Open-Role Pinch share, (3) 2026 First Selection preference (Blue Map vs. FP1 vs. SP5), (4) Early Blind-Pick vs. SP5 Counter-Pick role allocation, (5) Player-Comfort vs. Patch-Meta lean, and (6) Preferred Comp Identity & Fearless Game 3–5 adaptation style (Archetype Pivot vs. Tier-2 Continuity).
 - **FR-05 (Statistical Rigor, Patch-Window Isolation & Hot-Streak Form):**
-  - Apply Empirical Bayes shrinkage and **90% Wilson confidence intervals** + evidence grades (`Strong`, `Moderate`, `Low Sample`) with explicit `k/n` counts on every scouting claim.
+  - Apply Empirical Bayes shrinkage and **90% Wilson confidence intervals** + evidence grades (`Strong`, `Moderate`, `Suggestive`, `Low Sample`) with explicit `k/n` counts on every scouting claim. Substitute and former-player pool rows carry the same real interval.
+  - Draft tells are tested together: exact binomial p-value against the league rate, Benjamini–Hochberg correction over all tells, and a minimum effect. A tell that does not survive the correction is `Suggestive`, never `Strong`.
+  - Evidence shows aggregates only: total, Blue/Red side, recent patches vs. earlier. A split with 1–2 games in either half is hidden. No match list is published (`COMP-01`).
+  - Two role tables per champion. `role_probs` (45-day half-life, shrunk to career) feeds the learned policy only. `active_role_probs` (2026 games, shrunk to career) feeds every role check, warning and suggestion.
   - Isolate **Patch Meta Strength** to the active patch window (latest 2–3 patches in scope) so stale early-season metas never pollute current meta priority.
   - Compute **Player Hot-Streak / Recent Form** (performance & pick surge over the player's most recent 3 series / 8–10 games vs. baseline).
 - **FR-06 (Early-Game `{x, y}` Macro & Draft-Conditioned Plan Read):**
@@ -53,7 +56,7 @@
   - Opens directly into the tactical workspace (zero marketing fluff) defaulted to **Cloud9 Kia vs. LYON (2026 LCS Split 3 Playoffs)** with active 5-player lineups, substitute swap dropdowns, coaching regime selector, tournament/patch filter, **1-Click Guided Demo**, **Shareable Scenario URL (`Copy Link`)**, and clean English UI (`COMP-06`).
 - **FR-11 (Screen 1 — Matchup & Macro Dossier + C9 Self-Scout):**
   - **Coach Draft DNA Card:** Visualizes the 6 measured coaching tendencies vs. league baseline.
-  - **Evidence-Graded "How to Win" & Draft Tells:** Ranked statistical tells (`z · log(1+n)`) and conditional drop-off insights with `k/n`, 90% Wilson CIs, and evidence grades.
+  - **Evidence-Graded "How to Win" & Draft Tells:** Statistical tells ranked by corrected evidence grade and conditional drop-off insights with `k/n`, 90% Wilson CIs, and evidence grades.
   - **Cloud9 Self-Scout ("Protect Our Picks"):** Shows which of our active players' comfort/hot-form picks opponents target-ban most and recommends FP1/early protection vs. backup pivots.
   - **2D Summoner's Rift Early-Macro Schematic:** Architectural SVG map showing Jungle Start split, First Gank lane probabilities, Top/Mid/Bot `0–14m` Plate Strong-Side bars, Voidgrub/Dragon trade profile, and 24×24 early-kill pressure overlay. The brief and the live macro read print one identical jungle-start and first-gank sentence with raw `k/n`; side rates are pulled toward the overall rate (15-game prior) before any side call, and no lane call is made under `n = 15`. Teams without 2026 games are labelled `Season 15 · 2025 data`.
   - **Honest Per-Role Fearless Pool Matrix:** Active 5-player pools (with `🔥 Hot Form` badges, comfort game counts, and true per-role burnout projection across Bo3/Bo5 games). **Comfort = 3+ stage games, on every screen**; a losing pick stays in the count and shows its record. A player without data shows `—`, never `0`.
@@ -74,6 +77,12 @@
   - The old Win% included hand-set penalties no data had set, so a rule looked like a measurement. The rule is kept, in its own layer.
   - Side Advisor and Draft used different formulas and could name different favourites; three screens could name different bans; two screens could give different first-gank lanes.
   - `first_pick_order` stays at weight 0: 209/400 is not distinguishable from 50%.
+- **Rationale for the 2027-01-01 change to FR-05 and FR-11 (user-approved, second pass):**
+  - Team files still listed single matches (date, opponent, result). `COMP-01` allows aggregates and the 4 showcase series only, so the lists became `k/n` splits.
+  - Career role shares hid 2026 changes: Aatrox is now mostly a jungler and Corki is no longer a mid pick, but the checks still used old roles.
+  - Hundreds of tells were each tested alone, so chance results such as 6/78 were graded `Strong`.
+  - Automatic scrim picks need 6%+ patch presence. A coach can still add any champion by hand.
+  - The league radar lists teams with 2026 games by default, and a transferred player counts only for the 2027 team. 2025-only teams sit behind a toggle and are labelled `2025 data`.
 - **FR-14 (Screen 3 — Model & Backtest Lab):**
   - Displays transparent data hygiene pipeline (`745 series → 1,697 valid games → 1,684 full 20-action drafts`), 2026 First Selection empirical breakdown (`66.2% Red-Side FP in LCS 2026`, `53.83%` across 2026 holdout), and full 2026 walk-forward backtest tables (Top-1/3/5 Hit Rate, Log-Loss, Game 3–5 Fearless subset, 95% bootstrap CIs).
 

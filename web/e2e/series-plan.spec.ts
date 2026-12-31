@@ -452,7 +452,7 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(page.getByTestId("practice-active-adds-strip")).toContainText("Galio");
     await expect(page.getByTestId("practice-active-adds-strip")).toContainText("Wukong");
 
-    // 3. Prep -> Team Scouting: 44-team League Vulnerability Radar with That's us benchmark, plain-English labels & 1-click Plan Pinch
+    // 3. Prep -> Team Scouting: League Vulnerability Radar with That's us benchmark, plain-English labels & 1-click Plan Pinch
     await page.getByTestId("nav-tab-prep").click();
     await page.getByRole("tab", { name: /Team Scouting/i }).first().click();
     const radar = page.getByTestId("league-vulnerability-radar");
@@ -461,7 +461,13 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await expect(radar).toContainText("comfort picks");
     await expect(radar).not.toContainText(/\b\d+g\b/);
     await page.getByTestId("radar-region-all").click();
+    await expect(radar).toContainText("24 Teams");
+    await expect(radar).not.toContainText("2025 data");
+    await page.getByTestId("radar-include-archive").check();
     await expect(radar).toContainText("44 Teams");
+    await expect(radar).toContainText("2025 data");
+    await page.getByTestId("radar-include-archive").uncheck();
+    await expect(radar).toContainText("24 Teams");
     const targetBtn = radar.locator('[data-testid^="radar-target-btn-"]').first();
     await expect(targetBtn).toBeVisible();
     await targetBtn.click();

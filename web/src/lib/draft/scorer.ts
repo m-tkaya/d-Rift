@@ -1807,7 +1807,7 @@ export function applyCoachBanDisplayGuard(params: {
         (p) =>
           !blockedFearless.has(p.champion) &&
           Boolean(model.champions[p.champion]) &&
-          ((model.champions[p.champion]?.role_probs[r] ?? 0) >= 0.15 || p.games >= 4)
+          ((model.champions[p.champion]?.active_role_probs[r] ?? 0) >= 0.15 || p.games >= 4)
       );
       if (remProven.length < 1 || remProven.length > 3) continue;
 
@@ -1853,14 +1853,14 @@ export function applyCoachBanDisplayGuard(params: {
           classLabel: "Engage Support",
           fallbackLabel: "enchanter or off-meta support",
           predicate: (cm) =>
-            (cm.role_probs.support ?? 0) >= 0.45 && cm.engage >= 2 && cm.patch_presence >= 0.08,
+            (cm.active_role_probs.support ?? 0) >= 0.45 && cm.engage >= 2 && cm.patch_presence >= 0.08,
         },
         {
           roles: ["top", "jungle"],
           classLabel: "Primary Frontline",
           fallbackLabel: "tankless / fragile topside",
           predicate: (cm) =>
-            ((cm.role_probs.top ?? 0) >= 0.4 || (cm.role_probs.jungle ?? 0) >= 0.4) &&
+            ((cm.active_role_probs.top ?? 0) >= 0.4 || (cm.active_role_probs.jungle ?? 0) >= 0.4) &&
             (cm.is_tank || cm.frontline >= 3) &&
             cm.patch_presence >= 0.08,
         },
@@ -1869,7 +1869,7 @@ export function applyCoachBanDisplayGuard(params: {
           classLabel: "Blind-Safe ADC",
           fallbackLabel: "volatile / pocket ADC",
           predicate: (cm) =>
-            (cm.role_probs.bot ?? 0) >= 0.55 && cm.blind_safety >= 0.62 && cm.patch_presence >= 0.1,
+            (cm.active_role_probs.bot ?? 0) >= 0.55 && cm.blind_safety >= 0.62 && cm.patch_presence >= 0.1,
         },
       ];
 
@@ -1899,7 +1899,7 @@ export function applyCoachBanDisplayGuard(params: {
             const targetRole =
               cc.roles.length === 1
                 ? cc.roles[0]
-                : [...cc.roles].sort((a, b) => (cm.role_probs[b] ?? 0) - (cm.role_probs[a] ?? 0))[0];
+                : [...cc.roles].sort((a, b) => (cm.active_role_probs[b] ?? 0) - (cm.active_role_probs[a] ?? 0))[0];
             const oppHit = effectiveOppForFearless[targetRole]?.pool.find((p) => p.champion === cm.name);
             const score =
               cm.patch_presence * 3.0 +
@@ -2190,7 +2190,7 @@ export function applyCoachBanDisplayGuard(params: {
             if (!pl) continue;
             const hit = pl.pool.find((p) => p.champion === cm.name);
             const aff = pl.affinity_live?.[cm.name] ?? 0;
-            const fitHere = (cm.role_probs[r] ?? 0) >= 0.16 || (hit?.games ?? 0) >= 2;
+            const fitHere = (cm.active_role_probs[r] ?? 0) >= 0.16 || (hit?.games ?? 0) >= 2;
             if (!fitHere) continue;
             if ((hit?.games ?? 0) > playerGames || (playerGames === 0 && aff > playerAff)) {
               playerGames = hit?.games ?? 0;
@@ -2234,7 +2234,7 @@ export function applyCoachBanDisplayGuard(params: {
       if (oppApCount === 0 && oppMixCount === 0 && (oppAdCount >= 3 || (oppAdCount >= 2 && oppPicks.length >= 3))) {
         const apCands = rankCompDenyCandidates(
           ["mid", "top", "jungle"],
-          (cm) => cm.damage === "AP" && (cm.role_probs.support ?? 0) < 0.55,
+          (cm) => cm.damage === "AP" && (cm.active_role_probs.support ?? 0) < 0.55,
           2
         );
         apCands.forEach((cand, idx) => {
@@ -2255,7 +2255,7 @@ export function applyCoachBanDisplayGuard(params: {
       ) {
         const adCands = rankCompDenyCandidates(
           ["bot", "top", "jungle", "mid"],
-          (cm) => cm.damage === "AD" && (cm.role_probs.support ?? 0) < 0.55,
+          (cm) => cm.damage === "AD" && (cm.active_role_probs.support ?? 0) < 0.55,
           2
         );
         adCands.forEach((cand, idx) => {
@@ -2466,7 +2466,7 @@ export function applyCoachBanDisplayGuard(params: {
       if (seenChamps.has(cm.name) || unavailable?.has(cm.name)) continue;
       if (ownWarningByChamp.has(cm.name) || isClosedOppRoleBan(cm.name)) continue;
       const bestRole = ([...ROLES].sort(
-        (a, b) => (cm.role_probs[b] ?? 0) - (cm.role_probs[a] ?? 0)
+        (a, b) => (cm.active_role_probs[b] ?? 0) - (cm.active_role_probs[a] ?? 0)
       )[0] ?? "mid") as Role;
       const oppWinHit = effectiveOppForTrap
         ? ROLES.map((r) => ({ r, pl: effectiveOppForTrap[r], pe: effectiveOppForTrap[r]?.pool?.find((p) => p.champion === cm.name) }))
@@ -3038,7 +3038,7 @@ export function chooseContextualAiMove(params: {
     let openMeta = 0;
     for (let i = 0; i < allChamps.length; i++) {
       const c = allChamps[i];
-      if (!unavailable.has(c.name) && (c.role_probs[r] ?? 0) >= 0.35 && c.patch_presence >= 0.16) {
+      if (!unavailable.has(c.name) && (c.active_role_probs[r] ?? 0) >= 0.35 && c.patch_presence >= 0.16) {
         openMeta++;
       }
     }
@@ -3420,7 +3420,7 @@ export function chooseContextualAiMove(params: {
       let scenarioOffRoleDamp = 1.0;
       const isScenarioMatch = Boolean(
         scenarioTargetRole &&
-          ((cm.role_probs[scenarioTargetRole] ?? 0) >= 0.25 ||
+          ((cm.active_role_probs[scenarioTargetRole] ?? 0) >= 0.25 ||
             (userLineup[scenarioTargetRole]?.pool?.find((p) => p.champion === cn)?.games ?? 0) >= 2)
       );
       if (scenarioTargetRole) {

@@ -26,9 +26,9 @@ export const GUIDED_TOUR_STEPS: GuidedTourStep[] = [
     id: "prep-evidence",
     workspace: "prep",
     selector: '[data-tour="prep-evidence-chip"]',
-    titleEn: "2. Click Any Evidence Chip for Match Receipts",
+    titleEn: "2. Click Any Evidence Chip for the Breakdown",
     bodyEn:
-      "Zero black-box claims: every percentage links to its exact sample size (k/n), 90% Wilson confidence interval, and official match receipts drawer.",
+      "Zero black-box claims: every percentage links to its exact sample size (k/n), 90% Wilson confidence interval, and an aggregate breakdown by map side and patch.",
   },
   {
     id: "plan-bo5",

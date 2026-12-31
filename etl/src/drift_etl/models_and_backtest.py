@@ -166,6 +166,7 @@ def _export_live_model_tables(
                     final_meta_fp1[c] = t1_fp1.get(c, final_meta_fp1[c])
 
     final_role_probs = hist.current_role_probs()
+    active_role_probs = hist.active_role_probs()
     ref_dt = parse_iso_utc(games[-1]["started_at"]) if games else parse_iso_utc("2026-09-01T00:00:00Z")
     latest_patch_major = parse_patch_tuple(games[-1].get("patch", ""))[0] if games else 16
 
@@ -306,6 +307,7 @@ def _export_live_model_tables(
             "archetype": tr.archetype,
             "prior_roles": list(tr.prior_roles),
             "role_probs": {r: round(p, 4) for r, p in rp_cn.items()},
+            "active_role_probs": {r: round(p, 4) for r, p in active_role_probs[cn].items()},
             "pro_picks": tot_p,
             "pro_p1_picks": p1_n,
             "patch_pick_rate": round(final_meta_pick.get(cn, 0.0), 4),
@@ -348,6 +350,7 @@ def _export_live_model_tables(
             "archetype": tr.archetype,
             "prior_roles": list(tr.prior_roles),
             "role_probs": rp_zero,
+            "active_role_probs": rp_zero,
             "pro_picks": 0,
             "pro_p1_picks": 0,
             "patch_pick_rate": 0.0,

@@ -256,7 +256,7 @@ function buildPlainCoachSentences(params: {
       const partner = synergyThreat.a === rec.champion ? synergyThreat.b : synergyThreat.a;
       const partnerCm = model.champions[partner];
       const partnerRole = partnerCm
-        ? (Object.entries(partnerCm.role_probs) as Array<[Role, number]>).sort((a, b) => b[1] - a[1])[0]?.[0]
+        ? (Object.entries(partnerCm.active_role_probs) as Array<[Role, number]>).sort((a, b) => b[1] - a[1])[0]?.[0]
         : undefined;
       const isBotDuo =
         (rec.role === "bot" && partnerRole === "support") ||

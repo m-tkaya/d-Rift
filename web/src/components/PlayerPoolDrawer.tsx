@@ -411,7 +411,7 @@ export function PlayerPoolDrawer({
       .map((c) => ({
         c,
         score: scoreEntityMatch(q, c.name, getChampionAliases(c.name)).score,
-        roleFit: (c.role_probs[role] ?? 0) >= 0.16 ? 1 : 0,
+        roleFit: (c.active_role_probs[role] ?? 0) >= 0.16 ? 1 : 0,
       }))
       .filter((x) => x.score >= 54)
       .sort((a, b) => b.score - a.score || b.roleFit - a.roleFit || b.c.patch_presence - a.c.patch_presence)
@@ -616,7 +616,6 @@ export function PlayerPoolDrawer({
         elo: ourTeam.elo,
         tier: ourTeam.tier,
         recent_form_wr: ourTeam.recent_form_wr,
-        game_log: ourTeam.game_log.slice(-10),
         active_lineup: ourTeam.active_lineup,
       },
       oppTeam: {
@@ -625,7 +624,6 @@ export function PlayerPoolDrawer({
         elo: oppTeam.elo,
         tier: oppTeam.tier,
         recent_form_wr: oppTeam.recent_form_wr,
-        game_log: oppTeam.game_log.slice(-10),
         active_lineup: oppTeam.active_lineup,
       },
       baselineOurLineup,
@@ -1291,7 +1289,7 @@ export function PlayerPoolDrawer({
                                       {wins}W-{losses}L ({wrPct}%)
                                     </span>
                                     <span>GD@14 {fmtGd14(be?.avg_gd14)}</span>
-                                    {onInspectEvidence && (be?.receipt_ids?.length ?? 0) > 0 && (
+                                    {onInspectEvidence && be?.splits && (
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -1301,8 +1299,9 @@ export function PlayerPoolDrawer({
                                             teamId: team.team_id,
                                             teamName: team.team_name,
                                             champion: row.champion,
-                                            receiptIds: be?.receipt_ids ?? [],
-                                            gameLog: team.game_log,
+                                            splits: be.splits,
+                                            recentPatches:
+                                              player.evidence_patches ?? team.evidence_window.recent_patches,
                                             totalK: wins,
                                             totalN: games,
                                             totalLabel: `${wins}W–${losses}L (${games} games)`,
@@ -1311,7 +1310,7 @@ export function PlayerPoolDrawer({
                                         className="inline-flex items-center gap-1 font-semibold text-[#0284C7] hover:underline cursor-pointer"
                                       >
                                         <FileSearch className="h-3 w-3" />
-                                        <span>{games}g receipts</span>
+                                        <span>{games}g evidence</span>
                                       </button>
                                     )}
                                   </>

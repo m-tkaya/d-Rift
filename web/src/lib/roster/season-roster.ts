@@ -70,11 +70,16 @@ export function buildSeasonLineups(loadTeam: (teamId: string) => TeamDossier | n
         lineup[role] = createCustomAcademyPlayer(entry.name, role);
         continue;
       }
-      const profile = findProfile(loadTeam(entry.data_team_id), entry.player_id, role);
+      const source = loadTeam(entry.data_team_id);
+      const profile = findProfile(source, entry.player_id, role);
       if (!profile) {
         throw new Error(`2027 roster: ${entry.name} (${role}) not found in team ${entry.data_team_id}`);
       }
-      lineup[role] = { ...profile, is_starter: true };
+      lineup[role] = {
+        ...profile,
+        is_starter: true,
+        evidence_patches: source?.evidence_window.recent_patches,
+      };
     }
     out[team.team_id] = lineup;
   }

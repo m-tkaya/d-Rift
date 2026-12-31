@@ -251,7 +251,7 @@ function buildTeamCompProfileAndGuard(
   for (const rp of resolved) {
     const cm = model.champions[rp.champion];
     if (!cm) continue;
-    const roleProb = cm.role_probs[rp.primaryRole] ?? 0;
+    const roleProb = cm.active_role_probs[rp.primaryRole] ?? 0;
 
     // Normalize 0..3 traits to iTero-style 0..5.0 power bars
     const early = Number(Math.min(5, Math.max(0.6, cm.early_prio * 1.45 + 0.55)).toFixed(1));
@@ -371,14 +371,7 @@ function computeRecentFormWr(team: TeamDossier | undefined): number {
   if (typeof team?.recent_form_wr === "number" && Number.isFinite(team.recent_form_wr)) {
     return team.recent_form_wr;
   }
-  const log = team?.game_log;
-  if (!log || log.length === 0) return 0;
-  const tail = log.slice(-10);
-  let wins = 0;
-  for (const row of tail) {
-    if (row[5] === 1) wins++;
-  }
-  return (wins + 3.0) / (tail.length + 6.0) - 0.5;
+  return 0;
 }
 
 // Exact empirical mean of (early_prio * 0.25 + scaling * 0.25) across all 173 champions

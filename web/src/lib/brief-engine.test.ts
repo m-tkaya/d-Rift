@@ -72,7 +72,9 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
       expect(item.evidence.n).toBeGreaterThan(0);
       expect(item.evidence.k).toBeGreaterThanOrEqual(0);
       expect(item.evidence.k).toBeLessThanOrEqual(item.evidence.n);
-      expect(item.evidence.gameLog.length).toBeGreaterThan(0);
+      expect(item.evidence.recentPatches.length).toBeGreaterThan(0);
+      expect(item.evidence).not.toHaveProperty("gameLog");
+      expect(item.evidence).not.toHaveProperty("receiptIds");
     }
   });
 
@@ -94,7 +96,9 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     const dhoklaRumble = lyon.active_lineup.top.pool.find((p) => p.champion === ban.champions[0])!;
     expect(ban.evidence.k).toBe(dhoklaRumble.wins);
     expect(ban.evidence.n).toBe(dhoklaRumble.games);
-    expect(ban.evidence.receiptIds.length).toBeGreaterThan(0);
+    const banSide = ban.evidence.splits?.side ?? ban.evidence.splits?.period;
+    expect(banSide![0] + banSide![2]).toBe(ban.evidence.k);
+    expect(banSide![1] + banSide![3]).toBe(ban.evidence.n);
 
     const protect = items.find((i) => i.kind === "protect")!;
     expect(protect.champions[0]).toBe("Ezreal");
@@ -105,13 +109,15 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(side.headline).toContain("Red + 1st Pick");
     expect(side.evidence.k).toBe(9);
     expect(side.evidence.n).toBe(12);
-    expect(side.evidence.receiptIds.length).toBeGreaterThan(0);
+    expect(side.evidence.splits).toEqual(lyon.explorer.side_order_matrix.red_fp.splits);
 
     const macro = items.find((i) => i.kind === "macro")!;
     expect(macro.detail).toContain("72%");
     expect(macro.detail).toContain("49%");
     expect(macro.evidence.k).toBe(44);
     expect(macro.evidence.n).toBe(61);
+    const [bk, bn, rk, rn] = macro.evidence.splits!.side!;
+    expect([bk + rk, bn + rn]).toEqual([44, 61]);
 
     const fearless = items.find((i) => i.kind === "fearless")!;
     expect(fearless.headline).toContain("Dhokla");
@@ -284,7 +290,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
 
   it("P1-2: autoFillBo5Series enforces genuine role threshold (>=0.35) or proven starter 3+g winning pocket, never assigns Anivia Top, and linter flags empty slots", () => {
     const isLegalBo5Pick = (team: TeamDossier, role: (typeof ROLES)[number], champ: string) => {
-      if ((model.champions[champ]?.role_probs[role] ?? 0) >= 0.35) return true;
+      if ((model.champions[champ]?.active_role_probs[role] ?? 0) >= 0.35) return true;
       const pe = team.active_lineup[role]?.pool.find((p) => p.champion === champ);
       return Boolean(pe && pe.games >= 3 && pe.raw_wr >= 0.5);
     };
@@ -358,7 +364,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(fearlessItem.evidence.grade).toBe("low_sample");
   });
 
-  it("Faz 1 P0-1 & P2-2: prevents self-matchups via auto-swap and attaches secondary champion receipts on combined BAN cards", () => {
+  it("Faz 1 P0-1 & P2-2: prevents self-matchups via auto-swap and attaches the secondary champion evidence on combined BAN cards", () => {
     // Selecting current opp as our team cleanly auto-swaps sides instead of producing C9 vs C9
     const swappedOur = resolveDistinctMatchup({
       side: "our",
@@ -384,7 +390,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(sanitized.ourId).toBe("47351");
     expect(sanitized.oppId).not.toBe("47351");
 
-    // Combined 2-champion BAN card attaches secondaryGroup receipts for the second champion
+    // Combined 2-champion BAN card attaches secondaryGroup evidence for the second champion
     const items = buildOpponentBrief({
       ourTeam: c9,
       oppTeam: lyon,
@@ -396,7 +402,9 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(ban.champions).toHaveLength(3);
     expect(ban.evidence.secondaryGroup).toBeDefined();
     expect(ban.evidence.secondaryGroup?.champion).toBe(ban.champions[1]);
-    expect(ban.evidence.secondaryGroup?.receiptIds.length).toBeGreaterThan(0);
+    expect(ban.evidence.secondaryGroup?.splits).toEqual(
+      ROLES.flatMap((r) => lyon.active_lineup[r].pool).find((p) => p.champion === ban.champions[1])?.splits
+    );
     expect(ban.evidence.secondaryGroup?.totalN).toBeGreaterThan(0);
   });
 

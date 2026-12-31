@@ -29,7 +29,7 @@ from .policy_core import (
     log_sub,
 )
 from .ontology import ROLES, get_champ_trait
-from .stats_utils import parse_iso_utc, parse_patch_tuple, recency_weight
+from .stats_utils import parse_iso_utc, parse_patch_tuple, recency_weight, shrink_role_counts
 
 class OnlineDraftHistory:
     """
@@ -45,6 +45,10 @@ class OnlineDraftHistory:
             maxlen=int(POLICY_WEIGHTS["meta_window_games"])
         )
         self.global_role_counts: dict[str, Counter[str]] = collections.defaultdict(Counter)
+        # Same counts with a 45-day half-life (chosen on 2025-H2 log-loss only) and for the current season only.
+        self.decayed_role_counts: dict[str, dict[str, float]] = collections.defaultdict(dict)
+        self.season_role_counts: dict[str, Counter[str]] = collections.defaultdict(Counter)
+        self.last_role_dt: Optional[Any] = None
         self.player_history: dict[str, list[tuple[Any, str, bool]]] = collections.defaultdict(list)
 
         self.team_p1_bans_log: dict[str, list[tuple[Any, str]]] = collections.defaultdict(list)
@@ -118,7 +122,36 @@ class OnlineDraftHistory:
         share = 3.0 / max(1, len(pri))
         return {r: share for r in pri}
 
+    def _advance_role_clock(self, dt: Any) -> None:
+        """Decay role counts up to `dt` and start a fresh season table when the year turns."""
+        if self.last_role_dt is not None:
+            factor = recency_weight(
+                self.last_role_dt, dt, half_life_days=float(POLICY_WEIGHTS["role_half_life_days"])
+            )
+            for counts in self.decayed_role_counts.values():
+                for r in counts:
+                    counts[r] *= factor
+            if dt.year > self.last_role_dt.year:
+                self.season_role_counts.clear()
+            dt = max(dt, self.last_role_dt)
+        self.last_role_dt = dt
+
     def current_role_probs(self) -> dict[str, dict[str, float]]:
+        """Policy role table: recent role counts, pulled toward career shares."""
+        kappa = float(POLICY_WEIGHTS["role_career_kappa"])
+        return {
+            cn: shrink_role_counts(self.decayed_role_counts.get(cn, {}), career, kappa)
+            for cn, career in self.career_role_probs().items()
+        }
+
+    def active_role_probs(self) -> dict[str, dict[str, float]]:
+        """Role-gate table: this season's role counts, pulled toward career shares."""
+        return {
+            cn: shrink_role_counts(self.season_role_counts.get(cn, {}), career)
+            for cn, career in self.career_role_probs().items()
+        }
+
+    def career_role_probs(self) -> dict[str, dict[str, float]]:
         out: dict[str, dict[str, float]] = {}
         for cn in self.all_champions:
             cnt = self.global_role_counts[cn]
@@ -890,6 +923,7 @@ class OnlineDraftHistory:
         self._setup_lift_cache.clear()
         self.total_games += 1
         dt = parse_iso_utc(game["started_at"])
+        self._advance_role_clock(dt)
         t1, t2 = game["team1_id"], game["team2_id"]
         winner = game["winner_team_id"]
         patch_major = parse_patch_tuple(game.get("patch", ""))[0] or 15
@@ -977,6 +1011,9 @@ class OnlineDraftHistory:
                 continue
             if rl in ROLES:
                 self.global_role_counts[cn][rl] += 1
+                self.season_role_counts[cn][rl] += 1
+                recent = self.decayed_role_counts[cn]
+                recent[rl] = recent.get(rl, 0.0) + 1.0
                 by_team_roles[rtid][rl] = cn
             self.champ_total_picks[cn] += 1
             self.player_history[pid].append((dt, cn, rtid == winner))

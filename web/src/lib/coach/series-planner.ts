@@ -27,8 +27,10 @@ type SeriesOutcomeProbs
 } from "../draft-engine";
 import { possessive,roleLabel } from "../i18n";
 import { hasPlayerData, isComfortPoolEntry } from "../player-data";
+import { getSeasonTeam, type RosterSeason, ROSTERS_2027 } from "../roster/season-roster";
 import { buildSideOrderAdvice, type SideOrderAdvice } from "./side-advice";
 import type {
+EvidenceSplits,
 Bo5GamePlan,
 Empirical2026FirstSelection,
 ChampionModelEntry,
@@ -326,7 +328,7 @@ export interface ChampGoldLinkage {
   /** 1v1 Champion GD@14 delta vs this player's own lane average (kept key name for backwards compatibility). */
   gd14DeltaVsTeam: number;
   wrDeltaPp: number;
-  receiptIds: number[];
+  splits?: EvidenceSplits;
 }
 
 export interface DraftToMacroCausalReport {
@@ -440,7 +442,7 @@ export function computeDraftToMacroLinkages(
         playerBaseGd14,
         gd14DeltaVsTeam,
         wrDeltaPp,
-        receiptIds: c.receipt_ids ?? [],
+        splits: c.splits,
       };
     })
     .sort((a, b) => Math.abs(b.gd14DeltaVsTeam) - Math.abs(a.gd14DeltaVsTeam));
@@ -493,12 +495,12 @@ export function matchesFearlessVaultMetaClass(
   if (c.patch_presence < FEARLESS_META_PRESENCE_MIN) return false;
   if (key === "frontline") return c.frontline >= 2;
   if (key === "engage") return c.engage >= 3;
-  if (key === "marksman") return (c.role_probs.bot ?? 0) >= 0.35;
+  if (key === "marksman") return (c.active_role_probs.bot ?? 0) >= 0.35;
   return (
     c.damage === "AP" &&
-    ((c.role_probs.mid ?? 0) >= 0.35 ||
-      (c.role_probs.top ?? 0) >= 0.35 ||
-      (c.role_probs.jungle ?? 0) >= 0.35)
+    ((c.active_role_probs.mid ?? 0) >= 0.35 ||
+      (c.active_role_probs.top ?? 0) >= 0.35 ||
+      (c.active_role_probs.jungle ?? 0) >= 0.35)
   );
 }
 
@@ -743,9 +745,9 @@ export function simulateRolePinchStressTest(params: {
   }
 
   // Filter pool to genuinely role-legal champions so 1-2 game off-role pockets (e.g. Anivia/Galio/Varus TOP)
-  // never hijack Role Pinch target bans or fallbacks even if low global sample inflates secondary role_probs.
+  // never hijack Role Pinch target bans or fallbacks even if low global sample inflates secondary active_role_probs.
   const roleLegalPool = pool.filter((p) => {
-    const rp = model.champions[p.champion]?.role_probs;
+    const rp = model.champions[p.champion]?.active_role_probs;
     const roleP = rp?.[role] ?? 0;
     const maxOtherRoleP = Math.max(
       0,
@@ -1794,7 +1796,7 @@ export function computeSeriesGameBlueprints(params: {
         const cm = model.champions[p.champion];
         if (!cm) return false;
         if (cm.patch_presence < 0.03 && p.games < 3) return false;
-        const roleOk = (cm.role_probs[r] ?? 0) >= 0.35 || (p.games >= 3 && p.raw_wr >= 0.5);
+        const roleOk = (cm.active_role_probs[r] ?? 0) >= 0.35 || (p.games >= 3 && p.raw_wr >= 0.5);
         if (!roleOk) return false;
         return p.wins > 0 && p.raw_wr >= 0.48;
       });
@@ -1898,7 +1900,7 @@ export function computeSeriesGameBlueprints(params: {
               if (partnerRole !== "support" && !isTrueCarryThreat(pcm)) return false;
               if (partnerWasSoleTank && !isTruePrimaryTank(pcm)) return false;
               if (pcm.patch_presence < 0.03 && pp.games < 3) return false;
-              const pRoleOk = (pcm.role_probs[partnerRole] ?? 0) >= 0.35 || (pp.games >= 3 && pp.raw_wr >= 0.5);
+              const pRoleOk = (pcm.active_role_probs[partnerRole] ?? 0) >= 0.35 || (pp.games >= 3 && pp.raw_wr >= 0.5);
               if (!pRoleOk) return false;
               if (pp.games >= 2) return pp.wins > 0 && pp.raw_wr >= 0.45;
               return pp.wins === 1 && pcm.pro_picks >= 15;
@@ -1970,7 +1972,7 @@ export function computeSeriesGameBlueprints(params: {
       } else {
         const metaCandidates = Object.values(model.champions).filter((cm) => {
           if (blocked.has(cm.name)) return false;
-          if ((cm.role_probs[r] ?? 0) < 0.45 || cm.pro_picks < 15 || cm.patch_presence < 0.04) return false;
+          if ((cm.active_role_probs[r] ?? 0) < 0.45 || cm.pro_picks < 15 || cm.patch_presence < 0.04) return false;
           if (needTankBackup && !isTruePrimaryTank(cm)) return false;
           const stHit = starter?.pool?.find((p) => p.champion === cm.name);
           if (stHit && stHit.games >= 2 && stHit.wins === 0) return false;
@@ -1978,7 +1980,7 @@ export function computeSeriesGameBlueprints(params: {
         });
         const safeMetaCandidates = metaCandidates.filter((cm) => isCompSafeBackup(cm.name));
         const rankedMeta = safeMetaCandidates.sort(
-          (a, b) => b.patch_presence * (b.role_probs[r] ?? 0) - a.patch_presence * (a.role_probs[r] ?? 0)
+          (a, b) => b.patch_presence * (b.active_role_probs[r] ?? 0) - a.patch_presence * (a.active_role_probs[r] ?? 0)
         );
         const metaBackup = rankedMeta[0];
         if (metaBackup) {
@@ -2294,6 +2296,12 @@ export interface LeagueVulnerabilityRow {
   thinnestTopChamps: string[];
   teamComfortTotal: number;
   thinRolesCount: number;
+  /** Roles with nobody to rank: the starter left, is unknown to the match data, or changed role. */
+  openRoles: Role[];
+  /** Player ids counted for this team. */
+  starters: string[];
+  /** True when every number in the row comes from 2025 games. */
+  is2025Data: boolean;
   exposurePct: number;
   lowSample: boolean;
 }
@@ -2307,29 +2315,68 @@ export interface LeagueVulnerabilityRadarReport {
 }
 
 /**
- * Ranks all 44 Tier-1 pro teams (or a selected region) by which active starter runs out of
- * 3+ game proven comfort champions fastest under Hard Fearless rules — computed in <1ms from teams_index.json!
+ * Starters to rank for one team. In the 2027 view each player counts only for their 2027 team:
+ * a role is open when its starter left, has no games in that role, or is unknown to the match data.
+ */
+function radarStarters(
+  teamId: string,
+  directory: PlayerDirectoryEntry[],
+  season: RosterSeason
+): { starters: PlayerDirectoryEntry[]; openRoles: Role[] } {
+  const own = directory.filter((p) => p.team_id === teamId && ROLES.includes(p.role));
+  if (season === "data") return { starters: own, openRoles: [] };
+
+  const reported = getSeasonTeam(teamId);
+  const signedElsewhere = new Set(
+    ROSTERS_2027.teams
+      .filter((tm) => tm.team_id !== teamId)
+      .flatMap((tm) => ROLES.map((r) => tm.lineup[r].player_id))
+  );
+  const starters: PlayerDirectoryEntry[] = [];
+  const openRoles: Role[] = [];
+  for (const role of ROLES) {
+    const entry = reported?.lineup[role];
+    const starter = entry
+      ? entry.basis || !entry.player_id
+        ? undefined
+        : directory.find(
+            (p) => p.player_id === entry.player_id && p.team_id === entry.data_team_id && p.role === role
+          )
+      : own.find((p) => p.role === role && !signedElsewhere.has(p.player_id));
+    if (starter) starters.push(starter);
+    else openRoles.push(role);
+  }
+  return { starters, openRoles };
+}
+
+/**
+ * Ranks teams by which starter runs out of 3+ game comfort champions fastest under Hard Fearless.
+ * Teams without 2026 games are left out unless `includeArchive` is set: their line-ups are from 2025,
+ * so the same player would be listed for two teams.
  */
 export function buildLeagueVulnerabilityRadar(params: {
   teamsIndex: TeamsIndexBundle;
   ourTeamId: string;
   regionFilter?: string;
+  season?: RosterSeason;
+  includeArchive?: boolean;
 }): LeagueVulnerabilityRadarReport {
-  const { teamsIndex, ourTeamId, regionFilter = "ALL" } = params;
-  const playersByTeam = new Map<string, PlayerDirectoryEntry[]>();
-  for (const pl of teamsIndex.players_directory ?? []) {
-    const arr = playersByTeam.get(pl.team_id) ?? [];
-    arr.push(pl);
-    playersByTeam.set(pl.team_id, arr);
-  }
-
-  const regions = Array.from(new Set(teamsIndex.teams.map((tm) => tm.region))).sort();
+  const {
+    teamsIndex,
+    ourTeamId,
+    regionFilter = "ALL",
+    season = "data",
+    includeArchive = false,
+  } = params;
+  const directory = teamsIndex.players_directory ?? [];
+  const teams = teamsIndex.teams.filter((tm) => includeArchive || tm.has_2026 !== false);
+  const regions = Array.from(new Set(teams.map((tm) => tm.region))).sort();
   const rows: LeagueVulnerabilityRow[] = [];
   let totalStarters = 0;
 
-  for (const tm of teamsIndex.teams) {
+  for (const tm of teams) {
     if (regionFilter !== "ALL" && tm.region !== regionFilter) continue;
-    const starters = (playersByTeam.get(tm.team_id) ?? []).filter((p) => ROLES.includes(p.role));
+    const { starters, openRoles } = radarStarters(tm.team_id, directory, season);
     if (starters.length === 0) continue;
     totalStarters += starters.length;
 
@@ -2374,6 +2421,9 @@ export function buildLeagueVulnerabilityRadar(params: {
       thinnestTopChamps: thinnest.top_champs.slice(0, 3),
       teamComfortTotal,
       thinRolesCount,
+      openRoles,
+      starters: starters.map((p) => p.player_id),
+      is2025Data: tm.has_2026 === false,
       exposurePct: rawExposure,
       lowSample,
     });

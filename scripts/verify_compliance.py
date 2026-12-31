@@ -13,6 +13,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +36,19 @@ FORBIDDEN_GRID_FILENAMES = {
     "tournaments.csv",
     "series.csv",
 }
+
+# Every place a public JSON bundle can exist: the web app, and the plugin's bundled copy
+# (Gradle copies web/public/data into build/resources; a committed copy would sit in src/main/resources).
+PUBLIC_BUNDLE_ROOTS = (
+    REPO_ROOT / "web" / "public" / "data",
+    REPO_ROOT / "jetbrains-plugin" / "src" / "main" / "resources" / "drift-data",
+    REPO_ROOT / "jetbrains-plugin" / "build" / "resources" / "main" / "drift-data",
+)
+# The only file allowed to carry single matches (AGENTS.md: 4-5 Cloud9 Kia showcase series).
+SHOWCASE_FILE = "showcase_series.json"
+PER_GAME_KEYS = frozenset({"game_log", "signature_comps", "recent_series", "receipt_ids"})
+MATCH_DATE_RE = re.compile(r"^20\d{2}-\d{2}-\d{2}")
+OPPONENT_KEYS = frozenset({"opponent", "opp", "opp_name", "opp_id", "opponent_id"})
 
 SKIP_DIRS = {
     ".git",
@@ -282,6 +296,45 @@ def check_aggregated_json_sanity(errors: list[str], warnings: list[str]) -> None
             errors.append("[COMP-01] .local-data leaked into Next.js /api/film NFT server trace!")
 
 
+def _per_game_violations(node: object, path: str = "$") -> list[str]:
+    """Paths of per-game rows: known field names, plus any dated row that names one match."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        found += [f"{path}.{key}" for key in PER_GAME_KEYS & node.keys()]
+        for opp_id, rec in (node.get("h2h_by_opp") or {}).items():
+            if isinstance(rec, dict) and "recent" in rec:
+                found.append(f"{path}.h2h_by_opp.{opp_id}.recent")
+        if OPPONENT_KEYS & node.keys() and any(
+            isinstance(node.get(k), str) and MATCH_DATE_RE.match(node[k]) for k in ("date", "d", "started_at")
+        ):
+            found.append(f"{path} (dated match row)")
+        for key, val in node.items():
+            found += _per_game_violations(val, f"{path}.{key}")
+    elif isinstance(node, list):
+        if len(node) >= 4 and isinstance(node[0], str) and MATCH_DATE_RE.match(node[0]):
+            if any(isinstance(x, (int, float)) for x in node):
+                found.append(f"{path} (dated match tuple)")
+        for i, val in enumerate(node):
+            found += _per_game_violations(val, f"{path}[{i}]")
+    return found
+
+
+def check_zero_per_game_rows(errors: list[str], roots: Iterable[Path] | None = None) -> None:
+    """COMP-01: public JSON is aggregates only; single matches live in the showcase file alone."""
+    for root in PUBLIC_BUNDLE_ROOTS if roots is None else roots:
+        if not root.is_dir():
+            continue
+        for jf in sorted(root.rglob("*.json")):
+            if jf.name == SHOWCASE_FILE:
+                continue
+            hits = _per_game_violations(json.loads(jf.read_text(encoding="utf-8")))
+            if hits:
+                label = jf.relative_to(REPO_ROOT) if jf.is_relative_to(REPO_ROOT) else jf
+                errors.append(
+                    f"[COMP-01] Per-game rows in {label}: {', '.join(hits[:3])} ({len(hits)} total)"
+                )
+
+
 def check_attributions(errors: list[str], warnings: list[str]) -> None:
     lic = REPO_ROOT / "LICENSE"
     if lic.is_file() and "draftedge" in lic.read_text(encoding="utf-8", errors="ignore").lower():
@@ -486,6 +539,7 @@ def main() -> int:
     check_forbidden_grid_data(errors)
     check_git_tracked_forbidden(errors)
     check_aggregated_json_sanity(errors, warnings)
+    check_zero_per_game_rows(errors)
     check_attributions(errors, warnings)
     check_tests(errors, warnings, skip_web_tests=skip_web_tests)
 

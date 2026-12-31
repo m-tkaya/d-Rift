@@ -14,7 +14,7 @@ import type { DraftModelBundle, PlayerProfile, Role, SeriesFormat, TeamDossier }
 
 export type SlimWorkerTeam = Pick<
   TeamDossier,
-  "team_id" | "team_name" | "elo" | "tier" | "recent_form_wr" | "game_log" | "active_lineup"
+  "team_id" | "team_name" | "elo" | "tier" | "recent_form_wr" | "active_lineup"
 >;
 
 export interface Bo5ErosionWorkerRequest {

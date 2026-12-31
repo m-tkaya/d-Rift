@@ -4,7 +4,7 @@ import React from "react";
 import { motion } from "motion/react";
 import { Clock, FileSearch } from "lucide-react";
 import { archetypeLabel, t } from "@/lib/i18n";
-import type { Locale, MapSide, Role } from "@/lib/types";
+import type { EvidenceGrade, Locale, MapSide, Role } from "@/lib/types";
 
 /**
  * Broadcast-grade geometric esports organization shield crest (all 44 pro teams mapped to
@@ -408,18 +408,16 @@ export function StageReveal({
   );
 }
 
-export function EvidenceReceiptPill({
+export function EvidencePill({
   label,
-  count,
   onClick,
   locale,
 }: {
   label: string;
-  count: number;
   onClick?: () => void;
   locale: Locale;
 }) {
-  if (!onClick || count <= 0) {
+  if (!onClick) {
     return (
       <span className="inline-flex items-center gap-1 rounded-md bg-[#F1F5F9] border border-[#E2E5EC] px-2 py-0.5 text-[11px] font-medium text-[#475569] tabular-nums">
         {label}
@@ -433,7 +431,7 @@ export function EvidenceReceiptPill({
         e.stopPropagation();
         onClick();
       }}
-      title={t(locale, "click_for_receipts")}
+      title={t(locale, "click_for_evidence")}
       className="tactical-btn inline-flex items-center gap-1 rounded-md bg-[#F1F5F9] border border-[#CBD5E1] px-2 py-0.5 text-[11px] font-semibold text-[#0F172A] hover:bg-[#E2E8F0] cursor-pointer tabular-nums"
     >
       <FileSearch className="h-3 w-3 text-[#1D4ED8]" />
@@ -446,19 +444,18 @@ export function EvidenceGradeBadge({
   grade,
   locale,
 }: {
-  grade: "strong" | "moderate" | "low_sample";
+  grade: EvidenceGrade;
   locale: Locale;
 }) {
   const styles = {
     strong: "bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]",
     moderate: "bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]",
+    suggestive: "bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A]",
     low_sample: "bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]",
   };
-  const key =
-    grade === "strong" ? "grade_strong" : grade === "moderate" ? "grade_moderate" : "grade_low_sample";
   return (
     <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold ${styles[grade]}`}>
-      {t(locale, key)}
+      {t(locale, `grade_${grade}`)}
     </span>
   );
 }

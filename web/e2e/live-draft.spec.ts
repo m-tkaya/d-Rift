@@ -509,7 +509,7 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     await expect(page.locator("main")).toContainText("0 Err");
     await page.getByTestId("global-fmt-bo5").click();
 
-    // 3. Proof Lab renders "What d-Rift Measures vs. Honest Limits" right beneath 57.98% hero
+    // 3. Proof Lab renders "What d-Rift Measures vs. Honest Limits" right beneath 58.57% hero
     await page.getByRole("navigation", { name: "Primary workflow" }).getByRole("button", { name: /^Proof$/i }).click();
     const limitsCard = page.getByTestId("proof-honest-limits-card");
     await expect(limitsCard).toBeVisible();
@@ -517,7 +517,7 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     await expect(limitsCard).toContainText("1. Draft Behavior vs. In-Game Execution");
     await expect(limitsCard).toContainText("2. Public GRID Stage Data vs. Private Scrims");
     await expect(limitsCard).toContainText("3. Exact 3-Way Parity vs. Single-Game Noise");
-    await expect(limitsCard).toContainText(/57\.98%/);
+    await expect(limitsCard).toContainText(/58\.57%/);
     await expect(limitsCard).toContainText(/B=24/);
     await expect(limitsCard).toContainText(/40\/40/);
 

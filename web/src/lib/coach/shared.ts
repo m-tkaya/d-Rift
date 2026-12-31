@@ -79,7 +79,7 @@ export function primaryRoleOfChampion(champ: ChampionModelEntry | undefined): Ro
   let best: Role = "mid";
   let bestProb = -1;
   for (const r of ROLES) {
-    const p = champ.role_probs[r] ?? 0;
+    const p = champ.active_role_probs[r] ?? 0;
     if (p > bestProb) {
       bestProb = p;
       best = r;
@@ -173,7 +173,7 @@ export function isChampionFlex(champ: ChampionModelEntry): boolean {
   if (PRO_KNOWN_FLEX_ROLES[champ.name]) return true;
   let count = 0;
   for (const r of ROLES) {
-    if ((champ.role_probs[r] ?? 0) >= 0.1) count++;
+    if ((champ.active_role_probs[r] ?? 0) >= 0.1) count++;
   }
   return count >= 2 && champ.pro_picks >= 8;
 }

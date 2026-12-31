@@ -817,7 +817,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(p2Ban).not.toBeNull();
     expect(["bot", "support"]).toContain(p2Ban!.role);
     const banCm = model.champions[p2Ban!.champion];
-    expect((banCm.role_probs.bot ?? 0) + (banCm.role_probs.support ?? 0)).toBeGreaterThanOrEqual(0.24);
+    expect((banCm.active_role_probs.bot ?? 0) + (banCm.active_role_probs.support ?? 0)).toBeGreaterThanOrEqual(0.24);
 
     // 2. Context-Driven 2-Ply Pick: AI needs Bot + Support (Top/Jgl/Mid already locked) -> MUST pick Bot or Support!
     const p4Slot = sched[16];
@@ -1271,21 +1271,26 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     const dk = loadByName("Dplus KIA");
     const vit = loadByName("Team Vitality");
 
-    // 1. Genuine single-player off-role pockets (0g in meta role on active lineup!):
-    //    - C9 Thanatos TOP Varus (2g, Tactical 0g)
-    //    - FLY Gryffinn JGL Shen (4g, Top 0g)
-    //    - KC Canna TOP Yone (2g, Vladi 0g)
+    // 1. Genuine single-player off-role pockets (under 15% of 2026 pro games in that lane, 0g in the usual lane):
+    //    - KC Canna TOP Yone, RED Kalunga fNb TOP Smolder, Shifters Rooster TOP Akali
+    for (const [teamName, champion] of [
+      ["Karmine Corp", "Yone"],
+      ["RED Kalunga", "Smolder"],
+      ["Shifters", "Akali"],
+    ]) {
+      const team = loadByName(teamName);
+      const pocket = resolveTeamRolesAndFlex([champion], model, team, team.active_lineup, "en").resolvedPicks[0];
+      expect(pocket.primaryRole, champion).toBe("top");
+      expect(pocket.flexBadge, champion).toBe("pocket_flex");
+    }
+    //    Varus TOP (~20%) and Shen JGL (~18%) are normal 2026 pro roles: the lane still follows the player, but
+    //    neither is called a pocket pick any more.
     const c9Varus = resolveTeamRolesAndFlex(["Varus"], model, c9, c9.active_lineup, "en").resolvedPicks[0];
     expect(c9Varus.primaryRole).toBe("top");
-    expect(c9Varus.flexBadge).toBe("pocket_flex");
-
+    expect(c9Varus.flexBadge).not.toBe("pocket_flex");
     const flyShen = resolveTeamRolesAndFlex(["Shen"], model, flyquest, flyquest.active_lineup, "en").resolvedPicks[0];
     expect(flyShen.primaryRole).toBe("jungle");
-    expect(flyShen.flexBadge).toBe("pocket_flex");
-
-    const kcYone = resolveTeamRolesAndFlex(["Yone"], model, kc, kc.active_lineup, "en").resolvedPicks[0];
-    expect(kcYone.primaryRole).toBe("top");
-    expect(kcYone.flexBadge).toBe("pocket_flex");
+    expect(flyShen.flexBadge).not.toBe("pocket_flex");
 
     // 1b. With untruncated pools, C9 Cassiopeia (Loki 1g MID + Tactical 2g BOT), MKOI Varus (Myrwn 3g TOP + Supa 1g BOT),
     //     and DK Maokai (BeryL 3g SUP + Lucid 1g JGL) honestly surface 2-player roster_flex!
@@ -1315,7 +1320,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     const cassFit = evalRoleScopedRosterFit({
       champion: "Cassiopeia",
       targetRole: "bot",
-      roleProbs: model.champions["Cassiopeia"].role_probs,
+      roleProbs: model.champions["Cassiopeia"].active_role_probs,
       openRoleProbs: { top: 0, jungle: 0, mid: 0, bot: 1, support: 0 },
       lineup: c9.active_lineup,
       patchPresence: model.champions["Cassiopeia"].patch_presence,
@@ -1503,7 +1508,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     // Burn every Bot-role champion from model + LYON Bot pool
     const burnedAllBot = new Set<string>();
     for (const [champ, meta] of Object.entries(model.champions)) {
-      if ((meta.role_probs.bot ?? 0) >= 0.25) burnedAllBot.add(champ);
+      if ((meta.active_role_probs.bot ?? 0) >= 0.25) burnedAllBot.add(champ);
     }
     for (const entry of lyon.active_lineup.bot.pool) {
       burnedAllBot.add(entry.champion);
@@ -1982,7 +1987,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     });
     const top1Ban = pinchTop[0];
     const top1IsTop =
-      (model.champions[top1Ban.champion]?.role_probs.top ?? 0) >= 0.25 ||
+      (model.champions[top1Ban.champion]?.active_role_probs.top ?? 0) >= 0.25 ||
       lyon.active_lineup.top.pool.some((p) => p.champion === top1Ban.champion);
     expect(top1IsTop, `Expected top-lane ban at #1, got ${top1Ban.champion}`).toBe(true);
     expect(top1Ban.ownComfortWarning).toBeUndefined();
@@ -3290,7 +3295,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       const uniqueChamps = new Set(rx.items.map((it) => it.champion));
       expect(uniqueChamps.size).toBe(4);
       for (const it of rx.items) {
-        const rp = model.champions[it.champion]?.role_probs[it.role] ?? 0;
+        const rp = model.champions[it.champion]?.active_role_probs[it.role] ?? 0;
         expect(rp, `${a.team_name} ${it.role} ${it.champion} role_prob`).toBeGreaterThanOrEqual(0.25);
         expect(it.currentGames).toBeLessThan(5);
         expect(it.riskReductionPp, `${a.team_name} ${it.role} ${it.champion} riskDrop`).toBeGreaterThan(0);
@@ -3312,7 +3317,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       expect(rx.items, `${td.team_name} must get 4 scrim picks`).toHaveLength(4);
       expect(rx.totalTeamRiskReductionPp, `${td.team_name} total risk drop`).toBeGreaterThan(0);
       for (const it of rx.items) {
-        const rp = model.champions[it.champion]?.role_probs[it.role] ?? 0;
+        const rp = model.champions[it.champion]?.active_role_probs[it.role] ?? 0;
         expect(rp, `${td.team_name} ${it.role} ${it.champion}`).toBeGreaterThanOrEqual(0.25);
         expect(it.currentGames, `${td.team_name} ${it.champion} games`).toBeLessThan(5);
         expect(it.riskReductionPp, `${td.team_name} ${it.role} ${it.champion} drop`).toBeGreaterThan(0);
@@ -3534,14 +3539,14 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       );
     }
 
-    // 2. Flex pick preservation (`Aurora` has viable Top & Mid flex -> 5! solver keeps both roles open >= 0.35!)
-    const flexPicks = ["Aurora", "Xin Zhao", "Rell"];
+    // 2. Flex pick preservation (`Aatrox` is a real 2026 Top & Jungle flex -> 5! solver keeps both roles open >= 0.35!)
+    const flexPicks = ["Aatrox", "Orianna", "Rell"];
     const flexRes = resolveTeamRolesAndFlex(flexPicks, model, undefined, undefined, "en");
     expect(flexRes.openRoleProbs.top).toBeGreaterThanOrEqual(0.35);
-    expect(flexRes.openRoleProbs.mid).toBeGreaterThanOrEqual(0.35);
+    expect(flexRes.openRoleProbs.jungle).toBeGreaterThanOrEqual(0.35);
     const flexGuarded = applyCoachBanDisplayGuard({
       suggestions: [
-        { champion: "Azir", role: "mid", score: 5.0, probability: 0.18, tags: [], reason: "Open Mid flex" },
+        { champion: "Vi", role: "jungle", score: 5.0, probability: 0.18, tags: [], reason: "Open Jungle flex" },
         { champion: "Gnar", role: "top", score: 4.9, probability: 0.17, tags: [], reason: "Open Top flex" },
       ],
       ourTeam: c9,
@@ -3555,7 +3560,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
       locale: "en",
       limit: 6,
     });
-    expect(flexGuarded.find((s) => s.champion === "Azir")?.lockedRoleBanWarning).toBeUndefined();
+    expect(flexGuarded.find((s) => s.champion === "Vi")?.lockedRoleBanWarning).toBeUndefined();
     expect(flexGuarded.find((s) => s.champion === "Gnar")?.lockedRoleBanWarning).toBeUndefined();
 
     // 3. Tankless fragile poke/hyper-carry core -> Comp Deny highlights frontline/peel anchor
@@ -4339,7 +4344,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     expect(emptyBA.netDraftEdgePct).toBe(0);
     expect(emptyAB.projectedProb + emptyBA.projectedProb).toBeCloseTo(1.0, 4);
 
-    // F-02: SlimWorkerTeam payload (with tier + recent_form_wr + game_log) matches full TeamDossier 0.00pp!
+    // F-02: SlimWorkerTeam payload (with tier + recent_form_wr) matches full TeamDossier 0.00pp!
     const navi = allTeams.find((t) => t.team_name === "Natus Vincere")!;
     const dsg = allTeams.find((t) => t.team_name === "Disguised")!;
     const fullSim = simulateBo5PoolErosion({ ourTeam: navi, oppTeam: dsg, model, simulations: 200 });
@@ -4350,7 +4355,6 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
         elo: navi.elo,
         tier: navi.tier,
         recent_form_wr: navi.recent_form_wr,
-        game_log: navi.game_log.slice(-10),
         active_lineup: navi.active_lineup,
       } as TeamDossier,
       oppTeam: {
@@ -4359,7 +4363,6 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
         elo: dsg.elo,
         tier: dsg.tier,
         recent_form_wr: dsg.recent_form_wr,
-        game_log: dsg.game_log.slice(-10),
         active_lineup: dsg.active_lineup,
       } as TeamDossier,
       model,

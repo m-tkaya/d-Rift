@@ -395,8 +395,8 @@ export function PrepBrief({
       teamId: resolvedTeamId,
       teamName: item.evidence.teamName,
       champion: item.evidence.champion,
-      receiptIds: item.evidence.receiptIds,
-      gameLog: item.evidence.gameLog,
+      splits: item.evidence.splits,
+      recentPatches: item.evidence.recentPatches,
       totalK: item.evidence.k,
       totalN: item.evidence.n,
       totalLabel: item.evidence.label,
@@ -807,7 +807,7 @@ export function PrepBrief({
                           type="button"
                           data-tour={idx === 0 ? "prep-evidence-chip" : undefined}
                           onClick={() => handleOpenEvidence(item)}
-                          title={`${item.evidence.label}${wilsonRange ? ` · 90% CI ${wilsonRange}` : ""} — ${t(locale, "click_for_receipts")}`}
+                          title={`${item.evidence.label}${wilsonRange ? ` · 90% CI ${wilsonRange}` : ""} — ${t(locale, "click_for_evidence")}`}
                           className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-[#F8F9FB] px-2 py-0.5 text-[10.5px] font-semibold text-[#0F172A] hover:border-[#0284C7] hover:bg-[#F0F9FF] cursor-pointer tabular-nums"
                         >
                           <FileSearch className="h-3 w-3 text-[#0284C7]" />

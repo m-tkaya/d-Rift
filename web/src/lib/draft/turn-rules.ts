@@ -1,4 +1,5 @@
 import { CANONICAL_DD_KEY_BY_LOWER } from "../champion-dd-keys";
+import { isKnownProRole } from "../comp-synergy";
 import { possessive,roleLabel } from "../i18n";
 import type {
 DraftModelBundle,
@@ -204,7 +205,7 @@ export function resolveTeamRolesAndFlex(
       forced[manualRole] = 1000;
       return forced;
     }
-    const base = model.champions[cn]?.role_probs ?? {
+    const base = model.champions[cn]?.active_role_probs ?? {
       top: 0.2,
       jungle: 0.2,
       mid: 0.2,
@@ -230,15 +231,15 @@ export function resolveTeamRolesAndFlex(
         val =
           rg >= 1
             ? gp * 0.45 + Math.min(2.0, 0.35 + rg * 0.32)
-            : gp >= 0.015
-              ? gp * 0.45
+            : isKnownProRole(model.champions[cn], r)
+              ? Math.max(gp, 0.015) * 0.45
               : gp > 0
                 ? gp * 0.08
                 : 0.0002;
       } else {
         val =
-          gp >= 0.015 || rg > 0
-            ? gp + rg * 0.12
+          isKnownProRole(model.champions[cn], r) || rg > 0
+            ? Math.max(gp, isKnownProRole(model.champions[cn], r) ? 0.015 : 0) + rg * 0.12
             : gp > 0
               ? gp * 0.15
               : 0.0002;
@@ -316,7 +317,7 @@ export function resolveTeamRolesAndFlex(
         : `${roleLabel(sorted[0], locale)} ${Math.round(dist[sorted[0]] * 100)}% / ${roleLabel(sorted[1], locale)} ${Math.round(dist[sorted[1]] * 100)}%`;
 
     const manualRole = roleOverrides?.[cn];
-    const baseProbs = model.champions[cn]?.role_probs;
+    const baseProbs = model.champions[cn]?.active_role_probs;
     const viableSet = new Set<Role>([primaryRole]);
     for (const r of ROLES) {
       const gp = baseProbs?.[r] ?? 0;
@@ -419,7 +420,7 @@ export function diagnoseOpponentBan(
   }
 
   if (phase === 2) {
-    const fitsOpen = ROLES.some((r) => (cm?.role_probs[r] ?? 0) >= 0.25 && ourOpenRoles[r] >= 0.5);
+    const fitsOpen = ROLES.some((r) => (cm?.active_role_probs[r] ?? 0) >= 0.25 && ourOpenRoles[r] >= 0.5);
     if (fitsOpen && bestTarget) {
       return {
         champion: bannedChamp,
@@ -557,10 +558,10 @@ export function detectDuoLockThreats(
 
     let validRolePair = false;
     for (const r1 of ROLES) {
-      if ((ca.role_probs[r1] ?? 0) < 0.22 || oppOpenRoles[r1] < 0.35) continue;
+      if ((ca.active_role_probs[r1] ?? 0) < 0.22 || oppOpenRoles[r1] < 0.35) continue;
       for (const r2 of ROLES) {
         if (r1 === r2) continue;
-        if ((cb.role_probs[r2] ?? 0) < 0.22 || oppOpenRoles[r2] < 0.35) continue;
+        if ((cb.active_role_probs[r2] ?? 0) < 0.22 || oppOpenRoles[r2] < 0.35) continue;
         validRolePair = true;
         break;
       }

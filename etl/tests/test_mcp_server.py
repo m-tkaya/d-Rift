@@ -176,7 +176,8 @@ def test_mcp_scout_matchup_and_offrole_pockets(mcp_server: DRiftMcpServer) -> No
     assert len(sc["our_team"]["starters"]) == 5
     assert sc["our_team"]["head_coach"] == "IWillDominate"
 
-    # Movistar KOI's real Myrwn Varus TOP off-role pocket must be surfaced accurately
+    # Off-role pockets are read against 2026 roles: Varus TOP is now a ~20% pro role, so Myrwn's
+    # Varus is a normal flex pick there, and only picks rare in that role may be called pockets.
     koi_resp = mcp_server.handle_request(
         {
             "jsonrpc": "2.0",
@@ -190,10 +191,24 @@ def test_mcp_scout_matchup_and_offrole_pockets(mcp_server: DRiftMcpServer) -> No
     )
     assert koi_resp is not None and koi_resp["result"]["isError"] is False
     koi_pockets = koi_resp["result"]["structuredContent"]["opponent_team"]["off_role_pockets"]
-    assert any(
-        p["player"] == "Myrwn" and p["role"] == "top" and p["champion"] == "Varus"
-        for p in koi_pockets
+    assert not any(p["champion"] == "Varus" for p in koi_pockets)
+    kc_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 22,
+            "method": "tools/call",
+            "params": {
+                "name": "scout_matchup",
+                "arguments": {"our_team": "Cloud9 Kia", "opponent_team": "Karmine Corp"},
+            },
+        }
     )
+    assert kc_resp is not None and kc_resp["result"]["isError"] is False
+    kc_pockets = kc_resp["result"]["structuredContent"]["opponent_team"]["off_role_pockets"]
+    assert any(p["player"] == "Canna" and p["role"] == "top" and p["champion"] == "Yone" for p in kc_pockets)
+    champions = mcp_server.store.draft_model["champions"]
+    for p in koi_pockets + kc_pockets:
+        assert champions[p["champion"]]["active_role_probs"][p["role"]] < 0.12, p
 
 
 def test_mcp_fearless_role_pinch_and_champion_intel(mcp_server: DRiftMcpServer) -> None:
@@ -769,7 +784,7 @@ def test_mcp_round2_reverse_h2h_ban_bounds_jsonrpc_and_annotations(
     )
     assert bad_topk is not None and bad_topk["result"]["isError"] is True
 
-    # 4. Reverse H2H fallback mirrors side, fp, won (int 0/1), negated gd14, AND swapped our_picks/opp_picks!
+    # 4. Reverse H2H fallback mirrors games, series and ban lists exactly
     c9 = mcp_server.store.get_team("47351")
     lyon = mcp_server.store.get_team("54198")
     saved_h2h = c9["h2h_by_opp"].pop("54198", None)
@@ -786,17 +801,12 @@ def test_mcp_round2_reverse_h2h_ban_bounds_jsonrpc_and_annotations(
         mirrored = resp["result"]["structuredContent"]["head_to_head"]
         orig_rev = lyon["h2h_by_opp"]["47351"]
         assert mirrored["wins"] == orig_rev["games"] - orig_rev["wins"]
-        if mirrored.get("recent") and orig_rev.get("recent"):
-            m0 = mirrored["recent"][0]
-            r0 = orig_rev["recent"][0]
-            assert m0["side"] == ("R" if r0["side"] == "B" else "B")
-            assert m0["fp"] == (0 if int(r0["fp"]) == 1 else 1)
-            assert m0["won"] in (0, 1) and m0["won"] == (0 if bool(r0["won"]) else 1)
-            if r0.get("gd14") is not None:
-                assert m0["gd14"] == -r0["gd14"]
-            # COMP-01 hygiene: public h2h_by_opp.recent ships compact match headers only (NO 10-champ full drafts!)
-            assert "our_picks" not in m0 and "opp_picks" not in m0
-            assert "our_picks" not in r0 and "opp_picks" not in r0
+        assert mirrored["series_wins"] == orig_rev["series_losses"]
+        assert mirrored["series_losses"] == orig_rev["series_wins"]
+        assert mirrored["bans_by_us"] == orig_rev["bans_by_opp"]
+        assert mirrored["bans_by_opp"] == orig_rev["bans_by_us"]
+        # COMP-01: head-to-head is totals only, with no single matches on either side
+        assert "recent" not in mirrored and "recent" not in orig_rev
     finally:
         if saved_h2h is not None:
             c9["h2h_by_opp"]["54198"] = saved_h2h

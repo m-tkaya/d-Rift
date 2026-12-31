@@ -1,13 +1,13 @@
 import { test, expect, gotoWorkspace } from "./fixtures";
 
 test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Autoplay (1440x900)", () => {
-  test("21. displays verified 57.98% Top-5 accuracy and fair Meta + Open Role comparison bars", async ({
+  test("21. displays verified 58.57% Top-5 accuracy and fair Meta + Open Role comparison bars", async ({
     strictPage: page,
   }) => {
     await gotoWorkspace(page, "proof");
 
-    await expect(page.locator("h1")).toContainText("57.98%");
-    await expect(page.locator("main")).toContainText("18.1× vs random");
+    await expect(page.locator("h1")).toContainText("58.57%");
+    await expect(page.locator("main")).toContainText("18.3× vs random");
     const metaOpenRoleBars = page.locator("main").getByText("Meta + Open Role");
     await expect(metaOpenRoleBars).toHaveCount(2); // All 2026 Pro Drafts + Fearless Games 3-5
     await expect(page.locator("main")).toContainText("Team Habits");
@@ -95,8 +95,8 @@ test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Au
 
     // Workstream 3.5: Headline KPI strip & "Why Official GRID Telemetry Matters" callout
     await expect(page.getByTestId("proof-kpi-strip")).toBeVisible();
-    await expect(page.getByTestId("proof-kpi-strip")).toContainText("57.98%");
-    await expect(page.getByTestId("proof-kpi-strip")).toContainText("82.94%");
+    await expect(page.getByTestId("proof-kpi-strip")).toContainText("58.57%");
+    await expect(page.getByTestId("proof-kpi-strip")).toContainText("83.37%");
     await expect(page.getByTestId("proof-why-grid-card")).toBeVisible();
     await expect(page.getByTestId("proof-why-grid-card")).toContainText("Why Official GRID Telemetry Matters");
   });

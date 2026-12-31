@@ -612,8 +612,8 @@ export function ProofLab({
       >
         {(() => {
           const br = validationReport.backtest_2026.ban_rerank_benchmark;
-          const banRerankPct = br ? br.sheet_rerank_v4_top5 * 100 : 82.94;
-          const banLiftPp = br ? (br.sheet_rerank_v4_top5 - br.sheet_rerank_baseline_top5) * 100 : 16.47;
+          const banRerankPct = br ? br.sheet_rerank_v4_top5 * 100 : 83.37;
+          const banLiftPp = br ? (br.sheet_rerank_v4_top5 - br.sheet_rerank_baseline_top5) * 100 : 16.90;
           const top5Val = na.draftedge_full.top5 * 100;
           const cards = [
             {

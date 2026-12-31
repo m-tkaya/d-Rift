@@ -2082,7 +2082,7 @@ export function DraftCockpitView({
       if (s.role === roleFilter) pocketChamps.add(s.champion);
     }
     return Object.values(model.champions).filter(
-      (c) => (c.role_probs[roleFilter] ?? 0) >= 0.16 || pocketChamps.has(c.name)
+      (c) => (c.active_role_probs[roleFilter] ?? 0) >= 0.16 || pocketChamps.has(c.name)
     );
   }, [model.champions, roleFilter, ourLineup, oppLineup, oppScrimIntel]);
 
@@ -2358,7 +2358,7 @@ export function DraftCockpitView({
       }
 
       // PICK TURN: compute exact marginal live Win% shift from adding (or replacing into) this slot
-      const viableChampRoles = ROLES.filter((r) => (cm.role_probs[r] ?? 0) >= 0.15);
+      const viableChampRoles = ROLES.filter((r) => (cm.active_role_probs[r] ?? 0) >= 0.15);
       const primaryRoleOpen =
         viableChampRoles.length === 0 ||
         viableChampRoles.some((r) => (actingOpenRoleProbs[r] ?? 0) >= 0.15);
@@ -4229,7 +4229,7 @@ export function DraftCockpitView({
                   const cm = model.champions[champName];
                   if (!cm) return "mid";
                   return (
-                    (Object.entries(cm.role_probs) as Array<[Role, number]>).sort((a, b) => b[1] - a[1])[0]?.[0] ??
+                    (Object.entries(cm.active_role_probs) as Array<[Role, number]>).sort((a, b) => b[1] - a[1])[0]?.[0] ??
                     "mid"
                   );
                 };

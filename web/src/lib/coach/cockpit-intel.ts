@@ -200,7 +200,7 @@ export function applyCoachFocusOverlay(params: {
         if (unavailable.has(cm.name)) continue;
         if (isOurProtected(cm.name)) continue;
         const poolHit = oppStarter?.pool?.find((p) => p.champion === cm.name);
-        const roleProb = cm.role_probs[pinchRole] ?? 0;
+        const roleProb = cm.active_role_probs[pinchRole] ?? 0;
         if (!poolHit && roleProb < 0.35) continue;
         if (!poolHit && cm.patch_presence < 0.22) continue;
         // Never inject 0%-presence 1-2 game fringe pockets into targeted Pinch bans
@@ -230,7 +230,7 @@ export function applyCoachFocusOverlay(params: {
           if (s.scrimAlert?.threat === "must_ban") continue;
           const cm = model.champions[s.champion];
           const inOppRolePool = Boolean(oppStarter?.pool?.some((p) => p.champion === s.champion));
-          const roleProb = cm?.role_probs[pinchRole] ?? 0;
+          const roleProb = cm?.active_role_probs[pinchRole] ?? 0;
           if (roleProb < 0.25 && !inOppRolePool) {
             s.score = Number((s.score - 2.1).toFixed(5));
           }
@@ -270,7 +270,7 @@ export function applyCoachFocusOverlay(params: {
         // Only steal picks the opponent ACTUALLY wins on (>=45% WR) or contests heavily in the active patch!
         if (oppHit.raw_wr < 0.45 && cm.patch_presence < 0.25) continue;
         const ourHit = ourStarter?.pool?.find((p) => p.champion === cm.name);
-        if ((cm.role_probs[pinchRole] ?? 0) < 0.25 && !ourHit) continue;
+        if ((cm.active_role_probs[pinchRole] ?? 0) < 0.25 && !ourHit) continue;
         // Never force our starter onto a 0W-XL winless pocket (e.g. Tactical 0W-1L Aphelios @ 5% meta!)
         // or a dead-meta (<10% presence) champ unless our starter has >=2 proven winning games on it.
         const ourWinless = Boolean(ourHit && ourHit.games >= 1 && ourHit.wins === 0);
@@ -334,7 +334,7 @@ export function applyCoachFocusOverlay(params: {
       }
     }
     const isMetaFlex = (cm: ChampionModelEntry) =>
-      (ROLES.filter((r) => (cm.role_probs[r] ?? 0) >= 0.12).length >= 2 && cm.pro_picks >= 15) ||
+      (ROLES.filter((r) => (cm.active_role_probs[r] ?? 0) >= 0.12).length >= 2 && cm.pro_picks >= 15) ||
       Boolean(PRO_KNOWN_FLEX_ROLES[cm.name]) ||
       activeRosterFlexChamps.has(cm.name);
 
@@ -345,7 +345,7 @@ export function applyCoachFocusOverlay(params: {
       const archLabel = cm.archetype.replace(/_/g, " ");
       const effRole: Role =
         assignedRole ??
-        ([...ROLES].sort((a, b) => (cm.role_probs[b] ?? 0) - (cm.role_probs[a] ?? 0))[0] ?? "mid");
+        ([...ROLES].sort((a, b) => (cm.active_role_probs[b] ?? 0) - (cm.active_role_probs[a] ?? 0))[0] ?? "mid");
       if (focus === "early_tempo") {
         let d = cm.early_prio >= 3 ? 1.35 : cm.early_prio === 2 ? 0.15 : -0.75;
         if (cm.archetype === "skirmish" || cm.archetype === "dive") d += 0.4;
@@ -370,7 +370,7 @@ export function applyCoachFocusOverlay(params: {
       if (focus === "protect_carry") {
         // Hyper-carry bots only qualify in BOT lane (never Vayne TOP counter-pick!)
         const isTrueBotHyperCarry =
-          HYPER_CARRY_BOTS.has(cm.name) && effRole === "bot" && (cm.role_probs.bot ?? 0) >= 0.45;
+          HYPER_CARRY_BOTS.has(cm.name) && effRole === "bot" && (cm.active_role_probs.bot ?? 0) >= 0.45;
         const isCore =
           PEEL_WARDEN_SUPS.has(cm.name) ||
           isTrueBotHyperCarry ||
@@ -495,10 +495,10 @@ export function applyCoachFocusOverlay(params: {
 
           const bestRole = [...openRolesForFocus].sort(
             (a, b) =>
-              (cm.role_probs[b] ?? 0) * (ourOpenRoleProbs[b] ?? 0) -
-              (cm.role_probs[a] ?? 0) * (ourOpenRoleProbs[a] ?? 0)
+              (cm.active_role_probs[b] ?? 0) * (ourOpenRoleProbs[b] ?? 0) -
+              (cm.active_role_probs[a] ?? 0) * (ourOpenRoleProbs[a] ?? 0)
           )[0];
-          const roleProb = cm.role_probs[bestRole] ?? 0;
+          const roleProb = cm.active_role_probs[bestRole] ?? 0;
           const starter = ourLineup[bestRole];
           const ourHit = starter?.pool?.find((p) => p.champion === cm.name);
           const starterGames = ourHit?.games ?? 0;
@@ -508,7 +508,7 @@ export function applyCoachFocusOverlay(params: {
           if (ourHit && ourHit.games >= 1 && ourHit.wins === 0 && cm.patch_presence < 0.22) continue;
 
           const isTrueBotHyperCarry =
-            HYPER_CARRY_BOTS.has(cm.name) && bestRole === "bot" && (cm.role_probs.bot ?? 0) >= 0.45;
+            HYPER_CARRY_BOTS.has(cm.name) && bestRole === "bot" && (cm.active_role_probs.bot ?? 0) >= 0.45;
           const isTrueHardEngage =
             cm.engage >= 3 ||
             isTruePrimaryTank(cm) ||
@@ -596,9 +596,9 @@ export function applyCoachFocusOverlay(params: {
         const { delta, note } = scoreCompFocusBan(cm);
         if (delta <= 0) continue;
         const bestRole = [...(openOppRoles.length > 0 ? openOppRoles : ROLES)].sort(
-          (a, b) => (cm.role_probs[b] ?? 0) - (cm.role_probs[a] ?? 0)
+          (a, b) => (cm.active_role_probs[b] ?? 0) - (cm.active_role_probs[a] ?? 0)
         )[0];
-        if ((cm.role_probs[bestRole] ?? 0) < 0.25) continue;
+        if ((cm.active_role_probs[bestRole] ?? 0) < 0.25) continue;
         const oppStarter = oppLineup[bestRole];
         const oppHit = oppStarter?.pool?.find((p) => p.champion === cm.name);
         const oppBonus = oppHit && oppHit.games >= 2 && oppHit.raw_wr >= 0.45 ? 0.6 + oppHit.games * 0.12 : 0;
@@ -814,7 +814,7 @@ export function applyCoachPickCompGuard(params: {
     enemyEngage += cm.engage;
     if (HIGH_MOBILITY_POOL.has(ch)) enemyMobility++;
     if (SPLIT_PUSH_THREATS.has(ch)) enemyHasSplitPusher = true;
-    if (!oppByRole.has(oppRole) && (cm.role_probs[oppRole] ?? 0) >= 0.45) {
+    if (!oppByRole.has(oppRole) && (cm.active_role_probs[oppRole] ?? 0) >= 0.45) {
       oppByRole.set(oppRole, ch);
     }
   }
@@ -835,7 +835,7 @@ export function applyCoachPickCompGuard(params: {
     const cmLocked = model.champions[lockedCh];
     const hasLegitAltOpenRole = openRoles.some((altR) => {
       if (altR === r) return false;
-      const altRp = cmLocked?.role_probs[altR] ?? 0;
+      const altRp = cmLocked?.active_role_probs[altR] ?? 0;
       const altRosterG = actingLineup?.[altR]?.pool.find((p) => p.champion === lockedCh)?.games ?? 0;
       return altRosterG >= 2 || altRp >= 0.4;
     });
@@ -946,8 +946,8 @@ export function applyCoachPickCompGuard(params: {
       if (unavailable.has(cm.name) || byChamp.has(cm.name)) continue;
       const bestRole = [...ROLES].sort(
         (a, b) =>
-          (cm.role_probs[b] ?? 0) * (actingOpenRoleProbs[b] ?? 0) -
-          (cm.role_probs[a] ?? 0) * (actingOpenRoleProbs[a] ?? 0)
+          (cm.active_role_probs[b] ?? 0) * (actingOpenRoleProbs[b] ?? 0) -
+          (cm.active_role_probs[a] ?? 0) * (actingOpenRoleProbs[a] ?? 0)
       )[0];
       const openProb = actingOpenRoleProbs[bestRole] ?? 0;
       if (openProb < 0.2 || softLockedRoles.has(bestRole)) continue;
@@ -956,8 +956,8 @@ export function applyCoachPickCompGuard(params: {
       // Closed-Primary Fringe-Flex Guard: never inject 0g secondary-role flexes (e.g. Galio Top 23%
       // when Mid is locked, Smolder Mid 37% when Bot is locked) ahead of true primary-role picks.
       const primRole = primaryRoleOfChampion(cm);
-      const primProb = cm.role_probs[primRole] ?? 0;
-      const targetProb = cm.role_probs[bestRole] ?? 0;
+      const primProb = cm.active_role_probs[primRole] ?? 0;
+      const targetProb = cm.active_role_probs[bestRole] ?? 0;
       const primRoleClosed =
         primRole !== bestRole &&
         (softLockedRoles.has(primRole) || (actingOpenRoleProbs[primRole] ?? 0) < 0.25);
@@ -967,7 +967,7 @@ export function applyCoachPickCompGuard(params: {
       // 0-pro-game & dead-meta floor (blocks 0%-presence 0g Tahm Kench, Lillia, Zyra, Cho'Gath, Nunu from leaking into Top-5!)
       if (cm.pro_picks < 5 && cm.patch_presence < 0.01 && starterGames === 0) continue;
       if (cm.patch_presence < 0.025 && starterGames < 2) continue;
-      const fit = (cm.role_probs[bestRole] ?? 0) * openProb;
+      const fit = (cm.active_role_probs[bestRole] ?? 0) * openProb;
       const isProvenStarterPocket = Boolean(pe && pe.games >= 2 && openProb >= 0.35);
       if (fit < 0.22 && !isProvenStarterPocket) continue;
       if (!predicate(cm, bestRole)) continue;
@@ -981,7 +981,7 @@ export function applyCoachPickCompGuard(params: {
       const roleEval = evalRoleScopedRosterFit({
         champion: ex.cm.name,
         targetRole: ex.role,
-        roleProbs: ex.cm.role_probs,
+        roleProbs: ex.cm.active_role_probs,
         openRoleProbs: actingOpenRoleProbs,
         lineup: actingLineup,
         patchPresence: ex.cm.patch_presence,
@@ -1055,7 +1055,7 @@ export function applyCoachPickCompGuard(params: {
       (cm, r) =>
         r === "support" &&
         PEEL_WARDEN_SUPS.has(cm.name) &&
-        (cm.role_probs.support ?? 0) >= 0.45
+        (cm.active_role_probs.support ?? 0) >= 0.45
     );
   }
 
@@ -1079,13 +1079,13 @@ export function applyCoachPickCompGuard(params: {
     if (initialOpenProb < 0.2 || softLockedRoles.has(resolvedRole)) {
       const viableAltRoles = ROLES.filter((r) => {
         if ((actingOpenRoleProbs[r] ?? 0) < 0.2 || softLockedRoles.has(r)) return false;
-        const rp = cm.role_probs[r] ?? 0;
+        const rp = cm.active_role_probs[r] ?? 0;
         const peAlt = actingLineup?.[r]?.pool.find((p) => p.champion === item.champion);
         return rp >= 0.2 || Boolean(peAlt && peAlt.games >= 2);
       }).sort(
         (a, b) =>
-          (cm.role_probs[b] ?? 0) * (actingOpenRoleProbs[b] ?? 0) -
-          (cm.role_probs[a] ?? 0) * (actingOpenRoleProbs[a] ?? 0)
+          (cm.active_role_probs[b] ?? 0) * (actingOpenRoleProbs[b] ?? 0) -
+          (cm.active_role_probs[a] ?? 0) * (actingOpenRoleProbs[a] ?? 0)
       );
       if (viableAltRoles.length > 0) {
         resolvedRole = viableAltRoles[0];
@@ -1101,7 +1101,7 @@ export function applyCoachPickCompGuard(params: {
     const roleEval = evalRoleScopedRosterFit({
       champion: item.champion,
       targetRole: resolvedRole,
-      roleProbs: cm.role_probs,
+      roleProbs: cm.active_role_probs,
       openRoleProbs: actingOpenRoleProbs,
       lineup: actingLineup,
       patchPresence: cm.patch_presence,
@@ -1112,8 +1112,8 @@ export function applyCoachPickCompGuard(params: {
 
     // Off-role legality gate & Closed-Primary Fringe-Flex Guard
     const primRole = primaryRoleOfChampion(cm);
-    const primProb = cm.role_probs[primRole] ?? 0;
-    const targetProb = cm.role_probs[resolvedRole] ?? 0;
+    const primProb = cm.active_role_probs[primRole] ?? 0;
+    const targetProb = cm.active_role_probs[resolvedRole] ?? 0;
     const primRoleClosed =
       primRole !== resolvedRole &&
       (softLockedRoles.has(primRole) || (actingOpenRoleProbs[primRole] ?? 0) < 0.25);
@@ -1122,7 +1122,7 @@ export function applyCoachPickCompGuard(params: {
       roleEval.games === 0 &&
       (targetProb < 0.38 || primProb - targetProb >= 0.2);
 
-    if ((cm.role_probs[resolvedRole] ?? 0) < 0.15 && roleEval.games < 2) {
+    if ((cm.active_role_probs[resolvedRole] ?? 0) < 0.15 && roleEval.games < 2) {
       hardDelta -= 3.5;
       warn = warn ?? "Off-role — low pro role fit";
     } else if (isUnprovenSecondaryFlex) {
@@ -1699,7 +1699,7 @@ export function computeCrossRoleCompBlueprints(params: {
       const pe = poolMap.get(cm.name);
       // Never suggest a starter's proven 0W-2L+ or <45% WR (3+g) losing trap inside an optional Synergy Upgrade package!
       if (pe && ((pe.games >= 2 && pe.wins === 0) || (pe.games >= 3 && pe.raw_wr < 0.45))) continue;
-      const rp = cm.role_probs[role] ?? 0;
+      const rp = cm.active_role_probs[role] ?? 0;
       const legalRole =
         (pe !== undefined && pe.games >= 2) ||
         (rp >= 0.3 && (cm.patch_presence >= 0.04 || cm.pro_picks >= 35));
@@ -1758,7 +1758,7 @@ export function computeCrossRoleCompBlueprints(params: {
       options.push(
         ...pickBestForRole(
           "jungle",
-          (cm) => cm.damage === "AP" && (cm.role_probs.jungle ?? 0) >= 0.35,
+          (cm) => cm.damage === "AP" && (cm.active_role_probs.jungle ?? 0) >= 0.35,
           () => "AP Jgl (Opt.)",
           1
         )
@@ -1783,7 +1783,7 @@ export function computeCrossRoleCompBlueprints(params: {
       options.push(
         ...pickBestForRole(
           "mid",
-          (cm) => cm.damage === "AD" && (cm.role_probs.mid ?? 0) >= 0.2,
+          (cm) => cm.damage === "AD" && (cm.active_role_probs.mid ?? 0) >= 0.2,
           () => "AD Mid",
           2
         )
@@ -2112,7 +2112,7 @@ export function computeCoordinatedCompPackages(params: {
       const pe = poolMap.get(cm.name);
       // Never suggest a starter's proven 0W-2L+ or <45% WR (3+g) losing trap inside an optional Synergy Upgrade package!
       if (pe && ((pe.games >= 2 && pe.wins === 0) || (pe.games >= 3 && pe.raw_wr < 0.45))) continue;
-      const rp = cm.role_probs[role] ?? 0;
+      const rp = cm.active_role_probs[role] ?? 0;
       const minRp = role === "bot" && cm.damage === "AP" ? 0.16 : role === "jungle" ? 0.35 : 0.3;
       if (rp < minRp && (!pe || pe.games < 2)) continue;
       if ((cm.pro_picks < 15 || (cm.patch_presence < 0.02 && cm.pro_picks < 25)) && (!pe || pe.games < 2)) continue;
@@ -2268,7 +2268,7 @@ export function computeCoordinatedCompPackages(params: {
   // Archetype 2 (2-3 Slot): Cross-Lane AD Mid + AP Bot + Matching CC/Poke Support
   {
     const ex = makeExcludeSet(["mid", "bot", "support"]);
-    const adMid = resolveRole("mid", ex, (cm) => cm.damage === "AD" && (cm.role_probs.mid ?? 0) >= 0.2);
+    const adMid = resolveRole("mid", ex, (cm) => cm.damage === "AD" && (cm.active_role_probs.mid ?? 0) >= 0.2);
     const apBot = resolveRole("bot", ex, (cm) => cm.damage === "AP", (cm) => (cm.waveclear ?? 2) * 0.25);
     const fitSup = resolveRole(
       "support",
@@ -2542,7 +2542,7 @@ export function computeCoordinatedCompPackages(params: {
     const adMid = resolveRole(
       "mid",
       ex,
-      (cm) => cm.damage === "AD" && (cm.role_probs.mid ?? 0) >= 0.2,
+      (cm) => cm.damage === "AD" && (cm.active_role_probs.mid ?? 0) >= 0.2,
       (cm) => (isSejuaniJgl && MELEE_CHAMPS.has(cm.name) ? 0.45 : 0)
     );
     const shredBot = resolveRole(
@@ -2609,7 +2609,7 @@ export function computeCoordinatedCompPackages(params: {
       ex,
       (cm) =>
         isTruePrimaryTank(cm) &&
-        (cm.role_probs.jungle ?? 0) >= 0.65 &&
+        (cm.active_role_probs.jungle ?? 0) >= 0.65 &&
         cm.pro_picks >= 20 &&
         cm.patch_presence >= 0.06 &&
         (cm.name !== "Sejuani" || lockedMelees >= 2 || openRoleCount >= 2),
@@ -3102,7 +3102,7 @@ export function buildOpponentLockInIntel(params: {
   // 1. Global Pro Meta Roles (`>= 8%` share)
   const metaRoles = ROLES.map((r) => ({
     role: r,
-    pct: Math.round(((cm?.role_probs[r] ?? 0) * 100)),
+    pct: Math.round(((cm?.active_role_probs[r] ?? 0) * 100)),
   }))
     .filter((x) => x.pct >= 8)
     .sort((a, b) => b.pct - a.pct);
@@ -3115,7 +3115,7 @@ export function buildOpponentLockInIntel(params: {
     const pl = oppLineup[r];
     const hit = pl?.pool?.find((p) => p.champion === targetChamp);
     if (!pl || !hit || hit.games <= 0) continue;
-    const metaRolePct = Math.round((cm?.role_probs[r] ?? 0) * 100);
+    const metaRolePct = Math.round((cm?.active_role_probs[r] ?? 0) * 100);
     const liveRoleProbPct = Math.round((resolved?.roleDistribution[r] ?? 0) * 100);
     rosterMatches.push({
       role: r,
@@ -3283,9 +3283,9 @@ export function buildOpponentLockInIntel(params: {
     const pcm = model.champions[partner];
     if (!pcm) continue;
     const bestOpenRole = [...ROLES].sort(
-      (a, b) => (pcm.role_probs[b] ?? 0) * (oppOpenRoleProbs[b] ?? 0) - (pcm.role_probs[a] ?? 0) * (oppOpenRoleProbs[a] ?? 0)
+      (a, b) => (pcm.active_role_probs[b] ?? 0) * (oppOpenRoleProbs[b] ?? 0) - (pcm.active_role_probs[a] ?? 0) * (oppOpenRoleProbs[a] ?? 0)
     )[0];
-    const openFit = (pcm.role_probs[bestOpenRole] ?? 0) * (oppOpenRoleProbs[bestOpenRole] ?? 0);
+    const openFit = (pcm.active_role_probs[bestOpenRole] ?? 0) * (oppOpenRoleProbs[bestOpenRole] ?? 0);
     if (openFit < 0.22) continue;
 
     const oppStarter = oppLineup[bestOpenRole];
@@ -3795,7 +3795,7 @@ export function computeRolePriorityAdvisor(params: {
     const enemyBansInRole = enemyBans.filter((b) => {
       const bCm = model.champions[b];
       if (!bCm) return false;
-      return (bCm.role_probs[r] ?? 0) >= 0.35 || starterChampSet.has(b);
+      return (bCm.active_role_probs[r] ?? 0) >= 0.35 || starterChampSet.has(b);
     }).length;
     const isPinchUrgent =
       totalComfort >= 3 &&
@@ -3869,7 +3869,7 @@ export function computeRolePriorityAdvisor(params: {
         if (unavailable.has(s.champion) || usedChamps.has(s.champion)) return false;
         const cm = model.champions[s.champion];
         if (!cm) return false;
-        const rp = cm.role_probs[role] ?? 0;
+        const rp = cm.active_role_probs[role] ?? 0;
         const pe = starterPoolMap.get(s.champion);
         return rp >= 0.28 || Boolean(pe && pe.games >= 3 && pe.raw_wr >= 0.48);
       });
@@ -3881,7 +3881,7 @@ export function computeRolePriorityAdvisor(params: {
           if (unavailable.has(cm.name) || usedChamps.has(cm.name)) return false;
           const pe = starterPoolMap.get(cm.name);
           if (cm.pro_picks < 5 && cm.patch_presence < 0.01 && (pe?.games ?? 0) === 0) return false;
-          const rp = cm.role_probs[role] ?? 0;
+          const rp = cm.active_role_probs[role] ?? 0;
           return rp >= 0.28 || Boolean(pe && pe.games >= 3 && pe.raw_wr >= 0.48);
         })
         .map((cm) => {
@@ -3931,7 +3931,7 @@ export function computeRolePriorityAdvisor(params: {
     const playerGames = pe?.games ?? 0;
     const playerWrPct = pe ? Math.round(pe.raw_wr * 100) : null;
     const blindSafetyPct = Math.round((cm.blind_safety ?? 0.55) * 100);
-    const isFlex = ROLES.filter((r) => (cm.role_probs[r] ?? 0) >= 0.2).length >= 2;
+    const isFlex = ROLES.filter((r) => (cm.active_role_probs[r] ?? 0) >= 0.2).length >= 2;
     const enemyLaneChamp = waitingByRole.get(role) ?? null;
     const enemyRoleStillOpen = (waitingOpenRoleProbs[role] ?? 0) >= 0.35;
     const isTopCoachCall = Boolean(
@@ -4105,7 +4105,7 @@ export function computeRolePriorityAdvisor(params: {
           if (unavailable.has(wCm.name) || wCm.name === champ) continue;
           const wHit = wPool.get(wCm.name);
           if (wCm.pro_picks < 5 && wCm.patch_presence < 0.01 && !wHit) continue;
-          if ((wCm.role_probs[wr] ?? 0) < 0.32 && !(wHit && wHit.games >= 3)) continue;
+          if ((wCm.active_role_probs[wr] ?? 0) < 0.32 && !(wHit && wHit.games >= 3)) continue;
           if (wCm.patch_presence < 0.06 && !(wHit && wHit.games >= 2)) continue;
           const ctrLift = model.counter_lifts?.[`${champ}|${wCm.name}`] ?? 0;
           let synLift = 0;
@@ -4162,7 +4162,7 @@ export function computeRolePriorityAdvisor(params: {
         for (const oCm of Object.values(model.champions)) {
           if (unavailable.has(oCm.name) || oCm.name === champ) continue;
           const oHit = oPool.get(oCm.name);
-          if ((oCm.role_probs[or] ?? 0) < 0.3 && !(oHit && oHit.games >= 3)) continue;
+          if ((oCm.active_role_probs[or] ?? 0) < 0.3 && !(oHit && oHit.games >= 3)) continue;
           if (oCm.patch_presence < 0.05 && !(oHit && oHit.games >= 2)) continue;
           const inc = evaluateIncrementalPickSynergy({
             candidate: oCm.name,

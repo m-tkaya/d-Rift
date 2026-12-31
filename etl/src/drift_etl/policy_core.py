@@ -112,6 +112,8 @@ POLICY_WEIGHTS: dict[str, float] = {
     "team_half_life_days": 85.0,
     "meta_window_games": 80.0,
     "meta_half_life_games": 20.0,
+    "role_half_life_days": 45.0,
+    "role_career_kappa": 8.0,
     "policy_temperature": 1.0,
     # V4.1 Pick fallback defaults (overwritten by causal FISTA Softmax L2 fit)
     "pick_role_log_w": 1.25,

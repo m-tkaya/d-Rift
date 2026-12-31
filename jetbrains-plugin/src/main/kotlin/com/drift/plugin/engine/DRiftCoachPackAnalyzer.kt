@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
  *  8. 1-3-1 sidelane dueling anchor vs enemy split-pushers (`sidelane`)
  *  9. Comp archetype cohesion & counter-archetype fit (`front_to_back`, `dive`, `poke_siege`, etc.)
  * 10. Blind-pick safety & pro sample reliability (`blind_safety`, `pro_picks`, `patch_presence`)
- * 11. Multi-role flex ambiguity (`role_probs` spread)
+ * 11. Multi-role flex ambiguity (`active_role_probs` spread)
  * 12. Starter player comfort, Empirical Bayes WR, lane GD@14 & hot streak
  * 13. Team organizational draft DNA (`team_habits.all_picks` & `p1_picks`)
  * 14. Direct lane matchup (`lane_counters`), full-comp counters (`counter_lifts`) & ally synergies (`synergy_lifts`)
@@ -519,7 +519,8 @@ object DRiftCoachPackAnalyzer {
             for ((name, el) in champsObj.entrySet()) {
                 if (!el.isJsonObject) continue
                 val co = el.asJsonObject
-                val rpObj = co.getAsJsonObject("role_probs")
+                // Role checks read this season's shares; `role_probs` is the learned policy's own table.
+                val rpObj = co.getAsJsonObject("active_role_probs") ?: co.getAsJsonObject("role_probs")
                 val rp = mutableMapOf<String, Double>()
                 if (rpObj != null) {
                     for (r in ROLES) {

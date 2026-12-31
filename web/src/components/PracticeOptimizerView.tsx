@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ChampAvatar } from "./ChampAvatar";
 import { LeagueVulnerabilityRadar } from "./LeagueVulnerabilityRadar";
 import { Pp } from "./Term";
+import type { RosterSeason } from "@/lib/roster/season-roster";
 import type {
   Bo5PoolErosionReport,
   ScrimPrescriptionReport,
@@ -30,6 +31,7 @@ interface PracticeOptimizerViewProps {
   format: SeriesFormat;
   ourTeam: TeamDossier;
   oppTeam: TeamDossier;
+  rosterSeason: RosterSeason;
   scrimPrescription: ScrimPrescriptionReport;
   monteCarloErosion: Bo5PoolErosionReport;
   seriesBlueprint: SeriesFullBlueprintReport;
@@ -61,6 +63,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
   format,
   ourTeam,
   oppTeam,
+  rosterSeason,
   scrimPrescription,
   monteCarloErosion,
   seriesBlueprint,
@@ -355,6 +358,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
           teamsIndex={teamsIndex}
           ourTeamId={ourTeam.team_id}
           oppTeamId={oppTeam.team_id}
+          season={rosterSeason}
           model={model}
           locale={locale}
           onSelectOpponentAndPlan={onSelectOpponentAndPlan}

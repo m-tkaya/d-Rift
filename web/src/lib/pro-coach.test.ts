@@ -1199,7 +1199,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
     expect(lyonSim.aiPicks.slice(0, 2)).not.toEqual(gengSim.aiPicks.slice(0, 2));
     // Target BOT sparring scenario must target our BOT pool aggressively (bans or steals >= 3 BOT champs)
     const botTargetedCount = [...lyonTargetBot.aiBans, ...lyonTargetBot.aiPicks].filter(
-      (ch) => (model.champions[ch]?.role_probs.bot ?? 0) >= 0.3
+      (ch) => (model.champions[ch]?.active_role_probs.bot ?? 0) >= 0.3
     ).length;
     expect(botTargetedCount).toBeGreaterThanOrEqual(4);
   });
@@ -1264,7 +1264,7 @@ describe("d-Rift V6.2 Pro-Coach Touches (Scrim Intel, Flex Override, 1v1 Lane & 
       limit: 6,
     });
     expect(pinchBot[0].focusNote).toBeTruthy();
-    expect((model.champions[pinchBot[0].champion]?.role_probs.bot ?? 0) >= 0.25 || lyon.active_lineup.bot.pool.some((p) => p.champion === pinchBot[0].champion)).toBe(true);
+    expect((model.champions[pinchBot[0].champion]?.active_role_probs.bot ?? 0) >= 0.25 || lyon.active_lineup.bot.pool.some((p) => p.champion === pinchBot[0].champion)).toBe(true);
     expect(pinchBot[0].ownComfortWarning).toBeUndefined();
     expect(getCoachFocusLabel("pinch_bot", "en")).toBe("Pinch ADC");
 
@@ -1832,26 +1832,26 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     const g2 = loadByName("G2 Esports");
     const t1 = loadByName("T1");
 
-    // Genuine 1-player off-role pocket (FLY Gryffinn Shen JGL 4g, Top 0g) -> must be pocket_offrole & jungle-only counters!
-    const fly = loadByName("FlyQuest");
-    const flyRes = resolveTeamRolesAndFlex(["Shen"], model, fly, fly.active_lineup, "en");
+    // Genuine 1-player off-role pocket (RED Kalunga fNb Smolder TOP 2g, Bot 0g) -> must be pocket_offrole & top-only counters!
+    const red = loadByName("RED Kalunga");
+    const redRes = resolveTeamRolesAndFlex(["Smolder"], model, red, red.active_lineup, "en");
     const t1Open = resolveTeamRolesAndFlex([], model, t1, t1.active_lineup, "en").openRoleProbs;
-    const flyIntel = buildOpponentLockInIntel({
-      oppTeam: fly,
-      oppLineup: fly.active_lineup,
+    const redIntel = buildOpponentLockInIntel({
+      oppTeam: red,
+      oppLineup: red.active_lineup,
       ourTeam: t1,
       ourLineup: t1.active_lineup,
-      oppPicks: ["Shen"],
-      oppResolved: flyRes.resolvedPicks,
+      oppPicks: ["Smolder"],
+      oppResolved: redRes.resolvedPicks,
       ourOpenRoleProbs: t1Open,
-      oppOpenRoleProbs: flyRes.openRoleProbs,
-      unavailable: new Set(["Shen"]),
+      oppOpenRoleProbs: redRes.openRoleProbs,
+      unavailable: new Set(["Smolder"]),
       model,
       locale: "en",
     })!;
-    expect(flyIntel.verdict).toBe("pocket_offrole");
-    expect(flyIntel.primaryRole).toBe("jungle");
-    expect(flyIntel.bestCounters.every((c) => c.role === "jungle")).toBe(true);
+    expect(redIntel.verdict).toBe("pocket_offrole");
+    expect(redIntel.primaryRole).toBe("top");
+    expect(redIntel.bestCounters.every((c) => c.role === "top")).toBe(true);
 
     // Untruncated pools: DK Maokai (BeryL 3g SUP + Lucid 1g JGL) & MKOI Varus (Myrwn 3g TOP + Supa 1g BOT)
     // are genuine 2-player true_roster_flex with primaryRole on the dominant pocket lane!
@@ -2884,8 +2884,9 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     });
     expect(fiveOffRoleWin.clockOwner).toBe("opp");
 
+    // Rumble replaces Jayce: Jayce bot is a real (1.6%) 2026 pro role, so it no longer tests the off-role bot cap.
     const flexAudit = computeFiveAxisCompAudit({
-      ourPicks: ["Jayce", "Pantheon", "Aurora", "Gragas", "Neeko"],
+      ourPicks: ["Rumble", "Pantheon", "Aurora", "Gragas", "Neeko"],
       oppPicks: oppStd,
       ourTeam: c9,
       oppTeam: lyon,
@@ -3216,7 +3217,7 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
           (ch) =>
             ch.name !== comfortChamp &&
             !["Yone", "Ambessa", "Aurora", "Vi", "Varus", "Rell"].includes(ch.name) &&
-            (ch.role_probs.mid ?? 0) >= 0.35 &&
+            (ch.active_role_probs.mid ?? 0) >= 0.35 &&
             !Object.values(c9.active_lineup).some((pl) => pl.pool.some((p) => p.champion === ch.name))
         )
         .sort((a, b) => b.patch_presence - a.patch_presence)[0]?.name ?? "Hwei";
@@ -6051,7 +6052,7 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
 
     // 6. Fearless Class Starvation (`Class Choke`): burn all meta Engage Supports except 1 -> surfaces Class Choke!
     const allMetaEngageSups = Object.values(model.champions)
-      .filter((cm) => (cm.role_probs.support ?? 0) >= 0.45 && cm.engage >= 2 && cm.patch_presence >= 0.08)
+      .filter((cm) => (cm.active_role_probs.support ?? 0) >= 0.45 && cm.engage >= 2 && cm.patch_presence >= 0.08)
       .sort((a, b) => b.patch_presence - a.patch_presence);
     const survivorEngSup = allMetaEngageSups.find(
       (cm) =>
@@ -6137,7 +6138,7 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       role: "top",
     });
     const koiWinningComfort = koi.active_lineup.top.pool.filter(
-      (p) => p.games >= 3 && p.raw_wr >= 0.45 && (model.champions[p.champion]?.role_probs.top ?? 0) >= 0.15
+      (p) => p.games >= 3 && p.raw_wr >= 0.45 && (model.champions[p.champion]?.active_role_probs.top ?? 0) >= 0.15
     );
     if (koiWinningComfort.length >= 3) {
       expect(koiPinch.simulatedBans.every((b) => b.games >= 3)).toBe(true);
@@ -6888,11 +6889,12 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       fsMod.readFileSync(pathMod.join(dataDir, "teams_index.json"), "utf-8")
     );
 
-    // 1. 44-team League Vulnerability Radar covers every team cleanly with valid benchmark rank
+    // 1. With the archive on, the radar covers all 44 teams cleanly with a valid benchmark rank
     const allRadar = buildLeagueVulnerabilityRadar({
       teamsIndex,
       ourTeamId: c9.team_id,
       regionFilter: "ALL",
+      includeArchive: true,
     });
     expect(allRadar.totalTeams).toBe(teamsIndex.teams.length);
     expect(allRadar.totalStarters).toBe(teamsIndex.teams.length * 5);
@@ -6904,6 +6906,7 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       teamsIndex,
       ourTeamId: c9.team_id,
       regionFilter: c9Region,
+      includeArchive: true,
     });
     expect(lcsRadar.totalTeams).toBeLessThan(allRadar.totalTeams);
     expect(lcsRadar.totalStarters).toBe(lcsRadar.totalTeams * 5);

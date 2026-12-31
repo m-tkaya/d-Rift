@@ -1120,13 +1120,7 @@ export function DRiftApp({
     [ensureFilmLoaded, fetchTeamIfNeeded, teamsIndex.teams]
   );
 
-  const handleInspectEvidence = useCallback(
-    (sel: EvidenceSelection) => {
-      setEvidenceSelection(sel);
-      void ensureFilmLoaded();
-    },
-    [ensureFilmLoaded]
-  );
+  const handleInspectEvidence = useCallback((sel: EvidenceSelection) => setEvidenceSelection(sel), []);
 
   const allTeamIds = useMemo(
     () => teamsIndex.teams.map((tm) => tm.team_id),
@@ -3404,6 +3398,7 @@ export function DRiftApp({
 
             {workspace === "scouting" && (
               <ScoutingWorkspace
+                rosterSeason={effectiveRosterSeason}
                 teamsIndex={seasonTeamsIndex}
                 ourSeasonLineup={ourSeasonLineup}
                 oppSeasonLineup={oppSeasonLineup}
@@ -3460,6 +3455,7 @@ export function DRiftApp({
 
             {(workspace === "bo3" || workspace === "plan" || workspace === "practice") && (
               <Bo5SeriesPlanner
+                rosterSeason={effectiveRosterSeason}
                 format={liveSeriesFormat === "bo3" ? "bo3" : "bo5"}
                 matchFormat={liveSeriesFormat}
                 onSwitchFormat={(nextFmt) => handleChangeLiveSeriesFormat(nextFmt)}
@@ -3754,8 +3750,6 @@ export function DRiftApp({
         locale={locale}
         onClose={() => setEvidenceSelection(null)}
         onOpenFilmRoom={handleOpenFilmRoom}
-        filmMode={filmMode}
-        filmMatches={filmMatches}
       />
 
       <ChampionFilmRoomModal

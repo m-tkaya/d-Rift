@@ -18,9 +18,9 @@ export const DICTIONARY = {
     nav_methodology: "Backtest & Proof",
     nav_demo_btn: "Demo",
     prep_value_tagline:
-      "60-second Fearless Bo5 prep: opponent brief, series plan, and a live draft assistant predicting 57.98% of pro moves — backed by 1,697 official GRID matches.",
+      "60-second Fearless Bo5 prep: opponent brief, series plan, and a live draft assistant predicting 58.57% of pro moves — backed by 1,697 official GRID matches.",
     prep_gameplan_title: "60-Second Game Plan",
-    prep_gameplan_sub: "5 verified calls computed directly from official GRID match telemetry — click any evidence chip for receipts.",
+    prep_gameplan_sub: "5 verified calls computed directly from official GRID match telemetry — click any evidence chip for its breakdown.",
     prep_cta_plan: "Plan Bo5 Series",
     prep_cta_draft: "Start Live Draft",
     prep_cta_copy: "Copy Brief",
@@ -31,7 +31,7 @@ export const DICTIONARY = {
     prep_deep_tools_title: "Quick Launch & Recent Official Pro Drafts",
     draft_pregame_est_label: "Pre-game est. (Elo + side)",
     draft_enemy_next_title: "Enemy Next Move",
-    draft_enemy_next_proof_note: "57.98% Top-5 on 2026 pro moves",
+    draft_enemy_next_proof_note: "58.57% Top-5 on 2026 pro moves",
     draft_fearless_pressure_title: "Fearless Pressure",
     draft_model_details_toggle: "Model factor details",
     draft_deep_intel_accordion: "Deep Tactical Intel",
@@ -166,8 +166,9 @@ export const DICTIONARY = {
     excess_vs_meta: "excess vs meta",
     grade_strong: "Strong Evidence",
     grade_moderate: "Moderate Evidence",
+    grade_suggestive: "Suggestive",
     grade_low_sample: "Low Sample",
-    click_for_receipts: "Click for match receipts",
+    click_for_evidence: "Click for the evidence breakdown",
     // Roster & Subs
     active_roster_heading: "Active Starting 5 & Fearless Runway",
     active_subs_heading: "Active Split Substitutes",
@@ -195,12 +196,12 @@ export const DICTIONARY = {
     closing_turn: "Phase-2 / SP5 Closing",
     side_order_matrix_heading: "2026 First Selection Matrix (Side × Pick Order)",
     series_progression_heading: "Bo3/Bo5 Series Game Progression",
-    recent_series_heading: "Recent Official Series",
+    event_record_heading: "Record by Tournament",
     // Comps & Duos
     archetype_dist_heading: "Composition Archetype Win Rates",
     mid_jungle_duos: "Mid + Jungle 2v2 Cores",
     bot_support_duos: "Bot + Support 2v2 Cores",
-    signature_comps_heading: "Recent 5-Champion Stage Drafts",
+    archetype_profile_heading: "Record by Draft Archetype",
     // Rift Macro Telestrator (2026 Season 16 Timers!)
     rift_macro_heading: "Summoner's Rift Telestrator (0–14m · Season 16)",
     season16_timer_strip: "Season 16 Timers · 0:55 Camps · 2:55 Scuttle · 5:00 Drake · 8:00 Voidgrubs · 15:00 Herald · 20:00 Baron · Permanent Plates (11–15m decay)",
@@ -291,8 +292,8 @@ export const DICTIONARY = {
     timer_off: "30s Clock",
     load_game_short: "Game ",
     // Evidence Drawer & Methodology Modal
-    evidence_drawer_title: "Match Evidence Receipts",
-    evidence_empty: "No individual match receipts recorded for this slice.",
+    evidence_drawer_title: "Evidence Breakdown",
+    evidence_empty: "No split shown: one part holds only 1-2 games, so it would point to single matches.",
     close_drawer: "Close",
     validation_heading: "2026 Walk-Forward Holdout Backtest & Model Truth",
     zero_leakage_note:
