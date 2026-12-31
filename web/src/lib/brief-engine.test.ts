@@ -868,4 +868,56 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(fluxoBan.evidence.label).not.toMatch(/Low sample \(30 games\)/i);
     expect(fluxoBan.evidence.grade).not.toBe("low_sample");
   }, 45_000);
+
+  it("F2-06 Self-Scout Perspective Gate: 0 'your' leaks in Bo1 (44/44 teams) & 0 'Opp' / inverted floor-grammar leaks in Bo3/Bo5 (1,892 pairs)", () => {
+    const allTeams: TeamDossier[] = teamsIndex.teams.map((card) =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${card.team_id}.json`), "utf-8"))
+    );
+    let bo1PronounLeaks = 0;
+    let bo5OppPerspectiveLeaks = 0;
+    let invertedFloorGrammar = 0;
+
+    for (const tm of allTeams) {
+      const oppRef = tm.team_id === lyon.team_id ? c9 : lyon;
+      // Bo1 self-scout (oppRef scouting tm)
+      const bo1Self = buildOpponentBrief({
+        ourTeam: oppRef,
+        oppTeam: tm,
+        teamsIndex,
+        model,
+        locale: "en",
+        perspective: "self_scout",
+        matchFormat: "bo1",
+      });
+      for (const item of bo1Self) {
+        if (/\byour\b|\byou\b/i.test(`${item.headline} ${item.detail}`)) {
+          bo1PronounLeaks++;
+        }
+      }
+    }
+
+    for (const our of allTeams) {
+      for (const opp of allTeams) {
+        if (our.team_id === opp.team_id) continue;
+        const bo5Self = buildOpponentBrief({
+          ourTeam: opp,
+          oppTeam: our,
+          teamsIndex,
+          model,
+          locale: "en",
+          perspective: "self_scout",
+          matchFormat: "bo5",
+        });
+        for (const item of bo5Self) {
+          const txt = `${item.headline} ${item.detail}`;
+          if (/\bOpp\b/.test(txt)) bo5OppPerspectiveLeaks++;
+          if (/\d+(?:\.\d+)?%\s+[A-Z][^,.)]*['’]s\s+floor/i.test(txt)) invertedFloorGrammar++;
+        }
+      }
+    }
+
+    expect(bo1PronounLeaks).toBe(0);
+    expect(bo5OppPerspectiveLeaks).toBe(0);
+    expect(invertedFloorGrammar).toBe(0);
+  }, 45_000);
 });

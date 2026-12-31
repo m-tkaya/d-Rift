@@ -23,6 +23,8 @@ interface RiftMacroMapProps {
   overridePrimaryGank?: "top" | "mid" | "bot" | null;
   draftShiftNote?: string;
   compact?: boolean;
+  /** Hides the verbose inline zone-detail box when the parent panel already renders its own objective telemetry strip (e.g. PrepBrief above-the-fold). */
+  hideZoneCard?: boolean;
   season?: 15 | 16;
   locale: Locale;
 }
@@ -47,6 +49,7 @@ export function RiftMacroMap({
   overridePrimaryGank,
   draftShiftNote,
   compact = false,
+  hideZoneCard = false,
   season = 16,
   locale,
 }: RiftMacroMapProps) {
@@ -790,34 +793,36 @@ export function RiftMacroMap({
       </div>
 
       {/* Zone Telemetry Readout */}
-      <div className="luxury-card rounded-lg px-3.5 py-2.5 text-[12px]">
-        <div className="mb-2 flex flex-wrap items-center gap-1 border-b border-white/[0.06] pb-1.5 font-mono text-[10px]">
-          {(
-            [
-              ["overview", "All Map"],
-              ["grubs", `${grubsTimerLabel} Grubs`],
-              ["dragon", "Dragon"],
-              ["top", roleLabel("top", locale)],
-              ["mid", roleLabel("mid", locale)],
-              ["bot", roleLabel("bot", locale)],
-            ] as const
-          ).map(([zId, zLabel]) => (
-            <button
-              key={zId}
-              type="button"
-              onClick={() => setActiveZone(zId)}
-              className={`rounded px-1.5 py-0.5 uppercase transition-colors cursor-pointer ${
-                activeZone === zId
-                  ? "bg-[#D9B36C]/18 font-semibold text-[#F0D59B]"
-                  : "text-[#8E8E99] hover:text-[#F6F5F1]"
-              }`}
-            >
-              {zLabel}
-            </button>
-          ))}
+      {!hideZoneCard && (
+        <div className="luxury-card rounded-lg px-3.5 py-2.5 text-[12px]">
+          <div className="mb-2 flex flex-wrap items-center gap-1 border-b border-white/[0.06] pb-1.5 font-mono text-[10px]">
+            {(
+              [
+                ["overview", "All Map"],
+                ["grubs", `${grubsTimerLabel} Grubs`],
+                ["dragon", "Dragon"],
+                ["top", roleLabel("top", locale)],
+                ["mid", roleLabel("mid", locale)],
+                ["bot", roleLabel("bot", locale)],
+              ] as const
+            ).map(([zId, zLabel]) => (
+              <button
+                key={zId}
+                type="button"
+                onClick={() => setActiveZone(zId)}
+                className={`rounded px-1.5 py-0.5 uppercase transition-colors cursor-pointer ${
+                  activeZone === zId
+                    ? "bg-[#D9B36C]/18 font-semibold text-[#F0D59B]"
+                    : "text-[#8E8E99] hover:text-[#F6F5F1]"
+                }`}
+              >
+                {zLabel}
+              </button>
+            ))}
+          </div>
+          {renderZoneDetail()}
         </div>
-        {renderZoneDetail()}
-      </div>
+      )}
 
       {/* Season Legend */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[10px] text-[#8E8E99] tabular-nums">

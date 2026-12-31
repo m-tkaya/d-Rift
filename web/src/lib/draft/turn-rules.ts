@@ -1,41 +1,17 @@
-import type {
-  Bo5GamePlan,
-  ChampionModelEntry,
-  CompactTreeNode,
-  DraftModelBundle,
-  DraftTurnSlot,
-  Empirical2026FirstSelection,
-  FearlessBurnRecord,
-  LaneCounter,
-  Locale,
-  MapSide,
-  PlayerProfile,
-  Role,
-  SeriesFormat,
-  ShowcaseGame,
-  SynergyPair,
-  TeamDossier,
-} from "../types";
-import { possessive, roleLabel } from "../i18n";
-import {
-  analyzeCompStructure,
-  BALL_DELIVERY_PARTNERS,
-  ENGAGE_TANK_SUPS,
-  evaluateBotSupDuo,
-  evaluateCompSynergySide,
-  evaluateIncrementalPickSynergy,
-  HIGH_ECON_CARRIES,
-  HYPER_CARRY_BOTS,
-  isLegalProRole,
-  isTrueCarryThreat,
-  isTruePrimaryTank,
-  KNOCKUP_ENABLERS,
-  LUCIAN_ENABLERS,
-  MELEE_CHAMPS,
-  PASSIVE_ENCHANTERS,
-  PEEL_WARDEN_SUPS,
-} from "../comp-synergy";
 import { CANONICAL_DD_KEY_BY_LOWER } from "../champion-dd-keys";
+import { possessive,roleLabel } from "../i18n";
+import type {
+DraftModelBundle,
+DraftTurnSlot,
+FearlessBurnRecord,
+LaneCounter,
+Locale,
+MapSide,
+PlayerProfile,
+Role,
+SynergyPair,
+TeamDossier
+} from "../types";
 
 export const ROLES: Role[] = ["top", "jungle", "mid", "bot", "support"];
 
@@ -897,5 +873,62 @@ export function getChampionLoadingUrl(champName: string, ddKey?: string): string
 
 export function getSummonersRiftMapUrl(): string {
   return `/api/art?kind=map&v=${DDRAGON_VERSION}`;
+}
+
+export const HIGH_MOBILITY_THREATS_WEB = new Set([
+  "Ahri", "Akali", "Ambessa", "Aurora", "Camille", "Ezreal", "Irelia",
+  "K'Sante", "Kai'Sa", "Kalista", "Kindred", "LeBlanc", "Lee Sin",
+  "Lucian", "Sylas", "Viego", "Yone", "Zeri",
+]);
+
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const aiLookupsCache = new WeakMap<
+  DraftModelBundle,
+  {
+    synLookup: Map<string, SynergyPair>;
+    ctrLookup: Map<string, LaneCounter>;
+    allChamps: Array<DraftModelBundle["champions"][string]>;
+    champNames: string[];
+  }
+>();
+
+export function getCachedAiLookups(model: DraftModelBundle) {
+  const cached = aiLookupsCache.get(model);
+  if (cached) return cached;
+  const synLookup = new Map<string, SynergyPair>();
+  for (const sp of model.synergy_pairs) {
+    synLookup.set(`${sp.a}|${sp.b}`, sp);
+    synLookup.set(`${sp.b}|${sp.a}`, sp);
+  }
+  const ctrLookup = new Map<string, LaneCounter>();
+  for (const lc of model.lane_counters) {
+    ctrLookup.set(`${lc.role}|${lc.champ}|${lc.vs}`, lc);
+    // Bidirectional counter index: penalizes AI/Minimax from walking blindly into known hard counters!
+    const revKey = `${lc.role}|${lc.vs}|${lc.champ}`;
+    if (!ctrLookup.has(revKey)) {
+      ctrLookup.set(revKey, {
+        role: lc.role,
+        champ: lc.vs,
+        vs: lc.champ,
+        games: lc.games,
+        elo_edge: -lc.elo_edge,
+        avg_gd14: lc.avg_gd14 !== null ? -lc.avg_gd14 : null,
+      });
+    }
+  }
+  const champNames = Object.keys(model.champions);
+  const allChamps = champNames.map((n) => model.champions[n]);
+  const entry = { synLookup, ctrLookup, allChamps, champNames };
+  aiLookupsCache.set(model, entry);
+  return entry;
 }
 

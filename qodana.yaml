@@ -4,6 +4,8 @@ failThreshold: 0
 bootstrap: pip install --no-cache-dir --break-system-packages -q "numpy<2" zstandard
 profile:
   name: qodana.starter
+include:
+  - name: PyTypeHintsInspection
 exclude:
   - name: PyShadowingNamesInspection
   - name: PyClassHasNoInitInspection

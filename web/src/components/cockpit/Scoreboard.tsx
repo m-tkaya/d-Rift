@@ -960,8 +960,8 @@ export const Scoreboard = memo(function Scoreboard({
         </div>
       </div>
 
-      {/* Row 1b: Quiet Ghost Tactical Utility Toolbar (keeps visual focus on Active Slot, #1 Call & Grid) */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#EEF0F4] pt-1.5">
+      {/* Row 1b: Quiet Ghost Tactical Utility Toolbar (fixed min-height prevents Turn 0->1 +3.5px shift — F2-17) */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 min-h-[34px] border-t border-[#EEF0F4] pt-1.5">
         <div className="flex items-center gap-1 flex-wrap">
           <button
             type="button"
@@ -1312,20 +1312,24 @@ export const Scoreboard = memo(function Scoreboard({
           )}
         </div>
 
-        {/* Signal 2: Live Fearless Pressure */}
-        <div className="lg:col-span-6 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] px-2.5 py-1">
+        {/* Signal 2: Live Fearless Pressure (Bo3/Bo5) or Single-Game Pool Depth (Bo1 — F2-17) */}
+        <div className="lg:col-span-6 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] px-2 sm:px-2.5 py-1 min-w-0">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0F172A]">
             <Flame className="h-3 w-3 text-[#D97706]" />
-            <Term id="fearless" locale={locale}>
-              <span>{t(locale, "draft_fearless_pressure_title")}</span>
-            </Term>
+            {seriesFormat === "bo1" ? (
+              <span>Pool Depth</span>
+            ) : (
+              <Term id="fearless" locale={locale}>
+                <span>{t(locale, "draft_fearless_pressure_title")}</span>
+              </Term>
+            )}
             <span className="hidden xl:inline text-[10px] font-normal text-[#64748B]">
               (<strong className="text-[#1D4ED8]">{getTeamTag(ourTeam.team_name)}</strong>/
               <strong className="text-[#DC2626]">{getTeamTag(oppTeam.team_name)}</strong>)
             </span>
           </div>
 
-          <div className="grid grid-cols-5 gap-1 tabular-nums flex-1 max-w-[330px]">
+          <div className="grid grid-cols-5 gap-0.5 sm:gap-1 tabular-nums flex-1 min-w-0 w-full sm:w-auto sm:max-w-[330px]">
             {ourPressure.map((ours, idx) => {
               const opps = oppPressure[idx];
               const oppTight = opps.status === "critical";
@@ -1334,7 +1338,7 @@ export const Scoreboard = memo(function Scoreboard({
                 <div
                   key={ours.role}
                   title={`${roleLabel(ours.role, locale)} — ${ours.playerName}: ${ours.remainingComfort}/${ours.totalComfort} · ${opps.playerName}: ${opps.remainingComfort}/${opps.totalComfort}`}
-                  className={`rounded-md border px-1 py-0.5 text-center ${
+                  className={`min-w-0 rounded-md border px-0.5 sm:px-1 py-0.5 text-center ${
                     oppTight
                       ? "border-[#A7F3D0] bg-[#ECFDF5]"
                       : ourTight
@@ -1342,10 +1346,10 @@ export const Scoreboard = memo(function Scoreboard({
                         : "border-[#E2E5EC] bg-white"
                   }`}
                 >
-                  <div className="text-[8.5px] font-bold uppercase text-[#64748B] leading-none">
+                  <div className="text-[8px] sm:text-[8.5px] font-bold uppercase text-[#64748B] leading-none truncate">
                     {roleLabel(ours.role, locale)}
                   </div>
-                  <div className="font-mono text-[10.5px] font-extrabold leading-tight whitespace-nowrap">
+                  <div className="font-mono text-[9.5px] sm:text-[10.5px] font-extrabold leading-tight whitespace-nowrap">
                     <span
                       className={
                         ourTight
@@ -1357,7 +1361,7 @@ export const Scoreboard = memo(function Scoreboard({
                     >
                       {ours.remainingComfort}
                     </span>
-                    <span className="mx-0.5 sm:mx-1 font-sans text-[8.5px] sm:text-[9.5px] font-semibold text-[#94A3B8]">
+                    <span className="mx-0.5 sm:mx-1 font-sans text-[8px] sm:text-[9.5px] font-semibold text-[#94A3B8]">
                       vs
                     </span>
                     <span

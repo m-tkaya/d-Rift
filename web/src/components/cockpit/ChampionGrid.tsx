@@ -472,7 +472,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             })
             .filter((x): x is NonNullable<typeof x> => x !== null)
             .sort((a, b) => b.games - a.games)[0];
-          const isProvenComfort = !isUnavail && Boolean(comfortMatch && comfortMatch.wr >= 0.5);
+          const isProvenComfort = !isUnavail && Boolean(comfortMatch && comfortMatch.wr >= 0.45);
           const isLowWrTrap = !isUnavail && Boolean(comfortMatch && comfortMatch.wr < 0.45);
           const presencePct = Math.round((cm.patch_presence ?? 0) * 100);
           const tipText = [

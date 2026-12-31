@@ -1,89 +1,54 @@
-import type { CoachNote } from "../coach-notes";
 import {
-  AA_BUFF_ENCHANTERS,
-  ALLIN_CC_BOTS,
-  AOE_WOMBO_PAYOFFS,
-  assignBestRoleMap,
-  BALL_DELIVERY_PARTNERS,
-  CASTER_POKE_BOTS,
-  ENGAGE_TANK_SUPS,
-  evaluateBotSupDuo,
-  evaluateCompSynergySide,
-  evaluateIncrementalPickSynergy,
-  FARM_FRAGILE_JUNGLERS,
-  HARD_CC_ENGAGE_SUPS,
-  HIGH_ECON_CARRIES,
-  HYPER_CARRY_BOTS,
-  isLegalProRole,
-  isTrueCarryThreat,
-  isTruePrimaryTank,
-  KNOCKUP_ENABLERS,
-  MELEE_CHAMPS,
-  OBJECTIVE_BURN_DPS,
-  OBJECTIVE_ZONE_CONTROLLERS,
-  PASSIVE_ENCHANTERS,
-  PEEL_WARDEN_SUPS,
-  POKE_PUSH_SUPS,
-  PRIMARY_INITIATORS,
-  type CompSynergyComparison,
-  type CompSynergySideSummary,
+ENGAGE_TANK_SUPS,
+evaluateBotSupDuo,
+evaluateCompSynergySide,
+isTrueCarryThreat,
+isTruePrimaryTank,
+MELEE_CHAMPS
 } from "../comp-synergy";
 import type {
-  CoachGuardedSuggestion,
-  DraftEdgeBreakdown,
-  DynamicBo5ReachProbs,
-  ResolvedPickRole,
-  ScrimPrescriptionReport,
+DraftEdgeBreakdown
 } from "../draft-engine";
 import {
-  applyCoachBanDisplayGuard,
-  build20TurnSchedule,
-  buildTeamProtectBanRiskMap,
-  compute2026RoFsMinimaxCore,
-  computeEloDeconfoundedDraftEdge,
-  computeSeriesOutcomeProbs,
-  detectJungleSideSplitParadox,
-  enrichSuggestionsWithTwoPlyExpectimax,
-  evalRoleScopedRosterFit,
-  PRO_KNOWN_FLEX_ROLES,
-  recommendSlotActions,
-  resolveTeamRolesAndFlex,
-  ROLES,
-  simulateBo5PoolErosion,
-  type ActionSuggestion,
-  type SeriesOutcomeProbs,
+applyCoachBanDisplayGuard,
+build20TurnSchedule,
+buildTeamProtectBanRiskMap,
+compute2026RoFsMinimaxCore,
+computeEloDeconfoundedDraftEdge,
+computeSeriesOutcomeProbs,
+recommendSlotActions,
+resolveTeamRolesAndFlex,
+ROLES,
+simulateBo5PoolErosion,
+type SeriesOutcomeProbs
 } from "../draft-engine";
-import { possessive, roleLabel } from "../i18n";
-import { compactSearch, damerauLevenshtein, getChampionAliases } from "../search-engine";
+import { possessive,roleLabel } from "../i18n";
 import type {
-  Bo5GamePlan,
-  ChampionModelEntry,
-  DraftModelBundle,
-  DraftTurnSlot,
-  FearlessBurnRecord,
-  Locale,
-  MapSide,
-  PlayerDirectoryEntry,
-  PlayerProfile,
-  Role,
-  SeriesFormat,
-  TeamDossier,
-  TeamsIndexBundle,
-  ValidationReportBundle,
+Bo5GamePlan,
+ChampionModelEntry,
+DraftModelBundle,
+DraftTurnSlot,
+FearlessBurnRecord,
+Locale,
+MapSide,
+PlayerDirectoryEntry,
+PlayerProfile,
+Role,
+SeriesFormat,
+TeamDossier,
+TeamsIndexBundle
 } from "../types";
 
 import {
-  classifySideIdentity,
-  computeCompWinCondition,
-  computeFiveAxisCompAudit,
-  summarizeCompMetrics,
-  type CompIdentityKey,
-  type CompWinConditionRead,
-  type FiveAxisCompAudit,
-  type TeamCompIdentity,
+classifySideIdentity,
+computeCompWinCondition,
+computeFiveAxisCompAudit,
+summarizeCompMetrics,
+type CompIdentityKey,
+type FiveAxisCompAudit,
+type TeamCompIdentity
 } from "./scrim-optimizer";
-import { emptyPlayerFallback } from "./pool-overrides";
-import { resolveBo5GameSelection, shortTeamLabel } from "./stage-export";
+import { emptyPlayerFallback,primaryRoleOfChampion,resolveBo5GameSelection } from "./shared";
 
 // ============================================================================
 // 4. 2026 RIGHT OF FIRST SELECTION (RoFS) 2-STAGE MINIMAX GAME-THEORY SOLVER
@@ -492,24 +457,33 @@ export interface FearlessVaultEconomy {
   classes: FearlessClassCounter[];
 }
 
-export function primaryRoleOfChampion(champ: ChampionModelEntry | undefined): Role {
-  if (!champ) return "mid";
-  let best: Role = "mid";
-  let bestProb = -1;
-  for (const r of ROLES) {
-    const p = champ.role_probs[r] ?? 0;
-    if (p > bestProb) {
-      bestProb = p;
-      best = r;
-    }
-  }
-  return best;
-}
-
 /**
  * Classifies Hard Fearless burned champions by primary role and computes live Tier-1
  * remaining class economy (Frontline/Tank, Hard Engage, Marksman/Bot) for Games 2-5.
  */
+export const FEARLESS_META_PRESENCE_MIN = 0.14;
+
+/**
+ * Single Source of Truth predicate for Fearless Vault meta class survival filters,
+ * shared identically by `computeFearlessVaultEconomy` (`ChampionGrid` compact strip)
+ * and `DraftCockpitView`'s interactive Hard Fearless Vault matrix (0 count drift!).
+ */
+export function matchesFearlessVaultMetaClass(
+  c: ChampionModelEntry,
+  key: "frontline" | "engage" | "marksman" | "ap_carry"
+): boolean {
+  if (c.patch_presence < FEARLESS_META_PRESENCE_MIN) return false;
+  if (key === "frontline") return c.frontline >= 2;
+  if (key === "engage") return c.engage >= 3;
+  if (key === "marksman") return (c.role_probs.bot ?? 0) >= 0.35;
+  return (
+    c.damage === "AP" &&
+    ((c.role_probs.mid ?? 0) >= 0.35 ||
+      (c.role_probs.top ?? 0) >= 0.35 ||
+      (c.role_probs.jungle ?? 0) >= 0.35)
+  );
+}
+
 export function computeFearlessVaultEconomy(params: {
   burnedFearless: FearlessBurnRecord[];
   unavailable: Set<string>;
@@ -543,7 +517,9 @@ export function computeFearlessVaultEconomy(params: {
     support: burnedByRole.support.length,
   };
 
-  const allMeta = Object.values(model.champions).filter((c) => c.patch_presence >= 0.14);
+  const allMeta = Object.values(model.champions).filter(
+    (c) => c.patch_presence >= FEARLESS_META_PRESENCE_MIN
+  );
 
   const buildClass = (
     key: FearlessClassKey,
@@ -566,9 +542,9 @@ export function computeFearlessVaultEconomy(params: {
   };
 
   const classes: FearlessClassCounter[] = [
-    buildClass("frontline", "Meta Frontline", (c) => c.frontline >= 2),
-    buildClass("engage", "Hard Engage", (c) => c.engage >= 3),
-    buildClass("marksman", "Meta Bot / ADC", (c) => (c.role_probs.bot ?? 0) >= 0.35),
+    buildClass("frontline", "Meta Frontline", (c) => matchesFearlessVaultMetaClass(c, "frontline")),
+    buildClass("engage", "Hard Engage", (c) => matchesFearlessVaultMetaClass(c, "engage")),
+    buildClass("marksman", "Meta Bot / ADC", (c) => matchesFearlessVaultMetaClass(c, "marksman")),
   ];
 
   return { uniqueBurned, burnedByRole, burnedCounts, classes };
@@ -2238,8 +2214,13 @@ export function computeOpponentTargetDumbbell(params: {
       Math.min(targetedRiskPct, rawCounter)
     );
 
+    // Unified >=3 stage games Comfort Pool SSoT for both total and post-pinch remaining count (0 Dumbbell paradoxes!)
     const provenComfort = (pl?.pool ?? []).filter((p) => p.games >= 3).length;
-    const remainingLate = pinch ? pinch.survivingComfort.length : Math.max(0, provenComfort - banBudget);
+    const remainingStageAfterPinch = pinch
+      ? pinch.survivingComfort.length +
+        pinch.survivingFallback.filter((p) => p.games >= 3).length
+      : Math.max(0, provenComfort - banBudget);
+    const remainingLate = Math.min(provenComfort, remainingStageAfterPinch);
     const severity: "critical" | "warn" | "safe" =
       targetedRiskPct >= 65 || remainingLate <= 1
         ? "critical"

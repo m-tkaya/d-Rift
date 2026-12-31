@@ -734,7 +734,7 @@ samp {
 .obsidian-dark-scope :where([class~="border-[#BFDBFE]"], [class~="border-[#BAE6FD]"], [class~="border-[#7DD3FC]"]):not(.obsidian-stage):not(.obsidian-stage *) {
   border-color: rgba(56, 189, 248, 0.35);
 }
-.obsidian-dark-scope :where([class~="text-[#0284C7]"], [class~="text-[#0369A1]"], [class~="text-[#1D4ED8]"], [class~="text-[#1E3A8A]"]):not(.obsidian-stage):not(.obsidian-stage *) {
+.obsidian-dark-scope :where([class~="text-[#0284C7]"], [class~="text-[#0369A1]"], [class~="text-[#1D4ED8]"], [class~="text-[#1E3A8A]"]):not(.obsidian-stage):not(.obsidian-stage *):not([class~="bg-white"][class~="text-[#05070B]"] *):not([data-preserve-light-ink="true"]) {
   color: #38bdf8;
 }
 .obsidian-dark-scope :where([class~="text-[#1E40AF]"], [class~="text-[#1E40AF]/90"]):not(.obsidian-stage):not(.obsidian-stage *),
@@ -828,6 +828,30 @@ samp {
 
 .obsidian-dark-scope .broadcast-row-hover:hover {
   background-color: rgba(255, 255, 255, 0.035);
+}
+
+/* Theme-Adaptive Pool Erosion SVG Tokens (WCAG >= 7:1 in BOTH Studio Light & Obsidian Dark — F2-05) */
+.studio-light-scope {
+  --erosion-grid: rgba(15, 23, 42, 0.14);
+  --erosion-band-fill: rgba(2, 132, 199, 0.14);
+  --erosion-band-stroke: rgba(2, 132, 199, 0.35);
+  --erosion-line: #0284c7;
+  --erosion-dot-fill: #ffffff;
+  --erosion-val-text: #0b0f17;
+  --erosion-axis-text: #1e293b;
+  --erosion-sub-text: #475569;
+}
+
+.obsidian-dark-scope,
+:root[data-theme="dark"] .studio-light-scope {
+  --erosion-grid: rgba(148, 163, 184, 0.18);
+  --erosion-band-fill: rgba(56, 189, 248, 0.18);
+  --erosion-band-stroke: rgba(56, 189, 248, 0.38);
+  --erosion-line: #38bdf8;
+  --erosion-dot-fill: #0e1014;
+  --erosion-val-text: #f8fafc;
+  --erosion-axis-text: #e2e8f0;
+  --erosion-sub-text: #94a3b8;
 }
 
 .avatar-status-dot {

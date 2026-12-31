@@ -2232,11 +2232,31 @@ class DRiftMcpServer:
                     our_protect_ban_rate[c_nm] = max(
                         our_protect_ban_rate.get(c_nm, 0.0), float(pr.get("ban_against_rate", 0.0))
                     )
+            # Mirror Web buildTeamProtectBanRiskMap & Kotlin activeHighVolBanRates:
+            # include high-volume active starters (games >= 6) from explorer.scenarios.all.champion_picks
+            all_slice = ((our_doc.get("explorer") or {}).get("scenarios") or {}).get("all") or {}
+            draft_20_n = int(((all_slice.get("draft_flow") or {}).get("draft_20_n")) or 0)
+            if draft_20_n > 0:
+                starter_champ_games: dict[str, int] = {}
+                for pl in (our_doc.get("active_lineup") or {}).values():
+                    for pe in (pl or {}).get("pool") or []:
+                        cn = str(pe.get("champion") or "")
+                        if cn:
+                            starter_champ_games[cn] = max(
+                                starter_champ_games.get(cn, 0), int(pe.get("games") or 0)
+                            )
+                for row in all_slice.get("champion_picks") or []:
+                    cn = str(row.get("champion") or "")
+                    ba = int(row.get("bans_against") or 0)
+                    if cn and ba > 0 and starter_champ_games.get(cn, 0) >= 6:
+                        our_protect_ban_rate[cn] = max(
+                            our_protect_ban_rate.get(cn, 0.0), ba / float(draft_20_n)
+                        )
 
         melee_champs = {
             "Aatrox", "Akali", "Alistar", "Ambessa", "Amumu", "Bel'Veth", "Blitzcrank", "Braum", "Briar",
             "Camille", "Cho'Gath", "Darius", "Diana", "Dr. Mundo", "Ekko", "Evelynn", "Fiora", "Fizz", "Galio",
-            "Gangplank", "Garen", "Gragas", "Gwen", "Hecarim", "Illaoi", "Irelia", "Jarvan IV",
+            "Gangplank", "Garen", "Gnar", "Gragas", "Gwen", "Hecarim", "Illaoi", "Irelia", "Jarvan IV",
             "Jax", "K'Sante", "Kassadin", "Katarina", "Kayn", "Kha'Zix", "Kled", "Lee Sin", "Leona", "Lillia", "Locke",
             "Malphite", "Maokai", "Master Yi", "Mordekaiser", "Naafiri", "Nasus", "Nautilus", "Nilah",
             "Nocturne", "Nunu & Willump", "Olaf", "Ornn", "Pantheon", "Poppy", "Pyke", "Qiyana",
@@ -2290,11 +2310,20 @@ class DRiftMcpServer:
                         rp = float((cm.get("role_probs") or {}).get(r, 0.0))
                         prior_roles = cm.get("prior_roles") or ()
                         st_games = 0
+                        st_wins = 0
+                        st_name = r.upper()
                         if our_doc:
                             pl = (our_doc.get("active_lineup") or {}).get(r)
-                            st_games = next((int(p.get("games", 0)) for p in (pl.get("pool") or []) if p.get("champion") == ch), 0) if pl else 0
+                            if pl:
+                                st_name = str(pl.get("player_name") or r.upper())
+                                hit = next((p for p in (pl.get("pool") or []) if p.get("champion") == ch), None)
+                                if hit:
+                                    st_games = int(hit.get("games") or 0)
+                                    st_wins = int(hit.get("wins") or 0)
                         if rp < 0.15 and st_games < 2 and r not in prior_roles:
                             issues.append({"severity": "warning", "game": gn, "side": "our", "role": r, "champion": ch, "code": "DRIFT_ROLE_MISMATCH", "message": f"Off-role pick: '{ch}' ({int(round(rp*100))}% pro {r.upper()} share)."})
+                        if st_games >= 2 and st_wins == 0:
+                            issues.append({"severity": "warning", "game": gn, "side": "our", "role": r, "champion": ch, "code": "DRIFT_WINLESS_TRAP", "message": f"Winless starter trap: {st_name} is 0W-{st_games}L (0% WR) on '{ch}' in official stage games."})
                         opp_p1_r = float(opp_p1_bans.get(ch, 0.0))
                         prot_r = float(our_protect_ban_rate.get(ch, 0.0))
                         if opp_p1_r >= 0.14:

@@ -1,55 +1,44 @@
-import type {
-  Bo5GamePlan,
-  ChampionModelEntry,
-  CompactTreeNode,
-  DraftModelBundle,
-  DraftTurnSlot,
-  Empirical2026FirstSelection,
-  FearlessBurnRecord,
-  LaneCounter,
-  Locale,
-  MapSide,
-  PlayerProfile,
-  Role,
-  SeriesFormat,
-  ShowcaseGame,
-  SynergyPair,
-  TeamDossier,
-} from "../types";
-import { possessive, roleLabel } from "../i18n";
 import {
-  analyzeCompStructure,
-  BALL_DELIVERY_PARTNERS,
-  ENGAGE_TANK_SUPS,
-  evaluateBotSupDuo,
-  evaluateCompSynergySide,
-  evaluateIncrementalPickSynergy,
-  HIGH_ECON_CARRIES,
-  HYPER_CARRY_BOTS,
-  isLegalProRole,
-  isTrueCarryThreat,
-  isTruePrimaryTank,
-  KNOCKUP_ENABLERS,
-  LUCIAN_ENABLERS,
-  MELEE_CHAMPS,
-  PASSIVE_ENCHANTERS,
-  PEEL_WARDEN_SUPS,
+BALL_DELIVERY_PARTNERS,
+ENGAGE_TANK_SUPS,
+evaluateCompSynergySide,
+evaluateIncrementalPickSynergy,
+HIGH_ECON_CARRIES,
+HYPER_CARRY_BOTS,
+isTruePrimaryTank,
+KNOCKUP_ENABLERS,
+LUCIAN_ENABLERS,
+MELEE_CHAMPS,
+PASSIVE_ENCHANTERS,
+PEEL_WARDEN_SUPS
 } from "../comp-synergy";
-import { CANONICAL_DD_KEY_BY_LOWER } from "../champion-dd-keys";
+import { possessive,roleLabel } from "../i18n";
+import type {
+ChampionModelEntry,
+CompactTreeNode,
+DraftModelBundle,
+DraftTurnSlot,
+LaneCounter,
+Locale,
+MapSide,
+PlayerProfile,
+Role,
+ShowcaseGame,
+SynergyPair,
+TeamDossier
+} from "../types";
 
+import { computeEloDeconfoundedDraftEdge,evalCompScoreAndDiag } from "./comp-audit";
 import {
-  ROLES,
-  build20TurnSchedule,
-  inferOpenRolesPure,
-  resolveTeamRolesAndFlex,
-  type ResolvedPickRole,
+build20TurnSchedule,
+getCachedAiLookups,
+HIGH_MOBILITY_THREATS_WEB,
+inferOpenRolesPure,
+mulberry32,
+resolveTeamRolesAndFlex,
+ROLES,
+type ResolvedPickRole,
 } from "./turn-rules";
-import { computeEloDeconfoundedDraftEdge, evalCompScoreAndDiag } from "./comp-audit";
-import {
-  getCachedAiLookups,
-  HIGH_MOBILITY_THREATS_WEB,
-  mulberry32,
-} from "./series-sim";
 
 export type RosterFitStatus =
   | "proven_comfort"

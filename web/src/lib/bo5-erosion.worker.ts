@@ -6,6 +6,10 @@ import {
   type Bo5PoolErosionReport,
   type ScrimPrescriptionReport,
 } from "./draft-engine";
+import {
+  computePlayerPoolStressDelta,
+  type PlayerPoolStressDelta,
+} from "./coach/pool-overrides";
 import type { DraftModelBundle, PlayerProfile, Role, SeriesFormat, TeamDossier } from "./types";
 
 export type SlimWorkerTeam = Pick<
@@ -14,6 +18,7 @@ export type SlimWorkerTeam = Pick<
 >;
 
 export interface Bo5ErosionWorkerRequest {
+  kind?: "erosion";
   id: number;
   ourTeam: SlimWorkerTeam;
   oppTeam: SlimWorkerTeam;
@@ -26,34 +31,83 @@ export interface Bo5ErosionWorkerRequest {
   excludedChampions?: string[];
 }
 
+export interface PlayerStressDeltaWorkerRequest {
+  kind: "stress_delta";
+  id: number;
+  side: "our" | "opp";
+  role: Role;
+  ourTeam: SlimWorkerTeam;
+  oppTeam: SlimWorkerTeam;
+  baselineOurLineup: Record<Role, PlayerProfile>;
+  currentOurLineup: Record<Role, PlayerProfile>;
+  baselineOppLineup: Record<Role, PlayerProfile>;
+  currentOppLineup: Record<Role, PlayerProfile>;
+  format: SeriesFormat;
+  model?: DraftModelBundle;
+  simulations: number;
+}
+
 export interface Bo5ErosionWorkerResponse {
+  kind?: "erosion";
   id: number;
   erosion: Bo5PoolErosionReport;
   prescription: ScrimPrescriptionReport;
+}
+
+export interface PlayerStressDeltaWorkerResponse {
+  kind: "stress_delta";
+  id: number;
+  stressDelta: PlayerPoolStressDelta;
 }
 
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
 let cachedModel: DraftModelBundle | null = null;
 const erosionCache = new Map<string, Bo5PoolErosionReport>();
 
-workerScope.onmessage = (event: MessageEvent<Bo5ErosionWorkerRequest>) => {
+workerScope.onmessage = (
+  event: MessageEvent<Bo5ErosionWorkerRequest | PlayerStressDeltaWorkerRequest>
+) => {
+  const data = event.data;
+  if (data.model) {
+    cachedModel = data.model;
+    erosionCache.clear();
+  }
+  const activeModel = data.model ?? cachedModel;
+  if (!activeModel) return;
+
+  if (data.kind === "stress_delta") {
+    const stressDelta = computePlayerPoolStressDelta({
+      side: data.side,
+      role: data.role,
+      ourTeam: data.ourTeam as TeamDossier,
+      oppTeam: data.oppTeam as TeamDossier,
+      baselineOurLineup: data.baselineOurLineup,
+      currentOurLineup: data.currentOurLineup,
+      baselineOppLineup: data.baselineOppLineup,
+      currentOppLineup: data.currentOppLineup,
+      format: data.format,
+      model: activeModel,
+      simulations: data.simulations,
+    });
+    const res: PlayerStressDeltaWorkerResponse = {
+      kind: "stress_delta",
+      id: data.id,
+      stressDelta,
+    };
+    workerScope.postMessage(res);
+    return;
+  }
+
   const {
     id,
     ourTeam,
     oppTeam,
     ourLineupOverride,
     oppLineupOverride,
-    model,
     simulations,
     format = "bo5",
     excludedChampions,
-  } = event.data;
-  if (model) {
-    cachedModel = model;
-    erosionCache.clear();
-  }
-  const activeModel = model ?? cachedModel;
-  if (!activeModel) return;
+  } = data;
 
   const rosterKey = (ln: Record<Role, PlayerProfile>) =>
     (["top", "jungle", "mid", "bot", "support"] as const)
@@ -62,7 +116,8 @@ workerScope.onmessage = (event: MessageEvent<Bo5ErosionWorkerRequest>) => {
         const poolSig = (pl?.pool ?? [])
           .map((p) => `${p.champion}:${p.games}:${p.wins}`)
           .join(",");
-        return `${pl?.player_id ?? ""}:${poolSig}`;
+        const vetoSig = (pl?.vetoed_champions ?? []).slice().sort().join(",");
+        return `${pl?.player_id ?? ""}:${poolSig}:v=${vetoSig}`;
       })
       .join("|");
   const cacheKey = `${format}:${ourTeam.team_id}:${oppTeam.team_id}:${rosterKey(ourLineupOverride)}:${rosterKey(oppLineupOverride)}:${simulations}`;

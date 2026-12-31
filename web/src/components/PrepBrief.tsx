@@ -741,7 +741,7 @@ export function PrepBrief({
               return (
                 <div
                   key={item.kind}
-                  className="px-4 py-2.5 sm:px-5 broadcast-row-hover transition-colors space-y-1.5"
+                  className="px-4 py-2 sm:px-5 broadcast-row-hover transition-colors space-y-1"
                 >
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -790,10 +790,10 @@ export function PrepBrief({
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <h3 className="text-[13.5px] font-bold text-[#0B0F17] leading-snug">
+                        <h3 className="text-[13px] font-bold text-[#0B0F17] leading-snug">
                           {item.headline}
                         </h3>
-                        <p className="mt-0.5 text-[12px] text-[#475467] leading-snug line-clamp-2">
+                        <p className="mt-0.5 text-[11.5px] text-[#475467] leading-[1.38]">
                           {item.detail}
                         </p>
                       </div>
@@ -989,17 +989,17 @@ export function PrepBrief({
         {/* RIGHT 5 COLS: ABOVE-THE-FOLD 0-14m OFFICIAL GRID MACRO MAP (OUR SIGNATURE DIFFERENTIATOR) */}
         <section
           data-testid="prep-grid-macro-snapshot"
-          className="lg:col-span-5 bento-card rounded-2xl p-4 space-y-3"
+          className="lg:col-span-5 bento-card rounded-2xl p-3 space-y-2"
         >
-          <div className="flex items-start justify-between gap-2 border-b border-[#E4E7EC] pb-2.5">
+          <div className="flex items-start justify-between gap-2 border-b border-[#E4E7EC] pb-2">
             <div>
               <div className="flex items-center gap-1.5">
                 <Compass className="h-4 w-4 text-[#059669] shrink-0" />
-                <h2 className="font-display text-[15px] font-extrabold text-[#0B0F17]">
+                <h2 className="font-display text-[14.5px] font-extrabold text-[#0B0F17]">
                   0–14m GRID Macro · {macroFocusTeam.team_name}
                 </h2>
               </div>
-              <p className="text-[11px] text-[#667085]">
+              <p className="text-[10.5px] text-[#667085]">
                 Official x/y jungle pathing &amp; early kills ({macroFocusTeam.macro.games} GRID games)
               </p>
             </div>
@@ -1018,42 +1018,46 @@ export function PrepBrief({
             </button>
           </div>
 
-          <RiftMacroMap
-            teamName={macroFocusTeam.team_name}
-            macro={macroFocusTeam.macro}
-            locale={locale}
-            compact
-          />
+          <div className="mx-auto max-w-[330px] lg:max-w-[320px]">
+            <RiftMacroMap
+              teamName={macroFocusTeam.team_name}
+              macro={macroFocusTeam.macro}
+              locale={locale}
+              compact
+              hideZoneCard
+            />
+          </div>
 
-          <div className="space-y-2 tabular-nums">
+          <div className="grid grid-cols-3 gap-1.5 tabular-nums">
             {(
               [
                 {
-                  label: "Jungle Start: Top Quadrant",
+                  label: "Top Start",
                   pct: Math.round((macroFocusTeam.macro.jungle_start_top.rate ?? 0.5) * 100),
-                  sub: `${macroFocusTeam.macro.jungle_start_top.k}/${macroFocusTeam.macro.jungle_start_top.n} games`,
+                  sub: `${macroFocusTeam.macro.jungle_start_top.k}/${macroFocusTeam.macro.jungle_start_top.n}`,
                   color: "bg-[#0284C7]",
                 },
                 {
-                  label: "First Voidgrubs (8:00)",
+                  label: "1st Grubs",
                   pct: Math.round((macroFocusTeam.macro.first_grubs.rate ?? 0.5) * 100),
-                  sub: `${macroFocusTeam.macro.first_grubs.k}/${macroFocusTeam.macro.first_grubs.n} games`,
+                  sub: `${macroFocusTeam.macro.first_grubs.k}/${macroFocusTeam.macro.first_grubs.n}`,
                   color: "bg-[#D97706]",
                 },
                 {
-                  label: "First Dragon (5:00)",
+                  label: "1st Drake",
                   pct: Math.round((macroFocusTeam.macro.first_dragon.rate ?? 0.5) * 100),
-                  sub: `${macroFocusTeam.macro.first_dragon.k}/${macroFocusTeam.macro.first_dragon.n} games`,
+                  sub: `${macroFocusTeam.macro.first_dragon.k}/${macroFocusTeam.macro.first_dragon.n}`,
                   color: "bg-[#059669]",
                 },
               ] as const
             ).map((m) => (
-              <div key={m.label} className="space-y-1">
-                <div className="flex items-baseline justify-between gap-2 text-[11.5px]">
-                  <span className="font-semibold text-[#0B0F17]">{m.label}</span>
-                  <span className="font-mono text-[11px] text-[#667085]">
-                    {m.sub} · <strong className="text-[#0B0F17]">{m.pct}%</strong>
-                  </span>
+              <div
+                key={m.label}
+                className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FA] px-2 py-1.5 space-y-1"
+              >
+                <div className="flex items-baseline justify-between gap-1 text-[10.5px]">
+                  <span className="font-semibold text-[#344054] truncate">{m.label}</span>
+                  <strong className="font-mono text-[11px] text-[#0B0F17]">{m.pct}%</strong>
                 </div>
                 <div className="relative h-1.5 w-full rounded-full bg-[#E4E7EC] overflow-hidden">
                   <span
@@ -1063,16 +1067,17 @@ export function PrepBrief({
                   />
                   <div className={`h-full rounded-full ${m.color}`} style={{ width: `${m.pct}%` }} />
                 </div>
+                <div className="font-mono text-[9.5px] text-[#667085]">{m.sub} games</div>
               </div>
             ))}
           </div>
 
-          <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-3 py-2 flex items-center justify-between gap-2">
+          <div className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-2.5 py-1.5 flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold text-[#0B0F17]">0–14m Plates</span>
-            <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+            <div className="flex items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
               {(["top", "mid", "bot"] as const).map((lane) => (
-                <span key={lane} className="rounded bg-white border border-[#E4E7EC] px-2 py-0.5">
-                  <span className="text-[9.5px] uppercase text-[#667085] mr-1">{lane}</span>
+                <span key={lane} className="rounded bg-white border border-[#E4E7EC] px-1.5 py-0.5">
+                  <span className="text-[9px] uppercase text-[#667085] mr-1">{lane}</span>
                   <strong className="text-[#0B0F17]">
                     {Math.round((macroFocusTeam.macro.plate_shares_0_14m[lane] ?? 0) * 100)}%
                   </strong>

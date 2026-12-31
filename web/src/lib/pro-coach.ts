@@ -3,6 +3,7 @@
  * Modularized into cohesive domain engines under `./coach/*` while preserving 100% public import compatibility.
  */
 export { evaluateCompSynergySide, type CompSynergyComparison, type CompSynergySideSummary } from "./comp-synergy";
+export * from "./coach/shared";
 export * from "./coach/pool-overrides";
 export * from "./coach/paste-parser";
 export * from "./coach/stage-export";

@@ -121,20 +121,20 @@ export const PoolErosionView = memo(function PoolErosionView({
         </div>
       </div>
 
-      {/* Theme-Adaptive SVG Erosion Curve (Light Slate in Studio Light, Carbon Graphite in Obsidian Dark) */}
+      {/* Theme-Adaptive SVG Erosion Curve (WCAG >= 7:1 in BOTH Studio Light & Obsidian Dark) */}
       <div className="rounded-2xl border border-[#E4E7EC] bg-[#F8F9FA] p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2 font-mono text-[10.5px]">
-          <span className="text-[#94A3B8]">
+          <span className="text-[#475467]">
             {ourTeam.team_name} Total Surviving Comfort Pool (5 Roles Combined)
           </span>
-          <div className="flex items-center gap-3 text-[10px] text-[#94A3B8]">
+          <div className="flex items-center gap-3 text-[10px] text-[#475467]">
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-2 w-4 rounded-sm bg-[#38BDF8]/25 border border-[#38BDF8]/50" />
+              <span className="inline-block h-2 w-4 rounded-sm bg-[#0284C7]/20 border border-[#0284C7]/50" />
               <span>P10–P90 Band</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-0.5 w-4 bg-[#38BDF8]" />
-              <span className="text-[#E2E8F0]">Median</span>
+              <span className="inline-block h-0.5 w-4 bg-[#0284C7]" />
+              <span className="font-semibold text-[#0B0F17]">Median</span>
             </span>
           </div>
         </div>
@@ -150,15 +150,15 @@ export const PoolErosionView = memo(function PoolErosionView({
             const y = yFor(tv);
             return (
               <g key={`yt-${tv}`}>
-                <line x1={padL} x2={W - padR} y1={y} y2={y} stroke="rgba(148,163,184,0.16)" strokeDasharray="3 3" />
-                <text x={padL - 8} y={y + 3.5} textAnchor="end" fill="#94A3B8" fontSize="10" fontFamily="monospace">
+                <line x1={padL} x2={W - padR} y1={y} y2={y} stroke="var(--erosion-grid)" strokeDasharray="3 3" />
+                <text x={padL - 8} y={y + 3.5} textAnchor="end" fill="var(--erosion-sub-text)" fontSize="10" fontFamily="monospace">
                   {tv}
                 </text>
               </g>
             );
           })}
-          <polygon points={bandPolygon} fill="rgba(56,189,248,0.16)" stroke="rgba(56,189,248,0.35)" strokeWidth="1" />
-          <polyline fill="none" stroke="#38BDF8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={medPts.join(" ")} />
+          <polygon points={bandPolygon} fill="var(--erosion-band-fill)" stroke="var(--erosion-band-stroke)" strokeWidth="1" />
+          <polyline fill="none" stroke="var(--erosion-line)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={medPts.join(" ")} />
           {visibleGames.map((g, i) => {
             const cx = xFor(i);
             const cy = yFor(g.totalComfortMedian);
@@ -166,14 +166,14 @@ export const PoolErosionView = memo(function PoolErosionView({
             const reachPct = Math.round(reachVal * 100);
             return (
               <g key={`pt-${g.gameNumber}`}>
-                <circle cx={cx} cy={cy} r="4.5" fill="#0E1014" stroke="#38BDF8" strokeWidth="2.2" />
-                <text x={cx} y={cy - 10} textAnchor="middle" fill="#F8FAFC" fontSize="11" fontWeight="700" fontFamily="monospace">
+                <circle cx={cx} cy={cy} r="4.5" fill="var(--erosion-dot-fill)" stroke="var(--erosion-line)" strokeWidth="2.2" />
+                <text x={cx} y={cy - 10} textAnchor="middle" fill="var(--erosion-val-text)" fontSize="11" fontWeight="700" fontFamily="monospace">
                   {g.totalComfortMedian}
                 </text>
-                <text x={cx} y={H - 16} textAnchor="middle" fill="#E2E8F0" fontSize="10.5" fontWeight="700" fontFamily="monospace">
+                <text x={cx} y={H - 16} textAnchor="middle" fill="var(--erosion-axis-text)" fontSize="10.5" fontWeight="700" fontFamily="monospace">
                   G{g.gameNumber}
                 </text>
-                <text x={cx} y={H - 4} textAnchor="middle" fill="#64748B" fontSize="9" fontFamily="monospace">
+                <text x={cx} y={H - 4} textAnchor="middle" fill="var(--erosion-sub-text)" fontSize="9" fontFamily="monospace">
                   {reachPct}% reach
                 </text>
               </g>

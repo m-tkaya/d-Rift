@@ -393,7 +393,7 @@ export const PickColumn = memo(function PickColumn({
                 aria-expanded={hasFreeRolePicker ? isFlexMenuOpen : undefined}
                 onClick={handleRoleBadgeClick}
                 title={flexButtonTitle}
-                className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-px text-[9px] font-bold cursor-pointer transition-colors ${
+                className={`pointer-events-auto inline-flex items-center gap-0.5 rounded-md border px-1.5 py-px text-[9px] font-bold cursor-pointer transition-colors ${
                   resolved?.manualOverride || isFlexMenuOpen || isLiveAmbiguousFlex
                     ? "border-[#A78BFA]/70 bg-[#7C3AED]/30 text-[#EDE9FE]"
                     : "border-white/20 bg-black/45 text-[#E2E8F0] hover:border-[#38BDF8]/70 hover:text-white"
@@ -412,27 +412,6 @@ export const PickColumn = memo(function PickColumn({
             return (
               <div
                 key={`${s.seq}-${ch || "empty"}`}
-                role="button"
-                tabIndex={isPickSelectable ? 0 : -1}
-                aria-disabled={!isPickSelectable}
-                aria-label={
-                  ch
-                    ? `${s.label}: ${ch} (${roleLabel(displayRole, locale)})`
-                    : isLaneMode && starterForRole
-                      ? `Select ${roleLabel(displayRole, locale)} (${starterForRole.player_name})`
-                      : `Select ${s.label}`
-                }
-                aria-current={isAct ? "step" : undefined}
-                onClick={() => {
-                  if (isPickSelectable) onSelectSlot(targetPickIdx);
-                }}
-                onKeyDown={(e) => {
-                  if (!isPickSelectable) return;
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onSelectSlot(targetPickIdx);
-                  }
-                }}
                 className={`group relative h-[68px] w-full rounded-xl border px-3 transition-[border-color,background-color,box-shadow,transform] duration-150 ${
                   isPickSelectable ? "cursor-pointer" : "cursor-default"
                 } flex items-center ${
@@ -453,6 +432,22 @@ export const PickColumn = memo(function PickColumn({
                         : "border-[#E6E9F0] bg-[#F8F9FB] hover:border-[#CBD5E1] hover:bg-[var(--bg-surface)]"
                 }`}
               >
+                {/* Sibling hit-target button ONLY when slot is selectable — avoids nested interactive ARIA (WCAG 4.1.2) so player buttons stay 100% enabled during Ban turns */}
+                {isPickSelectable && (
+                  <button
+                    type="button"
+                    aria-label={
+                      ch
+                        ? `${s.label}: ${ch} (${roleLabel(displayRole, locale)})`
+                        : isLaneMode && starterForRole
+                          ? `Select ${roleLabel(displayRole, locale)} (${starterForRole.player_name})`
+                          : `Select ${s.label}`
+                    }
+                    aria-current={isAct ? "step" : undefined}
+                    onClick={() => onSelectSlot(targetPickIdx)}
+                    className="absolute inset-0 z-0 rounded-[inherit] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7]"
+                  />
+                )}
                 {/* LCS / Worlds Horizontal Splash-Art Layer (strictly clipped inside slot so popovers stay unclipped!) */}
                 {ch && (
                   <div
@@ -493,7 +488,7 @@ export const PickColumn = memo(function PickColumn({
 
                 <div
                   style={ch ? { background: "none" } : undefined}
-                  className={`relative z-10 flex items-center gap-2.5 min-w-0 w-full ${
+                  className={`pointer-events-none relative z-10 flex items-center gap-2.5 min-w-0 w-full ${
                     ch ? "obsidian-stage !bg-transparent !bg-none !border-0 !shadow-none !p-0" : ""
                   } ${isOpp ? "flex-row-reverse justify-start" : ""}`}
                 >
@@ -506,7 +501,7 @@ export const PickColumn = memo(function PickColumn({
                           onClick={handleRoleBadgeClick}
                           title={flexButtonTitle}
                           aria-label={`Change role for ${ch} (${roleLabel(displayRole, locale)})`}
-                          className={`flex flex-col items-center justify-center rounded-lg px-1 py-0.5 transition-colors cursor-pointer ${
+                          className={`pointer-events-auto flex flex-col items-center justify-center rounded-lg px-1 py-0.5 transition-colors cursor-pointer ${
                             resolved?.manualOverride || isFlexMenuOpen
                               ? "bg-[#7C3AED]/30 text-[#DDD6FE]"
                               : "hover:bg-white/[0.12]"
@@ -662,7 +657,7 @@ export const PickColumn = memo(function PickColumn({
                               onOpenPlayerPool(side, displayRole);
                             }}
                             title={`Open ${starterForRole.player_name} Player Pool & Overrides drawer`}
-                            className="hover:text-[#0284C7] hover:underline transition-colors cursor-pointer truncate max-w-full"
+                            className="pointer-events-auto hover:text-[#0284C7] hover:underline transition-colors cursor-pointer truncate max-w-full"
                           >
                             {starterForRole.player_name}
                           </button>
@@ -690,7 +685,7 @@ export const PickColumn = memo(function PickColumn({
                               onOpenPlayerPool(side, displayRole);
                             }}
                             title={`Open ${starterForRole.player_name} Player Pool & Overrides drawer`}
-                            className="truncate hover:text-[#7DD3FC] hover:underline cursor-pointer"
+                            className="pointer-events-auto truncate hover:text-[#7DD3FC] hover:underline cursor-pointer"
                           >
                             {starterForRole.player_name}
                           </button>
@@ -704,7 +699,7 @@ export const PickColumn = memo(function PickColumn({
                           aria-label={`Inspect ${starterForRole.player_name} on ${ch} stats & matchup`}
                           title="Open GRID player & matchup intel"
                           onClick={handleIntelToggle}
-                          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-px font-mono text-[9.5px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                          className={`pointer-events-auto inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-px font-mono text-[9.5px] font-semibold tabular-nums transition-colors cursor-pointer ${
                             isIntelOpen
                               ? "bg-[#38BDF8]/25 text-[#BAE6FD] border border-[#38BDF8]/55"
                               : poolHit && poolHit.games > 0
@@ -742,7 +737,7 @@ export const PickColumn = memo(function PickColumn({
                             }
                           }}
                           title={`Move ${flexSourceForOpenLane.champion} into ${roleLabel(displayRole, locale)} (${starterForRole?.player_name ?? displayRole})`}
-                          className="inline-flex items-center gap-1 rounded bg-[#7C3AED]/18 border border-[#A78BFA]/45 px-1.5 py-px font-mono text-[9.5px] font-bold text-[#6D28D9] hover:bg-[#7C3AED]/30 hover:text-white transition-colors cursor-pointer truncate max-w-full"
+                          className="pointer-events-auto inline-flex items-center gap-1 rounded bg-[#7C3AED]/18 border border-[#A78BFA]/45 px-1.5 py-px font-mono text-[9.5px] font-bold text-[#6D28D9] hover:bg-[#7C3AED]/30 hover:text-white transition-colors cursor-pointer truncate max-w-full"
                         >
                           <ArrowLeftRight className="h-2.5 w-2.5 shrink-0" />
                           <span className="truncate">
@@ -760,7 +755,7 @@ export const PickColumn = memo(function PickColumn({
                       <div
                         className={`flex items-center gap-1.5 mt-0.5 ${isOpp ? "justify-end" : ""}`}
                       >
-                        <div className="flex items-center gap-0.5 shrink-0">
+                        <div className={`flex items-center gap-0.5 shrink-0 ${!isPickSelectable ? "pointer-events-auto" : ""}`}>
                           {starterForRole.pool.slice(0, 4).map((pe) => {
                             const isBurned = burnedSet?.has(pe.champion) ?? false;
                             const isBanned = bannedSet?.has(pe.champion) ?? false;

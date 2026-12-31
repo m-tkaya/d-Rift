@@ -24,15 +24,19 @@ import { TeamCrest } from "./TacticalPrimitives";
 import {
   computeLaneH2HReport,
   computePlayerPoolStressDelta,
+  countPlayerComfortPicks,
   createCustomAcademyPlayer,
+  isComfortPoolEntry,
   playerChampOverrideKey,
   type ActivePlayerChampOverride,
   type PersistedRosterSwap,
   type PlayerChampOverrideMap,
   type PlayerChampOverrideState,
+  type PlayerPoolStressDelta,
   type ScrimIntelEntry,
   type ScrimThreatLevel,
 } from "@/lib/pro-coach";
+import type { PlayerStressDeltaWorkerResponse } from "@/lib/bo5-erosion.worker";
 import { roleLabel } from "@/lib/i18n";
 import { getChampionAliases, scoreEntityMatch } from "@/lib/search-engine";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
@@ -459,8 +463,15 @@ export function PlayerPoolDrawer({
     });
   }, [open, role, player, oppPlayer, model, burnedSet, bannedSet, simFormat]);
 
-  // Live 2,000-sim Pool Stress Delta (Sticky Footer)
-  const stressDelta = useMemo(() => {
+  // Fast non-blocking preview (N=160, <3ms) upgraded asynchronously to exact N=2,000 in Web Worker (F2-16)
+  const stressKey = useMemo(() => {
+    if (!open || !player) return "";
+    const sig = (ln: Record<Role, PlayerProfile>) =>
+      `${ln[role]?.player_id ?? ""}:${(ln[role]?.pool ?? []).map((p) => `${p.champion}:${p.games}`).join(",")}:v=${(ln[role]?.vetoed_champions ?? []).slice().sort().join(",")}`;
+    return `${simFormat}:${side}:${role}:${ourTeam.team_id}:${oppTeam.team_id}:${sig(baselineOurLineup)}:${sig(effectiveOurLineup)}:${sig(baselineOppLineup)}:${sig(effectiveOppLineup)}`;
+  }, [open, player, simFormat, side, role, ourTeam.team_id, oppTeam.team_id, baselineOurLineup, effectiveOurLineup, baselineOppLineup, effectiveOppLineup]);
+
+  const previewStressDelta = useMemo(() => {
     if (!open || !player) return null;
     return computePlayerPoolStressDelta({
       side,
@@ -473,7 +484,7 @@ export function PlayerPoolDrawer({
       currentOppLineup: effectiveOppLineup,
       format: simFormat,
       model,
-      simulations: 2000,
+      simulations: 160,
     });
   }, [
     open,
@@ -489,6 +500,151 @@ export function PlayerPoolDrawer({
     simFormat,
     model,
   ]);
+
+  const [workerStressState, setWorkerStressState] = useState<{
+    key: string;
+    delta: PlayerPoolStressDelta;
+  } | null>(null);
+  const stressWorkerRef = useRef<Worker | null>(null);
+  const stressWorkerModelRef = useRef<DraftModelBundle | null>(null);
+  const stressReqIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      stressWorkerRef.current?.terminate();
+      stressWorkerRef.current = null;
+      stressWorkerModelRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open || !player || !stressKey) return;
+    const reqId = ++stressReqIdRef.current;
+    const targetKey = stressKey;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let settled = false;
+
+    const scheduleAsyncFallback = () => {
+      if (settled || fallbackTimer !== null) return;
+      settled = true;
+      fallbackTimer = setTimeout(() => {
+        if (stressReqIdRef.current !== reqId) return;
+        const exact = computePlayerPoolStressDelta({
+          side,
+          role,
+          ourTeam,
+          oppTeam,
+          baselineOurLineup,
+          currentOurLineup: effectiveOurLineup,
+          baselineOppLineup,
+          currentOppLineup: effectiveOppLineup,
+          format: simFormat,
+          model,
+          simulations: 2000,
+        });
+        setWorkerStressState({ key: targetKey, delta: exact });
+      }, 0);
+    };
+
+    if (typeof Worker === "undefined") {
+      scheduleAsyncFallback();
+      return () => {
+        if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+      };
+    }
+
+    let worker = stressWorkerRef.current;
+    if (!worker) {
+      try {
+        worker = new Worker(new URL("../lib/bo5-erosion.worker.ts", import.meta.url), {
+          type: "module",
+        });
+        stressWorkerRef.current = worker;
+        stressWorkerModelRef.current = null;
+      } catch {
+        scheduleAsyncFallback();
+        return () => {
+          if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+        };
+      }
+    }
+
+    const handleMsg = (ev: MessageEvent<PlayerStressDeltaWorkerResponse>) => {
+      if (ev.data?.kind !== "stress_delta" || ev.data.id !== reqId) return;
+      settled = true;
+      setWorkerStressState({ key: targetKey, delta: ev.data.stressDelta });
+    };
+    const handleErr = () => {
+      stressWorkerRef.current?.terminate();
+      stressWorkerRef.current = null;
+      stressWorkerModelRef.current = null;
+      scheduleAsyncFallback();
+    };
+    worker.addEventListener("message", handleMsg);
+    worker.addEventListener("error", handleErr);
+    worker.addEventListener("messageerror", handleErr);
+
+    const sendModel = stressWorkerModelRef.current !== model;
+    if (sendModel) stressWorkerModelRef.current = model;
+
+    worker.postMessage({
+      kind: "stress_delta",
+      id: reqId,
+      side,
+      role,
+      ourTeam: {
+        team_id: ourTeam.team_id,
+        team_name: ourTeam.team_name,
+        elo: ourTeam.elo,
+        tier: ourTeam.tier,
+        recent_form_wr: ourTeam.recent_form_wr,
+        game_log: ourTeam.game_log.slice(-10),
+        active_lineup: ourTeam.active_lineup,
+      },
+      oppTeam: {
+        team_id: oppTeam.team_id,
+        team_name: oppTeam.team_name,
+        elo: oppTeam.elo,
+        tier: oppTeam.tier,
+        recent_form_wr: oppTeam.recent_form_wr,
+        game_log: oppTeam.game_log.slice(-10),
+        active_lineup: oppTeam.active_lineup,
+      },
+      baselineOurLineup,
+      currentOurLineup: effectiveOurLineup,
+      baselineOppLineup,
+      currentOppLineup: effectiveOppLineup,
+      format: simFormat,
+      ...(sendModel ? { model } : {}),
+      simulations: 2000,
+    });
+
+    return () => {
+      worker?.removeEventListener("message", handleMsg);
+      worker?.removeEventListener("error", handleErr);
+      worker?.removeEventListener("messageerror", handleErr);
+      if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+    };
+  }, [
+    open,
+    player,
+    stressKey,
+    side,
+    role,
+    ourTeam,
+    oppTeam,
+    baselineOurLineup,
+    effectiveOurLineup,
+    baselineOppLineup,
+    effectiveOppLineup,
+    simFormat,
+    model,
+  ]);
+
+  const stressDelta =
+    workerStressState && workerStressState.key === stressKey
+      ? workerStressState.delta
+      : previewStressDelta;
 
   if (!open || !target || !player) return null;
 
@@ -531,15 +687,16 @@ export function PlayerPoolDrawer({
     return kp ?? fwd ?? "Standard";
   })();
 
-  const provenCount = player.pool.filter((p) => p.games >= 3 && p.raw_wr >= 0.45).length;
+  // Unified >=3 stage games Comfort Pool SSoT (matches Prep 5v5 table, Draft PickColumn, Scoreboard & Plan summary)
+  const comfortCount = countPlayerComfortPicks(player);
   const burnedFromPool = player.pool.filter((p) => burnedSet.has(p.champion)).length;
   const openProven = player.pool.filter(
-    (p) => p.games >= 3 && p.raw_wr >= 0.45 && !burnedSet.has(p.champion) && !bannedSet.has(p.champion)
+    (p) => isComfortPoolEntry(p) && !burnedSet.has(p.champion) && !bannedSet.has(p.champion)
   ).length;
   const runwayText =
     burnedFearless.length > 0
       ? `G${gameNumber}: ${burnedFromPool} burned · ${openProven} open`
-      : `${provenCount} proven · ${player.played_distinct} played`;
+      : `${comfortCount} comfort · ${player.played_distinct} played`;
 
   const handleSelectTransferPlayer = async (entry: PlayerDirectoryEntry) => {
     setTransferLoadingId(entry.player_id);
@@ -759,7 +916,7 @@ export function PlayerPoolDrawer({
                               {subPl.player_name}
                             </div>
                             <div className="font-mono text-[10px] text-[#667085]">
-                              {tag} · {subPl.games} games · {subPl.comfort_count_ge3} proven
+                              {tag} · {subPl.games} games · {countPlayerComfortPicks(subPl)} comfort
                             </div>
                           </div>
                           <span className="font-mono text-[10px] font-bold text-[#0284C7]">Swap →</span>
@@ -842,7 +999,7 @@ export function PlayerPoolDrawer({
                             </div>
                             <div className="font-mono text-[10px] text-[#667085] tabular-nums">
                               {entry.games} games · {Math.round(entry.win_rate * 100)}% WR · GD@14{" "}
-                              {fmtGd14(entry.avg_gd14)} · {entry.comfort_count_ge3} proven
+                              {fmtGd14(entry.avg_gd14)} · {entry.comfort_count_ge3} comfort
                             </div>
                           </div>
                           <span className="shrink-0 font-mono text-[10.5px] font-bold text-[#0284C7]">
@@ -1143,6 +1300,10 @@ export function PlayerPoolDrawer({
                                       </button>
                                     )}
                                   </>
+                                ) : row.overrideState === "veto" ? (
+                                  <span className="text-[#DC2626] font-semibold">
+                                    Vetoed by coach
+                                  </span>
                                 ) : (
                                   <span className="text-[#0284C7] font-semibold">
                                     Coach-added {row.overrideState === "core" ? "Core" : "Scrim"} pick

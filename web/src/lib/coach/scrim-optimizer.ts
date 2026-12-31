@@ -1,79 +1,33 @@
-import type { CoachNote } from "../coach-notes";
 import {
-  AA_BUFF_ENCHANTERS,
-  ALLIN_CC_BOTS,
-  AOE_WOMBO_PAYOFFS,
-  assignBestRoleMap,
-  BALL_DELIVERY_PARTNERS,
-  CASTER_POKE_BOTS,
-  ENGAGE_TANK_SUPS,
-  evaluateBotSupDuo,
-  evaluateCompSynergySide,
-  evaluateIncrementalPickSynergy,
-  FARM_FRAGILE_JUNGLERS,
-  HARD_CC_ENGAGE_SUPS,
-  HIGH_ECON_CARRIES,
-  HYPER_CARRY_BOTS,
-  isLegalProRole,
-  isTrueCarryThreat,
-  isTruePrimaryTank,
-  KNOCKUP_ENABLERS,
-  MELEE_CHAMPS,
-  OBJECTIVE_BURN_DPS,
-  OBJECTIVE_ZONE_CONTROLLERS,
-  PASSIVE_ENCHANTERS,
-  PEEL_WARDEN_SUPS,
-  POKE_PUSH_SUPS,
-  PRIMARY_INITIATORS,
-  type CompSynergyComparison,
-  type CompSynergySideSummary,
+assignBestRoleMap,
+evaluateCompSynergySide,
+HIGH_ECON_CARRIES,
+isLegalProRole,
+isTrueCarryThreat,
+isTruePrimaryTank,
+OBJECTIVE_BURN_DPS,
+OBJECTIVE_ZONE_CONTROLLERS,
+type CompSynergyComparison
 } from "../comp-synergy";
 import type {
-  CoachGuardedSuggestion,
-  DraftEdgeBreakdown,
-  DynamicBo5ReachProbs,
-  ResolvedPickRole,
-  ScrimPrescriptionReport,
+ResolvedPickRole
 } from "../draft-engine";
 import {
-  applyCoachBanDisplayGuard,
-  build20TurnSchedule,
-  buildTeamProtectBanRiskMap,
-  compute2026RoFsMinimaxCore,
-  computeEloDeconfoundedDraftEdge,
-  computeSeriesOutcomeProbs,
-  detectJungleSideSplitParadox,
-  enrichSuggestionsWithTwoPlyExpectimax,
-  evalRoleScopedRosterFit,
-  PRO_KNOWN_FLEX_ROLES,
-  recommendSlotActions,
-  resolveTeamRolesAndFlex,
-  ROLES,
-  simulateBo5PoolErosion,
-  type ActionSuggestion,
-  type SeriesOutcomeProbs,
+resolveTeamRolesAndFlex,
+ROLES
 } from "../draft-engine";
-import { possessive, roleLabel } from "../i18n";
-import { compactSearch, damerauLevenshtein, getChampionAliases } from "../search-engine";
+import { possessive,roleLabel } from "../i18n";
 import type {
-  Bo5GamePlan,
-  ChampionModelEntry,
-  DraftModelBundle,
-  DraftTurnSlot,
-  FearlessBurnRecord,
-  Locale,
-  MapSide,
-  PlayerDirectoryEntry,
-  PlayerProfile,
-  Role,
-  SeriesFormat,
-  TeamDossier,
-  TeamsIndexBundle,
-  ValidationReportBundle,
+ChampionModelEntry,
+DraftModelBundle,
+Locale,
+MapSide,
+PlayerProfile,
+Role,
+TeamDossier
 } from "../types";
 
-import type { ScrimIntelEntry } from "./pool-overrides";
-import { shortTeamLabel } from "./stage-export";
+import { isChampionBlindSafe,isChampionFlex,shortTeamLabel,type ScrimIntelEntry } from "./shared";
 
 // ============================================================================
 // 2. 1-CLICK 1v1 LANE MATCHUP & EARLY PRIO READ (Live Draft Board)
@@ -2388,7 +2342,12 @@ export function computeFiveAxisCompAudit(params: {
       if (hasTankless && f.label.includes("Thin/zero frontline (facecheck risk)")) continue;
       if (hasLowTankShred && f.label.includes("Slow Baron/Dragon burn")) continue;
       if (hasZeroPrimaryCarries && f.label.includes("0-carry composition")) continue;
-      if (hasExactOffRole && f.label.includes("Off-role structure (")) continue;
+      if (
+        hasExactOffRole &&
+        (f.label.includes("Off-role structure (") || f.label.includes("Off-role Bot lane ("))
+      ) {
+        continue;
+      }
       dedupedRedFlags.push(f);
     }
   }
@@ -2595,22 +2554,6 @@ export function computeFiveAxisCompAudit(params: {
 export type CoachGridFilter = "all" | "our_comfort" | "opp_threats" | "flex" | "blind_safe";
 
 /** True if champion is a genuine pro multi-lane flex (>=2 roles at >=10% pro share with >=8 picks, or canonical pro flex staple). */
-export function isChampionFlex(champ: ChampionModelEntry): boolean {
-  if (PRO_KNOWN_FLEX_ROLES[champ.name]) return true;
-  let count = 0;
-  for (const r of ROLES) {
-    if ((champ.role_probs[r] ?? 0) >= 0.1) count++;
-  }
-  return count >= 2 && champ.pro_picks >= 8;
-}
-
-/** True if champion is empirically safe to blind in Phase 1 (B1 / R1-R2). */
-export function isChampionBlindSafe(champ: ChampionModelEntry): boolean {
-  if (champ.blind_safety >= 0.58) return true;
-  if ((champ.blind_games ?? 0) >= 5 && (champ.blind_wr ?? 0) >= 0.5) return true;
-  return false;
-}
-
 export function matchesCoachGridFilter(params: {
   champ: ChampionModelEntry;
   filter: CoachGridFilter;

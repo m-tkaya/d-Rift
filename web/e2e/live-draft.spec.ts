@@ -596,4 +596,57 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
     await page.getByTestId("draft-return-active-game-btn").click();
     await expect(page.locator("main")).toContainText("Game 2 · 0/20");
   });
+
+  test("V2 Audit E2E Regressions: Ban-turn enabled player buttons (F2-04), Vault SSoT counts (F2-13), Dock Coach Notes (F2-14), and Bo1 Pool Depth / 0px Turn 0->1 shift (F2-17)", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "draft");
+    await expect(page.getByTestId("live-draft-timeline")).toBeVisible();
+
+    // F2-04: During Turn 0 (Ban Phase), roster player buttons MUST be enabled & directly clickable (no aria-disabled parent!)
+    const lokiBtn = page.getByTestId("roster-player-btn-our-mid");
+    await expect(lokiBtn).toBeEnabled();
+    await lokiBtn.click();
+    const drawer = page.getByTestId("player-pool-drawer");
+    await expect(drawer).toBeVisible();
+    // F2-02: Drawer header matches unified >=3g comfort SSoT ("6 comfort" for Loki)
+    await expect(drawer).toContainText("6 comfort");
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+
+    // F2-17: Turn 0 -> Turn 1 produces <= 1.5px grid shift when Try G3 Fearless unmounts
+    const gridEl = page.locator("#draft-champion-grid");
+    const topBefore = (await gridEl.boundingBox())!.y;
+    await lockTopCall(page);
+    const topAfter = (await gridEl.boundingBox())!.y;
+    expect(Math.abs(topAfter - topBefore)).toBeLessThanOrEqual(1.5);
+    await page.getByRole("button", { name: /^Reset$/i }).first().click();
+
+    // F2-13: ChampionGrid compact Vault strip === Fearless Vault Matrix chip counts (SSoT)
+    await page.getByTestId("try-g3-fearless-btn").click();
+    await page.getByTestId("tactical-dock-tab-fearless").click();
+    const gridStripText = await gridEl.innerText();
+    const vaultMatrixText = await page.locator("#live-fearless-vault-matrix").innerText();
+    const gridFrontMatch = gridStripText.match(/Frontline\s*(\d+\/\d+)/i);
+    const gridEngMatch = gridStripText.match(/Hard Engage\s*(\d+\/\d+)/i);
+    const gridAdcMatch = gridStripText.match(/Bot \/ ADC\s*(\d+\/\d+)/i);
+    expect(gridFrontMatch).toBeTruthy();
+    expect(gridEngMatch).toBeTruthy();
+    expect(gridAdcMatch).toBeTruthy();
+    expect(vaultMatrixText).toContain(gridFrontMatch![1]);
+    expect(vaultMatrixText).toContain(gridEngMatch![1]);
+    expect(vaultMatrixText).toContain(gridAdcMatch![1]);
+
+    // F2-14: Notes & Export dock tab includes working Coach Notes panel
+    await page.getByTestId("tactical-dock-tab-notes").click();
+    await expect(page.getByTestId("dock-coach-notes-panel")).toBeVisible();
+    await page.getByTestId("dock-coach-note-text").fill("Ban Orianna if Red FP");
+    await page.getByTestId("dock-coach-note-submit").click();
+    await expect(page.getByTestId("dock-coach-notes-panel")).toContainText("Ban Orianna if Red FP");
+
+    // F2-17: Switching to Bo1 replaces "Fearless Pressure" with "Pool Depth"
+    await page.getByRole("button", { name: /^Bo1$/i }).first().click();
+    await expect(page.locator("main")).toContainText("Pool Depth");
+    await expect(page.locator("main")).not.toContainText("Fearless Pressure");
+  });
 });

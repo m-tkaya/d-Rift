@@ -773,7 +773,7 @@ export function ProofLab({
             <p className="text-[#667085] border-t border-[#E4E7EC] pt-2">
               <span className="font-mono text-[10px] font-bold uppercase text-[#B45309] mr-1.5">Limit</span>
               Private scrims, soloQ pocket picks, and overnight hotfixes start empty by design — coaches inject them in 1 click via{" "}
-              <strong className="text-[#344054]">Practice (+ Add to Pool / Paste Pools)</strong> and{" "}
+              <strong className="text-[#344054]">Practice (Mark Ready / Paste Pools)</strong> and{" "}
               <strong className="text-[#344054]">Scrim Intel</strong>.
             </p>
           </div>
@@ -991,7 +991,7 @@ opp  2: top Ambessa | jgl Xin Zhao | mid Taliyah | bot Kai'Sa | sup Rell
                 {parityVecs.length * 8}/{parityVecs.length * 8} Exact Ranks · ≤ 0.0005 Δp
               </div>
               <p className="font-sans text-[11px] text-[#475569]">
-                Zero backend inference latency; identical FISTA + Residual GBDT scoring verified by Vitest &amp; 40 Playwright E2E tests.
+                Zero backend inference latency; identical FISTA + Residual GBDT scoring verified by Vitest &amp; Playwright E2E suites.
               </p>
             </div>
             <div className="studio-tile rounded-xl border border-[#E2E5EC] bg-[#F8F9FB] p-3 space-y-1">
@@ -1073,7 +1073,14 @@ opp  2: top Ambessa | jgl Xin Zhao | mid Taliyah | bot Kai'Sa | sup Rell
                   }`}
                 >
                   {sr.score_summary}{" "}
-                  <span className={active ? "text-[#0284C7] font-mono text-[10.5px]" : "text-[#64748B] font-mono text-[10.5px]"}>
+                  <span
+                    data-preserve-light-ink={active ? "true" : undefined}
+                    className={
+                      active
+                        ? "text-[#0369A1] font-mono text-[10.5px] font-bold"
+                        : "text-[#64748B] font-mono text-[10.5px]"
+                    }
+                  >
                     v{sr.patch}
                   </span>
                 </button>

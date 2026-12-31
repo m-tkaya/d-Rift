@@ -83,6 +83,7 @@ import {
   getCoachFocusLabel,
   getTeamScrimIntel,
   matchesCoachGridFilter,
+  matchesFearlessVaultMetaClass,
   type CoachDraftFocus,
   type CoachFocusAwareSuggestion,
   type CoachGridFilter,
@@ -2163,10 +2164,11 @@ export function DraftCockpitView({
       if (kind === "opp_comfort") {
         return ROLES.some((r) => oppLineup[r]?.pool?.some((p) => p.champion === cm.name && p.games >= 3));
       }
-      if (kind === "frontline") return (cm.frontline ?? 0) >= 2.2 || Boolean(cm.is_tank);
-      if (kind === "engage") return (cm.engage ?? 0) >= 2.2;
-      if (kind === "adc") return (cm.role_probs.bot ?? 0) >= 0.45 && cm.damage === "AD" && cm.patch_presence >= 0.08;
-      if (kind === "ap_carry") return cm.damage === "AP" && cm.patch_presence >= 0.08 && ((cm.role_probs.mid ?? 0) >= 0.35 || (cm.role_probs.top ?? 0) >= 0.35 || (cm.role_probs.jungle ?? 0) >= 0.35);
+      // Shared SSoT with computeFearlessVaultEconomy (ChampionGrid compact strip === Vault Matrix counts 1-to-1!)
+      if (kind === "frontline") return matchesFearlessVaultMetaClass(cm, "frontline");
+      if (kind === "engage") return matchesFearlessVaultMetaClass(cm, "engage");
+      if (kind === "adc") return matchesFearlessVaultMetaClass(cm, "marksman");
+      if (kind === "ap_carry") return matchesFearlessVaultMetaClass(cm, "ap_carry");
       return true;
     },
     [unavailable, ourLineup, oppLineup]
@@ -2457,7 +2459,11 @@ export function DraftCockpitView({
       <h1 className="sr-only">
         Live Draft Cockpit · {ourTeam.team_name} vs {oppTeam.team_name} · Game {inspectedGameNumber ?? gameNumber}
       </h1>
-      <h2 className="sr-only">Draft Scoreboard, Shot Clock &amp; Fearless Pressure</h2>
+      <h2 className="sr-only">
+        {seriesFormat === "bo1"
+          ? "Draft Scoreboard, Shot Clock & Pool Depth"
+          : "Draft Scoreboard, Shot Clock & Fearless Pressure"}
+      </h2>
 
       {/* ================= 1. DECISION-FIRST SCOREBOARD (ENEMY NEXT MOVE + FEARLESS PRESSURE) ================= */}
       <Scoreboard
@@ -4197,13 +4203,13 @@ export function DraftCockpitView({
                 }
                 const ourOpenComfort = [...ourComfortSet].filter((c) => !unavailable.has(c)).length;
                 const oppOpenComfort = [...oppComfortSet].filter((c) => !unavailable.has(c)).length;
-                const totalFrontline = allChamps.filter((c) => (c.frontline ?? 0) >= 2.2 || Boolean(c.is_tank)).length;
+                const totalFrontline = allChamps.filter((c) => matchesFearlessVaultMetaClass(c, "frontline")).length;
                 const openFrontline = allChamps.filter((c) => matchesVaultSurvivalClass(c, "frontline")).length;
-                const totalEngage = allChamps.filter((c) => (c.engage ?? 0) >= 2.2).length;
+                const totalEngage = allChamps.filter((c) => matchesFearlessVaultMetaClass(c, "engage")).length;
                 const openEngage = allChamps.filter((c) => matchesVaultSurvivalClass(c, "engage")).length;
-                const totalAdc = allChamps.filter((c) => (c.role_probs.bot ?? 0) >= 0.45 && c.damage === "AD" && c.patch_presence >= 0.08).length;
+                const totalAdc = allChamps.filter((c) => matchesFearlessVaultMetaClass(c, "marksman")).length;
                 const openAdc = allChamps.filter((c) => matchesVaultSurvivalClass(c, "adc")).length;
-                const totalAp = allChamps.filter((c) => c.damage === "AP" && c.patch_presence >= 0.08 && ((c.role_probs.mid ?? 0) >= 0.35 || (c.role_probs.top ?? 0) >= 0.35 || (c.role_probs.jungle ?? 0) >= 0.35)).length;
+                const totalAp = allChamps.filter((c) => matchesFearlessVaultMetaClass(c, "ap_carry")).length;
                 const openAp = allChamps.filter((c) => matchesVaultSurvivalClass(c, "ap_carry")).length;
 
                 const applyVaultGridFilter = (next: NonNullable<typeof vaultSurvivalFilter>) => {
@@ -4513,6 +4519,120 @@ export function DraftCockpitView({
                         </button>
                       )}
                     </div>
+                  </div>
+
+                  {/* Private Coach Prep Notes (synced directly with Prep Brief, Scoreboard & Stage Sheet — F2-14) */}
+                  <div
+                    data-testid="dock-coach-notes-panel"
+                    className="rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[12px] font-bold text-[#0B0F17]">
+                        <StickyNote className="h-3.5 w-3.5 text-[#D97706]" />
+                        <span>Coach Notes ({relevantCoachNotes.length})</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-[#667085]">
+                        Local-only · Syncs to A4 Stage Sheet
+                      </span>
+                    </div>
+
+                    {relevantCoachNotes.length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {relevantCoachNotes.map((n) => (
+                          <div
+                            key={n.id}
+                            className="flex items-start justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-white px-2.5 py-1.5 text-[11.5px]"
+                          >
+                            <div className="min-w-0">
+                              <span className="mr-1.5 rounded bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase text-[#B45309]">
+                                {n.scope}
+                              </span>
+                              <strong className="text-[#0B0F17]">{n.target}:</strong>{" "}
+                              <span className="text-[#344054]">{n.text}</span>
+                            </div>
+                            {onDeleteCoachNote && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteCoachNote(n.id)}
+                                aria-label="Delete coach note"
+                                className="shrink-0 rounded p-1 text-[#667085] hover:text-[#DC2626] cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11.5px] text-[#667085]">
+                        No pinned coach notes for this matchup yet — add a team, player, or champion reminder below.
+                      </p>
+                    )}
+
+                    {onAddCoachNote && (
+                      <form onSubmit={handleSubmitCoachNote} className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex rounded-lg border border-[#E4E7EC] bg-white p-0.5 text-[11px]">
+                          {(
+                            [
+                              ["team", "Team"],
+                              ["player", "Player"],
+                              ["champion", "Champion"],
+                            ] as const
+                          ).map(([sc, lbl]) => (
+                            <button
+                              key={`dock-note-scope-${sc}`}
+                              type="button"
+                              onClick={() => {
+                                setNoteScope(sc);
+                                if (sc === "team") setNoteTarget(oppTeam.team_name);
+                                else if (sc === "player") setNoteTarget(oppLineup.mid?.player_name ?? "");
+                                else setNoteTarget(slotSuggestions[0]?.champion ?? ourPicks[0] ?? "");
+                              }}
+                              className={`rounded-md px-2 py-1 font-semibold cursor-pointer ${
+                                noteScope === sc
+                                  ? "bg-[#0B0F17] text-white"
+                                  : "text-[#475467] hover:text-[#0B0F17]"
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          data-testid="dock-coach-note-target"
+                          type="text"
+                          aria-label="Dock coach note target"
+                          value={noteTarget}
+                          onChange={(e) => setNoteTarget(e.target.value)}
+                          placeholder={
+                            noteScope === "team"
+                              ? oppTeam.team_name
+                              : noteScope === "player"
+                                ? oppLineup.mid?.player_name ?? "Player"
+                                : slotSuggestions[0]?.champion ?? "Champion"
+                          }
+                          className="w-36 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-[11.5px] text-[#0B0F17] placeholder:text-[#667085] focus:border-[#0284C7] focus:outline-none"
+                        />
+                        <input
+                          data-testid="dock-coach-note-text"
+                          type="text"
+                          aria-label="Dock coach note text"
+                          value={noteDraftText}
+                          onChange={(e) => setNoteDraftText(e.target.value)}
+                          placeholder="e.g., Ban Ryze if they take Red + 1st Pick..."
+                          className="min-w-[200px] flex-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-[11.5px] text-[#0B0F17] placeholder:text-[#667085] focus:border-[#0284C7] focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          data-testid="dock-coach-note-submit"
+                          disabled={!noteDraftText.trim()}
+                          className="tactical-btn inline-flex items-center gap-1 rounded-lg bg-[#0284C7] px-3 py-1.5 text-[11.5px] font-bold text-white hover:bg-[#0369A1] disabled:opacity-45 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Pin Note</span>
+                        </button>
+                      </form>
+                    )}
                   </div>
 
                   {onAddScrimIntel && (

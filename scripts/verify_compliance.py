@@ -471,8 +471,8 @@ def check_tests(errors: list[str], warnings: list[str], skip_web_tests: bool = F
                     vm = re.search(r"(\d+)\s+passed", v_lines[-1])
                     if not vm:
                         errors.append(f"[NFR-04] Could not parse Vitest passed count from: {v_lines[-1]}")
-                    elif int(vm.group(1)) < 144:
-                        errors.append(f"[NFR-04] Vitest passed count dropped unexpectedly: {vm.group(1)} < 144")
+                    elif int(vm.group(1)) < 153:
+                        errors.append(f"[NFR-04] Vitest passed count dropped unexpectedly: {vm.group(1)} < 153")
     else:
         warnings.append("[NFR-04] web/ not scaffolded yet.")
 

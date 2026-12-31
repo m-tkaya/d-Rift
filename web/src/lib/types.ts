@@ -289,6 +289,8 @@ export interface PlayerProfile {
   played_distinct: number;
   affinity_live?: Record<string, number>;
   hot_live?: Record<string, number>;
+  /** Coach-vetoed champions excluded from auto-fill plans, swaps, and pool suggestions. */
+  vetoed_champions?: string[];
   pool: PoolEntry[];
 }
 

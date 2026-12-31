@@ -132,8 +132,10 @@ import {
   decodeScenarioFromQuery,
   detectDuoLockThreats,
   encodeScenarioToQuery,
+  reconcileBo5PlansWithVetoes,
   resolveTeamRolesAndFlex,
   ROLES,
+  solveOptimalBo5SpendSaveDeny,
 } from "@/lib/draft-engine";
 import {
   createCoachNote,
@@ -148,6 +150,7 @@ import {
   computeCompWinCondition,
   createScrimIntelEntry,
   createStageRule,
+  downloadTextFile,
   generateAutoStageRules,
   getTeamScrimIntel,
   applyPlayerOverridesToLineup,
@@ -169,6 +172,7 @@ import {
   savePracticePoolAdditions,
   saveScrimIntel,
   saveStageRules,
+  serializeCoachPack,
   solve2026RoFsMinimax,
   type CoachDraftFocus,
   type CoachPackExport,
@@ -1359,39 +1363,74 @@ export function DRiftApp({
     }
   };
 
-  // Bo5 & Bo3 Series Planner States (propagate active sub-swaps unless coach manually customized plans)
+  // Bo5 & Bo3 Series Planner States (propagate active sub-swaps & PlayerPoolDrawer Core/Scrim/Veto overrides live)
   const bo5PairKeyRef = useRef<string>(`${ourTeam.team_id}:${oppTeam.team_id}`);
   const bo5UserEditedRef = useRef<boolean>(false);
   const [bo5Plans, setBo5Plans] = useState<Bo5GamePlan[]>(() =>
-    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
+    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, effectiveOurLineup, oppLineup, "bo5")
   );
   const [bo5FillStrategy, setBo5FillStrategy] = useState<
     "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
   >("comfort_first");
+  const bo5FillStrategyRef = useRef(bo5FillStrategy);
+  bo5FillStrategyRef.current = bo5FillStrategy;
   const bo3UserEditedRef = useRef<boolean>(false);
   const [bo3Plans, setBo3Plans] = useState<Bo5GamePlan[]>(() =>
-    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
+    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, effectiveOurLineup, oppLineup, "bo3")
   );
   const [bo3FillStrategy, setBo3FillStrategy] = useState<
     "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
   >("comfort_first");
+  const bo3FillStrategyRef = useRef(bo3FillStrategy);
+  bo3FillStrategyRef.current = bo3FillStrategy;
 
-  const handleChangeBo5Plans = useCallback((next: Bo5GamePlan[]) => {
-    pendingImportedBo5Ref.current = null;
-    bo5UserEditedRef.current = true;
-    setBo5Plans(next);
-  }, []);
+  const handleChangeBo5Plans = useCallback(
+    (next: Bo5GamePlan[], meta?: { isStrategyFill?: boolean }) => {
+      pendingImportedBo5Ref.current = null;
+      bo5UserEditedRef.current = !meta?.isStrategyFill;
+      setBo5Plans(next);
+    },
+    []
+  );
 
-  const handleChangeBo3Plans = useCallback((next: Bo5GamePlan[]) => {
-    pendingImportedBo3Ref.current = null;
-    bo3UserEditedRef.current = true;
-    setBo3Plans(next);
-  }, []);
+  const handleChangeBo3Plans = useCallback(
+    (next: Bo5GamePlan[], meta?: { isStrategyFill?: boolean }) => {
+      pendingImportedBo3Ref.current = null;
+      bo3UserEditedRef.current = !meta?.isStrategyFill;
+      setBo3Plans(next);
+    },
+    []
+  );
 
   useEffect(() => {
     const pairKey = `${ourTeam.team_id}:${oppTeam.team_id}`;
     const matchupChanged = bo5PairKeyRef.current !== pairKey;
     bo5PairKeyRef.current = pairKey;
+
+    const buildStrategyPlans = (
+      strat: "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null,
+      fmt: "bo3" | "bo5"
+    ): Bo5GamePlan[] => {
+      if (strat === "optimal_hungarian") {
+        return solveOptimalBo5SpendSaveDeny({
+          ourTeam,
+          oppTeam,
+          model,
+          ourLineupOverride: effectiveOurLineup,
+          oppLineupOverride: oppLineup,
+          format: fmt,
+        }).plans;
+      }
+      return autoFillBo5Series(
+        strat ?? "comfort_first",
+        ourTeam,
+        oppTeam,
+        model,
+        effectiveOurLineup,
+        oppLineup,
+        fmt
+      );
+    };
 
     const hasPendingBo3 = pendingImportedBo3Ref.current?.pairKey === pairKey;
     const hasPendingBo5 = pendingImportedBo5Ref.current?.pairKey === pairKey;
@@ -1405,9 +1444,7 @@ export function DRiftApp({
         setBo3FillStrategy(importedBo3Strategy);
       } else if (matchupChanged) {
         bo3UserEditedRef.current = false;
-        setBo3Plans(
-          autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
-        );
+        setBo3Plans(buildStrategyPlans("comfort_first", "bo3"));
         setBo3FillStrategy("comfort_first");
       }
       if (hasPendingBo5 && pendingImportedBo5Ref.current) {
@@ -1419,9 +1456,7 @@ export function DRiftApp({
         setBo5FillStrategy(importedBo5Strategy);
       } else if (matchupChanged) {
         bo5UserEditedRef.current = false;
-        setBo5Plans(
-          autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
-        );
+        setBo5Plans(buildStrategyPlans("comfort_first", "bo5"));
         setBo5FillStrategy("comfort_first");
       }
       return;
@@ -1431,29 +1466,43 @@ export function DRiftApp({
       pendingImportedBo3Ref.current = null;
       bo5UserEditedRef.current = false;
       bo3UserEditedRef.current = false;
-      setBo5Plans(
-        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
-      );
+      setBo5Plans(buildStrategyPlans("comfort_first", "bo5"));
       setBo5FillStrategy("comfort_first");
-      setBo3Plans(
-        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
-      );
+      setBo3Plans(buildStrategyPlans("comfort_first", "bo3"));
       setBo3FillStrategy("comfort_first");
       return;
     }
     if (!bo5UserEditedRef.current) {
-      setBo5Plans(
-        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo5")
-      );
-      setBo5FillStrategy("comfort_first");
+      setBo5Plans(buildStrategyPlans(bo5FillStrategyRef.current, "bo5"));
+    } else {
+      setBo5Plans((prev) => {
+        const rec = reconcileBo5PlansWithVetoes({
+          plans: prev,
+          ourTeam,
+          oppTeam,
+          ourLineup: effectiveOurLineup,
+          oppLineup,
+          model,
+        });
+        return rec.changed ? rec.plans : prev;
+      });
     }
     if (!bo3UserEditedRef.current) {
-      setBo3Plans(
-        autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, ourLineup, oppLineup, "bo3")
-      );
-      setBo3FillStrategy("comfort_first");
+      setBo3Plans(buildStrategyPlans(bo3FillStrategyRef.current, "bo3"));
+    } else {
+      setBo3Plans((prev) => {
+        const rec = reconcileBo5PlansWithVetoes({
+          plans: prev,
+          ourTeam,
+          oppTeam,
+          ourLineup: effectiveOurLineup,
+          oppLineup,
+          model,
+        });
+        return rec.changed ? rec.plans : prev;
+      });
     }
-  }, [ourTeam, oppTeam, ourLineup, oppLineup, model]);
+  }, [ourTeam, oppTeam, effectiveOurLineup, oppLineup, model]);
 
   // Live Match Format & Fearless Draft Cockpit State (global across Prep, Plan, Practice, Draft)
   const [gameNumber, setGameNumber] = useState<number>(1);
@@ -2911,7 +2960,7 @@ export function DRiftApp({
       gameNumber,
       ourTeam,
       oppTeam,
-      ourLineup,
+      ourLineup: effectiveOurLineup,
       oppLineup,
       burnedFearless: burnedSet,
       model,
@@ -2923,7 +2972,7 @@ export function DRiftApp({
     const rofsMinimax = solve2026RoFsMinimax({
       ourTeam,
       oppTeam,
-      ourLineup,
+      ourLineup: effectiveOurLineup,
       oppLineup,
       gameNumber,
       selector: rofsSelector,
@@ -2934,7 +2983,7 @@ export function DRiftApp({
     const macroRead = computeLiveMacroPlanRead({
       ourTeam,
       oppTeam,
-      ourLineup,
+      ourLineup: effectiveOurLineup,
       oppLineup,
       ourPicks: ourP,
       oppPicks: oppP,
@@ -2945,7 +2994,7 @@ export function DRiftApp({
     const draftEdge = computeEloDeconfoundedDraftEdge({
       ourTeam,
       oppTeam,
-      ourLineup,
+      ourLineup: effectiveOurLineup,
       oppLineup,
       ourMapSide,
       ourIsFirstPick,
@@ -2976,7 +3025,7 @@ export function DRiftApp({
     const autoStageRules = generateAutoStageRules({
       ourTeam,
       oppTeam,
-      ourLineup,
+      ourLineup: effectiveOurLineup,
       oppLineup,
       rofsMinimax,
       locale,
@@ -3014,7 +3063,7 @@ export function DRiftApp({
     burnedFearless,
     ourTeam,
     oppTeam,
-    ourLineup,
+    effectiveOurLineup,
     oppLineup,
     comfortSlider,
     model,
@@ -3280,7 +3329,7 @@ export function DRiftApp({
               <MatchupPoolMatrixView
                 ourTeam={ourTeam}
                 oppTeam={oppTeam}
-                ourLineup={ourLineup}
+                ourLineup={effectiveOurLineup}
                 oppLineup={oppLineup}
                 scrimIntel={scrimIntel}
                 poolOverrides={poolOverrides}
@@ -3312,7 +3361,7 @@ export function DRiftApp({
                 teamsIndex={teamsIndex}
                 ourTeam={ourTeam}
                 oppTeam={oppTeam}
-                ourLineup={ourLineup}
+                ourLineup={effectiveOurLineup}
                 oppLineup={oppLineup}
                 onSelectOurTeam={handleSelectOurTeam}
                 onSelectOppTeam={handleSelectOppTeam}
@@ -3343,7 +3392,7 @@ export function DRiftApp({
                 teamsIndex={teamsIndex}
                 ourTeam={ourTeam}
                 oppTeam={oppTeam}
-                ourLineup={ourLineup}
+                ourLineup={effectiveOurLineup}
                 oppLineup={oppLineup}
                 onSelectOurTeam={handleSelectOurTeam}
                 onSelectOppTeam={handleSelectOppTeam}
@@ -3392,6 +3441,56 @@ export function DRiftApp({
                 onSelectOppTeam={handleSelectOppTeam}
                 plans={liveSeriesFormat === "bo3" ? bo3Plans : bo5Plans}
                 onChangePlans={liveSeriesFormat === "bo3" ? handleChangeBo3Plans : handleChangeBo5Plans}
+                onExportCoachPack={() => {
+                  const exportFormat = liveSeriesFormat === "bo3" ? "bo3" : "bo5";
+                  const matchupPrefixes = [`${ourTeam.team_id}:`, `${oppTeam.team_id}:`];
+                  const scopedPoolEntries = Object.entries(poolOverrides).filter(([k]) =>
+                    matchupPrefixes.some((p) => k.startsWith(p))
+                  );
+                  const scopedPoolOverrides =
+                    scopedPoolEntries.length > 0
+                      ? (Object.fromEntries(scopedPoolEntries) as PoolTierOverrideMap)
+                      : undefined;
+                  const relevantNotes = getRelevantCoachNotes(coachNotes, {
+                    ourTeamName: ourTeam.team_name,
+                    oppTeamName: oppTeam.team_name,
+                    playerNames: [
+                      ...Object.values(effectiveOurLineup).map((p) => p.player_name),
+                      ...Object.values(oppLineup).map((p) => p.player_name),
+                    ],
+                    champions: actions.filter(Boolean),
+                    includeAllChampions: true,
+                  });
+                  const matchupRules = stageRules.filter(
+                    (r) => r.teamId === oppTeam.team_id
+                  );
+                  const json = serializeCoachPack({
+                    ourTeamId: ourTeam.team_id,
+                    ourTeamName: ourTeam.team_name,
+                    oppTeamId: oppTeam.team_id,
+                    oppTeamName: oppTeam.team_name,
+                    format: exportFormat,
+                    bo5Plans,
+                    ...(bo3Plans.length === 3 ? { bo3Plans } : {}),
+                    scrimIntel: getTeamScrimIntel(scrimIntel, oppTeam.team_id),
+                    coachNotes: relevantNotes,
+                    stageRules: matchupRules,
+                    poolOverrides: scopedPoolOverrides,
+                  });
+                  const slug = `${ourTeam.team_name}-vs-${oppTeam.team_name}`
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/^-|-$/g, "");
+                  downloadTextFile(
+                    json,
+                    `d-rift-coach-pack-${slug}.drift.json`,
+                    "application/json;charset=utf-8;"
+                  );
+                  toast.success(
+                    `Exported ${exportFormat === "bo3" ? "Bo3" : "Bo5"} Coach Pack (.drift.json) with notes, scrims & overrides.`,
+                    { id: "bo5-drift-json", duration: 2400 }
+                  );
+                }}
                 activeFillStrategy={liveSeriesFormat === "bo3" ? bo3FillStrategy : bo5FillStrategy}
                 onChangeFillStrategy={liveSeriesFormat === "bo3" ? setBo3FillStrategy : setBo5FillStrategy}
                 liveGameNumber={gameNumber}
@@ -3636,7 +3735,7 @@ export function DRiftApp({
           if (!td) return null;
           const activeTeamLineup =
             td.team_id === ourTeam.team_id
-              ? ourLineup
+              ? effectiveOurLineup
               : td.team_id === oppTeam.team_id
                 ? oppLineup
                 : td.active_lineup;
@@ -3779,7 +3878,7 @@ export function DRiftApp({
           ourTeamName: ourTeam.team_name,
           oppTeamName: oppTeam.team_name,
           playerNames: [
-            ...Object.values(ourLineup).map((p) => p.player_name),
+            ...Object.values(effectiveOurLineup).map((p) => p.player_name),
             ...Object.values(oppLineup).map((p) => p.player_name),
           ],
           champions: stageSheetData

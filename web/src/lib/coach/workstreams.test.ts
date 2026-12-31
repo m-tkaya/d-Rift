@@ -1,18 +1,27 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, afterEach } from "vitest";
-import { buildOpponentBrief } from "../brief-engine";
+import { buildOpponentBrief, computeLiveFearlessPressure } from "../brief-engine";
 import {
+  autoFillBo5Series,
   build20TurnSchedule,
   computeEloDeconfoundedDraftEdge,
+  computeScrimPrescription,
+  computeSeriesOutcomeProbs,
+  lintBo5Series,
+  reconcileBo5PlansWithVetoes,
   recommendSlotActions,
   ROLES,
+  simulateBo5PoolErosion,
+  solveOptimalBo5SpendSaveDeny,
 } from "../draft-engine";
 import {
   applyPlayerOverridesToLineup,
   computeFiveAxisCompAudit,
   computeLaneH2HReport,
+  computeOpponentTargetDumbbell,
   computePlayerPoolStressDelta,
+  countPlayerComfortPicks,
   countPlayerOverrides,
   createCustomAcademyPlayer,
   extractVetoedRoleChampionKeys,
@@ -370,5 +379,252 @@ describe("Workstreams 1–4 Unit Verification", () => {
     expect(bo5Card5.tag).toBe("FEARLESS");
     expect(bo5Card5.drillDown.workspace).toBe("plan");
     expect(ROLES.length).toBe(5);
+  });
+
+  it("F2-02 SSoT Regression: unified >=3g comfort across all 220 starters (Live Pressure, Lane H2H, 0 Dumbbell paradoxes, MC thin-pick >=3g, Practice <3g)", () => {
+    const allTeams: TeamDossier[] = teamsIndex.teams.map((tc) =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${tc.team_id}.json`), "utf-8"))
+    );
+
+    let livePressureDrift = 0;
+    let h2hComfortDrift = 0;
+    let dumbbellParadoxes = 0;
+    let mcExtremeTeams = 0;
+
+    for (const tm of allTeams) {
+      const pressure = computeLiveFearlessPressure(tm.active_lineup, new Set());
+      for (const p of pressure) {
+        const expected = countPlayerComfortPicks(tm.active_lineup[p.role]);
+        if (p.totalComfort !== expected) livePressureDrift++;
+      }
+
+      const oppRef = tm.team_id === lyon.team_id ? c9 : lyon;
+      for (const r of ROLES) {
+        const h2h = computeLaneH2HReport({
+          role: r,
+          player: tm.active_lineup[r],
+          oppPlayer: oppRef.active_lineup[r],
+          model,
+          format: "bo5",
+        });
+        if (h2h.ourProvenTotal !== countPlayerComfortPicks(tm.active_lineup[r])) h2hComfortDrift++;
+        if (h2h.oppProvenTotal !== countPlayerComfortPicks(oppRef.active_lineup[r])) h2hComfortDrift++;
+      }
+
+      for (const fmt of ["bo3", "bo5"] as const) {
+        const rep = computeOpponentTargetDumbbell({
+          ourTeam: oppRef,
+          oppTeam: tm,
+          ourLineup: oppRef.active_lineup,
+          oppLineup: tm.active_lineup,
+          format: fmt,
+          model,
+          simulations: 80,
+        });
+        for (const row of rep.rows) {
+          // With zero prior burns, banning at most `rep.banBudget` champs can reduce stage comfort by at most `rep.banBudget`!
+          if (row.remainingLate > row.provenComfort) dumbbellParadoxes++;
+          if (row.provenComfort - row.remainingLate > rep.banBudget) dumbbellParadoxes++;
+        }
+      }
+
+      const mc = simulateBo5PoolErosion({
+        ourTeam: tm,
+        oppTeam: oppRef,
+        model,
+        simulations: 160,
+        format: "bo5",
+      });
+      if (mc.g45AvgThinPickRiskPct >= 99.5) mcExtremeTeams++;
+    }
+
+    expect(livePressureDrift).toBe(0);
+    expect(h2hComfortDrift).toBe(0);
+    expect(dumbbellParadoxes).toBe(0);
+    // Unifying MC off-comfort risk to <3g (matching the >=3g erosion curve) eliminates artificial 99.5%+ saturation
+    expect(mcExtremeTeams).toBeLessThanOrEqual(5);
+
+    // Practice Lab (`computeScrimPrescription`) must ONLY recommend genuinely under-practiced (<3 stage games) champions
+    const c9Rx = computeScrimPrescription({
+      ourTeam: c9,
+      oppTeam: lyon,
+      model,
+      simulations: 400,
+      format: "bo5",
+    });
+    expect(c9Rx.items).toHaveLength(4);
+    for (const item of c9Rx.items) {
+      expect(item.currentGames, `Practice must not recommend >=3g comfort pick ${item.champion} (${item.currentGames}g)`).toBeLessThan(3);
+    }
+  }, 30_000);
+
+  it("F2-03 Regression: Vetoing champions purges them from Comfort, Optimal Spend (44-team sweep), Reconcile, Practice Rx & 0-game Stress Delta", () => {
+    const loki = c9.active_lineup.mid;
+    const overrides: PlayerChampOverrideMap = {
+      [playerChampOverrideKey(c9.team_id, loki.player_id, "Orianna")]: "veto",
+      [playerChampOverrideKey(c9.team_id, loki.player_id, "Syndra")]: "veto",
+    };
+    const effective = applyPlayerOverridesToLineup({
+      teamId: c9.team_id,
+      lineup: c9.active_lineup,
+      overrides,
+      model,
+    });
+    for (const fmt of ["bo3", "bo5"] as const) {
+      for (const mode of ["comfort_first", "optimal_hungarian"] as const) {
+        const plans =
+          mode === "optimal_hungarian"
+            ? solveOptimalBo5SpendSaveDeny({
+                ourTeam: c9,
+                oppTeam: lyon,
+                model,
+                ourLineupOverride: effective,
+                oppLineupOverride: lyon.active_lineup,
+                format: fmt,
+              }).plans
+            : autoFillBo5Series("comfort_first", c9, lyon, model, effective, lyon.active_lineup, fmt);
+        const midPicks = plans.map((g) => g.ourPicks.mid);
+        expect(midPicks).not.toContain("Orianna");
+        expect(midPicks).not.toContain("Syndra");
+        const issues = lintBo5Series(plans, c9, lyon, model, "en", effective, lyon.active_lineup);
+        expect(issues.filter((i) => i.severity === "error")).toHaveLength(0);
+      }
+    }
+
+    // 44-team Optimal Spend sweep: vetoing top-2 comfort picks on representative roles never leaks back via repair/upgrade passes
+    const allTeams: TeamDossier[] = teamsIndex.teams.map((tc) =>
+      JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${tc.team_id}.json`), "utf-8"))
+    );
+    let optimalVetoLeaks = 0;
+    for (const tm of allTeams) {
+      const oppRef = tm.team_id === lyon.team_id ? c9 : lyon;
+      const ov: PlayerChampOverrideMap = {};
+      const vetoedByRole: Record<Role, Set<string>> = {
+        top: new Set(),
+        jungle: new Set(),
+        mid: new Set(),
+        bot: new Set(),
+        support: new Set(),
+      };
+      for (const r of ROLES) {
+        const pl = tm.active_lineup[r];
+        for (const pe of pl.pool.slice(0, 2)) {
+          ov[playerChampOverrideKey(tm.team_id, pl.player_id, pe.champion)] = "veto";
+          vetoedByRole[r].add(pe.champion);
+        }
+      }
+      const eff = applyPlayerOverridesToLineup({
+        teamId: tm.team_id,
+        lineup: tm.active_lineup,
+        overrides: ov,
+        model,
+      });
+      const opt = solveOptimalBo5SpendSaveDeny({
+        ourTeam: tm,
+        oppTeam: oppRef,
+        model,
+        ourLineupOverride: eff,
+        oppLineupOverride: oppRef.active_lineup,
+        format: "bo5",
+      });
+      for (const gp of opt.plans) {
+        for (const r of ROLES) {
+          const ch = gp.ourPicks[r];
+          if (ch && vetoedByRole[r].has(ch)) optimalVetoLeaks++;
+        }
+      }
+    }
+    expect(optimalVetoLeaks).toBe(0);
+
+    // Direct computeScrimPrescription call (without excludedChampions) must still respect lineup vetoed_champions
+    const unplayedTop = Object.values(model.champions)
+      .filter((cm) => (cm.role_probs.mid ?? 0) >= 0.4 && cm.patch_presence >= 0.08 && !loki.pool.some((p) => p.champion === cm.name))
+      .sort((a, b) => b.patch_presence - a.patch_presence)[0];
+    expect(unplayedTop).toBeDefined();
+    const zeroGameVetoEff = applyPlayerOverridesToLineup({
+      teamId: c9.team_id,
+      lineup: c9.active_lineup,
+      overrides: {
+        [playerChampOverrideKey(c9.team_id, loki.player_id, unplayedTop.name)]: "veto",
+      },
+      model,
+    });
+    const rxDirect = computeScrimPrescription({
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineupOverride: zeroGameVetoEff,
+      model,
+      simulations: 120,
+      format: "bo5",
+    });
+    expect(rxDirect.items.some((it) => it.role === "mid" && it.champion === unplayedTop.name)).toBe(false);
+
+    // 0-game meta veto must still be detected by computePlayerPoolStressDelta (`hasChanges: true`)
+    const zeroVetoStress = computePlayerPoolStressDelta({
+      side: "our",
+      role: "mid",
+      ourTeam: c9,
+      oppTeam: lyon,
+      baselineOurLineup: c9.active_lineup,
+      currentOurLineup: zeroGameVetoEff,
+      baselineOppLineup: lyon.active_lineup,
+      currentOppLineup: lyon.active_lineup,
+      format: "bo5",
+      model,
+      simulations: 80,
+    });
+    expect(zeroVetoStress.hasChanges).toBe(true);
+
+    // Multi-role same-game veto reconciliation leaves 0 Hard Fearless duplicates and 0 vetoed picks
+    const basePlans = autoFillBo5Series("comfort_first", c9, lyon, model, c9.active_lineup, lyon.active_lineup, "bo5");
+    const g1Top = basePlans[0].ourPicks.top!;
+    const g1Mid = basePlans[0].ourPicks.mid!;
+    const multiOv: PlayerChampOverrideMap = {
+      [playerChampOverrideKey(c9.team_id, c9.active_lineup.top.player_id, g1Top)]: "veto",
+      [playerChampOverrideKey(c9.team_id, c9.active_lineup.mid.player_id, g1Mid)]: "veto",
+    };
+    const multiEff = applyPlayerOverridesToLineup({
+      teamId: c9.team_id,
+      lineup: c9.active_lineup,
+      overrides: multiOv,
+      model,
+    });
+    const rec = reconcileBo5PlansWithVetoes({
+      plans: basePlans,
+      ourTeam: c9,
+      oppTeam: lyon,
+      ourLineup: multiEff,
+      oppLineup: lyon.active_lineup,
+      model,
+    });
+    expect(rec.changed).toBe(true);
+    expect(rec.plans[0].ourPicks.top).not.toBe(g1Top);
+    expect(rec.plans[0].ourPicks.mid).not.toBe(g1Mid);
+    const recErrors = lintBo5Series(rec.plans, c9, lyon, model, "en", multiEff, lyon.active_lineup).filter(
+      (i) => i.severity === "error"
+    );
+    expect(recErrors).toHaveLength(0);
+  }, 45_000);
+
+  it("F2-17 & F2-18 Regressions: computeSeriesOutcomeProbs handles bo1 defensively and Maokai BOT emits a single deduplicated off-role red flag", () => {
+    // 1. Defensive Bo1 support on computeSeriesOutcomeProbs (never falls through to Bo5!)
+    const bo1Out = computeSeriesOutcomeProbs("bo1" as unknown as "bo3", [0.62]);
+    expect(bo1Out.reachProbs).toEqual([1]);
+    expect(bo1Out.expectedGames).toBeCloseTo(1, 5);
+    expect(bo1Out.seriesWinProb).toBeCloseTo(0.62, 5);
+    expect(bo1Out.scoreLines.reduce((acc, s) => acc + s.prob, 0)).toBeCloseTo(1, 5);
+
+    // 2. Off-role Bot (Maokai BOT) produces at most ONE off-role red flag for our side (zero duplicate 'Off-role Bot lane' + '1 off-role pick')
+    const audit = computeFiveAxisCompAudit({
+      ourPicks: ["K'Sante", "Vi", "Orianna", "Maokai", "Nautilus"],
+      oppPicks: ["Gnar", "Wukong", "Azir", "Ezreal", "Rell"],
+      ourRoleOverrides: { Maokai: "bot", Nautilus: "support" },
+      model,
+      locale: "en",
+    });
+    const ourOffRoleFlags = audit.redFlags.filter(
+      (f) => f.side === "our" && /off-role/i.test(f.label)
+    );
+    expect(ourOffRoleFlags).toHaveLength(1);
   });
 });

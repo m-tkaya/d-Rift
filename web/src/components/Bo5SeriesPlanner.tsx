@@ -71,6 +71,7 @@ import {
   getSideOrderMatrixCell,
   resolveBo5GameSelection,
   roundProbsTo100,
+  serializeCoachPack,
   summarizeBo5GameComps,
   type PracticePoolAddition,
 } from "@/lib/pro-coach";
@@ -113,7 +114,8 @@ interface Bo5SeriesPlannerProps {
   onSelectOurTeam: (id: string) => void;
   onSelectOppTeam: (id: string) => void;
   plans: Bo5GamePlan[];
-  onChangePlans: (next: Bo5GamePlan[]) => void;
+  onChangePlans: (next: Bo5GamePlan[], meta?: { isStrategyFill?: boolean }) => void;
+  onExportCoachPack?: () => void;
   activeFillStrategy?: "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null;
   onChangeFillStrategy?: (
     next: "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
@@ -160,6 +162,7 @@ export function Bo5SeriesPlanner({
   onSelectOppTeam,
   plans,
   onChangePlans,
+  onExportCoachPack,
   activeFillStrategy: controlledFillStrategy,
   onChangeFillStrategy,
   liveGameNumber = 1,
@@ -350,7 +353,14 @@ export function Bo5SeriesPlanner({
   const mcReqIdRef = useRef(0);
   const practiceKeySig = practiceAdditions.map((a) => `${a.role}:${a.champion}`).sort().join("|");
   const skippedKeySig = [...skippedPracticeKeys].sort().join("|");
-  const mcKey = `${format}:${ourTeam.team_id}:${oppTeam.team_id}:${ROLES.map((r) => activeOurLineup[r]?.player_id ?? "").join(",")}:${ROLES.map((r) => activeOppLineup[r]?.player_id ?? "").join(",")}:${practiceKeySig}:${skippedKeySig}`;
+  const lineupPoolSig = (ln: Record<Role, PlayerProfile>) =>
+    ROLES.map((r) => {
+      const pl = ln[r];
+      const poolHash = (pl?.pool ?? []).map((p) => `${p.champion}:${p.games}`).join(",");
+      const vetoHash = (pl?.vetoed_champions ?? []).join(",");
+      return `${pl?.player_id ?? ""}:${poolHash}:v=${vetoHash}`;
+    }).join(";");
+  const mcKey = `${format}:${ourTeam.team_id}:${oppTeam.team_id}:${lineupPoolSig(activeOurLineup)}:${lineupPoolSig(activeOppLineup)}:${practiceKeySig}:${skippedKeySig}`;
 
   useEffect(() => {
     const reqId = ++mcReqIdRef.current;
@@ -808,7 +818,7 @@ export function Bo5SeriesPlanner({
           ourIsFirstPick: gp.ourIsFirstPick,
         })),
       });
-      onChangePlans(mergeSelections(solved.plans));
+      onChangePlans(mergeSelections(solved.plans), { isStrategyFill: true });
       setActiveFillStrategy("optimal_hungarian");
       toast.success(
         `Optimal ${maxTeamSlots}-slot Hungarian Spend/Save/Deny solved (${solved.denyCount} early DENY · ${solved.savedG45Count} ${isBo3 ? "SAVE G3" : "SAVE G4–5"} · 0 conflicts)`
@@ -824,7 +834,7 @@ export function Bo5SeriesPlanner({
       activeOppLineup,
       format
     );
-    onChangePlans(mergeSelections(generated));
+    onChangePlans(mergeSelections(generated), { isStrategyFill: true });
     setActiveFillStrategy(strategy);
     toast.success(
       strategy === "comfort_first"
@@ -1381,6 +1391,49 @@ export function Bo5SeriesPlanner({
                     <button
                       type="button"
                       role="menuitem"
+                      data-testid="export-drift-json-btn"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        if (onExportCoachPack) {
+                          onExportCoachPack();
+                          return;
+                        }
+                        const json = serializeCoachPack({
+                          ourTeamId: ourTeam.team_id,
+                          ourTeamName: ourTeam.team_name,
+                          oppTeamId: oppTeam.team_id,
+                          oppTeamName: oppTeam.team_name,
+                          format,
+                          bo5Plans: plans,
+                          scrimIntel: [],
+                          coachNotes: [],
+                          stageRules: [],
+                        });
+                        const slug = `${ourTeam.team_name}-vs-${oppTeam.team_name}`
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, "-")
+                          .replace(/^-|-$/g, "");
+                        downloadTextFile(
+                          json,
+                          `d-rift-coach-pack-${slug}.drift.json`,
+                          "application/json;charset=utf-8;"
+                        );
+                        toast.success(
+                          `Exported ${formatTag} Coach Pack (.drift.json) — open in JetBrains IDE or Stage Whiteboard.`,
+                          { id: "bo5-drift-json", duration: 2400 }
+                        );
+                      }}
+                      className="tactical-btn flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[12px] font-semibold text-[#0B0F17] hover:bg-[#F3F5F8] cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Download className="h-3.5 w-3.5 text-[#7C3AED]" />
+                        <span>Export .drift.json</span>
+                      </span>
+                      <span className="font-mono text-[9.5px] text-[#667085]">Coach Pack</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
                       onClick={() => {
                         setExportMenuOpen(false);
                         const csv = formatBo5SeriesPlanCsv({
@@ -1533,8 +1586,8 @@ export function Bo5SeriesPlanner({
                       {possessive(fearlessHeadlineCallout.oppPlayer)} ({roleLabel(fearlessHeadlineCallout.role, locale)})
                     </strong>{" "}
                     {fearlessHeadlineCallout.remG4 < fearlessHeadlineCallout.totalComfort
-                      ? `comfort thins by Game ${fearlessHeadlineCallout.hitGame} (${fearlessHeadlineCallout.totalComfort} → ${fearlessHeadlineCallout.remG4} left by G${fearlessHeadlineCallout.hitGame}).`
-                      : `comfort pool is already shallow (${fearlessHeadlineCallout.totalComfort} proven ${fearlessHeadlineCallout.totalComfort === 1 ? "pick" : "picks"} entering G${fearlessHeadlineCallout.hitGame}).`}
+                      ? `winning comfort (≥45% WR) thins by Game ${fearlessHeadlineCallout.hitGame} (${fearlessHeadlineCallout.totalComfort} → ${fearlessHeadlineCallout.remG4} left by G${fearlessHeadlineCallout.hitGame}).`
+                      : `winning comfort pool (≥45% WR) is already shallow (${fearlessHeadlineCallout.totalComfort} proven ${fearlessHeadlineCallout.totalComfort === 1 ? "pick" : "picks"} entering G${fearlessHeadlineCallout.hitGame}).`}
                     {fearlessHeadlineCallout.saveChamp && (() => {
                       const earlySpentIdx = plans
                         .slice(0, isBo3 ? 2 : 3)

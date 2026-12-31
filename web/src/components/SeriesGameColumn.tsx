@@ -225,11 +225,11 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1 min-w-0 font-mono text-[8px] tabular-nums">
+                <div className="flex items-center gap-1 min-w-0 font-mono text-[9.5px] tabular-nums">
                   {!isBo1 && (
                     <span
                       title={`Cumulative Hard Fearless picks burned before Game ${gp.gameNumber}: ${burnedPriorCount} burned`}
-                      className="whitespace-nowrap text-[#667085]"
+                      className="whitespace-nowrap text-[#475467]"
                     >
                       {isBo3 ? `${burnedPriorCount} burned` : `${burnedPriorCount} out`}
                     </span>
@@ -241,8 +241,8 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                         avgOffComfortPct >= 50
                           ? "text-[#E11D48]"
                           : avgOffComfortPct >= 30
-                            ? "text-[#D97706]"
-                            : "text-[#059669]"
+                            ? "text-[#B45309]"
+                            : "text-[#047857]"
                       }`}
                     >
                       {avgOffComfortPct}% risk
@@ -366,6 +366,7 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                     {/* Our Pick Slot */}
                     <button
                       type="button"
+                      data-testid={`plan-our-pick-g${gp.gameNumber}-${r}`}
                       title={allocTag?.rationale}
                       onClick={() => onEditCell({ gameIdx: gi, side: "our", role: r })}
                       className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-1 text-left cursor-pointer ${

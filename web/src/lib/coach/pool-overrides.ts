@@ -1,98 +1,35 @@
-import type { CoachNote } from "../coach-notes";
-import {
-  AA_BUFF_ENCHANTERS,
-  ALLIN_CC_BOTS,
-  AOE_WOMBO_PAYOFFS,
-  assignBestRoleMap,
-  BALL_DELIVERY_PARTNERS,
-  CASTER_POKE_BOTS,
-  ENGAGE_TANK_SUPS,
-  evaluateBotSupDuo,
-  evaluateCompSynergySide,
-  evaluateIncrementalPickSynergy,
-  FARM_FRAGILE_JUNGLERS,
-  HARD_CC_ENGAGE_SUPS,
-  HIGH_ECON_CARRIES,
-  HYPER_CARRY_BOTS,
-  isLegalProRole,
-  isTrueCarryThreat,
-  isTruePrimaryTank,
-  KNOCKUP_ENABLERS,
-  MELEE_CHAMPS,
-  OBJECTIVE_BURN_DPS,
-  OBJECTIVE_ZONE_CONTROLLERS,
-  PASSIVE_ENCHANTERS,
-  PEEL_WARDEN_SUPS,
-  POKE_PUSH_SUPS,
-  PRIMARY_INITIATORS,
-  type CompSynergyComparison,
-  type CompSynergySideSummary,
-} from "../comp-synergy";
 import type {
-  CoachGuardedSuggestion,
-  DraftEdgeBreakdown,
-  DynamicBo5ReachProbs,
-  ResolvedPickRole,
-  ScrimPrescriptionReport,
+CoachGuardedSuggestion
 } from "../draft-engine";
 import {
-  applyCoachBanDisplayGuard,
-  build20TurnSchedule,
-  buildTeamProtectBanRiskMap,
-  compute2026RoFsMinimaxCore,
-  computeEloDeconfoundedDraftEdge,
-  computeSeriesOutcomeProbs,
-  detectJungleSideSplitParadox,
-  enrichSuggestionsWithTwoPlyExpectimax,
-  evalRoleScopedRosterFit,
-  PRO_KNOWN_FLEX_ROLES,
-  recommendSlotActions,
-  resolveTeamRolesAndFlex,
-  ROLES,
-  simulateBo5PoolErosion,
-  type ActionSuggestion,
-  type SeriesOutcomeProbs,
+ROLES,
+simulateBo5PoolErosion
 } from "../draft-engine";
-import { possessive, roleLabel } from "../i18n";
-import { compactSearch, damerauLevenshtein, getChampionAliases } from "../search-engine";
+import { possessive,roleLabel } from "../i18n";
 import type {
-  Bo5GamePlan,
-  ChampionModelEntry,
-  DraftModelBundle,
-  DraftTurnSlot,
-  FearlessBurnRecord,
-  Locale,
-  MapSide,
-  PlayerDirectoryEntry,
-  PlayerProfile,
-  Role,
-  SeriesFormat,
-  TeamDossier,
-  TeamsIndexBundle,
-  ValidationReportBundle,
+DraftModelBundle,
+Locale,
+PlayerProfile,
+Role,
+SeriesFormat,
+TeamDossier
 } from "../types";
 
-import { isChampionBlindSafe, isChampionFlex } from "./scrim-optimizer";
-import { MAX_SCRIM_CSV_ROWS } from "./paste-parser";
-import { sanitizePoolOverrides } from "./stage-export";
+import {
+emptyPlayerFallback,
+isChampionBlindSafe,
+isChampionFlex,
+MAX_SCRIM_CSV_ROWS,
+sanitizePoolOverrides,
+type CoachTierOverride,
+type PoolTierOverrideMap,
+type ScrimIntelEntry,
+type ScrimThreatLevel,
+} from "./shared";
 
 // ============================================================================
 // 1. LOCAL SCRIM / POCKET-PICK INTEL OVERRIDE ($0 runtime, localStorage-backed)
 // ============================================================================
-
-export type ScrimThreatLevel = "must_ban" | "watch";
-
-export interface ScrimIntelEntry {
-  id: string;
-  teamId: string;
-  teamName: string;
-  playerName: string;
-  role: Role;
-  champion: string;
-  threat: ScrimThreatLevel;
-  note: string;
-  createdAt: string;
-}
 
 const SCRIM_STORAGE_KEY = "drift_scrim_intel_v1";
 
@@ -429,9 +366,6 @@ export function summarizeScrimIntelLine(
 }
 
 
-export type CoachTierOverride = "S" | "A" | "pocket" | "ban";
-export type PoolTierOverrideMap = Record<string, CoachTierOverride>; // key: `${teamId}:${role}:${champion}`
-
 const POOL_OVERRIDES_STORAGE_KEY = "drift_pool_tiers_v1";
 
 export function poolOverrideKey(teamId: string, role: Role, champion: string): string {
@@ -486,26 +420,6 @@ export interface PoolMatrixLaneRow {
   contestedChamps: string[];
   ourComfortCount: number;
   oppComfortCount: number;
-}
-
-export function emptyPlayerFallback(role: Role): PlayerProfile {
-  return {
-    player_id: `empty-${role}`,
-    player_name: "—",
-    role,
-    is_starter: false,
-    games: 0,
-    wins: 0,
-    win_rate: 0,
-    avg_gd14: null,
-    avg_vision_per_min: null,
-    avg_kp: null,
-    first_seen: "",
-    last_seen: "",
-    comfort_count_ge3: 0,
-    played_distinct: 0,
-    pool: [],
-  };
 }
 
 /**
@@ -1118,6 +1032,7 @@ export function applyPlayerOverridesToLineup(params: {
       pool: nextPool,
       comfort_count_ge3: nextPool.filter(isComfortPoolEntry).length,
       played_distinct: nextPool.length,
+      vetoed_champions: vetoedSet.size > 0 ? Array.from(vetoedSet) : undefined,
     };
   }
   return next;
@@ -1274,13 +1189,13 @@ export function computeLaneH2HReport(params: {
     )
     .slice(0, 10);
 
-  // 3. G1 -> G5 (or G1 -> G3) Side-by-Side Comfort Runway
+  // 3. G1 -> G5 (or G1 -> G3) Side-by-Side Comfort Runway (unified >=3 stage games Comfort Pool SSoT)
   const numGames = format === "bo3" ? 3 : 5;
   const ourProvenOpen = player.pool.filter(
-    (p) => p.games >= 3 && p.raw_wr >= 0.45 && !burnedSet.has(p.champion)
+    (p) => isComfortPoolEntry(p) && !burnedSet.has(p.champion)
   ).length;
   const oppProvenOpen = oppPlayer.pool.filter(
-    (p) => p.games >= 3 && p.raw_wr >= 0.45 && !burnedSet.has(p.champion)
+    (p) => isComfortPoolEntry(p) && !burnedSet.has(p.champion)
   ).length;
   const sharedOpen = sharedOverlap.filter((s) => !s.isBurned).length;
   // Each game burns 1 own champion + share of overlap contention (~0.35 per game when shared pool >= 2)
@@ -1357,8 +1272,8 @@ export function computePlayerPoolStressDelta(params: {
   const baseOtherLineup = side === "our" ? baselineOppLineup : baselineOurLineup;
   const currOtherLineup = side === "our" ? currentOppLineup : currentOurLineup;
 
-  const baseSig = `${baseFocusLineup[role]?.player_id}:${(baseFocusLineup[role]?.pool ?? []).map((p) => `${p.champion}:${p.games}`).join(",")}`;
-  const currSig = `${currFocusLineup[role]?.player_id}:${(currFocusLineup[role]?.pool ?? []).map((p) => `${p.champion}:${p.games}`).join(",")}`;
+  const baseSig = `${baseFocusLineup[role]?.player_id}:${(baseFocusLineup[role]?.pool ?? []).map((p) => `${p.champion}:${p.games}`).join(",")}:v=${(baseFocusLineup[role]?.vetoed_champions ?? []).slice().sort().join(",")}`;
+  const currSig = `${currFocusLineup[role]?.player_id}:${(currFocusLineup[role]?.pool ?? []).map((p) => `${p.champion}:${p.games}`).join(",")}:v=${(currFocusLineup[role]?.vetoed_champions ?? []).slice().sort().join(",")}`;
   const hasChanges = baseSig !== currSig;
 
   const baseSim = simulateBo5PoolErosion({

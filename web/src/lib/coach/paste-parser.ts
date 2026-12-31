@@ -1,85 +1,20 @@
-import type { CoachNote } from "../coach-notes";
 import {
-  AA_BUFF_ENCHANTERS,
-  ALLIN_CC_BOTS,
-  AOE_WOMBO_PAYOFFS,
-  assignBestRoleMap,
-  BALL_DELIVERY_PARTNERS,
-  CASTER_POKE_BOTS,
-  ENGAGE_TANK_SUPS,
-  evaluateBotSupDuo,
-  evaluateCompSynergySide,
-  evaluateIncrementalPickSynergy,
-  FARM_FRAGILE_JUNGLERS,
-  HARD_CC_ENGAGE_SUPS,
-  HIGH_ECON_CARRIES,
-  HYPER_CARRY_BOTS,
-  isLegalProRole,
-  isTrueCarryThreat,
-  isTruePrimaryTank,
-  KNOCKUP_ENABLERS,
-  MELEE_CHAMPS,
-  OBJECTIVE_BURN_DPS,
-  OBJECTIVE_ZONE_CONTROLLERS,
-  PASSIVE_ENCHANTERS,
-  PEEL_WARDEN_SUPS,
-  POKE_PUSH_SUPS,
-  PRIMARY_INITIATORS,
-  type CompSynergyComparison,
-  type CompSynergySideSummary,
-} from "../comp-synergy";
-import type {
-  CoachGuardedSuggestion,
-  DraftEdgeBreakdown,
-  DynamicBo5ReachProbs,
-  ResolvedPickRole,
-  ScrimPrescriptionReport,
+ROLES
 } from "../draft-engine";
-import {
-  applyCoachBanDisplayGuard,
-  build20TurnSchedule,
-  buildTeamProtectBanRiskMap,
-  compute2026RoFsMinimaxCore,
-  computeEloDeconfoundedDraftEdge,
-  computeSeriesOutcomeProbs,
-  detectJungleSideSplitParadox,
-  enrichSuggestionsWithTwoPlyExpectimax,
-  evalRoleScopedRosterFit,
-  PRO_KNOWN_FLEX_ROLES,
-  recommendSlotActions,
-  resolveTeamRolesAndFlex,
-  ROLES,
-  simulateBo5PoolErosion,
-  type ActionSuggestion,
-  type SeriesOutcomeProbs,
-} from "../draft-engine";
-import { possessive, roleLabel } from "../i18n";
-import { compactSearch, damerauLevenshtein, getChampionAliases } from "../search-engine";
+import { roleLabel } from "../i18n";
+import { compactSearch,damerauLevenshtein,getChampionAliases } from "../search-engine";
 import type {
-  Bo5GamePlan,
-  ChampionModelEntry,
-  DraftModelBundle,
-  DraftTurnSlot,
-  FearlessBurnRecord,
-  Locale,
-  MapSide,
-  PlayerDirectoryEntry,
-  PlayerProfile,
-  Role,
-  SeriesFormat,
-  TeamDossier,
-  TeamsIndexBundle,
-  ValidationReportBundle,
+DraftModelBundle,
+Locale,
+PlayerProfile,
+Role
 } from "../types";
 
-import type { ScrimThreatLevel } from "./pool-overrides";
-import { primaryRoleOfChampion } from "./series-planner";
+import { MAX_SCRIM_CSV_ROWS,primaryRoleOfChampion,type ScrimThreatLevel } from "./shared";
 
 // ============================================================================
 // SCRIM / CUSTOM ROSTER CSV IMPORTER & 1-CLICK SCRIM PLAN MARKDOWN SHARE
 // ============================================================================
-
-export const MAX_SCRIM_CSV_ROWS = 200;
 
 export interface ScrimCsvParsedRow {
   champion: string;

@@ -272,7 +272,7 @@ export const LiveDraftTimeline = memo(function LiveDraftTimeline({
                         />
                       ) : (
                         <span
-                          className={`mt-0.5 font-mono text-[8.5px] font-bold leading-none py-0.5 ${
+                          className={`mt-0.5 inline-flex h-4 items-center justify-center font-mono text-[8.5px] font-bold leading-none ${
                             isAct
                               ? isBlue
                                 ? "text-[#0284C7]"

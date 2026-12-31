@@ -1,93 +1,56 @@
-import type { CoachNote } from "../coach-notes";
 import {
-  AA_BUFF_ENCHANTERS,
-  ALLIN_CC_BOTS,
-  AOE_WOMBO_PAYOFFS,
-  assignBestRoleMap,
-  BALL_DELIVERY_PARTNERS,
-  CASTER_POKE_BOTS,
-  ENGAGE_TANK_SUPS,
-  evaluateBotSupDuo,
-  evaluateCompSynergySide,
-  evaluateIncrementalPickSynergy,
-  FARM_FRAGILE_JUNGLERS,
-  HARD_CC_ENGAGE_SUPS,
-  HIGH_ECON_CARRIES,
-  HYPER_CARRY_BOTS,
-  isLegalProRole,
-  isTrueCarryThreat,
-  isTruePrimaryTank,
-  KNOCKUP_ENABLERS,
-  MELEE_CHAMPS,
-  OBJECTIVE_BURN_DPS,
-  OBJECTIVE_ZONE_CONTROLLERS,
-  PASSIVE_ENCHANTERS,
-  PEEL_WARDEN_SUPS,
-  POKE_PUSH_SUPS,
-  PRIMARY_INITIATORS,
-  type CompSynergyComparison,
-  type CompSynergySideSummary,
+AA_BUFF_ENCHANTERS,
+ALLIN_CC_BOTS,
+AOE_WOMBO_PAYOFFS,
+BALL_DELIVERY_PARTNERS,
+CASTER_POKE_BOTS,
+ENGAGE_TANK_SUPS,
+evaluateBotSupDuo,
+evaluateCompSynergySide,
+evaluateIncrementalPickSynergy,
+FARM_FRAGILE_JUNGLERS,
+HARD_CC_ENGAGE_SUPS,
+HYPER_CARRY_BOTS,
+isTruePrimaryTank,
+KNOCKUP_ENABLERS,
+MELEE_CHAMPS,
+OBJECTIVE_ZONE_CONTROLLERS,
+PEEL_WARDEN_SUPS,
+POKE_PUSH_SUPS,
+PRIMARY_INITIATORS
 } from "../comp-synergy";
 import type {
-  CoachGuardedSuggestion,
-  DraftEdgeBreakdown,
-  DynamicBo5ReachProbs,
-  ResolvedPickRole,
-  ScrimPrescriptionReport,
+ResolvedPickRole
 } from "../draft-engine";
 import {
-  applyCoachBanDisplayGuard,
-  build20TurnSchedule,
-  buildTeamProtectBanRiskMap,
-  compute2026RoFsMinimaxCore,
-  computeEloDeconfoundedDraftEdge,
-  computeSeriesOutcomeProbs,
-  detectJungleSideSplitParadox,
-  enrichSuggestionsWithTwoPlyExpectimax,
-  evalRoleScopedRosterFit,
-  PRO_KNOWN_FLEX_ROLES,
-  recommendSlotActions,
-  resolveTeamRolesAndFlex,
-  ROLES,
-  simulateBo5PoolErosion,
-  type ActionSuggestion,
-  type SeriesOutcomeProbs,
+applyCoachBanDisplayGuard,
+enrichSuggestionsWithTwoPlyExpectimax,
+evalRoleScopedRosterFit,
+PRO_KNOWN_FLEX_ROLES,
+recommendSlotActions,
+ROLES,
+type ActionSuggestion
 } from "../draft-engine";
-import { possessive, roleLabel } from "../i18n";
-import { compactSearch, damerauLevenshtein, getChampionAliases } from "../search-engine";
+import { possessive,roleLabel } from "../i18n";
 import type {
-  Bo5GamePlan,
-  ChampionModelEntry,
-  DraftModelBundle,
-  DraftTurnSlot,
-  FearlessBurnRecord,
-  Locale,
-  MapSide,
-  PlayerDirectoryEntry,
-  PlayerProfile,
-  Role,
-  SeriesFormat,
-  TeamDossier,
-  TeamsIndexBundle,
-  ValidationReportBundle,
+ChampionModelEntry,
+DraftModelBundle,
+DraftTurnSlot,
+Locale,
+MapSide,
+PlayerProfile,
+Role,
+SeriesFormat,
+TeamDossier,
+ValidationReportBundle
 } from "../types";
 
 import {
-  applyScrimIntelOverlay,
-  recalibrateOverlayProbabilities,
-  type ScrimAwareSuggestion,
-  type ScrimIntelEntry,
+applyScrimIntelOverlay,
+recalibrateOverlayProbabilities,
+type ScrimAwareSuggestion,
 } from "./pool-overrides";
-import {
-  computeCompWinCondition,
-  computeFiveAxisCompAudit,
-  computeLaneMatchupReads,
-  type CompWinConditionRead,
-  type FiveAxisCompAudit,
-  type LaneMatchupRead,
-} from "./scrim-optimizer";
-import { shortTeamLabel } from "./stage-export";
-import { primaryRoleOfChampion } from "./series-planner";
+import { primaryRoleOfChampion,type ScrimIntelEntry } from "./shared";
 
 export type CoachDraftFocus =
   | "balanced"
@@ -753,7 +716,6 @@ export function applyCoachPickCompGuard(params: {
     actingResolved,
     actingLineup,
     actingOpenRoleProbs,
-    slotPhase,
     unavailable,
     comfortSlider,
     model,

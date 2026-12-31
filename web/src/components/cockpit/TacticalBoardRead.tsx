@@ -105,8 +105,6 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
   const oppAccentText = ourIsBlue ? "text-[#FDA4AF]" : "text-[#7DD3FC]";
   const ourDotBg = ourIsBlue ? "bg-[#38BDF8]" : "bg-[#FB7185]";
   const oppDotBg = ourIsBlue ? "bg-[#FB7185]" : "bg-[#38BDF8]";
-  const ourBarBg = ourIsBlue ? "bg-[#38BDF8]" : "bg-[#FB7185]";
-  const oppBarBg = ourIsBlue ? "bg-[#FB7185]" : "bg-[#38BDF8]";
   const ourPipTone: "blue" | "rose" = ourIsBlue ? "blue" : "rose";
   const oppPipTone: "blue" | "rose" = ourIsBlue ? "rose" : "blue";
 
@@ -386,8 +384,8 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   className="font-mono text-[#E2E8F0] tabular-nums cursor-help"
                 >
                   {shortTeamLabel(ourTeam, oppTeam, "Us")}{" "}
-                  <strong className={ourAccentText}>{fiveAxis.ourAxesWon}</strong>–
-                  <strong className={oppAccentText}>{fiveAxis.oppAxesWon}</strong>{" "}
+                  <strong className="text-[#34D399]">{fiveAxis.ourAxesWon}</strong>–
+                  <strong className="text-[#FB7185]">{fiveAxis.oppAxesWon}</strong>{" "}
                   {shortTeamLabel(oppTeam, ourTeam, "Opp")}
                   <span className="ml-1 text-[9.5px] text-[#64748B]">(≥0.8 edge)</span>
                 </span>
@@ -404,11 +402,11 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                       className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#94A3B8] tabular-nums"
                     >
                       <span>Hard CC:</span>
-                      <strong className={fiveAxis.hardCc.winner === "ours" ? ourAccentText : "text-[#E2E8F0]"}>
+                      <strong className={fiveAxis.hardCc.winner === "ours" ? "text-[#34D399]" : "text-[#E2E8F0]"}>
                         {fiveAxis.hardCc.ours.toFixed(1)}
                       </strong>
                       <span className="text-[#64748B] mx-0.5 text-[9px]">vs</span>
-                      <strong className={fiveAxis.hardCc.winner === "opp" ? oppAccentText : "text-[#94A3B8]"}>
+                      <strong className={fiveAxis.hardCc.winner === "opp" ? "text-[#FB7185]" : "text-[#94A3B8]"}>
                         {fiveAxis.hardCc.opp.toFixed(1)}
                       </strong>
                     </span>
@@ -433,24 +431,20 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   key={ax.key}
                   className={`rounded-xl border px-2.5 py-1.5 space-y-1 ${
                     ax.winner === "ours"
-                      ? ourIsBlue
-                        ? "border-[#38BDF8]/30 bg-[#38BDF8]/[0.06]"
-                        : "border-[#F43F5E]/30 bg-[#F43F5E]/[0.06]"
+                      ? "border-[#10B981]/35 bg-[#10B981]/[0.07]"
                       : ax.winner === "opp"
-                        ? ourIsBlue
-                          ? "border-[#F43F5E]/30 bg-[#F43F5E]/[0.06]"
-                          : "border-[#38BDF8]/30 bg-[#38BDF8]/[0.06]"
+                        ? "border-[#F43F5E]/35 bg-[#F43F5E]/[0.07]"
                         : "border-white/[0.07] bg-black/25"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 text-[10px]">
                     <span className="font-semibold text-[#94A3B8] truncate">{ax.label}</span>
                     <span className="font-mono font-bold text-[#E2E8F0] shrink-0">
-                      <span className={ax.winner === "ours" ? ourAccentText : ""}>
+                      <span className={ax.winner === "ours" ? "text-[#34D399]" : ""}>
                         {ax.ourScore.toFixed(1)}
                       </span>
                       <span className="text-[#64748B] mx-1 text-[8.5px]">vs</span>
-                      <span className={ax.winner === "opp" ? oppAccentText : "text-[#94A3B8]"}>
+                      <span className={ax.winner === "opp" ? "text-[#FB7185]" : "text-[#94A3B8]"}>
                         {ax.oppScore.toFixed(1)}
                       </span>
                     </span>
@@ -458,13 +452,13 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                   <div className="grid grid-cols-2 gap-1">
                     <div className="h-1 rounded-full bg-white/[0.08] overflow-hidden">
                       <div
-                        className={`h-full rounded-full ${ourBarBg}`}
+                        className="h-full rounded-full bg-[#10B981]"
                         style={{ width: `${Math.min(100, ax.ourScore * 10)}%` }}
                       />
                     </div>
                     <div className="h-1 rounded-full bg-white/[0.08] overflow-hidden">
                       <div
-                        className={`h-full rounded-full ${oppBarBg}`}
+                        className="h-full rounded-full bg-[#F43F5E]"
                         style={{ width: `${Math.min(100, ax.oppScore * 10)}%` }}
                       />
                     </div>
@@ -501,16 +495,22 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     return (
                       <div
                         key={cmRow.label}
-                        className="rounded-lg bg-white/[0.025] border border-white/[0.06] px-2.5 py-1.5 space-y-1"
+                        className={`rounded-lg border px-2.5 py-1.5 space-y-1 ${
+                          winSide === "ours"
+                            ? "border-[#10B981]/30 bg-[#10B981]/[0.05]"
+                            : winSide === "opp"
+                              ? "border-[#F43F5E]/30 bg-[#F43F5E]/[0.05]"
+                              : "bg-white/[0.025] border-white/[0.06]"
+                        }`}
                       >
                         <div className="flex items-center justify-between gap-1 text-[10px]">
                           <span className="font-semibold text-[#94A3B8] truncate">{cmRow.label}</span>
                           <span className="font-mono font-bold tabular-nums shrink-0">
-                            <span className={winSide === "ours" ? ourAccentText : "text-[#E2E8F0]"}>
+                            <span className={winSide === "ours" ? "text-[#34D399]" : "text-[#E2E8F0]"}>
                               {cmRow.ours.toFixed(1)}
                             </span>
                             <span className="text-[#64748B] mx-1 text-[8.5px]">vs</span>
-                            <span className={winSide === "opp" ? oppAccentText : "text-[#94A3B8]"}>
+                            <span className={winSide === "opp" ? "text-[#FB7185]" : "text-[#94A3B8]"}>
                               {cmRow.opp.toFixed(1)}
                             </span>
                           </span>
@@ -518,13 +518,13 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         <div className="grid grid-cols-2 gap-1">
                           <div className="h-1 rounded-full bg-white/[0.08] overflow-hidden">
                             <div
-                              className={`h-full rounded-full ${ourBarBg}`}
+                              className="h-full rounded-full bg-[#10B981]"
                               style={{ width: `${Math.min(100, cmRow.ours * 10)}%` }}
                             />
                           </div>
                           <div className="h-1 rounded-full bg-white/[0.08] overflow-hidden">
                             <div
-                              className={`h-full rounded-full ${oppBarBg}`}
+                              className="h-full rounded-full bg-[#F43F5E]"
                               style={{ width: `${Math.min(100, cmRow.opp * 10)}%` }}
                             />
                           </div>
@@ -589,26 +589,22 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     label: shortTeamLabel(ourTeam, oppTeam, "Us"),
                     syn: fiveAxis.synergyAudit.ours,
                     isWin: fiveAxis.synergyAudit.winner === "ours",
-                    accentCls: ourAccentText,
+                    accentCls: "text-[#34D399]",
                     borderCls:
                       fiveAxis.synergyAudit.ours.warnings.length > 0
                         ? "border-amber-400/35 bg-amber-500/[0.05]"
-                        : ourIsBlue
-                          ? "border-[#38BDF8]/25 bg-[#38BDF8]/[0.05]"
-                          : "border-[#F43F5E]/25 bg-[#F43F5E]/[0.05]",
+                        : "border-[#10B981]/30 bg-[#10B981]/[0.05]",
                   },
                   {
                     side: "opp" as const,
                     label: shortTeamLabel(oppTeam, ourTeam, "Opp"),
                     syn: fiveAxis.synergyAudit.opp,
                     isWin: fiveAxis.synergyAudit.winner === "opp",
-                    accentCls: oppAccentText,
+                    accentCls: "text-[#FB7185]",
                     borderCls:
                       fiveAxis.synergyAudit.opp.warnings.length > 0
                         ? "border-amber-400/35 bg-amber-500/[0.05]"
-                        : ourIsBlue
-                          ? "border-[#F43F5E]/25 bg-[#F43F5E]/[0.05]"
-                          : "border-[#38BDF8]/25 bg-[#38BDF8]/[0.05]",
+                        : "border-[#F43F5E]/25 bg-[#F43F5E]/[0.05]",
                   },
                 ].map(({ side, label, syn, accentCls, borderCls }) => (
                   <div

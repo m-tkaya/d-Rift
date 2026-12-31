@@ -1,80 +1,35 @@
 import type { CoachNote } from "../coach-notes";
-import {
-  AA_BUFF_ENCHANTERS,
-  ALLIN_CC_BOTS,
-  AOE_WOMBO_PAYOFFS,
-  assignBestRoleMap,
-  BALL_DELIVERY_PARTNERS,
-  CASTER_POKE_BOTS,
-  ENGAGE_TANK_SUPS,
-  evaluateBotSupDuo,
-  evaluateCompSynergySide,
-  evaluateIncrementalPickSynergy,
-  FARM_FRAGILE_JUNGLERS,
-  HARD_CC_ENGAGE_SUPS,
-  HIGH_ECON_CARRIES,
-  HYPER_CARRY_BOTS,
-  isLegalProRole,
-  isTrueCarryThreat,
-  isTruePrimaryTank,
-  KNOCKUP_ENABLERS,
-  MELEE_CHAMPS,
-  OBJECTIVE_BURN_DPS,
-  OBJECTIVE_ZONE_CONTROLLERS,
-  PASSIVE_ENCHANTERS,
-  PEEL_WARDEN_SUPS,
-  POKE_PUSH_SUPS,
-  PRIMARY_INITIATORS,
-  type CompSynergyComparison,
-  type CompSynergySideSummary,
-} from "../comp-synergy";
 import type {
-  CoachGuardedSuggestion,
-  DraftEdgeBreakdown,
-  DynamicBo5ReachProbs,
-  ResolvedPickRole,
-  ScrimPrescriptionReport,
+DynamicBo5ReachProbs,
+ScrimPrescriptionReport
 } from "../draft-engine";
 import {
-  applyCoachBanDisplayGuard,
-  build20TurnSchedule,
-  buildTeamProtectBanRiskMap,
-  compute2026RoFsMinimaxCore,
-  computeEloDeconfoundedDraftEdge,
-  computeSeriesOutcomeProbs,
-  detectJungleSideSplitParadox,
-  enrichSuggestionsWithTwoPlyExpectimax,
-  evalRoleScopedRosterFit,
-  PRO_KNOWN_FLEX_ROLES,
-  recommendSlotActions,
-  resolveTeamRolesAndFlex,
-  ROLES,
-  simulateBo5PoolErosion,
-  type ActionSuggestion,
-  type SeriesOutcomeProbs,
+detectJungleSideSplitParadox,
+ROLES
 } from "../draft-engine";
-import { possessive, roleLabel } from "../i18n";
-import { compactSearch, damerauLevenshtein, getChampionAliases } from "../search-engine";
+import { possessive,roleLabel } from "../i18n";
 import type {
-  Bo5GamePlan,
-  ChampionModelEntry,
-  DraftModelBundle,
-  DraftTurnSlot,
-  FearlessBurnRecord,
-  Locale,
-  MapSide,
-  PlayerDirectoryEntry,
-  PlayerProfile,
-  Role,
-  SeriesFormat,
-  TeamDossier,
-  TeamsIndexBundle,
-  ValidationReportBundle,
+Bo5GamePlan,
+DraftModelBundle,
+Locale,
+MapSide,
+PlayerDirectoryEntry,
+PlayerProfile,
+Role,
+SeriesFormat,
+TeamDossier
 } from "../types";
 
-import type { PoolTierOverrideMap, ScrimIntelEntry, ScrimThreatLevel } from "./pool-overrides";
-import type { CompWinConditionRead, FiveAxisCompAudit, LaneMatchupRead } from "./scrim-optimizer";
-import { summarizeBo5GameComps, type RoFsMinimaxSolution } from "./series-planner";
+import type { CompWinConditionRead,FiveAxisCompAudit,LaneMatchupRead } from "./scrim-optimizer";
+import { summarizeBo5GameComps,type RoFsMinimaxSolution } from "./series-planner";
+import {
+resolveBo5GameSelection,
+sanitizePoolOverrides,
+shortTeamLabel,
+type PoolTierOverrideMap,
+type ScrimIntelEntry,
+type ScrimThreatLevel,
+} from "./shared";
 
 // ============================================================================
 // 6. OFFICIAL BROADCAST VOD SEARCH BRIDGE ($0, zero hallucinated video IDs)
@@ -492,29 +447,6 @@ export function serializeCoachPack(pack: Omit<CoachPackExport, "schema" | "expor
   return JSON.stringify(payload, null, 2);
 }
 
-const FORBIDDEN_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-export function sanitizePoolOverrides(raw: unknown): PoolTierOverrideMap | undefined {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const out: PoolTierOverrideMap = Object.create(null);
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (FORBIDDEN_OBJECT_KEYS.has(k)) continue;
-    if (v !== "S" && v !== "A" && v !== "pocket" && v !== "ban") continue;
-    const parts = k.split(":");
-    if (
-      parts.length >= 3 &&
-      parts[0].length > 0 &&
-      !FORBIDDEN_OBJECT_KEYS.has(parts[0]) &&
-      ROLES.includes(parts[1] as Role) &&
-      parts.slice(2).join(":").length > 0 &&
-      !FORBIDDEN_OBJECT_KEYS.has(parts.slice(2).join(":"))
-    ) {
-      out[k] = v;
-    }
-  }
-  return { ...out };
-}
-
 export function parseCoachPack(rawJson: string): CoachPackExport | null {
   if (typeof rawJson !== "string" || rawJson.length === 0 || rawJson.length > 512 * 1024) {
     return null;
@@ -673,75 +605,6 @@ export function parseCoachPack(rawJson: string): CoachPackExport | null {
     return null;
   }
 }
-
-const CANONICAL_SHORT_TEAM_LABELS: Record<string, string> = {
-  "cloud9 kia": "Cloud9",
-  "team liquid alienware": "Liquid",
-  "team vitality": "Vitality",
-  "team heretics": "Heretics",
-  "100 thieves": "100T",
-  "natus vincere": "NAVI",
-  "oksavingsbank brion": "BRION",
-  "bnk fearx": "FearX",
-  "dn freecs": "FREECS",
-  "movistar koi": "KOI",
-  "vivo keyd stars": "Keyd",
-  "los ratones": "Los Ratones",
-  "red kalunga": "RED Kalunga",
-  "nongshim red force": "Nongshim",
-  "hanwha life esports": "HLE",
-  "gen.g esports": "Gen.G",
-  "dplus kia": "Dplus KIA",
-  "kt rolster": "KT",
-  "g2 esports": "G2",
-  "sk gaming": "SK",
-  "shopify rebellion": "Shopify",
-  "pain gaming": "paiN",
-  "fluxo w7m": "Fluxo",
-  "maryville university": "Maryville",
-  "cupid esports": "Cupid",
-  "zeu5 esports": "Zeu5",
-};
-
-/**
- * Produces a concise, collision-free pro esports team label (e.g., "Cloud9", "LYON", "Liquid",
- * "NAVI", "BRION", "FearX", "KOI", "Keyd", "Los Ratones", or full name if sibling orgs like
- * "Karmine Corp" vs "Karmine Corp Blue" collide).
- */
-export function shortTeamLabel(
-  team: Pick<TeamDossier, "team_name"> | undefined,
-  otherTeam: Pick<TeamDossier, "team_name"> | undefined,
-  fallback: string
-): string {
-  const raw = team?.team_name?.trim();
-  if (!raw) return fallback;
-  const compact = (name: string): string => {
-    const canon = CANONICAL_SHORT_TEAM_LABELS[name.trim().toLowerCase()];
-    if (canon) return canon;
-    const tokens = name.trim().split(/\s+/);
-    if (tokens.length === 1) return tokens[0];
-    if (tokens[0].toLowerCase() === "team" && tokens.length >= 2) {
-      return tokens[1];
-    }
-    if (/^\d+$/.test(tokens[0]) && tokens.length >= 2) {
-      return `${tokens[0]}${tokens[1][0].toUpperCase()}`;
-    }
-    return tokens[0];
-  };
-  const mine = compact(raw);
-  const otherRaw = otherTeam?.team_name?.trim();
-  if (otherRaw) {
-    const theirs = compact(otherRaw);
-    if (
-      mine.toLowerCase() === theirs.toLowerCase() &&
-      raw.toLowerCase() !== otherRaw.toLowerCase()
-    ) {
-      return raw;
-    }
-  }
-  return mine;
-}
-
 
 /**
  * Formats a clean Discord / Notion Markdown Post-Draft Review summary (V7.0 Phase 1).
@@ -941,17 +804,6 @@ export function formatPlayerDirectoryCsv(
 }
 
 /** Resolves per-game 2026 First Selection (decoupled Map Side + Pick Order) with clean Bo5 defaults. */
-export function resolveBo5GameSelection(plan: Pick<Bo5GamePlan, "gameNumber" | "ourMapSide" | "ourIsFirstPick">): {
-  ourMapSide: MapSide;
-  ourIsFirstPick: boolean;
-} {
-  const defaultBlue = plan.gameNumber % 2 === 1;
-  return {
-    ourMapSide: plan.ourMapSide ?? (defaultBlue ? "blue" : "red"),
-    ourIsFirstPick: plan.ourIsFirstPick ?? defaultBlue,
-  };
-}
-
 /** Formats a concise human-readable 2026 First Selection tag (e.g. "Blue + FP", "Red + FP"). */
 export function formatBo5SelectionShort(ourMapSide: MapSide, ourIsFirstPick: boolean): string {
   const side = ourMapSide === "blue" ? "Blue" : "Red";

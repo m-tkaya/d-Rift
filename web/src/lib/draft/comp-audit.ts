@@ -1,43 +1,19 @@
-import type {
-  Bo5GamePlan,
-  ChampionModelEntry,
-  CompactTreeNode,
-  DraftModelBundle,
-  DraftTurnSlot,
-  Empirical2026FirstSelection,
-  FearlessBurnRecord,
-  LaneCounter,
-  Locale,
-  MapSide,
-  PlayerProfile,
-  Role,
-  SeriesFormat,
-  ShowcaseGame,
-  SynergyPair,
-  TeamDossier,
-} from "../types";
-import { possessive, roleLabel } from "../i18n";
 import {
-  analyzeCompStructure,
-  BALL_DELIVERY_PARTNERS,
-  ENGAGE_TANK_SUPS,
-  evaluateBotSupDuo,
-  evaluateCompSynergySide,
-  evaluateIncrementalPickSynergy,
-  HIGH_ECON_CARRIES,
-  HYPER_CARRY_BOTS,
-  isLegalProRole,
-  isTrueCarryThreat,
-  isTruePrimaryTank,
-  KNOCKUP_ENABLERS,
-  LUCIAN_ENABLERS,
-  MELEE_CHAMPS,
-  PASSIVE_ENCHANTERS,
-  PEEL_WARDEN_SUPS,
+analyzeCompStructure,
+isLegalProRole,
+isTruePrimaryTank
 } from "../comp-synergy";
-import { CANONICAL_DD_KEY_BY_LOWER } from "../champion-dd-keys";
+import type {
+DraftModelBundle,
+Empirical2026FirstSelection,
+Locale,
+MapSide,
+PlayerProfile,
+Role,
+TeamDossier
+} from "../types";
 
-import { ROLES, resolveTeamRolesAndFlex, type ResolvedPickRole } from "./turn-rules";
+import { resolveTeamRolesAndFlex,ROLES,type ResolvedPickRole } from "./turn-rules";
 
 export interface TeamCompProfile {
   adPct: number;

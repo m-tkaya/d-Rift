@@ -1315,6 +1315,91 @@ def test_audit_f12_f13_mcp_outcome_structural_guard_and_lint_parity(
     assert "DRIFT_ZERO_CARRY" in galio_codes, galio_resp["result"]["structuredContent"]["issues"]
 
 
+def test_mcp_v2_audit_f208_f218_target_ban_union_winless_trap_and_gnar_melee(
+    mcp_server: DRiftMcpServer,
+) -> None:
+    # F2-08 (1): High-volume starter target-ban union (>=6g, >=24% ban-against even if WR < 50%)
+    # G2 Esports Caps Orianna (7g, 26.8% ban-against) MUST trigger DRIFT_BAN_RISK even with NO opponent_team!
+    g2_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 901,
+            "method": "tools/call",
+            "params": {
+                "name": "lint_bo5_plan",
+                "arguments": {
+                    "our_team": "G2 Esports",
+                    "games": [
+                        {
+                            "gameNumber": 1,
+                            "ourPicks": {
+                                "top": "K'Sante",
+                                "jungle": "Jarvan IV",
+                                "mid": "Orianna",
+                                "bot": "Ezreal",
+                                "support": "Nautilus",
+                            },
+                            "oppExpected": {},
+                        }
+                    ],
+                },
+            },
+        }
+    )
+    assert g2_resp is not None and g2_resp["result"]["isError"] is False
+    g2_issues = g2_resp["result"]["structuredContent"]["issues"]
+    assert any(
+        it["code"] == "DRIFT_BAN_RISK" and it.get("champion") == "Orianna"
+        for it in g2_issues
+    ), g2_issues
+
+    # F2-08 (2): 0W-2L+ winless starter traps (C9 Thanatos Malphite 0W-2L, Blaber Skarner 0W-4L) trigger DRIFT_WINLESS_TRAP
+    trap_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 902,
+            "method": "tools/call",
+            "params": {
+                "name": "lint_bo5_plan",
+                "arguments": {
+                    "drift_dsl": (
+                        "match Cloud9 Kia vs LYON\n"
+                        "game 1: top Malphite | jgl Skarner | mid Orianna | bot Ezreal | sup Rell\n"
+                    )
+                },
+            },
+        }
+    )
+    assert trap_resp is not None and trap_resp["result"]["isError"] is False
+    trap_issues = trap_resp["result"]["structuredContent"]["issues"]
+    trap_champs = {
+        it.get("champion") for it in trap_issues if it["code"] == "DRIFT_WINLESS_TRAP"
+    }
+    assert "Malphite" in trap_champs and "Skarner" in trap_champs, trap_issues
+
+    # F2-18 (1): Gnar counts as a melee ally for Sejuani E stacking (Gnar + Braum = 2 melee allies -> NO DRIFT_SEJUANI_MELEE)
+    gnar_resp = mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 903,
+            "method": "tools/call",
+            "params": {
+                "name": "lint_bo5_plan",
+                "arguments": {
+                    "drift_dsl": (
+                        "match Cloud9 Kia vs LYON\n"
+                        "game 1: top Gnar | jgl Sejuani | mid Orianna | bot Ezreal | sup Braum\n"
+                    )
+                },
+            },
+        }
+    )
+    assert gnar_resp is not None and gnar_resp["result"]["isError"] is False
+    gnar_codes = {it["code"] for it in gnar_resp["result"]["structuredContent"]["issues"]}
+    assert "DRIFT_SEJUANI_MELEE" not in gnar_codes, gnar_resp["result"]["structuredContent"]["issues"]
+
+
+
 
 
 

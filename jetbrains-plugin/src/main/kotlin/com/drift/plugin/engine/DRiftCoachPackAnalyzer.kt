@@ -2169,7 +2169,7 @@ object DRiftCoachPackAnalyzer {
                         )
                     )
                 }
-                if (engageSum <= 3) {
+                if (gp.ourPicks.size >= 5 && engageSum <= 4) {
                     val pivotRole = pickPresentRole(listOf("support", "jungle", "top")) { r ->
                         (model.champions[gp.ourPicks[r]]?.engage ?: 0) <= 1
                     }

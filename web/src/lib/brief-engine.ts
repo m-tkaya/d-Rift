@@ -274,6 +274,7 @@ export function computeFearlessRoleCliff(
 
 /**
  * Live Fearless pressure per role for the current draft board (burnedFearless + current game bans/picks).
+ * Uses the unified >=3 stage games Comfort Pool SSoT so Scoreboard, PickColumn, Prep, and PlayerPoolDrawer never drift.
  */
 export function computeLiveFearlessPressure(
   lineup: Record<Role, PlayerProfile>,
@@ -282,8 +283,7 @@ export function computeLiveFearlessPressure(
   return ROLES.map((role) => {
     const pl = lineup[role];
     const pool = pl?.pool ?? [];
-    const provenEntries = pool.filter((p) => p.games >= 3 && p.raw_wr >= 0.45);
-    const comfortEntries = provenEntries.length > 0 ? provenEntries : pool.filter((p) => p.games >= 3);
+    const comfortEntries = pool.filter((p) => p.games >= 3);
     const totalComfort = comfortEntries.length;
     const remainingComfort = comfortEntries.filter((p) => !unavailable.has(p.champion)).length;
     const status: LiveRolePressure["status"] =
@@ -1124,12 +1124,18 @@ export function buildOpponentBrief({
 
     const counterOppRec = rec.oppEmpiricalRecord;
     const flatOppRec = counterOppRec ? counterOppRec.replace(/\s*\(([^)]+)\)/, ", $1") : "";
+    const cleanOppCounter = rec.oppCounterLabel
+      .replace(/[()]/g, "")
+      .replace(/\bOpp\b/g, oppTeam.team_name)
+      .trim();
     const counterSplitNote =
       flatOppRec && flatOppRec !== "0g" && flatOppRec !== "0 games"
-        ? `${rec.oppCounterLabel.replace(/[()]/g, "").trim()} — ${oppTeam.team_name} ${flatOppRec}`
-        : rec.oppCounterLabel.replace(/[()]/g, "").trim();
+        ? `${cleanOppCounter} — ${oppTeam.team_name} ${flatOppRec}`
+        : cleanOppCounter;
 
-    const floorOwnerLabel = isSelfScout ? `${recFloorPct}% ${possessive(ourTeam.team_name)} floor` : `${recFloorPct}% floor`;
+    const floorOwnerLabel = isSelfScout
+      ? `${possessive(ourTeam.team_name)} ${recFloorPct}% floor`
+      : `${recFloorPct}% floor`;
     const edgeOwnerLabel = isSelfScout
       ? `${possessive(ourTeam.team_name)} strongest side/order edge`
       : "our strongest side/order edge";
@@ -1335,7 +1341,9 @@ export function buildOpponentBrief({
       kind: "fearless",
       tag: "SINGLE GAME",
       headline: `Bo1 Stage Draft Focus — single-game comfort & target-ban priority`,
-      detail: `All ${Object.keys(model.champions).length} champions are open with zero Fearless carryover. Focus Phase-1 target bans on ${threatName} (${threatRole}${threatChamps.length > 0 ? `: ${threatChamps.join(" / ")}` : ""}) and anchor your best Game 1 win condition with Phase-2 counter leverage against ${oppTeam.team_name}.`,
+      detail: isSelfScout
+        ? `All ${Object.keys(model.champions).length} champions are open with zero Fearless carryover. ${ourTeam.team_name} can target Phase-1 bans at ${threatName} (${threatRole}${threatChamps.length > 0 ? `: ${threatChamps.join(" / ")}` : ""}) and anchor ${possessive(ourTeam.team_name)} best Game 1 win condition with Phase-2 counter leverage against ${oppTeam.team_name}.`
+        : `All ${Object.keys(model.champions).length} champions are open with zero Fearless carryover. Focus Phase-1 target bans on ${threatName} (${threatRole}${threatChamps.length > 0 ? `: ${threatChamps.join(" / ")}` : ""}) and anchor ${possessive(ourTeam.team_name)} best Game 1 win condition with Phase-2 counter leverage against ${oppTeam.team_name}.`,
       champions: threatChamps,
       evidence: {
         k: threatK,

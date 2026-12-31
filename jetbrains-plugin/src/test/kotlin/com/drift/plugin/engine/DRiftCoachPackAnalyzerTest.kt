@@ -1168,4 +1168,41 @@ class DRiftCoachPackAnalyzerTest {
             }
         }
     }
+
+    @Test
+    fun `F2-18 parity - 5-man engageSum equals 4 warns Low hard-engage matching Web and MCP while 4-pick partial comp skips engage warning`() {
+        val dataDir = findRepoDataDir()
+        // K'Sante(2) + Nidalee(0) + Orianna(2) + Ezreal(0) + Lulu(0) => engageSum == 4 (5 picks) -> MUST warn Low hard-engage!
+        val engage4Pack = """
+            match Cloud9 Kia vs LYON
+            game 1: top K'Sante | jg Nidalee | mid Orianna | bot Ezreal | sup Lulu
+            opp  1: top Ornn | jg Sejuani | mid Azir | bot Varus | sup Rell
+        """.trimIndent()
+        val r5 = DRiftCoachPackAnalyzer.analyzeDriftDsl(engage4Pack, dataDir)!!
+        assertTrue(
+            r5.diagnostics.any {
+                it.code == DiagnosticCode.DRIFT_COMP_WEAKNESS && it.message.contains("Low hard-engage")
+            },
+            "5-man comp with engageSum==4 MUST trigger Low hard-engage (matching Web/MCP <= 4): ${r5.diagnostics}"
+        )
+
+        // 4-pick partial comp missing Support must NOT falsely trigger Low hard-engage before Support is selected
+        val partial4Pack = """
+            {
+              "schema": "d_rift_coach_pack_v1",
+              "ourTeamId": "47351", "ourTeamName": "Cloud9 Kia",
+              "oppTeamId": "54198", "oppTeamName": "LYON",
+              "bo5Plans": [{
+                "gameNumber": 1,
+                "ourPicks": { "top": "Ornn", "jungle": "Viego", "mid": "Orianna", "bot": "Ezreal" },
+                "oppExpected": { "top": "Gnar", "jungle": "Sejuani", "mid": "Azir", "bot": "Varus", "support": "Rell" }
+              }]
+            }
+        """.trimIndent()
+        val r4 = DRiftCoachPackAnalyzer.analyze(partial4Pack, dataDir)!!
+        assertTrue(
+            r4.diagnostics.none { it.message.contains("Low hard-engage") },
+            "4-pick partial comp missing support must NOT fire Low hard-engage: ${r4.diagnostics}"
+        )
+    }
 }

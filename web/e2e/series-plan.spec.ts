@@ -467,4 +467,48 @@ test.describe("Bo5 Series Plan — 5-Game Fearless Matrix, Monte Carlo & Scrim R
     await targetBtn.click();
     await expect(page.locator("h1")).toContainText(/Hard Fearless Series Plan/i);
   });
+
+  test("V2 Audit E2E Regressions: Plan Veto live sync (F2-03), .drift.json export (F2-14), and Practice Light SVG dark-ink contrast (F2-05)", async ({
+    strictPage: page,
+  }) => {
+    await gotoWorkspace(page, "plan");
+    await expect(page.locator("h1")).toContainText(/Hard Fearless Series Plan/i);
+
+    // F2-14: Export menu offers .drift, .drift.json Coach Pack, and CSV
+    await page.getByTestId("plan-export-menu-btn").click();
+    await expect(page.getByTestId("export-drift-dsl-btn")).toBeVisible();
+    await expect(page.getByTestId("export-drift-json-btn")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // F2-03: Veto Orianna & Syndra on Loki -> Plan MID picks immediately purge both champions!
+    await page.getByTestId("plan-player-btn-our-mid").click();
+    const drawer = page.getByTestId("player-pool-drawer");
+    await expect(drawer).toBeVisible();
+    await drawer.getByTestId("override-orianna-veto").click();
+    await drawer.getByTestId("override-syndra-veto").click();
+    await drawer.getByTestId("drawer-done-btn").click();
+    await expect(drawer).toBeHidden();
+
+    // Confirm none of our 5 planned MID slots in Plan contain vetoed Orianna or Syndra
+    for (let g = 1; g <= 5; g++) {
+      const slot = page.getByTestId(`plan-our-pick-g${g}-mid`);
+      await expect(slot).toBeVisible();
+      await expect(slot).not.toContainText("Orianna");
+      await expect(slot).not.toContainText("Syndra");
+    }
+
+    // F2-05: Switch to Practice in Studio Light -> SVG value labels MUST render dark ink (NOT #F8FAFC white-on-white!)
+    await page.getByTestId("nav-tab-practice").click();
+    const svg = page.getByTestId("bo5-erosion-svg");
+    await expect(svg).toBeVisible();
+    const labelFills = await svg.locator("text").evaluateAll((nodes) =>
+      nodes.map((n) => getComputedStyle(n).fill)
+    );
+    expect(labelFills.length).toBeGreaterThanOrEqual(8);
+    for (const fill of labelFills) {
+      expect(fill, "Practice Light SVG text must NEVER be near-white #F8FAFC / #E2E8F0").not.toMatch(
+        /rgb\((24[0-9]|25[0-5]|22[0-9]),\s*(24[0-9]|25[0-5]|23[0-9])/
+      );
+    }
+  });
 });
