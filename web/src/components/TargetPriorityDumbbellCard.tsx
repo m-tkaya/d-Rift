@@ -189,12 +189,16 @@ export function TargetPriorityDumbbellCard({
                       </div>
                     )}
                     <div className="font-mono text-[9.5px] text-[#667085] uppercase">
-                      {roleLabel(row.role, locale)} · {row.provenComfort} comfort
+                      {roleLabel(row.role, locale)} · {row.hasData ? `${row.provenComfort} comfort` : "no data"}
                     </div>
                   </div>
                 </div>
 
+                {!row.hasData && (
+                  <span className="col-span-2 text-[11.5px] text-[#667085]">No GRID games in this role, so no risk is shown.</span>
+                )}
                 {/* Horizontal Dumbbell Track with 50% Baseline Tick */}
+                {row.hasData && (<>
                 <div className="relative h-6 flex items-center">
                   <span
                     aria-hidden="true"
@@ -270,6 +274,7 @@ export function TargetPriorityDumbbellCard({
                         : `${row.remainingLate} left`}
                   </div>
                 </div>
+                </>)}
               </div>
             );
           })}
@@ -296,7 +301,7 @@ export function TargetPriorityDumbbellCard({
                 {counterMoveActive ? "Shielded Counter-Move Read" : "Target Prescription"}
               </div>
               <h3 className="font-display text-[17px] font-extrabold text-[#0B0F17] leading-tight mt-0.5">
-                Go after {activeRow.playerName} ({roleLabel(activeRow.role, locale)})
+                {activeRow.hasData ? "Go after" : "Scout"} {activeRow.playerName} ({roleLabel(activeRow.role, locale)})
               </h3>
             </div>
             <span
@@ -308,12 +313,16 @@ export function TargetPriorityDumbbellCard({
                     : "border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]"
               }`}
             >
-              {activeDisplayRiskPct}% {counterMoveActive ? "shielded" : "off-comfort"}
+              {activeRow.hasData ? `${activeDisplayRiskPct}% ${counterMoveActive ? "shielded" : "off-comfort"}` : "no data"}
             </span>
           </div>
 
           <p className="text-[12.5px] leading-relaxed text-[#344054]">
-            {counterMoveActive && activeShieldedDrop > 0 ? (
+            {!activeRow.hasData ? (
+              <>
+                <strong className="text-[#0B0F17]">{activeRow.playerName}</strong> has no GRID games in this role. Add known picks as Scrim Intel before spending bans here.
+              </>
+            ) : counterMoveActive && activeShieldedDrop > 0 ? (
               <>
                 If <strong className="text-[#0B0F17]">{oppTeam.team_name}</strong> protects{" "}
                 <strong className="text-[#0B0F17]">{activeRow.playerName}</strong> early, {report.lateGamesLabel} off-comfort risk drops from{" "}
@@ -359,7 +368,7 @@ export function TargetPriorityDumbbellCard({
           )}
 
           {/* Counter-Play Sensitivity & Automatic #2 Pivot */}
-          {pivotRow && (
+          {pivotRow && activeRow.hasData && (
             <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11.5px] leading-snug text-[#92400E] flex items-start gap-2">
               <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#D97706] mt-0.5" />
               <span>

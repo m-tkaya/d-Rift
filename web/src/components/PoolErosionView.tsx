@@ -11,14 +11,16 @@ import type {
   MatchupDeepSeriesComparison,
   SeriesFullBlueprintReport,
 } from "@/lib/pro-coach";
+import { hasPlayerData } from "@/lib/player-data";
 import { possessive, roleLabel } from "@/lib/i18n";
-import type { Locale, Role, TeamDossier } from "@/lib/types";
+import type { Locale, PlayerProfile, Role, TeamDossier } from "@/lib/types";
 
 interface PoolErosionViewProps {
   isBo3: boolean;
   numGames: number;
   formatTag: string;
   ourTeam: TeamDossier;
+  ourLineup: Record<Role, PlayerProfile>;
   monteCarloErosion: Bo5PoolErosionReport;
   mcWorkerActive: boolean;
   seriesBlueprint: SeriesFullBlueprintReport;
@@ -36,6 +38,7 @@ export const PoolErosionView = memo(function PoolErosionView({
   numGames,
   formatTag,
   ourTeam,
+  ourLineup,
   monteCarloErosion,
   mcWorkerActive,
   seriesBlueprint,
@@ -191,8 +194,10 @@ export const PoolErosionView = memo(function PoolErosionView({
           const lateRisk = isBo3
             ? gEnd.thinPickRiskPct
             : monteCarloErosion.g45ByRoleThinPickRiskPct[r];
-          const highRisk = lateRisk >= 55;
-          const medRisk = lateRisk >= 30 && lateRisk < 55;
+          // No GRID games means the risk is unknown, not 100%.
+          const known = hasPlayerData(ourLineup[r]);
+          const highRisk = known && lateRisk >= 55;
+          const medRisk = known && lateRisk >= 30 && lateRisk < 55;
           return (
             <div
               key={`mc-role-${r}`}
@@ -206,8 +211,8 @@ export const PoolErosionView = memo(function PoolErosionView({
             >
               <div className="flex items-center justify-between text-[10px]">
                 <span className="uppercase font-bold text-[#38BDF8]">{roleLabel(r, locale)}</span>
-                <span className={`font-bold ${highRisk ? "text-[#FB7185]" : medRisk ? "text-amber-300" : "text-[#34D399]"}`}>
-                  {lateRisk.toFixed(0)}% risk
+                <span className={`font-bold ${!known ? "text-[#94A3B8]" : highRisk ? "text-[#FB7185]" : medRisk ? "text-amber-300" : "text-[#34D399]"}`}>
+                  {known ? `${lateRisk.toFixed(0)}% risk` : "no data"}
                 </span>
               </div>
               {onOpenPlayerPool ? (
@@ -224,13 +229,19 @@ export const PoolErosionView = memo(function PoolErosionView({
               <div className="relative h-1.5 w-full rounded-full bg-white/[0.1] overflow-hidden">
                 <span aria-hidden="true" className="absolute left-1/2 top-0 bottom-0 w-px bg-white/30" />
                 <div
-                  style={{ width: `${Math.min(100, lateRisk)}%` }}
+                  style={{ width: `${known ? Math.min(100, lateRisk) : 0}%` }}
                   className={`h-full rounded-full ${highRisk ? "bg-[#F43F5E]" : medRisk ? "bg-[#F59E0B]" : "bg-[#10B981]"}`}
                 />
               </div>
               <div className="text-[10px] text-[#94A3B8]">
-                G1 {g1.median} → G{numGames} {gEnd.median}{" "}
-                <span className="text-[#64748B]">({gEnd.p10}–{gEnd.p90})</span>
+                {known ? (
+                  <>
+                    G1 {g1.median} → G{numGames} {gEnd.median}{" "}
+                    <span className="text-[#64748B]">({gEnd.p10}–{gEnd.p90})</span>
+                  </>
+                ) : (
+                  "No GRID games to rate"
+                )}
               </div>
             </div>
           );

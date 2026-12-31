@@ -1,5 +1,6 @@
 import { autoFillBo5Series, detectJungleSideSplitParadox, ROLES } from "./draft-engine";
 import { possessive, roleLabel } from "./i18n";
+import { withPlayerData } from "./player-data";
 import type { ScoutingSubTab } from "./search-engine";
 import type { CoachNote } from "./coach-notes";
 import { solve2026RoFsMinimax, type ScrimIntelEntry } from "./pro-coach";
@@ -1314,8 +1315,10 @@ export function buildOpponentBrief({
           oppLineup,
           effectiveSeriesFormat
         );
-  const oppCliffs = computeFearlessRoleCliff(oppLineup, effectivePlans);
-  const ourCliffs = computeFearlessRoleCliff(ourLineup, effectivePlans);
+  const oppCliffs = withPlayerData(computeFearlessRoleCliff(oppLineup, effectivePlans), oppLineup);
+  const ourCliffs = withPlayerData(computeFearlessRoleCliff(ourLineup, effectivePlans), ourLineup);
+  // Team-wide pool totals only compare when every starter on both sides has data.
+  const fullPoolData = oppCliffs.length === ROLES.length && ourCliffs.length === ROLES.length;
 
   const qualifiedCliffs = oppCliffs.filter((c) => c.playerGames >= 10);
   const cliffPool = qualifiedCliffs.length > 0 ? qualifiedCliffs : oppCliffs;
@@ -1432,9 +1435,9 @@ export function buildOpponentBrief({
         (ourNarrowest?.totalComfort ?? 0) >= displayComfortCount;
 
       let ourEdge: string;
-      if (ourSameRole && teamTrulyFavoredDeep) {
+      if (fullPoolData && ourSameRole && teamTrulyFavoredDeep) {
         ourEdge = ` ${ourSameRole.playerName} holds ${ourSameRole.totalComfort} comfort ${ourSameRole.totalComfort === 1 ? "pick" : "picks"} in ${roleName} (${ourTotalComfort} vs ${oppTotalComfort} team-wide), so pushing to ${isBo3Format ? "Game 3" : "late games"} favors ${ourTeam.team_name}.`;
-      } else if (ourSameRole && sameLaneEdge > 0 && ourNarrowest) {
+      } else if (fullPoolData && ourSameRole && sameLaneEdge > 0 && ourNarrowest) {
         const ourNarRole = roleLabel(ourNarrowest.role, locale);
         ourEdge = ` ${ourSameRole.playerName} has a ${roleName} edge (${ourSameRole.totalComfort} vs ${displayComfortCount}), but ${oppTeam.team_name} is deeper overall (${oppTotalComfort} vs ${ourTotalComfort} total; ${possessive(ourTeam.team_name)} ${ourNarRole} ${ourNarrowest.playerName} has ${ourNarrowest.totalComfort}) — attack ${roleName} via targeted bans rather than stalling to ${isBo3Format ? "Game 3" : "Game 5"}.`;
       } else {

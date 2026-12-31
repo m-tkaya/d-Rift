@@ -75,6 +75,7 @@ import {
   summarizeBo5GameComps,
   type PracticePoolAddition,
 } from "@/lib/pro-coach";
+import { hasPlayerData, withPlayerData } from "@/lib/player-data";
 import type {
   Bo5GamePlan,
   DraftModelBundle,
@@ -512,7 +513,7 @@ export function Bo5SeriesPlanner({
   const scrimPrescription = mcStateReady ? workerMcState.prescription : syncScrimPrescription;
 
   const topThinIceRole = useMemo(() => {
-    return [...ROLES]
+    return ROLES.filter((r) => hasPlayerData(activeOurLineup[r]))
       .map((r) => ({
         role: r,
         playerName: monteCarloErosion.games[0]?.byRole[r]?.playerName ?? r.toUpperCase(),
@@ -523,7 +524,7 @@ export function Bo5SeriesPlanner({
           : (monteCarloErosion.g45ByRoleThinPickRiskPct[r] ?? 0),
       }))
       .sort((a, b) => b.thinPickRiskPct - a.thinPickRiskPct)[0];
-  }, [monteCarloErosion, isBo3]);
+  }, [monteCarloErosion, isBo3, activeOurLineup]);
 
   useEffect(() => {
     setPinchRole(null);
@@ -639,7 +640,7 @@ export function Bo5SeriesPlanner({
     }
     const balancedGames = gameComps.filter((gc) => gc.pickCount === 5 && gc.isBalanced).length;
     const ourCliff = computeFearlessRoleCliff(activeOurLineup, plans);
-    const ourShallowest = [...ourCliff].sort(
+    const ourShallowest = withPlayerData(ourCliff, activeOurLineup).sort(
       (a, b) =>
         a.totalComfort - b.totalComfort ||
         (a.byGameRemaining[a.byGameRemaining.length - 1] ?? 0) -
@@ -665,7 +666,7 @@ export function Bo5SeriesPlanner({
 
   const fearlessHeadlineCallout = useMemo(() => {
     const lateIdx = isBo3 ? 2 : 3;
-    const tightestOpp = [...enemyPoolCliff].sort((a, b) => {
+    const tightestOpp = withPlayerData(enemyPoolCliff, activeOppLineup).sort((a, b) => {
       if (a.totalComfort !== b.totalComfort) return a.totalComfort - b.totalComfort;
       const aLate = a.byGameRemaining[Math.min(lateIdx, Math.max(0, a.byGameRemaining.length - 1))] ?? 0;
       const bLate = b.byGameRemaining[Math.min(lateIdx, Math.max(0, b.byGameRemaining.length - 1))] ?? 0;
@@ -1935,6 +1936,7 @@ export function Bo5SeriesPlanner({
                 numGames={numGames}
                 formatTag={formatTag}
                 ourTeam={ourTeam}
+                ourLineup={activeOurLineup}
                 monteCarloErosion={monteCarloErosion}
                 mcWorkerActive={mcWorkerActive}
                 seriesBlueprint={seriesBlueprint}

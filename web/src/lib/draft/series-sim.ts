@@ -7,6 +7,7 @@ isTruePrimaryTank,
 MELEE_CHAMPS
 } from "../comp-synergy";
 import { possessive } from "../i18n";
+import { hasPlayerData } from "../player-data";
 import type {
 Bo5GamePlan,
 ChampionModelEntry,
@@ -3170,8 +3171,11 @@ export function computeScrimPrescription(params: {
   const allCands: ShortlistedCand[] = [];
   const allChamps = Object.values(model.champions);
 
+  const anyPlayerData = ROLES.some((r) => hasPlayerData(ourLineup?.[r]));
   for (const r of ROLES) {
     const pl = ourLineup?.[r];
+    // Without data we cannot know what this player already plays, so prescribe nothing.
+    if (anyPlayerData && !hasPlayerData(pl)) continue;
     const oppPl = oppLineup?.[r];
     const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
     const vetoedSet = new Set(pl?.vetoed_champions ?? []);

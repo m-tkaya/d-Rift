@@ -12,6 +12,7 @@ import {
   type ResolvedPickRole,
 } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
+import { hasPlayerData } from "@/lib/player-data";
 import { countPlayerComfortPicks, type LaneMatchupRead } from "@/lib/pro-coach";
 import type {
   DraftModelBundle,
@@ -777,7 +778,7 @@ export const PickColumn = memo(function PickColumn({
                           })}
                         </div>
                         <span className="truncate font-mono text-[9.5px] font-medium text-[#64748B] leading-tight">
-                          {countPlayerComfortPicks(starterForRole)} comfort
+                          {hasPlayerData(starterForRole) ? `${countPlayerComfortPicks(starterForRole)} comfort` : "no data"}
                         </span>
                       </div>
                     ) : !ch && isAct && openRolesSummary ? (
@@ -987,8 +988,8 @@ export const PickColumn = memo(function PickColumn({
                           0 pro games on {ch} (First-time / Pocket)
                         </div>
                         <div className="font-mono text-[10px] text-[#92400E] tabular-nums">
-                          {starterForRole.player_name} season: {starterForRole.games} {starterForRole.games === 1 ? "game" : "games"} ·{" "}
-                          {Math.round(starterForRole.win_rate * 100)}% WR
+                          {starterForRole.player_name} season: {starterForRole.games} {starterForRole.games === 1 ? "game" : "games"}
+                          {starterForRole.games > 0 ? ` · ${Math.round(starterForRole.win_rate * 100)}% WR` : ""}
                           {starterForRole.avg_kda != null
                             ? ` · KDA ${starterForRole.avg_kda.toFixed(2)}`
                             : ""}{" "}

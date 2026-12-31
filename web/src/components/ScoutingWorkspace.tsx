@@ -62,6 +62,7 @@ import {
   shortTeamLabel,
   solve2026RoFsMinimax,
 } from "@/lib/pro-coach";
+import { hasPlayerData } from "@/lib/player-data";
 import type { CoachNote, CoachNoteScope } from "@/lib/coach-notes";
 import type {
   DraftModelBundle,
@@ -88,6 +89,8 @@ interface ScoutingWorkspaceProps {
   onSelectOppTeam: (teamId: string) => void;
   onSwapTeams: () => void;
   onSwapSub: (side: "our" | "opp", role: Role, player: PlayerProfile) => void;
+  ourSeasonLineup: Record<Role, PlayerProfile>;
+  oppSeasonLineup: Record<Role, PlayerProfile>;
   model: DraftModelBundle;
   locale: Locale;
   onInspectEvidence: (sel: EvidenceSelection) => void;
@@ -147,6 +150,8 @@ export function ScoutingWorkspace({
   onSelectOurTeam,
   onSelectOppTeam,
   onSwapSub,
+  ourSeasonLineup,
+  oppSeasonLineup,
   model,
   locale,
   onInspectEvidence,
@@ -2354,7 +2359,7 @@ export function ScoutingWorkspace({
               {ROLES.map((r) => {
                 const pl = focusedLineup[r];
                 const roleSubs = focusedTeam.substitutes.filter((s) => s.role === r);
-                const starterOrig = focusedTeam.active_lineup[r];
+                const starterOrig = (compareMode ? oppSeasonLineup : ourSeasonLineup)[r];
                 return (
                   <div key={r} className="luxury-card rounded-xl p-3.5 flex flex-col gap-3">
                     <div className="flex items-start justify-between gap-2">
@@ -2366,11 +2371,13 @@ export function ScoutingWorkspace({
                           {pl.player_name}
                         </div>
                         <div className="font-mono text-[10.5px] text-[#8E8E99] tabular-nums">
-                          {pl.wins}–{pl.games - pl.wins} ({Math.round(pl.win_rate * 100)}%)
+                          {pl.games > 0
+                            ? `${pl.wins}–${pl.games - pl.wins} (${Math.round(pl.win_rate * 100)}%)`
+                            : "No GRID games in this role"}
                         </div>
                       </div>
                       <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9.5px] text-[#A1A1AA]">
-                        {pl.comfort_count_ge3} comf
+                        {hasPlayerData(pl) ? `${pl.comfort_count_ge3} comf` : "no data"}
                       </span>
                     </div>
 

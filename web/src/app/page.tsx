@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DRiftApp } from "@/components/DRiftApp";
+import { buildSeasonLineups } from "@/lib/roster/season-roster";
 import type {
   DraftModelBundle,
   PatchIntelBundle,
@@ -33,12 +34,14 @@ export default function HomePage() {
 
   // Lean SSR: preload ONLY the 2 initial teams (~250 KB instead of 4.11 MB!)
   // Remaining 42 pro teams are lazily fetched from `/data/teams/<id>.json` on demand.
+  const loadTeam = (tid: string): TeamDossier | null => {
+    const tf = path.join(dataDir, "teams", `${tid}.json`);
+    return fs.existsSync(tf) ? JSON.parse(fs.readFileSync(tf, "utf-8")) : null;
+  };
   const initialTeams: Record<string, TeamDossier> = {};
   for (const tid of [DEFAULT_OUR_TEAM_ID, DEFAULT_OPP_TEAM_ID]) {
-    const tf = path.join(dataDir, "teams", `${tid}.json`);
-    if (fs.existsSync(tf)) {
-      initialTeams[tid] = JSON.parse(fs.readFileSync(tf, "utf-8"));
-    }
+    const team = loadTeam(tid);
+    if (team) initialTeams[tid] = team;
   }
 
   return (
@@ -51,6 +54,7 @@ export default function HomePage() {
       showcaseSeries={showcaseRaw.series}
       validationReport={validationReport}
       patchIntel={patchIntel}
+      seasonLineups={buildSeasonLineups(loadTeam)}
     />
   );
 }

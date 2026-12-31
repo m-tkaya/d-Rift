@@ -26,6 +26,7 @@ import { Pp, Term } from "./Term";
 import { ROLES } from "@/lib/draft-engine";
 import { filterFilmPerspectiveRows } from "@/lib/film-room";
 import { archetypeLabel, roleLabel, t } from "@/lib/i18n";
+import { hasPlayerData } from "@/lib/player-data";
 import { downloadCsvFile, formatPlayerDirectoryCsv } from "@/lib/pro-coach";
 import {
   getChampionAliases,
@@ -886,7 +887,10 @@ export function PlayerIntelligenceView({
             {ROLES.map((r) => {
               const pA = ourLineup[r];
               const pB = oppLineup[r];
-              const gdDiff = Math.round((pA.avg_gd14 ?? 0) - (pB.avg_gd14 ?? 0));
+              const gdDiff =
+                pA.avg_gd14 !== null && pB.avg_gd14 !== null
+                  ? Math.round(pA.avg_gd14 - pB.avg_gd14)
+                  : null;
               const isAct = selectedRole === r;
               return (
                 <button
@@ -911,11 +915,10 @@ export function PlayerIntelligenceView({
                     <span
                       title={`Average Gold Diff at 14:00 gap across all pro games (${pA.player_name} ${fmtVal(pA.avg_gd14, "g", true)} vs ${pB.player_name} ${fmtVal(pB.avg_gd14, "g", true)})`}
                       className={`font-mono normal-case tracking-normal whitespace-nowrap shrink-0 tabular-nums cursor-help ${
-                        gdDiff >= 0 ? "text-[#34D399]" : "text-[#FB7185]"
+                        gdDiff === null ? "text-[#94A3B8]" : gdDiff >= 0 ? "text-[#34D399]" : "text-[#FB7185]"
                       }`}
                     >
-                      @14m {gdDiff >= 0 ? "+" : ""}
-                      {gdDiff}g
+                      @14m {gdDiff === null ? "no data" : `${gdDiff >= 0 ? "+" : ""}${gdDiff}g`}
                     </span>
                   </div>
 
@@ -934,7 +937,7 @@ export function PlayerIntelligenceView({
                         title="KDA · 3+ game comfort pool"
                         className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
                       >
-                        {pA.avg_kda?.toFixed(1) ?? "—"} KDA · {pA.comfort_count_ge3} pool
+                        {hasPlayerData(pA) ? `${pA.avg_kda?.toFixed(1) ?? "—"} KDA · ${pA.comfort_count_ge3} pool` : "no data"}
                       </span>
                     </div>
 
@@ -952,7 +955,7 @@ export function PlayerIntelligenceView({
                         title="KDA · 3+ game comfort pool"
                         className="font-mono text-[10.5px] text-[#94A3B8] whitespace-nowrap shrink-0 tabular-nums"
                       >
-                        {pB.avg_kda?.toFixed(1) ?? "—"} KDA · {pB.comfort_count_ge3} pool
+                        {hasPlayerData(pB) ? `${pB.avg_kda?.toFixed(1) ?? "—"} KDA · ${pB.comfort_count_ge3} pool` : "no data"}
                       </span>
                     </div>
                   </div>

@@ -36,6 +36,7 @@ import {
   type ScrimIntelEntry,
   type ScrimThreatLevel,
 } from "@/lib/pro-coach";
+import { hasPlayerData } from "@/lib/player-data";
 import type { PlayerStressDeltaWorkerResponse } from "@/lib/bo5-erosion.worker";
 import { roleLabel } from "@/lib/i18n";
 import { getChampionAliases, scoreEntityMatch } from "@/lib/search-engine";
@@ -67,6 +68,9 @@ interface PlayerPoolDrawerProps {
   ourTeam: TeamDossier;
   oppTeam: TeamDossier;
   baselineOurLineup: Record<Role, PlayerProfile>;
+  /** Starters of the selected line-up season, before any manual swap. */
+  ourSeasonLineup: Record<Role, PlayerProfile>;
+  oppSeasonLineup: Record<Role, PlayerProfile>;
   baselineOppLineup: Record<Role, PlayerProfile>;
   effectiveOurLineup: Record<Role, PlayerProfile>;
   effectiveOppLineup: Record<Role, PlayerProfile>;
@@ -127,6 +131,8 @@ export function PlayerPoolDrawer({
   ourTeam,
   oppTeam,
   baselineOurLineup,
+  ourSeasonLineup,
+  oppSeasonLineup,
   baselineOppLineup,
   effectiveOurLineup,
   effectiveOppLineup,
@@ -189,12 +195,14 @@ export function PlayerPoolDrawer({
   const side = target?.side ?? "our";
   const role = target?.role ?? "mid";
   const team = side === "our" ? ourTeam : oppTeam;
+  const seasonLineup = side === "our" ? ourSeasonLineup : oppSeasonLineup;
   const oppTeamForH2H = side === "our" ? oppTeam : ourTeam;
   const activeLineup = side === "our" ? effectiveOurLineup : effectiveOppLineup;
   const oppActiveLineup = side === "our" ? effectiveOppLineup : effectiveOurLineup;
   const baseLineup = side === "our" ? baselineOurLineup : baselineOppLineup;
 
   const player = activeLineup[role];
+  const baselinePlayer = (side === "our" ? baselineOurLineup : baselineOppLineup)[role];
   const basePlayer = baseLineup[role];
   const oppPlayer = oppActiveLineup[role];
 
@@ -433,12 +441,21 @@ export function PlayerPoolDrawer({
   // Official team subs + original starter for quick 1-click swap
   const officialSubs = useMemo(() => {
     if (!open) return [];
-    const origStarter = team.active_lineup[role];
+    const origStarter = seasonLineup[role];
+    // With 2027 line-ups on, the 2026 starter stays available as a swap.
+    const dataStarter = team.active_lineup[role];
     const roleSubs = (team.substitutes ?? []).filter((s) => s.role === role);
     const otherSubs = (team.substitutes ?? []).filter((s) => s.role !== role);
     const list: Array<{ player: PlayerProfile; tag: string }> = [];
     if (origStarter && origStarter.player_id !== player?.player_id) {
       list.push({ player: origStarter, tag: "Official Starter" });
+    }
+    if (
+      dataStarter &&
+      dataStarter.player_id !== origStarter?.player_id &&
+      dataStarter.player_id !== player?.player_id
+    ) {
+      list.push({ player: dataStarter, tag: `${team.active_era_label} Starter` });
     }
     for (const s of roleSubs) {
       if (s.player_id !== player?.player_id) list.push({ player: s, tag: `${roleLabel(role, locale)} Sub` });
@@ -447,7 +464,7 @@ export function PlayerPoolDrawer({
       if (s.player_id !== player?.player_id) list.push({ player: s, tag: `Sub (${roleLabel(s.role, locale)})` });
     }
     return list;
-  }, [open, team, role, player?.player_id, locale]);
+  }, [open, team, seasonLineup, role, player?.player_id, locale]);
 
   // Lane H2H & Steal Battleground report
   const h2hReport = useMemo(() => {
@@ -662,7 +679,9 @@ export function PlayerPoolDrawer({
         : `${counterPct}% P2 Counter`
       : blindPct !== null
         ? `${blindPct}% P1 Blind`
-        : "Balanced";
+        : player.games > 0
+          ? "Balanced"
+          : "no data";
 
   const playstyleText = (() => {
     if (role === "jungle") {
@@ -684,7 +703,7 @@ export function PlayerPoolDrawer({
       ? `${Math.round(player.avg_forward_pct)}% Fwd`
       : null;
     if (kp && fwd) return `${kp} · ${fwd}`;
-    return kp ?? fwd ?? "Standard";
+    return kp ?? fwd ?? (player.games > 0 ? "Standard" : "no data");
   })();
 
   // Unified >=3 stage games Comfort Pool SSoT (matches Prep 5v5 table, Draft PickColumn, Scoreboard & Plan summary)
@@ -696,7 +715,9 @@ export function PlayerPoolDrawer({
   const runwayText =
     burnedFearless.length > 0
       ? `G${gameNumber}: ${burnedFromPool} burned · ${openProven} open`
-      : `${comfortCount} comfort · ${player.played_distinct} played`;
+      : hasPlayerData(player)
+        ? `${comfortCount} comfort · ${player.played_distinct} played`
+        : "no data";
 
   const handleSelectTransferPlayer = async (entry: PlayerDirectoryEntry) => {
     setTransferLoadingId(entry.player_id);
@@ -881,11 +902,11 @@ export function PlayerPoolDrawer({
                     onClick={() => {
                       onSwapRosterPlayer(team.team_id, role, null);
                       setSwapperOpen(false);
-                      toast.info(`Restored official starter ${team.active_lineup[role]?.player_name}.`);
+                      toast.info(`Restored official starter ${seasonLineup[role]?.player_name}.`);
                     }}
                     className="font-mono text-[10.5px] font-bold text-[#0284C7] hover:underline cursor-pointer"
                   >
-                    Restore {team.active_lineup[role]?.player_name}
+                    Restore {seasonLineup[role]?.player_name}
                   </button>
                 )}
               </div>
@@ -900,7 +921,7 @@ export function PlayerPoolDrawer({
                           key={subPl.player_id}
                           type="button"
                           onClick={() => {
-                            const isOriginal = subPl.player_id === team.active_lineup[role]?.player_id;
+                            const isOriginal = subPl.player_id === seasonLineup[role]?.player_id;
                             onSwapRosterPlayer(
                               team.team_id,
                               role,
@@ -1620,7 +1641,7 @@ export function PlayerPoolDrawer({
               <div className="space-y-0.5 tabular-nums">
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11.5px] font-bold text-[#0B0F17]">
                   <span>{stressDelta.targetGameLabel} Off-Comfort Risk:</span>
-                  <span className="text-[#667085]">{stressDelta.baselineRiskPct}%</span>
+                  <span className="text-[#667085]">{hasPlayerData(baselinePlayer) ? `${stressDelta.baselineRiskPct}%` : "no data"}</span>
                   <span className="text-[#94A3B8]">→</span>
                   <span
                     className={
@@ -1631,9 +1652,9 @@ export function PlayerPoolDrawer({
                           : "text-[#0B0F17]"
                     }
                   >
-                    {stressDelta.currentRiskPct}%
+                    {hasPlayerData(player) ? `${stressDelta.currentRiskPct}%` : "no data"}
                   </span>
-                  {stressDelta.deltaPts !== 0 && (
+                  {stressDelta.deltaPts !== 0 && hasPlayerData(baselinePlayer) && (
                     <span
                       className={`rounded-md px-1.5 py-px text-[10.5px] font-extrabold ${
                         stressDelta.deltaPts < 0

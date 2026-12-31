@@ -1,0 +1,285 @@
+{
+ "season": "2027",
+ "checked": "2026-12-31",
+ "match_data_through": "2026-10-13",
+ "about": "Hand-entered from public news reports, not GRID data. Names and team changes only: every statistic still comes from the GRID match data of data_team_id. basis no_data = no games in our GRID package; role_change = games exist only in another role, so the old pool is not reused.",
+ "teams": [
+  {
+   "team_id": "47351",
+   "team_name": "Cloud9 Kia",
+   "status": "reported",
+   "sources": [
+    "https://www.strafe.com/news/read/corejj-yeon-and-frog-join-cloud9-for-the-2027-lcs-season/",
+    "https://www.valosettings.com/news/lcs-2027-starts-january-23-lock-in-schedule-format-and-all-eight-rosters-esports-news-network/"
+   ],
+   "lineup": {
+    "top": {
+     "name": "Frog",
+     "basis": "no_data"
+    },
+    "jungle": {
+     "name": "Blaber",
+     "player_id": "24165",
+     "data_team_id": "47351"
+    },
+    "mid": {
+     "name": "Loki",
+     "player_id": "21565",
+     "data_team_id": "47351"
+    },
+    "bot": {
+     "name": "Yeon",
+     "player_id": "21655",
+     "data_team_id": "47363"
+    },
+    "support": {
+     "name": "CoreJJ",
+     "player_id": "24153",
+     "data_team_id": "47363"
+    }
+   }
+  },
+  {
+   "team_id": "54198",
+   "team_name": "LYON",
+   "status": "reported",
+   "sources": [
+    "https://www.sheepesports.com/us/articles/lyon-completed-roster-for-lcs-2027/en",
+    "https://www.valosettings.com/news/lcs-2027-starts-january-23-lock-in-schedule-format-and-all-eight-rosters-esports-news-network/"
+   ],
+   "lineup": {
+    "top": {
+     "name": "Naak Nako",
+     "player_id": "26530",
+     "data_team_id": "47370"
+    },
+    "jungle": {
+     "name": "Inspired",
+     "player_id": "20697",
+     "data_team_id": "54198"
+    },
+    "mid": {
+     "name": "Saint",
+     "player_id": "26878",
+     "data_team_id": "54198"
+    },
+    "bot": {
+     "name": "Berserker",
+     "player_id": "24292",
+     "data_team_id": "54198"
+    },
+    "support": {
+     "name": "Impact",
+     "player_id": "26791",
+     "data_team_id": "56389",
+     "basis": "role_change"
+    }
+   }
+  },
+  {
+   "team_id": "47363",
+   "team_name": "Team Liquid Alienware",
+   "status": "reported",
+   "sources": [
+    "https://www.valosettings.com/news/lcs-2027-starts-january-23-lock-in-schedule-format-and-all-eight-rosters-esports-news-network/"
+   ],
+   "lineup": {
+    "top": {
+     "name": "Morgan",
+     "player_id": "23325",
+     "data_team_id": "47363"
+    },
+    "jungle": {
+     "name": "Josedeodo",
+     "player_id": "23109",
+     "data_team_id": "47363"
+    },
+    "mid": {
+     "name": "Quid",
+     "player_id": "23783",
+     "data_team_id": "47363"
+    },
+    "bot": {
+     "name": "FBI",
+     "player_id": "20579",
+     "data_team_id": "47499"
+    },
+    "support": {
+     "name": "Ackerman",
+     "player_id": "20131",
+     "data_team_id": "54284"
+    }
+   }
+  },
+  {
+   "team_id": "53073",
+   "team_name": "Shopify Rebellion",
+   "status": "reported",
+   "sources": [
+    "https://www.valosettings.com/news/lcs-2027-starts-january-23-lock-in-schedule-format-and-all-eight-rosters-esports-news-network/"
+   ],
+   "lineup": {
+    "top": {
+     "name": "Clear",
+     "player_id": "22125",
+     "data_team_id": "4035"
+    },
+    "jungle": {
+     "name": "Gryffinn",
+     "player_id": "23645",
+     "data_team_id": "340"
+    },
+    "mid": {
+     "name": "Quad",
+     "player_id": "24908",
+     "data_team_id": "340"
+    },
+    "bot": {
+     "name": "Massu",
+     "player_id": "26927",
+     "data_team_id": "340"
+    },
+    "support": {
+     "name": "Vulcan",
+     "player_id": "24843",
+     "data_team_id": "47351"
+    }
+   }
+  },
+  {
+   "team_id": "340",
+   "team_name": "FlyQuest",
+   "status": "provisional",
+   "sources": [
+    "https://www.valosettings.com/news/lcs-2027-starts-january-23-lock-in-schedule-format-and-all-eight-rosters-esports-news-network/"
+   ],
+   "lineup": {
+    "top": {
+     "name": "Zamudo",
+     "player_id": "22448",
+     "data_team_id": "54284"
+    },
+    "jungle": {
+     "name": "Yukino",
+     "player_id": "23630",
+     "data_team_id": "48007"
+    },
+    "mid": {
+     "name": "Hwichan",
+     "basis": "no_data"
+    },
+    "bot": {
+     "name": "Tactical",
+     "player_id": "23468",
+     "data_team_id": "47351"
+    },
+    "support": {
+     "name": "Cryogen",
+     "player_id": "20374",
+     "data_team_id": "340"
+    }
+   }
+  },
+  {
+   "team_id": "56389",
+   "team_name": "Sentinels",
+   "status": "reported",
+   "sources": [
+    "https://www.valosettings.com/news/lcs-2027-starts-january-23-lock-in-schedule-format-and-all-eight-rosters-esports-news-network/"
+   ],
+   "lineup": {
+    "top": {
+     "name": "Horder",
+     "player_id": "21587",
+     "data_team_id": "57774"
+    },
+    "jungle": {
+     "name": "HamBak",
+     "player_id": "26275",
+     "data_team_id": "56389"
+    },
+    "mid": {
+     "name": "DARKWINGS",
+     "player_id": "22031",
+     "data_team_id": "56389"
+    },
+    "bot": {
+     "name": "Rahel",
+     "player_id": "26893",
+     "data_team_id": "56389"
+    },
+    "support": {
+     "name": "huhi",
+     "player_id": "19964",
+     "data_team_id": "56389"
+    }
+   }
+  },
+  {
+   "team_id": "52416",
+   "team_name": "Disguised",
+   "status": "reported",
+   "sources": [
+    "https://www.valosettings.com/news/lcs-2027-starts-january-23-lock-in-schedule-format-and-all-eight-rosters-esports-news-network/"
+   ],
+   "lineup": {
+    "top": {
+     "name": "Srtty",
+     "player_id": "21022",
+     "data_team_id": "52416"
+    },
+    "jungle": {
+     "name": "Contractz",
+     "player_id": "26987",
+     "data_team_id": "53073"
+    },
+    "mid": {
+     "name": "PhyMini",
+     "basis": "no_data"
+    },
+    "bot": {
+     "name": "Yakkey",
+     "basis": "no_data"
+    },
+    "support": {
+     "name": "Mixtsure",
+     "basis": "no_data"
+    }
+   }
+  },
+  {
+   "team_id": null,
+   "team_name": "OpTic Gaming",
+   "status": "provisional",
+   "sources": [
+    "https://www.valosettings.com/news/lcs-2027-starts-january-23-lock-in-schedule-format-and-all-eight-rosters-esports-news-network/"
+   ],
+   "lineup": {
+    "top": {
+     "name": "Dhokla",
+     "player_id": "21900",
+     "data_team_id": "54198"
+    },
+    "jungle": {
+     "name": "KryRa",
+     "player_id": "23229",
+     "data_team_id": "52416"
+    },
+    "mid": {
+     "name": "Toasty",
+     "basis": "no_data"
+    },
+    "bot": {
+     "name": "Zven",
+     "player_id": "27211",
+     "data_team_id": "47351"
+    },
+    "support": {
+     "name": "Isles",
+     "player_id": "23379",
+     "data_team_id": "54198"
+    }
+   }
+  }
+ ]
+}

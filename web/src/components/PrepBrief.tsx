@@ -49,6 +49,7 @@ import {
   type ScrimIntelEntry,
   type ScrimThreatLevel,
 } from "@/lib/pro-coach";
+import { hasPlayerData } from "@/lib/player-data";
 import { ROLES } from "@/lib/draft-engine";
 import { fmtWL, roleLabel, t } from "@/lib/i18n";
 import type { ScoutingSubTab } from "@/lib/search-engine";
@@ -313,6 +314,7 @@ export function PrepBrief({
     let minRole: Role = "top";
     let minCount = Infinity;
     for (const r of ROLES) {
+      if (!hasPlayerData(oppLineup[r])) continue;
       const c = countPlayerComfortPicks(oppLineup[r]);
       if (c < minCount) {
         minCount = c;
@@ -1162,10 +1164,16 @@ export function PrepBrief({
                   </div>
                   <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]">
                     <span className="text-[#475467]">
-                      <strong className={ourComfort <= 3 ? "text-[#DC2626]" : "text-[#0B0F17]"}>
-                        {ourComfort}
-                      </strong>{" "}
-                      comfort
+                      {hasPlayerData(ourPl) ? (
+                        <>
+                          <strong className={ourComfort <= 3 ? "text-[#DC2626]" : "text-[#0B0F17]"}>
+                            {ourComfort}
+                          </strong>{" "}
+                          comfort
+                        </>
+                      ) : (
+                        "no data"
+                      )}
                     </span>
                     <span
                       title="Average Gold Difference at 14 minutes"
@@ -1224,10 +1232,16 @@ export function PrepBrief({
                   </div>
                   <div className="flex items-center gap-3 shrink-0 font-mono text-[11px] md:flex-row-reverse">
                     <span className="text-[#475467]">
-                      <strong className={oppComfort <= 4 ? "text-[#DC2626]" : "text-[#0B0F17]"}>
-                        {oppComfort}
-                      </strong>{" "}
-                      comfort
+                      {hasPlayerData(oppPl) ? (
+                        <>
+                          <strong className={oppComfort <= 4 ? "text-[#DC2626]" : "text-[#0B0F17]"}>
+                            {oppComfort}
+                          </strong>{" "}
+                          comfort
+                        </>
+                      ) : (
+                        "no data"
+                      )}
                     </span>
                     <span
                       title="Average Gold Difference at 14 minutes"

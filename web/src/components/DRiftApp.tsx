@@ -39,6 +39,7 @@ import { PanelErrorBoundary } from "./PanelErrorBoundary";
 import type { PlayerLabExternalFocus } from "./PlayerIntelligenceView";
 import { PrepBrief } from "./PrepBrief";
 import { PrintableStageSheet } from "./PrintableStageSheet";
+import { RosterBasisBar } from "./RosterBasisBar";
 import { getTeamTag, StageReveal, TeamCrest } from "./TacticalPrimitives";
 
 function WorkspaceSkeleton() {
@@ -193,6 +194,15 @@ import {
   hydrateMatchFilmBundle,
   hydrateShowcaseSeriesToFilm,
 } from "@/lib/film-room";
+import {
+  loadRosterSeason,
+  resolveSeasonLineup,
+  rosterNotes,
+  saveRosterSeason,
+  withSeasonStarters,
+  type RosterSeason,
+  type SeasonLineups,
+} from "@/lib/roster/season-roster";
 import { isStaleChunkError, triggerGuardedChunkReload } from "@/lib/chunk-recovery";
 import { fmtInt, t } from "@/lib/i18n";
 import type { ScoutingSubTab } from "@/lib/search-engine";
@@ -227,6 +237,7 @@ interface DRiftAppProps {
   showcaseSeries: ShowcaseSeries[];
   validationReport: ValidationReportBundle;
   patchIntel: PatchIntelBundle;
+  seasonLineups: SeasonLineups;
 }
 
 const MATCHUP_STORAGE_KEY = "drift_matchup_v1";
@@ -285,6 +296,7 @@ export function DRiftApp({
   showcaseSeries,
   validationReport,
   patchIntel,
+  seasonLineups,
 }: DRiftAppProps) {
   const [workspace, setWorkspace] = useState<ActiveWorkspace>("prep");
   const [historyTrail, setHistoryTrail] = useState<ActiveWorkspace[]>([]);
@@ -311,6 +323,7 @@ export function DRiftApp({
   >({});
   const [playerChampOverrides, setPlayerChampOverrides] = useState<PlayerChampOverrideMap>({});
   const [persistedRosterSwaps, setPersistedRosterSwaps] = useState<PersistedRosterSwapMap>({});
+  const [rosterSeason, setRosterSeason] = useState<RosterSeason>("2027");
   const [playerDrawerTarget, setPlayerDrawerTarget] = useState<PlayerPoolDrawerTarget | null>(null);
   const [completedSeriesGames, setCompletedSeriesGames] = useState<Record<number, CompletedSeriesGameSnapshot>>({});
   const [inspectedDraftGame, setInspectedDraftGame] = useState<number | null>(null);
@@ -542,6 +555,7 @@ export function DRiftApp({
     setPracticePoolAdditions(loadPracticePoolAdditions());
     setPlayerChampOverrides(loadPlayerChampOverrides());
     setPersistedRosterSwaps(loadPersistedRosterSwaps());
+    setRosterSeason(loadRosterSeason());
   }, []);
 
   const handleAddPracticeChamps = useCallback(
@@ -1261,14 +1275,35 @@ export function DRiftApp({
     setOppLineupOverrides({});
   }, [oppTeamId]);
 
+  // Replays are historical, so they always run on the line-ups in the match data.
+  const effectiveRosterSeason: RosterSeason = activeReplayGame ? "data" : rosterSeason;
+  const ourSeasonLineup = useMemo(
+    () => resolveSeasonLineup(ourTeam, effectiveRosterSeason, seasonLineups),
+    [ourTeam, effectiveRosterSeason, seasonLineups]
+  );
+  const oppSeasonLineup = useMemo(
+    () => resolveSeasonLineup(oppTeam, effectiveRosterSeason, seasonLineups),
+    [oppTeam, effectiveRosterSeason, seasonLineups]
+  );
+  const seasonTeamsIndex = useMemo(
+    () => withSeasonStarters(teamsIndex, effectiveRosterSeason),
+    [teamsIndex, effectiveRosterSeason]
+  );
+  const handleChangeRosterSeason = useCallback((next: RosterSeason) => {
+    setRosterSeason(next);
+    saveRosterSeason(next);
+    setOurLineupOverrides({});
+    setOppLineupOverrides({});
+  }, []);
+
   const ourLineup: Record<Role, PlayerProfile> = useMemo(() => {
-    const base: Record<Role, PlayerProfile> = { ...ourTeam.active_lineup };
+    const base: Record<Role, PlayerProfile> = { ...ourSeasonLineup };
     for (const r of ROLES) {
       const sw = persistedRosterSwaps[rosterSwapKey(ourTeam.team_id, r)];
       if (sw?.player) base[r] = sw.player;
     }
     return { ...base, ...ourLineupOverrides };
-  }, [ourTeam, persistedRosterSwaps, ourLineupOverrides]);
+  }, [ourTeam.team_id, ourSeasonLineup, persistedRosterSwaps, ourLineupOverrides]);
   const activeOurPracticeAdditions = useMemo(
     () => practicePoolAdditions[ourTeam.team_id] ?? [],
     [practicePoolAdditions, ourTeam.team_id]
@@ -1285,13 +1320,13 @@ export function DRiftApp({
     [ourTeam.team_id, ourLineup, playerChampOverrides, activeOurPracticeAdditions, model]
   );
   const oppLineupBase: Record<Role, PlayerProfile> = useMemo(() => {
-    const base: Record<Role, PlayerProfile> = { ...oppTeam.active_lineup };
+    const base: Record<Role, PlayerProfile> = { ...oppSeasonLineup };
     for (const r of ROLES) {
       const sw = persistedRosterSwaps[rosterSwapKey(oppTeam.team_id, r)];
       if (sw?.player) base[r] = sw.player;
     }
     return { ...base, ...oppLineupOverrides };
-  }, [oppTeam, persistedRosterSwaps, oppLineupOverrides]);
+  }, [oppTeam.team_id, oppSeasonLineup, persistedRosterSwaps, oppLineupOverrides]);
   const oppLineup: Record<Role, PlayerProfile> = useMemo(
     () =>
       applyPlayerOverridesToLineup({
@@ -3193,6 +3228,16 @@ export function DRiftApp({
                 : "max-w-[1400px] px-4 sm:px-6 lg:px-8 py-3"
             }`}
           >
+            <RosterBasisBar
+              ourTeam={ourTeam}
+              oppTeam={oppTeam}
+              season={effectiveRosterSeason}
+              replayActive={activeReplayGame !== null}
+              ourNotes={rosterNotes(ourTeam, effectiveRosterSeason, ourLineup, teamsIndex.players_directory)}
+              oppNotes={rosterNotes(oppTeam, effectiveRosterSeason, oppLineupBase, teamsIndex.players_directory)}
+              onChangeSeason={handleChangeRosterSeason}
+            />
+
             {/* Quiet Hairline Prep & Research Sub-Navigation (zero heavy box chrome so eye hits Hero + 5 Cards first) */}
             {isPrepHub && (
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5EC] pb-2 max-w-full">
@@ -3358,7 +3403,9 @@ export function DRiftApp({
 
             {workspace === "scouting" && (
               <ScoutingWorkspace
-                teamsIndex={teamsIndex}
+                teamsIndex={seasonTeamsIndex}
+                ourSeasonLineup={ourSeasonLineup}
+                oppSeasonLineup={oppSeasonLineup}
                 ourTeam={ourTeam}
                 oppTeam={oppTeam}
                 ourLineup={effectiveOurLineup}
@@ -3639,7 +3686,7 @@ export function DRiftApp({
       <CommandSearchModal
         open={cmdSearchOpen}
         onClose={() => setCmdSearchOpen(false)}
-        teamsIndex={teamsIndex}
+        teamsIndex={seasonTeamsIndex}
         patchIntel={patchIntel}
         model={model}
         filmMatches={filmMatches}
@@ -3689,7 +3736,7 @@ export function DRiftApp({
             ? `${t(locale, "team_switcher_title")} — ${t(locale, "our_team")}`
             : `${t(locale, "team_switcher_title")} — ${t(locale, "opponent")}`
         }
-        teams={teamsIndex.teams}
+        teams={seasonTeamsIndex.teams}
         selectedTeamId={globalSwitcherSide === "our" ? ourTeam.team_id : oppTeam.team_id}
         oppositeTeamId={globalSwitcherSide === "our" ? oppTeam.team_id : ourTeam.team_id}
         onSelect={(tid) =>
@@ -3914,6 +3961,8 @@ export function DRiftApp({
         ourTeam={ourTeam}
         oppTeam={oppTeam}
         baselineOurLineup={ourLineup}
+        ourSeasonLineup={ourSeasonLineup}
+        oppSeasonLineup={oppSeasonLineup}
         baselineOppLineup={oppLineupBase}
         effectiveOurLineup={effectiveOurLineup}
         effectiveOppLineup={oppLineup}

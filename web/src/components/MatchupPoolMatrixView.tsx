@@ -28,6 +28,7 @@ import {
   type PoolTierOverrideMap,
   type ScrimIntelEntry,
 } from "@/lib/pro-coach";
+import { hasPlayerData } from "@/lib/player-data";
 import { fmtWL, roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
@@ -581,7 +582,12 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                           : "bg-white/[0.06] text-[#94A3B8]"
                     }`}
                   >
-                    3+ Game Depth: {depthDelta > 0 ? `+${depthDelta}` : depthDelta}
+                    3+ Game Depth:{" "}
+                    {!hasPlayerData(row.ourPlayer) || !hasPlayerData(row.oppPlayer)
+                      ? "no data"
+                      : depthDelta > 0
+                        ? `+${depthDelta}`
+                        : depthDelta}
                   </span>
                 </div>
               </div>
@@ -595,8 +601,9 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                       {ourTeam.team_name} · {row.ourPlayer.player_name}
                     </span>
                     <span className="font-mono text-[#94A3B8] tabular-nums">
-                      {fmtWL(row.ourPlayer.wins, row.ourPlayer.games - row.ourPlayer.wins, locale)} ·{" "}
-                      {row.ourPlayer.played_distinct} unique
+                      {hasPlayerData(row.ourPlayer)
+                        ? `${fmtWL(row.ourPlayer.wins, row.ourPlayer.games - row.ourPlayer.wins, locale)} · ${row.ourPlayer.played_distinct} unique`
+                        : "No GRID games in this role"}
                     </span>
                   </div>
                   {ourVisible.length > 0 ? (
@@ -627,8 +634,9 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                       {oppTeam.team_name} · {row.oppPlayer.player_name}
                     </span>
                     <span className="font-mono text-[#94A3B8] tabular-nums">
-                      {fmtWL(row.oppPlayer.wins, row.oppPlayer.games - row.oppPlayer.wins, locale)} ·{" "}
-                      {row.oppPlayer.played_distinct} unique
+                      {hasPlayerData(row.oppPlayer)
+                        ? `${fmtWL(row.oppPlayer.wins, row.oppPlayer.games - row.oppPlayer.wins, locale)} · ${row.oppPlayer.played_distinct} unique`
+                        : "No GRID games in this role"}
                     </span>
                   </div>
                   {oppVisible.length > 0 ? (

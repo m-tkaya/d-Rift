@@ -23,6 +23,7 @@ simulateBo5PoolErosion,
 type SeriesOutcomeProbs
 } from "../draft-engine";
 import { possessive,roleLabel } from "../i18n";
+import { hasPlayerData } from "../player-data";
 import type {
 Bo5GamePlan,
 ChampionModelEntry,
@@ -2080,6 +2081,8 @@ export interface OpponentTargetDumbbellRow {
   counterPlayRiskPct: number;
   targetChampions: string[];
   severity: "critical" | "warn" | "safe";
+  /** False when the starter has no GRID games: the risk figures are then meaningless and must not be shown. */
+  hasData: boolean;
 }
 
 export interface OpponentTargetDumbbellReport {
@@ -2239,6 +2242,7 @@ export function computeOpponentTargetDumbbell(params: {
       counterPlayRiskPct,
       targetChampions,
       severity,
+      hasData: hasPlayerData(pl),
     };
   });
 
@@ -2250,6 +2254,8 @@ export function computeOpponentTargetDumbbell(params: {
     row.provenComfort > 0 && row.targetChampions.length > 0;
 
   rows.sort((a, b) => {
+    const dataDiff = Number(b.hasData) - Number(a.hasData);
+    if (dataDiff !== 0) return dataDiff;
     const actDiff = Number(isActionable(b)) - Number(isActionable(a));
     if (actDiff !== 0) return actDiff;
     const poolDiff = Number(hasPoolTargets(b)) - Number(hasPoolTargets(a));
