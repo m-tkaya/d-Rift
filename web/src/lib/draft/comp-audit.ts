@@ -510,6 +510,38 @@ function computePregameStrengthComponents(
   };
 }
 
+// The model bundle is read-only after load, so each lookup table is built once per bundle, not once per Win% call.
+const synergyLookups = new WeakMap<DraftModelBundle["synergy_pairs"], Map<string, number>>();
+function synergyLookup(pairs: DraftModelBundle["synergy_pairs"]): Map<string, number> {
+  let map = synergyLookups.get(pairs);
+  if (!map) {
+    map = new Map();
+    for (const sp of pairs) map.set(`${sp.a}|${sp.b}`, sp.elo_edge);
+    synergyLookups.set(pairs, map);
+  }
+  return map;
+}
+
+const laneCounterLookups = new WeakMap<
+  DraftModelBundle["lane_counters"],
+  Map<string, { elo: number; gd14: number }>
+>();
+function laneCounterLookup(counters: DraftModelBundle["lane_counters"]): Map<string, { elo: number; gd14: number }> {
+  let map = laneCounterLookups.get(counters);
+  if (!map) {
+    map = new Map();
+    for (const lc of counters) {
+      // Shrink GD@14 identically to Python: (sum / (gn + 6)) / 1000 = avg_gd14 * (gn / (gn + 6)) / 1000
+      const shrink = lc.games / (lc.games + 6.0);
+      const gd = ((lc.avg_gd14 ?? 0) * shrink) / 1000.0;
+      map.set(`${lc.role}|${lc.champ}|${lc.vs}`, { elo: lc.elo_edge, gd14: gd });
+      map.set(`${lc.role}|${lc.vs}|${lc.champ}`, { elo: -lc.elo_edge, gd14: -gd });
+    }
+    laneCounterLookups.set(counters, map);
+  }
+  return map;
+}
+
 /**
  * STRICTLY SYMMETRIC, NON-NEGATIVE Elo-Deconfounded Live Draft Win-Impact
  * (`P(A, B) + P(B, A) === 1.0000` always, zero inverted weights, exact Python parity,
@@ -652,10 +684,7 @@ export function computeEloDeconfoundedDraftEdge(params: {
   const ourCS = calcComfortAndStress(ourResolved, ourLineup);
   const oppCS = calcComfortAndStress(oppResolved, oppLineup);
 
-  const synMap = new Map<string, number>();
-  for (const sp of model.synergy_pairs) {
-    synMap.set(`${sp.a}|${sp.b}`, sp.elo_edge);
-  }
+  const synMap = synergyLookup(model.synergy_pairs);
   const calcSyn = (picks: string[]) => {
     let s = 0;
     const sorted = [...picks].sort();
@@ -669,14 +698,7 @@ export function computeEloDeconfoundedDraftEdge(params: {
   const ourSyn = calcSyn(ourPicks);
   const oppSyn = calcSyn(oppPicks);
 
-  const ctrMap = new Map<string, { elo: number; gd14: number }>();
-  for (const lc of model.lane_counters) {
-    // Shrink GD@14 identically to Python: (sum / (gn + 6)) / 1000 = avg_gd14 * (gn / (gn + 6)) / 1000
-    const shrink = lc.games / (lc.games + 6.0);
-    const gd = ((lc.avg_gd14 ?? 0) * shrink) / 1000.0;
-    ctrMap.set(`${lc.role}|${lc.champ}|${lc.vs}`, { elo: lc.elo_edge, gd14: gd });
-    ctrMap.set(`${lc.role}|${lc.vs}|${lc.champ}`, { elo: -lc.elo_edge, gd14: -gd });
-  }
+  const ctrMap = laneCounterLookup(model.lane_counters);
 
   let laneCtrDiff = 0;
   let laneGd14Diff = 0;

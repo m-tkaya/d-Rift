@@ -169,6 +169,20 @@ export function inferOpenRolesPure(
   };
 }
 
+/** Every distinct way to put 0–5 picks on five roles, in ROLE_PERMS order, with the roles left open. */
+const ROLE_ORDERS_BY_COUNT = [0, 1, 2, 3, 4, 5].map((count) => {
+  const seen = new Set<string>();
+  const orders: Array<{ prefix: Role[]; open: Role[] }> = [];
+  for (const perm of ROLE_PERMS) {
+    const prefix = perm.slice(0, count);
+    const key = prefix.join(",");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    orders.push({ prefix, open: ROLES.filter((r) => !prefix.includes(r)) });
+  }
+  return orders;
+});
+
 /**
  * Constraint-propagated role solver + Meta-vs-Roster Flex classifier (for UI role badges).
  * Optional `roleOverrides` lets a coach manually lock/flip a flex champion (e.g. Rumble TOP <-> MID)
@@ -263,13 +277,7 @@ export function resolveTeamRolesAndFlex(
   let bestPerm: Role[] = ROLES.slice(0, Math.min(5, k));
   let bestProd = -1;
 
-  const seenPrefixes = new Set<string>();
-  for (const perm of ROLE_PERMS) {
-    const prefix = perm.slice(0, Math.min(5, k));
-    const key = prefix.join(",");
-    if (seenPrefixes.has(key)) continue;
-    seenPrefixes.add(key);
-
+  for (const { prefix, open } of ROLE_ORDERS_BY_COUNT[Math.min(5, k)]) {
     let prod = 1;
     for (let i = 0; i < prefix.length; i++) {
       prod *= weightsPerPick[i][prefix[i]];
@@ -279,13 +287,10 @@ export function resolveTeamRolesAndFlex(
       bestPerm = prefix;
     }
     totalMass += prod;
-    const usedSet = new Set(prefix);
     for (let i = 0; i < prefix.length; i++) {
       pickRoleMass[i][prefix[i]] += prod;
     }
-    for (const r of ROLES) {
-      if (!usedSet.has(r)) openMass[r] += prod;
-    }
+    for (const r of open) openMass[r] += prod;
   }
 
   const safeTotal = totalMass > 1e-12 ? totalMass : 1;
