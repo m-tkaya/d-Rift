@@ -726,6 +726,8 @@ export function decodeScenarioFromQuery(raw: string): CompactUrlScenario | null 
               champion: String(b.champion).trim().slice(0, 64),
               gameNumber: Number.isInteger(gn) && gn >= 1 && gn <= 5 ? gn : 1,
               teamId: typeof b.teamId === "string" ? b.teamId.slice(0, 40) : "",
+              ...(ROLES.includes(b.role as Role) ? { role: b.role as Role } : {}),
+              ...(b.planned === true ? { planned: true } : {}),
             };
           })
           .filter((b) => {

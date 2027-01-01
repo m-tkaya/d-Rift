@@ -1,6 +1,7 @@
 "use client";
 
 import React, { memo } from "react";
+import { evSizeLabel } from "@/lib/draft/ev-size";
 import { Ban, Play, ShieldAlert, Sparkles, Target } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
 import { Pp } from "./Term";
@@ -311,8 +312,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                       title={`Teams like us usually ban it ${b.probabilityPct}% of the time`}
                       className="shrink-0 font-mono text-[12px] font-semibold text-[#7DD3FC] tabular-nums cursor-help"
                     >
-                      {(b.evPp ?? 0) >= 0 ? "+" : "−"}
-                      {Math.abs(b.evPp ?? 0).toFixed(1)}%
+                      {evSizeLabel(b.evPp ?? 0)}
                     </span>
                   )}
                 </div>

@@ -287,7 +287,7 @@ export function TopCommandBar({
                     aria-pressed={active}
                     data-testid={`global-fmt-${fmt}`}
                     onClick={() => onChangeFormat(fmt)}
-                    className={`tactical-btn rounded-lg px-2 py-1 leading-none cursor-pointer ${
+                    className={`tactical-btn inline-flex min-h-[24px] items-center rounded-lg px-2 py-1 leading-none cursor-pointer ${
                       active
                         ? isDark
                           ? "bg-[#F4F6FB] text-[#05070B] shadow-xs"
@@ -629,7 +629,7 @@ export function TopCommandBar({
         {/* Mobile & Tablet Navigation + Global Bo1/Bo3/Bo5 Switcher (>=36px touch targets, 0px overflow) */}
         <nav
           aria-label="Mobile workflow"
-          className={`flex lg:hidden flex-wrap items-center justify-between gap-1.5 border-t py-1.5 ${
+          className={`flex lg:hidden items-center justify-between gap-1 border-t py-1 ${
             isDark ? "border-white/[0.08]" : "border-[#E4E7EC]"
           }`}
         >
@@ -676,36 +676,18 @@ export function TopCommandBar({
             </button>
           </div>
 
-          <div
-            role="group"
+          <select
             aria-label="Mobile match format"
-            className={`inline-flex shrink-0 items-center rounded-lg border p-0.5 font-mono text-[12px] font-bold ${
-              isDark ? "bg-[#111622] border-white/[0.1]" : "bg-[#F3F5F8] border-[#E4E7EC]"
+            value={liveSeriesFormat}
+            onChange={(e) => onChangeFormat(e.target.value as MatchFormat)}
+            className={`min-h-[36px] shrink-0 rounded-lg border px-1 font-mono text-[12px] font-bold cursor-pointer ${
+              isDark ? "bg-[#111622] border-white/[0.1] text-white" : "bg-[#F3F5F8] border-[#E4E7EC] text-[#0B0F17]"
             }`}
           >
-            {(["bo1", "bo3", "bo5"] as const).map((fmt) => {
-              const active = liveSeriesFormat === fmt;
-              return (
-                <button
-                  key={fmt}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onChangeFormat(fmt)}
-                  className={`rounded-md px-2 min-h-[36px] inline-flex items-center leading-none cursor-pointer ${
-                    active
-                      ? isDark
-                        ? "bg-[#F4F6FB] text-[#05070B]"
-                        : "bg-[#0B0F17] text-white"
-                      : isDark
-                        ? "text-[#94A3B8]"
-                        : "text-[#475467]"
-                  }`}
-                >
-                  {fmt === "bo1" ? "Bo1" : fmt === "bo3" ? "Bo3" : "Bo5"}
-                </button>
-              );
-            })}
-          </div>
+            <option value="bo1">Bo1</option>
+            <option value="bo3">Bo3</option>
+            <option value="bo5">Bo5</option>
+          </select>
         </nav>
       </div>
     </header>

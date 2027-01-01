@@ -69,7 +69,7 @@ import {
   isLowWrComfort,
   poolRecordLabel,
 } from "@/lib/player-data";
-import type { RosterSeason } from "@/lib/roster/season-roster";
+import { getSeasonTeam, type RosterSeason } from "@/lib/roster/season-roster";
 import type { CoachNote, CoachNoteScope } from "@/lib/coach-notes";
 import type {
   DraftModelBundle,
@@ -367,6 +367,14 @@ export function ScoutingWorkspace({
   const coachDnaBaselines = isHistorical2025Regime
     ? eraBaselinesMap["2025"] ?? teamsIndex.league_baselines_by_era.all
     : baselines;
+
+  // Team tables come from 2026 games, so a player who has left since is marked instead of passing as a starter.
+  const leftTag = (name: string): string =>
+    rosterSeason === "2027" &&
+    getSeasonTeam(focusedTeam.team_id) &&
+    !ROLES.some((r) => focusedLineup[r]?.player_name === name)
+      ? " (2026 roster)"
+      : "";
 
   // Sub-swap propagation for Priority Denials ("How to Win") and Target-Ban Protection
   const displayedHowToWin = useMemo(() => {
@@ -1515,7 +1523,7 @@ export function ScoutingWorkspace({
                         <div className="truncate text-[13px] font-medium text-[#F6F5F1] group-hover:text-[#7DD3FC] transition-colors">
                           {p.champion}{" "}
                           <span className="font-mono text-[12px] text-[#8E8E99]">
-                            · {p.player_name} ({roleLabel(p.role, locale)})
+                            · {p.player_name}{leftTag(p.player_name)} ({roleLabel(p.role, locale)})
                           </span>
                         </div>
                         <div className="font-mono text-[12px] text-[#34D399]">
@@ -2417,7 +2425,7 @@ export function ScoutingWorkspace({
                         className="rounded-lg border border-white/[0.05] bg-white/[0.015] px-3 py-2 text-[12px]"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-medium text-[#D4D4D8]">{fp.player_name}</span>
+                          <span className="font-medium text-[#D4D4D8]">{fp.player_name}{leftTag(fp.player_name)}</span>
                           <span className="font-mono text-[12px] text-[#71717A]">
                             {roleLabel(fp.role, locale)} · {fp.last_seen}
                           </span>
@@ -2634,7 +2642,7 @@ export function ScoutingWorkspace({
                                 {d.champ_a} + {d.champ_b}
                               </div>
                               <div className="font-mono text-[12px] text-[#8E8E99]">
-                                {d.player_a} / {d.player_b}
+                                {d.player_a}{leftTag(d.player_a)} / {d.player_b}{leftTag(d.player_b)}
                               </div>
                             </div>
                           </div>
@@ -2978,7 +2986,7 @@ export function ScoutingWorkspace({
                 <div className="bento-card rounded-[26px] p-5 space-y-3">
                   <SectionHeading
                     title={t(locale, "duo_synergy_network_heading")}
-                    subtitle="Measured directly from official GRID kill-assist telemetry — strongest active-starter skirmish duos."
+                    subtitle="Measured directly from official GRID kill-assist telemetry — strongest skirmish duos of the 2026 line-up."
                   />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {focusedTeam.macro.duo_synergy_network.slice(0, 6).map((lnk, idx) => (
@@ -2988,7 +2996,7 @@ export function ScoutingWorkspace({
                       >
                         <div className="min-w-0">
                           <div className="truncate text-[12.5px] font-semibold text-[#F6F5F1]">
-                            {idx + 1}. {lnk.player_a} + {lnk.player_b}
+                            {idx + 1}. {lnk.player_a}{leftTag(lnk.player_a)} + {lnk.player_b}{leftTag(lnk.player_b)}
                           </div>
                           <div className="font-mono text-[12px] text-[#8E8E99]">
                             {roleLabel(lnk.role_a, locale)} + {roleLabel(lnk.role_b, locale)} · {lnk.games} {lnk.games === 1 ? "game" : "games"}

@@ -6361,7 +6361,8 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     }
   });
 
-  it("Deep Root-Cause Invariants: SSoT Hero Pipeline, Bo3 CoachPack & ?s= ms/fp roundtrip, AI SP4/SP5 guard, 44-team 0W-2L+ trap ban, and Patch 12.22+ Ontology", () => {
+  // One former test, split so the 44-team sweep no longer shares a time limit with the other checks.
+  it("Deep Root-Cause Invariants 1: SSoT Hero Pipeline", () => {
     // 1. SSoT computeCockpitHeroPipeline returns coherent ranked suggestions for policy & win_ev
     const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
     const fullOpen = { top: 1, jungle: 1, mid: 1, bot: 1, support: 1 };
@@ -6433,7 +6434,9 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(pipeEv.activeHeroSuggestions.length).toBeGreaterThanOrEqual(4);
     expect(pipePolicy.activeHeroSuggestions[0]?.champion).toBe(pipePolicy.enrichedDisplayedSuggestions[0]?.champion);
     expect(pipeEv.activeHeroSuggestions[0]?.champion).toBe(pipeEv.activeHeroSuggestions[0]?.champion);
+  });
 
+  it("Deep Root-Cause Invariants 2-3: Bo3 CoachPack & ?s= ms/fp roundtrip", () => {
     // 2. CoachPack Bo3 + side/order roundtrip
     const bo3Plans = autoFillBo5Series("comfort_first", c9, lyon, model, undefined, undefined, "bo3");
     const bo5Plans = autoFillBo5Series("comfort_first", c9, lyon, model, undefined, undefined, "bo5");
@@ -6481,7 +6484,10 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(decoded).not.toBeNull();
     expect(decoded!.bp?.[0]?.ms).toBe("r");
     expect(decoded!.bp?.[0]?.fp).toBe(0);
+  });
 
+  it("Deep Root-Cause Invariants 4: AI SP4/SP5 guard", () => {
+    const sched = build20TurnSchedule(c9.team_id, lyon.team_id);
     // 4. AI Opponent V2 SP4/SP5 never displaces locked roles & obeys deterministic vs varied seed
     const sp4Slot = sched[17]; // seq 18 SP4
     const sp4Unavail = new Set([
@@ -6534,13 +6540,16 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
     expect(aiPickFixed1).not.toBeNull();
     expect(aiPickFixed1!.champion).toBe(aiPickFixed2!.champion);
     expect(["bot", "support"]).toContain(aiPickFixed1!.role);
+  });
 
+  it.each([0, 1, 2, 3])("Deep Root-Cause Invariants 5: 44-team 0W-2L+ trap ban (quarter %i of the teams)", (quarter) => {
     // 5. Whole-corpus 44-team autoFillBo5Series avoids 0W-2L+ trap picks whenever a healthy alternative exists
     const allTeams: TeamDossier[] = teamsIndex.teams.map((t) =>
       JSON.parse(fs.readFileSync(path.join(dataDir, "teams", `${t.team_id}.json`), "utf-8"))
     );
     let avoidableZeroWinTraps: string[] = [];
-    for (const tm of allTeams) {
+    expect(allTeams).toHaveLength(44);
+    for (const tm of allTeams.filter((_, i) => i % 4 === quarter)) {
       const oppRef = tm.team_id === lyon.team_id ? c9 : lyon;
       const plans = autoFillBo5Series("comfort_first", tm, oppRef, model);
       for (const g of plans) {
@@ -6561,7 +6570,9 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       }
     }
     expect(avoidableZeroWinTraps).toEqual([]);
+  });
 
+  it("Deep Root-Cause Invariants 6: Patch 12.22+ Ontology", () => {
     // 6. Patch 12.22+ LoL Ontology truth invariants
     expect(MELEE_CHAMPS.has("Rakan")).toBe(true);
     expect(MELEE_CHAMPS.has("Locke")).toBe(true);

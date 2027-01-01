@@ -35,6 +35,8 @@ import type {
   TeamDossier,
 } from "@/lib/types";
 
+import { DRAFT_EFFECT_NOTE, evSizeLabel } from "@/lib/draft/ev-size";
+
 interface AiCallCardProps {
   isDraftComplete: boolean;
   isOurTurn: boolean;
@@ -953,7 +955,7 @@ export const AiCallCard = memo(function AiCallCard({
                   .map((s) => s.twoPly?.expectedDeltaPp)
                   .filter((v): v is number => v !== undefined);
                 const rawEv = topRec.twoPly.expectedDeltaPp;
-                const isNegative = rawEv <= -0.05;
+                const isNegative = rawEv <= -0.3;
                 const negativeReason = !isNegative
                   ? ""
                   : rawEv >= Math.max(...evPeers)
@@ -964,16 +966,16 @@ export const AiCallCard = memo(function AiCallCard({
                 return (
                   <p
                     data-testid="two-ply-ev-chip"
-                    title={twoPlyReply?.headline ?? `Win% change after their best reply: ${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
+                    title={twoPlyReply?.headline ?? DRAFT_EFFECT_NOTE}
                     className="m-0 line-clamp-2 text-[#CBD5E1]"
                   >
                     <span className="font-semibold text-[#7DD3FC]">After their best reply</span>{" "}
                     <strong
-                      className={`tabular-nums ${
-                        rawEv >= 0.4 ? "text-[#6EE7B7]" : rawEv <= -0.4 ? "text-[#FDA4AF]" : "text-white"
+                      className={`${
+                        rawEv >= 0.3 ? "text-[#6EE7B7]" : rawEv <= -0.3 ? "text-[#FDA4AF]" : "text-white"
                       }`}
                     >
-                      {`${rawEv >= 0 ? "+" : ""}${rawEv.toFixed(1)}%`}
+                      {evSizeLabel(rawEv)}
                     </strong>
                     {isNegative ? ` · ${negativeReason}.` : ""}
                     {topRec.twoPly.worstReplyChamp
@@ -1045,7 +1047,7 @@ export const AiCallCard = memo(function AiCallCard({
                       disabled={disabled}
                       title={title}
                       onClick={onSelect}
-                      className={`tactical-btn min-h-[36px] sm:min-h-0 rounded-md px-1.5 sm:px-2 py-0.5 leading-[18px] cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${
+                      className={`tactical-btn min-h-[36px] sm:min-h-[24px] rounded-md px-1.5 sm:px-2 py-0.5 leading-[18px] cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${
                         active ? "bg-white text-[#05070B]" : "text-[#CBD5E1] hover:text-white"
                       }`}
                     >
@@ -1192,7 +1194,7 @@ export const AiCallCard = memo(function AiCallCard({
                   </span>
                 ) : null}
               </div>
-              <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden font-mono text-[12px] text-[#94A3B8] tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-1.5 font-mono text-[12px] leading-[15px] text-[#94A3B8] tabular-nums">
                 {rec.ownComfortWarning ? (
                   <span className="truncate text-amber-300 font-semibold">
                     Own pool — protect
@@ -1218,8 +1220,7 @@ export const AiCallCard = memo(function AiCallCard({
                                 : "text-[#7DD3FC]"
                           }`}
                         >
-                          {displayVal >= 0 ? "+" : ""}
-                          {displayVal.toFixed(1)}%
+                          {evSizeLabel(displayVal)}
                         </span>
                       );
                     })()}

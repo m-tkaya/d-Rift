@@ -27,7 +27,9 @@ const model: DraftModelBundle = read("draft_model.json");
 const c9: TeamDossier = read("teams/47351.json");
 const lyon: TeamDossier = read("teams/54198.json");
 
-function verdictFor(ourPicks: string[], oppPicks: string[], opp = lyon) {
+type DraftGank = Parameters<typeof buildDraftVerdict>[0]["draftGank"];
+
+function verdictFor(ourPicks: string[], oppPicks: string[], opp = lyon, draftGank?: DraftGank) {
   const base = { ourPicks, oppPicks, ourTeam: c9, oppTeam: opp, model, locale: "en" as const };
   const resolve = (picks: string[], team: TeamDossier) =>
     resolveTeamRolesAndFlex(picks, model, team, team.active_lineup, "en").resolvedPicks;
@@ -58,6 +60,7 @@ function verdictFor(ourPicks: string[], oppPicks: string[], opp = lyon) {
     structuralRisk: edge.structuralRisk,
     mapPressure,
     earlyJungle: readEarlyJungle(opp),
+    draftGank,
     era: resolveMatchupEra(c9, opp),
     oppName: "LYON",
     oppMapSide: "red",
@@ -154,6 +157,20 @@ describe("formatWinPct", () => {
     }
     expect(formatWinPct(0.5449, [0.481, 0.604])).toMatchObject({ our: "54%", opp: "46%", band: "48–60%" });
     expect(formatWinPct(0.5).band).toBe("");
+  });
+});
+
+describe("V6-10: First In-Game Job says what it rests on", () => {
+  const job = (draftGank?: DraftGank) => verdictFor(FRONT_TO_BACK, FULL_AD, lyon, draftGank).verdict.firstJob;
+
+  it("is a habit without a draft read, and follows the locked picks with one", () => {
+    expect(job().basis).toBe("habit");
+    const reads = (["top", "mid", "bot"] as const).map((targetLane) => job({ targetLane, status: "s", detail: "Read" }));
+    for (const r of reads) {
+      expect(r.basis).toBe("draft");
+      expect(r.evidence).toContain("Read");
+    }
+    expect(new Set(reads.map((r) => r.call)).size).toBe(3);
   });
 });
 

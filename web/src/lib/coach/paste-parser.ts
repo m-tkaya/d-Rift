@@ -328,15 +328,25 @@ export function parseScrimIntelCsv(params: {
     const rawPlayer = getField("player", 40);
     const playerName = rawPlayer || oppLineup?.[role]?.player_name || roleLabel(role, locale);
 
-    const rawGames = getField("games", 16);
-    const rawWins = getField("wins", 16);
-    const gamesNum = rawGames ? Number.parseInt(rawGames, 10) : Number.NaN;
-    const winsNum = rawWins ? Number.parseInt(rawWins, 10) : Number.NaN;
-    const hasValidRecord = Number.isFinite(gamesNum) && gamesNum > 0;
-    const clampedWins =
-      hasValidRecord && Number.isFinite(winsNum)
-        ? Math.max(0, Math.min(gamesNum, winsNum))
-        : null;
+    // Counts are read from the untouched cell: the formula guard would turn "-3" into a valid "3".
+    const getCount = (key: "games" | "wins"): number | null | undefined => {
+      const ci = colMap[key];
+      const cell = ci === undefined ? "" : (cells[ci] ?? "").trim();
+      if (!cell) return null;
+      if (/^\d{1,4}$/.test(cell)) return Number(cell);
+      errors.push(`Row ${lineNum}: ${key} must be a whole number of 0 or more (got "${cell.slice(0, 16)}").`);
+      return undefined;
+    };
+    const games = getCount("games");
+    const wins = getCount("wins");
+    if (games === undefined || wins === undefined) return;
+    if (wins !== null && wins > (games ?? 0)) {
+      errors.push(`Row ${lineNum}: ${wins} wins do not fit in ${games ?? 0} games.`);
+      return;
+    }
+    const gamesNum = games ?? 0;
+    const hasValidRecord = gamesNum > 0;
+    const clampedWins = hasValidRecord ? wins : null;
 
     const rawThreat = getField("threat", 24);
     let threat: ScrimThreatLevel;

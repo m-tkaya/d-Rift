@@ -1,6 +1,17 @@
 "use client";
 
 import { resolveBo5GameSelection } from "@/lib/coach/shared";
+import { releaseEarlyClicks } from "@/lib/early-clicks";
+import {
+  adoptSavedSeries,
+  findResumableSeries,
+  forgetSavedSeries,
+  hasStarted,
+  LIVE_SESSION_KEY,
+  saveLiveSession,
+  SERIES_PLANS_KEY,
+  type SavedSeries,
+} from "@/lib/session-store";
 import { metaWindowLabel } from "@/lib/meta-window";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -41,6 +52,7 @@ import { PanelErrorBoundary } from "./PanelErrorBoundary";
 import type { PlayerLabExternalFocus } from "./PlayerIntelligenceView";
 import { PrepBrief } from "./PrepBrief";
 import { PrintableStageSheet } from "./PrintableStageSheet";
+import { ResumeSeriesBar } from "./ResumeSeriesBar";
 import { RosterBasisBar } from "./RosterBasisBar";
 import { getTeamTag, StageReveal, TeamCrest } from "./TacticalPrimitives";
 
@@ -135,7 +147,13 @@ import {
   decodeScenarioFromQuery,
   detectDuoLockThreats,
   encodeScenarioToQuery,
+  applySeriesProgress,
+  DEFAULT_FILL_STRATEGY,
+  type DefaultSeriesPlans,
+  readSeriesProgress,
   reconcileBo5PlansWithVetoes,
+  resolvePlannerLaunch,
+  type SeriesProgress,
   resolveTeamRolesAndFlex,
   ROLES,
   solveOptimalBo5SpendSaveDeny,
@@ -240,6 +258,8 @@ interface DRiftAppProps {
   validationReport: ValidationReportBundle;
   patchIntel: PatchIntelBundle;
   seasonLineups: SeasonLineups;
+  /** Default Bo3 and Bo5 plans for the matchup the page opens with. */
+  initialPlans: DefaultSeriesPlans;
 }
 
 const MATCHUP_STORAGE_KEY = "drift_matchup_v1";
@@ -307,6 +327,7 @@ export function DRiftApp({
   validationReport,
   patchIntel,
   seasonLineups,
+  initialPlans,
 }: DRiftAppProps) {
   const [workspace, setWorkspace] = useState<ActiveWorkspace>("prep");
   const [historyTrail, setHistoryTrail] = useState<ActiveWorkspace[]>([]);
@@ -1405,23 +1426,25 @@ export function DRiftApp({
   // Bo5 & Bo3 Series Planner States (propagate active sub-swaps & PlayerPoolDrawer Core/Scrim/Veto overrides live)
   const bo5PairKeyRef = useRef<string>(`${ourTeam.team_id}:${oppTeam.team_id}`);
   const bo5UserEditedRef = useRef<boolean>(false);
-  const [bo5Plans, setBo5Plans] = useState<Bo5GamePlan[]>(() =>
-    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, effectiveOurLineup, oppLineup, "bo5")
-  );
+  const plansSeededRef = useRef<boolean>(false);
+  const [bo5Plans, setBo5Plans] = useState<Bo5GamePlan[]>(initialPlans.bo5);
   const [bo5FillStrategy, setBo5FillStrategy] = useState<
     "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
-  >("comfort_first");
+  >(DEFAULT_FILL_STRATEGY);
   const bo5FillStrategyRef = useRef(bo5FillStrategy);
   bo5FillStrategyRef.current = bo5FillStrategy;
   const bo3UserEditedRef = useRef<boolean>(false);
-  const [bo3Plans, setBo3Plans] = useState<Bo5GamePlan[]>(() =>
-    autoFillBo5Series("comfort_first", ourTeam, oppTeam, model, effectiveOurLineup, oppLineup, "bo3")
-  );
+  const [bo3Plans, setBo3Plans] = useState<Bo5GamePlan[]>(initialPlans.bo3);
   const [bo3FillStrategy, setBo3FillStrategy] = useState<
     "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
-  >("comfort_first");
+  >(DEFAULT_FILL_STRATEGY);
   const bo3FillStrategyRef = useRef(bo3FillStrategy);
   bo3FillStrategyRef.current = bo3FillStrategy;
+  // Finished games of the live series, read from the live state further down. Every refill below respects them.
+  const liveProgressRef = useRef<{ format: MatchFormat; progress: SeriesProgress | null }>({
+    format: "bo5",
+    progress: null,
+  });
 
   const handleChangeBo5Plans = useCallback(
     (next: Bo5GamePlan[], meta?: { isStrategyFill?: boolean }) => {
@@ -1444,8 +1467,15 @@ export function DRiftApp({
   useEffect(() => {
     const pairKey = `${ourTeam.team_id}:${oppTeam.team_id}`;
     const matchupChanged = bo5PairKeyRef.current !== pairKey;
+    // The first render already shows the plans solved on the server for this exact matchup.
+    if (!plansSeededRef.current) {
+      plansSeededRef.current = true;
+      return;
+    }
     bo5PairKeyRef.current = pairKey;
 
+    const progressFor = (fmt: "bo3" | "bo5") =>
+      liveProgressRef.current.format === fmt ? liveProgressRef.current.progress : null;
     const buildStrategyPlans = (
       strat: "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null,
       fmt: "bo3" | "bo5"
@@ -1458,6 +1488,7 @@ export function DRiftApp({
           ourLineupOverride: effectiveOurLineup,
           oppLineupOverride: oppLineup,
           format: fmt,
+          progress: progressFor(fmt),
         }).plans;
       }
       return autoFillBo5Series(
@@ -1467,7 +1498,9 @@ export function DRiftApp({
         model,
         effectiveOurLineup,
         oppLineup,
-        fmt
+        fmt,
+        true,
+        progressFor(fmt)
       );
     };
 
@@ -1483,8 +1516,8 @@ export function DRiftApp({
         setBo3FillStrategy(importedBo3Strategy);
       } else if (matchupChanged) {
         bo3UserEditedRef.current = false;
-        setBo3Plans(buildStrategyPlans("comfort_first", "bo3"));
-        setBo3FillStrategy("comfort_first");
+        setBo3Plans(buildStrategyPlans(DEFAULT_FILL_STRATEGY, "bo3"));
+        setBo3FillStrategy(DEFAULT_FILL_STRATEGY);
       }
       if (hasPendingBo5 && pendingImportedBo5Ref.current) {
         const importedBo5 = pendingImportedBo5Ref.current.plans;
@@ -1495,8 +1528,8 @@ export function DRiftApp({
         setBo5FillStrategy(importedBo5Strategy);
       } else if (matchupChanged) {
         bo5UserEditedRef.current = false;
-        setBo5Plans(buildStrategyPlans("comfort_first", "bo5"));
-        setBo5FillStrategy("comfort_first");
+        setBo5Plans(buildStrategyPlans(DEFAULT_FILL_STRATEGY, "bo5"));
+        setBo5FillStrategy(DEFAULT_FILL_STRATEGY);
       }
       return;
     }
@@ -1505,10 +1538,10 @@ export function DRiftApp({
       pendingImportedBo3Ref.current = null;
       bo5UserEditedRef.current = false;
       bo3UserEditedRef.current = false;
-      setBo5Plans(buildStrategyPlans("comfort_first", "bo5"));
-      setBo5FillStrategy("comfort_first");
-      setBo3Plans(buildStrategyPlans("comfort_first", "bo3"));
-      setBo3FillStrategy("comfort_first");
+      setBo5Plans(buildStrategyPlans(DEFAULT_FILL_STRATEGY, "bo5"));
+      setBo5FillStrategy(DEFAULT_FILL_STRATEGY);
+      setBo3Plans(buildStrategyPlans(DEFAULT_FILL_STRATEGY, "bo3"));
+      setBo3FillStrategy(DEFAULT_FILL_STRATEGY);
       return;
     }
     if (!bo5UserEditedRef.current) {
@@ -1516,7 +1549,7 @@ export function DRiftApp({
     } else {
       setBo5Plans((prev) => {
         const rec = reconcileBo5PlansWithVetoes({
-          plans: prev,
+          plans: applySeriesProgress(prev, progressFor("bo5")),
           ourTeam,
           oppTeam,
           ourLineup: effectiveOurLineup,
@@ -1531,7 +1564,7 @@ export function DRiftApp({
     } else {
       setBo3Plans((prev) => {
         const rec = reconcileBo5PlansWithVetoes({
-          plans: prev,
+          plans: applySeriesProgress(prev, progressFor("bo3")),
           ourTeam,
           oppTeam,
           ourLineup: effectiveOurLineup,
@@ -1622,6 +1655,59 @@ export function DRiftApp({
     oppRoleOverrides: Partial<Record<string, Role>>;
   } | null>(null);
 
+  // The coach's own series. A pro replay on screen is not it, so a replay falls back to the saved session.
+  const coachSeries = useMemo(() => {
+    if (!activeReplayGame) return { gameNumber, liveSeriesFormat, burnedFearless, actions, seriesScore };
+    const snap = preReplaySnapshotRef.current;
+    return snap && snap.ourTeamId === ourTeamId && snap.oppTeamId === oppTeamId
+      ? snap
+      : {
+          gameNumber: 1,
+          liveSeriesFormat,
+          burnedFearless: [] as FearlessBurnRecord[],
+          actions: [] as string[],
+          seriesScore: { our: 0, opp: 0 },
+        };
+  }, [
+    activeReplayGame,
+    gameNumber,
+    liveSeriesFormat,
+    burnedFearless,
+    actions,
+    seriesScore,
+    ourTeamId,
+    oppTeamId,
+  ]);
+  const seriesProgress = useMemo(
+    () =>
+      readSeriesProgress({
+        gameNumber: coachSeries.gameNumber,
+        burnedFearless: coachSeries.burnedFearless,
+        ourTeamId: ourTeam.team_id,
+        oppTeamId: oppTeam.team_id,
+        resolveRoles: (champions, side) =>
+          Object.fromEntries(
+            resolveTeamRolesAndFlex(
+              champions,
+              model,
+              side === "our" ? ourTeam : oppTeam,
+              side === "our" ? effectiveOurLineup : oppLineup
+            ).resolvedPicks.map((p) => [p.primaryRole, p.champion])
+          ),
+      }),
+    [coachSeries.gameNumber, coachSeries.burnedFearless, ourTeam, oppTeam, effectiveOurLineup, oppLineup, model]
+  );
+  liveProgressRef.current = { format: coachSeries.liveSeriesFormat, progress: seriesProgress };
+  // What every screen shows: the coach's plan with the finished games as they were really played.
+  const shownBo5Plans = useMemo(
+    () => applySeriesProgress(bo5Plans, coachSeries.liveSeriesFormat === "bo5" ? seriesProgress : null),
+    [bo5Plans, coachSeries.liveSeriesFormat, seriesProgress]
+  );
+  const shownBo3Plans = useMemo(
+    () => applySeriesProgress(bo3Plans, coachSeries.liveSeriesFormat === "bo3" ? seriesProgress : null),
+    [bo3Plans, coachSeries.liveSeriesFormat, seriesProgress]
+  );
+
   useEffect(() => {
     setDraftBranches({});
     setDraftBranchNames({ A: "", B: "", C: "" });
@@ -1635,20 +1721,24 @@ export function DRiftApp({
     const currentPair = `${ourTeamId}:${oppTeamId}`;
     if (pendingHydratePairRef.current && pendingHydratePairRef.current !== currentPair) return;
     try {
-      const hasCustomBo5 = bo5UserEditedRef.current || bo5FillStrategy !== "comfort_first";
-      const hasCustomBo3 = bo3UserEditedRef.current || bo3FillStrategy !== "comfort_first";
+      // A plan refilled between games depends on what was played, so a reload cannot rebuild it from scratch.
+      const { format: liveFmt, progress } = liveProgressRef.current;
+      const hasCustomBo5 =
+        bo5UserEditedRef.current || bo5FillStrategy !== DEFAULT_FILL_STRATEGY || (progress !== null && liveFmt === "bo5");
+      const hasCustomBo3 =
+        bo3UserEditedRef.current || bo3FillStrategy !== DEFAULT_FILL_STRATEGY || (progress !== null && liveFmt === "bo3");
       if (!hasCustomBo5 && !hasCustomBo3) {
-        const existingRaw = window.sessionStorage.getItem("drift_series_plans_v1");
+        const existingRaw = window.sessionStorage.getItem(SERIES_PLANS_KEY);
         if (existingRaw) {
           const existing = JSON.parse(existingRaw) as { key?: string };
           if (existing.key !== currentPair) {
-            window.sessionStorage.removeItem("drift_series_plans_v1");
+            window.sessionStorage.removeItem(SERIES_PLANS_KEY);
           }
         }
         return;
       }
       window.sessionStorage.setItem(
-        "drift_series_plans_v1",
+        SERIES_PLANS_KEY,
         JSON.stringify({
           key: currentPair,
           bo5Plans: hasCustomBo5 ? bo5Plans : null,
@@ -1664,6 +1754,13 @@ export function DRiftApp({
 
   // Persist active Live Draft game, format, score, prior bans, blueprint & Fearless vault across same-tab reloads
   const liveSessionHydratedRef = useRef(false);
+  const [resumable, setResumable] = useState<SavedSeries | null>(null);
+  const teamNameOf = (id: string) => teamsIndex.teams.find((tm) => tm.team_id === id)?.team_name ?? "Saved team";
+  // Runs after every restore effect of the first render, so a held press acts on the restored session.
+  useEffect(() => {
+    const timer = window.setTimeout(releaseEarlyClicks, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
   const pendingHydratePairRef = useRef<string | null>(null);
   useEffect(() => {
     if (typeof window === "undefined" || !liveSessionHydratedRef.current) return;
@@ -1686,7 +1783,7 @@ export function DRiftApp({
         bp: activeBlueprint ?? null,
         cw: comfortSlider,
       };
-      window.sessionStorage.setItem("drift_live_session_v1", JSON.stringify(payload));
+      saveLiveSession(payload);
     } catch {
       // ignore storage restrictions
     }
@@ -1713,6 +1810,8 @@ export function DRiftApp({
 
     const wsParam = params.get("ws");
     const fmtParam = params.get("fmt");
+    // A shared link opens exactly what was shared; anything else may offer the series another tab left.
+    if (!params.get("s")) setResumable(findResumableSeries());
     const rawInitialWs: ActiveWorkspace = wsParam ? normalizeWorkspace(wsParam) : "prep";
     const initialWs: ActiveWorkspace = rawInitialWs === "bo3" ? "plan" : rawInitialWs;
     if (wsParam) {
@@ -1844,7 +1943,7 @@ export function DRiftApp({
               }
               try {
                 window.sessionStorage.setItem(
-                  "drift_series_plans_v1",
+                  SERIES_PLANS_KEY,
                   JSON.stringify({
                     key: `${clean.ourId}:${clean.oppId}`,
                     bo5Plans: !isBo3Url ? restoredPlans : null,
@@ -1911,7 +2010,7 @@ export function DRiftApp({
 
     // Restore matchup-scoped Bo3 & Bo5 series plans across same-tab F5 reloads on ALL workspaces
     try {
-      const seriesRaw = window.sessionStorage.getItem("drift_series_plans_v1");
+      const seriesRaw = window.sessionStorage.getItem(SERIES_PLANS_KEY);
       if (seriesRaw) {
         const savedSeries = JSON.parse(seriesRaw) as {
           key?: string;
@@ -1975,10 +2074,11 @@ export function DRiftApp({
       // ignore storage errors
     }
 
-    // Restore active Bo5 game & Fearless vault on reload when returning directly to Live Draft
-    if (initialWs === "draft") {
+    // Restore the active game & Fearless vault on reload. Outside Live Draft only a series that has started is
+    // restored, and never against a format that the URL asks for.
+    {
       try {
-        const sessRaw = window.sessionStorage.getItem("drift_live_session_v1");
+        const sessRaw = window.sessionStorage.getItem(LIVE_SESSION_KEY);
         if (sessRaw) {
           const sess = JSON.parse(sessRaw) as {
             key?: string;
@@ -1993,7 +2093,10 @@ export function DRiftApp({
             bp?: Partial<Record<Role, string>> | null;
             cw?: number;
           };
-          if (sess.key === `${targetOur}:${targetOpp}`) {
+          const started = hasStarted({ acts: sess.acts ?? [], burn: sess.burn ?? [] });
+          const urlFmt = rawInitialWs === "bo3" ? "bo3" : fmtParam;
+          const restoreHere = initialWs === "draft" || (started && (!urlFmt || urlFmt === sess.fmt));
+          if (restoreHere && sess.key === `${targetOur}:${targetOpp}`) {
             if (sess.fmt === "bo1" || sess.fmt === "bo3" || sess.fmt === "bo5") {
               setLiveSeriesFormat(sess.fmt);
               if (sess.fmt === "bo3" || sess.fmt === "bo5") {
@@ -2357,7 +2460,8 @@ export function DRiftApp({
     const hadAny = snapshot.some(Boolean);
     const capturedCtx = `${ourTeamIdRef.current}:${oppTeamIdRef.current}:${gameNumberRef.current}`;
     setActions(Array(20).fill(""));
-    setDraftUndoStack([]);
+    // A reset is one more step to undo. A replay board is not the coach's draft, so it leaves no step behind.
+    setDraftUndoStack((prev) => (hadAny && !prevReplay ? [...prev.slice(-29), snapshot] : []));
     setDraftRedoStack([]);
     setOurRoleOverrides({});
     setOppRoleOverrides({});
@@ -2373,6 +2477,7 @@ export function DRiftApp({
             if (curCtx !== capturedCtx) return;
             setActions(snapshot);
             if (prevReplay) setActiveReplayGame(prevReplay);
+            else setDraftUndoStack((prev) => prev.slice(0, -1));
           },
         },
       });
@@ -2385,6 +2490,23 @@ export function DRiftApp({
   }, [actions, activeReplayGame, gameNumber, locale]);
 
   const handleResetSeries = useCallback(() => {
+    const undoSeries = () => {
+      setActions(actions);
+      setDraftBranches(draftBranches);
+      setDraftBranchNames(draftBranchNames);
+      setBurnedFearless(burnedFearless);
+      setPriorSeriesBans(priorSeriesBans);
+      setSeriesScore(seriesScore);
+      setCompletedSeriesGames(completedSeriesGames);
+      setLastGameWinner(lastGameWinner);
+      setGameNumber(gameNumber);
+      setOurMapSide(ourMapSide);
+      setOurIsFirstPick(ourIsFirstPick);
+      setActiveReplayGame(activeReplayGame);
+      setActiveBlueprint(activeBlueprint);
+    };
+    const hadSeries = actions.some(Boolean) || burnedFearless.length > 0;
+    const capturedPair = `${ourTeamIdRef.current}:${oppTeamIdRef.current}`;
     setActions(Array(20).fill(""));
     setDraftUndoStack([]);
     setDraftRedoStack([]);
@@ -2405,9 +2527,34 @@ export function DRiftApp({
     setActiveBlueprint(null);
     toast.info("Series reset to Game 1 (Hard Fearless Vault cleared)", {
       id: "series-reset",
-      duration: 2400,
+      duration: hadSeries ? 7000 : 2400,
+      ...(hadSeries
+        ? {
+            action: {
+              label: t(locale, "undo_btn"),
+              onClick: () => {
+                if (`${ourTeamIdRef.current}:${oppTeamIdRef.current}` === capturedPair) undoSeries();
+              },
+            },
+          }
+        : {}),
     });
-  }, []);
+  }, [
+    actions,
+    draftBranches,
+    draftBranchNames,
+    burnedFearless,
+    priorSeriesBans,
+    seriesScore,
+    completedSeriesGames,
+    lastGameWinner,
+    gameNumber,
+    ourMapSide,
+    ourIsFirstPick,
+    activeReplayGame,
+    activeBlueprint,
+    locale,
+  ]);
 
   const handleChangeLiveSeriesFormat = useCallback(
     (nextFmt: MatchFormat) => {
@@ -2744,8 +2891,64 @@ export function DRiftApp({
     const launchedFmt: MatchFormat = workspace === "bo3" ? "bo3" : liveSeriesFormat;
     const maxGamesForFmt = launchedFmt === "bo1" ? 1 : launchedFmt === "bo3" ? 3 : 5;
     const clampedGameNum = Math.max(1, Math.min(maxGamesForFmt, targetGameNum));
+    const boardHasPicks = coachSeries.actions.some(Boolean);
+    const launch = resolvePlannerLaunch({
+      targetGame: clampedGameNum,
+      liveGame: coachSeries.gameNumber,
+      progress: seriesProgress,
+      boardHasPicks,
+    });
+    if (launch === "already_played") {
+      toast.info(`Game ${clampedGameNum} is already played. Its picks stay locked.`, { id: "planner-launch" });
+      return;
+    }
+    if (launch === "not_yet") {
+      const winsNeeded = launchedFmt === "bo3" ? 2 : 3;
+      const isOver = Math.max(coachSeries.seriesScore.our, coachSeries.seriesScore.opp) >= winsNeeded;
+      toast.info(
+        isOver
+          ? "This series is over. Press New Series in Draft to start another one."
+          : `Game ${coachSeries.gameNumber} is still open. Lock its result before you draft Game ${clampedGameNum}.`,
+        { id: "planner-launch" }
+      );
+      return;
+    }
+    if (launch === "resume") {
+      if (activeReplayGame) handleCloseReplay();
+      if (!boardHasPicks && selection) {
+        setOurMapSide(selection.ourMapSide);
+        setOurIsFirstPick(selection.ourIsFirstPick);
+      }
+      setActiveBlueprint(plannedOurPicks ?? null);
+      setActiveBlueprintFormat(launchedFmt === "bo3" ? "bo3" : "bo5");
+      navigateWorkspace("draft");
+      const burnedCount = seriesProgress?.burned.length ?? 0;
+      toast.success(
+        `Back in Game ${clampedGameNum} · ${coachSeries.actions.filter(Boolean).length}/20 · ${burnedCount} champions burned.`,
+        { id: "planner-launch" }
+      );
+      return;
+    }
+    const replaced = boardHasPicks && !activeReplayGame
+      ? {
+          gameNumber,
+          ourMapSide,
+          ourIsFirstPick,
+          burnedFearless,
+          priorSeriesBans,
+          actions,
+          ourRoleOverrides,
+          oppRoleOverrides,
+          activeBlueprint,
+          activeBlueprintFormat,
+          seriesScore,
+          lastGameWinner,
+        }
+      : null;
     const safePriorBurns =
-      launchedFmt === "bo1" ? [] : priorBurns.filter((b) => b.gameNumber < clampedGameNum);
+      launchedFmt === "bo1"
+        ? []
+        : priorBurns.filter((b) => b.gameNumber < clampedGameNum).map((b) => ({ ...b, planned: true }));
     setGameNumber(clampedGameNum);
     if (selection) {
       setOurMapSide(selection.ourMapSide);
@@ -2774,7 +2977,29 @@ export function DRiftApp({
       ? `${selection.ourMapSide === "blue" ? "Blue" : "Red"} + ${selection.ourIsFirstPick ? "FP" : "SP"} · `
       : "";
     toast.success(
-      `Launched Game ${clampedGameNum} in Live Draft (${selLabel}${safePriorBurns.length} prior champions burned).`
+      `Launched Game ${clampedGameNum} in Live Draft (${selLabel}${safePriorBurns.length} prior champions burned).`,
+      replaced
+        ? {
+            duration: 7000,
+            action: {
+              label: t(locale, "undo_btn"),
+              onClick: () => {
+                setGameNumber(replaced.gameNumber);
+                setOurMapSide(replaced.ourMapSide);
+                setOurIsFirstPick(replaced.ourIsFirstPick);
+                setBurnedFearless(replaced.burnedFearless);
+                setPriorSeriesBans(replaced.priorSeriesBans);
+                setActions(replaced.actions);
+                setOurRoleOverrides(replaced.ourRoleOverrides);
+                setOppRoleOverrides(replaced.oppRoleOverrides);
+                setActiveBlueprint(replaced.activeBlueprint);
+                setActiveBlueprintFormat(replaced.activeBlueprintFormat);
+                setSeriesScore(replaced.seriesScore);
+                setLastGameWinner(replaced.lastGameWinner);
+              },
+            },
+          }
+        : undefined
     );
   };
 
@@ -2799,6 +3024,7 @@ export function DRiftApp({
               gameNumber: gp.gameNumber,
               teamId: ourTeam.team_id,
               role: r,
+              planned: true,
             });
           }
           const oppCh = gp.oppExpected[r];
@@ -2809,6 +3035,7 @@ export function DRiftApp({
               gameNumber: gp.gameNumber,
               teamId: oppTeam.team_id,
               role: r,
+              planned: true,
             });
           }
         }
@@ -2877,9 +3104,9 @@ export function DRiftApp({
     try {
       const seriesPlansToEncode =
         workspace === "bo3" || (workspace === "plan" && liveSeriesFormat === "bo3")
-          ? bo3Plans.slice(0, 3)
+          ? shownBo3Plans.slice(0, 3)
           : workspace === "plan"
-            ? bo5Plans.slice(0, 5)
+            ? shownBo5Plans.slice(0, 5)
             : null;
       const bpPayload = seriesPlansToEncode
         ? seriesPlansToEncode.map((gp) => ({
@@ -3132,6 +3359,7 @@ export function DRiftApp({
       rofsMinimax,
       fsAdvice,
       macroBullets: macroRead.bullets,
+      objectives: macroRead.objectives,
       draftEdge,
       winCondition,
       combinedStageRules,
@@ -3282,6 +3510,26 @@ export function DRiftApp({
               onChangeSeason={handleChangeRosterSeason}
             />
 
+            {resumable && !hasStarted({ acts: actions, burn: burnedFearless }) && !activeReplayGame && (
+              <div className="mb-2">
+                <ResumeSeriesBar
+                  saved={resumable}
+                  ourName={teamNameOf(resumable.live.key.split(":")[0])}
+                  oppName={teamNameOf(resumable.live.key.split(":")[1])}
+                  onContinue={() => {
+                    const [our, opp] = resumable.live.key.split(":");
+                    liveSessionHydratedRef.current = false;
+                    adoptSavedSeries(resumable);
+                    window.location.assign(`/?ws=draft&our=${our}&opp=${opp}`);
+                  }}
+                  onDismiss={() => {
+                    forgetSavedSeries(resumable);
+                    setResumable(null);
+                  }}
+                />
+              </div>
+            )}
+
             {/* Quiet Hairline Prep & Research Sub-Navigation (zero heavy box chrome so eye hits Hero + 5 Cards first) */}
             {isPrepHub && (
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5EC] pb-2 max-w-full">
@@ -3369,8 +3617,8 @@ export function DRiftApp({
                 oppTeam={oppTeam}
                 ourLineup={effectiveOurLineup}
                 oppLineup={oppLineup}
-                bo5Plans={bo5Plans}
-                bo3Plans={bo3Plans}
+                bo5Plans={shownBo5Plans}
+                bo3Plans={shownBo3Plans}
                 playerOverrides={playerChampOverrides}
                 onOpenPlayerPool={(side, role) => setPlayerDrawerTarget({ side, role })}
                 onOpenTeamPicker={(side) => setGlobalSwitcherSide(side)}
@@ -3446,7 +3694,7 @@ export function DRiftApp({
 
             {workspace === "scouting" && (
               <ScoutingWorkspace
-                gameOneSelection={bo5Plans[0]}
+                gameOneSelection={shownBo5Plans[0]}
                 rosterSeason={effectiveRosterSeason}
                 teamsIndex={seasonTeamsIndex}
                 ourSeasonLineup={ourSeasonLineup}
@@ -3532,7 +3780,7 @@ export function DRiftApp({
                 }}
                 onSelectOurTeam={handleSelectOurTeam}
                 onSelectOppTeam={handleSelectOppTeam}
-                plans={liveSeriesFormat === "bo3" ? bo3Plans : bo5Plans}
+                plans={liveSeriesFormat === "bo3" ? shownBo3Plans : shownBo5Plans}
                 onChangePlans={liveSeriesFormat === "bo3" ? handleChangeBo3Plans : handleChangeBo5Plans}
                 onExportCoachPack={() => {
                   const exportFormat = liveSeriesFormat === "bo3" ? "bo3" : "bo5";
@@ -3563,8 +3811,8 @@ export function DRiftApp({
                     oppTeamId: oppTeam.team_id,
                     oppTeamName: oppTeam.team_name,
                     format: exportFormat,
-                    bo5Plans,
-                    ...(bo3Plans.length === 3 ? { bo3Plans } : {}),
+                    bo5Plans: shownBo5Plans,
+                    ...(shownBo3Plans.length === 3 ? { bo3Plans: shownBo3Plans } : {}),
                     scrimIntel: getTeamScrimIntel(scrimIntel, oppTeam.team_id),
                     coachNotes: relevantNotes,
                     stageRules: matchupRules,
@@ -3586,9 +3834,10 @@ export function DRiftApp({
                 }}
                 activeFillStrategy={liveSeriesFormat === "bo3" ? bo3FillStrategy : bo5FillStrategy}
                 onChangeFillStrategy={liveSeriesFormat === "bo3" ? setBo3FillStrategy : setBo5FillStrategy}
-                liveGameNumber={gameNumber}
+                liveGameNumber={coachSeries.gameNumber}
                 liveSeriesFormat={liveSeriesFormat === "bo1" ? "bo3" : liveSeriesFormat}
-                liveBurnedCount={burnedFearless.length}
+                liveBurnedCount={coachSeries.burnedFearless.length}
+                seriesProgress={seriesProgress}
                 model={model}
                 locale={locale}
                 onLaunchGameInCockpit={handleLaunchFromPlanner}
@@ -3950,6 +4199,7 @@ export function DRiftApp({
         ourMapSide={ourMapSide}
         ourIsFirstPick={ourIsFirstPick}
         burnedFearless={new Set(burnedFearless.map((b) => b.champion))}
+        objectives={stageSheetData?.objectives}
         bannedChamps={
           stageSheetData
             ? new Set([...stageSheetData.ourB, ...stageSheetData.oppB])
@@ -3967,8 +4217,8 @@ export function DRiftApp({
               : "us"
         }
         seriesFormat={liveSeriesFormat === "bo1" ? "bo3" : liveSeriesFormat}
-        bo5Plans={bo5Plans}
-        bo3Plans={bo3Plans}
+        bo5Plans={shownBo5Plans}
+        bo3Plans={shownBo3Plans}
         scrimIntel={scrimIntel}
         coachNotes={getRelevantCoachNotes(coachNotes, {
           ourTeamName: ourTeam.team_name,
@@ -4118,13 +4368,13 @@ export function DRiftApp({
       <div className="print:hidden">
         <Toaster
           theme={theme}
-          // Empty spots: right of the roster-source line on desktop, beside the format switch in the phone header.
-          position="top-right"
+          // Bottom centre covers neither the side and order controls nor the player tabs.
+          position="bottom-center"
           duration={2200}
           closeButton
           visibleToasts={1}
-          offset={{ top: 60, right: 24 }}
-          mobileOffset={{ top: 106, left: 138, right: 10 }}
+          offset={{ bottom: 20 }}
+          mobileOffset={{ bottom: 12, left: 10, right: 10 }}
           toastOptions={{ style: { padding: "8px 12px", fontSize: 12 } }}
           richColors
         />

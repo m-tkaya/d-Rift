@@ -168,6 +168,15 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                     </span>
                   )}
                 </span>
+                {gp.played ? (
+                  <span
+                    data-testid={`plan-played-g${gp.gameNumber}`}
+                    title={`Game ${gp.gameNumber} is finished. These are the picks that were really locked.`}
+                    className="inline-flex items-center whitespace-nowrap shrink-0 rounded-full border border-[#CBD5E1] bg-[#EEF0F4] px-1.5 py-0.5 text-[12px] font-bold text-[#334155]"
+                  >
+                    Played
+                  </span>
+                ) : (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -180,6 +189,7 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                   <Play className="h-2.5 w-2.5 fill-current shrink-0" />
                   <span>Draft</span>
                 </button>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-1 min-w-0">
@@ -192,8 +202,9 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                     type="button"
                     data-testid={`bo5-g${gp.gameNumber}-side-btn`}
                     aria-label={`Game ${gp.gameNumber} map side: ${sel.ourMapSide === "blue" ? "Blue" : "Red"} (click to switch)`}
+                    disabled={gp.played}
                     onClick={() => onToggleGameSelection(gi, "side")}
-                    className={`rounded font-mono font-extrabold uppercase cursor-pointer transition-colors ${
+                    className={`rounded font-mono font-extrabold uppercase cursor-pointer disabled:cursor-default transition-colors ${
                       isBo3 ? "px-1.5 py-px text-[12px]" : "px-1 py-px text-[12px]"
                     } ${
                       sel.ourMapSide === "blue"
@@ -207,8 +218,9 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                     type="button"
                     data-testid={`bo5-g${gp.gameNumber}-order-btn`}
                     aria-label={`Game ${gp.gameNumber} pick order: ${sel.ourIsFirstPick ? "1st Pick" : "2nd Pick"} (click to switch)`}
+                    disabled={gp.played}
                     onClick={() => onToggleGameSelection(gi, "order")}
-                    className={`rounded font-mono font-extrabold uppercase cursor-pointer transition-colors ${
+                    className={`rounded font-mono font-extrabold uppercase cursor-pointer disabled:cursor-default transition-colors ${
                       isBo3 ? "px-1.5 py-px text-[12px]" : "px-1 py-px text-[12px]"
                     } ${
                       sel.ourIsFirstPick
@@ -373,8 +385,9 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                       type="button"
                       data-testid={`plan-our-pick-g${gp.gameNumber}-${r}`}
                       title={allocTag?.rationale}
+                      disabled={gp.played}
                       onClick={() => onEditCell({ gameIdx: gi, side: "our", role: r })}
-                      className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-1 text-left cursor-pointer ${
+                      className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-1 text-left cursor-pointer disabled:cursor-default ${
                         isEditingOur
                           ? "border-[#38BDF8] bg-[#38BDF8]/18 shadow-[0_0_20px_-6px_rgba(56,189,248,0.6)]"
                           : cellIssue?.severity === "error"
@@ -454,8 +467,10 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                     {showOppRows && (
                       <button
                         type="button"
+                        disabled={gp.played}
+                        data-testid={`plan-opp-pick-g${gp.gameNumber}-${r}`}
                         onClick={() => onEditCell({ gameIdx: gi, side: "opp", role: r })}
-                        className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-0.5 text-left cursor-pointer ${
+                        className={`tactical-btn flex items-center gap-1.5 rounded-xl border px-2 py-0.5 text-left cursor-pointer disabled:cursor-default ${
                           isEditingOpp
                             ? "border-[#F43F5E] bg-[#F43F5E]/15"
                             : oppCellIssue?.severity === "error"

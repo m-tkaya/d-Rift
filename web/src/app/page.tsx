@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DRiftApp } from "@/components/DRiftApp";
-import { buildSeasonLineups } from "@/lib/roster/season-roster";
+import { defaultSeriesPlans } from "@/lib/draft-engine";
+import { buildSeasonLineups, resolveSeasonLineup } from "@/lib/roster/season-roster";
 import type {
   DraftModelBundle,
   PatchIntelBundle,
@@ -44,6 +45,18 @@ export default function HomePage() {
     if (team) initialTeams[tid] = team;
   }
 
+  const seasonLineups = buildSeasonLineups(loadTeam);
+  const ourTeam = initialTeams[DEFAULT_OUR_TEAM_ID];
+  const oppTeam = initialTeams[DEFAULT_OPP_TEAM_ID];
+  // Solved once at build time, so opening the page does not wait for the optimiser.
+  const initialPlans = defaultSeriesPlans({
+    ourTeam,
+    oppTeam,
+    ourLineup: resolveSeasonLineup(ourTeam, "2027", seasonLineups),
+    oppLineup: resolveSeasonLineup(oppTeam, "2027", seasonLineups),
+    model,
+  });
+
   return (
     <DRiftApp
       teamsIndex={teamsIndex}
@@ -54,7 +67,8 @@ export default function HomePage() {
       showcaseSeries={showcaseRaw.series}
       validationReport={validationReport}
       patchIntel={patchIntel}
-      seasonLineups={buildSeasonLineups(loadTeam)}
+      seasonLineups={seasonLineups}
+      initialPlans={initialPlans}
     />
   );
 }

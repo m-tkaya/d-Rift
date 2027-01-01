@@ -30,6 +30,7 @@ import { SignedPp, Term } from "../Term";
 import { DraftShotClock, type ShotClockState } from "./DraftShotClock";
 import { hasSevereCompRisk, StructuralRiskBadge, StructuralRiskNote } from "./StructuralRisk";
 import { POOL_DEPTH_NOTE } from "@/lib/coach/side-advice";
+import { DRAFT_EFFECT_NOTE, evSizeLabel } from "@/lib/draft/ev-size";
 import type { LiveRolePressure } from "@/lib/brief-engine";
 import type { DraftEdgeBreakdown } from "@/lib/draft-engine";
 import { resolveMatchupEra } from "@/lib/draft-engine";
@@ -255,7 +256,7 @@ export const Scoreboard = memo(function Scoreboard({
                   { id: "draft-side-order", duration: 1600 }
                 );
               }}
-              className={`tactical-btn min-h-[34px] sm:min-h-0 rounded-md px-2.5 sm:px-2 py-1 sm:py-0.5 text-[12px] font-bold cursor-pointer ${
+              className={`tactical-btn min-h-[34px] sm:min-h-[24px] rounded-md px-2.5 sm:px-2 py-1 sm:py-0.5 text-[12px] font-bold cursor-pointer ${
                 ourMapSide === "blue"
                   ? "bg-[#1D4ED8] text-white"
                   : "bg-[#DC2626] text-white"
@@ -288,7 +289,7 @@ export const Scoreboard = memo(function Scoreboard({
                   { id: "draft-side-order", duration: 1600 }
                 );
               }}
-              className={`tactical-btn min-h-[34px] sm:min-h-0 rounded-md px-2.5 sm:px-2 py-1 sm:py-0.5 text-[12px] font-bold cursor-pointer ${
+              className={`tactical-btn min-h-[34px] sm:min-h-[24px] rounded-md px-2.5 sm:px-2 py-1 sm:py-0.5 text-[12px] font-bold cursor-pointer ${
                 ourIsFirstPick ? "bg-[#0E1014] text-white" : "text-[#475569] hover:text-[#0F172A]"
               }`}
             >
@@ -581,8 +582,7 @@ export const Scoreboard = memo(function Scoreboard({
                           : "bg-[#FEF2F2] text-[#DC2626]"
                       }`}
                     >
-                      {draftEdge.netDraftEdgePct >= 0 ? "+" : ""}
-                      {draftEdge.netDraftEdgePct.toFixed(1)}%
+                      {`Draft: ${evSizeLabel(draftEdge.netDraftEdgePct)}`}
                       {topDriverLabel && (
                         <span className="hidden 2xl:inline">{` · ${topDriverLabel}`}</span>
                       )}
@@ -748,6 +748,9 @@ export const Scoreboard = memo(function Scoreboard({
                 {gameNumber >= 3 && <p className="text-[12px] text-[#475569]">{POOL_DEPTH_NOTE}.</p>}
 
                 <div className="rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-2 text-[12px] leading-relaxed text-[#1E3A8A] space-y-1">
+                  <div data-testid="draft-effect-note">
+                    <strong>{DRAFT_EFFECT_NOTE}.</strong>
+                  </div>
                   <div>
                     <strong>Coach Note:</strong> Win% uses only weights learned from pro games: active-roster strength, map side, form, comfort and comp tempo. Structural Risk is a separate coach rule and never changes this number.
                   </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { presenceLabel } from "@/lib/meta-window";
+import { evSizeLabel } from "@/lib/draft/ev-size";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -47,7 +48,9 @@ import {
   computeScrimPrescription,
   countSavedComfortForG45,
   explainMissingCores,
+  DEFAULT_FILL_STRATEGY,
   lintBo5Series,
+  type SeriesProgress,
   ROLES,
   simulateBo5PoolErosion,
   solveOptimalBo5SpendSaveDeny,
@@ -135,6 +138,8 @@ interface Bo5SeriesPlannerProps {
   liveGameNumber?: number;
   liveSeriesFormat?: SeriesFormat;
   liveBurnedCount?: number;
+  /** Finished games of the live series. Fills keep them, and their cells cannot be edited. */
+  seriesProgress?: SeriesProgress | null;
   model: DraftModelBundle;
   locale: Locale;
   onLaunchGameInCockpit: (
@@ -181,6 +186,7 @@ export function Bo5SeriesPlanner({
   liveGameNumber = 1,
   liveSeriesFormat = "bo5",
   liveBurnedCount = 0,
+  seriesProgress = null,
   model,
   locale,
   onLaunchGameInCockpit,
@@ -253,7 +259,7 @@ export function Bo5SeriesPlanner({
   const [pinchBanCount, setPinchBanCount] = useState<number>(3);
   const [localFillStrategy, setLocalFillStrategy] = useState<
     "comfort_first" | "save_comfort_g45" | "optimal_hungarian" | null
-  >("comfort_first");
+  >(DEFAULT_FILL_STRATEGY);
   const activeFillStrategy =
     onChangeFillStrategy !== undefined ? (controlledFillStrategy ?? null) : localFillStrategy;
   const setActiveFillStrategy = (
@@ -540,7 +546,7 @@ export function Bo5SeriesPlanner({
     setPinchRole(null);
     setEditingCell(null);
     if (!onChangeFillStrategy) {
-      setLocalFillStrategy("comfort_first");
+      setLocalFillStrategy(DEFAULT_FILL_STRATEGY);
     }
   }, [ourTeam.team_id, oppTeam.team_id, onChangeFillStrategy]);
 
@@ -809,6 +815,7 @@ export function Bo5SeriesPlanner({
           ourMapSide: gp.ourMapSide,
           ourIsFirstPick: gp.ourIsFirstPick,
         })),
+        progress: seriesProgress,
       });
       onChangePlans(mergeSelections(solved.plans), { isStrategyFill: true });
       setActiveFillStrategy("optimal_hungarian");
@@ -824,7 +831,9 @@ export function Bo5SeriesPlanner({
       model,
       activeOurLineup,
       activeOppLineup,
-      format
+      format,
+      true,
+      seriesProgress
     );
     onChangePlans(mergeSelections(generated), { isStrategyFill: true });
     setActiveFillStrategy(strategy);
@@ -836,6 +845,7 @@ export function Bo5SeriesPlanner({
   };
 
   const toggleGameSelection = (gameIdx: number, kind: "side" | "order") => {
+    if (plans[gameIdx]?.played) return;
     const next = plans.map((gp, i) => {
       if (i !== gameIdx) return gp;
       const cur = resolveBo5GameSelection(gp);
@@ -954,10 +964,11 @@ export function Bo5SeriesPlanner({
   const targetPackageGameIdx = useMemo(() => {
     const firstIssue = issues.find((it) => it.gameNumber >= 1 && it.gameNumber <= numGames);
     if (firstIssue) return firstIssue.gameNumber - 1;
-    const firstWarnIdx = gameComps.findIndex((gc) => gc.warnings.length > 0);
+    const firstWarnIdx = gameComps.findIndex((gc, idx) => gc.warnings.length > 0 && !plans[idx]?.played);
     if (firstWarnIdx >= 0) return firstWarnIdx;
-    return safeInspectedIdx;
-  }, [issues, gameComps, numGames, safeInspectedIdx]);
+    const firstOpenIdx = plans.findIndex((gp) => !gp.played);
+    return plans[safeInspectedIdx]?.played && firstOpenIdx >= 0 ? firstOpenIdx : safeInspectedIdx;
+  }, [issues, gameComps, numGames, safeInspectedIdx, plans]);
 
   const targetPackageHasProblems = useMemo(() => {
     const gameNum = targetPackageGameIdx + 1;
@@ -989,7 +1000,7 @@ export function Bo5SeriesPlanner({
     const effectivePkgIdx = isBo1 ? 0 : targetPackageGameIdx;
     const gp = visiblePlans[effectivePkgIdx];
     const targetBp = seriesBlueprint.games[effectivePkgIdx];
-    if (!gp || !targetBp) return [];
+    if (!gp || !targetBp || gp.played) return [];
     const burnedElsewhere = new Set<string>();
     const priorBurned = new Set<string>();
     visiblePlans.forEach((other, idx) => {
@@ -1241,6 +1252,7 @@ export function Bo5SeriesPlanner({
       ourTeam={ourTeam}
       oppTeam={oppTeam}
       scrimPrescription={scrimPrescription}
+      prescriptionFinal={mcStateReady}
       monteCarloErosion={monteCarloErosion}
       seriesBlueprint={seriesBlueprint}
       practiceAdditions={practiceAdditions}
@@ -1696,7 +1708,7 @@ export function Bo5SeriesPlanner({
                 </span>
               )}
               <span className="text-[#047857]">
-                · 4 Scrims −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}pp
+                · 4 Scrims {mcStateReady ? `−${scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}pp` : "…"}
               </span>
               <ArrowDown className="h-3 w-3 text-[#0284C7]" />
             </button>
@@ -2638,8 +2650,7 @@ export function Bo5SeriesPlanner({
                                     : "bg-white/10 text-[#CBD5E1]"
                               }`}
                             >
-                              {ourTag} Win {winDeltaPp >= 0 ? "+" : "−"}
-                              {Math.abs(winDeltaPp).toFixed(1)}pp
+                              {ourTag} Win: {evSizeLabel(winDeltaPp)}
                             </span>
                             <span className="rounded bg-white/[0.06] border border-white/10 px-1.5 py-0.5 text-[#CBD5E1]">
                               5v5 Syn {curSyn.toFixed(1)} → {newSyn.toFixed(1)}

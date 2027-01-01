@@ -92,7 +92,7 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     const plan = buildBanPlan({ ourTeam: c9, oppTeam: lyon, model });
     expect(ban.champions).toEqual(plan.bans.map((b) => b.champion));
     expect(ban.champions).toHaveLength(3);
-    expect(ban.detail).toMatch(/Not in the plan: Saint's Ryze \(7W–1L\); next in line, worth \+\d+\.\d%/);
+    expect(ban.detail).toMatch(/Not in the plan: Saint's Ryze \(7W–1L\); next in line, (no clear change|(small|medium|large) (gain|loss))/);
     const dhoklaRumble = lyon.active_lineup.top.pool.find((p) => p.champion === ban.champions[0])!;
     expect(ban.evidence.k).toBe(dhoklaRumble.wins);
     expect(ban.evidence.n).toBe(dhoklaRumble.games);
@@ -706,7 +706,8 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(ban.fallbacks?.map((f) => f.champion)).toEqual(["Sion", "K'Sante", "Gnar"]);
     expect(ban.evidence.label).toBe("8W–2L (10 games)");
     expect(ban.detail).toContain("Rumble: Dhokla is 8W–2L on it");
-    expect(ban.detail).toMatch(/worth \+\d+\.\d% after their best replacement/);
+    expect(ban.detail).toMatch(/(no clear change|(small|medium|large) gain) after their best replacement/);
+    expect(ban.detail).not.toMatch(/[+−]\d+\.\d%/);
     expect(ban.detail).not.toContain("EB-adj");
     expect(ban.detail).not.toMatch(/\d+pp/);
     expect(ban.detail).toContain("When denied,");

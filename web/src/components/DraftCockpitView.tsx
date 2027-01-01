@@ -55,6 +55,7 @@ const ScenarioBranchDrawer = dynamic(
 );
 import { computeLiveFearlessPressure } from "@/lib/brief-engine";
 import { pickOrderEvidence } from "@/lib/coach/side-advice";
+import { evSizeLabel } from "@/lib/draft/ev-size";
 import {
   getRelevantCoachNotes,
   type CoachNote,
@@ -1345,11 +1346,12 @@ export function DraftCockpitView({
         structuralRisk: draftEdge.structuralRisk,
         mapPressure: liveMapPressure,
         earlyJungle: liveMacro.earlyJungle,
+        draftGank: liveMacro.draftGankRead,
         era: resolveMatchupEra(ourTeam, oppTeam),
         oppName: oppTeam.team_name,
         oppMapSide,
       }),
-    [winCondition, fiveAxis, draftEdge.structuralRisk, liveMapPressure, liveMacro.earlyJungle, ourTeam, oppTeam, oppMapSide]
+    [winCondition, fiveAxis, draftEdge.structuralRisk, liveMapPressure, liveMacro.earlyJungle, liveMacro.draftGankRead, ourTeam, oppTeam, oppMapSide]
   );
 
   const handleCopyDraftReview = useCallback(() => {
@@ -2338,7 +2340,7 @@ export function DraftCockpitView({
           const ev = hit.twoPly.expectedDeltaPp;
           return {
             deltaPct: ev,
-            label: `If banned: ${ev >= 0 ? "+" : ""}${ev.toFixed(1)}% EV`,
+            label: `If banned: ${evSizeLabel(ev)}`,
             tag: hit.twoPly.worstReplyChamp ? `Opp → ${hit.twoPly.worstReplyChamp}` : undefined,
             tone: ev >= 0.3 ? "pos" : ev <= -0.3 ? "neg" : "neutral",
           };
@@ -2431,7 +2433,7 @@ export function DraftCockpitView({
       if (!primaryRoleOpen && !isOurTurn) {
         return {
           deltaPct,
-          label: `Off-role for ${actingTeam.team_name} (${deltaPct >= 0 ? "+" : ""}${deltaPct.toFixed(1)}% Win)`,
+          label: `Off-role for ${actingTeam.team_name} (${evSizeLabel(deltaPct)})`,
           tag: "Role filled",
           tone: "neutral",
         };
@@ -2439,7 +2441,7 @@ export function DraftCockpitView({
       const prefix = isOurTurn ? "If picked" : "If enemy picks";
       return {
         deltaPct,
-        label: `${prefix}: ${deltaPct >= 0 ? "+" : ""}${deltaPct.toFixed(1)}% Win`,
+        label: `${prefix}: ${evSizeLabel(deltaPct)}`,
         tag: tags[0],
         tone: !primaryRoleOpen ? "neg" : deltaPct >= 0.2 ? "pos" : deltaPct <= -0.2 ? "neg" : "neutral",
       };
@@ -2512,7 +2514,7 @@ export function DraftCockpitView({
           clockResetKey={`${activeIdx}:${gameNumber}:${ourTeam.team_id}:${oppTeam.team_id}`}
           clockResetNonce={clockResetNonce}
           clockStateRef={clockStateRef}
-          canUndo={filledCount > 0}
+          canUndo={filledCount > 0 || undoStack.length > 0}
           onUndo={handleUndo}
           onExit={() => setStageFocus(false)}
         />
@@ -2611,7 +2613,7 @@ export function DraftCockpitView({
         isDraftComplete={isDraftComplete}
         selectedSlotChamp={selectedSlotIdx !== null && actions[selectedSlotIdx] ? actions[selectedSlotIdx] : null}
         onClearSelectedSlot={handleClearSelectedSlot}
-        canUndo={filledCount > 0}
+        canUndo={filledCount > 0 || undoStack.length > 0}
         onUndo={handleUndo}
         canRedo={redoStack.length > 0}
         onRedo={handleRedo}

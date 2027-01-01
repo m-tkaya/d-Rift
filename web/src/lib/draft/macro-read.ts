@@ -71,6 +71,13 @@ export function shrinkSideRate(k: number, n: number, overallRate: number): numbe
   return (k + SIDE_PRIOR_GAMES * overallRate) / (n + SIDE_PRIOR_GAMES);
 }
 
+/** First-objective rates together with the games they come from, so no screen prints one without the other. */
+export interface ObjectiveRead {
+  grubs: number;
+  drake: number;
+  scope: string;
+}
+
 /** First Voidgrubs and first Dragon rates. A side rate is mixed with the team's overall rate, like the jungle start. */
 export function readObjectiveRates(
   team: TeamDossier | undefined,
@@ -655,12 +662,12 @@ export function computeLiveMacroPlanRead(params: {
         ]
       : []),
     !hasFullMidJgl
-      ? `Early Objective Profile: Opponent secures 5:00 1st Drake ${Math.round(drakeProb * 100)}% · ${grubsTime} Grubs ${Math.round(grubsProb * 100)}% (awaiting full Mid–Jungle lock).`
+      ? `Early Objective Profile: Opponent secures 5:00 1st Drake ${Math.round(drakeProb * 100)}% · ${grubsTime} Grubs ${Math.round(grubsProb * 100)}% (${scopeLabel}; awaiting full Mid–Jungle lock).`
       : hasOffRoleMidJgl
-        ? `${grubsTime} Objective Call: Off-Role Mid–Jungle (${ourJgl} + ${ourMid}) lacks 2v2 river prio — avoid blind ${isSeason16 ? "single-spawn " : ""}Voidgrubs contests (opponent takes ${Math.round(grubsProb * 100)}%).`
+        ? `${grubsTime} Objective Call: Off-Role Mid–Jungle (${ourJgl} + ${ourMid}) lacks 2v2 river prio — avoid blind ${isSeason16 ? "single-spawn " : ""}Voidgrubs contests (opponent takes ${Math.round(grubsProb * 100)}%, ${scopeLabel}).`
         : our2v2Prio >= 5
-          ? `${grubsTime} Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest ${isSeason16 ? "single-spawn " : ""}Voidgrubs (opponent secures ${Math.round(grubsProb * 100)}%).`
-          : `Early Objective Profile: Opponent secures 5:00 1st Drake ${Math.round(drakeProb * 100)}% · ${grubsTime} Grubs ${Math.round(grubsProb * 100)}% — track Mid wave state before contesting river objectives.`,
+          ? `${grubsTime} Voidgrubs Call: Our Mid–Jungle holds 2v2 prio (${our2v2Prio}/6) — contest ${isSeason16 ? "single-spawn " : ""}Voidgrubs (opponent secures ${Math.round(grubsProb * 100)}%, ${scopeLabel}).`
+          : `Early Objective Profile: Opponent secures 5:00 1st Drake ${Math.round(drakeProb * 100)}% · ${grubsTime} Grubs ${Math.round(grubsProb * 100)}% (${scopeLabel}) — track Mid wave state before contesting river objectives.`,
     `0–14m Outer Plates (${scopeLabel}): Opponent funnels ${Math.round(plateShares[strongPlateLane] * 100)}% of outer plates into ${strongPlateLane.toUpperCase()} (avg GD@14m: ${scopedAvgGd14 !== null ? `${scopedAvgGd14 >= 0 ? "+" : ""}${Math.round(scopedAvgGd14)}g` : "n/a"}).`,
   ];
 
@@ -674,6 +681,7 @@ export function computeLiveMacroPlanRead(params: {
     startTopProb,
     grubsProb,
     drakeProb,
+    objectives: { grubs: grubsProb, drake: drakeProb, scope: scopeLabel } satisfies ObjectiveRead,
     gd14LeadProb,
     firstDragonProb,
     primaryGankLane: primaryGank,

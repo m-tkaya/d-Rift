@@ -1287,6 +1287,8 @@ export interface FearlessBurnRecord {
   gameNumber: number;
   teamId: string;
   role?: Role;
+  /** Copied from the series plan for a rehearsal: this game was not really played. */
+  planned?: boolean;
 }
 
 export interface Bo5GamePlan {
@@ -1296,4 +1298,6 @@ export interface Bo5GamePlan {
   ourMapSide?: MapSide;
   ourIsFirstPick?: boolean;
   notes: string;
+  /** Finished in the live series: the picks are results, so nothing may change them. */
+  played?: boolean;
 }

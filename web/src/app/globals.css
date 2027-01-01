@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* WCAG 2.5.8: nothing clickable is smaller than 24 x 24 px. */
+@layer base {
+  button,
+  select {
+    min-height: 24px;
+    min-width: 24px;
+  }
+}
+
 /* Metric-matched local fallback fonts prevent webfont swap layout shift (CLS < 0.03 on mobile 4G) */
 @font-face {
   font-family: "Schibsted Fallback";
@@ -513,7 +522,7 @@ samp {
 }
 
 .studio-light-scope :where([class*="text-[#FECDD3]"], [class*="text-[#FCA5A5]"], [class*="text-[#FDA4AF]"], [class*="text-[#FB7185]"], [class*="text-[#F87171]"], [class*="text-[#F43F5E]"]):not(.obsidian-stage):not(.obsidian-stage *) {
-  color: #be123c;
+  color: #ad1038;
 }
 
 .studio-light-scope :where([class*="text-[#ECFDF5]"], [class*="text-[#D1FAE5]"], [class*="text-[#A7F3D0]"], [class*="text-[#6EE7B7]"], [class*="text-[#34D399]"], [class*="text-emerald-200"], [class*="text-emerald-300"]):not(.obsidian-stage):not(.obsidian-stage *) {

@@ -53,6 +53,8 @@ import type {
   TeamDossier,
 } from "@/lib/types";
 
+import type { ObjectiveRead } from "@/lib/draft/macro-read";
+
 interface StageWhiteboardModalProps {
   open: boolean;
   onClose: () => void;
@@ -65,6 +67,8 @@ interface StageWhiteboardModalProps {
   ourMapSide: MapSide;
   ourIsFirstPick: boolean;
   burnedFearless?: Set<string>;
+  /** Same first-objective read as the printed sheet. */
+  objectives?: ObjectiveRead;
   bannedChamps?: Set<string>;
   rofsSelector?: "us" | "opp";
   seriesFormat?: SeriesFormat;
@@ -102,6 +106,7 @@ export function StageWhiteboardModal({
   burnedFearless,
   bannedChamps,
   rofsSelector = "us",
+  objectives,
   seriesFormat = "bo5",
   bo5Plans,
   bo3Plans,
@@ -143,8 +148,8 @@ export function StageWhiteboardModal({
   );
 
   const timelineCards = useMemo(
-    () => buildSeason16Whiteboard({ oppTeam, oppLineup, locale }),
-    [oppTeam, oppLineup, locale]
+    () => buildSeason16Whiteboard({ oppTeam, oppLineup, objectives, locale }),
+    [oppTeam, oppLineup, objectives, locale]
   );
 
   const selection = useMemo(() => ({ ourMapSide, ourIsFirstPick }), [ourMapSide, ourIsFirstPick]);
@@ -488,9 +493,7 @@ export function StageWhiteboardModal({
                         title={c.why}
                         className="font-mono text-[12px] font-semibold text-[#FDA4AF] tabular-nums cursor-help whitespace-nowrap"
                       >
-                        {c.source === "target" ? `${c.wins}W–${c.games - c.wins}L · ` : ""}
-                        {c.evPp >= 0 ? "+" : "−"}
-                        {Math.abs(c.evPp).toFixed(1)}%
+                        {c.source === "target" ? `${c.wins}W–${c.games - c.wins}L` : "Patch priority"}
                       </span>
                     </div>
                   </div>
@@ -662,7 +665,7 @@ export function StageWhiteboardModal({
                           {rofsMinimax.recommended.oppCounterLabel} →{" "}
                           <strong className="text-white">{rofsMinimax.recommended.resultingCellLabel}</strong>
                         </div>
-                        <div className="text-[12px] text-[#E2E8F0] leading-snug">{rofsMinimax.advice.orderAction}.</div>
+                        <div className="text-[12px] text-[#E2E8F0] leading-snug">{rofsMinimax.advice.orderAction}.{rofsMinimax.advice.handover ? ` ${rofsMinimax.advice.handover}.` : ""}</div>
                         <div className="text-[12px] text-[#94A3B8] leading-snug">
                           {rofsMinimax.advice.opponentHabit}. {rofsMinimax.advice.pickOrderEvidence}.
                         </div>

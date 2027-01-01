@@ -586,6 +586,21 @@ def test_showcase_series_strictly_causal_replay_traces_valid() -> None:
     assert total_games >= 15
 
 
+def test_showcase_excerpt_has_no_grid_match_ids() -> None:
+    """COMP-01: the public excerpt carries its own labels and only the fields the match view shows."""
+    from drift_etl.build_all import SHOWCASE_SERIES_IDS
+
+    raw = (REPO_ROOT / "web" / "public" / "data" / "showcase_series.json").read_text(encoding="utf-8")
+    series = json.loads(raw)["series"]
+    assert [s["series_id"] for s in series] == [f"showcase-{i}" for i in range(1, len(series) + 1)]
+    for sid in SHOWCASE_SERIES_IDS:
+        assert sid not in raw
+    for s in series:
+        for g in s["games"]:
+            assert "game_id" not in g
+            assert all(len(row["items"]) <= 5 for row in g["lineups"])
+
+
 def test_no_future_patch_lookahead_in_contemp_ops() -> None:
     """Guard against future-patch lookahead in roles_and_dna.py contemp_patch_ops."""
     src = (REPO_ROOT / "etl" / "src" / "drift_etl" / "roles_and_dna.py").read_text(encoding="utf-8")

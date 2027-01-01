@@ -97,7 +97,7 @@ test.describe("Prep Brief — 60-Second Matchup Prep (1440x900)", () => {
     // Card 1 must actually flip from attacking LYON to how LYON attacks Cloud9 Kia (zero stale Attack copy!)
     const selfScoutCard1 = await gamePlan.locator(".divide-y > div").first().innerText();
     expect(selfScoutCard1).not.toBe(attackCard1);
-    expect(selfScoutCard1).toMatch(/Thanatos|Blaber|Loki|Tactical|Vulcan|Cloud9/i);
+    expect(selfScoutCard1).toMatch(/CoreJJ|Yeon|Thanatos|Blaber|Loki|Tactical|Vulcan|Cloud9/i);
 
     await page.getByRole("button", { name: /Back to Opponent Brief/i }).click();
     await expect(selfScoutBtn).toHaveAttribute("aria-pressed", "false");

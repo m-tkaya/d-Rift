@@ -114,7 +114,7 @@ export const ChampAvatar = memo(function ChampAvatar({
           aria-hidden="true"
           style={{ backgroundColor: "#172033", color: "#E2E8F0" }}
           className={`absolute inset-0 flex h-full w-full items-center justify-center bg-[#172033] font-display font-bold text-[#E2E8F0] ${
-            burnedGame || banned ? "opacity-35" : ""
+            burnedGame || banned ? "opacity-75" : ""
           }`}
         >
           <span style={{ color: "#E2E8F0" }}>{initials}</span>
@@ -146,7 +146,7 @@ export const ChampAvatar = memo(function ChampAvatar({
               : burnedGame
                 ? "grayscale-[55%] brightness-90 opacity-85"
                 : banned
-                  ? "grayscale-[65%] brightness-75 opacity-80"
+                  ? "grayscale-[35%] opacity-100"
                   : "opacity-100"
           }`}
         />
@@ -167,7 +167,7 @@ export const ChampAvatar = memo(function ChampAvatar({
       {banned && !burnedGame && (
         <div
           data-avatar-overlay="1"
-          style={{ backgroundColor: "rgba(14, 16, 20, 0.28)" }}
+          style={{ backgroundColor: "transparent" }}
           className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center rounded-[inherit] border-[1.5px] border-[#EF4444]"
         >
           <div className="h-[2px] w-[140%] -rotate-45 bg-[#EF4444]" />

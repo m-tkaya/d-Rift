@@ -275,7 +275,7 @@ export function solve2026RoFsMinimax(params: {
   const recPct = (recommended.ourMinimaxProb * 100).toFixed(1);
   const bluePct = (terminalMatrix.blue_fp.ourWinProb * 100).toFixed(1);
   const redPct = (terminalMatrix.red_fp.ourWinProb * 100).toFixed(1);
-  const advice = buildSideOrderAdvice({
+  const baseAdvice = buildSideOrderAdvice({
     ourTeam,
     oppTeam,
     ourLineup,
@@ -287,6 +287,24 @@ export function solve2026RoFsMinimax(params: {
     empirical2026,
   });
 
+  // Whoever selects takes side OR order; the other team then decides the rest.
+  const pickerTakesSide = recommended.choiceId === "blue_map" || recommended.choiceId === "red_map";
+  const planned = resolveBo5GameSelection({
+    gameNumber: gameNumber as Bo5GamePlan["gameNumber"],
+    ourMapSide: params.selection?.ourMapSide,
+    ourIsFirstPick: params.selection?.ourIsFirstPick,
+  });
+  const expectedOrder = `${recommended.resultingOurIsFp ? "1st" : "2nd"} Pick`;
+  const advice: SideOrderAdvice = {
+    ...baseAdvice,
+    handover:
+      selector === "us" && pickerTakesSide
+        ? `Taking the side leaves the pick order to ${oppTeam.team_name}: expect ${expectedOrder} for us${
+            recommended.resultingOurIsFp === planned.ourIsFirstPick ? "" : ", so prepare that opening too"
+          }`
+        : null,
+  };
+
   const summaryHeadline =
     selector === "us"
       ? `${recommended.choiceLabel}: ${recPct}% (Blue ${bluePct}% vs Red ${redPct}%)`
@@ -294,7 +312,7 @@ export function solve2026RoFsMinimax(params: {
 
   const summaryRationale =
     selector === "us"
-      ? `Map side carries the measured Win% edge. ${advice.orderAction}. ${advice.opponentHabit}. ${advice.pickOrderEvidence}.`
+      ? `Map side carries the measured Win% edge. ${advice.orderAction}. ${advice.handover ? `${advice.handover}. ` : ""}${advice.opponentHabit}. ${advice.pickOrderEvidence}.`
       : `${oppTeam.team_name} gains most from map side, which leaves ${recPct}%. ${advice.orderAction}. ${advice.opponentHabit}. ${advice.pickOrderEvidence}.`;
 
   return {

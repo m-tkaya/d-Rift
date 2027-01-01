@@ -392,7 +392,8 @@ def _extract_showcase_series_excerpts(
         c2_reg = resolve_coaching_regime(t2_canon, g0["started_at"], g0.get("event", ""))
         out.append(
             {
-                "series_id": sid,
+                # Own label: GRID series and game ids stay out of the public file.
+                "series_id": f"showcase-{SHOWCASE_SERIES_IDS.index(sid) + 1}",
                 "event": g0.get("event", ""),
                 "stage": g0.get("stage", ""),
                 "date": g0["started_at"][:10],
@@ -406,7 +407,6 @@ def _extract_showcase_series_excerpts(
                 "score_summary": f"{t1_canon} {t1_w}–{t2_w} {t2_canon}",
                 "games": [
                     {
-                        "game_id": g["game_id"],
                         "game_number": g["game_number"],
                         "patch": g["patch"],
                         "duration_sec": g["duration_sec"],
@@ -456,7 +456,7 @@ def _extract_showcase_series_excerpts(
                                 ),
                                 "items": (
                                     ((g.get("player_box") or {}).get(r["player_id"]) or {}).get("items") or []
-                                )[:6],
+                                )[:5],
                                 "pick_seq": next(
                                     (
                                         int(da["seq"])

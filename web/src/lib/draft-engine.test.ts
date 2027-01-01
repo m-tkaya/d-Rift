@@ -1138,7 +1138,7 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     const ssBundle: { series: ShowcaseSeries[] } = JSON.parse(
       fs.readFileSync(path.join(dataDir, "showcase_series.json"), "utf-8")
     );
-    const maySeries = ssBundle.series.find((s) => s.series_id === "2953533");
+    const maySeries = ssBundle.series.find((s) => s.series_id === "showcase-3");
     expect(maySeries).toBeDefined();
     const g1 = maySeries!.games[0];
     const oppFile = path.join(dataDir, "teams", `${maySeries!.team2_id}.json`);

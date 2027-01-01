@@ -68,6 +68,10 @@ test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Au
     const playBtn = page.getByRole("button", { name: /Auto-Play|Play|Watch/i }).first();
     await expect(playBtn).toBeVisible();
     await playBtn.click();
+    // Guessing is on by default, so Auto-Play asks before it shows the answers.
+    await expect(page.locator("main")).toContainText("Turn 1 ·");
+    await expect(page.getByTestId("your-call-result")).toHaveCount(0);
+    await page.getByTestId("autoplay-show-answers").click();
 
     await expect(page.locator("main")).toContainText(/Turn [2-9] ·/, { timeout: 6_000 });
 
@@ -106,8 +110,7 @@ test.describe("Proof Lab — Backtest Honesty, Dual 2026 Holdout & Real Match Au
   }) => {
     await gotoWorkspace(page, "proof");
     const toggle = page.getByTestId("your-call-toggle");
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await toggle.click();
+    await expect(page.locator("main")).not.toContainText("Full game:");
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     const picker = page.getByTestId("your-call-picker");
     const score = page.getByTestId("your-call-score");

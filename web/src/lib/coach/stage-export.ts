@@ -1,4 +1,4 @@
-import { jungleMacroSubject } from "../draft/macro-read";
+import { jungleMacroSubject, type ObjectiveRead } from "../draft/macro-read";
 import { getActiveProtects } from "../player-data";
 import type { CoachNote } from "../coach-notes";
 import type {
@@ -128,6 +128,8 @@ export interface WhiteboardTimestampCard {
 export function buildSeason16Whiteboard(params: {
   oppTeam: TeamDossier;
   oppLineup: Record<Role, PlayerProfile>;
+  /** The live read the printed sheet uses (our side, locked jungler). Without it the team's overall rates show. */
+  objectives?: ObjectiveRead;
   locale?: Locale;
 }): WhiteboardTimestampCard[] {
   const { oppTeam, oppLineup, locale = "en" } = params;
@@ -156,8 +158,14 @@ export function buildSeason16Whiteboard(params: {
   plateOrder.sort((a, b) => b[1] - a[1]);
   const [strongPlateLane, strongPlateShare] = plateOrder[0];
 
-  const grubsPct = Math.round(m.first_grubs.rate * 100);
-  const drakePct = Math.round(m.first_dragon.rate * 100);
+  const objectives = params.objectives ?? {
+    grubs: m.first_grubs.rate,
+    drake: m.first_dragon.rate,
+    scope: `All n=${m.games}`,
+  };
+  const grubsPct = Math.round(objectives.grubs * 100);
+  const drakePct = Math.round(objectives.drake * 100);
+  const scope = `(${objectives.scope})`;
   const fbPct = Math.round(m.first_blood.rate * 100);
 
   if (!isSeason16) {
@@ -193,14 +201,14 @@ export function buildSeason16Whiteboard(params: {
       {
         timeLabel: "5:00",
         title: "First Dragon Spawn",
-        headline: `Drake ${drakePct}% · FB ${fbPct}%`,
+        headline: `Drake ${drakePct}% ${scope} · FB ${fbPct}%`,
         detail: `Season 15 First Dragon spawns at 5:00; ${Math.round(strongPlateShare * 100)}% of 0–14m outer plates funnel into ${strongPlateLane.toUpperCase()}.`,
         tone: "amber",
       },
       {
         timeLabel: "6:00 / 8:00",
         title: "Voidgrubs · Mid/Late",
-        headline: `Grubs ${grubsPct}% · Drake ${drakePct}%`,
+        headline: `Grubs ${grubsPct}% · Drake ${drakePct}% ${scope}`,
         detail: `Season 15 Voidgrubs spawn at 6:00 (15.1–15.8) or 8:00 (15.9+); mid/late timers: 20:00 Atakhan · 25:00 Baron.`,
         tone: "emerald",
       },
@@ -247,7 +255,7 @@ export function buildSeason16Whiteboard(params: {
     {
       timeLabel: "8:00",
       title: "Voidgrubs vs Dragon",
-      headline: `Grubs ${grubsPct}% · Drake ${drakePct}%`,
+      headline: `Grubs ${grubsPct}% · Drake ${drakePct}% ${scope}`,
       detail: `${grubsPct >= drakePct ? `Prioritizes 8:00 Voidgrubs (${grubsPct}%) over 5:00 Drake (${drakePct}%)` : `Leans 5:00 First Dragon (${drakePct}%) over 8:00 Voidgrubs (${grubsPct}%)`} · ${Math.round(strongPlateShare * 100)}% of 0–14m outer plates hit ${strongPlateLane.toUpperCase()}.`,
       tone: "emerald",
     },

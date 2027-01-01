@@ -1,22 +1,14 @@
 # d-Rift
 
-**60-Second Matchup Prep, Bo1 / Bo3 / Bo5 Hard Fearless Series Planning, Live Scrim Practice Lab & Decision-First Live Draft Intelligence for Pro League of Legends**  
-Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 (Category 2: League of Legends)** + **Bonus Prize: Best AI-Powered Workflow Story**.
+Draft preparation and live draft support for professional League of Legends coaches.
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-d--rift.vercel.app-2563EB?style=flat-square&logo=vercel)](https://d-rift.vercel.app)
-[![CI & JetBrains Qodana](https://github.com/m-tkaya/d-Rift/actions/workflows/ci.yml/badge.svg)](https://github.com/m-tkaya/d-Rift/actions/workflows/ci.yml)
-![Top-5 Accuracy](https://img.shields.io/badge/2026%20Holdout%20Top--5-58.57%25-059669?style=flat-square)
-![Ban-Sheet Rerank](https://img.shields.io/badge/Ban--Sheet%20Rerank%20Top--5-83.4%25%20(68.8%25%20cov)-1D4ED8?style=flat-square)
-![GRID Matches](https://img.shields.io/badge/Official%20GRID%20Games-1%2C697%20(44%20Teams)-0E1014?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-209%20Vitest%20%2B%2085%20E2E%20%2B%2062%20Pytest%20%2B%2048%20Kotlin%20(404)-059669?style=flat-square)
-![Runtime Cost](https://img.shields.io/badge/Runtime%20Cost-%240%20%C2%B7%20Zero%20API%20Keys-0E1014?style=flat-square)
-![JetBrains](https://img.shields.io/badge/JetBrains-Kotlin%20IDE%20Plugin%20%2B%2010--Tool%20MCP%20%2B%20Qodana%20%2B%20Air-000000?style=flat-square)
+A pro coach has 60 seconds between two games to decide what to ban, which side to take and which champions are still left. d-Rift turns official GRID match data into that decision: who to ban, whom to protect and what to pick next, for all 44 teams in the data. In a test on 444 games from 2026 that the model had not seen, the champion the pros really picked or banned was among its five suggestions 58.57% of the time.
 
-> **Why d-Rift Exists (October 3, 2026 — LCS Split 3 Playoffs, Series `3000378`, Patch `16.17`):** Cloud9 Kia chose **Red-Side First Pick** under Riot's decoupled 2026 First Selection rule, crushed Game 1 with a **`+1,828 GD@14`** early lead — and still lost the Hard Fearless Bo5 **`1–3`** to LYON as twenty, then thirty burned champions eroded late-series comfort pools. Between games, a pro LoL coaching staff has **60 seconds backstage** to decide Side vs. Pick Order, spot which enemy lane is one ban away from collapsing, and read the opponent's next pick without guessing.
->
-> **Product Thesis:** d-Rift finishes a pro LoL coach's opponent prep in 60 seconds, blueprints full **Bo3 & Bo5 Hard Fearless** series upfront across all **173 legal DataDragon `16.24.1` champions** (`154` picked + `2` banned-only `Darius`/`Graves` = `156` observed in the official GRID corpus through **`v16.17`**, `2026-10-13`, plus `17` zero-pick champions), and predicts the opponent's next live draft move with **58.57% Top-5 accuracy** (`18.3×` vs random; **GRID-only, zero external Oracle's Elixir/web scraping**; **`+7.15 pp`** net scouting lift over a fair fitted **Patch-Meta + Open-Role** baseline [`51.42%`, LL `3.1856 → 2.9423`] and `+19.60 pp` over uncalibrated raw patch meta [`38.97%`]; **`61.25%`** on 2025-H2 validation; **63.7% Top-3 / 83.4% Top-5** on pre-match Ban-Sheet Reranking conditional on `68.8%` Top-12 coverage; verified on `8,860` held-out 2026 pro draft turns with zero future leakage) — paired with a standalone offline **Kotlin JetBrains IDE Plugin (`jetbrains-plugin/`)** and **10-tool pure-stdlib read-only MCP server** at **\$0 runtime cost**.
+**[Try it live](https://d-rift.vercel.app)** (free, no login) · [90-second tour for judges](docs/JUDGING_MAP.md) · [How we built it with AI](AI_SHOWCASE.md)
 
-> **Judge Fast-Path:** Try the live production app at **[https://d-rift.vercel.app](https://d-rift.vercel.app)** (`$0` runtime, zero login required). See [`docs/JUDGING_MAP.md`](docs/JUDGING_MAP.md) for a 90-second walkthrough across all 5 official judging criteria, [`DESIGN.md`](DESIGN.md) for the Cloud9 Editorial Studio & Broadcast Obsidian design system, and [`docs/jetbrains/junie-sessions.md`](docs/jetbrains/junie-sessions.md) + [`AI_SHOWCASE.md`](AI_SHOWCASE.md) for verified PyCharm 2026.3 + JetBrains Air + Qodana evidence.
+<!-- Demo video: put the link on the line above once it is public. -->
+
+Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026**, Category 2 (League of Legends) and the bonus prize for the best AI-powered workflow story.
 
 > **Attribution & Legal Notice:** Match data is provided by GRID. d-Rift is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
 
@@ -45,6 +37,25 @@ Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 (Category 2:
 
 ---
 
+## Why It Exists and What It Does
+
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-d--rift.vercel.app-2563EB?style=flat-square&logo=vercel)](https://d-rift.vercel.app)
+[![CI & JetBrains Qodana](https://github.com/m-tkaya/d-Rift/actions/workflows/ci.yml/badge.svg)](https://github.com/m-tkaya/d-Rift/actions/workflows/ci.yml)
+![Top-5 Accuracy](https://img.shields.io/badge/2026%20Holdout%20Top--5-58.57%25-059669?style=flat-square)
+![Ban-Sheet Rerank](https://img.shields.io/badge/Ban--Sheet%20Rerank%20Top--5-83.4%25%20(68.8%25%20cov)-1D4ED8?style=flat-square)
+![GRID Matches](https://img.shields.io/badge/Official%20GRID%20Games-1%2C697%20(44%20Teams)-0E1014?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-244%20Vitest%20%2B%2097%20E2E%20%2B%2063%20Pytest%20%2B%2048%20Kotlin%20(452)-059669?style=flat-square)
+![Runtime Cost](https://img.shields.io/badge/Runtime%20Cost-%240%20%C2%B7%20Zero%20API%20Keys-0E1014?style=flat-square)
+![JetBrains](https://img.shields.io/badge/JetBrains-Kotlin%20IDE%20Plugin%20%2B%2010--Tool%20MCP%20%2B%20Qodana%20%2B%20Air-000000?style=flat-square)
+
+**Why d-Rift Exists (October 3, 2026 — LCS Split 3 Playoffs, Patch `16.17`):** Cloud9 Kia chose **Red-Side First Pick** under Riot's decoupled 2026 First Selection rule, crushed Game 1 with a **`+1,828 GD@14`** early lead — and still lost the Hard Fearless Bo5 **`1–3`** to LYON as twenty, then thirty burned champions eroded late-series comfort pools. Between games, a pro LoL coaching staff has **60 seconds backstage** to decide Side vs. Pick Order, spot which enemy lane is one ban away from collapsing, and read the opponent's next pick without guessing.
+
+**Product Thesis:** d-Rift finishes a pro LoL coach's opponent prep in 60 seconds, blueprints full **Bo3 & Bo5 Hard Fearless** series upfront across all **173 legal DataDragon `16.24.1` champions** (`154` picked + `2` banned-only `Darius`/`Graves` = `156` observed in the official GRID corpus through **`v16.17`**, `2026-10-13`, plus `17` zero-pick champions), and predicts the opponent's next live draft move with **58.57% Top-5 accuracy** (`18.3×` vs random; **GRID-only, zero external Oracle's Elixir/web scraping**; **`+7.15 pp`** net scouting lift over a fair fitted **Patch-Meta + Open-Role** baseline [`51.42%`, LL `3.1856 → 2.9423`] and `+19.60 pp` over uncalibrated raw patch meta [`38.97%`]; **`61.25%`** on 2025-H2 validation; **63.7% Top-3 / 83.4% Top-5** on pre-match Ban-Sheet Reranking conditional on `68.8%` Top-12 coverage; verified on `8,860` held-out 2026 pro draft turns with zero future leakage) — paired with a standalone offline **Kotlin JetBrains IDE Plugin (`jetbrains-plugin/`)** and **10-tool pure-stdlib read-only MCP server** at **\$0 runtime cost**.
+
+More detail: [`DESIGN.md`](DESIGN.md) for the design system, [`docs/jetbrains/junie-sessions.md`](docs/jetbrains/junie-sessions.md) for the PyCharm, JetBrains Air and Qodana sessions.
+
+---
+
 ## Verified Walk-Forward Benchmarks (Zero Future Leakage · Exact Python === TypeScript Parity)
 
 All models and statistics are computed directly from the official GRID starter corpus (`745` LoL series files → `1,697` valid finished games → `1,684` full 20-action drafts · `44` pro teams · `210` unique starters / `220` team-role slots · `28` patches · `20` tournaments across `LCS / Americas`, `LEC / EMEA`, and `LCK 2025`):
@@ -57,8 +68,8 @@ All models and statistics are computed directly from the official GRID starter c
 | **Symmetric Pre-Game + Draft Win Model & `B=24` Block-Bootstrap** (`15` features: `8` active / `7` zeroed; `all w ≥ 0`, `intercept = 0.0`) | `0.6906` (Side) / `0.6516` (All 2026 Elo+Side) / `0.6415` (**Pre-Draft Only** WHR+SRS+PlayerElo+Form+Side) | **All 2026 (`n=444`): `LogLoss 0.6381` (`Brier 0.2213`, `Outcome ECE 4.75%`, `Acc 66.0%`, `B=24` Ens `0.6371`, vs Elo+Side CI `[-0.0275, -0.0015]`, vs Pre-Draft-Only CI `[-0.0071, +0.0002]`, mean 90% CI `8.49pp`) · Tier-1 2026 (`n=400`): `LogLoss 0.6369` vs `0.6400` Pre-Draft-Only / `0.6532` Elo+Side (`Outcome ECE 3.34%`, `Acc 65.3%`, `B=24` Ens `0.6358`) · `MaxSymErr = 0.0`** |
 | **Post-Draft / Pre-Game Early-Macro Holdout (`n = 885 / 444 / 444`)** | Fair Side / Elo+Side Priors | **GD@14 Lead `61.0%` vs `59.7%` Elo+Side / `57.2%` Side (LL `0.6675` vs `0.6779`) · Jungle Start `75.6%` (ties Side majority; High-Conf `79.05%` vs `76.65%`, LL `0.5538` vs `0.5626`) · First Dragon `60.1%` vs `60.1%` Side (LL `0.6699` vs `0.6745`, High-Conf `70.4%` on `n=27` / `6.1%` cov; `2025-H2` LL `0.6615` vs `0.6608`)** |
 | **Python Backtest === Live TS === MCP Parity** (`5` golden slots / `40` ranks) | — | **40/40 Exact Rank Match · Max Prob Diff `≤ 0.0005` (`pure-stdlib zero-NumPy 10-tool MCP + V4.6 Fearless Full-Vocab Phase-Split Residual GBDT`)** |
-| **GRID Telemetry Sync, ETL Speed & Bundle Budget (`NFR-02/03`)** | `< 4.00 MiB` raw / `< 900 KiB` gz / `< 180 s` | **Median GD@14 `±0s` · Rebuild `157.4s` · Public Split JSONs `3.73 MiB` raw (`708.8 KiB` gz · `173` DataDragon `16.24.1` champs via allowlisted same-origin cached `/api/art` · `n=80` active meta `v16.10–v16.17` with `hl=20g` recency decay · Stage-2 Full-Vocab Phase-Split GBDT `26.0 KB` [`218` trees] · `B=24` bootstrap `2.4 KB` · WHR/SRS/Player-Elo priors `5.6 KB`) · First Load JS `471 kB`** |
-| **Automated Verification Suite (3 Languages + Real Browser E2E)** | — | **`62/62 pytest` · `209/209 vitest` · `85/85 Playwright E2E` · `48/48 Kotlin` (`29` JUnit 5 + `7` JSON PSI + `12` `.drift` DSL PSI) (**`404` tests**) · `verifyPluginStructure` PASS · `verify_compliance.py` PASS (`0/0`)** |
+| **GRID Telemetry Sync, ETL Speed & Bundle Budget (`NFR-02/03`)** | `< 4.00 MiB` raw / `< 900 KiB` gz / `< 180 s` | **Median GD@14 `±0s` · Rebuild `157.4s` · Public Split JSONs `3.73 MiB` raw (`708.8 KiB` gz · `173` DataDragon `16.24.1` champs via allowlisted same-origin cached `/api/art` · `n=80` active meta `v16.10–v16.17` with `hl=20g` recency decay · Stage-2 Full-Vocab Phase-Split GBDT `26.0 KB` [`218` trees] · `B=24` bootstrap `2.4 KB` · WHR/SRS/Player-Elo priors `5.6 KB`) · First Load JS `476 kB`** |
+| **Automated Verification Suite (3 Languages + Real Browser E2E)** | — | **`63/63 pytest` · `244/244 vitest` · `97/97 Playwright E2E` · `48/48 Kotlin` (`29` JUnit 5 + `7` JSON PSI + `12` `.drift` DSL PSI) (`452` tests) · `verifyPluginStructure` PASS · `verify_compliance.py` PASS (`0/0`)** |
 
 ### Scientific Honesty: Why Win Probability Is Context, Not the Headline
 
@@ -91,7 +102,7 @@ d-Rift separates **walk-forward fitted statistical models** from **heuristic tac
    - Dramatic **LCS / Worlds Broadcast Stage** `#1 AI Call` spotlight & horizontal champion splash-art pick frames with crisp 2-second scannable coaching rationale (plus softmax `%` explanation tooltip & collapsible `Model factor details`), Phase-2 **Comp Deny** + **Combo Breaker** + **Protect Pick** display-layer ban advisors (preserving `40/40` golden parity), live **Pick Steal Risk** urgency badge (`LOCK NOW` / `CONTESTED` / `DELAYABLE`), **Draft Strategy** tactical overlay (`Pinch TOP/JGL/MID/BOT/SUP`, `Early Tempo`, `Late Scaling` + 8 calibrated Team DNA 2-Ply AI sparring scenarios), live **Opponent Pick Read (`OpponentLockInCard`)**, clickable **4-Zone Map, Objective, Tower-Dive & 20:00 Baron Analyzer** + 1v1 pro `@14m` lane inspector, Plan A/B/C branching, `Ctrl+Z` / `Ctrl+Y` smart undo/redo, and a **60-Second Between-Game Transition Modal**.
 5. **Proof Lab (`Proof` — Verified Replay & Honest Scientific Scope):**
    - Hero `58.57%` Top-5 accuracy (`18.3×` vs random) with clean coach-first horizontal comparisons (`+19.6 pp` over Patch Meta, Hard Fearless G3–5 `58.02%`, and 1-line Pre-Match Ban Sheet Re-Ranking `Top-3 63.7% / Top-5 83.4%`) paired directly with our **"What d-Rift Measures vs. Honest Limits"** 3-pillar transparency card (draft policy vs. in-game execution & `B=24` 90% CI; public GRID data vs. coach-injected scrims; exact `40/40` parity vs. single-turn softmax / Bo1 variance).
-   - **Your Call First** (off by default): commit your own ban or pick before the replay shows the pro move, then compare `You (1 guess)`, `d-Rift #1 (1 guess)` and `d-Rift Top-5 (5 guesses)`.
+   - **Your Call First** (on by default; Auto-Play asks before it shows the answers): commit your own ban or pick before the replay shows the pro move, then compare `You (1 guess)`, `d-Rift #1 (1 guess)` and `d-Rift Top-5 (5 guesses)`.
    - Expandable statistical audit drawer (`95% CI`, sample sizes, `LogLoss 2.9423`, `ECE 5.2%/2.65%`, `T=1.00`, `2025-H2` validation `61.25%`, and unconfounded full-GBDT 5-group causal feature ablation), **Real 2026 Pro Match Autoplay** (~1.2s/turn via `auditProDraftReplay`), Honest Win-Model Disclosure with **`Pre-Draft Only` attribution**, **5-Bin Outcome Reliability Calibration (`Outcome ECE 4.75%`) + `B=2,000` Series-Block Paired CI**, GRID Hygiene Funnel, and 2026 First Selection 2×2 matrix.
 6. **Cloud9 Editorial Studio Design System, Dual Theme & Deep Tools:**
    - Bespoke **Split-Diamond Rift Monolith** brand mark + **44 bespoke geometric pro team crests** + geometric LoL lane glyphs (`TOP`, `JGL`, `MID`, `BOT`, `SUP`) + 1-click **Cloud9 Editorial Light ☀ / Broadcast Obsidian Dark ☾** switcher (`localStorage` persistent) + Emil Kowalski tactile interaction craft.
@@ -113,7 +124,7 @@ Per the official Cloud9 × GRID starter repository license, raw GRID event feeds
 
 ```text
 d-rift/
-├── .github/workflows/ci.yml     # Automated 62 pytest, 209 vitest, 85 Playwright E2E, 48 Kotlin tests, Next.js build, plugin structure check, compliance & Qodana CI
+├── .github/workflows/ci.yml     # Automated 63 pytest, 244 vitest, 97 Playwright E2E, 48 Kotlin tests, Next.js build, plugin structure check, compliance & Qodana CI
 ├── jetbrains-plugin/            # Native Kotlin IntelliJ/PyCharm IDE plugin (custom .drift DSL + *.drift.json linter, Alt+Enter pivots & d-Rift Scout Tool Window)
 ├── examples/                    # Ready-to-inspect sample plans (`c9-vs-lyon-bo5.drift` & `c9-vs-lyon-bo5.drift.json`) for IDE quick-fix demo
 ├── .idea/                       # JetBrains PyCharm & WebStorm project & 6 runConfigurations (incl. MCP)
@@ -149,7 +160,7 @@ git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hacka
 cd ../stl-hackathon-2026-grid-starter && git sparse-checkout set lol meta && cd ../d-Rift
 ```
 
-Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the automated compliance & test gates (`62/62 pytest` [`61 passed, 1 skipped` when optional `../stl-hackathon-2026-grid-starter` is absent] + `209/209 vitest` + `tsc --noEmit` via `verify_compliance.py`, `85/85 Playwright E2E` against `next start`, plus `48/48 Kotlin` via Gradle `9.2.1` on JDK `21+` — **404 total tests**, `< 4.00 MiB` raw / `< 900 KiB` gzipped, zero raw GRID leakage, non-negative symmetric weights):
+Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the automated compliance & test gates (`63/63 pytest` [`62 passed, 1 skipped` when optional `../stl-hackathon-2026-grid-starter` is absent] + `244/244 vitest` + `tsc --noEmit` via `verify_compliance.py`, `97/97 Playwright E2E` against `next start`, plus `48/48 Kotlin` via Gradle `9.2.1` on JDK `21+` — **452 total tests**, `< 4.00 MiB` raw / `< 900 KiB` gzipped, zero raw GRID leakage, non-negative symmetric weights):
 
 ```bash
 python -m venv etl/.venv

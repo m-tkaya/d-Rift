@@ -1,5 +1,8 @@
 import { jungleMacroSubject } from "./draft/macro-read";
 import { autoFillBo5Series, buildBanPlan, type BanPlanEntry, detectJungleSideSplitParadox, readEarlyJungle, ROLES } from "./draft-engine";
+import { openingPickCall } from "./coach/opening-pick";
+import { resolveBo5GameSelection } from "./coach/shared";
+import { evSizeLabel } from "./draft/ev-size";
 import { possessive, roleLabel } from "./i18n";
 import {
   getActiveProtects,
@@ -524,7 +527,7 @@ export function buildOpponentBrief({
   );
 
   // Three bans with a reason, from the one plan that Plan, Draft and the stage sheet also read.
-  const { bans: planBans, leftOpen } = buildBanPlan({ ourTeam, oppTeam, ourLineup, oppLineup, model });
+  const { bans: planBans, leftOpen, notBanned } = buildBanPlan({ ourTeam, oppTeam, ourLineup, oppLineup, model });
   const lead = planBans[0];
   if (lead) {
     const poolEntry = (b: BanPlanEntry | undefined) =>
@@ -572,11 +575,16 @@ export function buildOpponentBrief({
       : leftOpen.ourPlayer
         ? `${leftOpen.ourPlayer} plays it too. Take it first, or ban it on 2nd Pick`
         : (leftOpen.evPp ?? 0) >= 0
-          ? `next in line, worth +${(leftOpen.evPp ?? 0).toFixed(1)}%`
-          : `banning it is worth ${(leftOpen.evPp ?? 0).toFixed(1)}% because their replacement is as strong`;
+          ? `next in line, ${evSizeLabel(leftOpen.evPp ?? 0)}`
+          : `banning it brings ${evSizeLabel(leftOpen.evPp ?? 0).replace(/^(small|medium|large)/, "a $1")} because their replacement is as strong`;
     const leftOpenNote = leftOpen
       ? ` Not in the plan: ${possessive(leftOpen.playerName)} ${leftOpen.champion} (${leftOpen.wins}W–${leftOpen.games - leftOpen.wins}L); ${leftOpenReason}.`
       : "";
+    const orderNote = targets.length > 1 ? " Order: Win% gain × how often the starter plays it; the first ban needs 5+ games when one has them." : "";
+    const notBannedNote =
+      notBanned.length > 0
+        ? ` Contested but not banned: ${notBanned.map((c) => `${c.champion} (${c.reason})`).join(", ")}.`
+        : "";
     const lowSample = isTargeted && lead.games < 8 ? " (Low sample)" : "";
     const eraNotes = [...new Set(targets.map((b) => b.playerName ?? ""))].map(crossEraTag).join("");
     const second = planBans[1];
@@ -587,7 +595,7 @@ export function buildOpponentBrief({
       kind: "ban",
       tag: "BAN",
       headline,
-      detail: `${intro}${planBans.map((b) => `${b.champion}: ${b.why}.`).join(" ")}${fallbackNote}${leftOpenNote}${eraNotes}${lowSample}`,
+      detail: `${intro}${planBans.map((b) => `${b.champion}: ${b.why}.`).join(" ")}${orderNote}${fallbackNote}${leftOpenNote}${notBannedNote}${eraNotes}${lowSample}`,
       champions: planBans.map((b) => b.champion),
       ...(fallbacks.length > 0 ? { fallbacks } : {}),
       evidence: {
@@ -785,16 +793,27 @@ export function buildOpponentBrief({
         ? ` Contested priority: ${possessive(oppTeam.team_name)} ${contestedPrimaryThreat.player_name} is also ${contestedPrimaryThreat.with_k ?? 0}W–${Math.max(0, (contestedPrimaryThreat.with_n ?? 0) - (contestedPrimaryThreat.with_k ?? 0))}L (${Math.round((contestedPrimaryThreat.with_wr ?? 0) * 100)}%) on ${contestedPrimaryThreat.champion} — ${
             ourTeam.has_2026 === false && oppTeam.has_2026 === false
               ? "claim on Blue (FP1) or ban on Red (R5)."
-              : "claim on 1st Pick (FP) or ban on 2nd Pick (SP)."
+              : "take it in our first rotation or ban it."
           }`
         : "";
 
     const topWrPct = Math.round(effectiveTopProtect.player_wr * 100);
+    // Game 1 has one opening champion on every screen. Protecting another pick must not read as a second opening.
+    const gameOne = resolveBo5GameSelection(bo5Plans?.[0] ?? { gameNumber: 1 });
+    const opening =
+      gameOne.ourIsFirstPick && oppTeam.has_2026 !== false
+        ? openingPickCall({ ourTeam, oppTeam, ourLineup, oppLineup, gameNumber: 1, model })
+        : null;
+    const timing = !opening
+      ? "Lock it in our first rotation if it is left open."
+      : opening.champion === effectiveTopProtect.champion
+        ? "It is also our Game 1 opening pick."
+        : `Game 1 opens with ${opening.champion}, so lock this one in our next rotation if it is still open.`;
     items.push({
       kind: "protect",
       tag: "PROTECT",
       headline: `Protect ${possessive(effectiveTopProtect.player_name)} ${effectiveTopProtect.champion} early`,
-      detail: `Across all opponents, teams target-ban ${effectiveTopProtect.champion} in ${ratePct}% of games (${effectiveTopProtect.banned_against_k} of ${effectiveTopProtect.games_n} games, +${excessPp}% above global meta; ${effectiveTopProtect.player_name} ${topWrPct}% WR). Take it on 1st Pick or lock it early if left open.${contestedNote}${secondNote}`,
+      detail: `Across all opponents, teams target-ban ${effectiveTopProtect.champion} in ${ratePct}% of games (${effectiveTopProtect.banned_against_k} of ${effectiveTopProtect.games_n} games, +${excessPp}% above global meta; ${effectiveTopProtect.player_name} ${topWrPct}% WR). ${timing}${contestedNote}${secondNote}`,
       champions: protectChamps,
       evidence: {
         k: effectiveTopProtect.banned_against_k,
@@ -1011,7 +1030,7 @@ export function buildOpponentBrief({
     const bluePct = (rofsSolution.terminalMatrix.blue_fp.ourWinProb * 100).toFixed(1);
     const redPct = (rofsSolution.terminalMatrix.red_fp.ourWinProb * 100).toFixed(1);
     const { advice } = rofsSolution;
-    const minimaxDirective = `${rec.choiceLabel}: map side carries ${possessive(ourTeam.team_name)} measured Win% edge (Blue ${bluePct}% vs Red ${redPct}%). ${advice.orderAction}. ${advice.pickOrderEvidence}.`;
+    const minimaxDirective = `${rec.choiceLabel}: map side carries ${possessive(ourTeam.team_name)} measured Win% edge (Blue ${bluePct}% vs Red ${redPct}%). ${advice.orderAction}. ${advice.handover ? `${advice.handover}. ` : ""}${advice.pickOrderEvidence}.`;
 
     const weakNote =
       weakestCell && weakestCell.games >= 5 && weakestCell.wr <= bestCell.wr - 0.04

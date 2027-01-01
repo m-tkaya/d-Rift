@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { EARLY_CLICK_SCRIPT } from "@/lib/early-clicks";
 import "./globals.css";
 
 const GOOGLE_FONTS_STYLESHEET =
@@ -39,7 +40,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_THEME_SCRIPT + EARLY_CLICK_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="preconnect"

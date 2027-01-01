@@ -325,7 +325,7 @@ export function PrintableStageSheet({
                     {rofsMinimax.recommended.choiceLabel} (
                     {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% Worst-Case Win%) —{" "}
                     {rofsMinimax.recommended.oppCounterLabel} →{" "}
-                    {rofsMinimax.recommended.resultingCellLabel}. {rofsMinimax.advice.orderAction}.
+                    {rofsMinimax.recommended.resultingCellLabel}. {rofsMinimax.advice.orderAction}.{rofsMinimax.advice.handover ? ` ${rofsMinimax.advice.handover}.` : ""}
                   </>
                 ) : fsAdvice ? (
                   <>

@@ -24,6 +24,8 @@ export interface SideOrderAdvice {
   orderAction: string;
   /** Draft's top opening call when we have 1st Pick, otherwise null. */
   secureChampion: string | null;
+  /** Who decides the other half after this selection. Filled by the selection solver, null before that. */
+  handover: string | null;
   /** Opponent selection habit as k/n, or an explicit "no history". */
   opponentHabit: string;
   /** League-wide pick-order evidence, read from the shipped data. */
@@ -80,6 +82,7 @@ export function buildSideOrderAdvice(params: {
   });
   const plan = `Game ${gameNumber} plan is ${ourMapSide === "blue" ? "Blue" : "Red"} + ${ourIsFirstPick ? "1st" : "2nd"} Pick`;
   const shared = {
+    handover: null,
     opponentHabit: opponentSelectionHabit(oppTeam),
     pickOrderEvidence: pickOrderEvidence(model, empirical2026),
   };

@@ -20,7 +20,8 @@ export interface DraftVerdict {
     level: StructuralRiskSide["level"];
     text: string;
   };
-  firstJob: { call: string; evidence: string };
+  /** "draft": the locked picks shaped the call. "habit": it is only what the opponent usually does. */
+  firstJob: { basis: "draft" | "habit"; call: string; evidence: string };
   /** Every other warning, one per side and topic. The biggest risk is never repeated here. */
   otherWarnings: VerdictWarning[];
 }
@@ -55,11 +56,13 @@ export function buildDraftVerdict(params: {
   structuralRisk: { ours: StructuralRiskSide; opp: StructuralRiskSide };
   mapPressure: CrossLaneMapPressureRead;
   earlyJungle: EarlyJungleRead;
+  /** Gank target read from the locked picks; null or missing while the jungle and lanes are open. */
+  draftGank?: { targetLane: "top" | "mid" | "bot"; status: string; detail: string } | null;
   era: MatchupEraTimers;
   oppName: string;
   oppMapSide?: MapSide;
 }): DraftVerdict {
-  const { winCondition, fiveAxis, structuralRisk, mapPressure, earlyJungle, era, oppName, oppMapSide } = params;
+  const { winCondition, fiveAxis, structuralRisk, mapPressure, earlyJungle, draftGank, era, oppName, oppMapSide } = params;
 
   const ourFlags = fiveAxis.redFlags.filter((f) => f.side === "our");
   const riskTopics = new Set<string>();
@@ -117,8 +120,9 @@ export function buildDraftVerdict(params: {
     },
     biggestRisk,
     firstJob: {
-      call: resolveWardCall(era, lane, null),
-      evidence: earlyJungle.gankSentence || "First gank: no tracked games",
+      basis: draftGank ? "draft" : "habit",
+      call: resolveWardCall(era, draftGank?.targetLane ?? lane, null),
+      evidence: [earlyJungle.gankSentence || "First gank: no tracked games", draftGank?.detail].filter(Boolean).join(". "),
     },
     otherWarnings,
   };

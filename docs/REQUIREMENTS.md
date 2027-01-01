@@ -60,7 +60,7 @@
   - **Cloud9 Self-Scout ("Protect Our Picks"):** Shows which of our active players' comfort/hot-form picks opponents target-ban most and recommends FP1/early protection vs. backup pivots.
   - **2D Summoner's Rift Early-Macro Schematic:** Architectural SVG map showing Jungle Start split, First Gank lane probabilities, Top/Mid/Bot `0–14m` Plate Strong-Side bars, Voidgrub/Dragon trade profile, and 24×24 early-kill pressure overlay. The brief and the live macro read print one identical jungle-start and first-gank sentence with raw `k/n`; side rates are pulled toward the overall rate (15-game prior) before any side call, and no lane call is made under `n = 15`. Teams without 2026 games are labelled `Season 15 · 2025 data`.
   - **Honest Per-Role Fearless Pool Matrix:** Active 5-player pools (with `🔥 Hot Form` badges, comfort game counts, and true per-role burnout projection across Bo3/Bo5 games). **Comfort = 3+ stage games, on every screen**; a losing pick stays in the count and shows its record. A player without data shows `—`, never `0`.
-  - **One Ban Plan:** Prep, Plan and Draft show the same three bans with the same reasons (target player, record, 2-ply value). A ban with negative value never leads without a stated reason. The imitation probability is a separate label (`Teams like us usually ban · X%`), not advice.
+  - **One Ban Plan:** Prep, Plan and Draft show the same three bans with the same reasons (target player, record, 2-ply value). A ban with negative value never leads without a stated reason. The first ban rests on at least 5 stage games whenever such a target is worth banning, and strong picks left out of the plan are named with the reason. The imitation probability is a separate label (`Teams like us usually ban · X%`), not advice.
   - **Readable at the desk:** all interface text and rendered SVG chart/map labels are at least `12px` (the printed stage sheet keeps print sizes) and reach `4.5:1` contrast on solid backgrounds in both themes. Headline Win% is a whole number with its 90% range; decimals live in the breakdown popover.
 - **FR-12 (Screen 2 — 2026 First-Selection & Bo5 Fearless Draft Cockpit):**
   - **Exact 20-Action 2026 Turn Engine:** Independent `Map Side (Blue/Red)` and `Pick Order (1st/2nd Pick)` controls; exact `FP/SP` turn order (`Ban1: FP-SP-FP-SP-FP-SP`, `Pick1: FP-SP-SP-FP-FP-SP`, `Ban2: SP-FP-SP-FP`, `Pick2: SP-FP-FP-SP`); cross-game Hard Fearless pick lockouts (bans do not carry over).
@@ -72,6 +72,8 @@
     4. *Top-3 Recommendations, Predicted Enemy Responses, Phase-2 Open-Role Pinch Radar & Champion Burn Value:* Actionable coach-English explanations backed by `k/n` evidence.
     5. *Mid–Jungle 2v2 Prio, Bot 2v2 Identity & Live Draft-Conditioned Macro Read:* Updates 8:00 Voidgrub / 5:00 Dragon lane priority and expected enemy jungle start/first gank as soon as key champions lock.
     6. *60-Second Between-Game Transition:* Marks game winner, locks 10 picks into the Fearless vault, runs the **First Selection Advisor** for Game `k+1`, and updates in-series tendencies.
+    - *Played games are the only truth:* picks, bans and score of finished games are read by the plan, the linter and the launch, and never overwritten by them.
+    - *A series survives its tab:* a new tab in the same browser offers to continue it, and two open tabs never overwrite each other.
     7. *One Draft Verdict at 20/20:* Three rows (Win Condition, Biggest Risk, First In-Game Job) labelled as a coach read, with Win% kept separate. Axes, synergy and every other warning sit under one `Details`; no other panel repeats them.
     8. *Stage Focus:* Shows only the turn bar (teams, turn, clock, Win%, Undo, SEVERE/HIGH `Structural Risk`), the #1 call or verdict, both rosters and the champion grid. Leaving Focus restores every open panel.
   - **Phone order:** call, grid, our roster, their roster, then the timeline. The lock button is on the first `390x844` screen; tools and enemy signals open from `Draft tools`.
@@ -90,7 +92,7 @@
 - **FR-14 (Screen 3 — Model & Backtest Lab):**
   - Displays transparent data hygiene pipeline (`745 series → 1,697 valid games → 1,684 full 20-action drafts`), 2026 First Selection empirical breakdown (`66.2% Red-Side FP in LCS 2026`, `53.83%` across 2026 holdout), and full 2026 walk-forward backtest tables (Top-1/3/5 Hit Rate, Log-Loss, Game 3–5 Fearless subset, 95% bootstrap CIs).
   - Headline accuracy appears once per number (`58.57%` Top-5, `83.4%` ban re-ranking). Corpus size, `40/40` parity, `MaxSymErr` and `B=24` stay one click away under `Statistical audit details` and in the Methodology drawer.
-  - **Your Call First** (off by default): in Match Replay the coach commits a ban or pick before the pro move is shown. The score puts `You (1 guess)`, `d-Rift #1 (1 guess)` and `d-Rift Top-5 (5 guesses)` side by side, so one guess is never compared only with five.
+  - **Your Call First** (on by default; Auto-Play asks before it ends the guesses): in Match Replay the coach commits a ban or pick before the pro move is shown. The score puts `You (1 guess)`, `d-Rift #1 (1 guess)` and `d-Rift Top-5 (5 guesses)` side by side, so one guess is never compared only with five.
 - **Rationale for the 2027-01-01 change to FR-11, FR-12 and FR-14 (user-approved, UI pass):**
   - The same number, warning or control appeared in several places, and at 20/20 two panels could disagree. One place now owns each.
   - Text went down to `7px` and some colours were near `3:1`, which is hard to read on stage.
@@ -104,6 +106,11 @@
   - **`SEVERE` comp risk (FR-08).** The Win% number is unchanged but steps back visually, and `Coach Rule: SEVERE` with `Win% ignores comp flaws` leads.
   - **Search and replay (FR-14).** An exact name beats a prefix, and a prefix beats a typo guess. Enter never changes the matchup on a guess.
   - No `COMP-*` item, model weight, data file, parity check or holdout metric changed.
+- **Rationale for the 2027-01-01 change to FR-11, FR-12 and FR-14 (V6 repair pass):**
+  - **Finished games (FR-12).** Refilling the plan between games used to replace the champions that were really played, so Draft could offer a burned champion.
+  - **Ban plan (FR-11).** A 2–1 record could lead the plan. Value is now shown as a size (`small`, `medium`, `large`), because the measured range of the draft effect includes zero.
+  - **Your Call First (FR-14).** The guess is the honest test of the model, so it opens first.
+  - No `COMP-*` item, model weight or holdout metric changed. `showcase_series.json` lost its GRID match ids and one unused item slot per player.
 
 ---
 

@@ -33,6 +33,8 @@ interface PracticeOptimizerViewProps {
   oppTeam: TeamDossier;
   rosterSeason: RosterSeason;
   scrimPrescription: ScrimPrescriptionReport;
+  /** false while a fast preview is on screen and the full simulation still runs. */
+  prescriptionFinal?: boolean;
   monteCarloErosion: Bo5PoolErosionReport;
   seriesBlueprint: SeriesFullBlueprintReport;
   practiceAdditions: PracticePoolAddition[];
@@ -66,6 +68,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
   oppTeam,
   rosterSeason,
   scrimPrescription,
+  prescriptionFinal = true,
   monteCarloErosion,
   seriesBlueprint,
   practiceAdditions,
@@ -107,10 +110,9 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
               <span className="text-[#94A3B8]">{isBo3 ? "G3" : "G4–5"} Off-Comfort Risk:</span>
               <span className="text-[#CBD5E1]">{scrimPrescription.baselineTeamG45RiskPct.toFixed(1)}%</span>
               <span className="text-[#64748B]">→</span>
-              <strong className="text-[#34D399]">{scrimPrescription.projectedTeamG45RiskPct.toFixed(1)}%</strong>
+              <strong className="text-[#34D399]">{prescriptionFinal ? `${scrimPrescription.projectedTeamG45RiskPct.toFixed(1)}%` : "…"}</strong>
               <span className="rounded bg-[#10B981]/25 px-1.5 py-0.5 font-bold text-[#6EE7B7]">
-                −{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}
-                <Pp />
+                {prescriptionFinal ? <>−{scrimPrescription.totalTeamRiskReductionPp.toFixed(1)}<Pp /></> : "Calculating"}
               </span>
             </div>
 
@@ -129,6 +131,8 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
             <button
               type="button"
               data-testid="copy-scrim-plan-btn"
+              disabled={!prescriptionFinal}
+              title={prescriptionFinal ? undefined : "The full simulation is still running"}
               onClick={async () => {
                 const md = formatScrimPrescriptionMarkdown({
                   ourTeamName: ourTeam.team_name,
@@ -153,7 +157,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                   toast.error("Clipboard blocked by browser — copy from Export CSV instead.");
                 }
               }}
-              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-3 py-1.5 text-[12px] font-semibold text-[#BAE6FD] hover:bg-[#38BDF8]/22 hover:text-white cursor-pointer"
+              className="tactical-btn inline-flex items-center gap-1.5 rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-3 py-1.5 text-[12px] font-semibold text-[#BAE6FD] hover:bg-[#38BDF8]/22 hover:text-white cursor-pointer disabled:cursor-wait disabled:opacity-60"
             >
               {copiedScrimPlan ? (
                 <Check className="h-3.5 w-3.5 text-[#34D399]" />

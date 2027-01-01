@@ -544,7 +544,8 @@ export const ChampionGrid = memo(function ChampionGrid({
           </>
         ) : (
           <div className="flex w-full items-center justify-between gap-2 text-[#64748B]">
-            <span>{t(locale, "hover_intel_hint")}</span>
+            <span className="[@media(hover:none)]:hidden">{t(locale, "hover_intel_hint")}</span>
+            <span className="hidden [@media(hover:none)]:inline">Tap a champion to see it in this draft</span>
             <span className="hidden sm:inline-flex shrink-0 items-center gap-1 font-mono text-[12px] text-[#64748B]">
               <kbd className="rounded bg-white border border-[#D8DCE6] px-1 py-px">/</kbd>
               <span>Search</span>

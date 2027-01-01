@@ -66,7 +66,7 @@ export const DraftVerdictCard = memo(function DraftVerdictCard({
         },
         {
           id: "first-job",
-          label: "First In-Game Job",
+          label: verdict.firstJob.basis === "draft" ? "First In-Game Job" : "Opponent Habit: First Gank",
           main: verdict.firstJob.call,
           sub: `${oppLabel} — ${verdict.firstJob.evidence}`,
           tone: "text-white",

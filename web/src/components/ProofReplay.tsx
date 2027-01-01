@@ -98,7 +98,7 @@ function YourCallPicker({
             className="tactical-btn flex min-h-[36px] items-center gap-2 rounded-lg border border-white/[0.08] bg-black/35 px-2 py-1 text-left text-[12px] font-medium text-[#E2E8F0] hover:border-white/40 cursor-pointer"
           >
             <ChampAvatar name={champion} ddKey={model.champions[champion]?.dd_key} size="xs" />
-            <span className="truncate">{champion}</span>
+            <span className="leading-tight">{champion}</span>
           </button>
         ))}
         {matches.length === 0 && (
@@ -111,7 +111,7 @@ function YourCallPicker({
 
 /**
  * Turn-by-turn replay of a real 2026 pro draft against the causal d-Rift trace.
- * "Your Call First" (off by default) hides the answer until the coach has made a guess.
+ * "Your Call First" (on by default) hides the answer until the coach has made a guess.
  */
 export function ProofReplay({
   model,
@@ -134,7 +134,8 @@ export function ProofReplay({
   const [playing, setPlaying] = useState(false);
   const [turnIndex, setTurnIndex] = useState(0); // 0..19 (active turn displayed; revealed = 0..turnIndex)
   const [loadingTeams, setLoadingTeams] = useState(false);
-  const [yourCall, setYourCall] = useState(false);
+  const [yourCall, setYourCall] = useState(true);
+  const [askBeforePlay, setAskBeforePlay] = useState(false);
   const [answers, setAnswers] = useState<YourCallAnswers>({});
 
   const selectedSeries = showcaseSeries[seriesIdx] ?? showcaseSeries[0];
@@ -211,6 +212,7 @@ export function ProofReplay({
     setPlaying(false);
     setTurnIndex(0);
     setAnswers({});
+    setAskBeforePlay(false);
   }, [seriesIdx, gameIdx]);
 
   // In "Your Call First" the replay never moves past a turn the coach has not answered or skipped.
@@ -306,7 +308,12 @@ export function ProofReplay({
 
   const handleTogglePlay = () => {
     if (!auditResult) return;
-    // Autoplay shows every answer, so it always leaves the guessing mode.
+    // Autoplay shows every answer, so it leaves the guessing mode only after the coach agrees.
+    if (yourCall && !askBeforePlay) {
+      setAskBeforePlay(true);
+      return;
+    }
+    setAskBeforePlay(false);
     setYourCall(false);
     const maxTurn = Math.max(0, auditResult.turns.length - 1);
     if (!playing && turnIndex >= maxTurn) {
@@ -321,6 +328,7 @@ export function ProofReplay({
     setPlaying(false);
     setTurnIndex(0);
     setAnswers({});
+    setAskBeforePlay(false);
     setYourCall((on) => !on);
   };
 
@@ -562,6 +570,33 @@ export function ProofReplay({
           </div>
         )}
       </div>
+
+      {askBeforePlay && (
+        <div
+          role="alert"
+          data-testid="autoplay-confirm"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-white/[0.05] px-3.5 py-2 text-[12.5px] text-[#E2E8F0]"
+        >
+          <span>Auto-Play shows every answer and ends your guesses for this game.</span>
+          <span className="flex gap-2">
+            <button
+              type="button"
+              data-testid="autoplay-show-answers"
+              onClick={handleTogglePlay}
+              className="tactical-btn min-h-[28px] rounded-lg bg-white px-3 text-[12px] font-bold text-[#05070B] cursor-pointer"
+            >
+              Show answers
+            </button>
+            <button
+              type="button"
+              onClick={() => setAskBeforePlay(false)}
+              className="tactical-btn min-h-[28px] rounded-lg border border-white/[0.2] px-3 text-[12px] font-semibold text-[#E2E8F0] cursor-pointer"
+            >
+              Keep guessing
+            </button>
+          </span>
+        </div>
+      )}
 
       {/* Historical Match Roster Strip (Exact 5-player roster from that GRID match date) */}
       {auditResult && auditResult.historicalRosterLabel && selectedSeries && (

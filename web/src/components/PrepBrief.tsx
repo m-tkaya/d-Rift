@@ -71,6 +71,26 @@ import type {
   TeamsIndexBundle,
 } from "@/lib/types";
 
+/** The call and its first reason stay in view; the rest of the evidence opens on a click. */
+function BriefDetail({ text }: { text: string }) {
+  const cut = text.search(/(?<!\bDr)\.\s+(?=[A-Z])/);
+  const lead = cut > 0 ? text.slice(0, cut + 1) : text;
+  const rest = cut > 0 ? text.slice(cut + 1).trim() : "";
+  return (
+    <div className="mt-0.5 text-[12px] text-[#475467] leading-[1.38]">
+      <p className="m-0">{lead}</p>
+      {rest && (
+        <details data-testid="brief-detail">
+          <summary className="inline-block min-h-[24px] cursor-pointer pt-0.5 font-semibold text-[#0369A1]">
+            All reasons and data
+          </summary>
+          <p className="m-0">{rest}</p>
+        </details>
+      )}
+    </div>
+  );
+}
+
 interface PrepBriefProps {
   teamsIndex: TeamsIndexBundle;
   ourTeam: TeamDossier;
@@ -592,8 +612,8 @@ export function PrepBrief({
                 type="button"
                 data-tour="prep-print"
                 onClick={onPrintStageSheet}
-                aria-label={t(locale, "whiteboard_btn")}
-                title={t(locale, "whiteboard_btn")}
+                aria-label="Stage Sheet"
+                title="Stage Sheet"
                 className="scroll-mt-24 tactical-btn inline-flex items-center gap-1 rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-2.5 py-1.5 text-[12px] font-semibold text-[#344054] hover:border-[#CBD5E1] hover:text-[#0B0F17] cursor-pointer"
               >
                 <Printer className="h-3.5 w-3.5 text-[#475569]" />
@@ -796,9 +816,7 @@ export function PrepBrief({
                         <h3 className="text-[13px] font-bold text-[#0B0F17] leading-snug">
                           {item.headline}
                         </h3>
-                        <p className="mt-0.5 text-[12px] text-[#475467] leading-[1.38]">
-                          {item.detail}
-                        </p>
+                        <BriefDetail text={item.detail} />
                       </div>
                     </div>
 

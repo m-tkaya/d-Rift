@@ -2,6 +2,7 @@ import { presenceLabel } from "../meta-window";
 import { getActiveProtects, isPlanPick } from "../player-data";
 import type { DraftModelBundle, PlayerProfile, Role, TeamDossier } from "../types";
 import { enrichSuggestionsWithTwoPlyExpectimax, recommendSlotActions, type ActionSuggestion } from "./scorer";
+import { evSizeLabel } from "./ev-size";
 import { build20TurnSchedule, ROLES } from "./turn-rules";
 
 const PLAN_SIZE = 3;
@@ -9,6 +10,9 @@ const BACKUPS = 3;
 const META_SEEDS = 6;
 const MAX_META_SEEDS = 24;
 const MAX_TARGETS = 8;
+/** A named target leads the plan only with this many stage games behind it. */
+const MIN_LEAD_GAMES = 5;
+const MAX_NOT_BANNED = 4;
 
 export interface BanPlanEntry {
   champion: string;
@@ -42,6 +46,8 @@ export interface BanPlan {
     ourPlayer: string | null;
     evPp: number | null;
   } | null;
+  /** The most contested champions of the patch that the plan does not ban, each with the reason. */
+  notBanned: Array<{ champion: string; reason: string }>;
 }
 
 export interface BanPlanParams {
@@ -68,8 +74,6 @@ function ownPicksToKeep(team: TeamDossier, lineup: Record<Role, PlayerProfile>):
   }
   return keep;
 }
-
-const signed = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(1)}%`;
 
 function computeBanPlan(params: BanPlanParams, burned: Set<string>): BanPlan {
   const { ourTeam, oppTeam, gameNumber = 1, model } = params;
@@ -172,8 +176,8 @@ function computeBanPlan(params: BanPlanParams, burned: Set<string>): BanPlan {
       const record = `${s.wins}W–${s.games - s.wins}L`;
       const why =
         s.source === "target"
-          ? `${s.playerName} is ${record} on it; banning it is worth ${signed(evPp)} after their best replacement`
-          : `Patch priority (${presence}), not a player target; worth ${signed(evPp)} after their best replacement`;
+          ? `${s.playerName} is ${record} on it, ${Math.round(s.weight * 100)}% of their games; ${evSizeLabel(evPp)} after their best replacement`
+          : `Patch priority (${presence}), not a player target; ${evSizeLabel(evPp)} after their best replacement`;
       const { weight, ...rest } = s;
       return { entry: { ...rest, evPp, why, suggestion: { ...priced, reason: why } }, weight };
     });
@@ -187,6 +191,8 @@ function computeBanPlan(params: BanPlanParams, burned: Set<string>): BanPlan {
   const byTarget = entries
     .filter((e) => e.entry.source === "target" && e.entry.evPp >= 0)
     .sort((a, b) => b.entry.evPp * b.weight - a.entry.evPp * a.weight || b.entry.wins - a.entry.wins);
+  const leadIdx = byTarget.findIndex((e) => e.entry.games >= MIN_LEAD_GAMES);
+  if (leadIdx > 0) byTarget.unshift(...byTarget.splice(leadIdx, 1));
   const byMeta = entries.filter((e) => e.entry.source === "meta" && e.entry.evPp >= 0);
   const negative = entries
     .filter((e) => e.entry.evPp < 0)
@@ -232,7 +238,25 @@ function computeBanPlan(params: BanPlanParams, burned: Set<string>): BanPlan {
     )
       .filter((t) => t.ourPlayer !== null || t.evPp !== null)
       .sort((x, y) => y.wins - x.wins || x.games - y.games)[0] ?? null;
+  const notBanned = Object.values(model.champions)
+    .filter((c) => c.patch_presence >= 0.25 && !planned.has(c.name) && !burned.has(c.name) && c.name !== leftOpen?.champion)
+    .sort((a, b) => b.patch_presence - a.patch_presence || a.name.localeCompare(b.name))
+    .slice(0, MAX_NOT_BANNED)
+    .map((c) => {
+      const theirs = ROLES.flatMap((r) => oppLineup[r]?.pool.filter((p) => p.champion === c.name && p.games > 0) ?? []).sort(
+        (a, b) => b.games - a.games
+      )[0];
+      const reason = keep.has(c.name)
+        ? "ours to play"
+        : !theirs
+          ? "no starter of theirs has played it"
+          : theirs.games < 3 || theirs.raw_wr < 0.5
+            ? `their record is ${theirs.wins}W–${theirs.games - theirs.wins}L`
+            : "worth less than the bans above";
+      return { champion: c.name, reason };
+    });
   return {
+    notBanned,
     bans: ordered.slice(0, PLAN_SIZE),
     backups: ordered.slice(PLAN_SIZE, PLAN_SIZE + BACKUPS),
     ranked: ordered,

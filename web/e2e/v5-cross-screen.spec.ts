@@ -99,7 +99,6 @@ test.describe("V5 cross-screen regressions", () => {
 
   test("Your Call First locks Vi for 'Vi', not Anivia", async ({ strictPage: page }) => {
     await gotoWorkspace(page, "proof");
-    await page.getByTestId("your-call-toggle").click();
     await page.locator("#your-call-search").fill("Vi");
     await expect(page.getByTestId("your-call-option").first()).toHaveAccessibleName(/^Vi\b/);
     await page.locator("#your-call-search").press("Enter");
