@@ -27,7 +27,7 @@
 | Display / Broadcast | **Archivo** (600–900) | `--font-broadcast` | Wordmark, team matchups, champion calls, KPI figures |
 | Tabular Data | **Schibsted Grotesk** (`tnum`, unslashed zeroes) | `--font-mono` | Win rates, game counts, CI ranges, turn slots, keyboard hints (`font-variant-numeric: tabular-nums`) |
 
-**Size floor:** `12px` for all interface text, modals and drawers included; `11px` inside charts and the map. The only exception is `PrintableStageSheet`, which has to fit one printed page. `web/src/lib/font-floor.test.ts` guards it.
+**Size floor:** `12px` for all interface text, modals, drawers, and rendered SVG chart/map labels. The only exception is `PrintableStageSheet`, which has to fit one printed page. `web/src/lib/font-floor.test.ts` and `web/e2e/readability.spec.ts` guard it.
 
 ## Color Tokens
 
