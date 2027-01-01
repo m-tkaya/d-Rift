@@ -1,3 +1,5 @@
+import { presenceLabel } from "../meta-window";
+import { getActiveProtects, isPlanPick } from "../player-data";
 import type { DraftModelBundle, PlayerProfile, Role, TeamDossier } from "../types";
 import { enrichSuggestionsWithTwoPlyExpectimax, recommendSlotActions, type ActionSuggestion } from "./scorer";
 import { build20TurnSchedule, ROLES } from "./turn-rules";
@@ -53,13 +55,10 @@ export interface BanPlanParams {
 }
 
 function ownPicksToKeep(team: TeamDossier, lineup: Record<Role, PlayerProfile>): Set<string> {
-  const names = new Set(ROLES.map((r) => lineup[r]?.player_name).filter(Boolean));
-  const keep = new Set(
-    (team.protect_our_picks ?? []).filter((p) => names.has(p.player_name)).map((p) => p.champion)
-  );
+  const keep = new Set(getActiveProtects(team, lineup).map((p) => p.champion));
   for (const r of ROLES) {
     for (const p of lineup[r]?.pool ?? []) {
-      if ((p.games >= 3 && p.raw_wr >= 0.5) || (p.games >= 6 && p.raw_wr >= 0.4)) keep.add(p.champion);
+      if (isPlanPick(p) || (p.games >= 6 && p.raw_wr >= 0.4)) keep.add(p.champion);
     }
   }
   if (keep.size === 0) {
@@ -169,12 +168,12 @@ function computeBanPlan(params: BanPlanParams, burned: Set<string>): BanPlan {
     return seeds.map((s, i) => {
       const priced = valued[i];
       const evPp = priced.twoPly?.expectedDeltaPp ?? 0;
-      const presence = Math.round((model.champions[s.champion]?.patch_presence ?? 0) * 100);
+      const presence = presenceLabel(model.champions[s.champion]?.patch_presence ?? 0, [ourTeam, oppTeam]);
       const record = `${s.wins}W–${s.games - s.wins}L`;
       const why =
         s.source === "target"
           ? `${s.playerName} is ${record} on it; banning it is worth ${signed(evPp)} after their best replacement`
-          : `Patch priority (${presence}% presence), not a player target; worth ${signed(evPp)} after their best replacement`;
+          : `Patch priority (${presence}), not a player target; worth ${signed(evPp)} after their best replacement`;
       const { weight, ...rest } = s;
       return { entry: { ...rest, evPp, why, suggestion: { ...priced, reason: why } }, weight };
     });

@@ -1,3 +1,4 @@
+import { presenceLabel } from "../meta-window";
 import {
 BALL_DELIVERY_PARTNERS,
 ENGAGE_TANK_SUPS,
@@ -13,7 +14,13 @@ PASSIVE_ENCHANTERS,
 PEEL_WARDEN_SUPS
 } from "../comp-synergy";
 import { possessive,roleLabel } from "../i18n";
-import { isComfortPoolEntry } from "../player-data";
+import {
+  getActiveProtects,
+  isPlanPick,
+  isPlanReadyEntry,
+  poolRecordLabel,
+  toPlanWeight,
+} from "../player-data";
 import type {
 ChampionModelEntry,
 CompactTreeNode,
@@ -45,7 +52,8 @@ export type RosterFitStatus =
   | "proven_comfort"
   | "low_wr_comfort"
   | "off_meta_comfort"
-  | "meta_reach";
+  | "meta_reach"
+  | "coach_ready";
 
 export interface TwoPlyExpectimaxMetrics {
   /** Expected win-probability delta (pp) across opponent's Top-3 V4.2 replies. */
@@ -138,7 +146,7 @@ export function evalRoleScopedRosterFit(params: {
     const rp = roleProbs[r] ?? 0;
     const op = openRoleProbs[r] ?? 0;
     const pl = lineup?.[r];
-    const pe = pl?.pool.find((p) => p.champion === champion);
+    const pe = toPlanWeight(pl?.pool.find((p) => p.champion === champion));
     const games = pe?.games ?? 0;
     // Never skip a starter's proven 2+g pocket pick in an open role when global role_prob < 4%!
     const effRp = games >= 2 ? Math.max(rp, 0.25) : rp;
@@ -149,8 +157,9 @@ export function evalRoleScopedRosterFit(params: {
     const rawWr = pe?.raw_wr ?? 0.5;
     const ebWr = pe?.eb_wr ?? 0.5;
     const gd14 = pe?.avg_gd14 ?? null;
-    const liveAff =
-      pl.affinity_live?.[champion] ?? (games > 0 ? Math.min(0.42, games / 18) : 0);
+    const poolAff = games > 0 ? Math.min(0.42, games / 18) : 0;
+    const recordedAff = pl.affinity_live?.[champion] ?? poolAff;
+    const liveAff = pe?.coachReady ? Math.max(recordedAff, poolAff) : recordedAff;
     const hotVal = pl.hot_live?.[champion] ?? (pe?.hot_streak ? 0.55 : 0);
     if (pe?.hot_streak || hotVal >= 0.35) anyOpenHot = true;
 
@@ -197,11 +206,13 @@ export function evalRoleScopedRosterFit(params: {
   const ebWr = targetPe?.eb_wr ?? 0.5;
   const gd14 = targetPe?.avg_gd14 ?? null;
   const player = targetPl?.player_name ?? null;
-  const isMetaReach = games === 0;
+  const isMetaReach = games === 0 && !targetPe?.coachReady;
 
   let badge: RoleScopedRosterEval["badge"];
   if (player) {
-    if (games >= 3 && rawWr < 0.45) {
+    if (targetPe?.coachReady && games < 3) {
+      badge = { status: "coach_ready", label: `${player} ${poolRecordLabel(targetPe)}` };
+    } else if (games >= 3 && rawWr < 0.45) {
       badge = {
         status: "low_wr_comfort",
         label: `${player} ${games} ${games === 1 ? "game" : "games"} · ${Math.round(rawWr * 100)}% WR (Low WR)`,
@@ -768,7 +779,7 @@ export function recommendSlotActions(params: {
 
       if (reasons.length === 0) {
         reasons.push(
-          `${Math.round(cm.patch_presence * 100)}% Tier-1 patch presence for ${targetRole.toUpperCase()}`
+          `${presenceLabel(cm.patch_presence, [actingTeam, oppTeam], "Tier-1 patch presence")} for ${targetRole.toUpperCase()}`
         );
       }
 
@@ -911,17 +922,12 @@ export function recommendSlotActions(params: {
       // Never claim a champion is "safe to ban" if our active starter plays it >=3g with >=50% WR
       // or if it is one of our active starters' target-ban protected picks.
       const actRoster = actingLineup ?? actingTeam?.active_lineup;
-      const actStarterNames = new Set(
-        actRoster ? Object.values(actRoster).map((p) => p.player_name) : []
-      );
       const isOurProvenComfort = actRoster
         ? Object.values(actRoster).some((pl) =>
-            (pl?.pool ?? []).some((p) => p.champion === cn && p.games >= 3 && p.raw_wr >= 0.5)
+            (pl?.pool ?? []).some((p) => p.champion === cn && isPlanPick(p, 3, 0.5))
           )
         : false;
-      const isOurProtectedPick = (actingTeam?.protect_our_picks ?? []).some(
-        (p) => p.champion === cn && actStarterNames.has(p.player_name)
-      );
+      const isOurProtectedPick = getActiveProtects(actingTeam, actRoster).some((p) => p.champion === cn);
       const safeToBan =
         !isOurProvenComfort &&
         !isOurProtectedPick &&
@@ -1163,7 +1169,7 @@ export function recommendSlotActions(params: {
 
         const oppPl = (oppLineup ?? oppTeam?.active_lineup)?.[targetOppRole];
         if (oppPl && oppOpen[targetOppRole] >= 0.55) {
-          const remComfort = oppPl.pool.filter((p) => p.games >= 3 && !unavailable.has(p.champion)).length;
+          const remComfort = oppPl.pool.filter((p) => isPlanReadyEntry(p) && !unavailable.has(p.champion)).length;
           if (remComfort <= 3 && oppOwner && oppOwner.games >= 2) {
             tags.push(`Pinches ${oppPl.player_name} (${remComfort} left)`);
           }
@@ -1194,7 +1200,7 @@ export function recommendSlotActions(params: {
       }
       if (reasons.length === 0) {
         reasons.push(
-          `High Tier-1 patch priority (${Math.round(cm.patch_presence * 100)}% presence, ${Math.round(cm.patch_ban_rate * 100)}% ban)`
+          `High Tier-1 patch priority (${presenceLabel(cm.patch_presence, [actingTeam, oppTeam])}, ${Math.round(cm.patch_ban_rate * 100)}% ban)`
         );
         tags.push("Patch OP");
       }
@@ -1477,14 +1483,14 @@ export function enrichSuggestionsWithTwoPlyExpectimax<T extends ActionSuggestion
       if (gameNumber <= maxEarlySaveGame) {
         const starter = ourLineup[cand.role];
         const isStarterComfort = Boolean(
-          starter?.pool?.some((p) => p.champion === cand.champion && p.games >= 3 && p.raw_wr >= 0.45)
+          starter?.pool?.some((p) => p.champion === cand.champion && isPlanPick(p, 3, 0.45))
         );
         if (starter && isStarterComfort) {
           const burnedAfterPick = new Set<string>(burnedFearless);
           for (const ch of ourPicksAfter) burnedAfterPick.add(ch);
           for (const ch of oppPicks) burnedAfterPick.add(ch);
           const remAfter = starter.pool.filter(
-            (p) => isComfortPoolEntry(p) && !burnedAfterPick.has(p.champion)
+            (p) => isPlanReadyEntry(p) && !burnedAfterPick.has(p.champion)
           ).length;
           fearlessRemainingComfort = remAfter;
           if (remAfter <= 2) {
@@ -1658,7 +1664,7 @@ export function applyCoachBanDisplayGuard(params: {
 
   if (!skipOwnPoolProtect) {
     // 1. Protect Our Picks (matches Prep Brief "PROTECT" item, scoped to STILL-OPEN roles in Phase 2 & >=50% WR!)
-    for (const p of ourTeam.protect_our_picks) {
+    for (const p of getActiveProtects(ourTeam, ourLineup)) {
       if (!openStarterNames.has(p.player_name)) continue;
       if (p.player_wr < 0.5) continue;
       const pct = Math.round(p.ban_against_rate * 100);
@@ -1677,8 +1683,8 @@ export function applyCoachBanDisplayGuard(params: {
       if (ourLockedRoles.has(roleKey)) continue;
       const oppRoleStarter = effectiveOppForGuard?.[roleKey];
       for (const entry of pl?.pool ?? []) {
-        const isProven = entry.games >= 3 && entry.raw_wr >= 0.5;
-        const isHighVolumeStaple = entry.games >= 6 && entry.raw_wr >= 0.4;
+        const isProven = isPlanPick(entry, 3, 0.5);
+        const isHighVolumeStaple = isPlanPick(entry, 6, 0.4);
         if ((isProven || isHighVolumeStaple) && !ownWarningByChamp.has(entry.champion)) {
           const oppSameHit = oppRoleStarter?.pool?.find((p) => p.champion === entry.champion);
           const oppOverwhelmingEdge = Boolean(
@@ -1692,7 +1698,9 @@ export function applyCoachBanDisplayGuard(params: {
           const wrPct = Math.round(entry.raw_wr * 100);
           ownWarningByChamp.set(
             entry.champion,
-            `⚠ Own comfort — protect: ${pl.player_name} ${entry.games} ${entry.games === 1 ? "game" : "games"} ${wrPct}%`
+            entry.coachReady && entry.games < 3
+              ? `⚠ Coach pick — protect: ${pl.player_name} ${poolRecordLabel(entry)}`
+              : `⚠ Own comfort — protect: ${pl.player_name} ${entry.games} ${entry.games === 1 ? "game" : "games"} ${wrPct}%`
           );
         }
       }
@@ -1801,7 +1809,7 @@ export function applyCoachBanDisplayGuard(params: {
       if (oppOpenRoleProbs && (oppOpenRoleProbs[r] ?? 0) < 0.45) continue;
       const oppPl = effectiveOppForFearless[r];
       if (!oppPl) continue;
-      const totalProven = oppPl.pool.filter((p) => p.games >= 3 && p.raw_wr >= 0.5);
+      const totalProven = oppPl.pool.filter((p) => isPlanPick(p, 3, 0.5));
       if (totalProven.length < 2) continue;
       const remProven = totalProven.filter(
         (p) =>
@@ -1812,7 +1820,7 @@ export function applyCoachBanDisplayGuard(params: {
       if (remProven.length < 1 || remProven.length > 3) continue;
 
       const remPlayableCount = oppPl.pool.filter(
-        (p) => p.games >= 2 && p.raw_wr >= 0.45 && !blockedFearless.has(p.champion)
+        (p) => isPlanPick(p, 2, 0.45) && !blockedFearless.has(p.champion)
       ).length;
       const candidates = remProven
         .filter((p) => !ownWarningByChamp.has(p.champion))
@@ -1836,7 +1844,7 @@ export function applyCoachBanDisplayGuard(params: {
         r,
         delta,
         "Fearless Pinch",
-        `Fearless Pinch: cuts ${possessive(oppPl.player_name)} ${countLabel} ${roleLabel(r, locale)} pick (${best.wins}W–${best.games - best.wins}L, ${wrPct}%) — forces ${fallbackText}.`
+        `Fearless Pinch: cuts ${possessive(oppPl.player_name)} ${countLabel} ${roleLabel(r, locale)} pick (${best.coachReady ? poolRecordLabel(best) : `${best.wins}W–${best.games - best.wins}L, ${wrPct}%`}) — forces ${fallbackText}.`
       );
     }
 
@@ -1882,7 +1890,7 @@ export function applyCoachBanDisplayGuard(params: {
           const ourPl = ourLineup[r];
           if (!ourPl) return false;
           const remOurs = ourPl.pool.filter(
-            (p) => p.games >= 3 && p.raw_wr >= 0.5 && !blockedFearless.has(p.champion)
+            (p) => isPlanPick(p, 3, 0.5) && !blockedFearless.has(p.champion)
           ).length;
           return remOurs > 0 && remOurs <= 2;
         });
@@ -2395,11 +2403,11 @@ export function applyCoachBanDisplayGuard(params: {
     if (isMandatoryPatchOp(cm) || (cm.patch_ban_rate ?? 0) >= 0.18) {
       const ourHabit = oppP1HabitsForDisplay[rec.champion] ?? 0;
       const banPct = Math.round((cm.patch_ban_rate ?? 0) * 100);
-      const presPct = Math.round((cm.patch_presence ?? 0) * 100);
+      const presence = presenceLabel(cm.patch_presence ?? 0, [ourTeam, oppTeam], "Tier-1 presence");
       const honestReason =
         ourHabit >= 0.12
-          ? `${ourTeam.team_name} ${Math.round(ourHabit * 100)}% P1 ban habit · ${banPct}% patch ban (${presPct}% Tier-1 presence)`
-          : `${banPct}% patch ban · ${presPct}% Tier-1 presence (mandatory meta priority)`;
+          ? `${ourTeam.team_name} ${Math.round(ourHabit * 100)}% P1 ban habit · ${banPct}% patch ban (${presence})`
+          : `${banPct}% patch ban · ${presence} (mandatory meta priority)`;
       return { ...rec, reason: honestReason };
     }
     return rec;
@@ -2489,7 +2497,7 @@ export function applyCoachBanDisplayGuard(params: {
       if (prio < 0.6) continue;
       const reason = oppWinHit
         ? `${oppWinHit.pl!.player_name} ${oppWinHit.pe!.wins}W–${oppWinHit.pe!.games - oppWinHit.pe!.wins}L (${Math.round(oppWinHit.pe!.raw_wr * 100)}% WR) · ${Math.round((cm.patch_ban_rate ?? 0) * 100)}% patch ban`
-        : `${Math.round((cm.patch_ban_rate ?? 0) * 100)}% patch ban · ${Math.round((cm.patch_presence ?? 0) * 100)}% Tier-1 presence`;
+        : `${Math.round((cm.patch_ban_rate ?? 0) * 100)}% patch ban · ${presenceLabel(cm.patch_presence ?? 0, [ourTeam, oppTeam], "Tier-1 presence")}`;
       backfillCands.push({ champ: cm.name, role: oppWinHit?.r ?? bestRole, prio, reason });
     }
     backfillCands.sort((a, b) => b.prio - a.prio);
@@ -3007,10 +3015,10 @@ export function chooseContextualAiMove(params: {
     if (openRoles.length > 0) {
       scenarioTargetRole = openRoles.sort((a, b) => {
         const aSurv = (userLineup[a]?.pool ?? []).filter(
-          (p) => p.games >= 3 && !unavailable.has(p.champion)
+          (p) => isPlanReadyEntry(p) && !unavailable.has(p.champion)
         ).length;
         const bSurv = (userLineup[b]?.pool ?? []).filter(
-          (p) => p.games >= 3 && !unavailable.has(p.champion)
+          (p) => isPlanReadyEntry(p) && !unavailable.has(p.champion)
         ).length;
         return aSurv - bSurv;
       })[0];
@@ -3034,7 +3042,7 @@ export function chooseContextualAiMove(params: {
   for (const r of ROLES) {
     if (userOpen[r] < 0.45) continue;
     const pl = userLineup[r];
-    const openComfort = (pl?.pool ?? []).filter((p) => p.games >= 3 && !unavailable.has(p.champion)).length;
+    const openComfort = (pl?.pool ?? []).filter((p) => isPlanReadyEntry(p) && !unavailable.has(p.champion)).length;
     let openMeta = 0;
     for (let i = 0; i < allChamps.length; i++) {
       const c = allChamps[i];
@@ -3219,10 +3227,9 @@ export function chooseContextualAiMove(params: {
     const aiActsNextPick = slot.seq === 5 || slot.seq === 6 || slot.seq === 15 || slot.seq === 16;
 
     // Precompute AI's own open-role proven/top-comfort & protected champions to prevent self-bans!
-    const aiStarterNames = new Set(Object.values(aiLineup).map((p) => p?.player_name).filter(Boolean));
     const aiProtectedOpen = new Set<string>(
-      (aiTeam.protect_our_picks ?? [])
-        .filter((p) => aiStarterNames.has(p.player_name) && (aiOpen[p.role] ?? 0) >= 0.4)
+      getActiveProtects(aiTeam, aiLineup)
+        .filter((p) => (aiOpen[p.role] ?? 0) >= 0.4)
         .map((p) => p.champion)
     );
     const aiTopComfortOpen = new Set<string>();
@@ -3230,11 +3237,11 @@ export function chooseContextualAiMove(params: {
     for (const r of ROLES) {
       if ((aiOpen[r] ?? 0) < 0.4) continue;
       const goodPool = (aiLineup[r]?.pool ?? []).filter(
-        (p) => p.games >= 2 && p.raw_wr >= 0.45 && !unavailable.has(p.champion)
+        (p) => isPlanPick(p, 2, 0.45) && !unavailable.has(p.champion)
       );
       goodPool.slice(0, 3).forEach((p) => aiTopComfortOpen.add(p.champion));
       for (const p of aiLineup[r]?.pool ?? []) {
-        if ((p.games >= 3 && p.raw_wr >= 0.48) || (p.games >= 2 && p.hot_streak && p.raw_wr >= 0.5)) {
+        if ((isPlanPick(p, 3, 0.48)) || (p.games >= 2 && p.hot_streak && p.raw_wr >= 0.5)) {
           aiProvenComfortOpen.add(p.champion);
         }
       }
@@ -3522,7 +3529,7 @@ export function chooseContextualAiMove(params: {
 
       // Determine the single clearest live-context explanation
       let category: ContextualAiCategory = "meta_contest";
-      let reason = `${targetRole.toUpperCase()} open — high patch priority (${Math.round(cm.patch_presence * 100)}% presence)`;
+      let reason = `${targetRole.toUpperCase()} open — high patch priority (${presenceLabel(cm.patch_presence, [aiTeam, userTeam])})`;
 
       const drivers: Array<[number, ContextualAiCategory, string]> = [
         [
@@ -3645,7 +3652,7 @@ export function chooseContextualAiMove(params: {
     const openPocketRole = ROLES.find((r) => {
       if (aiOpen[r] < 0.45) return false;
       const pe = aiLineup?.[r]?.pool?.find((p) => p.champion === cn);
-      return Boolean(pe && pe.games >= 3 && pe.raw_wr >= 0.5);
+      return Boolean(pe && isPlanPick(pe, 3, 0.5));
     });
     // Strict open-role filter: AI never drafts unproven off-role picks!
     if (aiRoleFit < 0.3 && !openPocketRole) continue;
@@ -4030,7 +4037,7 @@ export function chooseContextualAiMove(params: {
     let reason =
       aiEval.player && aiEval.games >= 2
         ? `${possessive(aiEval.player)} ${targetRole.toUpperCase()} pool (${aiEval.games} ${aiEval.games === 1 ? "game" : "games"}, ${Math.round(aiEval.rawWr * 100)}% WR)`
-        : `Strong patch pick for ${targetRole.toUpperCase()} (${Math.round(cm.patch_presence * 100)}% presence)${playerTag ? ` · ${playerTag}` : ""}`;
+        : `Strong patch pick for ${targetRole.toUpperCase()} (${presenceLabel(cm.patch_presence, [aiTeam, userTeam])})${playerTag ? ` · ${playerTag}` : ""}`;
 
     if (scenarioTargetRole === targetRole && stealBonus >= 1.75) {
       category = "scenario_focus";

@@ -1,24 +1,28 @@
 import { possessive } from "../i18n";
-import { hasPlayerData } from "../player-data";
+import { presenceLabel } from "../meta-window";
+import { hasPlayerData, isComfortPoolEntry, poolRecordLabel } from "../player-data";
 import type {
+  Bo5GamePlan,
   DraftModelBundle,
   Empirical2026FirstSelection,
+  MapSide,
   PlayerProfile,
   Role,
   TeamDossier,
 } from "../types";
+import { openingPickCall } from "./opening-pick";
+import { resolveBo5GameSelection } from "./shared";
 
 const ROLES: Role[] = ["top", "jungle", "mid", "bot", "support"];
-const COMFORT_GAMES = 3;
 
 /** Shown wherever Fearless depth sits next to a Win% (OPUS-16). */
 export const POOL_DEPTH_NOTE =
   "Pool depth is a planning risk; it has not improved win prediction on 2026 data";
 
 export interface SideOrderAdvice {
-  /** Which champion access argument, if any, justifies 1st Pick. */
+  /** How to use the side and order selected for this game. */
   orderAction: string;
-  /** Champion that would justify 1st Pick, when we have one. */
+  /** Draft's top opening call when we have 1st Pick, otherwise null. */
   secureChampion: string | null;
   /** Opponent selection habit as k/n, or an explicit "no history". */
   opponentHabit: string;
@@ -51,8 +55,8 @@ function opponentSelectionHabit(opp: TeamDossier): string {
 }
 
 /**
- * Pick order carries no measured Win% edge, so the reason to want it is champion access.
- * Names the one proven pick worth 1st Pick, or the lane that gains most from answering last.
+ * Pick order carries no measured Win% edge, so this never tells the coach to change it.
+ * It reads the side and order the coach has selected for this game and says how to use them.
  */
 export function buildSideOrderAdvice(params: {
   ourTeam: TeamDossier;
@@ -60,47 +64,52 @@ export function buildSideOrderAdvice(params: {
   ourLineup?: Record<Role, PlayerProfile>;
   oppLineup?: Record<Role, PlayerProfile>;
   burnedFearless?: Set<string>;
+  gameNumber: number;
+  /** The coach's choice for this game. Missing fields fall back to the same default as Plan and Draft. */
+  selection?: { ourMapSide?: MapSide; ourIsFirstPick?: boolean };
   model: DraftModelBundle;
   empirical2026?: Empirical2026FirstSelection;
 }): SideOrderAdvice {
-  const { ourTeam, oppTeam, burnedFearless, model, empirical2026 } = params;
+  const { ourTeam, oppTeam, burnedFearless, gameNumber, model, empirical2026 } = params;
   const ourLineup = params.ourLineup ?? ourTeam.active_lineup;
   const oppLineup = params.oppLineup ?? oppTeam.active_lineup;
-  const open = (ch: string) => !burnedFearless?.has(ch);
-
-  const secure = ROLES.flatMap((role) =>
-    (ourLineup[role]?.pool ?? [])
-      .filter((p) => open(p.champion) && p.games >= COMFORT_GAMES && p.raw_wr >= 0.5)
-      .map((p) => {
-        const rival = oppLineup[role]?.pool.find((x) => x.champion === p.champion && x.games >= COMFORT_GAMES);
-        const presence = model.champions[p.champion]?.patch_presence ?? 0;
-        return { role, p, rival, presence, score: presence + (rival ? 0.3 : 0) + p.eb_wr * 0.2 };
-      })
-  )
-    .filter((x) => x.presence >= 0.25)
-    .sort((a, b) => b.score - a.score || a.p.champion.localeCompare(b.p.champion))[0];
-
-  const lastAnswer = ROLES.filter((r) => hasPlayerData(ourLineup[r]))
-    .map((role) => ({
-      name: ourLineup[role].player_name,
-      n: ourLineup[role].pool.filter((p) => p.games >= COMFORT_GAMES && open(p.champion)).length,
-    }))
-    .sort((a, b) => b.n - a.n)[0];
-  const keepLast =
-    lastAnswer && lastAnswer.n > 0
-      ? `2nd Pick keeps the last answer for ${lastAnswer.name} (${lastAnswer.n} comfort picks open)`
-      : "2nd Pick keeps the last answer";
-
-  const orderAction = secure
-    ? `Take 1st Pick only to secure ${possessive(ourLineup[secure.role].player_name)} ${secure.p.champion} (${secure.p.wins}W–${secure.p.games - secure.p.wins}L${
-        secure.rival ? `; ${oppLineup[secure.role].player_name} plays it too, ${secure.rival.games} games` : ""
-      }); otherwise ${keepLast}`
-    : `No must-secure champion is open, so ${keepLast}`;
-
-  return {
-    orderAction,
-    secureChampion: secure?.p.champion ?? null,
+  const { ourMapSide, ourIsFirstPick } = resolveBo5GameSelection({
+    gameNumber: gameNumber as Bo5GamePlan["gameNumber"],
+    ourMapSide: params.selection?.ourMapSide,
+    ourIsFirstPick: params.selection?.ourIsFirstPick,
+  });
+  const plan = `Game ${gameNumber} plan is ${ourMapSide === "blue" ? "Blue" : "Red"} + ${ourIsFirstPick ? "1st" : "2nd"} Pick`;
+  const shared = {
     opponentHabit: opponentSelectionHabit(oppTeam),
     pickOrderEvidence: pickOrderEvidence(model, empirical2026),
+  };
+
+  if (!ourIsFirstPick) {
+    const lastAnswer = ROLES.filter((r) => hasPlayerData(ourLineup[r]))
+      .map((role) => ({
+        name: ourLineup[role].player_name,
+        n: ourLineup[role].pool.filter((p) => isComfortPoolEntry(p) && !burnedFearless?.has(p.champion)).length,
+      }))
+      .sort((a, b) => b.n - a.n)[0];
+    const target =
+      lastAnswer && lastAnswer.n > 0 ? ` for ${lastAnswer.name} (${lastAnswer.n} comfort picks open)` : "";
+    return { ...shared, orderAction: `${plan}: keep the last answer${target}`, secureChampion: null };
+  }
+
+  const call = openingPickCall({ ourTeam, oppTeam, ourLineup, oppLineup, burnedFearless, gameNumber, model });
+  if (!call) return { ...shared, orderAction: `${plan}: no open champion stands out`, secureChampion: null };
+  const player = ourLineup[call.role];
+  const own = player?.pool.find((p) => p.champion === call.champion);
+  const rival = oppLineup[call.role]?.pool.find((p) => p.champion === call.champion && isComfortPoolEntry(p));
+  const notes = [
+    own
+      ? poolRecordLabel(own)
+      : presenceLabel(model.champions[call.champion]?.patch_presence ?? 0, [ourTeam, oppTeam]),
+    ...(rival ? [`${oppLineup[call.role].player_name} plays it too, ${rival.games} games`] : []),
+  ];
+  return {
+    ...shared,
+    orderAction: `${plan}: open with ${possessive(player?.player_name ?? ourTeam.team_name)} ${call.champion} (${notes.join("; ")}), Draft's top call`,
+    secureChampion: call.champion,
   };
 }

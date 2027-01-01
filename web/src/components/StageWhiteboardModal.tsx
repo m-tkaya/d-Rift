@@ -1,5 +1,7 @@
 "use client";
 
+import type { MapSide } from "@/lib/types";
+import { getActiveProtects } from "@/lib/player-data";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -59,6 +61,9 @@ interface StageWhiteboardModalProps {
   ourLineup: Record<Role, PlayerProfile>;
   oppLineup: Record<Role, PlayerProfile>;
   gameNumber: number;
+  /** Side and order selected for this game. */
+  ourMapSide: MapSide;
+  ourIsFirstPick: boolean;
   burnedFearless?: Set<string>;
   bannedChamps?: Set<string>;
   rofsSelector?: "us" | "opp";
@@ -92,6 +97,8 @@ export function StageWhiteboardModal({
   ourLineup,
   oppLineup,
   gameNumber,
+  ourMapSide,
+  ourIsFirstPick,
   burnedFearless,
   bannedChamps,
   rofsSelector = "us",
@@ -140,6 +147,7 @@ export function StageWhiteboardModal({
     [oppTeam, oppLineup, locale]
   );
 
+  const selection = useMemo(() => ({ ourMapSide, ourIsFirstPick }), [ourMapSide, ourIsFirstPick]);
   const rofsMinimax = useMemo(
     () =>
       solve2026RoFsMinimax({
@@ -150,11 +158,12 @@ export function StageWhiteboardModal({
         gameNumber,
         selector: rofsSelector,
         burnedFearless,
+        selection,
         model,
         empirical2026,
         locale,
       }),
-    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, burnedFearless, model, empirical2026, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, burnedFearless, selection, model, empirical2026, locale]
   );
 
   const autoRules = useMemo(
@@ -194,13 +203,8 @@ export function StageWhiteboardModal({
     model,
   }).bans;
 
-  const activeStarterNames = new Set(
-    Object.values(ourLineup)
-      .filter(Boolean)
-      .map((p) => p.player_name)
-  );
-  const filteredProtects = [...ourTeam.protect_our_picks]
-    .filter((p) => activeStarterNames.has(p.player_name) && p.player_wr >= 0.5)
+  const filteredProtects = getActiveProtects(ourTeam, ourLineup)
+    .filter((p) => p.player_wr >= 0.5)
     .sort((a, b) => b.ban_against_rate - a.ban_against_rate);
   const protectPicks = filteredProtects.slice(0, 4);
 

@@ -250,6 +250,11 @@ export interface PoolEntry {
   patch_meta_presence?: number;
   tier: "comfort" | "familiar" | "pocket";
   splits?: EvidenceSplits;
+  /**
+   * Coach says the player has this champion ready. Used for planning, suggestions and pool depth only:
+   * it never changes the match record above and never enters Win%.
+   */
+  coachReady?: "core" | "scrim";
 }
 
 export interface PlayerProfile {

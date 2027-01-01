@@ -357,7 +357,7 @@ export const DICTIONARY = {
     rofs_apply_branch: "Apply",
     draft_macro_causal_title: "Draft → Early Macro Causal Linkages",
     draft_macro_causal_sub: "Measured GRID shifts vs team baseline when a specific jungler or priority champion is locked.",
-    watch_official_vod: "Watch VOD",
+    watch_official_vod: "Find VOD",
     // Stage Whiteboard & Coach Pack V6.4
     whiteboard_btn: "Stage Whiteboard",
     whiteboard_title: "Interactive Coach Whiteboard & Stage Binder",

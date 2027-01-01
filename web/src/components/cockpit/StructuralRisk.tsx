@@ -16,6 +16,11 @@ function activeRisks({ draftEdge, ourTeam, oppTeam }: Props) {
   ].filter((r) => r.risk.level !== "NONE");
 }
 
+/** SEVERE on either side: the Win% steps back and the coach rule leads. The number itself never changes. */
+export function hasSevereCompRisk(draftEdge: Props["draftEdge"]): boolean {
+  return draftEdge.structuralRisk.ours.level === "SEVERE" || draftEdge.structuralRisk.opp.level === "SEVERE";
+}
+
 /** Sits beside the Win% badge so nobody reads a learned Win% as "Full-AD is fine". */
 export function StructuralRiskBadge({ compact = false, ...props }: Props & { compact?: boolean }) {
   return (
@@ -30,10 +35,8 @@ export function StructuralRiskBadge({ compact = false, ...props }: Props & { com
         >
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>
-            {tag}: {risk.level} COMP RISK
-            {!compact && (
-              <span className="font-medium"> (Coach Rule — Win% assumes standard pro comps)</span>
-            )}
+            {tag} · Coach Rule: {risk.level}
+            {compact ? "" : " comp risk"} · Win% ignores comp flaws
           </span>
         </span>
       ))}

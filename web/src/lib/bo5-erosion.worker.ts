@@ -114,7 +114,7 @@ workerScope.onmessage = (
       .map((r) => {
         const pl = ln[r];
         const poolSig = (pl?.pool ?? [])
-          .map((p) => `${p.champion}:${p.games}:${p.wins}`)
+          .map((p) => `${p.champion}:${p.games}:${p.wins}:${p.coachReady ?? ""}`)
           .join(",");
         const vetoSig = (pl?.vetoed_champions ?? []).slice().sort().join(",");
         return `${pl?.player_id ?? ""}:${poolSig}:v=${vetoSig}`;

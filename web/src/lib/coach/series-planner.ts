@@ -1,3 +1,4 @@
+import { presenceLabel } from "../meta-window";
 import {
 ENGAGE_TANK_SUPS,
 evaluateBotSupDuo,
@@ -26,7 +27,15 @@ simulateBo5PoolErosion,
 type SeriesOutcomeProbs
 } from "../draft-engine";
 import { possessive,roleLabel } from "../i18n";
-import { hasPlayerData, isComfortPoolEntry } from "../player-data";
+import type { PoolEntry } from "../types";
+import {
+  hasPlayerData,
+  isComfortPoolEntry,
+  isPlanPick,
+  isPlanReadyEntry,
+  isVetoedBy,
+  poolRecordLabel,
+} from "../player-data";
 import { getSeasonTeam, type RosterSeason, ROSTERS_2027 } from "../roster/season-roster";
 import { buildSideOrderAdvice, type SideOrderAdvice } from "./side-advice";
 import type {
@@ -116,6 +125,8 @@ export function solve2026RoFsMinimax(params: {
   gameNumber: number;
   selector: "us" | "opp";
   burnedFearless?: Set<string>;
+  /** Side and order the coach selected for this game; defaults to the plan's default. */
+  selection?: { ourMapSide?: MapSide; ourIsFirstPick?: boolean };
   model: DraftModelBundle;
   empirical2026?: Empirical2026FirstSelection;
   locale?: Locale;
@@ -270,6 +281,8 @@ export function solve2026RoFsMinimax(params: {
     ourLineup,
     oppLineup,
     burnedFearless,
+    gameNumber,
+    selection: params.selection,
     model,
     empirical2026,
   });
@@ -711,8 +724,17 @@ export interface RolePinchStressResult {
   simulatedBans: RolePinchChampSnap[];
   survivingComfort: RolePinchChampSnap[];
   survivingFallback: RolePinchChampSnap[];
-  severity: "broken" | "strained" | "safe";
+  /** Coach-marked picks without 3+ stage games. The opponent cannot know them, so they are never in `simulatedBans`. */
+  coachAdded: string[];
+  severity: "broken" | "strained" | "safe" | "no_data";
   verdictLine: string;
+}
+
+/** "4W–2L (6 games, 67% WR)", or the coach label when the pick has no stage record of its own. */
+function pivotRecord(p: PoolEntry, damage?: string): string {
+  const dmg = damage ? ` · ${damage}` : "";
+  if (p.coachReady) return `${poolRecordLabel(p)}${dmg}`;
+  return `${p.wins}W–${p.games - p.wins}L (${p.games} ${p.games === 1 ? "game" : "games"}, ${Math.round(p.raw_wr * 100)}% WR${dmg})`;
 }
 
 /**
@@ -753,7 +775,7 @@ export function simulateRolePinchStressTest(params: {
       0,
       ...ROLES.filter((r) => r !== role).map((r) => rp?.[r] ?? 0)
     );
-    if (p.games >= 3) return true;
+    if (isPlanReadyEntry(p)) return true;
     return roleP >= 0.35 && roleP >= maxOtherRoleP * 0.65;
   });
   const burnedPrior = roleLegalPool.filter((p) => priorBurnSet.has(p.champion)).map((p) => p.champion);
@@ -761,7 +783,7 @@ export function simulateRolePinchStressTest(params: {
   // Rank remaining unburned pool picks by real coaching ban threat:
   // Strictly prioritize proven winning 3+ game comfort picks before 1-2 game picks or 0%-WR traps!
   const pinchTier = (p: (typeof pool)[number]): number => {
-    if (p.games >= 3 && p.raw_wr >= 0.45) return 2;
+    if (isPlanPick(p, 3, 0.45)) return 2;
     if (p.games >= 3 && p.wins > 0) return 1;
     if (p.games >= 2 && p.wins === 0) return -1;
     return 0;
@@ -793,19 +815,23 @@ export function simulateRolePinchStressTest(params: {
     wrPct: Math.round(p.raw_wr * 100),
   });
 
-  const simulatedBans = openPool.slice(0, safeBans).map(toSnap);
+  const coachAdded = openPool.filter((p) => p.coachReady && !isComfortPoolEntry(p)).map((p) => p.champion);
+  const coachAddedSet = new Set(coachAdded);
+  const simulatedBans = openPool.filter((p) => !coachAddedSet.has(p.champion)).slice(0, safeBans).map(toSnap);
   const bannedSet = new Set(simulatedBans.map((b) => b.champion));
-  const remainingAfterPinch = openPool.filter((p) => !bannedSet.has(p.champion));
+  const remainingAfterPinch = openPool.filter((p) => !bannedSet.has(p.champion) && !coachAddedSet.has(p.champion));
 
   const survivingComfort = remainingAfterPinch.filter(isComfortPoolEntry).map(toSnap);
   const survivingFallback = remainingAfterPinch.filter((p) => !isComfortPoolEntry(p)).map(toSnap);
 
   const severity: RolePinchStressResult["severity"] =
-    survivingComfort.length === 0
-      ? "broken"
-      : survivingComfort.length === 1
-        ? "strained"
-        : "safe";
+    !pool.some((p) => p.games > 0)
+      ? "no_data"
+      : survivingComfort.length + coachAdded.length === 0
+        ? "broken"
+        : survivingComfort.length + coachAdded.length === 1
+          ? "strained"
+          : "safe";
 
   const roleStr = roleLabel(role, locale);
   const actualBans = simulatedBans.length;
@@ -814,12 +840,18 @@ export function simulateRolePinchStressTest(params: {
       ? `Prior Fearless burns alone in Game ${safeGame}`
       : `${actualBans} ${roleStr} ${actualBans === 1 ? "ban" : "bans"} in Game ${safeGame}`;
   let verdictLine = "";
-  if (severity === "broken") {
+  const addedNote =
+    coachAdded.length > 0 ? ` Coach-added and unknown to the opponent: ${coachAdded.join(", ")}.` : "";
+  if (severity === "no_data") {
+    verdictLine = `No GRID stage games for ${player.player_name} in this role, so the pool cannot be stress-tested.`;
+  } else if (severity === "broken") {
     const fallbackClause =
       survivingFallback.length > 0
           ? "forced onto 1–2 game fallbacks or off-pool."
           : "zero logged fallbacks remain — forced completely off-pool.";
     verdictLine = `${banPhrase} exhaust all of ${possessive(player.player_name)} 3+ game comfort picks — ${fallbackClause}`;
+  } else if (severity === "strained" && survivingComfort.length === 0) {
+    verdictLine = `${banPhrase} exhaust all of ${possessive(player.player_name)} 3+ game comfort picks.`;
   } else if (severity === "strained") {
     const topQual =
       survivingComfort[0].wrPct > 50 ? "winning" : survivingComfort[0].wrPct < 45 ? "losing" : "proven";
@@ -843,8 +875,9 @@ export function simulateRolePinchStressTest(params: {
     simulatedBans,
     survivingComfort,
     survivingFallback,
+    coachAdded,
     severity,
-    verdictLine,
+    verdictLine: verdictLine + addedNote,
   };
 }
 
@@ -870,6 +903,10 @@ export function formatRolePinchDirective(result: RolePinchStressResult, locale: 
   ).length;
   const provenPicksLeft = result.survivingComfort.length;
   const role = roleLabel(result.role, locale);
+
+  if (result.severity === "no_data") {
+    return `${result.playerName} (${role}): no GRID stage games, no pinch read.`;
+  }
 
   if (provenPicksLeft === 0 && targetedComfortBans === 0) {
     return `${result.playerName} (${role}) enters Game ${result.gameNumber} with no proven 3+ game picks left — no targeted bans needed.`;
@@ -1506,7 +1543,7 @@ export function computeSeriesGameBlueprints(params: {
         if (habitRate >= 0.12) {
           return `${actingTeamName} ${Math.round(habitRate * 100)}% P1 ban habit · ${Math.round(cm.patch_ban_rate * 100)}% patch ban`;
         }
-        return `${Math.round(cm.patch_ban_rate * 100)}% patch ban · ${Math.round(cm.patch_presence * 100)}% Tier-1 presence`;
+        return `${Math.round(cm.patch_ban_rate * 100)}% patch ban · ${presenceLabel(cm.patch_presence, [ourTeam, oppTeam], "Tier-1 presence")}`;
       }
       return rawReason;
     };
@@ -1796,9 +1833,9 @@ export function computeSeriesGameBlueprints(params: {
         const cm = model.champions[p.champion];
         if (!cm) return false;
         if (cm.patch_presence < 0.03 && p.games < 3) return false;
-        const roleOk = (cm.active_role_probs[r] ?? 0) >= 0.35 || (p.games >= 3 && p.raw_wr >= 0.5);
+        const roleOk = (cm.active_role_probs[r] ?? 0) >= 0.35 || (isPlanPick(p, 3, 0.5));
         if (!roleOk) return false;
-        return p.wins > 0 && p.raw_wr >= 0.48;
+        return Boolean(p.coachReady) || (p.wins > 0 && p.raw_wr >= 0.48);
       });
       const scorePoolBackup = (p: (typeof starterPoolEligible)[number]): number => {
         const cm = model.champions[p.champion];
@@ -1900,7 +1937,7 @@ export function computeSeriesGameBlueprints(params: {
               if (partnerRole !== "support" && !isTrueCarryThreat(pcm)) return false;
               if (partnerWasSoleTank && !isTruePrimaryTank(pcm)) return false;
               if (pcm.patch_presence < 0.03 && pp.games < 3) return false;
-              const pRoleOk = (pcm.active_role_probs[partnerRole] ?? 0) >= 0.35 || (pp.games >= 3 && pp.raw_wr >= 0.5);
+              const pRoleOk = (pcm.active_role_probs[partnerRole] ?? 0) >= 0.35 || (isPlanPick(pp, 3, 0.5));
               if (!pRoleOk) return false;
               if (pp.games >= 2) return pp.wins > 0 && pp.raw_wr >= 0.45;
               return pp.wins === 1 && pcm.pro_picks >= 15;
@@ -1946,7 +1983,7 @@ export function computeSeriesGameBlueprints(params: {
           playerName: starter?.player_name ?? roleLabel(r, locale),
           reason: threatenedEntry.reason,
           backupChamp: bestBackup.champion,
-          backupReason: `${starter?.player_name ?? roleLabel(r, locale)} ${bestBackup.wins}W–${bestBackup.games - bestBackup.wins}L (${bestBackup.games} ${bestBackup.games === 1 ? "game" : "games"}, ${Math.round(bestBackup.raw_wr * 100)}% WR) · unburned`,
+          backupReason: `${starter?.player_name ?? roleLabel(r, locale)} ${pivotRecord(bestBackup)} · unburned`,
         };
       } else if (bestPairedPivot) {
         const { primary, partnerRole, partnerEntry, partnerFrom } = bestPairedPivot;
@@ -1960,18 +1997,18 @@ export function computeSeriesGameBlueprints(params: {
           playerName: starter?.player_name ?? roleLabel(r, locale),
           reason: threatenedEntry.reason,
           backupChamp: primary.champion,
-          backupReason: `${starter?.player_name ?? roleLabel(r, locale)} ${primary.wins}W–${primary.games - primary.wins}L (${primary.games} ${primary.games === 1 ? "game" : "games"}, ${Math.round(primary.raw_wr * 100)}% WR · ${primDmg}) · unburned`,
+          backupReason: `${starter?.player_name ?? roleLabel(r, locale)} ${pivotRecord(primary, primDmg)} · unburned`,
           pairedSwap: {
             role: partnerRole,
             playerName: partnerName,
             fromChamp: partnerFrom,
             toChamp: partnerEntry.champion,
-            reason: `Rebalances ${partnerDmg} ${roleLabel(partnerRole, locale)} alongside ${primDmg} ${roleLabel(r, locale)} (${partnerName} ${partnerEntry.wins}W–${partnerEntry.games - partnerEntry.wins}L, ${partnerEntry.games} ${partnerEntry.games === 1 ? "game" : "games"})`,
+            reason: `Rebalances ${partnerDmg} ${roleLabel(partnerRole, locale)} alongside ${primDmg} ${roleLabel(r, locale)} (${partnerName} ${partnerEntry.coachReady ? poolRecordLabel(partnerEntry) : `${partnerEntry.wins}W–${partnerEntry.games - partnerEntry.wins}L, ${partnerEntry.games} ${partnerEntry.games === 1 ? "game" : "games"}`})`,
           },
         };
       } else {
         const metaCandidates = Object.values(model.champions).filter((cm) => {
-          if (blocked.has(cm.name)) return false;
+          if (blocked.has(cm.name) || isVetoedBy(starter, cm.name)) return false;
           if ((cm.active_role_probs[r] ?? 0) < 0.45 || cm.pro_picks < 15 || cm.patch_presence < 0.04) return false;
           if (needTankBackup && !isTruePrimaryTank(cm)) return false;
           const stHit = starter?.pool?.find((p) => p.champion === cm.name);
@@ -1990,7 +2027,7 @@ export function computeSeriesGameBlueprints(params: {
             playerName: starter?.player_name ?? roleLabel(r, locale),
             reason: threatenedEntry.reason,
             backupChamp: metaBackup.name,
-            backupReason: `${Math.round(metaBackup.patch_presence * 100)}% active-patch presence · comp-safe & unburned`,
+            backupReason: `${presenceLabel(metaBackup.patch_presence, [ourTeam, oppTeam], "active-patch presence")} · comp-safe & unburned`,
           };
         }
       }

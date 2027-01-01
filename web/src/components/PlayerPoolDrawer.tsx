@@ -1,5 +1,6 @@
 "use client";
 
+import { ROLES } from "@/lib/draft/turn-rules";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
@@ -26,7 +27,6 @@ import {
   computePlayerPoolStressDelta,
   countPlayerComfortPicks,
   createCustomAcademyPlayer,
-  isComfortPoolEntry,
   playerChampOverrideKey,
   type ActivePlayerChampOverride,
   type PersistedRosterSwap,
@@ -36,7 +36,7 @@ import {
   type ScrimIntelEntry,
   type ScrimThreatLevel,
 } from "@/lib/pro-coach";
-import { hasPlayerData } from "@/lib/player-data";
+import { comfortCountLabel, hasPlayerData, isPlanReadyEntry } from "@/lib/player-data";
 import type { PlayerStressDeltaWorkerResponse } from "@/lib/bo5-erosion.worker";
 import { readEarlyJungle } from "@/lib/draft-engine";
 import { roleLabel } from "@/lib/i18n";
@@ -65,6 +65,8 @@ interface PlayerPoolDrawerProps {
   open: boolean;
   target: PlayerPoolDrawerTarget | null;
   onClose: () => void;
+  /** Switch to another lane of the same team. */
+  onSelectRole: (role: Role) => void;
   teamsIndex: TeamsIndexBundle;
   ourTeam: TeamDossier;
   oppTeam: TeamDossier;
@@ -112,6 +114,8 @@ interface PlayerPoolDrawerProps {
   locale: Locale;
 }
 
+const DRAWER_ROLE_TAG: Record<Role, string> = { top: "TOP", jungle: "JGL", mid: "MID", bot: "BOT", support: "SUP" };
+
 function fmtGd14(val: number | null | undefined): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return "—";
   const rounded = Math.round(val);
@@ -128,6 +132,7 @@ export function PlayerPoolDrawer({
   open,
   target,
   onClose,
+  onSelectRole,
   teamsIndex,
   ourTeam,
   oppTeam,
@@ -485,7 +490,7 @@ export function PlayerPoolDrawer({
   const stressKey = useMemo(() => {
     if (!open || !player) return "";
     const sig = (ln: Record<Role, PlayerProfile>) =>
-      `${ln[role]?.player_id ?? ""}:${(ln[role]?.pool ?? []).map((p) => `${p.champion}:${p.games}`).join(",")}:v=${(ln[role]?.vetoed_champions ?? []).slice().sort().join(",")}`;
+      `${ln[role]?.player_id ?? ""}:${(ln[role]?.pool ?? []).map((p) => `${p.champion}:${p.games}:${p.coachReady ?? ""}`).join(",")}:v=${(ln[role]?.vetoed_champions ?? []).slice().sort().join(",")}`;
     return `${simFormat}:${side}:${role}:${ourTeam.team_id}:${oppTeam.team_id}:${sig(baselineOurLineup)}:${sig(effectiveOurLineup)}:${sig(baselineOppLineup)}:${sig(effectiveOppLineup)}`;
   }, [open, player, simFormat, side, role, ourTeam.team_id, oppTeam.team_id, baselineOurLineup, effectiveOurLineup, baselineOppLineup, effectiveOppLineup]);
 
@@ -702,13 +707,13 @@ export function PlayerPoolDrawer({
   const comfortCount = countPlayerComfortPicks(player);
   const burnedFromPool = player.pool.filter((p) => burnedSet.has(p.champion)).length;
   const openProven = player.pool.filter(
-    (p) => isComfortPoolEntry(p) && !burnedSet.has(p.champion) && !bannedSet.has(p.champion)
+    (p) => isPlanReadyEntry(p) && !burnedSet.has(p.champion) && !bannedSet.has(p.champion)
   ).length;
   const runwayText =
     burnedFearless.length > 0
       ? `G${gameNumber}: ${burnedFromPool} burned · ${openProven} open`
       : hasPlayerData(player)
-        ? `${comfortCount} comfort · ${player.played_distinct} played`
+        ? `${comfortCountLabel(player)} · ${player.played_distinct} played`
         : "no data";
 
   const handleSelectTransferPlayer = async (entry: PlayerDirectoryEntry) => {
@@ -835,6 +840,28 @@ export function PlayerPoolDrawer({
             </div>
           </div>
 
+          <div role="tablist" aria-label={`${team.team_name} players`} className="grid grid-cols-5 gap-1">
+            {ROLES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                role="tab"
+                aria-selected={r === role}
+                data-testid={`drawer-role-${r}`}
+                title={activeLineup[r]?.player_name}
+                onClick={() => onSelectRole(r)}
+                className={`tactical-btn min-h-[36px] min-w-0 rounded-lg border px-1.5 py-1 text-center cursor-pointer ${
+                  r === role
+                    ? "border-[#0B0F17] bg-[#0B0F17] text-white"
+                    : "border-[#CBD5E1] bg-white text-[#344054] hover:border-[#0284C7]"
+                }`}
+              >
+                <span className="block font-mono text-[12px] font-bold">{DRAWER_ROLE_TAG[r]}</span>
+                <span className="block truncate text-[12px]">{activeLineup[r]?.player_name ?? "—"}</span>
+              </button>
+            ))}
+          </div>
+
           {/* Expandable Smart 3-Mode Roster Swapper */}
           {swapperOpen && (
             <div
@@ -929,7 +956,7 @@ export function PlayerPoolDrawer({
                               {subPl.player_name}
                             </div>
                             <div className="font-mono text-[12px] text-[#667085]">
-                              {tag} · {subPl.games} games · {countPlayerComfortPicks(subPl)} comfort
+                              {tag} · {subPl.games} games · {comfortCountLabel(subPl)}
                             </div>
                           </div>
                           <span className="font-mono text-[12px] font-bold text-[#0284C7]">Swap →</span>
@@ -1288,6 +1315,11 @@ export function PlayerPoolDrawer({
                                     >
                                       {wins}W-{losses}L ({wrPct}%)
                                     </span>
+                                    {(row.overrideState === "core" || row.overrideState === "scrim") && (
+                                      <span className="font-semibold text-[#0369A1]">
+                                        {row.overrideState === "core" ? "Coach Core" : "Coach-added"}
+                                      </span>
+                                    )}
                                     <span>GD@14 {fmtGd14(be?.avg_gd14)}</span>
                                     {onInspectEvidence && be?.splits && (
                                       <button
@@ -1320,7 +1352,7 @@ export function PlayerPoolDrawer({
                                   </span>
                                 ) : (
                                   <span className="text-[#0284C7] font-semibold">
-                                    Coach-added {row.overrideState === "core" ? "Core" : "Scrim"} pick
+                                    {row.overrideState === "core" ? "Coach Core" : "Coach-added"} · no stage games
                                   </span>
                                 )}
                               </div>

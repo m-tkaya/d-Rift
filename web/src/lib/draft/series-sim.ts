@@ -1,3 +1,4 @@
+import { presenceLabel } from "../meta-window";
 import {
 ENGAGE_TANK_SUPS,
 evaluateBotSupDuo,
@@ -7,7 +8,14 @@ isTruePrimaryTank,
 MELEE_CHAMPS
 } from "../comp-synergy";
 import { possessive } from "../i18n";
-import { hasPlayerData } from "../player-data";
+import {
+  getActiveProtects,
+  hasPlayerData,
+  isVetoedBy,
+  planPool,
+  poolRecordLabel,
+  toPlanWeight,
+} from "../player-data";
 import type {
 Bo5GamePlan,
 ChampionModelEntry,
@@ -21,7 +29,7 @@ TeamDossier
 } from "../types";
 
 import { buildBanPlan } from "./ban-plan";
-import { computeEloDeconfoundedDraftEdge } from "./comp-audit";
+import { computeEloDeconfoundedDraftEdge, type StructuralRiskLevel } from "./comp-audit";
 import {
 HIGH_MOBILITY_THREATS_WEB,
 mulberry32,
@@ -67,7 +75,7 @@ export function buildTeamProtectBanRiskMap(
 ): Map<string, number> {
   const map = new Map<string, number>();
   if (!team) return map;
-  for (const p of team.protect_our_picks ?? []) {
+  for (const p of getActiveProtects(team, { ...team.active_lineup, ...lineupOverride })) {
     if (p.player_wr >= 0.5) {
       const prev = map.get(p.champion) ?? 0;
       if (p.ban_against_rate > prev) map.set(p.champion, p.ban_against_rate);
@@ -79,7 +87,7 @@ export function buildTeamProtectBanRiskMap(
     const starterChampGames = new Map<string, number>();
     for (const r of ROLES) {
       const pl = lineupOverride?.[r] ?? team.active_lineup?.[r];
-      for (const pe of pl?.pool ?? []) {
+      for (const pe of planPool(pl)) {
         const prev = starterChampGames.get(pe.champion) ?? 0;
         if (pe.games > prev) starterChampGames.set(pe.champion, pe.games);
       }
@@ -127,7 +135,7 @@ function pickBestMultiObjectiveBo5Candidate(params: {
   const ourProtectMap = buildTeamProtectBanRiskMap(team, lineup);
   const teamHab = team ? model.team_habits?.[team.team_id] : undefined;
   const player = lineup?.[role] ?? team?.active_lineup[role];
-  const poolByChamp = new Map((player?.pool ?? []).map((p) => [p.champion, p]));
+  const poolByChamp = new Map(planPool(player).map((p) => [p.champion, p]));
   const vetoedSet = new Set(player?.vetoed_champions ?? []);
 
   // Compute remaining allies' structural state
@@ -450,6 +458,130 @@ function pickBestMultiObjectiveBo5Candidate(params: {
   );
 }
 
+const planRisk = (gp: Bo5GamePlan, model: DraftModelBundle): StructuralRiskLevel => {
+  const picks = Object.values(gp.ourPicks).filter((c): c is string => Boolean(c));
+  return computeEloDeconfoundedDraftEdge({
+    ourTeam: undefined,
+    oppTeam: undefined,
+    ourPicks: picks,
+    oppPicks: [],
+    burnedFearless: new Set(),
+    ourMapSide: "blue",
+    ourIsFirstPick: true,
+    gameNumber: 1,
+    ourRoleOverrides: Object.fromEntries(ROLES.filter((r) => gp.ourPicks[r]).map((r) => [gp.ourPicks[r]!, r])),
+    model,
+  }).structuralRisk.ours.level;
+};
+
+const coreChampions = (pl: PlayerProfile | undefined): string[] =>
+  (pl?.pool ?? []).filter((p) => p.coachReady === "core" && !isVetoedBy(pl, p.champion)).map((p) => p.champion);
+
+interface MissingCoreParams {
+  plans: Bo5GamePlan[];
+  ourLineup: Partial<Record<Role, PlayerProfile>> | undefined;
+  model: DraftModelBundle;
+}
+
+/** Where a Core pick can go, best comp first, or the reason it cannot go anywhere. */
+function findCoreSlots(
+  champion: string,
+  role: Role,
+  { plans, ourLineup, model }: MissingCoreParams
+): { games: Bo5GamePlan[]; reason: string } {
+  const player = ourLineup?.[role]?.player_name ?? role.toUpperCase();
+  const share = model.champions[champion]?.active_role_probs[role] ?? 0;
+  if (share < BO5_ROLE_PROB_MIN) {
+    return { games: [], reason: `only ${Math.round(share * 100)}% of its pro games are ${role.toUpperCase()}` };
+  }
+  const elsewhere = plans.find((gp) => ROLES.some((r) => r !== role && gp.ourPicks[r] === champion));
+  if (elsewhere) return { games: [], reason: `another role already uses it in Game ${elsewhere.gameNumber} (Fearless)` };
+  const cores = new Set(coreChampions(ourLineup?.[role]));
+  const free = plans.filter((gp) => !cores.has(gp.ourPicks[role] ?? ""));
+  if (free.length === 0) {
+    return { games: [], reason: `every game already holds a Core pick for ${player}` };
+  }
+  const rank: Record<StructuralRiskLevel, number> = { NONE: 0, HIGH: 1, SEVERE: 2 };
+  const games = free
+    .map((gp) => ({ gp, risk: rank[planRisk({ ...gp, ourPicks: { ...gp.ourPicks, [role]: champion } }, model)] }))
+    .filter((x) => x.risk < rank.SEVERE)
+    .sort((a, b) => a.risk - b.risk || a.gp.gameNumber - b.gp.gameNumber)
+    .map((x) => x.gp);
+  return games.length > 0
+    ? { games, reason: "left out of this plan by hand; fill the plan again to place it" }
+    : { games, reason: "every open game would become a SEVERE comp risk with it" };
+}
+
+/** Core picks that the plan does not use, each with the reason. Empty when every Core pick is planned. */
+export function explainMissingCores(
+  params: MissingCoreParams
+): Array<{ champion: string; role: Role; playerName: string; reason: string }> {
+  return ROLES.flatMap((role) =>
+    coreChampions(params.ourLineup?.[role])
+      .filter((champion) => !params.plans.some((gp) => gp.ourPicks[role] === champion))
+      .map((champion) => ({
+        champion,
+        role,
+        playerName: params.ourLineup?.[role]?.player_name ?? role.toUpperCase(),
+        reason: findCoreSlots(champion, role, params).reason,
+      }))
+  );
+}
+
+/**
+ * Coach rule: every Core pick is planned once, where it hurts the comp least. Veto, Fearless, role and a SEVERE
+ * comp risk come first. Does nothing when the coach marked no Core pick.
+ */
+function seedCoreChampions(params: {
+  plans: Bo5GamePlan[];
+  ourTeam: TeamDossier | undefined;
+  oppTeam: TeamDossier | undefined;
+  ourLineup?: Record<Role, PlayerProfile>;
+  oppLineup?: Record<Role, PlayerProfile>;
+  model: DraftModelBundle;
+  lateFirst?: boolean;
+}): void {
+  const { plans, ourTeam, oppTeam, ourLineup, oppLineup, model, lateFirst } = params;
+  for (const { champion, role } of explainMissingCores({ plans, ourLineup, model })) {
+    const { games } = findCoreSlots(champion, role, { plans, ourLineup, model });
+    if (games.length === 0) continue;
+    const lint = () =>
+      lintBo5Series(plans, ourTeam, oppTeam, model, "en", ourLineup, oppLineup).length;
+    const ordered = lateFirst ? [...games].reverse() : games;
+    const best = ordered
+      .map((gp, i) => {
+        const prev = gp.ourPicks[role];
+        gp.ourPicks[role] = champion;
+        const issues = lint();
+        gp.ourPicks[role] = prev;
+        return { gp, i, issues };
+      })
+      .sort((a, b) => a.issues - b.issues || a.i - b.i)[0].gp;
+    best.ourPicks[role] = champion;
+    // Hard Fearless: the champion can only be played once, so the opponent's plan gives it up.
+    for (const gp of plans) {
+      for (const r of ROLES) {
+        if (gp.oppExpected[r] !== champion) continue;
+        const allies = { ...gp.oppExpected };
+        delete allies[r];
+        gp.oppExpected[r] = pickBestMultiObjectiveBo5Candidate({
+          role: r,
+          allyMap: allies,
+          enemyMap: gp.ourPicks,
+          team: oppTeam,
+          lineup: oppLineup,
+          oppTeam: ourTeam,
+          avoidSet: new Set(
+            plans.flatMap((x) => [...Object.values(x.ourPicks), ...Object.values(x.oppExpected)]).filter((x): x is string => Boolean(x))
+          ),
+          avoidBanRisk: false,
+          model,
+        });
+      }
+    }
+  }
+}
+
 /**
  * Auto-fill a legal, ban-risk-aware, role-verified, multi-objective comp-balanced 5-Game Hard Fearless series blueprint!
  * Guarantees every planned 5-man comp maintains true tank frontline, AD/AP balance, engage, and waveclear,
@@ -492,7 +624,7 @@ function planPicksAroundBans(params: {
         const avoidSet = new Set([...used, ...banned]);
         const hasTank = Object.values(allyMap).some((c) => c && isTruePrimaryTank(model.champions[c]));
         const poolGames = new Map(
-          ((lineup ?? team.active_lineup)[r]?.pool ?? []).map((p) => [p.champion, p.games])
+          (planPool((lineup ?? team.active_lineup)[r])).map((p) => [p.champion, p.games])
         );
         const tank =
           !hasTank && isTruePrimaryTank(model.champions[planned])
@@ -560,7 +692,7 @@ export function autoFillBo5Series(
   const reservedComfort = new Set<string>();
   if (strategy === "save_comfort_g45") {
     for (const r of ROLES) {
-      const pool = ourLineupOverride?.[r]?.pool ?? ourTeam?.active_lineup[r]?.pool ?? [];
+      const pool = planPool(ourLineupOverride?.[r] ?? ourTeam?.active_lineup[r]);
       const topSaved = pool
         .filter(
           (p) =>
@@ -593,7 +725,7 @@ export function autoFillBo5Series(
       // (<=1 shared burn per role, <=30% total) while letting opponent starters play their own 3+g comfort!
       let oppAvoidOurReserved: Set<string> | undefined;
       if (reserveActive && reserveActive.size > 0) {
-        const oppPool = oppLineupOverride?.[r]?.pool ?? oppTeam?.active_lineup[r]?.pool ?? [];
+        const oppPool = planPool(oppLineupOverride?.[r] ?? oppTeam?.active_lineup[r]);
         const canShareRole =
           sharedReservedBurned < maxSharedReservedBurns && (perRoleSharedBurned[r] ?? 0) < 2;
         const oppOwnComfort = canShareRole
@@ -661,6 +793,15 @@ export function autoFillBo5Series(
     }
   }
 
+  seedCoreChampions({
+    plans,
+    ourTeam,
+    oppTeam,
+    ourLineup: ourLineupOverride,
+    oppLineup: oppLineupOverride,
+    model,
+    lateFirst: strategy === "save_comfort_g45",
+  });
   if (aroundBans) planPicksAroundBans({
     plans,
     ourTeam,
@@ -790,7 +931,7 @@ export function countSavedComfortForG45(
   const isBo3 = plans.length <= 3;
   const reserved = new Set<string>();
   for (const r of ROLES) {
-    const pool = ourLineupOverride?.[r]?.pool ?? ourTeam?.active_lineup[r]?.pool ?? [];
+    const pool = planPool(ourLineupOverride?.[r] ?? ourTeam?.active_lineup[r]);
     const topReserved = pool
       .filter(
         (p) =>
@@ -1216,7 +1357,7 @@ export function classifyBo5SpendSaveDeny(params: {
     support: new Set(),
   };
   for (const r of ROLES) {
-    const ourPool = ourLineupOverride?.[r]?.pool ?? ourTeam?.active_lineup[r]?.pool ?? [];
+    const ourPool = planPool(ourLineupOverride?.[r] ?? ourTeam?.active_lineup[r]);
     const ourStrong = ourPool
       .filter((p) => p.games >= 4 && p.raw_wr >= 0.5)
       .sort((a, b) => b.games * (0.5 + b.raw_wr) - a.games * (0.5 + a.raw_wr));
@@ -1227,7 +1368,7 @@ export function classifyBo5SpendSaveDeny(params: {
       ourTop2ByRole[r].add(pe.champion);
     }
 
-    const oppPool = oppLineupOverride?.[r]?.pool ?? oppTeam?.active_lineup[r]?.pool ?? [];
+    const oppPool = planPool(oppLineupOverride?.[r] ?? oppTeam?.active_lineup[r]);
     const oppSig = oppPool
       .filter((p) => p.games >= 4 && p.raw_wr >= 0.55)
       .sort((a, b) => b.games * (0.5 + b.raw_wr) - a.games * (0.5 + a.raw_wr));
@@ -1249,7 +1390,8 @@ export function classifyBo5SpendSaveDeny(params: {
       if (!ch) continue;
       const ourPl = ourLineupOverride?.[r] ?? ourTeam?.active_lineup[r];
       const oppPl = oppLineupOverride?.[r] ?? oppTeam?.active_lineup[r];
-      const ourHit = ourPl?.pool.find((p) => p.champion === ch);
+      const ourReal = ourPl?.pool.find((p) => p.champion === ch);
+      const ourHit = toPlanWeight(ourReal);
       const oppHit = oppPl?.pool.find((p) => p.champion === ch);
       const cm = model.champions[ch];
       const presence = cm?.patch_presence ?? 0;
@@ -1275,7 +1417,7 @@ export function classifyBo5SpendSaveDeny(params: {
           tag: "save_g45",
           label: isBo3 ? "SAVE G3" : "SAVE G4–5",
           expectedValue: ev,
-          rationale: `Top-2 winning anchor saved for Game ${gp.gameNumber} (${ourPl?.player_name ?? r.toUpperCase()} ${ourHit ? `${ourHit.wins}W–${ourHit.games - ourHit.wins}L · ${Math.round(ourHit.raw_wr * 100)}%` : "comfort"}).`,
+          rationale: `Top-2 winning anchor saved for Game ${gp.gameNumber} (${ourPl?.player_name ?? r.toUpperCase()} ${ourReal?.coachReady ? poolRecordLabel(ourReal) : ourHit ? `${ourHit.wins}W–${ourHit.games - ourHit.wins}L · ${Math.round(ourHit.raw_wr * 100)}%` : "comfort"}).`,
         };
       } else if (isEarlyDenyWindow && isSignatureDeny) {
         const denyBonus = oppSharedGames >= 5 ? 0.42 : 0.3;
@@ -1292,9 +1434,11 @@ export function classifyBo5SpendSaveDeny(params: {
           tag: "spend",
           label: "SPEND",
           expectedValue: ev,
-          rationale: ourHit
-            ? `${ourPl?.player_name ?? r.toUpperCase()} ${ourHit.wins}W–${ourHit.games - ourHit.wins}L (${ourHit.games} ${ourHit.games === 1 ? "game" : "games"}, ${Math.round(ourHit.raw_wr * 100)}% WR) · ${Math.round(presence * 100)}% patch P+B.`
-            : `Active-patch meta pick (${Math.round(presence * 100)}% P+B) for Game ${gp.gameNumber}.`,
+          rationale: ourReal?.coachReady
+            ? `${ourPl?.player_name ?? r.toUpperCase()} ${poolRecordLabel(ourReal)}; planned on the coach's call.`
+            : ourHit
+            ? `${ourPl?.player_name ?? r.toUpperCase()} ${ourHit.wins}W–${ourHit.games - ourHit.wins}L (${ourHit.games} ${ourHit.games === 1 ? "game" : "games"}, ${Math.round(ourHit.raw_wr * 100)}% WR) · ${presenceLabel(presence, [ourTeam, oppTeam], "patch P+B")}.`
+            : `Active-patch meta pick (${presenceLabel(presence, [ourTeam, oppTeam], "P+B")}) for Game ${gp.gameNumber}.`,
         };
       }
     }
@@ -1397,9 +1541,9 @@ export function solveOptimalBo5SpendSaveDeny(params: {
   for (const r of roleOrderByScarcity) {
     const ourPl = ourLineupOverride?.[r] ?? ourTeam?.active_lineup[r];
     const oppPl = oppLineupOverride?.[r] ?? oppTeam?.active_lineup[r];
-    const ourPool = ourPl?.pool ?? [];
+    const ourPool = planPool(ourPl);
     const ourVetoed = ourVetoedByRole[r];
-    const oppPoolMap = new Map((oppPl?.pool ?? []).map((p) => [p.champion, p]));
+    const oppPoolMap = new Map(planPool(oppPl).map((p) => [p.champion, p]));
 
     // Build verified legal candidate list for this role (starter pool + top patch-meta role picks, strictly excluding coach vetoes)
     const candSet = new Set<string>();
@@ -1619,7 +1763,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         let bestTank: { rr: Role; champ: string; relScore: number; presence: number } | null = null;
         for (const rr of repairRoles) {
           const pl = ourLineupOverride?.[rr] ?? ourTeam?.active_lineup[rr];
-          const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
+          const poolMap = new Map(planPool(pl).map((p) => [p.champion, p]));
           const avoidTemp = new Set(usedGlobal);
           const tankCand = allChamps
             .filter((ch) => {
@@ -1678,7 +1822,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         // Hard-guarantee true tank or waveclear repair if general scorer didn't pick one
         if (st.tanks === 0 && (!replacement || !isTruePrimaryTank(model.champions[replacement]))) {
           const pl = ourLineupOverride?.[rr] ?? ourTeam?.active_lineup[rr];
-          const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
+          const poolMap = new Map(planPool(pl).map((p) => [p.champion, p]));
           const tankCand = allChamps
             .filter((ch) => {
               if (avoidTemp.has(ch) || ourVetoedByRole[rr].has(ch)) return false;
@@ -1698,7 +1842,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
           if (tankCand) replacement = tankCand;
         } else if (st.waveSum < 5 && (!replacement || (model.champions[replacement]?.waveclear ?? 1) < 2)) {
           const pl = ourLineupOverride?.[rr] ?? ourTeam?.active_lineup[rr];
-          const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
+          const poolMap = new Map(planPool(pl).map((p) => [p.champion, p]));
           const waveCand = allChamps
             .filter((ch) => {
               if (avoidTemp.has(ch) || ourVetoedByRole[rr].has(ch)) return false;
@@ -1816,7 +1960,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       let bestChoice: { rr: Role; champ: string; relScore: number; presence: number } | null = null;
       for (const rr of repairRoles) {
         const pl = ourLineupOverride?.[rr] ?? ourTeam?.active_lineup[rr];
-        const poolMap = new Map((pl?.pool ?? []).map((p) => [p.champion, p]));
+        const poolMap = new Map(planPool(pl).map((p) => [p.champion, p]));
         const tankCand = allChamps
           .filter((ch) => {
             if (usedGlobal.has(ch) || ourVetoedByRole[rr].has(ch)) return false;
@@ -1881,7 +2025,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     if (oppTrueTanks === 0 && (oppFrontSum < 5 || oppMaxFront <= 1)) {
       for (const rr of ["support", "top", "jungle"] as Role[]) {
         const oppPl = oppLineupOverride?.[rr] ?? oppTeam?.active_lineup[rr];
-        const oppPoolMap = new Map((oppPl?.pool ?? []).map((p) => [p.champion, p]));
+        const oppPoolMap = new Map(planPool(oppPl).map((p) => [p.champion, p]));
         const tankRepl = allChamps
           .filter((ch) => {
             if (usedGlobal.has(ch) || oppVetoedByRole[rr].has(ch)) return false;
@@ -1938,7 +2082,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     }
     if (!fixed && curSup) {
       const supPl = ourLineupOverride?.support ?? ourTeam?.active_lineup.support;
-      const supPool = new Map((supPl?.pool ?? []).map((p) => [p.champion, p]));
+      const supPool = new Map(planPool(supPl).map((p) => [p.champion, p]));
       const needsTankSup = !ROLES.some((rl) => rl !== "support" && plans[gi].ourPicks[rl] && isTruePrimaryTank(model.champions[plans[gi].ourPicks[rl]!]));
       const repl = allChamps
         .filter((ch) => {
@@ -2039,9 +2183,9 @@ export function solveOptimalBo5SpendSaveDeny(params: {
         model.champions[gp.ourPicks.mid]?.damage !== "AD"
       ) {
         const botPl = ourLineupOverride?.bot ?? ourTeam.active_lineup.bot;
-        const botPoolMap = new Map((botPl?.pool ?? []).map((p) => [p.champion, p]));
+        const botPoolMap = new Map(planPool(botPl).map((p) => [p.champion, p]));
         const adBotCand = [
-          ...(botPl?.pool ?? []).map((p) => p.champion),
+          ...planPool(botPl).map((p) => p.champion),
           ...allChamps,
         ].find((ch) => {
           if (usedGlobal.has(ch) || ourVetoedByRole.bot.has(ch)) return false;
@@ -2115,10 +2259,10 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     };
     for (const rl of ROLES) {
       const pl = ourLineupOverride?.[rl] ?? ourTeam.active_lineup[rl];
-      for (const p of pl?.pool ?? []) {
+      for (const p of planPool(pl)) {
         roleStarterGames[rl].set(p.champion, { games: p.games, raw_wr: p.raw_wr });
       }
-      const winningPoolChamps = (pl?.pool ?? [])
+      const winningPoolChamps = planPool(pl)
         .filter((p) => {
           if (ourVetoedByRole[rl].has(p.champion)) return false;
           const rp = model.champions[p.champion]?.active_role_probs[rl] ?? 0;
@@ -2135,7 +2279,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
       const poolChamps =
         winningPoolChamps.length >= numGames + 1
           ? winningPoolChamps
-          : (pl?.pool ?? [])
+          : planPool(pl)
               .filter((p) => {
                 if (ourVetoedByRole[rl].has(p.champion)) return false;
                 const rp = model.champions[p.champion]?.active_role_probs[rl] ?? 0;
@@ -2400,7 +2544,7 @@ export function solveOptimalBo5SpendSaveDeny(params: {
             const pl = ourLineupOverride?.[rl] ?? ourTeam.active_lineup[rl];
             const playedRepl =
               roleUpgradePool[rl].find((c) => !seedUsed.has(c) && (roleStarterGames[rl].get(c)?.games ?? 0) >= 1) ??
-              (pl?.pool ?? [])
+              planPool(pl)
                 .filter(
                   (p) =>
                     !seedUsed.has(p.champion) &&
@@ -2504,6 +2648,14 @@ export function solveOptimalBo5SpendSaveDeny(params: {
     }
   }
 
+  seedCoreChampions({
+    plans,
+    ourTeam,
+    oppTeam,
+    ourLineup: ourLineupOverride,
+    oppLineup: oppLineupOverride,
+    model,
+  });
   planPicksAroundBans({
     plans,
     ourTeam,
@@ -2738,8 +2890,10 @@ export function simulateBo5PoolErosion(params: {
     const oppPl = oppLineup?.[r];
     const virtualSet = new Set(virtualComfortAdditions?.[r] ?? []);
 
+    // Coach-marked picks without 3+ stage games: the opponent cannot know about them.
+    const coachOnly = new Set((ourPl?.pool ?? []).filter((p) => p.coachReady && p.games < 3).map((p) => p.champion));
     const ourGamesMap = new Map<string, { games: number; wr: number }>();
-    for (const pe of ourPl?.pool ?? []) {
+    for (const pe of planPool(ourPl)) {
       const rp = model.champions[pe.champion]?.active_role_probs[r] ?? 0;
       if (rp >= 0.15 || pe.games >= 2) {
         ourGamesMap.set(pe.champion, { games: pe.games, wr: pe.raw_wr });
@@ -2754,7 +2908,7 @@ export function simulateBo5PoolErosion(params: {
     }
 
     const oppGamesMap = new Map<string, { games: number; wr: number }>();
-    for (const pe of oppPl?.pool ?? []) {
+    for (const pe of planPool(oppPl)) {
       const rp = model.champions[pe.champion]?.active_role_probs[r] ?? 0;
       if (rp >= 0.15 || pe.games >= 2) {
         oppGamesMap.set(pe.champion, { games: pe.games, wr: pe.raw_wr });
@@ -2821,7 +2975,7 @@ export function simulateBo5PoolErosion(params: {
       const targetBias = ourG >= 5 ? 1.45 + Math.min(1.6, ourG * 0.14) : ourG >= 3 ? 0.55 : 0.15;
       // Exclude virtual Scrim practice additions from enemy's *known* historical ban priority
       // (a newly scrimmed pocket pick isn't target-banned on sight before opponent scouts it!)
-      const knownTargetBias = virtualSet.has(cn) ? 0.35 : targetBias;
+      const knownTargetBias = virtualSet.has(cn) || coachOnly.has(cn) ? 0.35 : targetBias;
       const w = habitBan + knownTargetBias * (0.4 + 1.8 * pres) + pres * 1.1;
       if (w > 0.08) {
         oppBanIdList.push(id);
@@ -3209,7 +3363,7 @@ export function computeScrimPrescription(params: {
     support: new Map(),
   };
   for (const r of ROLES) {
-    for (const pe of ourLineup?.[r]?.pool ?? []) {
+    for (const pe of planPool(ourLineup?.[r])) {
       teammateComfortByRole[r].set(pe.champion, pe.games);
     }
   }
@@ -3295,7 +3449,7 @@ export function computeScrimPrescription(params: {
       const pe = poolMap.get(cm.name);
       const curG = pe?.games ?? 0;
       // HARD CONSTRAINT 2: Under-practiced scrim target (< 3 pro stage games, aligned with >=3g Comfort Pool SSoT)
-      if (curG >= 3) continue;
+      if (curG >= 3 || pe?.coachReady) continue;
       // HARD CONSTRAINT 3: Live in the current patch window. Career picks never excuse a dead pick;
       // a coach who wants one anyway adds it by hand in Practice or the player pool drawer.
       if (cm.patch_presence < SCRIM_MIN_PATCH_PRESENCE) continue;
@@ -3444,7 +3598,7 @@ export function computeScrimPrescription(params: {
 
     const synNote = c.synergyPartner
       ? `Pairs with ${possessive(c.synergyPartner.teammateName)} ${c.synergyPartner.partnerChampion} (${c.synergyPartner.synergyGames} games pro synergy, ${c.synergyPartner.synergyLift.toFixed(1)}× lift).`
-      : `${c.patchPresencePct.toFixed(0)}% active-patch presence (${c.proPicks} pro picks).`;
+      : `${presenceLabel(c.patchPresencePct / 100, [ourTeam, oppTeam], "active-patch presence")} (${c.proPicks} pro picks).`;
     const repsAway = Math.max(1, 3 - c.currentGames);
     const expNote =
       c.currentGames >= 3
@@ -3602,7 +3756,7 @@ export function lintBo5Series(
       ourList.push(ch);
       const cm = model.champions[ch];
       const starterPool = ourLineupOverride?.[r]?.pool ?? ourTeam?.active_lineup[r]?.pool ?? [];
-      const starterGames = starterPool.find((p) => p.champion === ch)?.games ?? 0;
+      const starterGames = toPlanWeight(starterPool.find((p) => p.champion === ch))?.games ?? 0;
 
       // Coach Veto check: any pick explicitly vetoed in PlayerPoolDrawer must be flagged as an Error with safe non-vetoed swap
       const starterVetoed = ourLineupOverride?.[r]?.vetoed_champions ?? [];

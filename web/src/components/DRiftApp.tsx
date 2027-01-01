@@ -1,5 +1,7 @@
 "use client";
 
+import { resolveBo5GameSelection } from "@/lib/coach/shared";
+import { metaWindowLabel } from "@/lib/meta-window";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
@@ -285,6 +287,14 @@ function buildAppUrl(
   }
   const qs = nextParams.toString();
   return `${window.location.pathname}${qs ? `?${qs}` : ""}`;
+}
+
+/** New picks, same side and order choices. */
+function keepSelections(prev: Bo5GamePlan[], next: Bo5GamePlan[]): Bo5GamePlan[] {
+  return next.map((gp) => {
+    const old = prev.find((p) => p.gameNumber === gp.gameNumber);
+    return { ...gp, ourMapSide: old?.ourMapSide ?? gp.ourMapSide, ourIsFirstPick: old?.ourIsFirstPick ?? gp.ourIsFirstPick };
+  });
 }
 
 export function DRiftApp({
@@ -1502,7 +1512,7 @@ export function DRiftApp({
       return;
     }
     if (!bo5UserEditedRef.current) {
-      setBo5Plans(buildStrategyPlans(bo5FillStrategyRef.current, "bo5"));
+      setBo5Plans((prev) => keepSelections(prev, buildStrategyPlans(bo5FillStrategyRef.current, "bo5")));
     } else {
       setBo5Plans((prev) => {
         const rec = reconcileBo5PlansWithVetoes({
@@ -1517,7 +1527,7 @@ export function DRiftApp({
       });
     }
     if (!bo3UserEditedRef.current) {
-      setBo3Plans(buildStrategyPlans(bo3FillStrategyRef.current, "bo3"));
+      setBo3Plans((prev) => keepSelections(prev, buildStrategyPlans(bo3FillStrategyRef.current, "bo3")));
     } else {
       setBo3Plans((prev) => {
         const rec = reconcileBo5PlansWithVetoes({
@@ -1542,6 +1552,38 @@ export function DRiftApp({
   const [ourMapSide, setOurMapSide] = useState<MapSide>("blue");
   const [ourIsFirstPick, setOurIsFirstPick] = useState<boolean>(true);
   const [actions, setActions] = useState<string[]>(() => Array(20).fill(""));
+  // One side and pick order per game, shared by Plan, Prep, Draft and the stage sheet.
+  // A change in Draft is written to that game's plan; a change in Plan moves Draft while its board is still empty.
+  const setActivePlans = liveSeriesFormat === "bo3" ? setBo3Plans : setBo5Plans;
+  const chooseDraftSelection = useCallback(
+    (next: { ourMapSide?: MapSide; ourIsFirstPick?: boolean }) => {
+      if (next.ourMapSide !== undefined) setOurMapSide(next.ourMapSide);
+      if (next.ourIsFirstPick !== undefined) setOurIsFirstPick(next.ourIsFirstPick);
+      setActivePlans((prev) =>
+        prev.map((gp) => (gp.gameNumber === gameNumber ? { ...gp, ...resolveBo5GameSelection(gp), ...next } : gp))
+      );
+    },
+    [gameNumber, setActivePlans]
+  );
+  const chooseOurMapSide = useCallback((side: MapSide) => chooseDraftSelection({ ourMapSide: side }), [chooseDraftSelection]);
+  const chooseOurFirstPick = useCallback((fp: boolean) => chooseDraftSelection({ ourIsFirstPick: fp }), [chooseDraftSelection]);
+  const activeGamePlan = (liveSeriesFormat === "bo3" ? bo3Plans : bo5Plans).find((gp) => gp.gameNumber === gameNumber);
+  const plannedSelection = activeGamePlan ? resolveBo5GameSelection(activeGamePlan) : null;
+  const plannedKey = plannedSelection
+    ? `${liveSeriesFormat}:${gameNumber}:${plannedSelection.ourMapSide}:${plannedSelection.ourIsFirstPick}`
+    : "";
+  const lastPlannedKeyRef = useRef(plannedKey);
+  const draftBoardEmpty = !actions.some(Boolean);
+  useEffect(() => {
+    const scope = `${liveSeriesFormat}:${gameNumber}:`;
+    const changedForThisGame = lastPlannedKeyRef.current !== plannedKey && lastPlannedKeyRef.current.startsWith(scope);
+    lastPlannedKeyRef.current = plannedKey;
+    if (!changedForThisGame || !draftBoardEmpty || !plannedSelection) return;
+    setOurMapSide(plannedSelection.ourMapSide);
+    setOurIsFirstPick(plannedSelection.ourIsFirstPick);
+    // `plannedKey` holds every planned value used here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plannedKey]);
   const [draftUndoStack, setDraftUndoStack] = useState<string[][]>([]);
   const [draftRedoStack, setDraftRedoStack] = useState<string[][]>([]);
   const [draftCoachFocus, setDraftCoachFocus] = useState<CoachDraftFocus>("balanced");
@@ -2214,11 +2256,17 @@ export function DRiftApp({
       }
     });
     const newlyBurnedSet = new Set(newBurns.map((b) => b.champion));
+    const nextSelection = {
+      ourMapSide: nextConfig?.nextMapSide ?? (ourWon ? ourMapSide : "blue"),
+      ourIsFirstPick: nextConfig?.nextIsFirstPick ?? ourIsFirstPick,
+    };
     const syncPlanList = (list: Bo5GamePlan[]): Bo5GamePlan[] =>
       list.map((gp) => {
         if (gp.gameNumber === gameNumber) {
           return {
             ...gp,
+            ourMapSide,
+            ourIsFirstPick,
             ourPicks: { ...gp.ourPicks, ...ourRoleMap },
             oppExpected: { ...gp.oppExpected, ...oppRoleMap },
           };
@@ -2232,7 +2280,13 @@ export function DRiftApp({
           for (const [r, ch] of Object.entries(gp.oppExpected) as Array<[Role, string | undefined]>) {
             if (ch && !newlyBurnedSet.has(ch)) cleanedOpp[r] = ch;
           }
-          return { ...gp, ourPicks: cleanedOur, oppExpected: cleanedOpp };
+          const isNext = gp.gameNumber === gameNumber + 1;
+          return {
+            ...gp,
+            ...(isNext ? nextSelection : {}),
+            ourPicks: cleanedOur,
+            oppExpected: cleanedOpp,
+          };
         }
         return gp;
       });
@@ -2290,14 +2344,8 @@ export function DRiftApp({
       const hasAnyNextPick = Boolean(nextPlanPicks && Object.values(nextPlanPicks).some(Boolean));
       setActiveBlueprint(hasAnyNextPick && nextPlanPicks ? nextPlanPicks : null);
     }
-    if (nextConfig?.nextMapSide) {
-      setOurMapSide(nextConfig.nextMapSide);
-    } else if (!ourWon) {
-      setOurMapSide("blue");
-    }
-    if (nextConfig?.nextIsFirstPick !== undefined) {
-      setOurIsFirstPick(nextConfig.nextIsFirstPick);
-    }
+    setOurMapSide(nextSelection.ourMapSide);
+    setOurIsFirstPick(nextSelection.ourIsFirstPick);
     toast.success(
       `Game ${gameNumber} locked (${nextOurWins}–${nextOppWins} · ${newBurns.length} picks added to Hard Fearless Vault) → Game ${nextGameNum}/${maxGames}.`
     );
@@ -3006,6 +3054,7 @@ export function DRiftApp({
       gameNumber,
       selector: rofsSelector,
       burnedFearless: burnedSet,
+      selection: { ourMapSide, ourIsFirstPick },
       model,
       empirical2026: teamsIndex.empirical_2026_first_selection,
       locale,
@@ -3397,6 +3446,7 @@ export function DRiftApp({
 
             {workspace === "scouting" && (
               <ScoutingWorkspace
+                gameOneSelection={bo5Plans[0]}
                 rosterSeason={effectiveRosterSeason}
                 teamsIndex={seasonTeamsIndex}
                 ourSeasonLineup={ourSeasonLineup}
@@ -3567,9 +3617,9 @@ export function DRiftApp({
                 onChangeSeriesFormat={handleChangeLiveSeriesFormat}
                 seriesScore={seriesScore}
                 ourMapSide={ourMapSide}
-                setOurMapSide={setOurMapSide}
+                setOurMapSide={chooseOurMapSide}
                 ourIsFirstPick={ourIsFirstPick}
-                setOurIsFirstPick={setOurIsFirstPick}
+                setOurIsFirstPick={chooseOurFirstPick}
                 schedule={schedule}
                 actions={actions}
                 setActions={setActions}
@@ -3621,7 +3671,7 @@ export function DRiftApp({
                 top5Pct={top5Pct}
                 winLogLoss={winLogLoss}
                 eloSideLogLoss={eloSideLogLoss}
-                latestPatch={patchIntel.latest_patch}
+                metaWindow={metaWindowLabel(teamsIndex)}
                 locale={locale}
               />
             )}
@@ -3680,6 +3730,8 @@ export function DRiftApp({
 
       {/* Global Omni-Search Command Palette (Teams, Players, Champions, Tournaments & 1,697 Matches — Ctrl+K) */}
       <CommandSearchModal
+        ourTeamId={ourTeam.team_id}
+        oppTeamId={oppTeam.team_id}
         open={cmdSearchOpen}
         onClose={() => setCmdSearchOpen(false)}
         teamsIndex={seasonTeamsIndex}
@@ -3895,6 +3947,8 @@ export function DRiftApp({
         ourLineup={effectiveOurLineup}
         oppLineup={oppLineup}
         gameNumber={gameNumber}
+        ourMapSide={ourMapSide}
+        ourIsFirstPick={ourIsFirstPick}
         burnedFearless={new Set(burnedFearless.map((b) => b.champion))}
         bannedChamps={
           stageSheetData
@@ -3952,6 +4006,7 @@ export function DRiftApp({
         open={playerDrawerTarget !== null}
         target={playerDrawerTarget}
         onClose={() => setPlayerDrawerTarget(null)}
+        onSelectRole={(role) => setPlayerDrawerTarget((prev) => prev && { ...prev, role })}
         teamsIndex={teamsIndex}
         ourTeam={ourTeam}
         oppTeam={oppTeam}
@@ -4063,11 +4118,14 @@ export function DRiftApp({
       <div className="print:hidden">
         <Toaster
           theme={theme}
-          position="bottom-left"
+          // Empty spots: right of the roster-source line on desktop, beside the format switch in the phone header.
+          position="top-right"
           duration={2200}
           closeButton
-          offset={{ bottom: 16, left: 16 }}
-          mobileOffset={{ bottom: 12 }}
+          visibleToasts={1}
+          offset={{ top: 60, right: 24 }}
+          mobileOffset={{ top: 106, left: 138, right: 10 }}
+          toastOptions={{ style: { padding: "8px 12px", fontSize: 12 } }}
           richColors
         />
       </div>

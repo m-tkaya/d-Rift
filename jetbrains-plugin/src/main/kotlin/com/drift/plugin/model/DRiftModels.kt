@@ -159,8 +159,12 @@ data class TeamDossierSummary(
     val sideOrderCells: List<SideOrderCell>,
     val redSideFirstPickRate: Double = 0.0,
     val activeHighVolumeBanRates: Map<String, Double> = emptyMap(),
-    val tier: String = "tier1"
-)
+    val tier: String = "tier1",
+    /** Last season with GRID match data. The web app may show reported 2027 line-ups instead. */
+    val rosterSeason: Int = 2026
+) {
+    val rosterEra: String get() = "${rosterSeason}_final (GRID match data)"
+}
 
 data class GameCompProfile(
     val gameNumber: Int,

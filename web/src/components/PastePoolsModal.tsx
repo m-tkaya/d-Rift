@@ -54,7 +54,7 @@ export function PastePoolsModal({
   }, [open, onClose]);
 
   const parsed = useMemo(() => {
-    if (!open || !rawText.trim()) return { items: [] as ParsedPastedPoolItem[], skipped: [] as string[] };
+    if (!open || !rawText.trim()) return { items: [] as ParsedPastedPoolItem[], skippedLines: [] as Array<{ line: number; text: string }> };
     return parsePastedPoolsText({
       text: rawText,
       model,
@@ -159,11 +159,6 @@ export function PastePoolsModal({
                 Ready to apply ({parsed.items.length}{" "}
                 {parsed.items.length === 1 ? "champion" : "champions"})
               </span>
-              {parsed.skipped.length > 0 && (
-                <span className="font-mono text-[12px] text-[#B45309]">
-                  {parsed.skipped.length} unrecognized skipped
-                </span>
-              )}
             </div>
             <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
               {parsed.items.map((item) => (
@@ -184,6 +179,22 @@ export function PastePoolsModal({
                 </span>
               ))}
             </div>
+          </div>
+        )}
+
+        {parsed.skippedLines.length > 0 && (
+          <div
+            data-testid="paste-pools-skipped"
+            className="max-h-28 overflow-y-auto rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[12px] text-[#92400E]"
+          >
+            <div className="font-bold">Not added, no champion matches ({parsed.skippedLines.length}):</div>
+            <ul>
+              {parsed.skippedLines.map((x, i) => (
+                <li key={`${x.line}-${i}`} className="break-words">
+                  Line {x.line}: <span className="font-mono">{x.text}</span>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 

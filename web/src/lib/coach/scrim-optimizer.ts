@@ -1,3 +1,4 @@
+import { readObjectiveRates } from "../draft/macro-read";
 import {
 assignBestRoleMap,
 evaluateCompSynergySide,
@@ -118,7 +119,7 @@ function snapPlayerPool(
     playerName: player.player_name,
     games: hit?.games ?? 0,
     wins: hit?.wins ?? 0,
-    wrPct: hit ? Math.round(hit.raw_wr * 100) : 0,
+    wrPct: hit && hit.games > 0 ? Math.round(hit.raw_wr * 100) : 0,
     avgGd14: hit?.avg_gd14 ?? null,
     avgKda: hit?.avg_kda ?? null,
     avgKp: hit?.avg_kp ?? null,
@@ -559,8 +560,9 @@ export function computeCrossLaneMapPressure(
     useOppSideMacro && oppSideSummary?.jungle_start_top_rate !== null && oppSideSummary?.jungle_start_top_rate !== undefined
       ? oppSideSummary.jungle_start_top_rate
       : (oppTeam?.macro.jungle_start_top?.rate ?? 0);
-  const oppFirstGrubsRate = useOppSideMacro ? oppSideSummary!.first_grubs_rate : (oppTeam?.macro.first_grubs?.rate ?? 0);
-  const oppFirstDragonRate = useOppSideMacro ? oppSideSummary!.first_dragon_rate : (oppTeam?.macro.first_dragon?.rate ?? 0);
+  const oppObjectives = readObjectiveRates(oppTeam, useOppSideMacro ? oppMapSide : undefined);
+  const oppFirstGrubsRate = oppTeam ? oppObjectives.grubs : 0;
+  const oppFirstDragonRate = oppTeam ? oppObjectives.drake : 0;
   const oppGankShares =
     useOppSideMacro && oppSideSummary!.first_gank_n >= 4
       ? oppSideSummary!.first_gank_shares

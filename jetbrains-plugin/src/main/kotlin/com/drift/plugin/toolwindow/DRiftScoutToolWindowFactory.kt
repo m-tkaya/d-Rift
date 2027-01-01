@@ -331,6 +331,11 @@ private class DRiftScoutPanel(
         val oppElo = report.oppTeam?.elo?.roundToInt()?.toString() ?: "—"
         val oppCoach = report.oppTeam?.headCoach ?: "Coaching Staff"
         addLine("Elo: $ourElo vs $oppElo  ·  Opp Coach: $oppCoach")
+        val eras = listOfNotNull(
+            report.ourTeam?.let { "${it.teamName} ${it.rosterEra}" },
+            report.oppTeam?.let { "${it.teamName} ${it.rosterEra}" }
+        )
+        if (eras.isNotEmpty()) addLine("Rosters: ${eras.joinToString("  ·  ")}")
         addLine("Budgeted Unique Champions: ${report.uniqueChampionsBudgeted} / 50  ·  Linter: ${report.errorCount} Err / ${report.warningCount} Warn")
 
         addSpacer(8)

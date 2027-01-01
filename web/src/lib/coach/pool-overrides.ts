@@ -10,6 +10,7 @@ import type {
 DraftModelBundle,
 Locale,
 PlayerProfile,
+PoolEntry,
 Role,
 SeriesFormat,
 TeamDossier
@@ -26,7 +27,7 @@ type PoolTierOverrideMap,
 type ScrimIntelEntry,
 type ScrimThreatLevel,
 } from "./shared";
-import { isComfortPoolEntry } from "../player-data";
+import { getActiveProtects, isComfortPoolEntry, isPlanReadyEntry } from "../player-data";
 
 // ============================================================================
 // 1. LOCAL SCRIM / POCKET-PICK INTEL OVERRIDE ($0 runtime, localStorage-backed)
@@ -460,7 +461,7 @@ export function buildMatchupPoolMatrix(params: {
       .map((c) => `${c.role}:${c.champion!}`)
   );
   const ourProtectRoleChamps = new Set(
-    ourTeam.protect_our_picks
+    getActiveProtects(ourTeam, ourLineup)
       .filter((p) => ourLineup[p.role]?.player_name === p.player_name)
       .map((p) => `${p.role}:${p.champion}`)
   );
@@ -506,8 +507,7 @@ export function buildMatchupPoolMatrix(params: {
         autoBadge = "ban";
       } else if (
         (entry.games >= 3 && entry.raw_wr < 0.45) ||
-        (entry.games >= 2 && entry.wins === 0) ||
-        entry.raw_wr === 0
+        (entry.games > 0 && entry.wins === 0)
       ) {
         autoBadge = "low_wr";
       } else if (
@@ -705,6 +705,27 @@ export function savePracticePoolAdditions(map: Record<string, PracticePoolAdditi
   }
 }
 
+/** Marks a champion as coach-ready without touching its match record. A champion without games stays at 0 games. */
+function markCoachReady(pool: PoolEntry[], champion: string, coachReady: "core" | "scrim"): PoolEntry[] {
+  if (pool.some((p) => p.champion === champion)) {
+    return pool.map((p) => (p.champion === champion ? { ...p, coachReady } : p));
+  }
+  return [
+    ...pool,
+    {
+      champion,
+      games: 0,
+      wins: 0,
+      raw_wr: 0,
+      eb_wr: 0.5,
+      wilson_90: [0, 1],
+      avg_gd14: null,
+      tier: "pocket",
+      coachReady,
+    },
+  ];
+}
+
 /**
  * Immutably merges coach-added scrim practice champions into a team's active lineup
  * so 2,000-series Pool Erosion, Bo3/Bo5 Planner & Live Draft immediately reflect newly practiced picks.
@@ -728,39 +749,12 @@ export function mergePracticePoolIntoLineup(
   for (const [r, champs] of byRole.entries()) {
     const basePl = lineup[r];
     if (!basePl) continue;
-    const nextPool = basePl.pool.map((p) => ({ ...p }));
-    for (const ch of champs) {
-      const idx = nextPool.findIndex((p) => p.champion === ch);
-      if (idx >= 0) {
-        const cur = nextPool[idx];
-        const nextGames = Math.max(cur.games, 5);
-        const nextWins = Math.max(cur.wins, Math.ceil(nextGames * 0.56));
-        nextPool[idx] = {
-          ...cur,
-          games: nextGames,
-          wins: nextWins,
-          raw_wr: Number((nextWins / nextGames).toFixed(3)),
-          eb_wr: Math.max(cur.eb_wr, 0.54),
-        };
-      } else {
-        nextPool.push({
-          champion: ch,
-          games: 5,
-          wins: 3,
-          raw_wr: 0.6,
-          eb_wr: 0.54,
-          wilson_90: [0.27, 0.85],
-          avg_gd14: 0,
-          tier: "comfort",
-        });
-      }
-    }
-    nextPool.sort((a, b) => b.games - a.games || b.eb_wr - a.eb_wr);
+    const nextPool = champs.reduce((pool, ch) => markCoachReady(pool, ch, "scrim"), basePl.pool);
     next[r] = {
       ...basePl,
       pool: nextPool,
-      comfort_count_ge3: nextPool.filter((p) => p.games >= 3).length,
-      played_distinct: nextPool.length,
+      comfort_count_ge3: nextPool.filter(isComfortPoolEntry).length,
+      played_distinct: nextPool.filter((p) => p.games > 0).length,
     };
   }
   return next;
@@ -977,49 +971,17 @@ export function applyPlayerOverridesToLineup(params: {
     );
     const boostedEntries = playerEntries.filter(([, v]) => v === "core" || v === "scrim");
 
-    let nextPool = pl.pool
-      .filter((p) => !vetoedSet.has(p.champion))
-      .map((p) => ({ ...p }));
-
+    let nextPool = pl.pool.filter((p) => !vetoedSet.has(p.champion));
     for (const [ch, state] of boostedEntries) {
       if (model && !model.champions[ch]) continue;
-      const idx = nextPool.findIndex((p) => p.champion === ch);
-      if (idx >= 0) {
-        const cur = nextPool[idx];
-        const minGames = state === "core" ? 6 : 5;
-        const nextGames = Math.max(cur.games, minGames);
-        const targetWr = state === "core" ? 0.6 : 0.56;
-        const nextWins = Math.max(cur.wins, Math.ceil(nextGames * targetWr));
-        nextPool[idx] = {
-          ...cur,
-          games: nextGames,
-          wins: nextWins,
-          raw_wr: Number((nextWins / nextGames).toFixed(3)),
-          eb_wr: Math.max(cur.eb_wr, state === "core" ? 0.56 : 0.54),
-          tier: "comfort",
-        };
-      } else {
-        const games = state === "core" ? 6 : 5;
-        const wins = state === "core" ? 4 : 3;
-        nextPool.push({
-          champion: ch,
-          games,
-          wins,
-          raw_wr: Number((wins / games).toFixed(3)),
-          eb_wr: state === "core" ? 0.56 : 0.54,
-          wilson_90: [0.3, 0.86],
-          avg_gd14: 0,
-          tier: "comfort",
-        });
-      }
+      nextPool = markCoachReady(nextPool, ch, state === "core" ? "core" : "scrim");
     }
 
-    nextPool = nextPool.sort((a, b) => b.games - a.games || b.eb_wr - a.eb_wr);
     next[r] = {
       ...pl,
       pool: nextPool,
       comfort_count_ge3: nextPool.filter(isComfortPoolEntry).length,
-      played_distinct: nextPool.length,
+      played_distinct: nextPool.filter((p) => p.games > 0).length,
       vetoed_champions: vetoedSet.size > 0 ? Array.from(vetoedSet) : undefined,
     };
   }
@@ -1180,10 +1142,10 @@ export function computeLaneH2HReport(params: {
   // 3. G1 -> G5 (or G1 -> G3) Side-by-Side Comfort Runway (unified >=3 stage games Comfort Pool SSoT)
   const numGames = format === "bo3" ? 3 : 5;
   const ourProvenOpen = player.pool.filter(
-    (p) => isComfortPoolEntry(p) && !burnedSet.has(p.champion)
+    (p) => isPlanReadyEntry(p) && !burnedSet.has(p.champion)
   ).length;
   const oppProvenOpen = oppPlayer.pool.filter(
-    (p) => isComfortPoolEntry(p) && !burnedSet.has(p.champion)
+    (p) => isPlanReadyEntry(p) && !burnedSet.has(p.champion)
   ).length;
   const sharedOpen = sharedOverlap.filter((s) => !s.isBurned).length;
   // Each game burns 1 own champion + share of overlap contention (~0.35 per game when shared pool >= 2)
@@ -1260,8 +1222,8 @@ export function computePlayerPoolStressDelta(params: {
   const baseOtherLineup = side === "our" ? baselineOppLineup : baselineOurLineup;
   const currOtherLineup = side === "our" ? currentOppLineup : currentOurLineup;
 
-  const baseSig = `${baseFocusLineup[role]?.player_id}:${(baseFocusLineup[role]?.pool ?? []).map((p) => `${p.champion}:${p.games}`).join(",")}:v=${(baseFocusLineup[role]?.vetoed_champions ?? []).slice().sort().join(",")}`;
-  const currSig = `${currFocusLineup[role]?.player_id}:${(currFocusLineup[role]?.pool ?? []).map((p) => `${p.champion}:${p.games}`).join(",")}:v=${(currFocusLineup[role]?.vetoed_champions ?? []).slice().sort().join(",")}`;
+  const baseSig = `${baseFocusLineup[role]?.player_id}:${(baseFocusLineup[role]?.pool ?? []).map((p) => `${p.champion}:${p.games}:${p.coachReady ?? ""}`).join(",")}:v=${(baseFocusLineup[role]?.vetoed_champions ?? []).slice().sort().join(",")}`;
+  const currSig = `${currFocusLineup[role]?.player_id}:${(currFocusLineup[role]?.pool ?? []).map((p) => `${p.champion}:${p.games}:${p.coachReady ?? ""}`).join(",")}:v=${(currFocusLineup[role]?.vetoed_champions ?? []).slice().sort().join(",")}`;
   const hasChanges = baseSig !== currSig;
 
   const baseSim = simulateBo5PoolErosion({

@@ -805,6 +805,7 @@ object DRiftCoachPackAnalyzer {
                 teamName = teamName,
                 elo = elo,
                 headCoach = headCoach,
+                rosterSeason = if (root.get("has_2026")?.asBoolean == false) 2025 else 2026,
                 activeLineup = lineup,
                 protectBanRates = protectRates,
                 sideOrderCells = cells,

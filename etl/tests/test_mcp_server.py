@@ -211,6 +211,28 @@ def test_mcp_scout_matchup_and_offrole_pockets(mcp_server: DRiftMcpServer) -> No
         assert champions[p["champion"]]["active_role_probs"][p["role"]] < 0.12, p
 
 
+def test_mcp_roster_tools_name_the_roster_era(mcp_server: DRiftMcpServer) -> None:
+    """The web app opens on reported 2027 line-ups, so a tool that returns match-data rosters must say so."""
+
+    def call(name: str, arguments: dict[str, object]) -> dict:
+        resp = mcp_server.handle_request(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+        )
+        assert resp is not None and resp["result"]["isError"] is False
+        return resp["result"]["structuredContent"]
+
+    final_2026 = "2026_final (GRID match data)"
+    scout = call("scout_matchup", {"our_team": "Cloud9 Kia", "opponent_team": "LYON"})
+    assert scout["our_team"]["roster_era"] == scout["opponent_team"]["roster_era"] == final_2026
+    assert call("fearless_role_pinch", {"opponent_team": "LYON"})["roster_era"] == final_2026
+
+    eras = {t["team_id"]: t["has_2026"] for t in mcp_server.store.teams_index["teams"]}
+    rows = call("list_teams", {"limit": 50})["teams"]
+    assert len(rows) == len(eras) and not all(eras.values())
+    for row in rows:
+        assert row["roster_era"] == (final_2026 if eras[row["team_id"]] else "2025_final (GRID match data)")
+
+
 def test_mcp_fearless_role_pinch_and_champion_intel(mcp_server: DRiftMcpServer) -> None:
     burned = ["Ambessa", "Rumble", "K'Sante", "Vi", "Xin Zhao", "Orianna", "Azir", "Varus", "Corki"]
     extra_bans = ["Renekton", "Sejuani"]

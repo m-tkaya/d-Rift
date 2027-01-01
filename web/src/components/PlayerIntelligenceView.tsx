@@ -26,7 +26,7 @@ import { Pp, Term } from "./Term";
 import { ROLES } from "@/lib/draft-engine";
 import { filterFilmPerspectiveRows } from "@/lib/film-room";
 import { archetypeLabel, roleLabel, t } from "@/lib/i18n";
-import { hasPlayerData } from "@/lib/player-data";
+import { hasPlayerData, poolRecordLabel } from "@/lib/player-data";
 import { downloadCsvFile, formatPlayerDirectoryCsv } from "@/lib/pro-coach";
 import {
   getChampionAliases,
@@ -773,7 +773,7 @@ export function PlayerIntelligenceView({
               </td>
               <td className="py-1.5 px-1.5">
                 <span className={pe.raw_wr >= 0.55 ? "text-[#34D399]" : pe.raw_wr < 0.45 ? "text-[#FB7185]" : "text-[#E4E4E7]"}>
-                  {pe.wins}–{pe.games - pe.wins} ({Math.round(pe.raw_wr * 100)}%)
+                  {pe.coachReady ? poolRecordLabel(pe) : `${pe.wins}–${pe.games - pe.wins} (${Math.round(pe.raw_wr * 100)}%)`}
                 </span>
               </td>
               <td className="py-1.5 px-1.5">

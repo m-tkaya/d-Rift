@@ -1,5 +1,6 @@
 "use client";
 
+import type { MapSide } from "@/lib/types";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
@@ -61,7 +62,13 @@ import {
   solve2026RoFsMinimax,
   formatWinPct,
 } from "@/lib/pro-coach";
-import { hasPlayerData, isLowWrComfort } from "@/lib/player-data";
+import {
+  comfortCountLabel,
+  getActiveProtects,
+  hasPlayerData,
+  isLowWrComfort,
+  poolRecordLabel,
+} from "@/lib/player-data";
 import type { RosterSeason } from "@/lib/roster/season-roster";
 import type { CoachNote, CoachNoteScope } from "@/lib/coach-notes";
 import type {
@@ -86,6 +93,8 @@ interface ScoutingWorkspaceProps {
   oppTeam: TeamDossier;
   rosterSeason: RosterSeason;
   ourLineup: Record<Role, PlayerProfile>;
+  /** Side and order the coach selected for Game 1 in the series plan. */
+  gameOneSelection?: { ourMapSide?: MapSide; ourIsFirstPick?: boolean };
   oppLineup: Record<Role, PlayerProfile>;
   onSelectOurTeam: (teamId: string) => void;
   onSelectOppTeam: (teamId: string) => void;
@@ -149,6 +158,7 @@ export function ScoutingWorkspace({
   oppTeam,
   rosterSeason,
   ourLineup,
+  gameOneSelection,
   oppLineup,
   onSelectOurTeam,
   onSelectOppTeam,
@@ -276,11 +286,12 @@ export function ScoutingWorkspace({
         oppLineup,
         gameNumber: 1,
         selector: "us",
+        selection: gameOneSelection,
         model,
         empirical2026: teamsIndex.empirical_2026_first_selection,
         locale,
       }),
-    [ourTeam, oppTeam, ourLineup, oppLineup, model, teamsIndex.empirical_2026_first_selection, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, gameOneSelection, model, teamsIndex.empirical_2026_first_selection, locale]
   );
 
   const causalMacro = useMemo(
@@ -289,16 +300,11 @@ export function ScoutingWorkspace({
   );
 
   const handleCopyExecBrief = () => {
-    const activeOurStarterNames = new Set(
-      Object.values(ourLineup)
-        .filter(Boolean)
-        .map((p) => p.player_name)
-    );
     const denials = buildBanPlan({ ourTeam, oppTeam, ourLineup, oppLineup, model }).bans.map(
       (b) => `- Ban ${b.champion}: ${b.why}`
     );
-    const protects = ourTeam.protect_our_picks
-      .filter((p) => activeOurStarterNames.has(p.player_name) && p.player_wr >= 0.5)
+    const protects = getActiveProtects(ourTeam, ourLineup)
+      .filter((p) => p.player_wr >= 0.5)
       .slice(0, 3)
       .map(
         (p) =>
@@ -379,16 +385,9 @@ export function ScoutingWorkspace({
   const protectTargetTeam = compareMode ? ourTeam : focusedTeam;
   const protectTargetLineup = compareMode ? ourLineup : focusedLineup;
   const displayedProtectPicks = useMemo(() => {
-    const subSwapped = ROLES.some(
-      (r) => protectTargetLineup[r]?.player_id !== protectTargetTeam.active_lineup[r]?.player_id
-    );
-    const baseList = protectTargetTeam.protect_our_picks.filter((p) => p.player_wr >= 0.5);
-    const list = subSwapped
-      ? baseList.filter((p) =>
-          Object.values(protectTargetLineup).some((pl) => pl?.player_name === p.player_name)
-        )
-      : baseList;
-    return list.slice(0, 5);
+    return getActiveProtects(protectTargetTeam, protectTargetLineup)
+      .filter((p) => p.player_wr >= 0.5)
+      .slice(0, 5);
   }, [protectTargetTeam, protectTargetLineup]);
 
   const openEvidence = (
@@ -2289,7 +2288,7 @@ export function ScoutingWorkspace({
                         </div>
                       </div>
                       <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[12px] text-[#A1A1AA]">
-                        {hasPlayerData(pl) ? `${pl.comfort_count_ge3} comf` : "no data"}
+                        {hasPlayerData(pl) ? comfortCountLabel(pl) : "no data"}
                       </span>
                     </div>
 
@@ -2380,10 +2379,16 @@ export function ScoutingWorkspace({
                             {pe.hot_streak && <Flame className="h-3 w-3 shrink-0 text-amber-300" />}
                           </div>
                           <span className="shrink-0 font-mono text-[12px] text-[#A1A1AA] tabular-nums">
-                            {pe.games} {pe.games === 1 ? "game" : "games"} ·{" "}
-                            <strong className={pe.raw_wr >= 0.55 ? "text-[#34D399]" : "text-[#D4D4D8]"}>
-                              {Math.round(pe.raw_wr * 100)}%
-                            </strong>
+                            {pe.coachReady ? (
+                              poolRecordLabel(pe)
+                            ) : (
+                              <>
+                                {pe.games} {pe.games === 1 ? "game" : "games"} ·{" "}
+                                <strong className={pe.raw_wr >= 0.55 ? "text-[#34D399]" : "text-[#D4D4D8]"}>
+                                  {Math.round(pe.raw_wr * 100)}%
+                                </strong>
+                              </>
+                            )}
                           </span>
                         </button>
                       ))}

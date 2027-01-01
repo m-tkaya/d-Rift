@@ -1,5 +1,6 @@
 "use client";
 
+import { rankNameMatches } from "@/lib/search-engine";
 import React, { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -51,9 +52,7 @@ function YourCallPicker({
 }) {
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase().replace(/[^a-z]/g, "");
-  const matches = needle
-    ? champions.filter((c) => c.toLowerCase().replace(/[^a-z]/g, "").includes(needle))
-    : champions;
+  const matches = needle ? rankNameMatches(champions, needle) : champions;
   return (
     <div
       data-testid="your-call-picker"

@@ -1453,6 +1453,7 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     playerName: "Saint",
     banCount: 3,
     burnedPrior: ["Orianna", "Azir"],
+    coachAdded: [],
     simulatedBans: [
       { champion: "Syndra", games: 8, wins: 5, wrPct: 63 },
       { champion: "Aurelion Sol", games: 6, wins: 3, wrPct: 50 },
@@ -6999,8 +7000,13 @@ describe("d-Rift Phase 3 Regression Hardening (CSV Scale, Pack Validation, Steal
       [{ role: firstRec.role, champion: firstRec.champion }],
       model
     );
-    expect(mergedLineup[firstRec.role].pool.find((p) => p.champion === firstRec.champion)?.games).toBeGreaterThanOrEqual(5);
-    expect(c9.active_lineup[firstRec.role].pool.find((p) => p.champion === firstRec.champion)?.games ?? 0).toBeLessThan(5);
+    // V5-01: the merge marks the pick as coach-ready and leaves its match record untouched.
+    const recordedEntry = c9.active_lineup[firstRec.role].pool.find((p) => p.champion === firstRec.champion);
+    expect(mergedLineup[firstRec.role].pool.find((p) => p.champion === firstRec.champion)).toMatchObject({
+      games: recordedEntry?.games ?? 0,
+      wins: recordedEntry?.wins ?? 0,
+      coachReady: "scrim",
+    });
 
     // 4. Paste Pools parser resolves free-form, tab-separated Sheets & Riot dd_key aliases (MonkeyKing -> Wukong)
     // AND guards against 1-2 char tier tokens ("B\tOrianna") hijacking a starter name ("Blaber")!

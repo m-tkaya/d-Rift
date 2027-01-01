@@ -8,7 +8,7 @@ Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 (Category 2:
 ![Top-5 Accuracy](https://img.shields.io/badge/2026%20Holdout%20Top--5-58.57%25-059669?style=flat-square)
 ![Ban-Sheet Rerank](https://img.shields.io/badge/Ban--Sheet%20Rerank%20Top--5-83.4%25%20(68.8%25%20cov)-1D4ED8?style=flat-square)
 ![GRID Matches](https://img.shields.io/badge/Official%20GRID%20Games-1%2C697%20(44%20Teams)-0E1014?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-190%20Vitest%20%2B%2073%20E2E%20%2B%2061%20Pytest%20%2B%2047%20Kotlin%20(371)-059669?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-209%20Vitest%20%2B%2085%20E2E%20%2B%2062%20Pytest%20%2B%2048%20Kotlin%20(404)-059669?style=flat-square)
 ![Runtime Cost](https://img.shields.io/badge/Runtime%20Cost-%240%20%C2%B7%20Zero%20API%20Keys-0E1014?style=flat-square)
 ![JetBrains](https://img.shields.io/badge/JetBrains-Kotlin%20IDE%20Plugin%20%2B%2010--Tool%20MCP%20%2B%20Qodana%20%2B%20Air-000000?style=flat-square)
 
@@ -39,7 +39,7 @@ Built for the **Cloud9 × JetBrains: Sky's The Limit Hackathon 2026 (Category 2:
 | :---: | :---: |
 | ![d-Rift V4.6 Proof Lab](docs/screenshots/04-proof-v4-reranker.png) | ![d-Rift Native PyCharm Kotlin Plugin](docs/jetbrains/05-pycharm-drift-plugin.png) |
 
-**Native Kotlin JetBrains IDE Plugin (`jetbrains-plugin/` · PyCharm 2026.3.2 & IntelliJ IDEA 2025.1+):** Custom **`.drift` DSL language support** (`DumbAware` `LexerBase` + error-reporting `PsiParser` + PSI nodes + `SyntaxHighlighter` + `ColorSettingsPage` + `StructureView` + offline `Annotator` + leaf-token Gutter Markers + Fearless-aware 173-champ `Ctrl+Space` autocomplete handling `K'Sante`/`Lee Sin`/`Dr. Mundo`/`Nunu & Willump` cleanly) alongside `*.drift.json` Coach Pack inspection, standalone bundled 44-team + 173-champ offline data inside the `.zip`, 15-parameter ranked Top-3 & multi-slot `Alt+Enter` safe pivots (`Anivia` / `Aurora` / `Ziggs` in `1.1.0`, with strict `0W-2L+` trap demotion), and the live `d-Rift Scout` Tool Window *(chronological v1.0 `*.drift.json` PyCharm capture above; current `1.1.0` build verified `Compatible` via JetBrains Plugin Verifier with `47/47` Kotlin tests passing on Gradle 9.2.1 / JDK 21+, including `12` IntelliJ `BasePlatformTestCase` `.drift` DSL PSI tests).*
+**Native Kotlin JetBrains IDE Plugin (`jetbrains-plugin/` · PyCharm 2026.3.2 & IntelliJ IDEA 2025.1+):** Custom **`.drift` DSL language support** (`DumbAware` `LexerBase` + error-reporting `PsiParser` + PSI nodes + `SyntaxHighlighter` + `ColorSettingsPage` + `StructureView` + offline `Annotator` + leaf-token Gutter Markers + Fearless-aware 173-champ `Ctrl+Space` autocomplete handling `K'Sante`/`Lee Sin`/`Dr. Mundo`/`Nunu & Willump` cleanly) alongside `*.drift.json` Coach Pack inspection, standalone bundled 44-team + 173-champ offline data inside the `.zip`, 15-parameter ranked Top-3 & multi-slot `Alt+Enter` safe pivots (`Anivia` / `Aurora` / `Ziggs` in `1.1.0`, with strict `0W-2L+` trap demotion), and the live `d-Rift Scout` Tool Window *(chronological v1.0 `*.drift.json` PyCharm capture above; current `1.1.0` build verified `Compatible` via JetBrains Plugin Verifier with `48/48` Kotlin tests passing on Gradle 9.2.1 / JDK 21+, including `12` IntelliJ `BasePlatformTestCase` `.drift` DSL PSI tests).*
 
 </details>
 
@@ -57,8 +57,8 @@ All models and statistics are computed directly from the official GRID starter c
 | **Symmetric Pre-Game + Draft Win Model & `B=24` Block-Bootstrap** (`15` features: `8` active / `7` zeroed; `all w ≥ 0`, `intercept = 0.0`) | `0.6906` (Side) / `0.6516` (All 2026 Elo+Side) / `0.6415` (**Pre-Draft Only** WHR+SRS+PlayerElo+Form+Side) | **All 2026 (`n=444`): `LogLoss 0.6381` (`Brier 0.2213`, `Outcome ECE 4.75%`, `Acc 66.0%`, `B=24` Ens `0.6371`, vs Elo+Side CI `[-0.0275, -0.0015]`, vs Pre-Draft-Only CI `[-0.0071, +0.0002]`, mean 90% CI `8.49pp`) · Tier-1 2026 (`n=400`): `LogLoss 0.6369` vs `0.6400` Pre-Draft-Only / `0.6532` Elo+Side (`Outcome ECE 3.34%`, `Acc 65.3%`, `B=24` Ens `0.6358`) · `MaxSymErr = 0.0`** |
 | **Post-Draft / Pre-Game Early-Macro Holdout (`n = 885 / 444 / 444`)** | Fair Side / Elo+Side Priors | **GD@14 Lead `61.0%` vs `59.7%` Elo+Side / `57.2%` Side (LL `0.6675` vs `0.6779`) · Jungle Start `75.6%` (ties Side majority; High-Conf `79.05%` vs `76.65%`, LL `0.5538` vs `0.5626`) · First Dragon `60.1%` vs `60.1%` Side (LL `0.6699` vs `0.6745`, High-Conf `70.4%` on `n=27` / `6.1%` cov; `2025-H2` LL `0.6615` vs `0.6608`)** |
 | **Python Backtest === Live TS === MCP Parity** (`5` golden slots / `40` ranks) | — | **40/40 Exact Rank Match · Max Prob Diff `≤ 0.0005` (`pure-stdlib zero-NumPy 10-tool MCP + V4.6 Fearless Full-Vocab Phase-Split Residual GBDT`)** |
-| **GRID Telemetry Sync, ETL Speed & Bundle Budget (`NFR-02/03`)** | `< 4.00 MiB` raw / `< 900 KiB` gz / `< 180 s` | **Median GD@14 `±0s` · Rebuild `157.4s` · Public Split JSONs `3.73 MiB` raw (`708.8 KiB` gz · `173` DataDragon `16.24.1` champs via allowlisted same-origin cached `/api/art` · `n=80` active meta `v16.10–v16.17` with `hl=20g` recency decay · Stage-2 Full-Vocab Phase-Split GBDT `26.0 KB` [`218` trees] · `B=24` bootstrap `2.4 KB` · WHR/SRS/Player-Elo priors `5.6 KB`) · First Load JS `467 kB`** |
-| **Automated Verification Suite (3 Languages + Real Browser E2E)** | — | **`61/61 pytest` · `190/190 vitest` · `73/73 Playwright E2E` · `47/47 Kotlin` (`28` JUnit 5 + `7` JSON PSI + `12` `.drift` DSL PSI) (**`371` tests**) · `verifyPluginStructure` PASS · `verify_compliance.py` PASS (`0/0`)** |
+| **GRID Telemetry Sync, ETL Speed & Bundle Budget (`NFR-02/03`)** | `< 4.00 MiB` raw / `< 900 KiB` gz / `< 180 s` | **Median GD@14 `±0s` · Rebuild `157.4s` · Public Split JSONs `3.73 MiB` raw (`708.8 KiB` gz · `173` DataDragon `16.24.1` champs via allowlisted same-origin cached `/api/art` · `n=80` active meta `v16.10–v16.17` with `hl=20g` recency decay · Stage-2 Full-Vocab Phase-Split GBDT `26.0 KB` [`218` trees] · `B=24` bootstrap `2.4 KB` · WHR/SRS/Player-Elo priors `5.6 KB`) · First Load JS `471 kB`** |
+| **Automated Verification Suite (3 Languages + Real Browser E2E)** | — | **`62/62 pytest` · `209/209 vitest` · `85/85 Playwright E2E` · `48/48 Kotlin` (`29` JUnit 5 + `7` JSON PSI + `12` `.drift` DSL PSI) (**`404` tests**) · `verifyPluginStructure` PASS · `verify_compliance.py` PASS (`0/0`)** |
 
 ### Scientific Honesty: Why Win Probability Is Context, Not the Headline
 
@@ -113,7 +113,7 @@ Per the official Cloud9 × GRID starter repository license, raw GRID event feeds
 
 ```text
 d-rift/
-├── .github/workflows/ci.yml     # Automated 61 pytest, 190 vitest, 73 Playwright E2E, 47 Kotlin tests, Next.js build, plugin structure check, compliance & Qodana CI
+├── .github/workflows/ci.yml     # Automated 62 pytest, 209 vitest, 85 Playwright E2E, 48 Kotlin tests, Next.js build, plugin structure check, compliance & Qodana CI
 ├── jetbrains-plugin/            # Native Kotlin IntelliJ/PyCharm IDE plugin (custom .drift DSL + *.drift.json linter, Alt+Enter pivots & d-Rift Scout Tool Window)
 ├── examples/                    # Ready-to-inspect sample plans (`c9-vs-lyon-bo5.drift` & `c9-vs-lyon-bo5.drift.json`) for IDE quick-fix demo
 ├── .idea/                       # JetBrains PyCharm & WebStorm project & 6 runConfigurations (incl. MCP)
@@ -149,7 +149,7 @@ git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hacka
 cd ../stl-hackathon-2026-grid-starter && git sparse-checkout set lol meta && cd ../d-Rift
 ```
 
-Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the automated compliance & test gates (`61/61 pytest` [`60 passed, 1 skipped` when optional `../stl-hackathon-2026-grid-starter` is absent] + `190/190 vitest` + `tsc --noEmit` via `verify_compliance.py`, `73/73 Playwright E2E` against `next start`, plus `47/47 Kotlin` via Gradle `9.2.1` on JDK `21+` — **371 total tests**, `< 4.00 MiB` raw / `< 900 KiB` gzipped, zero raw GRID leakage, non-negative symmetric weights):
+Install Python ETL dependencies (`Python 3.12+`), optionally rebuild aggregates, and run the automated compliance & test gates (`62/62 pytest` [`61 passed, 1 skipped` when optional `../stl-hackathon-2026-grid-starter` is absent] + `209/209 vitest` + `tsc --noEmit` via `verify_compliance.py`, `85/85 Playwright E2E` against `next start`, plus `48/48 Kotlin` via Gradle `9.2.1` on JDK `21+` — **404 total tests**, `< 4.00 MiB` raw / `< 900 KiB` gzipped, zero raw GRID leakage, non-negative symmetric weights):
 
 ```bash
 python -m venv etl/.venv

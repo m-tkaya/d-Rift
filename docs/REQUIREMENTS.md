@@ -95,6 +95,15 @@
   - The same number, warning or control appeared in several places, and at 20/20 two panels could disagree. One place now owns each.
   - Text went down to `7px` and some colours were near `3:1`, which is hard to read on stage.
   - No `COMP-*` item, model weight, data file or engine output changed.
+- **Rationale for the 2027-01-01 change to FR-08, FR-11, FR-12, FR-13 and FR-14 (user-approved, V5 repair pass):**
+  - **Coach marks are not match results (FR-08, FR-11, FR-12).** `Core` and `Scrim` used to add invented games and wins to a player, and those reached Win%. Now a mark is only a flag: the record stays as GRID has it, Win% does not move, and depth reads `4 comfort + 1 coach-added`.
+  - **Veto and Core hold on every screen (FR-11, FR-12, FR-13).** A vetoed champion is not suggested or protected anywhere. Auto-fill places each Core once per series unless a veto, Hard Fearless, its role or a `SEVERE` comp blocks it, and then it says why.
+  - **Side and order follow the coach (FR-08, FR-12).** Pick order has no measured edge (209/400), so the text explains how to use the order selected for that game and no longer argues for the other one. The opening champion is Draft's own top call after our ban plan.
+  - **Team numbers stay with the team (FR-11, FR-13).** Jungle-start data names a player only when they played that whole sample. First Dragon and Voidgrubs side rates are shrunk like the jungle start. A player with no pool data reads `No data`, not `Pool breaks`.
+  - **Presence names its window (FR-12).** A 2025 matchup labels presence as `2026 meta`; the draft card names the real window (`last 80 pro games, v16.10–16.17`).
+  - **`SEVERE` comp risk (FR-08).** The Win% number is unchanged but steps back visually, and `Coach Rule: SEVERE` with `Win% ignores comp flaws` leads.
+  - **Search and replay (FR-14).** An exact name beats a prefix, and a prefix beats a typo guess. Enter never changes the matchup on a guess.
+  - No `COMP-*` item, model weight, data file, parity check or holdout metric changed.
 
 ---
 

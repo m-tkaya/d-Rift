@@ -50,7 +50,7 @@ import {
   type ScrimIntelEntry,
   type ScrimThreatLevel,
 } from "@/lib/pro-coach";
-import { hasPlayerData } from "@/lib/player-data";
+import { countCoachAdded, hasPlayerData } from "@/lib/player-data";
 import { ROLES } from "@/lib/draft-engine";
 import { fmtWL, roleLabel, t } from "@/lib/i18n";
 import type { ScoutingSubTab } from "@/lib/search-engine";
@@ -746,9 +746,9 @@ export function PrepBrief({
                   key={item.kind}
                   className="px-4 py-2 sm:px-5 broadcast-row-hover transition-colors space-y-1"
                 >
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                      <div className="flex flex-col items-start gap-1 shrink-0 w-[92px]">
+                  <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-2.5">
+                    <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-auto sm:flex-1 sm:flex-row sm:items-start sm:gap-2.5">
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:w-[92px] sm:flex-col sm:flex-nowrap sm:items-start sm:gap-1">
                         <span
                           className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[12px] font-bold tracking-wide ${style.pillCls}`}
                         >
@@ -792,7 +792,7 @@ export function PrepBrief({
                         )}
                       </div>
 
-                      <div className="min-w-0 flex-1">
+                      <div data-testid="brief-row-text" className="min-w-0 sm:flex-1">
                         <h3 className="text-[13px] font-bold text-[#0B0F17] leading-snug">
                           {item.headline}
                         </h3>
@@ -802,7 +802,7 @@ export function PrepBrief({
                       </div>
                     </div>
 
-                    <div className="flex flex-col items-end gap-1 shrink-0">
+                    <div className="flex flex-wrap items-center justify-between gap-1 sm:shrink-0 sm:flex-col sm:flex-nowrap sm:items-end">
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
@@ -845,7 +845,7 @@ export function PrepBrief({
 
                   {/* Backups strip for BAN row — aligned strictly with red = danger (>=55% WR), green = favorable (<45% WR) */}
                   {item.kind === "ban" && item.fallbacks && item.fallbacks.length > 0 && (
-                    <div className="pl-[102px] flex flex-wrap items-center gap-1.5">
+                    <div className="sm:pl-[102px] flex flex-wrap items-center gap-1.5">
                       <span className="font-mono text-[12px] font-semibold uppercase tracking-wide text-[#64748B]">
                         Backups if {item.fallbacks[0].forChampion} banned:
                       </span>
@@ -1172,7 +1172,7 @@ export function PrepBrief({
                           <strong className={ourComfort <= 3 ? "text-[#DC2626]" : "text-[#0B0F17]"}>
                             {ourComfort}
                           </strong>{" "}
-                          comfort
+                          comfort{countCoachAdded(ourPl) > 0 ? ` + ${countCoachAdded(ourPl)} coach-added` : ""}
                         </>
                       ) : (
                         "no data"

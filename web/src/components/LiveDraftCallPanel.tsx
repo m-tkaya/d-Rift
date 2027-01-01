@@ -58,7 +58,7 @@ export interface LiveDraftCallPanelProps {
   ourOpenRoleProbs?: Record<Role, number>;
   unavailable?: Set<string>;
   rolePriorityReport?: RolePriorityAdvisorReport | null;
-  latestPatch?: string;
+  metaWindow: string;
   rankMode?: "policy" | "ev";
   onRankModeChange?: (mode: "policy" | "ev") => void;
   model: DraftModelBundle;

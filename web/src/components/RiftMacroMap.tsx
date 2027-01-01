@@ -407,7 +407,7 @@ export function RiftMacroMap({
         {showHeatmap && usingFallbackHeatmap && (
           <g>
             <rect x="44" y="273" width="212" height="16" rx="4" fill="rgba(8,11,16,0.78)" stroke="rgba(255,255,255,0.14)" strokeWidth="0.6" />
-            <text x="150" y="284.8" textAnchor="middle" fill="#94A3B8" fontSize="10.6" fontFamily="monospace">
+            <text x="150" y="284.8" textAnchor="middle" fill="#94A3B8" fontSize="12.25" fontFamily="monospace">
               Heatmap: team baseline
             </text>
           </g>
@@ -500,7 +500,7 @@ export function RiftMacroMap({
               y="3.7"
               textAnchor="middle"
               fill="#FDE68A"
-              fontSize="10.6"
+              fontSize="12.25"
               fontFamily="var(--font-mono), monospace"
               fontWeight="800"
             >
@@ -515,7 +515,7 @@ export function RiftMacroMap({
             <circle r="15.5" fill="none" stroke="#38BDF8" strokeWidth="1" strokeOpacity="0.45" />
           )}
           <circle r="12.5" fill="#09131F" stroke="#38BDF8" strokeWidth={isRedPerspectiveSlice ? "1.3" : "2.1"} />
-          <text y="3.7" textAnchor="middle" fill="#7DD3FC" fontSize="10.4" fontFamily="monospace" fontWeight="800">
+          <text y="3.7" textAnchor="middle" fill="#7DD3FC" fontSize="12.25" fontFamily="monospace" fontWeight="800">
             BLU
           </text>
         </g>
@@ -524,7 +524,7 @@ export function RiftMacroMap({
             <circle r="15.5" fill="none" stroke="#FB7185" strokeWidth="1" strokeOpacity="0.55" />
           )}
           <circle r="12.5" fill="#1C0A0F" stroke="#E5485E" strokeWidth={isRedPerspectiveSlice ? "2.1" : "1.3"} />
-          <text y="3.7" textAnchor="middle" fill="#FDA4AF" fontSize="10.4" fontFamily="monospace" fontWeight="800">
+          <text y="3.7" textAnchor="middle" fill="#FDA4AF" fontSize="12.25" fontFamily="monospace" fontWeight="800">
             RED
           </text>
         </g>
@@ -534,9 +534,9 @@ export function RiftMacroMap({
           <>
             <g transform={`translate(${jglTopPillXY[0] - (isRedPerspectiveSlice ? -14 : 22)}, ${jglTopPillXY[1] + (isRedPerspectiveSlice ? 0 : 6)})`}>
               <rect
-                x="-46"
+                x="-49"
                 y="-10"
-                width="92"
+                width="98"
                 height="20"
                 rx="4"
                 fill={startTop >= 0.5 ? "#131720" : "#0C0D12"}
@@ -560,7 +560,8 @@ export function RiftMacroMap({
                       : "#7DD3FC"
                     : "#94A3B8"
                 }
-                fontSize="10.6"
+                letterSpacing="-0.35"
+                fontSize="12.25"
                 fontFamily="var(--font-mono), monospace"
                 fontWeight="700"
               >
@@ -569,9 +570,9 @@ export function RiftMacroMap({
             </g>
             <g transform={`translate(${jglBotPillXY[0]}, ${jglBotPillXY[1]})`}>
               <rect
-                x="-46"
+                x="-49"
                 y="-10"
-                width="92"
+                width="98"
                 height="20"
                 rx="4"
                 fill={startBot > 0.5 ? "#131720" : "#0C0D12"}
@@ -595,7 +596,8 @@ export function RiftMacroMap({
                       : "#7DD3FC"
                     : "#94A3B8"
                 }
-                fontSize="10.6"
+                letterSpacing="-0.35"
+                fontSize="12.25"
                 fontFamily="var(--font-mono), monospace"
                 fontWeight="700"
               >
@@ -643,10 +645,10 @@ export function RiftMacroMap({
                 strokeLinecap="round"
               />
               <rect x="-21" y="-32" width="42" height="13" rx="3" fill="#0B0D14" fillOpacity="0.92" />
-              <text y="-21.8" textAnchor="middle" fill="#C4B5FD" fontSize="10.4" fontFamily="var(--font-mono), monospace" fontWeight="700">
+              <text y="-21.8" textAnchor="middle" fill="#C4B5FD" fontSize="12.25" fontFamily="var(--font-mono), monospace" fontWeight="700">
                 GRUBS
               </text>
-              <text y="3.7" textAnchor="middle" fill="#F6F5F1" fontSize="10.6" fontFamily="var(--font-mono), monospace" fontWeight="700">
+              <text y="3.7" textAnchor="middle" fill="#F6F5F1" fontSize="12.25" fontFamily="var(--font-mono), monospace" fontWeight="700">
                 {Math.round(grubRate * 100)}%
               </text>
             </g>
@@ -686,10 +688,10 @@ export function RiftMacroMap({
                 strokeLinecap="round"
               />
               <rect x="-21" y="18.5" width="42" height="13" rx="3" fill="#0B0D14" fillOpacity="0.92" />
-              <text y="28.7" textAnchor="middle" fill="#6EE7B7" fontSize="10.4" fontFamily="var(--font-mono), monospace" fontWeight="700">
+              <text y="28.7" textAnchor="middle" fill="#6EE7B7" fontSize="12.25" fontFamily="var(--font-mono), monospace" fontWeight="700">
                 DRAKE
               </text>
-              <text y="3.7" textAnchor="middle" fill="#F6F5F1" fontSize="10.6" fontFamily="var(--font-mono), monospace" fontWeight="700">
+              <text y="3.7" textAnchor="middle" fill="#F6F5F1" fontSize="12.25" fontFamily="var(--font-mono), monospace" fontWeight="700">
                 {Math.round(drakeRate * 100)}%
               </text>
             </g>
@@ -748,7 +750,7 @@ export function RiftMacroMap({
                   y="3.7"
                   textAnchor="middle"
                   fill={isStrongest ? "#F0D59B" : "#D4D4D8"}
-                  fontSize="10.6"
+                  fontSize="12.25"
                   fontFamily="var(--font-mono), monospace"
                   fontWeight="700"
                 >

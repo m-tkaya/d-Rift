@@ -351,6 +351,8 @@ export function scoreEntityMatch(
 
 export interface SmartTeamVsTeamIntent {
   kind: "team_vs_team";
+  /** Both teams were typed by full name or tag, not guessed from a typo. */
+  exactTeams: boolean;
   teamA: TeamIndexCard;
   teamB: TeamIndexCard;
   h2hMatches: HydratedFilmMatch[];
@@ -372,6 +374,8 @@ export type ScoutingSubTab = "overview" | "flow" | "roster" | "comps" | "macro";
 
 export interface SmartTeamActionIntent {
   kind: "team_action";
+  /** The team was typed by full name or tag, not guessed from a typo. */
+  exactTeams: boolean;
   team: TeamIndexCard;
   subTab?: ScoutingSubTab;
   scenario?: ScenarioKey;
@@ -383,6 +387,38 @@ export interface SmartEntityTournamentIntent {
   team?: TeamIndexCard;
   player?: PlayerDirectoryEntry;
   tournament: TournamentIntelRecord;
+}
+
+/** Full name, known tag or a whole word of the name. Anything lower is a prefix, a part or a typo guess. */
+export const EXACT_MATCH_SCORE = 92;
+
+/** Names containing the query: exact first, then names starting with it, then the rest in list order. */
+export function rankNameMatches(names: string[], rawQuery: string): string[] {
+  const q = compactSearch(rawQuery);
+  const tier = (name: string) => {
+    const n = compactSearch(name);
+    return n === q ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : 3;
+  };
+  return names.filter((n) => tier(n) < 3).sort((a, b) => tier(a) - tier(b));
+}
+
+export interface EnterCandidate {
+  score: number;
+  /** Running it replaces a team of the current matchup and clears the draft. */
+  changesMatchup?: boolean;
+}
+
+/**
+ * Which result plain Enter opens: the best match, first in list order on a tie. Returns -1 when none is safe.
+ * A result that changes the matchup qualifies only on an exact team name or tag; otherwise it needs a click or arrow keys.
+ */
+export function defaultEnterIndex(candidates: EnterCandidate[]): number {
+  let best = -1;
+  candidates.forEach((c, i) => {
+    if (c.changesMatchup && c.score < EXACT_MATCH_SCORE) return;
+    if (best < 0 || c.score > candidates[best].score) best = i;
+  });
+  return best;
 }
 
 export type SmartSearchIntent =
@@ -542,6 +578,7 @@ export function detectSmartSearchIntent(params: {
       if (tL && actR) {
         return {
           kind: "team_action",
+          exactTeams: tL.score >= EXACT_MATCH_SCORE,
           team: tL.item,
           subTab: actR.subTab,
           scenario: actR.scenario,
@@ -553,6 +590,7 @@ export function detectSmartSearchIntent(params: {
       if (actL && tR) {
         return {
           kind: "team_action",
+          exactTeams: tR.score >= EXACT_MATCH_SCORE,
           team: tR.item,
           subTab: actL.subTab,
           scenario: actL.scenario,
@@ -563,14 +601,19 @@ export function detectSmartSearchIntent(params: {
   }
 
   // Priority 1: Team vs Team (`g2 vs t1`, `g2 t1`, `c9 lyon`, `t1 geng`, `lyon vs red`)
-  let bestVs: { a: TeamIndexCard; b: TeamIndexCard; score: number } | null = null;
+  let bestVs: { a: TeamIndexCard; b: TeamIndexCard; score: number; exact: boolean } | null = null;
   for (const [left, right] of splits) {
     const tA = bestTeamFor(left);
     const tB = bestTeamFor(right);
     if (tA && tB && tA.item.team_id !== tB.item.team_id) {
       const tot = tA.score + tB.score;
       if (!bestVs || tot > bestVs.score) {
-        bestVs = { a: tA.item, b: tB.item, score: tot };
+        bestVs = {
+          a: tA.item,
+          b: tB.item,
+          score: tot,
+          exact: tA.score >= EXACT_MATCH_SCORE && tB.score >= EXACT_MATCH_SCORE,
+        };
       }
     }
   }
@@ -582,7 +625,7 @@ export function detectSmartSearchIntent(params: {
           (m.team1Id === bestVs!.b.team_id && m.team2Id === bestVs!.a.team_id)
       )
       .sort((x, y) => (x.date !== y.date ? y.date.localeCompare(x.date) : y.gameNumber - x.gameNumber));
-    return { kind: "team_vs_team", teamA: bestVs.a, teamB: bestVs.b, h2hMatches: h2h };
+    return { kind: "team_vs_team", exactTeams: bestVs.exact, teamA: bestVs.a, teamB: bestVs.b, h2hMatches: h2h };
   }
 
   // Priority 2: Player + Champion (`faker ryze`, `blaber noc`, `ori faker`)

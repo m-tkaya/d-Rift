@@ -1,6 +1,14 @@
+import { jungleMacroSubject } from "./draft/macro-read";
 import { autoFillBo5Series, buildBanPlan, type BanPlanEntry, detectJungleSideSplitParadox, readEarlyJungle, ROLES } from "./draft-engine";
 import { possessive, roleLabel } from "./i18n";
-import { hasPlayerData, isComfortPoolEntry, isLowWrComfort, withPlayerData } from "./player-data";
+import {
+  getActiveProtects,
+  hasPlayerData,
+  isComfortPoolEntry,
+  isLowWrComfort,
+  vetoBlockedChampions,
+  withPlayerData,
+} from "./player-data";
 import type { ScoutingSubTab } from "./search-engine";
 import type { CoachNote } from "./coach-notes";
 import { solve2026RoFsMinimax, type ScrimIntelEntry } from "./pro-coach";
@@ -107,6 +115,8 @@ export interface LiveRolePressure {
   playerName: string;
   totalComfort: number;
   remainingComfort: number;
+  /** Open coach-marked picks without 3+ stage games. They relieve a pinch but are never counted as comfort. */
+  coachAdded: number;
   /** False when we hold no stage data: show "—", never a red or green 0. */
   hasData: boolean;
   status: "safe" | "tight" | "critical" | "unknown";
@@ -257,6 +267,58 @@ export function computeFearlessRoleCliff(
   });
 }
 
+export interface FearlessPinchRead {
+  target: RoleFearlessCliff;
+  /** The one game number used in the headline and the detail. */
+  hitGame: number;
+  /** Comfort picks left when that game starts. */
+  remaining: number;
+  /** False when the plan never uses up any of this player's comfort picks. */
+  thins: boolean;
+}
+
+/**
+ * Picks the opposing lane where targeted bans hurt most. Shared by Prep and the series plan.
+ * A lane counts only through comfort picks the player does not lose on: banning a 0W–3L pick takes nothing away.
+ * Fewest such picks left after our bans comes first, then the share of the player's comfort wins those bans remove.
+ */
+export function readFearlessPinch(
+  cliffs: RoleFearlessCliff[],
+  lineup: Record<Role, PlayerProfile>,
+  format: "bo3" | "bo5"
+): FearlessPinchRead | null {
+  const bans = format === "bo3" ? 2 : 3;
+  const qualified = cliffs.filter((c) => c.playerGames >= 10);
+  const pressure = (c: RoleFearlessCliff) => {
+    const worth = (lineup[c.role]?.pool ?? [])
+      .filter((p) => isComfortPoolEntry(p) && !isLowWrComfort(p))
+      .sort((a, b) => b.wins - a.wins || b.games - a.games);
+    const wins = (list: typeof worth) => list.reduce((sum, p) => sum + p.wins, 0);
+    return {
+      c,
+      hasTarget: worth.length > 0,
+      left: Math.max(0, worth.length - bans),
+      removed: wins(worth.slice(0, bans)) / Math.max(1, c.playerWins, wins(worth)),
+    };
+  };
+  const target = (qualified.length > 0 ? qualified : cliffs)
+    .map(pressure)
+    .sort(
+      (a, b) =>
+        Number(b.hasTarget) - Number(a.hasTarget) ||
+        a.left - b.left ||
+        b.removed - a.removed ||
+        a.c.totalComfort - b.c.totalComfort
+    )[0]?.c;
+  if (!target) return null;
+  const at = (game: number) => target.byGameRemaining[game - 1] ?? target.totalComfort;
+  const lastGame = Math.max(2, target.byGameRemaining.length);
+  const games = Array.from({ length: lastGame - 1 }, (_, i) => i + 2);
+  const drops = games.filter((g) => at(g) < target.totalComfort);
+  const hitGame = drops.find((g) => at(g) <= 2) ?? drops[drops.length - 1] ?? lastGame;
+  return { target, hitGame, remaining: at(hitGame), thins: drops.length > 0 };
+}
+
 /**
  * Live Fearless pressure per role for the current draft board (burnedFearless + current game bans/picks).
  * Uses the unified >=3 stage games Comfort Pool SSoT so Scoreboard, PickColumn, Prep, and PlayerPoolDrawer never drift.
@@ -271,15 +333,20 @@ export function computeLiveFearlessPressure(
     const comfortEntries = pool.filter(isComfortPoolEntry);
     const totalComfort = comfortEntries.length;
     const remainingComfort = comfortEntries.filter((p) => !unavailable.has(p.champion)).length;
+    const coachAdded = pool.filter(
+      (p) => p.coachReady && !isComfortPoolEntry(p) && !unavailable.has(p.champion)
+    ).length;
+    const ready = remainingComfort + coachAdded;
     const hasData = hasPlayerData(pl);
     const status: LiveRolePressure["status"] = !hasData
       ? "unknown"
-      : remainingComfort <= 2 ? "critical" : remainingComfort <= 4 ? "tight" : "safe";
+      : ready <= 2 ? "critical" : ready <= 4 ? "tight" : "safe";
     return {
       role,
       playerName: pl?.player_name ?? role.toUpperCase(),
       totalComfort,
       remainingComfort,
+      coachAdded,
       hasData,
       status,
     };
@@ -374,10 +441,7 @@ export function buildOpponentBrief({
 
   // Pre-compute our active starter PROTECT priorities BEFORE Section 1 (BAN)
   // so BAN and PROTECT NEVER contradict each other on the same shared champion across all 1,892 pairs!
-  const starterNames = new Set(Object.values(ourLineup).map((p) => p.player_name));
-  const activeProtects = ourTeam.protect_our_picks.filter(
-    (p) => starterNames.has(p.player_name) && p.games_n > 0 && p.player_wr >= 0.5
-  );
+  const activeProtects = getActiveProtects(ourTeam, ourLineup).filter((p) => p.games_n > 0 && p.player_wr >= 0.5);
   // Sort identically to Stage Whiteboard & Team Scouting (ban_against_rate desc, tie-break player_wr desc)
   const protectCandidates = activeProtects
     .slice()
@@ -785,6 +849,7 @@ export function buildOpponentBrief({
         },
       });
     } else {
+      const ourVetoes = vetoBlockedChampions(ourLineup);
       const starterLosingChamps = new Set(
         Object.values(ourLineup)
           .flatMap((pl) => pl.pool)
@@ -792,7 +857,7 @@ export function buildOpponentBrief({
           .map((entry) => entry.champion)
       );
       const patchPool = Object.values(model.champions)
-        .filter((cm) => cm.patch_presence >= 0.25 && cm.blind_safety >= 0.52)
+        .filter((cm) => cm.patch_presence >= 0.25 && cm.blind_safety >= 0.52 && !ourVetoes.has(cm.name))
         .sort((a, b) => b.patch_presence - a.patch_presence);
       const alreadyBanned = new Set(items.find((i) => i.kind === "ban")?.champions ?? []);
       const cleanPatchAnchors = patchPool.filter(
@@ -931,6 +996,7 @@ export function buildOpponentBrief({
       oppLineup,
       gameNumber: 1,
       selector: "us",
+      selection: bo5Plans?.[0],
       model,
       empirical2026: teamsIndex?.empirical_2026_first_selection,
       locale,
@@ -993,7 +1059,7 @@ export function buildOpponentBrief({
   // ── 4. MACRO — Early-game jungle start & first gank lane ───────────────────
   const jgStart = oppTeam.macro.jungle_start_top;
   const early = readEarlyJungle(oppTeam);
-  const junglerName = oppLineup.jungle?.player_name ?? `${possessive(oppTeam.team_name)} jungler`;
+  const junglerName = jungleMacroSubject(oppTeam, oppLineup);
 
   if (jgStart && jgStart.n > 0) {
     const topRate = jgStart.rate;
@@ -1105,16 +1171,11 @@ export function buildOpponentBrief({
   // Team-wide pool totals only compare when every starter on both sides has data.
   const fullPoolData = oppCliffs.length === ROLES.length && ourCliffs.length === ROLES.length;
 
-  const qualifiedCliffs = oppCliffs.filter((c) => c.playerGames >= 10);
-  const cliffPool = qualifiedCliffs.length > 0 ? qualifiedCliffs : oppCliffs;
-  const tightest = [...cliffPool].sort((a, b) => {
-    const targetIdx = matchFormat === "bo3" ? 2 : 3;
-    const remA = a.byGameRemaining[targetIdx] ?? a.totalComfort;
-    const remB = b.byGameRemaining[targetIdx] ?? b.totalComfort;
-    if (a.totalComfort !== b.totalComfort) return a.totalComfort - b.totalComfort;
-    if (remA !== remB) return remA - remB;
-    return (a.byGameRemaining[effectivePlans.length - 1] ?? 0) - (b.byGameRemaining[effectivePlans.length - 1] ?? 0);
-  })[0];
+  const narrowestCliff = [...oppCliffs].sort((a, b) => a.totalComfort - b.totalComfort)[0];
+  const lastPlannedGame = effectivePlans.length - 1;
+  const allLanesDeep = oppCliffs.every((c) => (c.byGameRemaining[lastPlannedGame] ?? c.totalComfort) >= 4);
+  const pinchRead = readFearlessPinch(oppCliffs, oppLineup, effectiveSeriesFormat);
+  const tightest = allLanesDeep ? narrowestCliff : pinchRead?.target;
 
   if (matchFormat === "bo1") {
     // Bo1 Single-Game Focus: zero Hard Fearless carryover — focus on single-game comfort & target-ban priority
@@ -1194,12 +1255,8 @@ export function buildOpponentBrief({
       const oppTotalComfort = oppCliffs.reduce((sum, c) => sum + c.totalComfort, 0);
       const ourNarrowest = [...ourCliffs].sort((a, b) => a.totalComfort - b.totalComfort)[0];
 
-      const remG3 = tightest.byGameRemaining[2] ?? tightest.totalComfort;
-      const remG4 = tightest.byGameRemaining[3] ?? remG3;
-      const remG5 = tightest.byGameRemaining[4] ?? remG3;
-      const hitGame = isBo3Format
-        ? Math.min(3, Math.max(2, tightest.cliffGame ?? 3))
-        : Math.max(2, tightest.cliffGame ?? (remG4 <= 3 ? 4 : 5));
+      const remainingAt = (game: number) => tightest.byGameRemaining[game - 1] ?? tightest.totalComfort;
+      const hitGame = pinchRead?.hitGame ?? effectivePlans.length;
 
       const comfortEntries = (oppLineup[tightest.role]?.pool ?? []).filter(isComfortPoolEntry);
       const comfortGames = comfortEntries.reduce((sum, p) => sum + p.games, 0);
@@ -1231,43 +1288,33 @@ export function buildOpponentBrief({
       const denom = Math.max(1, tightest.playedDistinct, tightest.totalComfort);
       const kSafe = Math.min(tightest.totalComfort, denom);
 
-      const isDeepRoster = isBo3Format ? remG3 >= 4 : remG5 >= 4;
-      const hasDrop = isBo3Format
-        ? remG3 < tightest.totalComfort
-        : remG4 < tightest.totalComfort || remG5 < tightest.totalComfort;
+      const isDeepRoster = allLanesDeep;
+      const hasDrop = !allLanesDeep && Boolean(pinchRead?.thins);
+      const countWord = losing.length > 0 ? "comfort" : "proven comfort";
 
-      let dropTrajectory: string;
-      if (isBo3Format) {
-        dropTrajectory = `dropping to ${remG3} left by Game 3`;
-      } else if (hitGame <= 3) {
-        if (remG3 === remG5) {
-          dropTrajectory = `dropping to ${remG3} left by Game 3`;
-        } else if (remG4 === remG5) {
-          dropTrajectory = `dropping to ${remG3} left by Game 3 and ${remG4} by Game 4`;
-        } else if (remG3 === remG4) {
-          dropTrajectory = `dropping to ${remG3} left by Game 3 and ${remG5} by Game 5`;
-        } else {
-          dropTrajectory = `dropping to ${remG3} left by Game 3, ${remG4} by Game 4, and ${remG5} by Game 5`;
-        }
-      } else {
-        dropTrajectory =
-          remG4 === remG5
-            ? `dropping to ${remG4} left by Game 4`
-            : `dropping to ${remG4} left by Game 4 and ${remG5} by Game 5`;
+      // Same game as the headline first, then only the later games where the count changes again.
+      const steps = [`${remainingAt(hitGame)} left by Game ${hitGame}`];
+      for (let g = hitGame + 1; g <= effectivePlans.length; g++) {
+        if (remainingAt(g) !== remainingAt(g - 1)) steps.push(`${remainingAt(g)} by Game ${g}`);
       }
+      const dropTrajectory = `dropping to ${
+        steps.length > 2 ? `${steps.slice(0, -1).join(", ")}, and ${steps[steps.length - 1]}` : steps.join(" and ")
+      }`;
 
       const headline = isDeepRoster
         ? `Deep ${isBo3Format ? "Bo3" : "Fearless"} pools across all 5 lanes (narrowest: ${tightest.playerName}, ${roleName})`
         : isBo3Format
           ? `Game 3 Fearless pressure on ${tightest.playerName} (${roleName})`
-          : `Pinch ${tightest.playerName} (${roleName}) — pool thins by Game ${hitGame}`;
+          : hasDrop
+            ? `Pinch ${tightest.playerName} (${roleName}) — pool thins by Game ${hitGame}`
+            : `Pinch ${tightest.playerName} (${roleName}) — ${displayComfortCount} comfort ${pickWord} to ban`;
       const detail = isDeepRoster
-        ? `Even ${possessive(oppTeam.team_name)} narrowest role (${tightest.playerName}, ${displayComfortCount} comfort ${pickWord}) keeps ${isBo3Format ? remG3 : remG5} proven picks through ${isBo3Format ? "Game 3" : "Game 5"} — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.${crossEraTag(tightest.playerName)}`
+        ? `Even ${possessive(oppTeam.team_name)} narrowest role (${tightest.playerName}, ${displayComfortCount} comfort ${pickWord}) keeps ${remainingAt(effectivePlans.length)} comfort picks through ${isBo3Format ? "Game 3" : "Game 5"} — win via targeted phase bans or comp counters rather than hoping for a raw pool cliff.${crossEraTag(tightest.playerName)}`
         : hasDrop && displayComfortCount >= 2
-          ? `${tightest.playerName} has ${displayComfortCount} proven comfort ${pickWord} (3+ games${losingNote}), ${dropTrajectory}.${ourEdge}${crossEraTag(tightest.playerName)}`
+          ? `${tightest.playerName} has ${displayComfortCount} ${countWord} ${pickWord} (3+ games${losingNote}), ${dropTrajectory}.${ourEdge}${crossEraTag(tightest.playerName)}`
           : isBo3Format
-            ? `${tightest.playerName} holds only ${displayComfortCount} proven comfort ${pickWord} (3+ games${losingNote}) in ${roleName}; targeting ${roleName} early across Games 1–2 creates Game 3 Fearless pressure.${ourEdge}${crossEraTag(tightest.playerName)}`
-            : `${tightest.playerName} holds only ${displayComfortCount} proven comfort ${pickWord} (3+ games${losingNote}) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses ${possessive(oppTeam.team_name)} Game 4–5 pool.${ourEdge}${crossEraTag(tightest.playerName)}`;
+            ? `${tightest.playerName} holds only ${displayComfortCount} ${countWord} ${pickWord} (3+ games${losingNote}) in ${roleName}; targeting ${roleName} early across Games 1–2 creates Game 3 Fearless pressure.${ourEdge}${crossEraTag(tightest.playerName)}`
+            : `${tightest.playerName} holds only ${displayComfortCount} ${countWord} ${pickWord} (3+ games${losingNote}) in ${roleName}; targeting ${roleName} early across Games 1–3 compresses ${possessive(oppTeam.team_name)} Game 4–5 pool.${ourEdge}${crossEraTag(tightest.playerName)}`;
 
       items.push({
         kind: "fearless",
@@ -1279,7 +1326,7 @@ export function buildOpponentBrief({
           k: kSafe,
           n: denom,
           grade: gradeFromSample(tightest.playerGames),
-          label: `${displayComfortCount} proven ${champWord} (${comfortGames} of ${tightest.playerGames} games)`,
+          label: `${displayComfortCount} ${losing.length > 0 ? "comfort" : "proven"} ${champWord} (${comfortGames} of ${tightest.playerGames} games)`,
           teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
           champion: tightest.topChamps[0],

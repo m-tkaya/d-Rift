@@ -2,6 +2,7 @@ package com.drift.plugin.engine
 
 import com.drift.plugin.model.DiagnosticCode
 import com.drift.plugin.model.DiagnosticSeverity
+import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
@@ -38,6 +39,16 @@ class DRiftCoachPackAnalyzerTest {
         assertEquals("Cloud9 Kia", c9!!.teamName)
         assertEquals("IWillDominate", c9.headCoach)
         assertEquals("LYON", lyon!!.teamName)
+    }
+
+    @Test
+    fun `names the roster era so match-data line-ups are not read as the reported 2027 ones`() {
+        val dataDir = findRepoDataDir()
+        assertEquals("2026_final (GRID match data)", DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, "47351")!!.rosterEra)
+        val index = JsonParser.parseString(Files.readString(dataDir.resolve("teams_index.json"))).asJsonObject
+        val old = index.getAsJsonArray("teams").map { it.asJsonObject }.first { !it.get("has_2026").asBoolean }
+        val dossier = DRiftCoachPackAnalyzer.loadTeamDossier(dataDir, old.get("team_id").asString)
+        assertEquals("2025_final (GRID match data)", dossier!!.rosterEra)
     }
 
     @Test

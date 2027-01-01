@@ -1,3 +1,4 @@
+import { presenceLabel } from "../meta-window";
 import {
 AA_BUFF_ENCHANTERS,
 ALLIN_CC_BOTS,
@@ -34,7 +35,17 @@ ROLES,
 type ActionSuggestion
 } from "../draft-engine";
 import { possessive,roleLabel } from "../i18n";
-import { isComfortPoolEntry, isLowWrComfort } from "../player-data";
+import {
+  getActiveProtects,
+  isComfortPoolEntry,
+  isLowWrComfort,
+  isPlanPick,
+  isPlanReadyEntry,
+  isVetoedBy,
+  poolRecordLabel,
+  toPlanWeight,
+  vetoBlockedChampions,
+} from "../player-data";
 import type {
 ChampionModelEntry,
 DraftModelBundle,
@@ -169,14 +180,11 @@ export function applyCoachFocusOverlay(params: {
     : null;
 
   // Never override our own protected comfort picks when focusing bans
-  const ourStarterNames = new Set(Object.values(ourLineup).map((p) => p.player_name));
   const isOurProtected = (champ: string): boolean => {
     const inPool = Object.values(ourLineup).some((pl) =>
-      (pl?.pool ?? []).some((p) => p.champion === champ && p.games >= 3 && p.raw_wr >= 0.5)
+      (pl?.pool ?? []).some((p) => p.champion === champ && isPlanPick(p, 3, 0.5))
     );
-    const inProtect = ourTeam.protect_our_picks.some(
-      (p) => p.champion === champ && ourStarterNames.has(p.player_name)
-    );
+    const inProtect = getActiveProtects(ourTeam, ourLineup).some((p) => p.champion === champ);
     return inPool || inProtect;
   };
 
@@ -219,7 +227,7 @@ export function applyCoachFocusOverlay(params: {
         const note =
           poolHit && !isLosingPoolTrap && games >= 1
             ? `Focus (${pinchRole.toUpperCase()}): ${oppStarter.player_name} ${games} ${games === 1 ? "game" : "games"} ${wrPct}% WR.`
-            : `Focus (${pinchRole.toUpperCase()}): ${Math.round(cm.patch_presence * 100)}% patch threat.`;
+            : `Focus (${pinchRole.toUpperCase()}): ${presenceLabel(cm.patch_presence, [ourTeam, oppTeam], "patch threat")}.`;
         focusCands.push({ champ: cm.name, boost: poolStrength, note });
       }
       focusCands.sort((a, b) => b.boost - a.boost);
@@ -276,12 +284,12 @@ export function applyCoachFocusOverlay(params: {
         const ourWinless = Boolean(ourHit && ourHit.games >= 1 && ourHit.wins === 0);
         if (ourWinless && cm.patch_presence < 0.22) continue;
         if (!ourHit && cm.patch_presence < 0.18) continue;
-        if (ourHit && cm.patch_presence < 0.1 && !(ourHit.games >= 2 && ourHit.raw_wr >= 0.5)) continue;
+        if (ourHit && cm.patch_presence < 0.1 && !(isPlanPick(ourHit, 2, 0.5))) continue;
 
         const oppThreatVal = Math.min(1.15, oppHit.games * 0.12 * (0.5 + oppHit.raw_wr));
         const metaContestVal = Math.min(0.95, cm.patch_presence * 2.1);
         const ourPlayabilityBonus =
-          ourHit && ourHit.games >= 2 && ourHit.raw_wr >= 0.5
+          ourHit && isPlanPick(ourHit, 2, 0.5)
             ? 0.75
             : ourHit && ourHit.wins >= 1
               ? 0.35
@@ -292,8 +300,8 @@ export function applyCoachFocusOverlay(params: {
         const focusTag = getCoachFocusLabel(focus, locale);
         const oppWrPct = Math.round(oppHit.raw_wr * 100);
         const ourPart = ourHit
-          ? `${ourStarter.player_name} ${ourHit.wins}W–${ourHit.games - ourHit.wins}L`
-          : `${Math.round(cm.patch_presence * 100)}% patch priority`;
+          ? `${ourStarter.player_name} ${poolRecordLabel(ourHit)}`
+          : presenceLabel(cm.patch_presence, [ourTeam, oppTeam], "patch priority");
         const note = `Focus Steal: denies ${possessive(oppStarter.player_name)} ${cm.name} (${oppHit.wins}W–${oppHit.games - oppHit.wins}L, ${oppWrPct}%) · ${ourPart}.`;
         const existing = byChamp.get(cm.name);
         if (existing) {
@@ -406,7 +414,7 @@ export function applyCoachFocusOverlay(params: {
       if (cm.blind_safety >= 0.72 && cm.patch_presence >= 0.18) {
         return {
           delta: 0.75,
-          note: `Blind-Safe Priority (${blindPct}% blind safety · ${Math.round(cm.patch_presence * 100)}% patch presence).`,
+          note: `Blind-Safe Priority (${blindPct}% blind safety · ${presenceLabel(cm.patch_presence, [ourTeam, oppTeam], "patch presence")}).`,
         };
       }
       if (flex && cm.patch_presence >= 0.12) {
@@ -1145,7 +1153,7 @@ export function applyCoachPickCompGuard(params: {
       const hasOpenProvenWin = Boolean(
         nPicked >= 3 &&
           actingLineup?.[resolvedRole]?.pool?.some(
-            (p) => p.games >= 3 && p.raw_wr >= 0.5 && !unavailable.has(p.champion)
+            (p) => isPlanPick(p, 3, 0.5) && !unavailable.has(p.champion)
           )
       );
       hardDelta -= hasOpenProvenWin && comfortSlider >= 40 ? 1.08 : 0.62;
@@ -1695,7 +1703,7 @@ export function computeCrossRoleCompBlueprints(params: {
     const poolMap = new Map(pl?.pool?.map((p) => [p.champion, p]) ?? []);
     const cands: Array<{ opt: CrossRolePairingOption; rank: number }> = [];
     for (const cm of Object.values(model.champions)) {
-      if (unavailable.has(cm.name)) continue;
+      if (unavailable.has(cm.name) || isVetoedBy(pl, cm.name)) continue;
       const pe = poolMap.get(cm.name);
       // Never suggest a starter's proven 0W-2L+ or <45% WR (3+g) losing trap inside an optional Synergy Upgrade package!
       if (pe && ((pe.games >= 2 && pe.wins === 0) || (pe.games >= 3 && pe.raw_wr < 0.45))) continue;
@@ -1717,7 +1725,7 @@ export function computeCrossRoleCompBlueprints(params: {
           role,
           playerName: pl?.player_name ?? roleLabel(role, locale),
           playerGames: pe?.games ?? 0,
-          playerWrPct: pe ? Math.round(pe.raw_wr * 100) : null,
+          playerWrPct: pe && pe.games > 0 ? Math.round(pe.raw_wr * 100) : null,
           damage: cm.damage,
           tag: tagFn(cm, role),
         },
@@ -2108,7 +2116,7 @@ export function computeCoordinatedCompPackages(params: {
     const poolMap = new Map(pl?.pool?.map((p) => [p.champion, p]) ?? []);
     let best: { name: string; score: number } | null = null;
     for (const cm of Object.values(model.champions)) {
-      if (exclude.has(cm.name)) continue;
+      if (exclude.has(cm.name) || isVetoedBy(pl, cm.name)) continue;
       const pe = poolMap.get(cm.name);
       // Never suggest a starter's proven 0W-2L+ or <45% WR (3+g) losing trap inside an optional Synergy Upgrade package!
       if (pe && ((pe.games >= 2 && pe.wins === 0) || (pe.games >= 3 && pe.raw_wr < 0.45))) continue;
@@ -3181,7 +3189,7 @@ export function buildOpponentLockInIntel(params: {
       rosterMatches.length > 0
         ? `${rosterMatches[0].playerName} plays it in locked ${rosterMatches[0].role.toUpperCase()}, not open ${primaryRole.toUpperCase()} — `
         : `No ${oppTeam.team_name} starter has official pro games on ${targetChamp} — `;
-    verdictSummary = `${priorNote}reads as a patch-meta or scrim pull for ${primaryStarter?.player_name ?? primaryRole.toUpperCase()} (${Math.round((cm?.patch_presence ?? 0) * 100)}% patch presence).`;
+    verdictSummary = `${priorNote}reads as a patch-meta or scrim pull for ${primaryStarter?.player_name ?? primaryRole.toUpperCase()} (${presenceLabel(cm?.patch_presence ?? 0, [oppTeam], "patch presence")}).`;
   } else {
     verdict = "single_role_lock";
     const main = activeViableMatches[0];
@@ -3209,7 +3217,8 @@ export function buildOpponentLockInIntel(params: {
         if (lc.role !== r || lc.vs !== targetChamp || lc.games < minGames) continue;
         if (unavailable.has(lc.champ)) continue;
         if (lc.elo_edge < 0.01 && (lc.avg_gd14 ?? 0) < 120) continue;
-        const ourHit = ourStarter?.pool?.find((p) => p.champion === lc.champ);
+        const realHit = ourStarter?.pool?.find((p) => p.champion === lc.champ);
+        const ourHit = toPlanWeight(realHit);
         const comfortBonus = ourHit
           ? ourHit.games >= 4 && ourHit.raw_wr === 0
             ? -3.5
@@ -3240,8 +3249,8 @@ export function buildOpponentLockInIntel(params: {
           counterType,
           lowSample: lc.games < 8,
           ourPlayerName: ourStarter?.player_name ?? roleLabel(r, locale),
-          ourPlayerGames: ourHit?.games ?? 0,
-          ourPlayerWrPct: ourHit ? Math.round(ourHit.raw_wr * 100) : null,
+          ourPlayerGames: realHit?.games ?? 0,
+          ourPlayerWrPct: realHit && realHit.games > 0 ? Math.round(realHit.raw_wr * 100) : null,
           score: sc,
         });
       }
@@ -3306,7 +3315,7 @@ export function buildOpponentLockInIntel(params: {
       lift: Number(sp.lift.toFixed(1)),
       oppPlayerName: oppStarter?.player_name ?? roleLabel(bestOpenRole, locale),
       oppPlayerGames: oppHit?.games ?? 0,
-      oppPlayerWrPct: oppHit ? Math.round(oppHit.raw_wr * 100) : null,
+      oppPlayerWrPct: oppHit && oppHit.games > 0 ? Math.round(oppHit.raw_wr * 100) : null,
       score: sc,
     });
   }
@@ -3779,13 +3788,14 @@ export function computeRolePriorityAdvisor(params: {
       enemyBansInRole: number;
       isPinchUrgent: boolean;
       isDeepPool: boolean;
+      hasCoachAdded: boolean;
     }
   >();
   let anyRolePinched = false;
   for (const r of openRoles) {
     const st = actingLineup[r];
     const pool = st?.pool ?? [];
-    const provenAll = pool.filter(isComfortPoolEntry);
+    const provenAll = pool.filter(isPlanReadyEntry);
     const totalComfort = provenAll.length;
     const openComfort = provenAll.filter((p) => !unavailable.has(p.champion));
     const remainingComfort = openComfort.length;
@@ -3811,6 +3821,7 @@ export function computeRolePriorityAdvisor(params: {
       enemyBansInRole,
       isPinchUrgent,
       isDeepPool,
+      hasCoachAdded: openComfort.some((p) => p.coachReady && !isComfortPoolEntry(p)),
     });
   }
 
@@ -3862,27 +3873,27 @@ export function computeRolePriorityAdvisor(params: {
     // 1) Prefer an exact-role comp-guarded candidate not already assigned to another open role
     let picked =
       guardedPool.find((s) => {
-        if (unavailable.has(s.champion) || usedChamps.has(s.champion)) return false;
+        if (unavailable.has(s.champion) || usedChamps.has(s.champion) || isVetoedBy(starter, s.champion)) return false;
         return s.role === role;
       }) ??
       guardedPool.find((s) => {
-        if (unavailable.has(s.champion) || usedChamps.has(s.champion)) return false;
+        if (unavailable.has(s.champion) || usedChamps.has(s.champion) || isVetoedBy(starter, s.champion)) return false;
         const cm = model.champions[s.champion];
         if (!cm) return false;
         const rp = cm.active_role_probs[role] ?? 0;
         const pe = starterPoolMap.get(s.champion);
-        return rp >= 0.28 || Boolean(pe && pe.games >= 3 && pe.raw_wr >= 0.48);
+        return rp >= 0.28 || Boolean(pe && isPlanPick(pe, 3, 0.48));
       });
 
     if (!picked) {
       // Fallback: strongest available legal starter/meta champion for this open role (never duplicate or 0-pro-game)
       const bestCm = Object.values(model.champions)
         .filter((cm) => {
-          if (unavailable.has(cm.name) || usedChamps.has(cm.name)) return false;
+          if (unavailable.has(cm.name) || usedChamps.has(cm.name) || isVetoedBy(starter, cm.name)) return false;
           const pe = starterPoolMap.get(cm.name);
           if (cm.pro_picks < 5 && cm.patch_presence < 0.01 && (pe?.games ?? 0) === 0) return false;
           const rp = cm.active_role_probs[role] ?? 0;
-          return rp >= 0.28 || Boolean(pe && pe.games >= 3 && pe.raw_wr >= 0.48);
+          return rp >= 0.28 || Boolean(pe && isPlanPick(pe, 3, 0.48));
         })
         .map((cm) => {
           const pe = starterPoolMap.get(cm.name);
@@ -3929,7 +3940,7 @@ export function computeRolePriorityAdvisor(params: {
 
     const pe = starterPoolMap.get(champ);
     const playerGames = pe?.games ?? 0;
-    const playerWrPct = pe ? Math.round(pe.raw_wr * 100) : null;
+    const playerWrPct = pe && pe.games > 0 ? Math.round(pe.raw_wr * 100) : null;
     const blindSafetyPct = Math.round((cm.blind_safety ?? 0.55) * 100);
     const isFlex = ROLES.filter((r) => (cm.active_role_probs[r] ?? 0) >= 0.2).length >= 2;
     const enemyLaneChamp = waitingByRole.get(role) ?? null;
@@ -3981,6 +3992,7 @@ export function computeRolePriorityAdvisor(params: {
     const enemyBansInRole = depth?.enemyBansInRole ?? 0;
     const isPinchUrgent = Boolean(depth?.isPinchUrgent);
     const isDeepPool = Boolean(depth?.isDeepPool);
+    const depthWord = depth?.hasCoachAdded ? "ready" : "comfort";
 
     // When a lane is actively pinched (<=2 comfort left after enemy bans deleted its top meta picks),
     // the surviving pick naturally has a lower raw softmax logit than untouched lanes — anchor its
@@ -4004,14 +4016,14 @@ export function computeRolePriorityAdvisor(params: {
           ? ` (${enemyBansInRole} enemy ${role.toUpperCase()} ${enemyBansInRole === 1 ? "ban" : "bans"})`
           : "";
       whyParts.push(
-        `Pinch alert: ${remainingComfort} comfort ${remainingComfort === 1 ? "pick" : "picks"} left${banClause} — lock before Phase-2 bans`
+        `Pinch alert: ${remainingComfort} ${depthWord} ${remainingComfort === 1 ? "pick" : "picks"} left${banClause} — lock before Phase-2 bans`
       );
     } else if (isDeepPool && anyRolePinched) {
       priorityScore -= 1.25;
-      whyParts.push(`Deep pool (${remainingComfort} comfort) — safe to hold later`);
+      whyParts.push(`Deep pool (${remainingComfort} ${depthWord}) — safe to hold later`);
     } else if (remainingComfort >= 9 && slot.phase === 1 && !enemyLaneChamp && !highStealContest && !isTopCoachCall) {
       priorityScore -= 0.25;
-      whyParts.push(`Deep pool (${remainingComfort} comfort)`);
+      whyParts.push(`Deep pool (${remainingComfort} ${depthWord})`);
     }
 
     if (enemyLaneChamp && (directCounterEdge >= 0.015 || (directCounterGd14 ?? 0) >= 150)) {
@@ -4033,7 +4045,7 @@ export function computeRolePriorityAdvisor(params: {
       whyParts.push(
         enemyStarterHit && enemyStarterHit.games >= 3
           ? `Contested by ${enemyStarterSameRole?.player_name} (${enemyStarterHit.games} ${enemyStarterHit.games === 1 ? "game" : "games"})`
-          : `High patch contest (${Math.round(cm.patch_presence * 100)}%) — likely taken`
+          : `High patch contest (${presenceLabel(cm.patch_presence, [actingTeam, waitingTeam], "presence")}) — likely taken`
       );
     }
 
@@ -4063,7 +4075,7 @@ export function computeRolePriorityAdvisor(params: {
       priorityScore -= 0.95;
     }
     if (isTopCoachCall && whyParts.length === 0) {
-      whyParts.push(`Top coach call (${Math.round(cm.patch_presence * 100)}% patch presence)`);
+      whyParts.push(`Top coach call (${presenceLabel(cm.patch_presence, [actingTeam, waitingTeam], "patch presence")})`);
     }
 
     // 4. Predict Opponent's Most Likely Counter / Response if Acting Side Locks `champ`
@@ -4102,7 +4114,7 @@ export function computeRolePriorityAdvisor(params: {
         const wPl = waitingLineup[wr];
         const wPool = new Map((wPl?.pool ?? []).map((p) => [p.champion, p]));
         for (const wCm of Object.values(model.champions)) {
-          if (unavailable.has(wCm.name) || wCm.name === champ) continue;
+          if (unavailable.has(wCm.name) || wCm.name === champ || isVetoedBy(wPl, wCm.name)) continue;
           const wHit = wPool.get(wCm.name);
           if (wCm.pro_picks < 5 && wCm.patch_presence < 0.01 && !wHit) continue;
           if ((wCm.active_role_probs[wr] ?? 0) < 0.32 && !(wHit && wHit.games >= 3)) continue;
@@ -4129,7 +4141,7 @@ export function computeRolePriorityAdvisor(params: {
                 ? `Pairs with ${synAlly} (2v2 synergy)`
                 : ctrLift >= 0.25
                   ? `5v5 answer into ${champ}`
-                  : `${wPl?.player_name ?? wr.toUpperCase()} priority pick (${Math.round(wCm.patch_presence * 100)}% meta)`;
+                  : `${wPl?.player_name ?? wr.toUpperCase()} priority pick (${presenceLabel(wCm.patch_presence, [actingTeam, waitingTeam], "meta")})`;
             bestResp = { champ: wCm.name, r: wr, plName: wPl?.player_name ?? roleLabel(wr, locale), games: wHit?.games ?? 0, sc, reason };
           }
         }
@@ -4160,7 +4172,7 @@ export function computeRolePriorityAdvisor(params: {
         const oPl = actingLineup[or];
         const oPool = new Map((oPl?.pool ?? []).map((p) => [p.champion, p]));
         for (const oCm of Object.values(model.champions)) {
-          if (unavailable.has(oCm.name) || oCm.name === champ) continue;
+          if (unavailable.has(oCm.name) || oCm.name === champ || isVetoedBy(oPl, oCm.name)) continue;
           const oHit = oPool.get(oCm.name);
           if ((oCm.active_role_probs[or] ?? 0) < 0.3 && !(oHit && oHit.games >= 3)) continue;
           if (oCm.patch_presence < 0.05 && !(oHit && oHit.games >= 2)) continue;
@@ -4239,7 +4251,7 @@ export function computeRolePriorityAdvisor(params: {
       enemyLaneChamp,
       whyNow:
         whyParts.slice(0, 2).join(" · ") ||
-        `${role.toUpperCase()} open — ${Math.round(cm.patch_presence * 100)}% patch presence`,
+        `${role.toUpperCase()} open — ${presenceLabel(cm.patch_presence, [actingTeam, waitingTeam], "patch presence")}`,
       enemyReply,
       comboPlan,
       comboPartnerChamp,
@@ -4696,7 +4708,7 @@ export function computeTwoPlyCounterReply(params: {
     if (!hit || hit.games < 2) continue;
 
     const reserveAfter = starter.pool.filter(
-      (p) => p.games >= 3 && !unavailableAfterBoth.has(p.champion)
+      (p) => isPlanReadyEntry(p) && !unavailableAfterBoth.has(p.champion)
     ).length;
 
     if (
@@ -5001,6 +5013,10 @@ export function computeCockpitHeroPipeline(
   const waitingPicks = isOurTurn ? oppPicks : ourPicks;
   const actingBans = isOurTurn ? ourBans : oppBans;
 
+  // A coach veto removes the champion from that side's own pick calls. The other side can still pick it, and bans are unaffected.
+  const vetoBlocked = slot.type === "pick" ? vetoBlockedChampions(actingLineup) : new Set<string>();
+  const pickable = vetoBlocked.size > 0 ? new Set([...unavailable, ...vetoBlocked]) : unavailable;
+
   const slotSuggestions = recommendSlotActions({
     slot,
     actingTeam,
@@ -5014,7 +5030,7 @@ export function computeCockpitHeroPipeline(
     actingBans,
     priorSeriesBansByActing: isOurTurn ? priorSeriesBansByOur : priorSeriesBansByOpp,
     priorSeriesBansByOpp: isOurTurn ? priorSeriesBansByOpp : priorSeriesBansByOur,
-    unavailable,
+    unavailable: pickable,
     comfortSlider,
     gameNumber,
     model,
@@ -5035,7 +5051,7 @@ export function computeCockpitHeroPipeline(
           oppLineup,
           ourOpenRoleProbs,
           oppOpenRoleProbs,
-          unavailable,
+          unavailable: pickable,
           model,
           locale,
           limit: 24,
@@ -5044,7 +5060,7 @@ export function computeCockpitHeroPipeline(
           suggestions: slotSuggestions,
           targetTeamScrimIntel: oppScrimIntel,
           mode: "opp_pick",
-          unavailable,
+          unavailable: pickable,
           openRoleProbs: oppOpenRoleProbs,
           model,
           locale,
@@ -5105,7 +5121,7 @@ export function computeCockpitHeroPipeline(
       actingLineup: ourLineup,
       actingOpenRoleProbs: ourOpenRoleProbs,
       slotPhase: slot.phase,
-      unavailable,
+      unavailable: pickable,
       comfortSlider,
       model,
       locale,
@@ -5120,7 +5136,7 @@ export function computeCockpitHeroPipeline(
       actingLineup: oppLineup,
       actingOpenRoleProbs: oppOpenRoleProbs,
       slotPhase: slot.phase,
-      unavailable,
+      unavailable: pickable,
       comfortSlider,
       model,
       locale,
@@ -5151,6 +5167,11 @@ export function computeCockpitHeroPipeline(
     }
   } else {
     displayedSuggestions = slotSuggestions.slice(0, displayLimit);
+  }
+
+  if (slot.type === "pick") {
+    // A champion another starter plays stays available, but never for the player who vetoed it.
+    displayedSuggestions = displayedSuggestions.filter((s) => !isVetoedBy(actingLineup[s.role], s.champion));
   }
 
   const enrichedDisplayedSuggestions: CoachFocusAwareSuggestion[] =

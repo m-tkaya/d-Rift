@@ -28,7 +28,7 @@ import { ChampAvatar } from "../ChampAvatar";
 import { getTeamTag, TeamCrest } from "../TacticalPrimitives";
 import { SignedPp, Term } from "../Term";
 import { DraftShotClock, type ShotClockState } from "./DraftShotClock";
-import { StructuralRiskBadge, StructuralRiskNote } from "./StructuralRisk";
+import { hasSevereCompRisk, StructuralRiskBadge, StructuralRiskNote } from "./StructuralRisk";
 import { POOL_DEPTH_NOTE } from "@/lib/coach/side-advice";
 import type { LiveRolePressure } from "@/lib/brief-engine";
 import type { DraftEdgeBreakdown } from "@/lib/draft-engine";
@@ -529,6 +529,7 @@ export const Scoreboard = memo(function Scoreboard({
                 showLiveLabel ? draftEdge.projectedProb : draftEdge.pregameBaseProb,
                 showLiveLabel ? draftEdge.probBand : null
               );
+              const severe = hasSevereCompRisk(draftEdge);
               const topDriverLabel = (() => {
                 if (!hasLiveDelta) return null;
                 const drivers: Array<[string, number]> = [
@@ -552,17 +553,18 @@ export const Scoreboard = memo(function Scoreboard({
                   aria-expanded={winPopoverOpen}
                   data-testid="scoreboard-win-btn"
                   data-win-exact={shownOur}
+                  data-muted={severe}
                   className="tactical-btn relative overflow-hidden inline-flex items-center gap-1.5 rounded-lg border border-[#E2E5EC] bg-[#F8F9FB] px-2 2xl:px-2.5 py-1 text-[12px] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A] cursor-pointer tabular-nums"
                 >
                   <span className="font-medium text-[#64748B]">
                     {showLiveLabel ? "Live Win%:" : "Pre-game:"}
                   </span>
-                  <span className="font-mono font-bold text-[#0F172A]">
-                    <span className={ourMapSide === "blue" ? "text-[#1D4ED8]" : "text-[#DC2626]"}>
+                  <span className={`font-mono ${severe ? "font-normal text-[#475569]" : "font-bold text-[#0F172A]"}`}>
+                    <span className={severe ? "" : ourMapSide === "blue" ? "text-[#1D4ED8]" : "text-[#DC2626]"}>
                       {getTeamTag(ourTeam.team_name)} {shown.our}
                     </span>
                     <span className="mx-1 font-sans text-[12px] font-normal text-[#64748B]">vs</span>
-                    <span className={ourMapSide === "blue" ? "text-[#DC2626]" : "text-[#1D4ED8]"}>
+                    <span className={severe ? "" : ourMapSide === "blue" ? "text-[#DC2626]" : "text-[#1D4ED8]"}>
                       {getTeamTag(oppTeam.team_name)} {shown.opp}
                     </span>
                   </span>
@@ -571,7 +573,7 @@ export const Scoreboard = memo(function Scoreboard({
                       ({shown.band})
                     </span>
                   )}
-                  {hasLiveDelta && (
+                  {hasLiveDelta && !severe && (
                     <span
                       className={`hidden 2xl:inline rounded px-1.5 py-px font-mono text-[12px] font-bold ${
                         draftEdge.netDraftEdgePct >= 0
@@ -587,7 +589,7 @@ export const Scoreboard = memo(function Scoreboard({
                     </span>
                   )}
                   <Info className="h-3 w-3 text-[#64748B]" />
-                  {hasLiveDelta && (
+                  {hasLiveDelta && !severe && (
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-x-0 bottom-0 flex h-[2px] w-full opacity-75"
@@ -1170,7 +1172,7 @@ export const Scoreboard = memo(function Scoreboard({
               return (
                 <div
                   key={ours.role}
-                  title={`${roleLabel(ours.role, locale)} — ${ours.playerName}: ${ours.hasData ? `${ours.remainingComfort}/${ours.totalComfort}` : "no data"} · ${opps.playerName}: ${opps.hasData ? `${opps.remainingComfort}/${opps.totalComfort}` : "no data"}`}
+                  title={`${roleLabel(ours.role, locale)} — ${ours.playerName}: ${ours.hasData ? `${ours.remainingComfort}/${ours.totalComfort} comfort${ours.coachAdded > 0 ? ` + ${ours.coachAdded} coach-added` : ""}` : "no data"} · ${opps.playerName}: ${opps.hasData ? `${opps.remainingComfort}/${opps.totalComfort}` : "no data"}`}
                   className={`min-w-0 rounded-md border px-0.5 sm:px-1 py-0.5 text-center ${
                     oppTight
                       ? "border-[#A7F3D0] bg-[#ECFDF5]"
@@ -1194,7 +1196,7 @@ export const Scoreboard = memo(function Scoreboard({
                             : "text-[#1D4ED8]"
                       }
                     >
-                      {ours.hasData ? ours.remainingComfort : "—"}
+                      {ours.hasData ? `${ours.remainingComfort}${ours.coachAdded > 0 ? `+${ours.coachAdded}` : ""}` : "—"}
                     </span>
                     <span className="mx-0.5 sm:mx-1 font-sans text-[12px] font-semibold text-[#94A3B8]">
                       vs

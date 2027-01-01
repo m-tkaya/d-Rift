@@ -60,7 +60,7 @@ async function auditText(page: Page): Promise<Audit> {
       let size = parseFloat(style.fontSize);
       if (svg && el instanceof SVGGraphicsElement) size *= el.getScreenCTM()?.a ?? 1;
       const label = `${text.slice(0, 40)} <${String(el.getAttribute("class") ?? "").slice(0, 90)}>`;
-      if (size < (svg ? 10.95 : 11.95)) add(out.smallText, `${size.toFixed(1)}px ${label}`);
+      if (size < 11.95) add(out.smallText, `${size.toFixed(1)}px ${label}`);
       out.checked++;
 
       // Clipping: an ellipsis with no way to read the rest.

@@ -722,13 +722,14 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(macro.evidence.label).toContain("Top start: 44 of 61 games");
 
     const fearless = items.find((i) => i.kind === "fearless")!;
-    expect(fearless.evidence.label).toContain("proven champs");
+    // V5-06: this lane has a losing comfort pick, so the count is never called "proven".
+    expect(fearless.evidence.label).toContain("comfort champs");
     // The games in brackets are the games on those champions, not the player's total.
     const role = fearless.drillDown.role as Role;
     const comfort = lyon.active_lineup[role].pool.filter((p) => p.games >= 3);
     const onThem = comfort.reduce((sum, p) => sum + p.games, 0);
     expect(fearless.evidence.label).toBe(
-      `${comfort.length} proven champs (${onThem} of ${lyon.active_lineup[role].games} games)`
+      `${comfort.length} comfort champs (${onThem} of ${lyon.active_lineup[role].games} games)`
     );
     for (const p of comfort.filter((x) => x.raw_wr < 0.45)) {
       expect(fearless.detail).toContain(`${p.champion} ${p.wins}W–${p.games - p.wins}L`);

@@ -143,11 +143,13 @@ export const PoolErosionView = memo(function PoolErosionView({
           </div>
         </div>
 
+        {/* On a phone the chart scrolls sideways, so its labels keep their size. */}
+        <div tabIndex={0} role="group" aria-label="Pool erosion chart" className="overflow-x-auto pt-2">
         <svg
           viewBox={`0 0 ${W} ${H}`}
           role="img"
           aria-label={`${ourTeam.team_name} Monte Carlo Pool Erosion G1 to G${numGames} curve`}
-          className="w-full h-auto max-h-[190px] overflow-visible"
+          className="w-full min-w-[620px] h-auto max-h-[190px] overflow-visible"
           data-testid="bo5-erosion-svg"
         >
           {yTicks.map((tv) => {
@@ -155,7 +157,7 @@ export const PoolErosionView = memo(function PoolErosionView({
             return (
               <g key={`yt-${tv}`}>
                 <line x1={padL} x2={W - padR} y1={y} y2={y} stroke="var(--erosion-grid)" strokeDasharray="3 3" />
-                <text x={padL - 8} y={y + 3.5} textAnchor="end" fill="var(--erosion-sub-text)" fontSize="10.5" fontFamily="monospace">
+                <text x={padL - 8} y={y + 3.5} textAnchor="end" fill="var(--erosion-sub-text)" fontSize="12" fontFamily="monospace">
                   {tv}
                 </text>
               </g>
@@ -171,19 +173,20 @@ export const PoolErosionView = memo(function PoolErosionView({
             return (
               <g key={`pt-${g.gameNumber}`}>
                 <circle cx={cx} cy={cy} r="4.5" fill="var(--erosion-dot-fill)" stroke="var(--erosion-line)" strokeWidth="2.2" />
-                <text x={cx} y={cy - 10} textAnchor="middle" fill="var(--erosion-val-text)" fontSize="11" fontWeight="700" fontFamily="monospace">
+                <text x={cx} y={cy - 10} textAnchor="middle" fill="var(--erosion-val-text)" fontSize="12" fontWeight="700" fontFamily="monospace">
                   {g.totalComfortMedian}
                 </text>
-                <text x={cx} y={H - 16} textAnchor="middle" fill="var(--erosion-axis-text)" fontSize="10.5" fontWeight="700" fontFamily="monospace">
+                <text x={cx} y={H - 16} textAnchor="middle" fill="var(--erosion-axis-text)" fontSize="12" fontWeight="700" fontFamily="monospace">
                   G{g.gameNumber}
                 </text>
-                <text x={cx} y={H - 4} textAnchor="middle" fill="var(--erosion-sub-text)" fontSize="10.5" fontFamily="monospace">
+                <text x={cx} y={H - 4} textAnchor="middle" fill="var(--erosion-sub-text)" fontSize="12" fontFamily="monospace">
                   {reachPct}% reach
                 </text>
               </g>
             );
           })}
         </svg>
+        </div>
       </div>
 
       {/* Per-Role Late-Series Off-Comfort Risk Strip (with clickable player names + baseline stress bars) */}

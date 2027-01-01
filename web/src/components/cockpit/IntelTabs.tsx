@@ -51,6 +51,7 @@ interface IntelTabsProps {
   ourLineup?: Record<Role, PlayerProfile>;
   oppLineup?: Record<Role, PlayerProfile>;
   ourMapSide: MapSide;
+  ourIsFirstPick: boolean;
   gameNumber?: number;
   burnedFearless?: Set<string>;
   oppPicks?: string[];
@@ -79,6 +80,7 @@ export const IntelTabs = memo(function IntelTabs({
   ourLineup,
   oppLineup,
   ourMapSide,
+  ourIsFirstPick,
   gameNumber = 1,
   burnedFearless,
   oppPicks = [],
@@ -111,6 +113,7 @@ export const IntelTabs = memo(function IntelTabs({
     });
   }, [externalOpenRequest]);
 
+  const selection = useMemo(() => ({ ourMapSide, ourIsFirstPick }), [ourMapSide, ourIsFirstPick]);
   const rofsMinimax = useMemo(
     () =>
       solve2026RoFsMinimax({
@@ -121,11 +124,12 @@ export const IntelTabs = memo(function IntelTabs({
         gameNumber,
         selector: rofsSelector,
         burnedFearless,
+        selection,
         model,
         empirical2026,
         locale,
       }),
-    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, burnedFearless, model, empirical2026, locale]
+    [ourTeam, oppTeam, ourLineup, oppLineup, gameNumber, rofsSelector, burnedFearless, selection, model, empirical2026, locale]
   );
 
   const oppCausal = useMemo(

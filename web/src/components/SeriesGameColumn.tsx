@@ -10,7 +10,7 @@ import {
   type Bo5GameCompRead,
   type SeriesFullBlueprintReport,
 } from "@/lib/pro-coach";
-import { hasPlayerData } from "@/lib/player-data";
+import { comfortCountLabel, countCoachAdded, hasPlayerData, poolRecordLabel } from "@/lib/player-data";
 import {
   ROLES,
   type Bo5CellAllocationTag,
@@ -301,12 +301,12 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                   <span
                     title={
                       hasPlayerData(ourPl)
-                        ? `${ourPl?.comfort_count_ge3 ?? 0} proven 3+ game comfort champions`
+                        ? `${comfortCountLabel(ourPl)} (3+ stage games)`
                         : "No GRID games for this player in this role"
                     }
                     className="font-mono text-[12px] text-[#94A3B8]"
                   >
-                    {hasPlayerData(ourPl) ? `${ourPl?.comfort_count_ge3 ?? 0} pool` : "no data"}
+                    {hasPlayerData(ourPl) ? `${(ourPl?.comfort_count_ge3 ?? 0) + countCoachAdded(ourPl)} pool` : "no data"}
                   </span>
                 </div>
                 {onOpenPlayerPool && ourPl ? (
@@ -431,7 +431,9 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                                         : "text-[#94A3B8]"
                                   }`}
                                 >
-                                  {ourCellPoolHit.wins}W–{ourCellPoolHit.games - ourCellPoolHit.wins}L · {cellWrPct}%
+                                  {ourCellPoolHit.coachReady
+                                    ? poolRecordLabel(ourCellPoolHit)
+                                    : `${ourCellPoolHit.wins}W–${ourCellPoolHit.games - ourCellPoolHit.wins}L · ${cellWrPct}%`}
                                 </span>
                               ) : (
                                 <span className="truncate text-[#94A3B8]">

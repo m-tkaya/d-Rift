@@ -1,5 +1,6 @@
 "use client";
 
+import { presenceLabel } from "@/lib/meta-window";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -36,7 +37,7 @@ import { SeriesDeepDiveCard } from "./SeriesDeepDiveCard";
 import { SeriesGameColumn } from "./SeriesGameColumn";
 import { getTeamTag, SectionHeading, StageReveal, TeamCrest } from "./TacticalPrimitives";
 import { Pp } from "./Term";
-import { computeFearlessRoleCliff } from "@/lib/brief-engine";
+import { computeFearlessRoleCliff, readFearlessPinch } from "@/lib/brief-engine";
 import { evaluateCompSynergySide } from "@/lib/comp-synergy";
 import {
   autoFillBo5Series,
@@ -45,6 +46,7 @@ import {
   computeEloDeconfoundedDraftEdge,
   computeScrimPrescription,
   countSavedComfortForG45,
+  explainMissingCores,
   lintBo5Series,
   ROLES,
   simulateBo5PoolErosion,
@@ -60,7 +62,6 @@ import {
   computeCoordinatedCompPackages,
   computeMatchupDeepSeriesComparison,
   computeSeriesGameBlueprints,
-  countPlayerComfortPicks,
   downloadCsvFile,
   downloadTextFile,
   findMirrorPlayers,
@@ -76,7 +77,15 @@ import {
   summarizeBo5GameComps,
   type PracticePoolAddition,
 } from "@/lib/pro-coach";
-import { hasPlayerData, isComfortPoolEntry, withPlayerData } from "@/lib/player-data";
+import {
+  comfortCountLabel,
+  hasPlayerData,
+  isPlanPick,
+  isPlanReadyEntry,
+  poolRecordLabel,
+  toPlanWeight,
+  withPlayerData,
+} from "@/lib/player-data";
 import type {
   Bo5GamePlan,
   DraftModelBundle,
@@ -360,7 +369,7 @@ export function Bo5SeriesPlanner({
   const lineupPoolSig = (ln: Record<Role, PlayerProfile>) =>
     ROLES.map((r) => {
       const pl = ln[r];
-      const poolHash = (pl?.pool ?? []).map((p) => `${p.champion}:${p.games}`).join(",");
+      const poolHash = (pl?.pool ?? []).map((p) => `${p.champion}:${p.games}:${p.coachReady ?? ""}`).join(",");
       const vetoHash = (pl?.vetoed_champions ?? []).join(",");
       return `${pl?.player_id ?? ""}:${poolHash}:v=${vetoHash}`;
     }).join(";");
@@ -579,7 +588,7 @@ export function Bo5SeriesPlanner({
 
   const activePinchRole: Role = useMemo(() => {
     if (pinchRole) return pinchRole;
-    const rank = { broken: 0, strained: 1, safe: 2 };
+    const rank = { broken: 0, strained: 1, safe: 2, no_data: 3 };
     return [...ROLES].sort((a, b) => {
       const ra = pinchSummaryByRole[a];
       const rb = pinchSummaryByRole[b];
@@ -655,6 +664,11 @@ export function Bo5SeriesPlanner({
     };
   }, [plans, gameComps, activeOurLineup]);
 
+  const missingCores = useMemo(
+    () => explainMissingCores({ plans, ourLineup: activeOurLineup, model }),
+    [plans, activeOurLineup, model]
+  );
+
   // Compute Opponent & Our Fearless Pool Cliffs via shared brief-engine source of truth
   const enemyPoolCliff = useMemo(
     () => computeFearlessRoleCliff(activeOppLineup, plans),
@@ -666,36 +680,13 @@ export function Bo5SeriesPlanner({
   );
 
   const fearlessHeadlineCallout = useMemo(() => {
-    const lateIdx = isBo3 ? 2 : 3;
-    const tightestOpp = withPlayerData(enemyPoolCliff, activeOppLineup).sort((a, b) => {
-      if (a.totalComfort !== b.totalComfort) return a.totalComfort - b.totalComfort;
-      const aLate = a.byGameRemaining[Math.min(lateIdx, Math.max(0, a.byGameRemaining.length - 1))] ?? 0;
-      const bLate = b.byGameRemaining[Math.min(lateIdx, Math.max(0, b.byGameRemaining.length - 1))] ?? 0;
-      return aLate - bLate;
-    })[0];
-    if (!tightestOpp) return null;
-    const remLate =
-      tightestOpp.byGameRemaining[Math.min(lateIdx, Math.max(0, tightestOpp.byGameRemaining.length - 1))] ??
-      tightestOpp.totalComfort;
-    const hitGame = isBo3
-      ? Math.min(3, tightestOpp.cliffGame ?? 3)
-      : tightestOpp.cliffGame ?? (remLate <= 3 ? 4 : 5);
-    const hitIdx = Math.max(0, Math.min(tightestOpp.byGameRemaining.length - 1, hitGame - 1));
-    const oppRolePool = activeOppLineup[tightestOpp.role]?.pool ?? [];
-    const oppComfort = oppRolePool.filter(isComfortPoolEntry);
-    const priorBurnedBeforeHit = new Set<string>();
-    for (let gi = 0; gi < hitIdx; gi++) {
-      for (const rr of ROLES) {
-        if (plans[gi]?.ourPicks?.[rr]) priorBurnedBeforeHit.add(plans[gi].ourPicks[rr]!);
-        if (plans[gi]?.oppExpected?.[rr]) priorBurnedBeforeHit.add(plans[gi].oppExpected[rr]!);
-      }
-    }
-    const displayTotalComfort =
-      oppComfort.length > 0 ? oppComfort.length : tightestOpp.totalComfort;
-    const remAtHit =
-      oppComfort.length > 0
-        ? oppComfort.filter((p) => !priorBurnedBeforeHit.has(p.champion)).length
-        : (tightestOpp.byGameRemaining[hitIdx] ?? remLate);
+    const pinch = readFearlessPinch(
+      withPlayerData(enemyPoolCliff, activeOppLineup),
+      activeOppLineup,
+      isBo3 ? "bo3" : "bo5"
+    );
+    if (!pinch) return null;
+    const { target: tightestOpp, hitGame, remaining: remAtHit } = pinch;
     const ourSameRolePl = activeOurLineup[tightestOpp.role];
     const oppPlannedInRole = new Set(
       plans.map((gp) => gp.oppExpected?.[tightestOpp.role]).filter((x): x is string => Boolean(x))
@@ -704,11 +695,11 @@ export function Bo5SeriesPlanner({
       .map((gp) => gp.ourPicks?.[tightestOpp.role])
       .filter((x): x is string => Boolean(x));
     const ourComfortSet = new Set(
-      (ourSameRolePl?.pool ?? []).filter(isComfortPoolEntry).map((p) => p.champion)
+      (ourSameRolePl?.pool ?? []).filter(isPlanReadyEntry).map((p) => p.champion)
     );
     const ourPlannedComfort = ourPlannedInRole.find((ch) => ourComfortSet.has(ch));
     const ourAnchor = [...(ourSameRolePl?.pool ?? [])]
-      .filter((p) => p.games >= 3 && p.raw_wr >= 0.45 && !oppPlannedInRole.has(p.champion))
+      .filter((p) => isPlanPick(p, 3, 0.45) && !oppPlannedInRole.has(p.champion))
       .sort((a, b) => b.raw_wr - a.raw_wr || b.games - a.games)[0];
     // Sync strictly with actual matrix SAVE badges (`cellAllocationTags`) so top banner NEVER contradicts matrix badges!
     const lateGames = isBo3 ? [3] : [5, 4];
@@ -739,7 +730,7 @@ export function Bo5SeriesPlanner({
     return {
       oppPlayer: tightestOpp.playerName,
       role: tightestOpp.role,
-      totalComfort: displayTotalComfort,
+      totalComfort: tightestOpp.totalComfort,
       remG4: remAtHit,
       hitGame,
       ourPlayer: ourSameRolePl?.player_name ?? roleLabel(tightestOpp.role, locale),
@@ -1186,7 +1177,7 @@ export function Bo5SeriesPlanner({
         const roleProb = c.active_role_probs[editingCell.role] ?? 0;
         const isRoleLegalPool = Boolean(
           pe &&
-            (pe.games >= 3 ||
+            (isPlanReadyEntry(pe) ||
               (roleProb >= 0.25 && (pe.games >= 2 || c.patch_presence >= 0.03)))
         );
         return (
@@ -1195,8 +1186,8 @@ export function Bo5SeriesPlanner({
         );
       })
       .sort((a, b) => {
-        const pa = poolMap.get(a.name)?.games ?? 0;
-        const pb = poolMap.get(b.name)?.games ?? 0;
+        const pa = toPlanWeight(poolMap.get(a.name))?.games ?? 0;
+        const pb = toPlanWeight(poolMap.get(b.name))?.games ?? 0;
         const tierA = pa >= 3 ? 2 : pa > 0 ? 1 : 0;
         const tierB = pb >= 3 ? 2 : pb > 0 ? 1 : 0;
         if (tierA !== tierB) return tierB - tierA;
@@ -1611,6 +1602,22 @@ export function Bo5SeriesPlanner({
           </div>
         )}
 
+        {!isBo1 && !practiceMode && missingCores.length > 0 && (
+          <ul
+            data-testid="plan-missing-cores"
+            className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[12px] leading-snug text-[#344054]"
+          >
+            {missingCores.map((m) => (
+              <li key={`${m.role}-${m.champion}`}>
+                <strong className="text-[#0B0F17]">
+                  {m.playerName}&apos;s Core {m.champion}
+                </strong>{" "}
+                is not in this plan: {m.reason}.
+              </li>
+            ))}
+          </ul>
+        )}
+
         {/* Plain-Language Fearless Cliff Strategic Strip (hidden in Bo1 and in Practice, where the prescription below already says it) */}
         {!isBo1 && !practiceMode && fearlessHeadlineCallout && (
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 rounded-xl border border-[#E4E7EC] bg-[#F8F9FA] px-3 py-2">
@@ -1622,7 +1629,7 @@ export function Bo5SeriesPlanner({
                     <strong className="text-[#0B0F17]">
                       {fearlessHeadlineCallout.oppPlayer} ({roleLabel(fearlessHeadlineCallout.role, locale)})
                     </strong>{" "}
-                    has 0 proven 3+ game picks in this dataset — prioritize flexible comfort comps.
+                    has 0 picks with 3+ games in this dataset — prioritize flexible comfort comps.
                   </>
                 ) : (
                   <>
@@ -1631,7 +1638,7 @@ export function Bo5SeriesPlanner({
                     </strong>{" "}
                     {fearlessHeadlineCallout.remG4 < fearlessHeadlineCallout.totalComfort
                       ? `comfort pool (3+ games) thins by Game ${fearlessHeadlineCallout.hitGame} (${fearlessHeadlineCallout.totalComfort} → ${fearlessHeadlineCallout.remG4} left by G${fearlessHeadlineCallout.hitGame}).`
-                      : `comfort pool (3+ games) is already shallow (${fearlessHeadlineCallout.totalComfort} proven ${fearlessHeadlineCallout.totalComfort === 1 ? "pick" : "picks"} entering G${fearlessHeadlineCallout.hitGame}).`}
+                      : `comfort pool (3+ games) is already shallow (${fearlessHeadlineCallout.totalComfort} ${fearlessHeadlineCallout.totalComfort === 1 ? "pick" : "picks"} entering G${fearlessHeadlineCallout.hitGame}).`}
                     {fearlessHeadlineCallout.saveChamp && (() => {
                       const earlySpentIdx = plans
                         .slice(0, isBo3 ? 2 : 3)
@@ -1737,7 +1744,7 @@ export function Bo5SeriesPlanner({
         <div className="inline-flex flex-wrap items-center gap-1">
           {(() => {
             const pinchAlertCount = Object.values(pinchSummaryByRole).filter(
-              (r) => r.severity !== "safe"
+              (r) => r.severity === "broken" || r.severity === "strained"
             ).length;
             return (
               [
@@ -1926,14 +1933,18 @@ export function Bo5SeriesPlanner({
                           <div
                             title={
                               poolEntry
-                                ? `${poolEntry.wins}W–${poolEntry.games - poolEntry.wins}L (${poolEntry.games} ${poolEntry.games === 1 ? "game" : "games"})`
-                                : `Active patch Pick + Ban presence: ${Math.round(champ.patch_presence * 100)}% (${Math.round(champ.patch_pick_rate * 100)}% pick · ${Math.round(champ.patch_ban_rate * 100)}% ban)`
+                                ? poolEntry.coachReady
+                                  ? poolRecordLabel(poolEntry)
+                                  : `${poolEntry.wins}W–${poolEntry.games - poolEntry.wins}L (${poolEntry.games} ${poolEntry.games === 1 ? "game" : "games"})`
+                                : `Active patch Pick + Ban: ${presenceLabel(champ.patch_presence, [ourTeam, oppTeam])} (${Math.round(champ.patch_pick_rate * 100)}% pick · ${Math.round(champ.patch_ban_rate * 100)}% ban)`
                             }
                             className="font-mono text-[12px] text-[#94A3B8]"
                           >
                             {poolEntry
-                              ? `${poolEntry.games} ${poolEntry.games === 1 ? "game" : "games"} · ${Math.round(poolEntry.raw_wr * 100)}%`
-                              : `${Math.round(champ.patch_presence * 100)}% P+B`}
+                              ? poolEntry.coachReady
+                                ? poolRecordLabel(poolEntry)
+                                : `${poolEntry.games} ${poolEntry.games === 1 ? "game" : "games"} · ${Math.round(poolEntry.raw_wr * 100)}%`
+                              : presenceLabel(champ.patch_presence, [ourTeam, oppTeam], "P+B")}
                           </div>
                         </div>
                       </button>
@@ -2105,13 +2116,17 @@ export function Bo5SeriesPlanner({
                 const res = pinchSummaryByRole[r];
                 const selected = activePinchRole === r;
                 const sevCls =
-                  res.severity === "broken"
+                  res.severity === "no_data"
+                    ? "text-[#94A3B8]"
+                    : res.severity === "broken"
                     ? "text-[#FB7185]"
                     : res.severity === "strained"
                       ? "text-amber-300"
                       : "text-[#34D399]";
                 const dotCls =
-                  res.severity === "broken"
+                  res.severity === "no_data"
+                    ? "bg-[#64748B]"
+                    : res.severity === "broken"
                     ? "bg-[#F43F5E]"
                     : res.severity === "strained"
                       ? "bg-amber-400"
@@ -2133,7 +2148,7 @@ export function Bo5SeriesPlanner({
                       <span className="inline-flex items-center gap-1">
                         <span className={`h-2 w-2 rounded-full ${dotCls}`} aria-hidden="true" />
                         <span className={`font-bold ${sevCls}`}>
-                          {res.survivingComfort.length}
+                          {res.severity === "no_data" ? "—" : res.survivingComfort.length + res.coachAdded.length}
                         </span>
                       </span>
                     </div>
@@ -2141,11 +2156,17 @@ export function Bo5SeriesPlanner({
                       {res.playerName}
                     </div>
                     <div className="text-[12px] text-[#94A3B8]">
-                      {res.severity === "broken"
-                        ? "Pool breaks"
-                        : res.severity === "strained"
-                          ? "1 comfort left"
-                          : "Survives"}
+                      {res.severity === "no_data"
+                        ? res.coachAdded.length > 0
+                          ? `No stage data · ${res.coachAdded.length} coach-added`
+                          : "No data"
+                        : res.severity === "broken"
+                          ? "Pool breaks"
+                          : res.severity === "strained"
+                            ? res.coachAdded.length > 0
+                              ? "1 coach-added left"
+                              : "1 comfort left"
+                            : "Survives"}
                     </div>
                   </button>
                 );
@@ -2155,7 +2176,9 @@ export function Bo5SeriesPlanner({
             {/* Active Lane Stress-Test Breakdown */}
             <div
               className={`rounded-2xl border p-4 space-y-3 ${
-                activePinch.severity === "broken"
+                activePinch.severity === "no_data"
+                  ? "border-white/[0.1] bg-white/[0.025]"
+                  : activePinch.severity === "broken"
                   ? "border-[#F43F5E]/40 bg-[#F43F5E]/[0.07]"
                   : activePinch.severity === "strained"
                     ? "border-amber-400/35 bg-amber-500/[0.06]"
@@ -2265,7 +2288,9 @@ export function Bo5SeriesPlanner({
                     </div>
                   ) : (
                     <div className="font-semibold text-[#FDA4AF]">
-                      {activePinch.survivingFallback.length > 0
+                      {activePinch.severity === "no_data"
+                        ? "No stage data for this player."
+                        : activePinch.survivingFallback.length > 0
                         ? "0 comfort left — forced onto 1–2 game fallbacks!"
                         : "0 comfort & 0 fallbacks left — forced completely off-pool!"}
                     </div>
@@ -2288,9 +2313,9 @@ export function Bo5SeriesPlanner({
               </div>
 
               {/* 2nd-Order Counter-Adaptation Watch ("What if the opponent sees this pinch coming?") */}
-              {pinchSide === "opp" && (() => {
+              {pinchSide === "opp" && activePinch.severity !== "no_data" && (() => {
                 const secondaryLane = Object.values(pinchSummaryByRole)
-                  .filter((p) => p.role !== activePinch.role)
+                  .filter((p) => p.role !== activePinch.role && p.severity !== "no_data")
                   .sort((a, b) => a.survivingComfort.length - b.survivingComfort.length)[0];
                 const protectedPick = activePinch.survivingComfort[0]?.champion;
                 return (
@@ -2626,15 +2651,15 @@ export function Bo5SeriesPlanner({
                               {(Object.entries(pkg.changes) as Array<[Role, string]>).map(([r, ch]) => {
                                 const hit = activeOurLineup[r]?.pool.find((p) => p.champion === ch);
                                 const recordNote = hit
-                                  ? `${hit.wins}W–${hit.games - hit.wins}L`
+                                  ? poolRecordLabel(hit)
                                   : "Meta";
                                 return (
                                   <span
                                     key={`${pkg.id}-${r}`}
                                     title={
                                       hit
-                                        ? `${activeOurLineup[r]?.player_name}: ${hit.wins}W–${hit.games - hit.wins}L (${Math.round(hit.raw_wr * 100)}% WR)`
-                                        : `${activeOurLineup[r]?.player_name}: 0 recorded games (${Math.round((model.champions[ch]?.patch_presence ?? 0) * 100)}% patch P+B)`
+                                        ? `${activeOurLineup[r]?.player_name}: ${poolRecordLabel(hit, true)}`
+                                        : `${activeOurLineup[r]?.player_name}: 0 recorded games (${presenceLabel(model.champions[ch]?.patch_presence ?? 0, [ourTeam, oppTeam], "patch P+B")})`
                                     }
                                     className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-black/35 px-1.5 py-0.5 font-mono text-[12px] text-white"
                                   >
@@ -2679,7 +2704,7 @@ export function Bo5SeriesPlanner({
                       title="Stage comfort picks (≥3 pro stage games)"
                       className="font-mono text-[#7DD3FC]"
                     >
-                      {countPlayerComfortPicks(activeOurLineup[seriesSummary.ourShallowest.role])} comfort
+                      {comfortCountLabel(activeOurLineup[seriesSummary.ourShallowest.role])}
                     </span>
                   </span>
                 </div>
@@ -2693,7 +2718,7 @@ export function Bo5SeriesPlanner({
                       title="Stage comfort picks (≥3 pro stage games)"
                       className="font-mono"
                     >
-                      {countPlayerComfortPicks(activeOppLineup[fearlessHeadlineCallout.role])} comfort
+                      {comfortCountLabel(activeOppLineup[fearlessHeadlineCallout.role])}
                     </span>
                   </span>
                 </div>

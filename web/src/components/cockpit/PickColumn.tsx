@@ -12,8 +12,8 @@ import {
   type ResolvedPickRole,
 } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
-import { hasPlayerData } from "@/lib/player-data";
-import { countPlayerComfortPicks, type LaneMatchupRead } from "@/lib/pro-coach";
+import { comfortCountLabel, hasPlayerData, poolRecordLabel } from "@/lib/player-data";
+import { type LaneMatchupRead } from "@/lib/pro-coach";
 import type {
   DraftModelBundle,
   DraftTurnSlot,
@@ -715,7 +715,9 @@ export const PickColumn = memo(function PickColumn({
                           <span>
                             {poolHit && poolHit.games > 0
                               ? `${poolHit.wins}W–${poolHit.games - poolHit.wins}L`
-                              : "0 games"}
+                              : poolHit?.coachReady
+                                ? "Coach pick"
+                                : "0 games"}
                           </span>
                           <ChevronDown
                             className={`h-2.5 w-2.5 transition-transform ${
@@ -763,7 +765,7 @@ export const PickColumn = memo(function PickColumn({
                             return (
                               <span
                                 key={`mini-${displayRole}-${pe.champion}`}
-                                title={`${pe.champion}: ${pe.wins}W–${pe.games - pe.wins}L (${Math.round(pe.raw_wr * 100)}%)${isBurned ? " · Fearless Burned" : isBanned ? " · Banned" : ""}`}
+                                title={`${pe.champion}: ${poolRecordLabel(pe, true)}${isBurned ? " · Fearless Burned" : isBanned ? " · Banned" : ""}`}
                                 className={isBurned || isBanned ? "opacity-40 grayscale" : ""}
                               >
                                 <ChampAvatar
@@ -778,7 +780,7 @@ export const PickColumn = memo(function PickColumn({
                           })}
                         </div>
                         <span className="truncate font-mono text-[12px] font-medium text-[#64748B] leading-tight">
-                          {hasPlayerData(starterForRole) ? `${countPlayerComfortPicks(starterForRole)} comfort` : "no data"}
+                          {hasPlayerData(starterForRole) ? comfortCountLabel(starterForRole) : "no data"}
                         </span>
                       </div>
                     ) : !ch && isAct && openRolesSummary ? (
@@ -985,7 +987,7 @@ export const PickColumn = memo(function PickColumn({
                     ) : (
                       <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-2 space-y-1">
                         <div className="text-[12px] font-bold text-[#B45309]">
-                          0 pro games on {ch} (First-time / Pocket)
+                          {poolHit?.coachReady ? `${ch}: ${poolRecordLabel(poolHit)}` : `0 pro games on ${ch} (First-time / Pocket)`}
                         </div>
                         <div className="font-mono text-[12px] text-[#92400E] tabular-nums">
                           {starterForRole.player_name} season: {starterForRole.games} {starterForRole.games === 1 ? "game" : "games"}
@@ -993,7 +995,7 @@ export const PickColumn = memo(function PickColumn({
                           {starterForRole.avg_kda != null
                             ? ` · KDA ${starterForRole.avg_kda.toFixed(2)}`
                             : ""}{" "}
-                          · {starterForRole.comfort_count_ge3} comfort
+                          · {comfortCountLabel(starterForRole)}
                         </div>
                       </div>
                     )}

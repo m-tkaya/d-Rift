@@ -25,6 +25,8 @@ export interface HoverWinPreview {
 }
 
 interface ChampionGridProps {
+  /** 2025 matchup: presence numbers are labelled as 2026 meta. */
+  pre2026: boolean;
   roleFilter: Role | "all";
   onRoleFilterChange: (rf: Role | "all") => void;
   gridSortMode?: GridSortMode;
@@ -80,6 +82,7 @@ export const ChampionGrid = memo(function ChampionGrid({
   getHoverWinPreview,
   model,
   locale,
+  pre2026,
 }: ChampionGridProps) {
   const [hoveredChamp, setHoveredChamp] = useState<string | null>(null);
   const [vaultRoleFilter, setVaultRoleFilter] = useState<Role | "all">("all");
@@ -418,7 +421,7 @@ export const ChampionGrid = memo(function ChampionGrid({
           const isLowWrTrap = !isUnavail && Boolean(comfortMatch && comfortMatch.wr < 0.45);
           const presencePct = Math.round((cm.patch_presence ?? 0) * 100);
           const tipText = [
-            `${cm.name} (${presencePct}% presence)`,
+            `${cm.name} (${presencePct}% ${pre2026 ? "2026 meta " : ""}presence)`,
             comfortMatch
               ? `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}${isBanTurn ? " · Opp" : ""}): ${comfortMatch.games} ${comfortMatch.games === 1 ? "game" : "games"} · ${Math.round(comfortMatch.wr * 100)}% WR${isLowWrTrap ? " (Low WR)" : ""}`
               : null,
@@ -482,7 +485,7 @@ export const ChampionGrid = memo(function ChampionGrid({
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <strong className="text-[#0F172A]">{hoveredIntel.cm.name}</strong>
               <span className="rounded bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-px font-mono text-[12px] font-semibold text-[#1D4ED8]">
-                {Math.round((hoveredIntel.cm.patch_presence ?? 0) * 100)}% patch presence
+                {Math.round((hoveredIntel.cm.patch_presence ?? 0) * 100)}% {pre2026 ? "2026 meta" : "patch"} presence
               </span>
               {hoveredIntel.bestStarter ? (
                 <span className="text-[#334155] truncate">

@@ -251,6 +251,11 @@ def _parse_int_arg(value: Any, name: str, default: Optional[int] = None) -> int:
     return int(value)
 
 
+def _roster_era(team_doc: dict[str, Any]) -> str:
+    """Which line-up a tool reports: the last one seen in GRID match data, never the reported 2027 line-ups."""
+    return f"{'2026' if team_doc.get('has_2026', True) else '2025'}_final (GRID match data)"
+
+
 class DRiftMcpServer:
     """Stateless, read-only JSON-RPC 2.0 MCP server exposing 10 pro LoL scouting & draft V2 tools."""
 
@@ -956,6 +961,7 @@ class DRiftMcpServer:
                     "avg_gd14": item.get("avg_gd14"),
                     "head_coach": item.get("head_coach"),
                     "starters": item.get("starters"),
+                    "roster_era": _roster_era(item),
                 }
             )
         return {
@@ -1009,6 +1015,7 @@ class DRiftMcpServer:
                 "team_name": team_doc["team_name"],
                 "elo": team_doc.get("elo"),
                 "era": team_doc.get("active_era_label"),
+                "roster_era": _roster_era(team_doc),
                 "games": m.get("games"),
                 "win_rate": round(float(team_doc.get("base_win_rate", 0.0)), 3),
                 "avg_gd14": m.get("avg_gd14"),
@@ -1152,6 +1159,7 @@ class DRiftMcpServer:
         weakest = None if all_zero_pool else (role_rows[0] if role_rows else None)
         return {
             "opponent_team": opp["team_name"],
+            "roster_era": _roster_era(opp),
             "opponent_games": opp_games,
             "low_sample": low_sample,
             "low_sample_note": (

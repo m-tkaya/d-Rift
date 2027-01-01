@@ -997,6 +997,14 @@ samp {
     height 180ms var(--ease-out-studio) !important;
 }
 
+/* Phone: fill the free space beside the format switch (sonner would subtract the left offset twice). */
+@media (max-width: 600px) {
+  [data-sonner-toaster] [data-sonner-toast] {
+    left: 0 !important;
+    width: calc(100vw - 148px) !important;
+  }
+}
+
 [data-sonner-toast] [data-action] {
   cursor: pointer !important;
   font-weight: 600 !important;

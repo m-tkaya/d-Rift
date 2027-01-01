@@ -1,5 +1,6 @@
 "use client";
 
+import { getActiveProtects, poolRecordLabel } from "@/lib/player-data";
 import React from "react";
 import type { CoachNote } from "@/lib/coach-notes";
 import type {
@@ -123,13 +124,8 @@ export function PrintableStageSheet({
     model,
   }).bans;
 
-  const activeOurNames = new Set(
-    Object.values(ourLineup)
-      .filter(Boolean)
-      .map((p) => p.player_name)
-  );
-  const printedProtects = [...ourTeam.protect_our_picks]
-    .filter((p) => activeOurNames.has(p.player_name) && p.player_wr >= 0.5)
+  const printedProtects = getActiveProtects(ourTeam, ourLineup)
+    .filter((p) => p.player_wr >= 0.5)
     .sort((a, b) => {
       const aBurn = burnedSet.has(a.champion) ? 1 : 0;
       const bBurn = burnedSet.has(b.champion) ? 1 : 0;
@@ -246,7 +242,7 @@ export function PrintableStageSheet({
                   </td>
                   <td className="py-0.5 pr-1">
                     <strong>OPEN:</strong>{" "}
-                    {avail.map((a) => `${a.champion} (${a.games} ${a.games === 1 ? "game" : "games"}/${Math.round(a.raw_wr * 100)}%)`).join(", ") || "—"}
+                    {avail.map((a) => a.coachReady ? `${a.champion} (${poolRecordLabel(a)})` : `${a.champion} (${a.games} ${a.games === 1 ? "game" : "games"}/${Math.round(a.raw_wr * 100)}%)`).join(", ") || "—"}
                   </td>
                   <td className="py-0.5 text-gray-600 w-44">
                     {burned.length > 0 && `BURNED: ${burned.slice(0, 4).map((b) => b.champion).join(", ")}`}

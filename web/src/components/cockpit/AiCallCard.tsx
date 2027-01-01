@@ -1,5 +1,6 @@
 "use client";
 
+import { presenceLabel } from "@/lib/meta-window";
 import React, { memo, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -69,7 +70,7 @@ interface AiCallCardProps {
   ourOpenRoleProbs?: Record<Role, number>;
   unavailable?: Set<string>;
   rolePriorityReport?: RolePriorityAdvisorReport | null;
-  latestPatch?: string;
+  metaWindow: string;
   rankMode?: "policy" | "ev";
   onRankModeChange?: (mode: "policy" | "ev") => void;
   model: DraftModelBundle;
@@ -92,7 +93,7 @@ function buildPlainCoachSentences(params: {
   waitingLineup: Record<Role, PlayerProfile>;
   actingPicks: string[];
   waitingPicks: string[];
-  latestPatch?: string;
+  metaWindow: string;
   model: DraftModelBundle;
   locale: Locale;
 }): string[] {
@@ -107,13 +108,14 @@ function buildPlainCoachSentences(params: {
     waitingLineup,
     actingPicks,
     waitingPicks,
-    latestPatch = "16.17",
+    metaWindow,
     model,
     locale,
   } = params;
   const sentences: string[] = [];
   const champEntry = model.champions[rec.champion];
   const presencePct = Math.round((champEntry?.patch_presence ?? 0) * 100);
+  const presence = presenceLabel(champEntry?.patch_presence ?? 0, [actingTeam, waitingTeam]);
 
   if (rec.scrimAlert) {
     const a = rec.scrimAlert;
@@ -282,14 +284,11 @@ function buildPlainCoachSentences(params: {
       actingOwnHit && actingOwnHit.games >= 3 && actingOwnHit.raw_wr >= 0.4
     );
     if (presencePct >= 25) {
-      const patchClause =
-        actingTeam.has_2026 === false || waitingTeam.has_2026 === false
-          ? `on Patch ${latestPatch}`
-          : "on the current patch";
+      const patchClause = `(${metaWindow})`;
       if (trulySafe && actingHasOwnVolume && actingOwnHit && actingRoleStarter) {
         const ownWrPct = Math.round(actingOwnHit.raw_wr * 100);
         sentences.push(
-          `${presencePct}% presence ${patchClause} — ${possessive(waitingTeam.team_name)} threat outweighs ${possessive(actingRoleStarter.player_name)} ${actingOwnHit.wins}W–${actingOwnHit.games - actingOwnHit.wins}L (${ownWrPct}%) sample.`
+          `${presence} ${patchClause} — ${possessive(waitingTeam.team_name)} threat outweighs ${possessive(actingRoleStarter.player_name)} ${actingOwnHit.wins}W–${actingOwnHit.games - actingOwnHit.wins}L (${ownWrPct}%) sample.`
         );
       } else {
         const safeClause = trulySafe
@@ -298,7 +297,7 @@ function buildPlainCoachSentences(params: {
             : ` without hurting ${possessive(actingTeam.team_name)} own lineup`
           : "";
         sentences.push(
-          `${presencePct}% presence ${patchClause}${safeClause}.`
+          `${presence} ${patchClause}${safeClause}.`
         );
       }
     }
@@ -334,8 +333,8 @@ function buildPlainCoachSentences(params: {
           : undefined;
         const altWr = altPool ? Math.round(altPool.raw_wr * 100) : null;
         const rankLead = rec.compGuardApplied
-          ? `Promoted to #1 by Comp Guard (${presencePct}% patch presence)`
-          : `Ranked #1 on active patch priority (${presencePct}% presence)`;
+          ? `Promoted to #1 by Comp Guard (${presence})`
+          : `Ranked #1 on active patch priority (${presence})`;
         sentences.push(
           comfortAlt && altWr !== null
             ? `${rankLead} despite ${wr}% player WR — pivot to proven comfort (${comfortAlt.champion}, ${altWr}% WR) below if you prefer comfort.`
@@ -345,10 +344,10 @@ function buildPlainCoachSentences(params: {
     } else if (ourPlayer) {
       const metaTierLabel =
         presencePct >= 25
-          ? `High-priority patch pick (${presencePct}% presence)`
+          ? `High-priority patch pick (${presence})`
           : presencePct >= 10
-            ? `Active meta option (${presencePct}% presence)`
-            : `Situational / pocket option (${presencePct}% presence)`;
+            ? `Active meta option (${presence})`
+            : `Situational / pocket option (${presence})`;
       sentences.push(
         `${metaTierLabel} filling ${possessive(ourPlayer.player_name)} open ${roleLabel(rec.role, locale)} slot.`
       );
@@ -426,7 +425,7 @@ export const AiCallCard = memo(function AiCallCard({
   ourOpenRoleProbs,
   unavailable,
   rolePriorityReport,
-  latestPatch = "16.17",
+  metaWindow,
   rankMode: controlledRankMode,
   onRankModeChange,
   model,
@@ -557,7 +556,7 @@ export const AiCallCard = memo(function AiCallCard({
       waitingLineup,
       actingPicks,
       waitingPicks,
-      latestPatch,
+      metaWindow,
       model,
       locale,
     });
@@ -573,7 +572,7 @@ export const AiCallCard = memo(function AiCallCard({
     waitingLineup,
     actingPicks,
     waitingPicks,
-    latestPatch,
+    metaWindow,
     model,
     locale,
   ]);
@@ -617,7 +616,7 @@ export const AiCallCard = memo(function AiCallCard({
     <div
       data-tour="draft-ai-call"
       className={`obsidian-stage scroll-mt-24 relative overflow-hidden rounded-2xl p-3 sm:p-3.5 flex flex-col justify-between gap-2 ${
-        detailsOpen ? "" : "sm:h-[272px]"
+        detailsOpen ? "" : "sm:min-h-[272px] min-[1440px]:h-[272px]"
       }`}
     >
       <div
@@ -998,9 +997,9 @@ export const AiCallCard = memo(function AiCallCard({
               )}
             </div>
 
-            {/* Fixed-height controls row (one line; two on a phone) — Zero wrapping, zero vertical shift! */}
-            <div className="h-[74px] sm:h-[26px] flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2 overflow-hidden">
-              <div className="flex items-center gap-2 min-w-0">
+            {/* Controls row: one line; wraps only when the card is too narrow */}
+            <div className="min-h-[74px] sm:min-h-[26px] flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-0.5 sm:gap-x-2 sm:gap-y-1">
+              <div className="flex items-center gap-2 shrink-0">
                 {topRec.factors && topRec.factors.length > 0 && (
                   <button
                     type="button"
@@ -1029,7 +1028,10 @@ export const AiCallCard = memo(function AiCallCard({
                 )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
-                <span className="hidden sm:inline text-[12px] text-[#94A3B8]">Rank by</span>
+                {/* The pivot badge needs this space; the group keeps its "Rank by" name for screen readers. */}
+                {!(deniedFallbacks && deniedFallbacks.length > 0) && (
+                  <span className="hidden sm:inline text-[12px] text-[#94A3B8]">Rank by</span>
+                )}
                 <div
                   role="group"
                   aria-label="Rank by"

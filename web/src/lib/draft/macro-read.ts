@@ -71,6 +71,35 @@ export function shrinkSideRate(k: number, n: number, overallRate: number): numbe
   return (k + SIDE_PRIOR_GAMES * overallRate) / (n + SIDE_PRIOR_GAMES);
 }
 
+/** First Voidgrubs and first Dragon rates. A side rate is mixed with the team's overall rate, like the jungle start. */
+export function readObjectiveRates(
+  team: TeamDossier | undefined,
+  side?: MapSide
+): { grubs: number; drake: number } {
+  const all = { grubs: team?.macro.first_grubs?.rate ?? 0.5, drake: team?.macro.first_dragon?.rate ?? 0.5 };
+  const sum = side ? team?.explorer?.scenarios?.[side]?.summary : undefined;
+  if (!sum || sum.games <= 0) return all;
+  return {
+    grubs: shrinkSideRate(sum.first_grubs_rate * sum.games, sum.games, all.grubs),
+    drake: shrinkSideRate(sum.first_dragon_rate * sum.games, sum.games, all.drake),
+  };
+}
+
+/**
+ * Whose name the team's jungle numbers may carry. They are team totals, so a player is named only when they
+ * played every one of those games for this team. A new signing never inherits the previous jungler's habits.
+ */
+export function jungleMacroSubject(
+  team: TeamDossier,
+  lineup: Partial<Record<Role, PlayerProfile>> | undefined
+): string {
+  const active = lineup?.jungle;
+  const recorded = team.active_lineup.jungle;
+  const ownsSample =
+    Boolean(active) && active!.player_id === recorded?.player_id && active!.games >= team.macro.jungle_start_top.n;
+  return ownsSample ? active!.player_name : `${team.team_name} (${team.has_2026 === false ? 2025 : 2026} team data)`;
+}
+
 export interface EarlyJungleRead {
   /** Same text on Prep, Draft and the stage sheet. */
   startSentence: string;
@@ -264,12 +293,9 @@ export function computeLiveMacroPlanRead(params: {
           oppTeam?.macro.jungle_start_top.rate ?? 0.5
         )
       : (oppTeam?.macro.jungle_start_top.rate ?? 0.5);
-  const baseGrubs = useSideBaseline
-    ? sideSlice!.first_grubs_rate
-    : (oppTeam?.macro.first_grubs.rate ?? 0.5);
-  const baseDrake = useSideBaseline
-    ? sideSlice!.first_dragon_rate
-    : (oppTeam?.macro.first_dragon.rate ?? 0.5);
+  const objectives = readObjectiveRates(oppTeam, mapSideConditioned);
+  const baseGrubs = objectives.grubs;
+  const baseDrake = objectives.drake;
   const early = readEarlyJungle(oppTeam);
   const plateShares =
     useSideBaseline && sideSlice!.plates_total_n >= 6

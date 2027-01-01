@@ -22,6 +22,7 @@ import { resolveSymmetricH2H } from "@/lib/brief-engine";
 import { roleLabel } from "@/lib/i18n";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import {
+  defaultEnterIndex,
   detectSmartSearchIntent,
   getChampionAliases,
   getPlayerAliases,
@@ -59,6 +60,9 @@ interface CommandSearchModalProps {
   filmMatches: HydratedFilmMatch[];
   filmMode: "full_corpus" | "showcase_only" | "loading";
   teamCache?: Record<string, TeamDossier>;
+  /** Current matchup, so Enter never swaps a team by accident. */
+  ourTeamId: string;
+  oppTeamId: string;
   locale: Locale;
   onSelectTeamScouting: (teamId: string) => void;
   onLaunchTeamAction?: (
@@ -82,6 +86,8 @@ export function CommandSearchModal({
   filmMatches,
   filmMode,
   teamCache,
+  ourTeamId,
+  oppTeamId,
   locale,
   onSelectTeamScouting,
   onLaunchTeamAction,
@@ -97,7 +103,9 @@ export function CommandSearchModal({
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialogFocusTrap(open, dialogRef);
   const [recentQueries, setRecentQueries] = useState<string[]>([]);
-  const [activeFlatIdx, setActiveFlatIdx] = useState<number>(0);
+  /** Set once the user moves with the arrow keys; until then the best safe match is active. */
+  const enterQueuedRef = useRef(false);
+  const [movedIdx, setMovedIdx] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const saveRecent = (q: string) => {
@@ -118,7 +126,7 @@ export function CommandSearchModal({
     if (!open) return;
     setQuery("");
     setCategory("all");
-    setActiveFlatIdx(0);
+    setMovedIdx(null);
     try {
       const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
       if (raw) {
@@ -294,11 +302,13 @@ export function CommandSearchModal({
 
   // Primary "Enter" action list for keyboard navigation (↑ / ↓ / Enter!)
   const quickEnterActions = useMemo(() => {
-    const acts: Array<{ id: string; run: () => void }> = [];
+    const acts: Array<{ id: string; score: number; changesMatchup?: boolean; run: () => void }> = [];
     if (smartIntent) {
       if (smartIntent.kind === "team_vs_team") {
         acts.push({
           id: "intent-live-draft",
+          score: smartIntent.exactTeams ? 100 : 0,
+          changesMatchup: true,
           run: () => {
             saveRecent(trimmed);
             onLaunchMatchup(smartIntent.teamA.team_id, smartIntent.teamB.team_id, "draft");
@@ -308,6 +318,9 @@ export function CommandSearchModal({
       } else if (smartIntent.kind === "team_action") {
         acts.push({
           id: "intent-team-action",
+          // Our own team as the opponent would swap sides, so that needs an explicit choice.
+          score: smartIntent.exactTeams && smartIntent.team.team_id !== ourTeamId ? 100 : 0,
+          changesMatchup: smartIntent.team.team_id !== oppTeamId,
           run: () => {
             saveRecent(trimmed);
             if (onLaunchTeamAction) {
@@ -324,6 +337,7 @@ export function CommandSearchModal({
       } else if (smartIntent.kind === "player_champion") {
         acts.push({
           id: "intent-player-champ",
+          score: 100,
           run: () => {
             saveRecent(trimmed);
             onOpenFilmRoom({
@@ -340,6 +354,7 @@ export function CommandSearchModal({
       } else if (smartIntent.kind === "team_champion") {
         acts.push({
           id: "intent-team-champ",
+          score: 100,
           run: () => {
             saveRecent(trimmed);
             onOpenFilmRoom({
@@ -353,6 +368,7 @@ export function CommandSearchModal({
       } else if (smartIntent.kind === "entity_tournament") {
         acts.push({
           id: "intent-entity-tour",
+          score: 100,
           run: () => {
             saveRecent(trimmed);
             openTournamentSmart(smartIntent.tournament.event, {
@@ -375,6 +391,8 @@ export function CommandSearchModal({
       for (const h of teamHits) {
         acts.push({
           id: `team-${h.item.team_id}`,
+          score: trimmed && h.item.team_id !== ourTeamId ? h.score : 0,
+          changesMatchup: h.item.team_id !== oppTeamId,
           run: () => {
             saveRecent(trimmed || h.item.team_name);
             onSelectTeamScouting(h.item.team_id);
@@ -387,6 +405,7 @@ export function CommandSearchModal({
       for (const h of champHits) {
         acts.push({
           id: `champ-${h.item.name}`,
+          score: h.score,
           run: () => {
             saveRecent(trimmed || h.item.name);
             onOpenFilmRoom({ champion: h.item.name });
@@ -399,6 +418,7 @@ export function CommandSearchModal({
       for (const h of playerHits) {
         acts.push({
           id: `player-${h.item.team_id}-${h.item.player_id}`,
+          score: h.score,
           run: () => {
             saveRecent(trimmed || h.item.player_name);
             onSelectPlayerProfile(h.item);
@@ -411,6 +431,7 @@ export function CommandSearchModal({
       for (const h of tournamentHits) {
         acts.push({
           id: `tour-${h.item.event}`,
+          score: h.score,
           run: () => {
             saveRecent(trimmed || h.item.event);
             openTournamentSmart(h.item.event);
@@ -423,6 +444,7 @@ export function CommandSearchModal({
       for (const h of champHits) {
         acts.push({
           id: `champ-${h.item.name}`,
+          score: h.score,
           run: () => {
             saveRecent(trimmed || h.item.name);
             onOpenFilmRoom({ champion: h.item.name });
@@ -435,6 +457,7 @@ export function CommandSearchModal({
       for (const m of matchHits) {
         acts.push({
           id: `match-${m.gameId}`,
+          score: 50,
           run: () => {
             saveRecent(trimmed || `${m.team1Name} vs ${m.team2Name}`);
             onOpenFilmRoom({ initialMatchId: m.gameId });
@@ -453,6 +476,8 @@ export function CommandSearchModal({
     champHits,
     matchHits,
     trimmed,
+    ourTeamId,
+    oppTeamId,
     onLaunchMatchup,
     onLaunchTeamAction,
     onOpenFilmRoom,
@@ -463,8 +488,9 @@ export function CommandSearchModal({
   ]);
 
   useEffect(() => {
-    setActiveFlatIdx(0);
-  }, [trimmed, category]);
+    setMovedIdx(null);
+  }, [open, trimmed, category]);
+  const activeFlatIdx = movedIdx ?? (trimmed ? defaultEnterIndex(quickEnterActions) : -1);
 
   useEffect(() => {
     if (!open) return;
@@ -473,17 +499,13 @@ export function CommandSearchModal({
         onClose();
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
-        setActiveFlatIdx((prev) =>
-          quickEnterActions.length > 0 ? (prev + 1) % quickEnterActions.length : 0
-        );
+        if (quickEnterActions.length > 0) setMovedIdx((activeFlatIdx + 1) % quickEnterActions.length);
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setActiveFlatIdx((prev) =>
-          quickEnterActions.length > 0
-            ? (prev - 1 + quickEnterActions.length) % quickEnterActions.length
-            : 0
-        );
-      } else if (e.key === "Enter" && quickEnterActions.length > 0) {
+        if (quickEnterActions.length > 0) {
+          setMovedIdx((Math.max(activeFlatIdx, 0) - 1 + quickEnterActions.length) % quickEnterActions.length);
+        }
+      } else if (e.key === "Enter" && (quickEnterActions.length > 0 || query.trim() !== trimmed)) {
         // Respect explicit keyboard focus when user Tabbed onto a specific action button!
         if (
           typeof document !== "undefined" &&
@@ -491,7 +513,13 @@ export function CommandSearchModal({
         ) {
           return;
         }
-        const target = quickEnterActions[activeFlatIdx] ?? quickEnterActions[0];
+        // Results lag one render behind fast typing; wait for them instead of running an older result.
+        if (query.trim() !== trimmed) {
+          e.preventDefault();
+          enterQueuedRef.current = true;
+          return;
+        }
+        const target = quickEnterActions[activeFlatIdx];
         if (target) {
           e.preventDefault();
           target.run();
@@ -500,7 +528,13 @@ export function CommandSearchModal({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose, quickEnterActions, activeFlatIdx]);
+  }, [open, onClose, quickEnterActions, activeFlatIdx, query, trimmed]);
+
+  useEffect(() => {
+    if (!enterQueuedRef.current || query.trim() !== trimmed) return;
+    enterQueuedRef.current = false;
+    if (open) quickEnterActions[activeFlatIdx]?.run();
+  }, [open, query, trimmed, quickEnterActions, activeFlatIdx]);
 
   if (!open) return null;
 
@@ -610,6 +644,16 @@ export function CommandSearchModal({
                 : `${filmMatches.length} showcase games`}
           </span>
         </div>
+
+        {trimmed && !activeId && quickEnterActions.length > 0 && (
+          <div
+            role="status"
+            data-testid="search-enter-hint"
+            className="border-b border-white/[0.05] bg-[#0B0B0F] px-4 py-2 text-[12px] text-[#A1A1AA]"
+          >
+            Opening this changes your matchup. Press ↓ then Enter, or click it.
+          </div>
+        )}
 
         {/* Quick Example Chips & Recent Searches (when input is empty!) */}
         {!trimmed && (

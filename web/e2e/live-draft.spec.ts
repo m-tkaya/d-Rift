@@ -733,8 +733,8 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
 
     const badge = page.getByTestId("structural-risk-ours");
     await expect(badge).toBeVisible();
-    await expect(badge).toContainText("SEVERE COMP RISK");
-    await expect(badge).toContainText("Coach Rule — Win% assumes standard pro comps");
+    await expect(badge).toContainText("Coach Rule: SEVERE");
+    await expect(badge).toContainText("Win% ignores comp flaws");
     await expect(page.getByTestId("structural-risk-opp")).toHaveCount(0);
 
     // The note inside the Win% popover must stay readable on the dark theme.

@@ -1,3 +1,4 @@
+import { presenceLabel } from "../meta-window";
 import { CANONICAL_DD_KEY_BY_LOWER } from "../champion-dd-keys";
 import { isKnownProRole } from "../comp-synergy";
 import { possessive,roleLabel } from "../i18n";
@@ -396,7 +397,8 @@ export function diagnoseOpponentBan(
   ourLineup: Record<Role, PlayerProfile> | undefined,
   ourOpenRoles: Record<Role, number>,
   model: DraftModelBundle,
-  locale: Locale = "en"
+  locale: Locale = "en",
+  teams: Array<TeamDossier | undefined> = []
 ): BanDiagnosis {
   const cm = model.champions[bannedChamp];
   const patchBan = cm?.patch_ban_rate ?? 0;
@@ -492,7 +494,7 @@ export function diagnoseOpponentBan(
       champion: bannedChamp,
       phase,
       category: "meta_op",
-      headline: `${bannedChamp}: Off-Meta / Pocket Ban (${Math.round(patchPres * 100)}% presence)`,
+      headline: `${bannedChamp}: Off-Meta / Pocket Ban (${presenceLabel(patchPres, teams)})`,
       detail: `Off-meta or scrim-prep denial on ${bannedChamp} (${Math.round(patchBan * 100)}% ban rate, ${Math.round((cm?.patch_pick_rate ?? 0) * 100)}% pick rate in pro data).`,
     };
   }
@@ -501,7 +503,7 @@ export function diagnoseOpponentBan(
     champion: bannedChamp,
     phase,
     category: "meta_op",
-    headline: `${bannedChamp}: Patch Meta Denial (${Math.round(patchPres * 100)}% presence)`,
+    headline: `${bannedChamp}: Patch Meta Denial (${presenceLabel(patchPres, teams)})`,
     detail: `Standard active-patch priority ban on ${bannedChamp} (${Math.round(patchBan * 100)}% ban rate, ${Math.round((cm?.patch_pick_rate ?? 0) * 100)}% pick rate).`,
   };
 }

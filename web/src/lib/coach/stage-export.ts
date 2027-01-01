@@ -1,3 +1,5 @@
+import { jungleMacroSubject } from "../draft/macro-read";
+import { getActiveProtects } from "../player-data";
 import type { CoachNote } from "../coach-notes";
 import type {
 DynamicBo5ReachProbs,
@@ -130,7 +132,7 @@ export function buildSeason16Whiteboard(params: {
 }): WhiteboardTimestampCard[] {
   const { oppTeam, oppLineup, locale = "en" } = params;
   const m = oppTeam.macro;
-  const jgName = oppLineup.jungle?.player_name ?? "Jungler";
+  const jgName = jungleMacroSubject(oppTeam, oppLineup);
   const isSeason16 = oppTeam.has_2026 !== false;
 
   const startTop = m.jungle_start_top;
@@ -322,7 +324,6 @@ export function generateAutoStageRules(params: {
   const { ourTeam, oppTeam, rofsMinimax } = params;
   const effOurLineup = params.ourLineup ?? ourTeam.active_lineup;
   const effOppLineup = params.oppLineup ?? oppTeam.active_lineup;
-  const activeOurNames = new Set(Object.values(effOurLineup).map((p) => p.player_name));
   const activeOppNames = new Set(Object.values(effOppLineup).map((p) => p.player_name));
   const rules: StageRule[] = [];
 
@@ -357,8 +358,8 @@ export function generateAutoStageRules(params: {
       .slice(0, 4)
       .map((c) => c.champion!)
   );
-  const protect = [...ourTeam.protect_our_picks]
-    .filter((p) => activeOurNames.has(p.player_name) && p.player_wr >= 0.5)
+  const protect = getActiveProtects(ourTeam, effOurLineup)
+    .filter((p) => p.player_wr >= 0.5)
     .sort((a, b) => b.ban_against_rate - a.ban_against_rate)[0];
   if (protect) {
     const ourPl = Object.values(effOurLineup).find((p) => p.player_name === protect.player_name);

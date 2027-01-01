@@ -1,3 +1,4 @@
+import { countCoachAdded } from "../player-data";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, afterEach } from "vitest";
@@ -117,10 +118,14 @@ describe("Workstreams 1–4 Unit Verification", () => {
       expect(projectedMid.pool.some((p) => p.champion === topChamp)).toBe(false);
       const galio = projectedMid.pool.find((p) => p.champion === scrimAdd);
       const leblanc = projectedMid.pool.find((p) => p.champion === coreAdd);
-      expect(galio).toBeDefined();
-      expect(galio!.games).toBeGreaterThanOrEqual(5);
-      expect(leblanc).toBeDefined();
-      expect(leblanc!.games).toBeGreaterThanOrEqual(6);
+      // V5-01: coach marks never invent games or wins.
+      for (const [entry, champion, coachReady] of [
+        [galio, scrimAdd, "scrim"],
+        [leblanc, coreAdd, "core"],
+      ] as const) {
+        const recorded = midStarter.pool.find((p) => p.champion === champion);
+        expect(entry).toMatchObject({ games: recorded?.games ?? 0, wins: recorded?.wins ?? 0, coachReady });
+      }
 
       const vetoKeys = extractVetoedRoleChampionKeys(c9.team_id, c9.active_lineup, reloaded);
       expect(vetoKeys).toContain(`mid:${topChamp}`);
@@ -198,7 +203,9 @@ describe("Workstreams 1–4 Unit Verification", () => {
       },
       model,
     });
-    expect(academyBoosted.mid.comfort_count_ge3).toBe(2);
+    // V5-01: two Core marks add planning depth, not stage comfort.
+    expect(academyBoosted.mid.comfort_count_ge3).toBe(0);
+    expect(countCoachAdded(academyBoosted.mid)).toBe(2);
 
     // 5. 2,000-sim Stress Delta responds monotonically to adding comfort vs vetoing comfort
     const botStarter = c9.active_lineup.bot;

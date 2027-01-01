@@ -3,7 +3,7 @@
 import React, { memo } from "react";
 import { Undo2, X } from "lucide-react";
 import { DraftShotClock, type ShotClockState } from "./DraftShotClock";
-import { StructuralRiskBadge } from "./StructuralRisk";
+import { hasSevereCompRisk, StructuralRiskBadge } from "./StructuralRisk";
 import { formatWinPct } from "@/lib/pro-coach";
 import { plainTurnLabel } from "@/lib/i18n";
 import type { DraftEdgeBreakdown } from "@/lib/draft-engine";
@@ -45,6 +45,7 @@ export const StageFocusBar = memo(function StageFocusBar({
   onUndo,
   onExit,
 }: StageFocusBarProps) {
+  const severe = hasSevereCompRisk(draftEdge);
   const win = formatWinPct(draftEdge.projectedProb, draftEdge.probBand);
   const actingName = isOurTurn ? ourTeam.team_name : oppTeam.team_name;
   const sideDot = (blue: boolean) => (blue ? "bg-[#1D4ED8]" : "bg-[#DC2626]");
@@ -69,7 +70,11 @@ export const StageFocusBar = memo(function StageFocusBar({
         </strong>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono font-bold tabular-nums text-[#0F172A]">
+        <span
+          data-testid="stage-focus-win"
+          data-muted={severe}
+          className={`font-mono tabular-nums ${severe ? "order-1 font-normal text-[#475569]" : "font-bold text-[#0F172A]"}`}
+        >
           Win% {win.our} <span className="font-normal text-[#475467]">({win.band})</span>
         </span>
         <StructuralRiskBadge compact draftEdge={draftEdge} ourTeam={ourTeam} oppTeam={oppTeam} />

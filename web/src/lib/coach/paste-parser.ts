@@ -416,6 +416,8 @@ export interface ParsedPastedPoolItem {
 export interface PastedPoolsParseResult {
   items: ParsedPastedPoolItem[];
   skipped: string[];
+  /** Each skipped text with its 1-based line in the pasted text. */
+  skippedLines: Array<{ line: number; text: string }>;
 }
 
 function normalizeRoleToken(raw: string): Role | null {
@@ -431,6 +433,7 @@ function normalizeRoleToken(raw: string): Role | null {
 /**
  * Parses coach-pasted champion pools from Excel, Google Sheets, Discord, or plain notes:
  *   - "Loki: Galio, LeBlanc, Aurora"
+ *   - "Loki - Azir/Ahri" (a spaced dash after a player or role)
  *   - "Mid\tGalio\tLeBlanc"
  *   - "Tactical, Jinx, Sivir"
  *   - Plain newline champion list (auto-mapped to defaultRole or champion primary lane)
@@ -443,7 +446,7 @@ export function parsePastedPoolsText(params: {
 }): PastedPoolsParseResult {
   const { text, model, lineup, defaultRole = "mid" } = params;
   const items: ParsedPastedPoolItem[] = [];
-  const skipped: string[] = [];
+  const skippedLines: PastedPoolsParseResult["skippedLines"] = [];
   const seen = new Set<string>();
 
   const playerToRole = new Map<string, Role>();
@@ -478,28 +481,29 @@ export function parsePastedPoolsText(params: {
   const lines = text
     .replace(/^\uFEFF/, "")
     .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !l.startsWith("#"));
+    .map((l, i) => ({ line: l.trim(), lineNo: i + 1 }))
+    .filter(({ line: l }) => l.length > 0 && !l.startsWith("#"));
 
   let activeSectionRole: Role | null = null;
 
-  for (const line of lines) {
-    // Pattern 1: "Player/Role: Champ1, Champ2, Champ3"
-    const colonIdx = line.indexOf(":");
-    if (colonIdx > 0 && colonIdx < 32) {
-      const head = line.slice(0, colonIdx).trim();
-      const tail = line.slice(colonIdx + 1).trim();
+  for (const { line, lineNo } of lines) {
+    // Pattern 1: "Player/Role: Champ1, Champ2" or "Player - Champ1/Champ2".
+    // A dash needs spaces around it, so hyphenated names stay whole.
+    const sep = /:|\s[-–—]\s/.exec(line);
+    if (sep && sep.index > 0 && sep.index < 32) {
+      const head = line.slice(0, sep.index).trim();
+      const tail = line.slice(sep.index + sep[0].length).trim();
       const matchedRole = resolveRoleFromToken(head);
       if (matchedRole) {
         activeSectionRole = matchedRole;
         const tokens = tail
-          .split(/[,;\t|\/]+/)
+          .split(/[,;\t|\/]+|\s[-–—]\s/)
           .map((x) => x.trim())
           .filter(Boolean);
         for (const tok of tokens) {
           const champHit = resolveChampionFromCsv(tok, model);
           if (!champHit) {
-            skipped.push(tok);
+            skippedLines.push({ line: lineNo, text: tok });
             continue;
           }
           const champ = champHit.name;
@@ -518,7 +522,7 @@ export function parsePastedPoolsText(params: {
 
     // Pattern 2: Tab/comma/pipe separated cells or single token
     const cells = line
-      .split(/[\t,;|]+/)
+      .split(/[\t,;|\/]+|\s[-–—]\s/)
       .map((c) => c.trim())
       .filter(Boolean);
     if (cells.length === 0) continue;
@@ -545,7 +549,7 @@ export function parsePastedPoolsText(params: {
         if (rHit && !rowRole) {
           rowRole = rHit;
         } else if (!/^(champion|champ|player|role|lane|pool|main|ready|tier|rating|notes?|\d+g?|\d+%)$/i.test(cell)) {
-          skipped.push(cell);
+          skippedLines.push({ line: lineNo, text: cell });
         }
       }
     }
@@ -565,6 +569,6 @@ export function parsePastedPoolsText(params: {
     if (items.length >= 60) break;
   }
 
-  return { items, skipped: skipped.slice(0, 12) };
+  return { items, skipped: skippedLines.slice(0, 12).map((x) => x.text), skippedLines };
 }
 

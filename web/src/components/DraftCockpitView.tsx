@@ -1,5 +1,6 @@
 "use client";
 
+import { isPre2026Matchup, presenceLabel } from "@/lib/meta-window";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
@@ -234,7 +235,7 @@ export interface DraftCockpitViewProps {
   top5Pct?: string;
   winLogLoss?: string;
   eloSideLogLoss?: string;
-  latestPatch?: string;
+  metaWindow: string;
   locale: Locale;
 }
 
@@ -310,7 +311,7 @@ export function DraftCockpitView({
   top5Pct,
   winLogLoss,
   eloSideLogLoss,
-  latestPatch,
+  metaWindow,
   locale,
 }: DraftCockpitViewProps) {
   const [searchText, setSearchText] = useState("");
@@ -1278,7 +1279,7 @@ export function DraftCockpitView({
       .map((slot, idx) => ({ slot, ch: actions[idx] }))
       .filter((x) => x.ch && x.slot.type === "ban" && x.slot.teamId === oppTeam.team_id)
       .map((x) =>
-        diagnoseOpponentBan(x.ch, x.slot.phase, ourLineup, ourRoleRes.openRoleProbs, model, locale)
+        diagnoseOpponentBan(x.ch, x.slot.phase, ourLineup, ourRoleRes.openRoleProbs, model, locale, [ourTeam, oppTeam])
       );
   }, [schedule, actions, oppTeam.team_id, ourLineup, ourRoleRes.openRoleProbs, model, locale]);
 
@@ -1603,6 +1604,11 @@ export function DraftCockpitView({
           setBranchDrawerOpen(false);
           return;
         }
+        if (stageFocus) {
+          e.preventDefault();
+          setStageFocus(false);
+          return;
+        }
       }
 
       if (e.key === "/") {
@@ -1630,6 +1636,7 @@ export function DraftCockpitView({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    stageFocus,
     handleUndo,
     handleRedo,
     handleClearSlot,
@@ -2372,10 +2379,9 @@ export function DraftCockpitView({
             };
           }
         }
-        const metaPct = Math.round((cm.patch_presence ?? 0) * 100);
         return {
           deltaPct: 0,
-          label: `Meta ban · ${metaPct}% presence`,
+          label: `Meta ban · ${presenceLabel(cm.patch_presence ?? 0, [ourTeam, oppTeam])}`,
           tone: "neutral",
         };
       }
@@ -3582,7 +3588,7 @@ export function DraftCockpitView({
             ourOpenRoleProbs={ourRoleRes.openRoleProbs}
             unavailable={unavailable}
             rolePriorityReport={rolePriorityReport}
-            latestPatch={latestPatch}
+            metaWindow={metaWindow}
             rankMode={aiRankMode}
             onRankModeChange={setAiRankMode}
             model={model}
@@ -3590,6 +3596,7 @@ export function DraftCockpitView({
           />
 
           <ChampionGrid
+            pre2026={isPre2026Matchup(ourTeam, oppTeam)}
             roleFilter={roleFilter}
             onRoleFilterChange={(rf) => {
               setVaultSurvivalFilter(null);
@@ -4200,7 +4207,7 @@ export function DraftCockpitView({
                       </div>
                       <div className="text-[12px] text-[#475467]">
                         Strong plate lane: <strong>{liveMacro.strongPlateLane.toUpperCase()}</strong>
-                        {hasAnyPicks ? ` · ${liveMacro.scopeLabel}` : ""}
+                        {` · ${liveMacro.scopeLabel}`}
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-[#E4E7EC] overflow-hidden relative">
                         <span className="absolute left-1/2 top-0 bottom-0 w-px bg-[#0B0F17]/25" />
@@ -4513,6 +4520,7 @@ export function DraftCockpitView({
                     ourLineup={ourLineup}
                     oppLineup={oppLineup}
                     ourMapSide={ourMapSide}
+                    ourIsFirstPick={ourIsFirstPick}
                     gameNumber={gameNumber}
                     burnedFearless={burnedSet}
                     oppPicks={oppPicks}
