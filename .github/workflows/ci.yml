@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  web-typecheck-test-build:
-    name: Web (TypeScript + Vitest + Next.js Build)
+  web-typecheck-unit:
+    name: Web (TypeScript + Vitest)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -33,6 +33,22 @@ jobs:
         run: npx tsc --noEmit
       - name: Vitest unit & Python===TS parity suite
         run: npx vitest run --no-file-parallelism
+
+  web-build-e2e:
+    name: Web (Next.js Build + Playwright E2E)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
       - name: Production Next.js build
         run: npm run build
       - name: Verify /api/film NFT trace never bundles .local-data (COMP-01)
