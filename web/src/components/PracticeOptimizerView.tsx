@@ -236,7 +236,7 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ChampAvatar name={item.champion} ddKey={model.champions[item.champion]?.dd_key} size="sm" />
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-x-1.5">
                         <span className="font-mono text-[12px] font-bold uppercase text-[#38BDF8]">
                           #{item.rank} {roleLabel(item.role, locale)}
                         </span>
@@ -244,12 +244,12 @@ export const PracticeOptimizerView = memo(function PracticeOptimizerView({
                           <button
                             type="button"
                             onClick={() => onOpenPlayerPool("our", item.role)}
-                            className="truncate text-[12px] font-bold text-[#CBD5E1] hover:text-[#38BDF8] hover:underline cursor-pointer"
+                            className="text-left break-words text-[12px] font-bold text-[#CBD5E1] hover:text-[#38BDF8] hover:underline cursor-pointer"
                           >
                             {item.playerName}
                           </button>
                         ) : (
-                          <span className="truncate text-[12px] font-medium text-[#CBD5E1]">{item.playerName}</span>
+                          <span className="min-w-0 break-words text-[12px] font-medium text-[#CBD5E1]">{item.playerName}</span>
                         )}
                       </div>
                       <div className="text-[14px] font-bold text-[#0B0F17] leading-snug">

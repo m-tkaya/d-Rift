@@ -9,7 +9,7 @@ by map side and by patch period instead. A split is dropped when either part hol
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 from .stats_utils import parse_patch_tuple
 
@@ -25,7 +25,7 @@ def _partition(
     games: list[dict[str, Any]],
     is_hit: Callable[[dict[str, Any]], bool],
     in_first: Callable[[dict[str, Any]], bool],
-) -> list[int] | None:
+) -> Optional[list[int]]:
     first = [g for g in games if in_first(g)]
     rest = [g for g in games if not in_first(g)]
     if any(0 < len(part) < MIN_SPLIT_GAMES for part in (first, rest)):

@@ -124,6 +124,17 @@ async function settle(page: Page) {
   await expect(page.locator("main")).toBeVisible();
   await page.waitForLoadState("networkidle").catch(() => {});
   await page.addStyleTag({ content: "*,*::before,*::after{animation:none!important;transition:none!important}" });
+  await page.evaluate(() => document.fonts.ready);
+  // Workspaces load lazily: measure only once the text count is past the shell and has stopped changing.
+  let last = -1;
+  await expect
+    .poll(async () => {
+      const { checked } = await auditText(page);
+      const ready = checked > 80 && checked === last;
+      last = checked;
+      return ready;
+    }, { message: "workspace text finished loading", intervals: [250] })
+    .toBe(true);
 }
 
 for (const theme of ["light", "dark"] as const) {
