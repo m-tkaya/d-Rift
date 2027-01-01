@@ -26,7 +26,7 @@ import { Pp, Term } from "./Term";
 import { ROLES } from "@/lib/draft-engine";
 import { filterFilmPerspectiveRows } from "@/lib/film-room";
 import { archetypeLabel, roleLabel, t } from "@/lib/i18n";
-import { hasPlayerData, poolRecordLabel } from "@/lib/player-data";
+import { hasPlayerData, poolRecordLabel, stageRecord, stageRecordFromWr } from "@/lib/player-data";
 import { downloadCsvFile, formatPlayerDirectoryCsv } from "@/lib/pro-coach";
 import {
   getChampionAliases,
@@ -773,7 +773,7 @@ export function PlayerIntelligenceView({
               </td>
               <td className="py-1.5 px-1.5">
                 <span className={pe.raw_wr >= 0.55 ? "text-[#34D399]" : pe.raw_wr < 0.45 ? "text-[#FB7185]" : "text-[#E4E4E7]"}>
-                  {pe.coachReady ? poolRecordLabel(pe) : `${pe.wins}–${pe.games - pe.wins} (${Math.round(pe.raw_wr * 100)}%)`}
+                  {poolRecordLabel(pe)}
                 </span>
               </td>
               <td className="py-1.5 px-1.5">
@@ -1265,12 +1265,10 @@ export function PlayerIntelligenceView({
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[12px] tabular-nums border-t border-white/[0.06] pt-2">
                       <span className="text-[#38BDF8]">
-                        {ourPl.player_name}: {ourEntry.wins}–{ourEntry.games - ourEntry.wins} (
-                        {Math.round(ourEntry.raw_wr * 100)}%)
+                        {ourPl.player_name}: {stageRecord(ourEntry.wins, ourEntry.games)}
                       </span>
                       <span className="text-[#F43F5E]">
-                        {oppPl.player_name}: {oppEntry.wins}–{oppEntry.games - oppEntry.wins} (
-                        {Math.round(oppEntry.raw_wr * 100)}%)
+                        {oppPl.player_name}: {stageRecord(oppEntry.wins, oppEntry.games)}
                       </span>
                     </div>
                   </button>
@@ -1928,7 +1926,7 @@ export function PlayerIntelligenceView({
                         >
                           {ev.event}{" "}
                           <span className="text-[12px] text-[#8E8E99]">
-                            {ev.games} {ev.games === 1 ? "game" : "games"} · {Math.round(ev.wr * 100)}%
+                            {stageRecordFromWr(ev.games, ev.wr)}
                           </span>
                         </button>
                       );
@@ -2045,7 +2043,7 @@ export function PlayerIntelligenceView({
                                       : "text-[#E4E4E7]"
                                 }
                               >
-                                {row.wins}–{row.games - row.wins} ({Math.round(row.wr * 100)}%)
+                                {stageRecord(row.wins, row.games)}
                               </span>
                             </td>
                             <td className="py-2 px-1.5">
@@ -2155,7 +2153,7 @@ export function PlayerIntelligenceView({
             <div className="bento-card rounded-[26px] p-5 space-y-3 min-w-0">
               <SectionHeading
                 title={`${t(locale, "matrix_best_counters")} ${matrixChamp}`}
-                subtitle="Elo-deconfounded win edge & lane GD@14m (n≥4 · Scaling Counter flagged when <−150g @14m)"
+                subtitle="Win edge after removing team strength, and lane gold at 14m (4+ games · Scaling Counter = behind 150g+ at 14m but still wins)"
               />
               {matrixDetails.countersAgainstTarget.length === 0 ? (
                 <p className="text-[12px] text-[#71717A]">
@@ -2194,7 +2192,7 @@ export function PlayerIntelligenceView({
                             {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14m` : "—"}
                           </div>
                           <div className="text-[12px] text-[#38BDF8]">
-                            Elo {lc.elo_edge >= 0 ? "+" : ""}
+                            Edge {lc.elo_edge >= 0 ? "+" : ""}
                             {Math.round(lc.elo_edge * 100)}
                             <Pp />
                           </div>
@@ -2225,7 +2223,7 @@ export function PlayerIntelligenceView({
             <div className="bento-card rounded-[26px] p-5 space-y-3 min-w-0">
               <SectionHeading
                 title={`${matrixChamp} Favorable Matchups`}
-                subtitle="Matchups won by Elo-adj edge (Lane win vs Scaling outscale @14m)"
+                subtitle="Winning matchups (wins lane, or loses lane and outscales)"
               />
               {matrixDetails.targetGoodInto.length === 0 ? (
                 <p className="text-[12px] text-[#71717A]">
@@ -2264,7 +2262,7 @@ export function PlayerIntelligenceView({
                             {lc.avg_gd14 !== null ? `${lc.avg_gd14 >= 0 ? "+" : ""}${lc.avg_gd14}g @14m` : "—"}
                           </div>
                           <div className="text-[12px] text-[#7DD3FC]">
-                            Elo {lc.elo_edge >= 0 ? "+" : ""}
+                            Edge {lc.elo_edge >= 0 ? "+" : ""}
                             {Math.round(lc.elo_edge * 100)}
                             <Pp />
                           </div>
@@ -2295,7 +2293,7 @@ export function PlayerIntelligenceView({
             <div className="bento-card rounded-[26px] p-5 space-y-3 min-w-0">
               <SectionHeading
                 title={`${t(locale, "matrix_best_duos")} · ${matrixChamp}`}
-                subtitle="Pro co-pick synergy lift & Elo-adjusted WR"
+                subtitle="How much better pro teams do with both picks together"
               />
               {matrixDetails.topDuos.length === 0 ? (
                 <p className="text-[12px] text-[#71717A]">
@@ -2331,7 +2329,7 @@ export function PlayerIntelligenceView({
                       <div className="text-right font-mono text-[12px] tabular-nums">
                         <div className="font-semibold text-[#7DD3FC]">{d.lift.toFixed(2)}× lift</div>
                         <div className={eloPp > 0 ? "text-[12px] text-[#34D399]" : eloPp < 0 ? "text-[12px] text-[#FB7185]" : "text-[12px] text-[#94A3B8]"}>
-                          Elo {eloPp > 0 ? "+" : ""}
+                          Edge {eloPp > 0 ? "+" : ""}
                           {eloPp}
                           <Pp insideButton />
                         </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import type { MapSide } from "@/lib/types";
-import { getActiveProtects } from "@/lib/player-data";
+import { getActiveProtects, stageRecordFromWr } from "@/lib/player-data";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -606,8 +606,8 @@ export function StageWhiteboardModal({
                             )}
                           </div>
                           <div className="flex flex-col gap-0.5 text-[12px] leading-snug text-[#344054] tabular-nums">
-                            <span className="truncate">{cp.ourPlayer}: {cp.ourGames} {cp.ourGames === 1 ? "game" : "games"} ({cp.ourWrPct}%)</span>
-                            <span className="truncate text-[#667085]">{cp.oppPlayer}: {cp.oppGames} {cp.oppGames === 1 ? "game" : "games"} ({cp.oppWrPct}%)</span>
+                            <span className="truncate">{cp.ourPlayer}: {stageRecordFromWr(cp.ourGames, cp.ourWrPct / 100)}</span>
+                            <span className="truncate text-[#667085]">{cp.oppPlayer}: {stageRecordFromWr(cp.oppGames, cp.oppWrPct / 100)}</span>
                           </div>
                         </div>
                       </div>

@@ -27,7 +27,7 @@ type PoolTierOverrideMap,
 type ScrimIntelEntry,
 type ScrimThreatLevel,
 } from "./shared";
-import { getActiveProtects, isComfortPoolEntry, isPlanReadyEntry } from "../player-data";
+import { getActiveProtects, isComfortPoolEntry, isPlanReadyEntry, stageRecord } from "../player-data";
 
 // ============================================================================
 // 1. LOCAL SCRIM / POCKET-PICK INTEL OVERRIDE ($0 runtime, localStorage-backed)
@@ -635,7 +635,7 @@ export function formatPoolMatrixMarkdown(params: {
         : c.autoBadge === "priority"
           ? "[S]"
           : "";
-    const rec = c.games > 0 ? `${c.wins}/${c.games} (${c.wrPct}%)` : "Scrim";
+    const rec = c.games > 0 ? stageRecord(c.wins, c.games) : "Scrim";
     return `${tag ? `${tag} ` : ""}${c.champion} ${rec}`.trim();
   };
   for (const r of rows) {

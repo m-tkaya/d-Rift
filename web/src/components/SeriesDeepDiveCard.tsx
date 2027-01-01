@@ -1,6 +1,8 @@
 "use client";
 
 import React, { memo } from "react";
+import { stageRecordFromWr } from "@/lib/player-data";
+import { isWinPctSupported, NO_WIN_PCT_LABEL } from "@/lib/draft/comp-audit";
 import { evSizeLabel } from "@/lib/draft/ev-size";
 import { Ban, Play, ShieldAlert, Sparkles, Target } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
@@ -92,7 +94,9 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
             }`}
           >
             {ourTag} {formatTag} Win:{" "}
-            {formatWinPct(isBo1 ? inspectedGameBp.winProb : seriesBlueprint.outcomeProbs.seriesWinProb).our}
+            {(isBo1 ? [inspectedGameBp] : seriesBlueprint.games).every((g) => isWinPctSupported(g.structuralRisk))
+              ? formatWinPct(isBo1 ? inspectedGameBp.winProb : seriesBlueprint.outcomeProbs.seriesWinProb).our
+              : NO_WIN_PCT_LABEL}
           </span>
           {!isBo1 && (
             <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 font-mono text-[12px] text-[#CBD5E1] tabular-nums">
@@ -156,7 +160,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                           : "bg-white/10 text-[#CBD5E1]"
                     }`}
                   >
-                    {ourTag} {Math.round(gb.winProb * 100)}%
+                    {ourTag} {isWinPctSupported(gb.structuralRisk) ? `${Math.round(gb.winProb * 100)}%` : NO_WIN_PCT_LABEL}
                   </span>
                   {idx >= (isBo3 ? 2 : 3) && (
                     <span className="text-[12px] text-[#94A3B8]">{reachPct}% reach</span>
@@ -478,7 +482,7 @@ export const SeriesDeepDiveCard = memo(function SeriesDeepDiveCard({
                     <div className="font-mono text-[12px] text-[#CBD5E1] leading-snug">
                       {inspectedGameBp.enemyTopThreat.playerName} ({roleLabel(inspectedGameBp.enemyTopThreat.role, locale)})
                       {inspectedGameBp.enemyTopThreat.games > 0
-                        ? ` · ${inspectedGameBp.enemyTopThreat.games} ${inspectedGameBp.enemyTopThreat.games === 1 ? "game" : "games"} (${inspectedGameBp.enemyTopThreat.wrPct}%)`
+                        ? ` · ${stageRecordFromWr(inspectedGameBp.enemyTopThreat.games, (inspectedGameBp.enemyTopThreat.wrPct ?? 0) / 100)}`
                         : " · Meta"}
                     </div>
                   </div>

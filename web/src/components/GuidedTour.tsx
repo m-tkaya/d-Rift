@@ -28,7 +28,7 @@ export const GUIDED_TOUR_STEPS: GuidedTourStep[] = [
     selector: '[data-tour="prep-evidence-chip"]',
     titleEn: "2. Click Any Evidence Chip for the Breakdown",
     bodyEn:
-      "Zero black-box claims: every percentage links to its exact sample size (k/n), 90% Wilson confidence interval, and an aggregate breakdown by map side and patch.",
+      "Every percentage opens its evidence: how many games it rests on, the likely range, and the split by map side and patch.",
   },
   {
     id: "plan-bo5",

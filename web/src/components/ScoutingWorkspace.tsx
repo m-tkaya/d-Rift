@@ -68,6 +68,9 @@ import {
   hasPlayerData,
   isLowWrComfort,
   poolRecordLabel,
+  stageRecord,
+  stageRecordFromWr,
+  MIN_GAMES_FOR_WR_PCT,
 } from "@/lib/player-data";
 import { getSeasonTeam, type RosterSeason } from "@/lib/roster/season-roster";
 import type { CoachNote, CoachNoteScope } from "@/lib/coach-notes";
@@ -311,7 +314,7 @@ export function ScoutingWorkspace({
           `- Protect ${p.champion} (${p.player_name}): ${Math.round(p.ban_against_rate * 100)}% banned (${p.banned_against_k}/${p.games_n} games, +${Math.round(p.excess_ban_rate * 100)}pp vs meta)`
       );
     const rec = rofsMinimax.recommended;
-    const rofsLine = `- 2026 First Selection (Minimax): ${rec.choiceLabel} → ${rec.resultingCellLabel} (${(rec.ourMinimaxProb * 100).toFixed(1)}% floor; ${rec.oppCounterLabel})`;
+    const rofsLine = `- 2026 First Selection: ${rec.choiceLabel} → ${rec.resultingCellLabel} (${(rec.ourMinimaxProb * 100).toFixed(1)}% floor; ${rec.oppCounterLabel})`;
     const early = readEarlyJungle(oppTeam);
     const simpsonLine = `- ${early.startSentence}\n- ${early.gankSentence}`;
     const md = [
@@ -444,7 +447,7 @@ export function ScoutingWorkspace({
       wr: wrPct,
       games: a.games,
       share: Math.round(a.share * 100),
-      barLabel: `${wrPct}% (${wins}W–${losses}L)`,
+      barLabel: stageRecord(wins, wins + losses),
     };
   });
 
@@ -1006,7 +1009,7 @@ export function ScoutingWorkspace({
                             onClick={() =>
                               openEvidence(
                                 `${card.player_name} — ${card.champion}`,
-                                `${Math.round((card.with_wr ?? 0) * 100)}% WR (${card.with_k}/${card.with_n} games)`,
+                                stageRecord(card.with_k ?? 0, card.with_n ?? 0),
                                 card.with_k ?? 0,
                                 card.with_n ?? 0,
                                 card.splits,
@@ -1027,7 +1030,7 @@ export function ScoutingWorkspace({
                             </span>
                           </span>
                           <span
-                            title="Empirical Bayes shrunk (κ=4 toward player's baseline) win-rate drop when denied — prevents small-sample exaggeration."
+                            title="Win-rate drop when this pick is taken away. Small samples are pulled toward the player's usual rate so they do not exaggerate."
                             className="text-[#FB7185] cursor-help"
                           >
                             −{Math.round((card.wr_drop_when_denied ?? 0) * 100)}
@@ -1187,7 +1190,7 @@ export function ScoutingWorkspace({
                     </div>
                     <div className="flex items-baseline justify-between">
                       <span className="text-[17px] font-semibold text-[#F6F5F1]">
-                        {fShift.g12_wr !== null ? `${Math.round(fShift.g12_wr * 100)}% WR` : "—"}
+                        {fShift.g12_wr !== null && fShift.g12_games >= MIN_GAMES_FOR_WR_PCT ? `${Math.round(fShift.g12_wr * 100)}% WR` : "—"}
                       </span>
                       <span className={(fShift.g12_avg_gd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
                         GD@14m {fShift.g12_avg_gd14 !== null ? `${fShift.g12_avg_gd14 >= 0 ? "+" : ""}${fShift.g12_avg_gd14}g` : "—"}
@@ -1205,7 +1208,7 @@ export function ScoutingWorkspace({
                     </div>
                     <div className="flex items-baseline justify-between">
                       <span className="text-[17px] font-semibold text-[#7DD3FC]">
-                        {fShift.g35_wr !== null ? `${Math.round(fShift.g35_wr * 100)}% WR` : "—"}
+                        {fShift.g35_wr !== null && fShift.g35_games >= MIN_GAMES_FOR_WR_PCT ? `${Math.round(fShift.g35_wr * 100)}% WR` : "—"}
                       </span>
                       <span className={(fShift.g35_avg_gd14 ?? 0) >= 0 ? "text-[#34D399]" : "text-[#FB7185]"}>
                         GD@14m {fShift.g35_avg_gd14 !== null ? `${fShift.g35_avg_gd14 >= 0 ? "+" : ""}${fShift.g35_avg_gd14}g` : "—"}
@@ -1245,7 +1248,7 @@ export function ScoutingWorkspace({
                                     : "font-bold text-white"
                               }
                             >
-                              {Math.round(gs.wr * 100)}% WR
+                              {stageRecordFromWr(gs.games, gs.wr)}
                             </span>
                             {gs.avg_gd14 !== null && gs.avg_gd14 !== undefined && (
                               <span
@@ -1287,7 +1290,7 @@ export function ScoutingWorkspace({
                           {localizeTellLabel(tl.label, locale)}
                         </div>
                         <div
-                          title={`q=${tl.q_value.toFixed(3)} · z=${tl.z_score >= 0 ? `+${tl.z_score}` : tl.z_score} · 90% Wilson CI [${Math.round(tl.wilson_90[0] * 100)}–${Math.round(tl.wilson_90[1] * 100)}%]`}
+                          title={`Likely range [${Math.round(tl.wilson_90[0] * 100)}–${Math.round(tl.wilson_90[1] * 100)}%]`}
                           className="font-mono text-[12px] text-[#8E8E99] tabular-nums cursor-help"
                         >
                           {Math.round(tl.rate * 100)}% vs {t(locale, "vs_league")}{" "}
@@ -1528,7 +1531,7 @@ export function ScoutingWorkspace({
                         </div>
                         <div className="font-mono text-[12px] text-[#34D399]">
                           +{Math.round(p.excess_ban_rate * 100)}% {t(locale, "excess_vs_meta")} ·{" "}
-                          {Math.round(p.player_wr * 100)}% WR ({p.player_games} {p.player_games === 1 ? "game" : "games"})
+                          {stageRecordFromWr(p.player_games, p.player_wr)}
                         </div>
                       </div>
                     </button>
@@ -1588,7 +1591,7 @@ export function ScoutingWorkspace({
                         <div key={k} className="luxury-card rounded-lg p-3">
                           <div className="text-[12px] uppercase text-[#8E8E99]">{lbl}</div>
                           <div className={`mt-0.5 text-[18px] font-semibold ${cls}`}>
-                            {cell.games > 0 ? `${Math.round(cell.wr * 100)}%` : "—"}
+                            {cell.games >= MIN_GAMES_FOR_WR_PCT ? `${Math.round(cell.wr * 100)}%` : "—"}
                           </div>
                           <div className="text-[12px] text-[#94A3B8]">
                             {cell.wins}W–{cell.games - cell.wins}L (n={cell.games})
@@ -2107,7 +2110,7 @@ export function ScoutingWorkspace({
                       {renderScenarioProofPill(
                         `${p.wins}–${p.games - p.wins}`,
                         `${p.champion} (${p.slot_label})`,
-                        `${p.player} · ${Math.round(p.wr * 100)}% WR`,
+                        p.games >= MIN_GAMES_FOR_WR_PCT ? `${p.player} · ${Math.round(p.wr * 100)}% WR` : p.player,
                         p.wins,
                         p.games,
                         p.splits,
@@ -2139,7 +2142,7 @@ export function ScoutingWorkspace({
                       {renderScenarioProofPill(
                         `${p.wins}–${p.games - p.wins}`,
                         `${p.champion} (${p.slot_label})`,
-                        `${p.player} · ${Math.round(p.wr * 100)}% WR`,
+                        p.games >= MIN_GAMES_FOR_WR_PCT ? `${p.player} · ${Math.round(p.wr * 100)}% WR` : p.player,
                         p.wins,
                         p.games,
                         p.splits,
@@ -2249,7 +2252,7 @@ export function ScoutingWorkspace({
                     </div>
                   </div>
                   {renderScenarioProofPill(
-                    `${p.wins}–${p.games - p.wins} (${Math.round(p.wr * 100)}%)`,
+                    stageRecord(p.wins, p.games),
                     `${p.champion} — ${t(locale, "closing_turn")}`,
                     `${p.player} · ${p.wins}W–${p.games - p.wins}L`,
                     p.wins,
@@ -2391,9 +2394,8 @@ export function ScoutingWorkspace({
                               poolRecordLabel(pe)
                             ) : (
                               <>
-                                {pe.games} {pe.games === 1 ? "game" : "games"} ·{" "}
-                                <strong className={pe.raw_wr >= 0.55 ? "text-[#34D399]" : "text-[#D4D4D8]"}>
-                                  {Math.round(pe.raw_wr * 100)}%
+                                                                <strong className={pe.raw_wr >= 0.55 ? "text-[#34D399]" : "text-[#D4D4D8]"}>
+                                  {stageRecord(pe.wins, pe.games)}
                                 </strong>
                               </>
                             )}
@@ -2532,7 +2534,7 @@ export function ScoutingWorkspace({
                         </td>
                         <td className="py-2 px-2">
                           <span className={row.wr >= 0.55 ? "text-[#34D399]" : row.wr < 0.45 ? "text-[#FB7185]" : "text-[#F6F5F1]"}>
-                            {row.wins}–{row.picks - row.wins} ({Math.round(row.wr * 100)}%)
+                            {stageRecord(row.wins, row.picks)}
                           </span>
                         </td>
                         <td className="py-2 px-2">
@@ -2647,7 +2649,7 @@ export function ScoutingWorkspace({
                             </div>
                           </div>
                           <span className="shrink-0 font-mono text-[12px] font-semibold text-[#7DD3FC]">
-                            {d.wins}–{d.games - d.wins} ({Math.round(d.wr * 100)}%)
+                            {stageRecord(d.wins, d.games)}
                           </span>
                         </div>
                       ))}
@@ -2669,7 +2671,7 @@ export function ScoutingWorkspace({
                       <th className="py-2 pr-2 font-medium">Archetype</th>
                       <th className="py-2 px-2 font-medium">Record</th>
                       <th className="py-2 px-2 font-medium">Win rate</th>
-                      <th className="py-2 px-2 font-medium">90% CI</th>
+                      <th className="py-2 px-2 font-medium">Likely range</th>
                       <th className="py-2 pl-2 text-right font-medium">Avg GD@14</th>
                     </tr>
                   </thead>
@@ -2682,7 +2684,7 @@ export function ScoutingWorkspace({
                         <td className="py-2 px-2">
                           {row.wins}/{row.games}
                         </td>
-                        <td className="py-2 px-2">{Math.round(row.wr * 100)}%</td>
+                        <td className="py-2 px-2">{row.games >= MIN_GAMES_FOR_WR_PCT ? `${Math.round(row.wr * 100)}%` : "—"}</td>
                         <td className="py-2 px-2 text-[#8E8E99]">
                           {Math.round(row.wilson_90[0] * 100)}–{Math.round(row.wilson_90[1] * 100)}%
                         </td>
@@ -3084,7 +3086,7 @@ export function ScoutingWorkspace({
                           onClick={() =>
                             onInspectEvidence({
                               title: `${focusedTeam.team_name} · ${cg.champion} (${cg.player})`,
-                              subtitle: `1v1 Lane GD@14m ${cg.avgGd14 >= 0 ? "+" : ""}${cg.avgGd14}g (${cg.gd14DeltaVsTeam >= 0 ? "+" : ""}${cg.gd14DeltaVsTeam}g vs ${cg.player}'s ${cg.playerBaseGd14 >= 0 ? "+" : ""}${cg.playerBaseGd14}g lane avg) · ${cg.wins}/${cg.games} games (${cg.wrPct}%)`,
+                              subtitle: `1v1 Lane GD@14m ${cg.avgGd14 >= 0 ? "+" : ""}${cg.avgGd14}g (${cg.gd14DeltaVsTeam >= 0 ? "+" : ""}${cg.gd14DeltaVsTeam}g vs ${cg.player}'s ${cg.playerBaseGd14 >= 0 ? "+" : ""}${cg.playerBaseGd14}g lane avg) · ${stageRecord(cg.wins, cg.games)}`,
                               teamId: focusedTeam.team_id,
                               teamName: focusedTeam.team_name,
                               champion: cg.champion,
@@ -3109,7 +3111,7 @@ export function ScoutingWorkspace({
                                 <span className="font-normal text-[#94A3B8]">· {cg.player}</span>
                               </div>
                               <div className="font-mono text-[12px] text-[#8E8E99]">
-                                {cg.wins}W–{cg.games - cg.wins}L ({cg.wrPct}% WR) · GD@14m {cg.avgGd14 >= 0 ? "+" : ""}
+                                {stageRecord(cg.wins, cg.games)} · GD@14m {cg.avgGd14 >= 0 ? "+" : ""}
                                 {cg.avgGd14}g
                               </div>
                             </div>

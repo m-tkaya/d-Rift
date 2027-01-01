@@ -276,11 +276,11 @@ export function computeLaneMatchupReads(params: {
         const edgeStr = `${directPro.eloEdgePp >= 0 ? "+" : ""}${directPro.eloEdgePp}pp`;
         const lowNNote = directPro.games < 8 ? " · Low sample" : "";
         if (weOutscale) {
-          summaryLine = `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} concedes early lane vs ${oppChamp} (${gdStr} @14m) but outscales to win (${edgeStr} Elo-adjusted edge).`;
+          summaryLine = `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} concedes early lane vs ${oppChamp} (${gdStr} @14m) but outscales to win (${edgeStr} matchup edge).`;
         } else if (oppOutscales) {
-          summaryLine = `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} wins early lane (${gdStr} @14m) but ${oppChamp} outscales in game outcome (${edgeStr} Elo-adjusted edge).`;
+          summaryLine = `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} wins early lane (${gdStr} @14m) but ${oppChamp} outscales in game outcome (${edgeStr} matchup edge).`;
         } else {
-          summaryLine = `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} averages ${gdStr} at 14m vs ${oppChamp} (${edgeStr} Elo-adjusted edge).`;
+          summaryLine = `Pro H2H (${directPro.games} games${lowNNote}): ${ourChamp} averages ${gdStr} at 14m vs ${oppChamp} (${edgeStr} matchup edge).`;
         }
       } else {
         summaryLine = `No 3+ game direct pro sample for ${ourChamp} vs ${oppChamp} — reading lane from early prio (${ourEarlyPrio}/3 vs ${oppEarlyPrio}/3) and scaling (${ourScaling}/3 vs ${oppScaling}/3).`;
@@ -1342,6 +1342,26 @@ export function computeCompWinCondition(params: {
   };
   const ourOffRoleCnt = countSevereOffRole(ourPicks, ourResolved, ourRoleOverrides, ourTeam);
   const oppOffRoleCnt = countSevereOffRole(oppPicks, oppResolved, oppRoleOverrides, oppTeam);
+  // One pick nobody plays in that role breaks the plan by itself ("Yuumi top"); 1.5%+ pro roles never count.
+  const firstUnseenRole = (
+    picks: string[],
+    resolved?: ResolvedPickRole[],
+    overrides?: Partial<Record<string, Role>>
+  ): string | null => {
+    if (picks.length < 4) return null;
+    const roleMap = assignBestRoleMap(picks, model, overrides);
+    const rows =
+      resolved && resolved.length === picks.length
+        ? resolved
+        : ROLES.flatMap((r) => (roleMap[r] ? [{ champion: roleMap[r]!, primaryRole: r }] : []));
+    const hit = rows.find(({ champion, primaryRole }) => {
+      const cm = model.champions[champion];
+      return cm && !isKnownProRole(cm, primaryRole) && !cm.role_probs[primaryRole] && !cm.active_role_probs[primaryRole];
+    });
+    return hit ? `${hit.champion} ${hit.primaryRole}` : null;
+  };
+  const ourUnseen = firstUnseenRole(ourPicks, ourResolved, ourRoleOverrides);
+  const oppUnseen = firstUnseenRole(oppPicks, oppResolved, oppRoleOverrides);
   const ourSumFront = ourPicks.reduce((a, c) => a + (model.champions[c]?.frontline ?? 0), 0);
   const oppSumFront = oppPicks.reduce((a, c) => a + (model.champions[c]?.frontline ?? 0), 0);
   const hasStructuralCollapse = (picks: string[], sumFront: number, zeroCarry: boolean, offRoleCnt: number) => {
@@ -1363,8 +1383,8 @@ export function computeCompWinCondition(params: {
     }
     return false;
   };
-  const ourStructuralCollapse = hasStructuralCollapse(ourPicks, ourSumFront, ourZeroCarry, ourOffRoleCnt);
-  const oppStructuralCollapse = hasStructuralCollapse(oppPicks, oppSumFront, oppZeroCarry, oppOffRoleCnt);
+  const ourStructuralCollapse = Boolean(ourUnseen) || hasStructuralCollapse(ourPicks, ourSumFront, ourZeroCarry, ourOffRoleCnt);
+  const oppStructuralCollapse = Boolean(oppUnseen) || hasStructuralCollapse(oppPicks, oppSumFront, oppZeroCarry, oppOffRoleCnt);
 
   // Single Source of Truth with 5-Axis Scaling (exact same carry-weighted 0..10 scale & 0.8 threshold -> zero UI contradiction!)
   const ourScale10 = computeCarryWeightedScaling10(ourPicks, model, ourRoleOverrides);
@@ -1443,6 +1463,8 @@ export function computeCompWinCondition(params: {
       ? `0-carry comp — lacks sustained DPS to contest ${oppName} in teamfights`
       : ourOffRoleCnt >= 2
         ? `Severe off-role comp (${ourOffRoleCnt} off-role) — structural deficit vs ${oppName}`
+        : ourUnseen
+          ? `${ourUnseen} (off-role): no pro game in our data has it — that lane has no plan vs ${oppName}`
         : `Fragile comp structure (0 frontline) — cannot contest front-to-back vs ${oppName}`;
     clashPlan = ourZeroCarry
       ? `Without a primary AD/AP carry, prolonged 5v5 fights and Baron takes heavily favor ${oppName} (${oppIdentity.label}). Force picks, early towers, and heavy tempo snowballing before resistances come online.`
@@ -1452,6 +1474,8 @@ export function computeCompWinCondition(params: {
       ? `${oppName} drafted 0 primary carries — stack resistances & force 5v5 Baron fights`
       : oppOffRoleCnt >= 2
         ? `${oppName} carries ${oppOffRoleCnt} off-role picks — punish via disciplined 5v5 setups`
+        : oppUnseen
+          ? `${oppName} has ${oppUnseen} (off-role), never played there in our pro data — attack that lane`
         : `${oppName} has 0 frontline — control river vision and force objective setups`;
     clashPlan = `${oppName} (${oppIdentity.label}) lacks viable standard teamfight structure. Avoid chaotic early coin-flips; set up ${grubsClock} Voidgrubs, Dragon, and Baron cleanly where your ${ourIdentity.label} wins every fair 5v5.`;
   } else if (clockOwner === "opp") {

@@ -12,7 +12,7 @@ import type {
   MatchupDeepSeriesComparison,
   SeriesFullBlueprintReport,
 } from "@/lib/pro-coach";
-import { hasPlayerData } from "@/lib/player-data";
+import { hasPlayerData, MIN_GAMES_FOR_WR_PCT } from "@/lib/player-data";
 import { possessive, roleLabel } from "@/lib/i18n";
 import type { Locale, PlayerProfile, Role, TeamDossier } from "@/lib/types";
 
@@ -296,13 +296,13 @@ export const PoolErosionView = memo(function PoolErosionView({
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[#E2E8F0]">
                   <span>
                     <span className="text-[#94A3B8]">G1–2:</span>{" "}
-                    <strong>{data.g12WrPct !== null ? `${data.g12WrPct}%` : "—"}</strong>{" "}
+                    <strong>{data.g12WrPct !== null && data.g12Games >= MIN_GAMES_FOR_WR_PCT ? `${data.g12WrPct}%` : "—"}</strong>{" "}
                     <span className="text-[#94A3B8]">({data.g12Wins}–{data.g12Games - data.g12Wins}) · {fmtGd(data.g12AvgGd14)}</span>
                   </span>
                   <span className="text-[#64748B]">→</span>
                   <span>
                     <span className="text-[#94A3B8]">{isBo3 ? "G3:" : "G3–5:"}</span>{" "}
-                    <strong>{data.g35WrPct !== null ? `${data.g35WrPct}%` : "—"}</strong>{" "}
+                    <strong>{data.g35WrPct !== null && data.g35Games >= MIN_GAMES_FOR_WR_PCT ? `${data.g35WrPct}%` : "—"}</strong>{" "}
                     <span className="text-[#94A3B8]">({data.g35Wins}–{data.g35Games - data.g35Wins}) · {fmtGd(data.g35AvgGd14)}</span>
                   </span>
                 </div>

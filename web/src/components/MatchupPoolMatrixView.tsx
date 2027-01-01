@@ -28,7 +28,7 @@ import {
   type PoolTierOverrideMap,
   type ScrimIntelEntry,
 } from "@/lib/pro-coach";
-import { hasPlayerData } from "@/lib/player-data";
+import { hasPlayerData, stageRecord } from "@/lib/player-data";
 import { fmtWL, roleLabel, t } from "@/lib/i18n";
 import type {
   DraftModelBundle,
@@ -301,7 +301,7 @@ export const MatchupPoolMatrixView = memo(function MatchupPoolMatrixView({
                             : "text-[#CBD5E1]"
                       }
                     >
-                      {fmtWL(item.wins, item.games - item.wins, locale)} ({item.wrPct}%)
+                      {stageRecord(item.wins, item.games)}
                     </span>
                     {gd !== null && Math.abs(gd) >= 120 && (
                       <span

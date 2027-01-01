@@ -28,6 +28,10 @@
   line-gap-override: 0%;
 }
 
+:root[data-ws-pending="1"] main {
+  visibility: hidden;
+}
+
 :root[data-tour-seen="1"] .tour-invite-ribbon {
   display: none !important;
 }

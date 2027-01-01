@@ -1470,7 +1470,7 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     const closedPool = result();
 
     expect(formatRolePinchDirective(closedPool, "en")).toBe(
-      "3 targeted bans close Saint (MID)'s 3+ game pool by Game 4 — 0 proven picks left."
+      "3 targeted bans close Saint (MID)'s 3+ game pool by Game 4 — 0 comfort picks left."
     );
   });
 
@@ -1485,7 +1485,7 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     });
 
     expect(formatRolePinchDirective(smallPool, "en")).toBe(
-      "1 targeted ban closes Saint (MID)'s 3+ game pool by Game 4 — 0 proven picks left."
+      "1 targeted ban closes Saint (MID)'s 3+ game pool by Game 4 — 0 comfort picks left."
     );
   });
 
@@ -1504,7 +1504,7 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     });
 
     expect(formatRolePinchDirective(openPool, "en")).toBe(
-      "3 targeted bans leave Saint (MID) with 2 proven picks by Game 4."
+      "3 targeted bans leave Saint (MID) with 2 comfort picks by Game 4."
     );
   });
 
@@ -1516,7 +1516,7 @@ describe("Fearless Game 4 targeted-ban directive", () => {
     });
 
     expect(formatRolePinchDirective(alreadyExhausted, "en")).toBe(
-      "Saint (MID) enters Game 4 with no proven 3+ game picks left — no targeted bans needed."
+      "Saint (MID) enters Game 4 with no comfort picks (3+ games) left — no targeted bans needed."
     );
   });
 });

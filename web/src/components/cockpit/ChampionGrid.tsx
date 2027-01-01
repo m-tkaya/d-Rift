@@ -1,6 +1,7 @@
 "use client";
 
 import React, { memo, useEffect, useMemo, useState } from "react";
+import { stageRecordFromWr, MIN_GAMES_FOR_WR_PCT } from "@/lib/player-data";
 import { AlertTriangle, Lock, Search, Shield, Sparkles, Swords, X } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
 import { ROLES } from "@/lib/draft-engine";
@@ -423,7 +424,7 @@ export const ChampionGrid = memo(function ChampionGrid({
           const tipText = [
             `${cm.name} (${presencePct}% ${pre2026 ? "2026 meta " : ""}presence)`,
             comfortMatch
-              ? `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}${isBanTurn ? " · Opp" : ""}): ${comfortMatch.games} ${comfortMatch.games === 1 ? "game" : "games"} · ${Math.round(comfortMatch.wr * 100)}% WR${isLowWrTrap ? " (Low WR)" : ""}`
+              ? `${comfortMatch.player} (${roleLabel(comfortMatch.role, locale)}${isBanTurn ? " · Opp" : ""}): ${stageRecordFromWr(comfortMatch.games, comfortMatch.wr)}${isLowWrTrap ? " (Low WR)" : ""}`
               : null,
             burnedG ? `Hard Fearless Burned (Game ${burnedG})` : null,
           ]
@@ -506,7 +507,7 @@ export const ChampionGrid = memo(function ChampionGrid({
                       hoveredIntel.bestStarter.games - hoveredIntel.bestStarter.wins,
                       locale
                     )}{" "}
-                    ({Math.round(hoveredIntel.bestStarter.wr * 100)}%)
+                    {hoveredIntel.bestStarter.games >= MIN_GAMES_FOR_WR_PCT ? `(${Math.round(hoveredIntel.bestStarter.wr * 100)}%)` : ""}
                   </span>
                   {hoveredIntel.bestStarter.gd14 !== null && (
                     <span className="ml-1.5 font-mono text-[#64748B]">

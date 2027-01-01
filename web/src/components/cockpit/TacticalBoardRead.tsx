@@ -1,6 +1,7 @@
 "use client";
 
 import React, { memo, useMemo, useState } from "react";
+import { stageRecord, stageRecordFromWr } from "@/lib/player-data";
 import {
   ArrowLeftRight,
   ChevronDown,
@@ -268,8 +269,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                           <span className="font-mono text-[12px] text-[#7DD3FC]">{opt.tag}</span>
                           {opt.playerGames > 0 && (
                             <span className="font-mono text-[12px] text-[#94A3B8]">
-                              {opt.playerName} {opt.playerGames} {opt.playerGames === 1 ? "game" : "games"}
-                              {opt.playerWrPct !== null ? ` (${opt.playerWrPct}%)` : ""}
+                              {opt.playerName} {stageRecordFromWr(opt.playerGames, (opt.playerWrPct ?? 0) / 100)}
                             </span>
                           )}
                         </>
@@ -1017,7 +1017,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                         lane.verdictBadge.includes("@14m")
                           ? "Average gold difference at 14:00 (standard laning-phase benchmark) in pro matchups"
                           : lane.verdictBadge.includes("pp")
-                            ? "Elo-adjusted pro win-rate edge (percentage points)"
+                            ? "Pro matchup edge in percentage points, after removing team strength"
                             : undefined
                       }
                       className={`rounded-md border px-1.5 py-0.5 font-mono text-[12px] font-semibold tabular-nums ${badgeCls}`}
@@ -1164,7 +1164,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     <div className="flex flex-wrap items-center gap-2">
                       <span>
                         {activeLane.ourPool.games > 0
-                          ? `${activeLane.ourPool.wins}W–${activeLane.ourPool.games - activeLane.ourPool.wins}L (${activeLane.ourPool.wrPct}% WR)`
+                          ? `${stageRecord(activeLane.ourPool.wins, activeLane.ourPool.games)}`
                           : "0 pro games on roster"}
                       </span>
                       {activeLane.ourPool.avgGd14 !== null && (
@@ -1330,7 +1330,7 @@ export const TacticalBoardRead = memo(function TacticalBoardRead({
                     <div className="flex flex-wrap items-center gap-2">
                       <span>
                         {activeLane.oppPool.games > 0
-                          ? `${activeLane.oppPool.wins}W–${activeLane.oppPool.games - activeLane.oppPool.wins}L (${activeLane.oppPool.wrPct}% WR)`
+                          ? `${stageRecord(activeLane.oppPool.wins, activeLane.oppPool.games)}`
                           : "0 pro games on roster"}
                       </span>
                       {activeLane.oppPool.avgGd14 !== null && (

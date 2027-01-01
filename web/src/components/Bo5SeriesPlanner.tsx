@@ -87,8 +87,7 @@ import {
   isPlanReadyEntry,
   poolRecordLabel,
   toPlanWeight,
-  withPlayerData,
-} from "@/lib/player-data";
+  withPlayerData, stageRecord, stageRecordFromWr } from "@/lib/player-data";
 import type {
   Bo5GamePlan,
   DraftModelBundle,
@@ -820,7 +819,7 @@ export function Bo5SeriesPlanner({
       onChangePlans(mergeSelections(solved.plans), { isStrategyFill: true });
       setActiveFillStrategy("optimal_hungarian");
       toast.success(
-        `Optimal ${maxTeamSlots}-slot Hungarian Spend/Save/Deny solved (${solved.denyCount} early DENY · ${solved.savedG45Count} ${isBo3 ? "SAVE G3" : "SAVE G4–5"} · 0 conflicts)`
+        `Best spend / save / deny plan for all ${maxTeamSlots} slots ready (${solved.denyCount} early DENY · ${solved.savedG45Count} ${isBo3 ? "SAVE G3" : "SAVE G4–5"} · 0 conflicts)`
       );
       return;
     }
@@ -1370,7 +1369,7 @@ export function Bo5SeriesPlanner({
                   type="button"
                   aria-pressed={activeFillStrategy === "optimal_hungarian"}
                   onClick={() => handleAutoFill("optimal_hungarian")}
-                  title={`Exact ${maxTeamSlots}-slot Kuhn-Munkres (Hungarian) linear assignment balancing early DENY burns against ${isBo3 ? "Game 3 decider" : "Game 4–5"} comfort insurance.`}
+                  title={`Fills all ${maxTeamSlots} slots at once: takes away their best picks early and still keeps comfort for ${isBo3 ? "the Game 3 decider" : "Games 4–5"}.`}
                   className={`tactical-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] cursor-pointer ${
                     activeFillStrategy === "optimal_hungarian"
                       ? "bg-[#059669] font-bold text-white shadow-xs"
@@ -1955,7 +1954,7 @@ export function Bo5SeriesPlanner({
                             {poolEntry
                               ? poolEntry.coachReady
                                 ? poolRecordLabel(poolEntry)
-                                : `${poolEntry.games} ${poolEntry.games === 1 ? "game" : "games"} · ${Math.round(poolEntry.raw_wr * 100)}%`
+                                : `${stageRecordFromWr(poolEntry.games, poolEntry.raw_wr)}`
                               : presenceLabel(champ.patch_presence, [ourTeam, oppTeam], "P+B")}
                           </div>
                         </div>
@@ -2261,7 +2260,7 @@ export function Bo5SeriesPlanner({
                             </span>
                           </span>
                           <span className="font-mono text-[12px] text-[#94A3B8] shrink-0 tabular-nums">
-                            {fmtWL(b.wins, b.games - b.wins, locale)} ({b.wrPct}%)
+                            {stageRecord(b.wins, b.games)}
                           </span>
                         </div>
                       ))}
@@ -2669,7 +2668,7 @@ export function Bo5SeriesPlanner({
                                     key={`${pkg.id}-${r}`}
                                     title={
                                       hit
-                                        ? `${activeOurLineup[r]?.player_name}: ${poolRecordLabel(hit, true)}`
+                                        ? `${activeOurLineup[r]?.player_name}: ${poolRecordLabel(hit)}`
                                         : `${activeOurLineup[r]?.player_name}: 0 recorded games (${presenceLabel(model.champions[ch]?.patch_presence ?? 0, [ourTeam, oppTeam], "patch P+B")})`
                                     }
                                     className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-black/35 px-1.5 py-0.5 font-mono text-[12px] text-white"

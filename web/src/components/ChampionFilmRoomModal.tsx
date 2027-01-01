@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { stageRecord, MIN_GAMES_FOR_WR_PCT } from "@/lib/player-data";
 import {
   ArrowLeft,
   Calendar,
@@ -409,7 +410,7 @@ export function ChampionFilmRoomModal({
           kpis: [
             {
               label: t(locale, "win_rate"),
-              value: `${Math.round(wr * 100)}%`,
+              value: totalGames >= MIN_GAMES_FOR_WR_PCT ? `${Math.round(wr * 100)}%` : "—",
               sub: `${totalWins}W–${totalGames - totalWins}L · ${totalGames} ${totalGames === 1 ? "game" : "games"} GRID`,
               valueCls:
                 wr >= 0.55
@@ -511,7 +512,7 @@ export function ChampionFilmRoomModal({
             valueCls: "text-[#FB7185]",
           },
           {
-            label: "Elo-Adj Edge",
+            label: "Matchup Edge",
             value: `${champMeta.elo_adj_edge >= 0 ? "+" : ""}${(champMeta.elo_adj_edge * 100).toFixed(1)}pp`,
             sub: "Deconfounded pro WR Δ",
             valueCls:
@@ -549,7 +550,7 @@ export function ChampionFilmRoomModal({
         kpis: [
           {
             label: t(locale, "win_rate"),
-            value: `${Math.round(wr * 100)}%`,
+            value: ps.games >= MIN_GAMES_FOR_WR_PCT ? `${Math.round(wr * 100)}%` : "—",
             sub: `${ps.wins}W–${ps.games - ps.wins}L · ${ps.games} ${ps.games === 1 ? "game" : "games"} GRID`,
             valueCls:
               wr >= 0.55
@@ -613,7 +614,7 @@ export function ChampionFilmRoomModal({
         kpis: [
           {
             label: t(locale, "win_rate"),
-            value: `${Math.round(wr * 100)}%`,
+            value: g >= MIN_GAMES_FOR_WR_PCT ? `${Math.round(wr * 100)}%` : "—",
             sub: `${w}W–${g - w}L · B:${fallbackTeamDossier.teamBlueWins ?? 0}/${fallbackTeamDossier.teamBlueGames ?? 0} R:${fallbackTeamDossier.teamRedWins ?? 0}/${fallbackTeamDossier.teamRedGames ?? 0}`,
             valueCls:
               wr >= 0.55
@@ -1535,7 +1536,7 @@ export function ChampionFilmRoomModal({
                         <span>{ev.event}</span>
                         <span className="ml-1.5 text-[12px] text-[#8E8E99]">
                           {ev.games} {ev.games === 1 ? "game" : "games"}
-                          {showWr && ev.games >= 2 ? ` · ${Math.round(ev.wr * 100)}%` : ""}
+                          {showWr && ev.games >= MIN_GAMES_FOR_WR_PCT ? ` · ${Math.round(ev.wr * 100)}%` : ""}
                         </span>
                       </button>
                     );
@@ -1799,12 +1800,12 @@ export function ChampionFilmRoomModal({
                     </div>
                     <div className="luxury-card rounded-xl p-3">
                       <div className="text-[12px] uppercase text-[#8E8E99]">Blue Side WR</div>
-                      <div className="mt-0.5 text-[19px] font-bold text-[#34D399]">{n > 0 ? `${blueWr}%` : "—"}</div>
+                      <div className="mt-0.5 text-[19px] font-bold text-[#34D399]">{n >= MIN_GAMES_FOR_WR_PCT ? `${blueWr}%` : "—"}</div>
                       <div className="text-[12px] text-[#71717A]">{blueW}W–{n - blueW}L on Blue</div>
                     </div>
                     <div className="luxury-card rounded-xl p-3">
                       <div className="text-[12px] uppercase text-[#8E8E99]">1st Pick (FP) WR</div>
-                      <div className="mt-0.5 text-[19px] font-bold text-[#F6F5F1]">{n > 0 ? `${fpWr}%` : "—"}</div>
+                      <div className="mt-0.5 text-[19px] font-bold text-[#F6F5F1]">{n >= MIN_GAMES_FOR_WR_PCT ? `${fpWr}%` : "—"}</div>
                       <div className="text-[12px] text-[#71717A]">{fpW}W–{n - fpW}L picking 1st</div>
                     </div>
                     <div className="luxury-card rounded-xl p-3">
@@ -1834,7 +1835,7 @@ export function ChampionFilmRoomModal({
                     summary.wr >= 0.55 ? "text-[#34D399]" : summary.wr < 0.45 && summary.games > 0 ? "text-[#FB7185]" : "text-[#7DD3FC]"
                   }`}
                 >
-                  {summary.games > 0 ? `${Math.round(summary.wr * 100)}%` : "—"}
+                  {summary.games >= MIN_GAMES_FOR_WR_PCT ? `${Math.round(summary.wr * 100)}%` : "—"}
                 </div>
                 <div className="text-[12px] text-[#71717A]">
                   {summary.games > 0
@@ -1959,7 +1960,7 @@ export function ChampionFilmRoomModal({
                           </div>
                           <div className="shrink-0 text-right font-mono text-[12px] tabular-nums">
                             <div className={mu.wr >= 0.55 ? "text-[#34D399] font-semibold" : mu.wr < 0.45 ? "text-[#FB7185]" : "text-[#7DD3FC]"}>
-                              {Math.round(mu.wr * 100)}%
+                              {mu.games >= MIN_GAMES_FOR_WR_PCT ? `${Math.round(mu.wr * 100)}%` : ""}
                             </div>
                             {mu.avgGd14 !== null && (
                               <div className={mu.avgGd14 >= 0 ? "text-[12px] text-[#34D399]" : "text-[12px] text-[#FB7185]"}>
@@ -2011,7 +2012,7 @@ export function ChampionFilmRoomModal({
                           </div>
                         </div>
                         <span className="font-mono text-[12px] font-semibold text-[#7DD3FC]">
-                          {Math.round(al.wr * 100)}%
+                          {al.games >= MIN_GAMES_FOR_WR_PCT ? `${Math.round(al.wr * 100)}%` : ""}
                         </span>
                       </button>
                     ))}
@@ -2086,7 +2087,7 @@ export function ChampionFilmRoomModal({
                                       : "font-semibold text-[#7DD3FC]"
                                 }
                               >
-                                {pe.wins}–{pe.games - pe.wins} ({wrPct}%)
+                                {pe.wins}–{pe.games - pe.wins} {pe.games >= MIN_GAMES_FOR_WR_PCT ? `(${wrPct}%)` : ""}
                               </div>
                               <div className="text-[12px] text-[#8E8E99]">
                                 {pe.avg_gd14 !== null
@@ -2161,7 +2162,7 @@ export function ChampionFilmRoomModal({
                           </div>
                           <div className="flex flex-wrap items-center gap-3 font-mono text-[12px] text-[#BFDBFE] tabular-nums">
                             <span>
-                              {agg.wins}W–{agg.games - agg.wins}L ({Math.round(agg.raw_wr * 100)}% WR)
+                              {stageRecord(agg.wins, agg.games)}
                             </span>
                             {agg.avg_gd14 !== null && (
                               <span>

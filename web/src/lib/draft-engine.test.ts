@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { reasonWinPct } from "./player-data";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -4471,6 +4472,8 @@ describe("d-Rift V3 Backtest-Parity, Non-Negative Symmetry, and Bo5 Engine", () 
     for (const topBan of c9B1Guard.slice(0, 3)) {
       expect(topBan.lowWrTrapWarning).toBeUndefined();
       expect(topBan.reason).not.toMatch(/33% WR|40% WR/);
+      // Records under 10 games carry no percentage, so the same rule is checked on the W–L itself.
+      expect(reasonWinPct(topBan.reason) ?? 100).toBeGreaterThanOrEqual(45);
     }
     const pain = allTeams.find((t) => t.team_name === "Pain Gaming")!;
     const painSched = build20TurnSchedule(c9.team_id, pain.team_id);

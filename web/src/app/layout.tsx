@@ -32,6 +32,13 @@ export const viewport: Viewport = {
 
 const PRE_PAINT_THEME_SCRIPT = `(function(){try{var d=document.documentElement;var t=window.localStorage.getItem("drift_theme_v1");if(t==="dark"){d.dataset.theme="dark";d.classList.add("theme-switching");}if(window.localStorage.getItem("drift_tour_seen_v6")){d.dataset.tourSeen="1";}}catch(e){}})();`;
 
+/**
+ * The static page always holds Prep. A link to another screen (?ws=draft) used to show Prep first, and a
+ * click in that gap hit the wrong screen. Keep the content hidden until the app has opened the linked one.
+ * The timer shows the page anyway if the app never starts.
+ */
+const PENDING_WORKSPACE_SCRIPT = `(function(){try{var ws=new URLSearchParams(location.search).get("ws");if(ws&&ws!=="prep"&&ws!=="home"){var d=document.documentElement;d.dataset.wsPending="1";setTimeout(function(){delete d.dataset.wsPending;},8000);}}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -40,7 +47,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_THEME_SCRIPT + EARLY_CLICK_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_THEME_SCRIPT + PENDING_WORKSPACE_SCRIPT + EARLY_CLICK_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="preconnect"

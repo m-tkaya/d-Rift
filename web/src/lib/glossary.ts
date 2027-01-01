@@ -51,12 +51,12 @@ export const GLOSSARY: Record<GlossaryTermId, GlossaryEntry> = {
     descEn: "Closing half of draft: 4 targeted role-pinch bans and final 4 counter picks.",
   },
   wilson90: {
-    shortEn: "90% Wilson CI",
+    shortEn: "Likely range (90%)",
     descEn: "Honest statistical range showing where the true win rate likely sits given the sample size.",
   },
   draft_band: {
-    shortEn: "B=24 Block-Bootstrap 90% CI",
-    descEn: "Real 90% confidence interval (P5–P95) across a B=24 series-block bootstrap ensemble of non-negative symmetric L2 win models — quantifies parameter and series-level uncertainty (not a binomial Wilson CI).",
+    shortEn: "Win% likely range (90%)",
+    descEn: "Where Win% lands when the model is retrained 24 times on reshuffled pro series: 9 of 10 results fall in this range (not a binomial Wilson CI). Method in the Proof tab.",
   },
   fearless: {
     shortEn: "Hard Fearless Draft",
@@ -68,11 +68,11 @@ export const GLOSSARY: Record<GlossaryTermId, GlossaryEntry> = {
       "Computed chronologically from 1,697 official GRID pro matches (K=24, Tier-1 start 1500, Tier-2 1380; zero future leakage). Most reliable within-region.",
   },
   logloss: {
-    shortEn: "Log-Loss",
+    shortEn: "Prediction error",
     descEn: "Probability calibration error on held-out matches (lower is better; 0.6931 equals a 50/50 coin flip).",
   },
   delta2: {
-    shortEn: "Pure Matchup Edge (Δ₂)",
+    shortEn: "Matchup edge",
     descEn: "Lane counter or 2v2 synergy lift measured after removing team Elo and baseline champion strength.",
   },
   presence: {

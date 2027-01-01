@@ -1,6 +1,7 @@
 "use client";
 
 import React, { memo } from "react";
+import { isWinPctSupported, NO_WIN_PCT_LABEL, NO_WIN_PCT_NOTE } from "@/lib/draft/comp-audit";
 import { Undo2, X } from "lucide-react";
 import { DraftShotClock, type ShotClockState } from "./DraftShotClock";
 import { hasSevereCompRisk, StructuralRiskBadge } from "./StructuralRisk";
@@ -75,7 +76,13 @@ export const StageFocusBar = memo(function StageFocusBar({
           data-muted={severe}
           className={`font-mono tabular-nums ${severe ? "order-1 font-normal text-[#475569]" : "font-bold text-[#0F172A]"}`}
         >
-          Win% {win.our} <span className="font-normal text-[#475467]">({win.band})</span>
+          {isWinPctSupported(draftEdge.structuralRisk) ? (
+            <>
+              Win% {win.our} <span className="font-normal text-[#475467]">({win.band})</span>
+            </>
+          ) : (
+            <span title={NO_WIN_PCT_NOTE}>Win% {NO_WIN_PCT_LABEL}</span>
+          )}
         </span>
         <StructuralRiskBadge compact draftEdge={draftEdge} ourTeam={ourTeam} oppTeam={oppTeam} />
         <DraftShotClock

@@ -34,8 +34,7 @@ import {
   isPlanPick,
   isPlanReadyEntry,
   isVetoedBy,
-  poolRecordLabel,
-} from "../player-data";
+  poolRecordLabel, stageRecord, reasonWinPct } from "../player-data";
 import { getSeasonTeam, type RosterSeason, ROSTERS_2027 } from "../roster/season-roster";
 import { buildSideOrderAdvice, type SideOrderAdvice } from "./side-advice";
 import type {
@@ -748,11 +747,11 @@ export interface RolePinchStressResult {
   verdictLine: string;
 }
 
-/** "4W–2L (6 games, 67% WR)", or the coach label when the pick has no stage record of its own. */
+/** "4W–2L" ("8W–4L · 67%" from 10 games), or the coach label when the pick has no stage record of its own. */
 function pivotRecord(p: PoolEntry, damage?: string): string {
   const dmg = damage ? ` · ${damage}` : "";
   if (p.coachReady) return `${poolRecordLabel(p)}${dmg}`;
-  return `${p.wins}W–${p.games - p.wins}L (${p.games} ${p.games === 1 ? "game" : "games"}, ${Math.round(p.raw_wr * 100)}% WR${dmg})`;
+  return `${stageRecord(p.wins, p.games)}${dmg}`;
 }
 
 /**
@@ -878,7 +877,7 @@ export function simulateRolePinchStressTest(params: {
     const winningComfort = survivingComfort.filter((c) => c.wrPct >= 45).length;
     const comfortLabel =
       winningComfort === survivingComfort.length
-        ? "proven comfort picks"
+        ? "comfort picks"
         : `comfort picks (3+ games, ${survivingComfort.length - winningComfort} with a losing record)`;
     verdictLine = `${player.player_name} survives a ${actualBans}-ban ${roleStr} pinch in Game ${safeGame} with ${survivingComfort.length} ${comfortLabel} still open.`;
   }
@@ -927,14 +926,14 @@ export function formatRolePinchDirective(result: RolePinchStressResult, locale: 
   }
 
   if (provenPicksLeft === 0 && targetedComfortBans === 0) {
-    return `${result.playerName} (${role}) enters Game ${result.gameNumber} with no proven 3+ game picks left — no targeted bans needed.`;
+    return `${result.playerName} (${role}) enters Game ${result.gameNumber} with no comfort picks (3+ games) left — no targeted bans needed.`;
   }
 
   if (provenPicksLeft === 0) {
-    return `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban closes" : "bans close"} ${result.playerName} (${role})'s 3+ game pool by Game ${result.gameNumber} — 0 proven picks left.`;
+    return `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban closes" : "bans close"} ${result.playerName} (${role})'s 3+ game pool by Game ${result.gameNumber} — 0 comfort picks left.`;
   }
 
-  return `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban leaves" : "bans leave"} ${result.playerName} (${role}) with ${provenPicksLeft} proven ${provenPicksLeft === 1 ? "pick" : "picks"} by Game ${result.gameNumber}.`;
+  return `${targetedComfortBans} targeted ${targetedComfortBans === 1 ? "ban leaves" : "bans leave"} ${result.playerName} (${role}) with ${provenPicksLeft} comfort ${provenPicksLeft === 1 ? "pick" : "picks"} by Game ${result.gameNumber}.`;
 }
 
 // ============================================================================
@@ -958,6 +957,8 @@ export interface DraftBranchSnapshot {
   ourBans: string[];
   oppBans: string[];
   projectedProb: number;
+  /** False when a pick has no pro data in its role; older saved branches have no value and count as supported. */
+  winPctSupported?: boolean;
   netDraftEdgePct: number;
   ourAxesWon: number;
   oppAxesWon: number;
@@ -999,6 +1000,7 @@ export function compareDraftBranches(params: {
     | "ourPicks"
     | "oppPicks"
     | "projectedProb"
+    | "winPctSupported"
     | "netDraftEdgePct"
     | "ourAxesWon"
     | "oppAxesWon"
@@ -1012,6 +1014,7 @@ export function compareDraftBranches(params: {
     | "ourPicks"
     | "oppPicks"
     | "projectedProb"
+    | "winPctSupported"
     | "netDraftEdgePct"
     | "ourAxesWon"
     | "oppAxesWon"
@@ -1076,6 +1079,7 @@ export function compareDraftBranches(params: {
     oppPicksOnlyB.length === 0;
 
   const fmtPp = (v: number): string => {
+    if (branchA.winPctSupported === false || branchB.winPctSupported === false) return "Win%: no data to compare";
     if (Math.abs(v) < 0.05) return "0.0pp";
     return `${v > 0 ? "+" : ""}${v.toFixed(1)}pp`;
   };
@@ -1554,9 +1558,9 @@ export function computeSeriesGameBlueprints(params: {
       actingTeamName: string,
       actingP1BansMap: Record<string, number>
     ): string => {
-      const lowWrMatch = rawReason.match(/(\d+)% WR/);
+      const quotedPct = reasonWinPct(rawReason);
       const cm = model.champions[champ];
-      if (lowWrMatch && Number(lowWrMatch[1]) < 45 && cm && cm.patch_ban_rate >= 0.15) {
+      if (quotedPct !== null && quotedPct < 45 && cm && cm.patch_ban_rate >= 0.15) {
         const habitRate = actingP1BansMap[champ] ?? 0;
         if (habitRate >= 0.12) {
           return `${actingTeamName} ${Math.round(habitRate * 100)}% P1 ban habit · ${Math.round(cm.patch_ban_rate * 100)}% patch ban`;

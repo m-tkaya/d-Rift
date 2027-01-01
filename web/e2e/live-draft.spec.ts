@@ -180,7 +180,7 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
 
     const pop = page.getByRole("dialog", { name: "Win Projection Breakdown" });
     await expect(pop).toBeVisible();
-    await expect(pop).toContainText("P(A)+P(B)=100%");
+    await expect(pop).toContainText("adds up to 100%");
     await expect(pop).toContainText(/\d+\.\d+%–\d+\.\d+%/);
 
     // The method label left the coach screens; judges find it one click away in Proof.
@@ -499,7 +499,7 @@ test.describe("Live Draft Cockpit — 20-Turn Simulation, Undo/Redo, Branches, D
 
     // F-11: Pre-Game breakdown displays 5-Starter Elo + WHR + SRS composite rating cleanly
     await page.getByRole("button", { name: /Pre-game|Win Prob|Breakdown|est\./i }).first().click();
-    await expect(page.locator("main")).toContainText(/Strength Rating — 5-Starter Elo \+ WHR \+ SRS/i);
+    await expect(page.locator("main")).toContainText(/Strength Rating of the five starters \(\d+ vs \d+\)/i);
   });
 
   test("46. Phase 3: 1-click Try G3 Fearless (20 burned) shortcut in Live Draft & Honest Limits card in Proof Lab", async ({

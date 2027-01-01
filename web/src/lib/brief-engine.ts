@@ -11,6 +11,9 @@ import {
   isLowWrComfort,
   vetoBlockedChampions,
   withPlayerData,
+  stageRecord,
+  stageRecordFromWr,
+  MIN_GAMES_FOR_WR_PCT,
 } from "./player-data";
 import type { ScoutingSubTab } from "./search-engine";
 import type { CoachNote } from "./coach-notes";
@@ -555,7 +558,7 @@ export function buildOpponentBrief({
       }));
     const pivots = fallbacks
       .slice(0, 2)
-      .map((fb) => `${fb.champion} (${fb.wins}W–${fb.games - fb.wins}L, ${Math.round(fb.wr * 100)}% WR)`);
+      .map((fb) => `${fb.champion} (${stageRecord(fb.wins, fb.games)})`);
     const fallbackNote =
       pivots.length > 0 ? ` When denied, ${lead.playerName} has moved to ${pivots.join(" or ")}.` : "";
 
@@ -569,7 +572,7 @@ export function buildOpponentBrief({
       : `Default to active patch OPs vs ${oppTeam.team_name}${oppTeam.macro.games < 8 ? " (low sample)" : ""}`;
     const intro = isTargeted
       ? ""
-      : `${oppTeam.team_name} has no proven winning pick (3+ stage games, 50%+ WR) that is free to ban in ${oppTeam.macro.games} official GRID games (${oppTeam.macro.wins}W–${oppLosses}L). `;
+      : `${oppTeam.team_name} has no winning pick (3+ stage games, 50%+ WR) that is free to ban in ${oppTeam.macro.games} official GRID games (${oppTeam.macro.wins}W–${oppLosses}L). `;
     const leftOpenReason = !leftOpen
       ? ""
       : leftOpen.ourPlayer
@@ -669,7 +672,7 @@ export function buildOpponentBrief({
     if (selfTopProtect) {
       const ratePct = Math.round(selfTopProtect.ban_against_rate * 100);
       const excessPp = Math.round(selfTopProtect.excess_ban_rate * 100);
-      const topWrPct = Math.round(selfTopProtect.player_wr * 100);
+      const topRecord = stageRecordFromWr(selfTopProtect.player_games, selfTopProtect.player_wr);
       const selfChamps = [selfTopProtect.champion];
       if (selfSecondProtect) selfChamps.push(selfSecondProtect.champion);
       const backupNote = selfSecondProtect
@@ -679,7 +682,7 @@ export function buildOpponentBrief({
         kind: "protect",
         tag: "TARGET-BAN RISK",
         headline: `${ourTeam.team_name} can target-ban ${possessive(selfTopProtect.player_name)} ${selfTopProtect.champion}`,
-        detail: `Across all opponents, teams target-ban ${selfTopProtect.champion} vs ${oppTeam.team_name} in ${ratePct}% of games (${selfTopProtect.banned_against_k} of ${selfTopProtect.games_n} games, +${excessPp}% above global meta; ${selfTopProtect.player_name} ${topWrPct}% WR). Phase-1 target bans force ${oppTeam.team_name} onto secondary comfort or a 1st-Pick tax.${backupNote}`,
+        detail: `Across all opponents, teams target-ban ${selfTopProtect.champion} vs ${oppTeam.team_name} in ${ratePct}% of games (${selfTopProtect.banned_against_k} of ${selfTopProtect.games_n} games, +${excessPp}% above global meta; ${selfTopProtect.player_name} ${topRecord}). Phase-1 target bans force ${oppTeam.team_name} onto secondary comfort or a 1st-Pick tax.${backupNote}`,
         champions: selfChamps,
         evidence: {
           k: selfTopProtect.banned_against_k,
@@ -717,7 +720,7 @@ export function buildOpponentBrief({
           kind: "protect",
           tag: "TARGET-BAN RISK",
           headline: `${ourTeam.team_name} can target-ban ${possessive(pl.player_name)} ${entry.champion}`,
-          detail: `${pl.player_name} is ${entry.wins}/${entry.games} (${Math.round(entry.raw_wr * 100)}%) on ${entry.champion} — ${possessive(oppTeam.team_name)} cleanest secondary winning anchor after primary Phase-1 bans.${entry.games < 8 ? " (Low sample)" : ""}`,
+          detail: `${pl.player_name} is ${stageRecord(entry.wins, entry.games)} on ${entry.champion} — ${possessive(oppTeam.team_name)} cleanest secondary winning anchor after primary Phase-1 bans.${entry.games < 8 ? " (Low sample)" : ""}`,
           champions: [entry.champion],
           evidence: {
             k: entry.wins,
@@ -790,14 +793,14 @@ export function buildOpponentBrief({
       contestedPrimaryThreat &&
       contestedPrimaryThreat.champion &&
       protectChamps.includes(contestedPrimaryThreat.champion)
-        ? ` Contested priority: ${possessive(oppTeam.team_name)} ${contestedPrimaryThreat.player_name} is also ${contestedPrimaryThreat.with_k ?? 0}W–${Math.max(0, (contestedPrimaryThreat.with_n ?? 0) - (contestedPrimaryThreat.with_k ?? 0))}L (${Math.round((contestedPrimaryThreat.with_wr ?? 0) * 100)}%) on ${contestedPrimaryThreat.champion} — ${
+        ? ` Contested priority: ${possessive(oppTeam.team_name)} ${contestedPrimaryThreat.player_name} is also ${stageRecord(contestedPrimaryThreat.with_k ?? 0, contestedPrimaryThreat.with_n ?? 0)} on ${contestedPrimaryThreat.champion} — ${
             ourTeam.has_2026 === false && oppTeam.has_2026 === false
               ? "claim on Blue (FP1) or ban on Red (R5)."
               : "take it in our first rotation or ban it."
           }`
         : "";
 
-    const topWrPct = Math.round(effectiveTopProtect.player_wr * 100);
+    const topRecord = stageRecordFromWr(effectiveTopProtect.player_games, effectiveTopProtect.player_wr);
     // Game 1 has one opening champion on every screen. Protecting another pick must not read as a second opening.
     const gameOne = resolveBo5GameSelection(bo5Plans?.[0] ?? { gameNumber: 1 });
     const opening =
@@ -813,7 +816,7 @@ export function buildOpponentBrief({
       kind: "protect",
       tag: "PROTECT",
       headline: `Protect ${possessive(effectiveTopProtect.player_name)} ${effectiveTopProtect.champion} early`,
-      detail: `Across all opponents, teams target-ban ${effectiveTopProtect.champion} in ${ratePct}% of games (${effectiveTopProtect.banned_against_k} of ${effectiveTopProtect.games_n} games, +${excessPp}% above global meta; ${effectiveTopProtect.player_name} ${topWrPct}% WR). ${timing}${contestedNote}${secondNote}`,
+      detail: `Across all opponents, teams target-ban ${effectiveTopProtect.champion} in ${ratePct}% of games (${effectiveTopProtect.banned_against_k} of ${effectiveTopProtect.games_n} games, +${excessPp}% above global meta; ${effectiveTopProtect.player_name} ${topRecord}). ${timing}${contestedNote}${secondNote}`,
       champions: protectChamps,
       evidence: {
         k: effectiveTopProtect.banned_against_k,
@@ -846,7 +849,7 @@ export function buildOpponentBrief({
         kind: "protect",
         tag: "PROTECT",
         headline: `Anchor early draft around ${possessive(pl.player_name)} ${entry.champion}`,
-        detail: `${pl.player_name} is ${entry.wins}/${entry.games} (${Math.round(entry.raw_wr * 100)}%) on ${entry.champion} — ${possessive(ourTeam.team_name)} cleanest winning comfort anchor in Phase 1.${entry.games < 8 ? " (Low sample)" : ""}`,
+        detail: `${pl.player_name} is ${stageRecord(entry.wins, entry.games)} on ${entry.champion} — ${possessive(ourTeam.team_name)} cleanest winning comfort anchor in Phase 1.${entry.games < 8 ? " (Low sample)" : ""}`,
         champions: [entry.champion],
         evidence: {
           k: entry.wins,
@@ -944,6 +947,7 @@ export function buildOpponentBrief({
       .sort((a, b) => a.wr - b.wr || b.games - a.games)[0];
 
     const bestPct = Math.round(bestCell.wr * 100);
+    const bestPctNote = bestCell.games >= MIN_GAMES_FOR_WR_PCT ? ` (${bestPct}%)` : "";
     const bestLosses = bestCell.games - bestCell.wins;
     const bestLabel = sideOrderLabel(bestCell.key);
 
@@ -1034,7 +1038,7 @@ export function buildOpponentBrief({
 
     const weakNote =
       weakestCell && weakestCell.games >= 5 && weakestCell.wr <= bestCell.wr - 0.04
-        ? ` ${possessive(oppTeam.team_name)} softest split is ${sideOrderLabel(weakestCell.key)} (${Math.round(weakestCell.wr * 100)}%, ${weakestCell.wins}–${weakestCell.games - weakestCell.wins}).`
+        ? ` ${possessive(oppTeam.team_name)} softest split is ${sideOrderLabel(weakestCell.key)} (${stageRecord(weakestCell.wins, weakestCell.games)}).`
         : "";
 
     const headline =
@@ -1045,8 +1049,8 @@ export function buildOpponentBrief({
           : `${rec.choiceLabel} vs ${oppTeam.team_name}`;
 
     const detail = oppHasDangerousSide
-      ? `${oppTeam.team_name} is ${bestCell.wins}–${bestLosses} (${bestPct}%) on ${bestLabel}.${postLossNote} ${minimaxDirective}${weakNote}${bestCell.games < 8 ? " (Low sample)" : ""}`
-      : `${oppTeam.team_name} struggles across every side/order split (peak ${bestPct}%, ${bestCell.wins}–${bestLosses} on ${bestLabel}).${postLossNote} ${minimaxDirective}${weakNote}${bestCell.games < 8 ? " (Low sample)" : ""}`;
+      ? `${oppTeam.team_name} is ${bestCell.wins}–${bestLosses}${bestPctNote} on ${bestLabel}.${postLossNote} ${minimaxDirective}${weakNote}${bestCell.games < 8 ? " (Low sample)" : ""}`
+      : `${oppTeam.team_name} struggles across every side/order split (best: ${bestCell.wins}–${bestLosses}${bestPctNote} on ${bestLabel}).${postLossNote} ${minimaxDirective}${weakNote}${bestCell.games < 8 ? " (Low sample)" : ""}`;
 
     items.push({
       kind: "side",
@@ -1059,7 +1063,7 @@ export function buildOpponentBrief({
         n: bestCell.games,
         wilson90: wilsonInterval90(bestCell.wins, bestCell.games),
         grade: gradeFromSample(bestCell.games),
-        label: `${bestCell.wins}W–${bestLosses}L (${bestPct}%)`,
+        label: `${bestCell.wins}W–${bestLosses}L${bestPctNote}`,
         teamId: oppTeam.team_id,
         teamName: oppTeam.team_name,
         splits: bestCell.splits,
@@ -1309,7 +1313,7 @@ export function buildOpponentBrief({
 
       const isDeepRoster = allLanesDeep;
       const hasDrop = !allLanesDeep && Boolean(pinchRead?.thins);
-      const countWord = losing.length > 0 ? "comfort" : "proven comfort";
+      const countWord = losing.length > 0 ? "comfort" : "winning comfort";
 
       // Same game as the headline first, then only the later games where the count changes again.
       const steps = [`${remainingAt(hitGame)} left by Game ${hitGame}`];
@@ -1345,7 +1349,7 @@ export function buildOpponentBrief({
           k: kSafe,
           n: denom,
           grade: gradeFromSample(tightest.playerGames),
-          label: `${displayComfortCount} ${losing.length > 0 ? "comfort" : "proven"} ${champWord} (${comfortGames} of ${tightest.playerGames} games)`,
+          label: `${displayComfortCount} ${losing.length > 0 ? "comfort" : "winning"} ${champWord} (${comfortGames} of ${tightest.playerGames} games)`,
           teamId: oppTeam.team_id,
           teamName: oppTeam.team_name,
           champion: tightest.topChamps[0],

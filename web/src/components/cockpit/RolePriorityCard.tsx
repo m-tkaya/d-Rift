@@ -1,6 +1,7 @@
 "use client";
 
 import React, { memo, useEffect, useState } from "react";
+import { stageRecordFromWr } from "@/lib/player-data";
 import { ArrowRight, ChevronDown, Compass, ShieldAlert, Sparkles, Swords } from "lucide-react";
 import { ChampAvatar } from "../ChampAvatar";
 import { roleLabel } from "@/lib/i18n";
@@ -194,9 +195,7 @@ export const RolePriorityCard = memo(function RolePriorityCard({
               <span>
                 {activeOpt.playerName}{" "}
                 {activeOpt.playerGames > 0
-                  ? `${activeOpt.playerGames} ${activeOpt.playerGames === 1 ? "game" : "games"}${
-                      activeOpt.playerWrPct !== null ? ` (${activeOpt.playerWrPct}%)` : ""
-                    }`
+                  ? stageRecordFromWr(activeOpt.playerGames, (activeOpt.playerWrPct ?? 0) / 100)
                   : "0 games · Meta"}
               </span>
               <span>·</span>

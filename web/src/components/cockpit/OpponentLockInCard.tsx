@@ -1,6 +1,7 @@
 "use client";
 
 import React, { memo, useState } from "react";
+import { stageRecordFromWr } from "@/lib/player-data";
 import {
   ChevronDown,
   Link2,
@@ -187,7 +188,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                     <strong className="font-sans font-bold text-[#0F172A]">{m.playerName}</strong>
                     <span>{roleLabel(m.role, locale)}</span>
                     <span className="text-[#64748B]">
-                      {m.games} {m.games === 1 ? "game" : "games"} · {m.wrPct}%
+                      {stageRecordFromWr(m.games, m.wrPct / 100)}
                     </span>
                     {m.isOffMetaRole && (
                       <span className="rounded bg-[#A21CAF] px-1 text-[12px] font-bold uppercase text-white">
@@ -261,7 +262,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                               )}
                               {showElo && (
                                 <span
-                                  title="Pure lane win-rate edge after adjusting for team Elo (LoLalytics Delta-2)"
+                                  title="How much more this champion wins in this lane matchup, after removing team strength"
                                   className="font-mono text-[12px] text-[#059669] tabular-nums"
                                 >
                                   +{ctr.eloEdgePct}% edge
@@ -294,7 +295,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                             <div className="break-words font-mono text-[12px] text-[#475569] tabular-nums">
                               {ctr.ourPlayerName} ({roleLabel(ctr.role, locale)}) ·{" "}
                               {ctr.ourPlayerGames > 0
-                                ? `${ctr.ourPlayerGames} ${ctr.ourPlayerGames === 1 ? "game" : "games"} · ${ctr.ourPlayerWrPct}%`
+                                ? stageRecordFromWr(ctr.ourPlayerGames, (ctr.ourPlayerWrPct ?? 0) / 100)
                                 : "Meta counter (0 games)"}
                             </div>
                           </div>
@@ -395,7 +396,7 @@ export const OpponentLockInCard = memo(function OpponentLockInCard({
                             <div className="break-words font-mono text-[12px] text-[#475569] tabular-nums">
                               {th.oppPlayerName} ({roleLabel(th.partnerRole, locale)})
                               {th.oppPlayerGames > 0
-                                ? ` · ${th.oppPlayerGames} ${th.oppPlayerGames === 1 ? "game" : "games"} · ${th.oppPlayerWrPct}%`
+                                ? ` · ${stageRecordFromWr(th.oppPlayerGames, (th.oppPlayerWrPct ?? 0) / 100)}`
                                 : ""}
                             </div>
                           </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { getActiveProtects, poolRecordLabel } from "@/lib/player-data";
+import { getActiveProtects, poolRecordLabel, stageRecord } from "@/lib/player-data";
 import React from "react";
 import type { CoachNote } from "@/lib/coach-notes";
 import type {
@@ -242,7 +242,7 @@ export function PrintableStageSheet({
                   </td>
                   <td className="py-0.5 pr-1">
                     <strong>OPEN:</strong>{" "}
-                    {avail.map((a) => a.coachReady ? `${a.champion} (${poolRecordLabel(a)})` : `${a.champion} (${a.games} ${a.games === 1 ? "game" : "games"}/${Math.round(a.raw_wr * 100)}%)`).join(", ") || "—"}
+                    {avail.map((a) => a.coachReady ? `${a.champion} (${poolRecordLabel(a)})` : `${a.champion} (${stageRecord(a.wins, a.games)})`).join(", ") || "—"}
                   </td>
                   <td className="py-0.5 text-gray-600 w-44">
                     {burned.length > 0 && `BURNED: ${burned.slice(0, 4).map((b) => b.champion).join(", ")}`}
@@ -319,11 +319,11 @@ export function PrintableStageSheet({
               </>
             ) : (
               <>
-                <strong>2026 First Selection (RoFS Minimax):</strong>{" "}
+                <strong>2026 First Selection:</strong>{" "}
                 {rofsMinimax ? (
                   <>
                     {rofsMinimax.recommended.choiceLabel} (
-                    {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% Worst-Case Win%) —{" "}
+                    {(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% even if they answer best) —{" "}
                     {rofsMinimax.recommended.oppCounterLabel} →{" "}
                     {rofsMinimax.recommended.resultingCellLabel}. {rofsMinimax.advice.orderAction}.{rofsMinimax.advice.handover ? ` ${rofsMinimax.advice.handover}.` : ""}
                   </>

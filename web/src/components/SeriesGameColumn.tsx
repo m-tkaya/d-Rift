@@ -1,6 +1,7 @@
 "use client";
 
 import React, { memo } from "react";
+import { isWinPctSupported, NO_WIN_PCT_LABEL, NO_WIN_PCT_NOTE } from "@/lib/draft/comp-audit";
 import { Play, ShieldAlert } from "lucide-react";
 import { ChampAvatar } from "./ChampAvatar";
 import {
@@ -10,7 +11,7 @@ import {
   type Bo5GameCompRead,
   type SeriesFullBlueprintReport,
 } from "@/lib/pro-coach";
-import { comfortCountLabel, countCoachAdded, hasPlayerData, poolRecordLabel } from "@/lib/player-data";
+import { comfortCountLabel, countCoachAdded, hasPlayerData, poolRecordLabel, stageRecord } from "@/lib/player-data";
 import {
   ROLES,
   type Bo5CellAllocationTag,
@@ -129,9 +130,9 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
             !sel.ourIsFirstPick
           );
           const ourWrNote =
-            ourCell.wrPct !== null ? `${ourCell.wrPct}% (${ourCell.wins}-${ourCell.losses})` : "0 games";
+            ourCell.wrPct !== null ? stageRecord(ourCell.wins, ourCell.wins + ourCell.losses) : "0 games";
           const oppWrNote =
-            oppCell.wrPct !== null ? `${oppCell.wrPct}% (${oppCell.wins}-${oppCell.losses})` : "0 games";
+            oppCell.wrPct !== null ? stageRecord(oppCell.wins, oppCell.wins + oppCell.losses) : "0 games";
           const selTooltip = `Game ${gp.gameNumber} First Selection: ${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)} · ${ourTeam.team_name} ${ourWrNote} vs ${oppTeam.team_name} ${formatBo5SelectionShort(sel.ourMapSide === "blue" ? "red" : "blue", !sel.ourIsFirstPick)} ${oppWrNote}. Click Side/Pick independently.`;
           const isDecider = gi === numGames - 1;
           const stageEdgeCls = isDecider
@@ -153,7 +154,14 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
               <div className="flex flex-wrap items-center justify-between gap-1 min-w-0">
                 <span className="inline-flex items-center gap-1 font-broadcast text-[12.5px] font-bold uppercase tracking-wide text-white leading-none shrink-0">
                   <span title={`Game ${gp.gameNumber}`}>{isBo1 || isBo3 ? "Game " : "G"}{gp.gameNumber}</span>
-                  {winPct !== null && (
+                  {gbp && !isWinPctSupported(gbp.structuralRisk) ? (
+                    <span
+                      title={NO_WIN_PCT_NOTE}
+                      className="rounded bg-[#F43F5E]/20 px-1 py-px font-mono text-[12px] font-bold text-[#FDA4AF]"
+                    >
+                      {NO_WIN_PCT_LABEL}
+                    </span>
+                  ) : winPct !== null && (
                     <span
                       title={`Projected ${ourTeam.team_name} Game ${gp.gameNumber} Win% (${formatBo5SelectionShort(sel.ourMapSide, sel.ourIsFirstPick)} · ${reachPct}% chance series reaches Game ${gp.gameNumber})`}
                       className={`rounded px-1 py-px font-mono text-[12px] font-bold tabular-nums ${
@@ -446,7 +454,7 @@ export const SeriesGameColumn = memo(function SeriesGameColumn({
                                 >
                                   {ourCellPoolHit.coachReady
                                     ? poolRecordLabel(ourCellPoolHit)
-                                    : `${ourCellPoolHit.wins}W–${ourCellPoolHit.games - ourCellPoolHit.wins}L · ${cellWrPct}%`}
+                                    : `${stageRecord(ourCellPoolHit.wins, ourCellPoolHit.games)}`}
                                 </span>
                               ) : (
                                 <span className="truncate text-[#94A3B8]">

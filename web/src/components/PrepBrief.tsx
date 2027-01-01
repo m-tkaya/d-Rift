@@ -50,7 +50,7 @@ import {
   type ScrimIntelEntry,
   type ScrimThreatLevel,
 } from "@/lib/pro-coach";
-import { countCoachAdded, hasPlayerData } from "@/lib/player-data";
+import { countCoachAdded, hasPlayerData, stageRecord } from "@/lib/player-data";
 import { ROLES } from "@/lib/draft-engine";
 import { fmtWL, roleLabel, t } from "@/lib/i18n";
 import type { ScoutingSubTab } from "@/lib/search-engine";
@@ -106,6 +106,8 @@ interface PrepBriefProps {
   onSelectOppTeam: (id: string) => void;
   onSelectMatchupPair?: (ourId: string, oppId: string) => void;
   onSwapTeams: () => void;
+  /** Opens Game 2 planning after an example Game 1 loss. */
+  onLostGameOneExample?: () => void;
   matchFormat?: MatchFormat;
   onChangeMatchFormat?: (fmt: MatchFormat) => void;
   onNavigate: (ws: ActiveWorkspace) => void;
@@ -207,6 +209,7 @@ export function PrepBrief({
   onSelectOppTeam,
   onSelectMatchupPair,
   onSwapTeams,
+  onLostGameOneExample,
   matchFormat = "bo5",
   onNavigate,
   onDrillDown,
@@ -403,7 +406,7 @@ export function PrepBrief({
 
   const handleOpenEvidence = (item: BriefItem) => {
     const wilsonText = item.evidence.wilson90
-      ? ` · 90% CI ${Math.round(item.evidence.wilson90[0] * 100)}–${Math.round(item.evidence.wilson90[1] * 100)}%`
+      ? ` · likely range ${Math.round(item.evidence.wilson90[0] * 100)}–${Math.round(item.evidence.wilson90[1] * 100)}%`
       : "";
     const resolvedTeamId =
       item.evidence.teamId ??
@@ -443,6 +446,26 @@ export function PrepBrief({
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2.5px] bg-[#0284C7]" />
 
         <div className="space-y-2">
+          {!isBo1 && !isSelfScout && onLostGameOneExample && (
+            <div
+              data-testid="prep-core-sentence"
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-[#E4E7EC] pb-2"
+            >
+              <p className="m-0 text-[15px] font-semibold leading-snug text-[#0B0F17]">
+                60 seconds between games: a new plan without the burned champions.
+              </p>
+              <button
+                type="button"
+                data-testid="prep-lost-game-one"
+                onClick={onLostGameOneExample}
+                title="Example: your planned Game 1 is over and lost. See the plan for Game 2."
+                className="tactical-btn inline-flex items-center gap-1.5 rounded-xl bg-[#0B0F17] px-3 py-1.5 text-[12px] font-bold text-white hover:bg-[#1E293B] cursor-pointer"
+              >
+                You lost Game 1. What now?
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
           {/* Compact Preset & Provenance Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -826,7 +849,7 @@ export function PrepBrief({
                           type="button"
                           data-tour={idx === 0 ? "prep-evidence-chip" : undefined}
                           onClick={() => handleOpenEvidence(item)}
-                          title={`${item.evidence.label}${wilsonRange ? ` · 90% CI ${wilsonRange}` : ""} — ${t(locale, "click_for_evidence")}`}
+                          title={`${item.evidence.label}${wilsonRange ? ` · likely range ${wilsonRange}` : ""} — ${t(locale, "click_for_evidence")}`}
                           className="tactical-btn inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-[#F8F9FB] px-2 py-0.5 text-[12px] font-semibold text-[#0F172A] hover:border-[#0284C7] hover:bg-[#F0F9FF] cursor-pointer tabular-nums"
                         >
                           <FileSearch className="h-3 w-3 text-[#0284C7]" />
@@ -889,7 +912,7 @@ export function PrepBrief({
                                 teamName: item.evidence.teamName || briefOppTeam.team_name,
                               })
                             }
-                            title={`Played by ${fb.playerName} (${fb.wins}W–${losses}L, ${wrPct}% WR) when ${fb.forChampion} was denied — click for film`}
+                            title={`Played by ${fb.playerName} (${stageRecord(fb.wins, fb.games)}) when ${fb.forChampion} was denied — click for film`}
                             className={`tactical-btn inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[12px] font-semibold cursor-pointer tabular-nums ${badgeCls}`}
                           >
                             <ChampAvatar
@@ -900,7 +923,7 @@ export function PrepBrief({
                             />
                             <span>{fb.champion}</span>
                             <span className="font-mono text-[12px]">
-                              {fb.wins}–{losses} ({wrPct}%)
+                              {stageRecord(fb.wins, fb.games)}
                             </span>
                           </button>
                         );

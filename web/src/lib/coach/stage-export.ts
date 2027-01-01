@@ -1,5 +1,5 @@
 import { jungleMacroSubject, type ObjectiveRead } from "../draft/macro-read";
-import { getActiveProtects } from "../player-data";
+import { getActiveProtects, stageRecord, stageRecordFromWr } from "../player-data";
 import type { CoachNote } from "../coach-notes";
 import type {
 DynamicBo5ReachProbs,
@@ -348,13 +348,13 @@ export function generateAutoStageRules(params: {
     const topFallbacks = winningOnly.length > 0 ? winningOnly : rawSlice;
     const allProven = topFallbacks.length > 0 && topFallbacks.every((f) => f.games >= 2 && f.wr >= 0.5);
     const fb = topFallbacks
-      .map((f) => `${f.champion} ${f.games} ${f.games === 1 ? "game" : "games"}, ${Math.round(f.wr * 100)}%`)
+      .map((f) => `${f.champion} ${stageRecordFromWr(f.games, f.wr)}`)
       .join(" / ");
     rules.push({
       id: `auto-denial-${oppTeam.team_id}`,
       teamId: oppTeam.team_id,
       ifCondition: `${denial.champion} is banned or burned vs ${oppTeam.team_name}`,
-      thenAction: `Prep for ${possessive(denial.player_name)} ${allProven ? "proven" : "most frequent"} fallback — in ${denial.champion}-denied games: ${fb}`,
+      thenAction: `Prep for ${possessive(denial.player_name)} ${allProven ? "winning" : "most frequent"} fallback — in ${denial.champion}-denied games: ${fb}`,
       createdAt: "GRID",
       auto: true,
     });
@@ -382,7 +382,7 @@ export function generateAutoStageRules(params: {
       teamId: oppTeam.team_id,
       ifCondition: `${oppTeam.team_name} Phase-1 bans ${protect.champion} (${Math.round(protect.ban_against_rate * 100)}% target-ban)`,
       thenAction: backup
-        ? `Pivot ${protect.player_name} cleanly to ${backup.champion} (${backup.wins}W–${backup.games - backup.wins}L, ${Math.round(backup.raw_wr * 100)}%)`
+        ? `Pivot ${protect.player_name} cleanly to ${backup.champion} (${stageRecord(backup.wins, backup.games)})`
         : "Claim the highest open S-tier patch priority on Rotation 1",
       createdAt: "GRID",
       auto: true,
@@ -417,7 +417,7 @@ export function generateAutoStageRules(params: {
       id: `auto-rofs-${oppTeam.team_id}`,
       teamId: oppTeam.team_id,
       ifCondition: "We hold 2026 First Selection after a loss",
-      thenAction: `${rofsMinimax.recommended.choiceLabel} → ${rofsMinimax.recommended.resultingCellLabel} (${(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% worst-case Win%)`,
+      thenAction: `${rofsMinimax.recommended.choiceLabel} → ${rofsMinimax.recommended.resultingCellLabel} (${(rofsMinimax.recommended.ourMinimaxProb * 100).toFixed(1)}% even if they answer best)`,
       createdAt: "GRID",
       auto: true,
     });

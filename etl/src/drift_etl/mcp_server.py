@@ -1921,6 +1921,7 @@ class DRiftMcpServer:
             # Mirror TS buildTeamCompProfileAndGuard (offRoleLogit + extremeCompLogit)
             al = doc.get("active_lineup") or {}
             off_logit = 0.0
+            unseen: list[str] = []
             for rl, ch in rm.items():
                 cm = champs.get(ch)
                 if not cm:
@@ -1933,7 +1934,11 @@ class DRiftMcpServer:
                 pool = (al.get(rl) or {}).get("pool") or []
                 pg = next((int(pe.get("games", 0)) for pe in pool if pe.get("champion") == ch), 0)
                 if pg == 0 and rp < 0.015 and rl not in prior_roles:
-                    reasons.append(f"{ch} off-role {rl}")
+                    if rp == 0:
+                        unseen.append(f"{ch} {rl}")
+                        reasons.append(f"{ch} off-role {rl} (never played there in our pro data)")
+                    else:
+                        reasons.append(f"{ch} off-role {rl}")
                     is_jgl = rl == "jungle"
                     if rp < 0.005:
                         off_logit += -0.45 if is_jgl else -0.32
@@ -1979,8 +1984,11 @@ class DRiftMcpServer:
                     reasons.append("almost no engage")
 
             severe = ext_logit <= -0.34 or off_logit <= -0.64
-            level = "SEVERE" if severe else "HIGH" if off_logit + ext_logit <= -0.2 else "NONE"
-            risk = {"level": level, "reasons": reasons if level != "NONE" else []}
+            level = "SEVERE" if severe or unseen else "HIGH" if off_logit + ext_logit <= -0.2 else "NONE"
+            risk: dict[str, Any] = {"level": level, "reasons": reasons if level != "NONE" else []}
+            if unseen:
+                # Mirrors TS `unseenRoles`: Win% has no pro game to learn from, so clients must not quote it.
+                risk["unseen_roles"] = unseen
             return comp_score, off_logit + ext_logit, severe, risk
 
         our_c, our_stress = _comfort_and_stress(our_rm, our)
@@ -2091,6 +2099,7 @@ class DRiftMcpServer:
             "our_is_first_pick": our_fp,
             "pregame_base_prob": round(pregame_p, 4),
             "projected_win_prob": round(proj_p, 4),
+            "win_prob_supported": "unseen_roles" not in our_risk and "unseen_roles" not in opp_risk,
             "net_draft_edge_pp": round((proj_p - pregame_p) * 100.0, 2),
             "bootstrap_b24_ci90": ci90,
             "structural_risk": {

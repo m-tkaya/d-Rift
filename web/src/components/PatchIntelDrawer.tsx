@@ -517,7 +517,7 @@ export function PatchIntelDrawer({
                           </div>
                           <div className="font-mono text-[12px] text-[#8E8E99]">
                             P {Math.round(cm.pick_rate * 100)}% · B {Math.round(cm.ban_rate * 100)}%
-                            {cm.wr !== null ? ` · WR ${Math.round(cm.wr * 100)}%` : ""}
+                            {cm.wr !== null && cm.picks_n >= 10 ? ` · WR ${Math.round(cm.wr * 100)}%` : ""}
                           </div>
                         </div>
                       </div>
@@ -830,7 +830,7 @@ export function PatchIntelDrawer({
                                 : "bg-white/[0.06] text-[#E4E4E7]"
                           }`}
                         >
-                          {bwr}% WR
+                          {(cm.blind_games ?? 0) >= 10 ? `${bwr}% WR` : "few games"}
                         </span>
                       </button>
                     );

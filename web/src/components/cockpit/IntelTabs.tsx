@@ -220,7 +220,7 @@ export const IntelTabs = memo(function IntelTabs({
               ]}
             />
             <span className="rounded-full bg-[#10B981]/14 border border-[#10B981]/25 px-3 py-1 font-mono text-[12px] font-semibold text-[#34D399]">
-              LogLoss {winLogLoss} · P(A)+P(B)=100%
+              Both teams add up to 100% · accuracy in the Proof tab
             </span>
           </div>
 
@@ -499,12 +499,12 @@ export const IntelTabs = memo(function IntelTabs({
                 <div className="studio-tile rounded-2xl p-5 space-y-4">
                   <SectionHeading
                     title={t(locale, "draft_edge_heading")}
-                    subtitle={`Uncertainty band ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · LogLoss ${winLogLoss}`}
+                    subtitle={`Uncertainty band ${Math.round(draftEdge.probBand[0] * 100)}–${Math.round(draftEdge.probBand[1] * 100)}% · accuracy in the Proof tab`}
                   />
                   <div className="space-y-2 text-[13px] tabular-nums">
                     <div className="flex items-center justify-between text-[#94A3B8]">
                       <span
-                        title={`Active 5-Starter Elo (${draftEdge.pregameBreakdown.ourPlayerElo ?? draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppPlayerElo ?? draftEdge.pregameBreakdown.oppElo}) + WHR + SRS composite; raw Team Elo is ${draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppElo}`}
+                        title={`Built from the five starters' Elo (${draftEdge.pregameBreakdown.ourPlayerElo ?? draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppPlayerElo ?? draftEdge.pregameBreakdown.oppElo}) and two more strength ratings (see the Proof tab); team Elo is ${draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppElo}`}
                       >
                         {t(locale, "pregame_elo_prior")} (
                         {draftEdge.pregameBreakdown.ourStrengthRating ?? draftEdge.pregameBreakdown.ourElo} vs{" "}
@@ -563,7 +563,7 @@ export const IntelTabs = memo(function IntelTabs({
                     ))}
                     <StructuralRiskNote draftEdge={draftEdge} ourTeam={ourTeam} oppTeam={oppTeam} tone="dark" />
                     <p className="pt-2 text-[12px] text-[#94A3B8] leading-relaxed">
-                      Transparency: Pre-game win probability improves blind 2026 LogLoss over Elo+Side ({winLogLoss} vs 0.6516), while in-game execution still drives most variance. Comp Tempo &amp; Structure reflects the fitted 2026 logistic tempo weight; severe structural flaws (0 frontline, Full AD, off-role) are a hand-set Coach Rule shown as Structural Risk. They reorder suggestions but never change this Win%.
+                      How the teams play still decides most games. Comp Tempo &amp; Structure is learned from 2026 pro games. Structural flaws (0 frontline, Full AD, off-role) are a hand-set Coach Rule shown as Structural Risk: they reorder suggestions but never change this Win%.
                     </p>
                   </div>
                 </div>

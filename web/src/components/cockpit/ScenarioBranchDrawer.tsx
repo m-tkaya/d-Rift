@@ -1,6 +1,7 @@
 "use client";
 
 import React, { memo, useMemo } from "react";
+import { NO_WIN_PCT_LABEL } from "@/lib/draft/comp-audit";
 import {
   ArrowRight,
   BookmarkPlus,
@@ -39,6 +40,7 @@ interface LiveBoardSummary {
   ourPicks: string[];
   oppPicks: string[];
   projectedProb: number;
+  winPctSupported?: boolean;
   netDraftEdgePct: number;
   ourAxesWon: number;
   oppAxesWon: number;
@@ -274,7 +276,7 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
                       </span>
                     </div>
                     <span className="font-semibold text-[#34D399]">
-                      {formatWinPct(snap.projectedProb).our}
+                      {snap.winPctSupported === false ? NO_WIN_PCT_LABEL : formatWinPct(snap.projectedProb).our}
                     </span>
                   </div>
 
@@ -431,14 +433,21 @@ export const ScenarioBranchDrawer = memo(function ScenarioBranchDrawer({
               </span>
               <span
                 className={`rounded-md px-2 py-0.5 font-semibold ${
-                  comparison.probDeltaPp >= 0.05
+                  leftData.winPctSupported === false || rightData.winPctSupported === false
+                    ? "bg-white/[0.06] text-[#CBD5E1]"
+                    : comparison.probDeltaPp >= 0.05
                     ? "bg-[#10B981]/18 text-[#6EE7B7]"
                     : comparison.probDeltaPp <= -0.05
                       ? "bg-[#F43F5E]/18 text-[#FDA4AF]"
                       : "bg-white/[0.06] text-[#CBD5E1]"
                 }`}
               >
-                Prob Δ <SignedPp value={comparison.probDeltaPp} zeroThreshold={0.05} />
+                Win% Δ{" "}
+                {leftData.winPctSupported === false || rightData.winPctSupported === false ? (
+                  NO_WIN_PCT_LABEL
+                ) : (
+                  <SignedPp value={comparison.probDeltaPp} zeroThreshold={0.05} />
+                )}
               </span>
             </div>
           </div>

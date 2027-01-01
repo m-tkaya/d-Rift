@@ -12,7 +12,13 @@ import {
   type ResolvedPickRole,
 } from "@/lib/draft-engine";
 import { roleLabel, t } from "@/lib/i18n";
-import { comfortCountLabel, hasPlayerData, poolRecordLabel } from "@/lib/player-data";
+import {
+  comfortCountLabel,
+  hasPlayerData,
+  poolRecordLabel,
+  MIN_GAMES_FOR_WR_PCT,
+  poolTierLabel,
+} from "@/lib/player-data";
 import { type LaneMatchupRead } from "@/lib/pro-coach";
 import type {
   DraftModelBundle,
@@ -765,7 +771,7 @@ export const PickColumn = memo(function PickColumn({
                             return (
                               <span
                                 key={`mini-${displayRole}-${pe.champion}`}
-                                title={`${pe.champion}: ${poolRecordLabel(pe, true)}${isBurned ? " · Fearless Burned" : isBanned ? " · Banned" : ""}`}
+                                title={`${pe.champion}: ${poolRecordLabel(pe)}${isBurned ? " · Fearless Burned" : isBanned ? " · Banned" : ""}`}
                                 className={isBurned || isBanned ? "opacity-40 grayscale" : ""}
                               >
                                 <ChampAvatar
@@ -938,7 +944,7 @@ export const PickColumn = memo(function PickColumn({
                               {poolHit.wins}W–{poolHit.games - poolHit.wins}L
                             </div>
                             <div className="font-mono text-[12px] text-[#64748B]">
-                              {Math.round(poolHit.raw_wr * 100)}% WR
+                              {poolHit.games >= MIN_GAMES_FOR_WR_PCT ? `${Math.round(poolHit.raw_wr * 100)}%` : poolTierLabel(poolHit.games)}
                             </div>
                           </div>
                           <div>
@@ -991,7 +997,7 @@ export const PickColumn = memo(function PickColumn({
                         </div>
                         <div className="font-mono text-[12px] text-[#92400E] tabular-nums">
                           {starterForRole.player_name} season: {starterForRole.games} {starterForRole.games === 1 ? "game" : "games"}
-                          {starterForRole.games > 0 ? ` · ${Math.round(starterForRole.win_rate * 100)}% WR` : ""}
+                          {starterForRole.games >= MIN_GAMES_FOR_WR_PCT ? ` · ${Math.round(starterForRole.win_rate * 100)}% WR` : ""}
                           {starterForRole.avg_kda != null
                             ? ` · KDA ${starterForRole.avg_kda.toFixed(2)}`
                             : ""}{" "}

@@ -337,7 +337,7 @@ export function TargetPriorityDumbbellCard({
                 <strong className="text-[#E11D48]">{activeDisplayRiskPct}%</strong>{" "}
                 {activeRow.provenComfort > 0
                   ? `(${activeRow.provenComfort} comfort picks → ${activeRow.remainingLate} left after ${report.banBudget} targeted bans).`
-                  : "(0 proven 3+ game comfort picks on record)."}
+                  : "(0 comfort picks (3+ games) on record)."}
               </>
             )}
           </p>
@@ -380,7 +380,7 @@ export function TargetPriorityDumbbellCard({
                   </>
                 ) : activeRow.provenComfort === 0 ? (
                   <>
-                    {activeRow.playerName} already lacks proven 3+ game comfort without targeted bans — save ban slots for{" "}
+                    {activeRow.playerName} already lacks 3+ game comfort without targeted bans — save ban slots for{" "}
                   </>
                 ) : (
                   <>

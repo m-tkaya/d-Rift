@@ -6,11 +6,15 @@ import { ChampAvatar } from "../ChampAvatar";
 import { advise2026FirstSelection } from "@/lib/draft-engine";
 import { fmtGameShort, roleLabel, t } from "@/lib/i18n";
 import { formatWinPct, solve2026RoFsMinimax } from "@/lib/pro-coach";
-import { isPlanReadyEntry } from "@/lib/player-data";
+import { isPlanReadyEntry, poolRecordLabel } from "@/lib/player-data";
+import { planAfterGame, type NextGamePlan } from "@/lib/draft/next-game-plan";
+import type { SeriesFillStrategy } from "@/lib/draft/series-sim";
 import { useDialogFocusTrap } from "@/lib/use-dialog-focus-trap";
 import type {
+  Bo5GamePlan,
   DraftModelBundle,
   Empirical2026FirstSelection,
+  FearlessBurnRecord,
   Locale,
   MapSide,
   PlayerProfile,
@@ -33,6 +37,15 @@ interface BetweenGameModalProps {
   ourPicksThisGame: string[];
   oppPicksThisGame: string[];
   priorBurnedSet: Set<string>;
+  /** Everything burned before this game, with game and team, so the next plan keeps the real history. */
+  priorBurns: FearlessBurnRecord[];
+  seriesPlans: Bo5GamePlan[];
+  /** The first-screen example: says that this game was never played. */
+  example?: boolean;
+  /** null: the coach edited the plan by hand. */
+  fillStrategy: SeriesFillStrategy | null;
+  ourRoleOverrides?: Partial<Record<string, Role>>;
+  oppRoleOverrides?: Partial<Record<string, Role>>;
   empirical2026: Empirical2026FirstSelection;
   model: DraftModelBundle;
   locale: Locale;
@@ -41,6 +54,7 @@ interface BetweenGameModalProps {
     ourWon: boolean;
     nextMapSide: MapSide;
     nextIsFirstPick: boolean;
+    nextPlans?: Bo5GamePlan[];
   }) => void;
 }
 
@@ -62,6 +76,12 @@ export function BetweenGameModal({
   ourPicksThisGame,
   oppPicksThisGame,
   priorBurnedSet,
+  priorBurns,
+  seriesPlans,
+  example = false,
+  fillStrategy,
+  ourRoleOverrides,
+  oppRoleOverrides,
   empirical2026,
   model,
   locale,
@@ -96,6 +116,45 @@ export function BetweenGameModal({
     projectedOurWins >= winsToClinch ||
     projectedOppWins >= winsToClinch ||
     gameNumber >= maxGames;
+
+  const nextPlan = useMemo<NextGamePlan | null>(() => {
+    if (!open || clinchesSeries || seriesFormat === "bo1") return null;
+    const burnsOf = (picks: string[], teamId: string, roles?: Partial<Record<string, Role>>) =>
+      picks.map((champion) => ({ champion, gameNumber, teamId, role: roles?.[champion] }));
+    return planAfterGame({
+      ourTeam,
+      oppTeam,
+      ourLineup,
+      oppLineup,
+      model,
+      finishedGame: gameNumber,
+      burns: [
+        ...priorBurns,
+        ...burnsOf(ourPicksThisGame, ourTeam.team_id, ourRoleOverrides),
+        ...burnsOf(oppPicksThisGame, oppTeam.team_id, oppRoleOverrides),
+      ],
+      plans: seriesPlans,
+      strategy: fillStrategy,
+      format: seriesFormat,
+    });
+  }, [
+    open,
+    clinchesSeries,
+    seriesFormat,
+    gameNumber,
+    ourTeam,
+    oppTeam,
+    ourLineup,
+    oppLineup,
+    model,
+    priorBurns,
+    ourPicksThisGame,
+    oppPicksThisGame,
+    ourRoleOverrides,
+    oppRoleOverrides,
+    seriesPlans,
+    fillStrategy,
+  ]);
 
   // 60-Second Between-Game Fearless Burn Impact: spot which enemy lane just hit a pinch cliff
   // and which of our lanes needs protection entering Game k+1.
@@ -217,6 +276,11 @@ export function BetweenGameModal({
                   : `60s Between-Game Transition · ${seriesFormat.toUpperCase()} Game ${gameNumber}/${maxGames} → Game ${nextGameNumber}/${maxGames} (${projectedOurWins}–${projectedOppWins})`}
               </span>
             </div>
+            {example && (
+              <p data-testid="example-note" className="m-0 text-[12px] font-semibold text-[#FDE68A]">
+                Example, not a real result: your planned Game 1, lost.
+              </p>
+            )}
             <h2 className="font-display text-[20px] font-bold text-white">
               {clinchesSeries
                 ? `Lock Game ${gameNumber} & Finish ${seriesFormat.toUpperCase()} Series`
@@ -266,6 +330,52 @@ export function BetweenGameModal({
           </div>
         </div>
 
+        {nextPlan && (
+          <div
+            data-testid="next-game-plan"
+            className="rounded-2xl border border-[#10B981]/30 bg-[#10B981]/[0.07] p-3.5 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <h3 className="m-0 text-[14px] font-bold text-white">Your Game {nextGameNumber} plan</h3>
+              <span className="text-[12px] text-[#CBD5E1]">None of the {nextBurnedSet.size} burned champions is in it</span>
+            </div>
+            <ol className="m-0 list-none p-0 space-y-1 text-[12px] text-[#CBD5E1]">
+              {nextPlan.bans.map((b) => (
+                <li key={b.champion} data-testid="next-plan-ban" className="flex items-start gap-2">
+                  <ChampAvatar name={b.champion} ddKey={model.champions[b.champion]?.dd_key} size="xs" />
+                  <span>
+                    <strong className="text-white">Ban {b.champion}.</strong> {b.why}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <ul className="m-0 grid list-none grid-cols-2 gap-1.5 p-0 sm:grid-cols-5">
+              {MODAL_ROLES.map((r) => {
+                const ch = nextPlan.next.ourPicks[r];
+                const swap = nextPlan.replaced.find((x) => x.role === r);
+                const hit = ch ? ourLineup[r]?.pool.find((p) => p.champion === ch) : undefined;
+                return (
+                  <li
+                    key={r}
+                    data-testid={`next-plan-pick-${r}`}
+                    className="min-w-0 rounded-lg border border-white/[0.09] bg-black/30 px-2 py-1.5 text-[12px]"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      {ch && <ChampAvatar name={ch} ddKey={model.champions[ch]?.dd_key} size="xs" />}
+                      <strong className="break-words text-white">{ch ?? "Open"}</strong>
+                    </div>
+                    <div className="mt-0.5 break-words text-[#CBD5E1]">
+                      <div>{ourLineup[r]?.player_name ?? roleLabel(r, locale)}</div>
+                      {ch && <div>{hit ? poolRecordLabel(hit) : "No stage games"}</div>}
+                    </div>
+                    {swap && <div className="text-[#FDE68A]">{swap.from} burned</div>}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
         {/* 2. Hard Fearless Vault Preview (10 Picks Locked) */}
         <div className="rounded-2xl border border-[#F5B963]/25 bg-[#F5B963]/[0.06] p-3.5 space-y-2.5">
           <div className="flex items-center justify-between text-[12px]">
@@ -307,7 +417,7 @@ export function BetweenGameModal({
                       : ""}
                     {burnAdaptation.oppTightest.topOpen.length > 0
                       ? `Ban/deny next: ${burnAdaptation.oppTightest.topOpen.join(", ")}`
-                      : "0 proven 3+ game picks left"}
+                      : "0 comfort picks (3+ games) left"}
                   </div>
                 </div>
               )}
@@ -482,7 +592,7 @@ export function BetweenGameModal({
           </button>
           <button
             type="button"
-            onClick={() => onConfirm({ ourWon, nextMapSide, nextIsFirstPick })}
+            onClick={() => onConfirm({ ourWon, nextMapSide, nextIsFirstPick, nextPlans: nextPlan?.plans })}
             className="tactical-btn inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2 text-[13px] font-bold text-[#05070B] shadow-[0_8px_24px_-6px_rgba(56,189,248,0.5)] hover:bg-[#F1F5F9] cursor-pointer"
           >
             <CheckCircle2 className="h-4 w-4 text-[#0284C7]" />

@@ -711,8 +711,8 @@ describe("d-Rift V6 Opponent Brief Engine (P0-1)", () => {
     expect(ban.detail).not.toContain("EB-adj");
     expect(ban.detail).not.toMatch(/\d+pp/);
     expect(ban.detail).toContain("When denied,");
-    expect(ban.detail).toContain("Sion (3W–2L, 60% WR)");
-    expect(ban.detail).toContain("K'Sante (2W–3L, 40% WR)");
+    expect(ban.detail).toContain("Sion (3W–2L)");
+    expect(ban.detail).toContain("K'Sante (2W–3L)");
 
     const protect = items.find((i) => i.kind === "protect")!;
     expect(protect.evidence.label).toBe("Banned 6 of 32 games");

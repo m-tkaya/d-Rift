@@ -35,7 +35,18 @@ export interface StructuralRiskSide {
   level: StructuralRiskLevel;
   /** Plain-English coach rules that fired (e.g. "no AP damage", "no frontline"). */
   reasons: string[];
+  /** Picks with no pro game at all in that role in our data ("Yuumi top"). Win% has nothing to learn from there. */
+  unseenRoles?: string[];
 }
+
+/** False when either comp has a pick the model never saw in that role: screens then print no Win%. */
+export function isWinPctSupported(risk: { ours: StructuralRiskSide; opp: StructuralRiskSide }): boolean {
+  return !risk.ours.unseenRoles?.length && !risk.opp.unseenRoles?.length;
+}
+
+export const NO_WIN_PCT_LABEL = "No data";
+export const NO_WIN_PCT_NOTE =
+  "No pro game in our data has this champion in this role, so the model cannot give a Win% for this draft.";
 
 export interface DraftEdgeBreakdown {
   pregameBaseProb: number;
@@ -246,6 +257,7 @@ function buildTeamCompProfileAndGuard(
   const offRoleChamps: Array<{ champion: string; role: Role; roleProb: number }> = [];
   const offRoleWarnings: string[] = [];
   const champPhases: Array<{ champion: string; role: Role; early: number; mid: number; late: number }> = [];
+  const unseenRoles: string[] = [];
   let offRoleLogit = 0;
 
   for (const rp of resolved) {
@@ -266,6 +278,7 @@ function buildTeamCompProfileAndGuard(
     // and active starters with >=1 official stage game.
     if (!isLegalProRole(rp.champion, rp.primaryRole, model, lineup)) {
       offRoleChamps.push({ champion: rp.champion, role: rp.primaryRole, roleProb });
+      if (roleProb === 0 && (cm.role_probs[rp.primaryRole] ?? 0) === 0) unseenRoles.push(`${rp.champion} ${rp.primaryRole}`);
       const isJungle = rp.primaryRole === "jungle";
       const pen =
         roleProb < 0.005
@@ -286,7 +299,11 @@ function buildTeamCompProfileAndGuard(
   // Extreme structural breakdown guard (ZERO trigger on normal pro drafts — incl. balanced Worlds Poke/Siege;
   // cleanly catches 5-Support / 0-Carry / Full-AD Tankless / 5-OffRole troll comps!).
   let extremeCompLogit = 0;
-  const riskReasons = offRoleChamps.map((o) => `${o.champion} off-role ${o.role}`);
+  const riskReasons = offRoleChamps.map((o) =>
+    unseenRoles.includes(`${o.champion} ${o.role}`)
+      ? `${o.champion} off-role ${o.role} (never played there in our pro data)`
+      : `${o.champion} off-role ${o.role}`
+  );
   if (n >= 4) {
     const enemyTanks = oppPicks.filter((ec) => isTruePrimaryTank(model.champions[ec])).length;
     const isProPoke =
@@ -333,7 +350,7 @@ function buildTeamCompProfileAndGuard(
 
   const guardLogit = offRoleLogit + extremeCompLogit;
   const hasExtremeBreakdown = extremeCompLogit <= -0.34 || offRoleLogit <= -0.64;
-  const level: StructuralRiskLevel = hasExtremeBreakdown ? "SEVERE" : guardLogit <= -0.2 ? "HIGH" : "NONE";
+  const level: StructuralRiskLevel = hasExtremeBreakdown || unseenRoles.length > 0 ? "SEVERE" : guardLogit <= -0.2 ? "HIGH" : "NONE";
 
   const dmgTotal = comp.ad + comp.ap;
   const adPct = dmgTotal > 0 ? Math.round((comp.ad / dmgTotal) * 100) : 0;
@@ -363,7 +380,7 @@ function buildTeamCompProfileAndGuard(
     guardLogit,
     offRoleWarnings,
     hasExtremeBreakdown,
-    risk: { level, reasons: level === "NONE" ? [] : riskReasons },
+    risk: { level, reasons: level === "NONE" ? [] : riskReasons, ...(unseenRoles.length > 0 ? { unseenRoles } : {}) },
   };
 }
 

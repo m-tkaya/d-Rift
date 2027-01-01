@@ -1,7 +1,11 @@
 import { AlertTriangle } from "lucide-react";
+import { isWinPctSupported } from "@/lib/draft/comp-audit";
 import type { DraftEdgeBreakdown } from "@/lib/draft-engine";
 import { getTeamTag } from "../TacticalPrimitives";
 import type { TeamDossier } from "@/lib/types";
+
+const unseenPicks = (risk: DraftEdgeBreakdown["structuralRisk"]) =>
+  [...(risk.ours.unseenRoles ?? []), ...(risk.opp.unseenRoles ?? [])].join(", ");
 
 interface Props {
   draftEdge: Pick<DraftEdgeBreakdown, "structuralRisk" | "coachRule">;
@@ -16,7 +20,10 @@ function activeRisks({ draftEdge, ourTeam, oppTeam }: Props) {
   ].filter((r) => r.risk.level !== "NONE");
 }
 
-/** SEVERE on either side: the Win% steps back and the coach rule leads. The number itself never changes. */
+/**
+ * SEVERE on either side: the Win% steps back and the coach rule leads. The model's number never changes;
+ * screens print "No data" in its place when a pick has no pro game in its role.
+ */
 export function hasSevereCompRisk(draftEdge: Props["draftEdge"]): boolean {
   return draftEdge.structuralRisk.ours.level === "SEVERE" || draftEdge.structuralRisk.opp.level === "SEVERE";
 }
@@ -36,7 +43,10 @@ export function StructuralRiskBadge({ compact = false, ...props }: Props & { com
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>
             {tag} · Coach Rule: {risk.level}
-            {compact ? "" : " comp risk"} · Win% ignores comp flaws
+            {compact ? "" : " comp risk"} ·{" "}
+            {isWinPctSupported(props.draftEdge.structuralRisk)
+              ? "Win% ignores comp flaws"
+              : `no pro game with ${unseenPicks(props.draftEdge.structuralRisk)}`}
           </span>
         </span>
       ))}

@@ -1,6 +1,7 @@
 "use client";
 
 import { presenceLabel } from "@/lib/meta-window";
+import { stageRecord } from "@/lib/player-data";
 import React, { memo, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -220,29 +221,26 @@ function buildPlainCoachSentences(params: {
     } else if (denialCard && (denialCard.with_n ?? 0) >= 3 && (denialCard.with_wr ?? 0) >= 0.5) {
       const k = denialCard.with_k ?? 0;
       const n = denialCard.with_n ?? 0;
-      const wr = Math.round((denialCard.with_wr ?? 0) * 100);
       const drop = Math.round((denialCard.wr_drop_when_denied ?? 0) * 100);
       const qClause = formatQualityClause(targetPoolHit);
       sentences.push(
-        `${denialCard.player_name} (${waitingTeam.team_name}) is ${k}W–${n - k}L (${wr}%) on ${rec.champion}${qClause}${drop >= 5 ? ` — denying it cuts team WR by ${drop}pp` : ""}.`
+        `${denialCard.player_name} (${waitingTeam.team_name}) is ${stageRecord(k, n)} on ${rec.champion}${qClause}${drop >= 5 ? ` — denying it cuts team WR by ${drop}pp` : ""}.`
       );
     } else if (targetPoolHit && targetPoolHit.games >= 2 && targetPoolHit.raw_wr >= 0.45) {
-      const wr = Math.round(targetPoolHit.raw_wr * 100);
       const qClause = formatQualityClause(targetPoolHit);
       const hotClause =
         targetPoolHit.hot_streak && targetPoolHit.games >= 3
           ? " · hot streak"
           : "";
       sentences.push(
-        `${targetPlayer.player_name} (${waitingTeam.team_name}) is ${targetPoolHit.wins}W–${targetPoolHit.games - targetPoolHit.wins}L (${wr}%) on ${rec.champion}${qClause}${hotClause}.`
+        `${targetPlayer.player_name} (${waitingTeam.team_name}) is ${stageRecord(targetPoolHit.wins, targetPoolHit.games)} on ${rec.champion}${qClause}${hotClause}.`
       );
     } else if (targetPoolHit && targetPoolHit.games >= 3) {
-      const wrPct = Math.round(targetPoolHit.raw_wr * 100);
       const qClause = formatQualityClause(targetPoolHit);
       sentences.push(
         targetPoolHit.raw_wr < 0.45
-          ? `${targetPlayer.player_name} (${waitingTeam.team_name}) has ${targetPoolHit.games} stage games on ${rec.champion} — frequent pick despite ${wrPct}% WR${qClause}.`
-          : `${targetPlayer.player_name} (${waitingTeam.team_name}) holds ${targetPoolHit.games} stage games (${wrPct}% WR) on ${rec.champion}${qClause}.`
+          ? `${targetPlayer.player_name} (${waitingTeam.team_name}) is ${stageRecord(targetPoolHit.wins, targetPoolHit.games)} on ${rec.champion} — frequent pick despite the losses${qClause}.`
+          : `${targetPlayer.player_name} (${waitingTeam.team_name}) is ${stageRecord(targetPoolHit.wins, targetPoolHit.games)} on ${rec.champion}${qClause}.`
       );
     }
 
@@ -288,9 +286,8 @@ function buildPlainCoachSentences(params: {
     if (presencePct >= 25) {
       const patchClause = `(${metaWindow})`;
       if (trulySafe && actingHasOwnVolume && actingOwnHit && actingRoleStarter) {
-        const ownWrPct = Math.round(actingOwnHit.raw_wr * 100);
         sentences.push(
-          `${presence} ${patchClause} — ${possessive(waitingTeam.team_name)} threat outweighs ${possessive(actingRoleStarter.player_name)} ${actingOwnHit.wins}W–${actingOwnHit.games - actingOwnHit.wins}L (${ownWrPct}%) sample.`
+          `${presence} ${patchClause} — ${possessive(waitingTeam.team_name)} threat outweighs ${possessive(actingRoleStarter.player_name)} ${stageRecord(actingOwnHit.wins, actingOwnHit.games)} sample.`
         );
       } else {
         const safeClause = trulySafe
@@ -308,7 +305,6 @@ function buildPlainCoachSentences(params: {
     const ourPlayer = actingLineup[rec.role];
     const poolHit = ourPlayer?.pool?.find((p) => p.champion === rec.champion);
     if (poolHit && poolHit.games >= 2) {
-      const wr = Math.round(poolHit.raw_wr * 100);
       const gdRounded = poolHit.avg_gd14 !== null ? Math.round(poolHit.avg_gd14) : null;
       const gd14Note =
         gdRounded !== null && Math.abs(gdRounded) >= 120
@@ -320,7 +316,7 @@ function buildPlainCoachSentences(params: {
         );
       } else {
         sentences.push(
-          `${ourPlayer.player_name} is ${poolHit.wins}W–${poolHit.games - poolHit.wins}L (${wr}%) on ${rec.champion}${gd14Note}.`
+          `${ourPlayer.player_name} is ${stageRecord(poolHit.wins, poolHit.games)} on ${rec.champion}${gd14Note}.`
         );
       }
 
@@ -339,8 +335,8 @@ function buildPlainCoachSentences(params: {
           : `Ranked #1 on active patch priority (${presence})`;
         sentences.push(
           comfortAlt && altWr !== null
-            ? `${rankLead} despite ${wr}% player WR — pivot to proven comfort (${comfortAlt.champion}, ${altWr}% WR) below if you prefer comfort.`
-            : `${rankLead} and role pressure despite ${wr}% historical WR.`
+            ? `${rankLead} despite a losing ${stageRecord(poolHit.wins, poolHit.games)} record — pivot to comfort (${comfortAlt.champion}${altPool ? `, ${stageRecord(altPool.wins, altPool.games)}` : ""}) below if you prefer it.`
+            : `${rankLead} and role pressure despite a losing ${stageRecord(poolHit.wins, poolHit.games)} record.`
         );
       }
     } else if (ourPlayer) {
@@ -446,7 +442,7 @@ export const AiCallCard = memo(function AiCallCard({
       [
         ["Meta", 10, comfortSlider < 35, "Rank toward current patch priority"],
         ["Balanced", 50, comfortSlider >= 35 && comfortSlider <= 65, "Verified default mix"],
-        ["Comfort", 90, comfortSlider > 65, "Rank toward each player's proven pool"],
+        ["Comfort", 90, comfortSlider > 65, "Rank toward champions each player has played on stage"],
       ] as const
     ).map(([label, value, inRange, title]) => ({
       label: label as string,
@@ -528,7 +524,7 @@ export const AiCallCard = memo(function AiCallCard({
     return {
       champion: lc.champ,
       playerName: ourStarter.player_name,
-      text: `${possessive(ourStarter.player_name)} ${lc.champ} (${ourHit.wins}W–${ourHit.games - ourHit.wins}L, ${Math.round(ourHit.raw_wr * 100)}%) holds +${(lc.elo_edge * 100).toFixed(1)}pp${gdPart} in ${lc.games} pro games vs ${topRec.champion}${oppCounterOnlyNote}.`,
+      text: `${possessive(ourStarter.player_name)} ${lc.champ} (${stageRecord(ourHit.wins, ourHit.games)}) holds +${(lc.elo_edge * 100).toFixed(1)}pp${gdPart} in ${lc.games} pro games vs ${topRec.champion}${oppCounterOnlyNote}.`,
     };
   }, [isOurTurn, isBanTurn, topRec, ourOpenRoleProbs, actingLineup, waitingLineup, model.lane_counters, unavailable]);
 
@@ -713,15 +709,19 @@ export const AiCallCard = memo(function AiCallCard({
                 {topRec.champion}
               </h2>
               <span
-                title={`Single-turn softmax probability across all open champions (${(topRec.probability * 100).toFixed(1)}%) — recalculates live after every ban and pick.`}
+                title={`How often pro teams make this call in a spot like this (${(topRec.probability * 100).toFixed(1)}%). It says common, not proven best. Updates after every ban and pick.`}
                 data-testid="imitation-probability"
                 className={`shrink-0 font-mono text-[#CBD5E1] tabular-nums cursor-help ${
                   isBanTurn && isOurTurn ? "text-[12px] font-medium" : "text-[15px] font-bold"
                 }`}
               >
-                {isBanTurn && isOurTurn ? "Teams like us usually ban · " : ""}
+                {isBanTurn && isOurTurn ? (
+                  "Teams like us usually ban · "
+                ) : (
+                  <span className="text-[12px] font-medium">Pros {isBanTurn ? "ban" : "pick"} this · </span>
+                )}
                 {Math.round(topRec.probability * 100)}%
-              </span>
+                              </span>
               <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden min-w-0">
               {(() => {
                 const badges: React.ReactNode[] = [];
@@ -836,7 +836,7 @@ export const AiCallCard = memo(function AiCallCard({
                       key="compguard"
                       title={
                         topRec.compGuardNote ??
-                        "Structural Comp Guard adjusted this pick on top of the Fearless FISTA+GBDT model to protect team composition balance."
+                        "A coach rule moved this pick in the list to keep the team comp balanced."
                       }
                       className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 font-mono text-[12px] font-semibold text-[#7DD3FC]"
                     >
@@ -910,7 +910,7 @@ export const AiCallCard = memo(function AiCallCard({
                     ownRoleHit ? (
                       <span
                         key="safe"
-                        title={`Opponent dominates this champion far more than ${actingLineup[topRec.role]?.player_name ?? "our starter"} (${ownRoleHit.wins}W–${ownRoleHit.games - ownRoleHit.wins}L, ${Math.round(ownRoleHit.raw_wr * 100)}%)`}
+                        title={`Opponent dominates this champion far more than ${actingLineup[topRec.role]?.player_name ?? "our starter"} (${stageRecord(ownRoleHit.wins, ownRoleHit.games)})`}
                         className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#38BDF8]/18 border border-[#38BDF8]/35 px-2 py-0.5 text-[12px] font-semibold text-[#7DD3FC]"
                       >
                         <Shield className="h-3 w-3" />
@@ -994,7 +994,7 @@ export const AiCallCard = memo(function AiCallCard({
                 </p>
               ) : (
                 <p className="m-0 line-clamp-2 text-[#94A3B8]">
-                  {turnCalibration?.fullReceipt ?? "Calibrated 2026 FISTA+GBDT live draft engine"}
+                  {turnCalibration?.plainNote ?? "Calls show what pro teams usually do here. Common, not proven best."}
                 </p>
               )}
             </div>
@@ -1081,7 +1081,7 @@ export const AiCallCard = memo(function AiCallCard({
                 )}
                 {turnCalibration && (
                   <span
-                    title={turnCalibration.tooltip}
+                    title={turnCalibration.plainNote}
                     className="rounded bg-white/10 px-1.5 py-0.5 text-[#CBD5E1]"
                   >
                     {turnCalibration.compactBadge}

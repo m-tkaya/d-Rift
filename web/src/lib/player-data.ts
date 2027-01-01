@@ -61,15 +61,46 @@ export function comfortCountLabel(pl: PlayerProfile | undefined): string {
   return `${countPlayerComfortPicks(pl)} comfort${added > 0 ? ` + ${added} coach-added` : ""}`;
 }
 
+/** Under 10 games a percentage says almost nothing (4 of 5 could be anything from 44% to 95%), so screens print only W–L. */
+export const MIN_GAMES_FOR_WR_PCT = 10;
+/** 5+ stage games: 72% of players pick the champion again within their next 20 games (62% at 3–4). d-Rift rule, not a coaching standard. */
+export const REGULAR_MIN_STAGE_GAMES = 5;
+export const POOL_RULE_NOTE =
+  "Comfort = 3+ stage games, Regular = 5+. Percentages start at 10 games. These are d-Rift rules based on GRID data, not a coaching standard; scrims are not in the data.";
+
+/** "4W–1L", and from 10 games on "8W–4L · 67%". */
+export function stageRecord(wins: number, games: number): string {
+  const record = `${wins}W–${games - wins}L`;
+  return games >= MIN_GAMES_FOR_WR_PCT ? `${record} · ${Math.round((wins / games) * 100)}%` : record;
+}
+
+/** Same text for callers that only hold games and a win rate (0–1). */
+export function stageRecordFromWr(games: number, wr: number): string {
+  return stageRecord(Math.round(games * wr), games);
+}
+
+/** Win rate (0–100) read back from a suggestion text that quotes a player's record; null when it quotes none. */
+export function reasonWinPct(reason: string): number | null {
+  if (reason.startsWith("Fearless Pinch")) return null;
+  const rec = reason.match(/(\d+)W–(\d+)L/);
+  if (!rec) return null;
+  const games = Number(rec[1]) + Number(rec[2]);
+  return games > 0 ? Math.round((Number(rec[1]) / games) * 100) : null;
+}
+
+export function poolTierLabel(games: number): "Regular" | "Comfort" | "Tried" | "No stage games" {
+  if (games >= REGULAR_MIN_STAGE_GAMES) return "Regular";
+  if (games >= COMFORT_MIN_STAGE_GAMES) return "Comfort";
+  return games > 0 ? "Tried" : "No stage games";
+}
+
 /** The one way a pool record is written: the real W–L, or a plain statement that there are no stage games. */
 export function poolRecordLabel(
-  entry: Pick<PoolEntry, "games" | "wins" | "coachReady">,
-  showPct = false
+  entry: Pick<PoolEntry, "games" | "wins" | "coachReady">
 ): string {
   const mark = entry.coachReady === "core" ? "Coach Core" : entry.coachReady ? "Coach-added" : "";
   if (entry.games === 0) return mark ? `${mark} · no stage games` : "No stage games";
-  const pct = showPct ? ` (${Math.round((entry.wins / entry.games) * 100)}%)` : "";
-  const record = `${entry.wins}W–${entry.games - entry.wins}L${pct}`;
+  const record = stageRecord(entry.wins, entry.games);
   return mark ? `${record} · ${mark}` : record;
 }
 

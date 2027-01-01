@@ -1,4 +1,5 @@
 import { ROSTERS_2027, getSeasonTeam, rosterEraLabel, type RosterSeason } from "@/lib/roster/season-roster";
+import { POOL_RULE_NOTE } from "@/lib/player-data";
 import type { TeamDossier } from "@/lib/types";
 
 interface RosterBasisBarProps {
@@ -70,14 +71,15 @@ export function RosterBasisBar({
         {replayActive
           ? "Replay uses the line-ups in the match data."
           : `${ourTeam.team_name} ${rosterEraLabel(ourTeam, season)} · ${oppTeam.team_name} ${rosterEraLabel(oppTeam, season)}. Match data ends Oct 13, 2026.`}
-        {showing2027 && " Win% and team habits come from the pre-transfer teams."}
+        {showing2027 && " 2027 line-ups are entered by hand. Win% and team habits come from the pre-transfer teams."}
       </span>
-      {(notes.length > 0 || showing2027) && (
-        <details data-testid="roster-basis-details" className="min-w-0">
+      <details data-testid="roster-basis-details" className="min-w-0">
           <summary className="cursor-pointer font-semibold text-[#0369A1]">
-            {notes.length > 0 ? "Player data gaps & sources" : "Sources"}
+            {notes.length > 0 ? "Player data gaps & sources" : "Data & rules"}
           </summary>
           <div className="mt-1 space-y-1 text-[#475467]">
+            <p>Suggestions show what pro teams usually do in this spot: common, not proven best.</p>
+            <p>{POOL_RULE_NOTE}</p>
             {notes.map((note) => (
               <p key={note}>{note}</p>
             ))}
@@ -105,7 +107,6 @@ export function RosterBasisBar({
             )}
           </div>
         </details>
-      )}
     </div>
   );
 }

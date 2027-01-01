@@ -36,7 +36,13 @@ import {
   type ScrimIntelEntry,
   type ScrimThreatLevel,
 } from "@/lib/pro-coach";
-import { comfortCountLabel, hasPlayerData, isPlanReadyEntry } from "@/lib/player-data";
+import {
+  comfortCountLabel,
+  hasPlayerData,
+  isPlanReadyEntry,
+  stageRecord,
+  stageRecordFromWr,
+} from "@/lib/player-data";
 import type { PlayerStressDeltaWorkerResponse } from "@/lib/bo5-erosion.worker";
 import { readEarlyJungle } from "@/lib/draft-engine";
 import { roleLabel } from "@/lib/i18n";
@@ -1038,7 +1044,7 @@ export function PlayerPoolDrawer({
                               </span>
                             </div>
                             <div className="font-mono text-[12px] text-[#667085] tabular-nums">
-                              {entry.games} games · {Math.round(entry.win_rate * 100)}% WR · GD@14{" "}
+                              {stageRecordFromWr(entry.games, entry.win_rate)} · GD@14{" "}
                               {fmtGd14(entry.avg_gd14)} · {entry.comfort_count_ge3} comfort
                             </div>
                           </div>
@@ -1313,7 +1319,7 @@ export function PlayerPoolDrawer({
                                             : "font-semibold text-[#0B0F17]"
                                       }
                                     >
-                                      {wins}W-{losses}L ({wrPct}%)
+                                      {stageRecord(wins, games)}
                                     </span>
                                     {(row.overrideState === "core" || row.overrideState === "scrim") && (
                                       <span className="font-semibold text-[#0369A1]">
@@ -1327,7 +1333,7 @@ export function PlayerPoolDrawer({
                                         onClick={() =>
                                           onInspectEvidence({
                                             title: `${player.player_name} · ${row.champion}`,
-                                            subtitle: `${wins}W–${losses}L (${wrPct}%) · GD@14 ${fmtGd14(be?.avg_gd14)}`,
+                                            subtitle: `${stageRecord(wins, games)} · GD@14 ${fmtGd14(be?.avg_gd14)}`,
                                             teamId: team.team_id,
                                             teamName: team.team_name,
                                             champion: row.champion,
@@ -1409,7 +1415,7 @@ export function PlayerPoolDrawer({
                                 <>
                                   If denied → pivots to{" "}
                                   <strong className="text-[#0B0F17]">{row.fallback.champion}</strong>{" "}
-                                  ({row.fallback.wrPct}% WR, {row.fallback.games} games)
+                                  ({stageRecordFromWr(row.fallback.games, row.fallback.wrPct / 100)})
                                 </>
                               ) : (
                                 games >= 5 && (wrPct ?? 0) >= 55 ? (
@@ -1499,11 +1505,11 @@ export function PlayerPoolDrawer({
                         </div>
                         <div className="flex items-center gap-3 font-mono text-[12px] shrink-0">
                           <span className="font-bold text-[#0284C7]">
-                            {player.player_name.split(" ")[0]}: {ov.ourWins}W-{ov.ourGames - ov.ourWins}L ({ov.ourWrPct}%)
+                            {player.player_name.split(" ")[0]}: {stageRecord(ov.ourWins, ov.ourGames)}
                           </span>
                           <span className="text-[#94A3B8]">vs</span>
                           <span className="font-bold text-[#DC2626]">
-                            {oppPlayer.player_name.split(" ")[0]}: {ov.oppWins}W-{ov.oppGames - ov.oppWins}L ({ov.oppWrPct}%)
+                            {oppPlayer.player_name.split(" ")[0]}: {stageRecord(ov.oppWins, ov.oppGames)}
                           </span>
                         </div>
                       </div>
@@ -1524,7 +1530,7 @@ export function PlayerPoolDrawer({
                     </p>
                   </div>
                   <span className="font-mono text-[12px] font-bold text-[#475467]">
-                    Elo Edge · GD@14
+                    Matchup edge · GD@14
                   </span>
                 </div>
 

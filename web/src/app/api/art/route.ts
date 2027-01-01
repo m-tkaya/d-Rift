@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import sharp from "sharp";
 import { VALID_CHAMPION_DD_KEYS } from "@/lib/champion-dd-keys";
 
 export const dynamic = "force-dynamic";
@@ -71,6 +72,19 @@ function buildUpstreamUrls(kind: string, key: string): string[] {
     ];
   }
   return [`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${key}_0.jpg`];
+}
+
+/**
+ * Portraits are 120px PNGs of ~28 KB each, so one Draft visit pulled ~4.7 MB for 173 icons. WebP keeps the
+ * same 120px at a fraction of the size, which also leaves far less in flight when a network drops the connection.
+ */
+async function shrinkPortrait(art: CachedArt): Promise<CachedArt> {
+  try {
+    const webp = await sharp(art.bytes).webp({ quality: 82 }).toBuffer();
+    return webp.byteLength < art.bytes.byteLength ? { bytes: new Uint8Array(webp), contentType: "image/webp" } : art;
+  } catch {
+    return art;
+  }
 }
 
 const ALLOWED_CONTENT_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
@@ -152,8 +166,9 @@ async function loadArt(
             const oldestKey = artCache.keys().next().value;
             if (oldestKey) artCache.delete(oldestKey);
           }
-          artCache.set(cacheKey, result.data);
-          return { data: result.data, notFound: false };
+          const data = kind === "portrait" ? await shrinkPortrait(result.data) : result.data;
+          artCache.set(cacheKey, data);
+          return { data, notFound: false };
         }
         if (result.status !== "not_found") {
           allNotFound = false;

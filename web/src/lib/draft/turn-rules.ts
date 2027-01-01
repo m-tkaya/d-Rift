@@ -1,4 +1,5 @@
 import { presenceLabel } from "../meta-window";
+import { stageRecordFromWr } from "../player-data";
 import { CANONICAL_DD_KEY_BY_LOWER } from "../champion-dd-keys";
 import { isKnownProRole } from "../comp-synergy";
 import { possessive,roleLabel } from "../i18n";
@@ -429,7 +430,7 @@ export function diagnoseOpponentBan(
         phase,
         category: "role_pinch",
         headline: `Phase-2 Pinch on ${bestTarget.player} (${bestTarget.role.toUpperCase()})`,
-        detail: `${bestTarget.player} holds ${bestTarget.games} games (${Math.round(bestTarget.wr * 100)}% WR) on ${bannedChamp}; opponent is squeezing open ${bestTarget.role.toUpperCase()} pool.`,
+        detail: `${bestTarget.player} is ${stageRecordFromWr(bestTarget.games, bestTarget.wr)} on ${bannedChamp}; opponent is squeezing open ${bestTarget.role.toUpperCase()} pool.`,
       };
     }
   }
@@ -440,7 +441,7 @@ export function diagnoseOpponentBan(
       phase,
       category: "target_hot",
       headline: `Hot-Form Target Ban: ${bannedChamp} → ${bestTarget.player}`,
-      detail: `${bestTarget.player} is on a recent hot streak with ${bannedChamp} (${bestTarget.games} games · ${Math.round(bestTarget.wr * 100)}% WR · ${Math.round(patchBan * 100)}% patch ban).`,
+      detail: `${bestTarget.player} is on a recent hot streak with ${bannedChamp} (${stageRecordFromWr(bestTarget.games, bestTarget.wr)} · ${Math.round(patchBan * 100)}% patch ban).`,
     };
   }
 
@@ -451,7 +452,7 @@ export function diagnoseOpponentBan(
       phase,
       category: "target_comfort",
       headline: `Target Ban: ${bannedChamp} → ${bestTarget.player} (${bestTarget.games} games)`,
-      detail: `Targets ${possessive(bestTarget.player)} ${poolLabel} (${Math.round(bestTarget.wr * 100)}% WR · ${Math.round(patchBan * 100)}% global patch ban).`,
+      detail: `Targets ${possessive(bestTarget.player)} ${poolLabel} (${stageRecordFromWr(bestTarget.games, bestTarget.wr)} · ${Math.round(patchBan * 100)}% global patch ban).`,
     };
   }
 
@@ -855,7 +856,7 @@ function resolveChampionDdKey(champName: string, ddKey?: string): string | null 
 export function getChampionPortraitUrl(champName: string, ddKey?: string): string | null {
   const clean = resolveChampionDdKey(champName, ddKey);
   if (!clean) return null;
-  return `/api/art?kind=portrait&key=${clean}&v=${DDRAGON_VERSION}`;
+  return `/api/art?kind=portrait&key=${clean}&v=${DDRAGON_VERSION}&f=webp`;
 }
 
 export function getChampionSplashUrl(champName: string, ddKey?: string): string | null {

@@ -1284,6 +1284,40 @@ def test_audit_f12_f13_mcp_outcome_structural_guard_and_lint_parity(
     assert abs(sa["coach_rule_comp_guard_pp"] + sb["coach_rule_comp_guard_pp"]) <= 0.02
     assert abs((pa + pb) - 1.0) <= 0.0002, (pa, pb)
 
+    # A champion no pro plays in that role (Yuumi top): SEVERE on either side, and clients are told not to quote Win%
+    def evaluate(ours: list[str], opp: list[str]) -> dict:
+        resp = mcp_server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 8031,
+                "method": "tools/call",
+                "params": {
+                    "name": "evaluate_draft_outcome",
+                    "arguments": {
+                        "our_team": "Cloud9 Kia",
+                        "opponent_team": "LYON",
+                        "our_map_side": "blue",
+                        "our_is_first_pick": True,
+                        "our_picks": ours,
+                        "opp_picks": opp,
+                    },
+                },
+            }
+        )
+        assert resp is not None and resp["result"]["isError"] is False
+        return resp["result"]["structuredContent"]
+
+    normal = ["K'Sante", "Sejuani", "Orianna", "Jinx", "Braum"]
+    enemy = ["Rumble", "Wukong", "Azir", "Ashe", "Nautilus"]
+    absurd = evaluate(["Yuumi", *normal[1:]], enemy)
+    assert absurd["structural_risk"]["ours"]["level"] == "SEVERE", absurd
+    assert absurd["structural_risk"]["ours"]["unseen_roles"] == ["Yuumi top"], absurd
+    assert absurd["win_prob_supported"] is False
+    assert evaluate(normal, ["Yuumi", *enemy[1:]])["win_prob_supported"] is False
+    poppy = evaluate([*normal[:4], "Poppy"], enemy)
+    assert poppy["win_prob_supported"] is True, poppy
+    assert "unseen_roles" not in poppy["structural_risk"]["ours"]
+
     # F-13 (1): Unknown champion emits structured DRIFT_UNKNOWN_CHAMPION, NOT tool crash
     unk_resp = mcp_server.handle_request(
         {

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { memo, useEffect, useRef, useState } from "react";
+import { isWinPctSupported, NO_WIN_PCT_LABEL, NO_WIN_PCT_NOTE } from "@/lib/draft/comp-audit";
 import {
   ArrowLeftRight,
   Bot,
@@ -531,6 +532,7 @@ export const Scoreboard = memo(function Scoreboard({
                 showLiveLabel ? draftEdge.probBand : null
               );
               const severe = hasSevereCompRisk(draftEdge);
+              const supported = isWinPctSupported(draftEdge.structuralRisk);
               const topDriverLabel = (() => {
                 if (!hasLiveDelta) return null;
                 const drivers: Array<[string, number]> = [
@@ -560,7 +562,12 @@ export const Scoreboard = memo(function Scoreboard({
                   <span className="font-medium text-[#64748B]">
                     {showLiveLabel ? "Live Win%:" : "Pre-game:"}
                   </span>
-                  <span className={`font-mono ${severe ? "font-normal text-[#475569]" : "font-bold text-[#0F172A]"}`}>
+                  {!supported && (
+                    <span data-testid="win-no-data" title={NO_WIN_PCT_NOTE} className="font-bold text-[#B91C1C]">
+                      {NO_WIN_PCT_LABEL}
+                    </span>
+                  )}
+                  <span hidden={!supported} className={`font-mono ${severe ? "font-normal text-[#475569]" : "font-bold text-[#0F172A]"}`}>
                     <span className={severe ? "" : ourMapSide === "blue" ? "text-[#1D4ED8]" : "text-[#DC2626]"}>
                       {getTeamTag(ourTeam.team_name)} {shown.our}
                     </span>
@@ -569,7 +576,7 @@ export const Scoreboard = memo(function Scoreboard({
                       {getTeamTag(oppTeam.team_name)} {shown.opp}
                     </span>
                   </span>
-                  {shown.band && (
+                  {shown.band && supported && (
                     <span title="90% range" className="font-mono text-[12px] text-[#64748B]">
                       ({shown.band})
                     </span>
@@ -620,8 +627,9 @@ export const Scoreboard = memo(function Scoreboard({
                       Pre-Game & Draft Impact Formula
                     </div>
                     <div className="text-[12px] text-[#64748B] tabular-nums">
-                      {ourTeam.team_name} ({ourWinPct.toFixed(1)}%) vs {oppTeam.team_name} (
-                      {oppWinPct.toFixed(1)}%) · P(A)+P(B)=100%
+                      {isWinPctSupported(draftEdge.structuralRisk)
+                        ? `${ourTeam.team_name} (${ourWinPct.toFixed(1)}%) vs ${oppTeam.team_name} (${oppWinPct.toFixed(1)}%) · adds up to 100%`
+                        : NO_WIN_PCT_NOTE}
                     </div>
                   </div>
                   <button
@@ -639,7 +647,7 @@ export const Scoreboard = memo(function Scoreboard({
 
                 <div className="rounded-xl bg-[#F8F9FB] border border-[#E2E5EC] p-2.5 space-y-1.5 text-[12px] tabular-nums">
                   <div className="flex items-center justify-between gap-3 font-bold text-[#0F172A]">
-                    <span>1. Pre-Game Baseline (Elo + Side + Order)</span>
+                    <span>1. Before the draft (strength + side + order)</span>
                     <span className="shrink-0 font-mono text-[#0F172A]">
                       {(draftEdge.pregameBaseProb * 100).toFixed(1)}%
                     </span>
@@ -647,9 +655,9 @@ export const Scoreboard = memo(function Scoreboard({
                   <div className="flex items-center justify-between gap-3 text-[#475569]">
                     <span
                       className="min-w-0"
-                      title={`Model uses 5-Starter Elo (${draftEdge.pregameBreakdown.ourPlayerElo ?? draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppPlayerElo ?? draftEdge.pregameBreakdown.oppElo}) + WHR + SRS; raw Team Elo is ${draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppElo}`}
+                      title={`Built from the five starters' Elo (${draftEdge.pregameBreakdown.ourPlayerElo ?? draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppPlayerElo ?? draftEdge.pregameBreakdown.oppElo}) and two more strength ratings (see the Proof tab); team Elo is ${draftEdge.pregameBreakdown.ourElo} vs ${draftEdge.pregameBreakdown.oppElo}`}
                     >
-                      Strength Rating — 5-Starter Elo + WHR + SRS (
+                      Strength Rating of the five starters (
                       {draftEdge.pregameBreakdown.ourStrengthRating ?? draftEdge.pregameBreakdown.ourElo} vs{" "}
                       {draftEdge.pregameBreakdown.oppStrengthRating ?? draftEdge.pregameBreakdown.oppElo})
                     </span>
@@ -736,7 +744,7 @@ export const Scoreboard = memo(function Scoreboard({
                     </div>
                   )}
                   <div className="flex items-center justify-between gap-3 border-t border-[#E2E5EC] pt-1.5 text-[#334155] font-medium">
-                    <span>Expected Win% Range (90% CI)</span>
+                    <span>Win% likely range (90%)</span>
                     <span className="shrink-0 font-mono font-semibold text-[#0F172A]">
                       {(draftEdge.probBand[0] * 100).toFixed(1)}%–
                       {(draftEdge.probBand[1] * 100).toFixed(1)}%
@@ -752,10 +760,10 @@ export const Scoreboard = memo(function Scoreboard({
                     <strong>{DRAFT_EFFECT_NOTE}.</strong>
                   </div>
                   <div>
-                    <strong>Coach Note:</strong> Win% uses only weights learned from pro games: active-roster strength, map side, form, comfort and comp tempo. Structural Risk is a separate coach rule and never changes this number.
+                    <strong>Coach Note:</strong> Win% uses only weights learned from pro games: active-roster strength, map side, form, comfort and comp tempo. Structural Risk is a separate coach rule and never changes this number. A pick no pro has played in that role shows “No data” instead of a Win%.
                   </div>
                   <div className="border-t border-[#BFDBFE]/70 pt-1 font-mono text-[12px] text-[#1E40AF]">
-                    Verified 2026 holdout: LogLoss {winLogLoss} vs {eloSideLogLoss} baseline · method in the Proof tab.
+                    Tested on 2026 games the model had not seen. Numbers and method: Proof tab.
                   </div>
                 </div>
               </div>
